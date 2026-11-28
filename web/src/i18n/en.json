@@ -1649,7 +1649,6 @@
     "tabs_all_windows": "All windows ({count})",
     "tabs_hidden_toast": "Window tabs are hidden. Turn them back on in the window overview.",
     "tabs_hidden_toast_shortcut": "Window tabs are hidden. Turn them back on in the window overview ({shortcut}).",
-    "tab_other_company": "window of company {name}",
     "tab_new": "New tab",
     "tab_new_hint": "New empty tab. The first page you open in it stays there.",
     "new_tab_title": "New tab",

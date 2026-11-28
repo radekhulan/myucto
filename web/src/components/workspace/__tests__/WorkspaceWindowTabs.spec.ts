@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   closeWindows: vi.fn(),
   openTab: vi.fn(),
   info: vi.fn(),
+  supplier: { hasMultiple: true, currentSupplierId: 1 },
 }))
 
 vi.mock('@/workspace/windowRegistry', () => ({
@@ -27,7 +28,7 @@ vi.mock('@/composables/useToast', () => ({
 }))
 
 vi.mock('@/stores/supplier', () => ({
-  useSupplierStore: () => ({ hasMultiple: true, currentSupplierId: 1 }),
+  useSupplierStore: () => mocks.supplier,
 }))
 
 class ResizeObserverStub {
@@ -50,7 +51,6 @@ const i18n = createI18n({
         tabs_all_windows: 'Všechna okna ({count})',
         tabs_hidden_toast: 'Skryto.',
         tabs_hidden_toast_shortcut: 'Skryto, zapnete přes {shortcut}.',
-        tab_other_company: 'okno firmy {name}',
         tab_new: 'Nová záložka',
         tab_new_hint: 'Nová záložka s aktuální stránkou',
         tab_window_count: 'Oken v záložce: {count}',
@@ -99,6 +99,7 @@ describe('WorkspaceWindowTabs', () => {
     mocks.closeWindows.mockReset().mockResolvedValue(undefined)
     mocks.openTab.mockReset().mockResolvedValue(undefined)
     mocks.info.mockReset()
+    mocks.supplier.hasMultiple = true
   })
 
   afterEach(() => {
@@ -118,18 +119,33 @@ describe('WorkspaceWindowTabs', () => {
   it('na širokém monitoru ukáže všechna okna a aktivní označí', async () => {
     mountTabs(1920)
     await nextTick()
-    expect(tabLabels().map(label => label.replace(/\s*okno firmy.*/, ''))).toEqual(['Homepage', 'Klienti', 'Účetní deník', 'Banka'])
+    expect(tabLabels()).toEqual(['Homepage', 'Klienti / Druhá firma s.r.o.', 'Účetní deník', 'Banka'])
     const active = wrapper!.findAll('[data-window-tab]').filter(tab => tab.attributes('aria-current') === 'page')
     expect(active.map(tab => tab.text())).toEqual(['Účetní deník'])
     expect(wrapper!.get('[data-window-tabs-switcher]').text()).toBe('')
   })
 
-  it('okno jiné firmy nese její název pro čtečku i v popisku', async () => {
-    mountTabs(1920)
+  it('stejnou agendu dvou firem rozliší v liště i v popiscích', async () => {
+    const workspace = mountTabs(1920)
+    workspace.windows = [
+      { id: 'window-1', title: 'Přijaté faktury', fullPath: '/purchase-invoices', paneId: 'primary', supplierId: 1, supplierName: 'Firma Alfa' },
+      { id: 'window-2', title: 'Přijaté faktury', fullPath: '/purchase-invoices', paneId: null, supplierId: 2, supplierName: 'Firma Beta' },
+    ]
     await nextTick()
-    const clients = wrapper!.findAll('[data-window-tab]')[1]!
-    expect(clients.text()).toContain('okno firmy Druhá firma s.r.o.')
-    expect(clients.attributes('data-hint')).toContain('Druhá firma s.r.o.')
+    const tabs = wrapper!.findAll('[data-window-tab]')
+    expect(tabLabels()).toEqual(['Přijaté faktury / Firma Alfa', 'Přijaté faktury / Firma Beta'])
+    expect(tabs[1]!.attributes('data-hint')).toContain('Přijaté faktury / Firma Beta')
+    expect(wrapper!.findAll('[data-close-window-tab]')[1]!.attributes('aria-label')).toBe('Zavřít okno Přijaté faktury / Firma Beta')
+  })
+
+  it('při přístupu k jediné firmě zobrazuje samotný název agendy', async () => {
+    mocks.supplier.hasMultiple = false
+    const workspace = mountTabs(1920)
+    workspace.windows = [
+      { id: 'window-1', title: 'Přijaté faktury', fullPath: '/purchase-invoices', paneId: 'primary', supplierId: 1, supplierName: 'Firma Alfa' },
+    ]
+    await nextTick()
+    expect(tabLabels()).toEqual(['Přijaté faktury'])
   })
 
   it('kliknutí přepne okno, prostřední tlačítko a křížek jej zavřou', async () => {

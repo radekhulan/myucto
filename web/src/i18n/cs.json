@@ -1649,7 +1649,6 @@
     "tabs_all_windows": "Všechna okna ({count})",
     "tabs_hidden_toast": "Záložky oken jsou skryté. Znovu je zapnete v přehledu oken.",
     "tabs_hidden_toast_shortcut": "Záložky oken jsou skryté. Znovu je zapnete v přehledu oken ({shortcut}).",
-    "tab_other_company": "okno firmy {name}",
     "tab_new": "Nová záložka",
     "tab_new_hint": "Nová prázdná záložka. První stránka, kterou v ní otevřete, v ní zůstane.",
     "new_tab_title": "Nová záložka",
