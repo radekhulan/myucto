@@ -1567,6 +1567,11 @@ $odkaz = (Read-Host 'Vloz odkaz na slozku z OneDrivu').Trim(); $kod = [Convert]:
 | **URL nebo ID archivní složky (volitelné)** | `id` archivní složky, například `Importováno`. Pro první zkoušku příjmu nechte prázdné. |
 | **URL knihovny pro převod odkazu na složku** | Při zadávání ID složek nechte prázdné. |
 
+Ve firemním OneDrivu můžete místo ID složky vložit také její adresu z prohlížeče ve tvaru
+`https://contoso-my.sharepoint.com/my?id=…`. MyÚčto z ní zjistí cestu ke složce i kořen knihovny `Documents`.
+Stejnou adresu přijme i pole **URL knihovny pro převod odkazu na složku**, kde z ní uloží adresu knihovny.
+Parametry `share` a `viewid` se neukládají. ID knihovny nebo firemního disku zadejte i při použití adresy.
+
 Stav **400 invalidRequest** s neplatným ID sdílení často znamená, že PowerShell dostal jiný text ze schránky.
 Spusťte příkaz znovu a vložte odkaz až do výzvy. Při **403 accessDenied** ověřte správný pracovní účet,
 přístup ke složce a souhlas pro Graph Explorer. Pokud si nejste jistí přihlášením, vyzkoušejte
@@ -1655,6 +1660,10 @@ Content-Type: application/json
   "roles": ["write"]
 }
 ```
+
+Po změně spusťte **GET** na `/drives/{drive-id}/items/{folder-id}/permissions` a u aplikace ověřte,
+že uložené oprávnění obsahuje `"roles": ["write"]`. Pokud po **POST** stále vidíte `read`, použijte
+výše uvedený **PATCH** na ID existujícího oprávnění a roli znovu zkontrolujte.
 
 V MyÚčtu vyplňte **URL nebo ID archivní složky (volitelné)** a znovu klikněte na
 **Uložit → Ověřit připojení → Spustit**. Zpracujte jeden testovací doklad a po dalším běhu plánovače

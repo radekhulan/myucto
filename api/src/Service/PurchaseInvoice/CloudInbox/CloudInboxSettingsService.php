@@ -268,6 +268,7 @@ final class CloudInboxSettingsService
             'client_id' => $provider === 'google' ? '' : strtolower(self::text($input, 'client_id', 36)),
             'import_since' => self::text($input, 'import_since', 10) ?: null,
         ];
+        $config = CloudInboxSource::normalizeSharePointLinks($config);
         if ($provider !== 'google' && !preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $config['client_id'])) {
             throw new CloudInboxRemoteException('invalid_application_id');
         }

@@ -237,9 +237,11 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $service = new CloudInboxSettingsService($store, $flow, $journal, new Client(['handler' => $stack]));
         $saved = $service->save($this->supplierA, [
             'provider' => 'sharepoint', 'folder' => 'input', 'archive' => 'archive', 'drive_id' => 'drive',
+            'library_url' => 'https://example-my.sharepoint.com/my?id=%2Fpersonal%2Ffinance%2FDocuments%2FImport&share=synthetic',
             'client_id' => '00000000-0000-4000-8000-000000000001', 'tenant_id' => '00000000-0000-4000-8000-000000000002',
             'certificate' => $certificatePem, 'private_key' => $privateKeyPem,
         ]);
+        self::assertSame('https://example-my.sharepoint.com/personal/finance/Documents', $saved['config']['library_url']);
         self::assertNull($saved['verified_at']);
         $verified = $service->verify($this->supplierA, $saved['revision']);
         self::assertNotNull($verified['verified_at']);

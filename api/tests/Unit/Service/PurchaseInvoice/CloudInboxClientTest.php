@@ -137,6 +137,52 @@ final class CloudInboxClientTest extends TestCase
         self::assertSame('/v1.0/drives/drive-id/root:/New%20Scans', $mock->getLastRequest()->getUri()->getPath());
     }
 
+    public function testBusinessOneDriveBrowserLinksResolveWithinTheInferredLibrary(): void
+    {
+        $browserUrl = 'https://example-my.sharepoint.com/my?id=';
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'sharepoint', 'drive_id' => 'drive-id',
+            'tenant_id' => '3af350d6-1860-4580-87aa-75822e79772e',
+            'folder' => $browserUrl . rawurlencode('/personal/finance_example_com/Documents/New Scans') . '&share=synthetic',
+            'archive' => $browserUrl . rawurlencode('/personal/finance_example_com/Documents/New Scans/Importováno') . '&viewid=synthetic',
+        ]);
+        $mock = new MockHandler([
+            $this->json(['id' => 'stable-folder-id', 'folder' => [], 'parentReference' => ['driveId' => 'drive-id']]),
+            $this->json(['id' => 'stable-archive-id', 'folder' => [], 'parentReference' => ['driveId' => 'drive-id']]),
+        ]);
+        $history = [];
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $resolved = new CloudInboxClient(new Client(['handler' => $stack]), $source, 'token')->resolveFolderIds();
+
+        self::assertSame('stable-folder-id', $resolved->folderId);
+        self::assertSame('stable-archive-id', $resolved->archiveId);
+        self::assertSame('/v1.0/drives/drive-id/root:/New%20Scans', $history[0]['request']->getUri()->getPath());
+        self::assertSame('/v1.0/drives/drive-id/root:/New%20Scans/Importov%C3%A1no', $history[1]['request']->getUri()->getPath());
+        self::assertStringNotContainsString('synthetic', (string) $history[1]['request']->getUri());
+    }
+
+    public function testBusinessOneDriveBrowserLinkCannotSelectAnArchiveInAnotherLibrary(): void
+    {
+        $browserUrl = 'https://example-my.sharepoint.com/my?id=';
+        $this->expectException(\InvalidArgumentException::class);
+        CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'sharepoint', 'drive_id' => 'drive-id',
+            'tenant_id' => '3af350d6-1860-4580-87aa-75822e79772e',
+            'folder' => $browserUrl . rawurlencode('/personal/finance_example_com/Documents/Import'),
+            'archive' => $browserUrl . rawurlencode('/personal/other_example_com/Documents/Archive'),
+        ]);
+    }
+
+    public function testBusinessOneDriveLibraryLinkRejectsPathTraversal(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        CloudInboxSource::normalizeSharePointLinks([
+            'provider' => 'sharepoint',
+            'library_url' => 'https://example-my.sharepoint.com/my?id=' . rawurlencode('/personal/../Documents/Import'),
+        ]);
+    }
+
     public function testOneDriveCanDiscoverThePersonalDriveAfterConsent(): void
     {
         $source = CloudInboxSource::fromConfig([

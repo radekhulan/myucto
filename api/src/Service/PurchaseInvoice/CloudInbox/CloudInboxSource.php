@@ -49,6 +49,8 @@ final class CloudInboxSource
 
     public static function fromConfig(array $config): self
     {
+        $config = self::normalizeSharePointLinks($config);
+
         return new self(
             (int) ($config['supplier_id'] ?? 0),
             (string) ($config['provider'] ?? ''),
@@ -62,6 +64,49 @@ final class CloudInboxSource
             isset($config['import_since']) ? (string) $config['import_since'] : null,
             isset($config['library_url']) ? (string) $config['library_url'] : null,
         );
+    }
+
+    public static function normalizeSharePointLinks(array $config): array
+    {
+        if (($config['provider'] ?? '') !== 'sharepoint') return $config;
+
+        foreach (['library_url', 'folder', 'archive'] as $field) {
+            $location = self::businessOneDriveLocation((string) ($config[$field] ?? ''));
+            if ($location === null) continue;
+
+            if ($field === 'library_url') {
+                $config[$field] = $location['library'];
+            } else {
+                $config[$field] = $location['folder'];
+                if (($config['library_url'] ?? '') === '') $config['library_url'] = $location['library'];
+            }
+        }
+
+        return $config;
+    }
+
+    private static function businessOneDriveLocation(string $value): ?array
+    {
+        $url = parse_url($value);
+        $host = strtolower($url['host'] ?? '');
+        if (($url['scheme'] ?? '') !== 'https' || !preg_match('/^[a-z0-9-]+-my\.sharepoint\.com$/D', $host)
+            || rtrim($url['path'] ?? '', '/') !== '/my' || isset($url['user']) || isset($url['pass'])
+            || isset($url['port']) || isset($url['fragment'])) {
+            return null;
+        }
+
+        parse_str($url['query'] ?? '', $query);
+        $path = $query['id'] ?? null;
+        if (!is_string($path) || !preg_match('~^/personal/[^/]+/Documents(?:/|$)~iD', $path)) return null;
+
+        $components = self::sharePointPathComponents(substr(rtrim($path, '/'), 1));
+        $encoded = array_map('rawurlencode', $components);
+        $origin = 'https://' . $host . '/';
+
+        return [
+            'library' => $origin . implode('/', array_slice($encoded, 0, 3)),
+            'folder' => $origin . implode('/', $encoded),
+        ];
     }
 
     public function needsResolution(): bool
@@ -136,13 +181,21 @@ final class CloudInboxSource
             throw new \InvalidArgumentException('Odkaz musí být ve zvolené knihovně SharePointu.');
         }
         $relative = rtrim(substr($path, strlen($base)), '/');
-        foreach (explode('/', substr($relative, 1)) as $component) {
+        self::sharePointPathComponents(substr($relative, 1));
+
+        return $relative;
+    }
+
+    private static function sharePointPathComponents(string $path): array
+    {
+        $components = explode('/', $path);
+        foreach ($components as $component) {
             if ($component === '' || $component === '.' || $component === '..' || str_contains($component, '\\')
                 || preg_match('/[\x00-\x1f\x7f]/', $component)) {
                 throw new \InvalidArgumentException('Neplatná cesta ke složce SharePointu.');
             }
         }
 
-        return $relative;
+        return $components;
     }
 }
