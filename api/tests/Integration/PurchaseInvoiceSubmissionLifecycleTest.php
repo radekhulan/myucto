@@ -274,15 +274,20 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             $json(['device_code' => 'synthetic-device-code', 'user_code' => 'SYNTH-001',
                 'verification_uri' => 'https://www.microsoft.com/link', 'expires_in' => 600, 'interval' => 1]),
             $json(['access_token' => 'synthetic-access-token', 'refresh_token' => 'synthetic-refresh-token', 'expires_in' => 3600]),
-            $json(['id' => 'personal-drive', 'driveType' => 'personal']),
+            $json(['id' => '0abc1234567890de', 'driveType' => 'personal']),
+            $json(['id' => 'input', 'folder' => [], 'parentReference' => ['driveId' => '0ABC1234567890DE']]),
             $json(['id' => 'input', 'folder' => []]),
             $json(['value' => []]),
             $json(['device_code' => 'synthetic-second-code', 'user_code' => 'SYNTH-002',
                 'verification_uri' => 'https://www.microsoft.com/link', 'expires_in' => 600, 'interval' => 1]),
         ]);
         $service = new CloudInboxSettingsService($store, $flow, $journal, new Client(['handler' => HandlerStack::create($mock)]));
-        $source = ['provider' => 'onedrive', 'folder' => 'input', 'client_id' => '00000000-0000-4000-8000-000000000001'];
-        $revision = $service->save($this->supplierA, $source)['revision'];
+        $folder = 'https://onedrive.live.com/my?id=%2Fpersonal%2F0abc1234567890de%2FDocuments%2FImport';
+        $source = ['provider' => 'onedrive', 'folder' => $folder . '&viewid=synthetic',
+            'client_id' => '00000000-0000-4000-8000-000000000001'];
+        $saved = $service->save($this->supplierA, $source);
+        self::assertSame($folder, $saved['config']['folder']);
+        $revision = $saved['revision'];
         $otherRevision = $service->save($this->supplierB, $source)['revision'];
         $google = $service->save($this->supplierA, ['provider' => 'google', 'folder' => 'google-input']);
         $googleRevision = $google['revision'];
@@ -306,7 +311,9 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertNotNull($result['settings']['verified_at']);
         self::assertTrue($result['settings']['credentials_saved']);
         self::assertStringNotContainsString('synthetic-refresh-token', json_encode($result, JSON_THROW_ON_ERROR));
-        self::assertSame('personal-drive', $store->find($this->supplierA, 'onedrive')['resolved']['drive_id']);
+        $resolved = $store->find($this->supplierA, 'onedrive')['resolved'];
+        self::assertSame('0abc1234567890de', $resolved['drive_id']);
+        self::assertSame('input', $resolved['folder']);
         self::assertNull($store->find($this->supplierB, 'onedrive')['resolved']);
         $oneDriveActive = $service->setEnabled($this->supplierA, $revision, true);
         $states = $service->getAll($this->supplierA);

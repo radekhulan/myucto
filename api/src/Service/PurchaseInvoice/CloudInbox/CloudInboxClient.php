@@ -26,19 +26,19 @@ final class CloudInboxClient
     public function resolveFolderIds(): CloudInboxSource
     {
         if (!$this->source->needsResolution()) return $this->source;
-        if ($this->source->provider === 'onedrive' && $this->source->driveId === '') {
+        $driveId = $this->source->driveId;
+        if ($this->source->provider === 'onedrive' && $driveId === '') {
             $drive = $this->json($this->request('GET', self::GRAPH . '/me/drive', ['query' => ['$select' => 'id,driveType']]));
             $driveId = $drive['id'] ?? null;
             if (!is_string($driveId) || !CloudInboxSource::isId($driveId) || ($drive['driveType'] ?? null) !== 'personal') {
                 throw new CloudInboxRemoteException('invalid_personal_drive');
             }
-
-            return $this->source->withResolvedIds($this->source->folderId, $this->source->archiveId, $driveId);
         }
 
         $archive = $this->source->archiveId;
         return $this->source->withResolvedIds(
-            $this->resolvePath($this->source->folderId), $archive === null ? null : $this->resolvePath($archive),
+            $this->resolvePath($this->source->folderId, $driveId),
+            $archive === null ? null : $this->resolvePath($archive, $driveId), $driveId,
         );
     }
 
@@ -214,19 +214,29 @@ final class CloudInboxClient
             && ($data['parents'][0]['id'] ?? null) === $parent;
     }
 
-    private function resolvePath(string $idOrPath): string
+    private function resolvePath(string $idOrPath, string $driveId): string
     {
         if (CloudInboxSource::isId($idOrPath)) return $idOrPath;
 
+        if ($this->source->provider === 'onedrive') {
+            $location = CloudInboxSource::personalOneDrivePath($idOrPath);
+            if ($location === null || strcasecmp($location['account'], $driveId) !== 0) {
+                throw new CloudInboxRemoteException('invalid_folder');
+            }
+            $idOrPath = $location['path'];
+        }
+
         $path = implode('/', array_map('rawurlencode', explode('/', substr($idOrPath, 1))));
-        $url = self::GRAPH . '/drives/' . rawurlencode($this->source->driveId) . '/root:/' . $path;
+        $url = self::GRAPH . '/drives/' . rawurlencode($driveId) . '/root:/' . $path;
         $data = $this->json($this->request('GET', $url, ['query' => [
             '$select' => 'id,folder,parentReference,remoteItem,deleted',
         ]]));
         $id = $data['id'] ?? null;
+        $itemDriveId = $data['parentReference']['driveId'] ?? null;
+        $matchesDrive = $itemDriveId === $driveId || ($this->source->provider === 'onedrive'
+            && is_string($itemDriveId) && strcasecmp($itemDriveId, $driveId) === 0);
         if (!is_string($id) || !CloudInboxSource::isId($id)
-            || !isset($data['folder']) || isset($data['remoteItem']) || isset($data['deleted'])
-            || ($data['parentReference']['driveId'] ?? null) !== $this->source->driveId) {
+            || !isset($data['folder']) || isset($data['remoteItem']) || isset($data['deleted']) || !$matchesDrive) {
             throw new CloudInboxRemoteException('invalid_folder');
         }
 

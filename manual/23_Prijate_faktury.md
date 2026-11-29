@@ -1652,10 +1652,12 @@ ID disku vyplňte i při použití adres složek. Pro přidělení oprávnění 
 2. Pro aplikaci použijte delegované oprávnění Microsoft Graph `Files.Read`. Pro přesun originálů do archivu
    je potřeba delegované `Files.ReadWrite`. MyÚčto žádá také o `offline_access`, aby plánovač mohl obnovovat
    přístup mezi jednotlivými běhy. Souhlas udělí majitel účtu při přihlášení.
-3. Přihlaste se do [osobního OneDrivu](https://onedrive.live.com/) a otevřete vybranou složku. Použijte adresu s parametrem `id` nebo
-   `resid`, například `https://onedrive.live.com/?id=ID_SLOZKY`, nebo přímo její ID. Pokud se vám zobrazuje
-   jen zkrácený odkaz `1drv.ms`, otevřete složku přímo v OneDrivu. ID také získáte přes delegované přihlášení
-   k Microsoft Graph jako vlastník pomocí `GET https://graph.microsoft.com/v1.0/me/drive/root:/Import?$select=id,name,folder`.
+3. Přihlaste se do [osobního OneDrivu](https://onedrive.live.com/) a otevřete vybranou složku. Zkopírujte adresu
+   z prohlížeče, například `https://onedrive.live.com/my?id=…` nebo `https://onedrive.live.com/?id=ID_SLOZKY`.
+   Stejně zadejte případnou archivní složku. Pokud máte zkrácený odkaz `1drv.ms`, otevřete složku přímo v OneDrivu.
+   MyÚčto přijímá i adresy s `resid` a samotné ID složky. ID zjistíte jako přihlášený vlastník také přes Microsoft Graph
+   dotazem `GET https://graph.microsoft.com/v1.0/me/drive/root:/Import?$select=id,name,folder`.
+   Formát `/my?id=…` ověřuje MyÚčto vůči disku přihlášeného účtu.
    Pole **ID disku** pro vlastní účet ponechte prázdné. Vyplňuje se, pokud výslovně připojujete složku na jiném disku,
    ke kterému má přihlášený účet přístup.
 4. V MyÚčtu vyberte **Osobní OneDrive**, vyplňte **ID aplikace Microsoft** a **Vstupní složku** a uložte nastavení.

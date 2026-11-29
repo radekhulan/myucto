@@ -276,15 +276,16 @@ final class CloudInboxSettingsService
             throw new CloudInboxRemoteException('invalid_library_url');
         }
         $source = CloudInboxSource::fromConfig(['supplier_id' => $supplierId] + $config);
-        $config['folder'] = self::publicLocation($config['library_url'], $source->folderId);
-        $config['archive'] = $source->archiveId === null ? '' : self::publicLocation($config['library_url'], $source->archiveId);
+        $config['folder'] = self::publicLocation($provider, $config['library_url'], $source->folderId);
+        $config['archive'] = $source->archiveId === null ? '' : self::publicLocation($provider, $config['library_url'], $source->archiveId);
 
         return $config;
     }
 
-    private static function publicLocation(string $library, string $folderId): string
+    private static function publicLocation(string $provider, string $library, string $folderId): string
     {
         if (!str_starts_with($folderId, '/')) return $folderId;
+        if ($provider === self::PERSONAL) return 'https://onedrive.live.com/my?id=' . rawurlencode($folderId);
 
         return rtrim($library, '/') . '/' . implode('/', array_map('rawurlencode', explode('/', substr($folderId, 1))));
     }

@@ -99,7 +99,7 @@ final class CloudInboxSource
         $path = $query['id'] ?? null;
         if (!is_string($path) || !preg_match('~^/personal/[^/]+/Documents(?:/|$)~iD', $path)) return null;
 
-        $components = self::sharePointPathComponents(substr(rtrim($path, '/'), 1));
+        $components = self::folderPathComponents(substr(rtrim($path, '/'), 1));
         $encoded = array_map('rawurlencode', $components);
         $origin = 'https://' . $host . '/';
 
@@ -126,6 +126,15 @@ final class CloudInboxSource
         return preg_match('/^[A-Za-z0-9_!.-]{1,255}$/D', $value) === 1 && $value !== '.' && $value !== '..';
     }
 
+    public static function personalOneDrivePath(string $value): ?array
+    {
+        if (!preg_match('~^/personal/([a-f0-9]{16})/Documents(/.+)$~iD', $value, $parts)) return null;
+
+        self::folderPathComponents(substr($parts[2], 1));
+
+        return ['account' => $parts[1], 'path' => $parts[2]];
+    }
+
     private function folderId(string $value): string
     {
         if (self::isId($value)) return $value;
@@ -147,9 +156,14 @@ final class CloudInboxSource
             $id = rawurldecode($parts[2]);
         } elseif ($this->provider === 'sharepoint' && $this->libraryUrl !== null) {
             return $this->sharePointPath($url);
-        } elseif ($this->provider === 'onedrive' && $host === 'onedrive.live.com' && in_array($path, ['/', '/redir'], true)) {
+        } elseif ($this->provider === 'onedrive' && $host === 'onedrive.live.com'
+            && in_array($path, ['/', '/redir', '/my', '/my/'], true)) {
             parse_str($url['query'] ?? '', $query);
             $id = $query['id'] ?? $query['resid'] ?? '';
+            if (($path === '/my' || $path === '/my/') && is_string($id)) {
+                $id = rtrim($id, '/');
+                if (self::personalOneDrivePath($id) !== null) return $id;
+            }
         }
         if (!is_string($id) || !self::isId($id)) {
             throw new \InvalidArgumentException('Tento formát odkazu na složku nelze ověřit. Zadejte její ID.');
@@ -181,18 +195,18 @@ final class CloudInboxSource
             throw new \InvalidArgumentException('Odkaz musí být ve zvolené knihovně SharePointu.');
         }
         $relative = rtrim(substr($path, strlen($base)), '/');
-        self::sharePointPathComponents(substr($relative, 1));
+        self::folderPathComponents(substr($relative, 1));
 
         return $relative;
     }
 
-    private static function sharePointPathComponents(string $path): array
+    private static function folderPathComponents(string $path): array
     {
         $components = explode('/', $path);
         foreach ($components as $component) {
             if ($component === '' || $component === '.' || $component === '..' || str_contains($component, '\\')
                 || preg_match('/[\x00-\x1f\x7f]/', $component)) {
-                throw new \InvalidArgumentException('Neplatná cesta ke složce SharePointu.');
+                throw new \InvalidArgumentException('Neplatná cesta ke cloudové složce.');
             }
         }
 

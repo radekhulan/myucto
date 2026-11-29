@@ -196,6 +196,52 @@ final class CloudInboxClientTest extends TestCase
         self::assertSame('/v1.0/me/drive', $mock->getLastRequest()->getUri()->getPath());
     }
 
+    public function testOneDriveResolvesBrowserPathsOnTheConnectedPersonalDrive(): void
+    {
+        $browser = 'https://onedrive.live.com/my?id=';
+        $input = '/personal/0abc1234567890de/Documents/Import skenů';
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'onedrive',
+            'folder' => $browser . rawurlencode($input) . '&viewid=synthetic',
+            'archive' => $browser . rawurlencode($input . '/Importováno'),
+        ]);
+        $driveId = '0ABC1234567890DE';
+        $mock = new MockHandler([
+            $this->json(['id' => $driveId, 'driveType' => 'personal']),
+            $this->json(['id' => 'input', 'folder' => [], 'parentReference' => ['driveId' => $driveId]]),
+            $this->json(['id' => 'archive', 'folder' => [], 'parentReference' => ['driveId' => $driveId]]),
+        ]);
+        $history = [];
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $resolved = new CloudInboxClient(new Client(['handler' => $stack]), $source, 'token')->resolveFolderIds();
+
+        self::assertSame($driveId, $resolved->driveId);
+        self::assertSame('input', $resolved->folderId);
+        self::assertSame('archive', $resolved->archiveId);
+        self::assertSame('/v1.0/me/drive', $history[0]['request']->getUri()->getPath());
+        self::assertSame('/v1.0/drives/' . $driveId . '/root:/Import%20sken%C5%AF', $history[1]['request']->getUri()->getPath());
+        self::assertSame('/v1.0/drives/' . $driveId . '/root:/Import%20sken%C5%AF/Importov%C3%A1no',
+            $history[2]['request']->getUri()->getPath());
+    }
+
+    public function testOneDriveDoesNotResolveABrowserPathOnADifferentAccount(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'onedrive',
+            'folder' => 'https://onedrive.live.com/my?id=%2Fpersonal%2F0abc1234567890de%2FDocuments%2FImport',
+        ]);
+        $mock = new MockHandler([$this->json(['id' => 'EEEEEEEEEEEEEEEE', 'driveType' => 'personal'])]);
+        $client = new CloudInboxClient(new Client(['handler' => HandlerStack::create($mock)]), $source, 'token');
+        try {
+            $client->resolveFolderIds();
+            self::fail('Browser path accepted for another personal account.');
+        } catch (CloudInboxRemoteException $error) {
+            self::assertSame('invalid_folder', $error->errorCode);
+        }
+        self::assertSame('/v1.0/me/drive', $mock->getLastRequest()->getUri()->getPath());
+    }
+
     private function client(array $responses, array &$history): CloudInboxClient
     {
         $source = CloudInboxSource::fromConfig([
