@@ -133,6 +133,10 @@ Klient zkontroluje údaje a na detailu použije **Označit jako přijaté**, ste
 schválení, doklad nejprve projde schvalováním. Koncept se do souhrnu nákladů nezapočítává; přijatý doklad se zahrne podle
 stejných pravidel jako ručně zadaná faktura. Doklad jiné firmy se při klientském importu automaticky nepřesouvá.
 
+**Více dokladů v jednom PDF.** Pro balík nezávislých faktur nebo účtenek použijte samostatný panel na stránce AI importu. MyÚčto nabídne rozsahy stránek. U skenu si můžete výslovně vyžádat AI návrh od poskytovatele nastaveného pro danou firmu, nebo rozsahy nastavit sami. Zkontrolujte je v náhledu a potvrďte vytěžení. Fakturu a její soupis tankování či jinou přílohu ponechte ve stejném rozsahu. Každý potvrzený rozsah vytvoří vlastní koncept ke kontrole ve zvolené firmě. Při opakování stejné dávky se úspěšné části znovu nevytěžují.
+
+Stejná volba **Rozdělit PDF** je při zpracování předaných a e-mailových příloh v příchozích dokladech. Původní PDF zůstane u předání. Jednotlivé doklady pracují se svými vybranými stránkami.
+
 **Načíst bez položek.** Zaškrtávátko platí jen pro právě spouštěné vytěžení (jeden soubor i celou dávku), není to
 nastavení firmy ani dodavatele. Koncept dostane místo rozpisu položek **jeden řádek na každou sazbu DPH**: řádky téže sazby
 se sečtou včetně slev, takže základ daně, DPH i celková částka odpovídají dokladu. Popis řádku nese názvy sloučených plnění.

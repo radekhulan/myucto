@@ -1230,6 +1230,7 @@ final class Bootstrap
             // neumí autowire interface → explicitní bind na router. Konkrétní klienti
             // (AnthropicClient), LlmProviderRegistry i ResidencyPolicy zůstávají autowired.
             \MyInvoice\Service\Import\LlmGatewayInterface::class => fn (ContainerInterface $c) => $c->get(\MyInvoice\Service\Import\LlmGatewayRouter::class),
+            \MyInvoice\Service\Import\PdfBundleBoundaryGateway::class => fn (ContainerInterface $c) => $c->get(\MyInvoice\Service\Import\LlmGatewayRouter::class),
             \MyInvoice\Service\Ai\EmbeddingGatewayInterface::class => fn (ContainerInterface $c) => $c->get(\MyInvoice\Service\Ai\EmbeddingGatewayRouter::class),
             \MyInvoice\Service\Ai\LlmClassifierInterface::class => fn (ContainerInterface $c) => $c->get(\MyInvoice\Service\Ai\LlmClassifierRouter::class),
             \MyInvoice\Service\Accounting\Setup\AccountingSetupAiEnricherInterface::class => fn (ContainerInterface $c)

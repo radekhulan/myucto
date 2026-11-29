@@ -24,7 +24,7 @@ use Psr\Log\LoggerInterface;
  * konkrétní klient si vlastní svůj vlastní inkrement (per-client counter model),
  * takže nedochází k dvojímu počítání. Anthropic chování zůstává identické.
  */
-final class LlmGatewayRouter implements LlmGatewayInterface
+final class LlmGatewayRouter implements LlmGatewayInterface, PdfBundleBoundaryGateway
 {
     /** Cache: existují už per-tenant AI sloupce v `supplier`? (probe jednou na instanci). */
     private ?bool $tenantColsPresent = null;
@@ -54,6 +54,13 @@ final class LlmGatewayRouter implements LlmGatewayInterface
     public function extractPaymentAccount(int $supplierId, string $pdfBytes, ?string $modelOverride = null): array
     {
         return $this->dispatch($supplierId, fn (LlmGatewayInterface $c) => $c->extractPaymentAccount($supplierId, $pdfBytes, $modelOverride));
+    }
+
+    public function detectPdfBundle(int $supplierId, string $pdfBytes, int $pageCount): array
+    {
+        return $this->dispatch($supplierId, static fn (LlmGatewayInterface $client): array =>
+            $client instanceof PdfBundleBoundaryGateway ? $client->detectPdfBundle($supplierId, $pdfBytes, $pageCount)
+                : ['ok' => false, 'error' => 'pdf_bundle_unavailable']);
     }
 
     public function testConnection(int $supplierId): array

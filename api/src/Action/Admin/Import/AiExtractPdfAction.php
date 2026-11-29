@@ -6,17 +6,22 @@ namespace MyInvoice\Action\Admin\Import;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
+use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
 use MyInvoice\Security\CrossSupplierAuthorization;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Import\AiPdfBundleBoundaryDetector;
 use MyInvoice\Service\Import\AiPdfExtractor;
 use MyInvoice\Service\Import\ClientAiExtractionPolicy;
 use MyInvoice\Service\Import\ClientAiExtractionQuota;
 use MyInvoice\Service\Import\DocumentAddresseeResolver;
 use MyInvoice\Service\Import\ImageToPdfConverter;
 use MyInvoice\Service\Import\IsdocxExtractor;
+use MyInvoice\Service\Import\PurchaseInvoicePdfSplitter;
+use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionUploadService;
 use MyInvoice\Support\CompanyIdNormalizer;
 use MyInvoice\Support\PdfBytes;
@@ -52,6 +57,10 @@ final class AiExtractPdfAction
         private readonly ClientAiExtractionPolicy $clientPolicy,
         private readonly ClientAiExtractionQuota $clientQuota,
         private readonly ImageToPdfConverter $images,
+        private readonly PurchaseInvoicePdfSplitter $pdfSplitter,
+        private readonly AiPdfBundleBoundaryDetector $bundleDetector,
+        private readonly Connection $db,
+        private readonly PurchaseInvoiceRepository $invoices,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -91,12 +100,43 @@ final class AiExtractPdfAction
             return Json::error($response, 'invalid_file', 'Nahrajte PDF, ISDOCX nebo obrázek dokladu.', 400);
         }
         $originalName = $file->getClientFilename() ?: null;
+        $userId = (int) ($user['id'] ?? 0);
+        if (($request->getQueryParams()['pdf_page_plan'] ?? null) === '1') {
+            $plan = $this->pdfSplitter->plan($bytes);
+            if (($request->getQueryParams()['pdf_page_ai'] ?? null) === '1' && $plan['splittable'] && $plan['uncertain']) {
+                if ($client && $plan['page_count'] <= AiPdfBundleBoundaryDetector::MAX_PAGES && $this->clientQuota->reserve($supplierId) === null) {
+                    return Json::error($response, 'client_ai_extraction_limit_reached', 'Měsíční limit pokusů o AI vytěžení této firmy je vyčerpán.', 429);
+                }
+                try {
+                    $plan = $this->bundleDetector->plan($supplierId, $bytes, $plan);
+                } catch (\InvalidArgumentException | \RuntimeException $e) {
+                    return Json::error($response, 'pdf_page_ai_failed', $e->getMessage(), 422);
+                }
+            }
+            return Json::ok($response, $plan);
+        }
+        $body = (array) $request->getParsedBody();
+        if (array_key_exists('pdf_page_ranges', $body)) {
+            $ranges = is_string($body['pdf_page_ranges']) ? json_decode($body['pdf_page_ranges'], true) : null;
+            if (!is_array($ranges)) {
+                return Json::error($response, 'invalid_pdf_page_ranges', 'Zadejte platné rozsahy PDF stránek.', 422);
+            }
+            return $this->extractParts($request, $response, $supplierId, $userId, $bytes, $originalName, $client, $ranges);
+        }
+        if (PdfBytes::isPdf($bytes) && $this->submissionRows->isSplitOriginal($supplierId, hash('sha256', PdfBytes::normalize($bytes)))) {
+            return Json::error($response, 'pdf_already_split', 'Toto PDF už bylo rozděleno. Použijte import více dokladů.', 409);
+        }
+        return $this->extractOne($request, $response, $supplierId, $userId, $bytes, $originalName, $client);
+    }
+
+    private function extractOne(Request $request, Response $response, int $supplierId, int $userId, string $bytes, ?string $originalName, bool $client, ?string $partHash = null): Response
+    {
         $current = $supplierId;
 
         // Doklad jiné firmy uživatele se vytěží rovnou v ní. Firma se určí bez AI
         // (strojový ISDOC, IČO/DIČ v textu PDF) a jen mezi firmami, kde smí uživatel
         // vytěžovat; AI pak běží s nastavením té firmy.
-        $others = ClientAiExtractionPolicy::canRouteAcrossSuppliers($request) ? array_values(array_filter(
+        $others = $partHash === null && ClientAiExtractionPolicy::canRouteAcrossSuppliers($request) ? array_values(array_filter(
             $this->crossSupplier->suppliersAllowing($request, ['purchase_invoices.extract']),
             static fn (int $id): bool => $id !== $current,
         )) : [];
@@ -129,7 +169,13 @@ final class AiExtractPdfAction
         $importBatchId = preg_replace('/[^A-Za-z0-9_-]/', '', $rawBatch);
         $importBatchId = ($importBatchId !== '') ? substr($importBatchId, 0, 32) : null;
 
-        $userId = (int) ($user['id'] ?? 0);
+        if ($partHash !== null) {
+            $existing = $this->invoices->findIdByPdfHash($supplierId, $partHash, activeOnly: true);
+            if ($existing !== null) {
+                return Json::ok($response, ['ok' => true, 'duplicate' => true, 'source' => 'duplicate', 'purchase_invoice_id' => $existing]
+                    + ($supplierId !== $current ? $this->targetInfo($supplierId) : []));
+            }
+        }
         if ($client && $this->clientQuota->reserve($supplierId) === null) {
             return Json::error($response, 'client_ai_extraction_limit_reached',
                 'Měsíční limit pokusů o AI vytěžení této firmy je vyčerpán. Obraťte se na správce firmy.', 429,
@@ -137,8 +183,8 @@ final class AiExtractPdfAction
             );
         }
         $result = $this->extractor->extractAndCreate($supplierId, $userId, $bytes, $modelOverride, $originalName, $importBatchId,
-            requireReview: $client, allowModelUpgrade: !$client,
-            withoutItems: self::withoutItemsRequested($request->getQueryParams()));
+            requireReview: $client || $partHash !== null, allowModelUpgrade: !$client,
+            withoutItems: self::withoutItemsRequested($request->getQueryParams()), pdfIdentityHash: $partHash);
 
         // Provenance (F7 §3.7): data_residency_ok=false jen když router odmítl kvůli
         // EU rezidenci (residency_conflict); ISDOC i úspěšná AI cesta = true.
@@ -155,15 +201,15 @@ final class AiExtractPdfAction
                 'region'            => $result['region'] ?? null,
                 'data_residency_ok' => $dataResidencyOk,
                 'usage'             => $result['usage'] ?? null,
-                'pdf_size'          => $size,
-                'pdf_name'          => $file->getClientFilename(),
+                'pdf_size'          => strlen($bytes),
+                'pdf_name'          => $originalName,
             ] + ($supplierId !== $current ? ['uploaded_in_supplier_id' => $current] : []),
             $ip, $request->getHeaderLine('User-Agent'), $supplierId,
         );
 
         // AI přečetla odběratele jiné firmy uživatele. Druhé AI volání se nedělá:
         // doklad jde do příchozích dokladů té firmy i s odběratelem a vytěží se tam.
-        if (!$result['ok'] && ($result['source'] ?? null) === 'wrong_tenant' && ClientAiExtractionPolicy::canRouteAcrossSuppliers($request)) {
+        if ($partHash === null && !$result['ok'] && ($result['source'] ?? null) === 'wrong_tenant' && ClientAiExtractionPolicy::canRouteAcrossSuppliers($request)) {
             $handed = $this->handToOwnerInbox($request, $supplierId, $bytes, (string) ($originalName ?? 'doklad.pdf'), (array) ($result['ai_data'] ?? []), $userId);
             if ($handed !== null) {
                 return Json::ok($response, $handed);
@@ -188,6 +234,90 @@ final class AiExtractPdfAction
             );
         }
         return Json::ok($response, $result, 201);
+    }
+
+    private function extractParts(Request $request, Response $response, int $supplierId, int $userId, string $original, ?string $originalName, bool $client, array $ranges): Response
+    {
+        try {
+            $parts = $this->pdfSplitter->split($original, $ranges);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'invalid_pdf_page_ranges', $e->getMessage(), 422);
+        }
+
+        $original = PdfBytes::normalize($original);
+        $sha256 = hash('sha256', $original);
+        $name = mb_substr(pathinfo($originalName ?? 'doklady.pdf', PATHINFO_FILENAME), 0, 140);
+        $pdo = $this->db->pdo();
+        $lockName = 'pi-pdf-' . substr(hash('sha256', $supplierId . ':' . $sha256), 0, 56);
+        $lock = $pdo->prepare('SELECT GET_LOCK(?, 0)');
+        $lock->execute([$lockName]);
+        if ((int) $lock->fetchColumn() !== 1) {
+            return Json::error($response, 'pdf_split_busy', 'Tento balík dokladů se právě zpracovává.', 409);
+        }
+        try {
+            if ($client && $this->clientQuota->usage($supplierId)['remaining'] === 0
+                && !$this->submissionRows->isSplitOriginal($supplierId, $sha256)) {
+                return Json::error($response, 'client_ai_extraction_limit_reached', 'Měsíční limit pokusů o AI vytěžení této firmy je vyčerpán.', 429);
+            }
+            if ($this->invoices->findIdByPdfHash($supplierId, $sha256, activeOnly: true) !== null) {
+                return Json::error($response, 'pdf_already_imported', 'Celé původní PDF už bylo vytěženo jako jeden doklad.', 409);
+            }
+            try {
+                $parent = $this->archiveSplitOriginal($supplierId, $userId, $original, $name . '.pdf', $client, implode(',', array_keys($parts)));
+            } catch (PurchaseInvoiceSubmissionException $e) {
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            }
+
+            $results = [];
+            $firstInvoiceId = null;
+            foreach ($parts as $range => $bytes) {
+                $range = (string) $range;
+                $partHash = PurchaseInvoicePdfSplitter::partIdentity($original, $range);
+                $part = $this->extractOne($request, new \Slim\Psr7\Response(), $supplierId, $userId, $bytes,
+                    $name . '-strany-' . $range . '.pdf', $client, $partHash);
+                $result = (array) json_decode((string) $part->getBody(), true);
+                if ($part->getStatusCode() >= 400) {
+                    $results[] = ['range' => $range, 'error' => (string) ($result['error']['message'] ?? 'Vytěžení dokladu selhalo.')];
+                    continue;
+                }
+                $invoiceId = (int) ($result['purchase_invoice_id'] ?? 0);
+                $firstInvoiceId ??= $invoiceId > 0 ? $invoiceId : null;
+                unset($result['ai_data']);
+                $results[] = ['range' => $range] + $result;
+            }
+            return Json::ok($response, ['pdf_parts' => $results, 'purchase_invoice_id' => $firstInvoiceId, 'original_submission_id' => $parent]);
+        } finally {
+            $pdo->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
+        }
+    }
+
+    private function archiveSplitOriginal(int $supplierId, int $userId, string $original, string $name, bool $client, string $plan): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $result = $this->submissions->submitBytes($original, $name, $supplierId, $userId, $client ? 'portal' : 'staff');
+            $parent = $result['submission'];
+            $id = (int) $parent['id'];
+            if ($result['duplicate']) {
+                if (($parent['extraction_source'] ?? '') !== 'pdf_split_manual' || (int) $parent['submitted_by'] !== $userId
+                    || ($parent['split_page_plan'] ?? null) !== $plan) {
+                    throw new PurchaseInvoiceSubmissionException('pdf_split_conflict', 'Toto PDF už bylo předáno nebo rozděleno s jinými rozsahy.', 409);
+                }
+            } elseif (!$this->submissionRows->finishSplitParent($supplierId, $id, $userId, $plan)) {
+                throw new PurchaseInvoiceSubmissionException('pdf_split_conflict', 'Původní PDF se nepodařilo uzavřít jako balík.', 409);
+            }
+            $pdo->commit();
+            return $id;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            if ($e instanceof PurchaseInvoiceSubmissionException) {
+                throw $e;
+            }
+            throw new PurchaseInvoiceSubmissionException('pdf_split_archive_failed', 'Původní PDF se nepodařilo uložit.', 500);
+        }
     }
 
     /**

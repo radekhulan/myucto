@@ -36,6 +36,9 @@ final class PurchaseInvoiceSubmissionProcessingService
         if ($before === null) {
             throw new PurchaseInvoiceSubmissionException('not_found', 'Podání nebylo nalezeno.', 404);
         }
+        if ($before['status'] === 'processed' && $before['extraction_source'] === 'pdf_split') {
+            return $this->splitResult($supplierId, $id);
+        }
         if (!$this->submissions->claimForExtraction($id, $supplierId)) {
             if ((string) $before['status'] === 'processed' && (int) ($before['purchase_invoice_id'] ?? 0) > 0) {
                 return [
@@ -127,7 +130,7 @@ final class PurchaseInvoiceSubmissionProcessingService
                 }
                 $result = $this->ai->extractAndCreate(
                     $supplierId, $userId, $bytes, null, $name,
-                    withoutItems: $withoutItems,
+                    requireReview: !empty($submission['split_parent_id']), withoutItems: $withoutItems,
                     uploadedOn: substr((string) $submission['created_at'], 0, 10),
                 );
                 $buyer = (array) (($result['ai_data'] ?? [])['customer'] ?? []);
@@ -182,4 +185,23 @@ final class PurchaseInvoiceSubmissionProcessingService
             );
         }
     }
+
+    public function splitResult(int $supplierId, int $parentId, array $errors = [], bool $duplicate = true): array
+    {
+        $parts = [];
+        $first = 0;
+        foreach ($this->submissions->splitChildren($supplierId, $parentId) as $child) {
+            $part = ['range' => $child['split_page_range'], 'submission_id' => (int) $child['id']];
+            $invoiceId = (int) $child['purchase_invoice_id'];
+            if ($child['status'] === 'processed' && $invoiceId > 0) {
+                $part['purchase_invoice_id'] = $invoiceId;
+                $first = $first ?: $invoiceId;
+            } else {
+                $part['error'] = $errors[(int) $child['id']] ?? $child['extraction_error'] ?? 'Část čeká na zpracování.';
+            }
+            $parts[] = $part;
+        }
+        return ['purchase_invoice_id' => $first, 'source' => 'pdf_split', 'duplicate' => $duplicate, 'pdf_parts' => $parts];
+    }
+
 }

@@ -26,7 +26,7 @@ use Psr\Log\LoggerInterface;
  * Inkrement `azure_extractions_count` si klient vlastní sám (per-client counter model;
  * router NEinkrementuje — žádné dvojí počítání).
  */
-final class AzureOpenAiClient implements LlmGatewayInterface
+final class AzureOpenAiClient implements LlmGatewayInterface, PdfBundleBoundaryGateway
 {
     private const TIMEOUT = 120;
     private const MAX_PDF_BYTES = 20 * 1024 * 1024;
@@ -188,6 +188,16 @@ final class AzureOpenAiClient implements LlmGatewayInterface
         }
         $this->incrementCounter($supplierId);
         return ['ok' => true, 'transactions' => array_values($data['transactions']), 'model' => $r['model'], 'usage' => $r['usage']];
+    }
+
+    public function detectPdfBundle(int $supplierId, string $pdfBytes, int $pageCount): array
+    {
+        $result = $this->chat($supplierId, $pdfBytes, AiPdfBundleBoundaryDetector::SYSTEM_PROMPT,
+            AiPdfBundleBoundaryDetector::userPrompt($pageCount), 350, null);
+        if ($result['ok']) {
+            $this->incrementCounter($supplierId);
+        }
+        return $result;
     }
 
     public function extractPdfTotal(int $supplierId, string $pdfBytes, ?string $modelOverride = null): array

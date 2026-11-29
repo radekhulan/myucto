@@ -1260,7 +1260,8 @@
         "2354_stock_location_quantities.sql",
         "2355_stock_serial_assignment.sql",
         "2356_mobile_oidc_step_up.sql",
-        "2357_oss_threshold_item_decisions.sql"
+        "2357_oss_threshold_item_decisions.sql",
+        "2358_purchase_invoice_submission_pdf_split.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24517,6 +24518,9 @@
                 "processed_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "processing_started_at": "timestamp NULL DEFAULT NULL",
                 "purchase_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "split_page_plan": "varchar(128) NULL DEFAULT NULL",
+                "split_page_range": "varchar(32) NULL DEFAULT NULL",
+                "split_parent_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "status": "enum('submitted','processing','needs_information','processed','rejected') NOT NULL DEFAULT 'submitted'",
                 "status_reason": "text NULL DEFAULT NULL",
                 "submitted_by": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -24528,11 +24532,13 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_pi_submission_processed_by": "BTREE (processed_by)",
+                "fk_pi_submission_split_parent": "BTREE (split_parent_id)",
                 "fk_pi_submission_submitted_by": "BTREE (submitted_by)",
                 "idx_pi_submission_bank_tx": "BTREE (bank_transaction_id)",
                 "idx_pi_submission_invoice": "BTREE (purchase_invoice_id)",
                 "idx_pi_submission_queue": "BTREE (supplier_id, status, created_at)",
                 "uq_pi_submission_document": "UNIQUE BTREE (document_id)",
+                "uq_pi_submission_split_part": "UNIQUE BTREE (supplier_id, split_parent_id, split_page_range)",
                 "uq_pi_submission_supersedes": "UNIQUE BTREE (supersedes_submission_id)",
                 "uq_pi_submission_supplier_sha": "UNIQUE BTREE (supplier_id, document_sha256)"
             },
@@ -24541,6 +24547,7 @@
                 "fk_pi_submission_document": "(document_id) -> documents (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_pi_submission_invoice": "(purchase_invoice_id) -> purchase_invoices (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_pi_submission_processed_by": "(processed_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_pi_submission_split_parent": "(split_parent_id) -> purchase_invoice_submissions (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_pi_submission_submitted_by": "(submitted_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_pi_submission_supersedes": "(supersedes_submission_id) -> purchase_invoice_submissions (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_pi_submission_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"

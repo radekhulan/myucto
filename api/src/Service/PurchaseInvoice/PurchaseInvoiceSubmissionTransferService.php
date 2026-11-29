@@ -45,6 +45,9 @@ final class PurchaseInvoiceSubmissionTransferService
      */
     public static function blockReason(array $row): ?string
     {
+        if (!empty($row['split_parent_id'])) {
+            return 'Část rozděleného podání musí zůstat u původní firmy.';
+        }
         if (!in_array((string) ($row['status'] ?? ''), self::MOVABLE_STATUSES, true)
             || !empty($row['purchase_invoice_id'])
             || !empty($row['processing_started_at'])

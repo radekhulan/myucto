@@ -33,7 +33,7 @@ final class PurchaseInvoiceSubmissionDeletionService
         return ($ownerId === null || ($ownerId > 0 && (int) ($row['submitted_by'] ?? 0) === $ownerId))
             && (in_array($status, ['rejected', 'needs_information'], true)
                 || ($status === 'submitted' && empty($row['processing_started_at'])))
-            && empty($row['purchase_invoice_id'])
+            && empty($row['purchase_invoice_id']) && empty($row['split_parent_id'])
             && (int) ($row['document_link_count'] ?? 0) === 0
             && (int) ($row['resolved_request_count'] ?? 0) === 0
             && ($row['extraction_status'] ?? '') !== 'running';

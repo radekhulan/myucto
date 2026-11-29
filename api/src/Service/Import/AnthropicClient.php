@@ -21,7 +21,7 @@ use Psr\Log\LoggerInterface;
  *
  * Strict JSON output přes structured response — anti-hallucination.
  */
-final class AnthropicClient implements LlmGatewayInterface
+final class AnthropicClient implements LlmGatewayInterface, PdfBundleBoundaryGateway
 {
     private const API_URL = 'https://api.anthropic.com/v1/messages';
     private const API_VERSION = '2023-06-01';
@@ -981,6 +981,33 @@ EOT;
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractPdfTotal failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
             return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    public function detectPdfBundle(int $supplierId, string $pdfBytes, int $pageCount): array
+    {
+        $creds = $this->getCredentials($supplierId);
+        if ($creds === null || strlen($pdfBytes) > self::MAX_PDF_BYTES || !str_starts_with($pdfBytes, '%PDF')) {
+            return ['ok' => false, 'error' => 'pdf_bundle_unavailable'];
+        }
+        try {
+            ['code' => $code, 'body' => $body] = $this->postWithRetry([
+                'model' => $creds['default_model'],
+                'max_tokens' => 350,
+                'system' => AiPdfBundleBoundaryDetector::SYSTEM_PROMPT,
+                'messages' => [['role' => 'user', 'content' => [
+                    ['type' => 'document', 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => base64_encode($pdfBytes)]],
+                    ['type' => 'text', 'text' => AiPdfBundleBoundaryDetector::userPrompt($pageCount)],
+                ]]],
+            ], $creds, $supplierId);
+            if ($code !== 200) {
+                return ['ok' => false, 'error' => 'pdf_bundle_unavailable'];
+            }
+            $this->db->pdo()->prepare('UPDATE supplier SET anthropic_extractions_count = anthropic_extractions_count + 1 WHERE id = ?')
+                ->execute([$supplierId]);
+            return ['ok' => true, 'text' => self::responseText($body)];
+        } catch (\Throwable) {
+            return ['ok' => false, 'error' => 'pdf_bundle_unavailable'];
         }
     }
 

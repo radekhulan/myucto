@@ -23,7 +23,7 @@ use Psr\Log\LoggerInterface;
  *
  * Inkrement `openai_extractions_count` vlastní klient sám (per-client counter model).
  */
-final class OpenAiClient implements LlmGatewayInterface
+final class OpenAiClient implements LlmGatewayInterface, PdfBundleBoundaryGateway
 {
     private const TIMEOUT = 120;
     private const MAX_PDF_BYTES = 20 * 1024 * 1024;
@@ -193,6 +193,16 @@ final class OpenAiClient implements LlmGatewayInterface
         }
         $this->incrementCounter($supplierId);
         return ['ok' => true, 'transactions' => array_values($data['transactions']), 'model' => $r['model'], 'usage' => $r['usage']];
+    }
+
+    public function detectPdfBundle(int $supplierId, string $pdfBytes, int $pageCount): array
+    {
+        $result = $this->chat($supplierId, $pdfBytes, null, AiPdfBundleBoundaryDetector::SYSTEM_PROMPT,
+            AiPdfBundleBoundaryDetector::userPrompt($pageCount), 350, null);
+        if ($result['ok']) {
+            $this->incrementCounter($supplierId);
+        }
+        return $result;
     }
 
     public function extractPdfTotal(int $supplierId, string $pdfBytes, ?string $modelOverride = null): array

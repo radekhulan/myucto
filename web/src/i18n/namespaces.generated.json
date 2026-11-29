@@ -480,6 +480,7 @@
     "purchase-invoice-submissions": [
       "capture_photo",
       "dimensions",
+      "integrations",
       "purchase_invoice",
       "purchase_submissions"
     ],

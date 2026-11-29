@@ -11,6 +11,7 @@ import {
   type SubmissionMoveTargets,
   type SubmissionUploadResult,
 } from '@/api/purchaseInvoiceSubmissions'
+import { splitReviewIds, type PdfPagePlan, type PdfPart } from '@/api/purchasePdfSplit'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -20,6 +21,9 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
 import CapturePhotoButton from '@/components/upload/CapturePhotoButton.vue'
 import ExtractionReviewModal from '@/components/purchase/ExtractionReviewModal.vue'
+import PdfPageSplitDialog from '@/components/purchase/PdfPageSplitDialog.vue'
+import PdfSplitResults from '@/components/purchase/PdfSplitResults.vue'
+import Modal from '@/components/ui/Modal.vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import DimensionChips from '@/components/dimensions/DimensionChips.vue'
 import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vue'
@@ -82,7 +86,7 @@ const hasClientToInform = computed(() => selected.value !== null
 // počítá server (oprávnění v cílové firmě, ISDOC, text PDF, vytěžený odběratel).
 const hasOtherCompanies = computed(() => supplierStore.availableSuppliers.length > 1)
 function canMove(item: PurchaseInvoiceSubmission): boolean {
-  return canWrite.value && hasOtherCompanies.value
+  return canWrite.value && hasOtherCompanies.value && !item.split_parent_id
     && ['submitted', 'needs_information', 'rejected'].includes(item.status)
     && item.purchase_invoice_id === null
     && (item.submitted_via === 'staff' || item.submitted_via === 'email')
@@ -148,7 +152,7 @@ function canExtract(item: PurchaseInvoiceSubmission): boolean {
   return item.status === 'submitted' || !!item.processing_stale
 }
 function canDeleteItem(item: PurchaseInvoiceSubmission): boolean {
-  return item.status !== 'processed' && (item.status !== 'processing' || !!item.processing_stale)
+  return !item.split_parent_id && item.status !== 'processed' && (item.status !== 'processing' || !!item.processing_stale)
 }
 const canDeleteSelected = computed(() => canDelete.value && selected.value !== null && canDeleteItem(selected.value))
 
@@ -457,6 +461,76 @@ async function extract() {
   }
 }
 
+const canSuggestSplitWithAi = computed(() => auth.canWrite('purchase_invoices.scan'))
+const canSplitSelected = computed(() => canWrite.value && canCreateInvoice.value
+  && selected.value?.doc_type === 'pdf' && !selected.value.split_parent_id && canExtract(selected.value))
+const splitEditor = ref<{ item: PurchaseInvoiceSubmission; plan: PdfPagePlan | null; loading: boolean; error?: string } | null>(null)
+const splitOutcome = ref<{ item: PurchaseInvoiceSubmission; ranges: string[]; withoutItems: boolean; parts: PdfPart[] } | null>(null)
+const showSplitOutcome = ref(false)
+const splitOutcomeReviewIds = computed(() => splitReviewIds(splitOutcome.value?.parts ?? []))
+
+function openPdfSplit() {
+  const item = selected.value
+  if (!item || !canSplitSelected.value || acting.value) return
+  if (splitOutcome.value?.item.id === item.id && splitOutcome.value.parts.some(part => part.error)) {
+    showSplitOutcome.value = true
+    return
+  }
+  splitEditor.value = { item, plan: null, loading: false }
+  void requestSplitPlan()
+}
+
+async function requestSplitPlan(useAi = false) {
+  const editor = splitEditor.value
+  if (!editor || editor.loading || (useAi && !canSuggestSplitWithAi.value)) return
+  editor.loading = true
+  editor.error = undefined
+  try {
+    const plan = await purchaseInvoiceSubmissionsApi.planPdfExtraction(editor.item.id, useAi)
+    if (splitEditor.value === editor) editor.plan = plan
+  } catch (e) {
+    if (splitEditor.value === editor) editor.error = apiErrorMessage(e)
+  } finally {
+    if (splitEditor.value === editor) editor.loading = false
+  }
+}
+
+function confirmPdfSplit(ranges: string[]) {
+  const item = splitEditor.value?.item
+  if (!item || selected.value?.id !== item.id || !canSplitSelected.value) return
+  splitEditor.value = null
+  void extractPdfSplit(item, ranges, extractWithoutItems.value)
+}
+
+async function extractPdfSplit(item: PurchaseInvoiceSubmission, ranges: string[], withoutItems: boolean) {
+  if (acting.value || !canWrite.value || !canCreateInvoice.value) return
+  const currentContext = context
+  acting.value = true
+  try {
+    const result = await purchaseInvoiceSubmissionsApi.extractPdfParts(item.id, withoutItems, ranges)
+    if (currentContext !== context) return
+    splitOutcome.value = { item, ranges, withoutItems, parts: result.pdf_parts }
+    await load()
+    if (currentContext === context) showSplitOutcome.value = true
+  } catch (e) {
+    if (currentContext !== context) return
+    toast.error(apiErrorMessage(e))
+    await load()
+  } finally {
+    if (currentContext === context) acting.value = false
+  }
+}
+
+function retryPdfSplit() {
+  const outcome = splitOutcome.value
+  if (outcome) void extractPdfSplit(outcome.item, outcome.ranges, outcome.withoutItems)
+}
+
+function reviewPdfSplit() {
+  showSplitOutcome.value = false
+  bulkReviewInvoiceIds.value = splitOutcomeReviewIds.value
+}
+
 async function removeSelected() {
   const item = selected.value
   if (!item || acting.value || !canDeleteSelected.value) return
@@ -678,12 +752,20 @@ const phoneScrollAttrs = {
 
 onMounted(() => { void load(false); void dims.load() })
 watch([status, source], () => { selected.value = null; checkedIds.value = new Set(); void load(false) })
-watch(() => selected.value?.id, () => { reason.value = ''; moveOpen.value = false; moveTargets.value = null })
+watch(() => selected.value?.id, () => {
+  reason.value = ''
+  moveOpen.value = false
+  moveTargets.value = null
+  splitEditor.value = null
+})
 watch(() => supplierStore.currentSupplierId, () => {
   if (phoneOpen.value) closePhoneDetail()
   context++
   items.value = []
   selected.value = null
+  splitEditor.value = null
+  splitOutcome.value = null
+  showSplitOutcome.value = false
   acting.value = false
   checkedIds.value = new Set()
   void load(false)
@@ -720,6 +802,9 @@ onBeforeUnmount(() => { context++; loadRequest++ })
       </div>
     </header>
 
+    <button v-if="splitOutcome" type="button" :class="btnOutline('primary')" @click="showSplitOutcome = true">
+      {{ t('purchase_invoice.pdf_split.results_for', { name: splitOutcome.item.original_name }) }}
+    </button>
     <div class="flex items-start gap-2 rounded-md bg-primary-50 border border-primary-200 px-3 py-2.5 text-sm text-primary-800" data-testid="inbox-role-info">
       <svg class="w-5 h-5 flex-shrink-0 mt-0.5 text-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>
       <div class="min-w-0 space-y-1">
@@ -1034,6 +1119,10 @@ onBeforeUnmount(() => { context++; loadRequest++ })
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18m9-9H3" /></svg>
               {{ acting ? t('purchase_submissions.processing') : t('purchase_submissions.extract') }}
             </button>
+            <button v-if="canSplitSelected" type="button" :disabled="acting" :class="btnOutline('primary')"
+              data-testid="inbox-split-pdf" @click="openPdfSplit">
+              {{ t('purchase_invoice.pdf_split.title') }}
+            </button>
             <RouterLink v-if="selected.status === 'submitted' && canWrite && canCreateInvoice"
               :to="{ path: '/purchase-invoices/new', query: { submission_id: selected.id } }" :class="btnOutline('primary')">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z" /></svg>
@@ -1136,6 +1225,10 @@ onBeforeUnmount(() => { context++; loadRequest++ })
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18m9-9H3" /></svg>
             {{ acting ? t('purchase_submissions.processing') : t('purchase_submissions.extract') }}
           </button>
+          <button v-if="canSplitSelected" type="button" :disabled="acting" :class="btnOutline('primary')"
+            data-testid="inbox-phone-split-pdf" @click="openPdfSplit">
+            {{ t('purchase_invoice.pdf_split.title') }}
+          </button>
           <RouterLink v-if="selected.status === 'submitted' && canWrite && canCreateInvoice"
             :to="{ path: '/purchase-invoices/new', query: { submission_id: selected.id } }" :class="btnOutline('primary')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z" /></svg>
@@ -1157,6 +1250,29 @@ onBeforeUnmount(() => { context++; loadRequest++ })
         </div>
       </section>
     </div>
+    <PdfPageSplitDialog v-if="splitEditor" :file-name="splitEditor.item.original_name"
+      :preview-url="purchaseInvoiceSubmissionsApi.previewUrl(splitEditor.item.id)" :plan="splitEditor.plan" :error="splitEditor.error"
+      :loading="splitEditor.loading" :can-suggest-with-ai="canSuggestSplitWithAi"
+      @close="splitEditor = null" @confirm="confirmPdfSplit" @suggest="requestSplitPlan(true)" />
+    <Modal v-if="splitOutcome && showSplitOutcome" :title="t('purchase_invoice.pdf_split.results')" @close="showSplitOutcome = false">
+      <p class="mb-3 break-words text-sm font-medium">{{ splitOutcome.item.original_name }}</p>
+      <PdfSplitResults :parts="splitOutcome.parts" />
+      <p v-if="splitOutcome.parts.some(part => part.error)" class="mt-3 text-sm text-neutral-600">
+        {{ t('purchase_invoice.pdf_split.inbox_partial') }}
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :class="btnOutline('neutral')" @click="showSplitOutcome = false">{{ t('common.close') }}</button>
+          <button v-if="splitOutcome.parts.some(part => part.error) && canWrite && canCreateInvoice"
+            type="button" :class="btnOutline('primary')" :disabled="acting" @click="retryPdfSplit">
+            {{ acting ? t('purchase_submissions.processing') : t('purchase_invoice.pdf_split.retry') }}
+          </button>
+          <button v-if="splitOutcomeReviewIds.length" type="button" :class="btnFilled('primary')" :disabled="acting" @click="reviewPdfSplit">
+            {{ t('purchase_invoice.extraction_review.open_count', { count: splitOutcomeReviewIds.length }) }}
+          </button>
+        </div>
+      </template>
+    </Modal>
     <ExtractionReviewModal v-if="reviewInvoiceId" :invoice-ids="[reviewInvoiceId]" silent-when-empty @close="onReviewClosed" />
     <ExtractionReviewModal v-else-if="bulkReviewInvoiceIds.length" :invoice-ids="bulkReviewInvoiceIds" silent-when-empty
       @close="bulkReviewInvoiceIds = []" />

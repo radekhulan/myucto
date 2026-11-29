@@ -8,8 +8,8 @@ import type { AiExtractionStatus } from '@/api/integrations'
 import AiImport from '../AiImport.vue'
 import { windowContextKey } from '@/workspace/windowContext'
 
-const m = vi.hoisted(() => ({ status: vi.fn(), extract: vi.fn(), batches: vi.fn(), push: vi.fn() }))
-vi.mock('@/api/integrations', () => ({ integrationsApi: { getAiExtractionStatus: m.status, extractPdfAi: m.extract } }))
+const m = vi.hoisted(() => ({ status: vi.fn(), extract: vi.fn(), plan: vi.fn(), extractParts: vi.fn(), batches: vi.fn(), push: vi.fn() }))
+vi.mock('@/api/integrations', () => ({ integrationsApi: { getAiExtractionStatus: m.status, extractPdfAi: m.extract, planPdfAi: m.plan, extractPdfAiParts: m.extractParts } }))
 vi.mock('@/api/purchaseInvoices', () => ({ purchaseInvoicesApi: { listImportBatches: m.batches } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: m.push }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }))
@@ -28,7 +28,7 @@ function setupRole(client = true) {
   return auth
 }
 async function mountPage() {
-  const w = mount(AiImport, { global: { stubs: { RouterLink: true, ExtractionReviewModal: true } } })
+  const w = mount(AiImport, { global: { stubs: { RouterLink: true, ExtractionReviewModal: true, Modal: { template: '<div><slot /><slot name="footer" /></div>' } } } })
   await flushPromises()
   return w
 }
@@ -44,6 +44,8 @@ describe('klientský AI import přijatých faktur', () => {
     setActivePinia(createPinia())
     m.status.mockReset().mockResolvedValue(status())
     m.extract.mockReset()
+    m.plan.mockReset()
+    m.extractParts.mockReset()
     m.batches.mockReset().mockResolvedValue([])
   })
 
@@ -86,6 +88,72 @@ describe('klientský AI import přijatých faktur', () => {
     const review = w.getComponent({ name: 'ExtractionReviewModal' })
     expect(review.props('invoiceIds')).toEqual([17])
     expect(review.props('onlyFlagged')).toBe(false)
+    w.unmount()
+  })
+
+  it('odděluje vícedokladový PDF import a kontroluje rozsahy před vytěžením', async () => {
+    setupRole(false)
+    const w = await mountPage()
+    await pickFiles(w, ['synthetic-single.pdf'])
+    expect(w.get('[data-testid="ai-split-pdf"]').attributes('disabled')).toBeDefined()
+    const input = w.get('[data-testid="ai-split-file"]')
+    const file = new File(['synthetic'], 'synthetic-bundle.pdf', { type: 'application/pdf' })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await w.get('[data-test="ai-split-without-items"] input').setValue(true)
+    expect(m.plan).not.toHaveBeenCalled()
+    expect(m.extract).not.toHaveBeenCalled()
+    m.plan.mockResolvedValueOnce({ page_count: 4, ranges: ['1-4'], uncertain: true, splittable: true })
+    m.plan.mockResolvedValueOnce({ page_count: 4, ranges: ['1', '2-4'], uncertain: false, splittable: true })
+    await w.get('[data-testid="ai-split-pdf"]').trigger('click')
+    await flushPromises()
+    expect(m.plan).toHaveBeenCalledExactlyOnceWith(file, false, undefined)
+    expect(w.get('[data-testid="pdf-split-confirm"]').attributes('disabled')).toBeDefined()
+    await w.get('[data-testid="pdf-split-suggest"]').trigger('click')
+    await flushPromises()
+    expect(m.plan).toHaveBeenLastCalledWith(file, true, undefined)
+    const ranges = w.get<HTMLTextAreaElement>('[data-testid="pdf-split-ranges"]')
+    expect(ranges.element.value).toBe('1, 2-4')
+    await ranges.setValue('1-2, 4')
+    expect(w.get('[data-testid="pdf-split-confirm"]').attributes('disabled')).toBeDefined()
+    await ranges.setValue('1–2, 3-4')
+    m.extractParts.mockResolvedValue({ pdf_parts: [
+      { range: '1-2', purchase_invoice_id: 18 },
+      { range: '3-4', error: 'synthetic failure' },
+    ] })
+    await w.get('[data-testid="pdf-split-confirm"]').trigger('click')
+    await flushPromises()
+    expect(m.extractParts).toHaveBeenCalledExactlyOnceWith(file, undefined, expect.any(String), true, ['1-2', '3-4'])
+    expect(m.extract).not.toHaveBeenCalled()
+    expect(w.get('[data-test="ai-extraction-upload"]').text()).toContain('synthetic-single.pdf')
+    expect(w.get('[data-testid="pdf-split-results"]').text()).toContain('synthetic failure')
+    expect(w.getComponent({ name: 'ExtractionReviewModal' }).props('invoiceIds')).toEqual([18])
+    w.unmount()
+  })
+
+  it('po AI návrhu obnoví klientský limit a při jeho vyčerpání nepovolí vytěžení', async () => {
+    setupRole()
+    m.status.mockResolvedValueOnce(status())
+    m.status.mockResolvedValue({ ...status(), client_ai_extraction_usage: { period: '2026-10', limit: 100, used: 100, remaining: 0 } })
+    m.plan.mockResolvedValueOnce({ page_count: 2, ranges: ['1-2'], uncertain: true, splittable: true })
+    m.plan.mockResolvedValueOnce({ page_count: 2, ranges: ['1', '2'], uncertain: false, splittable: true })
+    const w = await mountPage()
+    const input = w.get('[data-testid="ai-split-file"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [new File(['synthetic'], 'synthetic-bundle.pdf', { type: 'application/pdf' })],
+      configurable: true,
+    })
+    await input.trigger('change')
+    await w.get('[data-testid="ai-split-pdf"]').trigger('click')
+    await flushPromises()
+    expect(m.status).toHaveBeenCalledTimes(1)
+    await w.get('[data-testid="pdf-split-suggest"]').trigger('click')
+    await flushPromises()
+    expect(m.status).toHaveBeenCalledTimes(2)
+    const confirm = w.get('[data-testid="pdf-split-confirm"]')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await confirm.trigger('click')
+    expect(m.extractParts).not.toHaveBeenCalled()
     w.unmount()
   })
 

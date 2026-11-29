@@ -106,7 +106,7 @@ final class AiPdfExtractor
      *               error?:string, ai_data?:array<string,mixed>, model?:string,
      *               usage?:array<string,int>}
      */
-    public function extractAndCreate(int $supplierId, int $userId, string $pdfBytes, ?string $modelOverride = null, ?string $originalFilename = null, ?string $importBatchId = null, bool $requireReview = false, bool $allowModelUpgrade = true, bool $withoutItems = false, ?string $uploadedOn = null): array
+    public function extractAndCreate(int $supplierId, int $userId, string $pdfBytes, ?string $modelOverride = null, ?string $originalFilename = null, ?string $importBatchId = null, bool $requireReview = false, bool $allowModelUpgrade = true, bool $withoutItems = false, ?string $uploadedOn = null, ?string $pdfIdentityHash = null): array
     {
         $uploadedOn = $uploadedOn !== null && IsoDate::isValid($uploadedOn) ? $uploadedOn : date('Y-m-d');
         // Hlavička PDF posunutá o prázdný řádek / BOM (dompdf za PHP skriptem s mezerou)
@@ -165,7 +165,7 @@ final class AiPdfExtractor
         }
 
         // Dedup check — pokud PDF se stejným SHA-256 už existuje u tenanta, vrať existing.
-        $sha256 = hash('sha256', $pdfBytes);
+        $sha256 = $pdfIdentityHash ?? hash('sha256', $pdfBytes);
         $existingId = $this->repo->findIdByPdfHash($supplierId, $sha256, activeOnly: true);
         if ($existingId !== null) {
             return [
@@ -386,7 +386,7 @@ final class AiPdfExtractor
                 $this->repo->appendExtractionWarning($invoiceId, $supplierId, $yearCheck['warning']);
             }
             // Attach PDF — uložit do archive a updatnout pdf_path/hash/size na faktuře
-            $this->attachPdf($invoiceId, $supplierId, $pdfBytes, $originalFilename);
+            $this->attachPdf($invoiceId, $supplierId, $pdfBytes, $originalFilename, $pdfIdentityHash);
             $this->tagImportBatch($invoiceId, $supplierId, $importBatchId);
             // Koncept čeká na kontrolu; doklad, který import rovnou uzavřel (účtenka
             // „uhrazeno kartou"), se hned spáruje s pohybem karty a vypořádá.
@@ -2874,8 +2874,8 @@ final class AiPdfExtractor
      * archivace přes {@see PurchaseInvoicePdfArchiver} (stejně jako dávkový import
      * a inbox scan).
      */
-    private function attachPdf(int $invoiceId, int $supplierId, string $pdfBytes, ?string $originalFilename): void
+    private function attachPdf(int $invoiceId, int $supplierId, string $pdfBytes, ?string $originalFilename, ?string $hashKey = null): void
     {
-        $this->pdfArchiver->archiveBytes($invoiceId, $supplierId, $pdfBytes, $originalFilename ?: 'ai-imported.pdf');
+        $this->pdfArchiver->archiveBytes($invoiceId, $supplierId, $pdfBytes, $originalFilename ?: 'ai-imported.pdf', $hashKey);
     }
 }

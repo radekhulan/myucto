@@ -75,6 +75,7 @@ final class PurchaseInvoiceSubmissionUploadService
         ?string $note = null,
         ?string $kindHint = null,
         ?int $bankTransactionId = null,
+        ?\DateTimeImmutable $receivedAt = null,
     ): array {
         return $this->ingest(
             basename(str_replace('\\', '/', trim($originalName))),
@@ -90,6 +91,7 @@ final class PurchaseInvoiceSubmissionUploadService
                     throw new \RuntimeException('Obsah přílohy se nepodařilo zapsat do dočasného souboru.');
                 }
             },
+            $receivedAt,
         );
     }
 
@@ -107,6 +109,7 @@ final class PurchaseInvoiceSubmissionUploadService
         ?int $bankTransactionId,
         ?int $supersedesSubmissionId,
         callable $writer,
+        ?\DateTimeImmutable $receivedAt = null,
     ): array {
         if ($originalName === '') {
             throw new PurchaseInvoiceSubmissionException('no_filename', 'Soubor nemá platný název.', 400);
@@ -131,7 +134,7 @@ final class PurchaseInvoiceSubmissionUploadService
             $old = $this->submissions->find($supersedesSubmissionId, $supplierId);
             if ($old === null
                 || !in_array((string) $old['status'], ['needs_information', 'rejected'], true)
-                || !empty($old['purchase_invoice_id'])
+                || !empty($old['purchase_invoice_id']) || !empty($old['split_parent_id'])
                 || (int) ($old['replacement_submission_id'] ?? 0) > 0) {
                 throw new PurchaseInvoiceSubmissionException(
                     'invalid_replacement',
@@ -199,7 +202,7 @@ final class PurchaseInvoiceSubmissionUploadService
                 $folderId = $this->ingest->ensureFolderPath(
                     $supplierId,
                     null,
-                    SubmissionFolder::segments(new \DateTimeImmutable()),
+                    SubmissionFolder::segments($receivedAt ?? new \DateTimeImmutable()),
                     $userId,
                 );
                 $ingested = $this->ingest->ingestOriginalTemp(

@@ -27,7 +27,7 @@ use Psr\Log\LoggerInterface;
  * textová vrstva PDF kvůli přesným číslicím. `think` jde jen modelu s capability
  * `thinking` — jinak Ollama vrací 400.
  */
-final class OllamaClient implements LlmGatewayInterface
+final class OllamaClient implements LlmGatewayInterface, PdfBundleBoundaryGateway
 {
     public const DEFAULT_TIMEOUT = 110;
     public const ENV_TIMEOUT = 'MYINVOICE_OLLAMA_TIMEOUT';
@@ -294,6 +294,19 @@ final class OllamaClient implements LlmGatewayInterface
         return ['ok' => true, 'transactions' => array_values($data['transactions']), 'model' => $r['model'], 'usage' => $r['usage']];
     }
 
+    public function detectPdfBundle(int $supplierId, string $pdfBytes, int $pageCount): array
+    {
+        if ($pageCount > self::MAX_PAGES) {
+            return ['ok' => false, 'error' => 'pdf_bundle_vision_unavailable'];
+        }
+        $result = $this->chat($supplierId, $pdfBytes, null, AiPdfBundleBoundaryDetector::SYSTEM_PROMPT,
+            AiPdfBundleBoundaryDetector::userPrompt($pageCount), 'json', $pageCount);
+        if ($result['ok']) {
+            $this->incrementCounter($supplierId);
+        }
+        return $result;
+    }
+
     public function extractPdfTotal(int $supplierId, string $pdfBytes, ?string $modelOverride = null): array
     {
         $r = $this->chat($supplierId, $pdfBytes, $modelOverride, InvoiceExtractionPrompt::totalSystem(), 'Vrať K úhradě podle JSON schema.', 'json');
@@ -372,7 +385,7 @@ final class OllamaClient implements LlmGatewayInterface
      * @param array<string,mixed>|string $format
      * @return array{ok:true, text:string, model:string, usage:array{input_tokens:int, output_tokens:int}}|array{ok:false, error:string, code?:string}
      */
-    private function chat(int $supplierId, string $pdfBytes, ?string $modelOverride, string $system, string $user, array|string $format): array
+    private function chat(int $supplierId, string $pdfBytes, ?string $modelOverride, string $system, string $user, array|string $format, int $requiredPages = 0): array
     {
         $deadline = $this->startBudget();
         $creds = $this->getCredentials($supplierId);
@@ -393,6 +406,9 @@ final class OllamaClient implements LlmGatewayInterface
             $thinking = $caps !== null && in_array('thinking', $caps, true);
 
             $pages = $vision ? $this->rasterizer->rasterize($pdfBytes, self::MAX_PAGES) : [];
+            if ($requiredPages > 0 && count($pages) !== $requiredPages) {
+                return ['ok' => false, 'error' => 'pdf_bundle_vision_unavailable'];
+            }
             $text = $this->pdfText->extractText($pdfBytes);
             if ($pages === [] && trim((string) $text) === '') {
                 return $this->fail('ollama_no_input');

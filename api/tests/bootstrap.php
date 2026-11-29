@@ -167,6 +167,7 @@ require __DIR__ . '/../vendor/autoload.php';
     '*/api/src/Service/Export/MergedInvoicePdfExporter.php',
     '*/api/src/Service/Export/PohodaXmlExporter.php',
     '*/api/src/Service/Import/AiPdfExtractor.php',
+    '*/api/src/Service/Import/AiPdfBundleBoundaryDetector.php',
     '*/api/src/Service/Import/ClientResolver.php',
     '*/api/src/Service/Import/InvoiceExtractionRouter.php',
     '*/api/src/Service/Import/InvoiceImportService.php',

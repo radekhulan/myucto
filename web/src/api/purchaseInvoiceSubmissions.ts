@@ -1,5 +1,6 @@
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { api } from './client'
+import type { PdfPagePlan, PdfSplitResult } from './purchasePdfSplit'
 
 export type PurchaseInvoiceSubmissionStatus =
   | 'submitted'
@@ -56,6 +57,7 @@ export interface PurchaseInvoiceSubmission {
   extraction_error?: string | null
   /** Vytěžení se nedokončilo (přerušený požadavek); podání jde vytěžit znovu nebo smazat. */
   processing_stale?: boolean
+  split_parent_id?: number | null
   document_sha256?: string
   thumb_status?: string
   processed_by?: number | null
@@ -196,6 +198,12 @@ export const purchaseInvoiceSubmissionsApi = {
   extract: (id: number, withoutItems = false) =>
     api.post<PurchaseInvoiceSubmission>(`/purchase-invoice-submissions/${id}/extract`,
       withoutItems ? { without_items: true } : {}).then(r => r.data),
+  planPdfExtraction: (id: number, aiPlan = false) =>
+    api.post<PdfPagePlan>(`/purchase-invoice-submissions/${id}/extract`,
+      aiPlan ? { pdf_page_plan: true, pdf_page_ai: true } : { pdf_page_plan: true }).then(r => r.data),
+  extractPdfParts: (id: number, withoutItems: boolean, ranges: string[]) =>
+    api.post<PdfSplitResult>(`/purchase-invoice-submissions/${id}/extract`,
+      { pdf_page_ranges: ranges, without_items: withoutItems }).then(r => r.data),
   needsInformation: (id: number, reason: string) =>
     api.post<PurchaseInvoiceSubmission>(`/purchase-invoice-submissions/${id}/needs-information`, { reason }).then(r => r.data),
   reject: (id: number, reason: string) =>
