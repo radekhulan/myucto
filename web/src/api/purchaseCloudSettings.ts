@@ -9,6 +9,7 @@ function scope() {
 export type PurchaseCloudProvider = 'google' | 'sharepoint' | 'onedrive'
 
 export interface PurchaseCloudSource {
+  microsoft_work_library?: boolean
   provider: PurchaseCloudProvider
   folder: string
   archive: string
@@ -41,17 +42,22 @@ export interface PurchaseCloudOneDriveLogin {
 
 export interface MicrosoftCloudOptions {
   personal: boolean
-  business: { folder_name: string; archive_name: string; archive_available: boolean } | null
+  work?: boolean
+  business: { folders_configured: boolean; archive_available: boolean; local_folder_setup?: boolean } | null
 }
 
 export interface MicrosoftCloudFolder { id: string; name: string }
 
 type MicrosoftCloudCommand =
   | { command: 'personal_start'; archive: boolean }
-  | { command: 'personal_poll'; session: string }
-  | { command: 'personal_folders'; session: string; parent: string | null; cursor: string | null }
-  | { command: 'personal_save'; session: string; folder: string; archive: string; since: string | null }
+  | { command: 'work_start'; archive: boolean; discover: boolean }
+  | { command: 'work_locations'; session: string; site: string | null; search: string | null; cursor: string | null }
+  | { command: 'work_choose_library'; session: string; library: string }
+  | { command: 'personal_poll' | 'work_poll'; session: string }
+  | { command: 'personal_folders' | 'work_folders'; session: string; parent: string | null; cursor: string | null }
+  | { command: 'personal_save' | 'work_save'; session: string; folder: string; archive: string; since: string | null }
   | { command: 'business_save'; revision: string | null; archive: boolean; since: string | null }
+  | { command: 'business_save_local'; revision: string | null; since: string | null; drive_id: string; folder: string; archive_folder: string }
   | { command: 'business_consent' }
 
 function createPurchaseCloudSettingsApi(path: string) {

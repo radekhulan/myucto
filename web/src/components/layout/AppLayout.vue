@@ -399,7 +399,7 @@ const navSections = computed<NavSection[]>(() => {
         title: t('nav.section_documents'),
         accent: 'neutral',
         items: [
-          { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey },
+          { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey, access: 'write' as const },
           { to: '/portal/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc, permission: 'documents.submit' as PermissionKey },
           { to: '/reports/submissions', label: t('nav.reports_submissions'), icon: ICONS.tax_archive, permission: 'reports.submissions' as PermissionKey },
         ],
@@ -579,7 +579,7 @@ const navSections = computed<NavSection[]>(() => {
         { to: '/documents', label: t('nav.documents'), icon: ICONS.documents },
         { to: '/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc },
         // Předání dokladů účetní řídí právo `documents.submit` (klient i interní role).
-        { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey },
+        { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey, access: 'write' as const },
         // Požadavky účetní na straně předávajícího. Kdo vidí interní Požadavky klientovi
         // (`documents.requests`), má je tam, druhá položka se stejným názvem by mátla.
         ...(!auth.canRead('documents.requests') ? [{ to: '/portal/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc, permission: 'documents.submit' as PermissionKey }] : []),

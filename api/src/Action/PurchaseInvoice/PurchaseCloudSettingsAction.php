@@ -79,32 +79,59 @@ final class PurchaseCloudSettingsAction
     public function microsoftOptions(Request $request, Response $response): Response
     {
         return $this->respond($request, $response, fn (int $supplier) => [
-            'personal' => $this->picker->clientId() !== null, 'business' => $this->settings->managedBusiness($supplier),
+            'personal' => $this->picker->clientId() !== null,
+            'work' => $this->picker->clientId() !== null,
+            'business' => $this->settings->managedBusiness($supplier, !self::isPortal($request) && RequestAuthorization::canManageInstance($request)),
         ]);
     }
 
     public function microsoft(Request $request, Response $response): Response
     {
-        return $this->respond($request, $response, function (int $supplier, array $body, int $user): array {
+        return $this->respond($request, $response, function (int $supplier, array $body, int $user) use ($request): array {
             $command = $body['command'] ?? null;
-            if ($command === 'business_consent') return $this->settings->managedBusinessConsent($supplier);
-            if ($command === 'business_save' || $command === 'personal_start') {
+            if ($command === 'business_consent') return $this->settings->managedBusinessConsent($supplier, !self::isPortal($request));
+            if ($command === 'business_save_local') {
+                if (self::isPortal($request) || !RequestAuthorization::canManageInstance($request)) throw new CloudInboxRemoteException('forbidden');
+                $folders = ['drive_id' => self::optionalText($body, 'drive_id') ?? '', 'folder' => self::optionalText($body, 'folder') ?? '',
+                    'archive' => self::optionalText($body, 'archive_folder') ?? ''];
+                foreach ($folders as $key => $id) {
+                    if (($key !== 'archive' || $id !== '') && !\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSource::isId($id)) {
+                        throw new \InvalidArgumentException();
+                    }
+                }
+                $revision = isset($body['revision']) ? self::revision($body) : null;
+                return $this->settings->saveManagedBusiness($supplier, $revision, $folders['archive'] !== '', self::optionalText($body, 'since'), $folders);
+            }
+            if ($command === 'business_save' || $command === 'personal_start' || $command === 'work_start') {
                 if (!is_bool($body['archive'] ?? null)) throw new \InvalidArgumentException();
                 if ($command === 'personal_start') return $this->picker->start($supplier, $user, $body['archive']);
+                if ($command === 'work_start') {
+                    if (!is_bool($body['discover'] ?? false)) throw new \InvalidArgumentException();
+                    return $this->picker->start($supplier, $user, $body['archive'], 'sharepoint', self::optionalText($body, 'library'), $body['discover'] ?? false);
+                }
                 $revision = isset($body['revision']) ? self::revision($body) : null;
                 return $this->settings->saveManagedBusiness($supplier, $revision, $body['archive'], self::optionalText($body, 'since'));
             }
             $session = $body['session'] ?? null;
             if (!is_string($session) || !preg_match('/^[a-f0-9]{64}$/D', $session)) throw new \InvalidArgumentException();
-            if ($command === 'personal_poll') return $this->picker->poll($supplier, $user, $session);
-            if ($command === 'personal_folders') {
-                return $this->picker->folders($supplier, $user, $session, self::optionalText($body, 'parent'), self::optionalText($body, 'cursor'));
+            if ($command === 'work_locations') {
+                return $this->picker->workLocations($supplier, $user, $session, self::optionalText($body, 'site'),
+                    self::optionalText($body, 'search'), self::optionalText($body, 'cursor'));
             }
-            if ($command !== 'personal_save') throw new \InvalidArgumentException();
+            if ($command === 'work_choose_library') {
+                $this->picker->chooseWorkLibrary($supplier, $user, $session, self::optionalText($body, 'library') ?? '');
+                return ['selected' => true];
+            }
+            $provider = in_array($command, ['work_poll', 'work_folders', 'work_save'], true) ? 'sharepoint' : 'onedrive';
+            if ($command === 'personal_poll' || $command === 'work_poll') return $this->picker->poll($supplier, $user, $session, $provider);
+            if ($command === 'personal_folders' || $command === 'work_folders') {
+                return $this->picker->folders($supplier, $user, $session, self::optionalText($body, 'parent'), self::optionalText($body, 'cursor'), $provider);
+            }
+            if ($command !== 'personal_save' && $command !== 'work_save') throw new \InvalidArgumentException();
             $this->picker->save($supplier, $user, $session, self::optionalText($body, 'folder') ?? '',
-                self::optionalText($body, 'archive') ?? '', self::optionalText($body, 'since'));
+                self::optionalText($body, 'archive') ?? '', self::optionalText($body, 'since'), $provider);
 
-            return $this->settings->get($supplier, 'onedrive');
+            return $this->settings->get($supplier, $provider);
         });
     }
 
@@ -124,9 +151,14 @@ final class PurchaseCloudSettingsAction
         return $revision;
     }
 
+    private static function isPortal(Request $request): bool
+    {
+        return str_starts_with(RequestPath::normalize($request->getUri()->getPath()) . '/', self::PORTAL_PATH . '/');
+    }
+
     private static function canManage(Request $request): bool
     {
-        $portal = str_starts_with(RequestPath::normalize($request->getUri()->getPath()) . '/', self::PORTAL_PATH . '/');
+        $portal = self::isPortal($request);
         if ($portal && !RequestAuthorization::allowsClientDocumentPortal($request, AccessLevel::WRITE)) return false;
         if (RequestAuthorization::isClientType($request)) {
             return $portal && RequestAuthorization::allows($request, 'documents.cloud_settings', AccessLevel::WRITE);
@@ -153,7 +185,11 @@ final class PurchaseCloudSettingsAction
 
             return Json::ok($response, $operation($supplier, is_array($body) ? $body : [], $user));
         } catch (CloudInboxRemoteException | OAuthException $error) {
-            $status = in_array($error->errorCode, ['settings_changed', OAuthException::CONNECTION_BUSY], true) ? 409 : 422;
+            $status = match ($error->errorCode) {
+                'forbidden' => 403,
+                'settings_changed', OAuthException::CONNECTION_BUSY => 409,
+                default => 422,
+            };
 
             return Json::error($response, $error->errorCode, 'Nastavení nebo připojení ke sdílenému disku se nepodařilo ověřit.', $status);
         } catch (\InvalidArgumentException | \DateException) {

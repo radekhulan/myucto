@@ -897,13 +897,16 @@ final class DocumentRequestTest extends TestCase
             self::assertSame(403, $files->portalPreview($request, $responses->createResponse(), ['id' => '1'])->getStatusCode(), $key);
             self::assertSame(403, $this->buildPortalAction()->list($request, $responses->createResponse())->getStatusCode(), $key);
         }
-        // Interní role s právem čte stejný přehled jako klient, zápis jen s úrovní zápisu.
-        $reader = $this->inboxRequest('GET', '/api/portal/purchase-invoice-submissions')
-            ->withAttribute('auth.effective_role', new EffectiveRole(2, 'Fakturace a dokumenty', 'staff', true, ['documents.submit' => AccessLevel::READ->value]));
-        self::assertSame(200, $action->list($reader, $responses->createResponse())->getStatusCode());
-        self::assertSame(200, $this->buildPortalAction()->list($reader, $responses->createResponse())->getStatusCode());
-        self::assertSame(403, $action->upload($reader, $responses->createResponse())->getStatusCode());
-        self::assertSame(404, $files->portalPreview($reader, $responses->createResponse(), ['id' => '999999999'])->getStatusCode());
+        foreach (['client', 'staff'] as $type) {
+            $reader = $this->inboxRequest('GET', '/api/portal/purchase-invoice-submissions')
+                ->withAttribute('auth.effective_role', new EffectiveRole(2, 'Přehled dokladů', $type, true, ['documents.submit' => AccessLevel::READ->value]));
+            self::assertSame(403, $action->list($reader, $responses->createResponse())->getStatusCode());
+            self::assertSame(403, $action->dimensions($reader, $responses->createResponse())->getStatusCode());
+            self::assertSame(403, $action->upload($reader, $responses->createResponse())->getStatusCode());
+            self::assertSame(403, $files->portalPreview($reader, $responses->createResponse(), ['id' => '999999999'])->getStatusCode());
+            self::assertSame(403, $files->portalDownload($reader, $responses->createResponse(), ['id' => '999999999'])->getStatusCode());
+            self::assertSame(200, $this->buildPortalAction()->list($reader, $responses->createResponse())->getStatusCode());
+        }
     }
 
     public function testPortalNeverServesInternalProcessingDiagnostics(): void

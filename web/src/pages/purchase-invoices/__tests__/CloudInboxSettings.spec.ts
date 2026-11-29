@@ -61,6 +61,126 @@ describe('Nastavení importu ze sdíleného disku', () => {
     expect(wrapper.findComponent(ManagedMicrosoftCloudSettings).exists()).toBe(true)
   })
 
+  it('po souhlasu vybere firemní Microsoft i při aktivním Disku Google', async () => {
+    api.getAll.mockResolvedValueOnce({ google: settings, sharepoint: empty, onedrive: empty })
+    const wrapper = shallowMount(CloudInboxSettings, { props: { initialMicrosoftBusiness: true, businessConsentReturned: true } })
+    await flushPromises()
+
+    expect(wrapper.get('select').element.value).toBe('microsoft')
+    expect(wrapper.getComponent(ManagedMicrosoftCloudSettings).props('initialAccount')).toBe('business')
+    expect(wrapper.getComponent(ManagedMicrosoftCloudSettings).props('businessConsentReturned')).toBe(true)
+  })
+
+  it('umožní souhlas dříve, než je připravená firemní složka', async () => {
+    api.microsoftOptions.mockResolvedValueOnce({ personal: true, business: { folders_configured: false, archive_available: false } })
+    const wrapper = shallowMount(ManagedMicrosoftCloudSettings, {
+      props: { initialAccount: 'business', connections: { google: settings, onedrive: empty, sharepoint: empty } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('purchase_cloud.microsoft.open_consent')
+    expect(wrapper.text()).toContain('purchase_cloud.microsoft.business_unavailable')
+    expect(wrapper.text()).not.toContain('purchase_cloud.microsoft.save_business')
+    expect(wrapper.text()).not.toContain('Importováno')
+  })
+
+  it.each([false, true])('po souhlasu pokračuje podle stavu firemní složky (%s)', async foldersConfigured => {
+    api.microsoftOptions.mockResolvedValueOnce({ personal: true,
+      business: { folders_configured: foldersConfigured, archive_available: false } })
+    const wrapper = shallowMount(ManagedMicrosoftCloudSettings, { props: {
+      initialAccount: 'business', businessConsentReturned: true,
+      connections: { google: settings, onedrive: empty, sharepoint: empty },
+    } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('purchase_cloud.microsoft.consent_returned')
+    expect(wrapper.text()).not.toContain('purchase_cloud.microsoft.open_consent')
+    expect(wrapper.text().includes('purchase_cloud.microsoft.consent_requires_folder')).toBe(!foldersConfigured)
+    expect(wrapper.text().includes('purchase_cloud.microsoft.save_business')).toBe(foldersConfigured)
+  })
+
+  it.each([true, false])('otevře souhlas jedním klikem a nabídne odkaz při blokování okna (%s)', async canOpen => {
+    api.microsoftOptions.mockResolvedValueOnce({ personal: true, business: { folders_configured: false, archive_available: false } })
+    const url = 'https://login.microsoftonline.com/test/v2.0/adminconsent'
+    api.microsoft.mockResolvedValueOnce({ url })
+    const tab = { opener: window, closed: false, location: { replace: vi.fn() } }
+    const open = vi.spyOn(window, 'open').mockReturnValue(canOpen ? tab as unknown as Window : null)
+    try {
+      const wrapper = shallowMount(ManagedMicrosoftCloudSettings, { props: {
+        initialAccount: 'business', connections: { google: empty, onedrive: empty, sharepoint: empty },
+      } })
+      await flushPromises()
+      await wrapper.get('button').trigger('click')
+      await flushPromises()
+
+      expect(open).toHaveBeenCalledOnce()
+      expect(api.microsoft).toHaveBeenCalledExactlyOnceWith({ command: 'business_consent' })
+      expect(open.mock.invocationCallOrder[0]).toBeLessThan(api.microsoft.mock.invocationCallOrder[0]!)
+      if (canOpen) {
+        expect(tab.opener).toBeNull()
+        expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(url)
+        expect(wrapper.find('a').exists()).toBe(false)
+      } else {
+        expect(wrapper.get('a').attributes('href')).toBe(url)
+      }
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('po souhlasu ověří zadané firemní složky na centrální instalaci', async () => {
+    api.microsoftOptions.mockResolvedValueOnce({ personal: true,
+      business: { folders_configured: false, archive_available: false, local_folder_setup: true } })
+    api.microsoft.mockResolvedValueOnce(empty)
+    const wrapper = shallowMount(ManagedMicrosoftCloudSettings, { props: {
+      initialAccount: 'business', businessConsentReturned: true,
+      connections: { google: settings, onedrive: empty, sharepoint: empty },
+    } })
+    await flushPromises()
+    const [drive, folder, archive] = wrapper.findAll('input[type="text"]')
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
+    await drive!.setValue('business-drive')
+    await folder!.setValue('business-input')
+    await archive!.setValue('business-archive')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    expect(api.microsoft).toHaveBeenCalledExactlyOnceWith({ command: 'business_save_local', revision: null, since: null,
+      drive_id: 'business-drive', folder: 'business-input', archive_folder: 'business-archive' })
+  })
+
+  it('nabízí pracovní přihlášení a správcovský souhlas schová do nastavení', async () => {
+    api.microsoftOptions.mockResolvedValueOnce({ personal: true, work: true,
+      business: { folders_configured: false, archive_available: false } })
+    api.microsoft.mockResolvedValueOnce({ session: 'work-session', user_code: 'WORK-01', verification_url: 'https://login.microsoft.com/device' })
+      .mockResolvedValueOnce({ pending: false, choose_library: true })
+      .mockResolvedValueOnce({ items: [{ id: 'site', name: 'Finance' }], next: null })
+      .mockResolvedValueOnce({ items: [{ id: 'work-library', name: 'Doklady' }], next: null })
+      .mockResolvedValueOnce({ selected: true })
+    const wrapper = shallowMount(ManagedMicrosoftCloudSettings, { props: {
+      initialAccount: 'business', connections: { google: empty, onedrive: empty, sharepoint: empty },
+    } })
+    await flushPromises()
+    expect(wrapper.get('details').element.open).toBe(false)
+    expect(wrapper.find('input[type="text"]').exists()).toBe(false)
+    await wrapper.findAll('select')[1]!.setValue('sharepoint')
+    await wrapper.findAll('button').find(button => button.text() === 'purchase_cloud.microsoft.work_sign_in')!.trigger('click')
+    await flushPromises()
+
+    expect(api.microsoft).toHaveBeenCalledExactlyOnceWith({ command: 'work_start', archive: false, discover: true })
+    expect(wrapper.text()).toContain('WORK-01')
+    expect(wrapper.find('details').exists()).toBe(false)
+    await wrapper.findAll('button').find(button => button.text() === 'purchase_cloud.onedrive_finish')!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('select')[1]!.setValue('site')
+    await flushPromises()
+    await wrapper.findAll('select')[2]!.setValue('work-library')
+    await wrapper.findAll('button').find(button => button.text() === 'purchase_cloud.microsoft.choose_input')!.trigger('click')
+    await flushPromises()
+    expect(api.microsoft).toHaveBeenLastCalledWith({ command: 'work_choose_library', session: 'work-session', library: 'work-library' })
+    expect(wrapper.findComponent(MicrosoftFolderPicker).exists()).toBe(true)
+  })
+
   it('v dialogu vybírá vstup a vnořený archiv a po uložení předá jejich ID', async () => {
     const connected = { ...settings, enabled: false,
       config: { ...settings.config!, provider: 'onedrive' as const, microsoft_managed: true } }

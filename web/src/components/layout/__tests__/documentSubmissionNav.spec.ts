@@ -61,6 +61,11 @@ describe('AppLayout document submission navigation', () => {
     expect(wrapper.get('[data-section="documents"] a[href="/portal/purchase-invoice-submissions"]').text()).toBe('nav.submit_documents')
   })
 
+  it.each<Role>(['client', 'accountant'])('%s s oprávněním pouze ke čtení nevidí odkaz na předání dokladů', role => {
+    const wrapper = renderNavigation(role, { 'documents.submit': true }, { writeOverrides: { 'documents.submit': false } })
+    expect(wrapper.find('a[href="/portal/purchase-invoice-submissions"]').exists()).toBe(false)
+  })
+
   it.each<Role>(['admin', 'accountant'])('%s keeps the staff navigation without client document submission', role => {
     const wrapper = renderNavigation(role)
     expect(wrapper.findAll('a[href="/portal/purchase-invoice-submissions"]')).toHaveLength(0)

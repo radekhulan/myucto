@@ -158,6 +158,9 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $response = $this->cloudAction->get($authorized, $factory->createResponse());
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(['google', 'sharepoint', 'onedrive'], array_keys(json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)));
+        $localSetup = $authorized->withMethod('POST')->withUri($authorized->getUri()->withPath($path . '/microsoft'))
+            ->withParsedBody(['command' => 'business_save_local', 'drive_id' => 'drive', 'folder' => 'folder']);
+        self::assertSame(403, $this->cloudAction->microsoft($localSetup, $factory->createResponse())->getStatusCode());
         $staffPath = $authorized->withUri($authorized->getUri()->withPath('/api/purchase-invoice-submissions/cloud-settings'));
         self::assertSame(403, $this->cloudAction->get($staffPath, $factory->createResponse())->getStatusCode());
         $portalPath = $authorized->withUri($authorized->getUri()->withPath($path . '-other'));
@@ -386,21 +389,45 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertCount(0, $mock);
     }
 
-    public function testCloudSettingsManagedPersonalSelectsFoldersAfterConsentAndKeepsExistingConnectionUntilSave(): void
+    public function testCloudSettingsManagedPersonalAndBusinessKeepTheirOwnFoldersAndCredentials(): void
     {
         $clientId = '00000000-0000-4000-8000-000000000001';
+        $tenant = '00000000-0000-4000-8000-000000000002';
+        $brokerUrl = 'https://broker.example.test' . CloudInboxMicrosoftBusiness::BROKER_PATH;
         $config = new Config(['app' => ['secret_encryption_key' => base64_encode(str_repeat('x', 32))],
-            'purchase_invoice' => ['cloud_inbox' => ['microsoft' => ['client_id' => $clientId]]]]);
+            'purchase_invoice' => ['cloud_inbox' => ['microsoft' => [
+                'client_id' => $clientId, 'broker_url' => $brokerUrl,
+                'companies' => [$this->supplierA => ['tenant_id' => $tenant, 'token' => str_repeat('b', 64),
+                    'drive_id' => 'business-drive', 'folder' => 'business-input', 'archive' => 'business-archive']],
+            ]]]]);
         $crypto = new SecretEncryption($config);
         $store = new CloudInboxSettingsStore($this->db, $crypto);
         $flow = new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $config);
         $existing = ['provider' => 'onedrive', 'client_id' => $clientId, 'drive_id' => 'personal', 'folder' => 'input', 'archive' => ''];
         $previous = str_repeat('a', 32);
-        $store->replace($this->supplierA, $previous, $existing, null, null, resolved: $existing);
+        $oldCredentials = $store->encrypt($this->supplierA, $previous, ['refresh_token' => 'previous-personal-refresh']);
+        $store->replace($this->supplierA, $previous, $existing, $oldCredentials, null, resolved: $existing);
         $store->enable($this->supplierA, $previous, true);
         $priorSource = CloudInboxSource::fromConfig(['supplier_id' => $this->supplierA] + $existing);
 
         $json = static fn (array $data): Response => new Response(200, [], json_encode($data, JSON_THROW_ON_ERROR));
+        $broker = new MockHandler([
+            $json(['id' => 'business-input', 'name' => 'Import', 'folder' => []]),
+            $json(['id' => 'business-archive', 'name' => 'Importováno', 'folder' => []]), $json(['value' => []]),
+        ]);
+        $personalBefore = $store->find($this->supplierA, 'onedrive');
+        $settings = new CloudInboxSettingsService($store, $flow, new CloudInboxJournal($this->db, $crypto),
+            new Client(['handler' => HandlerStack::create($broker)]), new CloudInboxMicrosoftBusiness($config));
+        $businessState = $settings->saveManagedBusiness($this->supplierA, null, true, null);
+        self::assertSame('business-input', $businessState['config']['folder']);
+        self::assertSame('business-archive', $businessState['config']['archive']);
+        self::assertSame('Import', $businessState['folder_name']);
+        self::assertSame($personalBefore, $store->find($this->supplierA, 'onedrive'));
+        $settings->setEnabled($this->supplierA, $businessState['revision'], true);
+        $businessBefore = $store->find($this->supplierA, 'sharepoint');
+        self::assertSame([], $store->credentials($businessBefore));
+        self::assertCount(0, $broker);
+
         $mock = new MockHandler([
             $json(['device_code' => 'synthetic-device', 'user_code' => 'SYNTH-101', 'interval' => 1, 'expires_in' => 600,
                 'verification_uri' => 'https://www.microsoft.com/link']),
@@ -427,6 +454,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             $picker->folders($this->supplierA, $this->userId, $login['session'], null, null));
         self::assertSame($previous, $store->find($this->supplierA, 'onedrive')['revision']);
         $picker->save($this->supplierA, $this->userId, $login['session'], 'input', '', null);
+        self::assertSame($businessBefore, $store->find($this->supplierA, 'sharepoint'));
         $row = $store->find($this->supplierA, 'onedrive');
         self::assertTrue($row['config']['microsoft_managed']);
         self::assertSame('Import', $row['resolved']['folder_name']);
@@ -444,9 +472,69 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertCount(0, $mock);
     }
 
+    public function testCloudSettingsWorkLoginUsesDelegatedSharePointAccessAndCannotBeOpenedAsPersonal(): void
+    {
+        $clientId = '00000000-0000-4000-8000-000000000001';
+        $config = new Config(['app' => ['secret_encryption_key' => base64_encode(str_repeat('x', 32))],
+            'purchase_invoice' => ['cloud_inbox' => ['microsoft' => ['client_id' => $clientId]]]]);
+        $crypto = new SecretEncryption($config);
+        $store = new CloudInboxSettingsStore($this->db, $crypto);
+        $flow = new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $config);
+        $personal = ['provider' => 'onedrive', 'client_id' => $clientId, 'drive_id' => 'personal', 'folder' => 'personal-input'];
+        $store->replace($this->supplierA, str_repeat('a', 32), $personal, null, null, resolved: $personal);
+        $personalBefore = $store->find($this->supplierA, 'onedrive');
+
+        $json = static fn (array $data): Response => new Response(200, [], json_encode($data, JSON_THROW_ON_ERROR));
+        $folder = ['id' => 'work-input', 'name' => 'Import', 'folder' => []];
+        $site = 'corp.sharepoint.com,00000000-0000-4000-8000-000000000005,00000000-0000-4000-8000-000000000006';
+        $mock = new MockHandler([
+            $json(['device_code' => 'work-device', 'user_code' => 'WORK-001', 'interval' => 1, 'expires_in' => 600,
+                'verification_uri' => 'https://login.microsoft.com/device']),
+            $json(['access_token' => 'work-access', 'refresh_token' => 'work-refresh', 'expires_in' => 3600]),
+            $json(['value' => [['id' => $site, 'displayName' => 'Finance']]]),
+            $json(['value' => [['id' => 'work-library', 'name' => 'Doklady', 'driveType' => 'documentLibrary']]]),
+            $json(['id' => 'work-library', 'driveType' => 'documentLibrary']),
+            $json(['value' => [$folder]]), $json($folder), $json(['value' => []]),
+            $json(['access_token' => 'work-renewed', 'refresh_token' => 'work-refresh', 'expires_in' => 3600]),
+        ]);
+        $history = [];
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $http = new Client(['handler' => $stack]);
+        $picker = new CloudInboxMicrosoftPicker($config, $flow, $store, $http);
+        $login = $picker->start($this->supplierA, $this->userId, false, 'sharepoint', discover: true);
+        self::assertNull($flow->open($login['session'], $this->supplierA, $this->userId, 'purchase_cloud_inbox', 'onedrive', $this->supplierA));
+        parse_str((string) $history[0]['request']->getBody(), $requested);
+        self::assertSame('offline_access Files.Read.All Sites.Read.All', $requested['scope']);
+        self::assertSame('/organizations/oauth2/v2.0/devicecode', $history[0]['request']->getUri()->getPath());
+        sleep(1);
+        self::assertSame(['pending' => false, 'choose_library' => true], $picker->poll($this->supplierA, $this->userId, $login['session'], 'sharepoint'));
+        self::assertSame(['items' => [['id' => $site, 'name' => 'Finance']], 'next' => null],
+            $picker->workLocations($this->supplierA, $this->userId, $login['session'], null, 'Finance', null));
+        self::assertSame(['items' => [['id' => 'work-library', 'name' => 'Doklady']], 'next' => null],
+            $picker->workLocations($this->supplierA, $this->userId, $login['session'], $site, null, null));
+        $picker->chooseWorkLibrary($this->supplierA, $this->userId, $login['session'], 'work-library');
+        self::assertSame('/v1.0/drives/work-library', $history[4]['request']->getUri()->getPath());
+        self::assertSame(['folders' => [['id' => 'work-input', 'name' => 'Import']], 'next' => null],
+            $picker->folders($this->supplierA, $this->userId, $login['session'], null, null, 'sharepoint'));
+        $picker->save($this->supplierA, $this->userId, $login['session'], 'work-input', '', null, 'sharepoint');
+        self::assertSame($personalBefore, $store->find($this->supplierA, 'onedrive'));
+        $row = $store->find($this->supplierA, 'sharepoint');
+        self::assertSame('Import', $row['resolved']['folder_name']);
+        $source = CloudInboxSource::fromConfig(['supplier_id' => $this->supplierA] + $row['resolved']);
+        self::assertTrue($source->workLibrary);
+        $auth = new CloudInboxAuthorization($http, new CloudInboxJournal($this->db, $crypto));
+        self::assertSame('work-renewed', $auth->accessToken($source, $store->credentials($row)));
+        self::assertSame('/organizations/oauth2/v2.0/token', $history[8]['request']->getUri()->getPath());
+        parse_str((string) $history[8]['request']->getBody(), $refreshRequest);
+        self::assertSame('offline_access Files.Read.All', $refreshRequest['scope']);
+        self::assertCount(0, $mock);
+    }
+
     public function testCloudSettingsCentralMicrosoftRestrictsDownloadMoveAndConsentToProvisionedConnection(): void
     {
         $bearer = str_repeat('b', 64);
+        $unmappedBearer = str_repeat('d', 64);
         $tenant = '00000000-0000-4000-8000-000000000002';
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
         $csr = openssl_csr_new(['commonName' => 'broker.example.test'], $key);
@@ -459,8 +547,10 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $config = new Config(['app' => ['url' => 'https://broker.example.test', 'secret_encryption_key' => base64_encode(str_repeat('x', 32))],
             'purchase_invoice' => ['cloud_inbox' => ['microsoft' => [
                 'client_id' => '00000000-0000-4000-8000-000000000001', 'private_key_file' => $keyPath, 'certificate_file' => $certPath,
-                'broker_connections' => [hash('sha256', $bearer) => ['tenant_id' => $tenant, 'drive_id' => 'drive',
-                    'folder' => 'input', 'archive' => 'archive']],
+                'broker_connections' => [
+                    hash('sha256', $bearer) => ['tenant_id' => $tenant, 'drive_id' => 'drive', 'folder' => 'input', 'archive' => 'archive'],
+                    hash('sha256', $unmappedBearer) => ['tenant_id' => $tenant],
+                ],
             ]]]]);
         $json = static fn (array $data): Response => new Response(200, [], json_encode($data, JSON_THROW_ON_ERROR));
         $metadata = ['id' => 'file', 'name' => 'test.pdf', 'file' => [], 'eTag' => '"revision"', 'parentReference' => ['id' => 'input']];
@@ -483,18 +573,38 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             return $broker($request, (new ResponseFactory())->createResponse());
         };
         self::assertSame(403, $post(['method' => 'CONSENT'], str_repeat('c', 64))->getStatusCode());
+        self::assertSame(200, $post(['method' => 'CONSENT'], $unmappedBearer)->getStatusCode());
+        self::assertSame(403, $post(['method' => 'GET', 'path' => '/v1.0/drives/drive/items/input/children'], $unmappedBearer)->getStatusCode());
         $link = json_decode((string) $post(['method' => 'CONSENT'])->getBody(), true, flags: JSON_THROW_ON_ERROR)['url'];
         parse_str((string) parse_url($link, PHP_URL_QUERY), $consent);
         self::assertSame('https://broker.example.test' . CloudInboxMicrosoftBusiness::CALLBACK_PATH, $consent['redirect_uri']);
         $accepted = ['state' => $consent['state'], 'tenant' => $tenant, 'admin_consent' => 'True'];
         self::assertTrue($business->validConsentReturn($accepted));
         self::assertFalse($business->validConsentReturn(array_replace($accepted, ['tenant' => str_repeat('x', 36)])));
+        $callback = static function (array $query) use ($broker): \Psr\Http\Message\ResponseInterface {
+            $request = (new ServerRequestFactory())->createServerRequest('GET', CloudInboxMicrosoftBusiness::CALLBACK_PATH)
+                ->withQueryParams($query);
+
+            return $broker->consentReturn($request, (new ResponseFactory())->createResponse());
+        };
+        self::assertSame(200, $callback($accepted)->getStatusCode());
+        $inboxLink = json_decode((string) $post(['method' => 'CONSENT', 'return_to_inbox' => true])->getBody(),
+            true, flags: JSON_THROW_ON_ERROR)['url'];
+        parse_str((string) parse_url($inboxLink, PHP_URL_QUERY), $inboxConsent);
+        $inboxAccepted = array_replace($accepted, ['state' => $inboxConsent['state'], 'return_to_inbox' => 'https://other.example']);
+        $returned = $callback($inboxAccepted);
+        self::assertSame(303, $returned->getStatusCode());
+        self::assertSame('/purchase-invoices/incoming?tab=cloud&microsoft=business', $returned->getHeaderLine('Location'));
+        self::assertSame('no-referrer', $returned->getHeaderLine('Referrer-Policy'));
+        $invalid = $callback(array_replace($inboxAccepted, ['tenant' => str_repeat('x', 36)]));
+        self::assertSame(400, $invalid->getStatusCode());
+        self::assertSame('', $invalid->getHeaderLine('Location'));
         $redirect = 'https://myucto.cz/oauth/microsoft/callback';
         $relayed = new CloudInboxMicrosoftBusiness(new Config([
             'app' => ['url' => 'https://broker.example.test', 'secret_encryption_key' => base64_encode(str_repeat('x', 32))],
             'purchase_invoice' => ['cloud_inbox' => ['microsoft' => ['consent_redirect_uri' => $redirect]]],
         ]));
-        $relayedLink = $relayed->consentUrl($business->central($bearer));
+        $relayedLink = $relayed->consentUrl($tenant, $business->central($bearer)->clientId);
         parse_str((string) parse_url($relayedLink, PHP_URL_QUERY), $relayedConsent);
         self::assertSame($redirect, $relayedConsent['redirect_uri']);
         self::assertStringEndsWith('.broker.example.test', $relayedConsent['state']);
@@ -510,6 +620,42 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertSame(200, $post(['method' => 'PATCH', 'path' => $file, 'if_match' => '"revision"', 'target' => 'archive'])->getStatusCode());
         self::assertSame('PATCH', $history[count($history) - 1]['request']->getMethod());
         self::assertCount(0, $mock);
+
+        $localConfig = new Config([
+            'app' => ['url' => 'https://broker.example.test', 'secret_encryption_key' => base64_encode(str_repeat('x', 32))],
+            'purchase_invoice' => ['cloud_inbox' => ['microsoft' => [
+                'client_id' => $business->central($bearer)->clientId, 'private_key_file' => $keyPath, 'certificate_file' => $certPath,
+                'broker_url' => 'https://broker.example.test' . CloudInboxMicrosoftBusiness::BROKER_PATH,
+                'companies' => [$this->supplierA => ['tenant_id' => $tenant, 'token' => $unmappedBearer]],
+                'broker_connections' => [hash('sha256', $unmappedBearer) => ['tenant_id' => $tenant, 'local_supplier_id' => $this->supplierA]],
+            ]]],
+        ]);
+        $crypto = new SecretEncryption($localConfig);
+        $store = new CloudInboxSettingsStore($this->db, $crypto);
+        $localBusiness = new CloudInboxMicrosoftBusiness($localConfig, $store);
+        $localGraph = new MockHandler([
+            $token(), new Response(403),
+            $token(), $json(['id' => 'local-input', 'name' => 'Firemní vstup', 'folder' => []]), $json(['value' => []]),
+        ]);
+        $service = new CloudInboxSettingsService($store,
+            new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $localConfig),
+            new CloudInboxJournal($this->db, $crypto), new Client(['handler' => HandlerStack::create($localGraph)]), $localBusiness);
+        self::assertTrue($service->managedBusiness($this->supplierA, true)['local_folder_setup']);
+        self::assertFalse($service->managedBusiness($this->supplierA)['local_folder_setup']);
+        self::assertNull($localBusiness->central($unmappedBearer));
+        $folders = ['drive_id' => 'local-drive', 'folder' => 'local-input', 'archive' => ''];
+        try {
+            $service->saveManagedBusiness($this->supplierA, null, false, null, $folders);
+            self::fail('Složka odmítnutá Microsoftem nesmí být přiřazena.');
+        } catch (CloudInboxRemoteException $exception) {
+            self::assertSame('remote_http_403', $exception->errorCode);
+        }
+        self::assertNull($localBusiness->central($unmappedBearer));
+        self::assertSame('Firemní vstup', $service->saveManagedBusiness($this->supplierA, null, false, null, $folders)['folder_name']);
+        self::assertSame('local-drive', $localBusiness->central($unmappedBearer)->driveId);
+        self::assertSame('local-input', $localBusiness->local($this->supplierA)['folder']);
+        self::assertNull($localBusiness->local($this->supplierB));
+        self::assertCount(0, $localGraph);
     }
 
     public function testCloudArchiveFailureRetriesOnlyTheMove(): void

@@ -10,6 +10,7 @@ const props = defineProps<{
   kind: 'input' | 'archive'
   initialPath?: MicrosoftCloudFolder[]
   excludedFolderId?: string
+  rootLabel?: string
   loadFolders: (parent: string | null, cursor: string | null) => Promise<{ folders: MicrosoftCloudFolder[]; next: string | null }>
 }>()
 const emit = defineEmits<{ close: []; select: [path: MicrosoftCloudFolder[]] }>()
@@ -28,6 +29,7 @@ const current = computed(() => path.value.at(-1))
 const conflicts = computed(() => current.value !== undefined && current.value.id === props.excludedFolderId)
 const canSelect = computed(() => current.value !== undefined && !conflicts.value && !loading.value && !failure.value)
 const title = computed(() => t(props.kind === 'input' ? 'purchase_cloud.microsoft.choose_input' : 'purchase_cloud.microsoft.choose_archive'))
+const root = computed(() => props.rootLabel ?? t('purchase_cloud.microsoft.root'))
 
 async function browse(destination: MicrosoftCloudFolder[], append = false) {
   if (loading.value) return
@@ -70,8 +72,8 @@ onMounted(() => {
       <nav ref="location" tabindex="-1" :aria-label="t('purchase_cloud.microsoft.folder_path')"
         class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-neutral-50 px-3 py-2 text-neutral-700 outline-none ring-1 ring-neutral-200">
         <button v-if="path.length" type="button" class="font-medium text-primary-700 hover:underline"
-          :disabled="loading" @click="browse([])">{{ t('purchase_cloud.microsoft.root') }}</button>
-        <span v-else aria-current="location" class="font-semibold">{{ t('purchase_cloud.microsoft.root') }}</span>
+          :disabled="loading" @click="browse([])">{{ root }}</button>
+        <span v-else aria-current="location" class="font-semibold">{{ root }}</span>
         <template v-for="(folder, index) in path" :key="folder.id">
           <svg class="size-3.5 shrink-0 text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path :d="ICONS.chevronRight" />

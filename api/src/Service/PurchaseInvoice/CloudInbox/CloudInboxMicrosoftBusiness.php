@@ -14,9 +14,9 @@ final class CloudInboxMicrosoftBusiness
     private const RELAY_PATH = '/oauth/microsoft/callback';
     private const CONFIG = 'purchase_invoice.cloud_inbox.microsoft.';
 
-    public function __construct(private readonly Config $config) {}
+    public function __construct(private readonly Config $config, private readonly ?CloudInboxSettingsStore $store = null) {}
 
-    public function local(int $supplier): ?array
+    public function localRegistration(int $supplier): ?array
     {
         $entry = $this->config->get(self::CONFIG . 'companies.' . $supplier);
         if (!is_array($entry)) return null;
@@ -29,35 +29,113 @@ final class CloudInboxMicrosoftBusiness
             return null;
         }
 
+        $identity = $this->identity($entry);
+        return $identity === null ? null : $identity + ['url' => $url, 'token' => $entry['token']];
+    }
+
+    public function local(int $supplier): ?array
+    {
+        $registration = $this->localRegistration($supplier);
+        if ($registration === null) return null;
+        $entry = $this->config->get(self::CONFIG . 'companies.' . $supplier);
+        if ($this->allowsLocalFolders($supplier, $registration)) {
+            $entry = $this->savedLocalFolders($supplier, $registration);
+        }
+        if ($entry === null) return null;
         try {
-            $source = $this->source($entry);
+            return $this->source($entry, $registration) + $registration;
         } catch (CloudInboxRemoteException | \InvalidArgumentException) {
             return null;
         }
+    }
 
-        return $source + [
-            'url' => $url,
-            'token' => $entry['token'],
-            'folder_name' => (string) ($entry['folder_name'] ?? ''),
-            'archive_name' => (string) ($entry['archive_name'] ?? ''),
-        ];
+    public function canConfigureLocalFolders(int $supplier): bool
+    {
+        $registration = $this->localRegistration($supplier);
+        return $registration !== null && $this->allowsLocalFolders($supplier, $registration);
+    }
+
+    private function allowsLocalFolders(int $supplier, array $registration): bool
+    {
+        if ($this->store === null || !$this->isLocalBroker($registration['url'])) return false;
+        $entry = $this->centralEntry($registration['token']);
+
+        return ($entry['local_supplier_id'] ?? null) === $supplier && ($entry['folder'] ?? '') === ''
+            && $this->identity($entry) === array_intersect_key($registration, ['client_id' => true, 'tenant_id' => true]);
+    }
+
+    private function savedLocalFolders(int $supplier, array $identity): ?array
+    {
+        $row = $this->store?->find($supplier, 'sharepoint');
+        $config = $row['config'] ?? [];
+        return ($config['microsoft_managed_local'] ?? false) === true && isset($row['resolved'], $row['verified_at'])
+            && ($config['client_id'] ?? null) === $identity['client_id'] && ($config['tenant_id'] ?? null) === $identity['tenant_id']
+            ? $row['resolved'] : null;
+    }
+
+    public function localFolderSource(int $supplier, array $folders): CloudInboxSource
+    {
+        $registration = $this->localRegistration($supplier);
+        if ($registration === null || !$this->allowsLocalFolders($supplier, $registration)) {
+            throw new CloudInboxRemoteException('microsoft_not_available');
+        }
+
+        return $this->centralSource($this->source($folders, $registration));
+    }
+
+    public function centralRegistration(#[\SensitiveParameter] string $token): ?array
+    {
+        $entry = $this->centralEntry($token);
+        return $entry === null ? null : $this->identity($entry);
+    }
+
+    private function centralEntry(#[\SensitiveParameter] string $token): ?array
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/D', $token)) return null;
+        $entry = $this->config->get(self::CONFIG . 'broker_connections.' . hash('sha256', $token));
+
+        return is_array($entry) ? $entry : null;
     }
 
     public function central(#[\SensitiveParameter] string $token): ?CloudInboxSource
     {
-        if (!preg_match('/^[a-f0-9]{64}$/D', $token)) return null;
-        $entry = $this->config->get(self::CONFIG . 'broker_connections.' . hash('sha256', $token));
-        if (!is_array($entry)) return null;
+        $entry = $this->centralEntry($token);
+        $identity = $entry === null ? null : $this->identity($entry);
+        if ($entry === null || $identity === null) return null;
+        $supplier = $entry['local_supplier_id'] ?? null;
+        if (is_int($supplier) && ($entry['folder'] ?? '') === '') {
+            $registration = $this->localRegistration($supplier);
+            if ($registration === null || !hash_equals($registration['token'], $token) || !$this->allowsLocalFolders($supplier, $registration)) return null;
+            $entry = $this->savedLocalFolders($supplier, $identity);
+            if ($entry === null) return null;
+        }
+        try {
+            $source = $this->source($entry, $identity);
+        } catch (CloudInboxRemoteException | \InvalidArgumentException) {
+            return null;
+        }
+        return $this->centralSource($source);
+    }
+
+    private function centralSource(array $source): CloudInboxSource
+    {
         $credentials = ['certificate_file' => (string) $this->config->get(self::CONFIG . 'certificate_file', ''),
             'credential_file' => (string) $this->config->get(self::CONFIG . 'private_key_file', '')];
         if ($credentials['certificate_file'] === '' || $credentials['credential_file'] === '') {
             throw new CloudInboxRemoteException('microsoft_not_available');
         }
 
-        return CloudInboxSource::fromConfig(['supplier_id' => 1] + $credentials + $this->source($entry));
+        return CloudInboxSource::fromConfig(['supplier_id' => 1] + $credentials + $source);
     }
 
-    public function consentUrl(CloudInboxSource $source): string
+    public function isLocalBroker(string $url): bool
+    {
+        $localUrl = rtrim((string) $this->config->get('app.url', ''), '/') . self::BROKER_PATH;
+
+        return strcasecmp($url, $localUrl) === 0;
+    }
+
+    public function consentUrl(string $tenant, string $clientId, bool $returnToInbox = false): string
     {
         $origin = rtrim((string) $this->config->get('app.url', ''), '/');
         $parts = parse_url($origin);
@@ -66,8 +144,8 @@ final class CloudInboxMicrosoftBusiness
             || isset($parts['query']) || isset($parts['fragment'])) {
             throw new CloudInboxRemoteException('microsoft_not_available');
         }
-        $state = $source->tenant . '.' . (time() + 900) . '.' . bin2hex(random_bytes(16));
-        $state .= '.' . hash_hmac('sha256', $state, $this->consentKey());
+        $state = $tenant . '.' . (time() + 900) . '.' . bin2hex(random_bytes(16));
+        $state .= '.' . $this->consentSignature($state, $returnToInbox);
         $redirect = $this->config->get(self::CONFIG . 'consent_redirect_uri', '');
         if ($redirect === '') {
             $redirect = $origin . self::CALLBACK_PATH;
@@ -83,22 +161,27 @@ final class CloudInboxMicrosoftBusiness
             $state .= '.' . $host;
         }
 
-        $query = ['client_id' => $source->clientId, 'scope' => 'https://graph.microsoft.com/.default',
+        $query = ['client_id' => $clientId, 'scope' => 'https://graph.microsoft.com/.default',
             'redirect_uri' => $redirect, 'state' => $state];
 
-        return 'https://login.microsoftonline.com/' . $source->tenant . '/v2.0/adminconsent?'
+        return 'https://login.microsoftonline.com/' . $tenant . '/v2.0/adminconsent?'
             . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
     }
 
-    public function validConsentReturn(array $query): bool
+    public function validConsentReturn(array $query, bool $returnToInbox = false): bool
     {
         $state = $query['state'] ?? null;
         $tenant = $query['tenant'] ?? null;
         $consent = $query['admin_consent'] ?? null;
         return is_string($state) && preg_match('/^([a-f0-9-]{36}\.([0-9]{10})\.[a-f0-9]{32})\.([a-f0-9]{64})$/D', $state, $parts)
-            && (int) $parts[2] >= time() && hash_equals(hash_hmac('sha256', $parts[1], $this->consentKey()), $parts[3])
+            && (int) $parts[2] >= time() && hash_equals($this->consentSignature($parts[1], $returnToInbox), $parts[3])
             && is_string($consent) && strtolower($consent) === 'true'
             && is_string($tenant) && substr($state, 0, 36) === strtolower($tenant) && !isset($query['error']);
+    }
+
+    private function consentSignature(string $state, bool $returnToInbox): string
+    {
+        return hash_hmac('sha256', $returnToInbox ? $state . '.inbox' : $state, $this->consentKey());
     }
 
     private function consentKey(): string
@@ -109,16 +192,24 @@ final class CloudInboxMicrosoftBusiness
         return hash_hmac('sha256', 'purchase-cloud-microsoft-admin-consent', $secret, true);
     }
 
-    private function source(array $entry): array
+    private function identity(array $entry): ?array
     {
         $clientId = strtolower((string) $this->config->get(self::CONFIG . 'client_id', ''));
+        $tenant = strtolower((string) ($entry['tenant_id'] ?? ''));
+        $guid = '/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D';
+
+        return preg_match($guid, $clientId) && preg_match($guid, $tenant)
+            ? ['client_id' => $clientId, 'tenant_id' => $tenant] : null;
+    }
+
+    private function source(array $entry, array $identity): array
+    {
         $source = [
-            'provider' => 'sharepoint', 'client_id' => $clientId, 'tenant_id' => strtolower((string) ($entry['tenant_id'] ?? '')),
+            'provider' => 'sharepoint',
             'drive_id' => (string) ($entry['drive_id'] ?? ''), 'folder' => (string) ($entry['folder'] ?? ''),
             'archive' => (string) ($entry['archive'] ?? ''), 'library_url' => '', 'microsoft_managed' => true,
-        ];
-        if (!preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $clientId)
-            || !CloudInboxSource::isId($source['folder']) || ($source['archive'] !== '' && !CloudInboxSource::isId($source['archive']))) {
+        ] + array_intersect_key($identity, ['client_id' => true, 'tenant_id' => true]);
+        if (!CloudInboxSource::isId($source['folder']) || ($source['archive'] !== '' && !CloudInboxSource::isId($source['archive']))) {
             throw new CloudInboxRemoteException('microsoft_not_available');
         }
         CloudInboxSource::fromConfig(['supplier_id' => 1] + $source);

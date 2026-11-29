@@ -34,13 +34,18 @@ final class PurchaseCloudMicrosoftBrokerAction
     {
         $response = $response->withHeader('Cache-Control', 'no-store');
         try {
-            $source = $this->business->central($request->getHeaderLine(CloudInboxMicrosoftBusiness::TOKEN_HEADER));
-            if ($source === null) return Json::error($response, 'forbidden', 'Připojení není povoleno.', 403);
+            $token = $request->getHeaderLine(CloudInboxMicrosoftBusiness::TOKEN_HEADER);
             $body = $request->getParsedBody();
-            if (!is_array($body)) throw new \InvalidArgumentException();
             if (($body['method'] ?? null) === 'CONSENT') {
-                return Json::ok($response, ['url' => $this->business->consentUrl($source)]);
+                $registration = $this->business->centralRegistration($token);
+                if ($registration === null) return Json::error($response, 'forbidden', 'Připojení není povoleno.', 403);
+                return Json::ok($response, ['url' => $this->business->consentUrl($registration['tenant_id'],
+                    $registration['client_id'], ($body['return_to_inbox'] ?? null) === true)]);
             }
+
+            $source = $this->business->central($token);
+            if ($source === null) return Json::error($response, 'forbidden', 'Připojení není povoleno.', 403);
+            if (!is_array($body)) throw new \InvalidArgumentException();
 
             return $this->forward($response, $source, $body);
         } catch (CloudInboxRemoteException $error) {
@@ -55,8 +60,13 @@ final class PurchaseCloudMicrosoftBrokerAction
 
     public function consentReturn(Request $request, Response $response): Response
     {
+        $response = $response->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
+        $query = $request->getQueryParams();
         try {
-            $success = $this->business->validConsentReturn($request->getQueryParams());
+            if ($this->business->validConsentReturn($query, returnToInbox: true)) {
+                return $response->withStatus(303)->withHeader('Location', '/purchase-invoices/incoming?tab=cloud&microsoft=business');
+            }
+            $success = $this->business->validConsentReturn($query);
         } catch (CloudInboxRemoteException) {
             $success = false;
         }
@@ -64,8 +74,7 @@ final class PurchaseCloudMicrosoftBrokerAction
             ? 'Microsoft vrátil souhlas. Vraťte se do MyÚčta a ověřte přístup ke složce.'
             : 'Souhlas Microsoftu se nepodařilo potvrdit. Vraťte se do MyÚčta a spusťte ho znovu.');
 
-        return $response->withStatus($success ? 200 : 400)->withHeader('Cache-Control', 'no-store')
-            ->withHeader('Content-Type', 'text/plain; charset=utf-8')->withHeader('Referrer-Policy', 'no-referrer');
+        return $response->withStatus($success ? 200 : 400)->withHeader('Content-Type', 'text/plain; charset=utf-8');
     }
 
     private function forward(Response $response, CloudInboxSource $source, #[\SensitiveParameter] array $body): Response

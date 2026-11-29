@@ -74,7 +74,7 @@ const ALLOWED_FILES = '.pdf,.jpg,.jpeg,.png,.isdoc,.xml,.isdocx,application/pdf,
 const MAX_FILE_BYTES = 50 * 1024 * 1024
 
 const canWrite = computed(() => auth.canWrite('documents.inbox'))
-const canOpenPortal = computed(() => auth.canRead('documents.submit'))
+const canOpenPortal = computed(() => auth.canWrite('documents.submit'))
 const canCreateInvoice = computed(() => auth.canWrite('purchase_invoices.create'))
 const canDelete = computed(() => auth.canWrite('documents.inbox.delete'))
 /** U dokladu, který si účetní nahrála sama, není komu psát „co doplnit". */

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
 import {
@@ -15,6 +15,7 @@ const props = defineProps<{
   connections: PurchaseCloudConnections
   portal?: boolean
   initialAccount?: 'personal' | 'business'
+  businessConsentReturned?: boolean
 }>()
 const cloudApi = props.portal ? portalPurchaseCloudSettingsApi : purchaseCloudSettingsApi
 const emit = defineEmits<{ changed: [provider: 'onedrive' | 'sharepoint', state: PurchaseCloudSettings] }>()
@@ -25,22 +26,38 @@ const business = props.connections.sharepoint
 const initialAccount = business.config?.microsoft_managed
   && (!personal.config?.microsoft_managed || (business.enabled && !personal.enabled)) ? 'business' : 'personal'
 const account = ref(props.initialAccount ?? initialAccount)
+const work = computed(() => account.value === 'business')
+const loginAvailable = computed(() => work.value ? options.value?.work : options.value?.personal)
 const provider = computed(() => account.value === 'personal' ? 'onedrive' : 'sharepoint')
 const current = computed(() => props.connections[provider.value])
 const connected = computed(() => Boolean(current.value.config?.microsoft_managed))
 const configuring = ref(false)
 const login = ref<PurchaseCloudOneDriveLogin | null>(null)
-const consent = ref<string | null>(null)
+const consentFallback = ref<string | null>(null)
 const authenticated = ref(false)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const archive = ref(false)
 const since = ref('')
+const workLocation = ref<'onedrive' | 'sharepoint'>('onedrive')
+const choosingLibrary = ref(false)
+const siteSearch = ref('')
+const activeSiteSearch = ref('')
+const sites = ref<MicrosoftCloudFolder[]>([])
+const libraries = ref<MicrosoftCloudFolder[]>([])
+const siteCursor = ref<string | null>(null)
+const libraryCursor = ref<string | null>(null)
+const selectedSite = ref('')
+const selectedLibrary = ref('')
+const businessFolders = reactive({ drive_id: '', folder: '', archive_folder: '' })
 const inputPath = ref<MicrosoftCloudFolder[]>([])
 const archivePath = ref<MicrosoftCloudFolder[]>([])
 const inputFolder = computed(() => inputPath.value.at(-1))
 const archiveFolder = computed(() => archivePath.value.at(-1))
+const rootLabel = computed(() => t(work.value
+  ? (workLocation.value === 'sharepoint' ? 'purchase_cloud.microsoft.library_root' : 'purchase_cloud.microsoft.work_root')
+  : 'purchase_cloud.microsoft.root'))
 const inputButton = ref<HTMLButtonElement | null>(null)
 const archiveButton = ref<HTMLButtonElement | null>(null)
 const target = ref<'input' | 'archive' | null>(null)
@@ -70,8 +87,22 @@ function reset() {
   configuring.value = false
   archive.value = connected.value && Boolean(current.value.config?.archive)
   since.value = connected.value ? current.value.config?.import_since ?? '' : ''
+  const savedBusiness = account.value === 'business' && connected.value ? current.value.config : null
+  workLocation.value = savedBusiness?.microsoft_work_library ? 'sharepoint' : 'onedrive'
+  choosingLibrary.value = false
+  siteSearch.value = ''
+  activeSiteSearch.value = ''
+  sites.value = []
+  libraries.value = []
+  siteCursor.value = null
+  libraryCursor.value = null
+  selectedSite.value = ''
+  selectedLibrary.value = ''
+  businessFolders.drive_id = savedBusiness?.drive_id ?? ''
+  businessFolders.folder = savedBusiness?.folder ?? ''
+  businessFolders.archive_folder = savedBusiness?.archive ?? ''
   login.value = null
-  consent.value = null
+  consentFallback.value = null
   authenticated.value = false
   target.value = null
   inputPath.value = []
@@ -88,11 +119,11 @@ function editConnection() {
   configuring.value = true
 }
 
-function startPersonal() {
+function startLogin() {
   void run(async () => {
-    login.value = await cloudApi.microsoft<PurchaseCloudOneDriveLogin>({
-      command: 'personal_start', archive: archive.value,
-    })
+    login.value = await cloudApi.microsoft<PurchaseCloudOneDriveLogin>(work.value
+      ? { command: 'work_start', archive: archive.value, discover: workLocation.value === 'sharepoint' }
+      : { command: 'personal_start', archive: archive.value })
     authenticated.value = false
     target.value = null
     inputPath.value = []
@@ -100,13 +131,16 @@ function startPersonal() {
   })
 }
 
-function finishPersonal() {
+function finishLogin() {
   const session = login.value?.session
   if (!session) return
   void run(async () => {
-    const result = await cloudApi.microsoft<{ pending: boolean }>({ command: 'personal_poll', session })
+    const result = await cloudApi.microsoft<{ pending: boolean; choose_library?: boolean }>({ command: work.value ? 'work_poll' : 'personal_poll', session })
     if (result.pending) {
       notice.value = t('purchase_cloud.onedrive_pending')
+    } else if (result.choose_library) {
+      choosingLibrary.value = true
+      await loadWorkLocations(session, null, false)
     } else {
       authenticated.value = true
       target.value = 'input'
@@ -114,11 +148,58 @@ function finishPersonal() {
   })
 }
 
+async function loadWorkLocations(session: string, site: string | null, more: boolean) {
+  const list = site ? libraries : sites
+  const cursor = site ? libraryCursor : siteCursor
+  const result = await cloudApi.microsoft<{ items: MicrosoftCloudFolder[]; next: string | null }>({
+    command: 'work_locations', session, site, search: site ? null : activeSiteSearch.value || null,
+    cursor: more ? cursor.value : null,
+  })
+  list.value = more ? [...list.value, ...result.items] : result.items
+  cursor.value = result.next
+}
+
+function searchSites(more = false) {
+  if (!login.value) return
+  const session = login.value.session
+  if (!more) {
+    activeSiteSearch.value = siteSearch.value
+    selectedSite.value = ''
+    selectedLibrary.value = ''
+    libraries.value = []
+    libraryCursor.value = null
+  }
+  void run(() => loadWorkLocations(session, null, more))
+}
+
+function listLibraries(more = false) {
+  if (!login.value) return
+  const session = login.value.session
+  const site = selectedSite.value
+  if (!more) {
+    selectedLibrary.value = ''
+    libraries.value = []
+    libraryCursor.value = null
+  }
+  if (site) void run(() => loadWorkLocations(session, site, more))
+}
+
+function chooseWorkLibrary() {
+  if (!login.value || !selectedLibrary.value) return
+  const session = login.value.session
+  void run(async () => {
+    await cloudApi.microsoft({ command: 'work_choose_library', session, library: selectedLibrary.value })
+    choosingLibrary.value = false
+    authenticated.value = true
+    target.value = 'input'
+  })
+}
+
 function listFolders(parent: string | null, cursor: string | null) {
   const session = login.value?.session
   if (!session) throw new Error(t('purchase_cloud.microsoft.personal_unavailable'))
   return cloudApi.microsoft<{ folders: MicrosoftCloudFolder[]; next: string | null }>({
-    command: 'personal_folders', session, parent, cursor,
+    command: work.value ? 'work_folders' : 'personal_folders', session, parent, cursor,
   })
 }
 
@@ -135,19 +216,21 @@ function choose(path: MicrosoftCloudFolder[]) {
 }
 
 function folderPath(path: MicrosoftCloudFolder[]) {
-  return [t('purchase_cloud.microsoft.root'), ...path.map(folder => folder.name)].join(' / ')
+  return [rootLabel.value, ...path.map(folder => folder.name)].join(' / ')
 }
 
-function savePersonal() {
+function saveLogin() {
   const session = login.value?.session
   const folder = inputFolder.value?.id
   if (!session || !folder) return
+  const selectedProvider = provider.value
   void run(async () => {
     const result = await cloudApi.microsoft<PurchaseCloudSettings>({
-      command: 'personal_save', session, folder, archive: archiveFolder.value?.id ?? '', since: since.value || null,
+      command: selectedProvider === 'sharepoint' ? 'work_save' : 'personal_save', session, folder,
+      archive: archiveFolder.value?.id ?? '', since: since.value || null,
     })
     if (!active) return
-    emit('changed', 'onedrive', result)
+    emit('changed', selectedProvider, result)
     await nextTick()
     reset()
     notice.value = t('purchase_cloud.verified')
@@ -156,9 +239,11 @@ function savePersonal() {
 
 function saveBusiness() {
   void run(async () => {
-    const result = await cloudApi.microsoft<PurchaseCloudSettings>({
-      command: 'business_save', revision: current.value.revision, archive: archive.value, since: since.value || null,
-    })
+    const revision = current.value.revision
+    const importSince = since.value || null
+    const result = await cloudApi.microsoft<PurchaseCloudSettings>(options.value?.business?.local_folder_setup
+      ? { command: 'business_save_local', revision, since: importSince, ...businessFolders }
+      : { command: 'business_save', revision, since: importSince, archive: archive.value })
     if (!active) return
     emit('changed', 'sharepoint', result)
     await nextTick()
@@ -167,10 +252,22 @@ function saveBusiness() {
   })
 }
 
-function prepareBusinessConsent() {
+function openBusinessConsent() {
   void run(async () => {
-    const result = await cloudApi.microsoft<{ url: string }>({ command: 'business_consent' })
-    consent.value = result.url
+    const tab = window.open('', '_blank')
+    if (tab) tab.opener = null
+    try {
+      const { url } = await cloudApi.microsoft<{ url: string }>({ command: 'business_consent' })
+      if (!active) {
+        tab?.close()
+        return
+      }
+      if (tab && !tab.closed) tab.location.replace(url)
+      else consentFallback.value = url
+    } catch (error) {
+      tab?.close()
+      throw error
+    }
   })
 }
 
@@ -231,7 +328,7 @@ function remove() {
         <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
         {{ t('purchase_cloud.verify') }}
       </button>
-      <button v-if="!configuring && (account === 'personal' ? options?.personal : options?.business)"
+      <button v-if="!configuring && (loginAvailable || (work && options?.business))"
         type="button" :disabled="busy" :class="btnOutline('neutral')" @click="editConnection">
         <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
         {{ t('purchase_cloud.edit_connection') }}
@@ -243,7 +340,8 @@ function remove() {
     </CloudConnectionOverview>
 
     <fieldset v-if="!connected || configuring" :disabled="busy" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
-      <label class="block max-w-sm space-y-1 text-sm font-medium">
+      <label v-if="account === 'personal' || loginAvailable || options?.business?.folders_configured || options?.business?.local_folder_setup"
+        class="block max-w-sm space-y-1 text-sm font-medium">
         <span>{{ t('purchase_cloud.since') }}</span>
         <input v-model="since" type="date" :class="inputClass">
       </label>
@@ -251,30 +349,71 @@ function remove() {
       <p v-if="current.revision" class="text-sm text-neutral-600">
         {{ t('purchase_cloud.microsoft.replace') }}
       </p>
-      <template v-if="account === 'personal' && options?.personal">
+      <template v-if="loginAvailable">
+        <label v-if="work && !login" class="block max-w-sm space-y-1 text-sm font-medium">
+          <span>{{ t('purchase_cloud.microsoft.work_location') }}</span>
+          <select v-model="workLocation" :class="inputClass">
+            <option value="onedrive">{{ t('purchase_cloud.microsoft.work_root') }}</option>
+            <option value="sharepoint">SharePoint</option>
+          </select>
+        </label>
         <label class="flex items-start gap-2 text-sm">
           <input v-model="archive" type="checkbox" :disabled="login !== null">
           {{ t('purchase_cloud.microsoft.move') }}
         </label>
-        <p v-if="archive" class="text-sm text-neutral-600">{{ t('purchase_cloud.microsoft.write_consent') }}</p>
+        <p v-if="work && workLocation === 'sharepoint' && !login" class="text-sm text-neutral-600">
+          {{ t(archive ? 'purchase_cloud.microsoft.library_write_consent' : 'purchase_cloud.microsoft.library_read_consent') }}
+        </p>
+        <p v-else-if="archive" class="text-sm text-neutral-600">{{ t('purchase_cloud.microsoft.write_consent') }}</p>
         <div v-if="!login && !authenticated" class="flex flex-wrap gap-2">
-          <button type="button" :class="btnFilled('primary')" @click="startPersonal">
+          <button type="button" :class="btnFilled('primary')" @click="startLogin">
             <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
-            {{ t(connected ? 'purchase_cloud.onedrive_reconnect' : 'purchase_cloud.onedrive_connect') }}
+            {{ t(work ? 'purchase_cloud.microsoft.work_sign_in' : connected ? 'purchase_cloud.onedrive_reconnect' : 'purchase_cloud.onedrive_connect') }}
           </button>
           <button v-if="configuring" type="button" :class="btnOutline('neutral')" @click="reset">
             <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
         </div>
-        <div v-if="login && !authenticated" class="space-y-2 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm">
+        <div v-if="login && !authenticated && !choosingLibrary" class="space-y-2 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm">
           <p>{{ t('purchase_cloud.onedrive_instructions') }} <strong>{{ login.user_code }}</strong></p>
           <div class="flex flex-wrap gap-2">
             <a :href="login.verification_url" target="_blank" rel="noopener noreferrer" :class="btnOutline('primary')">
               {{ t('purchase_cloud.onedrive_open') }}
             </a>
-            <button type="button" :class="btnOutline('primary')" @click="finishPersonal">
+            <button type="button" :class="btnOutline('primary')" @click="finishLogin">
               {{ t('purchase_cloud.onedrive_finish') }}
+            </button>
+            <button type="button" :class="btnOutline('neutral')" @click="reset">{{ t('common.cancel') }}</button>
+          </div>
+        </div>
+        <div v-if="choosingLibrary" class="space-y-3">
+          <form class="flex flex-wrap items-end gap-2" @submit.prevent="searchSites()">
+            <label class="w-full max-w-sm space-y-1 text-sm font-medium">
+              <span>{{ t('purchase_cloud.microsoft.site_search') }}</span>
+              <input v-model.trim="siteSearch" type="search" maxlength="100" :class="inputClass">
+            </label>
+            <button type="submit" :class="btnOutline('neutral')">{{ t('purchase_cloud.microsoft.search_sites') }}</button>
+          </form>
+          <label class="block max-w-sm space-y-1 text-sm font-medium">
+            <span>{{ t('purchase_cloud.microsoft.site') }}</span>
+            <select v-model="selectedSite" :class="inputClass" @change="listLibraries()">
+              <option value="">{{ t('purchase_cloud.microsoft.choose_site') }}</option>
+              <option v-for="site in sites" :key="site.id" :value="site.id">{{ site.name }}</option>
+            </select>
+          </label>
+          <button v-if="siteCursor" type="button" :class="btnOutline('neutral')" @click="searchSites(true)">{{ t('purchase_cloud.microsoft.more_folders') }}</button>
+          <label v-if="selectedSite" class="block max-w-sm space-y-1 text-sm font-medium">
+            <span>{{ t('purchase_cloud.microsoft.library_root') }}</span>
+            <select v-model="selectedLibrary" :class="inputClass">
+              <option value="">{{ t('purchase_cloud.microsoft.choose_library') }}</option>
+              <option v-for="library in libraries" :key="library.id" :value="library.id">{{ library.name }}</option>
+            </select>
+          </label>
+          <button v-if="libraryCursor" type="button" :class="btnOutline('neutral')" @click="listLibraries(true)">{{ t('purchase_cloud.microsoft.more_folders') }}</button>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" :disabled="!selectedLibrary" :class="btnFilled('primary')" @click="chooseWorkLibrary">
+              {{ t('purchase_cloud.microsoft.choose_input') }}
             </button>
             <button type="button" :class="btnOutline('neutral')" @click="reset">{{ t('common.cancel') }}</button>
           </div>
@@ -308,7 +447,7 @@ function remove() {
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" :class="btnFilled('primary')" :disabled="!inputFolder || (archive && !archiveFolder)"
-              @click="savePersonal">
+              @click="saveLogin">
               <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
               {{ t('common.save') }}
             </button>
@@ -320,21 +459,46 @@ function remove() {
         </template>
       </template>
 
-      <template v-else-if="account === 'business' && options?.business">
-        <p class="text-sm"><strong>{{ t('purchase_cloud.folder') }}</strong> {{ options.business.folder_name }}</p>
-        <label v-if="options.business.archive_available" class="flex items-start gap-2 text-sm">
+      <details v-if="work && options?.business && !login" :open="!loginAvailable" class="rounded-md border border-neutral-200 p-3">
+        <summary class="cursor-pointer text-sm font-medium text-neutral-700">{{ t('purchase_cloud.microsoft.admin_setup') }}</summary>
+        <div class="mt-3 space-y-3">
+        <div v-if="options.business.local_folder_setup" class="space-y-3">
+          <p class="text-sm text-neutral-600">{{ t('purchase_cloud.microsoft.business_folder_ids_help') }}</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="space-y-1 text-sm font-medium">
+              <span>{{ t('purchase_cloud.library_id') }}</span>
+              <input v-model.trim="businessFolders.drive_id" type="text" maxlength="255" :class="inputClass">
+            </label>
+            <label class="space-y-1 text-sm font-medium">
+              <span>{{ t('purchase_cloud.microsoft.business_input_id') }}</span>
+              <input v-model.trim="businessFolders.folder" type="text" maxlength="255" :class="inputClass">
+            </label>
+            <label class="space-y-1 text-sm font-medium">
+              <span>{{ t('purchase_cloud.microsoft.business_archive_id') }}</span>
+              <input v-model.trim="businessFolders.archive_folder" type="text" maxlength="255" :class="inputClass">
+            </label>
+          </div>
+        </div>
+        <label v-else-if="options.business.archive_available" class="flex items-start gap-2 text-sm">
           <input v-model="archive" type="checkbox">
-          {{ t('purchase_cloud.microsoft.move') }} ({{ options.business.archive_name }})
+          {{ t('purchase_cloud.microsoft.move') }}
         </label>
-        <p class="text-sm text-neutral-600">{{ t('purchase_cloud.microsoft.business_help') }}</p>
+        <p v-if="businessConsentReturned" role="status" class="text-sm text-neutral-700">
+          {{ t('purchase_cloud.microsoft.consent_returned') }}
+        </p>
+        <p v-else class="text-sm text-neutral-600">{{ t('purchase_cloud.microsoft.business_help') }}</p>
+        <p v-if="!options.business.folders_configured && !options.business.local_folder_setup" class="text-sm text-neutral-600">
+          {{ t(businessConsentReturned ? 'purchase_cloud.microsoft.consent_requires_folder' : 'purchase_cloud.microsoft.business_unavailable') }}
+        </p>
         <div class="flex flex-wrap gap-2">
-          <a v-if="consent" :href="consent" target="_blank" rel="noopener noreferrer" :class="btnOutline('neutral')">
+          <a v-if="consentFallback" :href="consentFallback" target="_blank" rel="noopener noreferrer" :class="btnOutline('neutral')">
             {{ t('purchase_cloud.microsoft.open_consent') }}
           </a>
-          <button v-else type="button" :class="btnOutline('neutral')" @click="prepareBusinessConsent">
-            {{ t('purchase_cloud.microsoft.prepare_consent') }}
+          <button v-else-if="!businessConsentReturned || error" type="button" :class="btnOutline('neutral')" @click="openBusinessConsent">
+            {{ t(businessConsentReturned ? 'purchase_cloud.microsoft.retry_consent' : 'purchase_cloud.microsoft.open_consent') }}
           </button>
-          <button type="button" :class="btnFilled('primary')" @click="saveBusiness">
+          <button v-if="options.business.folders_configured || options.business.local_folder_setup" type="button" :class="btnFilled('primary')"
+            :disabled="options.business.local_folder_setup && (!businessFolders.drive_id || !businessFolders.folder)" @click="saveBusiness">
             {{ t('purchase_cloud.microsoft.save_business') }}
           </button>
           <button v-if="configuring" type="button" :class="btnOutline('neutral')" @click="reset">
@@ -342,9 +506,10 @@ function remove() {
             {{ t('common.cancel') }}
           </button>
         </div>
-      </template>
+        </div>
+      </details>
 
-      <p v-else-if="options" class="text-sm text-neutral-600">
+      <p v-if="options && !loginAvailable && !(work && options.business)" class="text-sm text-neutral-600">
         {{ t(account === 'business' ? 'purchase_cloud.microsoft.business_unavailable' : 'purchase_cloud.microsoft.personal_unavailable') }}
       </p>
     </fieldset>
@@ -352,6 +517,7 @@ function remove() {
     <p v-if="notice" role="status" class="text-sm text-neutral-800">{{ notice }}</p>
     <p v-if="error" role="alert" class="text-sm text-danger-700">{{ error }}</p>
     <MicrosoftFolderPicker v-if="target" :kind="target"
+    :root-label="rootLabel"
       :initial-path="target === 'input' ? inputPath : archivePath.length ? archivePath : inputPath"
       :excluded-folder-id="target === 'input' ? archiveFolder?.id : inputFolder?.id"
       :load-folders="listFolders" @close="closePicker" @select="choose" />

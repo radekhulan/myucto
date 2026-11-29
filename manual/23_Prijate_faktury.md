@@ -501,7 +501,7 @@ Filtrem **Zdroj** nad seznamem zobrazíte jen doklady z jedné cesty: **Od klien
 **Nahráno ručně** nebo **E-mail**. Odkaz ze stránky `Nákup → Doklady z e-mailu` otevře frontu rovnou se zdrojem E-mail.
 
 Stránka je určená účetní. Nahoře to připomíná informační rámeček s odkazem na předání dokladů klientem
-(`Dokumenty → Předat doklady účetní`, vidí ho jen uživatel s právem předávat doklady) a na stránku
+(`Dokumenty → Předat doklady účetní`, vyžaduje **Zápis** u oprávnění **Předávat doklady účetní**) a na stránku
 [Doklady z e-mailu](#231126-doklady-z-e-mailu).
 
 Účetní tak nemusí čekat na klienta: co dostane e-mailem nebo naskenuje, vloží do fronty sama a zpracuje to stejným
@@ -1423,7 +1423,7 @@ PDF, ISDOC, ISDOCX, XML s ISDOC a snímky JPG/PNG do 25 MiB se objeví v **Pří
 
 V **Nákup → Příchozí doklady → Sdílený disk** nastavuje připojení správce firmy s právem měnit její nastavení.
 Stejné připojení lze spravovat v klientském portálu přes **Dokumenty → Předat doklady účetní → Sdílený disk**.
-Klientská role potřebuje vedle práva předávat doklady také právo **Spravovat sdílený disk v klientském portálu**.
+Klientská role potřebuje úroveň **Zápis** u oprávnění **Předávat doklady účetní** i **Spravovat sdílený disk v klientském portálu**.
 V jedné firmě lze současně zapnout Google Drive, SharePoint / firemní OneDrive a osobní OneDrive.
 V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo změnit. Záložka
 **Doklady z e-mailu** ukazuje příjem z připojených schránek.
@@ -1465,6 +1465,9 @@ Po skončení licence nebo vypnutí podvojného účetnictví se načítání po
 ##### Microsoft přes MyÚčto
 
 V nabídce **Poskytovatel** zvolte **Microsoft přes MyÚčto** a vyberte typ účtu Microsoft.
+Při přihlášení osobním nebo pracovním účtem používá každá instalace MyÚčta společnou aplikaci Microsoft Entra.
+Po potvrzení přístupu si bezpečně uloží obnovovací token pro plánované načítání. Tento postup funguje bez certifikátu,
+soukromého klíče i centrální služby MyÚčta.
 
 - **Osobní účet.** Před přihlášením zvolte, zda se mají originály po zpracování přesouvat do archivu. Klikněte na
   **Připojit osobní OneDrive**, otevřete Microsoft, zadejte zobrazený kód a potvrďte přístup. V MyÚčtu klikněte na
@@ -1472,10 +1475,17 @@ V nabídce **Poskytovatel** zvolte **Microsoft přes MyÚčto** a vyberte typ ú
   Při výběru archivu se dialog otevře ve vstupní složce, kde lze rovnou otevřít podsložku, například **Importováno**.
   Pro archiv mimo vstup použijte tlačítko **O úroveň výš** a vyberte jinou složku na stejném disku.
   MyÚčto ukáže cesty k vybraným složkám. Klikněte na **Uložit → Spustit**. Při zapnutém přesunu Microsoft požádá o právo zápisu. Při změně režimu se připojte znovu.
-- **Firemní nebo školní účet.** Správce připraví vstupní a případně archivní složku pro vaši firmu. V MyÚčtu
-  klikněte na **Připravit odkaz pro správce** a otevřete souhlas u Microsoftu. Správce Microsoft 365 povolí
+- **Firemní nebo školní účet.** Vyberte **Firemní OneDrive** nebo **SharePoint** a klikněte na **Přihlásit se pracovním účtem Microsoft**.
+  Otevřete Microsoft pomocí tlačítka v průvodci a zadejte zobrazený kód. Po dokončení přihlášení v MyÚčtu vyberte pro SharePoint
+  web a knihovnu podle názvu. Vyberte vstupní a případně archivní složku a klikněte na **Uložit → Spustit**.
+  Přesun do archivu nastavte před přihlášením. Microsoft vyžádá právo zápisu a podle nastavení organizace může vyžadovat souhlas správce.
+- **Správa aplikačního přístupu.** Pokud firma používá přístup bez účtu konkrétního uživatele, rozbalte v nastavení firemního účtu tuto možnost.
+  Klikněte na **Otevřít souhlas správce v Microsoftu** a potvrďte souhlas na otevřené stránce.
+  Správce připraví vstupní a případně archivní složku pro vaši firmu. Správce Microsoft 365 povolí
   aplikaci přístup ke složkám podle postupu v části **SharePoint a firemní OneDrive** níže. Pro samotný příjem
-  stačí role `read`. Pro přesun je potřeba `write` na vstupu i archivu. V MyÚčtu klikněte na **Ověřit a uložit → Spustit**.
+  stačí role `read`. Pro přesun je potřeba `write` na vstupu i archivu. Pokud formulář nabídne pole pro ID knihovny
+  a složek, vyplňte je podle níže uvedeného postupu v Graph Exploreru. U ostatních instalací přiřadí složky provozovatel.
+  Klikněte na **Ověřit a uložit → Spustit**. MyÚčto zobrazí názvy složek po úspěšném ověření.
 
 Spravované připojení nahradí nastavení příslušného typu účtu v této firmě a ovládá se pod volbou **Microsoft přes MyÚčto**.
 Chcete-li později použít vlastní registraci, vyberte příslušného poskytovatele a klikněte na **Nastavit vlastní připojení**. Při připojení stejného disku a stejné
@@ -1484,7 +1494,9 @@ vstupní složky MyÚčto využije historii převzatých verzí. Oba typy účt�
 **Nastavení pro provozovatele.** Společné veřejné ID registrace nastavte přes
 `MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID` nebo v `purchase_invoice.cloud_inbox.microsoft.client_id`.
 Registrace musí podporovat firemní i osobní účty a mít povolené **Allow public client flows**.
-Firemní režim obsluhuje centrální instalace MyÚčta. Její veřejný endpoint je
+Přihlášení pomocí kódu funguje bez nastavení návratové adresy na každé instalaci.
+
+**Volitelný aplikační přístup bez uživatelského účtu.** Tento režim obsluhuje centrální instalace MyÚčta. Její veřejný endpoint je
 `/api/public/purchase-cloud/microsoft`. V Entra v **App registrations → Authentication → Add a platform → Web**
 přidejte adresu `https://myucto.cz/oauth/microsoft/callback`. Na centrální instalaci nastavte stejnou hodnotu
 v `MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CONSENT_REDIRECT_URI` nebo `purchase_invoice.cloud_inbox.microsoft.consent_redirect_uri`.
@@ -1495,10 +1507,13 @@ V **Certificates & secrets → Certificates** nahrajte veřejný certifikát a c
 `certificate_file` a `private_key_file`. Instalace zákazníka stahuje originály přímo od Microsoftu.
 
 Pro každou firmu vytvořte odlišný 64znakový hexadecimální token. Na centrální instalaci v `broker_connections`
-uložte pod klíčem SHA-256 tohoto tokenu hodnoty `tenant_id`, `drive_id`, `folder` a volitelné `archive`.
-V zákaznické instalaci nastavte `broker_url` na plnou HTTPS adresu endpointu a ve `companies` pod ID firmy
-stejné identifikátory, `folder_name`, volitelné `archive_name` a samotný `token`. Token a soukromý klíč nastavte
-v soukromé konfiguraci serveru. Tento postup vyžaduje přípravu oprávnění a vazby složek správcem.
+uložte pod klíčem SHA-256 tohoto tokenu `tenant_id`. V zákaznické instalaci nastavte `broker_url` na plnou HTTPS
+adresu endpointu a ve `companies` pod ID firmy stejný `tenant_id` a samotný `token`. S tímto nastavením lze
+požádat o souhlas správce. Pro ověření a spuštění importu doplňte na obou stranách `drive_id`, `folder` a případné
+`archive` pro konkrétní firemní složky. Token a soukromý klíč uložte do soukromé konfigurace serveru.
+Pokud firma běží přímo na centrální instalaci, lze v její položce `broker_connections` místo ID složek nastavit
+číselné `local_supplier_id` této firmy. Správce instance pak zadá ID knihovny a složek přímo v MyÚčtu. Server
+uloží přiřazení ke konkrétní firmě po ověření přístupu v Microsoft Graphu.
 [Souhlas správce v Entra](https://learn.microsoft.com/en-us/entra/identity-platform/v2-admin-consent) ·
 [Ověření vydavatele aplikace](https://learn.microsoft.com/en-us/entra/identity-platform/mark-app-as-publisher-verified)
 

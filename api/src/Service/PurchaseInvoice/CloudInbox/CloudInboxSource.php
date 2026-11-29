@@ -25,11 +25,13 @@ final class CloudInboxSource
         public readonly string $certificateFile,
         ?string $importSince,
         private readonly ?string $libraryUrl = null,
+        public readonly ?bool $workLibrary = null,
     ) {
         if ($supplierId < 1 || !in_array($provider, self::PROVIDERS, true)
+            || ($workLibrary !== null && $provider !== 'sharepoint')
             || ($provider === 'sharepoint' && !self::isId($driveId))
             || ($driveId !== '' && !self::isId($driveId))
-            || ($provider === 'sharepoint' && !preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD', $tenant))) {
+            || ($provider === 'sharepoint' && $workLibrary === null && !preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD', $tenant))) {
             throw new \InvalidArgumentException('Neplatná firma, poskytovatel, knihovna nebo Microsoft tenant.');
         }
         $this->folderId = $this->folderId($folder);
@@ -63,6 +65,7 @@ final class CloudInboxSource
             (string) ($config['certificate_file'] ?? ''),
             isset($config['import_since']) ? (string) $config['import_since'] : null,
             isset($config['library_url']) ? (string) $config['library_url'] : null,
+            is_bool($config['microsoft_work_library'] ?? null) ? $config['microsoft_work_library'] : null,
         );
     }
 
@@ -118,7 +121,7 @@ final class CloudInboxSource
     public function withResolvedIds(string $input, ?string $archive, ?string $driveId = null): self
     {
         return new self($this->supplierId, $this->provider, $driveId ?? $this->driveId, $input, $archive, $this->tenant,
-            $this->clientId, $this->credentialFile, $this->certificateFile, $this->importSince?->format(DATE_ATOM));
+            $this->clientId, $this->credentialFile, $this->certificateFile, $this->importSince?->format(DATE_ATOM), workLibrary: $this->workLibrary);
     }
 
     public static function isId(string $value): bool

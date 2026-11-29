@@ -31,11 +31,12 @@ final class CloudInboxAuthorization
     ): string
     {
         if ($source->provider === 'google') return $this->google($source, $credentials);
-        if ($source->provider === 'sharepoint') return $this->sharepoint($source, $credentials);
+        if ($source->provider === 'sharepoint' && $source->workLibrary === null) return $this->sharepoint($source, $credentials);
 
         $refresh = $credentials === null ? $this->journal->refreshToken($source) : ($credentials['refresh_token'] ?? null);
         if ($refresh === null) throw new CloudInboxRemoteException('onedrive_authorization_required');
-        $config = self::personalConfig($source->clientId, $source->archiveId !== null);
+        $config = $source->workLibrary === null ? self::personalConfig($source->clientId, $source->archiveId !== null)
+            : self::workConfig($source->clientId, $source->archiveId !== null, $source->workLibrary);
         $tokens = $this->oauth->refresh($config, $refresh, scope: $config->scope);
         if ($tokens->refreshToken !== null && !hash_equals($refresh, $tokens->refreshToken)) {
             if ($credentials === null) {
@@ -62,8 +63,19 @@ final class CloudInboxAuthorization
 
     public static function personalConfig(string $clientId, bool $write): OAuthProviderConfig
     {
-        $base = self::MICROSOFT_LOGIN . 'consumers/oauth2/v2.0/';
-        $scope = $write ? 'Files.ReadWrite' : 'Files.Read';
+        return self::deviceConfig($clientId, 'consumers', $write ? 'Files.ReadWrite' : 'Files.Read');
+    }
+
+    public static function workConfig(string $clientId, bool $write, bool $library, bool $discover = false): OAuthProviderConfig
+    {
+        $scope = ($write ? 'Files.ReadWrite' : 'Files.Read') . ($library ? '.All' : '');
+
+        return self::deviceConfig($clientId, 'organizations', $scope . ($discover ? ' Sites.Read.All' : ''));
+    }
+
+    private static function deviceConfig(string $clientId, string $account, string $scope): OAuthProviderConfig
+    {
+        $base = self::MICROSOFT_LOGIN . $account . '/oauth2/v2.0/';
 
         return new OAuthProviderConfig($clientId, $base . 'token',
             deviceAuthorizationUrl: $base . 'devicecode', scope: 'offline_access ' . $scope);

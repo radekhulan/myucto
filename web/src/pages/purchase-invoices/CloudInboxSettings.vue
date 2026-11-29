@@ -19,7 +19,7 @@ import ManagedMicrosoftCloudSettings from './ManagedMicrosoftCloudSettings.vue'
 import CloudConnectionOverview from './CloudConnectionOverview.vue'
 
 const { t, te } = useI18n()
-const props = defineProps<{ portal?: boolean }>()
+const props = defineProps<{ portal?: boolean; initialMicrosoftBusiness?: boolean; businessConsentReturned?: boolean }>()
 const supplier = useSupplierStore()
 const { canManageStaff, canManagePortal } = useCloudInboxAccess()
 const canManage = computed(() => props.portal ? canManagePortal.value : canManageStaff.value)
@@ -52,6 +52,7 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 let generation = 0
+let openMicrosoftBusiness = props.initialMicrosoftBusiness
 
 const providerOptions = [
   { value: 'google', label: 'purchase_cloud.google' },
@@ -136,13 +137,14 @@ async function load() {
     connections.value = value
     const preferred = providerOptions.find(option => value[option.value].enabled)
       ?? providerOptions.find(option => value[option.value].revision)
-    form.provider = preferred?.value ?? 'google'
-    if (value[form.provider].config?.microsoft_managed) {
+    form.provider = openMicrosoftBusiness ? 'sharepoint' : preferred?.value ?? 'google'
+    if (openMicrosoftBusiness || value[form.provider].config?.microsoft_managed) {
       selection.value = 'microsoft'
       managedAccount.value = form.provider === 'sharepoint' ? 'business' : 'personal'
     } else {
       selection.value = form.provider
     }
+    openMicrosoftBusiness = false
     apply(value[form.provider])
   } catch (caught) {
     if (current === generation) error.value = message(caught)
@@ -299,6 +301,7 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
       </label>
       <ManagedMicrosoftCloudSettings v-if="selection === 'microsoft' && connections"
         :key="supplier.currentSupplierId" :connections="connections" :portal="portal" :initial-account="managedAccount"
+        :business-consent-returned="businessConsentReturned"
         @changed="updateMicrosoft" />
     <section v-else-if="managedSource && !editing" class="max-w-4xl space-y-3 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
       <p class="text-sm text-neutral-700">{{ t('purchase_cloud.microsoft.managed_elsewhere') }}</p>

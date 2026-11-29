@@ -292,7 +292,7 @@ onBeforeUnmount(() => { context++; loadRequest++; dimensionRequest++ })
       <button v-for="tab in tabs" :id="`portal-inbox-tab-${tab.id}`" :key="tab.id" type="button" role="tab"
         :data-portal-inbox-tab="tab.id" :tabindex="active === tab.id ? 0 : -1"
         :aria-selected="active === tab.id" :aria-controls="`portal-inbox-panel-${tab.id}`"
-        class="shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap sm:px-4"
+        class="shrink-0 cursor-pointer border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap hover:bg-neutral-100 sm:px-4"
         :class="active === tab.id ? 'border-primary-600 text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'"
         @click="active = tab.id" @keydown="onTabKey($event, tab.id)">
         {{ t(tab.label) }}
