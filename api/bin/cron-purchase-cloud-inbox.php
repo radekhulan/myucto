@@ -16,6 +16,8 @@ use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxClient;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxJournal;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxRemoteException;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSource;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsService;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsStore;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxWorker;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionException;
 
@@ -42,7 +44,9 @@ if (!is_array($sources)) {
     fwrite(STDERR, "Neplatná konfigurace cloudových zdrojů.\n");
     exit(1);
 }
-if ($mode === null && (!$config->get('purchase_invoice.cloud_inbox.enabled', false) || $sources === [])) {
+$uiSuppliers = $mode === null ? $container->get(CloudInboxSettingsStore::class)->enabledSuppliers() : [];
+if ($mode === null && !$config->get('purchase_invoice.cloud_inbox.enabled', false)) $sources = [];
+if ($mode === null && $sources === [] && $uiSuppliers === []) {
     $run?->finish('ok', ['skipped' => 'no_cloud_sources']);
     exit(0);
 }
@@ -138,6 +142,31 @@ foreach ($sources as $label => $settings) {
         $reports[$label] = ['error' => $code];
     } finally {
         if ($lockedSource !== null) $journal->unlock($lockedSource);
+    }
+}
+
+if ($uiSuppliers !== []) {
+    $settings = $container->get(CloudInboxSettingsService::class);
+    foreach ($uiSuppliers as $supplierId) {
+        $label = "app:{$supplierId}";
+        try {
+            $result = $settings->run($supplierId, $worker);
+            $reports[$label] = $result;
+            $failed = $failed || ($result['errors'] ?? []) !== [];
+            $worked = $worked || array_sum(array_intersect_key($result,
+                array_fill_keys(['received', 'duplicates', 'archived', 'rejected', 'changed'], true))) > 0;
+        } catch (\Throwable $error) {
+            if ($error instanceof OAuthException && $error->errorCode === OAuthException::CONNECTION_BUSY) {
+                $reports[$label] = ['skipped' => 'source_busy'];
+                continue;
+            }
+            $failed = true;
+            $reports[$label] = ['error' => match (true) {
+                $error instanceof CloudInboxRemoteException, $error instanceof OAuthException,
+                $error instanceof PurchaseInvoiceSubmissionException => $error->errorCode,
+                default => 'cloud_inbox_internal_error',
+            }];
+        }
     }
 }
 

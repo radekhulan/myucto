@@ -1421,7 +1421,14 @@ Každý zdroj patří konkrétní firmě. Plánovač ho kontroluje každých 10 
 PDF, ISDOC, ISDOCX, XML s ISDOC a snímky JPG/PNG do 25 MiB se objeví v **Příchozích dokladech** pod zdrojem
 **Cloudová složka**. Vytěžení nebo ruční zpracování spustíte z této fronty.
 
-Správce serveru nastaví zdroje v `cfg.local.php` pod `purchase_invoice.cloud_inbox`. Například:
+V **Nákup → Příchozí doklady → Sdílený disk** správce firmy zadá poskytovatele a URL nebo ID vstupní složky.
+Volitelně doplní archiv a datum, od kterého se mají soubory přebírat. Po uložení ověřte připojení a zapněte import.
+Google používá přihlašovací údaje ve formátu JSON, SharePoint a firemní OneDrive certifikát a soukromý klíč aplikace Microsoft.
+U osobního OneDrivu po uložení klikněte na **Připojit osobní OneDrive**, zadejte zobrazený kód na webu Microsoftu
+a dokončete přihlášení v MyÚčtu. Údaje jsou po uložení šifrované. Třetí záložka **Doklady z e-mailu** ukazuje stav
+příjmu z připojených schránek a odkaz na doklady filtrované podle zdroje.
+
+Při serverové správě zdrojů lze konfiguraci dál zadat v `cfg.local.php` pod `purchase_invoice.cloud_inbox`. Například:
 
 ```php
 'purchase_invoice' => [

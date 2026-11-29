@@ -160,6 +160,7 @@
     "propertySetup",
     "publicReceipt",
     "public_holidays",
+    "purchase_cloud",
     "purchase_email",
     "purchase_invoice",
     "purchase_submissions",
@@ -481,11 +482,10 @@
       "capture_photo",
       "dimensions",
       "integrations",
+      "purchase_cloud",
+      "purchase_email",
       "purchase_invoice",
       "purchase_submissions"
-    ],
-    "purchase-invoices-email": [
-      "purchase_email"
     ],
     "purchase-invoices-export": [
       "aiGateway",

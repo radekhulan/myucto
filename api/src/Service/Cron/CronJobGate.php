@@ -69,6 +69,7 @@ final class CronJobGate
     public const USAGE_BANK_EMAIL_NOTICES = 'bank_email_notices';
     /** Fronta katalogových úloh nebo napojení e-shopu. */
     public const USAGE_CATALOG = 'catalog';
+    public const USAGE_CLOUD_PURCHASE_INBOX = 'cloud_purchase_inbox';
     public const USAGE_WEBHOOK_ENDPOINTS = 'webhook_endpoints';
     /** Přímé podání EPO čekající na stav. */
     public const USAGE_EPO_PENDING = 'epo_pending';
@@ -90,6 +91,7 @@ final class CronJobGate
      * @var array<string,array{class-string,string}>
      */
     private const USAGE_PROBES = [
+        self::USAGE_CLOUD_PURCHASE_INBOX => [CronPreflight::class, 'hasCloudPurchaseInbox'],
         self::USAGE_BANK_CONNECTIONS   => [CronPreflight::class, 'hasBankConnections'],
         self::USAGE_BANK_EMAIL_NOTICES => [CronPreflight::class, 'hasBankEmailNoticeAccounts'],
         self::USAGE_ODOMETER_SOURCE      => [CronPreflight::class, 'hasOdometerSourceConnections'],
@@ -422,10 +424,20 @@ final class CronJobGate
             return $this->usageCache[$usage] = true;
         }
         try {
+            if ($usage === self::USAGE_CLOUD_PURCHASE_INBOX && $this->config->get('purchase_invoice.cloud_inbox.enabled', false)
+                && $this->config->get('purchase_invoice.cloud_inbox.sources', []) !== []) {
+                return $this->usageCache[$usage] = true;
+            }
+
             return $this->usageCache[$usage] = (bool) $probe($this->pdo);
         } catch (Throwable) {
             return $this->usageCache[$usage] = true; // fail-open
         }
+    }
+
+    public function hasCloudPurchaseInboxWork(): bool
+    {
+        return $this->isInUse(self::USAGE_CLOUD_PURCHASE_INBOX);
     }
 
     private function anySupplierHasAiOptIn(): bool

@@ -1262,7 +1262,8 @@
         "2356_mobile_oidc_step_up.sql",
         "2357_oss_threshold_item_decisions.sql",
         "2358_purchase_invoice_submission_pdf_split.sql",
-        "2359_purchase_invoice_cloud_inbox.sql"
+        "2359_purchase_invoice_cloud_inbox.sql",
+        "2360_purchase_invoice_cloud_settings.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24401,6 +24402,31 @@
                 "fk_pi_cloud_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
+        },
+        "purchase_invoice_cloud_settings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "config_json": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "credential_enc": "mediumtext NULL DEFAULT NULL",
+                "enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "resolved_json": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
+                "revision": "char(32) NOT NULL COLLATE ascii_bin",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "verified_at": "datetime NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id)",
+                "idx_pi_cloud_settings_enabled": "BTREE (enabled, supplier_id)"
+            },
+            "foreign_keys": {
+                "fk_pi_cloud_settings_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "config_json": "json_valid(`config_json`)",
+                "resolved_json": "json_valid(`resolved_json`)"
+            }
         },
         "purchase_invoice_cloud_tokens": {
             "type": "BASE TABLE",

@@ -844,6 +844,12 @@ final class Routes
         $app->get    ('/api/purchase-invoice-submissions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'list']);
         $app->post   ('/api/purchase-invoice-submissions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'upload']);
         $app->get    ('/api/purchase-invoice-submissions/email-status', \MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceEmailStatusAction::class);
+        $app->get    ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'get']);
+        $app->put    ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'save']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/verify', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'verify']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/enabled', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'setEnabled']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/onedrive/start', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'startPersonal']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/onedrive/poll', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'pollPersonal']);
         $app->post   ('/api/purchase-invoice-submissions/dimensions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'bulkDimensions']);
         $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'get']);
         $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}/preview', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionFileAction::class, 'staffPreview']);

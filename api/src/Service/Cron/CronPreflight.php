@@ -245,6 +245,11 @@ final class CronPreflight
         ')->fetchAll(PDO::FETCH_COLUMN));
     }
 
+    public static function hasCloudPurchaseInbox(PDO $pdo): bool
+    {
+        return (bool) $pdo->query('SELECT 1 FROM purchase_invoice_cloud_settings WHERE enabled = 1 LIMIT 1')->fetchColumn();
+    }
+
     public static function hasBankConnections(PDO $pdo): bool
     {
         return self::probe($pdo, '

@@ -814,7 +814,7 @@ onBeforeUnmount(() => { context++; loadRequest++ })
           <RouterLink v-if="canOpenPortal" to="/portal/purchase-invoice-submissions" class="text-primary-700 underline hover:text-primary-900" data-testid="inbox-role-portal">
             {{ t('purchase_submissions.role_link_portal') }}
           </RouterLink>
-          <RouterLink to="/purchase-invoices/email" class="text-primary-700 underline hover:text-primary-900" data-testid="inbox-role-email">
+          <RouterLink to="/purchase-invoices/incoming?tab=email" class="text-primary-700 underline hover:text-primary-900" data-testid="inbox-role-email">
             {{ t('purchase_submissions.role_link_email') }}
           </RouterLink>
         </p>

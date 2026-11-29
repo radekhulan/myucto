@@ -1,0 +1,54 @@
+import { api } from '@/api/client'
+import { requestSupplierId } from '@/workspace/supplierContext'
+
+function scope() {
+  const id = requestSupplierId()
+  return id ? { headers: { 'X-Supplier-Id': id } } : {}
+}
+
+const PATH = '/purchase-invoice-submissions/cloud-settings'
+
+export type PurchaseCloudProvider = 'google' | 'sharepoint' | 'onedrive'
+
+export interface PurchaseCloudSource {
+  provider: PurchaseCloudProvider
+  folder: string
+  archive: string
+  drive_id: string
+  library_url: string
+  tenant_id: string
+  client_id: string
+  import_since: string | null
+}
+
+export interface PurchaseCloudSettings {
+  config: PurchaseCloudSource | null
+  revision: string | null
+  credentials_saved: boolean
+  verified_at: string | null
+  enabled: boolean
+}
+
+export interface PurchaseCloudOneDriveLogin {
+  session: string
+  user_code: string
+  verification_url: string
+}
+
+export const purchaseCloudSettingsApi = {
+  get: () => api.get<PurchaseCloudSettings>(PATH, scope()).then(r => r.data),
+  save: (data: PurchaseCloudSource & {
+    revision: string | null
+    credential?: string
+    certificate?: string
+    private_key?: string
+  }) => api.put<PurchaseCloudSettings>(PATH, data, scope()).then(r => r.data),
+  verify: (revision: string) => api.post<PurchaseCloudSettings>(`${PATH}/verify`, { revision }, scope()).then(r => r.data),
+  setEnabled: (revision: string, enabled: boolean) =>
+    api.post<PurchaseCloudSettings>(`${PATH}/enabled`, { revision, enabled }, scope()).then(r => r.data),
+  startOneDrive: (revision: string) => api.post<PurchaseCloudOneDriveLogin>(`${PATH}/onedrive/start`, { revision }, scope()).then(r => r.data),
+  pollOneDrive: (revision: string, session: string) =>
+    api.post<{ pending: true } | { pending: false; settings: PurchaseCloudSettings }>(
+      `${PATH}/onedrive/poll`, { revision, session }, scope(),
+    ).then(r => r.data),
+}

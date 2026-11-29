@@ -10,6 +10,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -21,11 +22,16 @@ use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Repository\OAuthSessionRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
+use MyInvoice\Service\OAuth\OAuthClientFlow;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxClient;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxItem;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxJournal;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxRemoteException;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsService;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsStore;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSource;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxWorker;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionUploadService;
@@ -127,6 +133,92 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         foreach ($this->temporaryFiles as $path) {
             if (is_file($path)) @unlink($path);
         }
+    }
+
+    public function testCloudSettingsEncryptCredentialsAndEnableOnlyAfterFolderVerification(): void
+    {
+        $config = new Config(['app' => ['secret_encryption_key' => base64_encode(str_repeat('x', 32))]]);
+        $crypto = new SecretEncryption($config);
+        $store = new CloudInboxSettingsStore($this->db, $crypto);
+        $journal = new CloudInboxJournal($this->db, $crypto);
+        $flow = new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $config);
+        $mock = new MockHandler([
+            new Response(200, [], '{"access_token":"synthetic-google-access-token","expires_in":3600}'),
+            new Response(200, [], '{"id":"input","mimeType":"application/vnd.google-apps.folder","capabilities":{"canListChildren":true}}'),
+            new Response(200, [], '{"files":[]}'),
+        ]);
+        $service = new CloudInboxSettingsService($store, $flow, $journal, new Client(['handler' => HandlerStack::create($mock)]));
+        $saved = $service->save($this->supplierA, [
+            'provider' => 'google', 'folder' => 'https://drive.google.com/drive/folders/input?resourcekey=synthetic-link-key',
+            'credential' => '{"type":"authorized_user","client_id":"synthetic-client-id","client_secret":"synthetic-client-secret","refresh_token":"synthetic-refresh-token"}',
+        ]);
+        $revision = $saved['revision'];
+        self::assertSame('input', $saved['config']['folder']);
+        self::assertTrue($saved['credentials_saved']);
+        self::assertStringNotContainsString('synthetic-', json_encode($saved, JSON_THROW_ON_ERROR));
+        self::assertStringStartsWith('enc:v2:', $store->find($this->supplierA)['credential_enc']);
+        self::assertNull($service->get($this->supplierB)['config']);
+        self::assertNotContains($this->supplierA, $store->enabledSuppliers());
+
+        try {
+            $service->setEnabled($this->supplierA, $revision, true);
+            self::fail('Unverified source enabled.');
+        } catch (CloudInboxRemoteException $error) {
+            self::assertSame('verification_required', $error->errorCode);
+        }
+
+        self::assertNotNull($service->verify($this->supplierA, $revision)['verified_at']);
+        self::assertTrue($service->setEnabled($this->supplierA, $revision, true)['enabled']);
+        self::assertContains($this->supplierA, $store->enabledSuppliers());
+        $changed = $service->save($this->supplierA, ['revision' => $revision, 'provider' => 'google', 'folder' => 'new-folder']);
+        self::assertFalse($changed['enabled']);
+        self::assertNull($changed['verified_at']);
+        self::assertTrue($changed['credentials_saved']);
+        self::assertNotContains($this->supplierA, $store->enabledSuppliers());
+        self::assertCount(0, $mock);
+    }
+
+    public function testCloudSettingsOneDriveLoginIsBoundToTheInitiatingUserAndCompany(): void
+    {
+        $config = new Config(['app' => ['secret_encryption_key' => base64_encode(str_repeat('x', 32))]]);
+        $crypto = new SecretEncryption($config);
+        $store = new CloudInboxSettingsStore($this->db, $crypto);
+        $journal = new CloudInboxJournal($this->db, $crypto);
+        $flow = new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $config);
+        $json = static fn (array $data): Response => new Response(200, [], json_encode($data, JSON_THROW_ON_ERROR));
+        $mock = new MockHandler([
+            $json(['device_code' => 'synthetic-device-code', 'user_code' => 'SYNTH-001',
+                'verification_uri' => 'https://www.microsoft.com/link', 'expires_in' => 600, 'interval' => 1]),
+            $json(['access_token' => 'synthetic-access-token', 'refresh_token' => 'synthetic-refresh-token', 'expires_in' => 3600]),
+            $json(['id' => 'personal-drive', 'driveType' => 'personal']),
+            $json(['id' => 'input', 'folder' => []]),
+            $json(['value' => []]),
+        ]);
+        $service = new CloudInboxSettingsService($store, $flow, $journal, new Client(['handler' => HandlerStack::create($mock)]));
+        $source = ['provider' => 'onedrive', 'folder' => 'input', 'client_id' => '00000000-0000-4000-8000-000000000001'];
+        $revision = $service->save($this->supplierA, $source)['revision'];
+        $otherRevision = $service->save($this->supplierB, $source)['revision'];
+        $login = $service->startPersonal($this->supplierA, $this->userId, $revision);
+        self::assertSame('SYNTH-001', $login['user_code']);
+        self::assertStringNotContainsString('synthetic-device-code', json_encode($login, JSON_THROW_ON_ERROR));
+
+        foreach ([[$this->supplierA, $this->userId + 1, $revision], [$this->supplierB, $this->userId, $otherRevision]] as [$supplier, $user, $version]) {
+            try {
+                $service->pollPersonal($supplier, $user, $version, $login['session']);
+                self::fail('Another user or company could poll the device code.');
+            } catch (CloudInboxRemoteException $error) {
+                self::assertSame('onedrive_login_expired', $error->errorCode);
+            }
+        }
+        sleep(1);
+        $result = $service->pollPersonal($this->supplierA, $this->userId, $revision, $login['session']);
+        self::assertFalse($result['pending']);
+        self::assertNotNull($result['settings']['verified_at']);
+        self::assertTrue($result['settings']['credentials_saved']);
+        self::assertStringNotContainsString('synthetic-refresh-token', json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertSame('personal-drive', $store->find($this->supplierA)['resolved']['drive_id']);
+        self::assertNull($store->find($this->supplierB)['resolved']);
+        self::assertCount(0, $mock);
     }
 
     public function testCloudArchiveFailureRetriesOnlyTheMove(): void

@@ -252,7 +252,7 @@ final class CronCatalog
                 'max_age_hours' => 2,
                 'weekdays_only' => false,
                 'critical' => false,
-                'requires_config_flag' => 'purchase_invoice.cloud_inbox.enabled',
+                'requires_usage' => CronJobGate::USAGE_CLOUD_PURCHASE_INBOX,
             ],
             [
                 'script' => 'cron-payment-thanks',

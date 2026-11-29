@@ -24,16 +24,26 @@ final class CloudInboxAuthorization
         $this->oauth = new OAuthTokenClient($http);
     }
 
-    public function accessToken(CloudInboxSource $source): string
+    public function accessToken(
+        CloudInboxSource $source,
+        #[\SensitiveParameter] ?array $credentials = null,
+        ?\Closure $rotate = null,
+    ): string
     {
-        if ($source->provider === 'google') return $this->google($source);
-        if ($source->provider === 'sharepoint') return $this->sharepoint($source);
+        if ($source->provider === 'google') return $this->google($source, $credentials);
+        if ($source->provider === 'sharepoint') return $this->sharepoint($source, $credentials);
 
-        $refresh = $this->journal->refreshToken($source);
+        $refresh = $credentials === null ? $this->journal->refreshToken($source) : ($credentials['refresh_token'] ?? null);
         if ($refresh === null) throw new CloudInboxRemoteException('onedrive_authorization_required');
         $tokens = $this->oauth->refresh($this->personalConfig($source), $refresh);
         if ($tokens->refreshToken !== null && !hash_equals($refresh, $tokens->refreshToken)) {
-            $this->journal->storeRefreshToken($source, $tokens->refreshToken);
+            if ($credentials === null) {
+                $this->journal->storeRefreshToken($source, $tokens->refreshToken);
+            } elseif ($rotate !== null) {
+                $rotate($tokens->refreshToken);
+            } else {
+                throw new CloudInboxRemoteException('credential_rotation_failed');
+            }
         }
 
         return $tokens->accessToken;
@@ -59,9 +69,9 @@ final class CloudInboxAuthorization
             deviceAuthorizationUrl: $base . 'devicecode', scope: 'offline_access ' . $scope);
     }
 
-    private function google(CloudInboxSource $source): string
+    private function google(CloudInboxSource $source, #[\SensitiveParameter] ?array $credentials): string
     {
-        $credential = json_decode(self::readSecret($source->credentialFile), true);
+        $credential = json_decode($credentials === null ? self::readSecret($source->credentialFile) : ($credentials['credential'] ?? ''), true);
         if (!is_array($credential)) throw new CloudInboxRemoteException('invalid_google_credentials');
         if (($credential['type'] ?? null) === 'authorized_user') {
             $clientId = $credential['client_id'] ?? null;
@@ -90,15 +100,15 @@ final class CloudInboxAuthorization
             'assertion' => $assertion]);
     }
 
-    private function sharepoint(CloudInboxSource $source): string
+    private function sharepoint(CloudInboxSource $source, #[\SensitiveParameter] ?array $credentials): string
     {
         if (!preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD', $source->clientId)) {
             throw new CloudInboxRemoteException('invalid_sharepoint_client');
         }
         $aud = self::MICROSOFT_LOGIN . $source->tenant . '/oauth2/v2.0/token';
-        $cert = self::readSecret($source->certificateFile);
+        $cert = $credentials === null ? self::readSecret($source->certificateFile) : ($credentials['certificate'] ?? '');
         $fingerprint = @openssl_x509_fingerprint($cert, 'sha256', true);
-        $key = @openssl_pkey_get_private(self::readSecret($source->credentialFile));
+        $key = @openssl_pkey_get_private($credentials === null ? self::readSecret($source->credentialFile) : ($credentials['private_key'] ?? ''));
         if (!is_string($fingerprint) || $key === false || !@openssl_x509_check_private_key($cert, $key)) {
             throw new CloudInboxRemoteException('invalid_sharepoint_certificate');
         }
