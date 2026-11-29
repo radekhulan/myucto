@@ -15388,7 +15388,7 @@ paths:
   /api/v1/crm/action-items/dismiss:
     post:
       tags: [CRM]
-      summary: Skryje položku action-items (den / týden / natrvalo)
+      summary: Skryje položku z Akcí pro tebe pro aktuálního uživatele
       parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
       requestBody:
         required: true
@@ -15399,7 +15399,10 @@ paths:
               required: [item_type, mode]
               properties:
                 item_type: { type: string }
-                mode: { type: string, description: 'day | week | forever | historical' }
+                mode:
+                  type: string
+                  enum: [day, week, forever, historical]
+                  description: 'Režim historical uloží současné výskyty u položek, které je rozlišují, například přiznání DPH k úhradě.'
       responses:
         '200': { description: ok }
         '400': { description: Neplatný vstup }
