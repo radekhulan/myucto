@@ -15,6 +15,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Action\Portal\PortalPurchaseInvoiceSubmissionAction;
+use MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction;
 use MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction;
 use MyInvoice\Action\PurchaseInvoice\PurchaseCloudMicrosoftBrokerAction;
 use MyInvoice\Repository\DocumentRequestRepository;
@@ -52,6 +53,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
 {
     private PortalPurchaseInvoiceSubmissionAction $portalAction;
     private PurchaseInvoiceSubmissionAction $inboxAction;
+    private PurchaseCloudSettingsAction $cloudAction;
     private Connection $db;
     private DocumentRequestRepository $repo;
     private DocumentRepository $documents;
@@ -88,6 +90,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             $this->storage       = $container->get(DocumentStorage::class);
             $this->portalAction = $container->get(PortalPurchaseInvoiceSubmissionAction::class);
             $this->inboxAction = $container->get(PurchaseInvoiceSubmissionAction::class);
+            $this->cloudAction = $container->get(PurchaseCloudSettingsAction::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
         }
@@ -109,8 +112,10 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
 
         $mk = static function (string $name) use ($pdo, $baseSupplier): int {
             $stmt = $pdo->prepare(
-                'INSERT INTO supplier (company_name, street, city, zip, country_id, email, default_currency_id, default_vat_rate_id)
-                 SELECT ?, "Testovací", "Praha", "11000", country_id, ?, default_currency_id, default_vat_rate_id
+                'INSERT INTO supplier (company_name, street, city, zip, country_id, email, default_currency_id, default_vat_rate_id,
+                                       accounting_enabled, accounting_mode)
+                 SELECT ?, "Testovací", "Praha", "11000", country_id, ?, default_currency_id, default_vat_rate_id,
+                        1, "double_entry"
                    FROM supplier WHERE id = ?'
             );
             $stmt->execute([$name, strtolower(str_replace(' ', '', $name)) . '@example.com', $baseSupplier]);
@@ -136,6 +141,36 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         }
         foreach ($this->temporaryFiles as $path) {
             if (is_file($path)) @unlink($path);
+        }
+    }
+
+    public function testPortalCloudSettingsRequireSeparatePermissionAndEligibleCompany(): void
+    {
+        $path = PurchaseCloudSettingsAction::PORTAL_PATH;
+        $request = $this->inboxRequest('GET', $path, 'client')->withAttribute(AuthMiddleware::ATTR_METHOD, 'session');
+        $factory = new ResponseFactory();
+        self::assertSame(403, $this->cloudAction->get($request, $factory->createResponse())->getStatusCode());
+        $role = new EffectiveRole(21, 'Client manager', 'client', true, [
+            'documents.submit' => 2,
+            'documents.cloud_settings' => 2,
+        ]);
+        $authorized = $request->withAttribute('auth.effective_role', $role)->withQueryParams(['all' => '1']);
+        $response = $this->cloudAction->get($authorized, $factory->createResponse());
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(['google', 'sharepoint', 'onedrive'], array_keys(json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)));
+        $staffPath = $authorized->withUri($authorized->getUri()->withPath('/api/purchase-invoice-submissions/cloud-settings'));
+        self::assertSame(403, $this->cloudAction->get($staffPath, $factory->createResponse())->getStatusCode());
+        $portalPath = $authorized->withUri($authorized->getUri()->withPath($path . '-other'));
+        self::assertSame(403, $this->cloudAction->get($portalPath, $factory->createResponse())->getStatusCode());
+        $bearer = $authorized->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer');
+        self::assertSame(403, $this->cloudAction->get($bearer, $factory->createResponse())->getStatusCode());
+
+        $pdo = $this->db->pdo();
+        foreach (['accounting_mode = "tax_evidence"', 'accounting_enabled = 0, accounting_mode = "double_entry"'] as $update) {
+            $pdo->prepare("UPDATE supplier SET $update WHERE id = ?")->execute([$this->supplierA]);
+            $denied = $this->cloudAction->get($authorized, $factory->createResponse());
+            self::assertSame(403, $denied->getStatusCode());
+            self::assertStringContainsString('wrong_accounting_mode', (string) $denied->getBody());
         }
     }
 
@@ -177,6 +212,12 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $active = $service->setEnabled($this->supplierA, $revision, true);
         self::assertTrue($active['enabled']);
         self::assertContains($connection, $store->enabledSources());
+        $stmt = $this->db->pdo()->prepare('UPDATE supplier SET accounting_enabled = ? WHERE id = ?');
+        $stmt->execute([0, $this->supplierA]);
+        self::assertNotContains($connection, $store->enabledSources());
+        self::assertSame(['skipped' => 'wrong_accounting_mode'],
+            $service->run($this->supplierA, new CloudInboxWorker($journal, $this->upload, $this->storage)));
+        $stmt->execute([1, $this->supplierA]);
         $encrypted = $store->find($this->supplierA)['credential_enc'];
         $paused = $service->setEnabled($this->supplierA, $revision, false);
         self::assertSame(array_replace($active, ['enabled' => false, 'paused' => true]), $paused);

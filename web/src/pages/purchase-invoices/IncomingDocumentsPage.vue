@@ -2,7 +2,7 @@
 import { computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
+import { useCloudInboxAccess } from '@/composables/useCloudInboxAccess'
 import CloudInboxSettings from './CloudInboxSettings.vue'
 import EmailDocuments from './EmailDocuments.vue'
 import IncomingDocuments from './IncomingDocuments.vue'
@@ -10,9 +10,9 @@ import IncomingDocuments from './IncomingDocuments.vue'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const auth = useAuthStore()
+const { available } = useCloudInboxAccess()
 type Tab = 'queue' | 'cloud' | 'email'
-const tabs = computed<Tab[]>(() => auth.license?.commercial_features === true
+const tabs = computed<Tab[]>(() => available.value
   ? ['queue', 'cloud', 'email']
   : ['queue', 'email'])
 

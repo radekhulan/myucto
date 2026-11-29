@@ -30747,6 +30747,7 @@
     "tax_nonprofit_hint": "Snížení základu daně podle § 20 odst. 7. Sazbu zadejte jako desetinný podíl: 0,30 znamená 30 %. Způsobilost určuje doložený právní profil. Finální důkazy používají uloženou roční sadu."
   },
   "roles": {
+    "portal_cloud_settings": "Spravovat sdílený disk v klientském portálu",
     "submission_permissions": {
       "reports_submissions": "Připravená daňová podání (DPH, KH, SH)",
       "reports_submit": "Odesílání daňových podání",

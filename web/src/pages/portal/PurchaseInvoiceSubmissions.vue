@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
 import {
@@ -19,11 +19,35 @@ import SubmissionPreview from '@/components/documents/SubmissionPreview.vue'
 import CapturePhotoButton from '@/components/upload/CapturePhotoButton.vue'
 import PhotoCropDialog from '@/components/upload/PhotoCropDialog.vue'
 import { usePhotoCropQueue } from '@/composables/usePhotoCropQueue'
+import { useCloudInboxAccess } from '@/composables/useCloudInboxAccess'
+import CloudInboxSettings from '@/pages/purchase-invoices/CloudInboxSettings.vue'
 
 const { t } = useI18n()
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
 const toast = useToast()
+const { available, canManagePortal } = useCloudInboxAccess()
+const showCloudTab = computed(() => available.value && canManagePortal.value)
+const tabs = [
+  { id: 'documents', label: 'purchase_submissions.portal_title' },
+  { id: 'cloud', label: 'purchase_cloud.tab' },
+] as const
+type Tab = typeof tabs[number]['id']
+const active = ref<Tab>('documents')
+
+watch(showCloudTab, visible => { if (!visible) active.value = 'documents' }, { flush: 'sync' })
+
+async function onTabKey(event: KeyboardEvent, tab: Tab) {
+  const other = tab === 'documents' ? 'cloud' : 'documents'
+  const keys: Partial<Record<string, Tab>> = { ArrowLeft: other, ArrowRight: other, Home: 'documents', End: 'cloud' }
+  const target = keys[event.key]
+  if (target === undefined) return
+  event.preventDefault()
+  const nav = (event.currentTarget as HTMLElement).parentElement
+  active.value = target
+  await nextTick()
+  nav?.querySelector<HTMLButtonElement>(`[data-portal-inbox-tab="${target}"]`)?.focus()
+}
 
 const items = ref<PurchaseInvoiceSubmission[]>([])
 const files = ref<File[]>([])
@@ -262,7 +286,25 @@ onBeforeUnmount(() => { context++; loadRequest++; dimensionRequest++ })
 </script>
 
 <template>
-  <div class="max-w-7xl space-y-5">
+  <div class="space-y-5">
+    <nav v-if="showCloudTab" role="tablist" :aria-label="t('purchase_submissions.portal_title')"
+      class="flex gap-1 overflow-x-auto border-b border-neutral-200">
+      <button v-for="tab in tabs" :id="`portal-inbox-tab-${tab.id}`" :key="tab.id" type="button" role="tab"
+        :data-portal-inbox-tab="tab.id" :tabindex="active === tab.id ? 0 : -1"
+        :aria-selected="active === tab.id" :aria-controls="`portal-inbox-panel-${tab.id}`"
+        class="shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap sm:px-4"
+        :class="active === tab.id ? 'border-primary-600 text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'"
+        @click="active = tab.id" @keydown="onTabKey($event, tab.id)">
+        {{ t(tab.label) }}
+      </button>
+    </nav>
+    <section v-if="showCloudTab" v-show="active === 'cloud'" id="portal-inbox-panel-cloud"
+      role="tabpanel" aria-labelledby="portal-inbox-tab-cloud">
+      <CloudInboxSettings v-if="active === 'cloud'" :key="supplierStore.currentSupplierId" portal />
+    </section>
+    <div v-show="active === 'documents'" id="portal-inbox-panel-documents"
+      :role="showCloudTab ? 'tabpanel' : undefined" :aria-labelledby="showCloudTab ? 'portal-inbox-tab-documents' : undefined"
+      class="max-w-7xl space-y-5">
     <header>
       <h1 class="text-2xl font-semibold">{{ t('purchase_submissions.portal_title') }}</h1>
       <p class="text-sm text-neutral-500 mt-1">{{ t('purchase_submissions.portal_subtitle') }}</p>
@@ -439,12 +481,13 @@ onBeforeUnmount(() => { context++; loadRequest++; dimensionRequest++ })
           :file-name="previewItem.original_name" :doc-type="previewItem.doc_type" />
       </aside>
     </div>
-    <Modal v-if="previewItem && !widePreview" :title="previewItem.original_name" width-class="max-w-5xl" @close="previewId = null">
+    <Modal v-if="active === 'documents' && previewItem && !widePreview" :title="previewItem.original_name" width-class="max-w-5xl" @close="previewId = null">
       <SubmissionPreview :src="portalPurchaseInvoiceSubmissionsApi.previewUrl(previewItem.id)"
         :file-name="previewItem.original_name" :doc-type="previewItem.doc_type" />
     </Modal>
-    <PhotoCropDialog v-if="crop.current.value" :key="crop.step.value" :file="crop.current.value" from-file
+    <PhotoCropDialog v-if="active === 'documents' && crop.current.value" :key="crop.step.value" :file="crop.current.value" from-file
       :step="crop.step.value" :steps="crop.steps.value" :skip-count="crop.remaining.value"
       @done="crop.done" @skip-rest="crop.skipRest" @cancel="crop.cancel" />
+    </div>
   </div>
 </template>

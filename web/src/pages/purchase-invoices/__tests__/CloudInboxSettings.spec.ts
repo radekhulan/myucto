@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({ getAll: vi.fn(), verify: vi.fn(), setEnabled: vi
 vi.mock('@/api/purchaseCloudSettings', () => ({ purchaseCloudSettingsApi: api }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
 vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isCompanyAdminRole: true, canWrite: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isCompanyAdminRole: true, canWrite: () => true, canRead: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({

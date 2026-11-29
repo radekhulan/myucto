@@ -1422,8 +1422,10 @@ PDF, ISDOC, ISDOCX, XML s ISDOC a snímky JPG/PNG do 25 MiB se objeví v **Pří
 **Cloudová složka**. Vytěžení nebo ruční zpracování spustíte z této fronty.
 
 V **Nákup → Příchozí doklady → Sdílený disk** nastavuje připojení správce firmy s právem měnit její nastavení.
+Stejné připojení lze spravovat v klientském portálu přes **Dokumenty → Předat doklady účetní → Sdílený disk**.
+Klientská role potřebuje vedle práva předávat doklady také právo **Spravovat sdílený disk v klientském portálu**.
 V jedné firmě lze současně zapnout Google Drive, SharePoint / firemní OneDrive a osobní OneDrive.
-V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo změnit. Třetí záložka
+V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo změnit. Záložka
 **Doklady z e-mailu** ukazuje příjem z připojených schránek.
 
 | Kde jsou doklady | Co si připravit |
@@ -1453,8 +1455,8 @@ i přesouvání souborů. Po obnovení plánovač při dalším běhu znovu zkon
 **Smazat** po potvrzení odstraní nastavení a uložené přihlašovací údaje vybrané služby z MyÚčta. Importované doklady i soubory
 v cloudu zůstanou. Pokud stejnou složku připojíte znovu, MyÚčto přeskočí už převzaté verze souborů.
 
-Záložka **Sdílený disk** a plánované načítání vyžadují aktivní komerční licenci MyÚčto nebo aktivní zkušební dobu. Po skončení
-oprávnění se načítání pozastaví. Uložené konfigurace a historie převzatých souborů zůstávají k dispozici po obnovení licence.
+Záložka **Sdílený disk** i plánované načítání vyžadují platnou licenci s účetní nadstavbou a firmu se zapnutým podvojným účetnictvím.
+Po skončení licence nebo vypnutí podvojného účetnictví se načítání pozastaví. Připojení a historie převzatých souborů se zachovají.
 
 ##### Microsoft přes MyÚčto
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Action\PurchaseInvoice;
 
 use MyInvoice\Http\Json;
+use MyInvoice\Http\RequestPath;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
@@ -13,12 +14,19 @@ use MyInvoice\Service\OAuth\OAuthException;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftPicker;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxRemoteException;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsService;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsStore;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 final class PurchaseCloudSettingsAction
 {
-    public function __construct(private readonly CloudInboxSettingsService $settings, private readonly CloudInboxMicrosoftPicker $picker) {}
+    public const PORTAL_PATH = '/api/portal/purchase-invoice-submissions/cloud-settings';
+
+    public function __construct(
+        private readonly CloudInboxSettingsService $settings,
+        private readonly CloudInboxMicrosoftPicker $picker,
+        private readonly CloudInboxSettingsStore $store,
+    ) {}
 
     public function get(Request $request, Response $response): Response
     {
@@ -116,15 +124,28 @@ final class PurchaseCloudSettingsAction
         return $revision;
     }
 
+    private static function canManage(Request $request): bool
+    {
+        $portal = str_starts_with(RequestPath::normalize($request->getUri()->getPath()) . '/', self::PORTAL_PATH . '/');
+        if ($portal && !RequestAuthorization::allowsClientDocumentPortal($request, AccessLevel::WRITE)) return false;
+        if (RequestAuthorization::isClientType($request)) {
+            return $portal && RequestAuthorization::allows($request, 'documents.cloud_settings', AccessLevel::WRITE);
+        }
+
+        return RequestAuthorization::isCompanyAdmin($request)
+            && RequestAuthorization::allows($request, 'settings.company.write', AccessLevel::WRITE)
+            && RequestAuthorization::allows($request, 'documents.inbox', AccessLevel::READ);
+    }
+
     private function respond(Request $request, Response $response, callable $operation): Response
     {
         $supplier = SupplierGuard::currentId($request);
         $user = (int) ($request->getAttribute(AuthMiddleware::ATTR_USER)['id'] ?? 0);
-        if ($supplier < 1 || $user < 1 || !RequestAuthorization::isSessionAuth($request)
-            || !RequestAuthorization::isCompanyAdmin($request)
-            || !RequestAuthorization::allows($request, 'settings.company.write', AccessLevel::WRITE)
-            || !RequestAuthorization::allows($request, 'documents.inbox', AccessLevel::READ)) {
+        if ($supplier < 1 || $user < 1 || !RequestAuthorization::isSessionAuth($request) || !self::canManage($request)) {
             return Json::error($response, 'forbidden', 'K nastavení sdíleného disku nemáte přístup.', 403);
+        }
+        if (!$this->store->allowsCompany($supplier)) {
+            return Json::error($response, 'wrong_accounting_mode', 'Sdílený disk vyžaduje zapnuté podvojné účetnictví firmy.', 403);
         }
 
         try {

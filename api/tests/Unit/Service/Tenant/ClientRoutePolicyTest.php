@@ -18,6 +18,14 @@ final class ClientRoutePolicyTest extends TestCase
         $this->policy = new ClientRoutePolicy();
     }
 
+    public function testCloudSettingsUseClientDomainOnlyThroughThePortal(): void
+    {
+        $suffix = '/purchase-invoice-submissions/cloud-settings';
+        self::assertTrue($this->policy->allowsApiRequest('GET', '/api/portal' . $suffix));
+        self::assertTrue($this->policy->allowsApiRequest('POST', '/api/portal' . $suffix . '/microsoft'));
+        self::assertFalse($this->policy->allowsApiRequest('GET', '/api' . $suffix));
+    }
+
     public function testInvoiceDefaultsUseClientPermissionRoutePolicy(): void
     {
         self::assertTrue($this->policy->allowsApiRequest('GET', '/api/settings/client/invoice-defaults'));

@@ -103,6 +103,10 @@ Tlačítko **Náhled** otevře PDF nebo obrázek na široké obrazovce vpravo ve
 
 Když účetní vyžádá čitelnější soubor, stav je **Čeká na doplnění**. Při odmítnutí uvidíte stav **Odmítnuto** a důvod účetní. V obou případech klikněte na **Nahrát náhradu** a vyberte nový soubor. Původní podání zůstane v historii a další náhradu už nenabízí.
 
+Doklady lze předávat také automaticky přes záložku **Sdílený disk**. Zobrazí se ve firmě se zapnutým podvojným účetnictvím,
+platnou licencí s účetní nadstavbou a právem **Spravovat sdílený disk v klientském portálu**. Sdílená nastavení platí pro celou firmu.
+Postup připojení Google Drivu, OneDrivu a SharePointu je v kapitole [Příjem z cloudové složky](23_Prijate_faktury.md#prijem-z-cloudove-slozky).
+
 ### 9.4.1 Předání přímo z editoru přijaté faktury
 
 Když v editoru přijaté faktury nahrajete běžné PDF nebo fotografii a údaje se nenačtou, můžete je vyplnit ručně. Nebo klikněte na **Uložit a předat účetní**. Formulář se nezaloží jako neúplná faktura a původní soubor skončí ve stejné podatelně jako při předání dokladů.

@@ -105,7 +105,9 @@ final class LicenseMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        if ($state->hasCommercialFeatures() && $this->consistency->allowsCommercial()) {
+        $allowed = CommercialFeatureAccess::restrictsCloudInboxPath($path)
+            ? $state->hasCloudInboxFeatures() : $state->hasCommercialFeatures();
+        if ($allowed && $this->consistency->allowsCommercial()) {
             return $handler->handle($request);
         }
 

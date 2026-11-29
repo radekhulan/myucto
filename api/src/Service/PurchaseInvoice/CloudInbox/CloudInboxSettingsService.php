@@ -246,6 +246,7 @@ final class CloudInboxSettingsService
         if ($provider === null) return ['skipped' => 'source_disabled'];
 
         return $this->locked($supplierId, $provider, function () use ($supplierId, $provider, $worker): array {
+            if (!$this->store->allowsCompany($supplierId)) return ['skipped' => 'wrong_accounting_mode'];
             $row = $this->store->find($supplierId, $provider);
             if ($row === null || !$row['enabled'] || $row['resolved'] === null) return ['skipped' => 'source_disabled'];
             $source = self::source($row);

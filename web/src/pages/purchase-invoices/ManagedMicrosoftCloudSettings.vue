@@ -3,13 +3,14 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
 import {
-  purchaseCloudSettingsApi, type MicrosoftCloudFolder, type MicrosoftCloudOptions, type PurchaseCloudConnections,
+  portalPurchaseCloudSettingsApi, purchaseCloudSettingsApi, type MicrosoftCloudFolder, type MicrosoftCloudOptions, type PurchaseCloudConnections,
   type PurchaseCloudOneDriveLogin, type PurchaseCloudSettings,
 } from '@/api/purchaseCloudSettings'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 
-const props = defineProps<{ connections: PurchaseCloudConnections }>()
+const props = defineProps<{ connections: PurchaseCloudConnections; portal?: boolean }>()
+const cloudApi = props.portal ? portalPurchaseCloudSettingsApi : purchaseCloudSettingsApi
 const emit = defineEmits<{ changed: [provider: 'onedrive' | 'sharepoint', state: PurchaseCloudSettings] }>()
 const { t, te } = useI18n()
 const options = ref<MicrosoftCloudOptions | null>(null)
@@ -67,11 +68,11 @@ function reset() {
 }
 
 watch(account, reset, { immediate: true })
-onMounted(() => void run(async () => { options.value = await purchaseCloudSettingsApi.microsoftOptions() }))
+onMounted(() => void run(async () => { options.value = await cloudApi.microsoftOptions() }))
 
 function startPersonal() {
   void run(async () => {
-    login.value = await purchaseCloudSettingsApi.microsoft<PurchaseCloudOneDriveLogin>({
+    login.value = await cloudApi.microsoft<PurchaseCloudOneDriveLogin>({
       command: 'personal_start', archive: archive.value,
     })
     authenticated.value = false
@@ -85,7 +86,7 @@ function finishPersonal() {
   const session = login.value?.session
   if (!session) return
   void run(async () => {
-    const result = await purchaseCloudSettingsApi.microsoft<{ pending: boolean }>({ command: 'personal_poll', session })
+    const result = await cloudApi.microsoft<{ pending: boolean }>({ command: 'personal_poll', session })
     if (result.pending) {
       notice.value = t('purchase_cloud.onedrive_pending')
     } else {
@@ -99,7 +100,7 @@ function finishPersonal() {
 async function loadChildren(path: MicrosoftCloudFolder[], append = false) {
   const session = login.value?.session
   if (!session) return
-  const result = await purchaseCloudSettingsApi.microsoft<{ folders: MicrosoftCloudFolder[]; next: string | null }>({
+  const result = await cloudApi.microsoft<{ folders: MicrosoftCloudFolder[]; next: string | null }>({
     command: 'personal_folders', session, parent: path.at(-1)?.id ?? null, cursor: append ? cursor.value : null,
   })
   parents.value = path
@@ -125,7 +126,7 @@ function savePersonal() {
   const folder = inputFolder.value?.id
   if (!session || !folder) return
   void run(async () => {
-    const result = await purchaseCloudSettingsApi.microsoft<PurchaseCloudSettings>({
+    const result = await cloudApi.microsoft<PurchaseCloudSettings>({
       command: 'personal_save', session, folder, archive: archiveFolder.value?.id ?? '', since: since.value || null,
     })
     if (!active) return
@@ -139,7 +140,7 @@ function savePersonal() {
 
 function saveBusiness() {
   void run(async () => {
-    const result = await purchaseCloudSettingsApi.microsoft<PurchaseCloudSettings>({
+    const result = await cloudApi.microsoft<PurchaseCloudSettings>({
       command: 'business_save', revision: current.value.revision, archive: archive.value, since: since.value || null,
     })
     if (!active) return
@@ -150,7 +151,7 @@ function saveBusiness() {
 
 function prepareBusinessConsent() {
   void run(async () => {
-    const result = await purchaseCloudSettingsApi.microsoft<{ url: string }>({ command: 'business_consent' })
+    const result = await cloudApi.microsoft<{ url: string }>({ command: 'business_consent' })
     consent.value = result.url
   })
 }
@@ -160,7 +161,7 @@ function toggle() {
   const selectedProvider = provider.value
   if (!revision) return
   void run(async () => {
-    const result = await purchaseCloudSettingsApi.setEnabled(revision, !current.value.enabled)
+    const result = await cloudApi.setEnabled(revision, !current.value.enabled)
     if (active) emit('changed', selectedProvider, result)
   })
 }
@@ -171,7 +172,7 @@ function remove() {
   const selectedProvider = provider.value
   if (!revision) return
   void run(async () => {
-    const result = await purchaseCloudSettingsApi.remove(revision)
+    const result = await cloudApi.remove(revision)
     if (!active) return
     emit('changed', selectedProvider, result)
     reset()

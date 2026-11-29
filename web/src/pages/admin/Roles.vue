@@ -30,6 +30,7 @@ const applicableGroups = computed(() => Object.entries(catalog.value?.groups ?? 
 
 function permissionLabel(permission: { key: string; label: string }): string {
   if (permission.key === 'profile.mcp') return t('client_mcp.permission_label')
+  if (permission.key === 'documents.cloud_settings') return t('roles.portal_cloud_settings')
   if ((OPERATIONAL_SETTINGS_KEYS as readonly string[]).includes(permission.key)) return t(`roles.operational_permissions.${permission.key.slice(9)}`)
   if (permission.key === 'stock' || (CLIENT_STOCK_ACTION_KEYS as readonly string[]).includes(permission.key)) return t(`roles.stock_permissions.${permission.key.replaceAll('.', '_')}`)
   if (['reports.submissions', 'reports.submissions.manage', 'reports.submit'].includes(permission.key)) return t(`roles.submission_permissions.${permission.key.replaceAll('.', '_')}`)

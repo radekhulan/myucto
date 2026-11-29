@@ -59,8 +59,21 @@ final class CloudInboxSettingsStore
     public function enabledSources(): array
     {
         return $this->db->pdo()->query(
-            'SELECT supplier_id, provider FROM purchase_invoice_cloud_settings WHERE enabled = 1 ORDER BY supplier_id, provider'
+            "SELECT settings.supplier_id, settings.provider FROM purchase_invoice_cloud_settings settings
+               JOIN supplier ON supplier.id = settings.supplier_id
+              WHERE settings.enabled = 1 AND supplier.accounting_enabled = 1 AND supplier.accounting_mode = 'double_entry'
+              ORDER BY settings.supplier_id, settings.provider"
         )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function allowsCompany(int $supplierId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT 1 FROM supplier WHERE id = ? AND accounting_enabled = 1 AND accounting_mode = 'double_entry'"
+        );
+        $stmt->execute([$supplierId]);
+
+        return (bool) $stmt->fetchColumn();
     }
 
     public function replace(int $supplierId, string $revision, array $config, ?string $encrypted, ?string $previousRevision,

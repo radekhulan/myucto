@@ -30747,6 +30747,7 @@
     "tax_f_nonprofit_reduction_university_min": "University and research reduction floor (CZK)"
   },
   "roles": {
+    "portal_cloud_settings": "Manage the shared drive in the client portal",
     "submission_permissions": {
       "reports_submissions": "Prepared tax submissions (VAT, control and recapitulative statements)",
       "reports_submit": "Send tax submissions",

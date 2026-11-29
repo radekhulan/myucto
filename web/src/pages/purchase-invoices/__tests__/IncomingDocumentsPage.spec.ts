@@ -8,12 +8,21 @@ vi.mock('vue-i18n', async importOriginal => ({
   useI18n: () => ({ t: (key: string) => key }),
 }))
 
-const auth = vi.hoisted(() => ({ license: null as { commercial_features: boolean } | null }))
+const auth = vi.hoisted(() => ({ license: null as { commercial_features: boolean; state: string } | null }))
+const supplier = vi.hoisted(() => ({ currentSupplier: { accounting_enabled: true, accounting_mode: 'double_entry' } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => supplier }))
 
 describe('Příchozí doklady a zdroje importu', () => {
-  it.each([false, undefined])('bez potvrzené licence (%s) skryje cloud a otevře příchozí doklady', async commercial => {
-    auth.license = commercial === undefined ? null : { commercial_features: commercial }
+  it.each([
+    [null, 'double_entry', true],
+    ['trial', 'double_entry', true],
+    ['free', 'double_entry', true],
+    ['active', 'tax_evidence', true],
+    ['active', 'double_entry', false],
+  ])('skryje cloud při stavu %s a režimu %s (%s)', async (state, mode, accountingEnabled) => {
+    auth.license = state === null ? null : { state, commercial_features: state !== 'free' }
+    supplier.currentSupplier = { accounting_enabled: accountingEnabled, accounting_mode: mode }
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/purchase-invoices/incoming', component: IncomingDocumentsPage }],
@@ -31,7 +40,8 @@ describe('Příchozí doklady a zdroje importu', () => {
   })
 
   it('přepíná záložky v jedné agendě a zachová filtr při návratu', async () => {
-    auth.license = { commercial_features: true }
+    auth.license = { state: 'active', commercial_features: true }
+    supplier.currentSupplier = { accounting_enabled: true, accounting_mode: 'double_entry' }
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/purchase-invoices/incoming', component: IncomingDocumentsPage }],

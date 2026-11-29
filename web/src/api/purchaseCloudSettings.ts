@@ -6,8 +6,6 @@ function scope() {
   return id ? { headers: { 'X-Supplier-Id': id } } : {}
 }
 
-const PATH = '/purchase-invoice-submissions/cloud-settings'
-
 export type PurchaseCloudProvider = 'google' | 'sharepoint' | 'onedrive'
 
 export interface PurchaseCloudSource {
@@ -54,23 +52,29 @@ type MicrosoftCloudCommand =
   | { command: 'business_save'; revision: string | null; archive: boolean; since: string | null }
   | { command: 'business_consent' }
 
-export const purchaseCloudSettingsApi = {
-  microsoftOptions: () => api.get<MicrosoftCloudOptions>(`${PATH}/microsoft`, scope()).then(r => r.data),
-  microsoft: <T>(command: MicrosoftCloudCommand) => api.post<T>(`${PATH}/microsoft`, command, scope()).then(r => r.data),
-  getAll: () => api.get<PurchaseCloudConnections>(PATH, { ...scope(), params: { all: 1 } }).then(r => r.data),
-  save: (data: PurchaseCloudSource & {
-    revision: string | null
-    credential?: string
-    certificate?: string
-    private_key?: string
-  }) => api.put<PurchaseCloudSettings>(PATH, data, scope()).then(r => r.data),
-  remove: (revision: string) => api.delete<PurchaseCloudSettings>(PATH, { ...scope(), data: { revision } }).then(r => r.data),
-  verify: (revision: string) => api.post<PurchaseCloudSettings>(`${PATH}/verify`, { revision }, scope()).then(r => r.data),
-  setEnabled: (revision: string, enabled: boolean) =>
-    api.post<PurchaseCloudSettings>(`${PATH}/enabled`, { revision, enabled }, scope()).then(r => r.data),
-  startOneDrive: (revision: string) => api.post<PurchaseCloudOneDriveLogin>(`${PATH}/onedrive/start`, { revision }, scope()).then(r => r.data),
-  pollOneDrive: (revision: string, session: string) =>
-    api.post<{ pending: true } | { pending: false; settings: PurchaseCloudSettings }>(
-      `${PATH}/onedrive/poll`, { revision, session }, scope(),
-    ).then(r => r.data),
+function createPurchaseCloudSettingsApi(path: string) {
+  return {
+    microsoftOptions: () => api.get<MicrosoftCloudOptions>(`${path}/microsoft`, scope()).then(r => r.data),
+    microsoft: <T>(command: MicrosoftCloudCommand) => api.post<T>(`${path}/microsoft`, command, scope()).then(r => r.data),
+    getAll: () => api.get<PurchaseCloudConnections>(path, { ...scope(), params: { all: 1 } }).then(r => r.data),
+    save: (data: PurchaseCloudSource & {
+      revision: string | null
+      credential?: string
+      certificate?: string
+      private_key?: string
+    }) => api.put<PurchaseCloudSettings>(path, data, scope()).then(r => r.data),
+    remove: (revision: string) => api.delete<PurchaseCloudSettings>(path, { ...scope(), data: { revision } }).then(r => r.data),
+    verify: (revision: string) => api.post<PurchaseCloudSettings>(`${path}/verify`, { revision }, scope()).then(r => r.data),
+    setEnabled: (revision: string, enabled: boolean) =>
+      api.post<PurchaseCloudSettings>(`${path}/enabled`, { revision, enabled }, scope()).then(r => r.data),
+    startOneDrive: (revision: string) => api.post<PurchaseCloudOneDriveLogin>(`${path}/onedrive/start`, { revision }, scope()).then(r => r.data),
+    pollOneDrive: (revision: string, session: string) =>
+      api.post<{ pending: true } | { pending: false; settings: PurchaseCloudSettings }>(
+        `${path}/onedrive/poll`, { revision, session }, scope(),
+      ).then(r => r.data),
+  }
 }
+
+const path = '/purchase-invoice-submissions/cloud-settings'
+export const purchaseCloudSettingsApi = createPurchaseCloudSettingsApi(path)
+export const portalPurchaseCloudSettingsApi = createPurchaseCloudSettingsApi('/portal' + path)

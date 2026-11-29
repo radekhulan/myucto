@@ -36,7 +36,7 @@ $config = $container->get(Config::class);
 $pdo = $container->get(Connection::class)->pdo();
 $run = $mode === null ? CronRun::start($pdo, 'cron-purchase-cloud-inbox') : null;
 try {
-    $licensed = $container->get(LicenseService::class)->current()->hasCommercialFeatures()
+    $licensed = $container->get(LicenseService::class)->current()->hasCloudInboxFeatures()
         && $container->get(LicenseConsistency::class)->allowsCommercial();
 } catch (Throwable) {
     $run?->finish('error', ['error' => 'license_state_unavailable']);
@@ -45,7 +45,7 @@ try {
 }
 if (!$licensed) {
     $run?->finish('ok', ['skipped' => 'license_required']);
-    if ($mode !== null) fwrite(STDERR, "Import ze sdíleného disku vyžaduje komerční licenci MyÚčto.\n");
+    if ($mode !== null) fwrite(STDERR, "Import ze sdíleného disku vyžaduje platnou licenci pro podvojné účetnictví.\n");
     exit($mode === null ? 0 : 1);
 }
 
@@ -60,7 +60,8 @@ if (!is_array($sources)) {
     fwrite(STDERR, "Neplatná konfigurace cloudových zdrojů.\n");
     exit(1);
 }
-$uiSources = $mode === null ? $container->get(CloudInboxSettingsStore::class)->enabledSources() : [];
+$store = $container->get(CloudInboxSettingsStore::class);
+$uiSources = $mode === null ? $store->enabledSources() : [];
 if ($mode === null && !$config->get('purchase_invoice.cloud_inbox.enabled', false)) $sources = [];
 if ($mode === null && $sources === [] && $uiSources === []) {
     $run?->finish('ok', ['skipped' => 'no_cloud_sources']);
@@ -87,6 +88,11 @@ foreach ($sources as $label => $settings) {
         $source = CloudInboxSource::fromConfig($settings);
         $supplierExists->execute([$source->supplierId]);
         if (!$supplierExists->fetchColumn()) throw new CloudInboxRemoteException('supplier_missing');
+        if (!$store->allowsCompany($source->supplierId)) {
+            if ($mode !== null) throw new CloudInboxRemoteException('wrong_accounting_mode');
+            $reports[$label] = ['skipped' => 'wrong_accounting_mode'];
+            continue;
+        }
         $token = null;
         if ($source->provider === 'sharepoint' && $source->needsResolution()) {
             $token = $authorization->accessToken($source);

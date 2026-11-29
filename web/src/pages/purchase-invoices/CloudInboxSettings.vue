@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  portalPurchaseCloudSettingsApi,
   purchaseCloudSettingsApi,
   type PurchaseCloudConnections,
   type PurchaseCloudOneDriveLogin,
@@ -13,14 +14,16 @@ import { apiErrorMessage } from '@/api/errors'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formatDateTime } from '@/composables/useFormat'
-import { useAuthStore } from '@/stores/auth'
+import { useCloudInboxAccess } from '@/composables/useCloudInboxAccess'
 import { useSupplierStore } from '@/stores/supplier'
 import ManagedMicrosoftCloudSettings from './ManagedMicrosoftCloudSettings.vue'
 
 const { t, te } = useI18n()
-const auth = useAuthStore()
+const props = defineProps<{ portal?: boolean }>()
 const supplier = useSupplierStore()
-const canManage = computed(() => auth.isCompanyAdminRole && auth.canWrite('settings.company.write'))
+const { canManageStaff, canManagePortal } = useCloudInboxAccess()
+const canManage = computed(() => props.portal ? canManagePortal.value : canManageStaff.value)
+const cloudApi = props.portal ? portalPurchaseCloudSettingsApi : purchaseCloudSettingsApi
 
 const emptySource = (provider: PurchaseCloudProvider): PurchaseCloudSource => ({
   provider, folder: '', archive: '', drive_id: '', library_url: '', tenant_id: '', client_id: '', import_since: null,
@@ -112,7 +115,7 @@ async function load() {
   if (!canManage.value) return
   loading.value = true
   try {
-    const value = await purchaseCloudSettingsApi.getAll()
+    const value = await cloudApi.getAll()
     if (current !== generation) return
     connections.value = value
     const preferred = providerOptions.find(option => value[option.value].enabled)
@@ -160,7 +163,7 @@ function updateMicrosoft(provider: 'onedrive' | 'sharepoint', value: PurchaseClo
 
 function save() {
   void run(async current => {
-    const result = await purchaseCloudSettingsApi.save({
+    const result = await cloudApi.save({
       ...form, ...secrets, import_since: form.import_since || null, revision: state.value?.revision ?? null,
     })
     if (current !== generation) return
@@ -173,7 +176,7 @@ function verify() {
   const revision = state.value?.revision
   if (!revision) return
   void run(async current => {
-    const result = await purchaseCloudSettingsApi.verify(revision)
+    const result = await cloudApi.verify(revision)
     if (current !== generation) return
     apply(result)
     notice.value = t('purchase_cloud.verified')
@@ -184,7 +187,7 @@ function toggle(enabled: boolean) {
   const revision = state.value?.revision
   if (!revision) return
   void run(async current => {
-    const result = await purchaseCloudSettingsApi.setEnabled(revision, enabled)
+    const result = await cloudApi.setEnabled(revision, enabled)
     if (current === generation) update(result)
   }, enabled ? 'purchase_cloud.start_failed' : 'purchase_cloud.pause_failed')
 }
@@ -194,7 +197,7 @@ function remove() {
   deleteRevision.value = null
   if (!revision) return
   void run(async current => {
-    const result = await purchaseCloudSettingsApi.remove(revision)
+    const result = await cloudApi.remove(revision)
     if (current !== generation) return
     apply(result)
     notice.value = t('purchase_cloud.deleted', { service: providerTitle.value })
@@ -205,7 +208,7 @@ function startOneDrive() {
   const revision = state.value?.revision
   if (!revision) return
   void run(async current => {
-    const result = await purchaseCloudSettingsApi.startOneDrive(revision)
+    const result = await cloudApi.startOneDrive(revision)
     if (current === generation) login.value = result
   })
 }
@@ -215,7 +218,7 @@ function finishOneDrive() {
   const session = login.value?.session
   if (!revision || !session) return
   void run(async current => {
-    const result = await purchaseCloudSettingsApi.pollOneDrive(revision, session)
+    const result = await cloudApi.pollOneDrive(revision, session)
     if (current !== generation) return
     if (result.pending) {
       notice.value = t('purchase_cloud.onedrive_pending')
@@ -259,7 +262,7 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
         </select>
       </label>
       <ManagedMicrosoftCloudSettings v-if="selection === 'microsoft' && connections"
-        :key="supplier.currentSupplierId" :connections="connections" @changed="updateMicrosoft" />
+        :key="supplier.currentSupplierId" :connections="connections" :portal="portal" @changed="updateMicrosoft" />
     <form v-else class="max-w-4xl space-y-4" @submit.prevent="save">
       <fieldset :disabled="busy" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
         <div class="grid gap-4 md:grid-cols-2">

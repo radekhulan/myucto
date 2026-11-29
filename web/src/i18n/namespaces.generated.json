@@ -279,6 +279,8 @@
     ],
     "portal-purchase-invoice-submissions": [
       "capture_photo",
+      "purchase_cloud",
+      "purchase_email",
       "purchase_invoice",
       "purchase_submissions"
     ],

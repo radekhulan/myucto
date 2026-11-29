@@ -124,7 +124,7 @@ final class CommercialFeatureAccess
 
     public static function restrictsCloudInboxPath(string $path): bool
     {
-        return preg_match('#^/api/(?:purchase-invoice-submissions/cloud-settings|public/purchase-cloud)(?:/|$)#', $path) === 1;
+        return preg_match('#^/api/(?:(?:portal/)?purchase-invoice-submissions/cloud-settings|public/purchase-cloud)(?:/|$)#', $path) === 1;
     }
 
     public static function restrictsPayrollPath(string $path): bool
