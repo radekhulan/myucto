@@ -34,9 +34,11 @@ final class StatementBalanceService
             $transactions = [];
             $results = [];
             $periods = [];
+            $requestedStatements = [];
             foreach ($statementIds as $id) {
                 $selected = $byId[$id] ?? null;
                 if ($selected === null) continue;
+                $requestedStatements[] = $selected['row'];
                 $key = $selected['key'];
                 $to = substr((string) $selected['row']['statement_date'], 0, 10);
                 $from = substr($to, 0, 7) . '-01';
@@ -45,6 +47,7 @@ final class StatementBalanceService
                     'to' => max($periods[$key]['to'] ?? $to, $to),
                 ];
             }
+            $fioPdfs = $this->loadFioPdfs($requestedStatements);
             foreach ($statementIds as $id) {
                 $selected = $byId[$id] ?? null;
                 if ($selected === null) {
@@ -55,7 +58,7 @@ final class StatementBalanceService
                 if (!isset($transactions[$key])) {
                     $groups[$key] = $this->withDayEndBalances($groups[$key], $periods[$key]['from'], $periods[$key]['to']);
                     $ids = array_column($groups[$key], 'id');
-                    $query = $pdo->prepare("SELECT bt.id, bt.statement_id, bt.posted_at, bt.amount, bt.currency
+                    $query = $pdo->prepare("SELECT bt.id, bt.statement_id, bt.posted_at, bt.amount, bt.currency, bt.bank_ref, bt.match_status
                         FROM bank_transactions bt WHERE bt.statement_id IN (" . implode(',', array_map('intval', $ids)) . ")
                         AND bt.source = 'statement' AND bt.posted_at > ? AND bt.posted_at <= ? ORDER BY bt.posted_at, bt.id");
                     $query->execute([self::transactionLowerBound($groups[$key], $periods[$key]['from']), $periods[$key]['to']]);
@@ -67,6 +70,7 @@ final class StatementBalanceService
                         $groups[$key],
                         $transactions[$key],
                         $adviceMemberships,
+                        $fioPdfs[$id] ?? null,
                     );
                     $calculation['transaction_count'] = count($calculation['transactions']);
                     unset($calculation['transactions']);
@@ -113,7 +117,7 @@ final class StatementBalanceService
     private function loadStatements(int $supplierId): array
     {
         $query = $this->db->pdo()->prepare("SELECT bs.id, bs.source, bs.account_number, bs.bank_code, bs.currency,
-            bs.statement_date, bs.prev_balance, bs.credit_total, bs.debit_total, bs.curr_balance, bs.imported_at,
+            bs.statement_date, bs.statement_number, bs.prev_balance, bs.credit_total, bs.debit_total, bs.curr_balance, bs.imported_at,
             (bs.pdf_content IS NOT NULL) AS has_pdf, (bs.file_content IS NOT NULL) AS has_file,
             CASE WHEN bs.source = 'bank_api' AND bs.file_name LIKE 'csob-advice-%.json' AND JSON_VALID(bs.file_content)
                  THEN JSON_UNQUOTE(JSON_EXTRACT(bs.file_content, '$.advice.reference')) END AS advice_reference,
@@ -131,6 +135,22 @@ final class StatementBalanceService
             FROM bank_statements bs WHERE " . BankStatementOwnershipResolver::sql() . ' ORDER BY bs.statement_date, bs.id');
         $query->execute(BankStatementOwnershipResolver::params($supplierId));
         return $query->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** Only aggregate Fio GPC imports can use this kind of attached month evidence. */
+    private function loadFioPdfs(array $statements): array
+    {
+        $ids = [];
+        foreach ($statements as $row) {
+            if ($row['source'] === 'gpc' && $row['statement_number'] === '000' && $row['bank_code'] === '2010'
+                && $row['currency'] === 'CZK' && $row['has_pdf']) {
+                $ids[] = (int) $row['id'];
+            }
+        }
+        if ($ids === []) return [];
+
+        return $this->db->pdo()->query('SELECT id, pdf_content FROM bank_statements WHERE id IN ('
+            . implode(',', $ids) . ')')->fetchAll(PDO::FETCH_KEY_PAIR);
     }
 
     private function adviceMemberships(array $statements): array
@@ -367,7 +387,8 @@ final class StatementBalanceService
             && AuthoritativeTransactionReconciler::account((string) $row['account_number'], (string) $row['bank_code']) === $key));
         $to = substr((string) $selected['statement_date'], 0, 10);
         $statements = $this->withDayEndBalances($statements, substr($to, 0, 7) . '-01', $to);
-        return $this->calculateSnapshot($selected, $statements, null, $this->adviceMemberships($statements));
+        $fioPdfs = $this->loadFioPdfs([$selected]);
+        return $this->calculateSnapshot($selected, $statements, null, $this->adviceMemberships($statements), $fioPdfs[$statementId] ?? null);
     }
 
     private function calculateSnapshot(
@@ -375,11 +396,34 @@ final class StatementBalanceService
         array $statements,
         ?array $preloadedTransactions = null,
         array $adviceMemberships = [],
+        ?string $fioPdf = null,
     ): array
     {
         $key = AuthoritativeTransactionReconciler::account((string) $selected['account_number'], (string) $selected['bank_code']);
         $to = substr((string) $selected['statement_date'], 0, 10);
         $from = substr($to, 0, 7) . '-01';
+        if ($preloadedTransactions === null) {
+            $ids = array_map(static fn (array $row): int => (int) $row['id'], $statements);
+            $tx = $this->db->pdo()->prepare("SELECT bt.id, bt.statement_id, bt.posted_at, bt.amount, bt.currency, bt.bank_ref,
+            bt.variable_symbol, bt.constant_symbol, bt.specific_symbol, bt.counterparty_account,
+            bt.counterparty_bank, bt.counterparty_name, bt.description, bt.match_status
+            FROM bank_transactions bt WHERE bt.statement_id IN (" . implode(',', $ids) . ")
+            AND bt.source = 'statement' AND bt.posted_at > ? AND bt.posted_at <= ? ORDER BY bt.posted_at, bt.id");
+            $tx->execute([self::transactionLowerBound($statements, $from), $to]);
+            $preloadedTransactions = $tx->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $monthOpening = null;
+        if ($fioPdf !== null) {
+            $verified = FioMonthlyStatementEvidence::verify($selected, $fioPdf, $preloadedTransactions, $from, $to);
+            if ($verified !== null) {
+                $monthOpening = self::cents($verified['statement']['prev_balance']);
+                $statements = array_map(
+                    static fn (array $row) => (int) $row['id'] === (int) $selected['id'] ? $verified['statement'] : $row,
+                    array_filter($statements, static fn (array $row) => $row['statement_date'] >= $from),
+                );
+                $preloadedTransactions = $verified['transactions'];
+            }
+        }
         $anchorDate = null;
         $anchor = null;
         $confirmed = null;
@@ -429,20 +473,10 @@ final class StatementBalanceService
         }
         if ($conflict) throw new \InvalidArgumentException('balance_conflict');
         $after = self::transactionLowerBound($statements, $from);
-        if ($preloadedTransactions === null) {
-            $ids = array_map(static fn (array $row): int => (int) $row['id'], $statements);
-            $tx = $this->db->pdo()->prepare("SELECT bt.id, bt.statement_id, bt.posted_at, bt.amount, bt.currency, bt.bank_ref,
-            bt.variable_symbol, bt.constant_symbol, bt.specific_symbol, bt.counterparty_account,
-            bt.counterparty_bank, bt.counterparty_name, bt.description
-            FROM bank_transactions bt WHERE bt.statement_id IN (" . implode(',', $ids) . ")
-            AND bt.source = 'statement' AND bt.posted_at > ? AND bt.posted_at <= ? ORDER BY bt.posted_at, bt.id");
-            $tx->execute([$after, $to]);
-            $preloadedTransactions = $tx->fetchAll(PDO::FETCH_ASSOC);
-        }
         // Bez stavu z dřívějška: historie účtu začíná prvním výpisem se stavem. Leží-li v tomto
         // měsíci, počáteční stav nese on sám (typicky první výpis převzatý z jiného programu).
         $firstOpening = null;
-        if ($anchor === null) {
+        if ($anchor === null && $monthOpening === null) {
             foreach ($statements as $row) {
                 if (!self::isAnchorRow($row) || $row['prev_balance'] === null) continue;
                 $date = substr((string) $row['statement_date'], 0, 10);
@@ -453,7 +487,7 @@ final class StatementBalanceService
                 break;
             }
         }
-        $opening = $anchor ?? $firstOpening ?? (
+        $opening = $monthOpening ?? $anchor ?? $firstOpening ?? (
             $selected['source'] === 'bank_api' && (!$hasKnownBalance || !$historyBefore)
                 && empty($selected['has_csob_advice']) ? 0 : null
         );
