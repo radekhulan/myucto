@@ -12,62 +12,101 @@ final class CloudInboxSettingsStore
 {
     public function __construct(private readonly Connection $db, private readonly SecretEncryption $crypto) {}
 
-    public function find(int $supplierId): ?array
+    public function find(int $supplierId, ?string $provider = null): ?array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT * FROM purchase_invoice_cloud_settings WHERE supplier_id = ?');
-        $stmt->execute([$supplierId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($row === false) return null;
+        if ($provider === null) return $this->forSupplier($supplierId)[0] ?? null;
 
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT * FROM purchase_invoice_cloud_settings WHERE supplier_id = ? AND provider = ?'
+        );
+        $stmt->execute([$supplierId, $provider]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : self::decode($row);
+    }
+
+    public function findByRevision(int $supplierId, string $revision): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT * FROM purchase_invoice_cloud_settings WHERE supplier_id = ? AND revision = ?'
+        );
+        $stmt->execute([$supplierId, $revision]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : self::decode($row);
+    }
+
+    public function forSupplier(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT * FROM purchase_invoice_cloud_settings WHERE supplier_id = ?
+              ORDER BY enabled DESC, verified_at DESC, provider'
+        );
+        $stmt->execute([$supplierId]);
+
+        return array_map(self::decode(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    private static function decode(array $row): array
+    {
         $row['config'] = json_decode($row['config_json'], true, flags: JSON_THROW_ON_ERROR);
         $row['resolved'] = $row['resolved_json'] === null ? null : json_decode($row['resolved_json'], true, flags: JSON_THROW_ON_ERROR);
 
         return $row;
     }
 
-    /** @return list<int> */
-    public function enabledSuppliers(): array
+    /** @return list<array{supplier_id: int, provider: string}> */
+    public function enabledSources(): array
     {
-        return array_map('intval', $this->db->pdo()->query(
-            'SELECT supplier_id FROM purchase_invoice_cloud_settings WHERE enabled = 1 ORDER BY supplier_id'
-        )->fetchAll(PDO::FETCH_COLUMN));
+        return $this->db->pdo()->query(
+            'SELECT supplier_id, provider FROM purchase_invoice_cloud_settings WHERE enabled = 1 ORDER BY supplier_id, provider'
+        )->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function replace(int $supplierId, string $revision, array $config, ?string $encrypted): void
+    public function replace(int $supplierId, string $revision, array $config, ?string $encrypted, ?string $previousRevision): void
     {
+        $json = json_encode($config, JSON_THROW_ON_ERROR);
+        if ($previousRevision === null) {
+            $this->db->pdo()->prepare(
+                'INSERT INTO purchase_invoice_cloud_settings (supplier_id, provider, revision, config_json, credential_enc)
+                 VALUES (?, ?, ?, ?, ?)'
+            )->execute([$supplierId, $config['provider'], $revision, $json, $encrypted]);
+            return;
+        }
+
         $this->db->pdo()->prepare(
-            'INSERT INTO purchase_invoice_cloud_settings (supplier_id, revision, config_json, credential_enc)
-             VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE revision = VALUES(revision), config_json = VALUES(config_json),
-                credential_enc = VALUES(credential_enc), resolved_json = NULL, verified_at = NULL, enabled = 0, paused = 0'
-        )->execute([$supplierId, $revision, json_encode($config, JSON_THROW_ON_ERROR), $encrypted]);
+            'UPDATE purchase_invoice_cloud_settings
+                SET revision = ?, config_json = ?, credential_enc = ?, resolved_json = NULL, verified_at = NULL, enabled = 0, paused = 0
+              WHERE supplier_id = ? AND provider = ? AND revision = ?'
+        )->execute([$revision, $json, $encrypted, $supplierId, $config['provider'], $previousRevision]);
     }
 
-    public function verified(int $supplierId, array $resolved, ?string $encrypted): void
+    public function verified(int $supplierId, string $revision, array $resolved, ?string $encrypted): void
     {
         $this->db->pdo()->prepare(
             'UPDATE purchase_invoice_cloud_settings SET resolved_json = ?, credential_enc = ?, verified_at = CURRENT_TIMESTAMP
-              WHERE supplier_id = ?'
-        )->execute([json_encode($resolved, JSON_THROW_ON_ERROR), $encrypted, $supplierId]);
+              WHERE supplier_id = ? AND revision = ?'
+        )->execute([json_encode($resolved, JSON_THROW_ON_ERROR), $encrypted, $supplierId, $revision]);
     }
 
-    public function enable(int $supplierId, bool $enabled): void
+    public function enable(int $supplierId, string $revision, bool $enabled): void
     {
         $this->db->pdo()->prepare(
             'UPDATE purchase_invoice_cloud_settings
                 SET paused = IF(?, 0, enabled OR paused), enabled = ?
-              WHERE supplier_id = ?'
-        )->execute([(int) $enabled, (int) $enabled, $supplierId]);
+              WHERE supplier_id = ? AND revision = ?'
+        )->execute([(int) $enabled, (int) $enabled, $supplierId, $revision]);
     }
 
-    public function delete(int $supplierId, string $revision, string $domain, string $provider): bool
+    public function delete(int $supplierId, string $revision, string $domain): bool
     {
         $stmt = $this->db->pdo()->prepare(
             'DELETE settings, login FROM purchase_invoice_cloud_settings settings
                LEFT JOIN oauth_sessions login ON login.supplier_id = settings.supplier_id AND login.domain = ?
-                 AND login.provider = ? AND login.subject_id = settings.supplier_id
+                 AND login.provider = settings.provider AND login.subject_id = settings.supplier_id
               WHERE settings.supplier_id = ? AND settings.revision = ?'
         );
-        $stmt->execute([$domain, $provider, $supplierId, $revision]);
+        $stmt->execute([$domain, $supplierId, $revision]);
 
         return $stmt->rowCount() > 0;
     }

@@ -153,13 +153,14 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             'credential' => '{"type":"authorized_user","client_id":"synthetic-client-id","client_secret":"synthetic-client-secret","refresh_token":"synthetic-refresh-token"}',
         ]);
         $revision = $saved['revision'];
+        $connection = ['supplier_id' => $this->supplierA, 'provider' => 'google'];
         self::assertSame('input', $saved['config']['folder']);
         self::assertTrue($saved['credentials_saved']);
         self::assertFalse($saved['paused']);
         self::assertStringNotContainsString('synthetic-', json_encode($saved, JSON_THROW_ON_ERROR));
         self::assertStringStartsWith('enc:v2:', $store->find($this->supplierA)['credential_enc']);
         self::assertNull($service->get($this->supplierB)['config']);
-        self::assertNotContains($this->supplierA, $store->enabledSuppliers());
+        self::assertNotContains($connection, $store->enabledSources());
 
         try {
             $service->setEnabled($this->supplierA, $revision, true);
@@ -171,18 +172,18 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertNotNull($service->verify($this->supplierA, $revision)['verified_at']);
         $active = $service->setEnabled($this->supplierA, $revision, true);
         self::assertTrue($active['enabled']);
-        self::assertContains($this->supplierA, $store->enabledSuppliers());
+        self::assertContains($connection, $store->enabledSources());
         $encrypted = $store->find($this->supplierA)['credential_enc'];
         $paused = $service->setEnabled($this->supplierA, $revision, false);
         self::assertSame(array_replace($active, ['enabled' => false, 'paused' => true]), $paused);
         self::assertSame($paused, $service->get($this->supplierA));
         self::assertSame($paused, $service->setEnabled($this->supplierA, $revision, false));
         self::assertSame($encrypted, $store->find($this->supplierA)['credential_enc']);
-        self::assertNotContains($this->supplierA, $store->enabledSuppliers());
+        self::assertNotContains($connection, $store->enabledSources());
         self::assertSame(['skipped' => 'source_disabled'],
             $service->run($this->supplierA, new CloudInboxWorker($journal, $this->upload, $this->storage)));
         self::assertSame($active, $service->setEnabled($this->supplierA, $revision, true));
-        self::assertContains($this->supplierA, $store->enabledSuppliers());
+        self::assertContains($connection, $store->enabledSources());
 
         $source = CloudInboxSource::fromConfig(['supplier_id' => $this->supplierA] + $active['config']);
         $item = new CloudInboxItem('remote-id', 'scan.pdf', 'first', null, 1024, '2026-11-01T00:00:00Z', 'input');
@@ -192,7 +193,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertFalse($changed['paused']);
         self::assertNull($changed['verified_at']);
         self::assertTrue($changed['credentials_saved']);
-        self::assertNotContains($this->supplierA, $store->enabledSuppliers());
+        self::assertNotContains($connection, $store->enabledSources());
         try {
             $service->delete($this->supplierA, $revision);
             self::fail('A stale revision deleted the current settings.');
@@ -228,6 +229,10 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $source = ['provider' => 'onedrive', 'folder' => 'input', 'client_id' => '00000000-0000-4000-8000-000000000001'];
         $revision = $service->save($this->supplierA, $source)['revision'];
         $otherRevision = $service->save($this->supplierB, $source)['revision'];
+        $google = $service->save($this->supplierA, ['provider' => 'google', 'folder' => 'google-input']);
+        $googleRevision = $google['revision'];
+        $store->verified($this->supplierA, $googleRevision, $google['config'], null);
+        $googleActive = $service->setEnabled($this->supplierA, $googleRevision, true);
         $login = $service->startPersonal($this->supplierA, $this->userId, $revision);
         self::assertSame('SYNTH-001', $login['user_code']);
         self::assertStringNotContainsString('synthetic-device-code', json_encode($login, JSON_THROW_ON_ERROR));
@@ -246,10 +251,22 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertNotNull($result['settings']['verified_at']);
         self::assertTrue($result['settings']['credentials_saved']);
         self::assertStringNotContainsString('synthetic-refresh-token', json_encode($result, JSON_THROW_ON_ERROR));
-        self::assertSame('personal-drive', $store->find($this->supplierA)['resolved']['drive_id']);
-        self::assertNull($store->find($this->supplierB)['resolved']);
+        self::assertSame('personal-drive', $store->find($this->supplierA, 'onedrive')['resolved']['drive_id']);
+        self::assertNull($store->find($this->supplierB, 'onedrive')['resolved']);
+        $oneDriveActive = $service->setEnabled($this->supplierA, $revision, true);
+        $states = $service->getAll($this->supplierA);
+        self::assertSame($googleActive, $states['google']);
+        self::assertSame($oneDriveActive, $states['onedrive']);
+        self::assertNull($states['sharepoint']['revision']);
+        self::assertContains(['supplier_id' => $this->supplierA, 'provider' => 'google'], $store->enabledSources());
+        self::assertContains(['supplier_id' => $this->supplierA, 'provider' => 'onedrive'], $store->enabledSources());
+        self::assertTrue($service->setEnabled($this->supplierA, $googleRevision, false)['paused']);
+        self::assertSame($oneDriveActive, $service->get($this->supplierA, 'onedrive'));
+        self::assertSame($googleActive, $service->setEnabled($this->supplierA, $googleRevision, true));
         $pending = $service->startPersonal($this->supplierA, $this->userId, $revision);
         $sessions = new OAuthSessionRepository($this->db);
+        self::assertNull($service->delete($this->supplierA, $googleRevision)['revision']);
+        self::assertSame($oneDriveActive, $service->get($this->supplierA, 'onedrive'));
         self::assertSame('pending', $sessions->find($pending['session'])['status']);
         self::assertFalse($service->delete($this->supplierA, $revision)['credentials_saved']);
         self::assertNull($sessions->find($pending['session']));

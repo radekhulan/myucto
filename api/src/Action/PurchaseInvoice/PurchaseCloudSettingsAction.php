@@ -21,7 +21,8 @@ final class PurchaseCloudSettingsAction
 
     public function get(Request $request, Response $response): Response
     {
-        return $this->respond($request, $response, fn (int $supplier) => $this->settings->get($supplier));
+        return $this->respond($request, $response, fn (int $supplier) => ($request->getQueryParams()['all'] ?? null) === '1'
+            ? $this->settings->getAll($supplier) : $this->settings->get($supplier));
     }
 
     public function save(Request $request, Response $response): Response

@@ -25,10 +25,23 @@ final class CloudInboxSettingsService
         $this->authorization = new CloudInboxAuthorization($this->http, $journal);
     }
 
-    public function get(int $supplierId): array
+    public function get(int $supplierId, ?string $provider = null): array
     {
-        $row = $this->store->find($supplierId);
+        return self::state($this->store->find($supplierId, $provider));
+    }
 
+    public function getAll(int $supplierId): array
+    {
+        $states = array_fill_keys(CloudInboxSource::PROVIDERS, self::state(null));
+        foreach ($this->store->forSupplier($supplierId) as $row) {
+            $states[$row['provider']] = self::state($row);
+        }
+
+        return $states;
+    }
+
+    private static function state(?array $row): array
+    {
         return [
             'config' => $row['config'] ?? null,
             'revision' => $row['revision'] ?? null,
@@ -41,17 +54,17 @@ final class CloudInboxSettingsService
 
     public function save(int $supplierId, #[\SensitiveParameter] array $input): array
     {
-        return $this->locked($supplierId, function () use ($supplierId, $input): array {
-            $row = $this->store->find($supplierId);
+        $config = $this->config($supplierId, $input);
+        $provider = $config['provider'];
+        return $this->locked($supplierId, $provider, function () use ($supplierId, $provider, $config, $input): array {
+            $row = $this->store->find($supplierId, $provider);
             if (($input['revision'] ?? null) !== ($row['revision'] ?? null)) {
                 throw new CloudInboxRemoteException('settings_changed');
             }
-            $config = $this->config($supplierId, $input);
-            $credentials = $this->newCredentials($config['provider'], $input);
-            if ($credentials === null && $config === ($row['config'] ?? null)) return $this->get($supplierId);
+            $credentials = $this->newCredentials($provider, $input);
+            if ($credentials === null && $config === ($row['config'] ?? null)) return self::state($row);
 
-            if ($credentials === null && $config['provider'] !== self::PERSONAL && $row !== null
-                && $config['provider'] === $row['config']['provider']
+            if ($credentials === null && $provider !== self::PERSONAL && $row !== null
                 && $config['client_id'] === $row['config']['client_id']
                 && $config['tenant_id'] === $row['config']['tenant_id']) {
                 $credentials = $this->store->credentials($row);
@@ -59,55 +72,54 @@ final class CloudInboxSettingsService
             if ($credentials) $this->oauth->assertReady();
             $revision = bin2hex(random_bytes(16));
             $encrypted = $credentials ? $this->store->encrypt($supplierId, $revision, $credentials) : null;
-            $this->store->replace($supplierId, $revision, $config, $encrypted);
+            $this->store->replace($supplierId, $revision, $config, $encrypted, $row['revision'] ?? null);
 
-            return $this->get($supplierId);
+            return $this->get($supplierId, $provider);
         });
     }
 
     public function setEnabled(int $supplierId, string $revision, bool $enabled): array
     {
-        return $this->locked($supplierId, function () use ($supplierId, $revision, $enabled): array {
-            $row = $this->current($supplierId, $revision);
+        return $this->lockedCurrent($supplierId, $revision, function (array $row) use ($supplierId, $revision, $enabled): array {
             if ($enabled && $row['resolved'] === null) throw new CloudInboxRemoteException('verification_required');
-            $this->store->enable($supplierId, $enabled);
+            $this->store->enable($supplierId, $revision, $enabled);
 
-            return $this->get($supplierId);
+            return $this->get($supplierId, $row['provider']);
         });
     }
 
     public function delete(int $supplierId, string $revision): array
     {
-        return $this->locked($supplierId, function () use ($supplierId, $revision): array {
-            if (!$this->store->delete($supplierId, $revision, self::DOMAIN, self::PERSONAL)) {
+        return $this->lockedCurrent($supplierId, $revision, function () use ($supplierId, $revision): array {
+            if (!$this->store->delete($supplierId, $revision, self::DOMAIN)) {
                 throw new CloudInboxRemoteException('settings_changed');
             }
 
-            return $this->get($supplierId);
+            return self::state(null);
         });
     }
 
     public function verify(int $supplierId, string $revision): array
     {
-        return $this->locked($supplierId, function () use ($supplierId, $revision): array {
-            $row = $this->current($supplierId, $revision);
-            if ($row['config']['provider'] === self::PERSONAL && $row['resolved'] === null) {
+        return $this->lockedCurrent($supplierId, $revision, function (array $row) use ($supplierId, $revision): array {
+            if ($row['provider'] === self::PERSONAL && $row['resolved'] === null) {
                 throw new CloudInboxRemoteException('onedrive_authorization_required');
             }
             $source = self::source($row);
             $token = $this->token($row, $source);
             $resolved = $this->verifyWithToken($source, $token);
             $row = $this->current($supplierId, $revision);
-            $this->store->verified($supplierId, self::resolvedConfig($row['config'], $resolved), $row['credential_enc']);
+            $this->store->verified($supplierId, $revision, self::resolvedConfig($row['config'], $resolved), $row['credential_enc']);
 
-            return $this->get($supplierId);
+            return $this->get($supplierId, $row['provider']);
         });
     }
 
     public function startPersonal(int $supplierId, int $userId, string $revision): array
     {
-        return $this->locked($supplierId, function () use ($supplierId, $userId, $revision): array {
+        return $this->locked($supplierId, self::PERSONAL, function () use ($supplierId, $userId, $revision): array {
             $row = $this->current($supplierId, $revision);
+            if ($row['provider'] !== self::PERSONAL) throw new CloudInboxRemoteException('settings_changed');
             $this->oauth->assertReady();
             $device = $this->authorization->startPersonalLogin(self::source($row));
             if (!in_array($device->verificationUri, ['https://www.microsoft.com/link', 'https://www.microsoft.com/devicelogin',
@@ -126,8 +138,9 @@ final class CloudInboxSettingsService
 
     public function pollPersonal(int $supplierId, int $userId, string $revision, string $hash): array
     {
-        return $this->locked($supplierId, function () use ($supplierId, $userId, $revision, $hash): array {
+        return $this->locked($supplierId, self::PERSONAL, function () use ($supplierId, $userId, $revision, $hash): array {
             $row = $this->current($supplierId, $revision);
+            if ($row['provider'] !== self::PERSONAL) throw new CloudInboxRemoteException('settings_changed');
             $session = $this->oauth->open($hash, $supplierId, $userId, self::DOMAIN, self::PERSONAL, $supplierId);
             if ($session === null || $session->expired || ($session->secret['revision'] ?? null) !== $revision) {
                 throw new CloudInboxRemoteException('onedrive_login_expired');
@@ -141,7 +154,7 @@ final class CloudInboxSettingsService
                 if ($tokens->refreshToken === null) throw new CloudInboxRemoteException('onedrive_login_incomplete');
                 $resolved = $this->verifyWithToken($source, $tokens->accessToken);
                 $encrypted = $this->store->encrypt($supplierId, $revision, ['refresh_token' => $tokens->refreshToken]);
-                $this->store->verified($supplierId, self::resolvedConfig($row['config'], $resolved), $encrypted);
+                $this->store->verified($supplierId, $revision, self::resolvedConfig($row['config'], $resolved), $encrypted);
                 $this->oauth->finish($session, true);
             } catch (OAuthException $error) {
                 if (!in_array($error->errorCode, [OAuthException::AUTHORIZATION_PENDING, OAuthException::SLOW_DOWN], true)) {
@@ -158,14 +171,17 @@ final class CloudInboxSettingsService
                 throw $error;
             }
 
-            return ['pending' => false, 'settings' => $this->get($supplierId)];
+            return ['pending' => false, 'settings' => $this->get($supplierId, self::PERSONAL)];
         });
     }
 
-    public function run(int $supplierId, CloudInboxWorker $worker): array
+    public function run(int $supplierId, CloudInboxWorker $worker, ?string $provider = null): array
     {
-        return $this->locked($supplierId, function () use ($supplierId, $worker): array {
-            $row = $this->store->find($supplierId);
+        $provider ??= $this->store->find($supplierId)['provider'] ?? null;
+        if ($provider === null) return ['skipped' => 'source_disabled'];
+
+        return $this->locked($supplierId, $provider, function () use ($supplierId, $provider, $worker): array {
+            $row = $this->store->find($supplierId, $provider);
             if ($row === null || !$row['enabled'] || $row['resolved'] === null) return ['skipped' => 'source_disabled'];
             $source = self::source($row);
             if (!$this->journal->lock($source)) return ['skipped' => 'source_busy'];
@@ -176,20 +192,26 @@ final class CloudInboxSettingsService
             } finally {
                 $this->journal->unlock($source);
             }
-        }, 0);
+        });
     }
 
     private function current(int $supplierId, string $revision): array
     {
-        $row = $this->store->find($supplierId);
-        if ($row === null || $row['revision'] !== $revision) throw new CloudInboxRemoteException('settings_changed');
+        $row = $this->store->findByRevision($supplierId, $revision);
+        if ($row === null) throw new CloudInboxRemoteException('settings_changed');
 
         return $row;
     }
 
-    private function locked(int $supplierId, callable $callback, int $timeout = 0): mixed
+    private function lockedCurrent(int $supplierId, string $revision, callable $callback): mixed
     {
-        return $this->oauth->withConnectionLock(self::DOMAIN, $supplierId, $callback, timeout: $timeout);
+        $provider = $this->current($supplierId, $revision)['provider'];
+        return $this->locked($supplierId, $provider, fn () => $callback($this->current($supplierId, $revision)));
+    }
+
+    private function locked(int $supplierId, string $provider, callable $callback): mixed
+    {
+        return $this->oauth->withConnectionLock(self::DOMAIN, "{$supplierId}:{$provider}", $callback, timeout: 0);
     }
 
     private static function source(array $row): CloudInboxSource

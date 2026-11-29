@@ -44,9 +44,9 @@ if (!is_array($sources)) {
     fwrite(STDERR, "Neplatná konfigurace cloudových zdrojů.\n");
     exit(1);
 }
-$uiSuppliers = $mode === null ? $container->get(CloudInboxSettingsStore::class)->enabledSuppliers() : [];
+$uiSources = $mode === null ? $container->get(CloudInboxSettingsStore::class)->enabledSources() : [];
 if ($mode === null && !$config->get('purchase_invoice.cloud_inbox.enabled', false)) $sources = [];
-if ($mode === null && $sources === [] && $uiSuppliers === []) {
+if ($mode === null && $sources === [] && $uiSources === []) {
     $run?->finish('ok', ['skipped' => 'no_cloud_sources']);
     exit(0);
 }
@@ -145,12 +145,14 @@ foreach ($sources as $label => $settings) {
     }
 }
 
-if ($uiSuppliers !== []) {
+if ($uiSources !== []) {
     $settings = $container->get(CloudInboxSettingsService::class);
-    foreach ($uiSuppliers as $supplierId) {
-        $label = "app:{$supplierId}";
+    foreach ($uiSources as $connection) {
+        $supplierId = (int) $connection['supplier_id'];
+        $provider = $connection['provider'];
+        $label = "app:{$supplierId}:{$provider}";
         try {
-            $result = $settings->run($supplierId, $worker);
+            $result = $settings->run($supplierId, $worker, $provider);
             $reports[$label] = $result;
             $failed = $failed || ($result['errors'] ?? []) !== [];
             $worked = $worked || array_sum(array_intersect_key($result,

@@ -30,6 +30,8 @@ export interface PurchaseCloudSettings {
   paused: boolean
 }
 
+export type PurchaseCloudConnections = Record<PurchaseCloudProvider, PurchaseCloudSettings>
+
 export interface PurchaseCloudOneDriveLogin {
   session: string
   user_code: string
@@ -37,7 +39,7 @@ export interface PurchaseCloudOneDriveLogin {
 }
 
 export const purchaseCloudSettingsApi = {
-  get: () => api.get<PurchaseCloudSettings>(PATH, scope()).then(r => r.data),
+  getAll: () => api.get<PurchaseCloudConnections>(PATH, { ...scope(), params: { all: 1 } }).then(r => r.data),
   save: (data: PurchaseCloudSource & {
     revision: string | null
     credential?: string

@@ -1264,7 +1264,8 @@
         "2358_purchase_invoice_submission_pdf_split.sql",
         "2359_purchase_invoice_cloud_inbox.sql",
         "2360_purchase_invoice_cloud_settings.sql",
-        "2361_purchase_invoice_cloud_settings_paused.sql"
+        "2361_purchase_invoice_cloud_settings_paused.sql",
+        "2362_purchase_invoice_cloud_settings_per_provider.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24413,14 +24414,16 @@
                 "credential_enc": "mediumtext NULL DEFAULT NULL",
                 "enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "paused": "tinyint(1) NOT NULL DEFAULT 0",
+                "provider": "enum('google','sharepoint','onedrive') NOT NULL",
                 "resolved_json": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "revision": "char(32) NOT NULL COLLATE ascii_bin",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "verified_at": "datetime NULL DEFAULT NULL"
             },
             "indexes": {
-                "PRIMARY": "UNIQUE BTREE (supplier_id)",
-                "idx_pi_cloud_settings_enabled": "BTREE (enabled, supplier_id)"
+                "PRIMARY": "UNIQUE BTREE (supplier_id, provider)",
+                "idx_pi_cloud_settings_enabled": "BTREE (enabled, supplier_id)",
+                "uq_pi_cloud_settings_revision": "UNIQUE BTREE (supplier_id, revision)"
             },
             "foreign_keys": {
                 "fk_pi_cloud_settings_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"

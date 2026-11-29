@@ -1,10 +1,10 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PurchaseCloudSettings } from '@/api/purchaseCloudSettings'
+import type { PurchaseCloudConnections, PurchaseCloudSettings } from '@/api/purchaseCloudSettings'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import CloudInboxSettings from '../CloudInboxSettings.vue'
 
-const api = vi.hoisted(() => ({ get: vi.fn(), verify: vi.fn(), setEnabled: vi.fn(), remove: vi.fn() }))
+const api = vi.hoisted(() => ({ getAll: vi.fn(), verify: vi.fn(), setEnabled: vi.fn(), remove: vi.fn() }))
 vi.mock('@/api/purchaseCloudSettings', () => ({ purchaseCloudSettingsApi: api }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
 vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value }))
@@ -29,8 +29,13 @@ const settings: PurchaseCloudSettings = {
   paused: false,
 }
 
-async function mountSettings(data = settings) {
-  api.get.mockResolvedValueOnce(data)
+const empty: PurchaseCloudSettings = {
+  config: null, revision: null, credentials_saved: false, verified_at: null, enabled: false, paused: false,
+}
+
+async function mountSettings(data = settings, other: Partial<PurchaseCloudConnections> = {}) {
+  api.getAll.mockResolvedValueOnce({ google: empty, sharepoint: empty, onedrive: empty, ...other,
+    [data.config!.provider]: data })
   const wrapper = shallowMount(CloudInboxSettings)
   await flushPromises()
   return wrapper
@@ -90,7 +95,7 @@ describe('Nastavení importu ze sdíleného disku', () => {
     await flushPromises()
     expect(api.remove).not.toHaveBeenCalled()
 
-    api.remove.mockResolvedValueOnce({ config: null, revision: null, credentials_saved: false, verified_at: null, enabled: false, paused: false })
+    api.remove.mockResolvedValueOnce(empty)
     await remove().trigger('click')
     wrapper.getComponent(ConfirmDialog).vm.$emit('confirm')
     await flushPromises()
@@ -101,5 +106,37 @@ describe('Nastavení importu ze sdíleného disku', () => {
     expect(wrapper.text()).toContain('purchase_cloud.deleted')
     expect(wrapper.text()).not.toContain('purchase_cloud.credentials_saved')
     expect(remove()).toBeUndefined()
+  })
+
+  it('ovládá nastavení a akce pouze vybraného poskytovatele', async () => {
+    const sharepoint: PurchaseCloudSettings = { ...settings, revision: 'microsoft-version',
+      config: { ...settings.config!, provider: 'sharepoint', folder: 'microsoft-input' } }
+    const wrapper = await mountSettings(settings, { sharepoint })
+    const provider = wrapper.get('select')
+    const button = (key: string) => wrapper.findAll('button').find(item => item.text() === key)!
+    expect(provider.text()).toContain('purchase_cloud.google (purchase_cloud.provider_active)')
+    expect(provider.text()).toContain('purchase_cloud.sharepoint (purchase_cloud.provider_active)')
+
+    await provider.setValue('sharepoint')
+    expect(wrapper.findAll('input').map(input => input.element.value)).toContain('microsoft-input')
+    api.setEnabled.mockResolvedValueOnce({ ...sharepoint, enabled: false, paused: true })
+    await button('purchase_cloud.pause').trigger('click')
+    await flushPromises()
+    expect(api.setEnabled).toHaveBeenCalledExactlyOnceWith('microsoft-version', false)
+
+    await provider.setValue('google')
+    expect(wrapper.text()).toContain('purchase_cloud.enabled')
+    expect(wrapper.findAll('input').map(input => input.element.value)).toContain('input')
+    await provider.setValue('sharepoint')
+    expect(wrapper.text()).toContain('purchase_cloud.paused')
+
+    api.remove.mockResolvedValueOnce(empty)
+    await button('purchase_cloud.delete').trigger('click')
+    wrapper.getComponent(ConfirmDialog).vm.$emit('confirm')
+    await flushPromises()
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith('microsoft-version')
+    await provider.setValue('google')
+    expect(wrapper.text()).toContain('purchase_cloud.enabled')
+    expect(wrapper.text()).toContain('purchase_cloud.credentials_saved')
   })
 })

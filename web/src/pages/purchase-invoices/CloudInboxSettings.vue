@@ -3,7 +3,9 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   purchaseCloudSettingsApi,
+  type PurchaseCloudConnections,
   type PurchaseCloudOneDriveLogin,
+  type PurchaseCloudProvider,
   type PurchaseCloudSettings,
   type PurchaseCloudSource,
 } from '@/api/purchaseCloudSettings'
@@ -19,13 +21,14 @@ const auth = useAuthStore()
 const supplier = useSupplierStore()
 const canManage = computed(() => auth.isCompanyAdminRole && auth.canWrite('settings.company.write'))
 
-const emptySource = (): PurchaseCloudSource => ({
-  provider: 'google', folder: '', archive: '', drive_id: '', library_url: '', tenant_id: '', client_id: '', import_since: null,
+const emptySource = (provider: PurchaseCloudProvider): PurchaseCloudSource => ({
+  provider, folder: '', archive: '', drive_id: '', library_url: '', tenant_id: '', client_id: '', import_since: null,
 })
 
-const form = reactive(emptySource())
+const form = reactive(emptySource('google'))
 const secrets = reactive({ credential: '', certificate: '', private_key: '' })
-const state = ref<PurchaseCloudSettings | null>(null)
+const connections = ref<PurchaseCloudConnections | null>(null)
+const state = computed(() => connections.value?.[form.provider] ?? null)
 const login = ref<PurchaseCloudOneDriveLogin | null>(null)
 const deleteRevision = ref<string | null>(null)
 const loading = ref(false)
@@ -39,7 +42,8 @@ const providerOptions = [
   { value: 'sharepoint', label: 'purchase_cloud.sharepoint' },
   { value: 'onedrive', label: 'purchase_cloud.onedrive' },
 ] as const
-const dirty = computed(() => JSON.stringify(form) !== JSON.stringify(state.value?.config ?? emptySource())
+const providerTitle = computed(() => t(providerOptions.find(option => option.value === form.provider)!.label))
+const dirty = computed(() => JSON.stringify(form) !== JSON.stringify(state.value?.config ?? emptySource(form.provider))
   || Object.values(secrets).some(Boolean))
 const importAction = computed(() => {
   if (state.value?.enabled) return 'purchase_cloud.pause'
@@ -56,9 +60,22 @@ const providerHelp = {
   onedrive: 'purchase_cloud.onedrive_help',
 } as const
 
+function optionLabel(option: (typeof providerOptions)[number]): string {
+  const current = connections.value?.[option.value]
+  const label = t(option.label)
+  if (!current?.revision) return label
+  if (current.enabled) return `${label} (${t('purchase_cloud.provider_active')})`
+  if (current.paused) return `${label} (${t('purchase_cloud.provider_paused')})`
+  return `${label} (${t('purchase_cloud.provider_configured')})`
+}
+
+function update(value: PurchaseCloudSettings) {
+  if (connections.value) connections.value[form.provider] = value
+}
+
 function apply(value: PurchaseCloudSettings) {
-  state.value = value
-  Object.assign(form, value.config ?? emptySource())
+  update(value)
+  Object.assign(form, value.config ?? emptySource(form.provider))
   secrets.credential = ''
   secrets.certificate = ''
   secrets.private_key = ''
@@ -79,10 +96,10 @@ function message(caught: unknown, failureKey?: string): string {
 
 async function load() {
   const current = ++generation
-  state.value = null
+  connections.value = null
   login.value = null
   deleteRevision.value = null
-  Object.assign(form, emptySource())
+  Object.assign(form, emptySource('google'))
   secrets.credential = ''
   secrets.certificate = ''
   secrets.private_key = ''
@@ -92,8 +109,13 @@ async function load() {
   if (!canManage.value) return
   loading.value = true
   try {
-    const value = await purchaseCloudSettingsApi.get()
-    if (current === generation) apply(value)
+    const value = await purchaseCloudSettingsApi.getAll()
+    if (current !== generation) return
+    connections.value = value
+    const preferred = providerOptions.find(option => value[option.value].enabled)
+      ?? providerOptions.find(option => value[option.value].revision)
+    form.provider = preferred?.value ?? 'google'
+    apply(value[form.provider])
   } catch (caught) {
     if (current === generation) error.value = message(caught)
   } finally {
@@ -117,12 +139,12 @@ async function run(action: (current: number) => Promise<unknown>, failureKey?: s
 }
 
 function changeProvider() {
-  const provider = form.provider
-  Object.assign(form, { ...emptySource(), provider, import_since: form.import_since })
-  secrets.credential = ''
-  secrets.certificate = ''
-  secrets.private_key = ''
-  login.value = null
+  ++generation
+  deleteRevision.value = null
+  busy.value = false
+  error.value = ''
+  notice.value = ''
+  if (state.value) apply(state.value)
 }
 
 function save() {
@@ -152,7 +174,7 @@ function toggle(enabled: boolean) {
   if (!revision) return
   void run(async current => {
     const result = await purchaseCloudSettingsApi.setEnabled(revision, enabled)
-    if (current === generation) state.value = result
+    if (current === generation) update(result)
   }, enabled ? 'purchase_cloud.start_failed' : 'purchase_cloud.pause_failed')
 }
 
@@ -164,7 +186,7 @@ function remove() {
     const result = await purchaseCloudSettingsApi.remove(revision)
     if (current !== generation) return
     apply(result)
-    notice.value = t('purchase_cloud.deleted')
+    notice.value = t('purchase_cloud.deleted', { service: providerTitle.value })
   })
 }
 
@@ -223,7 +245,7 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
           <label class="space-y-1 text-sm font-medium">
             <span>{{ t('purchase_cloud.provider') }}</span>
             <select v-model="form.provider" :class="inputClass" @change="changeProvider">
-              <option v-for="option in providerOptions" :key="option.value" :value="option.value">{{ t(option.label) }}</option>
+              <option v-for="option in providerOptions" :key="option.value" :value="option.value">{{ optionLabel(option) }}</option>
             </select>
           </label>
           <label class="space-y-1 text-sm font-medium">
@@ -326,7 +348,7 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
       </div>
     </form>
     <ConfirmDialog v-if="deleteRevision"
-      :title="t('purchase_cloud.delete_title')"
+      :title="t('purchase_cloud.delete_title', { service: providerTitle })"
       :message="t('purchase_cloud.delete_confirm')"
       :confirm-label="t('purchase_cloud.delete')"
       variant="danger"

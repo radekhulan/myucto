@@ -1422,8 +1422,9 @@ PDF, ISDOC, ISDOCX, XML s ISDOC a snímky JPG/PNG do 25 MiB se objeví v **Pří
 **Cloudová složka**. Vytěžení nebo ruční zpracování spustíte z této fronty.
 
 V **Nákup → Příchozí doklady → Sdílený disk** nastavuje připojení správce firmy s právem měnit její nastavení.
-Nejdřív v MyÚčtu vyberte správnou firmu a podle typu účtu zvolte postup níže. Třetí záložka **Doklady z e-mailu**
-ukazuje příjem z připojených schránek.
+V jedné firmě lze současně zapnout Google Drive, SharePoint / firemní OneDrive a osobní OneDrive.
+V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo změnit. Třetí záložka
+**Doklady z e-mailu** ukazuje příjem z připojených schránek.
 
 | Kde jsou doklady | Co si připravit |
 |---|---|
@@ -1446,10 +1447,10 @@ ukazuje příjem z připojených schránek.
 5. Klikněte na **Spustit**. Vložte jeden zkušební PDF sken a po nejbližším běhu plánovače jej vyhledejte
    v **Příchozích dokladech** pod filtrem **Cloudová složka**.
 
-**Pozastavit** vypne plánované načítání i přesouvání souborů. Tlačítko **Obnovit** zapne import se stejným
-ověřeným připojením. Plánovač při dalším běhu znovu zkontroluje vstupní složku.
+**Spustit**, **Pozastavit** a **Obnovit** ovládají právě vybranou službu. Pauza vypne její plánované načítání
+i přesouvání souborů. Po obnovení plánovač při dalším běhu znovu zkontroluje vstupní složku.
 
-**Smazat** po potvrzení odstraní nastavení a uložené přihlašovací údaje z MyÚčta. Importované doklady i soubory
+**Smazat** po potvrzení odstraní nastavení a uložené přihlašovací údaje vybrané služby z MyÚčta. Importované doklady i soubory
 v cloudu zůstanou. Pokud stejnou složku připojíte znovu, MyÚčto přeskočí už převzaté verze souborů.
 
 ##### Google Drive a sdílené disky

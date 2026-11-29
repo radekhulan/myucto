@@ -6,6 +6,8 @@ namespace MyInvoice\Service\PurchaseInvoice\CloudInbox;
 
 final class CloudInboxSource
 {
+    public const PROVIDERS = ['google', 'sharepoint', 'onedrive'];
+
     public readonly string $key;
     public readonly string $folderId;
     public readonly ?string $archiveId;
@@ -24,7 +26,7 @@ final class CloudInboxSource
         ?string $importSince,
         private readonly ?string $libraryUrl = null,
     ) {
-        if ($supplierId < 1 || !in_array($provider, ['google', 'sharepoint', 'onedrive'], true)
+        if ($supplierId < 1 || !in_array($provider, self::PROVIDERS, true)
             || ($provider === 'sharepoint' && !self::isId($driveId))
             || ($driveId !== '' && !self::isId($driveId))
             || ($provider === 'sharepoint' && !preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD', $tenant))) {
