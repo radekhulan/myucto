@@ -123,10 +123,13 @@ const route = useRoute()
 const statement = ref<BankStatementDetail | null>(null)
 const confirmedPeriod = computed(() => {
   const balance = statement.value?.balance_calculation
-  return balance?.status === 'confirmed' && balance.opening != null ? balance : null
+  return balance?.fio_month_verified && balance.status === 'confirmed' ? balance : null
 })
 const openingBalance = computed(() =>
   confirmedPeriod.value?.opening ?? statement.value?.prev_balance ?? statement.value?.balance_calculation?.opening
+)
+const closingBalance = computed(() =>
+  confirmedPeriod.value?.closing ?? (statement.value && statementClosingBalance(statement.value))
 )
 const loading = ref(true)
 const loadingMore = ref(false)
@@ -648,7 +651,7 @@ const showBalanceDetails = computed(() => !isPhone.value || balanceDetailsOpen.v
       </div>
       <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.curr_balance') }}</div>
-        <div class="text-lg font-mono max-md:text-sm max-md:break-all font-semibold">{{ (statementClosingBalance(statement)) == null ? '-' : formatMoney(statementClosingBalance(statement), statement.currency ?? 'CZK') }}</div>
+        <div class="text-lg font-mono max-md:text-sm max-md:break-all font-semibold">{{ closingBalance == null ? '-' : formatMoney(closingBalance, statement.currency ?? 'CZK') }}</div>
       </div>
       <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.credit_total') }}</div>

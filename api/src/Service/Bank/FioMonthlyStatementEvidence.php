@@ -9,7 +9,7 @@ use InvalidArgumentException;
 use MyInvoice\Service\Bank\Pdf\BankStatementPdfParserRegistry;
 use RuntimeException;
 
-/** An attached Fio statement can verify a month within an aggregate GPC import. */
+/** Přiložený výpis Fio může doložit jeden měsíc ze souhrnného importu GPC. */
 final class FioMonthlyStatementEvidence
 {
     /** @return array{statement: array, transactions: list<array>}|null */
@@ -17,12 +17,11 @@ final class FioMonthlyStatementEvidence
     {
         try {
             $text = (new BankStatementPdfParserRegistry([]))->extractText($pdf);
-            // Some Fio PDFs return these glyphs in the wrong encoding in the text layer.
+            // Textová vrstva některých PDF Fio má tyto znaky v chybném kódování.
             $text = strtr($text, ['È' => 'Č', 'è' => 'č', 'ì' => 'ě', 'ù' => 'ů', 'ø' => 'ř']);
             $header = self::header($text, $from, $to);
             if ($header === null || AuthoritativeTransactionReconciler::account($header['account'], '2010')
-                !== AuthoritativeTransactionReconciler::account($statement['account_number'], $statement['bank_code'])
-                || ($statement['curr_balance'] !== null && StatementBalanceService::cents($statement['curr_balance']) !== $header['curr_balance'])) {
+                !== AuthoritativeTransactionReconciler::account($statement['account_number'], $statement['bank_code'])) {
                 return null;
             }
             $bankRows = self::movements($text, $from, $to);
@@ -53,9 +52,9 @@ final class FioMonthlyStatementEvidence
                 return null;
             }
             $reference = (string) $row['bank_ref'];
-            if ((int) $row['statement_id'] !== (int) $statement['id']) {
-                // A bank reference proves this external row is already covered by the PDF.
-                // Ordinary ignored movements in the original statement still affect the balance.
+            if ((int) $row['statement_id'] !== (int) $statement['id'] && empty($row['in_selected_statement'])) {
+                // Reference potvrzuje, že pohyb z jiného výpisu je už započtený v PDF.
+                // Ignorované pohyby z původního výpisu dál ovlivňují zůstatek.
                 if ($row['match_status'] === 'ignored' && ($bankRows[$reference] ?? null) === [$date, $cents]) continue;
                 return null;
             }
@@ -73,7 +72,7 @@ final class FioMonthlyStatementEvidence
         foreach (['prev_balance', 'curr_balance', 'credit_total', 'debit_total'] as $field) {
             $statement[$field] = number_format($header[$field] / 100, 2, '.', '');
         }
-        // The attached bank evidence covers this month, but the original GPC covers a wider range.
+        // PDF dokládá tento měsíc. Původní GPC má širší rozsah.
         $statement['has_file'] = false;
         return ['statement' => $statement, 'transactions' => $verified];
     }
@@ -108,7 +107,7 @@ final class FioMonthlyStatementEvidence
         $start = strpos($text, 'Výpis operací');
         $end = strpos($text, 'konec sestavy', $start === false ? 0 : $start);
         if ($start === false || $end === false) return null;
-        // A long card merchant name can wrap before the operation reference.
+        // Dlouhý název obchodníka se může zalomit před referencí pohybu.
         preg_match_all('/^(' . self::DATE . ')\h+[^\r\n]+?\h+(' . self::AMOUNT . ')\h*\R'
             . self::DATE . '[^\r\n]*\R(?:(?!' . self::DATE . '|\d{8,40}(?=\h|$))[^\r\n]*\R){0,3}'
             . '(\d{8,40})(?=\h|$)/mu', substr($text, $start, $end - $start), $matches, PREG_SET_ORDER);

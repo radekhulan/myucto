@@ -57697,6 +57697,7 @@ components:
             credit: { type: number }
             debit: { type: number }
             confirmed_closing: { type: [number, "null"] }
+            fio_month_verified: { type: boolean, description: "Přiložené PDF Fio odpovídá účtu, období a pohybům souhrnného GPC. Stav mismatch upozorňuje na rozporné zůstatky v bankovních podkladech." }
             bank_statement_id: { type: [integer, "null"], description: Originální GPC pokrývající všechny pohyby měsíční evidence; má přednost před rekonstruovaným exportem. }
             difference: { type: [number, "null"] }
             transaction_count: { type: integer }

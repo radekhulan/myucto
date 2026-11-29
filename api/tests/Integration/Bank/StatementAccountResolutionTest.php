@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Bank;
 
+use Mpdf\Mpdf;
 use MyInvoice\Action\Bank\BankStatementAction;
+use MyInvoice\Action\Bank\GpcExportAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Service\Bank\GpcParser;
+use MyInvoice\Service\Bank\StatementBalanceService;
+use MyInvoice\Service\Pdf\MpdfFontConfig;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use Slim\Psr7\Response;
@@ -385,6 +391,132 @@ final class StatementAccountResolutionTest extends TestCase
         self::assertSame('calculated', $items[$apiId]['balance_calculation']['status']);
         self::assertSame(125.0, (float) $items[$apiId]['balance_calculation']['closing']);
         self::assertArrayNotHasKey('transactions', $items[$apiId]['balance_calculation']);
+    }
+
+    #[TestWith(['gpc', '5500', '015'])]
+    #[TestWith(['bank_api', '0300', null])]
+    public function testOrdinaryStatementDetailKeepsOwnHeaderAndExportsKeepTheirScope(
+        string $source,
+        string $bankCode,
+        ?string $statementNumber,
+    ): void {
+        $account = self::ACCOUNT;
+        $this->registerCurrency('CZK', $account, $bankCode);
+        $this->insertStatement('gpc', $account, $bankCode, '2099-06-30', 100.0, 'ordinary-header-opening');
+        $first = $this->insertStatement('gpc', $account, $bankCode, '2099-07-04', 110.0, 'ordinary-header-earlier');
+        $selected = $this->insertStatement($source, $account, $bankCode, '2099-07-15', 150.0, 'ordinary-header-selected');
+        $pdo = $this->db->pdo();
+        $original = $source === 'gpc' ? $this->gpc($account) : '{"test":"bank_api"}';
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ?, statement_number = ?, prev_balance = 110,
+            credit_total = 60, debit_total = 20, file_content = ? WHERE id = ?')
+            ->execute([$this->supplierId, $statementNumber, $original, $selected]);
+        $pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, source)
+            VALUES (?, '2099-07-04', 10, 'CZK', 'statement'), (?, '2099-07-15', 60, 'CZK', 'statement'),
+                   (?, '2099-07-15', -20, 'CZK', 'statement')")
+            ->execute([$first, $selected, $selected]);
+
+        $request = $this->mockRequest($this->supplierId, 'admin', [], []);
+        $args = ['id' => (string) $selected];
+        $detail = $this->action->detail($request, new Response(), $args);
+        self::assertSame(200, $detail->getStatusCode());
+        $data = json_decode((string) $detail->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertEquals([110, 150, 60, 20], array_map('floatval', [
+            $data['prev_balance'], $data['curr_balance'], $data['credit_total'], $data['debit_total'],
+        ]));
+        self::assertCount(2, $data['transactions']);
+        $monthly = $data['balance_calculation'];
+        self::assertSame('confirmed', $monthly['status']);
+        self::assertArrayNotHasKey('fio_month_verified', $monthly);
+        self::assertEquals([100, 150, 70, 20], [
+            $monthly['opening'], $monthly['closing'], $monthly['credit'], $monthly['debit'],
+        ]);
+
+        if ($source === 'gpc') {
+            $download = $this->action->download($request, new Response(), $args);
+            self::assertSame(200, $download->getStatusCode());
+            self::assertSame($original, (string) $download->getBody());
+        } else {
+            $exportAction = Bootstrap::buildContainer()->get(GpcExportAction::class);
+            $export = $exportAction($request, new Response(), $args);
+            self::assertSame(200, $export->getStatusCode());
+            $parsed = (new GpcParser())->parse((string) $export->getBody());
+            self::assertSame([10.0, 60.0, -20.0], array_column($parsed['transactions'], 'amount'));
+        }
+    }
+
+    public function testFioPdfVerifiesMovementAlreadyLinkedToTheGpcByImport(): void
+    {
+        $account = self::ACCOUNT;
+        $this->registerCurrency('CZK', $account, '2010');
+        $gpc = $this->insertStatement('gpc', $account, '2010', '2099-07-31', 850, 'fio-aggregate-linked');
+        $api = $this->insertStatement('bank_api', $account, '2010', '2099-07-07', 0, 'fio-aggregate-evidence');
+        $pdf = new Mpdf(['tempDir' => sys_get_temp_dir() . '/myucto-fio-test', ...MpdfFontConfig::options()]);
+        $pdf->WriteHTML(<<<HTML
+            <div>Číslo účtu: {$account}/2010</div>
+            <div>BIC FIOBCZPPXXX</div>
+            <div>Měna účtu Kč</div>
+            <div>Výpis za období 1.7.2099-31.7.2099</div>
+            <div>Starý zůstatek 1 000,00</div>
+            <div>Suma příjmů 0,00</div>
+            <div>Suma výdajů -150,00</div>
+            <div>Nový zůstatek 850,00</div>
+            <div>Výpis operací</div>
+            <div>6.7.2099 Platba kartou -100,00</div>
+            <div>6.7.2099 Nákup v obchodě</div>
+            <div>12345678901 VS: 1</div>
+            <div>7.7.2099 Platba kartou -50,00</div>
+            <div>7.7.2099 Nákup v obchodě</div>
+            <div>12345678902 VS: 2</div>
+            <div>===== konec sestavy =====</div>
+            HTML);
+        $pdo = $this->db->pdo();
+        $original = $this->gpc($account);
+        $pdo->prepare("UPDATE bank_statements SET supplier_id = ?, statement_number = '000',
+            prev_balance = 2000, credit_total = 0, debit_total = 1150, file_content = ? WHERE id = ?")
+            ->execute([$this->supplierId, $original, $gpc]);
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ?, curr_balance = NULL WHERE id = ?')
+            ->execute([$this->supplierId, $api]);
+        $pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, source, bank_ref)
+            VALUES (?, '2099-06-05', -1000, 'CZK', 'statement', NULL),
+                   (?, '2099-07-06', -100, 'CZK', 'statement', '12345678901'),
+                   (?, '2099-07-07', -50, 'CZK', 'statement', '12345678902')")
+            ->execute([$gpc, $gpc, $api]);
+        $pdo->prepare('INSERT INTO bank_transaction_imports
+                (statement_id, bank_transaction_id, import_fingerprint, supplier_id, original_statement_id)
+            SELECT ?, id, SHA2(CONCAT(?, id), 256), ?, statement_id FROM bank_transactions WHERE statement_id = ?')
+            ->execute([$gpc, 'fio-aggregate-linked', $this->supplierId, $api]);
+
+        $balances = new StatementBalanceService($this->db);
+        $before = $balances->summaries($this->supplierId, [$api])[$api];
+        $pdo->prepare('UPDATE bank_statements SET pdf_content = ? WHERE id = ?')->execute([$pdf->Output('', 'S'), $gpc]);
+        self::assertSame($before, $balances->summaries($this->supplierId, [$api])[$api]);
+        self::assertSame($before, $balances->summary($this->supplierId, $api));
+        self::assertArrayNotHasKey('fio_month_verified', $before);
+
+        $request = $this->mockRequest($this->supplierId, 'admin', [], []);
+        $args = ['id' => (string) $gpc];
+        $response = $this->action->detail($request, new Response(), $args);
+        self::assertSame(200, $response->getStatusCode());
+        $detail = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertEquals(2000, $detail['prev_balance']);
+        self::assertCount(3, $detail['transactions']);
+        $monthly = $detail['balance_calculation'];
+        self::assertSame('confirmed', $monthly['status']);
+        self::assertTrue($monthly['fio_month_verified'] ?? false);
+        self::assertEquals([1000, 850, 0, 150, 2], [
+            $monthly['opening'], $monthly['closing'], $monthly['credit'], $monthly['debit'], $monthly['transaction_count'],
+        ]);
+        self::assertNull($monthly['bank_statement_id']);
+
+        $download = $this->action->download($request, new Response(), $args);
+        self::assertSame(200, $download->getStatusCode());
+        self::assertSame($original, (string) $download->getBody());
+
+        $exportAction = Bootstrap::buildContainer()->get(GpcExportAction::class);
+        $export = $exportAction($request, new Response(), $args);
+        self::assertSame(200, $export->getStatusCode());
+        $parsed = (new GpcParser())->parse((string) $export->getBody());
+        self::assertSame(['12345678901', '12345678902'], array_column($parsed['transactions'], 'bank_ref'));
     }
 
     /**
