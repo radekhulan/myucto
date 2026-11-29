@@ -81,3 +81,33 @@ test('zadání TOTP odstraní starý passkey důkaz i při automatickém vyplně
   assert.equal(proof.value, '')
   dom.window.close()
 })
+
+test('passkey potvrdí serverem vybranou mobilní žádost v obou krocích ověření', async () => {
+  const dom = consentPage(true)
+  const { window } = dom
+  const form = window.document.getElementById('mcp-consent-form')
+  const operation = 'mobile.authorize:' + 'a'.repeat(64)
+  form.dataset.operation = operation
+  const requests = []
+  const bytes = new Uint8Array([1, 2, 3]).buffer
+  window.PublicKeyCredential = class {}
+  window.navigator.credentials = { get: async () => ({
+    type: 'public-key', id: 'AQID', rawId: bytes, getClientExtensionResults: () => ({}),
+    response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: null },
+  }) }
+  window.fetch = async (path, options) => {
+    requests.push([path, JSON.parse(options.body).operation])
+    return { ok: true, json: async () => path.endsWith('/options')
+      ? { flow_token: 'flow', public_key: { challenge: 'AQID' } }
+      : { step_up_token: 'synthetic-proof' } }
+  }
+  window.document.getElementById('mcp-passkey-button').click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(requests, [
+    ['/api/auth/webauthn/step-up/options', operation],
+    ['/api/auth/webauthn/step-up/verify', operation],
+  ])
+  assert.equal(form.querySelector('#mcp-step-up-token').value, 'synthetic-proof')
+  assert.equal(submit(dom, 'approve'), false)
+  dom.window.close()
+})

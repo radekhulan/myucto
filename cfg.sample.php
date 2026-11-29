@@ -242,15 +242,17 @@ return [
         // a systém ho pošle zaregistrovat povolenou metodu.
         'allowed_mfa_methods' => ['passkey', 'totp'],
 
-        // Opt-in přihlášení discoverable passkey bez zadání e-mailu a hesla.
-        // Vyžaduje povolenou passkey metodu a správně nastavený HTTPS WebAuthn origin.
+        // Mobilní přihlášení Google/Apple na eet.myucto.online (MYINVOICE_AUTH_MOBILE_OIDC_ENABLED).
+        'mobile_oidc' => ['enabled' => false],
+
         // Výměna e-mailu a hesla za API token (POST /api/v1/auth/password-token) pro
         // mobilní a jiné nativní aplikace bez webového přihlášení. Default vypnuto.
-        'mobile_oidc' => ['enabled' => false],
         'password_token' => [
             'enabled' => false,
         ],
 
+        // Opt-in přihlášení discoverable passkey bez zadání e-mailu a hesla.
+        // Vyžaduje povolenou passkey metodu a správně nastavený HTTPS WebAuthn origin.
         'passwordless_login' => [
             'enabled' => false,
         ],

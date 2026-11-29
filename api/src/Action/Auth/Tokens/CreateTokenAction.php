@@ -7,17 +7,15 @@ namespace MyInvoice\Action\Auth\Tokens;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
-use MyInvoice\Repository\PasskeyCredentialRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\ApiTokenService;
+use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
+use MyInvoice\Service\Auth\ReauthException;
 use MyInvoice\Service\Auth\BruteForceGuard;
-use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\MfaProtectedOperationService;
 use MyInvoice\Service\Auth\OneTimeTokenException;
 use MyInvoice\Service\Auth\PasswordHasher;
-use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Auth\StepUpOperationException;
-use MyInvoice\Service\Auth\TotpService;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Repository\UserSupplierRepository;
@@ -52,14 +50,11 @@ final class CreateTokenAction
     public function __construct(
         private readonly Connection $db,
         private readonly ApiTokenService $tokens,
-        private readonly TotpService $totp,
-        private readonly SecretEncryption $crypto,
+        private readonly ApiTokenStepUpPolicy $verification,
         private readonly ActivityLogger $activity,
         private readonly IpMatcher $ipMatcher,
         private readonly UserSupplierRepository $memberships,
         private readonly PasswordHasher $hasher,
-        private readonly PasskeyCredentialRepository $credentials,
-        private readonly MfaPolicyService $mfaPolicy,
         private readonly BruteForceGuard $bruteForce,
         private readonly MfaProtectedOperationService $protectedOperations,
         private readonly \MyInvoice\Service\Auth\LoginPolicyService $loginPolicy,
@@ -234,13 +229,8 @@ final class CreateTokenAction
         );
         $stmt->execute([$userId]);
         $u = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
-        // Zaregistrovaný TOTP je step-up požadavek bez ohledu na allowed_mfa_methods.
-        // Jinak by zúžení seznamu na ['passkey'] u uživatele bez passkey step-up
-        // úplně zrušilo a token by vznikl jen z heslové session.
-        $totpAvailable = (int) ($u['totp_enabled'] ?? 0) === 1
-            && !empty($u['totp_secret']);
-        $passkeyAvailable = $this->mfaPolicy->isMethodAllowed('passkey')
-            && $this->credentials->countActiveForUser($userId) > 0;
+        $methods = $this->verification->localMethods($userId, $u);
+        $passkeyAvailable = in_array('passkey', $methods, true);
 
         $out = null;
         if ($stepUpToken !== '') {
@@ -279,34 +269,21 @@ final class CreateTokenAction
                 401,
                 ['methods' => ['sso']],
             );
-        } elseif ($totpAvailable) {
+        } elseif (in_array('totp', $methods, true)) {
             if ($totpCode === '') {
                 return Json::error(
                     $response,
                     $passkeyAvailable ? 'step_up_required' : 'totp_required',
                     'Pro vytvoření tokenu je vyžadováno nové ověření.',
                     401,
-                    ['methods' => $passkeyAvailable ? ['passkey', 'totp'] : ['totp']],
-                );
-            }
-            if ($this->bruteForce->isTotpLocked($userId)) {
-                return Json::error(
-                    $response,
-                    'too_many_attempts',
-                    'Příliš mnoho TOTP pokusů. Zkus to později.',
-                    429,
+                    ['methods' => $methods],
                 );
             }
             try {
-                $secret = $this->crypto->decrypt((string) $u['totp_secret']);
-            } catch (\RuntimeException) {
-                return Json::error($response, 'server_error', 'Chyba konfigurace serveru.', 500);
+                $this->verification->verifyTotp($userId, (string) $u['totp_secret'], $totpCode);
+            } catch (ReauthException $e) {
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
             }
-            if (!$this->totp->verifyAndConsume($this->db, $secret, $totpCode)) {
-                $this->bruteForce->recordTotpFailure($userId);
-                return Json::error($response, 'invalid_code', 'Neplatný TOTP kód.', 401);
-            }
-            $this->bruteForce->recordTotpSuccess($userId);
         } elseif ($passkeyAvailable) {
             return Json::error(
                 $response,

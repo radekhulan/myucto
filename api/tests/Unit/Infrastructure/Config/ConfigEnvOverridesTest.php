@@ -58,6 +58,17 @@ PHP);
         parent::tearDown();
     }
 
+    public function testMobileOidcRequiresExplicitEnablement(): void
+    {
+        $variable = 'MYINVOICE_AUTH_MOBILE_OIDC_ENABLED';
+        $this->unsetEnv($variable);
+        self::assertFalse(Config::load($this->tmpDir)->get('auth.mobile_oidc.enabled', false));
+        $this->setEnv($variable, '1');
+        self::assertTrue(Config::load($this->tmpDir)->get('auth.mobile_oidc.enabled'));
+        $this->setEnv($variable, '0');
+        self::assertFalse(Config::load($this->tmpDir)->get('auth.mobile_oidc.enabled'));
+    }
+
     public function testUnresolvedRailwayLikeReferencesAreIgnored(): void
     {
         $this->setEnv('MYSQL_HOST', '${DB_HOST}');
