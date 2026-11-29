@@ -268,6 +268,38 @@ final class MobileOidcAuthorizationTest extends TestCase
         self::assertSame($this->user, (int) $this->json($res)['user']['id']);
     }
 
+    public function testBrowserNavigationAndJsonApprovalUseTheSameSessionAndCsrf(): void
+    {
+        $secret = $this->enableTotp();
+        $cookieName = $this->app->getContainer()->get(Config::class)->get('session.cookie_name', '__Host-myinvoice_session');
+        $factory = new ServerRequestFactory();
+        $browser = $factory->createServerRequest('GET', self::ORIGIN . self::AUTHORIZE, ['REMOTE_ADDR' => '127.0.0.1'])
+            ->withCookieParams([$cookieName => $this->session['token']])->withQueryParams($this->params);
+        $landing = $this->app->handle($browser->withHeader('Accept', 'text/html'));
+        self::assertSame(303, $landing->getStatusCode());
+        self::assertStringStartsWith('/oauth/continue?target=', $landing->getHeaderLine('Location'));
+        self::assertSame('no-referrer', $landing->getHeaderLine('Referrer-Policy'));
+        $companies = $this->app->handle($browser->withHeader('Accept', 'application/json'));
+        self::assertSame($this->suppliers, array_column($this->json($companies)['companies'], 'id'));
+
+        $select = $factory->createServerRequest('POST', self::ORIGIN . self::AUTHORIZE, ['REMOTE_ADDR' => '127.0.0.1'])
+            ->withCookieParams([$cookieName => $this->session['token']])->withHeader('Origin', self::ORIGIN)
+            ->withHeader('Accept', 'application/json')->withHeader('Content-Type', 'application/json');
+        $pass = fn (array $body) => $select->withBody((new StreamFactory())->createStream(json_encode($body, JSON_THROW_ON_ERROR)));
+        self::assertSame(403, $this->app->handle($pass($this->params))->getStatusCode());
+        $select = $select->withHeader('X-CSRF-Token', $this->session['csrf_token']);
+        $pass = fn (array $body) => $select->withBody((new StreamFactory())->createStream(json_encode($body, JSON_THROW_ON_ERROR)));
+        $verification = $this->json($this->app->handle($pass($this->params)));
+        self::assertSame(['totp'], $verification['methods']);
+        $proof = ['authorization' => $verification['authorization'], 'totp_code' => (new TotpService())->currentCode($secret)];
+        $completed = $this->app->handle($pass($proof));
+        self::assertSame(200, $completed->getStatusCode(), (string) $completed->getBody());
+        parse_str(parse_url($this->json($completed)['redirect_url'], PHP_URL_QUERY), $returned);
+        self::assertSame($this->params['state'], $returned['state']);
+        self::assertSame(201, $this->exchange($returned['code'], $this->verifier)->getStatusCode());
+        self::assertSame(403, $this->app->handle($pass($proof))->getStatusCode());
+    }
+
     private function enableTotp(): string
     {
         $secret = TotpService::generateSecret();

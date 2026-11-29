@@ -4588,6 +4588,19 @@ paths:
         '400': { description: Neplatný nebo použitý kód }
         '403': { description: Vydání tokenu nepovoluje licence }
         '404': { description: Mobilní OIDC přihlášení je vypnuté }
+  /api/v1/auth/setup-status:
+    get:
+      tags: [Auth]
+      summary: Stav instalace a dostupnost mobilní ukázky
+      security: []
+      responses:
+        '200':
+          description: Veřejný stav instalace. Přihlašovací údaje jsou veřejné pouze pro samostatný účet mobilní ukázky.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SetupStatus' }
+        '403': { description: API token tuto veřejnou operaci nemůže volat (`token_endpoint_forbidden`). }
+
   /api/v1/auth/password-token:
     post:
       tags: [Auth]
@@ -4600,6 +4613,10 @@ paths:
         Nový token se stejným `device_name` nahradí předchozí token zařízení.
         U účtu s více firmami volí firmu každého požadavku hlavička
         `X-Supplier-Id` (u účtu s jednou firmou není potřeba).
+
+        Účet mobilní ukázky dostane token na 24 hodin, pevně vázaný na
+        její firmu. Tokeny různých návštěvníků se stejným názvem zařízení
+        zůstávají platné do individuální expirace.
 
         Endpoint je ve výchozím stavu vypnutý (`auth.password_token.enabled`),
         vypnutý vrací `404`. Token dostane jen uživatel, jehož role smí API
@@ -10443,6 +10460,8 @@ paths:
                 items: { $ref: '#/components/schemas/SupplierListItem' }
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/v1/suppliers/{id}:
     parameters:
@@ -10468,6 +10487,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SupplierFull' }
+        '404':
+          $ref: '#/components/responses/NotFound'
     put:
       tags: [Settings]
       summary: Úprava konkrétního dodavatele
@@ -54801,6 +54822,26 @@ components:
         per_page: { type: integer, example: 50 }
         pages: { type: integer, example: 9, description: "Celkový počet stránek" }
 
+    SetupStatus:
+      type: object
+      required: [needs_setup, app_demo]
+      properties:
+        needs_setup: { type: boolean }
+        app_demo:
+          oneOf:
+            - type: object
+              required: [enabled]
+              properties:
+                enabled: { const: false }
+              additionalProperties: false
+            - type: object
+              required: [enabled, email, password]
+              properties:
+                enabled: { const: true }
+                email: { type: string, format: email }
+                password: { type: string }
+              additionalProperties: false
+
     ApiMe:
       type: object
       required: [user, supplier, auth_method, token]
@@ -54834,6 +54875,7 @@ components:
           type: string
           enum: [bearer, session]
         token:
+          description: Metadata bearer tokenu. Při přihlášení přes session je hodnota `null`.
           oneOf:
             - type: object
               required: [id, name, prefix, scope, supplier_id, allow_payroll_submission_docs,

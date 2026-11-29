@@ -243,7 +243,10 @@ return [
         'allowed_mfa_methods' => ['passkey', 'totp'],
 
         // Mobilní přihlášení Google/Apple na eet.myucto.online (MYINVOICE_AUTH_MOBILE_OIDC_ENABLED).
-        'mobile_oidc' => ['enabled' => false],
+        'mobile_oidc' => [
+            'enabled' => false,
+            'require_password_without_mfa' => false,
+        ],
 
         // Výměna e-mailu a hesla za API token (POST /api/v1/auth/password-token) pro
         // mobilní a jiné nativní aplikace bez webového přihlášení. Default vypnuto.
@@ -592,6 +595,19 @@ return [
     // přihlášením heslem (POST /api/v1/auth/password-token), typicky účet pro review
     // mobilní aplikace. Prázdný seznam = výjimka vypnutá. Ostatní zápisy dál blokuje.
     // 'demo' => ['password_token_emails' => ['review@example.com']],
+
+    // Oddělený mobilní demo účet v běžné instalaci. Vyžaduje jednu testovací
+    // firmu, EET Playground a výchozí zařízení. Zapněte v privátním cfg.local.php.
+    'app_demo' => [
+        'enabled' => false,
+        'expected_host' => '',
+        'expected_database' => '',
+        'user_id' => 0,
+        'supplier_id' => 0,
+        'email' => '',
+        'password' => '', // Veřejné heslo výhradně pro tento samostatný účet.
+        'token_create_per_hour' => 60,
+    ],
     'rate_limits' => [
         // Limity nad rámec brute_force (ten řeší jen login). Klíč = max požadavků v daném okně.
         'login_per_min_per_ip'      => 10,           // doplněk k brute_force; ochrana proti spamu z 1 IP (i výměna hesla za API token)

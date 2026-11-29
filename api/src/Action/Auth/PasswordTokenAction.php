@@ -20,6 +20,7 @@ use MyInvoice\Service\Auth\LoginFailure;
 use MyInvoice\Service\Auth\LoginPolicyService;
 use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\PasswordLoginVerifier;
+use MyInvoice\Service\Demo\AppDemoAccess;
 use MyInvoice\Service\Demo\DemoMode;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\License\LicenseSeatLimitExceeded;
@@ -58,7 +59,8 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   - pokusy jdou do auditu s kanálem a názvem zařízení, heslo ani kód nikdy.
  *
  * Token: rozsah read_write, bez vazby na firmu, platnost jako u tokenu
- * vytvořeného ve webu (ApiTokenService::DEFAULT_EXPIRY_DAYS).
+ * vytvořeného ve webu (ApiTokenService::DEFAULT_EXPIRY_DAYS). Mobilní ukázka
+ * má jednodenní token omezený na testovací firmu.
  */
 final class PasswordTokenAction
 {
@@ -78,6 +80,7 @@ final class PasswordTokenAction
         private readonly PasskeyCredentialRepository $credentials,
         private readonly RateLimitMiddleware $rateLimit,
         private readonly PermissionResolver $permissions,
+        private readonly AppDemoAccess $appDemo,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -210,9 +213,19 @@ final class PasswordTokenAction
             );
         }
 
+        $demoSupplierId = null;
+        $limit = max(1, (int) $this->config->get('rate_limits.token_create_per_hour', 10));
+        if ($userId === $this->appDemo->accountId()) {
+            $demoSupplierId = $this->appDemo->tokenSupplierId($request->getUri()->getHost());
+            if ($demoSupplierId === null) {
+                return Json::error($response, 'app_demo_unavailable', 'Mobilní ukázka teď není dostupná.', 403);
+            }
+            $limit = max(1, min(120, (int) $this->config->get('app_demo.token_create_per_hour', 60)));
+        }
+
         $retryAfter = $this->rateLimit->consume(
             'rl:pat:user:' . $userId,
-            max(1, (int) $this->config->get('rate_limits.token_create_per_hour', 10)),
+            $limit,
             3600,
         );
         if ($retryAfter !== null) {
@@ -222,9 +235,12 @@ final class PasswordTokenAction
 
         $this->passwordLogin->rehashPasswordIfNeeded($user, $password);
 
-        $expiresAt = (new \DateTimeImmutable())->modify('+' . ApiTokenService::DEFAULT_EXPIRY_DAYS . ' days');
+        $now = new \DateTimeImmutable();
+        $expiresAt = $demoSupplierId === null
+            ? $now->modify('+' . ApiTokenService::DEFAULT_EXPIRY_DAYS . ' days')
+            : $now->add(new \DateInterval('PT24H'));
         try {
-            $token = $this->tokens->generate($userId, null, $deviceName, 'read_write', $expiresAt);
+            $token = $this->tokens->generate($userId, $demoSupplierId, $deviceName, 'read_write', $expiresAt);
         } catch (LicenseSeatLimitExceeded) {
             return CreateTokenAction::seatLimitError($response);
         }
@@ -232,7 +248,7 @@ final class PasswordTokenAction
         // LoginPolicyService::authMethodAllowed) podle něj token později odmítne.
         $this->db->pdo()->prepare('UPDATE api_tokens SET issued_auth_method = ? WHERE id = ?')
             ->execute([$authMethod, $token['id']]);
-        $replaced = $this->revokePreviousDeviceTokens($userId, $deviceName, (int) $token['id']);
+        $replaced = $demoSupplierId === null ? $this->revokePreviousDeviceTokens($userId, $deviceName, (int) $token['id']) : 0;
 
         $this->bruteForce->recordSuccess($email, $ip);
         $this->logger->log('auth.login', $userId, 'user', $userId, [
@@ -241,7 +257,7 @@ final class PasswordTokenAction
         $this->logger->log('api_token.created', $userId, 'api_token', $token['id'], [
             'name' => $deviceName,
             'scope' => 'read_write',
-            'supplier_id' => null,
+            'supplier_id' => $demoSupplierId,
             'prefix' => $token['prefix'],
             'expires_at' => $expiresAt->format('Y-m-d H:i:s'),
             'never_expires' => false,

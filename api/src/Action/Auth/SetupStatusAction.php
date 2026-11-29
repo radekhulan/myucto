@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Middleware\FirstRunLockMiddleware;
 use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\PasskeyService;
+use MyInvoice\Service\Demo\AppDemoAccess;
 use MyInvoice\Service\Invoice\OverduePolicy;
 use MyInvoice\Service\System\MaintenanceNoticeService;
 use MyInvoice\Service\System\ManagedModeGuard;
@@ -36,6 +37,7 @@ final class SetupStatusAction
         private readonly \MyInvoice\Service\Auth\Oidc\OidcProviderRegistry $oidcProviders,
         private readonly MaintenanceNoticeService $maintenanceNotices,
         private readonly \MyInvoice\Service\Auth\LoginPolicyService $loginPolicy,
+        private readonly AppDemoAccess $appDemo,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -81,6 +83,7 @@ final class SetupStatusAction
                 'email'       => $demoEmail,
                 'password'    => $demoPassword,
             ],
+            'app_demo' => $this->appDemo->status($request->getUri()->getHost()),
         ]);
     }
 

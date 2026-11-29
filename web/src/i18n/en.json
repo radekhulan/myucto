@@ -1,4 +1,19 @@
 {
+  "mobile_authorize": {
+    "title": "Connect the MyÚčto app",
+    "loading": "Loading available companies…",
+    "open_app": "Open the MyÚčto app",
+    "company_access": "The app will get access to the selected company with your current permissions.",
+    "change_company": "Change company",
+    "company": "Company",
+    "passkey": "Confirm with a passkey",
+    "totp": "Authenticator code",
+    "password": "Current password",
+    "confirm": "Connect device",
+    "set_password": "Set or reset password",
+    "methods_unavailable": "None of your verification methods can confirm the connection in this browser.",
+    "failed": "The connection could not be verified. Try verifying again or restart in the app."
+  },
   "entity_tags": {
     "label": "Tags",
     "none": "Untagged",

@@ -13,7 +13,7 @@ use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
- * GET /api/auth/api-me — connection-test pro API klienty (Make, Zapier, vlastní skripty).
+ * GET /api/v1/auth/api-me — connection-test pro API klienty (Make, Zapier, vlastní skripty).
  *
  * Funguje pro bearer i session auth. Vrátí:
  *   - user: { id, email, name, role, is_superadmin }
