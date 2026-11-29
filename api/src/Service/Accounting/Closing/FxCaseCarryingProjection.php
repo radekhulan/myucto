@@ -129,8 +129,13 @@ final class FxCaseCarryingProjection
                 $caseForeign[$id] = ($caseForeign[$id] ?? 0) + ($item['doc_type'] === 'invoice' ? 1 : -1) * JournalLineAmount::cents($projection['evidence']['remaining_foreign']);
             }
             $closedHomeLines = [];
-            foreach ($history['items'] as $projection) if ($this->closedHomePosition($projection)) $closedHomeLines[(int) $projection['item']['source_line_id']] = true;
-            $this->validateAnchor($snapshot, $prior, $closing, $opening, array_keys($net), $caseBalances, $caseForeign, $native, $openingProjections, $closedHomeLines);
+            $closedSplitLines = [];
+            foreach ($history['items'] as $projection) {
+                if ($this->closedHomePosition($projection)) $closedHomeLines[(int) $projection['item']['source_line_id']] = true;
+                foreach ($this->closedSplitLineIds($projection) as $lineId) $closedSplitLines[$lineId] = true;
+            }
+            ksort($closedSplitLines, SORT_NUMERIC);
+            $this->validateAnchor($snapshot, $prior, $closing, $opening, array_keys($net), $caseBalances, $caseForeign, $native, $openingProjections, $closedHomeLines + $closedSplitLines);
             $reversalId = (int) ($open['payload']['fx_reversal_entry_id'] ?? 0);
             if ($reversalId) {
                 $reversal = $entries[$reversalId] ?? null;
@@ -141,7 +146,8 @@ final class FxCaseCarryingProjection
             foreach ($increments as $key => $increment) if (!$reversalId) $carry[$key] = ($carry[$key] ?? 0) + $increment;
             foreach ($opening->entryIds() as $openingId) $openingProjections[$openingId] = ['anchor' => $opening, 'czk' => $caseBalances, 'foreign' => $caseForeign];
             $proof[] = ['period_id' => $pid, 'step_id' => (int) $steps['fx_revaluation']['id'], 'source_line_ids' => $sourceLines, 'closed_home_source_line_ids' => array_keys($closedHomeLines), 'fx_entry_id' => $entryId ?: null, 'closing_entry_id' => $closingId, 'opening_entry_id' => $opening->legacyEntryId, 'reversal_entry_id' => $reversalId ?: null]
-                + ($opening->legacyEntryId === null ? ['opening_entry_ids' => $opening->entryIds()] : []);
+                + ($opening->legacyEntryId === null ? ['opening_entry_ids' => $opening->entryIds()] : [])
+                + ($closedSplitLines === [] ? [] : ['closed_split_line_ids' => array_keys($closedSplitLines)]);
         }
         foreach ($entries as $entry) {
             if ($entry['source_type'] !== 'fx_revaluation' || $entry['posted_at'] === null || (int) $entry['source_id'] === ClosingSourceId::fxSaldo((int) $period['id']) || (int) $entry['source_id'] % 10 === ClosingSourceId::SLOT_FX_BANK) continue;
@@ -160,6 +166,7 @@ final class FxCaseCarryingProjection
             if (in_array(substr((string) $projection['item']['account_code'], 0, 3), ['314', '324'], true)) continue;
             if ($this->closedHomePosition($projection)) continue;
             if (array_key_exists('case_document_id', $projection['item'])) $this->require($projection['item']['case_document_id'] !== null, 'case_document_lineage_unproven');
+            if ($this->closedSplitLineIds($projection) !== []) continue;
             $key = self::key($projection['item']);
             $this->require(!isset($out[$key]), 'case_source_allocation_ambiguous');
             $out[$key] = $projection;
@@ -169,8 +176,20 @@ final class FxCaseCarryingProjection
 
     private function closedHomePosition(array $projection): bool
     {
+        return ($projection['evidence']['closed_home_position_proven'] ?? false) === true && $this->zeroPosition($projection);
+    }
+
+    /** @return list<int> */
+    private function closedSplitLineIds(array $projection): array
+    {
+        $ids = $projection['evidence']['closed_split_position_line_ids'] ?? [];
+        return $ids !== [] && $this->zeroPosition($projection) && in_array((int) $projection['item']['source_line_id'], $ids, true) ? $ids : [];
+    }
+
+    private function zeroPosition(array $projection): bool
+    {
         $evidence = $projection['evidence'];
-        return ($evidence['closed_home_position_proven'] ?? false) === true && $evidence['complete'] === true
+        return $evidence['complete'] === true
             && isset($projection['item']['source_line_id']) && (int) $projection['item']['source_line_id'] > 0
             && $evidence['remaining_foreign'] === '0.00' && $evidence['booked_czk'] === '0.00';
     }
@@ -200,7 +219,7 @@ final class FxCaseCarryingProjection
         $this->require($balance === 0 && $this->clean($expected) === $this->clean($observed), 'historical_saldo_lines_mismatch');
     }
 
-    private function validateAnchor(array $snapshot, array $prior, array $closing, FxOpeningCarryAnchor $opening, array $keys, array $caseBalances, array $caseForeign, array $native, array $openingProjections, array $closedHomeLines): void
+    private function validateAnchor(array $snapshot, array $prior, array $closing, FxOpeningCarryAnchor $opening, array $keys, array $caseBalances, array $caseForeign, array $native, array $openingProjections, array $settledLines): void
     {
         $accounts = [];
         foreach ($keys as $key) $accounts[(int) explode('|', $key)[0]] = true;
@@ -233,7 +252,7 @@ final class FxCaseCarryingProjection
                 $ledgerKey = $id . '|' . $line['currency_code'] . '|' . FxCaseTuple::hash($line['source_tuple']);
                 $ledgerForeign[$ledgerKey] = ($ledgerForeign[$ledgerKey] ?? 0) + $this->signed($line, true);
             }
-            if (isset($closedHomeLines[(int) $line['id']])) continue;
+            if (isset($settledLines[(int) $line['id']])) continue;
             $entryId = (int) $line['entry_id'];
             if ($line['source_type'] === 'opening' && isset($openingProjections[$entryId])) {
                 $groupKey = $openingProjections[$entryId]['anchor']->key();
