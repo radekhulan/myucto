@@ -6,6 +6,11 @@ namespace MyUctoRegression;
 
 final class Instrumentation
 {
+    private const BOOTSTRAP_SOURCES = [
+        '05ee1762e9e867c9ea721c5975edfbcb9eab6c3bfdf498dc4b74dd8dd64332f1',
+        'eb4bcf5552b4df6c202945d7bb61c7440afa5b9ba344430018d5421e080e101a',
+    ];
+
     private const SOURCES = [
         'Connection' => ['b7d1044875fad222611fc313bde683c8aeb7a4fddb5e15e46022de64a17750fb', '6c506158421c0e773763b63fed899b18aa62fe8ccdc8eee457785c2183b1bca7', '5d9c84b68ad7692b6bb909a75ccaba904fe63b77049210bea42223cafadb0f28', 'bfd98e0b98ef45238b9b6f5ad9649bfdd22b5143433c314336c78b072e862351'],
         'LoggingPdo' => ['d10edbbbab05bdf41e29675ed131e9a64c5d61258bf16990472f69f06ea5cd81', '2cfa564ed60e90271b63c9d694a7c4c9b7934abea77913d8b97ada3d4bab7903', '63e08f8bf35a7047338850ce22284fb474ea1bd37fca867e3477cf23bcc8c6e8', '53209d6d4cfe4adeb5ec75c567ae02ac573ad5b32300f6037c5a170c4e9e282e', 'adb5f86504032ed2514606490fc5f612bf05b3ccc33dba27482fa6811bdb904a', '88ef1cb8a43890fcd8f5cf65b5cd22ea15e36871c2328a5aad9e9b33d046e9c4'],
@@ -31,7 +36,7 @@ final class Instrumentation
                 throw new \RuntimeException('instrumentation_loaded_too_late');
             }
             $source = str_replace("\r\n", "\n", (string) file_get_contents($codeRoot . '/api/src/Bootstrap.php'));
-            if (!hash_equals('05ee1762e9e867c9ea721c5975edfbcb9eab6c3bfdf498dc4b74dd8dd64332f1', hash('sha256', $source))) {
+            if (!in_array(hash('sha256', $source), self::BOOTSTRAP_SOURCES, true)) {
                 throw new \RuntimeException('unsupported_bootstrap_source_signature');
             }
             $source = self::replace($source, '$config  = Config::load($rootDir);', '$config  = \\MyUctoRegression\\ConfigSnapshot::get();', 1);

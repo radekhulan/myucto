@@ -51,6 +51,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Oss/OssThresholdItemsAction.php' => 'posouzení dokladů pro práh OSS potvrzuje účetní v přihlášené relaci',
         'Action/Payroll/PayrollJmhzSigningProfileAction.php' => 'podpisový profil',
         'Action/PurchaseInvoice/BankPaymentOrderSubmissionAction.php' => 'podpis plateb v bance (přesměrování prohlížeče)',
+        'Action/PurchaseInvoice/PurchaseCloudSettingsAction.php' => 'OAuth přihlášení a správa uložených přihlašovacích údajů sdíleného disku',
         'Action/Settings/CertificateVaultAction.php' => 'trezor certifikátů',
         'Action/Settings/CsasOnboardingAction.php' => 'napojení banky',
         'Action/Settings/EmailProfilesAction.php' => 'SMTP přístupy',

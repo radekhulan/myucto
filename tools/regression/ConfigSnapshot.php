@@ -43,6 +43,8 @@ final class ConfigSnapshot
         '4dc2c6179e945698dbb30bfda23c17a0430a6d083f08dfdea6fc5f9eabaa84a8',
         // auth.mobile_oidc.enabled a jeho ENV; DB, údaje ani runtime cesty beze změny.
         '3cc228d6a6347efd21bceb20cd666e53196ed73472a5d9f7094da1b32a46d205',
+        // ENV nastavení Sdíleného disku.
+        'e66b9d1c17e38cde37e18b82cc30bb8a9ff3a7094c6741bd645bcf3cc8edd228',
     ];
 
     private static ?Config $config = null;

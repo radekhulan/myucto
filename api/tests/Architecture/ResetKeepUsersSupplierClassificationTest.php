@@ -89,6 +89,8 @@ final class ResetKeepUsersSupplierClassificationTest extends TestCase
             ['instance_smtp_targets', 'schválené cíle provozní pošty instance'],
             ['instance_smtp_settings', 'aktivní provozní poštovní transport instance'],
             ['client_ai_extraction_usage', 'již vyčerpaný měsíční limit klientského vytěžování'],
+            ['purchase_invoice_cloud_settings', 'připojení sdíleného disku'],
+            ['purchase_invoice_cloud_tokens', 'přihlašovací údaje pro připojení sdíleného disku'],
         ];
     }
 
@@ -104,7 +106,7 @@ final class ResetKeepUsersSupplierClassificationTest extends TestCase
     public function testKeepModeStillWipesBusinessData(): void
     {
         $keep = GlobalSeedTables::resetKeepUsersSupplier(false)['keep'];
-        foreach (['invoices', 'clients', 'journal_entries', 'bank_transactions', 'payroll_employees', 'payroll_runs', 'sample_data_entries', 'warehouses'] as $table) {
+        foreach (['invoices', 'clients', 'journal_entries', 'bank_transactions', 'payroll_employees', 'payroll_runs', 'sample_data_entries', 'warehouses', 'purchase_invoice_cloud_items'] as $table) {
             self::assertNotContains($table, $keep);
         }
     }
