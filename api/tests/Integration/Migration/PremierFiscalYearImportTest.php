@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Migration;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Premier\PremierBackup;
 use MyInvoice\Service\Migration\Premier\PremierImporter;
@@ -83,6 +84,7 @@ final class PremierFiscalYearImportTest extends TestCase
     {
         $supplierId = $this->supplier(8);
         $backup = $this->backup();
+        (new AccountingPeriodRepository($this->db))->create($supplierId, FiscalPremierBackup::NEXT + 1, '2026-08-01', '2027-07-31');
 
         $first = $this->importer->run($supplierId, $this->userId, $backup, FiscalPremierBackup::YEAR, false);
         self::assertFalse($first->hasErrors(), $this->explain($first));
