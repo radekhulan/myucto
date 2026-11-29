@@ -1491,9 +1491,10 @@ Spravované připojení nahradí nastavení příslušného typu účtu v této 
 Chcete-li později použít vlastní registraci, vyberte příslušného poskytovatele a klikněte na **Nastavit vlastní připojení**. Při připojení stejného disku a stejné
 vstupní složky MyÚčto využije historii převzatých verzí. Oba typy účtů lze spravovat samostatně.
 
-**Nastavení pro provozovatele.** Společné veřejné ID registrace nastavte přes
-`MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID` nebo v `purchase_invoice.cloud_inbox.microsoft.client_id`.
-Registrace musí podporovat firemní i osobní účty a mít povolené **Allow public client flows**.
+**Nastavení pro provozovatele.** Veřejné ID společné registrace je součástí distribuce MyÚčta a použije se i při prázdném nastavení.
+Vlastní veřejné ID lze nastavit přes `MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID` nebo v
+`purchase_invoice.cloud_inbox.microsoft.client_id`. Vlastní registrace musí mít povolené **Allow public client flows**
+a podporovat typy účtů, které chcete připojit.
 Přihlášení pomocí kódu funguje bez nastavení návratové adresy na každé instalaci.
 
 **Volitelný aplikační přístup bez uživatelského účtu.** Tento režim obsluhuje centrální instalace MyÚčta. Její veřejný endpoint je

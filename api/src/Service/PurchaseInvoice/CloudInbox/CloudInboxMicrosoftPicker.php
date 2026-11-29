@@ -20,6 +20,7 @@ final class CloudInboxMicrosoftPicker
     private const PROVIDER = 'onedrive';
     private const STAGE = 'microsoft_picker';
     private const GRAPH = 'https://graph.microsoft.com/v1.0';
+    private const DEFAULT_CLIENT_ID = '6d15d48c-145e-467d-a34b-facc87a8f66c';
     private readonly ClientInterface $http;
 
     public function __construct(
@@ -34,6 +35,8 @@ final class CloudInboxMicrosoftPicker
     public function clientId(): ?string
     {
         $id = $this->config->get('purchase_invoice.cloud_inbox.microsoft.client_id');
+        if ($id === null || $id === '') return self::DEFAULT_CLIENT_ID;
+
         return is_string($id) && preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD', $id) ? strtolower($id) : null;
     }
 

@@ -389,6 +389,39 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertCount(0, $mock);
     }
 
+    public function testSharedMicrosoftLoginUsesBundledClientIdWhenMissingOrEmpty(): void
+    {
+        $clientId = '6d15d48c-145e-467d-a34b-facc87a8f66c';
+        $device = json_encode([
+            'device_code' => 'synthetic-device', 'user_code' => 'SYNTH-101', 'interval' => 1, 'expires_in' => 600,
+            'verification_uri' => 'https://www.microsoft.com/link',
+        ], JSON_THROW_ON_ERROR);
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(200, [], $device), new Response(200, [], $device)]));
+        $stack->push(Middleware::history($history));
+        $http = new Client(['handler' => $stack]);
+
+        foreach (['onedrive' => [], 'sharepoint' => ['client_id' => '']] as $provider => $microsoft) {
+            $config = new Config([
+                'app' => ['secret_encryption_key' => base64_encode(str_repeat('x', 32))],
+                'purchase_invoice' => ['cloud_inbox' => ['microsoft' => $microsoft]],
+            ]);
+            $crypto = new SecretEncryption($config);
+            $store = new CloudInboxSettingsStore($this->db, $crypto);
+            $flow = new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $config);
+            $picker = new CloudInboxMicrosoftPicker($config, $flow, $store, $http);
+            self::assertSame($clientId, $picker->clientId());
+            $picker->start($this->supplierA, $this->userId, false, $provider);
+        }
+
+        foreach (['consumers', 'organizations'] as $index => $tenant) {
+            $request = $history[$index]['request'];
+            self::assertSame("/{$tenant}/oauth2/v2.0/devicecode", $request->getUri()->getPath());
+            parse_str((string) $request->getBody(), $parameters);
+            self::assertSame($clientId, $parameters['client_id']);
+        }
+    }
+
     public function testCloudSettingsManagedPersonalAndBusinessKeepTheirOwnFoldersAndCredentials(): void
     {
         $clientId = '00000000-0000-4000-8000-000000000001';
@@ -446,6 +479,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
 
         $login = $picker->start($this->supplierA, $this->userId, false);
         parse_str((string) $history[0]['request']->getBody(), $deviceQuery);
+        self::assertSame($clientId, $deviceQuery['client_id']);
         self::assertSame('offline_access Files.Read', $deviceQuery['scope']);
         self::assertTrue((bool) $store->find($this->supplierA, 'onedrive')['enabled']);
         sleep(1);
