@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Migration;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Premier\PremierBackup;
 use MyInvoice\Service\Migration\Premier\PremierImporter;
@@ -82,21 +83,23 @@ final class PremierClosingImportTest extends TestCase
     }
 
     /**
-     * Podané DPPO za 2025: převod 2025 rok uzavře a otevření 2026 založí období i otevírací
-     * zápis. Převod 2026 ho převezme (preflight ho nepočítá jako cizí zápis), rok 2026 zůstane
-     * otevřený. Opakované převody nic nezdvojí.
+     * Podané DPPO za 2025: převod uzavře rok 2025 a založí období i otevírací zápis
+     * 2026, i když už existuje až rok 2027. Převod 2026 zápis převezme, rok 2026
+     * zůstane otevřený a opakované převody nic nezdvojí.
      */
     public function testFiledDppoClosesYearAndNextYearKeepsSingleOpening(): void
     {
         $supplierId = $this->supplier();
         $backup = $this->backup(['dppo' => true]);
+        $periods = new AccountingPeriodRepository($this->db);
+        $future = $periods->create($supplierId, self::Y2 + 1, '2027-01-01', '2027-12-31');
+        $futureBefore = $periods->findById($supplierId, $future);
 
         $first = $this->convert($supplierId, $backup, self::Y1);
         self::assertSame(1, self::stepCounts($first, 'closing')['closed'] ?? 0, $this->explain($first));
         self::assertContains('year_closed', $this->codes($first, 'closing'));
         self::assertSame('closed', $this->periodStatus($supplierId, self::Y1));
         self::assertSame(1, $this->entries($supplierId, self::Y1, 'closing'));
-        // openNext založil rok 2026 i s otevíracím zápisem, ještě před převodem roku 2026.
         self::assertSame('open', $this->periodStatus($supplierId, self::Y2));
         self::assertSame(1, $this->entries($supplierId, self::Y2, 'opening'));
         $opening = $this->openingId($supplierId, self::Y2);
@@ -118,6 +121,7 @@ final class PremierClosingImportTest extends TestCase
         $this->convert($supplierId, $backup, self::Y2);
         self::assertSame($before, $this->snapshot($supplierId));
         self::assertSame([1, 1, 'closed'], [$this->entries($supplierId, self::Y1, 'closing'), $this->entries($supplierId, self::Y2, 'opening'), $this->periodStatus($supplierId, self::Y1)]);
+        self::assertSame($futureBefore, $periods->findById($supplierId, $future));
     }
 
     /**
@@ -199,12 +203,14 @@ final class PremierClosingImportTest extends TestCase
     public function testDryRunClosesInsideTheTransactionButLeavesNothing(): void
     {
         $supplierId = $this->supplier();
+        (new AccountingPeriodRepository($this->db))->create($supplierId, self::Y2 + 1, '2027-01-01', '2027-12-31');
         $before = $this->snapshot($supplierId);
         $protocol = $this->importer->run($supplierId, $this->userId, $this->backup(['dppo' => true]), self::Y1, true);
         self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
         self::assertSame(1, self::stepCounts($protocol, 'closing')['closed'] ?? 0, $this->explain($protocol));
         self::assertSame($before, $this->snapshot($supplierId));
         self::assertNull($this->periodStatus($supplierId, self::Y1));
+        self::assertNull($this->periodStatus($supplierId, self::Y2));
     }
 
     /** Převod roku bez chyb a s rekonciliací na haléř. */

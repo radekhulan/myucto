@@ -72111,6 +72111,14 @@ components:
           items:
             type: integer
             minimum: 1
+        closed_split_line_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Foreign-currency posting and settlement lines of split cases proven fully settled in the period.
+          items:
+            type: integer
+            minimum: 1
         fx_entry_id:
           type:
           - integer

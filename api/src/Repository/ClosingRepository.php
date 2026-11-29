@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\Accounting\Closing\FxCaseCarryingProjection;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\ForeignCurrencyAccountPolicy;
 use MyInvoice\Service\Accounting\JournalLineAmount;
@@ -1180,8 +1181,12 @@ final class ClosingRepository
         }
         try {
             $result = [];
-            foreach ($this->openFxItems($supplierId, $asOf, $currentRead) as $item) {
-                $result[] = ['item' => $item, 'evidence' => $this->fxSettlementEvidence($supplierId, $item, $asOf, $currentRead)];
+            $items = $this->openFxItems($supplierId, $asOf, $currentRead);
+            $counts = array_count_values(array_map(FxCaseCarryingProjection::key(...), $items));
+            $reader = new FxSettlementEvidenceRepository($this->db, new SaldoRepository($this->db));
+            foreach ($items as $item) {
+                $split = $counts[FxCaseCarryingProjection::key($item)] > 1;
+                $result[] = ['item' => $item, 'evidence' => $reader->read($supplierId, $item, $asOf, $currentRead, $split)];
             }
             return $result;
         } finally {
