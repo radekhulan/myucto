@@ -66,6 +66,7 @@ services:
       # aby souběžní uživatelé nečekali ve frontě; prázdné = default image.
       PHP_FPM_MAX_CHILDREN: ${PHP_FPM_MAX_CHILDREN:-}
       # Prázdné hodnoty nepřebíjí cfg.docker.php; politiku lze nastavit v .env.
+      MYINVOICE_AUTH_MOBILE_OIDC_ENABLED: ${MYINVOICE_AUTH_MOBILE_OIDC_ENABLED:-}
       MYINVOICE_AUTH_REQUIRE_MFA: ${MYINVOICE_AUTH_REQUIRE_MFA:-}
       MYINVOICE_AUTH_MFA_METHODS: ${MYINVOICE_AUTH_MFA_METHODS:-}
       MYINVOICE_OIDC_ENTRA_SKIP_MFA: ${MYINVOICE_OIDC_ENTRA_SKIP_MFA:-}

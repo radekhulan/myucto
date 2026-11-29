@@ -4544,6 +4544,7 @@ paths:
     get:
       tags: [Auth]
       summary: Poskytovatelé přihlášení do mobilní aplikace
+      description: Vrací povolené poskytovatele pouze na eet.myucto.online se zapnutým auth.mobile_oidc.enabled.
       security: []
       responses:
         '200':
@@ -4561,6 +4562,7 @@ paths:
     post:
       tags: [Auth]
       summary: Výměna mobilního autorizačního kódu za API token firmy
+      description: Po výběru firmy a případném dodatečném ověření v prohlížeči lze kód do tří minut jednou vyměnit s původním PKCE verifierem.
       security: []
       requestBody:
         required: true

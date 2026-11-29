@@ -43,6 +43,11 @@ final class MfaStepUpService
      */
     public const OPERATION_OIDC_LINK = 'oidc.link';
 
+    public static function mobileAuthorizationOperation(string $authorization): string
+    {
+        return 'mobile.authorize:' . hash('sha256', $authorization);
+    }
+
     public static function domainActivationOperation(int $domainId): string
     {
         if ($domainId < 1) throw new \InvalidArgumentException('Neplatné ID domény.');
@@ -116,6 +121,7 @@ final class MfaStepUpService
             && $operation !== self::OPERATION_OIDC_LINK
             && !$isPasskeyRevoke
             && !$isDomainActivation
+            && !($authMethod === 'passkey' && preg_match('/^mobile\.authorize:[a-f0-9]{64}$/D', $operation) === 1)
             && !$isUserMfaReset
         ) {
             throw new StepUpOperationException('Nepovolený účel step-up ověření.');
