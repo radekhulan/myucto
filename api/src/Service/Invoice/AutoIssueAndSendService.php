@@ -87,8 +87,8 @@ final class AutoIssueAndSendService
             ) {
                 throw new \DomainException(InvoiceAmountPolicy::NON_POSITIVE_DRAFT_MESSAGE);
             }
-            // Drobný zákazník bez adresy (#310): stejná brána jako vystavení z editoru.
-            if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)) !== null) {
+            if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)
+                ?? $this->taxGate->simplifiedRejection($invoice)) !== null) {
                 throw new \DomainException($rejected['message']);
             }
             // VS + snapshoty — pokud už nebyly alokované předem (request-approval flow),

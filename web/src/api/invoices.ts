@@ -414,8 +414,9 @@ export interface Invoice {
   currency_id: number
   currency: string
   reverse_charge: boolean
-  /** § 30 ZDPH — zjednodušený daňový doklad (do 10 000 Kč vč. daně). */
+  /** Zjednodušený daňový doklad plátce nebo doklad neplátce s volitelným odběratelem. */
   is_simplified: boolean
+  supplier_snapshot?: string | null
   /** Zjednodušený doklad bez údajů odběratele na PDF a webové faktuře (migrace 2037). */
   hide_customer_on_pdf?: boolean
   /** Cenová hladina zvolená na dokladu (přepíše hladinu odběratele); null = hladina odběratele. */

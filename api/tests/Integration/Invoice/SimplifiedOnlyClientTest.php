@@ -259,6 +259,47 @@ final class SimplifiedOnlyClientTest extends TestCase
         $this->autoIssue->run($id, $this->userId, '127.0.0.1', 'phpunit');
     }
 
+    public function testAutomaticIssueRejectsOverLimitSimplifiedInvoiceForRegularClient(): void
+    {
+        $id = $this->draft($this->regularClient(), simplified: true, total: 12100);
+
+        try {
+            $this->autoIssue->run($id, $this->userId, '127.0.0.1', 'phpunit');
+            self::fail('Doklad nad limit nesmí být vystaven.');
+        } catch (\DomainException $e) {
+            self::assertStringContainsString('§ 30 odst. 1', $e->getMessage());
+        }
+        self::assertSame('draft', $this->invoices->find($id)['status']);
+    }
+
+    public function testIdentifiedPersonCannotIssueSimplifiedReverseChargeInvoice(): void
+    {
+        $pdo = $this->db->pdo();
+        $this->setVatPayerAt($pdo, $this->supplierId, '1900-01-01', false, true);
+        $client = $this->regularClient();
+        $pdo->prepare("UPDATE clients SET dic = 'DE123456789' WHERE id = ?")->execute([$client]);
+        $id = $this->draft($client, simplified: true, total: 1000, vat: false);
+        $pdo->prepare('UPDATE invoices SET reverse_charge = 1 WHERE id = ?')->execute([$id]);
+
+        $result = $this->issueDraft($id);
+
+        self::assertSame(422, $result['status']);
+        self::assertSame('simplified_document_not_allowed', $result['code']);
+    }
+
+    public function testSimplifiedInvoiceLimitUsesCzkEquivalent(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE currencies SET code = 'EUR' WHERE id = ?")->execute([$this->currencyId]);
+        $id = $this->draft($this->regularClient(), simplified: true, total: 401);
+        $pdo->prepare('UPDATE invoices SET exchange_rate = 25 WHERE id = ?')->execute([$id]);
+
+        $result = $this->issueDraft($id);
+
+        self::assertSame(422, $result['status']);
+        self::assertSame('simplified_document_not_allowed', $result['code']);
+    }
+
     // ── dobropis (§ 45 odst. 2 ZDPH) ────────────────────────────────────────
 
     public function testCreditNoteDraftViaApiInheritsSimplifiedFlag(): void

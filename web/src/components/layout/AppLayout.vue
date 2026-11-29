@@ -1761,7 +1761,7 @@ const mobileSheetActions = computed<SheetAction[]>(() => {
   if (key === 'sales') {
     if (can('/invoices/new')) {
       actions.push({ key: 'invoice', to: '/invoices/new', label: t('nav.mobile.issue_invoice'), hint: t('nav.mobile.issue_invoice_hint'), icon: ICONS.invoices })
-      if (supplierStore.currentSupplier?.is_vat_payer !== false && !clientExperience.value) {
+      if (!clientExperience.value) {
         actions.push({ key: 'receipt', to: '/invoices/new?simplified=1', label: t('nav.mobile.receipt'), hint: t('nav.mobile.receipt_hint'), icon: MOBILE_ICONS.receipt })
       }
     }

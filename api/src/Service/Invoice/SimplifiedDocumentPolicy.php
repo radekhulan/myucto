@@ -56,10 +56,13 @@ final class SimplifiedDocumentPolicy
      *
      * @param array<string,mixed> $invoice hlavička dokladu
      */
-    public static function rejectionReason(array $invoice, ?string $dphdp3Line, float $limitWithVat = self::LIMIT_WITH_VAT): ?string
+    public static function rejectionReason(array $invoice, ?string $dphdp3Line, ?float $limitWithVat = self::LIMIT_WITH_VAT): ?string
     {
-        $totalWithVat = abs((float) ($invoice['total_with_vat'] ?? 0));
-        if ($totalWithVat > $limitWithVat) {
+        $totalWithVat = $limitWithVat === null ? null : self::amountInCzk($invoice);
+        if ($limitWithVat !== null && $totalWithVat === null) {
+            return 'Pro kontrolu limitu zjednodušeného daňového dokladu v Kč doplňte kurz dokladu.';
+        }
+        if ($totalWithVat !== null && $totalWithVat > $limitWithVat) {
             return sprintf(
                 'Zjednodušený daňový doklad lze vystavit jen do %s Kč včetně daně '
                     . '(§ 30 odst. 1 ZDPH); doklad je na %s Kč.',
@@ -70,8 +73,8 @@ final class SimplifiedDocumentPolicy
 
         if (!empty($invoice['reverse_charge'])) {
             return 'V režimu přenesené daňové povinnosti nelze zjednodušený daňový doklad '
-                . 'vystavit (§ 30 odst. 2 ZDPH) — odběratel na dokladu potřebuje své DIČ, '
-                . 'jinak plnění nelze uvést v kontrolním hlášení.';
+                . 'vystavit (§ 30 odst. 2 ZDPH). Odběratel na dokladu potřebuje své DIČ '
+                . 'pro vykázání v kontrolním hlášení nebo v souhrnném hlášení.';
         }
 
         if ($dphdp3Line !== null && isset(self::FORBIDDEN_LINES[$dphdp3Line])) {
@@ -84,6 +87,16 @@ final class SimplifiedDocumentPolicy
         }
 
         return null;
+    }
+
+    public static function amountInCzk(array $invoice): ?float
+    {
+        $amount = abs((float) ($invoice['total_with_vat'] ?? 0));
+        if (($invoice['currency'] ?? 'CZK') === 'CZK') {
+            return $amount;
+        }
+        $rate = (float) ($invoice['exchange_rate'] ?? 0);
+        return $rate > 0 ? round($amount * $rate, 2) : null;
     }
 
     /**

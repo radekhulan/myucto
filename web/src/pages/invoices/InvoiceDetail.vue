@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { invoicesApi, type Invoice, type WorkReport, type ApprovalStatus, type InvoiceAttachment, type AdvanceCandidate, type AdvanceDrawdownCandidate, type InvoiceAdvanceDrawdown, type InvoicePayment, type PenaltyPreview, type RelatedBankTransaction } from '@/api/invoices'
 import { defaultDrawdownAmount, uncoveredSupply, type AdvanceDrawdownMode } from './invoiceAdvanceDrawdown'
 import { hasPaymentSchedule, isCalendarType } from '@/utils/invoiceCalendar'
+import { invoiceVatStatusFromSnapshot } from '@/utils/invoiceVatStatus'
 import {
   settingsApi,
   type PdfSignatureDocumentEntityType,
@@ -116,6 +117,8 @@ const listNav = useListNavigation({
 })
 
 const invoice = ref<Invoice | null>(null)
+const showsSimplifiedTaxFlag = computed(() => invoice.value?.invoice_type !== 'invoice'
+  || (invoiceVatStatusFromSnapshot(invoice.value.supplier_snapshot)?.is_vat_payer ?? supplierIsVatPayer.value))
 const fetchedTaxDocumentLinks = ref<Pick<Invoice, 'id' | 'parent_invoice_id' | 'advance_tax_documents' | 'can_unlink_tax_document_advance'> | null>(null)
 watch(invoice, inv => {
   if (inv?.advance_tax_documents !== undefined || inv?.can_unlink_tax_document_advance !== undefined) {
@@ -3836,8 +3839,8 @@ useWindowRefresh(async () => {
             <dd class="font-medium text-right">{{ priceLevelName ?? '…' }}</dd>
           </div>
           <div class="flex justify-between gap-3">
-            <dt class="text-neutral-500">{{ t('invoice.simplified_document') }}</dt>
-            <dd class="font-medium text-right">{{ invoice.is_simplified ? t('common.yes') : t('common.no') }}</dd>
+            <dt class="text-neutral-500">{{ showsSimplifiedTaxFlag ? t('invoice.simplified_document') : t('invoice.without_customer') }}</dt>
+            <dd class="font-medium text-right">{{ (showsSimplifiedTaxFlag ? invoice.is_simplified : invoice.client_is_walk_in) ? t('common.yes') : t('common.no') }}</dd>
           </div>
           <div class="flex justify-between gap-3">
             <dt class="text-neutral-500">{{ t('invoice.prices_include_vat') }}</dt>
