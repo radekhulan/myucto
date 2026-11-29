@@ -207,6 +207,59 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertCount(0, $mock);
     }
 
+    public function testCloudSettingsSharePointRenewsRejectedTokenWhenVerifyingSavedArchive(): void
+    {
+        $config = new Config(['app' => ['secret_encryption_key' => base64_encode(str_repeat('x', 32))]]);
+        $crypto = new SecretEncryption($config);
+        $store = new CloudInboxSettingsStore($this->db, $crypto);
+        $journal = new CloudInboxJournal($this->db, $crypto);
+        $flow = new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $config);
+        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+        self::assertNotFalse($key);
+        $request = openssl_csr_new(['commonName' => 'synthetic-sharepoint.invalid'], $key, ['digest_alg' => 'sha256']);
+        self::assertNotFalse($request);
+        $certificate = openssl_csr_sign($request, null, $key, 1, ['digest_alg' => 'sha256']);
+        self::assertNotFalse($certificate);
+        self::assertTrue(openssl_x509_export($certificate, $certificatePem));
+        self::assertTrue(openssl_pkey_export($key, $privateKeyPem));
+
+        $json = static fn (array $data): Response => new Response(200, [], json_encode($data, JSON_THROW_ON_ERROR));
+        $mock = new MockHandler([
+            $json(['access_token' => 'synthetic-token-1']), new Response(401),
+            $json(['access_token' => 'synthetic-token-2']), new Response(401),
+            $json(['access_token' => 'synthetic-token-3']),
+            $json(['id' => 'input', 'folder' => []]), $json(['id' => 'archive', 'folder' => []]), $json(['value' => []]),
+            $json(['access_token' => 'synthetic-token-4']), new Response(403),
+        ]);
+        $history = [];
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $service = new CloudInboxSettingsService($store, $flow, $journal, new Client(['handler' => $stack]));
+        $saved = $service->save($this->supplierA, [
+            'provider' => 'sharepoint', 'folder' => 'input', 'archive' => 'archive', 'drive_id' => 'drive',
+            'client_id' => '00000000-0000-4000-8000-000000000001', 'tenant_id' => '00000000-0000-4000-8000-000000000002',
+            'certificate' => $certificatePem, 'private_key' => $privateKeyPem,
+        ]);
+        self::assertNull($saved['verified_at']);
+        $verified = $service->verify($this->supplierA, $saved['revision']);
+        self::assertNotNull($verified['verified_at']);
+        self::assertFalse($verified['enabled']);
+        self::assertSame('archive', $store->find($this->supplierA, 'sharepoint')['resolved']['archive']);
+        self::assertSame('Bearer synthetic-token-1', $history[1]['request']->getHeaderLine('Authorization'));
+        self::assertSame('Bearer synthetic-token-2', $history[3]['request']->getHeaderLine('Authorization'));
+        self::assertSame('Bearer synthetic-token-3', $history[5]['request']->getHeaderLine('Authorization'));
+        self::assertCount(8, $history);
+
+        try {
+            $service->verify($this->supplierA, $saved['revision']);
+            self::fail('Verification retried an explicit Graph permission denial.');
+        } catch (CloudInboxRemoteException $error) {
+            self::assertSame('remote_http_403', $error->errorCode);
+        }
+        self::assertCount(10, $history);
+        self::assertCount(0, $mock);
+    }
+
     public function testCloudSettingsOneDriveLoginIsBoundToTheInitiatingUserAndCompany(): void
     {
         $config = new Config(['app' => ['secret_encryption_key' => base64_encode(str_repeat('x', 32))]]);

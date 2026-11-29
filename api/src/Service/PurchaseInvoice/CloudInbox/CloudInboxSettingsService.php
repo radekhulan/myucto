@@ -12,6 +12,7 @@ final class CloudInboxSettingsService
 {
     private const DOMAIN = 'purchase_cloud_inbox';
     private const PERSONAL = 'onedrive';
+    private const SHAREPOINT_VERIFY_ATTEMPTS = 3;
     private readonly Client $http;
     private readonly CloudInboxAuthorization $authorization;
 
@@ -106,8 +107,7 @@ final class CloudInboxSettingsService
                 throw new CloudInboxRemoteException('onedrive_authorization_required');
             }
             $source = self::source($row);
-            $token = $this->token($row, $source);
-            $resolved = $this->verifyWithToken($source, $token);
+            $resolved = $this->verifyStoredSource($row, $source);
             $row = $this->current($supplierId, $revision);
             $this->store->verified($supplierId, $revision, self::resolvedConfig($row['config'], $resolved), $row['credential_enc']);
 
@@ -223,6 +223,21 @@ final class CloudInboxSettingsService
     {
         return $this->authorization->accessToken($source, $this->store->credentials($row),
             fn (string $token) => $this->store->rotate($source->supplierId, $row['revision'], $token));
+    }
+
+    private function verifyStoredSource(#[\SensitiveParameter] array $row, CloudInboxSource $source): CloudInboxSource
+    {
+        for ($attempt = 1; ; ++$attempt) {
+            $token = $this->token($row, $source);
+            try {
+                return $this->verifyWithToken($source, $token);
+            } catch (CloudInboxRemoteException $error) {
+                if ($source->provider !== 'sharepoint' || $error->errorCode !== 'remote_http_401'
+                    || $attempt >= self::SHAREPOINT_VERIFY_ATTEMPTS) {
+                    throw $error;
+                }
+            }
+        }
     }
 
     private function verifyWithToken(CloudInboxSource $source, #[\SensitiveParameter] string $token): CloudInboxSource
