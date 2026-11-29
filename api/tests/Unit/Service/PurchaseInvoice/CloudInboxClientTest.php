@@ -69,6 +69,56 @@ final class CloudInboxClientTest extends TestCase
         self::assertMatchesRegularExpression('/^scan-[a-f0-9]{24}\.pdf$/D', $update['name']);
     }
 
+    public function testGoogleMoveUsesV2EtagWhenV3OmitsTheHeader(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'google', 'folder' => 'input', 'archive' => 'archive',
+        ]);
+        $v3 = ['id' => 'one', 'name' => 'test.pdf', 'size' => 5, 'headRevisionId' => 'revision', 'parents' => ['input']];
+        $v2 = ['id' => 'one', 'etag' => '"metadata"', 'headRevisionId' => 'revision', 'parents' => [['id' => 'input']]];
+        $mock = new MockHandler([
+            $this->json($v3),
+            $this->json($v2),
+            $this->json(array_replace($v2, ['parents' => [['id' => 'archive']]])),
+        ]);
+        $client = new CloudInboxClient(new Client(['handler' => HandlerStack::create($mock)]), $source, 'token');
+
+        $item = $client->get('one');
+        self::assertNotNull($item);
+        self::assertNull($item->etag);
+        $client->archive($item);
+
+        $request = $mock->getLastRequest();
+        self::assertSame('PATCH', $request->getMethod());
+        self::assertSame('/drive/v2/files/one', $request->getUri()->getPath());
+        self::assertSame('"metadata"', $request->getHeaderLine('If-Match'));
+        parse_str($request->getUri()->getQuery(), $query);
+        self::assertSame('archive', $query['addParents']);
+        self::assertSame('input', $query['removeParents']);
+        self::assertCount(0, $mock);
+    }
+
+    public function testGoogleMoveDoesNotPatchAfterRevisionChangesBetweenMetadataRequests(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'google', 'folder' => 'input', 'archive' => 'archive',
+        ]);
+        $mock = new MockHandler([
+            $this->json(['id' => 'one', 'name' => 'test.pdf', 'size' => 5, 'headRevisionId' => 'revision', 'parents' => ['input']]),
+            $this->json(['id' => 'one', 'etag' => '"metadata"', 'headRevisionId' => 'new', 'parents' => [['id' => 'input']]]),
+        ]);
+        $client = new CloudInboxClient(new Client(['handler' => HandlerStack::create($mock)]), $source, 'token');
+        $item = $client->get('one');
+        self::assertNotNull($item);
+        try {
+            $client->archive($item);
+            self::fail('A different revision must stay in the input folder.');
+        } catch (CloudInboxRemoteException $e) {
+            self::assertSame('content_changed', $e->errorCode);
+        }
+        self::assertSame('GET', $mock->getLastRequest()->getMethod());
+    }
+
     public function testSharePointLibraryUrlIsResolvedViaGraphToStableIds(): void
     {
         $source = CloudInboxSource::fromConfig([

@@ -11,6 +11,8 @@ use Psr\Http\Message\ResponseInterface;
 final class CloudInboxClient
 {
     private const GOOGLE_FILES = 'https://www.googleapis.com/drive/v3/files';
+    private const GOOGLE_FILES_V2 = 'https://www.googleapis.com/drive/v2/files';
+    private const GOOGLE_MOVE_FIELDS = 'id,etag,headRevisionId,parents(id)';
     private const GRAPH = 'https://graph.microsoft.com/v1.0';
     private const GOOGLE_FIELDS = 'id,name,size,createdTime,parents,headRevisionId,sha256Checksum,mimeType,trashed,driveId';
     private const GRAPH_FIELDS = 'id,name,size,createdDateTime,parentReference,eTag,cTag,file,folder,remoteItem,deleted';
@@ -149,6 +151,10 @@ final class CloudInboxClient
     {
         $archiveId = $this->source->archiveId;
         if ($archiveId === null) throw new \LogicException('Archive is not configured.');
+        if ($this->isGoogle() && $item->etag === null) {
+            $this->archiveGoogleV2($item, $archiveId);
+            return;
+        }
         if ($item->etag === null) throw new CloudInboxRemoteException('missing_move_precondition');
         $options = ['headers' => ['If-Match' => $item->etag]];
         if ($this->isGoogle()) {
@@ -176,6 +182,36 @@ final class CloudInboxClient
         if ($moved === null || $moved->parentId !== $archiveId || $moved->revision !== $item->revision) {
             throw new CloudInboxRemoteException('archive_confirmation_failed');
         }
+    }
+
+    private function archiveGoogleV2(CloudInboxItem $item, string $archiveId): void
+    {
+        $url = self::GOOGLE_FILES_V2 . '/' . rawurlencode($item->id);
+        $query = ['supportsAllDrives' => 'true', 'fields' => self::GOOGLE_MOVE_FIELDS];
+        $current = $this->json($this->request('GET', $url, ['query' => $query]));
+        if (!$this->matchesGoogleV2Version($current, $item, $this->source->folderId)) {
+            throw new CloudInboxRemoteException('content_changed');
+        }
+
+        $etag = $current['etag'] ?? null;
+        if (!is_string($etag) || !preg_match('/^"[!#-~]+"$/D', $etag)) {
+            throw new CloudInboxRemoteException('missing_move_precondition');
+        }
+        $response = $this->request('PATCH', $url, [
+            'headers' => ['If-Match' => $etag],
+            'query' => $query + ['addParents' => $archiveId, 'removeParents' => $this->source->folderId],
+            'json' => (object) [],
+        ]);
+        if (!$this->matchesGoogleV2Version($this->json($response), $item, $archiveId)) {
+            throw new CloudInboxRemoteException('archive_confirmation_failed');
+        }
+    }
+
+    private function matchesGoogleV2Version(array $data, CloudInboxItem $item, string $parent): bool
+    {
+        return ($data['id'] ?? null) === $item->id
+            && ($data['headRevisionId'] ?? null) === $item->revision
+            && ($data['parents'][0]['id'] ?? null) === $parent;
     }
 
     private function resolvePath(string $idOrPath): string
