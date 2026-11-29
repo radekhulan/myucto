@@ -20,7 +20,7 @@ import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/butt
 import AutomationPolicyBox from '@/components/settings/AutomationPolicyBox.vue'
 import CompanyEmailTemplates from '@/components/settings/CompanyEmailTemplates.vue'
 import CompanyProfileBox from '@/components/settings/CompanyProfileBox.vue'
-import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import NaceCodeSelect from '@/components/settings/NaceCodeSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SupplierDomainsSettings from '@/components/settings/SupplierDomainsSettings.vue'
 import InvoiceCounterField from '@/components/settings/InvoiceCounterField.vue'
@@ -353,36 +353,15 @@ const workReportDisplayKey = (options: Supplier['work_report_display_options']) 
     .map(key => options?.[key] ?? (key !== 'compact')))
 const FISCAL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 
-// ── CZ-NACE našeptávač nad číselníkem ČINNOSTI ─────────────────────────────
-const naceItems = ref<NaceCode[]>([])
-const naceLoading = ref(false)
 const naceResolved = ref<NaceResolved | null>(null)
-
-const naceOptions = computed(() =>
-  naceItems.value.map(i => ({ value: i.code, label: `${i.display} - ${i.name}` })))
-
-// Vybraná hodnota bývá mimo aktuální výsledky hledání (načtení stránky, po filtru),
-// proto ji SearchableSelect dostává zvlášť — jinak by pole vypadalo prázdné.
-const naceSelected = computed(() => {
-  const code = supplier.value?.cz_nace_code
-  if (!code) return null
+const naceSelectedLabel = computed(() => {
   const r = naceResolved.value
-  return { value: code, label: r?.name ? `${r.display} - ${r.name}` : code }
+  return r?.name ? `${r.display} - ${r.name}` : undefined
 })
 
-async function searchNace(q: string) {
-  naceLoading.value = true
-  try {
-    naceItems.value = await settingsApi.searchNaceCodes(q, 25)
-  } catch {
-    naceItems.value = []
-  } finally { naceLoading.value = false }
-}
-
-function pickNace(code: string | null) {
+function pickNace(code: string | null, hit?: NaceCode) {
   if (!supplier.value) return
   supplier.value.cz_nace_code = code
-  const hit = code !== null ? naceItems.value.find(i => i.code === code) : undefined
   // Našeptávač nabízí jen kódy platné k dnešku, takže vybraný je vždy `active`.
   // Stav ručně uloženého kódu dopočítá backend a vrátí ho v `cz_nace_resolved`.
   naceResolved.value = code === null || !hit
@@ -2276,15 +2255,12 @@ async function confirmTaxRepDelete() {
                    ARES eviduje klasifikaci ještě podle NACE rev. 2, kdežto číselník EPO
                    je od 1. 1. 2026 na rev. 2.1 — prefill z ARES tak často přinese kód,
                    na který portál hlásí propustnou chybu 30, a tady se najde nástupce. -->
-              <SearchableSelect
+              <NaceCodeSelect
                 :model-value="supplier.cz_nace_code ?? null"
-                remote
-                :loading="naceLoading"
-                :options="naceOptions"
-                :selected-option="naceSelected"
+                :selected-label="naceSelectedLabel"
+                :aria-label="t('settings.cz_nace_code')"
                 :placeholder="t('settings.cz_nace_placeholder')"
                 :no-results-label="t('settings.cz_nace_no_results')"
-                @search="searchNace"
                 @update:model-value="pickNace"
               />
               <!-- Stav uloženého kódu proti číselníku. Nic z toho neblokuje uložení

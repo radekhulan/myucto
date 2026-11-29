@@ -11,6 +11,18 @@ use PHPUnit\Framework\TestCase;
 
 final class RoutePermissionMapTest extends TestCase
 {
+    public function testNaceCodebookSupportsEetSettingsWithoutCompanySettings(): void
+    {
+        $map = new RoutePermissionMap();
+        $read = $map->match('GET', '/api/settings/nace-codes');
+
+        self::assertSame('settings.company', $read?->key);
+        self::assertSame(AccessLevel::READ, $read?->minimum);
+        self::assertSame(['eet.settings'], $read?->alternativeKeys);
+        self::assertSame([], $map->match('GET', '/api/settings/supplier')?->alternativeKeys);
+        self::assertSame([], $map->match('PUT', '/api/settings/nace-codes')?->alternativeKeys);
+    }
+
     public function testSpecificActionsPrecedeModuleFallbacks(): void
     {
         $map = new RoutePermissionMap();
