@@ -1421,12 +1421,189 @@ Každý zdroj patří konkrétní firmě. Plánovač ho kontroluje každých 10 
 PDF, ISDOC, ISDOCX, XML s ISDOC a snímky JPG/PNG do 25 MiB se objeví v **Příchozích dokladech** pod zdrojem
 **Cloudová složka**. Vytěžení nebo ruční zpracování spustíte z této fronty.
 
-V **Nákup → Příchozí doklady → Sdílený disk** správce firmy zadá poskytovatele a URL nebo ID vstupní složky.
-Volitelně doplní archiv a datum, od kterého se mají soubory přebírat. Po uložení ověřte připojení a zapněte import.
-Google používá přihlašovací údaje ve formátu JSON, SharePoint a firemní OneDrive certifikát a soukromý klíč aplikace Microsoft.
-U osobního OneDrivu po uložení klikněte na **Připojit osobní OneDrive**, zadejte zobrazený kód na webu Microsoftu
-a dokončete přihlášení v MyÚčtu. Údaje jsou po uložení šifrované. Třetí záložka **Doklady z e-mailu** ukazuje stav
-příjmu z připojených schránek a odkaz na doklady filtrované podle zdroje.
+V **Nákup → Příchozí doklady → Sdílený disk** nastavuje připojení správce firmy s právem měnit její nastavení.
+Nejdřív v MyÚčtu vyberte správnou firmu a podle typu účtu zvolte postup níže. Třetí záložka **Doklady z e-mailu**
+ukazuje příjem z připojených schránek.
+
+| Kde jsou doklady | Co si připravit |
+|---|---|
+| Google Drive nebo Sdílený disk Google Workspace | Adresu složky, servisní účet a jeho soubor s klíčem JSON. |
+| SharePoint nebo firemní OneDrive v Microsoft 365 | Aplikaci v Microsoft Entra, dvojici certifikát a soukromý klíč, ID knihovny a oprávnění k vybraným složkám. |
+| Osobní OneDrive na `onedrive.live.com` | ID aplikace Entra pro osobní účty, složku a přihlášení jednorázovým kódem. |
+
+##### Společná pole a zapnutí importu
+
+1. **Vstupní složka** je místo, kam ukládáte skeny. Otevřete ji v prohlížeči a zkopírujte její adresu,
+   případně zadejte ID složky podle postupu pro daného poskytovatele. Import se dívá přímo do této složky.
+2. **Archivní složka** je volitelná. Vyberte jinou složku na stejném disku. U Microsoftu musí být na stejném
+   disku nebo ve stejné knihovně dokumentů. Bez archivu bude MyÚčto originály v cloudu ponechávat ve vstupu.
+3. **Převzít soubory vytvořené od** omezuje příjem podle data vytvoření souboru u poskytovatele. Se starší fakturou
+   může být soubor vytvořený dnes, například při novém skenování. Pokud přesunete starý soubor do vstupu až dnes,
+   jeho původní datum vytvoření může zůstat stejné. Prázdné datum zahrne i stávající soubory.
+4. Klikněte na **Uložit**. U Google a u firemního Microsoftu pokračujte tlačítkem **Ověřit připojení**.
+   U osobního OneDrivu proveďte přihlášení podle samostatného postupu. Úspěšné ověření potvrdí dostupnost složky,
+   u volitelného archivu je třeba v pilotu vyzkoušet skutečný přesun.
+5. Klikněte na **Zapnout import**. Vložte jeden zkušební PDF sken a po nejbližším běhu plánovače jej vyhledejte
+   v **Příchozích dokladech** pod filtrem **Cloudová složka**. Připojení můžete kdykoli pozastavit.
+
+##### Google Drive a sdílené disky
+
+**1. Aktivujte Drive API a vytvořte servisní účet.** Přihlaste se do [Google Cloud Console](https://console.cloud.google.com/).
+Vyberte nebo vytvořte projekt pro integraci. V **APIs & Services → Library** vyhledejte **Google Drive API** a povolte
+jej. V **IAM & Admin → Service Accounts** zvolte vytvoření servisního účtu, například `myucto-import`. Opište si jeho
+celou e-mailovou adresu končící `.iam.gserviceaccount.com`. Přístup k dokumentům přidělíte přímo na Disku Google.
+[Zapnutí API](https://developers.google.com/workspace/guides/enable-apis) · [Vytvoření servisního účtu](https://docs.cloud.google.com/iam/docs/service-accounts-create)
+
+**2. Stáhněte soubor JSON.** V seznamu servisních účtů otevřete právě vytvořený účet. Na kartě **Keys / Klíče**
+zvolte **Add key → Create new key → JSON** a potvrďte vytvoření. Prohlížeč stáhne soubor s přihlašovacími údaji.
+Otevřete ho v textovém editoru a vložte celý obsah včetně složených závorek do pole **Přihlašovací údaje Google
+ve formátu JSON**. E-mail účtu je v poli `client_email`, soubor také obsahuje soukromý klíč. Stáhnutý klíč
+uchovávejte jako heslo a předávejte ho pouze zabezpečeným kanálem.
+[Vytvoření klíče JSON](https://docs.cloud.google.com/iam/docs/keys-create-delete)
+
+**3. Nasdílejte složku.** V Google Drive otevřete nabídku sdílení vstupní složky, zadejte e-mail servisního účtu
+a při čtení mu přidělte roli **Čtenář / Viewer**. Jeho přístup musí umožnit výpis složky i stažení souborů.
+Otevřete složku a zkopírujte adresu jako `https://drive.google.com/drive/folders/ID_SLOZKY`. Část za `/folders/`
+můžete použít také jako samotné ID. Adresu nebo ID vložte do **Vstupní složky**. Přístup udělujte přímo vyhrazenému
+účtu přes nastavení sdílení.
+[Sdílení souborů a složek](https://developers.google.com/workspace/drive/api/guides/manage-sharing)
+
+**4. Při archivaci ověřte oprávnění k přesunu.** V režimu archivace potřebuje účet odebrat soubor ze vstupu
+a přidat jej do cíle. Na Sdíleném disku Google vyžaduje přesouvání v rámci disku roli **Správce obsahu /
+Content Manager** nebo odpovídající vyšší roli na rodičovské složce. Nastavte ji pouze tam, kde je potřeba.
+Přístup pro čtení můžete ověřit a import spustit také s prázdným polem archivu.
+[Role a operace na Sdíleném disku](https://developers.google.com/workspace/drive/api/guides/ref-roles#operations_specific_to_shared_drives)
+
+Pokud v Google Cloud chybí možnost vytvořit klíč nebo v Disku nelze přidat servisní účet, požádejte správce
+Google Cloud nebo Workspace o kontrolu zásad organizace. Servisní účet nemusí být považovaný za uživatele domény.
+Pokud organizace vyžaduje interní identitu, MyÚčto umí také přijmout JSON typu `authorized_user` s údaji schválené
+OAuth aplikace a obnovovacím tokenem vyhrazeného interního účtu. Tuto variantu připravuje správce podle pravidel
+organizace. V panelu MyÚčta se vkládá výsledný soubor JSON.
+[Zásady klíčů servisních účtů](https://docs.cloud.google.com/iam/docs/keys-create-delete) · [Přístup ke Sdíleným diskům](https://developers.google.com/workspace/drive/api/guides/manage-shareddrives)
+
+##### SharePoint a firemní OneDrive
+
+Postup je určený správci Microsoft 365. U firemního OneDrivu je složka součástí pracovního účtu a používá stejný
+konektor jako SharePoint. Pro pravidelný provoz se přihlašuje aplikace svým certifikátem.
+
+**1. Registrace aplikace a identifikátory.** V [Microsoft Entra admin center](https://entra.microsoft.com/)
+vyberte správný tenant a otevřete **App registrations → New registration**. Pro integraci jedné organizace
+použijte registraci omezenou na tento tenant. Z přehledu aplikace zkopírujte obě hodnoty do MyÚčta.
+[Registrace aplikace pro Microsoft Graph](https://learn.microsoft.com/en-us/graph/auth-register-app-v2)
+
+| Pole v MyÚčtu | Hodnota v Microsoft Entra |
+|---|---|
+| **ID aplikace Microsoft** | **Application (client) ID** registrace. |
+| **ID organizace v Microsoft Entra** | **Directory (tenant) ID** z jejího přehledu. |
+
+**2. Vytvoření certifikátu a klíče.** Použijte vyhrazený RSA certifikát a odpovídající soukromý klíč ve formátu
+PEM. Pro zkušební registraci je lze vytvořit lokálně pomocí OpenSSL 3.
+
+```bash
+openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -noenc -subj "/CN=MyUcto Cloud Inbox" -keyout myucto-key.pem -out myucto-cert.pem
+```
+
+V registraci otevřete **Certificates & secrets → Certificates** a nahrajte veřejný certifikát `myucto-cert.pem`.
+V MyÚčtu vložte celý obsah tohoto souboru do **Certifikát aplikace PEM** a obsah `myucto-key.pem` do
+**Soukromý klíč aplikace PEM**. Soukromý klíč držte v zabezpečeném úložišti a certifikát před vypršením vyměňte.
+Při výměně vložte do formuláře oba odpovídající soubory a připojení znovu ověřte.
+[Nahrání certifikátu do registrace](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials)
+
+**3. Oprávnění aplikace.** V registraci otevřete **API permissions → Add a permission → Microsoft Graph →
+Application permissions**. Přidejte `Files.SelectedOperations.Selected`. Správce tenantu udělí souhlas a
+samostatně přidělí přístup k cílové složce podle kroku 5. Vybrané oprávnění k jednotlivé složce může přerušit
+dědění oprávnění na této složce. Ke schválení použijte schválenou správcovskou identitu. Konektor má používat
+pouze vyhrazené složky.
+[Vybraná oprávnění Microsoft Graph](https://learn.microsoft.com/en-us/graph/permissions-selected-overview)
+
+**4. ID knihovny a složky.** Následující požadavky spuštějte v [Graph Exploreru](https://developer.microsoft.com/graph/graph-explorer)
+nebo jiném schváleném nástroji Microsoft Graph jako přihlášený správce s oprávněním na daný web. Nahraďte
+zástupné hodnoty. Nejprve vyhledejte web podle hostitele a cesty a z odpovědi vezměte jeho `id`.
+
+```http
+GET https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com:/sites/Finance
+GET https://graph.microsoft.com/v1.0/sites/{site-id}/drives?$select=id,name,webUrl
+```
+
+V seznamu disků vyberte knihovnu, která skutečně obsahuje složku s doklady. Její `id` je **ID knihovny nebo
+firemního disku**. Když chcete do MyÚčta zadat adresu složky, vložte současně adresu kořene knihovny
+(`webUrl`, například `https://contoso.sharepoint.com/sites/Finance/Shared%20Documents`) do **URL knihovny pro
+převod odkazu na složku**. Do **Vstupní složky** pak vložte adresu otevřené podsložky uvnitř této knihovny.
+Můžete místo ní použít přímo `id` položky ze třetího požadavku. Při zadání samotného ID pole URL knihovny
+není pro převod potřeba.
+
+```http
+GET https://graph.microsoft.com/v1.0/drives/{drive-id}/root:/Import?$select=id,name,folder,webUrl
+```
+
+U firemního OneDrivu přihlaste do schváleného nástroje vlastníka pracovního disku a jeho ID a adresu zjistěte
+pomocí `GET https://graph.microsoft.com/v1.0/me/drive?$select=id,webUrl`. Složku potom vyhledejte stejně
+z cesty pod `/drives/{drive-id}/root:/...`. Krátký odkaz ze sdílení nahraďte ID položky z odpovědi Graphu.
+[Vyhledání webu](https://learn.microsoft.com/en-us/graph/api/resources/sharepoint?view=graph-rest-1.0) · [Seznam knihoven](https://learn.microsoft.com/en-us/graph/api/drive-list?view=graph-rest-1.0) · [Metadata složky](https://learn.microsoft.com/en-us/graph/api/driveitem-get?view=graph-rest-1.0) · [ID osobního nebo pracovního disku](https://learn.microsoft.com/en-us/graph/api/drive-get?view=graph-rest-1.0)
+
+**5. Přidělení aplikace ke složce.** S oprávněnou správcovskou identitou použijte Microsoft Graph k přidělení
+role `read` pro vstupní složku. V těle je ID aplikace z kroku 1. Pro archivaci musí správce ponechat aplikaci
+možnost odebrat soubor ze vstupu a přidat ho do archivu, typicky s rolí `write` pro obě vybrané složky.
+Obě složky musí být ve stejné knihovně či na stejném disku. Zkuste nejprve jeden testovací přesun.
+
+```http
+POST https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{folder-id}/permissions
+Content-Type: application/json
+```
+
+```json
+{
+  "grantedToV2": {
+    "application": {
+      "id": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "roles": ["read"]
+}
+```
+
+Vyplňte pole v MyÚčtu, uložte nastavení a spusťte **Ověřit připojení**. Při odpovědi 403 zkontrolujte zejména
+souhlas v tenantu, přidělení aplikace přímo ke složce a shodu ID z registrace.
+[Přidělení přístupu k položce](https://learn.microsoft.com/en-us/graph/api/driveitem-post-permissions?view=graph-rest-1.0) · [Přesun položky](https://learn.microsoft.com/en-us/graph/api/driveitem-move?view=graph-rest-1.0)
+
+##### Osobní OneDrive
+
+1. V [Microsoft Entra admin center](https://entra.microsoft.com/) vytvořte registraci, která podporuje
+   **osobní účty Microsoft**. Na stránce **Authentication** povolte **Allow public client flows**. Pro tento
+   typ přihlášení se používá jednorázový kód. V MyÚčtu budete potřebovat **Application (client) ID**,
+   které je v přehledu registrace.
+2. Pro aplikaci použijte delegované oprávnění Microsoft Graph `Files.Read`. Pro přesun originálů do archivu
+   je potřeba delegované `Files.ReadWrite`. MyÚčto žádá také o `offline_access`, aby plánovač mohl obnovovat
+   přístup mezi jednotlivými běhy. Souhlas udělí majitel účtu při přihlášení.
+3. Přihlaste se do osobního OneDrivu a otevřete vybranou složku. Použijte adresu s parametrem `id` nebo
+   `resid`, například `https://onedrive.live.com/?id=ID_SLOZKY`, nebo přímo její ID. Pokud se vám zobrazuje
+   jen zkrácený odkaz `1drv.ms`, otevřete složku přímo v OneDrivu. ID také získáte přes delegované přihlášení
+   k Microsoft Graph jako vlastník pomocí `GET https://graph.microsoft.com/v1.0/me/drive/root:/Import?$select=id,name,folder`.
+   Pole **ID disku** pro vlastní účet ponechte prázdné. Vyplňuje se, pokud výslovně připojujete složku na jiném disku,
+   ke kterému má přihlášený účet přístup.
+4. V MyÚčtu vyberte **Osobní OneDrive**, vyplňte **ID aplikace Microsoft** a **Vstupní složku** a uložte nastavení.
+   Klikněte na **Připojit osobní OneDrive**. Přes **Otevřít Microsoft** přejděte na přihlašovací stránku, zadejte
+   zobrazený kód, přihlaste se osobním účtem se složkou a potvrďte vyžádaný souhlas.
+5. Vraťte se do stejné firmy v MyÚčtu a klikněte na **Dokončit přihlášení**. Po ověření složky zapněte import.
+   Pokud kód vyprší, začněte položkou **Připojit osobní OneDrive** znovu. Přidání archivu vyžaduje nový souhlas
+   s právem zápisu.
+
+[Podporované účty](https://learn.microsoft.com/en-us/entra/identity-platform/howto-modify-supported-accounts) · [Veřejný klient](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-configuration#enable-public-client-flow) · [Přihlášení kódem](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code) · [Oprávnění Microsoft Graph](https://learn.microsoft.com/en-us/graph/permissions-reference#filesread)
+
+##### Zkušební běh a řešení potíží
+
+| Co vidíte | Co zkontrolovat |
+|---|---|
+| Připojení zamítnuto nebo složka nenalezena | Přihlášení, přímé sdílení složky na správnou identitu, ID správné knihovny a dostupnost stahování. U Microsoftu zkontrolujte oba kroky, správní souhlas i přidělení přístupu k vybrané složce. |
+| Připojení prošlo, ale doklad se zatím neobjevil | Zda je import zapnutý, proběhl plánovač `cron-purchase-cloud-inbox` a soubor je přímo ve vstupu, má podporovaný formát, je v limitu 25 MiB a splňuje datum vytvoření. Stav běhu najdete v **Systém → Plánované úlohy**. |
+| Doklad už je v MyÚčtu, ale originál je ještě ve vstupu | Ověřte, že je podání zpracované a je k němu uložená příloha. Pokud bylo PDF rozděleno na více dokladů, čeká se na všechny části. Při chybě přesunu MyÚčto zaznamená stav a příště opakuje jen archivaci stejné verze. Zkontrolujte práva k přesunu a to, že je archiv na stejném disku. |
+| Potřebujete zdroj odpojit nebo vyměnit klíč | Pozastavte import. Po změně ověřte připojení a znovu jej zapněte. Pro trvalé zrušení zneplatněte klíč nebo odeberte přístup také u poskytovatele. |
+
+Přihlašovací údaje uložené přes formulář MyÚčto šifruje. Trvale převzaté originály jsou součástí běžného
+úložiště a zálohy dokumentů MyÚčta. Cloudový archiv slouží k přesunu původního souboru po zpracování.
+Poškozené a nepodporované soubory zůstanou ve vstupu.
+
+##### Volitelná serverová konfigurace
 
 Při serverové správě zdrojů lze konfiguraci dál zadat v `cfg.local.php` pod `purchase_invoice.cloud_inbox`. Například:
 
@@ -1467,31 +1644,13 @@ Při serverové správě zdrojů lze konfiguraci dál zadat v `cfg.local.php` po
 ],
 ```
 
-Přístup pro čtení vyžaduje schválení u poskytovatele a oprávnění ke složce. U Google použijte vyhrazený servisní
-účet. Pokud Workspace vyžaduje interní účet, lze použít soubor s přihlašovacími údaji typu `authorized_user`
-vyhrazeného účtu s offline souhlasem. U SharePointu použijte certifikát aplikace v Entra ID a
-`Files.SelectedOperations.Selected` s výslovným oprávněním pro vybrané složky. Soubory s klíči či tokeny
-ukládejte mimo webroot a omezte jejich čtení na účet plánovače. V ukázce jsou pouze zástupné hodnoty.
+Soubory s přihlašovacími údaji nebo klíči uložte mimo webroot a omezte jejich čtení na účet plánovače.
+Volba `import_since` v serverové konfiguraci přijímá také datum a čas včetně časového posunu jako v ukázce.
 
-U osobního OneDrivu zaregistrujte aplikaci s podporou osobních účtů a veřejného klienta. Na serveru spusťte
-`php api/bin/cron-purchase-cloud-inbox.php --authorize-onedrive=osobni-onedrive`. Příkaz zobrazí jednorázový
-kód pro přihlášení na webu Microsoftu. MyÚčto uloží obnovovací token šifrovaně k danému zdroji. Pro vlastní
-úložiště připojeného účtu si ID disku zjistí samo. Pokud připojujete složku na jiném přístupném disku, uveďte jeho
-`drive_id`. Pro volitelný přesun do archivu je nutný nový souhlas s právem zápisu.
-
-Před zapnutím každého zdroje ověřte přístup příkazem
-`php api/bin/cron-purchase-cloud-inbox.php --verify=google-prijem` s názvem zdroje. Příkaz zobrazí ověřená ID.
-Do SharePointu lze zadat i obvyklou adresu složky uvnitř uvedené knihovny. Pro provoz s přejmenovávanými složkami
-zapište ověřená ID. U neprůhledných sdílecích nebo zkrácených odkazů použijte ID cíle, případně přímý odkaz obsahující
-jeho ID. Volbou `import_since` omezíte první příjem na soubory vytvořené od konkrétního data a času. Pokud datum
-vynecháte, převezmou se i stávající soubory. Stav běhů je v přehledu plánovaných úloh pod `cron-purchase-cloud-inbox`.
-
-Při volitelné archivaci musí mít identita konektoru právo přesouvat soubory ze vstupu do archivu na stejném disku
-nebo v téže knihovně. Před povolením archivace ověřte přesun se syntetickým dokladem a oprávněními produkčního
-zdroje. MyÚčto přesune originál až po uložení dokladu a přílohy. U PDF rozděleného na více dokladů čeká na
-všechny části. Pokud přesun selže nebo chybí ověřitelná verze pro bezpečný přesun, originál se ponechá v cloudu.
-Databáze si pamatuje převzatou verzi a další běh zkouší jen archivaci. Poškozené a nepodporované soubory zůstávají
-ve vstupní složce.
+- Osobní OneDrive přihlásíte příkazem `php api/bin/cron-purchase-cloud-inbox.php --authorize-onedrive=osobni-onedrive`.
+  Podle výpisu použijte jednorázový kód na webu Microsoftu. Obnovovací token se uloží šifrovaně k tomuto zdroji.
+- Přístup k vybranému zdroji ověříte příkazem `php api/bin/cron-purchase-cloud-inbox.php --verify=google-prijem`.
+  V parametru použijte jméno zdroje ze sekce `sources`. Příkaz vypíše ověřená ID disku, vstupu a archivu.
 
 ### 23.11.21 Klienti vs. dodavatelé
 

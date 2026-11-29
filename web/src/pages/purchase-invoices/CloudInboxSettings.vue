@@ -40,6 +40,11 @@ const providerOptions = [
 const dirty = computed(() => JSON.stringify(form) !== JSON.stringify(state.value?.config ?? emptySource())
   || Object.values(secrets).some(Boolean))
 const inputClass = 'block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm'
+const providerHelp = {
+  google: 'purchase_cloud.google_help',
+  sharepoint: 'purchase_cloud.sharepoint_help',
+  onedrive: 'purchase_cloud.onedrive_help',
+} as const
 
 function apply(value: PurchaseCloudSettings) {
   state.value = value
@@ -165,9 +170,15 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
 
 <template>
   <div class="space-y-4">
-    <header>
-      <h1 class="text-2xl font-semibold">{{ t('purchase_cloud.title') }}</h1>
-      <p class="mt-1 text-sm text-neutral-500">{{ t('purchase_cloud.description') }}</p>
+    <header class="flex max-w-4xl flex-wrap items-start justify-between gap-2">
+      <div>
+        <h1 class="text-2xl font-semibold">{{ t('purchase_cloud.title') }}</h1>
+        <p class="mt-1 text-sm text-neutral-500">{{ t('purchase_cloud.description') }}</p>
+      </div>
+      <a href="/manual?ch=23_Prijate_faktury#prijem-z-cloudove-slozky" target="_blank" rel="noopener"
+        class="text-sm font-medium text-primary-700 underline hover:text-primary-900">
+        {{ t('purchase_cloud.manual_link') }}
+      </a>
     </header>
 
     <p v-if="!canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 text-sm text-neutral-600">
@@ -195,6 +206,7 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
           <label class="space-y-1 text-sm font-medium">
             <span>{{ t('purchase_cloud.folder') }}</span>
             <input v-model.trim="form.folder" required maxlength="4096" :class="inputClass" autocomplete="off" spellcheck="false">
+            <span class="block text-xs font-normal text-neutral-500">{{ t('purchase_cloud.folder_hint') }}</span>
           </label>
           <label class="space-y-1 text-sm font-medium">
             <span>{{ t('purchase_cloud.archive') }}</span>
@@ -202,6 +214,10 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
             <span class="block text-xs font-normal text-neutral-500">{{ t('purchase_cloud.archive_hint') }}</span>
           </label>
         </div>
+
+        <p class="rounded-md bg-neutral-50 px-3 py-2.5 text-sm text-neutral-700">
+          {{ t(providerHelp[form.provider]) }}
+        </p>
 
         <div v-if="form.provider !== 'google'" class="grid gap-4 border-t border-neutral-200 pt-4 md:grid-cols-2">
           <label class="space-y-1 text-sm font-medium">
@@ -230,6 +246,7 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
           <label v-if="form.provider === 'google'" class="block space-y-1 text-sm font-medium">
             <span>{{ t('purchase_cloud.google_credentials') }}</span>
             <textarea v-model="secrets.credential" rows="3" maxlength="65000" :class="inputClass" autocomplete="off" spellcheck="false" />
+            <span class="block text-xs font-normal text-neutral-500">{{ t('purchase_cloud.google_credentials_hint') }}</span>
           </label>
           <div v-else class="grid gap-4 md:grid-cols-2">
             <label class="space-y-1 text-sm font-medium">

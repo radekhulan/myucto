@@ -46292,6 +46292,12 @@
     }
   },
   "purchase_cloud": {
+    "manual_link": "Podrobný návod k nastavení",
+    "folder_hint": "Otevřete složku u poskytovatele a zkopírujte její adresu z prohlížeče.",
+    "google_help": "V Google Cloud vytvořte servisní účet a povolte Google Drive API. V Disku nasdílejte vstupní složku na e-mail tohoto účtu.",
+    "google_credentials_hint": "V Google Cloud otevřete servisní účet, zvolte Klíče → Přidat klíč → Vytvořit nový klíč → JSON a sem vložte celý obsah staženého souboru.",
+    "sharepoint_help": "Správce Microsoft 365 připraví registraci aplikace v Microsoft Entra, certifikát s klíčem a přístup k vybraným složkám. ID knihovny zjistí přes Microsoft Graph.",
+    "onedrive_help": "Použijte ID registrace v Microsoft Entra, která umožňuje osobní účty a veřejného klienta. Po uložení klikněte na Připojit osobní OneDrive a potvrďte zobrazený kód na webu Microsoftu.",
     "tab": "Sdílený disk",
     "title": "Doklady ze sdíleného disku",
     "description": "Připojte složku této firmy. Nové soubory se každých deset minut načtou do Příchozích dokladů.",
