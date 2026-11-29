@@ -506,7 +506,9 @@ právnických osob, nebo rok celý zamčený v PREMIERu v „Zamykání period".
 - Dohadné položky, časové rozlišení, opravné položky a daň z příjmů se
   potvrdí jako zaúčtované v PREMIERu.
 - Uzavření knih zaúčtuje zápis na 702 a 710 a otevření dalšího roku převezme
-  počáteční stavy z převodu (musí sedět účet po účtu).
+  počáteční stavy z převodu (musí sedět účet po účtu). Pokud bezprostředně
+  navazující období chybí a záloha ho obsahuje, převod ho založí i v případě,
+  že v MyÚčtu už existuje pozdější období.
 
 Uzávěrka proběhne jen tehdy, když převod roku skončil bez chyb a bez
 přijatých rozdílů a předchozí rok je uzavřený. Když by musela zaúčtovat cokoli navíc nebo něco nesouhlasí,
