@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({ getAll: vi.fn(), verify: vi.fn(), setEnabled: vi
   microsoftOptions: vi.fn(), microsoft: vi.fn() }))
 vi.mock('@/api/purchaseCloudSettings', () => ({ purchaseCloudSettingsApi: api }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
-vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value }))
+vi.mock('@/composables/useFormat', () => ({ formatDate: (value: string) => value, formatDateTime: (value: string) => value }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isCompanyAdminRole: true, canWrite: () => true, canRead: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('vue-i18n', () => ({
@@ -44,7 +44,7 @@ const empty: PurchaseCloudSettings = {
 async function mountSettings(data = settings, other: Partial<PurchaseCloudConnections> = {}) {
   api.getAll.mockResolvedValueOnce({ google: empty, sharepoint: empty, onedrive: empty, ...other,
     [data.config!.provider]: data })
-  const wrapper = shallowMount(CloudInboxSettings)
+  const wrapper = shallowMount(CloudInboxSettings, { global: { stubs: { CloudConnectionOverview: false } } })
   await flushPromises()
   return wrapper
 }
@@ -103,8 +103,7 @@ describe('Nastavení importu ze sdíleného disku', () => {
     await button('purchase_cloud.microsoft.choose_archive').trigger('click')
     await flushPromises()
     expect(dialog().attributes('aria-label')).toBe('purchase_cloud.microsoft.choose_archive')
-    await button('Import').trigger('click')
-    await flushPromises()
+    expect(dialog().get('[aria-current="location"]').text()).toBe('Import')
     expect(selectFolder().attributes('disabled')).toBeDefined()
     expect(dialog().text()).toContain('purchase_cloud.microsoft.different_folders')
     await button('Archive').trigger('click')
@@ -160,6 +159,77 @@ describe('Nastavení importu ze sdíleného disku', () => {
     expect(wrapper.get('[aria-current="location"]').text()).toBe('purchase_cloud.microsoft.root')
   })
 
+  it('ukáže uložené připojení před formulářem u všech služeb', async () => {
+    for (const provider of ['google', 'sharepoint', 'onedrive'] as const) {
+      const wrapper = await mountSettings({ ...settings, config: { ...settings.config!, provider } })
+      const button = (key: string) => wrapper.findAll('button').find(item => item.text() === key)
+      expect(wrapper.text()).toContain('purchase_cloud.connection_verified')
+      expect(wrapper.text()).toContain('purchase_cloud.enabled')
+      expect(wrapper.find('fieldset').exists()).toBe(false)
+      expect(button('purchase_cloud.onedrive_connect')).toBeUndefined()
+      expect(button('purchase_cloud.onedrive_reconnect')).toBeUndefined()
+
+      await button('purchase_cloud.edit_connection')!.trigger('click')
+      expect(wrapper.find('fieldset').exists()).toBe(true)
+      expect(Boolean(button('purchase_cloud.onedrive_reconnect'))).toBe(provider === 'onedrive')
+      await button('common.cancel')!.trigger('click')
+      expect(wrapper.find('fieldset').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
+  it('oddělí spravovaný Microsoft od vlastní aplikace a při přepnutí odemkne ověření uloženého Googlu', async () => {
+    const managed: PurchaseCloudSettings = { ...settings, revision: 'microsoft-version',
+      config: { ...settings.config!, provider: 'onedrive', microsoft_managed: true } }
+    const google: PurchaseCloudSettings = {
+      ...settings, verified_at: null, enabled: false,
+      config: { ...settings.config!, import_since: '' },
+    }
+    const wrapper = await mountSettings(managed, { google })
+    const select = wrapper.get('select')
+    const button = (key: string) => wrapper.findAll('button').find(item => item.text() === key)
+    const label = (provider: string) => select.get(`option[value="${provider}"]`).text()
+    expect(select.element.value).toBe('microsoft')
+    expect(label('microsoft')).toContain('purchase_cloud.provider_active')
+    expect(label('onedrive')).not.toContain('purchase_cloud.provider_active')
+
+    await select.setValue('onedrive')
+    expect(button('purchase_cloud.pause')).toBeUndefined()
+    expect(button('purchase_cloud.verify')).toBeUndefined()
+    await button('purchase_cloud.microsoft.open_managed')!.trigger('click')
+    expect(wrapper.getComponent(ManagedMicrosoftCloudSettings).props('initialAccount')).toBe('personal')
+
+    await select.setValue('google')
+    expect(button('purchase_cloud.verify')!.attributes('disabled')).toBeUndefined()
+    api.verify.mockResolvedValueOnce({ ...google, verified_at: settings.verified_at })
+    await button('purchase_cloud.verify')!.trigger('click')
+    await flushPromises()
+    expect(api.verify).toHaveBeenCalledExactlyOnceWith('version')
+    expect(label('microsoft')).toContain('purchase_cloud.provider_active')
+    expect(label('onedrive')).not.toContain('purchase_cloud.provider_active')
+  })
+
+  it('u spravovaného osobního OneDrivu nabízí nové přihlášení až při úpravě připojení', async () => {
+    api.microsoftOptions.mockResolvedValueOnce({ personal: true, business: null })
+    const connected = { ...settings, config: { ...settings.config!, provider: 'onedrive' as const, microsoft_managed: true } }
+    const wrapper = shallowMount(ManagedMicrosoftCloudSettings, {
+      props: { connections: { google: empty, onedrive: connected, sharepoint: empty } },
+      global: { stubs: { CloudConnectionOverview: false } },
+    })
+    const button = (key: string) => wrapper.findAll('button').find(b => b.text() === key)
+    await flushPromises()
+    expect(wrapper.text()).toContain('purchase_cloud.connection_verified')
+    expect(button('purchase_cloud.pause')).toBeDefined()
+    expect(button('purchase_cloud.onedrive_connect')).toBeUndefined()
+    expect(button('purchase_cloud.onedrive_reconnect')).toBeUndefined()
+    await button('purchase_cloud.edit_connection')!.trigger('click')
+    expect(button('purchase_cloud.onedrive_connect')).toBeUndefined()
+    expect(button('purchase_cloud.onedrive_reconnect')).toBeDefined()
+    await button('common.cancel')!.trigger('click')
+    expect(button('purchase_cloud.onedrive_reconnect')).toBeUndefined()
+    expect(api.microsoft).not.toHaveBeenCalled()
+  })
+
   it('odliší chybu nového ověření od času posledního úspěchu', async () => {
     const data = { ...settings, enabled: false, config: { ...settings.config!, provider: 'sharepoint' as const } }
     const wrapper = await mountSettings(data)
@@ -193,7 +263,7 @@ describe('Nastavení importu ze sdíleného disku', () => {
     const reopened = await mountSettings(paused)
     const resume = reopened.findAll('button').find(button => button.text() === 'purchase_cloud.resume')!
     expect(resume.attributes('disabled')).toBeUndefined()
-    expect(reopened.text()).toContain('purchase_cloud.credentials_saved')
+    expect(reopened.text()).toContain('purchase_cloud.connection_verified')
     expect(reopened.text()).toContain('purchase_cloud.verified_time')
     await resume.trigger('click')
     await flushPromises()
@@ -234,7 +304,7 @@ describe('Nastavení importu ze sdíleného disku', () => {
     expect(provider.text()).toContain('purchase_cloud.sharepoint (purchase_cloud.provider_active)')
 
     await provider.setValue('sharepoint')
-    expect(wrapper.findAll('input').map(input => input.element.value)).toContain('microsoft-input')
+    expect(wrapper.text()).toContain('microsoft-input')
     api.setEnabled.mockResolvedValueOnce({ ...sharepoint, enabled: false, paused: true })
     await button('purchase_cloud.pause').trigger('click')
     await flushPromises()
@@ -242,7 +312,7 @@ describe('Nastavení importu ze sdíleného disku', () => {
 
     await provider.setValue('google')
     expect(wrapper.text()).toContain('purchase_cloud.enabled')
-    expect(wrapper.findAll('input').map(input => input.element.value)).toContain('input')
+    expect(wrapper.get('dd').text()).toBe('input')
     await provider.setValue('sharepoint')
     expect(wrapper.text()).toContain('purchase_cloud.paused')
 
@@ -253,6 +323,7 @@ describe('Nastavení importu ze sdíleného disku', () => {
     expect(api.remove).toHaveBeenCalledExactlyOnceWith('microsoft-version')
     await provider.setValue('google')
     expect(wrapper.text()).toContain('purchase_cloud.enabled')
+    await button('purchase_cloud.edit_connection').trigger('click')
     expect(wrapper.text()).toContain('purchase_cloud.credentials_saved')
   })
 })

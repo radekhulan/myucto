@@ -1449,6 +1449,9 @@ V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo
 5. Klikněte na **Spustit**. Vložte jeden zkušební PDF sken a po nejbližším běhu plánovače jej vyhledejte
    v **Příchozích dokladech** pod filtrem **Cloudová složka**.
 
+U uloženého připojení hned uvidíte stav, složky a poslední ověření. Chcete-li změnit složku nebo přihlašovací údaje,
+klikněte na **Upravit připojení**. U již připojeného osobního OneDrivu pak použijte **Znovu přihlásit osobní OneDrive**.
+
 **Spustit**, **Pozastavit** a **Obnovit** ovládají právě vybranou službu. Pauza vypne její plánované načítání
 i přesouvání souborů. Po obnovení plánovač při dalším běhu znovu zkontroluje vstupní složku.
 
@@ -1465,14 +1468,16 @@ V nabídce **Poskytovatel** zvolte **Microsoft přes MyÚčto** a vyberte typ ú
 - **Osobní účet.** Před přihlášením zvolte, zda se mají originály po zpracování přesouvat do archivu. Klikněte na
   **Připojit osobní OneDrive**, otevřete Microsoft, zadejte zobrazený kód a potvrďte přístup. V MyÚčtu klikněte na
   **Dokončit přihlášení**. V dialogu otevřete vstupní složku a potvrďte ji tlačítkem **Vybrat tuto složku**.
-  Pokud chcete originály přesouvat, stejným způsobem vyberte jinou složku na tomtéž disku pro archiv.
+  Při výběru archivu se dialog otevře ve vstupní složce, kde lze rovnou otevřít podsložku, například **Importováno**.
+  Pro archiv mimo vstup použijte tlačítko **O úroveň výš** a vyberte jinou složku na stejném disku.
   MyÚčto ukáže cesty k vybraným složkám. Klikněte na **Uložit → Spustit**. Při zapnutém přesunu Microsoft požádá o právo zápisu. Při změně režimu se připojte znovu.
 - **Firemní nebo školní účet.** Správce připraví vstupní a případně archivní složku pro vaši firmu. V MyÚčtu
   klikněte na **Připravit odkaz pro správce** a otevřete souhlas u Microsoftu. Správce Microsoft 365 povolí
   aplikaci přístup ke složkám podle postupu v části **SharePoint a firemní OneDrive** níže. Pro samotný příjem
   stačí role `read`. Pro přesun je potřeba `write` na vstupu i archivu. V MyÚčtu klikněte na **Ověřit a uložit → Spustit**.
 
-Spravované připojení nahradí nastavení příslušného typu účtu v této firmě. Při připojení stejného disku a stejné
+Spravované připojení nahradí nastavení příslušného typu účtu v této firmě a ovládá se pod volbou **Microsoft přes MyÚčto**.
+Chcete-li později použít vlastní registraci, vyberte příslušného poskytovatele a klikněte na **Nastavit vlastní připojení**. Při připojení stejného disku a stejné
 vstupní složky MyÚčto využije historii převzatých verzí. Oba typy účtů lze spravovat samostatně.
 
 **Nastavení pro provozovatele.** Společné veřejné ID registrace nastavte přes

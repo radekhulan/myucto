@@ -9,16 +9,26 @@ import {
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import MicrosoftFolderPicker from './MicrosoftFolderPicker.vue'
+import CloudConnectionOverview from './CloudConnectionOverview.vue'
 
-const props = defineProps<{ connections: PurchaseCloudConnections; portal?: boolean }>()
+const props = defineProps<{
+  connections: PurchaseCloudConnections
+  portal?: boolean
+  initialAccount?: 'personal' | 'business'
+}>()
 const cloudApi = props.portal ? portalPurchaseCloudSettingsApi : purchaseCloudSettingsApi
 const emit = defineEmits<{ changed: [provider: 'onedrive' | 'sharepoint', state: PurchaseCloudSettings] }>()
 const { t, te } = useI18n()
 const options = ref<MicrosoftCloudOptions | null>(null)
-const account = ref<'personal' | 'business'>(props.connections.sharepoint.config?.microsoft_managed ? 'business' : 'personal')
+const personal = props.connections.onedrive
+const business = props.connections.sharepoint
+const initialAccount = business.config?.microsoft_managed
+  && (!personal.config?.microsoft_managed || (business.enabled && !personal.enabled)) ? 'business' : 'personal'
+const account = ref(props.initialAccount ?? initialAccount)
 const provider = computed(() => account.value === 'personal' ? 'onedrive' : 'sharepoint')
 const current = computed(() => props.connections[provider.value])
 const connected = computed(() => Boolean(current.value.config?.microsoft_managed))
+const configuring = ref(false)
 const login = ref<PurchaseCloudOneDriveLogin | null>(null)
 const consent = ref<string | null>(null)
 const authenticated = ref(false)
@@ -57,6 +67,7 @@ async function run(operation: () => Promise<void>) {
 }
 
 function reset() {
+  configuring.value = false
   archive.value = connected.value && Boolean(current.value.config?.archive)
   since.value = connected.value ? current.value.config?.import_since ?? '' : ''
   login.value = null
@@ -71,6 +82,11 @@ function reset() {
 
 watch(account, reset, { immediate: true })
 onMounted(() => void run(async () => { options.value = await cloudApi.microsoftOptions() }))
+
+function editConnection() {
+  reset()
+  configuring.value = true
+}
 
 function startPersonal() {
   void run(async () => {
@@ -132,9 +148,8 @@ function savePersonal() {
     })
     if (!active) return
     emit('changed', 'onedrive', result)
-    login.value = null
-    authenticated.value = false
-    target.value = null
+    await nextTick()
+    reset()
     notice.value = t('purchase_cloud.verified')
   })
 }
@@ -146,6 +161,8 @@ function saveBusiness() {
     })
     if (!active) return
     emit('changed', 'sharepoint', result)
+    await nextTick()
+    reset()
     notice.value = t('purchase_cloud.verified')
   })
 }
@@ -176,6 +193,7 @@ function remove() {
     const result = await cloudApi.remove(revision)
     if (!active) return
     emit('changed', selectedProvider, result)
+    await nextTick()
     reset()
     notice.value = t('purchase_cloud.deleted', { service: t('purchase_cloud.microsoft.label') })
   })
@@ -184,22 +202,37 @@ function remove() {
 
 <template>
   <div class="max-w-4xl space-y-4">
-    <fieldset :disabled="busy" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
-      <div class="grid gap-4 md:grid-cols-2">
-        <label class="space-y-1 text-sm font-medium">
-          <span>{{ t('purchase_cloud.microsoft.account') }}</span>
-          <select v-model="account" :class="inputClass">
-            <option value="personal">{{ t('purchase_cloud.microsoft.personal') }}</option>
-            <option value="business">{{ t('purchase_cloud.microsoft.business') }}</option>
-          </select>
-        </label>
-        <label class="space-y-1 text-sm font-medium">
-          <span>{{ t('purchase_cloud.since') }}</span>
-          <input v-model="since" type="date" :class="inputClass">
-        </label>
-      </div>
+    <label class="block max-w-sm space-y-1 text-sm font-medium">
+      <span>{{ t('purchase_cloud.microsoft.account') }}</span>
+      <select v-model="account" :class="inputClass" :disabled="busy">
+        <option value="personal">{{ t('purchase_cloud.microsoft.personal') }}</option>
+        <option value="business">{{ t('purchase_cloud.microsoft.business') }}</option>
+      </select>
+    </label>
 
-      <p v-if="current.revision && !connected" class="text-sm text-neutral-600">
+    <CloudConnectionOverview v-if="connected" :state="current">
+      <button v-if="current.verified_at" type="button" :disabled="busy" :class="btnOutline('neutral')" @click="toggle">
+        <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="current.enabled ? ICONS.pause : ICONS.play" /></svg>
+        {{ t(current.enabled ? 'purchase_cloud.pause' : current.paused ? 'purchase_cloud.resume' : 'purchase_cloud.start') }}
+      </button>
+      <button v-if="!configuring && (account === 'personal' ? options?.personal : options?.business)"
+        type="button" :disabled="busy" :class="btnOutline('neutral')" @click="editConnection">
+        <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+        {{ t('purchase_cloud.edit_connection') }}
+      </button>
+      <button type="button" :disabled="busy" :class="btnOutline('danger')" @click="confirmDelete = true">
+        <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.trash" /></svg>
+        {{ t('purchase_cloud.delete') }}
+      </button>
+    </CloudConnectionOverview>
+
+    <fieldset v-if="!connected || configuring" :disabled="busy" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
+      <label class="block max-w-sm space-y-1 text-sm font-medium">
+        <span>{{ t('purchase_cloud.since') }}</span>
+        <input v-model="since" type="date" :class="inputClass">
+      </label>
+
+      <p v-if="current.revision" class="text-sm text-neutral-600">
         {{ t('purchase_cloud.microsoft.replace') }}
       </p>
       <template v-if="account === 'personal' && options?.personal">
@@ -208,9 +241,16 @@ function remove() {
           {{ t('purchase_cloud.microsoft.move') }}
         </label>
         <p v-if="archive" class="text-sm text-neutral-600">{{ t('purchase_cloud.microsoft.write_consent') }}</p>
-        <button v-if="!authenticated" type="button" :class="btnOutline('primary')" @click="startPersonal">
-          {{ t('purchase_cloud.onedrive_connect') }}
-        </button>
+        <div v-if="!login && !authenticated" class="flex flex-wrap gap-2">
+          <button type="button" :class="btnFilled('primary')" @click="startPersonal">
+            <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+            {{ t(connected ? 'purchase_cloud.onedrive_reconnect' : 'purchase_cloud.onedrive_connect') }}
+          </button>
+          <button v-if="configuring" type="button" :class="btnOutline('neutral')" @click="reset">
+            <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
+            {{ t('common.cancel') }}
+          </button>
+        </div>
         <div v-if="login && !authenticated" class="space-y-2 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm">
           <p>{{ t('purchase_cloud.onedrive_instructions') }} <strong>{{ login.user_code }}</strong></p>
           <div class="flex flex-wrap gap-2">
@@ -281,6 +321,10 @@ function remove() {
           <button type="button" :class="btnFilled('primary')" @click="saveBusiness">
             {{ t('purchase_cloud.microsoft.save_business') }}
           </button>
+          <button v-if="configuring" type="button" :class="btnOutline('neutral')" @click="reset">
+            <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
+            {{ t('common.cancel') }}
+          </button>
         </div>
       </template>
 
@@ -289,19 +333,10 @@ function remove() {
       </p>
     </fieldset>
 
-    <div v-if="connected" class="flex flex-wrap items-center gap-2 text-sm">
-      <span>{{ t(current.enabled ? 'purchase_cloud.enabled' : current.paused ? 'purchase_cloud.paused' : 'purchase_cloud.disabled') }}</span>
-      <button type="button" :disabled="busy" :class="btnOutline('neutral')" @click="toggle">
-        {{ t(current.enabled ? 'purchase_cloud.pause' : current.paused ? 'purchase_cloud.resume' : 'purchase_cloud.start') }}
-      </button>
-      <button type="button" :disabled="busy" :class="btnOutline('danger')" @click="confirmDelete = true">
-        {{ t('purchase_cloud.delete') }}
-      </button>
-    </div>
     <p v-if="notice" role="status" class="text-sm text-neutral-800">{{ notice }}</p>
     <p v-if="error" role="alert" class="text-sm text-danger-700">{{ error }}</p>
     <MicrosoftFolderPicker v-if="target" :kind="target"
-      :initial-path="target === 'input' ? inputPath : archivePath"
+      :initial-path="target === 'input' ? inputPath : archivePath.length ? archivePath : inputPath"
       :excluded-folder-id="target === 'input' ? archiveFolder?.id : inputFolder?.id"
       :load-folders="listFolders" @close="closePicker" @select="choose" />
     <ConfirmDialog v-if="confirmDelete"

@@ -12,11 +12,11 @@ import {
 } from '@/api/purchaseCloudSettings'
 import { apiErrorMessage } from '@/api/errors'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
-import { formatDateTime } from '@/composables/useFormat'
+import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { useCloudInboxAccess } from '@/composables/useCloudInboxAccess'
 import { useSupplierStore } from '@/stores/supplier'
 import ManagedMicrosoftCloudSettings from './ManagedMicrosoftCloudSettings.vue'
+import CloudConnectionOverview from './CloudConnectionOverview.vue'
 
 const { t, te } = useI18n()
 const props = defineProps<{ portal?: boolean }>()
@@ -25,17 +25,28 @@ const { canManageStaff, canManagePortal } = useCloudInboxAccess()
 const canManage = computed(() => props.portal ? canManagePortal.value : canManageStaff.value)
 const cloudApi = props.portal ? portalPurchaseCloudSettingsApi : purchaseCloudSettingsApi
 
-const emptySource = (provider: PurchaseCloudProvider): PurchaseCloudSource => ({
-  provider, folder: '', archive: '', drive_id: '', library_url: '', tenant_id: '', client_id: '', import_since: null,
-})
+function editableSource(provider: PurchaseCloudProvider, config?: PurchaseCloudSource | null) {
+  return {
+    provider,
+    folder: config?.folder ?? '',
+    archive: config?.archive ?? '',
+    drive_id: config?.drive_id ?? '',
+    library_url: config?.library_url ?? '',
+    tenant_id: config?.tenant_id ?? '',
+    client_id: config?.client_id ?? '',
+    import_since: config?.import_since || null,
+  }
+}
 
-const form = reactive(emptySource('google'))
+const form = reactive(editableSource('google'))
 const selection = ref<PurchaseCloudProvider | 'microsoft'>('google')
+const managedAccount = ref<'personal' | 'business'>()
 const secrets = reactive({ credential: '', certificate: '', private_key: '' })
 const connections = ref<PurchaseCloudConnections | null>(null)
 const state = computed(() => connections.value?.[form.provider] ?? null)
 const login = ref<PurchaseCloudOneDriveLogin | null>(null)
 const deleteRevision = ref<string | null>(null)
+const editing = ref(false)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -48,15 +59,14 @@ const providerOptions = [
   { value: 'onedrive', label: 'purchase_cloud.onedrive' },
 ] as const
 const providerTitle = computed(() => t(providerOptions.find(option => option.value === form.provider)!.label))
-const dirty = computed(() => JSON.stringify(form) !== JSON.stringify(state.value?.config ?? emptySource(form.provider))
-  || Object.values(secrets).some(Boolean))
+const dirty = computed(() => JSON.stringify(editableSource(form.provider, form))
+  !== JSON.stringify(editableSource(form.provider, state.value?.config)) || Object.values(secrets).some(Boolean))
+const managedSource = computed(() => state.value?.config?.microsoft_managed === true)
+const managedLabel = computed(() => connectionLabel('purchase_cloud.microsoft.label',
+  [connections.value?.onedrive, connections.value?.sharepoint].filter(value => value?.config?.microsoft_managed)))
 const importAction = computed(() => {
   if (state.value?.enabled) return 'purchase_cloud.pause'
   return state.value?.paused ? 'purchase_cloud.resume' : 'purchase_cloud.start'
-})
-const importStatus = computed(() => {
-  if (state.value?.enabled) return 'purchase_cloud.enabled'
-  return state.value?.paused ? 'purchase_cloud.paused' : 'purchase_cloud.disabled'
 })
 const inputClass = 'block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm'
 const providerHelp = {
@@ -65,13 +75,17 @@ const providerHelp = {
   onedrive: 'purchase_cloud.onedrive_help',
 } as const
 
+function connectionLabel(labelKey: string, states: (PurchaseCloudSettings | undefined)[]): string {
+  const label = t(labelKey)
+  if (states.some(state => state?.enabled)) return `${label} (${t('purchase_cloud.provider_active')})`
+  if (states.some(state => state?.paused)) return `${label} (${t('purchase_cloud.provider_paused')})`
+  if (states.some(state => state?.revision)) return `${label} (${t('purchase_cloud.provider_configured')})`
+  return label
+}
+
 function optionLabel(option: (typeof providerOptions)[number]): string {
   const current = connections.value?.[option.value]
-  const label = t(option.label)
-  if (!current?.revision) return label
-  if (current.enabled) return `${label} (${t('purchase_cloud.provider_active')})`
-  if (current.paused) return `${label} (${t('purchase_cloud.provider_paused')})`
-  return `${label} (${t('purchase_cloud.provider_configured')})`
+  return connectionLabel(option.label, current?.config?.microsoft_managed ? [] : [current])
 }
 
 function update(value: PurchaseCloudSettings) {
@@ -80,7 +94,7 @@ function update(value: PurchaseCloudSettings) {
 
 function apply(value: PurchaseCloudSettings) {
   update(value)
-  Object.assign(form, value.config ?? emptySource(form.provider))
+  Object.assign(form, editableSource(form.provider, value.config))
   secrets.credential = ''
   secrets.certificate = ''
   secrets.private_key = ''
@@ -101,11 +115,13 @@ function message(caught: unknown, failureKey?: string): string {
 
 async function load() {
   const current = ++generation
+  editing.value = false
   connections.value = null
   login.value = null
   deleteRevision.value = null
-  Object.assign(form, emptySource('google'))
+  Object.assign(form, editableSource('google'))
   selection.value = 'google'
+  managedAccount.value = undefined
   secrets.credential = ''
   secrets.certificate = ''
   secrets.private_key = ''
@@ -121,7 +137,12 @@ async function load() {
     const preferred = providerOptions.find(option => value[option.value].enabled)
       ?? providerOptions.find(option => value[option.value].revision)
     form.provider = preferred?.value ?? 'google'
-    selection.value = value[form.provider].config?.microsoft_managed ? 'microsoft' : form.provider
+    if (value[form.provider].config?.microsoft_managed) {
+      selection.value = 'microsoft'
+      managedAccount.value = form.provider === 'sharepoint' ? 'business' : 'personal'
+    } else {
+      selection.value = form.provider
+    }
     apply(value[form.provider])
   } catch (caught) {
     if (current === generation) error.value = message(caught)
@@ -145,8 +166,10 @@ async function run(action: (current: number) => Promise<unknown>, failureKey?: s
   }
 }
 
-function changeProvider() {
+function changeProvider(account?: 'personal' | 'business') {
   ++generation
+  managedAccount.value = account
+  editing.value = false
   deleteRevision.value = null
   busy.value = false
   error.value = ''
@@ -157,8 +180,19 @@ function changeProvider() {
   }
 }
 
+function openManagedConnection() {
+  selection.value = 'microsoft'
+  changeProvider(form.provider === 'sharepoint' ? 'business' : 'personal')
+}
+
 function updateMicrosoft(provider: 'onedrive' | 'sharepoint', value: PurchaseCloudSettings) {
   if (connections.value) connections.value[provider] = value
+}
+
+function cancelEdit() {
+  if (state.value) apply(state.value)
+  editing.value = false
+  error.value = ''
 }
 
 function save() {
@@ -168,6 +202,7 @@ function save() {
     })
     if (current !== generation) return
     apply(result)
+    editing.value = false
     notice.value = t('purchase_cloud.saved')
   })
 }
@@ -224,6 +259,7 @@ function finishOneDrive() {
       notice.value = t('purchase_cloud.onedrive_pending')
     } else {
       apply(result.settings)
+      editing.value = false
       notice.value = t('purchase_cloud.verified')
     }
   })
@@ -256,15 +292,51 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
     <template v-else>
       <label class="block max-w-sm space-y-1 text-sm font-medium">
         <span>{{ t('purchase_cloud.provider') }}</span>
-        <select v-model="selection" :class="inputClass" :disabled="busy" @change="changeProvider">
+        <select v-model="selection" :class="inputClass" :disabled="busy" @change="changeProvider()">
           <option v-for="option in providerOptions" :key="option.value" :value="option.value">{{ optionLabel(option) }}</option>
-          <option value="microsoft">{{ t('purchase_cloud.microsoft.label') }}</option>
+          <option value="microsoft">{{ managedLabel }}</option>
         </select>
       </label>
       <ManagedMicrosoftCloudSettings v-if="selection === 'microsoft' && connections"
-        :key="supplier.currentSupplierId" :connections="connections" :portal="portal" @changed="updateMicrosoft" />
+        :key="supplier.currentSupplierId" :connections="connections" :portal="portal" :initial-account="managedAccount"
+        @changed="updateMicrosoft" />
+    <section v-else-if="managedSource && !editing" class="max-w-4xl space-y-3 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
+      <p class="text-sm text-neutral-700">{{ t('purchase_cloud.microsoft.managed_elsewhere') }}</p>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" :class="btnFilled('primary')" @click="openManagedConnection">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
+          {{ t('purchase_cloud.microsoft.open_managed') }}
+        </button>
+        <button type="button" :class="btnOutline('neutral')" @click="editing = true">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+          {{ t('purchase_cloud.microsoft.use_own_settings') }}
+        </button>
+      </div>
+    </section>
     <form v-else class="max-w-4xl space-y-4" @submit.prevent="save">
-      <fieldset :disabled="busy" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
+      <CloudConnectionOverview v-if="state.revision && !managedSource" :state="state">
+        <button v-if="state.verified_at" type="button" :disabled="busy || (!state.enabled && dirty)"
+          :class="btnOutline('neutral')" @click="toggle(!state.enabled)">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="state.enabled ? ICONS.pause : ICONS.play" /></svg>
+          {{ t(importAction) }}
+        </button>
+        <button v-if="form.provider !== 'onedrive' || state.verified_at" type="button" :disabled="busy || dirty"
+          :class="btnOutline('neutral')" @click="verify">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
+          {{ t('purchase_cloud.verify') }}
+        </button>
+        <button v-if="!editing" type="button" :disabled="busy || !!login" :class="btnOutline('neutral')" @click="editing = true">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+          {{ t('purchase_cloud.edit_connection') }}
+        </button>
+        <button type="button" :disabled="busy" :class="btnOutline('danger')" @click="deleteRevision = state.revision">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.trash" /></svg>
+          {{ t('purchase_cloud.delete') }}
+        </button>
+      </CloudConnectionOverview>
+
+      <fieldset v-if="!state.revision || editing" :disabled="busy" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
+        <p v-if="managedSource" class="text-sm text-warning-700">{{ t('purchase_cloud.microsoft.replace') }}</p>
         <div class="grid gap-4 md:grid-cols-2">
           <label class="space-y-1 text-sm font-medium">
             <span>{{ t('purchase_cloud.since') }}</span>
@@ -340,27 +412,24 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
           </button>
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="submit" :disabled="busy || !dirty" :class="btnFilled('primary')">{{ t('common.save') }}</button>
-        <button v-if="form.provider === 'onedrive'" type="button" :disabled="busy || dirty || !state.revision"
-          :class="btnOutline('primary')" @click="startOneDrive">{{ t('purchase_cloud.onedrive_connect') }}</button>
-        <button v-if="form.provider !== 'onedrive' || state.verified_at" type="button" :disabled="busy || dirty || !state.revision"
-          :class="btnOutline('neutral')" @click="verify">{{ t('purchase_cloud.verify') }}</button>
-        <button v-if="state.verified_at" type="button" :disabled="busy || (!state.enabled && dirty)"
-          :class="btnOutline('neutral')" @click="toggle(!state.enabled)">
-          {{ t(importAction) }}
+      <div v-if="editing || !state.revision || login || (form.provider === 'onedrive' && !state.verified_at)"
+        class="flex flex-wrap items-center gap-2">
+        <button v-if="editing || !state.revision" type="submit" :disabled="busy || !dirty" :class="btnFilled('primary')">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+          {{ t('common.save') }}
         </button>
-        <button v-if="state.revision" type="button" :disabled="busy" :class="btnOutline('danger')"
-          @click="deleteRevision = state.revision">{{ t('purchase_cloud.delete') }}</button>
+        <button v-if="form.provider === 'onedrive' && state.revision && !managedSource && !login && (!state.verified_at || editing)"
+          type="button" :disabled="busy || dirty" :class="btnOutline('primary')" @click="startOneDrive">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+          {{ t(state.verified_at ? 'purchase_cloud.onedrive_reconnect' : 'purchase_cloud.onedrive_connect') }}
+        </button>
+        <button v-if="editing || login" type="button" :disabled="busy" :class="btnOutline('neutral')" @click="cancelEdit">
+          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
+          {{ t('common.cancel') }}
+        </button>
       </div>
       <div class="space-y-1 text-sm">
-        <p v-if="state.revision" :class="state.enabled ? 'text-success-700' : 'text-neutral-600'">
-          {{ t(importStatus) }}
-        </p>
-        <p v-if="state.verified_at" class="text-neutral-600">
-          {{ t('purchase_cloud.verified_time', { time: formatDateTime(state.verified_at) }) }}
-        </p>
-        <p v-if="dirty && state.enabled" class="text-warning-700">{{ t('purchase_cloud.edit_disables') }}</p>
+        <p v-if="dirty && state.enabled && !managedSource" class="text-warning-700">{{ t('purchase_cloud.edit_disables') }}</p>
         <p v-if="notice" role="status" class="text-neutral-800">{{ notice }}</p>
         <p v-if="error" role="alert" class="text-danger-700">{{ error }}</p>
       </div>

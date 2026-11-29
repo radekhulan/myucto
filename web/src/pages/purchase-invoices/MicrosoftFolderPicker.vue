@@ -95,6 +95,7 @@ onMounted(() => {
         </button>
       </div>
 
+      <p v-if="folders.length && !loading" class="text-neutral-600">{{ t('purchase_cloud.microsoft.open_folder_hint') }}</p>
       <ul v-if="folders.length" ref="list" :aria-busy="loading" class="overflow-hidden rounded-lg border border-neutral-200 divide-y divide-neutral-200">
         <li v-for="folder in folders" :key="folder.id">
           <button type="button" class="flex min-h-11 w-full cursor-pointer items-center gap-3 px-3 py-2 text-left hover:bg-primary-50 focus-visible:bg-primary-50 focus-visible:outline-none disabled:cursor-wait"
@@ -117,8 +118,8 @@ onMounted(() => {
 
     <template #footer>
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <p v-if="conflicts || (!current && !loading && !failure)" class="min-w-0 text-sm text-neutral-600">
-          {{ t(conflicts ? 'purchase_cloud.microsoft.different_folders' : 'purchase_cloud.microsoft.open_folder_hint') }}
+        <p v-if="conflicts" class="min-w-0 text-sm text-neutral-600">
+          {{ t('purchase_cloud.microsoft.different_folders') }}
         </p>
         <div class="ml-auto flex flex-wrap justify-end gap-2">
           <button type="button" :class="btnOutline('neutral')" @click="emit('close')">
