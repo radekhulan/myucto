@@ -1448,27 +1448,35 @@ ukazuje příjem z připojených schránek.
 
 ##### Google Drive a sdílené disky
 
-**1. Aktivujte Drive API a vytvořte servisní účet.** Přihlaste se do [Google Cloud Console](https://console.cloud.google.com/).
-Vyberte nebo vytvořte projekt pro integraci. V **APIs & Services → Library** vyhledejte **Google Drive API** a povolte
-jej. V **IAM & Admin → Service Accounts** zvolte vytvoření servisního účtu, například `myucto-import`. Opište si jeho
-celou e-mailovou adresu končící `.iam.gserviceaccount.com`. Přístup k dokumentům přidělíte přímo na Disku Google.
+**1. Aktivujte Drive API.** Otevřete [Google Drive API v konzoli](https://console.cloud.google.com/apis/library/drive.googleapis.com)
+a nahoře zkontrolujte vybraný Google Cloud projekt. Pokud vidíte **Povolit / Enable**, klikněte na něj.
+Tlačítko **Spravovat / Manage** znamená, že je API už aktivní. Adresa pro konkrétní projekt má tvar
+`https://console.cloud.google.com/apis/library/drive.googleapis.com?project=ID_PROJEKTU`.
+
+**2. Vytvořte servisní účet.** Otevřete [Servisní účty v konzoli](https://console.cloud.google.com/iam-admin/serviceaccounts)
+ve stejném projektu. Klikněte na **Vytvořit servisní účet / Create service account**, zadejte například
+`myucto-import` a dokončete průvodce. Kroky pro přidělení projektových rolí IAM jsou pro import z Drive
+volitelné. Opište si celou e-mailovou adresu účtu končící `.iam.gserviceaccount.com`. Přístup k dokumentům
+přidělíte přímo u složky na Disku Google. Adresa seznamu účtů pro konkrétní projekt má tvar
+`https://console.cloud.google.com/iam-admin/serviceaccounts?project=ID_PROJEKTU`.
 [Zapnutí API](https://developers.google.com/workspace/guides/enable-apis) · [Vytvoření servisního účtu](https://docs.cloud.google.com/iam/docs/service-accounts-create)
 
-**2. Stáhněte soubor JSON.** V seznamu servisních účtů otevřete právě vytvořený účet. Na kartě **Keys / Klíče**
+**3. Stáhněte soubor JSON.** V seznamu servisních účtů otevřete právě vytvořený účet. Na kartě **Keys / Klíče**
 zvolte **Add key → Create new key → JSON** a potvrďte vytvoření. Prohlížeč stáhne soubor s přihlašovacími údaji.
 Otevřete ho v textovém editoru a vložte celý obsah včetně složených závorek do pole **Přihlašovací údaje Google
 ve formátu JSON**. E-mail účtu je v poli `client_email`, soubor také obsahuje soukromý klíč. Stáhnutý klíč
-uchovávejte jako heslo a předávejte ho pouze zabezpečeným kanálem.
+uchovávejte jako heslo a vložte ho přímo do MyÚčta. Pokud ověření selže hned po vytvoření klíče,
+počkejte asi minutu a zkuste to znovu. Google může potřebovat čas na zpřístupnění nového klíče.
 [Vytvoření klíče JSON](https://docs.cloud.google.com/iam/docs/keys-create-delete)
 
-**3. Nasdílejte složku.** V Google Drive otevřete nabídku sdílení vstupní složky, zadejte e-mail servisního účtu
+**4. Nasdílejte složku.** V [Disku Google](https://drive.google.com/) otevřete nabídku sdílení vstupní složky, zadejte e-mail servisního účtu
 a při čtení mu přidělte roli **Čtenář / Viewer**. Jeho přístup musí umožnit výpis složky i stažení souborů.
 Otevřete složku a zkopírujte adresu jako `https://drive.google.com/drive/folders/ID_SLOZKY`. Část za `/folders/`
 můžete použít také jako samotné ID. Adresu nebo ID vložte do **Vstupní složky**. Přístup udělujte přímo vyhrazenému
 účtu přes nastavení sdílení.
 [Sdílení souborů a složek](https://developers.google.com/workspace/drive/api/guides/manage-sharing)
 
-**4. Při archivaci ověřte oprávnění k přesunu.** V režimu archivace potřebuje účet odebrat soubor ze vstupu
+**5. Při archivaci ověřte oprávnění k přesunu.** V režimu archivace potřebuje účet odebrat soubor ze vstupu
 a přidat jej do cíle. Na Sdíleném disku Google vyžaduje přesouvání v rámci disku roli **Správce obsahu /
 Content Manager** nebo odpovídající vyšší roli na rodičovské složce. Nastavte ji pouze tam, kde je potřeba.
 Přístup pro čtení můžete ověřit a import spustit také s prázdným polem archivu.
@@ -1483,7 +1491,7 @@ organizace. V panelu MyÚčta se vkládá výsledný soubor JSON.
 
 ##### SharePoint a firemní OneDrive
 
-Postup je určený správci Microsoft 365. U firemního OneDrivu je složka součástí pracovního účtu a používá stejný
+Postup je určený správci Microsoft 365. Adresa firemního SharePointu má typicky tvar `https://ORGANIZACE.sharepoint.com/sites/NAZEV_WEBU`. U firemního OneDrivu je složka součástí pracovního účtu a používá stejný
 konektor jako SharePoint. Pro pravidelný provoz se přihlašuje aplikace svým certifikátem.
 
 **1. Registrace aplikace a identifikátory.** V [Microsoft Entra admin center](https://entra.microsoft.com/)
@@ -1575,14 +1583,15 @@ souhlas v tenantu, přidělení aplikace přímo ke složce a shodu ID z registr
 2. Pro aplikaci použijte delegované oprávnění Microsoft Graph `Files.Read`. Pro přesun originálů do archivu
    je potřeba delegované `Files.ReadWrite`. MyÚčto žádá také o `offline_access`, aby plánovač mohl obnovovat
    přístup mezi jednotlivými běhy. Souhlas udělí majitel účtu při přihlášení.
-3. Přihlaste se do osobního OneDrivu a otevřete vybranou složku. Použijte adresu s parametrem `id` nebo
+3. Přihlaste se do [osobního OneDrivu](https://onedrive.live.com/) a otevřete vybranou složku. Použijte adresu s parametrem `id` nebo
    `resid`, například `https://onedrive.live.com/?id=ID_SLOZKY`, nebo přímo její ID. Pokud se vám zobrazuje
    jen zkrácený odkaz `1drv.ms`, otevřete složku přímo v OneDrivu. ID také získáte přes delegované přihlášení
    k Microsoft Graph jako vlastník pomocí `GET https://graph.microsoft.com/v1.0/me/drive/root:/Import?$select=id,name,folder`.
    Pole **ID disku** pro vlastní účet ponechte prázdné. Vyplňuje se, pokud výslovně připojujete složku na jiném disku,
    ke kterému má přihlášený účet přístup.
 4. V MyÚčtu vyberte **Osobní OneDrive**, vyplňte **ID aplikace Microsoft** a **Vstupní složku** a uložte nastavení.
-   Klikněte na **Připojit osobní OneDrive**. Přes **Otevřít Microsoft** přejděte na přihlašovací stránku, zadejte
+   Klikněte na **Připojit osobní OneDrive**. Přes **Otevřít Microsoft** přejděte na přihlašovací stránku
+   (obvykle [Microsoft Device Login](https://www.microsoft.com/devicelogin)), zadejte
    zobrazený kód, přihlaste se osobním účtem se složkou a potvrďte vyžádaný souhlas.
 5. Vraťte se do stejné firmy v MyÚčtu a klikněte na **Dokončit přihlášení**. Po ověření složky zapněte import.
    Pokud kód vyprší, začněte položkou **Připojit osobní OneDrive** znovu. Přidání archivu vyžaduje nový souhlas
