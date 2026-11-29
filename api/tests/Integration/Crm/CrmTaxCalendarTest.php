@@ -202,6 +202,45 @@ final class CrmTaxCalendarTest extends TestCase
         self::assertNull($dph['submitted_at']);
     }
 
+    public function testHistoricalDismissalLeavesNewVatPaymentAndTaxCalendarVisible(): void
+    {
+        $this->configure('monthly', 'po');
+        $pdo = $this->db->pdo();
+        $userId = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        self::assertGreaterThan(0, $userId);
+        $now = new \DateTimeImmutable('today');
+        $thisMonth = $now->modify('first day of this month');
+        $oldPeriod = $thisMonth->modify('-2 months');
+        $newPeriod = $thisMonth->modify('-1 month');
+        $archiveVatPayment = function (\DateTimeImmutable $period): void {
+            $year = (int) $period->format('Y');
+            $month = (int) $period->format('n');
+            $xml = '<Pisemnost><DPHDP3><VetaD dapdph_forma="B" rok="' . $year . '" mesic="' . $month . '"/>'
+                . '<VetaP c_ufo="454" dic="24681357"/>'
+                . '<Veta6 dan_zocelk="1500" odp_zocelk="500" dano_da="1000"/></DPHDP3></Pisemnost>';
+            $this->archiveSubmission('dphdp3', $year, $month, null, 'submitted', $xml);
+        };
+
+        $this->crm->restoreActionItem($this->supplierId, $userId, 'vat_payment');
+        $archiveVatPayment($oldPeriod);
+        self::assertNotNull($this->findByType($this->crm->actionItems($this->supplierId, $userId, $now)['items'], 'vat_payment'));
+
+        $this->crm->dismissActionItem($this->supplierId, $userId, 'vat_payment', 'historical');
+        self::assertNull($this->findByType($this->crm->actionItems($this->supplierId, $userId, $now)['items'], 'vat_payment'));
+        self::assertCount(1, $this->crm->vatPaymentItems($this->supplierId, $now));
+
+        $archiveVatPayment($newPeriod);
+        $items = array_values(array_filter(
+            $this->crm->actionItems($this->supplierId, $userId, $now)['items'],
+            static fn (array $item): bool => $item['type'] === 'vat_payment',
+        ));
+        self::assertCount(1, $items);
+        self::assertStringContainsString($newPeriod->format('n/Y'), $items[0]['title']);
+        $calendar = $this->findByType($this->crm->taxCalendarItems($this->supplierId, $thisMonth, 45), 'tax_deadline');
+        self::assertTrue($calendar['submitted'] ?? false);
+        self::assertSame(1000.0, $calendar['payment']['payable'] ?? null);
+    }
+
     public function testQuarterlyDeadlinePeriodMatchesArchivedQuarter(): void
     {
         $this->configure('quarterly', 'fo');

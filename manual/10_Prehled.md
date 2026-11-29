@@ -214,7 +214,7 @@ Widget úplně nahoře na Přehledu (nad KPI dlaždicemi) je průběžně sklád
 | **Odešli měsíční hlášení** | Připravené měsíční hlášení (JMHZ) čeká na odeslání na ČSSZ, viz [§ 10.10.6.3](#101063-odesli-mesicni-hlaseni) | [Podání a hlášení](85_Podani_a_hlaseni.md) |
 | Nainstalujte MyÚčto na plochu telefonu | Jen na mobilu a jen když aplikace neběží z plochy. V Chrome nebo Edge na Androidu stačí klepnout na **Nainstalovat**, na iPhonu a iPadu klepněte v prohlížeči na **Sdílet** a zvolte **Přidat na plochu** | - |
 
-Každá položka má menu se skrytím (na den, týden, natrvalo, nebo jen pro historická data). Po skrytí se dole objeví odkaz **Obnovit skrytá (N)**.
+Položky s nabídkou skrytí lze odložit na den, týden, pro historická data nebo natrvalo. Volba **Pro historická data** například schová již zobrazené výzvy k úhradě DPH, ale výzva k úhradě dalšího přiznání se objeví. Skrytí je osobní nastavení přehledu. Termíny, stav podání a údaje k úhradě jsou dál k dispozici v příslušných agendách. Odkaz **Obnovit skrytá (N)** vrátí odložené položky do přehledu.
 
 Přijatá faktura plně vyrovnaná bankou, vzájemným zápočtem nebo zápočtem proti účtu se v položce **Zaplať dodavatelům** znovu nenabízí. U částečné úhrady se do souhrnů a platebních příkazů započítá jen zbývající částka.
 
