@@ -1430,9 +1430,10 @@ V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo
 
 | Kde jsou doklady | Co si připravit |
 |---|---|
+| Osobní nebo firemní OneDrive či SharePoint přes **Microsoft přes MyÚčto** | Účet Microsoft s přístupem ke složce. Složku vyberete po přihlášení. |
 | Google Drive nebo Sdílený disk Google Workspace | Adresu složky, servisní účet a jeho soubor s klíčem JSON. |
-| SharePoint nebo firemní OneDrive v Microsoft 365 | Aplikaci v Microsoft Entra, dvojici certifikát a soukromý klíč, ID knihovny a oprávnění k vybraným složkám. |
-| Osobní OneDrive na `onedrive.live.com` | ID aplikace Entra pro osobní účty, složku a přihlášení jednorázovým kódem. |
+| SharePoint nebo firemní OneDrive přes vlastní aplikační registraci | Aplikaci v Microsoft Entra, dvojici certifikát a soukromý klíč, ID knihovny a oprávnění k vybraným složkám. |
+| Osobní OneDrive přes vlastní registraci | ID aplikace Entra pro osobní účty, složku a přihlášení jednorázovým kódem. |
 
 ##### Společná pole a zapnutí importu
 
@@ -1443,8 +1444,8 @@ V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo
 3. **Převzít soubory vytvořené od** omezuje příjem podle data vytvoření souboru u poskytovatele. Se starší fakturou
    může být soubor vytvořený dnes, například při novém skenování. Pokud přesunete starý soubor do vstupu až dnes,
    jeho původní datum vytvoření může zůstat stejné. Prázdné datum zahrne i stávající soubory.
-4. Klikněte na **Uložit**. U Google a u firemního Microsoftu pokračujte tlačítkem **Ověřit připojení**.
-   U osobního OneDrivu proveďte přihlášení podle samostatného postupu. Úspěšné ověření potvrdí dostupnost složky,
+4. Klikněte na **Uložit**. U Google a firemního Microsoftu s vlastní aplikační registrací pokračujte tlačítkem **Ověřit připojení**.
+   U volby **Microsoft přes MyÚčto** a u osobního OneDrivu s vlastní registrací se přihlaste podle jejich samostatných postupů. Úspěšné ověření potvrdí dostupnost složky,
    u volitelného archivu je třeba v pilotu vyzkoušet skutečný přesun.
 5. Klikněte na **Spustit**. Vložte jeden zkušební PDF sken a po nejbližším běhu plánovače jej vyhledejte
    v **Příchozích dokladech** pod filtrem **Cloudová složka**.
