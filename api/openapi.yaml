@@ -16213,20 +16213,28 @@ paths:
   /api/v1/reports/oss/threshold:
     get:
       tags: [Reports]
-      summary: Práh 10 000 EUR pro OSS (§ 8 odst. 3 ZDPH)
+      summary: Čerpání prahu 10 000 EUR podle § 8 a § 10i ZDPH
       description: |
-        Sleduje překročení celoevropského prahu pro přeshraniční prodej zboží na dálku
-        a poskytnutí TBE služeb koncovým spotřebitelům. Jako jediný OSS endpoint běží
-        i s vypnutým OSS režimem — potřebuje ho právě ten, kdo registrovaný ještě není.
+        Zahrnuje potvrzený prodej zboží na dálku a telekomunikační služby, služby vysílání
+        a elektronicky poskytované služby koncovým spotřebitelům do jiných států EU.
+        U zboží zahrnuje i dodání do Severního Irska (XI).
+        Vybraný a bezprostředně předchozí kalendářní rok se vyhodnocují samostatně.
+        Plnění vstoupí do součtu nejdříve k datu uskutečnění.
+        Přehled je dostupný i s vypnutým režimem OSS a nemění daňové údaje dokladů.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
-        - { in: query, name: year, schema: { type: integer, minimum: 2020, maximum: 2050 } }
+        - in: query
+          name: year
+          description: Vybraný kalendářní rok. Výchozí je aktuální rok.
+          schema: { type: integer, minimum: 2020, maximum: 2050 }
       responses:
         '200':
-          description: Stav prahu za rok
+          description: Stav prahu pro vybraný a bezprostředně předchozí rok
           content:
             application/json:
-              schema: { type: object, additionalProperties: true }
+              schema: { $ref: '#/components/schemas/OssThresholdProgress' }
+        '400': { description: Neplatný rok (`validation_failed`) }
+        '403': { description: Chybí právo ke čtení přehledů nebo přístup ke komerční funkci }
 
   /api/v1/reports/oss/submissions:
     get:
@@ -52259,7 +52267,7 @@ components:
             qty_remaining: { type: [string, "null"] }
     OssPreview:
       type: object
-      required: [period, settings, summary, countries, corrections, warnings]
+      required: [period, settings, summary, countries, corrections, threshold, warnings]
       properties:
         period:
           type: object
@@ -52308,9 +52316,44 @@ components:
               rows:
                 type: array
                 items: { type: object, additionalProperties: true }
+        threshold: { $ref: '#/components/schemas/OssThresholdProgress' }
         warnings:
           type: array
           items: { type: string }
+
+    OssThresholdYear:
+      type: object
+      required: [year, threshold_eur, total_eur, pct, exceeded, exceeded_on, near_threshold, by_country, unconverted_rows, unclassified_rows, warnings]
+      properties:
+        year: { type: integer }
+        threshold_eur: { type: number, example: 10000 }
+        total_eur: { type: number, description: Součet potvrzených základů bez DPH. }
+        pct: { type: number, description: Procento čerpání za tento rok. }
+        exceeded: { type: boolean, description: Součet v tomto roce překročil práh. }
+        exceeded_on: { type: [string, 'null'], format: date, description: První den překročení v tomto roce. }
+        near_threshold: { type: boolean, description: Čerpání v tomto roce dosáhlo 80 % a práh ještě nepřekročilo. }
+        by_country:
+          type: array
+          items:
+            type: object
+            required: [country, amount_eur]
+            properties:
+              country: { type: string, pattern: '^[A-Z]{2}$', example: DE }
+              amount_eur: { type: number }
+        unconverted_rows: { type: integer, minimum: 0, description: Potvrzené položky vynechané kvůli nedostupnému kurzu. }
+        unclassified_rows: { type: integer, minimum: 0, description: Nepotvrzené položky mimo potvrzený součet. }
+        warnings:
+          type: array
+          items: { type: string }
+
+    OssThresholdProgress:
+      allOf:
+        - $ref: '#/components/schemas/OssThresholdYear'
+        - type: object
+          required: [previous_year, exceeded_in_either_year]
+          properties:
+            previous_year: { $ref: '#/components/schemas/OssThresholdYear' }
+            exceeded_in_either_year: { type: boolean, description: Práh byl překročen alespoň v jednom ze dvou roků. }
 
     OssArchive:
       type: object

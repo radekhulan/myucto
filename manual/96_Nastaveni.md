@@ -676,8 +676,8 @@ zahraniční sazby nabídnou na řádku označeném jako OSS; běžný tuzemský
 v editoru položek a v menu `Daně → OSS přiznání` kvartální přehled a XML export. Zařazení jednotlivých řádků do OSS už řešit
 nemusíte: odvozuje se automaticky ze sazby, země odběratele a číselníku sazeb členských států, a to ve všech kanálech
 včetně importu a API. Sporné případy aplikace do OSS zařadí (nebo nechá v tuzemsku, podle kanálu) a označí je k ručnímu
-posouzení. Aplikace celounijní práh 10 000 EUR sleduje orientačně a upozorní na jeho blížící se překročení, ale režim sama
-nezapne. Podrobnosti (odvození řádku, plnění k ručnímu posouzení, hromadná úprava, účtování, podání a evidence) má
+posouzení. Čerpání celounijního prahu pro aktuální a předchozí rok najdete v `Daně → Práh OSS 10 000 EUR`
+i při vypnutém režimu. Podrobnosti (odvození řádku, plnění k ručnímu posouzení, hromadná úprava, účtování, podání a evidence) má
 vlastní kapitola [Režim OSS (One Stop Shop)](45_OSS.md).
 
 **Sazby států OSS.** `Systém → Sazby a číselníky`, záložka **Sazby států OSS**. Číselník obsahuje sazby DPH členských

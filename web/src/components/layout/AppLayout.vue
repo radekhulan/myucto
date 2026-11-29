@@ -638,6 +638,9 @@ const navSections = computed<NavSection[]>(() => {
         // OSS hned za souhrnným hlášením: obojí je hlášení plnění do jiných členských
         // států, účetní je vyplňuje ve stejné části měsíce.
         ...(ossEnabled ? [{ to: '/reports/oss', label: t('nav.reports_oss'), icon: ICONS.tax_shv }] : []),
+        ...(auth.hasCommercialFeatures ? [
+          { to: '/reports/oss-threshold', label: t('nav.reports_oss_threshold'), icon: ICONS.stats },
+        ] : []),
         // Oprava odpočtu §74b se přesunula do Účetních nástrojů za Spojené osoby
         // (vedle §46 — obě jsou korekce DPH nad saldem, ne běžná měsíční agenda).
         ...(auth.hasCommercialFeatures ? [

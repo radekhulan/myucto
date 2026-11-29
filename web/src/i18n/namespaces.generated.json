@@ -1471,6 +1471,9 @@
     "reports-oss": [
       "reports"
     ],
+    "reports-oss-threshold": [
+      "reports"
+    ],
     "tax-optimizer": [
       "settings",
       "tax"

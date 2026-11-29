@@ -23,6 +23,11 @@ describe('contextual manual for application menu', () => {
     expect(manualHelpHref('/admin/integrations', 'ai')).toBe('/manual?ch=96_Nastaveni')
   })
 
+  it('opens the OSS threshold section from its report', () => {
+    expect(manualHelpHref('/reports/oss-threshold', undefined)).toBe('/manual?ch=45_OSS#45103-sledovani-prahu-v-aplikaci')
+    expect(manualHelpHref('/reports/oss', undefined)).toBe('/manual?ch=45_OSS')
+  })
+
   it('maps every literal menu and create-action path to an existing chapter', () => {
     const manualDir = resolve(process.cwd(), '..', 'manual')
     const missing = menuPaths().filter(path => manualChapter(path) === undefined)

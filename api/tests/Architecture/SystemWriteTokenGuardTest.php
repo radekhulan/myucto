@@ -48,6 +48,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Mcp/McpOAuthAction.php' => 'připojení MCP (OAuth)',
         'Action/Mcp/McpOAuthGrantsAction.php' => 'připojení MCP (OAuth)',
         'Action/OAuth/OAuthCallbackAction.php' => 'OAuth napojení',
+        'Action/Oss/OssThresholdItemsAction.php' => 'posouzení dokladů pro práh OSS potvrzuje účetní v přihlášené relaci',
         'Action/Payroll/PayrollJmhzSigningProfileAction.php' => 'podpisový profil',
         'Action/PurchaseInvoice/BankPaymentOrderSubmissionAction.php' => 'podpis plateb v bance (přesměrování prohlížeče)',
         'Action/Settings/CertificateVaultAction.php' => 'trezor certifikátů',

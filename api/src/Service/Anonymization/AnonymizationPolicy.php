@@ -496,6 +496,7 @@ final class AnonymizationPolicy
         'other_item_schedules' => ['template_json' => 'json'],
         'oss_filing_evidence' => ['adjusted_period' => 'keep', 'completeness_json' => 'json', 'consumption_country' => 'keep', 'customer_name' => 'party_name', 'invoice_snapshot_json' => 'json', 'payments_json' => 'json', 'place_evidence_json' => 'json', 'return_currency' => 'keep', 'supply_description' => 'text', 'supply_unit' => 'keep', 'taxable_currency' => 'keep', 'vat_rate_type' => 'keep'],
         'oss_member_state_rates' => ['country' => 'keep', 'note' => 'keep'],
+        'oss_threshold_item_decisions' => ['destination_country' => 'keep', 'item_fingerprint' => 'token'],
         'payment_cards' => ['analytic_suffix' => 'keep', 'holder_name' => 'person_name', 'label' => 'text', 'last4' => 'card_last4', 'note' => 'text'],
         'payment_order_items' => ['constant_symbol' => 'keep', 'currency' => 'keep', 'message' => 'text', 'payee_account_number' => 'bank_account', 'payee_bank_code' => 'keep', 'payee_bic' => 'keep', 'payee_iban' => 'iban', 'payee_name' => 'party_name', 'specific_symbol' => 'symbol', 'variable_symbol' => 'symbol'],
         'payment_orders' => ['currency' => 'keep', 'note' => 'text', 'payer_account_label' => 'text', 'payer_account_number' => 'bank_account', 'payer_bank_code' => 'keep', 'payer_bic' => 'keep', 'payer_iban' => 'iban'],

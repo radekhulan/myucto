@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<{
    * ho opravit — jinak by pole vypadalo prázdné, přestože v datech hodnota je.
    */
   euOnly?: boolean
+  additionalOptions?: { value: string; label: string; secondary: string }[]
 }>(), {
   disabled: false,
   clearable: true,
@@ -62,18 +63,24 @@ const SHORT_NAMES: Record<string, { cs: string, en: string }> = {
   CZ: { cs: 'Česko', en: 'Czechia' },
 }
 
-const options = computed(() => visibleCountries.value.map((country) => {
-  const official = locale.value === 'en' ? country.name_en : country.name_cs
-  const short = SHORT_NAMES[country.iso2]?.[locale.value === 'en' ? 'en' : 'cs']
-  return {
-    value: country.iso2,
-    label: short ?? official,
-    secondary: `${country.iso2} · ${country.iso3}`,
-    keywords: [official, country.name_cs, country.name_en, short ?? '']
-      .filter(name => name !== '')
-      .join(' '),
-  }
-}))
+const options = computed(() => {
+  const additional = props.additionalOptions ?? []
+  const codebook = visibleCountries.value
+    .filter(country => !additional.some(option => option.value === country.iso2))
+    .map((country) => {
+      const official = locale.value === 'en' ? country.name_en : country.name_cs
+      const short = SHORT_NAMES[country.iso2]?.[locale.value === 'en' ? 'en' : 'cs']
+      return {
+        value: country.iso2,
+        label: short ?? official,
+        secondary: `${country.iso2} · ${country.iso3}`,
+        keywords: [official, country.name_cs, country.name_en, short ?? '']
+          .filter(name => name !== '')
+          .join(' '),
+      }
+    })
+  return [...codebook, ...additional]
+})
 
 onMounted(async () => {
   loading.value = true

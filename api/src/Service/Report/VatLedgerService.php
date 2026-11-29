@@ -663,7 +663,7 @@ final class VatLedgerService
                          {$clientAlias}.dic)";
     }
 
-    private static function saleTaxSignExpr(Connection $db, string $alias): string
+    public static function saleTaxSignExpr(Connection $db, string $alias): string
     {
         $sourceSign = $db->hasColumn('invoices', 'import_tax_sign')
             ? "WHEN {$alias}.import_tax_sign IN (-1, 1) THEN {$alias}.import_tax_sign " : '';
