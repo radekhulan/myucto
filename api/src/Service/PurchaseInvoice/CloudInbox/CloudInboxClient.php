@@ -325,11 +325,12 @@ final class CloudInboxClient
                 'method' => $method, 'path' => $parts['path'] ?? '',
                 'cursor' => $query['$skiptoken'] ?? null, 'if_match' => $options['headers']['If-Match'] ?? null,
                 'target' => $options['json']['parentReference']['id'] ?? null, 'name' => $options['json']['name'] ?? null,
-            ]];
+            ], 'headers' => [CloudInboxMicrosoftBusiness::TOKEN_HEADER => $this->token]];
             $method = 'POST';
             $url = $this->brokerUrl;
+        } elseif ($authenticated) {
+            $options['headers']['Authorization'] = 'Bearer ' . $this->token;
         }
-        if ($authenticated) $options['headers']['Authorization'] = 'Bearer ' . $this->token;
         try {
             $response = $this->http->request($method, $url, $options + [
                 'allow_redirects' => false, 'http_errors' => false, 'connect_timeout' => 5,

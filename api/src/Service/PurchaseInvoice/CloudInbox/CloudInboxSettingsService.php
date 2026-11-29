@@ -96,7 +96,7 @@ final class CloudInboxSettingsService
         $connection = $this->microsoft?->local($supplier) ?? throw new CloudInboxRemoteException('microsoft_not_available');
         try {
             $response = $this->http->post($connection['url'], [
-                'headers' => ['Authorization' => 'Bearer ' . $connection['token']], 'json' => ['method' => 'CONSENT'],
+                'headers' => [CloudInboxMicrosoftBusiness::TOKEN_HEADER => $connection['token']], 'json' => ['method' => 'CONSENT'],
                 'http_errors' => false, 'allow_redirects' => false, 'connect_timeout' => 5, 'timeout' => 15, 'stream' => true,
             ]);
         } catch (GuzzleException) {

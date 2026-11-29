@@ -10,6 +10,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxClient;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftBusiness;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxRemoteException;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSource;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -63,10 +64,12 @@ final class CloudInboxClientTest extends TestCase
         $request = $history[1]['request'];
         self::assertSame($url, (string) $request->getUri());
         self::assertSame('POST', $request->getMethod());
-        self::assertSame('Bearer test-broker-token', $request->getHeaderLine('Authorization'));
+        self::assertSame('test-broker-token', $request->getHeaderLine(CloudInboxMicrosoftBusiness::TOKEN_HEADER));
+        self::assertFalse($request->hasHeader('Authorization'));
         self::assertSame('/v1.0/drives/drive-id/items/one/content', json_decode((string) $request->getBody(), true)['path']);
         self::assertSame('https://example.sharepoint.com/signed', (string) $history[2]['request']->getUri());
         self::assertFalse($history[2]['request']->hasHeader('Authorization'));
+        self::assertFalse($history[2]['request']->hasHeader(CloudInboxMicrosoftBusiness::TOKEN_HEADER));
     }
 
     #[DataProvider('unexpectedDownloadHosts')]

@@ -34,8 +34,7 @@ final class PurchaseCloudMicrosoftBrokerAction
     {
         $response = $response->withHeader('Cache-Control', 'no-store');
         try {
-            $header = $request->getHeaderLine('Authorization');
-            $source = preg_match('/^Bearer ([a-f0-9]{64})$/D', $header, $parts) ? $this->business->central($parts[1]) : null;
+            $source = $this->business->central($request->getHeaderLine(CloudInboxMicrosoftBusiness::TOKEN_HEADER));
             if ($source === null) return Json::error($response, 'forbidden', 'Připojení není povoleno.', 403);
             $body = $request->getParsedBody();
             if (!is_array($body)) throw new \InvalidArgumentException();

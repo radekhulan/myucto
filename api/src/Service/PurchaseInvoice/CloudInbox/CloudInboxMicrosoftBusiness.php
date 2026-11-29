@@ -10,6 +10,7 @@ final class CloudInboxMicrosoftBusiness
 {
     public const BROKER_PATH = '/api/public/purchase-cloud/microsoft';
     public const CALLBACK_PATH = self::BROKER_PATH . '/consent';
+    public const TOKEN_HEADER = 'X-MyUcto-Microsoft-Connection';
     private const CONFIG = 'purchase_invoice.cloud_inbox.microsoft.';
 
     public function __construct(private readonly Config $config) {}

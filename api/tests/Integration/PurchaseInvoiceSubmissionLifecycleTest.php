@@ -424,7 +424,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             new Client(['handler' => $stack]));
         $post = static function (array $packet, string $secret = '') use ($broker, $bearer): \Psr\Http\Message\ResponseInterface {
             $request = (new ServerRequestFactory())->createServerRequest('POST', CloudInboxMicrosoftBusiness::BROKER_PATH)
-                ->withHeader('Authorization', 'Bearer ' . ($secret === '' ? $bearer : $secret))->withParsedBody($packet);
+                ->withHeader(CloudInboxMicrosoftBusiness::TOKEN_HEADER, $secret === '' ? $bearer : $secret)->withParsedBody($packet);
             return $broker($request, (new ResponseFactory())->createResponse());
         };
         self::assertSame(403, $post(['method' => 'CONSENT'], str_repeat('c', 64))->getStatusCode());
