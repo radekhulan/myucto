@@ -63,22 +63,24 @@ final class CloudInboxSettingsStore
         )->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function replace(int $supplierId, string $revision, array $config, ?string $encrypted, ?string $previousRevision): void
+    public function replace(int $supplierId, string $revision, array $config, ?string $encrypted, ?string $previousRevision,
+        bool $verified = false): void
     {
         $json = json_encode($config, JSON_THROW_ON_ERROR);
+        $resolved = $verified ? $json : null;
         if ($previousRevision === null) {
             $this->db->pdo()->prepare(
-                'INSERT INTO purchase_invoice_cloud_settings (supplier_id, provider, revision, config_json, credential_enc)
-                 VALUES (?, ?, ?, ?, ?)'
-            )->execute([$supplierId, $config['provider'], $revision, $json, $encrypted]);
+                'INSERT INTO purchase_invoice_cloud_settings (supplier_id, provider, revision, config_json, credential_enc, resolved_json, verified_at)
+                 VALUES (?, ?, ?, ?, ?, ?, IF(?, CURRENT_TIMESTAMP, NULL))'
+            )->execute([$supplierId, $config['provider'], $revision, $json, $encrypted, $resolved, (int) $verified]);
             return;
         }
 
         $this->db->pdo()->prepare(
             'UPDATE purchase_invoice_cloud_settings
-                SET revision = ?, config_json = ?, credential_enc = ?, resolved_json = NULL, verified_at = NULL, enabled = 0, paused = 0
+                SET revision = ?, config_json = ?, credential_enc = ?, resolved_json = ?, verified_at = IF(?, CURRENT_TIMESTAMP, NULL), enabled = 0, paused = 0
               WHERE supplier_id = ? AND provider = ? AND revision = ?'
-        )->execute([$revision, $json, $encrypted, $supplierId, $config['provider'], $previousRevision]);
+        )->execute([$revision, $json, $encrypted, $resolved, (int) $verified, $supplierId, $config['provider'], $previousRevision]);
     }
 
     public function verified(int $supplierId, string $revision, array $resolved, ?string $encrypted): void

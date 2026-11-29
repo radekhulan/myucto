@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\PurchaseInvoice\CloudInbox;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\Utils;
 use MyInvoice\Service\OAuth\OAuthClientFlow;
 use MyInvoice\Service\OAuth\OAuthException;
 
@@ -21,6 +23,7 @@ final class CloudInboxSettingsService
         private readonly OAuthClientFlow $oauth,
         private readonly CloudInboxJournal $journal,
         ?Client $http = null,
+        private readonly ?CloudInboxMicrosoftBusiness $microsoft = null,
     ) {
         $this->http = $http ?? new Client();
         $this->authorization = new CloudInboxAuthorization($this->http, $journal);
@@ -76,6 +79,67 @@ final class CloudInboxSettingsService
             $this->store->replace($supplierId, $revision, $config, $encrypted, $row['revision'] ?? null);
 
             return $this->get($supplierId, $provider);
+        });
+    }
+
+    public function managedBusiness(int $supplier): ?array
+    {
+        $connection = $this->microsoft?->local($supplier);
+        return $connection === null ? null : [
+            'folder_name' => $connection['folder_name'], 'archive_name' => $connection['archive_name'],
+            'archive_available' => $connection['archive'] !== '',
+        ];
+    }
+
+    public function managedBusinessConsent(int $supplier): array
+    {
+        $connection = $this->microsoft?->local($supplier) ?? throw new CloudInboxRemoteException('microsoft_not_available');
+        try {
+            $response = $this->http->post($connection['url'], [
+                'headers' => ['Authorization' => 'Bearer ' . $connection['token']], 'json' => ['method' => 'CONSENT'],
+                'http_errors' => false, 'allow_redirects' => false, 'connect_timeout' => 5, 'timeout' => 15, 'stream' => true,
+            ]);
+        } catch (GuzzleException) {
+            throw new CloudInboxRemoteException('network_error');
+        }
+        $body = $response->getBody();
+        try {
+            $status = $response->getStatusCode();
+            if ($status !== 200) throw new CloudInboxRemoteException('remote_http_' . $status, $status);
+            $payload = Utils::copyToString($body, 16385);
+            $url = strlen($payload) <= 16384 ? (json_decode($payload, true)['url'] ?? null) : null;
+        } finally {
+            $body->close();
+        }
+        $prefix = 'https://login.microsoftonline.com/' . $connection['tenant_id'] . '/v2.0/adminconsent?';
+        if (!is_string($url) || !str_starts_with($url, $prefix) || preg_match('/[\x00-\x20\x7f]/', $url)) {
+            throw new CloudInboxRemoteException('invalid_response');
+        }
+
+        return ['url' => $url];
+    }
+
+    public function saveManagedBusiness(int $supplier, ?string $previousRevision, bool $archive, ?string $since): array
+    {
+        return $this->locked($supplier, 'sharepoint', function () use ($supplier, $previousRevision, $archive, $since): array {
+            $connection = $this->microsoft?->local($supplier) ?? throw new CloudInboxRemoteException('microsoft_not_available');
+            if ($archive && $connection['archive'] === '') throw new CloudInboxRemoteException('microsoft_not_available');
+            if ($since !== null && !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $since)) throw new \InvalidArgumentException();
+            $row = $this->store->find($supplier, 'sharepoint');
+            if (($row['revision'] ?? null) !== $previousRevision) throw new CloudInboxRemoteException('settings_changed');
+
+            $config = array_diff_key($connection, array_flip(['url', 'token', 'folder_name', 'archive_name']));
+            $config['archive'] = $archive ? $connection['archive'] : '';
+            $config['import_since'] = $since;
+            $source = CloudInboxSource::fromConfig(['supplier_id' => $supplier] + $config);
+            $client = new CloudInboxClient($this->http, $source, $connection['token'], $connection['url']);
+            $client->verifyFolders();
+            $client->itemPages()->current();
+            if ($config === ($row['config'] ?? null) && $row['resolved'] !== null) return self::state($row);
+
+            $this->store->replace($supplier, bin2hex(random_bytes(16)), $config, null, $previousRevision, verified: true);
+
+            return $this->get($supplier, 'sharepoint');
         });
     }
 
@@ -142,7 +206,8 @@ final class CloudInboxSettingsService
             $row = $this->current($supplierId, $revision);
             if ($row['provider'] !== self::PERSONAL) throw new CloudInboxRemoteException('settings_changed');
             $session = $this->oauth->open($hash, $supplierId, $userId, self::DOMAIN, self::PERSONAL, $supplierId);
-            if ($session === null || $session->expired || ($session->secret['revision'] ?? null) !== $revision) {
+            if ($session === null || $session->expired || $session->stage !== OAuthClientFlow::STAGE_OAUTH
+                || ($session->secret['revision'] ?? null) !== $revision) {
                 throw new CloudInboxRemoteException('onedrive_login_expired');
             }
             $data = $session->secret;
@@ -186,7 +251,7 @@ final class CloudInboxSettingsService
             $source = self::source($row);
             if (!$this->journal->lock($source)) return ['skipped' => 'source_busy'];
             try {
-                $client = new CloudInboxClient($this->http, $source, $this->token($row, $source));
+                $client = $this->client($row, $source);
 
                 return $worker->run($source, $client);
             } finally {
@@ -227,6 +292,12 @@ final class CloudInboxSettingsService
 
     private function verifyStoredSource(#[\SensitiveParameter] array $row, CloudInboxSource $source): CloudInboxSource
     {
+        if ($source->provider === 'sharepoint' && ($row['config']['microsoft_managed'] ?? false) === true) {
+            $client = $this->client($row, $source);
+            $client->verifyFolders();
+            $client->itemPages()->current();
+            return $source;
+        }
         for ($attempt = 1; ; ++$attempt) {
             $token = $this->token($row, $source);
             try {
@@ -238,6 +309,21 @@ final class CloudInboxSettingsService
                 }
             }
         }
+    }
+
+    private function client(#[\SensitiveParameter] array $row, CloudInboxSource $source): CloudInboxClient
+    {
+        if ($source->provider !== 'sharepoint' || ($row['config']['microsoft_managed'] ?? false) !== true) {
+            return new CloudInboxClient($this->http, $source, $this->token($row, $source));
+        }
+        $connection = $this->microsoft?->local($source->supplierId) ?? throw new CloudInboxRemoteException('microsoft_not_available');
+        if ($connection['tenant_id'] !== $source->tenant || $connection['client_id'] !== $source->clientId
+            || $connection['drive_id'] !== $source->driveId || $connection['folder'] !== $source->folderId
+            || ($source->archiveId !== null && $connection['archive'] !== $source->archiveId)) {
+            throw new CloudInboxRemoteException('settings_changed');
+        }
+
+        return new CloudInboxClient($this->http, $source, $connection['token'], $connection['url']);
     }
 
     private function verifyWithToken(CloudInboxSource $source, #[\SensitiveParameter] string $token): CloudInboxSource

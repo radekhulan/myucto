@@ -758,7 +758,14 @@ return [
         'cron_supplier_id'  => null,
         'inbox_recursive'   => true,                 // procházet i podadresáře
         'allowed_exts'      => ['pdf', 'isdoc', 'xml'],  // jen tyto přípony se zpracují (.xml = ISDOC payload bez wrapping PDF)
-        'cloud_inbox' => ['enabled' => false, 'sources' => []],
+        'cloud_inbox' => ['enabled' => false, 'sources' => [], 'microsoft' => [
+            'client_id' => '',
+            'broker_url' => '',
+            'companies' => [],
+            'certificate_file' => '',
+            'private_key_file' => '',
+            'broker_connections' => [],
+        ]],
         'move_processed_to' => '',                   // volitelný podadresář (např. 'processed'); prázdné = soubory zůstanou na místě a budou skipnuté při dalším scanu díky pdf_hash dedup
         'archive_storage'   => __DIR__ . '/storage/purchase-invoices', // kam přesouvat originální PDF po importu (mimo webroot)
     ],

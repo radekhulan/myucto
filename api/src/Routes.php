@@ -851,6 +851,8 @@ final class Routes
         $app->post   ('/api/purchase-invoice-submissions/cloud-settings/enabled', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'setEnabled']);
         $app->post   ('/api/purchase-invoice-submissions/cloud-settings/onedrive/start', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'startPersonal']);
         $app->post   ('/api/purchase-invoice-submissions/cloud-settings/onedrive/poll', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'pollPersonal']);
+        $app->get    ('/api/purchase-invoice-submissions/cloud-settings/microsoft', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'microsoftOptions']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/microsoft', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'microsoft']);
         $app->post   ('/api/purchase-invoice-submissions/dimensions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'bulkDimensions']);
         $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'get']);
         $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}/preview', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionFileAction::class, 'staffPreview']);
@@ -4887,6 +4889,10 @@ final class Routes
         $app->post('/api/catalog/prices/batch', [\MyInvoice\Action\Eshop\CatalogReadAction::class, 'prices']);
         $app->get('/api/catalog/changes', [\MyInvoice\Action\Eshop\IntegrationChangeFeedAction::class, 'list']);
         $app->post('/api/public/integrations/webhooks/{uuid:[0-9a-f-]{36}}', [\MyInvoice\Action\Eshop\IntegrationWebhookAction::class, 'receive']);
+        $app->post(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftBusiness::BROKER_PATH,
+            \MyInvoice\Action\PurchaseInvoice\PurchaseCloudMicrosoftBrokerAction::class);
+        $app->get(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftBusiness::CALLBACK_PATH,
+            [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudMicrosoftBrokerAction::class, 'consentReturn']);
         $app->group('/api/eshop', function ($g) {
             $g->get('/integrations', [\MyInvoice\Action\Eshop\IntegrationAction::class, 'list']);
             $g->get('/integrations/connectors', [\MyInvoice\Action\Eshop\IntegrationAction::class, 'connectors']);

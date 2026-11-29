@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PurchaseCloudConnections, PurchaseCloudSettings } from '@/api/purchaseCloudSettings'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import CloudInboxSettings from '../CloudInboxSettings.vue'
+import ManagedMicrosoftCloudSettings from '../ManagedMicrosoftCloudSettings.vue'
 
-const api = vi.hoisted(() => ({ getAll: vi.fn(), verify: vi.fn(), setEnabled: vi.fn(), remove: vi.fn() }))
+const api = vi.hoisted(() => ({ getAll: vi.fn(), verify: vi.fn(), setEnabled: vi.fn(), remove: vi.fn(),
+  microsoftOptions: vi.fn(), microsoft: vi.fn() }))
 vi.mock('@/api/purchaseCloudSettings', () => ({ purchaseCloudSettingsApi: api }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
 vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value }))
@@ -43,6 +45,43 @@ async function mountSettings(data = settings, other: Partial<PurchaseCloudConnec
 
 describe('Nastavení importu ze sdíleného disku', () => {
   beforeEach(() => vi.resetAllMocks())
+
+  it('nabízí čtvrtou volbu a zobrazí průvodce Microsoftem', async () => {
+    const wrapper = await mountSettings()
+    expect(wrapper.findAll('option').map(option => option.element.value)).toEqual(['google', 'sharepoint', 'onedrive', 'microsoft'])
+    await wrapper.get('select').setValue('microsoft')
+    expect(wrapper.findComponent(ManagedMicrosoftCloudSettings).exists()).toBe(true)
+  })
+
+  it('u osobního účtu prochází složky po přihlášení a předává volitelný archiv při uložení', async () => {
+    const connected = { ...settings, enabled: false,
+      config: { ...settings.config!, provider: 'onedrive' as const, microsoft_managed: true } }
+    api.microsoftOptions.mockResolvedValueOnce({ personal: true, business: null })
+    api.microsoft.mockResolvedValueOnce({ session: 'session', user_code: 'code', verification_url: 'https://www.microsoft.com/link' })
+      .mockResolvedValueOnce({ pending: false })
+      .mockResolvedValueOnce({ folders: [{ id: 'input', name: 'Import' }], next: null })
+      .mockResolvedValueOnce({ folders: [{ id: 'archive', name: 'Archive' }], next: null })
+      .mockResolvedValueOnce(connected)
+    const wrapper = shallowMount(ManagedMicrosoftCloudSettings, {
+      props: { connections: { google: empty, onedrive: empty, sharepoint: empty } },
+    })
+    const button = (key: string) => wrapper.findAll('button').find(item => item.text() === key)!
+    await flushPromises()
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await button('purchase_cloud.onedrive_connect').trigger('click')
+    await flushPromises()
+    await button('purchase_cloud.onedrive_finish').trigger('click')
+    await flushPromises()
+    await button('purchase_cloud.microsoft.choose').trigger('click')
+    await button('purchase_cloud.microsoft.choose_archive').trigger('click')
+    await flushPromises()
+    await button('purchase_cloud.microsoft.choose').trigger('click')
+    await button('common.save').trigger('click')
+    await flushPromises()
+    expect(api.microsoft).toHaveBeenNthCalledWith(1, { command: 'personal_start', archive: true })
+    expect(api.microsoft).toHaveBeenLastCalledWith({ command: 'personal_save', session: 'session', folder: 'input', archive: 'archive', since: null })
+    expect(wrapper.emitted('changed')).toEqual([['onedrive', connected]])
+  })
 
   it('odliší chybu nového ověření od času posledního úspěchu', async () => {
     const data = { ...settings, enabled: false, config: { ...settings.config!, provider: 'sharepoint' as const } }

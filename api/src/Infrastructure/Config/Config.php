@@ -601,6 +601,7 @@ final class Config
             'MYINVOICE_SMTP_FROM_NAME'  => ['smtp.from_name', 'string'],
 
             'MYINVOICE_PURCHASE_CLOUD_INBOX_ENABLED' => ['purchase_invoice.cloud_inbox.enabled', 'bool'],
+            'MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID' => ['purchase_invoice.cloud_inbox.microsoft.client_id', 'string'],
 
             // Captcha (Cloudflare Turnstile)
             'MYINVOICE_TURNSTILE_SITE_KEY'   => ['captcha.site_key', 'string'],

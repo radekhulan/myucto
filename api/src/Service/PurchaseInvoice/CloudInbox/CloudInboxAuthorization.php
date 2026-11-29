@@ -35,7 +35,7 @@ final class CloudInboxAuthorization
 
         $refresh = $credentials === null ? $this->journal->refreshToken($source) : ($credentials['refresh_token'] ?? null);
         if ($refresh === null) throw new CloudInboxRemoteException('onedrive_authorization_required');
-        $tokens = $this->oauth->refresh($this->personalConfig($source), $refresh);
+        $tokens = $this->oauth->refresh(self::personalConfig($source->clientId, $source->archiveId !== null), $refresh);
         if ($tokens->refreshToken !== null && !hash_equals($refresh, $tokens->refreshToken)) {
             if ($credentials === null) {
                 $this->journal->storeRefreshToken($source, $tokens->refreshToken);
@@ -51,21 +51,20 @@ final class CloudInboxAuthorization
 
     public function startPersonalLogin(CloudInboxSource $source): OAuthDeviceAuthorization
     {
-        return $this->oauth->requestDeviceCode($this->personalConfig($source), null);
+        return $this->oauth->requestDeviceCode(self::personalConfig($source->clientId, $source->archiveId !== null), null);
     }
 
     public function pollPersonalLogin(CloudInboxSource $source, #[\SensitiveParameter] string $code): OAuthTokenSet
     {
-        return $this->oauth->pollDeviceCode($this->personalConfig($source), $code, null);
+        return $this->oauth->pollDeviceCode(self::personalConfig($source->clientId, $source->archiveId !== null), $code, null);
     }
 
-    private function personalConfig(CloudInboxSource $source): OAuthProviderConfig
+    public static function personalConfig(string $clientId, bool $write): OAuthProviderConfig
     {
-        if ($source->provider !== 'onedrive') throw new \InvalidArgumentException('Přihlášení je určené pro osobní OneDrive.');
         $base = self::MICROSOFT_LOGIN . 'consumers/oauth2/v2.0/';
-        $scope = $source->archiveId === null ? 'Files.Read' : 'Files.ReadWrite';
+        $scope = $write ? 'Files.ReadWrite' : 'Files.Read';
 
-        return new OAuthProviderConfig($source->clientId, $base . 'token',
+        return new OAuthProviderConfig($clientId, $base . 'token',
             deviceAuthorizationUrl: $base . 'devicecode', scope: 'offline_access ' . $scope);
     }
 

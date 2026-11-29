@@ -15,6 +15,7 @@ import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formatDateTime } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
+import ManagedMicrosoftCloudSettings from './ManagedMicrosoftCloudSettings.vue'
 
 const { t, te } = useI18n()
 const auth = useAuthStore()
@@ -26,6 +27,7 @@ const emptySource = (provider: PurchaseCloudProvider): PurchaseCloudSource => ({
 })
 
 const form = reactive(emptySource('google'))
+const selection = ref<PurchaseCloudProvider | 'microsoft'>('google')
 const secrets = reactive({ credential: '', certificate: '', private_key: '' })
 const connections = ref<PurchaseCloudConnections | null>(null)
 const state = computed(() => connections.value?.[form.provider] ?? null)
@@ -100,6 +102,7 @@ async function load() {
   login.value = null
   deleteRevision.value = null
   Object.assign(form, emptySource('google'))
+  selection.value = 'google'
   secrets.credential = ''
   secrets.certificate = ''
   secrets.private_key = ''
@@ -115,6 +118,7 @@ async function load() {
     const preferred = providerOptions.find(option => value[option.value].enabled)
       ?? providerOptions.find(option => value[option.value].revision)
     form.provider = preferred?.value ?? 'google'
+    selection.value = value[form.provider].config?.microsoft_managed ? 'microsoft' : form.provider
     apply(value[form.provider])
   } catch (caught) {
     if (current === generation) error.value = message(caught)
@@ -144,7 +148,14 @@ function changeProvider() {
   busy.value = false
   error.value = ''
   notice.value = ''
-  if (state.value) apply(state.value)
+  if (selection.value !== 'microsoft') {
+    form.provider = selection.value
+    if (state.value) apply(state.value)
+  }
+}
+
+function updateMicrosoft(provider: 'onedrive' | 'sharepoint', value: PurchaseCloudSettings) {
+  if (connections.value) connections.value[provider] = value
 }
 
 function save() {
@@ -239,15 +250,19 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
       <p role="alert" class="text-danger-700">{{ error }}</p>
       <button type="button" :class="btnOutline('neutral')" @click="load">{{ t('purchase_email.retry') }}</button>
     </div>
+    <template v-else>
+      <label class="block max-w-sm space-y-1 text-sm font-medium">
+        <span>{{ t('purchase_cloud.provider') }}</span>
+        <select v-model="selection" :class="inputClass" :disabled="busy" @change="changeProvider">
+          <option v-for="option in providerOptions" :key="option.value" :value="option.value">{{ optionLabel(option) }}</option>
+          <option value="microsoft">{{ t('purchase_cloud.microsoft.label') }}</option>
+        </select>
+      </label>
+      <ManagedMicrosoftCloudSettings v-if="selection === 'microsoft' && connections"
+        :key="supplier.currentSupplierId" :connections="connections" @changed="updateMicrosoft" />
     <form v-else class="max-w-4xl space-y-4" @submit.prevent="save">
       <fieldset :disabled="busy" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4 sm:p-5">
         <div class="grid gap-4 md:grid-cols-2">
-          <label class="space-y-1 text-sm font-medium">
-            <span>{{ t('purchase_cloud.provider') }}</span>
-            <select v-model="form.provider" :class="inputClass" @change="changeProvider">
-              <option v-for="option in providerOptions" :key="option.value" :value="option.value">{{ optionLabel(option) }}</option>
-            </select>
-          </label>
           <label class="space-y-1 text-sm font-medium">
             <span>{{ t('purchase_cloud.since') }}</span>
             <input v-model="form.import_since" type="date" :class="inputClass">
@@ -347,6 +362,7 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
         <p v-if="error" role="alert" class="text-danger-700">{{ error }}</p>
       </div>
     </form>
+    </template>
     <ConfirmDialog v-if="deleteRevision"
       :title="t('purchase_cloud.delete_title', { service: providerTitle })"
       :message="t('purchase_cloud.delete_confirm')"

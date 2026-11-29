@@ -19,6 +19,7 @@ export interface PurchaseCloudSource {
   tenant_id: string
   client_id: string
   import_since: string | null
+  microsoft_managed?: boolean
 }
 
 export interface PurchaseCloudSettings {
@@ -38,7 +39,24 @@ export interface PurchaseCloudOneDriveLogin {
   verification_url: string
 }
 
+export interface MicrosoftCloudOptions {
+  personal: boolean
+  business: { folder_name: string; archive_name: string; archive_available: boolean } | null
+}
+
+export interface MicrosoftCloudFolder { id: string; name: string }
+
+type MicrosoftCloudCommand =
+  | { command: 'personal_start'; archive: boolean }
+  | { command: 'personal_poll'; session: string }
+  | { command: 'personal_folders'; session: string; parent: string | null; cursor: string | null }
+  | { command: 'personal_save'; session: string; folder: string; archive: string; since: string | null }
+  | { command: 'business_save'; revision: string | null; archive: boolean; since: string | null }
+  | { command: 'business_consent' }
+
 export const purchaseCloudSettingsApi = {
+  microsoftOptions: () => api.get<MicrosoftCloudOptions>(`${PATH}/microsoft`, scope()).then(r => r.data),
+  microsoft: <T>(command: MicrosoftCloudCommand) => api.post<T>(`${PATH}/microsoft`, command, scope()).then(r => r.data),
   getAll: () => api.get<PurchaseCloudConnections>(PATH, { ...scope(), params: { all: 1 } }).then(r => r.data),
   save: (data: PurchaseCloudSource & {
     revision: string | null

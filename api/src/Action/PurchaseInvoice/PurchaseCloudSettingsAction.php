@@ -10,6 +10,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\OAuth\OAuthException;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftPicker;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxRemoteException;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsService;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -17,7 +18,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 
 final class PurchaseCloudSettingsAction
 {
-    public function __construct(private readonly CloudInboxSettingsService $settings) {}
+    public function __construct(private readonly CloudInboxSettingsService $settings, private readonly CloudInboxMicrosoftPicker $picker) {}
 
     public function get(Request $request, Response $response): Response
     {
@@ -65,6 +66,46 @@ final class PurchaseCloudSettingsAction
 
             return $this->settings->pollPersonal($supplier, $user, self::revision($body), $session);
         });
+    }
+
+    public function microsoftOptions(Request $request, Response $response): Response
+    {
+        return $this->respond($request, $response, fn (int $supplier) => [
+            'personal' => $this->picker->clientId() !== null, 'business' => $this->settings->managedBusiness($supplier),
+        ]);
+    }
+
+    public function microsoft(Request $request, Response $response): Response
+    {
+        return $this->respond($request, $response, function (int $supplier, array $body, int $user): array {
+            $command = $body['command'] ?? null;
+            if ($command === 'business_consent') return $this->settings->managedBusinessConsent($supplier);
+            if ($command === 'business_save' || $command === 'personal_start') {
+                if (!is_bool($body['archive'] ?? null)) throw new \InvalidArgumentException();
+                if ($command === 'personal_start') return $this->picker->start($supplier, $user, $body['archive']);
+                $revision = isset($body['revision']) ? self::revision($body) : null;
+                return $this->settings->saveManagedBusiness($supplier, $revision, $body['archive'], self::optionalText($body, 'since'));
+            }
+            $session = $body['session'] ?? null;
+            if (!is_string($session) || !preg_match('/^[a-f0-9]{64}$/D', $session)) throw new \InvalidArgumentException();
+            if ($command === 'personal_poll') return $this->picker->poll($supplier, $user, $session);
+            if ($command === 'personal_folders') {
+                return $this->picker->folders($supplier, $user, $session, self::optionalText($body, 'parent'), self::optionalText($body, 'cursor'));
+            }
+            if ($command !== 'personal_save') throw new \InvalidArgumentException();
+            $this->picker->save($supplier, $user, $session, self::optionalText($body, 'folder') ?? '',
+                self::optionalText($body, 'archive') ?? '', self::optionalText($body, 'since'));
+
+            return $this->settings->get($supplier, 'onedrive');
+        });
+    }
+
+    private static function optionalText(array $body, string $key): ?string
+    {
+        $value = $body[$key] ?? null;
+        if ($value === null || $value === '') return null;
+        if (!is_string($value) || strlen($value) > 4096) throw new \InvalidArgumentException();
+        return $value;
     }
 
     private static function revision(array $body): string

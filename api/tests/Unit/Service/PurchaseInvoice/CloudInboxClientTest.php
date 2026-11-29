@@ -42,6 +42,33 @@ final class CloudInboxClientTest extends TestCase
         ];
     }
 
+    public function testManagedSharePointUsesBrokerOnlyForMicrosoftGraphOperations(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'sharepoint', 'drive_id' => 'drive-id', 'folder' => 'input',
+            'tenant_id' => '3af350d6-1860-4580-87aa-75822e79772e',
+        ]);
+        $file = ['id' => 'one', 'name' => 'scan.pdf', 'size' => 5, 'file' => [], 'cTag' => 'content',
+            'eTag' => '"metadata"', 'parentReference' => ['id' => 'input']];
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([
+            $this->json(['value' => [$file]]), new Response(302, ['Location' => 'https://example.sharepoint.com/signed']),
+            new Response(200, [], 'bytes'), $this->json($file),
+        ]));
+        $stack->push(Middleware::history($history));
+        $url = 'https://broker.example.test/api/public/purchase-cloud/microsoft';
+        $client = new CloudInboxClient(new Client(['handler' => $stack]), $source, 'test-broker-token', $url);
+        $item = $client->itemPages()->current()[0];
+        self::assertSame('bytes', $client->download($item, 5));
+        $request = $history[1]['request'];
+        self::assertSame($url, (string) $request->getUri());
+        self::assertSame('POST', $request->getMethod());
+        self::assertSame('Bearer test-broker-token', $request->getHeaderLine('Authorization'));
+        self::assertSame('/v1.0/drives/drive-id/items/one/content', json_decode((string) $request->getBody(), true)['path']);
+        self::assertSame('https://example.sharepoint.com/signed', (string) $history[2]['request']->getUri());
+        self::assertFalse($history[2]['request']->hasHeader('Authorization'));
+    }
+
     #[DataProvider('unexpectedDownloadHosts')]
     public function testDownloadRejectsUnexpectedDestinationWithoutRequestingIt(string $host): void
     {

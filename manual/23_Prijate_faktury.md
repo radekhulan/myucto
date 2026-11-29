@@ -1453,6 +1453,39 @@ i přesouvání souborů. Po obnovení plánovač při dalším běhu znovu zkon
 **Smazat** po potvrzení odstraní nastavení a uložené přihlašovací údaje vybrané služby z MyÚčta. Importované doklady i soubory
 v cloudu zůstanou. Pokud stejnou složku připojíte znovu, MyÚčto přeskočí už převzaté verze souborů.
 
+##### Microsoft přes MyÚčto
+
+V nabídce **Poskytovatel** zvolte **Microsoft přes MyÚčto** a vyberte typ účtu Microsoft.
+
+- **Osobní účet.** Před přihlášením zvolte, zda se mají originály po zpracování přesouvat do archivu. Klikněte na
+  **Připojit osobní OneDrive**, otevřete Microsoft, zadejte zobrazený kód a potvrďte přístup. V MyÚčtu klikněte na
+  **Dokončit přihlášení**. Vyberte vstupní složku a případně jinou složku na stejném disku pro archiv. Klikněte na
+  **Uložit → Spustit**. Při zapnutém přesunu Microsoft požádá o právo zápisu. Při změně režimu se připojte znovu.
+- **Firemní nebo školní účet.** Správce připraví vstupní a případně archivní složku pro vaši firmu. V MyÚčtu
+  klikněte na **Připravit odkaz pro správce** a otevřete souhlas u Microsoftu. Správce Microsoft 365 povolí
+  aplikaci přístup ke složkám podle postupu v části **SharePoint a firemní OneDrive** níže. Pro samotný příjem
+  stačí role `read`. Pro přesun je potřeba `write` na vstupu i archivu. V MyÚčtu klikněte na **Ověřit a uložit → Spustit**.
+
+Spravované připojení nahradí nastavení příslušného typu účtu v této firmě. Při připojení stejného disku a stejné
+vstupní složky MyÚčto využije historii převzatých verzí. Oba typy účtů lze spravovat samostatně.
+
+**Nastavení pro provozovatele.** Společné veřejné ID registrace nastavte přes
+`MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID` nebo v `purchase_invoice.cloud_inbox.microsoft.client_id`.
+Registrace musí podporovat firemní i osobní účty a mít povolené **Allow public client flows**.
+Firemní režim obsluhuje centrální instalace MyÚčta. Její veřejný endpoint je
+`/api/public/purchase-cloud/microsoft`. V Entra nastavte **Web Redirect URI** na HTTPS adresu této centrální
+instalace zakončenou `/api/public/purchase-cloud/microsoft/consent`. V `Certificates & secrets` nahrajte veřejný
+certifikát a centrální instalaci nastavte absolutní cesty `certificate_file` a `private_key_file`. Instalace
+zákazníka stahuje originály přímo od Microsoftu.
+
+Pro každou firmu vytvořte odlišný 64znakový hexadecimální token. Na centrální instalaci v `broker_connections`
+uložte pod klíčem SHA-256 tohoto tokenu hodnoty `tenant_id`, `drive_id`, `folder` a volitelné `archive`.
+V zákaznické instalaci nastavte `broker_url` na plnou HTTPS adresu endpointu a ve `companies` pod ID firmy
+stejné identifikátory, `folder_name`, volitelné `archive_name` a samotný `token`. Token a soukromý klíč nastavte
+v soukromé konfiguraci serveru. Tento postup vyžaduje přípravu oprávnění a vazby složek správcem.
+[Souhlas správce v Entra](https://learn.microsoft.com/en-us/entra/identity-platform/v2-admin-consent) ·
+[Ověření vydavatele aplikace](https://learn.microsoft.com/en-us/entra/identity-platform/mark-app-as-publisher-verified)
+
 ##### Google Drive a sdílené disky
 
 **1. Aktivujte Drive API.** Otevřete [Google Drive API v konzoli](https://console.cloud.google.com/apis/library/drive.googleapis.com)

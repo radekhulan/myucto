@@ -21,6 +21,7 @@ final class CloudInboxClient
         private readonly ClientInterface $http,
         private readonly CloudInboxSource $source,
         #[\SensitiveParameter] private readonly string $token,
+        private readonly ?string $brokerUrl = null,
     ) {}
 
     public function resolveFolderIds(): CloudInboxSource
@@ -317,6 +318,17 @@ final class CloudInboxClient
 
     private function request(string $method, string $url, array $options, bool $authenticated = true, bool $allowDownloadRedirect = false): ResponseInterface
     {
+        if ($authenticated && $this->brokerUrl !== null) {
+            $parts = parse_url($url);
+            parse_str($parts['query'] ?? '', $query);
+            $options = ['json' => [
+                'method' => $method, 'path' => $parts['path'] ?? '',
+                'cursor' => $query['$skiptoken'] ?? null, 'if_match' => $options['headers']['If-Match'] ?? null,
+                'target' => $options['json']['parentReference']['id'] ?? null, 'name' => $options['json']['name'] ?? null,
+            ]];
+            $method = 'POST';
+            $url = $this->brokerUrl;
+        }
         if ($authenticated) $options['headers']['Authorization'] = 'Bearer ' . $this->token;
         try {
             $response = $this->http->request($method, $url, $options + [
