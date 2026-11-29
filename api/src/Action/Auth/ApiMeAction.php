@@ -16,10 +16,10 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * GET /api/auth/api-me — connection-test pro API klienty (Make, Zapier, vlastní skripty).
  *
  * Funguje pro bearer i session auth. Vrátí:
- *   - user: { id, email, name, role }
+ *   - user: { id, email, name, role, is_superadmin }
  *   - supplier: { id, company_name, display_name } — efektivní scope tokenu/session
  *   - auth_method: 'bearer' | 'session'
- *   - token: { id, prefix, scope, allow_payroll_submission_docs, allow_issued_invoice_edit,
+ *   - token: { id, name, prefix, scope, supplier_id, allow_payroll_submission_docs, allow_issued_invoice_edit,
  *              system_write, expires_at } | null
  *     (jen pro bearer)
  */
@@ -58,6 +58,7 @@ final class ApiMeAction
                 'name'       => $tok['name'] ?? null,
                 'prefix'     => $tok['prefix'] ?? null,
                 'scope'      => $tok['scope'] ?? null,
+                'supplier_id' => $tok['supplier_id'] ?? null,
                 // Volitelné schopnosti musí být vidět zvenčí. Bez nich se skript,
                 // kterému chybí přístup, nemá čeho chytit — vypadá to jako prázdná
                 // data, ne jako zavřený kanál.
