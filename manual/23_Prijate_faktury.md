@@ -1498,13 +1498,18 @@ organizace. V panelu MyÚčta se vkládá výsledný soubor JSON.
 
 ##### SharePoint a firemní OneDrive
 
-Postup je určený správci Microsoft 365. Adresa firemního SharePointu má typicky tvar `https://ORGANIZACE.sharepoint.com/sites/NAZEV_WEBU`. U firemního OneDrivu je složka součástí pracovního účtu a používá stejný
-konektor jako SharePoint. Pro pravidelný provoz se přihlašuje aplikace svým certifikátem.
+Postup je určený správci Microsoft 365. Firemní SharePoint má typicky adresu
+`https://ORGANIZACE.sharepoint.com/sites/NAZEV_WEBU`. Firemní OneDrive má často adresu
+`https://ORGANIZACE-my.sharepoint.com` a používá stejný konektor. Pro pravidelný provoz se aplikace
+přihlašuje svým certifikátem a token získává automaticky.
 
 **1. Registrace aplikace a identifikátory.** V [Microsoft Entra admin center](https://entra.microsoft.com/)
-vyberte správný tenant a otevřete **App registrations → New registration**. Pro integraci jedné organizace
-použijte registraci omezenou na tento tenant. Z přehledu aplikace zkopírujte obě hodnoty do MyÚčta.
-[Registrace aplikace pro Microsoft Graph](https://learn.microsoft.com/en-us/graph/auth-register-app-v2)
+vyberte správný tenant a otevřete **App registrations → New registration**. Zadejte název aplikace.
+Pro integraci jedné organizace vyberte **Accounts in this organizational directory only**. Pole **Redirect URI**
+ponechte prázdné a klikněte na **Register**. Z karty **Overview** si zkopírujte obě hodnoty pro MyÚčto.
+ID organizace najdete také v hlavní navigaci **Entra ID → Overview → Properties → Tenant ID**.
+[Registrace aplikace pro Microsoft Graph](https://learn.microsoft.com/en-us/graph/auth-register-app-v2) ·
+[Kde najít ID organizace](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-find-tenant)
 
 | Pole v MyÚčtu | Hodnota v Microsoft Entra |
 |---|---|
@@ -1512,54 +1517,93 @@ použijte registraci omezenou na tento tenant. Z přehledu aplikace zkopírujte 
 | **ID organizace v Microsoft Entra** | **Directory (tenant) ID** z jejího přehledu. |
 
 **2. Vytvoření certifikátu a klíče.** Použijte vyhrazený RSA certifikát a odpovídající soukromý klíč ve formátu
-PEM. Pro zkušební registraci je lze vytvořit lokálně pomocí OpenSSL 3.
+PEM. Pro zkušební registraci je lze vytvořit lokálně pomocí OpenSSL 3, například v Linuxu, WSL nebo Git Bash.
 
 ```bash
-openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -noenc -subj "/CN=MyUcto Cloud Inbox" -keyout myucto-key.pem -out myucto-cert.pem
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -noenc \
+  -subj "/CN=MyUcto Cloud Inbox" -keyout myucto-key.pem -out myucto-cert.pem
 ```
 
-V registraci otevřete **Certificates & secrets → Certificates** a nahrajte veřejný certifikát `myucto-cert.pem`.
+V levém menu registrace otevřete **Certificates & secrets**. Nad seznamem přepněte na záložku **Certificates**,
+klikněte na **Upload certificate**, vyberte veřejný `myucto-cert.pem` a potvrďte **Add**. Nahraný certifikát
+se zobrazí v seznamu i s otiskem a datem platnosti.
 V MyÚčtu vložte celý obsah tohoto souboru do **Certifikát aplikace PEM** a obsah `myucto-key.pem` do
 **Soukromý klíč aplikace PEM**. Soukromý klíč držte v zabezpečeném úložišti a certifikát před vypršením vyměňte.
 Při výměně vložte do formuláře oba odpovídající soubory a připojení znovu ověřte.
 [Nahrání certifikátu do registrace](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials)
 
 **3. Oprávnění aplikace.** V registraci otevřete **API permissions → Add a permission → Microsoft Graph →
-Application permissions**. Přidejte `Files.SelectedOperations.Selected`. Správce tenantu udělí souhlas a
-samostatně přidělí přístup k cílové složce podle kroku 5. Vybrané oprávnění k jednotlivé složce může přerušit
-dědění oprávnění na této složce. Ke schválení použijte schválenou správcovskou identitu. Konektor má používat
-pouze vyhrazené složky.
+Application permissions**. Vyhledejte `Files.SelectedOperations.Selected` a klikněte na **Add permissions**.
+Ve sloupci **Type** má být **Application**. Jako správce klikněte na **Grant admin consent for …** a ověřte,
+že ve sloupci **Status** svítí **Granted for …**. Přístup ke konkrétní složce přidělíte v kroku 5.
+Přidělení role může přerušit dědění oprávnění na dané složce. Pro import používejte vyhrazené složky.
 [Vybraná oprávnění Microsoft Graph](https://learn.microsoft.com/en-us/graph/permissions-selected-overview)
 
-**4. ID knihovny a složky.** Následující požadavky spuštějte v [Graph Exploreru](https://developer.microsoft.com/graph/graph-explorer)
-nebo jiném schváleném nástroji Microsoft Graph jako přihlášený správce s oprávněním na daný web. Nahraďte
-zástupné hodnoty. Nejprve vyhledejte web podle hostitele a cesty a z odpovědi vezměte jeho `id`.
+**4. ID knihovny a složky z odkazu.** Ve firemním OneDrivu nebo SharePointu najděte složku `Import`. Otevřete
+**Sdílet** a zkopírujte odkaz pro **Lidi se stávajícím přístupem**. V [Graph Exploreru](https://developer.microsoft.com/graph/graph-explorer)
+se přihlaste pracovním účtem, který má k této složce přístup.
+
+Zkopírujte následující řádek do PowerShellu a spusťte ho. Počkejte, až se zobrazí výzva.
+
+```powershell
+$odkaz = (Read-Host 'Vloz odkaz na slozku z OneDrivu').Trim(); $kod = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($odkaz)).TrimEnd('=').Replace('/','_').Replace('+','-'); Set-Clipboard "https://graph.microsoft.com/v1.0/shares/u!$kod/driveItem"
+```
+
+1. **Teprve po zobrazení výzvy** zkopírujte znovu odkaz na složku. Vložte ho do výzvy v PowerShellu a stiskněte
+   Enter. Příkaz uloží do schránky adresu dotazu pro Microsoft Graph. Zkopírování příkazu totiž přepíše původní
+   obsah schránky.
+2. V Graph Exploreru vyberte **GET** a **v1.0**, do pole adresy vložte výsledek ze schránky a klikněte na **Run query**.
+   Pokud Graph Explorer vyžaduje souhlas, otevřete **Modify Permissions → Files.ReadWrite → Consent**.
+   Pokud tahle položka chybí, použijte **avatar → Consent to permissions**. Tím udělujete delegované
+   oprávnění Graph Exploreru, aby mohl dotaz spustit pod vaším pracovním účtem.
+3. Při odpovědi **200 OK** zkontrolujte, že `name` je název složky a odpověď obsahuje objekt `folder`.
+   Ze stejné odpovědi zkopírujte `id` složky a `parentReference.driveId` knihovny či disku.
+   Pro archivní složku postup zopakujte. U obou složek musí vyjít stejné `parentReference.driveId`.
+
+| Pole v MyÚčtu | Hodnota z odpovědi Graphu |
+|---|---|
+| **ID knihovny nebo firemního disku** | `parentReference.driveId` vstupní složky. |
+| **URL nebo ID vstupní složky** | `id` vstupní složky, například `Import`. |
+| **URL nebo ID archivní složky (volitelné)** | `id` archivní složky, například `Importováno`. Pro první zkoušku příjmu nechte prázdné. |
+| **URL knihovny pro převod odkazu na složku** | Při zadávání ID složek nechte prázdné. |
+
+Stav **400 invalidRequest** s neplatným ID sdílení často znamená, že PowerShell dostal jiný text ze schránky.
+Spusťte příkaz znovu a vložte odkaz až do výzvy. Při **403 accessDenied** ověřte správný pracovní účet,
+přístup ke složce a souhlas pro Graph Explorer. Pokud si nejste jistí přihlášením, vyzkoušejte
+`GET https://graph.microsoft.com/v1.0/me?$select=userPrincipalName` a zkontrolujte přihlašovací jméno.
+Při prázdné záložce **Access token** nebo při **401** se v Graph Exploreru odhlaste a znovu přihlaste.
+Stav **404** u dotazu `/me/drive` znamená, že Graph nenašel výchozí disk přihlášeného účtu. V takovém
+případě použijte postup s odkazem výše.
+[Načtení složky z odkazu](https://learn.microsoft.com/en-us/graph/api/shares-get?view=graph-rest-1.0) ·
+[Souhlas v Graph Exploreru](https://learn.microsoft.com/en-us/graph/graph-explorer/graph-explorer-features#consent-to-permissions) ·
+[Výchozí disk uživatele](https://learn.microsoft.com/en-us/graph/api/drive-get?view=graph-rest-1.0)
+
+**Alternativa pro SharePoint podle URL knihovny.** Pokud správce zná adresu webu a v Graphu má přístup k jeho
+knihovnám, může zjistit jejich ID i podle cesty. Z prvního dotazu vezměte `id` webu.
 
 ```http
 GET https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com:/sites/Finance
 GET https://graph.microsoft.com/v1.0/sites/{site-id}/drives?$select=id,name,webUrl
 ```
 
-V seznamu disků vyberte knihovnu, která skutečně obsahuje složku s doklady. Její `id` je **ID knihovny nebo
-firemního disku**. Když chcete do MyÚčta zadat adresu složky, vložte současně adresu kořene knihovny
-(`webUrl`, například `https://contoso.sharepoint.com/sites/Finance/Shared%20Documents`) do **URL knihovny pro
-převod odkazu na složku**. Do **Vstupní složky** pak vložte adresu otevřené podsložky uvnitř této knihovny.
-Můžete místo ní použít přímo `id` položky ze třetího požadavku. Při zadání samotného ID pole URL knihovny
-není pro převod potřeba.
+V seznamu disků vyberte knihovnu, která obsahuje složku s doklady. Její `id` je **ID knihovny nebo firemního
+disku**. Chcete-li do MyÚčta zadat URL složky, použijte `webUrl` kořene knihovny bez parametrů, například
+`https://contoso.sharepoint.com/sites/Finance/Shared%20Documents`. Do pole **URL nebo ID vstupní složky**
+potom zadejte přímou adresu podsložky, například stejnou adresu s koncovkou `/Import`. Pro zjištění jejího ID
+můžete použít také tento dotaz.
 
 ```http
 GET https://graph.microsoft.com/v1.0/drives/{drive-id}/root:/Import?$select=id,name,folder,webUrl
 ```
 
-U firemního OneDrivu přihlaste do schváleného nástroje vlastníka pracovního disku a jeho ID a adresu zjistěte
-pomocí `GET https://graph.microsoft.com/v1.0/me/drive?$select=id,webUrl`. Složku potom vyhledejte stejně
-z cesty pod `/drives/{drive-id}/root:/...`. Krátký odkaz ze sdílení nahraďte ID položky z odpovědi Graphu.
-[Vyhledání webu](https://learn.microsoft.com/en-us/graph/api/resources/sharepoint?view=graph-rest-1.0) · [Seznam knihoven](https://learn.microsoft.com/en-us/graph/api/drive-list?view=graph-rest-1.0) · [Metadata složky](https://learn.microsoft.com/en-us/graph/api/driveitem-get?view=graph-rest-1.0) · [ID osobního nebo pracovního disku](https://learn.microsoft.com/en-us/graph/api/drive-get?view=graph-rest-1.0)
+[Vyhledání webu podle cesty](https://learn.microsoft.com/en-us/graph/api/site-getbypath?view=graph-rest-1.0) ·
+[Seznam knihoven](https://learn.microsoft.com/en-us/graph/api/drive-list?view=graph-rest-1.0) ·
+[Metadata složky](https://learn.microsoft.com/en-us/graph/api/driveitem-get?view=graph-rest-1.0)
 
-**5. Přidělení aplikace ke složce.** S oprávněnou správcovskou identitou použijte Microsoft Graph k přidělení
-role `read` pro vstupní složku. V těle je ID aplikace z kroku 1. Pro archivaci musí správce ponechat aplikaci
-možnost odebrat soubor ze vstupu a přidat ho do archivu, typicky s rolí `write` pro obě vybrané složky.
-Obě složky musí být ve stejné knihovně či na stejném disku. Zkuste nejprve jeden testovací přesun.
+**5. Přidělení aplikace ke složce.** Použijte Graph Explorer nebo jiný schválený nástroj s oprávněním spravovat
+přístup k dané složce. Pro první zkoušku příjmu přidělte aplikaci roli `read` na vstupní složce. V Graph Exploreru
+přepněte metodu na **POST**, do adresy dosaďte ID disku a složky z kroku 4. Do **Request Body** vložte níže uvedený
+JSON a nahraďte ukázkové UUID hodnotou **Application (client) ID** z kroku 1. Klikněte na **Run query**.
 
 ```http
 POST https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{folder-id}/permissions
@@ -1577,9 +1621,44 @@ Content-Type: application/json
 }
 ```
 
-Vyplňte pole v MyÚčtu, uložte nastavení a spusťte **Ověřit připojení**. Při odpovědi 403 zkontrolujte zejména
-souhlas v tenantu, přidělení aplikace přímo ke složce a shodu ID z registrace.
-[Přidělení přístupu k položce](https://learn.microsoft.com/en-us/graph/api/driveitem-post-permissions?view=graph-rest-1.0) · [Přesun položky](https://learn.microsoft.com/en-us/graph/api/driveitem-move?view=graph-rest-1.0)
+Při **201 Created** zkontrolujte `roles` a `grantedToV2.application.id`. Pole `id` v této odpovědi identifikuje
+přidělené oprávnění a využijete ho, pokud budete později měnit jeho roli. Při **403** v tomto kroku ověřte,
+že přihlášený správce i nástroj mají právo spravovat přístup. Microsoft pro tento správcovský krok uvádí například
+`Sites.FullControl.All` nebo `Sites.Selected` s rolí `FullControl` či `Owner` na příslušném webu.
+Aplikaci MyÚčta k importu nastavte
+jen oprávnění uvedené v kroku 3 a přístup k vybraným složkám.
+[Přidělení přístupu k položce](https://learn.microsoft.com/en-us/graph/api/driveitem-post-permissions?view=graph-rest-1.0) ·
+[Oprávnění správce pro přidělování přístupu](https://learn.microsoft.com/en-us/graph/permissions-selected-overview#what-permissions-do-i-need-to-manage-permissions)
+
+**6. Zapnutí příjmu v MyÚčtu.** V **Nákup → Příchozí doklady → Sdílený disk** vyberte
+**SharePoint / firemní OneDrive**. Vyplňte ID aplikace a tenantu, ID disku a ID vstupní složky.
+Vložte veřejný certifikát a soukromý klíč do příslušných polí a klikněte na **Uložit → Ověřit připojení → Spustit**.
+Do vstupu vložte jeden testovací doklad a v **Příchozích dokladech** ho po běhu plánovače vyhledejte pod zdrojem
+**Cloudová složka**. Když MyÚčto přístup při ověření odmítne, zkontrolujte obě úrovně oprávnění z kroků 3 a 5.
+Po čerstvém udělení souhlasu může chvíli trvat, než se oprávnění projeví v novém tokenu.
+
+**7. Volitelné nastavení přesunu do archivu.** Na stejném disku vytvořte složku `Importováno` a podle kroku 4
+zjistěte její ID. Aplikaci přidělte roli `write` na archivu i vstupu. Pro archiv použijte stejný **POST** jako
+v kroku 5 s ID archivu v adrese a hodnotou `"roles": ["write"]`. U už přiděleného oprávnění lze roli změnit
+přes **PATCH**.
+
+```http
+PATCH https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{folder-id}/permissions/{permission-id}
+Content-Type: application/json
+```
+
+```json
+{
+  "roles": ["write"]
+}
+```
+
+V MyÚčtu vyplňte **URL nebo ID archivní složky (volitelné)** a znovu klikněte na
+**Uložit → Ověřit připojení → Spustit**. Zpracujte jeden testovací doklad a po dalším běhu plánovače
+ověřte, že se originál objevil v archivu. Obě složky musí být ve stejné knihovně či na stejném disku.
+Ověření spojení potvrzuje přístup ke složkám. Úspěšné provedení přesunu potvrzuje až tento test.
+[Změna role](https://learn.microsoft.com/en-us/graph/api/permission-update?view=graph-rest-1.0) ·
+[Přesun položky](https://learn.microsoft.com/en-us/graph/api/driveitem-move?view=graph-rest-1.0)
 
 ##### Osobní OneDrive
 
