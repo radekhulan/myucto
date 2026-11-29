@@ -27,6 +27,7 @@ use MyInvoice\Repository\OAuthSessionRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\OAuth\OAuthClientFlow;
 use MyInvoice\Service\Document\DocumentStorage;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxAuthorization;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxClient;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxItem;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxJournal;
@@ -363,11 +364,13 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             $json(['value' => [['id' => 'input', 'name' => 'Import', 'folder' => []], ['id' => 'file', 'name' => 'scan.pdf'],
                 ['id' => 'remote', 'name' => 'Remote', 'folder' => [], 'remoteItem' => []]]]),
             $json(['id' => 'input', 'folder' => []]), $json(['value' => []]),
+            $json(['access_token' => 'synthetic-read-access', 'refresh_token' => 'synthetic-refresh', 'expires_in' => 3600]),
         ]);
         $history = [];
         $stack = HandlerStack::create($mock);
         $stack->push(Middleware::history($history));
-        $picker = new CloudInboxMicrosoftPicker($config, $flow, $store, new Client(['handler' => $stack]));
+        $http = new Client(['handler' => $stack]);
+        $picker = new CloudInboxMicrosoftPicker($config, $flow, $store, $http);
 
         $login = $picker->start($this->supplierA, $this->userId, false);
         parse_str((string) $history[0]['request']->getBody(), $deviceQuery);
@@ -383,8 +386,13 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertTrue($row['config']['microsoft_managed']);
         self::assertNotNull($row['verified_at']);
         self::assertFalse((bool) $row['enabled']);
-        self::assertSame($priorSource->key, CloudInboxSource::fromConfig(['supplier_id' => $this->supplierA] + $row['resolved'])->key);
+        $source = CloudInboxSource::fromConfig(['supplier_id' => $this->supplierA] + $row['resolved']);
+        self::assertSame($priorSource->key, $source->key);
         self::assertStringStartsWith('enc:v2:', $row['credential_enc']);
+        $auth = new CloudInboxAuthorization($http, new CloudInboxJournal($this->db, $crypto));
+        self::assertSame('synthetic-read-access', $auth->accessToken($source, $store->credentials($row)));
+        parse_str((string) $history[6]['request']->getBody(), $refresh);
+        self::assertSame('offline_access Files.Read', $refresh['scope']);
         self::assertNull($flow->open($login['session'], $this->supplierA, $this->userId, 'purchase_cloud_inbox', 'onedrive', $this->supplierA));
         self::assertCount(0, $mock);
     }

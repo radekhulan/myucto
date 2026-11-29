@@ -35,7 +35,8 @@ final class CloudInboxAuthorization
 
         $refresh = $credentials === null ? $this->journal->refreshToken($source) : ($credentials['refresh_token'] ?? null);
         if ($refresh === null) throw new CloudInboxRemoteException('onedrive_authorization_required');
-        $tokens = $this->oauth->refresh(self::personalConfig($source->clientId, $source->archiveId !== null), $refresh);
+        $config = self::personalConfig($source->clientId, $source->archiveId !== null);
+        $tokens = $this->oauth->refresh($config, $refresh, scope: $config->scope);
         if ($tokens->refreshToken !== null && !hash_equals($refresh, $tokens->refreshToken)) {
             if ($credentials === null) {
                 $this->journal->storeRefreshToken($source, $tokens->refreshToken);
