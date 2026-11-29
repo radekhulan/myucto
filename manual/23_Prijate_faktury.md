@@ -1638,9 +1638,12 @@ Do vstupu vložte jeden testovací doklad a v **Příchozích dokladech** ho po 
 Po čerstvém udělení souhlasu může chvíli trvat, než se oprávnění projeví v novém tokenu.
 
 **7. Volitelné nastavení přesunu do archivu.** Na stejném disku vytvořte složku `Importováno` a podle kroku 4
-zjistěte její ID. Aplikaci přidělte roli `write` na archivu i vstupu. Pro archiv použijte stejný **POST** jako
-v kroku 5 s ID archivu v adrese a hodnotou `"roles": ["write"]`. U už přiděleného oprávnění lze roli změnit
-přes **PATCH**.
+zjistěte její ID. Aplikace musí mít přístup pro zápis na vstupu i v archivu. Zadejte samotnou roli `write`,
+která už zahrnuje čtení. Pokud archiv zdědí oprávnění ze vstupu, stačí změnit roli na vstupu. Zděděné
+oprávnění poznáte podle `inheritedFrom` v odpovědi na **GET** stejné adresy končící na `/permissions`.
+Pokud má archiv vlastní oprávnění, zkontrolujte jeho roli samostatně. Nové oprávnění přidejte přes **POST**
+z kroku 5 s ID příslušné složky v adrese a hodnotou `"roles": ["write"]`. Existující oprávnění změňte přes
+**PATCH** s jeho ID.
 
 ```http
 PATCH https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{folder-id}/permissions/{permission-id}
