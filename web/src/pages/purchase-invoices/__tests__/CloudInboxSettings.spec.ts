@@ -4,13 +4,18 @@ import type { PurchaseCloudSettings } from '@/api/purchaseCloudSettings'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import CloudInboxSettings from '../CloudInboxSettings.vue'
 
-const api = vi.hoisted(() => ({ get: vi.fn(), setEnabled: vi.fn(), remove: vi.fn() }))
+const api = vi.hoisted(() => ({ get: vi.fn(), verify: vi.fn(), setEnabled: vi.fn(), remove: vi.fn() }))
 vi.mock('@/api/purchaseCloudSettings', () => ({ purchaseCloudSettingsApi: api }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
 vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isCompanyAdminRole: true, canWrite: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, te: () => false }) }))
+vi.mock('vue-i18n', () => ({
+  useI18n: () => ({
+    t: (key: string) => key,
+    te: (key: string) => key === 'purchase_cloud.errors.sharepoint_remote_http_401',
+  }),
+}))
 
 const settings: PurchaseCloudSettings = {
   config: {
@@ -33,6 +38,27 @@ async function mountSettings(data = settings) {
 
 describe('Nastavení importu ze sdíleného disku', () => {
   beforeEach(() => vi.resetAllMocks())
+
+  it('odliší chybu nového ověření od času posledního úspěchu', async () => {
+    const data = { ...settings, enabled: false, config: { ...settings.config!, provider: 'sharepoint' as const } }
+    const wrapper = await mountSettings(data)
+    const verify = wrapper.findAll('button').find(button => button.text() === 'purchase_cloud.verify')!
+    api.verify.mockRejectedValueOnce({ response: { data: { error: { code: 'remote_http_401' } } } })
+
+    await verify.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('purchase_cloud.verified_time')
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      'purchase_cloud.verify_failed purchase_cloud.errors.sharepoint_remote_http_401',
+    )
+    expect(wrapper.text()).toContain('purchase_cloud.disabled')
+
+    api.verify.mockResolvedValueOnce(data)
+    await verify.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toBe('purchase_cloud.verified')
+  })
 
   it('pozastaví a znovu spustí import se stejným ověřeným nastavením', async () => {
     const wrapper = await mountSettings()

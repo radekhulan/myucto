@@ -65,11 +65,16 @@ function apply(value: PurchaseCloudSettings) {
   login.value = null
 }
 
-function message(caught: unknown): string {
+function message(caught: unknown, failureKey?: string): string {
   const code = (caught as { response?: { data?: { error?: { code?: string } | string; code?: string } } })?.response?.data
   const value = typeof code?.error === 'object' ? code.error.code : code?.code ?? code?.error
-  const key = typeof value === 'string' ? `purchase_cloud.errors.${value}` : ''
-  return key && te(key) ? t(key) : apiErrorMessage(caught)
+  const errorCode = value === 'remote_http_401' && state.value?.config?.provider === 'sharepoint'
+    ? 'sharepoint_remote_http_401'
+    : value
+  const key = typeof errorCode === 'string' ? `purchase_cloud.errors.${errorCode}` : ''
+  const detail = key && te(key) ? t(key) : ''
+  if (failureKey) return detail ? `${t(failureKey)} ${detail}` : t(failureKey)
+  return detail || apiErrorMessage(caught)
 }
 
 async function load() {
@@ -96,7 +101,7 @@ async function load() {
   }
 }
 
-async function run(action: (current: number) => Promise<unknown>) {
+async function run(action: (current: number) => Promise<unknown>, failureKey?: string) {
   if (busy.value) return
   const current = generation
   busy.value = true
@@ -105,7 +110,7 @@ async function run(action: (current: number) => Promise<unknown>) {
   try {
     await action(current)
   } catch (caught) {
-    if (current === generation) error.value = message(caught)
+    if (current === generation) error.value = message(caught, failureKey)
   } finally {
     if (current === generation) busy.value = false
   }
@@ -139,7 +144,7 @@ function verify() {
     if (current !== generation) return
     apply(result)
     notice.value = t('purchase_cloud.verified')
-  })
+  }, 'purchase_cloud.verify_failed')
 }
 
 function toggle(enabled: boolean) {
@@ -148,7 +153,7 @@ function toggle(enabled: boolean) {
   void run(async current => {
     const result = await purchaseCloudSettingsApi.setEnabled(revision, enabled)
     if (current === generation) state.value = result
-  })
+  }, enabled ? 'purchase_cloud.start_failed' : 'purchase_cloud.pause_failed')
 }
 
 function remove() {
@@ -311,7 +316,9 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
       <div class="space-y-1 text-sm">
         <p v-if="state.revision" :class="state.enabled ? 'text-success-700' : 'text-neutral-600'">
           {{ t(importStatus) }}
-          <span v-if="state.verified_at"> {{ t('purchase_cloud.verified_time', { time: formatDateTime(state.verified_at) }) }}</span>
+        </p>
+        <p v-if="state.verified_at" class="text-neutral-600">
+          {{ t('purchase_cloud.verified_time', { time: formatDateTime(state.verified_at) }) }}
         </p>
         <p v-if="dirty && state.enabled" class="text-warning-700">{{ t('purchase_cloud.edit_disables') }}</p>
         <p v-if="notice" role="status" class="text-neutral-800">{{ notice }}</p>
