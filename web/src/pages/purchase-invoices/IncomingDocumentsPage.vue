@@ -2,6 +2,7 @@
 import { computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import CloudInboxSettings from './CloudInboxSettings.vue'
 import EmailDocuments from './EmailDocuments.vue'
 import IncomingDocuments from './IncomingDocuments.vue'
@@ -9,10 +10,16 @@ import IncomingDocuments from './IncomingDocuments.vue'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const tabs = ['queue', 'cloud', 'email'] as const
-type Tab = typeof tabs[number]
+const auth = useAuthStore()
+type Tab = 'queue' | 'cloud' | 'email'
+const tabs = computed<Tab[]>(() => auth.license?.commercial_features === true
+  ? ['queue', 'cloud', 'email']
+  : ['queue', 'email'])
 
-const active = computed<Tab>(() => route.query.tab === 'cloud' || route.query.tab === 'email' ? route.query.tab : 'queue')
+const active = computed<Tab>(() => {
+  const tab = route.query.tab
+  return (tab === 'cloud' || tab === 'email') && tabs.value.includes(tab) ? tab : 'queue'
+})
 const labels = {
   queue: 'purchase_submissions.inbox_title',
   cloud: 'purchase_cloud.tab',
@@ -25,16 +32,17 @@ function select(tab: Tab) {
 }
 
 async function onTabKey(event: KeyboardEvent, tab: Tab) {
-  const index = tabs.indexOf(tab)
+  const visibleTabs = tabs.value
+  const index = visibleTabs.indexOf(tab)
   const target = ({
-    ArrowLeft: (index + tabs.length - 1) % tabs.length,
-    ArrowRight: (index + 1) % tabs.length,
+    ArrowLeft: (index + visibleTabs.length - 1) % visibleTabs.length,
+    ArrowRight: (index + 1) % visibleTabs.length,
     Home: 0,
-    End: tabs.length - 1,
+    End: visibleTabs.length - 1,
   } as Record<string, number>)[event.key]
   if (target === undefined) return
   event.preventDefault()
-  const next = tabs[target]!
+  const next = visibleTabs[target]!
   const nav = (event.currentTarget as HTMLElement).parentElement
   select(next)
   await nextTick()

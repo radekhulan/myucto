@@ -8,8 +8,30 @@ vi.mock('vue-i18n', async importOriginal => ({
   useI18n: () => ({ t: (key: string) => key }),
 }))
 
+const auth = vi.hoisted(() => ({ license: null as { commercial_features: boolean } | null }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+
 describe('Příchozí doklady a zdroje importu', () => {
+  it.each([false, undefined])('bez potvrzené licence (%s) skryje cloud a otevře příchozí doklady', async commercial => {
+    auth.license = commercial === undefined ? null : { commercial_features: commercial }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/purchase-invoices/incoming', component: IncomingDocumentsPage }],
+    })
+    await router.push('/purchase-invoices/incoming?tab=cloud')
+    const wrapper = shallowMount(IncomingDocumentsPage, { global: { plugins: [router] } })
+    expect(wrapper.find('[data-inbox-tab="cloud"]').exists()).toBe(false)
+    expect(wrapper.find('cloud-inbox-settings-stub').exists()).toBe(false)
+    expect(wrapper.get('[data-inbox-tab="queue"]').attributes('aria-selected')).toBe('true')
+
+    await wrapper.get('[data-inbox-tab="queue"]').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('email')
+    expect(wrapper.find('email-documents-stub').exists()).toBe(true)
+  })
+
   it('přepíná záložky v jedné agendě a zachová filtr při návratu', async () => {
+    auth.license = { commercial_features: true }
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/purchase-invoices/incoming', component: IncomingDocumentsPage }],

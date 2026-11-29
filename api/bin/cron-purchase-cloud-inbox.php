@@ -10,6 +10,8 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Cron\CronRun;
+use MyInvoice\Service\License\LicenseConsistency;
+use MyInvoice\Service\License\LicenseService;
 use MyInvoice\Service\OAuth\OAuthException;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxAuthorization;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxClient;
@@ -32,11 +34,25 @@ $only = $match[2] ?? null;
 $container = Bootstrap::buildContainer();
 $config = $container->get(Config::class);
 $pdo = $container->get(Connection::class)->pdo();
+$run = $mode === null ? CronRun::start($pdo, 'cron-purchase-cloud-inbox') : null;
+try {
+    $licensed = $container->get(LicenseService::class)->current()->hasCommercialFeatures()
+        && $container->get(LicenseConsistency::class)->allowsCommercial();
+} catch (Throwable) {
+    $run?->finish('error', ['error' => 'license_state_unavailable']);
+    fwrite(STDERR, "Stav licence se nepodařilo ověřit.\n");
+    exit(1);
+}
+if (!$licensed) {
+    $run?->finish('ok', ['skipped' => 'license_required']);
+    if ($mode !== null) fwrite(STDERR, "Import ze sdíleného disku vyžaduje komerční licenci MyÚčto.\n");
+    exit($mode === null ? 0 : 1);
+}
+
 $journal = $container->get(CloudInboxJournal::class);
 $worker = $container->get(CloudInboxWorker::class);
 $http = new Client();
 $authorization = new CloudInboxAuthorization($http, $journal);
-$run = $mode === null ? CronRun::start($pdo, 'cron-purchase-cloud-inbox') : null;
 $sources = $config->get('purchase_invoice.cloud_inbox.sources', []);
 
 if (!is_array($sources)) {

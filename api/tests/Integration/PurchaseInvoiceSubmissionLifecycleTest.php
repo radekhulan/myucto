@@ -442,6 +442,18 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $accepted = ['state' => $consent['state'], 'tenant' => $tenant, 'admin_consent' => 'True'];
         self::assertTrue($business->validConsentReturn($accepted));
         self::assertFalse($business->validConsentReturn(array_replace($accepted, ['tenant' => str_repeat('x', 36)])));
+        $redirect = 'https://myucto.cz/oauth/microsoft/callback';
+        $relayed = new CloudInboxMicrosoftBusiness(new Config([
+            'app' => ['url' => 'https://broker.example.test', 'secret_encryption_key' => base64_encode(str_repeat('x', 32))],
+            'purchase_invoice' => ['cloud_inbox' => ['microsoft' => ['consent_redirect_uri' => $redirect]]],
+        ]));
+        $relayedLink = $relayed->consentUrl($business->central($bearer));
+        parse_str((string) parse_url($relayedLink, PHP_URL_QUERY), $relayedConsent);
+        self::assertSame($redirect, $relayedConsent['redirect_uri']);
+        self::assertStringEndsWith('.broker.example.test', $relayedConsent['state']);
+        $relayedState = substr($relayedConsent['state'], 0, -strlen('.broker.example.test'));
+        self::assertTrue($relayed->validConsentReturn(array_replace($accepted, ['state' => $relayedState])));
+        self::assertFalse($relayed->validConsentReturn(array_replace($accepted, ['state' => $relayedConsent['state']])));
         self::assertSame(403, $post(['method' => 'GET', 'path' => '/v1.0/drives/other/items/input/children'])->getStatusCode());
         $file = '/v1.0/drives/drive/items/file';
         self::assertSame(404, $post(['method' => 'GET', 'path' => $file . '/content'])->getStatusCode());

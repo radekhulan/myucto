@@ -11,6 +11,7 @@ final class CloudInboxMicrosoftBusiness
     public const BROKER_PATH = '/api/public/purchase-cloud/microsoft';
     public const CALLBACK_PATH = self::BROKER_PATH . '/consent';
     public const TOKEN_HEADER = 'X-MyUcto-Microsoft-Connection';
+    private const RELAY_PATH = '/oauth/microsoft/callback';
     private const CONFIG = 'purchase_invoice.cloud_inbox.microsoft.';
 
     public function __construct(private readonly Config $config) {}
@@ -61,13 +62,29 @@ final class CloudInboxMicrosoftBusiness
         $origin = rtrim((string) $this->config->get('app.url', ''), '/');
         $parts = parse_url($origin);
         if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || !isset($parts['host'])
-            || isset($parts['path']) || isset($parts['user']) || isset($parts['query']) || isset($parts['fragment'])) {
+            || isset($parts['path']) || isset($parts['user']) || isset($parts['pass'])
+            || isset($parts['query']) || isset($parts['fragment'])) {
             throw new CloudInboxRemoteException('microsoft_not_available');
         }
         $state = $source->tenant . '.' . (time() + 900) . '.' . bin2hex(random_bytes(16));
         $state .= '.' . hash_hmac('sha256', $state, $this->consentKey());
+        $redirect = $this->config->get(self::CONFIG . 'consent_redirect_uri', '');
+        if ($redirect === '') {
+            $redirect = $origin . self::CALLBACK_PATH;
+        } else {
+            $relay = is_string($redirect) ? parse_url($redirect) : false;
+            $host = strtolower($parts['host']);
+            if (!is_array($relay) || ($relay['scheme'] ?? '') !== 'https' || !isset($relay['host'])
+                || ($relay['path'] ?? '') !== self::RELAY_PATH || isset($relay['user']) || isset($relay['pass'])
+                || isset($relay['query']) || isset($relay['fragment']) || ($parts['port'] ?? 443) !== 443
+                || filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
+                throw new CloudInboxRemoteException('microsoft_not_available');
+            }
+            $state .= '.' . $host;
+        }
+
         $query = ['client_id' => $source->clientId, 'scope' => 'https://graph.microsoft.com/.default',
-            'redirect_uri' => $origin . self::CALLBACK_PATH, 'state' => $state];
+            'redirect_uri' => $redirect, 'state' => $state];
 
         return 'https://login.microsoftonline.com/' . $source->tenant . '/v2.0/adminconsent?'
             . http_build_query($query, '', '&', PHP_QUERY_RFC3986);

@@ -1453,6 +1453,9 @@ i přesouvání souborů. Po obnovení plánovač při dalším běhu znovu zkon
 **Smazat** po potvrzení odstraní nastavení a uložené přihlašovací údaje vybrané služby z MyÚčta. Importované doklady i soubory
 v cloudu zůstanou. Pokud stejnou složku připojíte znovu, MyÚčto přeskočí už převzaté verze souborů.
 
+Záložka **Sdílený disk** a plánované načítání vyžadují aktivní komerční licenci MyÚčto nebo aktivní zkušební dobu. Po skončení
+oprávnění se načítání pozastaví. Uložené konfigurace a historie převzatých souborů zůstávají k dispozici po obnovení licence.
+
 ##### Microsoft přes MyÚčto
 
 V nabídce **Poskytovatel** zvolte **Microsoft přes MyÚčto** a vyberte typ účtu Microsoft.
@@ -1473,10 +1476,14 @@ vstupní složky MyÚčto využije historii převzatých verzí. Oba typy účt�
 `MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID` nebo v `purchase_invoice.cloud_inbox.microsoft.client_id`.
 Registrace musí podporovat firemní i osobní účty a mít povolené **Allow public client flows**.
 Firemní režim obsluhuje centrální instalace MyÚčta. Její veřejný endpoint je
-`/api/public/purchase-cloud/microsoft`. V Entra nastavte **Web Redirect URI** na HTTPS adresu této centrální
-instalace zakončenou `/api/public/purchase-cloud/microsoft/consent`. V `Certificates & secrets` nahrajte veřejný
-certifikát a centrální instalaci nastavte absolutní cesty `certificate_file` a `private_key_file`. Instalace
-zákazníka stahuje originály přímo od Microsoftu.
+`/api/public/purchase-cloud/microsoft`. V Entra v **App registrations → Authentication → Add a platform → Web**
+přidejte adresu `https://myucto.cz/oauth/microsoft/callback`. Na centrální instalaci nastavte stejnou hodnotu
+v `MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CONSENT_REDIRECT_URI` nebo `purchase_invoice.cloud_inbox.microsoft.consent_redirect_uri`.
+V konfiguraci veřejného webu nastavte `MICROSOFT_OAUTH_RELAY_HOSTS` na seznam hostů centrálních instalací bez protokolu a cesty.
+U samostatné testovací registrace lze tuto volbu v centrální instalaci vynechat. V Entra se pak registruje její přímá HTTPS
+adresa zakončená `/api/public/purchase-cloud/microsoft/consent`.
+V **Certificates & secrets → Certificates** nahrajte veřejný certifikát a centrální instalaci nastavte absolutní cesty
+`certificate_file` a `private_key_file`. Instalace zákazníka stahuje originály přímo od Microsoftu.
 
 Pro každou firmu vytvořte odlišný 64znakový hexadecimální token. Na centrální instalaci v `broker_connections`
 uložte pod klíčem SHA-256 tohoto tokenu hodnoty `tenant_id`, `drive_id`, `folder` a volitelné `archive`.

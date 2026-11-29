@@ -602,6 +602,7 @@ final class Config
 
             'MYINVOICE_PURCHASE_CLOUD_INBOX_ENABLED' => ['purchase_invoice.cloud_inbox.enabled', 'bool'],
             'MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID' => ['purchase_invoice.cloud_inbox.microsoft.client_id', 'string'],
+            'MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CONSENT_REDIRECT_URI' => ['purchase_invoice.cloud_inbox.microsoft.consent_redirect_uri', 'string'],
 
             // Captcha (Cloudflare Turnstile)
             'MYINVOICE_TURNSTILE_SITE_KEY'   => ['captcha.site_key', 'string'],
