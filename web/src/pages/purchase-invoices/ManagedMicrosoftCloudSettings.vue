@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
 import {
@@ -7,7 +7,8 @@ import {
   type PurchaseCloudOneDriveLogin, type PurchaseCloudSettings,
 } from '@/api/purchaseCloudSettings'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
+import MicrosoftFolderPicker from './MicrosoftFolderPicker.vue'
 
 const props = defineProps<{ connections: PurchaseCloudConnections; portal?: boolean }>()
 const cloudApi = props.portal ? portalPurchaseCloudSettingsApi : purchaseCloudSettingsApi
@@ -26,12 +27,13 @@ const error = ref('')
 const notice = ref('')
 const archive = ref(false)
 const since = ref('')
-const inputFolder = ref<MicrosoftCloudFolder | null>(null)
-const archiveFolder = ref<MicrosoftCloudFolder | null>(null)
+const inputPath = ref<MicrosoftCloudFolder[]>([])
+const archivePath = ref<MicrosoftCloudFolder[]>([])
+const inputFolder = computed(() => inputPath.value.at(-1))
+const archiveFolder = computed(() => archivePath.value.at(-1))
+const inputButton = ref<HTMLButtonElement | null>(null)
+const archiveButton = ref<HTMLButtonElement | null>(null)
 const target = ref<'input' | 'archive' | null>(null)
-const parents = ref<MicrosoftCloudFolder[]>([])
-const folders = ref<MicrosoftCloudFolder[]>([])
-const cursor = ref<string | null>(null)
 const confirmDelete = ref(false)
 const inputClass = 'block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm'
 let active = true
@@ -61,8 +63,8 @@ function reset() {
   consent.value = null
   authenticated.value = false
   target.value = null
-  inputFolder.value = null
-  archiveFolder.value = null
+  inputPath.value = []
+  archivePath.value = []
   error.value = ''
   notice.value = ''
 }
@@ -77,8 +79,8 @@ function startPersonal() {
     })
     authenticated.value = false
     target.value = null
-    inputFolder.value = null
-    archiveFolder.value = null
+    inputPath.value = []
+    archivePath.value = []
   })
 }
 
@@ -92,33 +94,32 @@ function finishPersonal() {
     } else {
       authenticated.value = true
       target.value = 'input'
-      await loadChildren([])
     }
   })
 }
 
-async function loadChildren(path: MicrosoftCloudFolder[], append = false) {
+function listFolders(parent: string | null, cursor: string | null) {
   const session = login.value?.session
-  if (!session) return
-  const result = await cloudApi.microsoft<{ folders: MicrosoftCloudFolder[]; next: string | null }>({
-    command: 'personal_folders', session, parent: path.at(-1)?.id ?? null, cursor: append ? cursor.value : null,
-  })
-  parents.value = path
-  folders.value = append ? [...folders.value, ...result.folders] : result.folders
-  cursor.value = result.next
-}
-
-function browse(kind: 'input' | 'archive') {
-  void run(async () => {
-    await loadChildren([])
-    target.value = kind
+  if (!session) throw new Error(t('purchase_cloud.microsoft.personal_unavailable'))
+  return cloudApi.microsoft<{ folders: MicrosoftCloudFolder[]; next: string | null }>({
+    command: 'personal_folders', session, parent, cursor,
   })
 }
 
-function choose(folder: MicrosoftCloudFolder) {
-  if (target.value === 'archive') archiveFolder.value = folder
-  else inputFolder.value = folder
+function closePicker() {
+  const button = target.value === 'archive' ? archiveButton : inputButton
   target.value = null
+  void nextTick(() => button.value?.focus())
+}
+
+function choose(path: MicrosoftCloudFolder[]) {
+  if (target.value === 'archive') archivePath.value = path
+  else inputPath.value = path
+  closePicker()
+}
+
+function folderPath(path: MicrosoftCloudFolder[]) {
+  return [t('purchase_cloud.microsoft.root'), ...path.map(folder => folder.name)].join(' / ')
 }
 
 function savePersonal() {
@@ -223,43 +224,42 @@ function remove() {
           </div>
         </div>
         <template v-if="authenticated">
-          <div class="flex flex-wrap gap-2">
-            <button type="button" :class="btnOutline('primary')" @click="browse('input')">
-              {{ t('purchase_cloud.microsoft.choose_input') }}
-            </button>
-            <span v-if="inputFolder" class="self-center text-sm">{{ inputFolder.name }}</span>
-            <button v-if="archive" type="button" :class="btnOutline('primary')" @click="browse('archive')">
-              {{ t('purchase_cloud.microsoft.choose_archive') }}
-            </button>
-            <span v-if="archiveFolder" class="self-center text-sm">{{ archiveFolder.name }}</span>
-          </div>
-          <div v-if="target" class="space-y-2 rounded-md border border-neutral-200 p-3 text-sm">
-            <div class="flex flex-wrap gap-1">
-              <button type="button" :class="btnOutline('neutral')" @click="run(() => loadChildren([]))">
-                {{ t('purchase_cloud.microsoft.root') }}
+          <div class="grid gap-3" :class="{ 'sm:grid-cols-2': archive }">
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5">
+              <div class="min-w-0 space-y-1">
+                <div class="text-sm font-medium">{{ t('purchase_cloud.microsoft.input_folder') }}</div>
+                <p class="text-sm wrap-anywhere text-neutral-600" data-testid="onedrive-input-path">
+                  {{ inputFolder ? folderPath(inputPath) : t('purchase_cloud.microsoft.folder_unselected') }}
+                </p>
+              </div>
+              <button ref="inputButton" type="button" :class="btnOutline('neutral')" @click="target = 'input'">
+                <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.folderOpen" /></svg>
+                {{ t(inputFolder ? 'purchase_cloud.microsoft.change_input' : 'purchase_cloud.microsoft.choose_input') }}
               </button>
-              <button v-for="(folder, index) in parents" :key="folder.id" type="button" :class="btnOutline('neutral')"
-                @click="run(() => loadChildren(parents.slice(0, index + 1)))">{{ folder.name }}</button>
             </div>
-            <p v-if="!folders.length && !cursor">{{ t('purchase_cloud.microsoft.no_folders') }}</p>
-            <ul v-else class="divide-y divide-neutral-200">
-              <li v-for="folder in folders" :key="folder.id" class="flex flex-wrap items-center justify-between gap-2 py-1.5">
-                <button type="button" class="min-w-0 break-all text-left font-medium text-primary-700 underline"
-                  @click="run(() => loadChildren([...parents, folder]))">{{ folder.name }}</button>
-                <button type="button" :class="btnOutline('neutral')"
-                  :disabled="folder.id === (target === 'archive' ? inputFolder?.id : archiveFolder?.id)" @click="choose(folder)">
-                  {{ t('purchase_cloud.microsoft.choose') }}
-                </button>
-              </li>
-            </ul>
-            <button v-if="cursor" type="button" :class="btnOutline('neutral')" @click="run(() => loadChildren(parents, true))">
-              {{ t('purchase_cloud.microsoft.more_folders') }}
-            </button>
+            <div v-if="archive" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5">
+              <div class="min-w-0 space-y-1">
+                <div class="text-sm font-medium">{{ t('purchase_cloud.microsoft.archive_folder') }}</div>
+                <p class="text-sm wrap-anywhere text-neutral-600" data-testid="onedrive-archive-path">
+                  {{ archiveFolder ? folderPath(archivePath) : t('purchase_cloud.microsoft.folder_unselected') }}
+                </p>
+              </div>
+              <button ref="archiveButton" type="button" :class="btnOutline('neutral')" @click="target = 'archive'">
+                <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.folderOpen" /></svg>
+                {{ t(archiveFolder ? 'purchase_cloud.microsoft.change_archive' : 'purchase_cloud.microsoft.choose_archive') }}
+              </button>
+            </div>
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" :class="btnFilled('primary')" :disabled="!inputFolder || (archive && !archiveFolder)"
-              @click="savePersonal">{{ t('common.save') }}</button>
-            <button type="button" :class="btnOutline('neutral')" @click="reset">{{ t('common.cancel') }}</button>
+              @click="savePersonal">
+              <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+              {{ t('common.save') }}
+            </button>
+            <button type="button" :class="btnOutline('neutral')" @click="reset">
+              <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
+              {{ t('common.cancel') }}
+            </button>
           </div>
         </template>
       </template>
@@ -300,6 +300,10 @@ function remove() {
     </div>
     <p v-if="notice" role="status" class="text-sm text-neutral-800">{{ notice }}</p>
     <p v-if="error" role="alert" class="text-sm text-danger-700">{{ error }}</p>
+    <MicrosoftFolderPicker v-if="target" :kind="target"
+      :initial-path="target === 'input' ? inputPath : archivePath"
+      :excluded-folder-id="target === 'input' ? archiveFolder?.id : inputFolder?.id"
+      :load-folders="listFolders" @close="closePicker" @select="choose" />
     <ConfirmDialog v-if="confirmDelete"
       :title="t('purchase_cloud.delete_title', { service: t('purchase_cloud.microsoft.label') })"
       :message="t('purchase_cloud.delete_confirm')" :confirm-label="t('purchase_cloud.delete')" variant="danger"

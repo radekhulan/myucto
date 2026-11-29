@@ -1464,8 +1464,9 @@ V nabídce **Poskytovatel** zvolte **Microsoft přes MyÚčto** a vyberte typ ú
 
 - **Osobní účet.** Před přihlášením zvolte, zda se mají originály po zpracování přesouvat do archivu. Klikněte na
   **Připojit osobní OneDrive**, otevřete Microsoft, zadejte zobrazený kód a potvrďte přístup. V MyÚčtu klikněte na
-  **Dokončit přihlášení**. Vyberte vstupní složku a případně jinou složku na stejném disku pro archiv. Klikněte na
-  **Uložit → Spustit**. Při zapnutém přesunu Microsoft požádá o právo zápisu. Při změně režimu se připojte znovu.
+  **Dokončit přihlášení**. V dialogu otevřete vstupní složku a potvrďte ji tlačítkem **Vybrat tuto složku**.
+  Pokud chcete originály přesouvat, stejným způsobem vyberte jinou složku na tomtéž disku pro archiv.
+  MyÚčto ukáže cesty k vybraným složkám. Klikněte na **Uložit → Spustit**. Při zapnutém přesunu Microsoft požádá o právo zápisu. Při změně režimu se připojte znovu.
 - **Firemní nebo školní účet.** Správce připraví vstupní a případně archivní složku pro vaši firmu. V MyÚčtu
   klikněte na **Připravit odkaz pro správce** a otevřete souhlas u Microsoftu. Správce Microsoft 365 povolí
   aplikaci přístup ke složkám podle postupu v části **SharePoint a firemní OneDrive** níže. Pro samotný příjem

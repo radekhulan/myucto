@@ -4,6 +4,7 @@ import type { PurchaseCloudConnections, PurchaseCloudSettings } from '@/api/purc
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import CloudInboxSettings from '../CloudInboxSettings.vue'
 import ManagedMicrosoftCloudSettings from '../ManagedMicrosoftCloudSettings.vue'
+import MicrosoftFolderPicker from '../MicrosoftFolderPicker.vue'
 
 const api = vi.hoisted(() => ({ getAll: vi.fn(), verify: vi.fn(), setEnabled: vi.fn(), remove: vi.fn(),
   microsoftOptions: vi.fn(), microsoft: vi.fn() }))
@@ -31,6 +32,11 @@ const settings: PurchaseCloudSettings = {
   paused: false,
 }
 
+const modalStub = {
+  props: ['title'],
+  template: '<section role="dialog" :aria-label="title"><slot /><slot name="footer" /></section>',
+}
+
 const empty: PurchaseCloudSettings = {
   config: null, revision: null, credentials_saved: false, verified_at: null, enabled: false, paused: false,
 }
@@ -53,34 +59,105 @@ describe('Nastavení importu ze sdíleného disku', () => {
     expect(wrapper.findComponent(ManagedMicrosoftCloudSettings).exists()).toBe(true)
   })
 
-  it('u osobního účtu prochází složky po přihlášení a předává volitelný archiv při uložení', async () => {
+  it('v dialogu vybírá vstup a vnořený archiv a po uložení předá jejich ID', async () => {
     const connected = { ...settings, enabled: false,
       config: { ...settings.config!, provider: 'onedrive' as const, microsoft_managed: true } }
+    const input = { id: 'input', name: 'Import' }
+    const archive = { id: 'archive', name: 'Archive' }
+    const pages = {
+      root: { folders: [input], next: null },
+      input: { folders: [archive], next: null },
+      archive: { folders: [], next: null },
+    }
     api.microsoftOptions.mockResolvedValueOnce({ personal: true, business: null })
-    api.microsoft.mockResolvedValueOnce({ session: 'session', user_code: 'code', verification_url: 'https://www.microsoft.com/link' })
-      .mockResolvedValueOnce({ pending: false })
-      .mockResolvedValueOnce({ folders: [{ id: 'input', name: 'Import' }], next: null })
-      .mockResolvedValueOnce({ folders: [{ id: 'archive', name: 'Archive' }], next: null })
-      .mockResolvedValueOnce(connected)
+    api.microsoft.mockImplementation(async ({ command, parent }) => {
+      if (command === 'personal_start') return { session: 'session', user_code: 'code', verification_url: 'https://www.microsoft.com/link' }
+      if (command === 'personal_poll') return { pending: false }
+      if (command === 'personal_folders') return pages[(parent ?? 'root') as keyof typeof pages]
+      if (command === 'personal_save') return connected
+      throw new Error(command)
+    })
     const wrapper = shallowMount(ManagedMicrosoftCloudSettings, {
       props: { connections: { google: empty, onedrive: empty, sharepoint: empty } },
+      global: { stubs: { MicrosoftFolderPicker: false, Modal: modalStub } },
     })
     const button = (key: string) => wrapper.findAll('button').find(item => item.text() === key)!
+    const dialog = () => wrapper.get('[role="dialog"]')
+    const selectFolder = () => button('purchase_cloud.microsoft.choose_current')
     await flushPromises()
     await wrapper.get('input[type="checkbox"]').setValue(true)
     await button('purchase_cloud.onedrive_connect').trigger('click')
     await flushPromises()
     await button('purchase_cloud.onedrive_finish').trigger('click')
     await flushPromises()
-    await button('purchase_cloud.microsoft.choose').trigger('click')
+
+    expect(dialog().attributes('aria-label')).toBe('purchase_cloud.microsoft.choose_input')
+    expect(selectFolder().attributes('disabled')).toBeDefined()
+    await button('Import').trigger('click')
+    await flushPromises()
+    expect(dialog().get('[aria-current="location"]').text()).toBe('Import')
+    await selectFolder().trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="onedrive-input-path"]').text()).toContain('/ Import')
+
     await button('purchase_cloud.microsoft.choose_archive').trigger('click')
     await flushPromises()
-    await button('purchase_cloud.microsoft.choose').trigger('click')
+    expect(dialog().attributes('aria-label')).toBe('purchase_cloud.microsoft.choose_archive')
+    await button('Import').trigger('click')
+    await flushPromises()
+    expect(selectFolder().attributes('disabled')).toBeDefined()
+    expect(dialog().text()).toContain('purchase_cloud.microsoft.different_folders')
+    await button('Archive').trigger('click')
+    await flushPromises()
+    await selectFolder().trigger('click')
+    expect(wrapper.get('[data-testid="onedrive-archive-path"]').text()).toContain('/ Import / Archive')
+
+    await button('purchase_cloud.microsoft.change_input').trigger('click')
+    await flushPromises()
+    expect(dialog().get('[aria-current="location"]').text()).toBe('Import')
+    await dialog().findAll('button').find(item => item.text() === 'common.cancel')!.trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="onedrive-input-path"]').text()).toContain('/ Import')
+
     await button('common.save').trigger('click')
     await flushPromises()
     expect(api.microsoft).toHaveBeenNthCalledWith(1, { command: 'personal_start', archive: true })
     expect(api.microsoft).toHaveBeenLastCalledWith({ command: 'personal_save', session: 'session', folder: 'input', archive: 'archive', since: null })
     expect(wrapper.emitted('changed')).toEqual([['onedrive', connected]])
+  })
+
+  it('načte další složky, zopakuje neúspěšné otevření a vrátí se o úroveň výš', async () => {
+    const input = { id: 'input', name: 'Import' }
+    const other = { id: 'other', name: 'Další složka' }
+    const root = { folders: [input], next: 'cursor' }
+    const load = vi.fn().mockResolvedValueOnce(root)
+      .mockResolvedValueOnce({ folders: [other], next: null })
+      .mockRejectedValueOnce(new Error('Dočasná chyba'))
+      .mockResolvedValueOnce({ folders: [], next: null })
+      .mockResolvedValueOnce(root)
+    const wrapper = shallowMount(MicrosoftFolderPicker, {
+      props: { kind: 'input', loadFolders: load },
+      global: { stubs: { Modal: modalStub } },
+    })
+    const button = (key: string) => wrapper.findAll('button').find(item => item.text() === key)!
+    await flushPromises()
+    await button('purchase_cloud.microsoft.more_folders').trigger('click')
+    await flushPromises()
+    expect(load).toHaveBeenNthCalledWith(2, null, 'cursor')
+    expect(wrapper.findAll('li').map(item => item.text())).toEqual(['Import', 'Další složka'])
+
+    await button('Další složka').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Dočasná chyba')
+    await button('purchase_email.retry').trigger('click')
+    await flushPromises()
+    expect(load).toHaveBeenNthCalledWith(4, 'other', null)
+    expect(wrapper.get('[aria-current="location"]').text()).toBe('Další složka')
+    expect(button('purchase_cloud.microsoft.choose_current').attributes('disabled')).toBeUndefined()
+    await button('purchase_cloud.microsoft.parent_folder').trigger('click')
+    await flushPromises()
+    expect(load).toHaveBeenNthCalledWith(5, null, null)
+    expect(wrapper.get('[aria-current="location"]').text()).toBe('purchase_cloud.microsoft.root')
   })
 
   it('odliší chybu nového ověření od času posledního úspěchu', async () => {
