@@ -10,6 +10,7 @@ use PDO;
 final class MfaStepUpService
 {
     public const OPERATION_API_TOKEN_CREATE = 'api_token.create';
+    private const MOBILE_AUTHORIZATION_PREFIX = 'mobile_oidc.authorize:';
     public const OPERATION_PASSKEY_REGISTER = 'passkey.register';
     /**
      * Zřízení TOTP (`POST /api/auth/totp/setup`). Přidání druhého faktoru je stejně
@@ -42,6 +43,16 @@ final class MfaStepUpService
      * účtu cestu dovnitř, proto stejné ověření jako registrace passkey.
      */
     public const OPERATION_OIDC_LINK = 'oidc.link';
+
+    public static function mobileAuthorizationOperation(
+        string $provider,
+        string $state,
+        string $challenge,
+        string $redirect,
+        int $supplierId,
+    ): string {
+        return self::MOBILE_AUTHORIZATION_PREFIX . hash('sha256', implode("\n", [$provider, $state, $challenge, $redirect, $supplierId]));
+    }
 
     public static function domainActivationOperation(int $domainId): string
     {
@@ -107,6 +118,8 @@ final class MfaStepUpService
         $isPasskeyRevoke = preg_match('/^passkey\.revoke:([1-9][0-9]*)$/D', $operation, $passkeyMatches) === 1;
         $isDomainActivation = preg_match('/^domain\.activate:([1-9][0-9]*)$/D', $operation) === 1;
         $isUserMfaReset = preg_match('/^user\.mfa_reset:([1-9][0-9]*)$/D', $operation) === 1;
+        $isMobileAuthorization = str_starts_with($operation, self::MOBILE_AUTHORIZATION_PREFIX)
+            && preg_match('/^[a-f0-9]{64}$/D', substr($operation, strlen(self::MOBILE_AUTHORIZATION_PREFIX))) === 1;
         if ($operation !== self::OPERATION_API_TOKEN_CREATE
             && $operation !== self::OPERATION_PASSKEY_REGISTER
             && $operation !== self::OPERATION_TOTP_ENABLE
@@ -117,8 +130,12 @@ final class MfaStepUpService
             && !$isPasskeyRevoke
             && !$isDomainActivation
             && !$isUserMfaReset
+            && !$isMobileAuthorization
         ) {
             throw new StepUpOperationException('Nepovolený účel step-up ověření.');
+        }
+        if ($isMobileAuthorization && !in_array($authMethod, ['passkey', 'totp'], true)) {
+            throw new StepUpOperationException('Tato metoda není pro připojení mobilní aplikace povolená.');
         }
 
         if ($authMethod === 'recovery') {

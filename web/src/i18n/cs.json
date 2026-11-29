@@ -1,4 +1,18 @@
 {
+  "mobile_authorize": {
+    "title": "Připojit aplikaci MyÚčto",
+    "loading": "Načítám dostupné firmy…",
+    "open_app": "Otevřít aplikaci MyÚčto",
+    "company_access": "Aplikace dostane přístup k vybrané firmě v rozsahu vašich oprávnění.",
+    "company": "Firma",
+    "passkey": "Potvrdit přístupovým klíčem",
+    "totp": "Kód z autentikátoru",
+    "password": "Současné heslo",
+    "confirm": "Připojit zařízení",
+    "set_password": "Nastavit nebo obnovit heslo",
+    "methods_unavailable": "V tomto prohlížeči nelze připojení potvrdit dostupným způsobem ověření.",
+    "failed": "Připojení se nepodařilo ověřit. Zkuste ověření zopakovat nebo začněte znovu v aplikaci."
+  },
   "entity_tags": {
     "label": "Štítky",
     "none": "Bez štítku",

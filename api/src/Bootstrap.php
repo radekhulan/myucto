@@ -1430,6 +1430,7 @@ final class Bootstrap
         $app->add(RateLimitMiddleware::class);                       // chrání forgot/setup/login/ARES + per-user/per-token limity
         $app->add(ApiScopeMiddleware::class);                        // bearer-only: enforce read / read_write scope
         $app->add(PermissionMiddleware::class);                      // jemnozrnná route permission kontrola
+        $app->add(\MyInvoice\Middleware\AppDemoAccessMiddleware::class);
         $app->add(SupplierScopeMiddleware::class);                   // multi-supplier scope (X-Supplier-Id / token's supplier_id)
         $app->add(DemoReadOnlyMiddleware::class);                    // demo: globální zákaz business mutací
         // H-10: vyčerpaná disková kvóta → 507 na zápisy, čtení projde. Sedí ZA

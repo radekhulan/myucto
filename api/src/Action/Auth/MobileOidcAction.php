@@ -9,6 +9,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\PasskeyCredentialRepository;
 use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\PermissionChecker;
@@ -16,7 +17,15 @@ use MyInvoice\Security\PermissionResolver;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Auth\ApiTokenService;
 use MyInvoice\Service\Auth\LoginPolicyService;
+use MyInvoice\Service\Auth\MfaPolicyService;
+use MyInvoice\Service\Auth\MfaStepUpService;
 use MyInvoice\Service\Auth\Oidc\OidcProviderRegistry;
+use MyInvoice\Service\Auth\OneTimeTokenException;
+use MyInvoice\Service\Auth\ReauthException;
+use MyInvoice\Service\Auth\SecurityClock;
+use MyInvoice\Service\Auth\SensitiveOperationReauth;
+use MyInvoice\Service\Auth\SessionLockService;
+use MyInvoice\Service\Auth\StepUpOperationException;
 use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Service\OAuth\Pkce;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
@@ -38,6 +47,12 @@ final class MobileOidcAction
         private readonly PermissionChecker $permissions,
         private readonly ApiTokenService $tokens,
         private readonly LoginPolicyService $loginPolicy,
+        private readonly MfaPolicyService $mfaPolicy,
+        private readonly PasskeyCredentialRepository $passkeys,
+        private readonly MfaStepUpService $stepUp,
+        private readonly SensitiveOperationReauth $reauth,
+        private readonly SecurityClock $securityClock,
+        private readonly SessionLockService $sessionLocks,
     ) {}
 
     public function providers(Request $request, Response $response): Response
@@ -47,6 +62,7 @@ final class MobileOidcAction
 
     public function authorize(Request $request, Response $response): Response
     {
+        $response = $response->withHeader('Referrer-Policy', 'no-referrer');
         $isPost = $request->getMethod() === 'POST';
         $params = $isPost ? (array) $request->getParsedBody() : $request->getQueryParams();
         $provider = $this->field($params, 'provider');
@@ -55,17 +71,17 @@ final class MobileOidcAction
         $redirect = $this->field($params, 'redirect_uri');
         if (!in_array($provider, $this->availableProviders($request), true) || !in_array($redirect, self::REDIRECTS, true)
             || preg_match('/^[a-f0-9]{64}$/D', $state) !== 1 || preg_match('/^[A-Za-z0-9_-]{43}$/D', $challenge) !== 1) {
-            return $this->html($response, 'Připojení aplikace vypršelo. Začněte znovu v aplikaci.', 400);
+            return Json::error($response, 'mobile_authorization_invalid', 'Připojení aplikace vypršelo. Začněte znovu v aplikaci.');
         }
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $session = (array) $request->getAttribute(AuthMiddleware::ATTR_SESSION, []);
         $userId = (int) ($user['id'] ?? 0);
         $identity = (int) ($session['external_identity_id'] ?? 0);
-        $method = 'oidc:' . $provider;
-        if (!RequestAuthorization::isSessionAuth($request) || $userId <= 0 || $identity <= 0
-            || ($session['auth_method'] ?? null) !== $method || (int) ($session['created_at'] ?? 0) < time() - 600) {
-            return $this->html($response, 'Ověřte se znovu stejným poskytovatelem z mobilní aplikace.', 403);
+        $sessionToken = (string) $request->getAttribute(AuthMiddleware::ATTR_TOKEN, '');
+        if (!RequestAuthorization::isSessionAuth($request) || $sessionToken === '' || $userId <= 0 || $identity <= 0
+            || ($session['auth_method'] ?? null) !== 'oidc:' . $provider || (int) ($session['created_at'] ?? 0) < time() - 600) {
+            return Json::error($response, 'mobile_session_required', 'Ověřte se znovu stejným poskytovatelem z mobilní aplikace.', 403);
         }
 
         $choices = [];
@@ -76,56 +92,90 @@ final class MobileOidcAction
             $role = $this->roles->resolve($scoped);
             if (!$access->denied && $access->supplierId === $supplier && !$role->isClientType()
                 && $this->permissions->allows($role, 'profile.tokens', AccessLevel::WRITE)) {
-                $choices[$supplier] = $company['name'];
+                $choices[$supplier] = [
+                    'id' => $supplier,
+                    'name' => $company['name'],
+                    'operation' => MfaStepUpService::mobileAuthorizationOperation($provider, $state, $challenge, $redirect, $supplier),
+                ];
             }
         }
         if ($choices === []) {
-            return $this->html($response, 'Účet nemá přístup k firmě, kterou lze připojit do mobilní aplikace.', 403);
+            return Json::error($response, 'mobile_company_unavailable', 'Účet nemá přístup k firmě, kterou lze připojit do mobilní aplikace.', 403);
         }
 
+        $methods = $this->authorizationMethods($userId);
         if (!$isPost) {
-            $fields = '';
-            foreach ([
-                'provider' => $provider, 'state' => $state, 'code_challenge' => $challenge, 'redirect_uri' => $redirect,
-                'csrf_token' => (string) ($session['csrf_token'] ?? ''),
-            ] as $name => $value) {
-                $fields .= '<input type="hidden" name="' . $name . '" value="' . self::escape($value) . '">';
+            if (!str_contains($request->getHeaderLine('Accept'), 'application/json')) {
+                $target = '/api/auth/mobile/authorize?' . http_build_query([
+                    'provider' => $provider, 'state' => $state, 'code_challenge' => $challenge, 'redirect_uri' => $redirect,
+                ], '', '&', PHP_QUERY_RFC3986);
+                return $response->withStatus(303)->withHeader('Cache-Control', 'no-store')
+                    ->withHeader('Location', '/oauth/continue?target=' . rawurlencode($target));
             }
-            $options = '';
-            foreach ($choices as $id => $name) {
-                $options .= '<option value="' . $id . '">' . self::escape($name) . '</option>';
-            }
-            return $this->html($response, 'Připojit aplikaci MyÚčto', content:
-                '<p>Účet ' . self::escape((string) ($user['email'] ?? '')) . '</p>'
-                . '<form method="post" action="/api/auth/mobile/authorize">'
-                . $fields . '<label>Firma <select name="supplier_id">' . $options . '</select></label>'
-                . '<p>Aplikace dostane přístup k vybrané firmě v rozsahu vašich oprávnění.</p>'
-                . '<button type="submit">Připojit zařízení</button></form>');
+            return Json::ok($response, [
+                'email' => (string) ($user['email'] ?? ''),
+                'companies' => array_values($choices),
+                'methods' => $methods,
+            ]);
         }
 
-        $supplier = filter_var($this->field($params, 'supplier_id'), FILTER_VALIDATE_INT);
+        $supplier = filter_var($params['supplier_id'] ?? null, FILTER_VALIDATE_INT);
         if (!isset($choices[$supplier])) {
-            return $this->html($response, 'Vyberte firmu ze seznamu.', 400);
+            return Json::error($response, 'mobile_company_invalid', 'Vyberte firmu ze seznamu.');
         }
+        $operation = $choices[$supplier]['operation'];
+        $proofToken = $this->field($params, 'step_up_token');
+        if ($proofToken === '') {
+            $password = $this->field($params, 'password');
+            if (!in_array('password', $methods, true) || $password === '') {
+                return Json::error($response, 'step_up_required', 'Připojení aplikace vyžaduje dodatečné ověření.', 401);
+            }
+            try {
+                $this->reauth->verify($request, $userId, ['password' => $password],
+                    'mobile_oidc.authorize', $operation, 'mobile_oidc.reauth_failed');
+            } catch (ReauthException $e) {
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            }
+        }
+
         $pdo = $this->db->pdo();
-        $pdo->exec('DELETE FROM mobile_oidc_codes WHERE expires_at <= UTC_TIMESTAMP(6) LIMIT 100');
         $code = bin2hex(random_bytes(32));
+        $pdo->beginTransaction();
         try {
+            $cutoff = $this->securityClock->capture($pdo);
+            if (!$this->sessionLocks->isActiveInTransaction($pdo, $cutoff, $sessionToken, $userId)) {
+                return Json::error($response, 'mobile_session_required', 'Přihlášení vypršelo. Začněte znovu v aplikaci.', 403);
+            }
+            if ($proofToken !== '') {
+                $proof = $this->stepUp->consumeInTransaction($pdo, $cutoff, $proofToken,
+                    $userId, $sessionToken, $operation);
+                if (!in_array($proof->authMethod, $methods, true)) {
+                    throw new StepUpOperationException('Method no longer available');
+                }
+            }
+            $pdo->exec('DELETE FROM mobile_oidc_codes WHERE expires_at <= UTC_TIMESTAMP(6) LIMIT 100');
             $stmt = $pdo->prepare(
                 'INSERT INTO mobile_oidc_codes (code_hash, code_challenge, user_id, supplier_id, external_identity_id, provider, expires_at)
                  VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6) + INTERVAL 3 MINUTE)'
             );
             $stmt->execute([hash('sha256', $code), $challenge, $userId, $supplier, $identity, $provider]);
+            $pdo->commit();
+        } catch (OneTimeTokenException|StepUpOperationException) {
+            return Json::error($response, 'step_up_proof_invalid', 'Ověření je neplatné, vypršelo nebo už bylo použito.', 403);
         } catch (\PDOException $e) {
             if (($e->errorInfo[1] ?? null) === 1062) {
-                return $this->html($response, 'Tento požadavek už byl potvrzený. Začněte znovu v mobilní aplikaci.', 409);
+                return Json::error($response, 'mobile_authorization_used', 'Tento požadavek už byl potvrzený. Začněte znovu v mobilní aplikaci.', 409);
             }
             throw $e;
+        } finally {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
         }
 
-        return $response->withStatus(303)
-            ->withHeader('Location', $redirect . '?' . http_build_query(['state' => $state, 'code' => $code], '', '&', PHP_QUERY_RFC3986))
-            ->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
+        return Json::ok($response, [
+            'redirect_url' => $redirect . '?' . http_build_query(['state' => $state, 'code' => $code], '', '&', PHP_QUERY_RFC3986),
+        ]);
     }
 
     public function token(Request $request, Response $response): Response
@@ -208,21 +258,22 @@ final class MobileOidcAction
         return Json::error($response, 'invalid_grant', 'Přihlášení do mobilní aplikace vypršelo. Zkuste to znovu.', 400);
     }
 
-    private static function escape(string $text): string
+    /** @return list<string> */
+    private function authorizationMethods(int $userId): array
     {
-        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    }
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT totp_enabled, totp_secret IS NOT NULL AND totp_secret <> '' AS has_secret FROM users WHERE id = ? AND is_active = 1"
+        );
+        $stmt->execute([$userId]);
+        $account = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$account) return [];
 
-    private function html(Response $response, string $heading, int $status = 200, string $content = ''): Response
-    {
-        $response->getBody()->write('<!doctype html><html lang="cs"><meta charset="utf-8">'
-            . '<meta name="viewport" content="width=device-width,initial-scale=1"><title>MyÚčto</title>'
-            . '<style>body{font:16px system-ui;color:#211743;background:#f5f3fc;margin:0;padding:2rem}'
-            . 'main{max-width:30rem;margin:auto}select,button{font:inherit;padding:.7rem;max-width:100%}'
-            . 'button{background:#3b2d83;color:white;border:0;border-radius:.5rem}</style>'
-            . '<main><h1>' . self::escape($heading) . '</h1>' . $content . '</main></html>');
-        return $response->withStatus($status)->withHeader('Content-Type', 'text/html; charset=utf-8')
-            ->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer')
-            ->withHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' myucto: myucto-dev:; frame-ancestors 'none'; base-uri 'none'");
+        $totp = (bool) $account['totp_enabled'] && (bool) $account['has_secret'];
+        $passkey = $this->mfaPolicy->isMethodAllowed('passkey') && $this->passkeys->countActiveForUser($userId) > 0;
+        $methods = [];
+        if ($passkey && $this->loginPolicy->stepUpMethodAllowed('passkey')) $methods[] = 'passkey';
+        if ($totp && $this->mfaPolicy->isMethodAllowed('totp') && $this->loginPolicy->stepUpMethodAllowed('totp')) $methods[] = 'totp';
+        if (!$totp && !$passkey && !$this->mfaPolicy->isRequired() && !$this->loginPolicy->isEnforced()) $methods[] = 'password';
+        return $methods;
     }
 }

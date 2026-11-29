@@ -114,6 +114,7 @@
     "migration_other_company",
     "migration_overview",
     "migration_payroll_notice",
+    "mobile_authorize",
     "money_s3",
     "monthly_report",
     "myucto_import",
@@ -207,6 +208,9 @@
     "login": [
       "app",
       "domain_login"
+    ],
+    "mcp-oauth-continue": [
+      "mobile_authorize"
     ],
     "domain-login-callback": [
       "app",
