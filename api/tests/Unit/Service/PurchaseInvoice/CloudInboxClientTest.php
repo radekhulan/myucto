@@ -12,18 +12,20 @@ use GuzzleHttp\Psr7\Response;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxClient;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxRemoteException;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSource;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class CloudInboxClientTest extends TestCase
 {
-    public function testOneDriveDownloadDoesNotForwardGraphToken(): void
+    #[DataProvider('oneDriveDownloadHosts')]
+    public function testOneDriveDownloadDoesNotForwardGraphToken(string $host): void
     {
         $file = ['id' => 'one', 'name' => 'scan.pdf', 'size' => 5, 'file' => [],
             'cTag' => 'content', 'eTag' => '"metadata"', 'parentReference' => ['id' => 'input']];
         $history = [];
         $client = $this->client([
             $this->json(['value' => [$file]]),
-            new Response(302, ['Location' => 'https://example.files.1drv.com/signed']),
+            new Response(302, ['Location' => 'https://' . $host . '/signed']),
             new Response(200, [], 'bytes'), $this->json($file),
         ], $history);
         $item = $client->itemPages()->current()[0];
@@ -32,14 +34,23 @@ final class CloudInboxClientTest extends TestCase
         self::assertFalse($history[2]['request']->hasHeader('Authorization'));
     }
 
-    public function testDownloadRejectsUnexpectedDestinationWithoutRequestingIt(): void
+    public static function oneDriveDownloadHosts(): array
+    {
+        return [
+            'OneDrive CDN' => ['example.files.1drv.com'],
+            'personal OneDrive content' => ['my.microsoftpersonalcontent.com'],
+        ];
+    }
+
+    #[DataProvider('unexpectedDownloadHosts')]
+    public function testDownloadRejectsUnexpectedDestinationWithoutRequestingIt(string $host): void
     {
         $file = ['id' => 'one', 'name' => 'scan.pdf', 'size' => 5, 'file' => [],
             'cTag' => 'content', 'eTag' => '"metadata"', 'parentReference' => ['id' => 'input']];
         $history = [];
         $client = $this->client([
             $this->json(['value' => [$file]]),
-            new Response(302, ['Location' => 'https://sharepoint.com.example.test/private']),
+            new Response(302, ['Location' => 'https://' . $host . '/private']),
         ], $history);
         $item = $client->itemPages()->current()[0];
         try {
@@ -49,6 +60,15 @@ final class CloudInboxClientTest extends TestCase
             self::assertSame('invalid_download_location', $e->errorCode);
         }
         self::assertCount(2, $history);
+    }
+
+    public static function unexpectedDownloadHosts(): array
+    {
+        return [
+            'SharePoint lookalike' => ['sharepoint.com.example.test'],
+            'personal OneDrive lookalike' => ['my.microsoftpersonalcontent.com.example.test'],
+            'unrecognized personal OneDrive subdomain' => ['unrecognized.my.microsoftpersonalcontent.com'],
+        ];
     }
 
     public function testArchiveCollisionUsesExclusiveMoveWithDeterministicAlternativeName(): void

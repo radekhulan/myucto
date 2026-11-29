@@ -131,7 +131,7 @@ final class CloudInboxClient
                 $url = $response->getHeaderLine('Location');
                 $response->getBody()->close();
                 $parts = parse_url($url);
-                if (!is_array($parts) || !self::trustedHost($parts, ['sharepoint.com', '1drv.com', 'sharepoint-df.com'])) {
+                if (!is_array($parts) || !$this->trustedDownloadHost($parts)) {
                     throw new CloudInboxRemoteException('invalid_download_location');
                 }
                 $response = $this->request('GET', $url, ['stream' => true], authenticated: false);
@@ -364,13 +364,19 @@ final class CloudInboxClient
         return $bytes;
     }
 
-    private static function trustedHost(array $url, array $domains): bool
+    private function trustedDownloadHost(array $url): bool
+    {
+        return self::trustedHost($url, ['sharepoint.com', '1drv.com', 'sharepoint-df.com'], allowSubdomains: true)
+            || ($this->source->provider === 'onedrive' && self::trustedHost($url, ['my.microsoftpersonalcontent.com']));
+    }
+
+    private static function trustedHost(array $url, array $domains, bool $allowSubdomains = false): bool
     {
         if (($url['scheme'] ?? '') !== 'https' || isset($url['user']) || isset($url['pass'])
             || isset($url['port']) || isset($url['fragment'])) return false;
         $host = strtolower($url['host'] ?? '');
         foreach ($domains as $domain) {
-            if ($host === $domain || ($domain !== 'graph.microsoft.com' && str_ends_with($host, '.' . $domain))) return true;
+            if ($host === $domain || ($allowSubdomains && str_ends_with($host, '.' . $domain))) return true;
         }
 
         return false;
