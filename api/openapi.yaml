@@ -4490,8 +4490,12 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [current, latest, has_update, release_url]
                 properties:
-                  version: { type: string, example: "4.3.1" }
+                  current: { type: string, example: "6.78.5" }
+                  latest: { type: [string, "null"] }
+                  has_update: { type: boolean }
+                  release_url: { type: [string, "null"], format: uri }
 
   /api/v1/slug:
     get:
@@ -4518,8 +4522,9 @@ paths:
       tags: [Auth]
       summary: Identita aktuálního klienta
       description: |
-        Vrátí informace o uživateli a supplier-ovi, pod kterým token / session
-        operuje. Slouží jako connection-test pro integrace.
+        Slouží jako connection-test pro integrace. `supplier` je efektivní firma
+        požadavku. `token.supplier_id` je vazba samotného bearer tokenu. U tokenu
+        bez vazby může `X-Supplier-Id` změnit efektivní firmu, vazba zůstává `null`.
       responses:
         '200':
           description: OK
@@ -10423,22 +10428,22 @@ paths:
         Užitečné pro klienta, který chce zjistit `id` supplier-ů (pro X-Supplier-Id
         header u tokenu bez bind, nebo pro multi-supplier reporting).
 
-        **Membership (Epic F0):** pokud má uživatel v `user_suppliers` alespoň
-        jedno přiřazení, vrací se JEN přiřazené firmy. Uživatel bez přiřazení
-        (typicky vlastník single-tenant instalace) vidí všechny firmy — zpětně
-        kompatibilní chování. Požadavek s `X-Supplier-Id` mimo membership vrací
-        `403` s kódem `forbidden_supplier`.
+        Token vázaný na firmu vidí jen tuto firmu. S tokenem bez vazby má běžný
+        uživatel přístup k přiřazeným firmám, globální správce ke všem. Odpověď je
+        přímo pole, případný prázdný seznam má tvar `[]`. Požadavek s `X-Supplier-Id`
+        mimo přiřazené firmy s tokenem bez vazby vrací `403` (`forbidden_supplier`).
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: '#/components/schemas/SupplierBrief' }
+                type: array
+                items: { $ref: '#/components/schemas/SupplierListItem' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/v1/suppliers/{id}:
     parameters:
@@ -10464,6 +10469,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SupplierFull' }
+        '404':
+          $ref: '#/components/responses/NotFound'
     put:
       tags: [Settings]
       summary: Úprava konkrétního dodavatele
@@ -41174,10 +41181,18 @@ components:
 
   responses:
     Unauthorized:
-      description: Neplatný nebo chybějící token (`invalid_token`), nebo token vydaný ze sezení, které vynucené přihlášení přes Microsoft Entra ID nepřipouští (`sso_required`)
+      description: |
+        Chybějící přihlášení (`unauthenticated`), neplatný předaný token
+        (`invalid_token`) nebo token vydaný ze sezení, které vynucené přihlášení
+        přes poskytovatele identity nepřipouští (`sso_required`).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            unauthenticated:
+              value: { error: { code: unauthenticated, message: Nepřihlášený uživatel. } }
+            invalid_token:
+              value: { error: { code: invalid_token, message: Neplatný nebo expirovaný API token. } }
     NotFound:
       description: Zdroj nenalezen
       content:
@@ -54744,29 +54759,49 @@ components:
 
     ApiMe:
       type: object
+      required: [user, supplier, auth_method, token]
       properties:
         user:
           type: object
+          required: [id, email, name, role, is_superadmin]
           properties:
             id: { type: integer }
             email: { type: string, format: email }
             name: { type: string }
-            role: { type: string, enum: [admin, accountant, readonly] }
+            is_superadmin: { type: boolean }
+            role:
+              type: [object, "null"]
+              required: [id, name, type, is_active, system_key]
+              properties:
+                id: { type: integer }
+                name: { type: string }
+                type: { type: string }
+                is_active: { type: boolean }
+                system_key: { type: [string, "null"] }
         supplier:
-          oneOf:
-            - $ref: '#/components/schemas/SupplierBrief'
-            - { type: "null" }
+          type: [object, "null"]
+          description: Efektivní firma požadavku.
+          required: [id, company_name, display_name]
+          properties:
+            id: { type: integer }
+            company_name: { type: string }
+            display_name: { type: [string, "null"] }
         auth_method:
           type: string
           enum: [bearer, session]
         token:
+          description: Metadata bearer tokenu. Při přihlášení přes session je hodnota `null`.
           oneOf:
             - type: object
+              required: [id, name, prefix, scope, supplier_id, allow_payroll_submission_docs, allow_issued_invoice_edit, system_write, expires_at]
               properties:
                 id: { type: integer }
                 name: { type: string }
                 prefix: { type: string, example: "mi_pat_abcd" }
                 scope: { type: string, enum: [read, read_write] }
+                supplier_id:
+                  type: [integer, "null"]
+                  description: ID firmy, na kterou je token vázaný, nebo `null` u tokenu bez vazby.
                 allow_payroll_submission_docs:
                   type: boolean
                   description: |
@@ -54789,8 +54824,24 @@ components:
                     (příznak `allow_system_write`)? `true` jen když ho token má
                     a instalace ho povoluje (`api.allow_system_write_tokens`);
                     bez povolení instalace se token chová jako běžný.
-                expires_at: { type: [string, "null"], format: date-time }
+                expires_at: { type: [string, "null"], example: "2026-12-31 23:59:59" }
             - { type: "null" }
+
+    SupplierListItem:
+      type: object
+      required: [id, company_name, display_name, ic, dic, is_vat_payer, email, accounting_mode, country_iso, clients_count, invoices_count]
+      properties:
+        id: { type: integer }
+        company_name: { type: string }
+        display_name: { type: [string, "null"] }
+        ic: { type: [string, "null"] }
+        dic: { type: [string, "null"] }
+        is_vat_payer: { type: boolean }
+        email: { type: string }
+        accounting_mode: { type: string, enum: [tax_evidence, double_entry] }
+        country_iso: { type: string }
+        clients_count: { type: integer, minimum: 0 }
+        invoices_count: { type: integer, minimum: 0 }
 
     DomainContext:
       type: object
