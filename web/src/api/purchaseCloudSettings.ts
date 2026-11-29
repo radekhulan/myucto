@@ -25,6 +25,8 @@ export interface PurchaseCloudSettings {
   revision: string | null
   credentials_saved: boolean
   verified_at: string | null
+  folder_name?: string | null
+  archive_name?: string | null
   enabled: boolean
   paused: boolean
 }

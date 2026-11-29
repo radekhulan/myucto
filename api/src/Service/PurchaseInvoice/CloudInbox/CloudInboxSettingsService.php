@@ -51,6 +51,8 @@ final class CloudInboxSettingsService
             'revision' => $row['revision'] ?? null,
             'credentials_saved' => isset($row['credential_enc']),
             'verified_at' => $row['verified_at'] ?? null,
+            'folder_name' => $row['resolved']['folder_name'] ?? null,
+            'archive_name' => $row['resolved']['archive_name'] ?? null,
             'enabled' => (bool) ($row['enabled'] ?? false),
             'paused' => (bool) ($row['paused'] ?? false),
         ];
@@ -133,11 +135,13 @@ final class CloudInboxSettingsService
             $config['import_since'] = $since;
             $source = CloudInboxSource::fromConfig(['supplier_id' => $supplier] + $config);
             $client = new CloudInboxClient($this->http, $source, $connection['token'], $connection['url']);
-            $client->verifyFolders();
+            $resolved = $config + $client->verifyFolders();
             $client->itemPages()->current();
-            if ($config === ($row['config'] ?? null) && $row['resolved'] !== null) return self::state($row);
-
-            $this->store->replace($supplier, bin2hex(random_bytes(16)), $config, null, $previousRevision, verified: true);
+            if ($config === ($row['config'] ?? null) && $row['resolved'] !== null) {
+                $this->store->verified($supplier, $row['revision'], $resolved, $row['credential_enc']);
+            } else {
+                $this->store->replace($supplier, bin2hex(random_bytes(16)), $config, null, $previousRevision, resolved: $resolved);
+            }
 
             return $this->get($supplier, 'sharepoint');
         });
@@ -173,7 +177,7 @@ final class CloudInboxSettingsService
             $source = self::source($row);
             $resolved = $this->verifyStoredSource($row, $source);
             $row = $this->current($supplierId, $revision);
-            $this->store->verified($supplierId, $revision, self::resolvedConfig($row['config'], $resolved), $row['credential_enc']);
+            $this->store->verified($supplierId, $revision, $resolved, $row['credential_enc']);
 
             return $this->get($supplierId, $row['provider']);
         });
@@ -217,9 +221,9 @@ final class CloudInboxSettingsService
                 $source = self::source($row);
                 $tokens = $this->authorization->pollPersonalLogin($source, $data['device_code']);
                 if ($tokens->refreshToken === null) throw new CloudInboxRemoteException('onedrive_login_incomplete');
-                $resolved = $this->verifyWithToken($source, $tokens->accessToken);
+                $resolved = $this->verifyWithToken($row['config'], $source, $tokens->accessToken);
                 $encrypted = $this->store->encrypt($supplierId, $revision, ['refresh_token' => $tokens->refreshToken]);
-                $this->store->verified($supplierId, $revision, self::resolvedConfig($row['config'], $resolved), $encrypted);
+                $this->store->verified($supplierId, $revision, $resolved, $encrypted);
                 $this->oauth->finish($session, true);
             } catch (OAuthException $error) {
                 if (!in_array($error->errorCode, [OAuthException::AUTHORIZATION_PENDING, OAuthException::SLOW_DOWN], true)) {
@@ -291,18 +295,19 @@ final class CloudInboxSettingsService
             fn (string $token) => $this->store->rotate($source->supplierId, $row['revision'], $token));
     }
 
-    private function verifyStoredSource(#[\SensitiveParameter] array $row, CloudInboxSource $source): CloudInboxSource
+    private function verifyStoredSource(#[\SensitiveParameter] array $row, CloudInboxSource $source): array
     {
         if ($source->provider === 'sharepoint' && ($row['config']['microsoft_managed'] ?? false) === true) {
             $client = $this->client($row, $source);
-            $client->verifyFolders();
+            $names = $client->verifyFolders();
             $client->itemPages()->current();
-            return $source;
+
+            return self::resolvedConfig($row['config'], $source, $names);
         }
         for ($attempt = 1; ; ++$attempt) {
             $token = $this->token($row, $source);
             try {
-                return $this->verifyWithToken($source, $token);
+                return $this->verifyWithToken($row['config'], $source, $token);
             } catch (CloudInboxRemoteException $error) {
                 if ($source->provider !== 'sharepoint' || $error->errorCode !== 'remote_http_401'
                     || $attempt >= self::SHAREPOINT_VERIFY_ATTEMPTS) {
@@ -327,19 +332,19 @@ final class CloudInboxSettingsService
         return new CloudInboxClient($this->http, $source, $connection['token'], $connection['url']);
     }
 
-    private function verifyWithToken(CloudInboxSource $source, #[\SensitiveParameter] string $token): CloudInboxSource
+    private function verifyWithToken(array $config, CloudInboxSource $source, #[\SensitiveParameter] string $token): array
     {
         $resolved = (new CloudInboxClient($this->http, $source, $token))->resolveFolderIds();
         $client = new CloudInboxClient($this->http, $resolved, $token);
-        $client->verifyFolders();
+        $names = $client->verifyFolders();
         $client->itemPages()->current();
 
-        return $resolved;
+        return self::resolvedConfig($config, $resolved, $names);
     }
 
-    private static function resolvedConfig(array $config, CloudInboxSource $source): array
+    private static function resolvedConfig(array $config, CloudInboxSource $source, array $names): array
     {
-        return array_replace($config, ['drive_id' => $source->driveId, 'folder' => $source->folderId, 'archive' => $source->archiveId ?? '']);
+        return array_replace($config, $names, ['drive_id' => $source->driveId, 'folder' => $source->folderId, 'archive' => $source->archiveId ?? '']);
     }
 
     private function config(int $supplierId, #[\SensitiveParameter] array $input): array

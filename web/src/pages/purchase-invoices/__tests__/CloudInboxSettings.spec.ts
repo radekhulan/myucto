@@ -26,6 +26,8 @@ const settings: PurchaseCloudSettings = {
     tenant_id: '', client_id: '', import_since: null,
   },
   revision: 'version',
+  folder_name: 'Vstupní doklady',
+  archive_name: 'Importováno',
   credentials_saved: true,
   verified_at: '2026-11-29 18:00:00',
   enabled: true,
@@ -228,6 +230,13 @@ describe('Nastavení importu ze sdíleného disku', () => {
     await button('common.cancel')!.trigger('click')
     expect(button('purchase_cloud.onedrive_reconnect')).toBeUndefined()
     expect(api.microsoft).not.toHaveBeenCalled()
+
+    const verified = { ...connected, folder_name: 'Import', archive_name: 'Importováno' }
+    api.verify.mockResolvedValueOnce(verified)
+    await button('purchase_cloud.verify')!.trigger('click')
+    await flushPromises()
+    expect(api.verify).toHaveBeenCalledExactlyOnceWith('version')
+    expect(wrapper.emitted('changed')).toEqual([['onedrive', verified]])
   })
 
   it('odliší chybu nového ověření od času posledního úspěchu', async () => {
@@ -296,6 +305,7 @@ describe('Nastavení importu ze sdíleného disku', () => {
 
   it('ovládá nastavení a akce pouze vybraného poskytovatele', async () => {
     const sharepoint: PurchaseCloudSettings = { ...settings, revision: 'microsoft-version',
+      folder_name: 'Microsoft vstup',
       config: { ...settings.config!, provider: 'sharepoint', folder: 'microsoft-input' } }
     const wrapper = await mountSettings(settings, { sharepoint })
     const provider = wrapper.get('select')
@@ -304,7 +314,8 @@ describe('Nastavení importu ze sdíleného disku', () => {
     expect(provider.text()).toContain('purchase_cloud.sharepoint (purchase_cloud.provider_active)')
 
     await provider.setValue('sharepoint')
-    expect(wrapper.text()).toContain('microsoft-input')
+    expect(wrapper.get('dd').text()).toBe('Microsoft vstup')
+    expect(wrapper.text()).not.toContain('microsoft-input')
     api.setEnabled.mockResolvedValueOnce({ ...sharepoint, enabled: false, paused: true })
     await button('purchase_cloud.pause').trigger('click')
     await flushPromises()
@@ -312,7 +323,7 @@ describe('Nastavení importu ze sdíleného disku', () => {
 
     await provider.setValue('google')
     expect(wrapper.text()).toContain('purchase_cloud.enabled')
-    expect(wrapper.get('dd').text()).toBe('input')
+    expect(wrapper.get('dd').text()).toBe('Vstupní doklady')
     await provider.setValue('sharepoint')
     expect(wrapper.text()).toContain('purchase_cloud.paused')
 

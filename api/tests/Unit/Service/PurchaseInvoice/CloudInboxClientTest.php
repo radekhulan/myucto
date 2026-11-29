@@ -43,6 +43,20 @@ final class CloudInboxClientTest extends TestCase
         ];
     }
 
+    public function testFolderVerificationReturnsProviderNamesForInputAndArchive(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'onedrive', 'drive_id' => 'drive-id', 'folder' => 'input', 'archive' => 'archive',
+        ]);
+        $http = new Client(['handler' => HandlerStack::create(new MockHandler([
+            $this->json(['id' => 'input', 'name' => 'Import', 'folder' => []]),
+            $this->json(['id' => 'archive', 'name' => 'Importováno', 'folder' => []]),
+        ]))]);
+        $client = new CloudInboxClient($http, $source, 'test-token');
+
+        self::assertSame(['folder_name' => 'Import', 'archive_name' => 'Importováno'], $client->verifyFolders());
+    }
+
     public function testManagedSharePointUsesBrokerOnlyForMicrosoftGraphOperations(): void
     {
         $source = CloudInboxSource::fromConfig([

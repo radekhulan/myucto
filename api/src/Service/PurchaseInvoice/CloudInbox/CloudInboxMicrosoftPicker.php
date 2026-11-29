@@ -155,11 +155,11 @@ final class CloudInboxMicrosoftPicker
                 'microsoft_managed' => true];
             $source = CloudInboxSource::fromConfig(['supplier_id' => $supplier] + $config);
             $client = new CloudInboxClient($this->http, $source, $data['access_token']);
-            $client->verifyFolders();
+            $resolved = $config + $client->verifyFolders();
             $client->itemPages()->current();
             $revision = bin2hex(random_bytes(16));
             $encrypted = $this->store->encrypt($supplier, $revision, ['refresh_token' => $data['refresh_token']]);
-            $this->store->replace($supplier, $revision, $config, $encrypted, $data['revision'], verified: true);
+            $this->store->replace($supplier, $revision, $config, $encrypted, $data['revision'], resolved: $resolved);
             $this->oauth->finish($session, true);
         });
     }

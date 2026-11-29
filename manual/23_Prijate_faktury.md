@@ -1449,7 +1449,8 @@ V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo
 5. Klikněte na **Spustit**. Vložte jeden zkušební PDF sken a po nejbližším běhu plánovače jej vyhledejte
    v **Příchozích dokladech** pod filtrem **Cloudová složka**.
 
-U uloženého připojení hned uvidíte stav, složky a poslední ověření. Chcete-li změnit složku nebo přihlašovací údaje,
+U uloženého připojení uvidíte stav, názvy složek a poslední ověření. Pokud se u staršího nastavení zobrazuje jen
+**Nastavená složka**, načtěte její název tlačítkem **Ověřit připojení**. Chcete-li změnit složku nebo přihlašovací údaje,
 klikněte na **Upravit připojení**. U již připojeného osobního OneDrivu pak použijte **Znovu přihlásit osobní OneDrive**.
 
 **Spustit**, **Pozastavit** a **Obnovit** ovládají právě vybranou službu. Pauza vypne její plánované načítání

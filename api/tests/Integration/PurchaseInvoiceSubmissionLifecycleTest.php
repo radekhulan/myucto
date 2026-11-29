@@ -183,7 +183,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $flow = new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $config);
         $mock = new MockHandler([
             new Response(200, [], '{"access_token":"synthetic-google-access-token","expires_in":3600}'),
-            new Response(200, [], '{"id":"input","mimeType":"application/vnd.google-apps.folder","capabilities":{"canListChildren":true}}'),
+            new Response(200, [], '{"id":"input","name":"Vstupní doklady","mimeType":"application/vnd.google-apps.folder","capabilities":{"canListChildren":true}}'),
             new Response(200, [], '{"files":[]}'),
         ]);
         $service = new CloudInboxSettingsService($store, $flow, $journal, new Client(['handler' => HandlerStack::create($mock)]));
@@ -208,7 +208,11 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             self::assertSame('verification_required', $error->errorCode);
         }
 
-        self::assertNotNull($service->verify($this->supplierA, $revision)['verified_at']);
+        $verified = $service->verify($this->supplierA, $revision);
+        self::assertNotNull($verified['verified_at']);
+        self::assertSame('Vstupní doklady', $verified['folder_name']);
+        self::assertNull($verified['archive_name']);
+        self::assertSame('input', $verified['config']['folder']);
         $active = $service->setEnabled($this->supplierA, $revision, true);
         self::assertTrue($active['enabled']);
         self::assertContains($connection, $store->enabledSources());
@@ -392,7 +396,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $flow = new OAuthClientFlow(new OAuthSessionRepository($this->db), $crypto, $this->db, $config);
         $existing = ['provider' => 'onedrive', 'client_id' => $clientId, 'drive_id' => 'personal', 'folder' => 'input', 'archive' => ''];
         $previous = str_repeat('a', 32);
-        $store->replace($this->supplierA, $previous, $existing, null, null, verified: true);
+        $store->replace($this->supplierA, $previous, $existing, null, null, resolved: $existing);
         $store->enable($this->supplierA, $previous, true);
         $priorSource = CloudInboxSource::fromConfig(['supplier_id' => $this->supplierA] + $existing);
 
@@ -404,7 +408,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             $json(['id' => 'personal', 'driveType' => 'personal']),
             $json(['value' => [['id' => 'input', 'name' => 'Import', 'folder' => []], ['id' => 'file', 'name' => 'scan.pdf'],
                 ['id' => 'remote', 'name' => 'Remote', 'folder' => [], 'remoteItem' => []]]]),
-            $json(['id' => 'input', 'folder' => []]), $json(['value' => []]),
+            $json(['id' => 'input', 'name' => 'Import', 'folder' => []]), $json(['value' => []]),
             $json(['access_token' => 'synthetic-read-access', 'refresh_token' => 'synthetic-refresh', 'expires_in' => 3600]),
         ]);
         $history = [];
@@ -425,6 +429,8 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $picker->save($this->supplierA, $this->userId, $login['session'], 'input', '', null);
         $row = $store->find($this->supplierA, 'onedrive');
         self::assertTrue($row['config']['microsoft_managed']);
+        self::assertSame('Import', $row['resolved']['folder_name']);
+        self::assertNull($row['resolved']['archive_name']);
         self::assertNotNull($row['verified_at']);
         self::assertFalse((bool) $row['enabled']);
         $source = CloudInboxSource::fromConfig(['supplier_id' => $this->supplierA] + $row['resolved']);

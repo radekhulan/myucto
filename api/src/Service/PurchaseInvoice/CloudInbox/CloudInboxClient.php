@@ -43,18 +43,22 @@ final class CloudInboxClient
         );
     }
 
-    public function verifyFolders(bool $includeArchive = true): void
+    /** @return array{folder_name: ?string, archive_name: ?string} */
+    public function verifyFolders(bool $includeArchive = true): array
     {
         $input = $this->folder($this->source->folderId, $includeArchive);
         if ($this->isGoogle() && $this->source->driveId !== '' && ($input['driveId'] ?? null) !== $this->source->driveId) {
             throw new CloudInboxRemoteException('invalid_input_drive');
         }
-        if (!$includeArchive || $this->source->archiveId === null) return;
-
-        $archive = $this->folder($this->source->archiveId);
-        if ($this->isGoogle() && ($input['driveId'] ?? null) !== ($archive['driveId'] ?? null)) {
+        $archive = $includeArchive && $this->source->archiveId !== null ? $this->folder($this->source->archiveId) : null;
+        if ($archive !== null && $this->isGoogle() && ($input['driveId'] ?? null) !== ($archive['driveId'] ?? null)) {
             throw new CloudInboxRemoteException('different_archive_drive');
         }
+
+        return [
+            'folder_name' => is_string($input['name'] ?? null) && $input['name'] !== '' ? $input['name'] : null,
+            'archive_name' => is_string($archive['name'] ?? null) && $archive['name'] !== '' ? $archive['name'] : null,
+        ];
     }
 
     /** @return \Generator<int,list<CloudInboxItem>> */
@@ -247,9 +251,9 @@ final class CloudInboxClient
     private function folder(string $id, bool $includeArchive = true): array
     {
         $query = $this->isGoogle() ? [
-            'fields' => 'id,mimeType,driveId,trashed,capabilities(canListChildren,canAddChildren,canMoveChildrenWithinDrive)',
+            'fields' => 'id,name,mimeType,driveId,trashed,capabilities(canListChildren,canAddChildren,canMoveChildrenWithinDrive)',
             'supportsAllDrives' => 'true',
-        ] : ['$select' => 'id,folder,remoteItem,deleted'];
+        ] : ['$select' => 'id,name,folder,remoteItem,deleted'];
         $folder = $this->json($this->request('GET', $this->itemUrl($id), ['query' => $query]));
         $valid = $this->isGoogle()
             ? ($folder['mimeType'] ?? '') === 'application/vnd.google-apps.folder' && !($folder['trashed'] ?? false)

@@ -174,6 +174,18 @@ function prepareBusinessConsent() {
   })
 }
 
+function verify() {
+  const revision = current.value.revision
+  const selectedProvider = provider.value
+  if (!revision) return
+  void run(async () => {
+    const result = await cloudApi.verify(revision)
+    if (!active) return
+    emit('changed', selectedProvider, result)
+    notice.value = t('purchase_cloud.verified')
+  })
+}
+
 function toggle() {
   const revision = current.value.revision
   const selectedProvider = provider.value
@@ -214,6 +226,10 @@ function remove() {
       <button v-if="current.verified_at" type="button" :disabled="busy" :class="btnOutline('neutral')" @click="toggle">
         <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="current.enabled ? ICONS.pause : ICONS.play" /></svg>
         {{ t(current.enabled ? 'purchase_cloud.pause' : current.paused ? 'purchase_cloud.resume' : 'purchase_cloud.start') }}
+      </button>
+      <button v-if="!configuring" type="button" :disabled="busy" :class="btnOutline('neutral')" @click="verify">
+        <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
+        {{ t('purchase_cloud.verify') }}
       </button>
       <button v-if="!configuring && (account === 'personal' ? options?.personal : options?.business)"
         type="button" :disabled="busy" :class="btnOutline('neutral')" @click="editConnection">

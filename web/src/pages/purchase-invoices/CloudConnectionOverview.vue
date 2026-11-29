@@ -31,12 +31,12 @@ const { t } = useI18n()
     <dl v-if="state.config" class="grid gap-3 rounded-lg bg-neutral-50 px-3 py-2.5 text-sm sm:grid-cols-2">
       <div class="min-w-0">
         <dt class="text-xs font-medium text-neutral-600">{{ t('purchase_cloud.microsoft.input_folder') }}</dt>
-        <dd class="mt-0.5 truncate" :title="state.config.folder">{{ state.config.folder }}</dd>
+        <dd class="mt-0.5 wrap-anywhere">{{ state.folder_name || t('purchase_cloud.folder_configured') }}</dd>
       </div>
       <div class="min-w-0">
         <dt class="text-xs font-medium text-neutral-600">{{ t('purchase_cloud.microsoft.archive_folder') }}</dt>
-        <dd class="mt-0.5 truncate" :title="state.config.archive">
-          {{ state.config.archive || t('purchase_cloud.no_archive') }}
+        <dd class="mt-0.5 wrap-anywhere">
+          {{ state.config.archive ? state.archive_name || t('purchase_cloud.folder_configured') : t('purchase_cloud.no_archive') }}
         </dd>
       </div>
       <div v-if="state.config.import_since" class="min-w-0">
