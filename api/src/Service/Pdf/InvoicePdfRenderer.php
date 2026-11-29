@@ -424,7 +424,7 @@ final class InvoicePdfRenderer
             'refund_amount'     => self::refundInvoiceAmount($invoice),
             'locale'            => $locale,
             'doc_type_label'    => $this->docTypeLabel($invoice, $locale, $supplierData),
-            'doc_title'         => $this->docTitle($invoice),
+            'doc_title'         => $this->docTitle($invoice, $supplierData),
             'parent_varsymbol'  => $this->parentVarsymbol($invoice),
             'work_report'       => $workReport,
             'date_format'       => $locale === 'en' ? 'M j, Y' : 'j. n. Y',
@@ -1044,7 +1044,7 @@ final class InvoicePdfRenderer
         ];
         // § 30 ZDPH: zjednodušený daňový doklad se jako takový označí, jinak by příjemce
         // nepoznal, proč na dokladu chybí odběratel.
-        if (!empty($invoice['is_simplified']) && ($invoice['invoice_type'] ?? '') === 'invoice' && $isVatPayer) {
+        if (self::isSimplifiedTaxInvoice($invoice, $supplier)) {
             return $locale === 'en' ? 'Simplified tax document' : 'Zjednodušený daňový doklad';
         }
         // § 45 odst. 2 ZDPH: opravný doklad k zjednodušenému dokladu drobného zákazníka
@@ -1055,7 +1055,15 @@ final class InvoicePdfRenderer
         return $labels[$locale][$invoice['invoice_type']] ?? $labels['cs'][$invoice['invoice_type']] ?? '';
     }
 
-    private function docTitle(array $invoice): string
+    private static function isSimplifiedTaxInvoice(array $invoice, array $supplier): bool
+    {
+        return ($invoice['invoice_type'] ?? '') === 'invoice'
+            && !empty($invoice['is_simplified'])
+            && empty($invoice['reverse_charge'])
+            && (bool) ($supplier['is_vat_payer'] ?? true);
+    }
+
+    private function docTitle(array $invoice, array $supplier): string
     {
         $vs = $invoice['varsymbol'] ?? ('DRAFT-' . $invoice['id']);
         $t = match ($invoice['invoice_type']) {
@@ -1065,7 +1073,7 @@ final class InvoicePdfRenderer
             'tax_document' => 'Daňový doklad k platbě',
             'payment_calendar', 'advance_calendar' => 'Platební kalendář',
             'rent_calendar' => 'Splátkový kalendář',
-            default        => !empty($invoice['is_simplified']) ? 'Zjednodušený daňový doklad' : 'Faktura',
+            default        => self::isSimplifiedTaxInvoice($invoice, $supplier) ? 'Zjednodušený daňový doklad' : 'Faktura',
         };
         return "$t $vs";
     }

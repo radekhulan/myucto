@@ -86,8 +86,6 @@ final class UpdateInvoiceAction
         private readonly IssuedInvoiceStockGuard $stockGuard,
         private readonly InvoiceItemTracking $itemTracking,
         private readonly UnitPrecision $unitPrecision,
-        // Limit zjednodušeného dokladu podle roku dokladu (§ 30 ZDPH), viz simplifiedRejection().
-        private readonly \MyInvoice\Repository\TaxConstantsRepository $taxConstants,
         private readonly FiledVatPeriodLookup $filedPeriods,
         private readonly NumberSeriesSelection $numberSeries,
         private readonly \MyInvoice\Service\Accounting\Dimension\DraftItemDimensionRealign $itemDimensions,
@@ -598,6 +596,7 @@ final class UpdateInvoiceAction
                     : !empty($existing['is_simplified']),
                 'issue_date'    => (string) ($body['issue_date'] ?? $existing['issue_date']),
                 'tax_date'      => $body['tax_date'] ?? $existing['tax_date'] ?? null,
+                'corrective_delivered_on' => $existing['corrective_delivered_on'] ?? null,
                 'total_with_vat' => 0,
             ]);
             if ($rejected !== null) {
@@ -1323,31 +1322,32 @@ final class UpdateInvoiceAction
         $reverseCharge = !empty($body['reverse_charge']);
         $totals = \MyInvoice\Service\Invoice\InvoiceMath::compute($items, $reverseCharge, !empty($body['prices_include_vat']))['totals'];
         $type = (string) ($body['invoice_type'] ?? $existing['invoice_type'] ?? 'invoice');
+        $currencyId = $body['currency_id'] ?? $existing['currency_id'] ?? null;
+        $currency = $this->repo->currencyCode($currencyId);
         $withVat = $totals['with_vat'] + \MyInvoice\Service\Invoice\InvoiceRounding::adjustment(
             $totals['with_vat'] - (float) ($body['advance_paid_amount'] ?? 0),
             (string) ($body['rounding_mode'] ?? $existing['rounding_mode'] ?? 'auto'),
-            (string) ($this->repo->currencyCode($body['currency_id'] ?? $existing['currency_id'] ?? null) ?? ''),
+            (string) $currency,
             (string) ($body['payment_method'] ?? $existing['payment_method'] ?? ''),
             $type,
         );
 
-        $code = (string) ($body['vat_classification_code'] ?? $existing['vat_classification_code'] ?? '');
-        $lineStmt = $this->db->pdo()->prepare(
-            'SELECT dphdp3_line FROM vat_classifications
-              WHERE code = ? AND (supplier_id = ? OR supplier_id IS NULL)
-              ORDER BY supplier_id IS NULL LIMIT 1'
-        );
-        $lineStmt->execute([$code, (int) $existing['supplier_id']]);
-        $line = $lineStmt->fetchColumn();
+        $userRate = $body['exchange_rate'] ?? null;
+        $rate = is_numeric($userRate) && (float) $userRate > 0
+            ? (float) $userRate
+            : ((int) $currencyId === (int) $existing['currency_id'] ? ($existing['exchange_rate'] ?? null) : null);
+        $rejected = $this->taxGate->simplifiedRejection([
+            'is_simplified' => true,
+            'supplier_id' => (int) $existing['supplier_id'],
+            'invoice_type' => $type,
+            'corrective_delivered_on' => $existing['corrective_delivered_on'] ?? null,
+            'total_with_vat' => $withVat,
+            'reverse_charge' => $reverseCharge,
+            'currency' => $currency,
+            'exchange_rate' => $rate,
+        ] + $body + $existing);
 
-        $taxDate = (string) (($body['tax_date'] ?? null) ?: ($body['issue_date'] ?? $existing['issue_date'] ?? ''));
-        $year = (int) substr($taxDate, 0, 4);
-        return \MyInvoice\Service\Invoice\SimplifiedDocumentPolicy::rejectionReason(
-            ['total_with_vat' => $withVat, 'reverse_charge' => $reverseCharge],
-            $line === false || $line === null ? null : (string) $line,
-            (float) ($this->taxConstants->forYear($year)['simplified_document_limit_with_vat']
-                ?? \MyInvoice\Service\Invoice\SimplifiedDocumentPolicy::LIMIT_WITH_VAT),
-        );
+        return $rejected['message'] ?? null;
     }
 
     /**

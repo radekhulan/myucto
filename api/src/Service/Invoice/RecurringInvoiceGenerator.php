@@ -755,8 +755,8 @@ final class RecurringInvoiceGenerator
         if ($invoice === null) {
             throw new \RuntimeException("Invoice #$invoiceId not found after generation");
         }
-        // Drobný zákazník bez adresy (#310): stejná brána jako vystavení z editoru.
-        if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)) !== null) {
+        if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)
+            ?? $this->taxGate->simplifiedRejection($invoice)) !== null) {
             throw new \DomainException($rejected['message']);
         }
 

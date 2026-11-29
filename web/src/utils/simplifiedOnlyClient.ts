@@ -17,12 +17,14 @@ export function simplifiedOnlyClientProblem(input: {
   supplierIsVatPayer: boolean
   invoiceType: string
   isSimplified: boolean
-  totalWithVat: number
+  totalWithVatCzk: number | null
   hasOriginal?: boolean
   limit?: number
 }): SimplifiedOnlyClientProblem {
   if (!input.simplifiedOnly || !input.supplierIsVatPayer) return null
   if (input.invoiceType === 'credit_note' && !input.hasOriginal) return 'credit_note_requires_original'
   if (!['invoice', 'credit_note'].includes(input.invoiceType) || !input.isSimplified) return 'requires_simplified'
-  return Math.abs(input.totalWithVat) > (input.limit ?? SIMPLIFIED_LIMIT_WITH_VAT) ? 'over_limit' : null
+  return input.totalWithVatCzk != null && Math.abs(input.totalWithVatCzk) > (input.limit ?? SIMPLIFIED_LIMIT_WITH_VAT)
+    ? 'over_limit'
+    : null
 }

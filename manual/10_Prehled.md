@@ -282,7 +282,7 @@ Pokud by se názvy sekcí do horní lišty nevešly, aplikace to změří a auto
 
 Na telefonu na výšku (a na menších obrazovkách bez kompaktního pruhu) je navigace ve **spodní liště** s velkými ikonami **Přehled**, **Prodej**, **Nákup**, **Peníze** a **Menu**:
 
-- **Prodej** otevře nabídku s dlaždicemi **Vystavit fakturu**, **Účtenka** (zjednodušený daňový doklad, jen plátce DPH, viz [§ 15.3.3](15_Faktura_editor.md#1533-uctenka-z-telefonu-zjednoduseny-danovy-doklad)), **Nová zakázka** a **Nový klient**, pod nimi jsou všechny položky sekce Prodej.
+- **Prodej** otevře nabídku s dlaždicemi **Vystavit fakturu**, **Účtenka** (viz [§ 15.3.3](15_Faktura_editor.md#1533-uctenka-z-telefonu)), **Vydané faktury** a **Nový klient**, pod nimi jsou všechny položky sekce Prodej.
 - **Nákup** nabízí **Vyfotit doklad**: otevře fotoaparát, fotku nechá oříznout a rovnou ji pošle k AI vytěžení přijaté faktury. Dále **Nahrát doklad**, **Přijatá faktura** a **Nový dodavatel**.
 - **Peníze** ukazuje stav bankovních účtů podle posledního výpisu nebo avíza a zůstatky pokladen, dlaždice **Příjem do pokladny**, **Výdej z pokladny**, **Kdo mi dluží**, **Co zaplatit** (neuhrazené vydané a přijaté faktury) a **Zapsat jízdu**. Pod položkami sekce Peníze jsou i **Dokumenty** (dokumenty, chybějící doklady, předání dokladů, skeny, kniha jízd); na jejich stránkách svítí záložka Peníze.
 - **Menu** otevře úplné menu se všemi sekcemi (Daně, Účetnictví, Nástroje, Mzdy, Firma, Systém...). Sekce jsou sbalené, otevřená je ta, ve které právě jste. Dole je jazyk, motiv, oblíbené a odhlášení.

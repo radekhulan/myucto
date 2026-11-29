@@ -127,7 +127,7 @@ final class InvoiceIssueTaxGate
         if ($client === false || (int) $client['simplified_only'] !== 1) {
             return null;
         }
-        if (!$this->vatStatus->isVatPayerAt((int) $invoice['supplier_id'], self::vatStatusDate($invoice))) {
+        if (!$this->isVatPayerForDocument($invoice)) {
             return null;
         }
         $name = (string) $client['company_name'];
@@ -146,8 +146,8 @@ final class InvoiceIssueTaxGate
             );
         }
         $limit = $this->simplifiedLimit($invoice);
-        $total = abs((float) ($invoice['total_with_vat'] ?? 0));
-        if ($total > $limit) {
+        $total = SimplifiedDocumentPolicy::amountInCzk($invoice);
+        if ($total !== null && $total > $limit) {
             return self::rejection(
                 'simplified_only_client_over_limit',
                 sprintf(
@@ -274,11 +274,18 @@ final class InvoiceIssueTaxGate
         return null;
     }
 
+    private function isVatPayerForDocument(array $invoice): bool
+    {
+        return $this->vatStatus->isVatPayerAt((int) $invoice['supplier_id'], self::vatStatusDate($invoice));
+    }
+
     /**
-     * § 30 odst. 1 a 2 ZDPH: limit zjednodušeného dokladu a jeho výjimky
-     * ({@see SimplifiedDocumentPolicy}).
+     * § 30 ZDPH: limit v Kč a případy, kdy zjednodušení nelze použít. U běžné faktury
+     * neplátce se částkový limit neuplatní. U přenesení daňové povinnosti musí být
+     * odběratel identifikován i na faktuře identifikované osoby (§ 28 odst. 3 ZDPH).
      *
-     * @param array<string,mixed> $invoice hlavička se `total_with_vat`, `reverse_charge`, `vat_classification_code`
+     * @param array<string,mixed> $invoice hlavička se `supplier_id`, `issue_date`/`tax_date`,
+     *                                     `total_with_vat`, `reverse_charge`, `vat_classification_code`
      * @return array{code:string, message:string, status:int}|null
      */
     public function simplifiedRejection(array $invoice): ?array
@@ -286,10 +293,13 @@ final class InvoiceIssueTaxGate
         if (empty($invoice['is_simplified'])) {
             return null;
         }
+        $limit = ($invoice['invoice_type'] ?? 'invoice') !== 'invoice' || $this->isVatPayerForDocument($invoice)
+            ? $this->simplifiedLimit($invoice)
+            : null;
         $reason = SimplifiedDocumentPolicy::rejectionReason(
             $invoice,
             $this->dphdp3Line($invoice),
-            $this->simplifiedLimit($invoice),
+            $limit,
         );
         return $reason === null ? null : self::rejection('simplified_document_not_allowed', $reason);
     }
@@ -352,7 +362,7 @@ final class InvoiceIssueTaxGate
     /** @param array<string,mixed> $invoice */
     private function simplifiedLimit(array $invoice): float
     {
-        $docYear = (int) substr((string) (($invoice['tax_date'] ?? null) ?: $invoice['issue_date']), 0, 4);
+        $docYear = (int) substr(self::vatStatusDate($invoice), 0, 4);
         return (float) ($this->taxConstants->forYear($docYear)['simplified_document_limit_with_vat']
             ?? SimplifiedDocumentPolicy::LIMIT_WITH_VAT);
     }
