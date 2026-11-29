@@ -446,7 +446,7 @@ final class GlobalSeedTables
         'monthly_report_sends',
         'odometer_readings',
         'offset_agreement_items', 'offset_agreements',
-        'oss_filing_evidence',
+        'oss_filing_evidence', 'oss_threshold_item_decisions',
         'other_item_allocations', 'other_item_auto_match_blocks', 'other_item_installments', 'other_item_posting_lines', 'other_item_posting_overrides',
         'other_item_schedule_occurrences', 'other_item_schedules', 'other_items',
         'accrual_entry_links', 'accrual_schedule', 'accrual_items',

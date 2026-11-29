@@ -18,7 +18,10 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, ca
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }), RouterLink: { render: () => null } }))
 vi.mock('@/composables/useYearOptions', () => ({ useYearOptions: () => ref([2026, 2025]) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('cs') }) }))
+vi.mock('vue-i18n', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key, locale: ref('cs') }),
+}))
 
 function periodState() {
   return { year: ref(2025), month: ref(9), ready: ref(false), settingsError: ref<unknown>(null), initialize: m.initialize }

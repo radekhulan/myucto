@@ -101,11 +101,6 @@ final readonly class OssClientContext
     /**
      * Má odběratel DIČ? Pak jde o B2B (reverse charge / dodání do JČS), ne o OSS.
      *
-     * Test je ZÁMĚRNĚ doslova stejný jako v {@see OssThresholdService::b2cRows()}
-     * (`dic IS NULL OR TRIM(dic) = ''`): obojí odpovídá na tutéž otázku „je to přeshraniční
-     * B2C plnění". Kdyby se rozešly, práh 10 000 EUR by měřil jinou množinu dokladů, než
-     * jaká se skutečně vykáže v OSS. Případné zjemnění (např. „DIČ musí vypadat jako EU
-     * VAT ID") se musí udělat na obou místech naráz.
      */
     public function hasVatId(): bool
     {

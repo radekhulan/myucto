@@ -485,12 +485,12 @@ export interface OssPreview {
       original_period: string
     }>
   }>
-  /** Čerpání celounijního prahu 10 000 EUR (§ 8 odst. 3 ZDPH) za CELÝ kalendářní rok. */
-  threshold: OssThresholdProgress
+  /** Čerpání prahu 10 000 EUR za kalendářní rok náhledu. */
+  threshold: OssThresholdAnnualProgress
   warnings: string[]
 }
 
-export interface OssThresholdProgress {
+export interface OssThresholdAnnualProgress {
   year: number
   threshold_eur: number
   total_eur: number
@@ -500,7 +500,37 @@ export interface OssThresholdProgress {
   near_threshold: boolean
   by_country: Array<{ country: string; amount_eur: number }>
   unconverted_rows: number
+  unclassified_rows: number
   warnings: string[]
+}
+
+export interface OssThresholdProgress extends OssThresholdAnnualProgress {
+  previous_year: OssThresholdAnnualProgress
+  exceeded_in_either_year: boolean
+}
+
+export type OssThresholdClassification = 'distance_goods' | 'tbe_service' | 'excluded'
+export type OssThresholdItemStatus = 'all' | 'unclassified' | 'classified'
+
+export interface OssThresholdItem {
+  invoice_item_id: number
+  invoice_id: number
+  document_number: string
+  description: string
+  tax_date: string
+  country: string
+  amount: number
+  currency: string
+  classification: OssThresholdClassification | null
+  destination_country: string | null
+  fingerprint: string
+}
+
+export interface OssThresholdItems {
+  items: OssThresholdItem[]
+  page: number
+  per_page: number
+  total: number
 }
 
 export type MonthlyExportPart =
@@ -1002,6 +1032,19 @@ export const reportsApi = {
    *  kdo ještě registrovaný není. */
   ossThreshold: (year: number) =>
     api.get<OssThresholdProgress>('/reports/oss/threshold', { params: { year } }).then(r => r.data),
+
+  ossThresholdItems: (year: number, page: number, status: OssThresholdItemStatus, includeDomestic: boolean) =>
+    api.get<OssThresholdItems>('/reports/oss/threshold/items', {
+      params: { year, page, per_page: 50, status, ...(includeDomestic ? { include_domestic: 1 } : {}) },
+    }).then(r => r.data),
+
+  classifyOssThresholdItem: (id: number, input: {
+    classification: OssThresholdClassification | null
+    destination_country: string | null
+    fingerprint: string
+  }) => api.put<{ invoice_item_id: number; classification: OssThresholdClassification | null }>(
+    `/reports/oss/threshold/items/${id}`, input,
+  ).then(r => r.data),
 
   ossDownloadUrl: (year: number, quarter: number) => {
     const sid = requestSupplierId()

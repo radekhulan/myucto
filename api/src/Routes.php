@@ -3965,6 +3965,8 @@ final class Routes
         // Práh 10 000 EUR (§ 8 odst. 3 ZDPH) — bez guardu oss_disabled, protože ho
         // potřebuje znát právě ten, kdo ještě registrovaný není.
         $app->get    ('/api/reports/oss/threshold',    [OssReportAction::class, 'threshold']);
+        $app->get('/api/reports/oss/threshold/items', [\MyInvoice\Action\Oss\OssThresholdItemsAction::class, 'index']);
+        $app->put('/api/reports/oss/threshold/items/{id:[0-9]+}', [\MyInvoice\Action\Oss\OssThresholdItemsAction::class, 'classify']);
         // Archiv OSS podání, rekonciliace a evidence § 110f. Vlastní Action, ale POD
         // /api/reports/oss — díky tomu je chytí modulový fallback `reports` READ
         // v RoutePermissionMap a export navíc pravidlo `reports.export` (klíč `export`

@@ -38,7 +38,7 @@ používají stejné období; archiv zobrazuje jednotlivá uložená podání. O
 <!-- cols: 24 40 36 -->
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
-| průběžně během roku | Sledovat čerpání prahu 10 000 EUR | `Daně → OSS přiznání`, blok **Čerpání prahu 10 000 EUR** |
+| průběžně během roku | Sledovat čerpání prahu 10 000 EUR | `Daně → Práh OSS 10 000 EUR`, i při vypnutém OSS |
 | jednou při zahájení | Zapnout režim OSS a vyplnit platnost registrace | `Nastavení → Daně a účetnictví`, karta **Režim OSS (One Stop Shop)** |
 | po každém importu a před podáním | Vyřídit plnění k ručnímu posouzení | `Faktury`, filtr **Místo plnění (OSS)** |
 | po skončení čtvrtletí | Zkontrolovat náhled a stáhnout XML | `Daně → OSS přiznání` |
@@ -51,7 +51,8 @@ používají stejné období; archiv zobrazuje jednotlivá uložená podání. O
 - **Registrace k OSS** u finanční správy. Aplikace ji neřeší, jen si pamatuje,
   odkdy dokdy platí (viz [§ 45.3](#453-krok-za-krokem-zapnuti-oss-a-prvni-nastaveni)).
 - **Licence.** OSS je placený modul. Po skončení zkušební doby bez platné licence
-  položka **OSS přiznání** v menu nebude (viz [Licence a aktivace](104_Licence_a_aktivace.md)).
+  položky **OSS přiznání** a **Práh OSS 10 000 EUR** v menu nebudou (viz
+  [Licence a aktivace](104_Licence_a_aktivace.md)).
 - **Zahraniční sazby DPH** založené v číselníku `Systém → Sazby a číselníky`, záložka **Sazby DPH**,
   například `PL-23`, `SK-23`, `HU-27`. Dbejte, aby měly správný **Stát** (viz
   [§ 45.4](#454-krok-za-krokem-zahranicni-sazby-dph-a-ciselnik-sazeb-statu)).
@@ -77,8 +78,9 @@ používají stejné období; archiv zobrazuje jednotlivá uložená podání. O
    (viz [§ 45.10.7](#45107-nastaveni-na-karte-odberatele)).
 
 **Jak poznáte, že je hotovo:** V editoru položek faktury se objeví OSS pole
-a v menu **Daně** se objeví stránka **OSS přiznání**. Bez zapnutého režimu se
-položka menu nezobrazí a přímý odkaz přesměruje na úvodní stránku.
+a v menu **Daně** se objeví stránka **OSS přiznání**. Bez zapnutého režimu
+zůstávají přiznání a OSS pole v editoru skrytá. Pro sledování samotného prahu
+otevřete `Daně → Práh OSS 10 000 EUR`.
 
 > [!WARNING]
 > Platnost registrace se vyhodnocuje k **datu plnění** každého řádku, ne k datu
@@ -270,40 +272,59 @@ Související kapitoly: [import zahraničních dokladů](21_Importy.md#2197-zahr
 
 ### 45.10.2 Práh 10 000 EUR
 
-Dokud součet **všech** přeshraničních B2C plnění do EU za kalendářní rok
-nepřekročí **10 000 EUR** (§ 8 odst. 3 ZDPH), může dodavatel plnění dál zdaňovat
-českou sazbou. Po překročení se místo plnění přesune do státu spotřeby a je nutné
-buď se registrovat k DPH v každé cílové zemi, nebo použít OSS. Registrace je možná
-i **dobrovolně** před dosažením prahu.
+Práh platí pro dodavatele usazeného pouze v jednom členském státě. Přehled
+v MyÚčtu předpokládá usazení v Česku. Práh **10 000 EUR bez DPH** se
+posuzuje za aktuální a bezprostředně předchozí kalendářní rok, každý samostatně. Český
+ekvivalent **256 530 Kč** vychází z referenčního kurzu ECB z 5. prosince 2017.
+Do prahu vstupuje prodej zboží na dálku z Česka do jiných států EU a
+telekomunikační, vysílací a elektronicky poskytované služby (TBE) spotřebitelům
+v jiných státech EU. Počítají se i způsobilá plnění dosud fakturovaná s českou
+DPH. Běžné služby a B2B plnění v režimu reverse charge do prahu nepatří.
 
-Práh je **celounijní a společný pro zboží i služby**. Do součtu se proto počítají
-i plnění, která zatím fakturujete s českou daní. Kdyby se sčítala jen ta už
-označená jako OSS, práh by nikdy nemohl být překročen.
+Práh je překročen až částkou vyšší než 10 000 EUR. Při překročení v aktuálním
+roce se místo plnění přesouvá do státu spotřeby už u plnění, které práh
+překročilo. Pokud byl práh překročen v předchozím roce, platí toto pravidlo
+od prvního příslušného plnění aktuálního roku. Tam, kde se neuplatní
+osvobození, lze daň odvádět v cílovém státě přímo nebo přes OSS. Místo plnění
+lze dobrovolně určit podle státu spotřeby i při nižším obratu.
+
+Pravidla upravuje [§ 8 a § 10i zákona o DPH](https://e-sbirka.gov.cz/sb/2004/235).
 
 ### 45.10.3 Sledování prahu v aplikaci
 
-Na stránce `Daně → OSS přiznání` je blok **Čerpání prahu 10 000 EUR** za zvolený
-kalendářní rok. Ukazuje součet v EUR, procento vyčerpání, rozpad podle států
-a případné datum překročení.
+Otevřete `Daně → Práh OSS 10 000 EUR`. Pro aktuální a předchozí kalendářní rok
+uvidíte samostatný součet v EUR, procento čerpání, rozpad podle států spotřeby
+a případné datum překročení. Přehled je dostupný s oprávněním číst výkazy i při
+vypnutém režimu OSS. Z náhledu OSS přiznání se k němu dostanete odkazem pod
+ročním součtem. Potvrzená položka vstoupí do součtu nejdříve k datu uskutečnění
+plnění.
 
 <!-- cols: 40 60 -->
 | Situace | Co aplikace hlásí |
 |---|---|
-| Od 80 % prahu | Upozornění na blížící se limit se sledováním zbytku roku |
-| Práh překročen | Datum překročení a výzva ověřit registraci do OSS |
-| Práh překročen, OSS vypnutý | Že se plnění dál fakturují s českou daní |
-| OSS zapnutý, práh nedosažen | Že dobrovolná registrace je možná, ale je dobré si ji potvrdit, jinak daň míří do nesprávného státu |
-| Nepřepočtené řádky | Kolik řádků se nepodařilo přepočíst do EUR, takže skutečné čerpání je vyšší |
+| Od 80 % prahu | Upozornění u příslušného roku |
+| Práh překročen | Datum překročení a dopad na místo plnění |
+| Práh překročen v předchozím roce | Výsledek platí pro příslušná plnění už od prvního takového plnění v aktuálním roce |
+| Řádky k posouzení nebo bez doloženého kurzu | Kolik řádků daná roční karta zatím nezapočítala |
 
-Do součtu vstupují všechna plnění za rok odběratelům ze států EU mimo zemi
-dodavatele a bez DIČ. Koncepty, stornované doklady, proformy a penalizační
-faktury se vylučují.
+V části **Posouzení položek pro práh** vyberte rok a stav posouzení. U každé
+položky zkontrolujte, zda jde o prodej zboží z Česka na dálku nebo o službu TBE.
+U obou vyberte stát podle skutečného místa dodání nebo spotřeby na území EU
+pro účely DPH. Fakturační adresa může být v jiném státě. U zboží zaslaného
+do Severního Irska zvolte **Severní Irsko (XI)**. Tato volba platí pouze pro zboží.
+Ostatní položky označte
+**Mimo práh**. Volbou **Zahrnout i jiné fakturační země** dohledáte například
+prodej zákazníkovi s českou fakturační adresou a dodáním na Slovensko.
+Položky s českou či mimounijní fakturační adresou bez dalšího signálu o
+zahraniční spotřebě přehled před potvrzením mezi řádky k posouzení nepočítá.
+Pro uložení je nutné oprávnění zapisovat do daňových výkazů. Změnou posouzení
+se upraví jen čerpání prahu. Samotné sledování a posuzování doklady, sazby DPH,
+daňové zařazení ani nastavení OSS nemění.
 
-> [!WARNING]
-> Přepočet do EUR je **orientační**. Používá denní kurz ČNB k datu plnění, kdežto
-> směrnice pracuje s pevným přepočtem. U hodnot blízko limitu si čerpání ověřte
-> s účetní. Sledování prahu samo OSS nezapne, doklady nepřeklasifikuje ani
-> nerozhodne, jaký režim se na plnění právně vztahuje.
+Částky v EUR se sčítají přímo. Koruny se přepočítají pevným kurzem ECB
+**25,653 Kč za EUR**. U jiných měn přehled vychází z doložené hodnoty v Kč
+nebo z uloženého kurzu dokladu. Dokud zůstávají položky k posouzení nebo
+bez doloženého kurzu, součet příslušného roku je neúplný.
 
 ### 45.10.4 Platnost registrace
 

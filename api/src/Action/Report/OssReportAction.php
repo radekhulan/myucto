@@ -76,7 +76,7 @@ final class OssReportAction
         }
 
         try {
-            return Json::ok($response, $this->threshold->progress($supplierId, $year));
+            return Json::ok($response, $this->threshold->progress($supplierId, $year, $this->oss->isEnabledFor($supplierId)));
         } catch (\Throwable $e) {
             return Json::internalError($response, 'build_failed', $e->getMessage(), 500);
         }

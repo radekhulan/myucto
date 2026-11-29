@@ -1259,7 +1259,8 @@
         "2353_partner_settlement_accounts.sql",
         "2354_stock_location_quantities.sql",
         "2355_stock_serial_assignment.sql",
-        "2356_mobile_oidc_step_up.sql"
+        "2356_mobile_oidc_step_up.sql",
+        "2357_oss_threshold_item_decisions.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -11379,6 +11380,33 @@
             },
             "foreign_keys": [],
             "checks": []
+        },
+        "oss_threshold_item_decisions": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "classification": "enum('distance_goods','tbe_service','excluded') NOT NULL",
+                "destination_country": "char(2) NULL DEFAULT NULL COLLATE ascii_bin",
+                "invoice_item_id": "bigint(20) unsigned NOT NULL",
+                "item_fingerprint": "char(64) NOT NULL COLLATE ascii_bin",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "updated_at": "datetime(6) NOT NULL DEFAULT current_timestamp(6) ON UPDATE CURRENT_TIMESTAMP(6)",
+                "updated_by": "bigint(20) unsigned NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, invoice_item_id)",
+                "ix_oss_threshold_actor": "BTREE (updated_by)",
+                "ix_oss_threshold_item": "BTREE (invoice_item_id)"
+            },
+            "foreign_keys": {
+                "fk_oss_threshold_actor": "(updated_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_oss_threshold_item": "(invoice_item_id) -> invoice_items (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_oss_threshold_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_oss_threshold_destination": "`classification` = 'excluded' and `destination_country` is null or `classification` in ('distance_goods','tbe_service') and `destination_country` is not null and `destination_country` <> 'CZ'"
+            }
         },
         "other_item_allocations": {
             "type": "BASE TABLE",

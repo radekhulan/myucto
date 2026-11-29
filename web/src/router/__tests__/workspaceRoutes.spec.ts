@@ -101,6 +101,18 @@ describe('workspace route factory', () => {
     }
   })
 
+  it('otevře práh OSS s právem číst výkazy i mimo aktivní režim OSS', () => {
+    const routes = createWorkspaceRoutes()
+    applyAuthorizationMeta(routes, true)
+    for (const records of [routes, router.getRoutes()]) {
+      const threshold = records.find(route => route.name === 'reports-oss-threshold')
+      const filing = records.find(route => route.name === 'reports-oss')
+      expect(threshold?.meta).toMatchObject({ permission: 'reports', access: 'read', requiresSupplier: true, commercialOnly: true })
+      expect(threshold?.meta?.requiresOss).toBeUndefined()
+      expect(filing?.meta?.requiresOss).toBe(true)
+    }
+  })
+
   it('řídí importy a firemní číselníky jejich skutečnými oprávněními', () => {
     const records: RouteRecordRaw[] = [{
       path: '/',
