@@ -25,7 +25,7 @@ export interface PurchaseInvoiceSubmission {
   supersedes_submission_id: number | null
   replacement_submission_id: number | null
   submitted_by: number | null
-  submitted_via: 'portal' | 'document_request' | 'staff' | 'email'
+  submitted_via: 'portal' | 'document_request' | 'staff' | 'email' | 'cloud'
   note: string | null
   document_kind_hint: PurchaseInvoiceSubmissionKindHint | null
   status: PurchaseInvoiceSubmissionStatus

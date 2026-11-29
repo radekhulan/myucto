@@ -36,7 +36,7 @@ final class PurchaseInvoiceSubmissionAction
     use SubmitsDocumentOriginals;
 
     private const STATUSES = ['submitted', 'processing', 'needs_information', 'processed', 'rejected'];
-    private const SOURCES = ['portal', 'document_request', 'staff', 'email'];
+    private const SOURCES = ['portal', 'document_request', 'staff', 'email', 'cloud'];
 
     public function __construct(
         private readonly PurchaseInvoiceSubmissionRepository $submissions,

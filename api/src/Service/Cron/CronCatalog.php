@@ -245,6 +245,16 @@ final class CronCatalog
                 'requires_config' => 'purchase_invoice.inbox_dir',
             ],
             [
+                'script' => 'cron-purchase-cloud-inbox',
+                'recommended' => 'every_10_min',
+                'linux_cron' => '*/10 * * * *',
+                'windows_schtasks' => '/sc minute /mo 10',
+                'max_age_hours' => 2,
+                'weekdays_only' => false,
+                'critical' => false,
+                'requires_config_flag' => 'purchase_invoice.cloud_inbox.enabled',
+            ],
+            [
                 'script' => 'cron-payment-thanks',
                 'recommended' => 'every_1_min',
                 'linux_cron' => '* * * * *',

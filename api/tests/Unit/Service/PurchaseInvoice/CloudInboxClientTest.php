@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Unit\Service\PurchaseInvoice;
+
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxClient;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxRemoteException;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSource;
+use PHPUnit\Framework\TestCase;
+
+final class CloudInboxClientTest extends TestCase
+{
+    public function testOneDriveDownloadDoesNotForwardGraphToken(): void
+    {
+        $file = ['id' => 'one', 'name' => 'scan.pdf', 'size' => 5, 'file' => [],
+            'cTag' => 'content', 'eTag' => '"metadata"', 'parentReference' => ['id' => 'input']];
+        $history = [];
+        $client = $this->client([
+            $this->json(['value' => [$file]]),
+            new Response(302, ['Location' => 'https://example.files.1drv.com/signed']),
+            new Response(200, [], 'bytes'), $this->json($file),
+        ], $history);
+        $item = $client->itemPages()->current()[0];
+        self::assertSame('bytes', $client->download($item, 5));
+        self::assertSame('Bearer test-token', $history[1]['request']->getHeaderLine('Authorization'));
+        self::assertFalse($history[2]['request']->hasHeader('Authorization'));
+    }
+
+    public function testDownloadRejectsUnexpectedDestinationWithoutRequestingIt(): void
+    {
+        $file = ['id' => 'one', 'name' => 'scan.pdf', 'size' => 5, 'file' => [],
+            'cTag' => 'content', 'eTag' => '"metadata"', 'parentReference' => ['id' => 'input']];
+        $history = [];
+        $client = $this->client([
+            $this->json(['value' => [$file]]),
+            new Response(302, ['Location' => 'https://sharepoint.com.example.test/private']),
+        ], $history);
+        $item = $client->itemPages()->current()[0];
+        try {
+            $client->download($item, 5);
+            self::fail('Unexpected download redirect accepted.');
+        } catch (CloudInboxRemoteException $e) {
+            self::assertSame('invalid_download_location', $e->errorCode);
+        }
+        self::assertCount(2, $history);
+    }
+
+    public function testArchiveCollisionUsesExclusiveMoveWithDeterministicAlternativeName(): void
+    {
+        $file = ['id' => 'one', 'name' => 'scan.pdf', 'size' => 5, 'file' => [],
+            'cTag' => 'content', 'eTag' => '"metadata"', 'parentReference' => ['id' => 'input']];
+        $history = [];
+        $client = $this->client([
+            $this->json($file), new Response(409),
+            $this->json(array_replace($file, ['parentReference' => ['id' => 'archive']])),
+        ], $history);
+        $item = $client->get('one');
+        self::assertNotNull($item);
+        $client->archive($item);
+        self::assertSame('"metadata"', $history[2]['request']->getHeaderLine('If-Match'));
+        $update = json_decode((string) $history[2]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('archive', $update['parentReference']['id']);
+        self::assertMatchesRegularExpression('/^scan-[a-f0-9]{24}\.pdf$/D', $update['name']);
+    }
+
+    public function testSharePointLibraryUrlIsResolvedViaGraphToStableIds(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'sharepoint', 'drive_id' => 'drive-id',
+            'tenant_id' => '3af350d6-1860-4580-87aa-75822e79772e',
+            'library_url' => 'https://example.sharepoint.com/sites/accounts/Shared%20Documents',
+            'folder' => 'https://example.sharepoint.com/sites/accounts/Shared%20Documents/Forms/AllItems.aspx'
+                . '?id=%2Fsites%2Faccounts%2FShared%20Documents%2FNew%20Scans',
+        ]);
+        $mock = new MockHandler([$this->json(['id' => 'stable-folder-id', 'folder' => [],
+            'parentReference' => ['driveId' => 'drive-id']])]);
+        $client = new CloudInboxClient(new Client(['handler' => HandlerStack::create($mock)]), $source, 'token');
+        $resolved = $client->resolveFolderIds();
+        self::assertSame('stable-folder-id', $resolved->folderId);
+        self::assertSame('graph.microsoft.com', $mock->getLastRequest()->getUri()->getHost());
+        self::assertSame('/v1.0/drives/drive-id/root:/New%20Scans', $mock->getLastRequest()->getUri()->getPath());
+    }
+
+    public function testOneDriveCanDiscoverThePersonalDriveAfterConsent(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'onedrive', 'folder' => 'https://onedrive.live.com/?id=account%21folder',
+        ]);
+        $mock = new MockHandler([$this->json(['id' => 'personal-id', 'driveType' => 'personal'])]);
+        $client = new CloudInboxClient(new Client(['handler' => HandlerStack::create($mock)]), $source, 'token');
+        $resolved = $client->resolveFolderIds();
+        self::assertSame('personal-id', $resolved->driveId);
+        self::assertSame('account!folder', $resolved->folderId);
+        self::assertSame('/v1.0/me/drive', $mock->getLastRequest()->getUri()->getPath());
+    }
+
+    private function client(array $responses, array &$history): CloudInboxClient
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => 1, 'provider' => 'onedrive', 'drive_id' => 'drive-id',
+            'folder' => 'https://graph.microsoft.com/v1.0/drives/drive-id/items/input', 'archive' => 'archive',
+        ]);
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history($history));
+
+        return new CloudInboxClient(new Client(['handler' => $stack]), $source, 'test-token');
+    }
+
+    private function json(array $value): Response
+    {
+        return new Response(200, [], json_encode($value, JSON_THROW_ON_ERROR));
+    }
+}

@@ -60,6 +60,7 @@ má vždy přednost před oběma.
 | `cron-logbook-odometer-source.{cmd,sh}` | Denní stav tachometru z aut napojených na zdroj automatického stavu tachometru (BMW CarData, …) do Knihy jízd (podklad pro km k doplnění); zároveň udržuje přihlášení u služby, které by jinak propadlo (BMW po 14 dnech) |
 | `cron-bank-email-notices.{cmd,sh}` | IMAP polling bankovních e-mailových avíz, parsování plateb a matching na faktury (konfigurace v **Admin → Bankovní účty**) |
 | `cron-scan-purchase-inbox.{cmd,sh}` | Import nových přijatých dokladů z nastaveného inbox adresáře |
+| `cron-purchase-cloud-inbox.{cmd,sh}` | Příjem dokladů z cloudových složek podle firmy a volitelná archivace |
 | `cron-payment-thanks.{cmd,sh}` | Každou minutu zpracuje poděkování za potvrzené úhrady a odložené e-maily; během otevřené účetní transakce se nic neodesílá |
 | `cron-webhooks.{cmd,sh}` | Každou minutu doručuje čekající odchozí webhooky nastavené ve firmách |
 | `cron-send-reminders.{cmd,sh}` | Odeslání upomínkových e-mailů na faktury po splatnosti (`--days=N`, `--cooldown=N`, `--dry-run`) |
@@ -158,6 +159,7 @@ při přidání nové citlivé cesty rozšiř seznam v něm i tady.
 | `cron-logbook-odometer-source` | 1× denně (jen když je napojené aspoň jedno auto) | 03:30 |
 | `cron-bank-email-notices` | každých 30 minut (jen když je zapnutá aspoň jedna IMAP schránka) | `*/30 * * * *` |
 | `cron-scan-purchase-inbox` | každých 10 minut | `*/10 * * * *` |
+| `cron-purchase-cloud-inbox` | každých 10 minut, pokud je povolen | `*/10 * * * *` |
 | `cron-payment-thanks` | každou minutu | `* * * * *` |
 | `cron-webhooks` | každou minutu | `* * * * *` |
 | `cron-send-reminders` | 1× denně (pracovní dny) | 09:00, Po–Pá |
@@ -260,6 +262,7 @@ schtasks /create /tn "MyUcto BankConnections" /tr "C:\inetpub\wwwroot\myucto.cz\
 schtasks /create /tn "MyUcto OdometerSource" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-logbook-odometer-source.cmd" /sc daily /st 03:30 /ru SYSTEM
 schtasks /create /tn "MyUcto BankEmailNotices" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-bank-email-notices.cmd" /sc minute /mo 30 /ru SYSTEM
 schtasks /create /tn "MyUcto PurchaseInbox" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-scan-purchase-inbox.cmd" /sc minute /mo 10 /ru SYSTEM
+schtasks /create /tn "MyUcto PurchaseCloudInbox" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-purchase-cloud-inbox.cmd" /sc minute /mo 10 /ru SYSTEM
 schtasks /create /tn "MyUcto PaymentThanks" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-payment-thanks.cmd" /sc minute /mo 1 /ru SYSTEM
 schtasks /create /tn "MyUcto Webhooks" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-webhooks.cmd" /sc minute /mo 1 /ru SYSTEM
 schtasks /create /tn "MyUcto Reminders" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-send-reminders.cmd" /sc weekly /d MON,TUE,WED,THU,FRI /st 09:00 /ru SYSTEM
@@ -338,6 +341,7 @@ Edituj `crontab -e` (nebo `/etc/cron.d/myucto`):
  30  3  *   *   *    /var/www/myucto.cz/cmd/cron-logbook-odometer-source.sh
 */30 *  *   *   *    /var/www/myucto.cz/cmd/cron-bank-email-notices.sh
 */10 *  *   *   *    /var/www/myucto.cz/cmd/cron-scan-purchase-inbox.sh
+*/10 *  *   *   *    /var/www/myucto.cz/cmd/cron-purchase-cloud-inbox.sh
  *  *  *   *   *    /var/www/myucto.cz/cmd/cron-payment-thanks.sh
  *  *  *   *   *    /var/www/myucto.cz/cmd/cron-webhooks.sh
  0  9  *   *   1-5  /var/www/myucto.cz/cmd/cron-send-reminders.sh

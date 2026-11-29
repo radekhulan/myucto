@@ -1261,7 +1261,8 @@
         "2355_stock_serial_assignment.sql",
         "2356_mobile_oidc_step_up.sql",
         "2357_oss_threshold_item_decisions.sql",
-        "2358_purchase_invoice_submission_pdf_split.sql"
+        "2358_purchase_invoice_submission_pdf_split.sql",
+        "2359_purchase_invoice_cloud_inbox.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24375,6 +24376,49 @@
             },
             "checks": []
         },
+        "purchase_invoice_cloud_items": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "archive_attempted_at": "timestamp NULL DEFAULT NULL",
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "error_code": "varchar(64) NULL DEFAULT NULL COLLATE ascii_general_ci",
+                "item_id": "varchar(255) NOT NULL COLLATE ascii_bin",
+                "revision_key": "char(64) NOT NULL COLLATE ascii_bin",
+                "source_key": "char(64) NOT NULL COLLATE ascii_bin",
+                "status": "enum('received','rejected','archived','changed') NOT NULL",
+                "submission_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, source_key, item_id, revision_key)",
+                "idx_pi_cloud_pending": "BTREE (supplier_id, source_key, status, archive_attempted_at, created_at)",
+                "idx_pi_cloud_submission": "BTREE (submission_id)"
+            },
+            "foreign_keys": {
+                "fk_pi_cloud_submission": "(submission_id) -> purchase_invoice_submissions (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_pi_cloud_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "purchase_invoice_cloud_tokens": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "refresh_token_enc": "text NOT NULL",
+                "source_key": "char(64) NOT NULL COLLATE ascii_bin",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, source_key)"
+            },
+            "foreign_keys": {
+                "fk_pi_cloud_tokens_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "purchase_invoice_counters": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -24524,7 +24568,7 @@
                 "status": "enum('submitted','processing','needs_information','processed','rejected') NOT NULL DEFAULT 'submitted'",
                 "status_reason": "text NULL DEFAULT NULL",
                 "submitted_by": "bigint(20) unsigned NULL DEFAULT NULL",
-                "submitted_via": "enum('portal','document_request','staff','email') NOT NULL DEFAULT 'portal'",
+                "submitted_via": "enum('portal','document_request','staff','email','cloud') NOT NULL DEFAULT 'portal'",
                 "supersedes_submission_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"

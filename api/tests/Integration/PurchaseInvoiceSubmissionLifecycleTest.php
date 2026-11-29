@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration;
 
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -16,7 +21,13 @@ use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Document\DocumentStorage;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxClient;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxItem;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxJournal;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSource;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxWorker;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionUploadService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\Group;
@@ -116,6 +127,94 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         foreach ($this->temporaryFiles as $path) {
             if (is_file($path)) @unlink($path);
         }
+    }
+
+    public function testCloudArchiveFailureRetriesOnlyTheMove(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => $this->supplierA, 'provider' => 'google',
+            'folder' => 'https://drive.google.com/drive/folders/input', 'archive' => 'archive',
+        ]);
+        $bytes = "%PDF-1.4\n% synthetic cloud " . bin2hex(random_bytes(8));
+        $file = [
+            'id' => 'remote-id', 'name' => 'scan.pdf', 'size' => strlen($bytes),
+            'headRevisionId' => 'first', 'sha256Checksum' => hash('sha256', $bytes), 'parents' => ['input'],
+        ];
+        $input = ['id' => 'input', 'driveId' => 'shared', 'mimeType' => 'application/vnd.google-apps.folder',
+            'capabilities' => ['canListChildren' => true, 'canMoveChildrenWithinDrive' => true]];
+        $archive = array_replace($input, ['id' => 'archive', 'capabilities' => ['canAddChildren' => true]]);
+        $archived = array_replace($file, ['parents' => ['archive']]);
+        $meta = static fn (array $data): Response => new Response(200, ['ETag' => '"original"'], json_encode($data, JSON_THROW_ON_ERROR));
+        $mock = new MockHandler([
+            $meta($input), $meta(['files' => [$file]]), new Response(200, [], $bytes), $meta($file),
+            $meta($input), $meta($input), $meta($archive), $meta($file), new Response(403), $meta(['files' => [$file]]),
+            $meta($input), $meta($input), $meta($archive), $meta($file), $meta($archived), $meta(['files' => []]),
+        ]);
+        $history = [];
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $client = new CloudInboxClient(new Client(['handler' => $stack]), $source, 'synthetic-token');
+        $journal = new CloudInboxJournal($this->db, Bootstrap::buildContainer()->get(SecretEncryption::class));
+        $worker = new CloudInboxWorker($journal, $this->upload, $this->storage);
+
+        self::assertSame(1, $worker->run($source, $client)['received']);
+        $row = $this->submissions->findByHash($this->supplierA, hash('sha256', $bytes));
+        self::assertNotNull($row);
+        $this->trackSubmissionFile($row);
+        self::assertSame('cloud', $row['submitted_via']);
+        self::assertSame([], $journal->readyToArchive($source));
+        self::assertNull($this->submissions->findByHash($this->supplierB, hash('sha256', $bytes)));
+
+        $invoiceId = $this->createPurchaseInvoiceDraft($this->supplierA, 'CLOUD-ARCHIVE-TEST');
+        self::assertTrue($this->submissions->claimForManual($row['id'], $this->supplierA));
+        self::assertTrue($this->submissions->complete($row['id'], $this->supplierA, $invoiceId, $this->userId, 'manual'));
+        $failed = $worker->run($source, $client);
+        self::assertSame(['remote_http_403'], $failed['errors']);
+        self::assertSame(0, $failed['received']);
+        self::assertSame(0, $failed['duplicates']);
+        self::assertCount(1, $journal->readyToArchive($source));
+
+        $retried = $worker->run($source, $client);
+        self::assertSame(1, $retried['archived']);
+        self::assertSame(0, $retried['received']);
+        self::assertSame([], $journal->readyToArchive($source));
+        self::assertSame(1, $this->submissions->paginate($this->supplierA, null, 10, 0, 'cloud')['total']);
+        $downloads = array_filter($history, static fn (array $entry): bool => str_contains($entry['request']->getUri()->getQuery(), 'alt=media'));
+        $moves = array_values(array_filter($history, static fn (array $entry): bool => $entry['request']->getMethod() === 'PATCH'));
+        self::assertCount(1, $downloads);
+        self::assertCount(2, $moves);
+        self::assertSame('"original"', $moves[1]['request']->getHeaderLine('If-Match'));
+        self::assertCount(0, $mock);
+    }
+
+    public function testCloudArchiveWaitsForEveryPartOfSplitPdf(): void
+    {
+        $source = CloudInboxSource::fromConfig([
+            'supplier_id' => $this->supplierA, 'provider' => 'google', 'folder' => 'input', 'archive' => 'archive',
+        ]);
+        $item = new CloudInboxItem('cloud-pdf', 'scans.pdf', 'revision', null, 1, '', 'input');
+        $parent = $this->submission('cloud');
+        $first = $this->submission('cloud');
+        $second = $this->submission('cloud');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE purchase_invoice_submissions SET status = 'processed', extraction_source = 'pdf_split'
+            WHERE supplier_id = ? AND id = ?")->execute([$this->supplierA, $parent['id']]);
+        $setPart = $pdo->prepare('UPDATE purchase_invoice_submissions SET split_parent_id = ?, split_page_range = ?
+            WHERE supplier_id = ? AND id = ?');
+        $setPart->execute([$parent['id'], '1', $this->supplierA, $first['id']]);
+        $setPart->execute([$parent['id'], '2', $this->supplierA, $second['id']]);
+
+        $journal = new CloudInboxJournal($this->db, Bootstrap::buildContainer()->get(SecretEncryption::class));
+        $journal->record($source, $item, $parent['id'], null);
+        $invoiceA = $this->createPurchaseInvoiceDraft($this->supplierA, 'CLOUD-SPLIT-FIRST');
+        self::assertTrue($this->submissions->claimForManual($first['id'], $this->supplierA));
+        self::assertTrue($this->submissions->complete($first['id'], $this->supplierA, $invoiceA, $this->userId, 'manual'));
+        self::assertSame([], $journal->readyToArchive($source));
+
+        $invoiceB = $this->createPurchaseInvoiceDraft($this->supplierA, 'CLOUD-SPLIT-SECOND');
+        self::assertTrue($this->submissions->claimForManual($second['id'], $this->supplierA));
+        self::assertTrue($this->submissions->complete($second['id'], $this->supplierA, $invoiceB, $this->userId, 'manual'));
+        self::assertSame(['cloud-pdf'], array_column($journal->readyToArchive($source), 'item_id'));
     }
 
     public function testStaffRejectionRequiresReasonAndCanRejectReturnedDocument(): void

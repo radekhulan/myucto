@@ -122,7 +122,7 @@ final class PurchaseInvoiceSubmissionUploadService
                 415,
             );
         }
-        if (!in_array($via, ['portal', 'document_request', 'staff', 'email'], true)) {
+        if (!in_array($via, ['portal', 'document_request', 'staff', 'email', 'cloud'], true)) {
             throw new \InvalidArgumentException('Neplatný zdroj podání.');
         }
         $kindHint = $kindHint !== null && in_array($kindHint, self::KIND_HINTS, true) ? $kindHint : null;

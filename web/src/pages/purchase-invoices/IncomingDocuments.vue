@@ -45,7 +45,7 @@ const preview = useSidePreview('purchase_invoices', 'inbox_preview_open', { defa
 const items = ref<PurchaseInvoiceSubmission[]>([])
 const selected = ref<PurchaseInvoiceSubmission | null>(null)
 const status = ref<PurchaseInvoiceSubmissionStatus | ''>('submitted')
-const SOURCES: PurchaseInvoiceSubmissionSource[] = ['portal', 'document_request', 'staff', 'email']
+const SOURCES: PurchaseInvoiceSubmissionSource[] = ['portal', 'document_request', 'staff', 'email', 'cloud']
 const initialSource = String(route.query.source ?? '')
 const source = ref<PurchaseInvoiceSubmissionSource | ''>(
   (SOURCES as string[]).includes(initialSource) ? initialSource as PurchaseInvoiceSubmissionSource : '',
@@ -79,7 +79,7 @@ const canCreateInvoice = computed(() => auth.canWrite('purchase_invoices.create'
 const canDelete = computed(() => auth.canWrite('documents.inbox.delete'))
 /** U dokladu, který si účetní nahrála sama, není komu psát „co doplnit". */
 const hasClientToInform = computed(() => selected.value !== null
-  && selected.value.submitted_via !== 'staff' && selected.value.submitted_via !== 'email')
+  && ['portal', 'document_request'].includes(selected.value.submitted_via))
 
 // ── Přesun do jiné firmy ────────────────────────────────────────────────────
 // Nabízí se jen uživateli s víc firmami. Cílové firmy a návrh podle odběratele

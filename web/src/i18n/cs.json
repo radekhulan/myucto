@@ -16298,7 +16298,8 @@
       "portal": "Od klienta (portál)",
       "document_request": "Na vyžádání",
       "staff": "Nahráno ručně",
-      "email": "E-mail"
+      "email": "E-mail",
+      "cloud": "Cloudová složka"
     },
     "portal_after_submit": "Doklady pak zpracuje vaše účetní. Stav každého dokladu uvidíte v seznamu níže.",
     "phone_back": "Seznam",

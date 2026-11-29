@@ -16298,7 +16298,8 @@
       "portal": "From client (portal)",
       "document_request": "On request",
       "staff": "Uploaded manually",
-      "email": "Email"
+      "email": "Email",
+      "cloud": "Cloud folder"
     },
     "portal_after_submit": "Your accountant will then process the documents. You can see the status of each document in the list below.",
     "phone_back": "List",

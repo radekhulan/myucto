@@ -1414,6 +1414,78 @@ bez textové vrstvy se neověřuje (nemá čím), takže u něj varování nikdy
 **Bezpečnost:** soubory mimo nakonfigurovaný `inbox_dir` jsou odmítnuty (ochrana proti path traversal přes `realpath()`).
 Maximum je 500 souborů na běh (ochrana proti zahlcení velkými adresáři).
 
+#### Příjem z cloudové složky
+
+MyÚčto může převzít soubory z Google Disku (včetně Sdílených disků), SharePointu, firemního či osobního OneDrivu.
+Každý zdroj patří konkrétní firmě. Plánovač ho kontroluje každých 10 minut a načítá soubory přímo ze vstupní složky.
+PDF, ISDOC, ISDOCX, XML s ISDOC a snímky JPG/PNG do 25 MiB se objeví v **Příchozích dokladech** pod zdrojem
+**Cloudová složka**. Vytěžení nebo ruční zpracování spustíte z této fronty.
+
+Správce serveru nastaví zdroje v `cfg.local.php` pod `purchase_invoice.cloud_inbox`. Například:
+
+```php
+'purchase_invoice' => [
+    'cloud_inbox' => [
+        'enabled' => true,
+        'sources' => [
+            'google-prijem' => [
+                'supplier_id' => 101,
+                'provider' => 'google',
+                'folder' => 'https://drive.google.com/drive/folders/ID_VSTUPU',
+                'archive' => 'ID_ARCHIVU',
+                'credential_file' => '/run/secrets/google-document-inbox.json',
+                'import_since' => '2026-11-29T00:00:00+01:00',
+            ],
+            'sharepoint-prijem' => [
+                'supplier_id' => 102,
+                'provider' => 'sharepoint',
+                'tenant_id' => '00000000-0000-0000-0000-000000000000',
+                'client_id' => '00000000-0000-0000-0000-000000000000',
+                'drive_id' => 'ID_KNIHOVNY',
+                'library_url' => 'https://example.sharepoint.com/sites/finance/Shared%20Documents',
+                'folder' => 'https://example.sharepoint.com/sites/finance/Shared%20Documents/Import',
+                'credential_file' => '/run/secrets/sharepoint-key.pem',
+                'certificate_file' => '/run/secrets/sharepoint-cert.pem',
+                'enabled' => false,
+            ],
+            'osobni-onedrive' => [
+                'supplier_id' => 103,
+                'provider' => 'onedrive',
+                'client_id' => '00000000-0000-0000-0000-000000000000',
+                'folder' => 'ID_SLOZKY',
+                'enabled' => false,
+            ],
+        ],
+    ],
+],
+```
+
+Přístup pro čtení vyžaduje schválení u poskytovatele a oprávnění ke složce. U Google použijte vyhrazený servisní
+účet. Pokud Workspace vyžaduje interní účet, lze použít soubor s přihlašovacími údaji typu `authorized_user`
+vyhrazeného účtu s offline souhlasem. U SharePointu použijte certifikát aplikace v Entra ID a
+`Files.SelectedOperations.Selected` s výslovným oprávněním pro vybrané složky. Soubory s klíči či tokeny
+ukládejte mimo webroot a omezte jejich čtení na účet plánovače. V ukázce jsou pouze zástupné hodnoty.
+
+U osobního OneDrivu zaregistrujte aplikaci s podporou osobních účtů a veřejného klienta. Na serveru spusťte
+`php api/bin/cron-purchase-cloud-inbox.php --authorize-onedrive=osobni-onedrive`. Příkaz zobrazí jednorázový
+kód pro přihlášení na webu Microsoftu. MyÚčto uloží obnovovací token šifrovaně k danému zdroji. Pro vlastní
+úložiště připojeného účtu si ID disku zjistí samo. Pokud připojujete složku na jiném přístupném disku, uveďte jeho
+`drive_id`. Pro volitelný přesun do archivu je nutný nový souhlas s právem zápisu.
+
+Před zapnutím každého zdroje ověřte přístup příkazem
+`php api/bin/cron-purchase-cloud-inbox.php --verify=google-prijem` s názvem zdroje. Příkaz zobrazí ověřená ID.
+Do SharePointu lze zadat i obvyklou adresu složky uvnitř uvedené knihovny. Pro provoz s přejmenovávanými složkami
+zapište ověřená ID. U neprůhledných sdílecích nebo zkrácených odkazů použijte ID cíle, případně přímý odkaz obsahující
+jeho ID. Volbou `import_since` omezíte první příjem na soubory vytvořené od konkrétního data a času. Pokud datum
+vynecháte, převezmou se i stávající soubory. Stav běhů je v přehledu plánovaných úloh pod `cron-purchase-cloud-inbox`.
+
+Při volitelné archivaci musí mít identita konektoru právo přesouvat soubory ze vstupu do archivu na stejném disku
+nebo v téže knihovně. Před povolením archivace ověřte přesun se syntetickým dokladem a oprávněními produkčního
+zdroje. MyÚčto přesune originál až po uložení dokladu a přílohy. U PDF rozděleného na více dokladů čeká na
+všechny části. Pokud přesun selže nebo chybí ověřitelná verze pro bezpečný přesun, originál se ponechá v cloudu.
+Databáze si pamatuje převzatou verzi a další běh zkouší jen archivaci. Poškozené a nepodporované soubory zůstávají
+ve vstupní složce.
+
 ### 23.11.21 Klienti vs. dodavatelé
 
 V adresáři protistran se používají dvě role: klient, kterému fakturujete, a dodavatel, od kterého přijímáte faktury.
