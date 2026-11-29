@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -7,6 +7,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import Modal from '@/components/ui/Modal.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import NaceCodeSelect from '@/components/settings/NaceCodeSelect.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formBox } from '@/components/ui/formStyles'
 import {
@@ -229,6 +230,7 @@ interface UnitForm extends Record<UnitTextField, string> {
 }
 const unitForm = ref<UnitForm | null>(null)
 const unitBusy = ref(false)
+const naceCodeId = useId()
 const unitHasAddress = computed(() => !!unitForm.value && ADDRESS_KINDS.includes(unitForm.value.kind))
 function openUnit(u?: EetUnit) {
   const text = Object.fromEntries(UNIT_TEXT_FIELDS.map(f => [f, u?.[f] == null ? '' : String(u[f])])) as Record<UnitTextField, string>
@@ -1082,11 +1084,16 @@ const th = 'px-3 py-2 text-left font-medium'
         <h3 class="text-sm font-semibold">{{ t('eet.units.dis_section') }}</h3>
         <p class="mb-3 text-xs text-neutral-500">{{ t('eet.units.dis_hint') }}</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label :class="formLabel">
-            <span>{{ t('eet.units.nace_code') }}</span>
-            <input v-model="unitForm.nace_code" type="text" inputmode="numeric" maxlength="6" :class="formInput" />
-            <span class="text-xs text-neutral-500">{{ t('eet.units.nace_hint') }}</span>
-          </label>
+          <div :class="formLabel">
+            <label :for="naceCodeId">{{ t('eet.units.nace_code') }}</label>
+            <NaceCodeSelect
+              :model-value="unitForm.nace_code || null"
+              :input-id="naceCodeId"
+              allow-manual
+              teleport
+              @update:model-value="unitForm.nace_code = $event ?? ''"
+            />
+          </div>
           <label :class="formLabel">
             <span>{{ t('eet.units.activity_note') }}</span>
             <input v-model="unitForm.activity_note" type="text" maxlength="255" :class="formInput" />

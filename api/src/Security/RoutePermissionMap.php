@@ -1300,6 +1300,9 @@ final class RoutePermissionMap
             return new RoutePermission(self::PERMISSION, 'settings.company', AccessLevel::READ,
                 $path === '/api/codebooks/currencies' ? ['price_list', 'stock', 'projects'] : ['price_list', 'stock']);
         }
+        if ($method === 'GET' && $path === '/api/settings/nace-codes') {
+            return new RoutePermission(self::PERMISSION, 'settings.company', AccessLevel::READ, ['eet.settings']);
+        }
         // Náhled převzetí do nové firmy patří k zakládání firmy, proto stejná brána.
         if (($method === 'POST' && $path === '/api/suppliers')
             || ($method === 'GET' && $path === '/api/suppliers/carry-over')) {
