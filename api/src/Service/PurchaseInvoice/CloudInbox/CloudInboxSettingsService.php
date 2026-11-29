@@ -35,6 +35,7 @@ final class CloudInboxSettingsService
             'credentials_saved' => isset($row['credential_enc']),
             'verified_at' => $row['verified_at'] ?? null,
             'enabled' => (bool) ($row['enabled'] ?? false),
+            'paused' => (bool) ($row['paused'] ?? false),
         ];
     }
 
@@ -70,6 +71,17 @@ final class CloudInboxSettingsService
             $row = $this->current($supplierId, $revision);
             if ($enabled && $row['resolved'] === null) throw new CloudInboxRemoteException('verification_required');
             $this->store->enable($supplierId, $enabled);
+
+            return $this->get($supplierId);
+        });
+    }
+
+    public function delete(int $supplierId, string $revision): array
+    {
+        return $this->locked($supplierId, function () use ($supplierId, $revision): array {
+            if (!$this->store->delete($supplierId, $revision, self::DOMAIN, self::PERSONAL)) {
+                throw new CloudInboxRemoteException('settings_changed');
+            }
 
             return $this->get($supplierId);
         });

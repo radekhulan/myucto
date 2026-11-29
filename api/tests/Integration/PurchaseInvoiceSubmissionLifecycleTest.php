@@ -155,6 +155,7 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         $revision = $saved['revision'];
         self::assertSame('input', $saved['config']['folder']);
         self::assertTrue($saved['credentials_saved']);
+        self::assertFalse($saved['paused']);
         self::assertStringNotContainsString('synthetic-', json_encode($saved, JSON_THROW_ON_ERROR));
         self::assertStringStartsWith('enc:v2:', $store->find($this->supplierA)['credential_enc']);
         self::assertNull($service->get($this->supplierB)['config']);
@@ -168,13 +169,40 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         }
 
         self::assertNotNull($service->verify($this->supplierA, $revision)['verified_at']);
-        self::assertTrue($service->setEnabled($this->supplierA, $revision, true)['enabled']);
+        $active = $service->setEnabled($this->supplierA, $revision, true);
+        self::assertTrue($active['enabled']);
         self::assertContains($this->supplierA, $store->enabledSuppliers());
+        $encrypted = $store->find($this->supplierA)['credential_enc'];
+        $paused = $service->setEnabled($this->supplierA, $revision, false);
+        self::assertSame(array_replace($active, ['enabled' => false, 'paused' => true]), $paused);
+        self::assertSame($paused, $service->get($this->supplierA));
+        self::assertSame($paused, $service->setEnabled($this->supplierA, $revision, false));
+        self::assertSame($encrypted, $store->find($this->supplierA)['credential_enc']);
+        self::assertNotContains($this->supplierA, $store->enabledSuppliers());
+        self::assertSame(['skipped' => 'source_disabled'],
+            $service->run($this->supplierA, new CloudInboxWorker($journal, $this->upload, $this->storage)));
+        self::assertSame($active, $service->setEnabled($this->supplierA, $revision, true));
+        self::assertContains($this->supplierA, $store->enabledSuppliers());
+
+        $source = CloudInboxSource::fromConfig(['supplier_id' => $this->supplierA] + $active['config']);
+        $item = new CloudInboxItem('remote-id', 'scan.pdf', 'first', null, 1024, '2026-11-01T00:00:00Z', 'input');
+        $journal->record($source, $item, null, null);
         $changed = $service->save($this->supplierA, ['revision' => $revision, 'provider' => 'google', 'folder' => 'new-folder']);
         self::assertFalse($changed['enabled']);
+        self::assertFalse($changed['paused']);
         self::assertNull($changed['verified_at']);
         self::assertTrue($changed['credentials_saved']);
         self::assertNotContains($this->supplierA, $store->enabledSuppliers());
+        try {
+            $service->delete($this->supplierA, $revision);
+            self::fail('A stale revision deleted the current settings.');
+        } catch (CloudInboxRemoteException $error) {
+            self::assertSame('settings_changed', $error->errorCode);
+        }
+        self::assertSame($changed, $service->get($this->supplierA));
+        self::assertSame($service->get($this->supplierB), $service->delete($this->supplierA, $changed['revision']));
+        self::assertNull($store->find($this->supplierA));
+        self::assertNotEmpty($journal->knownItems($source, [$item]));
         self::assertCount(0, $mock);
     }
 
@@ -193,6 +221,8 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
             $json(['id' => 'personal-drive', 'driveType' => 'personal']),
             $json(['id' => 'input', 'folder' => []]),
             $json(['value' => []]),
+            $json(['device_code' => 'synthetic-second-code', 'user_code' => 'SYNTH-002',
+                'verification_uri' => 'https://www.microsoft.com/link', 'expires_in' => 600, 'interval' => 1]),
         ]);
         $service = new CloudInboxSettingsService($store, $flow, $journal, new Client(['handler' => HandlerStack::create($mock)]));
         $source = ['provider' => 'onedrive', 'folder' => 'input', 'client_id' => '00000000-0000-4000-8000-000000000001'];
@@ -218,6 +248,13 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertStringNotContainsString('synthetic-refresh-token', json_encode($result, JSON_THROW_ON_ERROR));
         self::assertSame('personal-drive', $store->find($this->supplierA)['resolved']['drive_id']);
         self::assertNull($store->find($this->supplierB)['resolved']);
+        $pending = $service->startPersonal($this->supplierA, $this->userId, $revision);
+        $sessions = new OAuthSessionRepository($this->db);
+        self::assertSame('pending', $sessions->find($pending['session'])['status']);
+        self::assertFalse($service->delete($this->supplierA, $revision)['credentials_saved']);
+        self::assertNull($sessions->find($pending['session']));
+        self::assertNull($sessions->find($login['session']));
+        self::assertSame($otherRevision, $service->get($this->supplierB)['revision']);
         self::assertCount(0, $mock);
     }
 

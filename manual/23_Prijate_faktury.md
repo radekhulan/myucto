@@ -1443,8 +1443,14 @@ ukazuje příjem z připojených schránek.
 4. Klikněte na **Uložit**. U Google a u firemního Microsoftu pokračujte tlačítkem **Ověřit připojení**.
    U osobního OneDrivu proveďte přihlášení podle samostatného postupu. Úspěšné ověření potvrdí dostupnost složky,
    u volitelného archivu je třeba v pilotu vyzkoušet skutečný přesun.
-5. Klikněte na **Zapnout import**. Vložte jeden zkušební PDF sken a po nejbližším běhu plánovače jej vyhledejte
-   v **Příchozích dokladech** pod filtrem **Cloudová složka**. Připojení můžete kdykoli pozastavit.
+5. Klikněte na **Spustit**. Vložte jeden zkušební PDF sken a po nejbližším běhu plánovače jej vyhledejte
+   v **Příchozích dokladech** pod filtrem **Cloudová složka**.
+
+**Pozastavit** vypne plánované načítání i přesouvání souborů. Tlačítko **Obnovit** zapne import se stejným
+ověřeným připojením. Plánovač při dalším běhu znovu zkontroluje vstupní složku.
+
+**Smazat** po potvrzení odstraní nastavení a uložené přihlašovací údaje z MyÚčta. Importované doklady i soubory
+v cloudu zůstanou. Pokud stejnou složku připojíte znovu, MyÚčto přeskočí už převzaté verze souborů.
 
 ##### Google Drive a sdílené disky
 

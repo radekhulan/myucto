@@ -29,6 +29,12 @@ final class PurchaseCloudSettingsAction
         return $this->respond($request, $response, fn (int $supplier, array $body) => $this->settings->save($supplier, $body));
     }
 
+    public function delete(Request $request, Response $response): Response
+    {
+        return $this->respond($request, $response, fn (int $supplier, array $body) =>
+            $this->settings->delete($supplier, self::revision($body)));
+    }
+
     public function verify(Request $request, Response $response): Response
     {
         return $this->respond($request, $response, fn (int $supplier, array $body) =>

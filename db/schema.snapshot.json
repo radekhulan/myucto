@@ -1263,7 +1263,8 @@
         "2357_oss_threshold_item_decisions.sql",
         "2358_purchase_invoice_submission_pdf_split.sql",
         "2359_purchase_invoice_cloud_inbox.sql",
-        "2360_purchase_invoice_cloud_settings.sql"
+        "2360_purchase_invoice_cloud_settings.sql",
+        "2361_purchase_invoice_cloud_settings_paused.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24411,6 +24412,7 @@
                 "config_json": "longtext NOT NULL COLLATE utf8mb4_bin",
                 "credential_enc": "mediumtext NULL DEFAULT NULL",
                 "enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "paused": "tinyint(1) NOT NULL DEFAULT 0",
                 "resolved_json": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "revision": "char(32) NOT NULL COLLATE ascii_bin",
                 "supplier_id": "int(10) unsigned NOT NULL",

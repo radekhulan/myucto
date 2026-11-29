@@ -846,6 +846,7 @@ final class Routes
         $app->get    ('/api/purchase-invoice-submissions/email-status', \MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceEmailStatusAction::class);
         $app->get    ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'get']);
         $app->put    ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'save']);
+        $app->delete ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'delete']);
         $app->post   ('/api/purchase-invoice-submissions/cloud-settings/verify', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'verify']);
         $app->post   ('/api/purchase-invoice-submissions/cloud-settings/enabled', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'setEnabled']);
         $app->post   ('/api/purchase-invoice-submissions/cloud-settings/onedrive/start', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'startPersonal']);

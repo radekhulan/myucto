@@ -27,6 +27,7 @@ export interface PurchaseCloudSettings {
   credentials_saved: boolean
   verified_at: string | null
   enabled: boolean
+  paused: boolean
 }
 
 export interface PurchaseCloudOneDriveLogin {
@@ -43,6 +44,7 @@ export const purchaseCloudSettingsApi = {
     certificate?: string
     private_key?: string
   }) => api.put<PurchaseCloudSettings>(PATH, data, scope()).then(r => r.data),
+  remove: (revision: string) => api.delete<PurchaseCloudSettings>(PATH, { ...scope(), data: { revision } }).then(r => r.data),
   verify: (revision: string) => api.post<PurchaseCloudSettings>(`${PATH}/verify`, { revision }, scope()).then(r => r.data),
   setEnabled: (revision: string, enabled: boolean) =>
     api.post<PurchaseCloudSettings>(`${PATH}/enabled`, { revision, enabled }, scope()).then(r => r.data),

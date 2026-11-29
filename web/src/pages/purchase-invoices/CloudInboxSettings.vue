@@ -8,6 +8,7 @@ import {
   type PurchaseCloudSource,
 } from '@/api/purchaseCloudSettings'
 import { apiErrorMessage } from '@/api/errors'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formatDateTime } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
@@ -26,6 +27,7 @@ const form = reactive(emptySource())
 const secrets = reactive({ credential: '', certificate: '', private_key: '' })
 const state = ref<PurchaseCloudSettings | null>(null)
 const login = ref<PurchaseCloudOneDriveLogin | null>(null)
+const deleteRevision = ref<string | null>(null)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -39,6 +41,14 @@ const providerOptions = [
 ] as const
 const dirty = computed(() => JSON.stringify(form) !== JSON.stringify(state.value?.config ?? emptySource())
   || Object.values(secrets).some(Boolean))
+const importAction = computed(() => {
+  if (state.value?.enabled) return 'purchase_cloud.pause'
+  return state.value?.paused ? 'purchase_cloud.resume' : 'purchase_cloud.start'
+})
+const importStatus = computed(() => {
+  if (state.value?.enabled) return 'purchase_cloud.enabled'
+  return state.value?.paused ? 'purchase_cloud.paused' : 'purchase_cloud.disabled'
+})
 const inputClass = 'block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm'
 const providerHelp = {
   google: 'purchase_cloud.google_help',
@@ -66,6 +76,7 @@ async function load() {
   const current = ++generation
   state.value = null
   login.value = null
+  deleteRevision.value = null
   Object.assign(form, emptySource())
   secrets.credential = ''
   secrets.certificate = ''
@@ -137,6 +148,18 @@ function toggle(enabled: boolean) {
   void run(async current => {
     const result = await purchaseCloudSettingsApi.setEnabled(revision, enabled)
     if (current === generation) state.value = result
+  })
+}
+
+function remove() {
+  const revision = deleteRevision.value
+  deleteRevision.value = null
+  if (!revision) return
+  void run(async current => {
+    const result = await purchaseCloudSettingsApi.remove(revision)
+    if (current !== generation) return
+    apply(result)
+    notice.value = t('purchase_cloud.deleted')
   })
 }
 
@@ -278,14 +301,16 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
           :class="btnOutline('primary')" @click="startOneDrive">{{ t('purchase_cloud.onedrive_connect') }}</button>
         <button v-if="form.provider !== 'onedrive' || state.verified_at" type="button" :disabled="busy || dirty || !state.revision"
           :class="btnOutline('neutral')" @click="verify">{{ t('purchase_cloud.verify') }}</button>
-        <button type="button" :disabled="busy || (!state.enabled && (dirty || !state.verified_at))"
+        <button v-if="state.verified_at" type="button" :disabled="busy || (!state.enabled && dirty)"
           :class="btnOutline('neutral')" @click="toggle(!state.enabled)">
-          {{ t(state.enabled ? 'purchase_cloud.disable' : 'purchase_cloud.enable') }}
+          {{ t(importAction) }}
         </button>
+        <button v-if="state.revision" type="button" :disabled="busy" :class="btnOutline('danger')"
+          @click="deleteRevision = state.revision">{{ t('purchase_cloud.delete') }}</button>
       </div>
       <div class="space-y-1 text-sm">
         <p v-if="state.revision" :class="state.enabled ? 'text-success-700' : 'text-neutral-600'">
-          {{ t(state.enabled ? 'purchase_cloud.enabled' : 'purchase_cloud.disabled') }}
+          {{ t(importStatus) }}
           <span v-if="state.verified_at"> {{ t('purchase_cloud.verified_time', { time: formatDateTime(state.verified_at) }) }}</span>
         </p>
         <p v-if="dirty && state.enabled" class="text-warning-700">{{ t('purchase_cloud.edit_disables') }}</p>
@@ -293,5 +318,12 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
         <p v-if="error" role="alert" class="text-danger-700">{{ error }}</p>
       </div>
     </form>
+    <ConfirmDialog v-if="deleteRevision"
+      :title="t('purchase_cloud.delete_title')"
+      :message="t('purchase_cloud.delete_confirm')"
+      :confirm-label="t('purchase_cloud.delete')"
+      variant="danger"
+      @confirm="remove"
+      @cancel="deleteRevision = null" />
   </div>
 </template>

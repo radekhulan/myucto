@@ -38,7 +38,7 @@ final class CloudInboxSettingsStore
         $this->db->pdo()->prepare(
             'INSERT INTO purchase_invoice_cloud_settings (supplier_id, revision, config_json, credential_enc)
              VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE revision = VALUES(revision), config_json = VALUES(config_json),
-                credential_enc = VALUES(credential_enc), resolved_json = NULL, verified_at = NULL, enabled = 0'
+                credential_enc = VALUES(credential_enc), resolved_json = NULL, verified_at = NULL, enabled = 0, paused = 0'
         )->execute([$supplierId, $revision, json_encode($config, JSON_THROW_ON_ERROR), $encrypted]);
     }
 
@@ -52,8 +52,24 @@ final class CloudInboxSettingsStore
 
     public function enable(int $supplierId, bool $enabled): void
     {
-        $this->db->pdo()->prepare('UPDATE purchase_invoice_cloud_settings SET enabled = ? WHERE supplier_id = ?')
-            ->execute([(int) $enabled, $supplierId]);
+        $this->db->pdo()->prepare(
+            'UPDATE purchase_invoice_cloud_settings
+                SET paused = IF(?, 0, enabled OR paused), enabled = ?
+              WHERE supplier_id = ?'
+        )->execute([(int) $enabled, (int) $enabled, $supplierId]);
+    }
+
+    public function delete(int $supplierId, string $revision, string $domain, string $provider): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'DELETE settings, login FROM purchase_invoice_cloud_settings settings
+               LEFT JOIN oauth_sessions login ON login.supplier_id = settings.supplier_id AND login.domain = ?
+                 AND login.provider = ? AND login.subject_id = settings.supplier_id
+              WHERE settings.supplier_id = ? AND settings.revision = ?'
+        );
+        $stmt->execute([$domain, $provider, $supplierId, $revision]);
+
+        return $stmt->rowCount() > 0;
     }
 
     public function rotate(int $supplierId, string $revision, #[\SensitiveParameter] string $refreshToken): void
