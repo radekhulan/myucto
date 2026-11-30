@@ -686,6 +686,33 @@ final class PohodaImportTest extends TestCase
     }
 
     /**
+     * Zaokrouhlení v sazbě s členěním `PN` POHODA do přiznání nezahrne: převod ho vede jako
+     * zaokrouhlení dokladu, odpočet na ř. 40 je jen ze služby.
+     */
+    public function testRoundingItemOutsideReturnStaysOutOfDeduction(): void
+    {
+        $supplierId = $this->supplier();
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        SyntheticPohodaExport::withRoundingItemOutsideReturn($dir);
+        $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+
+        $id = $this->documentId('purchase_invoices', $supplierId, SyntheticPohodaExport::PURCHASE_ROUNDING_PN);
+        $doc = $this->db->pdo()->query("SELECT total_vat, rounding, total_with_vat FROM purchase_invoices WHERE id = {$id}")->fetch(\PDO::FETCH_ASSOC);
+        self::assertSame(['210.00', '1.00', '1211.00'], array_map('strval', [$doc['total_vat'], $doc['rounding'], $doc['total_with_vat']]));
+
+        $deduction = ['base' => 0.0, 'vat' => 0.0];
+        foreach (Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\VatLedgerService::class)->rows($supplierId, '2026-02-01', '2026-02-28') as $row) {
+            if ($row['source'] === 'purchase' && (int) $row['invoice_id'] === $id) {
+                $deduction['base'] += $row['deduction_base_czk'];
+                $deduction['vat'] += $row['deduction_vat_czk'];
+            }
+        }
+        self::assertEqualsWithDelta(1000.0, $deduction['base'], 0.005);
+        self::assertEqualsWithDelta(210.0, $deduction['vat'], 0.005);
+    }
+
+    /**
      * Přijatá faktura v cizí měně, kterou POHODA vede jako uhrazenou bez pohybu v bance:
      * zbytek do částky k úhradě v měně dokladu nese `settled_outside_amount`, jinak by byla
      * uhrazená bez krytí. Opakovaný převod částku nenásobí.

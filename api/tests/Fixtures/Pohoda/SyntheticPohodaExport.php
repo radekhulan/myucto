@@ -658,6 +658,37 @@ final class SyntheticPohodaExport
             . '<typ:sourceDocument><typ:number>BAN9990001</typ:number></typ:sourceDocument><typ:amount>600</typ:amount></typ:liquidation></inv:liquidations></lst:invoice>');
     }
 
+    /** Přijatá faktura se zaokrouhlením v sazbě mimo přiznání ({@see withRoundingItemOutsideReturn()}). */
+    public const PURCHASE_ROUNDING_PN = '26PF0097';
+
+    /**
+     * Přijatá faktura 26PF0097 v členění `PD`: služba 1 000 + 210 Kč a položka
+     * „Zaokrouhlení (21 %)" 0,83 + 0,17 Kč s členěním `PN`, celkem 1 211 Kč. Rekapitulace
+     * POHODY vede zaokrouhlení v základní sazbě, do přiznání ho ale nezahrne.
+     */
+    public static function withRoundingItemOutsideReturn(string $dir): void
+    {
+        $item = static fn (string $text, float $base, float $vat, string $class): string =>
+            '<inv:invoiceItem><inv:text>' . $text . '</inv:text><inv:quantity>1</inv:quantity><inv:rateVAT>high</inv:rateVAT>'
+            . '<inv:homeCurrency><typ:unitPrice>' . $base . '</typ:unitPrice><typ:price>' . $base . '</typ:price><typ:priceVAT>' . $vat . '</typ:priceVAT><typ:priceSum>' . ($base + $vat) . '</typ:priceSum></inv:homeCurrency>'
+            . ($class !== '' ? '<inv:classificationVAT><typ:ids>' . $class . '</typ:ids></inv:classificationVAT>' : '') . '</inv:invoiceItem>';
+        self::append($dir . '/20_faktury_receivedInvoice.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader><inv:invoiceType>receivedInvoice</inv:invoiceType>'
+            . '<inv:number><typ:numberRequested>' . self::PURCHASE_ROUNDING_PN . '</typ:numberRequested></inv:number>'
+            . '<inv:symVar>2697</inv:symVar><inv:originalDocument>RE-2026-97</inv:originalDocument><inv:date>2026-02-17</inv:date><inv:dateTax>2026-02-17</inv:dateTax>'
+            . '<inv:dateAccounting>2026-02-17</inv:dateAccounting><inv:dateDue>2026-03-03</inv:dateDue>'
+            . '<inv:classificationVAT><typ:ids>PD</typ:ids></inv:classificationVAT><inv:text>Telefon</inv:text>'
+            . self::partner('inv', 'Dodavatel Test s.r.o.', self::VENDOR_ICO, 'CZ' . self::VENDOR_ICO)
+            . '<inv:liquidation><typ:amountHome>1211</typ:amountHome></inv:liquidation></inv:invoiceHeader>'
+            . '<inv:invoiceDetail>' . $item('Telefon', 1000, 210, '') . $item('Zaokrouhlení (21 %)', 0.83, 0.17, 'PN') . '</inv:invoiceDetail>'
+            . '<inv:invoiceSummary><inv:homeCurrency><typ:priceNone>0</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT rate="12">0</typ:priceLowVAT>'
+            . '<typ:priceLowSum>0</typ:priceLowSum><typ:priceHigh>1000.83</typ:priceHigh><typ:priceHighVAT rate="21">210.17</typ:priceHighVAT><typ:priceHighSum>1211</typ:priceHighSum>'
+            . '<typ:round><typ:priceRound>0</typ:priceRound></typ:round></inv:homeCurrency></inv:invoiceSummary></lst:invoice>');
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Přijaté faktury', self::PURCHASE_ROUNDING_PN, 'Telefon', 1000.83, '518000', '321001', '2026-02-17')
+            . self::entry('Přijaté faktury', self::PURCHASE_ROUNDING_PN, 'DPH', 210.17, '343011', '321001', '2026-02-17'));
+    }
+
     /** Přijatá faktura v EUR uhrazená podle POHODY zápočtem ({@see withForeignPurchasePaidOutside()}). */
     public const PURCHASE_EUR_PAID_OUTSIDE = '26PF0098';
 

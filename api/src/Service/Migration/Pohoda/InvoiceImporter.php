@@ -896,8 +896,24 @@ final class InvoiceImporter
         };
 
         $items = [];
+        $headerInReturn = !$ctx->vat->outsideReturn($doc['vat_class']);
         foreach (PohodaXml::all($r, $prefix . 'Detail/' . $prefix . 'Item') as $it) {
             $base = round(PohodaXml::num($it, 'homeCurrency/price'), 2);
+            $itemVat = round(PohodaXml::num($it, 'homeCurrency/priceVAT'), 2);
+            // Položka s členěním mimo přiznání na dokladu v přiznání: POHODA ji do DPH
+            // nezahrne. Haléřové zaokrouhlení v sazbě („Zaokrouhlení (21 %)" s `PN`) je
+            // zaokrouhlení dokladu - bez položky ho dopočte `rounding` níž. Jinou takovou
+            // položku s daní převod neumí rozdělit a jen ji ohlásí.
+            if ($headerInReturn && abs($itemVat) >= 0.005 && $ctx->vat->outsideReturn(PohodaXml::text($it, 'classificationVAT/ids'))) {
+                if (abs($base + $itemVat) <= self::ROUNDING_LIMIT) {
+                    $ctx->protocol->count($step, 'rounding_item_outside_return');
+                    continue;
+                }
+                $ctx->protocol->warn($step, 'item_outside_return_with_vat', sprintf(
+                    'Doklad %s: položka „%s" má v POHODĚ členění mimo přiznání DPH, ale daň %s Kč. Převod ji vede s daní jako zbytek dokladu, zkontrolujte ji.',
+                    $doc['number'], PohodaXml::text($it, 'text'), number_format($itemVat, 2, ',', ' '),
+                ), ['document_no' => $doc['number']]);
+            }
             $qty = PohodaXml::num($it, 'quantity');
             $percent = PohodaXml::text($it, 'percentVAT');
             $items[] = [
@@ -906,7 +922,7 @@ final class InvoiceImporter
                 'unit' => mb_substr(PohodaXml::text($it, 'unit'), 0, 20) ?: null,
                 'unit_price' => $qty !== 0.0 ? round($base / $qty, 6) : $base,
                 'base' => $base,
-                'vat' => round(PohodaXml::num($it, 'homeCurrency/priceVAT'), 2),
+                'vat' => $itemVat,
                 'rate' => $itemRate($it),
                 // Skutečné procento sazby, která se do české úrovně nevejde - čte ho jen OSS
                 // větev ({@see rateIssuedItems()}), tuzemské párování zůstává na `rate`.

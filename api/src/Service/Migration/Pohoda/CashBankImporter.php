@@ -32,6 +32,8 @@ final class CashBankImporter
 
     private const BUCKETS = ['Low' => 12.0, 'High' => 21.0, '3' => 10.0];
 
+    private const STATEMENT_OUTLIER_DAYS = 31;
+
     public function __construct(
         private readonly Connection $db,
         private readonly PohodaImportRepository $map,
@@ -40,6 +42,28 @@ final class CashBankImporter
         private readonly PohodaForeignBank $foreign,
         private readonly MigrationCheckLocks $locks,
     ) {}
+
+    /**
+     * Datum výpisu = nejpozdější datum jeho dokladů. Ojedinělý doklad (méně než čtvrtina
+     * výpisu) s datem o víc než {@see STATEMENT_OUTLIER_DAYS} dní po mediánu výpisu (účetní
+     * ho na výpis zadala dodatečně s datem z jiného období) datum výpisu neposouvá - jinak
+     * by se výpis s jediným takovým dokladem zařadil o měsíce dál mezi pozdější výpisy.
+     *
+     * @param list<?string> $dates data dokladů výpisu (Y-m-d)
+     */
+    public static function statementDate(array $dates): ?string
+    {
+        $dates = array_values(array_filter($dates, static fn (?string $d): bool => $d !== null && $d !== ''));
+        if ($dates === []) {
+            return null;
+        }
+        sort($dates);
+        $median = $dates[intdiv(count($dates) - 1, 2)];
+        $limit = (new \DateTimeImmutable($median))->modify('+' . self::STATEMENT_OUTLIER_DAYS . ' days')->format('Y-m-d');
+        $regular = array_values(array_filter($dates, static fn (string $d): bool => $d <= $limit));
+        // Jen ojedinělý pozdní doklad; řídký výpis za delší období (čtvrtletí) končí posledním.
+        return (count($dates) - count($regular)) * 4 < count($dates) ? $regular[count($regular) - 1] : $dates[count($dates) - 1];
+    }
 
     public function importCash(PohodaContext $ctx): void
     {
@@ -380,17 +404,17 @@ final class CashBankImporter
         $seenKeys = [];
         ksort($byStatement);
         foreach ($byStatement as $code => $statements) {
-            // Zůstatky navazují chronologicky podle data výpisu (nejpozdější datum výpisu jeho
-            // dokladů): výpis bez čísla (`mNN`) tak patří mezi číslované, ne za ně, a číslovaný
-            // výpis s jedním starším dokladem nepředběhne předchozí výpisy.
+            // Zůstatky navazují chronologicky podle data výpisu ({@see statementDate()}): výpis
+            // bez čísla (`mNN`) tak patří mezi číslované, ne za ně, a číslovaný výpis s jedním
+            // starším ani s jedním dodatečně zadaným pozdějším dokladem nepředběhne ani
+            // nepřeskočí ostatní výpisy.
             $sortDate = [];
             foreach ($statements as $statementNo => $rows) {
                 $dates = [];
                 foreach ($rows as $r) {
                     $dates[] = PohodaXml::date($r, 'bankHeader/dateStatement') ?? PohodaXml::date($r, 'bankHeader/datePayment');
                 }
-                $dates = array_filter($dates);
-                $sortDate[$statementNo] = $dates === [] ? '9999-12-31' : max($dates);
+                $sortDate[$statementNo] = self::statementDate($dates) ?? '9999-12-31';
             }
             uksort($statements, static fn (string|int $a, string|int $b): int => ($sortDate[$a] <=> $sortDate[$b]) ?: strnatcmp((string) $a, (string) $b));
             $meta = $accounts[$code];
@@ -446,9 +470,7 @@ final class CashBankImporter
                 foreach ($rows as $r) {
                     $dates[] = PohodaXml::date($r, 'bankHeader/dateStatement') ?? PohodaXml::date($r, 'bankHeader/datePayment');
                 }
-                $dates = array_filter($dates);
-                sort($dates);
-                $lastDate = $dates[count($dates) - 1] ?? $ctx->calendar->periodEnd($ctx->year());
+                $lastDate = self::statementDate($dates) ?? $ctx->calendar->periodEnd($ctx->year());
 
                 $mapKey = 'stmt|' . $code . '|' . $ctx->year() . '|' . $statementNo;
                 $statementId = $existingStatements[$mapKey] ?? null;
