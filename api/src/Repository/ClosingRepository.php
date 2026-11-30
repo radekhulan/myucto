@@ -2583,6 +2583,12 @@ final class ClosingRepository
      * je legitimní varianta a deník o ní ví. Firma, která z 311 přešla na 324 a staré roky
      * nechala být, by jinak dostávala nález ke každé proformě z uzavřených let.
      *
+     * Uznává se i úhrada převzatá z počátečních stavů
+     * ({@see \MyInvoice\Service\Accounting\AdvanceSettlementEvidenceReader::openingReceiptSql()}):
+     * ruční úhrada před datem zaúčtovaného a nestornovaného otevíracího zápisu, na který
+     * je proforma navázaná a který je nejpozději ke dni kontroly. Zálohu pak v deníku nese
+     * zůstatek 324 v počátečních stavech.
+     *
      * @return list<array{id:int, doc_no:string, partner_name:string, booked:float, settled:float, saldo:float}>
      */
     /**
@@ -2647,10 +2653,17 @@ final class ClosingRepository
                        AND (ca.account_code LIKE ? OR COALESCE(pa.account_code, '') LIKE ?
                             OR ca.account_code LIKE '311%' OR COALESCE(pa.account_code, '') LIKE '311%')
                 )
+                -- Záloha přijatá před otevřením knih: přijatou zálohu nese otevírací zápis
+                -- (issue #474), stejná podmínka jako zúčtování a saldokonto 324 (#409).
+                AND NOT EXISTS (
+                    SELECT 1 FROM invoice_payments op
+                     WHERE op.supplier_id = i.supplier_id AND op.invoice_id = i.id
+                       AND " . \MyInvoice\Service\Accounting\AdvanceSettlementEvidenceReader::openingReceiptSql('op', 'i', '?') . "
+                )
               ORDER BY i.id";
         $adv = $this->advanceReceivedAccount($supplierId) . '%';
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([$supplierId, $asOf, $asOf, $adv, $adv, $asOf, $adv, $adv]);
+        $stmt->execute([$supplierId, $asOf, $asOf, $adv, $adv, $asOf, $adv, $adv, $asOf]);
         return array_map(static fn (array $r): array => self::castPaidSaldoRow($r), $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
