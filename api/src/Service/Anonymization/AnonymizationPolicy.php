@@ -649,7 +649,7 @@ final class AnonymizationPolicy
         'payroll_period_ownership' => ['source_type' => 'keep'],
         'payroll_posting_code_maps' => ['code' => 'keep', 'credit_account_code' => 'keep', 'debit_account_code' => 'keep', 'source_application' => 'keep'],
         'payroll_posting_imports' => ['file_name' => 'file_name', 'file_sha256' => 'keep', 'internal_document_ids' => 'keep', 'other_item_ids' => 'keep', 'pack_id' => 'keep', 'period' => 'keep', 'source_application' => 'keep', 'source_ico' => 'ico', 'sym_par' => 'keep'],
-        'payroll_person_accounts' => ['bank_account_ciphertext' => 'sealed:bank_account:bank_account_hash:bank_account_masked:id', 'bank_account_hash' => 'sealed_companion', 'bank_account_masked' => 'sealed_companion', 'label' => 'text'],
+        'payroll_person_accounts' => ['variable_symbol_template' => 'wipe', 'specific_symbol_template' => 'wipe', 'bank_account_ciphertext' => 'sealed:bank_account:bank_account_hash:bank_account_masked:id', 'bank_account_hash' => 'sealed_companion', 'bank_account_masked' => 'sealed_companion', 'label' => 'text'],
         'payroll_person_addresses' => ['city' => 'city', 'country_code' => 'keep', 'postal_code' => 'zip', 'street_line' => 'street'],
         'payroll_person_contacts' => ['contact_value_ciphertext' => 'sealed:@contact_type:contact_value_hash:contact_value_masked:id', 'contact_value_hash' => 'sealed_companion', 'contact_value_masked' => 'sealed_companion'],
         'payroll_person_external_ids' => ['source_reference_hash' => 'keep', 'value_ciphertext' => 'sealed:person_external_identifier:value_hash:value_masked:id', 'value_hash' => 'sealed_companion', 'value_masked' => 'sealed_companion'],

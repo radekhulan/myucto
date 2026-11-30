@@ -228,6 +228,20 @@ final class PayrollPaymentBatchBuilder
                 );
                 $recipient = $liability['recipient_reference'];
                 $source = $this->sourceSnapshot($liability);
+                // Stejný účet může přijmout více mezd s různými symboly.
+                // Rozvinutý symbol vstupuje do seskupení i do neměnné instrukce dávky.
+                if (str_starts_with($recipient, 'employee-account:')) {
+                    foreach (['variable_symbol', 'specific_symbol'] as $symbol) {
+                        $value = PayrollEmployeePaymentSymbol::render(
+                            $liability[$symbol . '_template'],
+                            $liability['period_start'],
+                            $liability['personal_number'],
+                        );
+                        if ($value !== null) {
+                            $source[$symbol] = $value;
+                        }
+                    }
+                }
                 /*
                  * Do jedné platby se slévají závazky se STEJNÝM zmrazeným
                  * cílem, ne jen se stejnou referencí příjemce. Sociální odvod
@@ -895,6 +909,11 @@ final class PayrollPaymentBatchBuilder
         }
         $accountId = (int) $match[1];
         $source = $group['source'];
+        foreach (['variable_symbol', 'specific_symbol'] as $symbol) {
+            if (isset($source[$symbol])) {
+                $base[$symbol] = $source[$symbol];
+            }
+        }
         $frozenAccountId = $source['payment_target_id'] ?? null;
         $frozenHash = $source['payment_target_hash'] ?? null;
         $frozenVersion = $source['payment_target_row_version'] ?? null;

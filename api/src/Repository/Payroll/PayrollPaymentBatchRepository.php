@@ -125,6 +125,10 @@ final class PayrollPaymentBatchRepository
      * @return list<array{
      *   id:int,
      *   revision_id:int,
+     *   period_start:string,
+     *   personal_number:?string,
+     *   variable_symbol_template:?string,
+     *   specific_symbol_template:?string,
      *   employee_id:?int,
      *   liability_reference:string,
      *   liability_kind:string,
@@ -153,7 +157,11 @@ final class PayrollPaymentBatchRepository
                     liability.recipient_reference, liability.due_on,
                     liability.currency_code, liability.amount_minor,
                     liability.source_snapshot_json,
-                    liability.source_snapshot_hash,
+                    liability.source_snapshot_hash, run.period_start,
+                    account.variable_symbol_template, account.specific_symbol_template,
+                    (SELECT emp.code FROM payroll_employments emp
+                      WHERE emp.supplier_id = account.supplier_id AND emp.employee_id = account.employee_id
+                      ORDER BY emp.is_primary DESC, emp.id LIMIT 1) AS personal_number,
                     (
                       SELECT COALESCE(SUM(allocation.amount_minor), 0)
                         FROM payroll_payment_allocations allocation
@@ -162,6 +170,12 @@ final class PayrollPaymentBatchRepository
                          AND ' . PayrollPaymentBatchDiscardScope::activeAllocation('allocation') . '
                     ) AS allocated_minor
                FROM payroll_payment_liabilities liability
+               JOIN payroll_run_revisions revision ON revision.supplier_id = liability.supplier_id AND revision.id = liability.revision_id
+               JOIN payroll_runs run ON run.supplier_id = revision.supplier_id AND run.id = revision.run_id
+               LEFT JOIN payroll_person_accounts account ON account.supplier_id = liability.supplier_id
+                AND account.employee_id = liability.employee_id
+                AND account.id = CASE WHEN liability.recipient_reference LIKE \'employee-account:%\'
+                        THEN CAST(SUBSTRING_INDEX(liability.recipient_reference, \':\', -1) AS UNSIGNED) END
               WHERE liability.supplier_id = ?
                 AND liability.id IN (' . $placeholders . ')
               ORDER BY liability.id
@@ -175,6 +189,10 @@ final class PayrollPaymentBatchRepository
             $result[] = [
                 'id' => self::integer($row, 'id'),
                 'revision_id' => self::integer($row, 'revision_id'),
+                'period_start' => self::string($row, 'period_start'),
+                'personal_number' => self::nullableString($row, 'personal_number'),
+                'variable_symbol_template' => self::nullableString($row, 'variable_symbol_template'),
+                'specific_symbol_template' => self::nullableString($row, 'specific_symbol_template'),
                 'employee_id' => self::nullableInteger(
                     $row,
                     'employee_id',

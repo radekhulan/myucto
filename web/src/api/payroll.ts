@@ -762,6 +762,8 @@ export interface PayrollPersonIdentifier {
 }
 
 export interface PayrollPersonAccount {
+  variable_symbol_template?: string | null
+  specific_symbol_template?: string | null
   id: number
   label: string
   bank_account_masked: string
@@ -1383,6 +1385,7 @@ export interface PayrollForeignPermitDeletePayload {
 }
 
 export interface PayrollPersonProfile {
+  personal_number?: string | null
   employee_id: number
   full_name: string
   profile_status: PayrollPersonProfileStatus
@@ -1468,6 +1471,8 @@ export interface PayrollPersonIdentifierPayload {
 }
 
 export interface PayrollPersonAccountPayload {
+  variable_symbol_template?: string | null
+  specific_symbol_template?: string | null
   id?: number
   label: string
   bank_account?: string | null

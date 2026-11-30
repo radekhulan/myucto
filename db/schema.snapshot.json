@@ -1268,7 +1268,8 @@
         "2362_purchase_invoice_cloud_settings_per_provider.sql",
         "2363_stock_tracking_scan_index.sql",
         "2364_purchase_cloud_distribution.sql",
-        "2365_purchase_submission_conflict_invoice.sql"
+        "2365_purchase_submission_conflict_invoice.sql",
+        "2366_payroll_person_account_symbols.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -18793,8 +18794,10 @@
                 "is_active": "tinyint(1) NOT NULL DEFAULT 1",
                 "label": "varchar(128) NOT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "specific_symbol_template": "varchar(80) NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "variable_symbol_template": "varchar(80) NULL DEFAULT NULL",
                 "verification_source": "enum('employee_confirmation','bank_document','user_verified') NULL DEFAULT NULL",
                 "verified_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "verified_on": "date NULL DEFAULT NULL"
