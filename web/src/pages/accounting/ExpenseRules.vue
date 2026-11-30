@@ -6,7 +6,7 @@
  * dodavatele / fragmentu názvu / fragmentu popisu. Shoda = VŠECHNA vyplněná kritéria (AND),
  * první podle priority vyhrává. Účtování samo neřeší — jen navrhuje druh a případně účet.
  */
-import { ref, reactive, computed, onMounted, useId } from 'vue'
+import { ref, reactive, computed, onMounted, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   expenseRulesApi,
@@ -199,6 +199,16 @@ const recommendationCreate = computed(() => !!props.initialDraft && !props.initi
 const descriptionOptions = computed(() => [...new Set(
   (props.initialDraft?.descriptionOptions ?? []).map(d => d.replace(/\s+/g, ' ').trim()).filter(d => d !== ''),
 )])
+// Šířka sloupců pravidla (VARCHAR(120), znaky). Delší text se nezkracuje sám: fragment
+// zvolí uživatel, zkrácení by mohlo chytat jiné položky.
+const TEXT_MAX = 120
+type TextField = 'name' | 'vendor_name_contains' | 'description_contains'
+const textLength = (field: TextField) => [...form[field].trim()].length
+const textTooLong = (field: TextField) => textLength(field) > TEXT_MAX
+const anyTextTooLong = computed(() => (['name', 'vendor_name_contains', 'description_contains'] as const).some(textTooLong))
+/** Chyba délky z API (`value_too_long`) u konkrétního pole. */
+const serverFieldError = ref<{ field: string; message: string } | null>(null)
+watch(() => [form.name, form.vendor_name_contains, form.description_contains], () => { serverFieldError.value = null })
 const validCriteria = computed(() => recommendationCreate.value
   ? form.description_contains.trim() !== '' && (!bindVendor.value || form.vendor_client_id != null || form.vendor_name_contains.trim() !== '')
   : hasCriteria.value)
@@ -255,6 +265,10 @@ async function saveRule() {
     toast.error(t(recommendationCreate.value ? 'accounting.template.expense_description_hint' : 'accounting.expense_rules.err_criteria_missing'))
     return
   }
+  if (anyTextTooLong.value) {
+    toast.error(t('accounting.expense_rules.err_too_long', { max: TEXT_MAX }))
+    return
+  }
   saving.value = true
   try {
     const payload: ExpenseRulePayload = {
@@ -282,6 +296,10 @@ async function saveRule() {
     if (props.initialDraft) emit('saved')
     else await load()
   } catch (e) {
+    const error = (e as any)?.response?.data?.error
+    if (error?.code === 'value_too_long' && typeof error.field === 'string') {
+      serverFieldError.value = { field: error.field, message: String(error.message ?? '') }
+    }
     toast.error(expenseRuleErrorMessage(e, t))
   } finally {
     saving.value = false
@@ -460,7 +478,11 @@ onMounted(async () => {
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="sm:col-span-2">
           <label :for="`${pageId}-name`" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.expense_rules.form_name') }} *</label>
-          <input :id="`${pageId}-name`" v-model="form.name" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
+          <input :id="`${pageId}-name`" v-model="form.name" :maxlength="TEXT_MAX"
+            :class="['w-full h-9 px-2 border rounded-md text-sm bg-surface', textTooLong('name') ? 'border-danger-500' : 'border-neutral-300']" />
+          <p v-if="textTooLong('name') || serverFieldError?.field === 'name'" data-test="expense-rule-name-too-long" class="mt-1 text-xs text-danger-600">
+            {{ t('accounting.expense_rules.text_too_long', { length: textLength('name'), max: TEXT_MAX }) }}
+          </p>
         </div>
 
         <!-- Kritéria (AND) -->
@@ -477,7 +499,11 @@ onMounted(async () => {
             </div>
             <div v-if="!initialDraft || bindVendor">
               <label :for="`${pageId}-vendor-name`" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.expense_rules.form_vendor_name_contains') }}</label>
-              <input :id="`${pageId}-vendor-name`" v-model="form.vendor_name_contains" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
+              <input :id="`${pageId}-vendor-name`" v-model="form.vendor_name_contains" :maxlength="TEXT_MAX"
+                :class="['w-full h-9 px-2 border rounded-md text-sm bg-surface', textTooLong('vendor_name_contains') ? 'border-danger-500' : 'border-neutral-300']" />
+              <p v-if="textTooLong('vendor_name_contains') || serverFieldError?.field === 'vendor_name_contains'" class="mt-1 text-xs text-danger-600">
+                {{ t('accounting.expense_rules.text_too_long', { length: textLength('vendor_name_contains'), max: TEXT_MAX }) }}
+              </p>
             </div>
             <div>
           <label :for="`${pageId}-description`" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.expense_rules.form_description_contains') }}{{ recommendationCreate ? ' *' : '' }}</label>
@@ -489,7 +515,12 @@ onMounted(async () => {
             <option value="">{{ t('accounting.template.expense_description_pick') }}</option>
             <option v-for="d in descriptionOptions" :key="d" :value="d">{{ d }}</option>
           </select>
-          <input :id="`${pageId}-description`" v-model="form.description_contains" :required="recommendationCreate" :placeholder="recommendationCreate ? t('accounting.template.expense_description_placeholder') : undefined" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
+          <input :id="`${pageId}-description`" v-model="form.description_contains" :required="recommendationCreate" :maxlength="TEXT_MAX"
+            :placeholder="recommendationCreate ? t('accounting.template.expense_description_placeholder') : undefined"
+            :class="['w-full h-9 px-2 border rounded-md text-sm bg-surface', textTooLong('description_contains') ? 'border-danger-500' : 'border-neutral-300']" />
+          <p v-if="textTooLong('description_contains') || serverFieldError?.field === 'description_contains'" data-test="expense-rule-description-too-long" class="mt-1 text-xs text-danger-600">
+            {{ t('accounting.expense_rules.text_too_long', { length: textLength('description_contains'), max: TEXT_MAX }) }}
+          </p>
             </div>
           </div>
           <p class="text-xs mt-2" :class="validCriteria ? 'text-neutral-400' : 'text-danger-500'">
@@ -558,7 +589,7 @@ onMounted(async () => {
 
       <div class="flex flex-wrap justify-end gap-2 mt-4">
         <button @click="closeForm" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>
-        <button :disabled="saving || !validCriteria || !form.name.trim()" @click="saveRule" :class="btnFilled('primary')">
+        <button :disabled="saving || !validCriteria || !form.name.trim() || anyTextTooLong" @click="saveRule" :class="btnFilled('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
           {{ t('common.save') }}
         </button>

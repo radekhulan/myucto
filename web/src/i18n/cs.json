@@ -16306,7 +16306,8 @@
     "phone_position": "{n}/{total}",
     "phone_prev": "Předchozí doklad",
     "phone_next": "Další doklad",
-    "phone_move": "Přesunout"
+    "phone_move": "Přesunout",
+    "bulk_skipped_failed": "Vynecháno {n}: vytěžení už jednou nenašlo použitelné údaje (např. prázdná stránka). Otevřete je jednotlivě, doplňte ručně nebo smažte."
   },
   "portfolio": {
     "title": "Přehled firem",
@@ -21807,7 +21808,9 @@
       "deductible_yes": "Daňový výdaj",
       "deductible_no": "Nedaňový výdaj",
       "err_target_account_tax_evidence": "V daňové evidenci pravidlo účet nenastavuje, určuje jen druh a daňovou uznatelnost výdaje.",
-      "err_recurring_prepaid_tax_evidence": "Časové rozlišení ročního předplatného se v daňové evidenci nevede."
+      "err_recurring_prepaid_tax_evidence": "Časové rozlišení ročního předplatného se v daňové evidenci nevede.",
+      "text_too_long": "Text má {length} znaků, nejvýš {max}. Ponechte jen charakteristickou část.",
+      "err_too_long": "Název nebo fragment textu je delší než {max} znaků. Zkraťte ho."
     },
     "revenue_rules": {
       "title": "Pravidla výnosů",

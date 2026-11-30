@@ -16306,7 +16306,8 @@
     "phone_position": "{n}/{total}",
     "phone_prev": "Previous document",
     "phone_next": "Next document",
-    "phone_move": "Move"
+    "phone_move": "Move",
+    "bulk_skipped_failed": "Skipped {n}: extraction already found no usable data (e.g. a blank page). Open them one by one, fill in manually or delete them."
   },
   "portfolio": {
     "title": "Companies overview",
@@ -21807,7 +21808,9 @@
       "deductible_yes": "Deductible expense",
       "deductible_no": "Non-deductible expense",
       "err_target_account_tax_evidence": "In tax evidence a rule sets no account, only the kind and tax deductibility of the expense.",
-      "err_recurring_prepaid_tax_evidence": "Prepaid annual subscriptions are not accrued in tax evidence."
+      "err_recurring_prepaid_tax_evidence": "Prepaid annual subscriptions are not accrued in tax evidence.",
+      "text_too_long": "The text has {length} characters, at most {max}. Keep only the characteristic part.",
+      "err_too_long": "The name or text fragment is longer than {max} characters. Please shorten it."
     },
     "revenue_rules": {
       "title": "Revenue rules",
