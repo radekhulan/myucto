@@ -46466,7 +46466,10 @@
       "cannot_list_folder": "The connection cannot list the input folder.",
       "cannot_move_from_input": "The connection cannot move files out of the input folder.",
       "cannot_write_archive": "The connection cannot write to the archive folder."
-    }
+    },
+    "distribution": "Send documents of other companies straight to them",
+    "distribution_hint": "Based on the buyer company ID or VAT ID in ISDOC or the PDF text, the document goes to the company where you may add incoming documents. Anything that cannot be assigned unambiguously stays in this company and you move it manually.",
+    "distribution_failed": "Could not change distribution to companies."
   },
   "purchase_email": {
     "title": "Documents from email",

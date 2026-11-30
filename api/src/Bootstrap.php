@@ -633,6 +633,10 @@ final class Bootstrap
                 ->constructorParameter('store', \DI\get(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsStore::class)),
             \MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsService::class => \DI\autowire()
                 ->constructorParameter('microsoft', \DI\get(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftBusiness::class)),
+            // Rozdělování do firem je konstrukčně volitelné (testy workeru ho nepředávají),
+            // autowire volitelný parametr třídy nevyplní.
+            \MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxWorker::class => \DI\autowire()
+                ->constructorParameter('distribution', \DI\get(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxDistribution::class)),
             // DPPO podklady: ClosingService (4. arg) je konstrukčně volitelný (unit testy nad SQLite
             // ho nepředávají), ale PHP-DI autowire optional class-param nevyplní → explicitní bind,
             // aby náhled DPPO měl projekci závěrkových operací (Feature 1) i v produkci.

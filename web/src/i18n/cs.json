@@ -46466,7 +46466,10 @@
       "cannot_list_folder": "Připojení nemá právo vypsat vstupní složku.",
       "cannot_move_from_input": "Připojení nemá právo přesouvat soubory ze vstupní složky.",
       "cannot_write_archive": "Připojení nemá právo zapisovat do archivu."
-    }
+    },
+    "distribution": "Doklady jiných firem posílat rovnou do nich",
+    "distribution_hint": "Podle IČO nebo DIČ odběratele v ISDOC nebo textu PDF jde doklad do firmy, do které smíte zapisovat příchozí doklady. Co nejde přiřadit jednoznačně, zůstane v této firmě a přesunete ho ručně.",
+    "distribution_failed": "Rozdělování do firem se nepodařilo změnit."
   },
   "purchase_email": {
     "title": "Doklady z e-mailu",

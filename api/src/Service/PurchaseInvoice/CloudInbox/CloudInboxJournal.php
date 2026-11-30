@@ -52,22 +52,41 @@ final class CloudInboxJournal
         return $known;
     }
 
-    public function record(CloudInboxSource $source, CloudInboxItem $item, ?int $submissionId, ?string $error): void
+    /** @param int|null $targetSupplierId firma, do které podání odešlo (rozdělení podle odběratele) */
+    public function record(CloudInboxSource $source, CloudInboxItem $item, ?int $submissionId, ?string $error, ?int $targetSupplierId = null): void
     {
         $this->db->pdo()->prepare(
             'INSERT INTO purchase_invoice_cloud_items
-             (supplier_id, source_key, item_id, revision_key, submission_id, status, error_code)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+             (supplier_id, source_key, item_id, revision_key, submission_id, target_supplier_id, status, error_code)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([$source->supplierId, $source->key, $item->id, $item->revisionKey(),
-            $submissionId, $error === null ? 'received' : 'rejected', $error]);
+            $submissionId, $targetSupplierId !== null && $targetSupplierId !== $source->supplierId ? $targetSupplierId : null,
+            $error === null ? 'received' : 'rejected', $error]);
     }
 
+    /**
+     * Podání přesunuté do jiné firmy: soubor v cloudu se archivuje, až ho zpracuje
+     * cílová firma. Zrcadlo {@see \MyInvoice\Repository\BankEmailAttachmentIngestRepository::followMovedSubmission()}.
+     */
+    public function followMovedSubmission(int $oldSubmissionId, int $newSubmissionId, int $targetSupplierId): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE purchase_invoice_cloud_items
+                SET submission_id = ?, target_supplier_id = IF(supplier_id = ?, NULL, ?)
+              WHERE submission_id = ?'
+        )->execute([$newSubmissionId, $targetSupplierId, $targetSupplierId, $oldSubmissionId]);
+    }
+
+    /**
+     * Zpracované doklady k archivaci; `document_supplier_id` = firma, ve které podání
+     * a originál jsou (firma disku, nebo firma, kam doklad odešel).
+     */
     public function readyToArchive(CloudInboxSource $source): array
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT item_id, revision_key, s.document_sha256, d.filename
+            "SELECT item_id, revision_key, s.document_sha256, d.filename, s.supplier_id AS document_supplier_id
                FROM purchase_invoice_cloud_items c
-               JOIN purchase_invoice_submissions s ON s.supplier_id = c.supplier_id AND s.id = c.submission_id
+               JOIN purchase_invoice_submissions s ON s.supplier_id = COALESCE(c.target_supplier_id, c.supplier_id) AND s.id = c.submission_id
                JOIN documents d ON d.supplier_id = s.supplier_id AND d.id = s.document_id
               WHERE c.supplier_id = ? AND c.source_key = ? AND c.status = 'received' AND s.status = 'processed'
                 AND d.deleted_at IS NULL

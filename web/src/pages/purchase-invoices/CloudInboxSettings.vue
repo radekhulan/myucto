@@ -317,7 +317,7 @@ watch([() => supplier.currentSupplierId, canManage], load, { immediate: true })
       </div>
     </section>
     <form v-else class="max-w-4xl space-y-4" @submit.prevent="save">
-      <CloudConnectionOverview v-if="state.revision && !managedSource" :state="state">
+      <CloudConnectionOverview v-if="state.revision && !managedSource" :state="state" :portal="portal" @changed="update">
         <button v-if="state.verified_at" type="button" :disabled="busy || (!state.enabled && dirty)"
           :class="btnOutline('neutral')" @click="toggle(!state.enabled)">
           <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="state.enabled ? ICONS.pause : ICONS.play" /></svg>

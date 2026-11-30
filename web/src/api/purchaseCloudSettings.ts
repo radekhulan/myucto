@@ -30,6 +30,8 @@ export interface PurchaseCloudSettings {
   archive_name?: string | null
   enabled: boolean
   paused: boolean
+  /** Doklady jiných firem jdou podle odběratele rovnou do nich (jen aplikace účetní). */
+  distribute_to_suppliers?: boolean
 }
 
 export type PurchaseCloudConnections = Record<PurchaseCloudProvider, PurchaseCloudSettings>
@@ -75,6 +77,8 @@ function createPurchaseCloudSettingsApi(path: string) {
     verify: (revision: string) => api.post<PurchaseCloudSettings>(`${path}/verify`, { revision }, scope()).then(r => r.data),
     setEnabled: (revision: string, enabled: boolean) =>
       api.post<PurchaseCloudSettings>(`${path}/enabled`, { revision, enabled }, scope()).then(r => r.data),
+    setDistribution: (revision: string, enabled: boolean) =>
+      api.post<PurchaseCloudSettings>(`${path}/distribution`, { revision, enabled }, scope()).then(r => r.data),
     startOneDrive: (revision: string) => api.post<PurchaseCloudOneDriveLogin>(`${path}/onedrive/start`, { revision }, scope()).then(r => r.data),
     pollOneDrive: (revision: string, session: string) =>
       api.post<{ pending: true } | { pending: false; settings: PurchaseCloudSettings }>(

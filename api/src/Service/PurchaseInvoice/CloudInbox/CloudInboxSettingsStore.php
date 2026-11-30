@@ -114,6 +114,14 @@ final class CloudInboxSettingsStore
         )->execute([(int) $enabled, (int) $enabled, $supplierId, $revision]);
     }
 
+    /** @param int|null $userId uživatel, podle jehož oprávnění se rozděluje; NULL = vypnuto */
+    public function distribute(int $supplierId, string $revision, ?int $userId): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE purchase_invoice_cloud_settings SET distribute_user_id = ? WHERE supplier_id = ? AND revision = ?'
+        )->execute([$userId, $supplierId, $revision]);
+    }
+
     public function delete(int $supplierId, string $revision, string $domain): bool
     {
         $stmt = $this->db->pdo()->prepare(

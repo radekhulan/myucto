@@ -319,7 +319,7 @@ function remove() {
       </select>
     </label>
 
-    <CloudConnectionOverview v-if="connected" :state="current">
+    <CloudConnectionOverview v-if="connected" :state="current" :portal="portal" @changed="state => emit('changed', provider, state)">
       <button v-if="current.verified_at" type="button" :disabled="busy" :class="btnOutline('neutral')" @click="toggle">
         <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="current.enabled ? ICONS.pause : ICONS.play" /></svg>
         {{ t(current.enabled ? 'purchase_cloud.pause' : current.paused ? 'purchase_cloud.resume' : 'purchase_cloud.start') }}

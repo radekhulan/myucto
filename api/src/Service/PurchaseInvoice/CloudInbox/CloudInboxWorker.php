@@ -17,11 +17,17 @@ final class CloudInboxWorker
         private readonly CloudInboxJournal $journal,
         private readonly PurchaseInvoiceSubmissionUploadService $upload,
         private readonly DocumentStorage $storage,
+        private readonly ?CloudInboxDistribution $distribution = null,
     ) {}
 
-    public function run(CloudInboxSource $source, CloudInboxClient $client): array
+    /**
+     * @param int|null $distributeUserId uživatel, který zapnul rozdělování do firem
+     *        podle odběratele ({@see CloudInboxDistribution}); NULL = vše do firmy disku
+     */
+    public function run(CloudInboxSource $source, CloudInboxClient $client, ?int $distributeUserId = null): array
     {
-        $result = ['received' => 0, 'duplicates' => 0, 'archived' => 0, 'rejected' => 0, 'changed' => 0, 'errors' => []];
+        $result = ['received' => 0, 'duplicates' => 0, 'archived' => 0, 'rejected' => 0, 'changed' => 0, 'distributed' => 0, 'errors' => []];
+        $scope = $this->distribution?->scope($source->supplierId, $distributeUserId);
         $client->verifyFolders(false);
         if ($source->archiveId !== null) $this->archive($source, $client, $result);
 
@@ -40,7 +46,7 @@ final class CloudInboxWorker
                 }
 
                 try {
-                    $outcome = $this->receive($source, $client, $item);
+                    $outcome = $this->receive($source, $client, $item, $scope, $result);
                     ++$result[$outcome];
                 } catch (CloudInboxRemoteException $e) {
                     $result['errors'][] = $e->errorCode;
@@ -52,7 +58,11 @@ final class CloudInboxWorker
         return $result;
     }
 
-    private function receive(CloudInboxSource $source, CloudInboxClient $client, CloudInboxItem $item): string
+    /**
+     * @param list<int>|null $scope firmy rozdělování (firma disku první), NULL = nerozděluje
+     * @param array<string,mixed> $result MĚNÍ SE: počítadlo `distributed`
+     */
+    private function receive(CloudInboxSource $source, CloudInboxClient $client, CloudInboxItem $item, ?array $scope, array &$result): string
     {
         $extension = strtolower(pathinfo($item->name, PATHINFO_EXTENSION));
         if ($item->size < 1 || $item->size > self::MAX_BYTES || !in_array($extension, self::FORMATS, true)) {
@@ -60,16 +70,27 @@ final class CloudInboxWorker
 
             return 'rejected';
         }
+        $target = $source->supplierId;
+        $addressee = null;
         try {
             $bytes = $client->download($item, self::MAX_BYTES);
-            $submitted = $this->upload->submitBytes($bytes, $item->name, $source->supplierId, null, 'cloud');
+            if ($scope !== null && $this->distribution !== null) {
+                $addressee = $this->distribution->addressee($bytes, $extension, $scope);
+                $target = $addressee['supplier_id'] ?? $source->supplierId;
+            }
+            $submitted = $this->upload->submitBytes($bytes, $item->name, $target, null, 'cloud');
         } catch (PurchaseInvoiceSubmissionException $e) {
             if ($e->httpStatus >= 500) throw $e;
             $this->journal->record($source, $item, null, $e->errorCode);
 
             return 'rejected';
         }
-        $this->journal->record($source, $item, (int) $submitted['submission']['id'], null);
+        $submissionId = (int) $submitted['submission']['id'];
+        if ($addressee !== null && empty($submitted['duplicate'])) {
+            $this->distribution?->rememberBuyer($submissionId, $target, $addressee);
+        }
+        $this->journal->record($source, $item, $submissionId, null, $target);
+        if ($target !== $source->supplierId) ++$result['distributed'];
 
         return $submitted['duplicate'] ? 'duplicates' : 'received';
     }
@@ -99,7 +120,7 @@ final class CloudInboxWorker
                     continue;
                 }
 
-                $path = $this->storage->pathFor($source->supplierId, $record['document_sha256'], $record['filename']);
+                $path = $this->storage->pathFor((int) $record['document_supplier_id'], $record['document_sha256'], $record['filename']);
                 $hash = is_readable($path) ? @hash_file('sha256', $path) : false;
                 if (!is_string($hash) || !hash_equals($record['document_sha256'], $hash)) {
                     throw new CloudInboxRemoteException('archive_local_original_missing');

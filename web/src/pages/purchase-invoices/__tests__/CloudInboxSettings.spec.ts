@@ -7,8 +7,8 @@ import ManagedMicrosoftCloudSettings from '../ManagedMicrosoftCloudSettings.vue'
 import MicrosoftFolderPicker from '../MicrosoftFolderPicker.vue'
 
 const api = vi.hoisted(() => ({ getAll: vi.fn(), verify: vi.fn(), setEnabled: vi.fn(), remove: vi.fn(),
-  microsoftOptions: vi.fn(), microsoft: vi.fn() }))
-vi.mock('@/api/purchaseCloudSettings', () => ({ purchaseCloudSettingsApi: api }))
+  microsoftOptions: vi.fn(), microsoft: vi.fn(), setDistribution: vi.fn() }))
+vi.mock('@/api/purchaseCloudSettings', () => ({ purchaseCloudSettingsApi: api, portalPurchaseCloudSettingsApi: api }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (error: Error) => error.message }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (value: string) => value, formatDateTime: (value: string) => value }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isCompanyAdminRole: true, canWrite: () => true, canRead: () => true }) }))
@@ -53,6 +53,27 @@ async function mountSettings(data = settings, other: Partial<PurchaseCloudConnec
 
 describe('Nastavení importu ze sdíleného disku', () => {
   beforeEach(() => vi.resetAllMocks())
+
+  it('zapne rozdělování dokladů do firem a uloží vrácený stav', async () => {
+    api.setDistribution.mockResolvedValueOnce({ ...settings, distribute_to_suppliers: true })
+    const wrapper = await mountSettings()
+    const checkbox = wrapper.get('[data-test="cloud-distribution"] input[type="checkbox"]')
+    expect((checkbox.element as HTMLInputElement).checked).toBe(false)
+
+    await checkbox.setValue(true)
+    await flushPromises()
+
+    expect(api.setDistribution).toHaveBeenCalledWith('version', true)
+    expect((wrapper.get('[data-test="cloud-distribution"] input[type="checkbox"]').element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('v portálu klienta rozdělování do firem nenabízí', async () => {
+    api.getAll.mockResolvedValueOnce({ google: settings, sharepoint: empty, onedrive: empty })
+    const wrapper = shallowMount(CloudInboxSettings, { props: { portal: true }, global: { stubs: { CloudConnectionOverview: false } } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="cloud-distribution"]').exists()).toBe(false)
+  })
 
   it('nabízí čtvrtou volbu a zobrazí průvodce Microsoftem', async () => {
     const wrapper = await mountSettings()

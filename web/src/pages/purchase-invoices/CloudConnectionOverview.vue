@@ -1,11 +1,30 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PurchaseCloudSettings } from '@/api/purchaseCloudSettings'
+import { purchaseCloudSettingsApi, type PurchaseCloudSettings } from '@/api/purchaseCloudSettings'
+import { apiErrorMessage } from '@/api/errors'
 import { ICONS } from '@/components/ui/buttonStyles'
 import { formatDate, formatDateTime } from '@/composables/useFormat'
 
-defineProps<{ state: PurchaseCloudSettings }>()
+const props = defineProps<{ state: PurchaseCloudSettings; portal?: boolean }>()
+const emit = defineEmits<{ changed: [state: PurchaseCloudSettings] }>()
 const { t } = useI18n()
+
+// Rozdělování do firem podle odběratele: jen v aplikaci účetní, ne v portálu klienta.
+const distributionBusy = ref(false)
+const distributionError = ref('')
+async function toggleDistribution(enabled: boolean) {
+  if (!props.state.revision) return
+  distributionBusy.value = true
+  distributionError.value = ''
+  try {
+    emit('changed', await purchaseCloudSettingsApi.setDistribution(props.state.revision, enabled))
+  } catch (e) {
+    distributionError.value = apiErrorMessage(e, t('purchase_cloud.distribution_failed'))
+  } finally {
+    distributionBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -44,6 +63,17 @@ const { t } = useI18n()
         <dd class="mt-0.5">{{ formatDate(state.config.import_since) }}</dd>
       </div>
     </dl>
+    <div v-if="!portal && state.revision" data-test="cloud-distribution" class="space-y-1">
+      <label class="flex items-start gap-2 text-sm">
+        <input type="checkbox" class="mt-0.5 size-4 shrink-0" :checked="!!state.distribute_to_suppliers" :disabled="distributionBusy"
+          @change="toggleDistribution(($event.target as HTMLInputElement).checked)">
+        <span>
+          <span class="font-medium">{{ t('purchase_cloud.distribution') }}</span>
+          <span class="block text-xs text-neutral-500">{{ t('purchase_cloud.distribution_hint') }}</span>
+        </span>
+      </label>
+      <p v-if="distributionError" role="alert" class="text-xs text-danger-700">{{ distributionError }}</p>
+    </div>
     <div class="flex flex-wrap items-center gap-2">
       <slot />
     </div>

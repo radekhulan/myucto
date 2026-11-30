@@ -60,6 +60,22 @@ final class PurchaseCloudSettingsAction
         });
     }
 
+    /**
+     * Rozdělování dokladů do firem podle odběratele. Jen v aplikaci účetní, ne v portálu:
+     * cílem jsou firmy, do kterých smí uživatel, který ho zapnul.
+     */
+    public function setDistribution(Request $request, Response $response): Response
+    {
+        if (self::isPortal($request) || RequestAuthorization::isClientType($request)) {
+            return Json::error($response, 'forbidden', 'Rozdělování do firem nastavuje účetní.', 403);
+        }
+        return $this->respond($request, $response, function (int $supplier, array $body, int $user): array {
+            if (!is_bool($body['enabled'] ?? null)) throw new \InvalidArgumentException();
+
+            return $this->settings->setDistribution($supplier, self::revision($body), $body['enabled'], $user);
+        });
+    }
+
     public function startPersonal(Request $request, Response $response): Response
     {
         return $this->respond($request, $response, fn (int $supplier, array $body, int $user) =>

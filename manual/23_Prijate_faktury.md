@@ -549,7 +549,8 @@ počítají jen firmy, kde máte oprávnění doklad založit.
 jen uživateli s přístupem k víc firmám a jen do firem, kde smí zapisovat příchozí doklady. Aplikace firmu sama navrhne,
 když pozná odběratele: z ISDOC, z IČO nebo DIČ v textu PDF, nebo z vytěžení, které skončilo hláškou, že faktura patří
 jinému odběrateli. Takový doklad má v seznamu štítek **Patří firmě …** a v detailu tlačítko **Přesunout do …**. Účtenku
-bez odběratele přesunete přes **Přesunout do jiné firmy** a výběr firmy.
+bez odběratele přesunete přes **Přesunout do jiné firmy** a výběr firmy. Přesouvat jde doklady nahrané účetní, přijaté
+e-mailem i doklady ze sdíleného disku.
 
 V cílové firmě vznikne nové podání s vlastním originálem a ve zdrojové firmě jde originál do koše Dokumentů. Dimenze se
 nepřenášejí, každá firma má vlastní. Přesunout nejde zpracovaný ani právě zpracovávaný doklad, doklad od klienta z portálu
@@ -1456,6 +1457,14 @@ klikněte na **Upravit připojení**. U již připojeného osobního OneDrivu pa
 
 **Spustit**, **Pozastavit** a **Obnovit** ovládají právě vybranou službu. Pauza vypne její plánované načítání
 i přesouvání souborů. Po obnovení plánovač při dalším běhu znovu zkontroluje vstupní složku.
+
+**Doklady jiných firem posílat rovnou do nich.** Vede-li jeden sdílený disk doklady víc vašich firem, zaškrtněte
+tuto volbu u uloženého připojení. Doklad pak při stažení půjde rovnou do příchozích dokladů firmy, které patří IČO
+nebo DIČ odběratele v ISDOC nebo v textu PDF. Cílem jsou jen firmy, do kterých smí zapisovat příchozí doklady
+uživatel, který volbu zapnul; jeho oprávnění se ověřují při každém stažení. Doklad bez odběratele (účtenka, sken
+bez textu) a doklad, který zmiňuje víc vašich firem, zůstane ve firmě disku a přesunete ho ručně. Volba je jen
+v aplikaci účetní, v klientském portálu ji klient nevidí. Doklad ze sdíleného disku jde přesunout do jiné firmy
+i ručně z fronty. Soubor v cloudu se do archivu přesune, až doklad zpracuje firma, ve které skončil.
 
 **Smazat** po potvrzení odstraní nastavení a uložené přihlašovací údaje vybrané služby z MyÚčta. Importované doklady i soubory
 v cloudu zůstanou. Pokud stejnou složku připojíte znovu, MyÚčto přeskočí už převzaté verze souborů.

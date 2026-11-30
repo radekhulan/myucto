@@ -55,6 +55,7 @@ final class CloudInboxSettingsService
             'archive_name' => $row['resolved']['archive_name'] ?? null,
             'enabled' => (bool) ($row['enabled'] ?? false),
             'paused' => (bool) ($row['paused'] ?? false),
+            'distribute_to_suppliers' => !empty($row['distribute_user_id']),
         ];
     }
 
@@ -170,6 +171,19 @@ final class CloudInboxSettingsService
         });
     }
 
+    /**
+     * Rozdělování dokladů do firem podle odběratele ({@see CloudInboxDistribution}).
+     * Pamatuje se uživatel, který ho zapnul: cílem jsou firmy, kam smí on.
+     */
+    public function setDistribution(int $supplierId, string $revision, bool $enabled, int $userId): array
+    {
+        return $this->lockedCurrent($supplierId, $revision, function (array $row) use ($supplierId, $revision, $enabled, $userId): array {
+            $this->store->distribute($supplierId, $revision, $enabled ? $userId : null);
+
+            return $this->get($supplierId, $row['provider']);
+        });
+    }
+
     public function delete(int $supplierId, string $revision): array
     {
         return $this->lockedCurrent($supplierId, $revision, function () use ($supplierId, $revision): array {
@@ -271,7 +285,7 @@ final class CloudInboxSettingsService
             try {
                 $client = $this->client($row, $source);
 
-                return $worker->run($source, $client);
+                return $worker->run($source, $client, isset($row['distribute_user_id']) ? (int) $row['distribute_user_id'] : null);
             } finally {
                 $this->journal->unlock($source);
             }

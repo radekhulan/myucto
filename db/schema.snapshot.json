@@ -1266,7 +1266,8 @@
         "2360_purchase_invoice_cloud_settings.sql",
         "2361_purchase_invoice_cloud_settings_paused.sql",
         "2362_purchase_invoice_cloud_settings_per_provider.sql",
-        "2363_stock_tracking_scan_index.sql"
+        "2363_stock_tracking_scan_index.sql",
+        "2364_purchase_cloud_distribution.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24393,16 +24394,19 @@
                 "source_key": "char(64) NOT NULL COLLATE ascii_bin",
                 "status": "enum('received','rejected','archived','changed') NOT NULL",
                 "submission_id": "bigint(20) unsigned NULL DEFAULT NULL",
-                "supplier_id": "int(10) unsigned NOT NULL"
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "target_supplier_id": "int(10) unsigned NULL DEFAULT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (supplier_id, source_key, item_id, revision_key)",
                 "idx_pi_cloud_pending": "BTREE (supplier_id, source_key, status, archive_attempted_at, created_at)",
-                "idx_pi_cloud_submission": "BTREE (submission_id)"
+                "idx_pi_cloud_submission": "BTREE (submission_id)",
+                "idx_pi_cloud_target_supplier": "BTREE (target_supplier_id)"
             },
             "foreign_keys": {
                 "fk_pi_cloud_submission": "(submission_id) -> purchase_invoice_submissions (id) ON UPDATE RESTRICT ON DELETE SET NULL",
-                "fk_pi_cloud_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "fk_pi_cloud_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_pi_cloud_target_supplier": "(target_supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE SET NULL"
             },
             "checks": []
         },
@@ -24413,6 +24417,7 @@
             "columns": {
                 "config_json": "longtext NOT NULL COLLATE utf8mb4_bin",
                 "credential_enc": "mediumtext NULL DEFAULT NULL",
+                "distribute_user_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "paused": "tinyint(1) NOT NULL DEFAULT 0",
                 "provider": "enum('google','sharepoint','onedrive') NOT NULL",
@@ -24423,10 +24428,12 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (supplier_id, provider)",
+                "fk_pi_cloud_settings_distribute_user": "BTREE (distribute_user_id)",
                 "idx_pi_cloud_settings_enabled": "BTREE (enabled, supplier_id)",
                 "uq_pi_cloud_settings_revision": "UNIQUE BTREE (supplier_id, revision)"
             },
             "foreign_keys": {
+                "fk_pi_cloud_settings_distribute_user": "(distribute_user_id) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_pi_cloud_settings_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
