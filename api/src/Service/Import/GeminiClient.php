@@ -295,7 +295,7 @@ final class GeminiClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
             ['code' => $code, 'body' => $body] = $this->post($model, $creds['api_key'], $payload);
         } catch (\Throwable $e) {
             $this->logger->error('Gemini extraction failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Gemini', self::TIMEOUT)];
         }
         if ($code !== 200) {
             $msg = is_array($body) ? ($body['error']['message'] ?? 'HTTP ' . $code) : 'HTTP ' . $code;

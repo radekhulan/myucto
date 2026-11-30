@@ -367,6 +367,9 @@ final class PurchaseInvoiceSubmissionAction
         $id = (int) ($args['id'] ?? 0);
         $userId = $this->userId($request);
         $body = (array) ($request->getParsedBody() ?? []);
+        // Vytěžení čeká na AI až do limitu poskytovatele; PHP nesmí skončit dřív, jinak
+        // podání zůstane ve stavu zpracování a uživatel nedostane čitelnou chybu.
+        @set_time_limit(\MyInvoice\Service\Import\AiTransportError::REQUEST_TIME_LIMIT);
         try {
             $allowAi = RequestAuthorization::allows($request, 'purchase_invoices.scan', AccessLevel::WRITE);
             $withoutItems = AiExtractPdfAction::withoutItemsRequested($body);

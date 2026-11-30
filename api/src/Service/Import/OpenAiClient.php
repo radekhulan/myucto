@@ -279,7 +279,7 @@ final class OpenAiClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
             ['code' => $code, 'body' => $body] = $this->post($creds, $payload);
         } catch (\Throwable $e) {
             $this->logger->error('OpenAI extraction failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'OpenAI', self::TIMEOUT)];
         }
         if ($code !== 200) {
             $msg = is_array($body) ? ($body['error']['message'] ?? 'HTTP ' . $code) : 'HTTP ' . $code;

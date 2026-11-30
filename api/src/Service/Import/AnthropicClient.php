@@ -790,7 +790,7 @@ EOT . "\n\n" . InvoiceExtractionPrompt::accrualFieldRules() . "\n\n" . InvoiceEx
             ];
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractInvoice failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Anthropic', self::TIMEOUT)];
         }
     }
 
@@ -881,7 +881,7 @@ EOT;
             ];
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractFuelTransactions failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Anthropic', self::TIMEOUT)];
         }
     }
 
@@ -980,7 +980,7 @@ EOT;
             ];
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractPdfTotal failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Anthropic', self::TIMEOUT)];
         }
     }
 
@@ -1100,7 +1100,7 @@ EOT;
             ];
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractPaymentAccount failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Anthropic', self::TIMEOUT)];
         }
     }
 
