@@ -1269,7 +1269,8 @@
         "2363_stock_tracking_scan_index.sql",
         "2364_purchase_cloud_distribution.sql",
         "2365_purchase_submission_conflict_invoice.sql",
-        "2366_payroll_person_account_symbols.sql"
+        "2366_payroll_person_account_symbols.sql",
+        "2367_payroll_payment_qr_document.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -18182,7 +18183,7 @@
                 "batch_id": "bigint(20) unsigned NOT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
-                "export_format": "enum('abo','sepa','csv','pdf','manual') NOT NULL",
+                "export_format": "enum('abo','sepa','csv','pdf','manual','pdf_qr') NOT NULL",
                 "export_revision_no": "int(10) unsigned NOT NULL DEFAULT 1",
                 "exporter_version": "varchar(64) NOT NULL",
                 "file_sha256": "char(64) NOT NULL",
@@ -32160,7 +32161,7 @@
         "trg_payroll_payment_export_immutable_update": "BEFORE UPDATE ON payroll_payment_exports #0808da0d603b0fed845f98268cc17d72bbebc605",
         "trg_payroll_payment_export_key_immutable_delete": "BEFORE DELETE ON payroll_payment_export_idempotency_keys #8b78bba253d3415d5cd0d726c890ad7f521bb0f7",
         "trg_payroll_payment_export_key_immutable_update": "BEFORE UPDATE ON payroll_payment_export_idempotency_keys #8b78bba253d3415d5cd0d726c890ad7f521bb0f7",
-        "trg_payroll_payment_export_validate_insert": "BEFORE INSERT ON payroll_payment_exports #7b8e0bff9e4e51f27f80bf9f8782870f624becb9",
+        "trg_payroll_payment_export_validate_insert": "BEFORE INSERT ON payroll_payment_exports #0f05b55dfab640c89b7ed40be958fec7c639d78f",
         "trg_payroll_payment_item_immutable_delete": "BEFORE DELETE ON payroll_payment_items #8066178d95ad4e345c48d679747aa23b107f0dc1",
         "trg_payroll_payment_item_immutable_update": "BEFORE UPDATE ON payroll_payment_items #0ff42159e07895f7697e9e66c70631308b2df995",
         "trg_payroll_payment_liability_immutable_delete": "BEFORE DELETE ON payroll_payment_liabilities #9f22ad6446ff9d20e17b0de6fb8cda80620244ed",

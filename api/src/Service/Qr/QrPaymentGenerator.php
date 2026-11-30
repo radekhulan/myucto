@@ -10,6 +10,7 @@ use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
+use MyInvoice\Service\Payment\CzechBankAccountValidator;
 use Psr\Log\LoggerInterface;
 use Rikudou\CzQrPayment\QrPayment as CzQrPayment;
 use Rikudou\Iban\Iban\CzechIbanAdapter;
@@ -79,13 +80,50 @@ final class QrPaymentGenerator
             return null;
         }
 
+        return self::png($payload, 2, true);
+    }
+
+    /** QR Platba ze zmrazeného tuzemského příkazu. Symboly i zpráva patří konkrétní transakci. */
+    public static function domesticOrderItemPng(array $item, string $paymentDate): string
+    {
+        if ($item['currency'] !== 'CZK' || !preg_match('/^[0-9]{1,7}\.[0-9]{2}$/D', $item['amount'])) {
+            throw new \DomainException('QR Platba podporuje částky v Kč do 9 999 999,99.');
+        }
+        $bank = (new CzechBankAccountValidator())->parse($item['account_number'] . '/' . $item['bank_code']);
+        // Dávka určuje přesnou částku a datum. Výchozí opakování neúspěšné platby
+        // z fakturačního generátoru (X-PER) do mzdové instrukce nepatří.
+        $fields = [
+            'SPD', '1.0',
+            'ACC:' . new CzechIbanAdapter($bank['account_number'], $bank['bank_code']),
+            'AM:' . $item['amount'],
+            'CC:' . $item['currency'],
+            'DT:' . (new \DateTimeImmutable($paymentDate))->format('Ymd'),
+        ];
+        foreach (['variable_symbol' => 'X-VS', 'constant_symbol' => 'X-KS', 'specific_symbol' => 'X-SS'] as $field => $tag) {
+            if ($item[$field] === null) {
+                continue;
+            }
+            if (!preg_match('/^[0-9]{1,10}$/D', $item[$field])) {
+                throw new \DomainException('Platební symbol nelze zapsat do QR Platby.');
+            }
+            $fields[] = $tag . ':' . $item[$field];
+        }
+        $message = trim((string) $item['description']);
+        if ($message !== '') {
+            $fields[] = 'MSG:' . rawurlencode(mb_substr($message, 0, 60, 'UTF-8'));
+        }
+        return self::png(implode('*', $fields), 4, false);
+    }
+
+    private static function png(string $payload, int $quietZone, bool $base64): string
+    {
         // PNG s pevnou velikostí — mPDF lépe handluje než SVG (SVG bez explicit size se nafukuje)
         $options = new QROptions([
             'outputInterface' => QRGdImagePNG::class,
             'eccLevel'        => EccLevel::M,
             'scale'           => 8,
-            'imageBase64'     => true,
-            'quietzoneSize'   => 2,
+            'outputBase64'    => $base64,
+            'quietzoneSize'   => $quietZone,
         ]);
         return (new QRCode($options))->render($payload);
     }

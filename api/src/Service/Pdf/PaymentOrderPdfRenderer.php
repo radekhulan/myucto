@@ -45,7 +45,13 @@ final class PaymentOrderPdfRenderer
         ]);
         $mpdf->SetTitle('Platební příkaz ' . (string) ($data['payment_date'] ?? ''));
         $mpdf->SetCreator('MyÚčto.cz');
-        $mpdf->WriteHTML($body);
+        if (!empty($data['images'])) {
+            // Obrázky předáváme mimo HTML, jinak samotná base64 větší dávky překročí limit mPDF.
+            $mpdf->imageVars = $data['images'];
+            ChunkedHtmlWriter::write($mpdf, $body);
+        } else {
+            $mpdf->WriteHTML($body);
+        }
         return $mpdf->Output('', 'S');
     }
 

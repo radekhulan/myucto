@@ -494,6 +494,27 @@ final class PayrollPaymentExportServiceTest extends TestCase
         );
     }
 
+    public function testQrDocumentHasIndependentArchiveAndRevision(): void
+    {
+        $batch = $this->insertBatch('abo', institutionSymbols: true);
+        $plain = $this->service->export($this->supplierId, $batch, 'plain', exportFormat: 'pdf');
+        $qr = $this->service->export($this->supplierId, $batch, 'qr', exportFormat: 'pdf_qr');
+        self::assertSame('pdf_qr', $qr['export_format']);
+        self::assertSame('application/pdf', $qr['mime_type']);
+        self::assertStringEndsWith('-prikaz-qr.pdf', $qr['suggested_filename']);
+        self::assertSame(1, $qr['export_revision_no']);
+        self::assertNotSame($plain['export_id'], $qr['export_id']);
+        self::assertStringNotContainsString('/Subtype /Image', $this->storage->readVerified($this->supplierId, $plain['storage_key']));
+        self::assertStringContainsString('/Subtype /Image', $this->storage->readVerified($this->supplierId, $qr['storage_key']));
+        $again = $this->service->export($this->supplierId, $batch, 'other-qr', exportFormat: 'pdf_qr');
+        self::assertSame($qr['export_id'], $again['export_id']);
+        $again = $this->service->export($this->supplierId, $batch, 'other-plain', exportFormat: 'pdf');
+        self::assertSame($plain['export_id'], $again['export_id']);
+
+        $this->expectException(\DomainException::class);
+        $this->service->export($this->supplierId, $this->insertBatch('sepa'), 'qr-eur', exportFormat: 'pdf_qr');
+    }
+
     public function testPdfDocumentReplaysArchivedRevisionForSameSnapshot(): void
     {
         $batchId = $this->insertBatch('sepa');

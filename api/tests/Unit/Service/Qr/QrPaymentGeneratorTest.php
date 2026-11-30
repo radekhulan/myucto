@@ -21,6 +21,37 @@ final class QrPaymentGeneratorTest extends TestCase
         $this->gen = new QrPaymentGenerator(new Config([]), new NullLogger());
     }
 
+    public function testDomesticOrderQrEncodesFrozenInstructionIncludingLeadingZeros(): void
+    {
+        $item = [
+            'currency' => 'CZK', 'amount' => '12500.09', 'account_number' => '1000000005', 'bank_code' => '0100',
+            'variable_symbol' => '000123', 'specific_symbol' => '0012', 'constant_symbol' => '0000',
+            'description' => 'Výplata * 50 %',
+        ];
+        $decode = static function (array $payment): string {
+            $png = QrPaymentGenerator::domesticOrderItemPng($payment, '2026-12-10');
+            return (string) (new \chillerlan\QRCode\QRCode())->readFromBlob($png);
+        };
+        $payload = $decode($item);
+        self::assertStringNotContainsString('X-PER:', $payload);
+        foreach (['ACC:CZ1801000000001000000005', 'CC:CZK', 'AM:12500.09', 'DT:20261210',
+            'X-VS:000123', 'X-SS:0012', 'X-KS:0000', 'MSG:' . rawurlencode($item['description'])] as $field) {
+            self::assertContains($field, explode('*', $payload));
+        }
+        $payload = $decode(array_replace($item, [
+            'variable_symbol' => null, 'specific_symbol' => null, 'constant_symbol' => null, 'description' => null,
+        ]));
+        foreach (['X-VS:', 'X-SS:', 'X-KS:', 'MSG:'] as $field) {
+            self::assertStringNotContainsString($field, $payload);
+        }
+    }
+
+    public function testDomesticOrderQrRejectsAmountOutsideSpaydLimit(): void
+    {
+        $this->expectException(\DomainException::class);
+        QrPaymentGenerator::domesticOrderItemPng(['currency' => 'CZK', 'amount' => '10000000.00'], '2026-12-10');
+    }
+
     public function testCzkFromAccountAndBankCode(): void
     {
         $uri = $this->gen->generate('CZK', 1000.0, '12345', [

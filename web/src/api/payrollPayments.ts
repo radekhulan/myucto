@@ -95,7 +95,7 @@ export interface PayrollPayerOption {
 }
 
 /** Formáty exportu dávky: soubor pro banku (abo/sepa) a doklad příkazu (pdf). */
-export type PayrollPaymentExportFormat = 'abo' | 'sepa' | 'pdf'
+export type PayrollPaymentExportFormat = 'abo' | 'sepa' | 'pdf' | 'pdf_qr'
 
 export interface PayrollPaymentExport {
   id: number

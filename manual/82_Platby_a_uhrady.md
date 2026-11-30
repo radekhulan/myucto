@@ -243,6 +243,12 @@ Export se ukládá šifrovaně přesně v bajtech, které se stáhnou do banky.
 Opakování se stejným klíčem vrátí tentýž export a nevytvoří další závazek.
 Stažení vyžaduje právo zápisu a používá krátkodobé jednorázové oprávnění.
 
+U tuzemské bankovní dávky v Kč nabízí **PDF s QR platbami** u každé transakce
+samostatný QR kód vedle příjemce a částky. Načtěte kód v mobilním bankovnictví,
+zkontrolujte účet, částku, datum příkazu a platební symboly a platbu potvrďte.
+Kód přebírá údaje z vytvořené dávky včetně zprávy pro příjemce (nejvýše 60 znaků).
+Při rozdělení mzdy na dva účty má každý převod vlastní kód.
+
 ### 82.8.5 Přímé předání do banky
 
 Uložený příkaz v CZK (ABO) lze předat přímo přes ověřené napojení účtu

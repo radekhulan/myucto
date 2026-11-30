@@ -4277,6 +4277,7 @@
         "manual": "A manual cash payment does not require a bank file.",
         "no_export": "No export has been generated yet.",
         "generate": "Generate {format}",
+        "generate_pdf_qr": "PDF with QR payments",
         "generate_pdf": "Generate PDF",
         "generating": "Generating…",
         "hide_export_hint": "Hide the superseded revision from the list (the file stays on record)",

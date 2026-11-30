@@ -4277,6 +4277,7 @@
         "manual": "Ruční hotovostní výplata nevyžaduje bankovní soubor.",
         "no_export": "Export zatím nebyl vytvořen.",
         "generate": "Vygenerovat {format}",
+        "generate_pdf_qr": "PDF s QR platbami",
         "generate_pdf": "Vygenerovat PDF",
         "generating": "Generuji…",
         "hide_export_hint": "Skrýt nahrazenou revizi ze seznamu (soubor zůstane v evidenci)",
