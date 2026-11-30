@@ -451,6 +451,36 @@ final class DocumentRequestTest extends TestCase
     }
 
     /** @return list<string> názvy složek od kořene k dokumentu */
+    /**
+     * Nepoužitelný výsledek AI (prázdná stránka skenu bez dodavatele, FORTOM 30. 11. 2026)
+     * zůstane u podání jako `ai_invalid`: fronta ho podle toho z hromadného vytěžení
+     * vynechá a doklad jde dál doplnit ručně.
+     */
+    public function testUnusableAiResultIsRememberedOnSubmission(): void
+    {
+        $row = $this->upload->submitBytes("%PDF-1.4\n% synthetic blank page " . bin2hex(random_bytes(6)), 'prazdna-strana.pdf',
+            $this->supplierA, $this->userId, 'staff')['submission'];
+        $this->trackSubmissionFile($row);
+        $ai = $this->createMock(\MyInvoice\Service\Import\AiPdfExtractor::class);
+        $ai->method('extractAndCreate')->willReturn([
+            'ok' => false, 'source' => 'ai_invalid', 'ai_data' => [],
+            'error' => 'AI extrakce neprošla validací: na dokladu není čitelný dodavatel (název ani IČO).',
+        ]);
+        $container = Bootstrap::buildContainer();
+        $container->set(\MyInvoice\Service\Import\AiPdfExtractor::class, $ai);
+        try {
+            $container->get(PurchaseInvoiceSubmissionProcessingService::class)->extract((int) $row['id'], $this->supplierA, $this->userId, true);
+            self::fail('Nepoužitelný výsledek AI nesmí založit doklad.');
+        } catch (\MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionException $e) {
+            self::assertSame(422, $e->httpStatus);
+        }
+        $after = $this->submissions->find((int) $row['id'], $this->supplierA);
+        self::assertSame('submitted', $after['status'], 'Doklad zůstává ve frontě k ručnímu doplnění.');
+        self::assertSame('failed', $after['extraction_status']);
+        self::assertSame('ai_invalid', $after['extraction_source']);
+        self::assertStringContainsString('čitelný dodavatel', (string) $after['extraction_error']);
+    }
+
     private function folderPath(int $documentId): array
     {
         $pdo = $this->db->pdo();

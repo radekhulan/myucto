@@ -544,7 +544,10 @@ final class AiPdfExtractor
             return 'chybí vendor objekt';
         }
         if (empty($data['vendor']['company_name']) && empty($data['vendor']['ic'])) {
-            return 'vendor nemá ani company_name ani IČO';
+            // Typicky prázdná zadní strana oboustranného skenu: AI dodavatele nenašla,
+            // protože na stránce není. Opakování stejného vstupu nepomůže.
+            return 'na dokladu není čitelný dodavatel (název ani IČO). Může jít o prázdnou nebo nečitelnou stránku: '
+                . 'zkontrolujte náhled, údaje doplňte ručně, nebo doklad smažte';
         }
         // vendor_invoice_number ZÁMĚRNĚ nevyžadujeme — účtenky/paragony nemusí mít
         // číslo dokladu. Chybějící číslo doplníme fallbackem z PDF hashe v createDraft.

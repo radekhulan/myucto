@@ -217,10 +217,23 @@ function reportBulk(result: { ok: number; failed: number; lastError: string }, s
   else toast.warning(t('purchase_submissions.bulk_done_partial', { ok: result.ok, failed }))
 }
 
+/**
+ * AI už doklad přečetla a výsledek byl nepoužitelný (typicky prázdná stránka skenu bez
+ * dodavatele). Stejný vstup dá stejný výsledek, proto ho hromadné vytěžení znovu
+ * neposílá; jednotlivě vytěžit, doplnit ručně nebo smazat ho jde dál.
+ */
+function repeatsFailedExtraction(item: PurchaseInvoiceSubmission): boolean {
+  return item.extraction_status === 'failed' && item.extraction_source === 'ai_invalid' && !item.processing_stale
+}
+
 async function bulkExtract() {
   if (acting.value || !bulkCanExtract.value) return
-  const targets = checkedItems.value.filter(canExtract)
-  const skipped = checkedItems.value.length - targets.length
+  const extractable = checkedItems.value.filter(canExtract)
+  const targets = extractable.filter(item => !repeatsFailedExtraction(item))
+  const repeated = extractable.length - targets.length
+  const skipped = checkedItems.value.length - extractable.length
+  if (repeated > 0) toast.warning(t('purchase_submissions.bulk_skipped_failed', { n: repeated }))
+  if (targets.length === 0) return
   const invoiceIds: number[] = []
   let duplicates = 0
   acting.value = true

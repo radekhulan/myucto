@@ -3,13 +3,13 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import type { PurchaseInvoiceSubmission } from '@/api/purchaseInvoiceSubmissions'
 
 const m = vi.hoisted(() => ({
-  list: vi.fn(), reject: vi.fn(), needsInformation: vi.fn(), remove: vi.fn(),
-  success: vi.fn(), error: vi.fn(), canWrite: vi.fn((_permission: string) => true),
+  list: vi.fn(), reject: vi.fn(), needsInformation: vi.fn(), remove: vi.fn(), extract: vi.fn(),
+  success: vi.fn(), error: vi.fn(), warning: vi.fn(), canWrite: vi.fn((_permission: string) => true),
   supplier: { currentSupplierId: 1, availableSuppliers: [] as Array<{ id: number }> },
 }))
 vi.mock('@/api/purchaseInvoiceSubmissions', () => ({
   purchaseInvoiceSubmissionsApi: {
-    list: m.list, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove,
+    list: m.list, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove, extract: m.extract,
     previewUrl: (id: number) => `/preview/${id}`, downloadUrl: (id: number) => `/download/${id}`,
   },
 }))
@@ -19,7 +19,7 @@ vi.mock('@/stores/supplier', async () => {
   return { useSupplierStore: () => m.supplier }
 })
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: m.canWrite, canRead: () => true }) }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: m.error, warning: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: m.error, warning: m.warning }) }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: Error) => e.message }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ query: {} }) }))
@@ -108,6 +108,20 @@ describe('Příchozí doklady: odmítnutí', () => {
     await flushPromises()
     expect(m.reject.mock.calls).toEqual([[1, 'Duplicitní doklady.'], [2, 'Duplicitní doklady.']])
     expect(m.remove).not.toHaveBeenCalled()
+  })
+
+  it('hromadné vytěžení znovu neposílá doklad, u kterého AI už vrátila nepoužitelný výsledek', async () => {
+    const blank = { ...submission(2, 'submitted', 'staff'), extraction_status: 'failed', extraction_source: 'ai_invalid',
+      extraction_error: 'AI extrakce neprošla validací: na dokladu není čitelný dodavatel' } as PurchaseInvoiceSubmission
+    const timedOut = { ...submission(3, 'submitted', 'staff'), extraction_status: 'failed', extraction_source: 'ai_failed' } as PurchaseInvoiceSubmission
+    const wrapper = await mountPage([submission(1, 'submitted', 'staff'), blank, timedOut])
+    await wrapper.get('[data-testid="inbox-check-all"]').setValue(true)
+    m.extract.mockResolvedValue({ purchase_invoice_id: 0, duplicate: false })
+    m.list.mockResolvedValueOnce({ items: [] })
+    await wrapper.get('[data-testid="inbox-bulk-extract"]').trigger('click')
+    await flushPromises()
+    expect(m.extract.mock.calls.map(call => call[0])).toEqual([1, 3])
+    expect(m.warning).toHaveBeenCalledWith('purchase_submissions.bulk_skipped_failed')
   })
 
   it('při výběru jiného dokladu nepřenáší rozepsaný důvod a opožděná odpověď nevybere původní doklad', async () => {

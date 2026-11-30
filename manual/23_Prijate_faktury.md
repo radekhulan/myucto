@@ -158,6 +158,9 @@ upravit bez administrátorského zásahu.
    (viz [§ 25.4](25_AI_extrakce.md#254-krok-za-krokem-importovat-prijate-faktury-z-pdf)).
 4. Patří-li doklad jiné vaší firmě, klikněte na **Přesunout do …** u navržené firmy, nebo na **Přesunout do jiné firmy** a firmu vyberte.
 5. Pro více dokladů najednou je zaškrtněte a použijte hromadnou akci, například **Vytěžit označené**.
+   Doklad, na kterém vytěžení už jednou nenašlo použitelné údaje (typicky prázdná zadní strana
+   oboustranného skenu bez dodavatele), hromadná akce znovu neposílá. Otevřete ho jednotlivě
+   a údaje doplňte ručně, nebo ho smažte.
 
 Originál vybraného dokladu je vedle údajů o dokladu. Tlačítkem **Skrýt originál** ho schováte; umístění a šířku nastavíte stejně jako v editoru faktury (viz [§ 23.11.4](#23114-nahrani-dokladu-drag-and-drop-isdoc-a-limity)).
 

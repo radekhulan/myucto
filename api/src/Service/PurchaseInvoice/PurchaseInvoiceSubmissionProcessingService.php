@@ -135,6 +135,10 @@ final class PurchaseInvoiceSubmissionProcessingService
                 );
                 $buyer = (array) (($result['ai_data'] ?? [])['customer'] ?? []);
                 if (!$result['ok'] || (int) ($result['purchase_invoice_id'] ?? 0) <= 0) {
+                    // Zdroj neúspěchu zůstane u podání (`ai_invalid` = AI odpověděla, ale
+                    // výsledek je nepoužitelný): hromadné vytěžení takový doklad znovu
+                    // neposílá, stejný vstup by dal stejný výsledek.
+                    $source = (string) ($result['source'] ?? 'ai_failed');
                     throw new PurchaseInvoiceSubmissionException(
                         'extraction_failed',
                         (string) ($result['error'] ?? 'Vytěžení dokladu selhalo.'),
