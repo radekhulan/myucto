@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Invoice;
 
+use MyInvoice\Service\Integration\InvoiceWebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ClientRepository;
 use MyInvoice\Repository\InvoiceRepository;
@@ -86,8 +87,8 @@ final class AutoIssueAndSendService
             ) {
                 throw new \DomainException(InvoiceAmountPolicy::NON_POSITIVE_DRAFT_MESSAGE);
             }
-            // Drobný zákazník bez adresy (#310): stejná brána jako vystavení z editoru.
-            if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)) !== null) {
+            if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)
+                ?? $this->taxGate->simplifiedRejection($invoice)) !== null) {
                 throw new \DomainException($rejected['message']);
             }
             // VS + snapshoty — pokud už nebyly alokované předem (request-approval flow),
@@ -110,6 +111,7 @@ final class AutoIssueAndSendService
                 if ($issue->rowCount() === 0) {
                     throw new \RuntimeException('Faktura byla mezitím změněna.');
                 }
+                InvoiceWebhookEvents::publish($pdo, $invoiceId, InvoiceWebhookEvents::ISSUED);
                 // I dříve otevřený koncept může mít platby; PDF/statistiky obnoví stávající tok po commitu.
                 $this->payments->recompute($invoiceId, refreshOutputs: false);
                 InvoiceIssuer::record($pdo, $invoiceId, $userIsIssuer ? $userId : null);

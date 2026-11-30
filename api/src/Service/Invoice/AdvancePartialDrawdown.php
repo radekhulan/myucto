@@ -54,12 +54,12 @@ final class AdvancePartialDrawdown
      *
      * @return array{proforma_id:int, amount:float, base:float, available:float, remaining:float}
      */
-    public function apply(int $supplierId, int $invoiceId, int $proformaId, float $amount, string $basis = self::BASIS_GROSS): array
+    public function apply(int $supplierId, int $invoiceId, int $proformaId, float $amount, string $basis = self::BASIS_GROSS, bool $allowIssued = false): array
     {
         if ($amount <= 0.0) {
             throw new \InvalidArgumentException('Čerpaná částka zálohy musí být kladná.');
         }
-        return $this->applySpec($supplierId, $invoiceId, $proformaId, round($amount, 2), null, self::basis($basis));
+        return $this->applySpec($supplierId, $invoiceId, $proformaId, round($amount, 2), null, self::basis($basis), $allowIssued);
     }
 
     /**
@@ -68,30 +68,30 @@ final class AdvancePartialDrawdown
      *
      * @return array{proforma_id:int, amount:float, base:float, available:float, remaining:float}
      */
-    public function applyPercent(int $supplierId, int $invoiceId, int $proformaId, float $percent, string $basis = self::BASIS_GROSS): array
+    public function applyPercent(int $supplierId, int $invoiceId, int $proformaId, float $percent, string $basis = self::BASIS_GROSS, bool $allowIssued = false): array
     {
         if ($percent <= 0.0 || $percent > 100.0) {
             throw new \InvalidArgumentException('Procento plnění faktury musí být větší než 0 a nejvýš 100.');
         }
-        return $this->applySpec($supplierId, $invoiceId, $proformaId, null, $percent, self::basis($basis));
+        return $this->applySpec($supplierId, $invoiceId, $proformaId, null, $percent, self::basis($basis), $allowIssued);
     }
 
     /**
      * Odebere z konceptu faktury čerpání zálohy `$proformaId`, nebo bez něj čerpání všech
-     * záloh i vazbu na proformu.
+     * záloh i vazbu na proformu. `$allowIssued` jako u {@see apply()}.
      *
      * @return list<int> zálohy, jejichž čerpání se odebralo
      */
-    public function remove(int $supplierId, int $invoiceId, ?int $proformaId = null): array
+    public function remove(int $supplierId, int $invoiceId, ?int $proformaId = null, bool $allowIssued = false): array
     {
-        $invoice = $this->draftInvoice($supplierId, $invoiceId);
+        $invoice = $this->draftInvoice($supplierId, $invoiceId, false, $allowIssued);
         $parentProforma = $this->parentProforma($supplierId, $invoice);
         $locks = $proformaId !== null && $proformaId > 0
             ? [$proformaId]
             : array_keys($this->ownDraws($invoiceId, $parentProforma) + ($parentProforma > 0 ? [$parentProforma => true] : []));
         sort($locks);
-        $removed = $this->synchronizedMany($locks, fn (): array => $this->transactional(function () use ($supplierId, $invoiceId, $proformaId): array {
-            $invoice = $this->draftInvoice($supplierId, $invoiceId, true);
+        $removed = $this->synchronizedMany($locks, fn (): array => $this->transactional(function () use ($supplierId, $invoiceId, $proformaId, $allowIssued): array {
+            $invoice = $this->draftInvoice($supplierId, $invoiceId, true, $allowIssued);
             $parentProforma = $this->parentProforma($supplierId, $invoice);
             $own = $this->ownDraws($invoiceId, $parentProforma);
             $pdo = $this->db->pdo();
@@ -127,7 +127,7 @@ final class AdvancePartialDrawdown
      */
     public function candidates(int $supplierId, int $invoiceId): array
     {
-        $invoice = $this->draftInvoice($supplierId, $invoiceId);
+        $invoice = $this->draftInvoice($supplierId, $invoiceId, false, true);
         $own = $this->ownDraws($invoiceId, $this->parentProforma($supplierId, $invoice));
         $ownSql = $own === [] ? '' : ' OR p.id IN (' . implode(',', array_map('intval', array_keys($own))) . ')';
         $stmt = $this->db->pdo()->prepare(
@@ -144,7 +144,7 @@ final class AdvancePartialDrawdown
         $stmt->execute([$supplierId, (int) $invoice['client_id'], (int) $invoice['currency_id']]);
         $out = [];
         $receipts = new AdvanceReceiptGuard($this->db);
-        $doubleEntry = $receipts->isDoubleEntry($supplierId);
+        $postsAccounting = $receipts->postsAccounting($supplierId);
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $id = (int) $row['id'];
             $groups = $this->taxDocumentGroups($supplierId, $id, false);
@@ -171,7 +171,7 @@ final class AdvancePartialDrawdown
                 'tax_documents'  => $groups === [] ? '' : (string) reset($groups)['label'],
                 // Lze čerpání zaúčtovat ({@see AdvanceReceiptGuard})? Bez zaúčtované nebo převzaté
                 // úhrady zálohy čerpání POST odmítne (advance_receipt_not_posted).
-                'receipt_posted' => $receipts->covers($supplierId, $id, 0.0, $doubleEntry),
+                'receipt_posted' => $receipts->covers($supplierId, $id, 0.0, $postsAccounting),
             ];
         }
         return $out;
@@ -226,22 +226,22 @@ final class AdvancePartialDrawdown
     }
 
     /** @return array{proforma_id:int, amount:float, base:float, available:float, remaining:float} */
-    private function applySpec(int $supplierId, int $invoiceId, int $proformaId, ?float $amount, ?float $percent, string $basis): array
+    private function applySpec(int $supplierId, int $invoiceId, int $proformaId, ?float $amount, ?float $percent, string $basis, bool $allowIssued): array
     {
         if ($proformaId <= 0) {
             throw new \InvalidArgumentException('Zadejte zálohu (proforma_id).');
         }
         return $this->cycleLock->synchronized(
             $proformaId,
-            fn (): array => $this->transactional(fn (): array => $this->applyUnlocked($supplierId, $invoiceId, $proformaId, $amount, $percent, $basis)),
+            fn (): array => $this->transactional(fn (): array => $this->applyUnlocked($supplierId, $invoiceId, $proformaId, $amount, $percent, $basis, $allowIssued)),
         );
     }
 
     /** @return array{proforma_id:int, amount:float, base:float, available:float, remaining:float} */
-    private function applyUnlocked(int $supplierId, int $invoiceId, int $proformaId, ?float $amount, ?float $percent, string $basis): array
+    private function applyUnlocked(int $supplierId, int $invoiceId, int $proformaId, ?float $amount, ?float $percent, string $basis, bool $allowIssued): array
     {
         $pdo = $this->db->pdo();
-        $invoice = $this->draftInvoice($supplierId, $invoiceId, true);
+        $invoice = $this->draftInvoice($supplierId, $invoiceId, true, $allowIssued);
         $parentProforma = $this->parentProforma($supplierId, $invoice);
         $own = $this->ownDraws($invoiceId, $parentProforma);
 
@@ -374,7 +374,22 @@ final class AdvancePartialDrawdown
                 advance_invoice_id)
              VALUES (?, ?, 1, '', ?, ?, ?, 0, 0, 0, ?, 'standard', ?, ?)"
         );
+        // Řádek bez klasifikace by zdědil hlavičku konečné faktury. Je-li v ní jiný kód než
+        // u plnění (např. „mimo předmět“), odpočet by z přiznání vypadl a DPH plnění zůstala.
+        // DDKP bez kódu proto zastoupí klasifikace plnění faktury ve stejné sazbě.
+        $supplyCode = $pdo->prepare(
+            'SELECT COALESCE(ii.vat_classification_code, i.vat_classification_code)
+               FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
+              WHERE ii.invoice_id = ? AND ii.vat_rate_id = ? AND NOT (' . AdvanceDrawSql::deductionLine('ii') . ')
+              ORDER BY ii.order_index, ii.id LIMIT 1'
+        );
         foreach ($lines as $line) {
+            $code = $line['code'];
+            if ($code === null) {
+                $supplyCode->execute([$invoiceId, $line['vat_rate_id']]);
+                $found = $supplyCode->fetchColumn();
+                $code = $found === false || $found === null ? null : (string) $found;
+            }
             $insert->execute([
                 $invoiceId,
                 self::lineDescription($isEn, $proformaNo, $line['label']),
@@ -382,7 +397,7 @@ final class AdvancePartialDrawdown
                 $line['vat_rate_id'],
                 $line['rate'],
                 ++$maxOrder,
-                $line['code'],
+                $code,
                 $proformaId,
             ]);
         }
@@ -429,7 +444,8 @@ final class AdvancePartialDrawdown
     {
         $stmt = $this->db->pdo()->prepare(
             "SELECT td.varsymbol, ii.vat_rate_id, ii.vat_rate_snapshot, COALESCE(ii.oss_applicable, 0) AS oss,
-                    ii.vat_classification_code, ii.total_without_vat, ii.total_with_vat
+                    COALESCE(ii.vat_classification_code, td.vat_classification_code) AS vat_classification_code,
+                    ii.total_without_vat, ii.total_with_vat
                FROM invoices td
                JOIN invoice_items ii ON ii.invoice_id = td.id
               WHERE td.supplier_id = ? AND td.invoice_type = 'tax_document'
@@ -598,11 +614,15 @@ final class AdvancePartialDrawdown
     }
 
     /** @return array<string,mixed> */
-    private function draftInvoice(int $supplierId, int $invoiceId, bool $forUpdate = false): array
+    /**
+     * `$allowIssued` pustí i vystavenou fakturu ({@see IssuedInvoiceAdvanceDrawdown}, které
+     * po čerpání srovná stav úhrady a přeúčtuje zápis). Výpis kandidátů je jen čtení.
+     */
+    private function draftInvoice(int $supplierId, int $invoiceId, bool $forUpdate = false, bool $allowIssued = false): array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT id, client_id, currency_id, status, invoice_type, parent_invoice_id, prices_include_vat, language,
-                    advance_paid_amount
+                    advance_paid_amount, import_total_with_vat_czk
                FROM invoices WHERE id = ? AND supplier_id = ?' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$invoiceId, $supplierId]);
@@ -610,8 +630,13 @@ final class AdvancePartialDrawdown
         if ($row === false) {
             throw new \DomainException('Faktura nenalezena.');
         }
-        if ((string) $row['invoice_type'] !== 'invoice' || (string) $row['status'] !== 'draft') {
+        $status = (string) $row['status'];
+        if ((string) $row['invoice_type'] !== 'invoice'
+            || !($status === 'draft' || ($allowIssued && in_array($status, IssuedInvoiceAdvanceDrawdown::STATUSES, true)))) {
             throw new \DomainException('Zálohu lze čerpat jen konceptem běžné faktury.');
+        }
+        if ($row['import_total_with_vat_czk'] !== null) {
+            throw new \DomainException('Na převzatém dokladu s částkami ze zdroje nelze změnit čerpání zálohy.');
         }
         return $row;
     }

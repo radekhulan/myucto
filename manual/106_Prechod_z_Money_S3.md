@@ -26,9 +26,9 @@
 
 ## 106.2 Než začnete
 
-Účetní převody z Money S3, PREMIERU a Stereo NX podporují pouze období vedená po celou dobu podle vyhlášky 500. Historické období 500 lze převést i tehdy, když firma později přešla na rámec 504. Převod zahrnující rámec 504 se odmítne před zápisem účetnictví. Samostatný převod dokladů toto omezení nepřebírá. POHODA má vlastní podporu převodu neziskové osnovy do rámce 504, viz [§ 107.2](107_Prechod_z_POHODY.md#1072-nez-zacnete).
-
-Převody Money S3, PREMIER a Stereo NX nebyly ověřeny pro neziskové organizace (spolky, nadace, ústavy, SVJ a další účetní jednotky podle vyhlášky 504/2002 Sb.). Neznají osnovu a výkazy podle vyhlášky 504, hlavní a hospodářskou činnost ani fondy. Je-li cílová firma podle právní formy nezisková organizace nebo SVJ, nebo vedla-li někdy účetnictví podle vyhlášky 504, ukáže průvodce těchto převodů výrazné upozornění. V takovém případě před převodem kontaktujte podporu.
+Převádějte podnikatelskou agendu do období vedených podle vyhlášky 500
+a neziskovou agendu do období vedených podle vyhlášky 504. Rozhoduje rámec
+každého převáděného období. Nesoulad průvodce ohlásí před zápisem.
 
 1. **Podvojné účetnictví, nebo daňová evidence v Money.** Agendu podvojného
    účetnictví převod převede s účetním deníkem. Agendu, kterou Money vede jako
@@ -59,6 +59,23 @@ Převody Money S3, PREMIER a Stereo NX nebyly ověřeny pro neziskové organizac
 > kontakt na podporu, která převod provede nebo upraví na míru. Převzatá data
 > si ověřte vždy.
 
+### Neziskové organizace podle vyhlášky 504
+
+Převod převezme deník včetně počátečních stavů, používané účty, doklady,
+banku a pokladnu. Fondy, dotace a členské příspěvky se převezmou jako účetní
+zápisy. Jejich samostatnou evidenci založte podle potřeby v MyÚčtu.
+
+Náklady a výnosy bez přiřazené činnosti dostanou hlavní činnost. Podle
+skutečnosti přeřaďte zápisy hospodářské činnosti a nastavte zdanitelnost
+výnosů a daňovou uznatelnost nákladů. Počet doplněných řádků najdete
+v protokolu. Chcete-li činnost upravit i v historických obdobích, ponechte
+je při převodu otevřená.
+
+Převod ověří předvahu proti deníku Money a rovnováhu rozvahy podle vyhlášky
+504. Nahrané sestavy z Money pro tento rámec při rekonciliaci nepoužívá.
+Protokol také popisuje, které historické roky navazují a které vyžadují
+ruční dokončení uzávěrky.
+
 ## 106.3 Krok za krokem: záloha agendy v Money S3
 
 1. V Money S3 otevřete agendu firmy, kterou chcete převést.
@@ -66,9 +83,9 @@ Převody Money S3, PREMIER a Stereo NX nebyly ověřeny pro neziskové organizac
    soubor s příponou `.lz`, jehož jméno obsahuje IČO firmy a číslo agendy,
    například `12345678ag001.lz`. Jedna záloha obsahuje všechny roky agendy.
 3. Soubor nerozbalujte. Přijímá se i stejný soubor s příponou `.zip`.
-4. Chcete-li při kontrole porovnat výsledek se sestavou z Money, vyexportujte
-   z Money ke každému převáděnému roku obratovou předvahu do CSV (účet v prvním
-   sloupci, dál PS MD, PS D, obrat MD, obrat D, KS MD, KS D).
+4. Pro porovnání se sestavou z Money u agendy podle vyhlášky 500 vyexportujte
+   za každý převáděný rok obratovou předvahu do CSV (účet v prvním sloupci,
+   dál PS MD, PS D, obrat MD, obrat D, KS MD, KS D).
 
 **Jak poznáte, že je hotovo:** Máte soubor `.lz` (případně CSV s předvahami).
 Instalace Money se zálohou nijak nemění.
@@ -94,7 +111,7 @@ Instalace Money se zálohou nijak nemění.
    - **Uzavřít historické roky průvodcem uzávěrkou** (výchozí zapnuto),
    - **Začátek prvního účetního období** jen u firmy založené během prvního
      převáděného roku,
-   - volitelně sestavy z Money v části **Sestavy z Money ke kontrole**
+   - pro rámec 500 volitelně sestavy z Money v části **Sestavy z Money ke kontrole**
      (**Nahrát předvahu {rok}**; předvaha patří k účetnímu roku firmy, se
      kterým ji porovná rekonciliace).
 5. Klikněte na **Pokračovat**.
@@ -270,7 +287,7 @@ firmy nemění, viz [§ 106.10.10](#1061010-danova-evidence).
 
 | Z Money | Do MyÚčta |
 |---|---|
-| účtový rozvrh (jen účty, na které se účtovalo) | analytiky pod syntetiky osnovy, `042000` → `042.000` |
+| účtový rozvrh (používané účty a vybrané analytiky pro předkontace záloh) | analytiky pod syntetiky osnovy, `042000` → `042.000` |
 | účetní roky | účetní období |
 | účetní deník včetně počátečních stavů | účetní zápisy, počáteční stavy jako otevírací zápis k 1. dni období |
 | středisko na řádku deníku | dimenze Středisko a středisko na řádku zápisu, viz níže |
@@ -289,6 +306,18 @@ firmy nemění, viz [§ 106.10.10](#1061010-danova-evidence).
 Položka faktury přebírá popisy položek Money se stejnou sazbou DPH. Různé popisy
 se spojí středníkem v pořadí z Money. Pokud u sazby žádný popis položky není,
 použije se popis z hlavičky faktury.
+
+Převod doplní firemní předkontace pro platbu, vyúčtování a daňový doklad k záloze,
+pokud určí analytiku účtu 324 pro přijaté nebo 314 pro poskytnuté zálohy. Vychází
+z předkontací zálohových faktur. Při více analytikách musí jedna připadat alespoň
+na dvě třetiny dokladů s použitelnou předkontací. Bez takových předkontací se použije
+jediná analytika doložená platbami z banky nebo pokladny v deníku. Při nejednoznačném
+výběru převod uvede v protokolu důvod. Stávající firemní předkontace mají přednost.
+
+Správce může dříve převedené firmě doplnit chybějící předkontace příkazem
+`php api/bin/repair-money-s3-advance-accounts.php --backup=<adresář rozbalené zálohy> --supplier=ID`.
+Pokud zálohu nemá, může místo `--backup` použít `--from-journal`. Příkaz vypíše
+stávající a navržené předkontace. Změny uloží po přidání `--commit`.
 
 #### 106.10.2.1 Majetek
 
@@ -412,12 +441,15 @@ Koncept nevstoupí do přiznání k DPH, kontrolního hlášení ani do účtov�
 Protokol ho vypíše i s důvodem. Po opravě druhu dokladu nebo klasifikace
 DPH ho potvrďte.
 
-**Doklad v cizí měně** koncept není. Převezme se v měně a kurzu dokladu,
-když základ a daň po sazbách v měně přepočtené kurzem dávají na haléř koruny,
-které Money vykázalo v přiznání; DPH, kontrolní hlášení i deník tak zůstávají
-v Kč přesně stejné. Jinak (a u samovyměření nebo měny, kterou firma nemá
-v číselníku měn) se převezme v Kč a poznámka dokladu i protokol uvedou důvod. Přijatá faktura s členěním „do přiznání nezahrnovat" se
-převezme bez nároku na odpočet.
+**Doklad v cizí měně.** Vydaný doklad se převezme v měně a kurzu dokladu,
+pokud Money poskytlo částky po sazbách v obou měnách a jejich přepočet se vejde
+do tolerance zaokrouhlení. Základy a daň v Kč se ukládají podle zdroje a používají
+se pro DPH i kontrolní hlášení. U přijatého dokladu musí přepočet odpovídat na
+haléř. Doklad bez potřebných částek, při větší odchylce, samovyměření nebo při
+chybějící měně v číselníku se převezme v Kč s důvodem v poznámce a protokolu.
+Vydaný doklad s úhradou v daňové evidenci se také převezme v Kč kvůli zachování
+párování pohybů v peněžním deníku.
+Přijatá faktura s členěním „do přiznání nezahrnovat" se převezme bez nároku na odpočet.
 
 Číslo dokladu, které už ve firmě je, dostane příponu roku, například
 `FP001/2025`. Money čísluje řady každý rok od začátku, takže stejné číslo
@@ -577,7 +609,7 @@ s počty, upozornění a chyby a pro každý rok rekonciliaci:
 
 - obratová předvaha MyÚčta proti předvaze spočtené přímo z deníku Money
   v záloze, po syntetických účtech, počáteční stav, obrat a konečný stav na haléř,
-- obratová předvaha proti sestavě z Money, pokud jste ji nahráli,
+- obratová předvaha proti nahrané sestavě z Money u agendy podle vyhlášky 500,
 - obraty MD = D, předvaha = deník, vyrovnané počáteční stavy, žádné rozpracované zápisy,
 - doklady proti deníku: přijaté faktury proti 321, vydané proti 311, pokladna
   proti 211 a banka proti 221.

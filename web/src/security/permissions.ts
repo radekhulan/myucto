@@ -14,7 +14,7 @@ export const PERMISSION_KEYS = [
   'bank', 'bank.import', 'bank.match', 'bank.ignore', 'bank.post', 'bank.unpost', 'bank.rules',
   'documents', 'documents.upload', 'documents.move', 'documents.delete',
   'documents.restore', 'documents.requests', 'documents.inbox', 'documents.inbox.delete',
-  'documents.submit',
+  'documents.submit', 'documents.cloud_settings',
   'accounting', 'other_items', 'accounting.journal.write', 'accounting.journal.post', 'accounting.accruals', 'accounting.accruals.write',
   'accounting.periods.manage', 'accounting.periods.close', 'accounting.periods.close_override', 'accounting.period_lock', 'accounting.journal.bulk_repost', 'accounting.bulk_changes', 'accounting.offsets',
   'accounting.templates', 'accounting.membership_erasure',
@@ -64,7 +64,7 @@ export const CLIENT_PERMISSION_KEYS = [
   'recurring', 'recurring.create', 'recurring.run', 'recurring.pause', 'recurring.delete',
   'bank', 'bank.import', 'bank.match', 'bank.ignore',
   'reports.submissions', 'reports.submit',
-  'documents.submit', 'settings.company', 'settings.branding',
+  'documents.submit', 'documents.cloud_settings', 'settings.company', 'settings.branding',
   'settings.email_profiles', 'settings.email_templates', 'settings.payment_qr', 'settings.invoice_defaults', 'settings.signing_profiles',
   'projects', 'projects.create', 'projects.archive',
   'logbook', 'logbook.write', 'logbook.import', 'logbook.delete',
@@ -116,7 +116,7 @@ export const OPERATIONAL_SETTINGS_KEYS = ['settings.email_profiles', 'settings.e
 /** Úrovně nabízené editorem respektují omezení klientských agend a samostatných akcí. */
 export function rolePermissionLevels(roleType: 'staff' | 'client', key: string): readonly PermissionValue[] {
   if (key === 'reports.submissions') return [0, 1]
-  if (key === 'reports.submissions.manage' || (roleType === 'client' && key === 'reports.submit')) return [0, 2]
+  if (key === 'reports.submissions.manage' || (roleType === 'client' && ['reports.submit', 'documents.cloud_settings'].includes(key))) return [0, 2]
   if ((OPERATIONAL_SETTINGS_KEYS as readonly string[]).includes(key)) return [0, 2]
   if (roleType === 'client' && (key === 'bank' || key === 'stock')) return [0, 1]
   if (roleType === 'client' && (CLIENT_STOCK_ACTION_KEYS as readonly string[]).includes(key)) return [0, 2]

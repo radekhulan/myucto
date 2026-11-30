@@ -49,8 +49,12 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       // Přijaté faktury (fáze 1 integrace forku)
       { path: 'purchase-invoices',                 name: 'purchase-invoices',        component: () => import('@/pages/purchase-invoices/InvoiceList.vue'), meta: {  } },
       { path: 'purchase-approvals',                 name: 'purchase-approvals',       component: () => import('@/pages/purchase-invoices/Approvals.vue'), meta: { requiresSupplier: true } },
-      { path: 'purchase-invoices/incoming',        name: 'purchase-invoice-submissions', component: () => import('@/pages/purchase-invoices/IncomingDocuments.vue'), meta: { requiresSupplier: true } },
-      { path: 'purchase-invoices/email',           name: 'purchase-invoices-email', component: () => import('@/pages/purchase-invoices/EmailDocuments.vue'), meta: { requiresSupplier: true } },
+      { path: 'purchase-invoices/incoming',        name: 'purchase-invoice-submissions', component: () => import('@/pages/purchase-invoices/IncomingDocumentsPage.vue'), meta: { requiresSupplier: true } },
+      {
+        path: 'purchase-invoices/email',
+        name: 'purchase-invoices-email',
+        redirect: to => ({ name: 'purchase-invoice-submissions', query: { ...to.query, tab: 'email' }, hash: to.hash }),
+      },
       // Export/Import přijatých (reorg UX 2026-07) — nav pod Nákup; sdílená stránka
       // DataExchange.vue jen vybere ExportPurchase/ImportPurchase dle props.
       {
@@ -569,6 +573,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       { path: 'reports/submissions/:id(\\d+)/kh-evidence', name: 'reports-submissions-kh-evidence', component: () => import('@/pages/reports/KhSubmissionEvidence.vue') },
       { path: 'reports/monthly-export', name: 'reports-monthly-export', component: () => import('@/pages/reports/MonthlyExportReport.vue') },
       { path: 'reports/oss',            name: 'reports-oss', component: () => import('@/pages/reports/OssReport.vue'), meta: { requiresOss: true } },
+      { path: 'reports/oss-threshold',  name: 'reports-oss-threshold', component: () => import('@/pages/reports/OssThresholdReport.vue'), meta: { commercialOnly: true } },
       { path: 'tax',                    name: 'tax-optimizer',      component: () => import('@/pages/tax/TaxOptimizer.vue') },
       { path: 'admin/email-templates',  name: 'admin-email-templates', component: () => import('@/pages/admin/EmailTemplates.vue'), meta: {  } },
       // Sekce E-maily — záložky: Odeslané / Šablony / Elektronické podpisy (vzor Codebooks)
@@ -607,6 +612,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       { path: 'profile/totp',           name: 'profile-totp',          redirect: (to) => ({ path: '/profile/password', query: { ...to.query, tab: 'totp' } }) },
       { path: 'profile/password',       name: 'profile-password',      component: () => import('@/pages/PasswordChange.vue'), meta: {  } },
       { path: 'profile/shortcuts',      name: 'profile-shortcuts',     redirect: (to) => ({ path: '/profile/password', query: { ...to.query, tab: 'shortcuts' } }) },
+      { path: 'profile/display',        name: 'profile-display',       component: () => import('@/pages/DisplayPreferences.vue') },
       { path: 'profile/api-tokens',     name: 'profile-api-tokens',    component: () => import('@/pages/ApiTokens.vue') },
       { path: 'profile/mcp-server',     name: 'profile-mcp-server',    component: () => import('@/pages/McpServer.vue') },
       { path: 'profile/passkeys',       name: 'profile-passkeys',      redirect: (to) => ({ path: '/profile/password', query: { ...to.query, tab: 'passkeys' } }) },

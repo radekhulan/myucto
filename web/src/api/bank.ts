@@ -55,6 +55,7 @@ export interface BankStatement {
     opening?: number | null
     closing?: number | null
     confirmed_closing?: number | null
+    fio_month_verified?: boolean
     bank_statement_id?: number | null
     difference?: number | null
     /** Rozdíl mezi zůstatkem hlášeným bankou (avízo) a zůstatkem dopočteným z evidovaných pohybů — nenačtený nebo přebývající pohyb. */

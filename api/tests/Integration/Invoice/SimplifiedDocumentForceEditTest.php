@@ -175,6 +175,24 @@ final class SimplifiedDocumentForceEditTest extends TestCase
         self::assertSame(121.0, (float) $this->row($id)['total_with_vat']);
     }
 
+    public function testForceEditChecksNewExchangeRateAgainstCzkLimit(): void
+    {
+        $pdo = $this->db->pdo();
+        $eurId = (int) $pdo->query(
+            "SELECT id FROM currencies WHERE supplier_id = {$this->supplierId} AND code = 'EUR' LIMIT 1"
+        )->fetchColumn();
+        self::assertGreaterThan(0, $eurId, 'Test vyžaduje měnu EUR.');
+        $id = $this->issued('P7FE-FX', simplified: true);
+        $pdo->prepare('UPDATE invoices SET currency_id = ?, exchange_rate = 20 WHERE id = ?')->execute([$eurId, $id]);
+
+        $result = $this->forcePut($id, $this->body(340, ['currency_id' => $eurId, 'exchange_rate' => 25]));
+
+        self::assertSame(422, $result['status'], $result['body']);
+        self::assertSame('simplified_document_not_allowed', $result['code']);
+        self::assertSame(121.0, (float) $this->row($id)['total_with_vat']);
+        self::assertSame(20.0, (float) $pdo->query("SELECT exchange_rate FROM invoices WHERE id = {$id}")->fetchColumn());
+    }
+
     public function testForceEditAllowsInvoiceBelowLimitAfterHeaderDiscount(): void
     {
         $id = $this->issued('P7FE-0006', simplified: false);

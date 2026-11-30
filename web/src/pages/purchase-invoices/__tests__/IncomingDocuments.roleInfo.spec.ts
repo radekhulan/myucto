@@ -59,11 +59,11 @@ describe('Příchozí doklady: vysvětlení role a zdroj', () => {
     const box = wrapper.get('[data-testid="inbox-role-info"]')
     expect(box.text()).toContain('purchase_submissions.role_text')
     expect(box.get('[data-testid="inbox-role-portal"]').attributes('href')).toBe('/portal/purchase-invoice-submissions')
-    expect(box.get('[data-testid="inbox-role-email"]').attributes('href')).toBe('/purchase-invoices/email')
+    expect(box.get('[data-testid="inbox-role-email"]').attributes('href')).toBe('/purchase-invoices/incoming?tab=email')
   })
 
-  it('bez práva předávat doklady odkaz na portál neukáže, vysvětlení ano', async () => {
-    m.canRead.mockImplementation(permission => permission !== 'documents.submit')
+  it('s právem předávat doklady pouze ke čtení odkaz na portál neukáže', async () => {
+    m.canWrite.mockImplementation(permission => permission !== 'documents.submit')
     const wrapper = await mountPage()
     expect(wrapper.find('[data-testid="inbox-role-portal"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="inbox-role-email"]').exists()).toBe(true)

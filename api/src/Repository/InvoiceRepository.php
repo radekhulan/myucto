@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Repository;
 
+use MyInvoice\Service\Integration\InvoiceWebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\ItemPostingAccounts;
@@ -19,6 +20,7 @@ use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\SalesQuote\QuoteInvoiceOrigin;
 use MyInvoice\Support\PaymentMethods;
+use MyInvoice\Service\Accounting\Bulk\BulkTransaction;
 use PDO;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
@@ -246,7 +248,7 @@ final class InvoiceRepository
      * dodavatele nad sdílený řádek měny. Rozpad vazby má zhasnout bankovní údaje,
      * ne celý doklad.
      */
-    public function find(int $id): ?array
+    public function find(int $id, bool $includeImportedCzk = false): ?array
     {
         $pdo = $this->db->pdo();
 
@@ -292,7 +294,8 @@ final class InvoiceRepository
         // nevychází. Zákazník ho dostane e-mailem, volající request-approval
         // v odpovědi; připomínky si ho čtou vlastním dotazem.
         unset($row['approval_token'], $row['approval_receipt_hash']);
-        $row['items'] = $this->itemsFor($id);
+        $hasImportedCzk = isset($row['import_total_with_vat_czk']);
+        $row['items'] = $this->itemsFor($id, $includeImportedCzk || $hasImportedCzk);
 
         // Fakturační emaily projektu (jen popisky, používané v UI hlavičce)
         if (!empty($row['project_id'])) {
@@ -342,6 +345,8 @@ final class InvoiceRepository
                 (float) $row['exchange_rate'],
                 $rateDate,
                 $fallback,
+                $row['items'],
+                isset($row['import_total_with_vat_czk']) ? (float) $row['import_total_with_vat_czk'] : null,
             );
         } else {
             $row['czk_recap'] = null;
@@ -436,6 +441,17 @@ final class InvoiceRepository
             );
             $fcand->execute([(int) $row['supplier_id'], (int) $row['client_id'], $id]);
             $row['has_final_candidates'] = (bool) $fcand->fetchColumn();
+        }
+
+        if (!$includeImportedCzk) {
+            unset($row['import_total_without_vat_czk'], $row['import_total_vat_czk'], $row['import_total_with_vat_czk'],
+                $row['import_amount_to_pay_czk'], $row['import_advance_paid_czk']);
+            if ($hasImportedCzk) {
+                foreach ($row['items'] as &$item) {
+                    unset($item['import_tax_base_czk'], $item['import_tax_vat_czk']);
+                }
+                unset($item);
+            }
         }
 
         return $row;
@@ -555,12 +571,15 @@ final class InvoiceRepository
 
     private function linkAdvanceLocked(int $finalId, int $advanceId, int $supplierId): void
     {
-        $final   = $this->find($finalId);
+        $final   = $this->find($finalId, includeImportedCzk: true);
         $advance = $this->find($advanceId);
         if ($final === null || $advance === null
             || (int) ($final['supplier_id'] ?? 0) !== $supplierId
             || (int) ($advance['supplier_id'] ?? 0) !== $supplierId) {
             throw new \RuntimeException('Doklad nenalezen.');
+        }
+        if ($final['import_total_with_vat_czk'] !== null) {
+            throw new \RuntimeException('Na převzatém dokladu s částkami ze zdroje nelze změnit vazbu na zálohu.');
         }
         if (($advance['invoice_type'] ?? '') !== 'proforma') {
             throw new \RuntimeException('Propojit lze jen se zálohovou fakturou (proforma).');
@@ -629,7 +648,9 @@ final class InvoiceRepository
 
     /**
      * Zruší propojení daňového dokladu se zálohovou fakturou (parent_invoice_id = NULL).
-     * advance_paid_amount ponecháme (ruční korekce). Odpojí jen vazbu na proformu —
+     * Odpočet úhrady v hlavičce, který doplnilo propojení ({@see linkAdvanceLocked()}), se vrátí
+     * na 0, jinak by faktura bez vazby dál vypadala jako uhrazená zálohou. Jinou částku
+     * (ruční korekci) ponecháme. Odpojí jen vazbu na proformu —
      * původní fakturu storna/dobropisu (non-proforma parent) se nedotkne.
      *
      * Jen pro invoice_type='invoice' (ručně párovatelný finál). Vazbu DDKP na zálohu
@@ -638,10 +659,13 @@ final class InvoiceRepository
     public function unlinkAdvance(int $finalId, int $supplierId): void
     {
         $type = $this->db->pdo()->prepare(
-            'SELECT invoice_type, parent_invoice_id FROM invoices WHERE id = ? AND supplier_id = ?'
+            'SELECT invoice_type, parent_invoice_id, import_total_with_vat_czk FROM invoices WHERE id = ? AND supplier_id = ?'
         );
         $type->execute([$finalId, $supplierId]);
         $row = $type->fetch(PDO::FETCH_ASSOC);
+        if (($row['import_total_with_vat_czk'] ?? null) !== null) {
+            throw new \RuntimeException('Na převzatém dokladu s částkami ze zdroje nelze změnit vazbu na zálohu.');
+        }
         if (($row['invoice_type'] ?? null) === 'tax_document') {
             throw new \RuntimeException(
                 'Daňový doklad k přijaté platbě je vázaný na platbu zálohové faktury — propojení nelze zrušit. '
@@ -671,13 +695,24 @@ final class InvoiceRepository
                 );
             }
         }
+        // Částku odpočtu počítá stejně jako propojení: přijaté platby proformy, jinak její celek,
+        // nejvýš do částky faktury. Odpočtové řádky (čerpání § 37a) hlavičku nepoužívají.
         $this->db->pdo()->prepare(
             "UPDATE invoices f
                 JOIN invoices p ON p.id = f.parent_invoice_id
-                SET f.parent_invoice_id = NULL
+                SET f.advance_paid_amount = IF(
+                        NOT EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.invoice_id = f.id AND " . AdvanceDrawSql::deductionLine('ii') . ")
+                        AND ABS(f.advance_paid_amount - LEAST(IF(p.paid_total > 0, p.paid_total, p.total_with_vat), f.total_with_vat)) < 0.005,
+                        0, f.advance_paid_amount),
+                    f.parent_invoice_id = NULL
               WHERE f.id = ? AND f.supplier_id = ? AND f.invoice_type = 'invoice'
+                AND f.import_total_with_vat_czk IS NULL
                 AND p.invoice_type = 'proforma'"
         )->execute([$finalId, $supplierId]);
+        if (($row['invoice_type'] ?? null) === 'invoice') {
+            // Zaokrouhlení dokladu se počítá z částky k úhradě, jako po propojení.
+            (new InvoiceCalculator($this->db))->recompute($finalId);
+        }
     }
 
     /**
@@ -738,7 +773,7 @@ final class InvoiceRepository
         return $stmt->fetchColumn() === false ? null : $this->itemsFor($invoiceId);
     }
 
-    public function itemsFor(int $invoiceId): array
+    public function itemsFor(int $invoiceId, bool $includeImportedCzk = false): array
     {
         $ossSelect = $this->supportsOssItemColumns()
             ? ', ii.oss_applicable, ii.oss_consumer_country, ii.oss_rate_type, ii.oss_supply_type,
@@ -770,6 +805,9 @@ final class InvoiceRepository
         // Záloha odpočtového řádku: editor ji posílá zpět, replaceItems() ji jinak zahodí.
         if ($this->supportsAdvanceDraw()) {
             $ossSelect .= ', ii.advance_invoice_id';
+        }
+        if ($includeImportedCzk && $this->db->hasColumn('invoice_items', 'import_tax_base_czk')) {
+            $ossSelect .= ', ii.import_tax_base_czk, ii.import_tax_vat_czk';
         }
         $stmt = $this->db->pdo()->prepare(
              'SELECT ii.id, ii.invoice_id, ii.description, ii.quantity, ii.duration_minutes, ii.unit,
@@ -1013,6 +1051,8 @@ final class InvoiceRepository
             $where[] = 'i.supplier_id = ?';
             $params[] = (int) $filters['supplier_id'];
         }
+
+        EntityTagRepository::filter(TagTarget::Invoice, 'i.id', $filters['tag_ids'] ?? '', $where, $params);
 
         if (!empty($filters['type'])) {
             $types = is_array($filters['type']) ? $filters['type'] : [$filters['type']];
@@ -1716,9 +1756,17 @@ final class InvoiceRepository
         }
         $params[] = $userId;
 
-        $pdo->prepare($sql)->execute($params);
+        $insert = static function () use ($pdo, $sql, $params): int {
+            $pdo->prepare($sql)->execute($params);
+            return (int) $pdo->lastInsertId();
+        };
+        if (empty($data['tags'])) return $insert();
 
-        return (int) $pdo->lastInsertId();
+        return BulkTransaction::run($pdo, function () use ($insert, $supplierId, $data): int {
+            $id = $insert();
+            (new EntityTagRepository($this->db))->replace(TagTarget::Invoice, $supplierId, $id, $data['tags']);
+            return $id;
+        });
     }
 
     /**
@@ -1873,20 +1921,34 @@ final class InvoiceRepository
         if ($hasType) $params[] = (string) $data['invoice_type'];
         $params[] = $id;
 
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute($params);
+        $update = function () use ($sql, $params, $requireUnbooked, $id): bool {
+            $stmt = $this->db->pdo()->prepare($sql);
+            $stmt->execute($params);
 
-        if ($requireUnbooked && $stmt->rowCount() === 0) {
-            // rowCount 0 = buď booked_at podmínka nesedla, nebo identická data (MySQL
-            // počítá changed rows). Rozliš dotazem — locked jen když booked_at není NULL.
-            // Vědomě akceptovaný double-race: mezi UPDATE a tímto SELECTem může účetní
-            // doklad zase odemknout → falešné 200 u no-op zápisu (ms okno, bez dopadu
-            // na data — UPDATE nic nezměnil).
-            $check = $this->db->pdo()->prepare('SELECT 1 FROM invoices WHERE id = ? AND booked_at IS NULL');
-            $check->execute([$id]);
-            return $check->fetchColumn() !== false;
-        }
-        return true;
+            if ($requireUnbooked && $stmt->rowCount() === 0) {
+                // rowCount 0 = buď booked_at podmínka nesedla, nebo identická data (MySQL
+                // počítá changed rows). Rozliš dotazem — locked jen když booked_at není NULL.
+                // Vědomě akceptovaný double-race: mezi UPDATE a tímto SELECTem může účetní
+                // doklad zase odemknout → falešné 200 u no-op zápisu (ms okno, bez dopadu
+                // na data — UPDATE nic nezměnil).
+                $check = $this->db->pdo()->prepare('SELECT 1 FROM invoices WHERE id = ? AND booked_at IS NULL');
+                $check->execute([$id]);
+                return $check->fetchColumn() !== false;
+            }
+            return true;
+        };
+        if (!array_key_exists('tags', $data)) return $update();
+
+        return BulkTransaction::run($this->db->pdo(), function () use ($update, $current, $id, $data): bool {
+            if (!$update()) return false;
+            (new EntityTagRepository($this->db))->replace(TagTarget::Invoice, (int) $current['supplier_id'], $id, $data['tags']);
+            return true;
+        });
+    }
+
+    public function tagsForInvoices(int $supplierId, array $invoiceIds): array
+    {
+        return (new EntityTagRepository($this->db))->forEntities(TagTarget::Invoice, $supplierId, $invoiceIds);
     }
 
     public function delete(int $id): void
@@ -3053,6 +3115,9 @@ final class InvoiceRepository
     private function castInvoice(array $row): array
     {
         $row['id']                  = (int) $row['id'];
+        if (array_key_exists('public_published_at', $row)) {
+            $row['public_published_at'] = self::publicPublishedAt($row['public_published_at']);
+        }
         $row['client_id']           = (int) $row['client_id'];
         $row['project_id']          = $row['project_id'] !== null ? (int) $row['project_id'] : null;
         if (array_key_exists('project_billing_template_id', $row)) {
@@ -3339,6 +3404,56 @@ final class InvoiceRepository
         return (string) $sel->fetchColumn();
     }
 
+    /** @return array{token:string, published_at:string, public_viewed_at:?string, first:bool}|null */
+    public function publishPublicLink(int $supplierId, int $invoiceId): ?array
+    {
+        $pdo = $this->db->pdo();
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $stmt = $pdo->prepare(
+                "SELECT public_token, public_published_at, public_viewed_at FROM invoices
+                  WHERE supplier_id = ? AND id = ? AND status NOT IN ('draft', 'cancelled') FOR UPDATE"
+            );
+            $stmt->execute([$supplierId, $invoiceId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row === false) {
+                if ($own) {
+                    $pdo->commit();
+                }
+                return null;
+            }
+
+            $first = $row['public_published_at'] === null;
+            if ($first) {
+                $pdo->prepare(
+                    'UPDATE invoices SET public_token = COALESCE(public_token, ?), public_published_at = UTC_TIMESTAMP(6)
+                      WHERE supplier_id = ? AND id = ?'
+                )->execute([bin2hex(random_bytes(24)), $supplierId, $invoiceId]);
+                InvoiceWebhookEvents::publish($pdo, $invoiceId, InvoiceWebhookEvents::PUBLISHED);
+                $stmt->execute([$supplierId, $invoiceId]);
+                $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            }
+            if ($own) {
+                $pdo->commit();
+            }
+            return ['token' => $row['public_token'], 'published_at' => self::publicPublishedAt($row['public_published_at']),
+                'public_viewed_at' => $row['public_viewed_at'], 'first' => $first];
+        } catch (\Throwable $e) {
+            if ($own && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    private static function publicPublishedAt(?string $value): ?string
+    {
+        return $value === null ? null : str_replace(' ', 'T', $value) . 'Z';
+    }
+
     /**
      * Zneplatní stávající veřejný odkaz vygenerováním nového tokenu (stará URL
      * přestane platit). public_viewed_at se resetuje — vztahuje se k aktuálnímu odkazu.
@@ -3370,10 +3485,10 @@ final class InvoiceRepository
     }
 
     /** Najde veřejně viditelnou fakturu podle public_token (web faktura), nebo null. */
-    public function findByPublicToken(string $token): ?array
+    public function findByPublicToken(string $token, bool $includeImportedCzk = false): ?array
     {
         $ref = $this->publicInvoiceRefByToken($token);
-        return $ref === null ? null : $this->find($ref['id']);
+        return $ref === null ? null : $this->find($ref['id'], $includeImportedCzk);
     }
 
     /** Zaznamená zobrazení web faktury klientem (poslední anonymní přístup). */

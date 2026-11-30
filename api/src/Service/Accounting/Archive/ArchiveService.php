@@ -142,6 +142,8 @@ final class ArchiveService
         'stock_levels'                => 'warehouse_id, stock_item_id',
         'stock_documents'             => 'id',
         'stock_document_lines'        => 'id',
+        'stock_location_levels'       => 'id',
+        'stock_location_movements'    => 'id',
         'external_entity_map'         => 'id',
         'stock_tracking_allocations'  => 'id',
         'stock_cycle_counts'          => 'id',
@@ -446,6 +448,10 @@ final class ArchiveService
                 },
             ];
         }
+        // Vyrovnání ostatní položky zápočtem (migrace 2351) nese rozpad řádku deníku
+        // (`journal_settlement_allocations`), který archiv nepřenáší (stejně jako rozpady
+        // na faktury); bez něj by obnovený řádek neměl cíl.
+        $specs['other_item_allocations']['where'] = 'supplier_id = ? AND journal_allocation_id IS NULL';
         foreach (self::DIMENSION_ASSIGNMENT_TABLES as $table => [$partition, $keyset]) {
             $specs[$table] = [
                 'where' => 'supplier_id = ?',

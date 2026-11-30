@@ -52,6 +52,8 @@ services:
       # Vestavěný cron v app kontejneru (default 1). Při více replikách app nastav 0
       # v jedné běžící replice ho nech zapnutý, jinak by úlohy běžely vícenásobně.
       MYINVOICE_ENABLE_CRON: ${MYINVOICE_ENABLE_CRON:-1}
+      MYINVOICE_WEBHOOKS_MODE: ${MYINVOICE_WEBHOOKS_MODE:-}
+      MYINVOICE_WEBHOOKS_ALLOWED_HOSTS: ${MYINVOICE_WEBHOOKS_ALLOWED_HOSTS:-}
       # Redis (profil `redis`). Bez tohoto wiringu by `--profile redis` sice Redis
       # spustil, ale aplikace by o něm nevěděla a jela dál na DB fallbacku.
       MYINVOICE_REDIS_ENABLED: ${MYINVOICE_REDIS_ENABLED:-0}
@@ -64,6 +66,7 @@ services:
       # aby souběžní uživatelé nečekali ve frontě; prázdné = default image.
       PHP_FPM_MAX_CHILDREN: ${PHP_FPM_MAX_CHILDREN:-}
       # Prázdné hodnoty nepřebíjí cfg.docker.php; politiku lze nastavit v .env.
+      MYINVOICE_AUTH_MOBILE_OIDC_ENABLED: ${MYINVOICE_AUTH_MOBILE_OIDC_ENABLED:-}
       MYINVOICE_AUTH_REQUIRE_MFA: ${MYINVOICE_AUTH_REQUIRE_MFA:-}
       MYINVOICE_AUTH_MFA_METHODS: ${MYINVOICE_AUTH_MFA_METHODS:-}
       MYINVOICE_OIDC_ENTRA_SKIP_MFA: ${MYINVOICE_OIDC_ENTRA_SKIP_MFA:-}

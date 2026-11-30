@@ -104,7 +104,7 @@ Pravidla výpočtu poslední známé daně jsou v [§ 43.11.13](#431113-opravne-
 1. V `Daně → Daň z příjmů` zvolte **DPFO** a rok.
 2. Otevřete kartu **Export** a v části **Pojistné OSVČ (Přehledy)** klikněte na **Spočítat** (po změně podkladů na **Přepočítat**).
 3. Zkontrolujte u sociálního (ČSSZ) a zdravotního pojištění vyměřovací základ, pojistné, doplatek po zálohách, **novou měsíční zálohu** a případně nemocenské.
-4. Stáhněte výstup: **Stáhnout PDF přehledů** (souhrnná pomůcka), **Stáhnout XML ČSSZ** (validovaná datová věta) nebo **Přehled pro ZP** (PDF ve struktuře oficiálního formuláře). Pojišťovnu podle kódu a číslo pojištěnce aplikace bere z **Nastavení firmy**.
+4. Stáhněte výstup: **Stáhnout PDF přehledů** (souhrnná pomůcka), **Stáhnout XML ČSSZ** (validovaná datová věta za rok 2025) nebo **Přehled pro ZP** (PDF ve struktuře oficiálního formuláře). Pojišťovnu podle kódu a číslo pojištěnce aplikace bere z **Nastavení firmy**.
 5. XML nahrajte na ePortál ČSSZ nebo do datové schránky. Přehled pro zdravotní pojišťovnu přepište do formuláře pojišťovny.
 
 **Jak poznáte, že je hotovo:** Máte odeslaný přehled pro ČSSZ i pro zdravotní pojišťovnu a v bance nastavenou novou měsíční zálohu.
@@ -164,7 +164,7 @@ Pravidla jsou v [§ 43.11.12](#431112-prijem-mimo-zaklad-dane-z-prijmu-osvobozen
 | Varování, že dary pod 2 000 Kč se neodečtou | Dar pod zákonnou hranicí systém vyloučí | Ověřte položky darů |
 | Varování o daňové ztrátě k převodu | Ztráta se uplatní až v dalších obdobích | Zkontrolujte přehled **Daňové ztráty** na kartě **Úpravy a odpočty** |
 | Pracovní XML bylo staženo s obsahovými nesrovnalostmi | Podklady jsou neúplné nebo nesouhlasí | Zkontrolujte podklady a uvedená upozornění před podáním |
-| XML bylo staženo, ale neprošlo kontrolou schématu | Údaje jsou chybné | Opravte chyby uvedené v archivu podání |
+| XML bylo staženo, ale neprošlo kontrolou schématu | Údaje jsou chybné | Opravte chyby uvedené u exportu. U archivovaných souborů je najdete také v archivu podání. |
 | Není vybrán druh příjmu § 10 | Druh příjmu je povinný, finanční úřad podání vytkne | Vyberte druh příjmu v kartě **Úpravy a odpočty** |
 | Zálohy se nespárovaly | Chybí výpis, nesedí variabilní symbol, částka nebo datum | Naimportujte výpis nebo potvrďte úhradu ručně |
 | Přiznání je uzamčené, nelze upravit | Je ve stavu **Finální** | Klikněte na **Odemknout** |
@@ -304,7 +304,7 @@ Nad tabulkou se zobrazují **upozornění** (chybějící FÚ, nadlimitní dary,
 
 - **Pracovní XML** - pracovní XML rozpracovaného přiznání; nearchivuje se a není určeno
   k podání.
-- **Stáhnout XML** - ostré DPPDP9 / DPFDP7 ověřené proti XSD a obsahovým kontrolám.
+- **Stáhnout XML** - DPPDP9 / DPFDP7 pro finalizované přiznání. Aplikace provede technickou kontrolu schématu a dostupné věcné kontroly.
   Finalizované **DPFO i DPPO** uchovávají neměnný výpočet a XML včetně příloh.
   Opakované stažení vrátí stejné uložené XML. Pokud starší finální DPPO uložené XML
   nemá, export jej sestaví z uloženého výpočtu a aktuálních identifikačních údajů
@@ -312,10 +312,11 @@ Nad tabulkou se zobrazují **upozornění** (chybějící FÚ, nadlimitní dary,
   rekonstrukci upozorní. Nová finalizace vytvoří další
   revizi; původní uložené XML zůstává zachované. Soubor nahrajete na
   [mojedane.gov.cz](https://mojedane.gov.cz) přes „Načtení souboru". Ostrý export se
-  **archivuje**. Pokud jsou nalezeny nesrovnalosti, stránka po stažení zůstane
-  otevřená s varováním; jinak aplikace otevře **Daně → EPO podání a archív**.
-  Selhání kontroly XSD ani obsahové kontroly stažení nezakáže. V archivu lze snapshot předat do
-  předvyplněného formuláře EPO a po odeslání k němu přetáhnout XML a potvrzení.
+  **archivuje**. Při věcné chybě DPFO aplikace poskytne XML ke kontrole s upozorněním bez záznamu v archivu.
+  Pokud už je stejná verze v archivu, blokuje její předání do EPO a datové schránky.
+  Při zjištěných nesrovnalostech zůstane stránka po stažení otevřená s varováním.
+  U úspěšného finálního exportu aplikace otevře **Daně → EPO podání a archív**.
+  Způsobilý archivovaný soubor lze předat do předvyplněného formuláře EPO a po odeslání k němu přetáhnout XML a potvrzení.
   Dokumenty DPFO a DPPO se ukládají pod samostatně konfigurovatelný kořen
   **Daň z příjmů** a dále podle roku a typu formuláře.
 - Finalizované **DPPO** si pamatuje stav účetnictví období, ze kterého vzniklo (výsledkové
@@ -408,6 +409,25 @@ technických uzávěrkových zápisů. Základ upravují nedaňové náklady, ru
 rozdíl daňových a účetních odpisů a rozdíl zůstatkových cen vyřazeného majetku.
 Následují ztráty, dary a slevy.
 
+Rozdíl odpisů (**ř. 50** a **ř. 150**) porovnává po kartách majetku daňové odpisy
+s účetními odpisy, které jsou v knihách: odpisy zaúčtované modulem majetku (i se stornem)
+a u karty převzaté z jiného programu měsíce roku, které pokrývá její počáteční stav.
+Ty jsou v převzatém deníku a přiznání je najde podle čísla dokladu rovného inventárnímu
+číslu karty; storno takového zápisu patří ke stejné kartě. Když zápisy karty v deníku
+nejsou, odhadne odpis z počátečního stavu karty (nejvýš do obratu 551, který žádné kartě
+nepatří) a upozorní na to. Zůstatkovou cenu vyřazené převzaté karty pozná v zápisu
+vyřazení s číslem karty v měsíci vyřazení nebo v měsíci před a po něm (připsání na
+majetkový účet karty a odepsání oprávek) a do odpisů ji nepočítá; odpis posledního měsíce
+(MD 551 / D 08x) v témže zápisu zůstává odpisem a storno zápisu vyřazení vrací i jeho
+zůstatkovou cenu. Když ji z řádků zápisu určit nejde, nechá celý zápis mimo odpisy
+a upozorní. U nehmotného
+majetku s daňovým odpisem rovným účetnímu (§ 32a) jsou převzaté měsíce i daňovým odpisem.
+Karty v konceptu se nepočítají účetně ani daňově a obrat účtu 551 mimo odpisy karet
+(zůstatková cena vyřazeného majetku, opravné položky, ruční zápisy) do rozdílu odpisů
+nevstupuje. Podklady, podklad úprav základu daně i odhad daně do konce roku to ukážou
+jako upozornění s částkou, stejně jako odpis roku, který je v převzatém deníku a modul
+majetku ho zaúčtoval znovu.
+
 Rozdíl zůstatkových cen prodaného nebo zlikvidovaného majetku jde podle pokynů
 k přiznání na dva řádky: účetní ZC vyšší než daňová zvyšuje základ na **ř. 40**,
 daňová ZC vyšší než účetní ho snižuje na **ř. 160** (se zvláštní přílohou podle účtové
@@ -436,7 +456,9 @@ uzávěrkových kroků, které v neuzavřeném roce ještě zaúčtované nejsou
 drobného majetku a nákladů příštích období, kurzové rozdíly, rozpuštění rozlišení
 z minulého roku, konečný stav zásob (způsob B) a odpisy roku podle odpisového plánu.
 Účetní odpis sníží výsledek, rozdíl proti daňovému odpisu jde do ř. 50 nebo ř. 150
-stejně jako u zaúčtovaných odpisů. Opravné a dohadné položky jsou jen návrhy
+stejně jako u zaúčtovaných odpisů. Rok, jehož účetní odpisy pokrývá počáteční stav
+karty převzaté z jiného programu (odpisy jsou v převzatém deníku), se účetně znovu
+neodpisuje; projekce v něm přidá jen daňový odpis. Opravné a dohadné položky jsou jen návrhy
 k potvrzení, zobrazí se šedě a do projekce se nesčítají. Každá položka odkazuje na
 uzávěrku období, odpisy na Majetek. Zaúčtovaný krok z projekce zmizí, takže se nic
 nezapočte dvakrát. Když náhled některého kroku selže (například kvůli neplatnému
@@ -487,9 +509,15 @@ stav **OK / upozornění** (nebo **nerelevantní** tam, kde se netýká daného 
 u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
 
 - **Účetní období uzavřeno** - období roku má být `uzavřené`/`schválené`, ne otevřené.
-- **Obrat účtu 551 = účetní odpisy** - zaúčtované účetní odpisy (551) musí odpovídat odpisům
-  evidovaným v modulu majetku; rozdíl = odpisy nezaúčtované nebo zaúčtované ručně jinou částkou
-  (řádek 50/150 by pak zkreslil základ).
+- **Obrat účtu 551 = účetní odpisy** - obrat účtu 551 musí odpovídat účetním odpisům karet
+  majetku, se kterými počítá rozdíl odpisů (ř. 50/150); rozdíl = zápisy na 551 mimo odpisy karet,
+  například karty v konceptu, zůstatková cena vyřazeného majetku nebo ruční zápis. Upozorní i na
+  odpis roku, který je v převzatém deníku a modul majetku ho zaúčtoval podruhé.
+- **Karty majetku v konceptu bez odpisů na 551** (jen DPPO) - karta v konceptu, k níž jsou v deníku
+  roku účetní odpisy, snižuje základ bez daňového odpisu. Jde-li o kladné odpisy v deníku převzatém
+  z jiného programu, je kontrola **blokující**: přiznání nejde finalizovat, dokud karty nedoplníte
+  a nezařadíte do užívání. Ruční zápis se stejným číslem jako karta, záporný zůstatek (storno)
+  a nezisková organizace dostanou jen upozornění.
 - **Obrat účtu 543 = zadané dary (§ 20/8)** - dary na účtu 543 musí sedět s dary zadanými do přiznání.
 - **VH přiznání = VH výsledovky** - výsledek hospodaření z přiznání se porovná s výsledovkou
   (nezávislá cesta výpočtu přes výkaz zisku a ztráty); rozdíl signalizuje chybu v mapování osnovy.
@@ -681,7 +709,10 @@ orientačním výpočtu minim. Sociální vyměřovací základ vychází z 55 %
 zdravotní z 50 %, oba s příslušnými minimy a maximem; vyměřovací základ i pojistné se
 zaokrouhlují nahoru na celé Kč.
 
-Současné XML ČSSZ však umí pouze jeden režim hlavní/vedlejší činnosti pro celý rok.
+Export do XML pro ČSSZ je k dispozici pro rok 2025. Pro ostatní roky použijte výpočet
+z MyÚčta jako podklad pro odpovídající formulář na ePortálu ČSSZ.
+
+Exportované XML umí plně vyčíslit pouze jeden režim hlavní/vedlejší činnosti za rok.
 Neodesílejte je bez ručního dokončení, pokud činnost začala, skončila či byla přerušena,
 střídala hlavní a vedlejší režim, existovalo zaměstnání ovlivňující maximální základ,
 nebo jde o novou OSVČ či jiný zvláštní režim. Údaje **Státní pojištěnec**, **Zaměstnání**,
@@ -852,8 +883,23 @@ daňových ztrát, výkazů a XML. Export a odeslání znovu kontrolují přísl
 podmínky; před odesláním musí odpovídat také aktuální finální podklady.
 
 Načtení obrazovky podklady DPPO nesestavuje. Připravenost výpočtu ověříte
-tlačítkem **Ověřit připravenost výpočtu**; teprve potom obrazovka ukáže zjištění
-a nabídne převzetí do přiznání.
+tlačítkem **Ověřit připravenost výpočtu**. Obrazovka pak v části **Připravenost
+výpočtu** ukáže samostatně čtyři kroky se stavem a důvodem:
+
+- **Podklady a daňové posouzení:** podklady bez zjištění a aktuální potvrzené
+  posouzení. Odkaz vede do daňového posouzení období.
+- **Právní profil:** potvrzený profil vybraného období.
+- **Shoda profilu s posouzením:** postavení v posouzení odpovídá právnímu profilu.
+  Odkaz vede do daňového posouzení.
+- **Návaznost na výkazy:** výsledek posouzení navazuje na řádek 62 výsledovky
+  a podklady výpočtu DPPO jsou úplné. Úpravy, dary a snížení zadané v přiznání
+  ověří až výpočet přiznání, kde je také opravíte.
+
+Výpočet se zastaví na první chybě; kroky, ke kterým se nedostal, zůstanou
+neověřené. Chybějící právní profil a chybějící potvrzené posouzení se ale ukážou
+současně. Chyba, která nepatří žádnému kroku (například jiný účetní rámec v části
+období nebo období mimo podporovaná pravidla), se ukáže samostatně pod tlačítkem.
+Teprve po úspěšné kontrole obrazovka nabídne převzetí do přiznání.
 
 V **Uzávěrka → Daňové posouzení** zvolte u nákladu **Posoudit** a zadejte **Uznatelnou část nákladu před vyloučením financování** v Kč. U záporného nákladu zadejte zápornou uznatelnou část nebo nulu. U povinně neuznatelného nebo vyloučeného nákladu aplikace nastaví nulu. Po uložení rozhodnutí spusťte **Náhled**.
 

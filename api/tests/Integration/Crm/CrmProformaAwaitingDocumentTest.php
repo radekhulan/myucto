@@ -112,6 +112,23 @@ final class CrmProformaAwaitingDocumentTest extends TestCase
         self::assertNull($this->item());
     }
 
+    public function testHistoricalDismissalHidesOnlyExistingProformas(): void
+    {
+        $this->setMode(ProformaPaymentDocuments::MODE_MANUAL);
+        $this->paidProforma(20);
+        self::assertSame(1, $this->item()['count'] ?? null);
+
+        $this->crm->dismissActionItem($this->supplierId, $this->userId, self::ITEM_TYPE, 'historical');
+        self::assertNull($this->item());
+
+        $this->paidProforma(2);
+        self::assertSame(1, $this->item()['count'] ?? null);
+        self::assertSame('low', $this->item()['severity'] ?? null);
+
+        $this->crm->restoreActionItem($this->supplierId, $this->userId, self::ITEM_TYPE);
+        self::assertSame(2, $this->item()['count'] ?? null);
+    }
+
     /** Vystavený doklad k záloze úkol uzavírá. */
     public function testIssuedDocumentClearsTheItem(): void
     {

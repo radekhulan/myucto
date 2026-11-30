@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TagInput from '@/components/documents/TagInput.vue'
 import { billingSaveNeedsConfirmation } from '@/components/work-reports/billingSaveConfirmation'
 import BillingRecap from '@/components/work-reports/BillingRecap.vue'
 import ReportBillingEditor from '@/components/work-reports/ReportBillingEditor.vue'
@@ -21,6 +22,8 @@ import { eshopApi, type PriceLevel } from '@/api/eshop'
 const { t, locale } = useI18n()
 const toast = useToast()
 const pageId = useId()
+const tagNames = ref<string[]>([])
+const storedTagNames = ref<string[]>([])
 const editorForm = ref<HTMLFormElement | null>(null)
 const paneDom = usePaneDom()
 const { blockDemoMutation } = useDemoMode()
@@ -69,7 +72,7 @@ import ItemAccrualFields from '@/components/invoice/ItemAccrualFields.vue'
 import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import ItemPostingFields from '@/components/accounting/ItemPostingFields.vue'
 import DraftPostingPreviewPanel from '@/components/accounting/DraftPostingPreviewPanel.vue'
-import { useEditorPosting } from '@/composables/useEditorPosting'
+import { partnerCounterAccount, useEditorPosting } from '@/composables/useEditorPosting'
 import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast'
 import { accountingApi, type PostingRule } from '@/api/accounting'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
@@ -87,6 +90,7 @@ import { groupInvoiceStockAvailability, invoiceStockAvailabilityKey, stockSearch
 import { unchangedRows, useUnitDecimals } from '@/composables/useUnitDecimals'
 import { useUnitLabels } from '@/composables/useUnitLabels'
 import { SIMPLIFIED_LIMIT_WITH_VAT, simplifiedOnlyClientProblem } from '@/utils/simplifiedOnlyClient'
+import { invoiceVatStatusFromSnapshot, type InvoiceVatStatus } from '@/utils/invoiceVatStatus'
 import {
   availabilityQuantity,
   availabilityUnit,
@@ -118,6 +122,7 @@ import {
 
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
+const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
 
 const route = useRoute()
 const router = useRouter()
@@ -127,7 +132,8 @@ const invoiceId = computed(() => (isEdit.value ? Number(route.params.id) : null)
 
 const loaded = ref(false)
 const submitting = ref(false)
-const loadedRate = ref<{ rate: number; date: string; currency: string } | null>(null)
+const loadedRate = ref<{ rate: number; date: string; currency: string; referenceDate: string } | null>(null)
+const loadedVatStatus = ref<{ date: string; status: InvoiceVatStatus } | null>(null)
 const error = ref('')
 const isForce = computed(() => route.query.force === '1')
 
@@ -275,11 +281,18 @@ function defaultItemUnit(): string {
   return units.value.find(u => u.is_default)?.code || units.value[0]?.code || 'ks'
 }
 
-// Aktivní dodavatel — pokud není plátce DPH, fakturuje bez DPH (žádné DPH UI ani v PDF).
-const supplierIsVatPayer = computed(() => supplierStore.currentSupplier?.is_vat_payer ?? true)
+const documentVatStatus = computed(() => {
+  const loaded = loadedVatStatus.value
+  if (!loaded || loaded.date !== (form.value.tax_date || form.value.issue_date)) return null
+  return loaded.status
+})
+// U vystaveného dokladu k nezměněnému datu má údaj při vystavení přednost před dnešním stavem.
+const supplierIsVatPayer = computed(() =>
+  documentVatStatus.value?.is_vat_payer ?? supplierStore.currentSupplier?.is_vat_payer ?? true)
 // Identifikovaná osoba (§ 6g–6l ZDPH, #94) — neplátce, který ale služby do EU
 // fakturuje s přenesenou daňovou povinností (čl. 196 směrnice) a podává SHV.
-const supplierIsIdentified = computed(() => supplierStore.currentSupplier?.is_identified ?? false)
+const supplierIsIdentified = computed(() =>
+  documentVatStatus.value?.is_identified ?? supplierStore.currentSupplier?.is_identified ?? false)
 
 // ─── SKLAD (Epic SKLAD, B5) ─────────────────────────────────────────────
 // Vše gated stock_enabled — bez modulu se editor nezmění ani o pixel.
@@ -1086,8 +1099,14 @@ const POSTABLE_TYPES = ['invoice', 'credit_note', 'tax_document', 'penalty']
 const editorPostable = computed(() => editorPosting.enabled.value && POSTABLE_TYPES.includes(form.value.invoice_type))
 const canSaveAndPost = computed(() => editorPostable.value && editorPosting.canPost.value
   && (editedStatus.value !== 'draft' || auth.canWrite('invoices.issue')))
-/** Pohledávka, která platí bez volby na řádku — nápověda v poli protiúčtu. */
-const defaultCounterAccount = computed(() => editorPosting.ruleAccount('invoice.services.issued', 'debit') ?? '311')
+/**
+ * Pohledávka, která platí bez volby na řádku — nápověda v poli protiúčtu: účet pohledávky
+ * z karty odběratele (je v cache klientů editoru), jinak pohledávka z předkontace.
+ */
+const clientCounterAccount = computed(() => partnerCounterAccount('sale', selectedClient.value))
+const defaultCounterSource = computed(() => (clientCounterAccount.value ? 'partner' : 'rule') as 'partner' | 'rule')
+const defaultCounterAccount = computed(() => clientCounterAccount.value
+  || editorPosting.ruleAccount('invoice.services.issued', 'debit') || '311')
 /** Předkontace řádku doplní výnosový účet, který řádek ještě nemá (server pak totéž). */
 function applyItemRule(item: InvoiceItem, rule: PostingRule) {
   if (!item.revenue_account_code && rule.credit_account_code) item.revenue_account_code = rule.credit_account_code
@@ -1210,7 +1229,7 @@ const form = ref<{
   currency_id: number
   currency: string
   reverse_charge: boolean
-  /** § 30 ZDPH — zjednodušený daňový doklad (do 10 000 Kč vč. daně). */
+  /** Zjednodušený daňový doklad plátce nebo doklad neplátce s volitelným odběratelem. */
   is_simplified: boolean
   /** Netisknout odběratele na zjednodušeném dokladu (migrace 2037). */
   hide_customer_on_pdf: boolean
@@ -1277,6 +1296,11 @@ const form = ref<{
   payment_schedule: [],
   calendar_contract_ref: '',
 })
+
+watch(() => form.value.currency, currency => {
+  const stored = loadedRate.value
+  form.value.exchange_rate = stored?.currency === currency ? stored.rate : null
+}, { flush: 'sync' })
 
 // Per-faktura přepínač automatických upomínek má smysl jen když je posílá dodavatel
 // i klient (cron je AND přes všechny tři úrovně, viz cron-send-reminders.php). Jakmile
@@ -1655,6 +1679,8 @@ onMounted(async () => {
 
   if (isEdit.value && invoiceId.value) {
     const inv = await invoicesApi.get(invoiceId.value)
+    storedTagNames.value = (inv.tags ?? []).map(tag => tag.name)
+    tagNames.value = [...storedTagNames.value]
     // Zamčený doklad (F6): klient editor vůbec neotevře — UX vrstva, BE by PUT stejně 403nul.
     if (auth.isClientRole && inv.locked?.is_locked) {
       toast.info(t('lock.client_hint'))
@@ -1710,12 +1736,19 @@ onMounted(async () => {
       payment_schedule: (inv.payment_schedule ?? []).map(r => ({ ...r })),
       calendar_contract_ref: inv.calendar_contract_ref ?? '',
     })
+    const status = inv.status === 'draft' ? null : invoiceVatStatusFromSnapshot(inv.supplier_snapshot)
+    loadedVatStatus.value = status ? { date: form.value.tax_date || form.value.issue_date, status } : null
     numberSeriesId.value = inv.status === 'draft' ? (inv.number_series_id ?? undefined) : undefined
     rememberLoadedStockPrices()
     // Pořadí položek bez slevových řádků = pořadí na serveru (sleva se generuje na konec).
     void docDims.load(inv.id, form.value.items)
     loadedRate.value = (inv.exchange_rate && inv.currency !== 'CZK')
-      ? { rate: inv.exchange_rate, date: (inv.exchange_rate_date ?? inv.issue_date).slice(0, 10), currency: inv.currency }
+      ? {
+          rate: inv.exchange_rate,
+          date: (inv.exchange_rate_date ?? inv.issue_date).slice(0, 10),
+          currency: inv.currency,
+          referenceDate: form.value.tax_date || form.value.issue_date,
+        }
       : null
     if (inv.client_id && !inv.client_is_walk_in) {
       await ensureClientLoaded(inv.client_id, (inv as any).client_company_name, (inv as any).client_ic)
@@ -2168,39 +2201,57 @@ const computed_totals = computed(() => {
  *
  * Limit se posuzuje z částky VČETNĚ daně: doklad se základem 9 000 Kč je s 21 % na
  * 10 890 Kč, tedy nad limitem, přestože na základ se pohodlně vejde.
+ *
+ * U běžné faktury neplátce se částkový limit neuplatní. Zákaz zjednodušeného
+ * dokladu u přenesené daňové povinnosti platí i pro identifikovanou osobu.
  */
 const SIMPLIFIED_FORBIDDEN_LINES: Record<string, string> = {
   '20': 'invoice.simplified_blocked_eu',
   '25': 'invoice.simplified_blocked_reverse_charge',
 }
-const simplifiedBlockedReason = computed<string | null>(() => {
+const simplifiedLimitLabel = computed(() => formatMoney(SIMPLIFIED_LIMIT_WITH_VAT, 'CZK', 0, locale.value))
+const simplifiedTotalCzk = computed<number | null>(() => {
   const total = Math.abs(computed_totals.value.with_vat)
-  if (total > SIMPLIFIED_LIMIT_WITH_VAT) {
-    return t('invoice.simplified_blocked_limit', {
-      limit: formatMoney(SIMPLIFIED_LIMIT_WITH_VAT, form.value.currency),
-      total: formatMoney(total, form.value.currency),
-    })
+  if (form.value.currency === 'CZK') return total
+  const rate = form.value.exchange_rate
+  if (rate == null || !Number.isFinite(rate) || rate <= 0) return null
+  const loaded = loadedRate.value
+  if (loaded && Math.abs(loaded.rate - rate) <= 1e-9) {
+    const referenceDate = form.value.tax_date || form.value.issue_date
+    if (loaded.currency !== form.value.currency
+      || (editedStatus.value === 'draft' && loaded.referenceDate !== referenceDate)) return null
   }
+  return round2(total * rate)
+})
+const simplifiedBlockedReason = computed<string | null>(() => {
   if (form.value.reverse_charge) {
     return t('invoice.simplified_blocked_reverse_charge')
   }
   const code = form.value.vat_classification_code
   const line = code === null ? null : vatClassifications.value.find(c => c.code === code)?.dphdp3_line ?? null
   const key = line === null ? undefined : SIMPLIFIED_FORBIDDEN_LINES[String(line)]
+  if (key !== undefined) return t(key)
 
-  return key === undefined ? null : t(key)
+  const total = simplifiedTotalCzk.value
+  if ((supplierIsVatPayer.value || form.value.invoice_type !== 'invoice') && total != null && total > SIMPLIFIED_LIMIT_WITH_VAT) {
+    return t('invoice.simplified_blocked_limit', {
+      limit: simplifiedLimitLabel.value,
+      total: formatMoney(total, 'CZK'),
+    })
+  }
+  return null
 })
 
 // Drobný zákazník bez adresy (#310): z karty odběratele, u uloženého dokladu z detailu.
 const clientSimplifiedOnly = ref(false)
 const simplifiedOnlyClientWarning = computed<string | null>(() => {
-  const total = Math.abs(computed_totals.value.with_vat)
+  const total = simplifiedTotalCzk.value
   const problem = simplifiedOnlyClientProblem({
     simplifiedOnly: clientSimplifiedOnly.value,
     supplierIsVatPayer: supplierIsVatPayer.value,
     invoiceType: form.value.invoice_type,
     isSimplified: form.value.is_simplified,
-    totalWithVat: total,
+    totalWithVatCzk: total,
     hasOriginal: !!form.value.parent_invoice_id,
   })
   if (problem === 'credit_note_requires_original') return t('invoice.simplified_only_client_credit_note_requires_original')
@@ -2211,8 +2262,8 @@ const simplifiedOnlyClientWarning = computed<string | null>(() => {
   }
   if (problem === 'over_limit') {
     return t('invoice.simplified_only_client_over_limit', {
-      limit: formatMoney(SIMPLIFIED_LIMIT_WITH_VAT, form.value.currency),
-      total: formatMoney(total, form.value.currency),
+      limit: simplifiedLimitLabel.value,
+      total: formatMoney(total, 'CZK'),
     })
   }
   return null
@@ -2410,9 +2461,12 @@ const hasRefs = computed(() => paymentVsInvalid.value
   || [form.value.varsymbol, form.value.payment_variable_symbol, form.value.supplier_order_number].some(v => v.trim() !== ''))
 const showRefs = computed(() => !isPhone.value || refsOpen.value || hasRefs.value)
 const docOptionsOpen = ref(false)
+const nonVatWalkInOption = computed(() =>
+  !supplierIsVatPayer.value && !auth.isClientRole && form.value.invoice_type === 'invoice')
 const activeDocFlags = computed(() => [
   showReverseChargeUI.value && form.value.reverse_charge ? t('invoice.reverse_charge') : null,
   supplierIsVatPayer.value && form.value.is_simplified ? t('invoice.simplified_document_short') : null,
+  nonVatWalkInOption.value && form.value.is_simplified && !form.value.client_id ? t('invoice.without_customer') : null,
   showPricesIncludeVatUI.value && form.value.prices_include_vat ? t('invoice.prices_include_vat') : null,
   showIncomeTaxExemptUI.value && form.value.income_tax_exempt ? t('invoice.income_tax_exempt') : null,
 ].filter((flag): flag is string => flag !== null))
@@ -2426,19 +2480,20 @@ const secondaryOpen = ref(false)
 const showSecondary = computed(() => !isPhone.value || secondaryOpen.value)
 
 /**
- * Účtenka (`?simplified=1`, dlaždice v mobilní nabídce Prodej): zjednodušený daňový
- * doklad § 30 ZDPH pro koncového zákazníka placený na místě. Předvyplní jen to, co
+ * Účtenka (`?simplified=1`, dlaždice v mobilní nabídce Prodej) pro koncového zákazníka
+ * placená na místě. Předvyplní jen to, co
  * by uživatel jinak přepínal ručně; vše zůstává běžným editorem a jde změnit.
  */
 const receiptPreset = ref(false)
 
 function applyReceiptPreset(): void {
-  if (route.query.simplified !== '1' || !supplierIsVatPayer.value || form.value.invoice_type !== 'invoice') return
+  if (route.query.simplified !== '1' || form.value.invoice_type !== 'invoice'
+    || (!supplierIsVatPayer.value && !nonVatWalkInOption.value)) return
   receiptPreset.value = true
   form.value.is_simplified = true
-  onSimplifiedToggle()
+  if (supplierIsVatPayer.value) onSimplifiedToggle()
   form.value.payment_method = 'cash'
-  form.value.prices_include_vat = true
+  form.value.prices_include_vat = supplierIsVatPayer.value
   pickDefaultCashRegister()
 }
 
@@ -3014,6 +3069,8 @@ function buildPayload(items: InvoiceItem[]): InvoicePayload {
       number_series_id: numberSeriesId.value,
       vat_classification_code: form.value.vat_classification_code,
       revenue_category: form.value.revenue_category,
+      ...(tagsEnabled.value && (tagNames.value.length !== storedTagNames.value.length
+        || tagNames.value.some((name, index) => name !== storedTagNames.value[index])) ? { tags: tagNames.value } : {}),
       revenue_category_id: form.value.revenue_category_id,
       // Textový řádek jde jen jako druh + text + pořadí; zbytek si server vynuluje.
       items: items.map((it, i) => isTextItem(it) ? textItemPayload(it, i) : ({
@@ -3085,6 +3142,8 @@ async function saveDocument(payload: InvoicePayload): Promise<void> {
       saved = await invoicesApi.create(payload)
       if (wrBillingSnapshot.value) billingDraftId.value = saved.id
     }
+    // Editor může po uložení zůstat otevřený (selže výkaz), další uložení porovnává s tímto stavem.
+    if (saved.tags) storedTagNames.value = saved.tags.map(tag => tag.name)
     if (wrBillingSnapshot.value) {
       if (legacyItemIndex >= 0) wrBillingLegacyItemId.value = saved.items[legacyItemIndex]?.id ?? null
       syncBillingInvoiceItems(saved.items)
@@ -3316,9 +3375,7 @@ useWindowTitle(
       </div>
     </div>
 
-    <!-- Účtenka: zjednodušený doklad § 30 ZDPH jedním řádkem místo zaškrtávátka
-         s paragrafem schovaného mezi dalšími volbami dokladu. -->
-    <div v-if="form.is_simplified && supplierIsVatPayer && (receiptPreset || isPhone)"
+    <div v-if="form.is_simplified && (supplierIsVatPayer || nonVatWalkInOption) && (receiptPreset || isPhone)"
       class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary-200 bg-primary-50 px-4 py-2.5 text-sm text-primary-800"
       data-test="receipt-banner">
       <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -3326,7 +3383,9 @@ useWindowTitle(
       </svg>
       <span class="min-w-0 flex-1 basis-56">
         <span class="font-semibold">{{ t('invoice.receipt_banner_title') }}</span>
-        <span class="text-primary-700"> · {{ t('invoice.receipt_banner_text', { limit: formatMoney(SIMPLIFIED_LIMIT_WITH_VAT, form.currency, 0) }) }}</span>
+        <span class="text-primary-700"> · {{ supplierIsVatPayer
+          ? t('invoice.receipt_banner_text', { limit: simplifiedLimitLabel })
+          : t('invoice.receipt_banner_non_payer') }}</span>
       </span>
       <button v-if="editedStatus === 'draft'" type="button" class="cursor-pointer whitespace-nowrap font-medium underline" @click="switchReceiptToInvoice">
         {{ t('invoice.receipt_switch') }}
@@ -3545,33 +3604,34 @@ useWindowTitle(
             <!-- § 30 ZDPH — zjednodušený daňový doklad. Důvod, proč ho nelze použít, se
                  ukazuje ŽIVĚ: jinak by se uživatel o zákazu dozvěděl až při vystavení,
                  kdy už doklad považuje za hotový. -->
-            <div v-if="supplierIsVatPayer">
+            <div v-if="supplierIsVatPayer || nonVatWalkInOption">
               <label class="flex items-center gap-2 text-sm text-neutral-700">
                 <input v-model="form.is_simplified" type="checkbox" class="rounded border-neutral-300 text-primary-600"
                   @change="onSimplifiedToggle" />
-                <span>{{ isPhone ? t('invoice.simplified_document_short') : t('invoice.simplified_document') }}</span>
+                <span>{{ nonVatWalkInOption ? t('invoice.allow_without_customer')
+                  : isPhone ? t('invoice.simplified_document_short') : t('invoice.simplified_document') }}</span>
               </label>
               <!-- Zjednodušený doklad údaje odběratele nevyžaduje (§ 30a), klient zůstává
                    na dokladu kvůli statistikám a cenové hladině. Bez klienta se netiskne nic. -->
-              <label v-if="form.is_simplified && form.client_id" class="flex items-center gap-2 text-sm text-neutral-700 mt-1 ml-6"
+              <label v-if="supplierIsVatPayer && form.is_simplified && form.client_id" class="flex items-center gap-2 text-sm text-neutral-700 mt-1 ml-6"
                 data-test="hide-customer-on-pdf">
                 <input v-model="form.hide_customer_on_pdf" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
                 <span>{{ t('invoice.hide_customer_on_pdf') }}</span>
               </label>
               <p v-if="simplifiedOnlyClientWarning" data-test="simplified-only-client-warning"
                  class="text-xs text-warning-600 mt-1 ml-6">{{ simplifiedOnlyClientWarning }}</p>
-              <p v-else-if="clientSimplifiedOnly && form.client_id" data-test="simplified-only-client-hint"
+              <p v-else-if="form.is_simplified && simplifiedBlockedReason"
+                 class="text-xs text-warning-600 mt-1 ml-6">{{ simplifiedBlockedReason }}</p>
+              <p v-else-if="supplierIsVatPayer && clientSimplifiedOnly && form.client_id" data-test="simplified-only-client-hint"
                  class="text-xs text-neutral-500 mt-1 ml-6">
                 {{ form.invoice_type === 'credit_note'
                   ? t('invoice.simplified_only_client_credit_note_hint')
-                  : t('invoice.simplified_only_client_hint', { limit: formatMoney(SIMPLIFIED_LIMIT_WITH_VAT, form.currency) }) }}
+                  : t('invoice.simplified_only_client_hint', { limit: simplifiedLimitLabel }) }}
               </p>
-              <p v-else-if="form.is_simplified && simplifiedBlockedReason"
-                 class="text-xs text-warning-600 mt-1 ml-6">{{ simplifiedBlockedReason }}</p>
               <p v-else-if="form.is_simplified && !form.client_id" class="text-xs text-neutral-500 mt-1 ml-6">
                 {{ t('invoice.simplified_document_walk_in_hint') }}
               </p>
-              <p v-else class="max-md:hidden text-xs text-neutral-500 mt-1 ml-6">
+              <p v-else-if="supplierIsVatPayer" class="max-md:hidden text-xs text-neutral-500 mt-1 ml-6">
                 {{ t('invoice.simplified_document_hint') }}
               </p>
             </div>
@@ -3686,7 +3746,7 @@ useWindowTitle(
               </label>
               <p class="max-md:hidden text-xs text-neutral-500 mt-1 ml-6">{{ t('invoice.auto_send_reminders_hint') }}</p>
             </div>
-            <div v-if="form.currency !== 'CZK' && form.exchange_rate !== null && form.exchange_rate > 0">
+            <div v-if="form.currency !== 'CZK' && (form.is_simplified || (form.exchange_rate !== null && form.exchange_rate > 0))">
               <label class="block text-sm font-medium text-neutral-700 mb-1">
                 {{ t('invoice.exchange_rate_label', { currency: form.currency }) }}
               </label>
@@ -3928,7 +3988,7 @@ useWindowTitle(
                   <ItemPostingFields v-if="editorPostable && itemAccountEditable(item)" direction="sale"
                     v-model:rule-key="item.posting_rule_key" v-model:counter-account="item.counter_account_code"
                     :rules="editorPosting.rules.value" :accounts="editorPosting.accounts.value"
-                    :default-counter="defaultCounterAccount"
+                    :default-counter="defaultCounterAccount" :default-counter-source="defaultCounterSource"
                     @rule-applied="(r: PostingRule) => applyItemRule(item, r)" />
                   <label v-if="itemVatEditable(item)" :title="t('invoice.item_details.vat_classification_hint')"
                     class="flex items-center gap-2">
@@ -4142,7 +4202,7 @@ useWindowTitle(
                 class="mt-1.5" direction="sale" stacked
                 v-model:rule-key="item.posting_rule_key" v-model:counter-account="item.counter_account_code"
                 :rules="editorPosting.rules.value" :accounts="editorPosting.accounts.value"
-                :default-counter="defaultCounterAccount"
+                :default-counter="defaultCounterAccount" :default-counter-source="defaultCounterSource"
                 @rule-applied="(r: PostingRule) => applyItemRule(item, r)" />
               <label v-if="itemVatEditable(item) && itemDetailsOpen.has(item)" class="mt-1.5 block text-xs font-medium text-neutral-600">
                 <span class="mb-1 block">{{ t('invoice.item_details.vat_classification') }}</span>
@@ -4329,6 +4389,10 @@ useWindowTitle(
               </option>
             </select>
             <p class="text-xs text-neutral-500 mt-1">{{ t('invoice.classification.revenue_category_hint') }}</p>
+          </div>
+          <div v-if="tagsEnabled" class="sm:col-span-2">
+            <label :for="`${pageId}-tags`" class="block text-xs text-neutral-500 mb-1">{{ t('entity_tags.label') }}</label>
+            <TagInput v-model="tagNames" resource="invoices" :input-id="`${pageId}-tags`" />
           </div>
           <div v-if="docDims.enabled.value" class="sm:col-span-2" data-test="invoice-header-dimensions">
             <p class="text-xs text-neutral-500 mb-1">{{ t('dimensions.header_title') }}</p>

@@ -43,7 +43,7 @@ export const MANUAL_CHAPTERS: ManualChapterRule[] = [
   [/^\/reports\/dph-book(?:\/|$)/, '42_Kniha_DPH'],
   [/^\/reports\/vat-by-dimension(?:\/|$)/, '42_Kniha_DPH'],
   [/^\/reports\/shv(?:\/|$)/, '44_Souhrnne_hlaseni'],
-  [/^\/reports\/oss(?:\/|$)/, '45_OSS'],
+  [/^\/reports\/oss(?:-threshold)?(?:\/|$)/, '45_OSS'],
   [/^\/reports\/income-tax(?:\/|$)/, '43_Dan_z_prijmu'],
   [/^\/accounting\/nonprofit-dppo(?:\/|$)/, '43_Dan_z_prijmu'],
   // Oznámení podle § 38da a § 38e je popsané v kapitole o dani z příjmů,
@@ -132,4 +132,22 @@ export function manualChapter(path: string): string | undefined {
  */
 export function manualChapterPath(path: string, tab: unknown): string {
   return typeof tab === 'string' && /^[a-z_]+$/.test(tab) ? `${path}/${tab}` : path
+}
+
+const MANUAL_SUBSECTIONS: Record<string, string> = {
+  '/admin/integrations/webhooks': '103_API#103927-odchozi-webhooky',
+  '/reports/oss-threshold': '45_OSS#45103-sledovani-prahu-v-aplikaci',
+}
+
+export function manualHelpHref(path: string, tab: unknown, canonicalBaseUrl?: string | null): string {
+  const context = manualChapterPath(path.replace(/\/$/, '') || '/', tab)
+  const chapter = MANUAL_SUBSECTIONS[context] ?? manualChapter(context)
+  const href = chapter ? `/manual?ch=${chapter}` : '/manual'
+  if (!canonicalBaseUrl) return href
+
+  try {
+    return `${new URL(canonicalBaseUrl).origin}${href}`
+  } catch {
+    return href
+  }
 }

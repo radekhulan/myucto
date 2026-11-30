@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Invoice;
 
+use MyInvoice\Service\Integration\InvoiceWebhookEvents;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
-use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Security\RequestAuthorization;
@@ -16,6 +16,7 @@ use MyInvoice\Service\Eet\EetCommandException;
 use MyInvoice\Service\Eet\EetCreditNoteRefundGate;
 use MyInvoice\Service\Eet\EetInvoicePaymentGate;
 use MyInvoice\Service\Eet\IdempotencyConflictException;
+use MyInvoice\Service\Invoice\InvoicePaidDateDefault;
 use MyInvoice\Service\Invoice\InvoicePaymentService;
 use MyInvoice\Service\Invoice\RefundDocument;
 use MyInvoice\Service\IpMatcher;
@@ -30,7 +31,6 @@ final class MarkPaidAction
 {
     public function __construct(
         private readonly InvoiceRepository $repo,
-        private readonly Connection $db,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly StatsRecomputer $stats,
@@ -57,7 +57,7 @@ final class MarkPaidAction
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $paidAt = (string) ($body['paid_at'] ?? date('Y-m-d'));
+        $paidAt = (string) ($body['paid_at'] ?? InvoicePaidDateDefault::forInvoice($invoice));
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidAt)) {
             return Json::error($response, 'invalid_date', 'Neplatné datum.', 400);
         }
@@ -142,9 +142,12 @@ final class MarkPaidAction
         } else {
             // Finální doklad plně krytý zálohou (amount_to_pay <= 0) — žádná platba
             // neproběhla, jen bookkeeping flip (původní chování).
-            $this->db->pdo()->prepare(
-                'UPDATE invoices SET status = "paid", paid_at = ? WHERE id = ?'
-            )->execute([$paidAt, $id]);
+            $reason = match (true) {
+                InvoiceAmountPolicy::shouldAutoMarkPaidOnIssue($invoice) => InvoiceWebhookEvents::ADVANCE,
+                (float) $invoice['amount_to_pay'] > 0 => InvoiceWebhookEvents::PAYMENT,
+                default => null,
+            };
+            $this->payments->setSettledStatus($id, (int) $invoice['supplier_id'], $paidAt, $reason);
 
             // Cached PDF má embedded status (UHRAZENO stamp, QR skip) — bez invalidace by
             // se servíroval starý soubor s výzvou k platbě i po označení za zaplacené.

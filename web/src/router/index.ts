@@ -1,6 +1,7 @@
 import {
   createRouter,
   createWebHistory,
+  START_LOCATION,
   type RouteLocationNormalized,
   type RouteLocationRaw,
   type RouteRecordRaw,
@@ -112,7 +113,7 @@ const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[]
   'admin-price-list': ['price_list'], 'admin-price-list-view': ['price_list'],
   'admin-price-list-new': ['price_list', 'write'], 'admin-price-list-edit': ['price_list', 'write'],
   home: ['dashboard'], 'workspace-new-tab': ['dashboard'], portal: ['profile'], 'portal-document-requests': ['documents.submit'],
-  'portal-purchase-invoice-submissions': ['documents.submit'], 'portal-company-settings': [OPERATIONAL_SETTINGS_KEYS, 'write'],
+  'portal-purchase-invoice-submissions': ['documents.submit', 'write'], 'portal-company-settings': [OPERATIONAL_SETTINGS_KEYS, 'write'],
   clients: ['clients'], 'client-new': ['clients.create', 'write'], 'client-detail': ['clients'], 'client-edit': ['clients', 'write'],
   projects: ['projects'], 'project-new': ['projects.create', 'write'], 'project-detail': ['projects'], 'project-edit': ['projects', 'write'],
   invoices: ['invoices'], 'invoice-new': ['invoices.create', 'write'], 'invoice-detail': ['invoices'], 'invoice-edit': ['invoices', 'write'],
@@ -122,7 +123,7 @@ const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[]
   // Export/Import vydaných (reorg UX 2026-07) — nav pod Prodej, viz AppLayout.vue.
   'invoices-export': ['invoices'], 'invoices-import': ['invoices'],
   'purchase-invoices': ['purchase_invoices'], 'purchase-invoices-payment-orders': ['purchase_invoices.payment_orders'],
-  'purchase-invoice-submissions': ['documents.inbox'], 'purchase-invoices-email': ['documents.inbox'],
+  'purchase-invoice-submissions': ['documents.inbox'],
   // Schvalovací schránka (F6): oprávnění lze přidělit i roli readonly, bez zápisu přijatých faktur.
   'purchase-approvals': ['purchase_invoices.approve'],
   'purchase-invoice-new': ['purchase_invoices.create', 'write'], 'purchase-invoice-detail': ['purchase_invoices'], 'purchase-invoice-edit': ['purchase_invoices', 'write'],
@@ -244,8 +245,9 @@ const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[]
   // Kreditní karty čte RoutePermissionMap jako bankovní data (`bank`).
   'credit-cards': ['bank'], 'credit-card-detail': ['bank'],
   'reports-dph': ['reports'], 'reports-kh': ['reports'], 'reports-dph-book': ['reports'], 'reports-vat-by-dimension': ['reports'], 'reports-s74b': ['reports'], 'reports-related-parties': ['reports'], 'reports-vat-coefficient': ['reports'], 'reports-s46': ['reports'], 'reports-vat-corrections': ['reports'], 'reports-shv': ['reports'], 'reports-oss': ['reports'],
+  'reports-oss-threshold': ['reports'],
   'reports-income-tax': ['reports'], 'reports-cnb-rate-audit': ['reports'], 'reports-invoice-series-completeness': ['reports'], 'reports-foreign-income': ['reports'], 'reports-submissions': [['reports', 'reports.submissions']], 'reports-submissions-kh-evidence': ['reports'],'reports-monthly-export': ['reports.export'], 'tax-optimizer': ['reports'], recurring: ['recurring'], 'recurring-new': ['recurring.create', 'write'],
-  'recurring-detail': ['recurring'], 'recurring-edit': ['recurring', 'write'], 'profile-api-tokens': ['profile.tokens'], 'profile-mcp-server': ['profile.tokens'], 'mcp-oauth-continue': ['profile'], 'profile-shortcuts': ['profile', 'write'],
+  'recurring-detail': ['recurring'], 'recurring-edit': ['recurring', 'write'], 'profile-api-tokens': ['profile.tokens'], 'profile-mcp-server': ['profile.tokens'], 'mcp-oauth-continue': ['profile'], 'profile-shortcuts': ['profile', 'write'], 'profile-display': ['profile'],
 }
 
 const superadminRouteNames = new Set([
@@ -438,9 +440,13 @@ export async function authorizationGuard(
 ): Promise<boolean | RouteLocationRaw> {
   const auth = useAuthStore()
 
-  if (auth.setupStatus === null) {
+  const fetchSetupStatus = auth.setupStatus === null
+    || (to.name === 'login' && from !== undefined && from !== START_LOCATION)
+  let loadedDomainContext = false
+  if (fetchSetupStatus) {
     try {
       await auth.fetchSetupStatus()
+      loadedDomainContext = auth.domainContext !== null
     } catch {
       // ignore
     }
@@ -494,7 +500,7 @@ export async function authorizationGuard(
   if (requiresAuth && !auth.isAuthenticated) {
     // Rozhoduje stav storu, ne návratová hodnota: refresh() při síťovém výpadku
     // vrací false, ale známou identitu si záměrně drží.
-    await auth.refresh()
+    await auth.refresh({ reuseDomainContext: loadedDomainContext, suppressLoginRedirect: true })
     if (!auth.isAuthenticated) {
       // Prohlížeč už odchází k tichému obnovení přihlášení (api/client.ts).
       if (ssoRenewalPending()) return false

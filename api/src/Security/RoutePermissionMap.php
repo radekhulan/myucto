@@ -39,6 +39,7 @@ final class RoutePermissionMap
     /** @var list<string> */
     private const SELF_PATHS = [
         '/api/auth/logout', '/api/auth/me', '/api/auth/api-me', '/api/auth/change-password',
+        '/api/auth/mobile/authorize',
         '/api/auth/totp/status', '/api/auth/totp/setup', '/api/auth/totp/enable',
         '/api/auth/webauthn/credentials',
         '/api/auth/webauthn/register/options', '/api/auth/webauthn/register/verify',
@@ -184,6 +185,7 @@ final class RoutePermissionMap
         ['GET', '#^/api/purchase-invoices(/|$)#', 'purchase_invoices', AccessLevel::READ],
         ['*', '#^/api/purchase-invoices(/|$)#', 'purchase_invoices', AccessLevel::WRITE],
 
+        ['*', '#^/api/purchase-invoice-submissions/cloud-settings(?:/|$)#', 'settings.company.write', AccessLevel::WRITE],
         ['GET', '#^/api/purchase-invoice-submissions(/|$)#', 'documents.inbox', AccessLevel::READ],
         ['DELETE', '#^/api/purchase-invoice-submissions/[0-9]+$#', 'documents.inbox.delete', AccessLevel::WRITE],
         ['*', '#^/api/purchase-invoice-submissions(/|$)#', 'documents.inbox', AccessLevel::WRITE],
@@ -412,7 +414,7 @@ final class RoutePermissionMap
         // Obnova podkladů otevřené revize — přepočet nad novým snímkem. Akce
         // vynucuje navíc `payroll.inputs.write` (zamyká nově schválené vstupy).
         ['POST', '#^/api/payroll/runs/[0-9]+/commands/refresh_inputs$#', 'payroll.calculate', AccessLevel::WRITE],
-        ['POST', '#^/api/payroll/runs/[0-9]+/commands/(review|request_correction|withdraw_correction)$#', 'payroll.review', AccessLevel::WRITE],
+        ['POST', '#^/api/payroll/runs/[0-9]+/commands/(review|request_correction|withdraw_correction|discard_correction)$#', 'payroll.review', AccessLevel::WRITE],
         // Změna data výplaty u běhu se snímkem je nová revize jako obnova
         // podkladů; akce vynucuje navíc `payroll.inputs.write`.
         ['POST', '#^/api/payroll/runs/[0-9]+/commands/change_payment_date$#', 'payroll.calculate', AccessLevel::WRITE],
@@ -820,6 +822,8 @@ final class RoutePermissionMap
         ['GET', '#^/api/accounting/nonprofit-funding$#', 'accounting', AccessLevel::READ],
         ['GET', '#^/api/accounting/periods/[0-9]+/nonprofit-funding/choices$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-funding/(preview|confirm)$#', 'accounting.periods.close', AccessLevel::WRITE],
+        ['GET', '#^/api/accounting/periods/[0-9]+/funding-work(/.*)?$#', 'accounting', AccessLevel::READ],
+        ['*', '#^/api/accounting/periods/[0-9]+/funding-work/.+$#', 'accounting', AccessLevel::WRITE],
         ['GET', '#^/api/accounting/periods/[0-9]+/nonprofit-legal-profile$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-legal-profile/confirm$#', 'accounting.periods.close', AccessLevel::WRITE],
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-legal-profile/readiness$#', 'accounting', AccessLevel::READ],
@@ -1042,6 +1046,7 @@ final class RoutePermissionMap
         ['*', '#^/api/stock/assemblies(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/fulfillment(/|$)#', 'stock.fulfillment.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/item-templates(/|$)#', 'stock.items.write', AccessLevel::WRITE],
+        ['POST', '#^/api/stock/items/[0-9]+/serial-assignments$#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/items(/|$)#', 'stock.items.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/sets(/|$)#', 'stock.items.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/opening-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
@@ -1136,7 +1141,8 @@ final class RoutePermissionMap
         ['GET', '#^/api/(suppliers|search|slug|locate)(/|$)#', 'profile', AccessLevel::READ],
         ['GET', '#^/api/branding-profiles$#', 'profile', AccessLevel::READ],
         ['*', '#^/api/user/(filters|preferences|favorites)(/|$)#', 'profile', AccessLevel::WRITE],
-        ['GET', '#^/api/portal/purchase-invoice-submissions(/|$)#', 'documents.submit', AccessLevel::READ],
+        ['*', '#^/api/portal/purchase-invoice-submissions/cloud-settings(?:/|$)#', 'documents.submit', AccessLevel::WRITE],
+        ['GET', '#^/api/portal/purchase-invoice-submissions(/|$)#', 'documents.submit', AccessLevel::WRITE],
         ['POST', '#^/api/portal/purchase-invoice-submissions(/|$)#', 'documents.submit', AccessLevel::WRITE],
         ['DELETE', '#^/api/portal/purchase-invoice-submissions/[0-9]+$#', 'documents.submit', AccessLevel::WRITE],
         ['GET', '#^/api/portal/document-requests$#', 'documents.submit', AccessLevel::READ],
@@ -1171,6 +1177,7 @@ final class RoutePermissionMap
         ['*', '#^/api/admin/bank-rule-templates(/|$)#', 'bank.rules', AccessLevel::WRITE],
         // Import dokladů (Pohoda XML / ISDOC, iDoklad, Fakturoid) — ImportAction,
         // Start{Idoklad,Fakturoid}ImportAction, ImportJobStatus/Cancel/DeleteImportJobAction.
+        ['*', '#^/api/admin/webhooks(?:/|$)#', 'settings.company.write', AccessLevel::WRITE],
         ['POST',   '#^/api/admin/import$#', 'utilities.import', AccessLevel::WRITE],
         // Tatáž dávka na pozadí (StartFileImportAction) — stejné oprávnění jako
         // synchronní cesta, liší se jen tím, kdo import odbaví.
@@ -1302,6 +1309,9 @@ final class RoutePermissionMap
         if ($method === 'GET' && preg_match('#^/api/codebooks/(currencies|units|vat-rates)$#D', $path) === 1) {
             return new RoutePermission(self::PERMISSION, 'settings.company', AccessLevel::READ,
                 $path === '/api/codebooks/currencies' ? ['price_list', 'stock', 'projects'] : ['price_list', 'stock']);
+        }
+        if ($method === 'GET' && $path === '/api/settings/nace-codes') {
+            return new RoutePermission(self::PERMISSION, 'settings.company', AccessLevel::READ, ['eet.settings']);
         }
         // Náhled převzetí do nové firmy patří k zakládání firmy, proto stejná brána.
         if (($method === 'POST' && $path === '/api/suppliers')

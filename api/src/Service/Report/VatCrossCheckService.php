@@ -46,7 +46,6 @@ final class VatCrossCheckService
         private readonly DphPriznaniBuilder $dph,
         private readonly KontrolniHlaseniBuilder $kh,
         private readonly SouhrnneHlaseniBuilder $shv,
-        private readonly VatClassificationMapper $mapper,
         private readonly VatLedgerService $ledger,
         private readonly Connection $db,
     ) {}
@@ -366,7 +365,8 @@ final class VatCrossCheckService
                 . "\0" . (empty($r['is_reverse_charge']) ? '0' : '1')
                 . (empty($r['classification_reverse_charge']) ? '0' : '1')
                 . (empty($r['rc_self_assessed_vat']) ? '0' : '1')
-                . (empty($r['vat_deduction_none']) ? '0' : '1');
+                . (empty($r['vat_deduction_none']) ? '0' : '1')
+                . (empty($r['zero_rate_outside_return']) ? '0' : '1');
             if (!isset($groups[$key])) {
                 $groups[$key] = array_intersect_key($r, self::GROUP_FIELDS);
                 $groups[$key]['base_czk'] = 0.0;
@@ -386,7 +386,7 @@ final class VatCrossCheckService
         'doc_number' => true, 'vendor_invoice_number' => true, 'tax_date' => true,
         'counterparty_name' => true, 'counterparty_dic' => true,
         'country_iso2' => true, 'country_is_eu' => true,
-        'dphdp3_line' => true, 'code' => true,
+        'dphdp3_line' => true, 'code' => true, 'zero_rate_outside_return' => true,
         'is_reverse_charge' => true, 'classification_reverse_charge' => true, 'rc_self_assessed_vat' => true,
         'vat_deduction_none' => true,
     ];
@@ -649,13 +649,9 @@ final class VatCrossCheckService
         }
         $booked343Net = round($booked343Net, 2); // D − MD = daň k odvodu
 
-        // Daň z přiznání: EXAKTNÍ výstup−vstup z téhož deníku (443 se účtuje z týchž částek
-        // jako DPH evidence → bezztrátové srovnání; zaokrouhlené přiznání ukážeme pro kontext).
-        $dphResult = $this->dph->build($supplierId, $year, $month, $period);
-        $byLine = $dphResult['summary']['lines'] ?? [];
-        $exact = $this->mapper->dphSummaryTotals($byLine);
-        $exactNet = round((float) $exact['due'], 2);
-        $declaredNet = round((float) ($dphResult['summary']['tax_due'] ?? 0.0), 2); // Veta6 dan_zocelk − odp_zocelk
+        $summary = $this->dph->build($supplierId, $year, $month, $period)['summary'];
+        $exactNet = (float) $summary['accounting_vat_net'];
+        $declaredNet = (float) $summary['tax_due'];
 
         $difference = round($booked343Net - $exactNet, 2);
         if (abs($difference) <= self::ACCOUNT_343_TOLERANCE) {

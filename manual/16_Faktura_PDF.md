@@ -147,6 +147,8 @@ Pravidla a hlášky najdete v [§ 16.9](#169-kdyz-neco-nejde) a [§ 16.10.3](#16
    **Zobrazit fakturu online**.
 5. Pokud odkaz unikl nesprávnému příjemci, v okně zvolte **Vygenerovat nový odkaz**.
    Starý odkaz okamžitě přestane platit.
+6. Pokud napojený systém čeká na událost publikace, v okně zvolte **Publikovat**.
+   Dialog pak zobrazí čas publikování.
 
 **Jak poznáte, že je hotovo:** po prvním otevření klientem se na detailu
 objeví štítek **Zobrazeno klientem**.
@@ -353,8 +355,12 @@ s konkrétní hláškou u každého selhaného čísla dokladu. Dávka je omezen
 **Automatické zaúčtování při vystavení** nastavuje admin, viz
 [§ 96.11](96_Nastaveni.md#969-krok-za-krokem-automaticke-uctovani).
 
-**Sekce Zaúčtování na detailu.** U zaúčtované faktury se pod položkami rozbalí
-sekce **Zaúčtování** s kontací tak, jak je v deníku. Kromě odkazu **Otevřít v deníku** má:
+**Sekce Zaúčtování na detailu.** U zaúčtované faktury je pod položkami sekce
+**Zaúčtování** s kontací tak, jak je v deníku. Sekce je sbalená, rozbalenou ji
+můžete mít v [Předvolbách zobrazení](08_Prihlaseni.md#861-predvolby-zobrazeni).
+V úzkém sloupci (například vedle náhledu PDF) se rozpad na účty ukáže po řádcích:
+účty MD a Dal pod sebou se štítky dimenzí a částka celá vpravo. Kromě odkazu
+**Otevřít v deníku** má:
 
 - **Podle čeho se účtovalo** - [předkontaci](73_Ucetni_nastroje.md#735-krok-za-krokem-predkontace),
   ze které kontace vznikla (u vydané faktury podle klíče výnosu na hlavičce),
@@ -601,6 +607,9 @@ přihlášení prohlédne a stáhne PDF. Obdoba „web faktury“ z Fakturoidu.
 
 - **Vytvoření** - první kliknutí na **Web faktura** odkaz vytvoří, další otevření
   vrací tentýž odkaz.
+- **Publikovat** zaznamená výslovnou publikaci jednou za fakturu a vyvolá
+  událost `invoice.published` pro nastavené [webhooky](96_Nastaveni.md#961614-odchozi-webhooky).
+  Otevření dialogu, odeslání e-mailu a výměna odkazu tento záznam nevytvářejí.
 - **E-mail klientovi** - odkaz se vkládá do e-mailu při akci **Odeslat klientovi**
   (tlačítko „Zobrazit fakturu online“ a textový odkaz).
 - **Zobrazeno klientem** - první anonymní návštěva se zapíše a v detailu faktury

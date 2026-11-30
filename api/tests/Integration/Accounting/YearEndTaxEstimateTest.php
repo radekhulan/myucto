@@ -157,6 +157,112 @@ final class YearEndTaxEstimateTest extends TestCase
         self::assertTrue($body['applicable']);
     }
 
+    /**
+     * Můstek od VH k datu výkazu (tabulka výsledovky) k zaúčtovanému VH celého období:
+     * později datované zaúčtované zápisy po skupinách podle povahy, součet přesně vh_posted,
+     * uzávěrkový zápis vyloučený stejně jako ve VH tabulky i náhledu DPPO.
+     */
+    public function testBridgeFromStatementDateToPostedProfit(): void
+    {
+        $asOf = self::YEAR . '-11-27';
+        $this->post(self::YEAR . '-06-30', [['384', 'debit', 10000], ['602', 'credit', 10000]]);
+        $this->post(self::YEAR . '-11-30', [['384', 'debit', 120000.45], ['602', 'credit', 120000.45]]);
+        $this->post(self::YEAR . '-12-31', [['518', 'debit', 15000.10], ['381', 'credit', 15000.10]]);
+        $this->post(self::YEAR . '-12-31', [['518', 'debit', 7000], ['389', 'credit', 7000]]);
+        $this->post(self::YEAR . '-12-31', [['551', 'debit', 24000], ['082', 'credit', 24000]]);
+        $this->post(self::YEAR . '-12-15', [['518', 'debit', 5000], ['321', 'credit', 5000]]);
+        // Rudé storno rozpuštění: patří do stejné skupiny jako rušený zápis.
+        $this->post(self::YEAR . '-12-20', [['384', 'debit', 2000, true], ['602', 'credit', 2000, true]]);
+        $closingId = $this->post(self::YEAR . '-12-31', [['602', 'debit', 1000], ['710', 'credit', 1000]], 'closing');
+        $this->db->pdo()->prepare('UPDATE journal_entries SET source_id = ? WHERE id = ?')->execute([$this->periodId, $closingId]);
+
+        $e = $this->service->estimate($this->supplierId, $this->periodId, $asOf);
+
+        self::assertTrue($e['applicable']);
+        self::assertSame(round(650000 + 10000 + 120000.45 - 2000 - 15000.10 - 7000 - 24000 - 5000, 2), $e['vh_posted']);
+        $bridge = $e['bridge'];
+        self::assertIsArray($bridge);
+        self::assertSame($asOf, $bridge['as_of']);
+        self::assertSame(self::YEAR . '-12-31', $bridge['ends_on']);
+        self::assertSame(660000.0, $bridge['vh_as_of']);
+        $view = $this->statements->accountView($this->supplierId, $this->periodId, $asOf);
+        self::assertEqualsWithDelta($view['profit_loss']['profit_before_tax'], $bridge['vh_as_of'], 0.001, 'Začátek můstku = VH tabulky k datu výkazu.');
+        self::assertSame([
+            ['key' => 'deferred_revenue', 'amount' => 118000.45],
+            ['key' => 'prepaid_expenses', 'amount' => -15000.1],
+            ['key' => 'accruals', 'amount' => -7000.0],
+            ['key' => 'depreciation', 'amount' => -24000.0],
+            ['key' => 'other', 'amount' => -5000.0],
+        ], $bridge['groups']);
+        $cents = (int) round($bridge['vh_as_of'] * 100);
+        foreach ($bridge['groups'] as $g) {
+            $cents += (int) round($g['amount'] * 100);
+        }
+        self::assertSame((int) round($e['vh_posted'] * 100), $cents, 'Součet můstku = vh_posted na haléř.');
+        self::assertSame($e['vh_posted'], $bridge['vh_posted']);
+
+        self::assertNull($this->service->estimate($this->supplierId, $this->periodId)['bridge'], 'Bez data výkazu se můstek nevrací.');
+        self::assertNull($this->service->estimate($this->supplierId, $this->periodId, self::YEAR . '-12-31')['bridge'], 'Den výkazu = konec období: není co přemosťovat.');
+
+        [$req, $res] = $this->req('/api/accounting/reports/statement-accounts/tax-estimate', ['period_id' => (string) $this->periodId, 'as_of' => $asOf]);
+        $r = $this->action->get($req, $res);
+        self::assertSame(200, $r->getStatusCode());
+        $r->getBody()->rewind();
+        $body = json_decode((string) $r->getBody(), true);
+        self::assertEqualsWithDelta(660000.0, $body['bridge']['vh_as_of'], 0.001);
+        self::assertCount(5, $body['bridge']['groups']);
+
+        foreach (['2047-02-31', (self::YEAR + 1) . '-01-05'] as $bad) {
+            [$req, $res] = $this->req('/api/accounting/reports/statement-accounts/tax-estimate', ['period_id' => (string) $this->periodId, 'as_of' => $bad]);
+            self::assertSame(422, $this->action->get($req, $res)->getStatusCode(), 'Neplatné datum nebo mimo období: ' . $bad);
+        }
+    }
+
+    /**
+     * Můstek s průběžným rozlišením: začíná VH tabulky k datu s volbou a skupiny později
+     * datovaných zápisů sníží o část, kterou volba už započetla (roční rozpuštění 381 poměrem
+     * dnů, odpis za deset měsíců). Součet je dál přesně vh_posted.
+     */
+    public function testBridgeWithAccrualSpreadStartsAtSpreadProfit(): void
+    {
+        $asOf = self::YEAR . '-11-27';
+        $this->post(self::YEAR . '-11-30', [['384', 'debit', 120000.45], ['602', 'credit', 120000.45]]);
+        $this->post(self::YEAR . '-12-31', [['518', 'debit', 15000.10], ['381', 'credit', 15000.10]]);
+        $this->post(self::YEAR . '-12-31', [['551', 'debit', 24000], ['082', 'credit', 24000]]);
+        $this->post(self::YEAR . '-12-15', [['518', 'debit', 5000], ['321', 'credit', 5000]]);
+
+        $plain = $this->service->estimate($this->supplierId, $this->periodId, $asOf);
+        $e = $this->service->estimate($this->supplierId, $this->periodId, $asOf, true);
+        self::assertSame($plain['vh_posted'], $e['vh_posted'], 'Zaúčtovaný VH období volba nemění.');
+
+        $prepaid = 13602.83; // 15 000,10 × 331/365
+        $view = $this->statements->accountView($this->supplierId, $this->periodId, $asOf, null, null, true);
+        $bridge = $e['bridge'];
+        self::assertEqualsWithDelta($view['profit_loss']['profit_before_tax'], $bridge['vh_as_of'], 0.001, 'Začátek můstku = VH tabulky s volbou.');
+        self::assertEqualsWithDelta(650000.0 - $prepaid - 20000.0, $bridge['vh_as_of'], 0.001);
+        self::assertSame(650000.0, $bridge['vh_as_of_posted']);
+        self::assertEqualsWithDelta(-$prepaid - 20000.0, $bridge['accrual_spread'], 0.001);
+        self::assertSame([
+            ['key' => 'deferred_revenue', 'amount' => 120000.45, 'spread' => 0.0],
+            ['key' => 'prepaid_expenses', 'amount' => round(-15000.10 + $prepaid, 2), 'spread' => -$prepaid],
+            ['key' => 'depreciation', 'amount' => -4000.0, 'spread' => -20000.0],
+            ['key' => 'other', 'amount' => -5000.0, 'spread' => 0.0],
+        ], $bridge['groups']);
+        $cents = (int) round($bridge['vh_as_of'] * 100);
+        foreach ($bridge['groups'] as $g) {
+            $cents += (int) round($g['amount'] * 100);
+        }
+        self::assertSame((int) round($e['vh_posted'] * 100), $cents, 'Součet můstku = vh_posted na haléř i s volbou.');
+
+        [$req, $res] = $this->req('/api/accounting/reports/statement-accounts/tax-estimate', ['period_id' => (string) $this->periodId, 'as_of' => $asOf, 'accrual_spread' => '1']);
+        $r = $this->action->get($req, $res);
+        self::assertSame(200, $r->getStatusCode());
+        $r->getBody()->rewind();
+        self::assertEqualsWithDelta($bridge['vh_as_of'], json_decode((string) $r->getBody(), true)['bridge']['vh_as_of'], 0.001);
+        [$req, $res] = $this->req('/api/accounting/reports/statement-accounts/tax-estimate', ['period_id' => (string) $this->periodId, 'as_of' => $asOf, 'accrual_spread' => 'x']);
+        self::assertSame(422, $this->action->get($req, $res)->getStatusCode());
+    }
+
     public function testOptionalClosingSuggestionsAreShownButNotAdded(): void
     {
         // Pravidelná měsíční faktura leden–listopad, prosinec chybí → návrh dohadné položky.
@@ -173,6 +279,10 @@ final class YearEndTaxEstimateTest extends TestCase
         self::assertSame(10000.0, $items['estimate']['amount']);
         self::assertFalse($e['is_projection'], 'Samotný návrh k potvrzení projekci nezakládá.');
         self::assertSame($e['vh_posted'], $e['vh_before_tax'], 'Návrh k potvrzení se do VH nesčítá.');
+        $effects = array_column($e['balance_effects'], null, 'key');
+        self::assertSame(['389', 'liability', 10000.0, true], [$effects['estimate']['accounts'], $effects['estimate']['side'], $effects['estimate']['liabilities'], $effects['estimate']['optional']]);
+        self::assertSame(-$e['tax'], $e['balance_check']['difference'], 'Návrh k potvrzení se do změn rozvahy nesčítá.');
+        self::assertTrue($e['balance_check']['matches']);
         $gathered = $this->dppo->gather($this->supplierId, self::YEAR);
         self::assertSame($gathered['closing_projection']['vh_projected'], $e['vh_before_tax']);
         self::assertSame(540000.0, $e['vh_before_tax']);
@@ -237,6 +347,13 @@ final class YearEndTaxEstimateTest extends TestCase
         $previewBefore = $this->returns->previewReadOnly($this->supplierId, self::YEAR, 'po')['result'];
         self::assertSame((float) $previewBefore['projection']['projected_tax'], $before['tax'], 'Blok a náhled DPPO mají stejnou daň.');
 
+        // Rozvaha po odhadu: oprávky snižují aktiva, daň zvyšuje 341, rozdíl aktiv a pasiv = změna VH.
+        $effects = array_column($before['balance_effects'], null, 'key');
+        self::assertSame(['07x/08x', 'asset', -$plan['pending_accounting'], 0.0], [$effects['depreciation']['accounts'], $effects['depreciation']['side'], $effects['depreciation']['assets'], $effects['depreciation']['liabilities']]);
+        self::assertSame(['341', $before['tax']], [$effects['income_tax']['accounts'], $effects['income_tax']['liabilities']]);
+        self::assertTrue($before['balance_check']['matches']);
+        self::assertSame(round($before['vh_after_tax'] - $before['vh_posted'], 2), $before['balance_check']['difference']);
+
         $this->depreciation->bookYear($this->supplierId, self::YEAR, ['posted_by' => $this->userId]);
         $after = $this->service->estimate($this->supplierId, $this->periodId);
 
@@ -296,7 +413,7 @@ final class YearEndTaxEstimateTest extends TestCase
     }
 
     /** @param list<array{0:string,1:string,2:float|int,3?:bool}> $lines */
-    private function post(string $date, array $lines, string $sourceType = 'manual'): void
+    private function post(string $date, array $lines, string $sourceType = 'manual'): int
     {
         $pdo = $this->db->pdo();
         $pdo->prepare(
@@ -310,6 +427,8 @@ final class YearEndTaxEstimateTest extends TestCase
             $ids->execute([$this->supplierId, $code]);
             $ins->execute([$entryId, $this->supplierId, (int) $ids->fetchColumn(), $side, $amount, !empty($line[3]) ? 1 : 0]);
         }
+
+        return $entryId;
     }
 
     private function vendor(): int

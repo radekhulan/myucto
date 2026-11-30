@@ -23,7 +23,7 @@ use Psr\Log\LoggerInterface;
  *
  * Inkrement `openai_extractions_count` vlastní klient sám (per-client counter model).
  */
-final class OpenAiClient implements LlmGatewayInterface
+final class OpenAiClient implements LlmGatewayInterface, PdfBundleBoundaryGateway
 {
     private const TIMEOUT = 120;
     private const MAX_PDF_BYTES = 20 * 1024 * 1024;
@@ -41,7 +41,7 @@ final class OpenAiClient implements LlmGatewayInterface
     }
 
     /**
-     * @return array{api_key:string, default_model:string, base_url:string}|null
+     * @return array{api_key:string, default_model:string, stored_model:string, replaced_model:?string, base_url:string}|null
      */
     public function getCredentials(int $supplierId): ?array
     {
@@ -59,15 +59,18 @@ final class OpenAiClient implements LlmGatewayInterface
             $this->logger->error('OpenAI API key decryption failed', ['supplier_id' => $supplierId]);
             return null;
         }
+        $storedModel = (string) ($row['openai_default_model'] ?? '');
+        $model = LlmProviderCapabilities::resolveModel('openai', $storedModel);
         return [
             'api_key'       => $key,
-            'default_model' => (string) ($row['openai_default_model'] ?? LlmProviderCapabilities::OPENAI_DEFAULT_MODEL)
-                ?: LlmProviderCapabilities::OPENAI_DEFAULT_MODEL,
+            'default_model' => $model,
+            'stored_model'  => $storedModel,
+            'replaced_model' => $storedModel !== '' && $storedModel !== $model ? $storedModel : null,
             'base_url'      => (string) ($row['openai_base_url'] ?? '') ?: self::DEFAULT_BASE_URL,
         ];
     }
 
-    public function setCredentials(int $supplierId, string $apiKey, ?string $defaultModel = null, ?string $baseUrl = null): void
+    public function setCredentials(int $supplierId, #[\SensitiveParameter] string $apiKey, ?string $defaultModel = null, ?string $baseUrl = null): void
     {
         $enc = $apiKey === '' ? null : $this->crypto->encrypt($apiKey);
         $this->db->pdo()->prepare(
@@ -98,6 +101,51 @@ final class OpenAiClient implements LlmGatewayInterface
         return $this->capabilities($supplierId)->strongerModel($currentModel);
     }
 
+    /** @return array{models:list<string>, error:?string} */
+    public function listModels(#[\SensitiveParameter] string $apiKey, string $baseUrl): array
+    {
+        if (self::baseUrlError($baseUrl) !== null) {
+            return ['models' => [], 'error' => AiModelCatalog::UNAVAILABLE];
+        }
+        $url = self::normalizeBaseUrl($baseUrl) . '/v1/models';
+        $page = AiModelCatalog::fetchPage($this->http, $url, ['Authorization' => 'Bearer ' . $apiKey]);
+        $data = $page['body']['data'] ?? null;
+        if (!is_array($data) || !array_is_list($data)) {
+            return ['models' => [], 'error' => $page['error'] ?? AiModelCatalog::UNAVAILABLE];
+        }
+
+        $models = [];
+        foreach ($data as $entry) {
+            $id = $entry['id'] ?? null;
+            if (is_string($id) && LlmProviderCapabilities::isOpenaiPdfModel($id)) {
+                $models[] = $id;
+            }
+        }
+        return AiModelCatalog::result($models, LlmProviderCapabilities::OPENAI_MODELS);
+    }
+
+    public static function normalizeBaseUrl(string $baseUrl): string
+    {
+        return rtrim(trim($baseUrl), '/') ?: self::DEFAULT_BASE_URL;
+    }
+
+    /** Uložený klíč se smí posílat jen na HTTPS endpointy OpenAI. */
+    public static function baseUrlError(string $baseUrl): ?string
+    {
+        $baseUrl = trim($baseUrl);
+        if ($baseUrl === '') {
+            return null;
+        }
+        if (strtolower((string) parse_url($baseUrl, PHP_URL_SCHEME)) !== 'https') {
+            return 'openai_base_url musí používat https.';
+        }
+        $host = strtolower((string) parse_url($baseUrl, PHP_URL_HOST));
+        if (!in_array($host, ['api.openai.com', 'eu.api.openai.com'], true)) {
+            return 'openai_base_url musí směřovat na api.openai.com nebo eu.api.openai.com.';
+        }
+        return null;
+    }
+
     public function testConnection(int $supplierId): array
     {
         $creds = $this->getCredentials($supplierId);
@@ -111,12 +159,11 @@ final class OpenAiClient implements LlmGatewayInterface
                 'max_completion_tokens' => 10,
             ]);
             if ($code !== 200) {
-                $msg = is_array($body) ? ($body['error']['message'] ?? 'HTTP ' . $code) : 'HTTP ' . $code;
-                return ['ok' => false, 'error' => $msg];
+                return ['ok' => false, 'error' => 'Poskytovatel vrátil HTTP ' . $code . '.'];
             }
-            return ['ok' => true, 'model' => $body['model'] ?? $creds['default_model'], 'usage' => self::mapUsage($body['usage'] ?? null)];
-        } catch (\Throwable $e) {
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => true, 'model' => $creds['default_model'], 'usage' => self::mapUsage($body['usage'] ?? null)];
+        } catch (\Throwable) {
+            return ['ok' => false, 'error' => 'Spojení s poskytovatelem se nepodařilo.'];
         }
     }
 
@@ -146,6 +193,16 @@ final class OpenAiClient implements LlmGatewayInterface
         }
         $this->incrementCounter($supplierId);
         return ['ok' => true, 'transactions' => array_values($data['transactions']), 'model' => $r['model'], 'usage' => $r['usage']];
+    }
+
+    public function detectPdfBundle(int $supplierId, string $pdfBytes, int $pageCount): array
+    {
+        $result = $this->chat($supplierId, $pdfBytes, null, AiPdfBundleBoundaryDetector::SYSTEM_PROMPT,
+            AiPdfBundleBoundaryDetector::userPrompt($pageCount), 350, null);
+        if ($result['ok']) {
+            $this->incrementCounter($supplierId);
+        }
+        return $result;
     }
 
     public function extractPdfTotal(int $supplierId, string $pdfBytes, ?string $modelOverride = null): array
@@ -222,7 +279,7 @@ final class OpenAiClient implements LlmGatewayInterface
             ['code' => $code, 'body' => $body] = $this->post($creds, $payload);
         } catch (\Throwable $e) {
             $this->logger->error('OpenAI extraction failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'OpenAI', self::TIMEOUT)];
         }
         if ($code !== 200) {
             $msg = is_array($body) ? ($body['error']['message'] ?? 'HTTP ' . $code) : 'HTTP ' . $code;
@@ -259,7 +316,7 @@ final class OpenAiClient implements LlmGatewayInterface
      * @param array<string,mixed> $payload
      * @return array{code:int, body:array<string,mixed>|null}
      */
-    private function post(array $creds, array $payload): array
+    private function post(#[\SensitiveParameter] array $creds, array $payload): array
     {
         $url = rtrim($creds['base_url'], '/') . '/v1/chat/completions';
         $resp = $this->http->post($url, [

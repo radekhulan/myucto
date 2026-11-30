@@ -888,6 +888,23 @@ Podání a odvody jsou za firmu. Jednotlivá povinnost je rovnou odkaz na
 obrazovku, kde se řeší, a víc povinností stejného druhu (třeba odvody více
 pojišťovnám) se rozbalí do řádků pod skupinou.
 
+Měsíční hlášení JMHZ panel ukazuje i za měsíc, ve kterém je mzdový běh
+schválený a hlášení ještě není připravené, stejně jako Měsíční přehled
+(**Nepřipraveno**). Hlášení podané mimo MyÚčto, které je v historii podání
+předchozím programem nebo je ručně potvrzené, se nepřipomíná.
+
+Odeslané podání, ke kterému aplikace ještě nemá výsledek (protokol nebo
+doručenku), je ve fázi **Čeká na výsledek**, i když lhůta mezitím uplynula.
+U podání odeslaného po lhůtě to řádek uvádí textem **odesláno po termínu**.
+Pokud podání odešlo datovou schránkou, řádek navede na stažení zpráv na
+stránce **Datová schránka**. Zprávy se stahují ručně, protože vyzvednutím je
+zpráva doručená a od doručení běží lhůty.
+
+Oznámení zdravotní pojišťovně o jednotlivé události (nástup, skončení) se
+podává hromadným oznámením za měsíc. Jakmile hromadné oznámení, které událost
+obsahuje, odejde, panel ani Měsíční přehled ji už samostatně nepřipomínají;
+připomíná se jen hromadné oznámení, dokud pojišťovna nevyřídí.
+
 Skupina lhůt u lidí se po rozbalení zobrazí jako seznam osob po stránkách
 s hledáním podle jména nebo osobního čísla (na velikosti písmen ani
 diakritice nezáleží). U každé osoby je termín, počet dnů po termínu a odkaz na
@@ -904,13 +921,26 @@ exekucí a insolvence. Tyto položky se nezapočítávají do fáze **Po termín
 ani do ostatních počtů termínů; skupiny jsou seřazené od největší
 a rozbalují se stejně jako ostatní.
 
+Do sekce **Bez termínu** patří i položky checklistu, jejichž lhůta uplynula
+dřív, než jste mzdy v MyÚčtu aktivovali. Typicky firma, která modul zapne
+v říjnu, mzdy vede od ledna a lidi doplní importem registrací nebo exportu
+zaměstnanců z ePortálu ČSSZ: smlouvy, prohlášení a oznámení pojišťovně
+u jarních nástupů a odchodů tehdy v aplikaci nikdo hlídat nemohl. U osoby je
+místo počtu dnů po termínu uvedeno **lhůta … uplynula před aktivací mezd**.
+Co vyřídil předchozí program nebo jste vyřídili mimo aplikaci, označte po
+rozbalení skupiny hromadně. Lhůta, která uplynula až po aktivaci mezd,
+zůstává ve fázi **Po termínu**.
+
 Povinnosti z doby **před začátkem vedení mezd v MyÚčtu** (nástup, změna nebo
 skončení vztahu před prvním mzdovým obdobím v nastavení mezd) vyřídil
 předchozí program. Import ani převod mezd je nezakládá, a pokud už na vztahu
 jsou, karta vztahu je ukazuje jako **Vyřízeno předchozím programem**.
 V přehledu termínů, ve varováních mzdového běhu ani mezi nesplněnými
 povinnostmi se neobjeví. Změní-li se začátek vedení mezd, pravidlo se
-přepočítá samo.
+přepočítá samo. Totéž platí pro přihlášku či odhlášku ČSSZ a oznámení
+pojišťovně, které si za takovou událost v MyÚčtu připravíte: dokud z MyÚčta
+neodejde, panel ani Měsíční přehled ji jako zmeškanou nehlásí. Když ji přesto
+odešlete, hlídá se její výsledek jako u ostatních podání.
 
 #### Hromadné označení jako splněné
 
@@ -2032,10 +2062,10 @@ od 1. 1. 2027 se hlásí formulářem REGZEC27, dřívější události dál for
 REGZEC25, i když je podáváte v roce 2027. U změny a opravy (A3, A4) rozhoduje
 jen datum skončení pracovního vztahu: u vztahu skončeného do 31. 12. 2026 jde
 REGZEC25, u trvajícího vztahu nebo skončeného později REGZEC27, a to i tehdy,
-když změna platí už od roku 2026. Ostrá ČSSZ přijímá REGZEC27 od 23. 12. 2026;
+když změna platí už od roku 2026. Ostrá ČSSZ přijímá REGZEC27 od 24. 12. 2026;
 změnu trvajícího vztahu připravenou dřív proto aplikace pošle ještě jako
-REGZEC25, od 23. 12. 2026 jako REGZEC27. Takovou změnu nebo opravu připravenou
-ve formátu REGZEC25, která do 22. 12. 2026 neodešla, aplikace od 23. 12. 2026
+REGZEC25, od 24. 12. 2026 jako REGZEC27. Takovou změnu nebo opravu připravenou
+ve formátu REGZEC25, která do 23. 12. 2026 neodešla, aplikace od 24. 12. 2026
 neodešle: v kartě podání místo tlačítka odeslání nabídne **Připravit znovu**,
 které ze stejné schválené události připraví REGZEC27 a původní podání zruší.
 
@@ -2051,7 +2081,7 @@ ze schválené odhlášky. Bez schválené odhlášky aplikace opravu skončené
 vztahu odmítne a napíše proč.
 
 Plnou registraci
-s nástupem v lednu 2027 aplikace připraví nejdřív 23. 12. 2026 a vždy nejvýš
+s nástupem v lednu 2027 aplikace připraví nejdřív 24. 12. 2026 a vždy nejvýš
 osm dnů před nástupem; platí pozdější z obou dnů, u nástupu 1. 1. 2027 tedy
 24. 12. 2026. Částečné přihlášení PREZEC se ročníkem nemění.
 U cizince ze státu mimo EHP chce REGZEC27 navíc platnost pobytu (od a do)

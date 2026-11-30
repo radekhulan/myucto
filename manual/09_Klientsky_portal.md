@@ -87,6 +87,8 @@ přehled; postup a pravidla osobního ukládání popisuje
 
 Provede klient. Hodí se pro účtenky, faktury a další doklady, které nechce přepisovat.
 
+Stránku otevře uživatel, jehož aktivní role v dané firmě má v **Systém → Role a oprávnění** nastavený **Zápis** u oprávnění **Předávat doklady účetní**.
+
 1. Otevřete `Dokumenty → Předat doklady účetní`.
 2. Klikněte na **Vybrat soubory** a vyberte soubory (najednou až 20, formáty PDF, JPG, PNG, ISDOC, XML nebo ISDOCX), nebo je přetáhněte do vyznačené plochy. Doklad můžete také **Vyfotit**: na telefonu a tabletu fotoaparátem, na počítači připojenou webkamerou (tlačítko je vidět, jen když je kamera připojená; prohlížeč se napoprvé zeptá na povolení kamery). Každý další výběr nebo fotka se přidá k už vybraným souborům, takže lze předat víc dokladů najednou i z telefonu. Omylem vybraný soubor odeberete křížkem.
 3. Podle potřeby doplňte **Poznámka pro účetní (nepovinné)** a **Typ dokladu (nepovinné)**. Používá-li firma střediska, vyberte i středisko, kterého se doklad týká.
@@ -108,6 +110,10 @@ Po vyčerpání můžete zadávat ručně nebo požádat účetní o zvýšení 
 Tlačítko **Náhled** otevře PDF nebo obrázek na široké obrazovce vpravo vedle přehledu, na menší obrazovce v dialogu. Výběrem jiného dokladu se náhled přepne. Vlastní předání můžete přes **Smazat předání** odstranit, dokud účetní nezačala zpracování. Smazat jde i předání, které účetní odmítla nebo vrátila k doplnění, pokud z něj nevznikl doklad. Potvrzení vyřadí podání z přehledu a přesune originál do koše Dokumentů. Pokud doklad odpovídal na požadavek účetní, požadavek se znovu otevře.
 
 Když účetní vyžádá čitelnější soubor, stav je **Čeká na doplnění**. Při odmítnutí uvidíte stav **Odmítnuto** a důvod účetní. V obou případech klikněte na **Nahrát náhradu** a vyberte nový soubor. Původní podání zůstane v historii a další náhradu už nenabízí.
+
+Doklady lze předávat také automaticky přes záložku **Sdílený disk**. Zobrazí se ve firmě se zapnutým podvojným účetnictvím,
+platnou licencí s účetní nadstavbou a právem **Spravovat sdílený disk v klientském portálu**. Sdílená nastavení platí pro celou firmu.
+Postup připojení Google Drivu, OneDrivu a SharePointu je v kapitole [Příjem z cloudové složky](23_Prijate_faktury.md#prijem-z-cloudove-slozky).
 
 ### 9.4.1 Předání přímo z editoru přijaté faktury
 
@@ -332,7 +338,7 @@ Dashboard účetní i domovská stránka klienta ukazují počet otevřených po
 
 Klient vidí vždy jen požadavky vlastní aktuálně zvolené firmy (stejný princip jako zbytek portálu, viz [§ 9.3](#93-krok-za-krokem-zalozeni-klientskeho-uctu)). Cizí požadavek vrátí 404, ne 403, aby se neprozrazovala ani jeho existence.
 
-Oprávnění **Předávat doklady účetní** mají klientské role a správce ho může přidělit i interní roli, například roli „Fakturace a dokumenty“ pro kolegu, který doklady jen předává. Výchozí interní role ho nemají. Oprávnění **Příchozí doklady** je interní a odděluje čtení fronty od jejího zpracování. Přístup k frontě sám nenahrazuje oprávnění vytvořit přijatou fakturu ani použít AI extrakci.
+Oprávnění **Předávat doklady účetní** může správce přidělit klientské i interní roli, například roli „Fakturace a dokumenty“ pro kolegu, který doklady jen předává. Stránka vyžaduje úroveň **Zápis**. Výchozí interní role ho nemají. Oprávnění **Příchozí doklady** je interní a odděluje čtení fronty od jejího zpracování. Přístup k frontě sám nenahrazuje oprávnění vytvořit přijatou fakturu ani použít AI extrakci.
 
 Funkce klientského portálu se interní roli zpřístupňují oprávněními, ne samostatnou obrazovkou. Interní role může dostat:
 

@@ -31,6 +31,17 @@
  */
 
 return [
+    'myeet' => [
+        'checkout_origin' => '',
+        'use_sign_in_callbacks' => false,
+        'sale_managed' => false,
+        'license_sync_token' => '',
+        'checkout_token' => '',
+        'sandbox' => true,
+        'billing_url' => '',
+        'billing_token' => '',
+    ],
+
     // true = všechny EPO operace používají volné zkušební prostředí
     // https://zkus.mojedane.gov.cz; zkušební potvrzení nikdy neoznačí snapshot
     // jako skutečně podaný. V produkční konfiguraci ponechte false.
@@ -231,14 +242,20 @@ return [
         // a systém ho pošle zaregistrovat povolenou metodu.
         'allowed_mfa_methods' => ['passkey', 'totp'],
 
-        // Opt-in přihlášení discoverable passkey bez zadání e-mailu a hesla.
-        // Vyžaduje povolenou passkey metodu a správně nastavený HTTPS WebAuthn origin.
+        // Mobilní přihlášení Google/Apple na eet.myucto.online (MYINVOICE_AUTH_MOBILE_OIDC_ENABLED).
+        'mobile_oidc' => [
+            'enabled' => false,
+            'require_password_without_mfa' => false,
+        ],
+
         // Výměna e-mailu a hesla za API token (POST /api/v1/auth/password-token) pro
         // mobilní a jiné nativní aplikace bez webového přihlášení. Default vypnuto.
         'password_token' => [
             'enabled' => false,
         ],
 
+        // Opt-in přihlášení discoverable passkey bez zadání e-mailu a hesla.
+        // Vyžaduje povolenou passkey metodu a správně nastavený HTTPS WebAuthn origin.
         'passwordless_login' => [
             'enabled' => false,
         ],
@@ -578,6 +595,19 @@ return [
     // přihlášením heslem (POST /api/v1/auth/password-token), typicky účet pro review
     // mobilní aplikace. Prázdný seznam = výjimka vypnutá. Ostatní zápisy dál blokuje.
     // 'demo' => ['password_token_emails' => ['review@example.com']],
+
+    // Oddělený mobilní demo účet v běžné instalaci. Vyžaduje jednu testovací
+    // firmu, EET Playground a výchozí zařízení. Zapněte v privátním cfg.local.php.
+    'app_demo' => [
+        'enabled' => false,
+        'expected_host' => '',
+        'expected_database' => '',
+        'user_id' => 0,
+        'supplier_id' => 0,
+        'email' => '',
+        'password' => '', // Veřejné heslo výhradně pro tento samostatný účet.
+        'token_create_per_hour' => 60,
+    ],
     'rate_limits' => [
         // Limity nad rámec brute_force (ten řeší jen login). Klíč = max požadavků v daném okně.
         'login_per_min_per_ip'      => 10,           // doplněk k brute_force; ochrana proti spamu z 1 IP (i výměna hesla za API token)
@@ -603,11 +633,11 @@ return [
         // storen, uzávěrek, mezd a SVJ. Platí jen oprávnění uživatele tokenu; přihlášení,
         // MFA, heslo, správa tokenů, licence a správa instance zůstávají tokenu
         // nedostupné a uzavřené ani podané období token nepřebije.
-        // false = příznak nejde zapnout a už vydané tokeny s příznakem se chovají jako
-        // běžné tokeny. Zapínejte vědomě, jen když integraci, které token dáváte, věříte
-        // jako člověku s tímtéž účtem.
-        // ENV varianta: MYINVOICE_API_ALLOW_SYSTEM_WRITE_TOKENS=1
-        'allow_system_write_tokens' => false,
+        // Výchozí hodnota je true. Příznak povolte jen tokenu pro integraci, které
+        // věříte jako člověku s tímtéž účtem. Hodnota false vrátí i vydané tokeny
+        // s příznakem do běžného režimu.
+        // Vypnutí přes ENV: MYINVOICE_API_ALLOW_SYSTEM_WRITE_TOKENS=0
+        'allow_system_write_tokens' => true,
     ],
 
     // ── Doručování mzdových dokumentů zaměstnancům ────────────────────────────────
@@ -689,7 +719,22 @@ return [
     // ],
 
     'bank_connectors' => [
-        'csas' => ['sandbox' => false],
+        'csas' => [
+            'sandbox' => false,
+            // Klíče aplikace provozovatele registrované u ČS. Když jsou vyplněné, firmy
+            // klíče nezadávají a jen udělí souhlas v George Business. redirect_uri je
+            // společná návratová adresa (myucto.cz), která návrat předá této instanci.
+            // 'platform' => [
+            //     'api_key' => '', 'client_id' => '', 'client_secret' => '',
+            //     'redirect_uri' => 'https://myucto.cz/oauth/csas/callback',
+            // ],
+            // Souhlas sdílený mezi firmami: vrací-li banka v souhlasu jedné firmy i účty
+            // ostatních firem instalace, napojí se přes něj (včetně plateb, pokud je souhlas obsahuje) a ta firma se
+            // pro ně stává nosnou. Firma s vlastním souhlasem si ho ponechá. Propojení dělá
+            // cron bankovních spojení, ihned `php api/bin/bank-link-sibling-accounts.php --apply`.
+            // Výchozí = sdílí každý souhlas; false = nesdílí se; ['supplier_id' => N] = jen firma N.
+            // 'shared_consent' => false,
+        ],
     ],
 
     // Auto-import bankovních výpisů (GPC/ABO) z monitorovaného adresáře.
@@ -713,6 +758,14 @@ return [
         'cron_supplier_id'  => null,
         'inbox_recursive'   => true,                 // procházet i podadresáře
         'allowed_exts'      => ['pdf', 'isdoc', 'xml'],  // jen tyto přípony se zpracují (.xml = ISDOC payload bez wrapping PDF)
+        'cloud_inbox' => ['enabled' => false, 'sources' => [], 'microsoft' => [
+            'client_id' => '',
+            'broker_url' => '',
+            'companies' => [],
+            'certificate_file' => '',
+            'private_key_file' => '',
+            'broker_connections' => [],
+        ]],
         'move_processed_to' => '',                   // volitelný podadresář (např. 'processed'); prázdné = soubory zůstanou na místě a budou skipnuté při dalším scanu díky pdf_hash dedup
         'archive_storage'   => __DIR__ . '/storage/purchase-invoices', // kam přesouvat originální PDF po importu (mimo webroot)
     ],

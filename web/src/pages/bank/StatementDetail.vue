@@ -121,6 +121,16 @@ function monthLabel(dateStr: string): string {
 
 const route = useRoute()
 const statement = ref<BankStatementDetail | null>(null)
+const confirmedPeriod = computed(() => {
+  const balance = statement.value?.balance_calculation
+  return balance?.fio_month_verified && balance.status === 'confirmed' ? balance : null
+})
+const openingBalance = computed(() =>
+  confirmedPeriod.value?.opening ?? statement.value?.prev_balance ?? statement.value?.balance_calculation?.opening
+)
+const closingBalance = computed(() =>
+  confirmedPeriod.value?.closing ?? (statement.value && statementClosingBalance(statement.value))
+)
 const loading = ref(true)
 const loadingMore = ref(false)
 const refreshing = ref(false)
@@ -637,19 +647,19 @@ const showBalanceDetails = computed(() => !isPhone.value || balanceDetailsOpen.v
     <div v-else-if="!isVirtual" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4 mt-4 mb-4 max-md:grid-cols-2 max-md:gap-2">
       <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.prev_balance') }}</div>
-        <div class="text-lg font-mono max-md:text-sm max-md:break-all">{{ (statement.prev_balance ?? statement.balance_calculation?.opening) == null ? '-' : formatMoney(statement.prev_balance ?? statement.balance_calculation?.opening, statement.currency ?? 'CZK') }}</div>
+        <div class="text-lg font-mono max-md:text-sm max-md:break-all">{{ openingBalance == null ? '-' : formatMoney(openingBalance, statement.currency ?? 'CZK') }}</div>
       </div>
       <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.curr_balance') }}</div>
-        <div class="text-lg font-mono max-md:text-sm max-md:break-all font-semibold">{{ (statementClosingBalance(statement)) == null ? '-' : formatMoney(statementClosingBalance(statement), statement.currency ?? 'CZK') }}</div>
+        <div class="text-lg font-mono max-md:text-sm max-md:break-all font-semibold">{{ closingBalance == null ? '-' : formatMoney(closingBalance, statement.currency ?? 'CZK') }}</div>
       </div>
       <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.credit_total') }}</div>
-        <div class="text-lg font-mono max-md:text-sm max-md:break-all text-success-600">+{{ formatMoney(statement.credit_total, statement.currency ?? 'CZK') }}</div>
+        <div class="text-lg font-mono max-md:text-sm max-md:break-all text-success-600">+{{ formatMoney(confirmedPeriod?.credit ?? statement.credit_total, statement.currency ?? 'CZK') }}</div>
       </div>
       <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.debit_total') }}</div>
-        <div class="text-lg font-mono max-md:text-sm max-md:break-all text-danger-500">−{{ formatMoney(Math.abs(statement.debit_total), statement.currency ?? 'CZK') }}</div>
+        <div class="text-lg font-mono max-md:text-sm max-md:break-all text-danger-500">−{{ formatMoney(Math.abs(confirmedPeriod?.debit ?? statement.debit_total), statement.currency ?? 'CZK') }}</div>
       </div>
     </div>
 

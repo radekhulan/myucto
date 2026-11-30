@@ -245,6 +245,16 @@ final class CronCatalog
                 'requires_config' => 'purchase_invoice.inbox_dir',
             ],
             [
+                'script' => 'cron-purchase-cloud-inbox',
+                'recommended' => 'every_10_min',
+                'linux_cron' => '*/10 * * * *',
+                'windows_schtasks' => '/sc minute /mo 10',
+                'max_age_hours' => 2,
+                'weekdays_only' => false,
+                'critical' => false,
+                'requires_usage' => CronJobGate::USAGE_CLOUD_PURCHASE_INBOX,
+            ],
+            [
                 'script' => 'cron-payment-thanks',
                 'recommended' => 'every_1_min',
                 'linux_cron' => '* * * * *',
@@ -252,6 +262,16 @@ final class CronCatalog
                 'max_age_hours' => 1,
                 'weekdays_only' => false,
                 'critical' => false,
+            ],
+            [
+                'script' => 'cron-webhooks',
+                'recommended' => 'every_1_min',
+                'linux_cron' => '* * * * *',
+                'windows_schtasks' => '/sc minute /mo 1',
+                'max_age_hours' => 1,
+                'weekdays_only' => false,
+                'critical' => false,
+                'requires_usage' => CronJobGate::USAGE_WEBHOOK_ENDPOINTS,
             ],
             [
                 'script' => 'cron-send-reminders',

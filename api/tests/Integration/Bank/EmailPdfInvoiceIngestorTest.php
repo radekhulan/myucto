@@ -175,6 +175,24 @@ final class EmailPdfInvoiceIngestorTest extends TestCase
         self::assertNotSame('', trim((string) $logged['reason']));
     }
 
+    /**
+     * PDF, které parser nepřečte (FORTOM 30. 11. 2026: smalot spadl na faktuře z QuickReports),
+     * není sken bez textu: o dokladu nejde rozhodnout, proto jde ke kontrole do příchozích
+     * dokladů a nezahodí se jako „nemá textovou vrstvu“.
+     */
+    public function testUnreadablePdfGoesToInboxForReview(): void
+    {
+        $summary = $this->ingest("%PDF-1.4\n% synthetic broken document " . bin2hex(random_bytes(6)) . "\n");
+
+        self::assertSame(1, $summary['imported'], (string) json_encode($summary['details'], JSON_UNESCAPED_UNICODE));
+        self::assertNotNull($this->submissionRow(), 'Nečitelné PDF musí skončit ve frontě ke kontrole.');
+        $log = $this->pdo->prepare('SELECT status, reason FROM bank_email_attachment_ingests WHERE supplier_id = ?');
+        $log->execute([$this->supplierId]);
+        $logged = $log->fetch(PDO::FETCH_ASSOC);
+        self::assertSame('imported', (string) $logged['status']);
+        self::assertStringContainsString('nepodařilo přečíst', (string) $logged['reason']);
+    }
+
     public function testNonPdfAttachmentIsRejected(): void
     {
         $summary = $this->ingest('Ahoj, faktura v příloze. IČO ' . $this->ic, 'faktura.txt');

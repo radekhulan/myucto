@@ -85,7 +85,7 @@ button?.addEventListener('click', async () => {
     if (!window.PublicKeyCredential || !navigator.credentials) {
       throw new Error('Tento prohlížeč nepodporuje passkey.')
     }
-    const operation = 'api_token.create'
+    const operation = form.dataset.operation || 'api_token.create'
     const flow = await post('/api/auth/webauthn/step-up/options', { operation })
     const options = flow.public_key
     const credential = await navigator.credentials.get({

@@ -56,6 +56,21 @@ final class ForeignCurrencyTakeoverTest extends TestCase
         self::assertNull(ForeignCurrencyTakeover::check(ForeignCurrencyTakeover::rate(7.52, 100.0), $items, 752.0));
     }
 
+    public function testIssuedDocumentWithSmallDifferenceKeepsSourceCrownsAndOriginalCurrency(): void
+    {
+        $amounts = [
+            'items' => [['base' => 251.2, 'vat' => 52.76, 'foreign_base' => 10.0, 'foreign_vat' => 2.1]],
+            'base' => 251.2, 'vat' => 52.76, 'total' => 303.96, 'rounding' => 0.0,
+        ];
+        self::assertFalse($this->takeover->decide(5, 'EUR', 25.12, 1.0, $amounts['items'], $amounts['total'])->inForeignCurrency());
+        $issued = $this->takeover->decideIssued(5, 'EUR', 25.12, 1.0, $amounts, 12.10);
+        self::assertSame(2, $issued->currencyId);
+        self::assertSame(25.12, $issued->rate);
+        self::assertSame(12.10, $amounts['total']);
+        self::assertSame(52.76, $amounts['items'][0]['home_vat']);
+        self::assertSame(303.96, $amounts['snapshot']['import_total_with_vat_czk']);
+    }
+
     public function testItemThatDoesNotConvertToSourceCrownsKeepsDocumentInCrowns(): void
     {
         // Zdroj spočítal daň z korunového základu (2 512,50 × 21 % = 527,63) - to sedí; ale
@@ -95,6 +110,25 @@ final class ForeignCurrencyTakeoverTest extends TestCase
             ['base' => 25.13, 'vat' => 2.51, 'foreign_base' => 1.0, 'foreign_vat' => 0.1],
         ];
         self::assertSame('základ dokladu celkem 2,00 × kurz 25,126 nedává 50,26 Kč ze zdroje', ForeignCurrencyTakeover::check(25.126, $items, 55.28));
+    }
+
+    /**
+     * Evidence DPH přepočítává doklad v cizí měně po sazbách (součet sazby, ne položky).
+     * Položky i součty dokladu tu kurzem dávají Kč zdroje, sazby ale ne: 21 % po položkách
+     * 11 596,34 Kč, za sazbu 11 596,33; 12 % po položkách 30 238,55, za sazbu 30 238,56.
+     * Doklad v měně by přiznání posunul o haléř proti zdroji v každé sazbě.
+     */
+    public function testEachRateMustConvertAsGroup(): void
+    {
+        $items = [];
+        foreach ([[21.0, [[467.35, 11384.65], [8.35, 203.41], [0.34, 8.28]]], [12.0, [[1218.75, 29688.75], [21.79, 530.80], [0.78, 19.0]]]] as [$rate, $lines]) {
+            foreach ($lines as [$foreign, $home]) {
+                $items[] = ['rate' => $rate, 'base' => $home, 'vat' => 0.0, 'foreign_base' => $foreign, 'foreign_vat' => 0.0];
+            }
+        }
+        self::assertSame('základ sazby 21 % celkem 476,04 × kurz 24,36 nedává 11 596,34 Kč ze zdroje', ForeignCurrencyTakeover::check(24.36, $items, 41834.89));
+        $withoutRates = array_map(static fn (array $i): array => array_diff_key($i, ['rate' => true]), $items);
+        self::assertNull(ForeignCurrencyTakeover::check(24.36, $withoutRates, 41834.89), 'Bez sazeb zůstává kontrola po položkách a dokladu.');
     }
 
     public function testItemsWithoutForeignAmountsKeepCrowns(): void

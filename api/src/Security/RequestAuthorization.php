@@ -30,6 +30,15 @@ final class RequestAuthorization
         return self::allows($request, 'clients.create', AccessLevel::WRITE);
     }
 
+    /**
+     * Odhad do konce roku (čísla náhledu DPPO) přibalený k exportu výkazu po účtech: stejné
+     * právo jako samostatná route odhadu (`reports`), export sám chce jen `accounting`.
+     */
+    public static function canReadYearEndTaxEstimate(Request $request): bool
+    {
+        return self::allows($request, 'reports', AccessLevel::READ);
+    }
+
     /** MCP se uděluje samostatně; interní role zachovávají přístup přes správu tokenů. */
     public static function canUseMcp(Request $request, AccessLevel $minimum = AccessLevel::READ): bool
     {
@@ -326,6 +335,12 @@ final class RequestAuthorization
     public static function isSuperadmin(Request $request): bool
     {
         return self::effectiveRole($request)->isSuperadmin();
+    }
+
+    public static function canManageWebhooks(Request $request): bool
+    {
+        $role = self::effectiveRole($request);
+        return self::isSessionAuth($request) && $role->isActive && $role->isCompanyAdmin();
     }
 
     public static function isCompanyAdmin(Request $request): bool
@@ -675,6 +690,16 @@ final class RequestAuthorization
     public static function canAcceptNonprofitDppoCalculation(Request $request): bool
     {
         return self::isCompanyAdmin($request);
+    }
+
+    /**
+     * Pracovní evidence čerpání dotací (#403) mění jen pracovní přiřazení řádků deníku ke
+     * zdroji, ne účetní zápisy ani potvrzené zdroje J6: stačí zápisové právo účetnictví,
+     * a to jen z přihlášené relace (bearer token na routy nesmí, viz ApiScopeMiddleware).
+     */
+    public static function canManageNonprofitFundingWork(Request $request): bool
+    {
+        return self::actsAsSession($request) && self::allows($request, 'accounting', AccessLevel::WRITE);
     }
 
     /**

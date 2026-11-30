@@ -11,10 +11,23 @@ use PHPUnit\Framework\TestCase;
 
 final class RoutePermissionMapTest extends TestCase
 {
+    public function testNaceCodebookSupportsEetSettingsWithoutCompanySettings(): void
+    {
+        $map = new RoutePermissionMap();
+        $read = $map->match('GET', '/api/settings/nace-codes');
+
+        self::assertSame('settings.company', $read?->key);
+        self::assertSame(AccessLevel::READ, $read?->minimum);
+        self::assertSame(['eet.settings'], $read?->alternativeKeys);
+        self::assertSame([], $map->match('GET', '/api/settings/supplier')?->alternativeKeys);
+        self::assertSame([], $map->match('PUT', '/api/settings/nace-codes')?->alternativeKeys);
+    }
+
     public function testSpecificActionsPrecedeModuleFallbacks(): void
     {
         $map = new RoutePermissionMap();
         $cases = [
+            ['POST', '/api/stock/items/7/serial-assignments', 'stock.documents.write', AccessLevel::WRITE],
             ['GET', '/api/settings/client/invoice-defaults', 'settings.invoice_defaults', AccessLevel::WRITE],
             ['PUT', '/api/settings/client/invoice-defaults', 'settings.invoice_defaults', AccessLevel::WRITE],
             ['POST', '/api/accounting/assets/7/depreciation/revision', 'assets.depreciation', AccessLevel::WRITE],
@@ -39,7 +52,8 @@ final class RoutePermissionMapTest extends TestCase
             ['GET', '/api/purchase-invoice-submissions/7/preview', 'documents.inbox', AccessLevel::READ],
             ['GET', '/api/purchase-invoice-submissions/email-status', 'documents.inbox', AccessLevel::READ],
             ['POST', '/api/purchase-invoice-submissions/7/extract', 'documents.inbox', AccessLevel::WRITE],
-            ['GET', '/api/portal/purchase-invoice-submissions', 'documents.submit', AccessLevel::READ],
+            ['GET', '/api/portal/purchase-invoice-submissions', 'documents.submit', AccessLevel::WRITE],
+            ['GET', '/api/portal/purchase-invoice-submissions/7/preview', 'documents.submit', AccessLevel::WRITE],
             ['POST', '/api/portal/purchase-invoice-submissions/7/resubmit', 'documents.submit', AccessLevel::WRITE],
             ['GET', '/api/portal/document-requests', 'documents.submit', AccessLevel::READ],
             ['POST', '/api/portal/document-requests/7/upload', 'documents.submit', AccessLevel::WRITE],

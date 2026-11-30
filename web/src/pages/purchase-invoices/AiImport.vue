@@ -3,6 +3,7 @@ import { ref, computed, inject, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { integrationsApi, type AiExtractResult, type AiExtractionStatus, type AiProvider } from '@/api/integrations'
+import { splitReviewIds, type PdfPagePlan, type PdfPart } from '@/api/purchasePdfSplit'
 import { purchaseInvoicesApi, type ImportBatch, type PurchaseDocumentKind } from '@/api/purchaseInvoices'
 import { useToast } from '@/composables/useToast'
 import { formatDate } from '@/composables/useFormat'
@@ -13,6 +14,8 @@ import { useSupplierStore } from '@/stores/supplier'
 import { canUsePurchaseAiExtraction } from '@/security/purchaseAiExtraction'
 import { ICONS, btnFilled, btnOutlineSm } from '@/components/ui/buttonStyles'
 import ExtractionReviewModal from '@/components/purchase/ExtractionReviewModal.vue'
+import PdfPageSplitDialog from '@/components/purchase/PdfPageSplitDialog.vue'
+import PdfSplitResults from '@/components/purchase/PdfSplitResults.vue'
 import CapturePhotoButton from '@/components/upload/CapturePhotoButton.vue'
 import PhotoCropDialog from '@/components/upload/PhotoCropDialog.vue'
 import { usePhotoCropQueue } from '@/composables/usePhotoCropQueue'
@@ -98,13 +101,13 @@ const captureCrop = usePhotoCropQueue(files => {
  * {@link useAiFiles} a tudy nechodí.
  */
 function acceptAiFiles(files: File[]) {
-  if (!canStartExtraction.value || aiExtracting.value || aiBatchRunning.value || files.length === 0) return
+  if (!canStartExtraction.value || aiBusy.value || files.length === 0) return
   crop.start(files)
 }
 
 // Přijme 1..N souborů z file-pickeru i drag&drop: 1 = single-file flow, více = dávka.
 function useAiFiles(files: File[]) {
-  if (!canStartExtraction.value || aiExtracting.value || aiBatchRunning.value || files.length === 0) return
+  if (!canStartExtraction.value || aiBusy.value || files.length === 0) return
   const pdfs = files.filter(f =>
     f.type === 'application/pdf' || f.type.startsWith('image/') ||
     /\.(pdf|jpe?g|png|webp|heic|heif|gif|bmp|isdoc|isdocx)$/i.test(f.name))
@@ -148,6 +151,102 @@ const aiBatchRunning = ref(false)
 const aiBatchId = ref('')
 const kindBusyKey = ref<string | null>(null)
 
+const splitFile = ref<File | null>(null)
+const splitExtracting = ref(false)
+const splitParts = ref<PdfPart[] | null>(null)
+const splitRanges = ref<string[]>()
+const splitBatchId = ref('')
+const splitWithoutItems = ref(false)
+const splitModel = ref('')
+const aiBusy = computed(() => aiExtracting.value || aiBatchRunning.value || splitExtracting.value)
+const splitRequestModel = computed(() => auth.isClientRole ? undefined : splitModel.value || undefined)
+const splitEditor = ref<{ file: File; plan: PdfPagePlan | null; loading: boolean; error?: string } | null>(null)
+const splitPreviewUrl = ref<string>()
+watch(() => splitEditor.value?.file, (file, _, cleanup) => {
+  splitPreviewUrl.value = file && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : undefined
+  const url = splitPreviewUrl.value
+  if (url) cleanup(() => URL.revokeObjectURL(url))
+})
+
+function resetPdfSplit() {
+  splitEditor.value = null
+  splitParts.value = null
+  splitRanges.value = undefined
+  splitBatchId.value = ''
+}
+
+function selectSplitPdf(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || aiBusy.value) return
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
+    toast.error(t('purchase_invoice.pdf_split.pdf_required'))
+    return
+  }
+  resetPdfSplit()
+  splitFile.value = file
+}
+
+function openPdfSplit() {
+  if (!splitFile.value || !canStartExtraction.value || aiBusy.value) return
+  splitEditor.value = { file: splitFile.value, plan: null, loading: false }
+  void requestSplitPlan()
+}
+
+async function requestSplitPlan(useAi = false) {
+  const editor = splitEditor.value
+  if (!editor || editor.loading || (useAi && !canStartExtraction.value)) return
+  const version = contextVersion
+  editor.loading = true
+  editor.error = undefined
+  try {
+    const plan = await integrationsApi.planPdfAi(editor.file, useAi, splitRequestModel.value)
+    if (splitEditor.value === editor) editor.plan = plan
+  } catch (e) {
+    if (version !== contextVersion) return
+    if (useAi && apiErrorCode(e) === 'client_ai_extraction_limit_reached') quotaRejected.value = true
+    if (splitEditor.value === editor) editor.error = apiErrorMessage(e)
+  } finally {
+    if (useAi && auth.isClientRole && version === contextVersion) await loadAiCreds()
+    if (splitEditor.value === editor) editor.loading = false
+  }
+}
+
+async function runPdfSplit(ranges: string[]) {
+  const file = splitFile.value
+  if (!file || !canStartExtraction.value || aiBusy.value) return
+  const version = contextVersion
+  splitEditor.value = null
+  splitExtracting.value = true
+  splitRanges.value = ranges
+  if (!splitBatchId.value) splitBatchId.value = newBatchId()
+  try {
+    const result = await integrationsApi.extractPdfAiParts(file, splitRequestModel.value, splitBatchId.value, splitWithoutItems.value, ranges)
+    if (version !== contextVersion) return
+    splitParts.value = result.pdf_parts
+    await loadLastBatch()
+    if (version === contextVersion) openReview(splitReviewIds(result.pdf_parts))
+  } catch (e) {
+    if (version !== contextVersion) return
+    if (apiErrorCode(e) === 'client_ai_extraction_limit_reached') {
+      quotaRejected.value = true
+      toast.error(t('aiGateway.client_extraction_limit_reached'))
+    } else {
+      toast.error(apiErrorMessage(e))
+    }
+  } finally {
+    if (version === contextVersion) {
+      await loadAiCreds()
+      if (version === contextVersion) splitExtracting.value = false
+    }
+  }
+}
+
+function retryPdfSplit() {
+  if (splitRanges.value) void runPdfSplit(splitRanges.value)
+}
+
 function newBatchId(): string {
   const uuid = (typeof crypto !== 'undefined' && crypto.randomUUID)
     ? crypto.randomUUID()
@@ -156,7 +255,7 @@ function newBatchId(): string {
 }
 
 async function runAiBatch() {
-  if (!canStartExtraction.value || aiExtracting.value || aiBatchRunning.value || aiBatchQueue.value.length === 0) return
+  if (!canStartExtraction.value || aiBusy.value || aiBatchQueue.value.length === 0) return
   const version = contextVersion
   if (!aiBatchId.value) aiBatchId.value = newBatchId()
   aiBatchRunning.value = true
@@ -263,7 +362,7 @@ function onAiDrop(e: DragEvent) {
 }
 
 async function runAiExtract() {
-  if (!canStartExtraction.value || !aiPdfFile.value || aiExtracting.value || aiBatchRunning.value) return
+  if (!canStartExtraction.value || !aiPdfFile.value || aiBusy.value) return
   const version = contextVersion
   aiExtracting.value = true
   aiResult.value = null
@@ -308,7 +407,7 @@ async function runAiExtract() {
 
 // Doklad spojený z více částí jde do stejného vytěžení jako jeden nahraný soubor.
 function importMerged(file: File) {
-  if (!canStartExtraction.value || aiExtracting.value || aiBatchRunning.value) return
+  if (!canStartExtraction.value || aiBusy.value) return
   aiBatchQueue.value = []
   aiBatchId.value = ''
   aiPdfFile.value = file
@@ -331,7 +430,7 @@ function gotoInvoice(id: number) {
 watch(credsLoaded, loaded => {
   if (!loaded) return
   const file = windowContext?.takePurchaseCapture?.()
-  if (file && !aiExtracting.value && !aiBatchRunning.value) captureCrop.start([file])
+  if (file && !aiBusy.value) captureCrop.start([file])
 })
 
 watch(() => suppliers.currentSupplierId, () => {
@@ -342,6 +441,11 @@ watch(() => suppliers.currentSupplierId, () => {
   captureCrop.cancel()
   aiPdfFile.value = null
   aiResult.value = null
+  resetPdfSplit()
+  splitFile.value = null
+  splitWithoutItems.value = false
+  splitModel.value = ''
+  splitExtracting.value = false
   aiPerRequestModel.value = ''
   aiWithoutItems.value = false
   aiBatchQueue.value = []
@@ -396,7 +500,7 @@ watch(() => suppliers.currentSupplierId, () => {
       <div class="space-y-3">
         <div v-if="!quotaExhausted" class="flex flex-wrap gap-2 justify-end">
           <!-- Z „Vyfotit“ jde fotka už ořezaná, do ořezu podruhé nemá chodit. -->
-          <CapturePhotoButton :disabled="aiExtracting || aiBatchRunning" @captured="(f: File) => useAiFiles([f])" />
+          <CapturePhotoButton :disabled="aiBusy" @captured="(f: File) => useAiFiles([f])" />
         </div>
         <label class="block border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition"
           :class="aiDragOver
@@ -422,7 +526,7 @@ watch(() => suppliers.currentSupplierId, () => {
         </div>
 
         <label data-test="ai-without-items" class="flex items-start gap-2 text-sm text-neutral-700 cursor-pointer">
-          <input v-model="aiWithoutItems" type="checkbox" :disabled="aiExtracting || aiBatchRunning"
+          <input v-model="aiWithoutItems" type="checkbox" :disabled="aiBusy"
                  class="mt-0.5 w-4 h-4 accent-primary-600" />
           <span>
             {{ t('integrations.ai.without_items') }}
@@ -430,7 +534,7 @@ watch(() => suppliers.currentSupplierId, () => {
           </span>
         </label>
 
-        <button type="button" @click="runAiExtract" :disabled="!canStartExtraction || !aiPdfFile || aiExtracting || aiBatchRunning"
+        <button type="button" @click="runAiExtract" :disabled="!canStartExtraction || !aiPdfFile || aiBusy"
                 :class="[btnFilled('primary'), 'w-full whitespace-nowrap']">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.upload" /></svg>
           {{ aiExtracting ? t('integrations.ai.extracting') : t('integrations.ai.run_extract') }}
@@ -520,7 +624,7 @@ watch(() => suppliers.currentSupplierId, () => {
             </tbody>
           </table>
         </div>
-        <button type="button" @click="runAiBatch" :disabled="!canStartExtraction || aiBatchRunning || aiExtracting"
+        <button type="button" @click="runAiBatch" :disabled="!canStartExtraction || aiBusy"
                 :class="[btnFilled('primary'), 'mt-3 w-full whitespace-nowrap']">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.upload" /></svg>
           {{ aiBatchRunning ? t('integrations.ai.batch_running') : t('integrations.ai.batch_run') }}
@@ -602,12 +706,53 @@ watch(() => suppliers.currentSupplierId, () => {
       </div>
     </div>
     <MergeDocumentsPanel v-if="canExtract && aiConfigured" :disabled="!canStartExtraction"
-      :busy="aiExtracting || aiBatchRunning" @import="importMerged" />
+      :busy="aiBusy" @import="importMerged" />
+    <section v-if="canExtract && aiConfigured" data-test="ai-split-upload" class="mt-4 space-y-3 rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm">
+      <h2 class="text-sm font-medium text-neutral-700">{{ t('purchase_invoice.pdf_split.import_title') }}</h2>
+      <p class="text-xs text-neutral-500">{{ t('purchase_invoice.pdf_split.import_hint') }}</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <label :class="[btnOutlineSm('neutral'), 'cursor-pointer has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:ring-2 has-focus-visible:ring-primary-500']">
+          {{ t('purchase_invoice.pdf_split.choose_pdf') }}
+          <input type="file" accept="application/pdf,.pdf" :disabled="!canStartExtraction || aiBusy"
+            data-testid="ai-split-file" class="sr-only" @change="selectSplitPdf" />
+        </label>
+        <span v-if="splitFile" class="min-w-0 break-words text-sm text-neutral-700">{{ splitFile.name }}</span>
+      </div>
+      <label v-if="!auth.isClientRole" class="flex flex-wrap items-center gap-2 text-sm text-neutral-700">
+        {{ t('integrations.ai.model_override') }}
+        <select v-model="splitModel" :disabled="aiBusy" class="h-9 rounded-md border border-neutral-300 bg-surface px-2">
+          <option value="">{{ t('integrations.ai.use_default') }} ({{ aiDefaultModel }})</option>
+          <option v-for="model in models" :key="model" :value="model">{{ model }}</option>
+        </select>
+      </label>
+      <label data-test="ai-split-without-items" class="flex cursor-pointer items-start gap-2 text-sm text-neutral-700">
+        <input v-model="splitWithoutItems" type="checkbox" :disabled="aiBusy" class="mt-0.5 h-4 w-4 accent-primary-600" />
+        <span>
+          {{ t('integrations.ai.without_items') }}
+          <span class="block text-xs text-neutral-500">{{ t('integrations.ai.without_items_hint') }}</span>
+        </span>
+      </label>
+      <button v-if="!splitParts" type="button" data-testid="ai-split-pdf"
+        :class="btnFilled('primary')" :disabled="!splitFile || !canStartExtraction || aiBusy" @click="openPdfSplit">
+        {{ splitExtracting ? t('integrations.ai.extracting') : t('purchase_invoice.pdf_split.title') }}
+      </button>
+      <div v-else class="space-y-2">
+        <PdfSplitResults :parts="splitParts" />
+        <button v-if="splitParts.some(part => part.error)" type="button" :class="btnOutlineSm('primary')"
+          :disabled="!canStartExtraction || aiBusy" @click="retryPdfSplit">
+          {{ splitExtracting ? t('integrations.ai.extracting') : t('purchase_invoice.pdf_split.retry') }}
+        </button>
+      </div>
+    </section>
     <PhotoCropDialog v-if="captureCrop.current.value" :file="captureCrop.current.value" :preview-only-reason="capturePreviewOnlyReason"
       @done="captureCrop.done" @cancel="captureCrop.cancel" />
     <PhotoCropDialog v-if="crop.current.value" :key="crop.step.value" :file="crop.current.value" from-file
       :step="crop.step.value" :steps="crop.steps.value" :skip-count="crop.remaining.value"
       @done="crop.done" @skip-rest="crop.skipRest" @cancel="crop.cancel" />
+    <PdfPageSplitDialog v-if="splitEditor" :file-name="splitEditor.file.name" :preview-url="splitPreviewUrl"
+      :plan="splitEditor.plan" :error="splitEditor.error" :loading="splitEditor.loading" :initial-ranges="splitRanges"
+      :can-suggest-with-ai="canStartExtraction" :confirmation-unavailable="capturePreviewOnlyReason"
+      @close="splitEditor = null" @confirm="runPdfSplit" @suggest="requestSplitPlan(true)" />
     <ExtractionReviewModal v-if="reviewIds" :invoice-ids="reviewIds" :only-flagged="!auth.isClientRole" @close="reviewIds = null" />
   </div>
 </template>

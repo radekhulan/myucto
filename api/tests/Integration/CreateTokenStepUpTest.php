@@ -13,6 +13,7 @@ use MyInvoice\Repository\PasskeyCredentialRepository;
 use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\ApiTokenService;
+use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
 use MyInvoice\Service\Auth\BruteForceGuard;
 use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\MfaProtectedOperationService;
@@ -114,18 +115,24 @@ final class CreateTokenStepUpTest extends TestCase
     {
         $redis = new RedisFactory($this->config);
 
+        $bruteForce = new BruteForceGuard($this->config, $redis, $this->db);
+        $verification = new ApiTokenStepUpPolicy(
+            new MfaPolicyService($this->config),
+            new PasskeyCredentialRepository($this->db),
+            $bruteForce,
+            new SecretEncryption($this->config),
+            new TotpService(),
+            $this->db,
+        );
         return new CreateTokenAction(
             $this->db,
             new ApiTokenService($this->db, $redis),
-            new TotpService(),
-            new SecretEncryption($this->config),
+            $verification,
             new ActivityLogger($this->db),
             new IpMatcher(),
             new UserSupplierRepository($this->db),
             new PasswordHasher($this->config),
-            new PasskeyCredentialRepository($this->db),
-            new MfaPolicyService($this->config),
-            new BruteForceGuard($this->config, $redis, $this->db),
+            $bruteForce,
             // Stub, ne mock: step-up se v těchhle testech neověřuje voláním na
             // službě, ale výsledkem akce — mock bez expectations hlásí notice.
             $this->createStub(MfaProtectedOperationService::class),

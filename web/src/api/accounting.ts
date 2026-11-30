@@ -1294,8 +1294,6 @@ export interface BalanceInventoryRow {
   item_note?: string | null
   /** EP-6: účet je vyřešený (potvrzen nebo diff=0) — nevyřešené blokují uzavření knih. */
   resolved?: boolean
-  /** Skutečný stav odvozen z účetního u uzavřeného období (uzávěrka už zůstatky ověřila). */
-  back_filled?: boolean
   /** Syntetika, pod kterou účet patří; null = účet je sám syntetika. */
   parent_id?: number | null
   parent_code?: string | null
@@ -1354,7 +1352,7 @@ export interface AccountCounterTotal {
 
 /** EP-6: hlavička uložené inventarizace rozvahových účtů. */
 export interface BalanceInventoryHeader {
-  status: 'in_progress' | 'completed'
+  status: 'not_started' | 'in_progress' | 'completed'
   responsible_person: string | null
   inventory_date: string | null
   protocol_ref: string | null
@@ -1364,8 +1362,6 @@ export interface BalanceInventoryHeader {
   completed_at?: string | null
   completed?: boolean
   can_close?: boolean
-  /** Inventura byla dopočtena z účetních zůstatků uzavřeného období (žádná ruční inventura uložena). */
-  back_filled?: boolean
 }
 
 /** Jeden pohyb peněžních prostředků zařazený podle protiúčtu (§ 40–43 vyhl. 500/2002). */
@@ -1691,11 +1687,11 @@ export interface StatementParams {
   columns?: 0 | 1
   hide_zero?: 0 | 1
   analytics?: 0 | 1
-  /** Průběžné časové rozlišení (381/384) a odpisy k rozvahovému dni mimo deník, jen pohled výkazu. */
+  /** Průběžné časové rozlišení (381/384) a odpisy k rozvahovému dni mimo deník (výkaz i pohled po účtech, včetně exportu). */
   accrual_spread?: 0 | 1
 }
 
-/** Souhrn průběžného časového rozlišení; ve výkazu jen při `accrual_spread=1`. */
+/** Souhrn průběžného časového rozlišení; ve výkazu i pohledu po účtech jen při `accrual_spread=1`. */
 export interface StatementAccrualSpread {
   /** false = volba se neuplatnila (výkaz za hodnotu dimenze). */
   applied: boolean
@@ -1707,6 +1703,12 @@ export interface StatementAccrualSpread {
   depreciation: number
   depreciation_assets: number
   prev: { prepaid_expense: number; deferred_revenue: number; documents: number; depreciation: number; depreciation_assets: number } | null
+  /** Úpravy z agendy časového rozlišení (karty rozlišení). */
+  accrual_agenda?: number
+  /** O kolik úpravy mění výsledek hospodaření. */
+  vh_effect?: number
+  /** Uplynulá část zápisů rozpuštění 384/381 a odpisů zaúčtovaných s datem po dni výkazu. */
+  later_dated?: { deferred_revenue: number; prepaid_expense: number; depreciation: number; entries: number }
 }
 
 export interface StatementRowAccount {
@@ -2037,6 +2039,8 @@ export interface StatementColumnAccount extends StatementColumnAmounts {
   ps_unusual: boolean
   ks_unusual: boolean
   is_zero: boolean
+  /** Úprava průběžného rozlišení a odpisů obsažená v obratech a KS (mimo deník); chybí bez úpravy. */
+  spread?: number
 }
 
 export interface StatementColumnClass extends StatementColumnAmounts {
@@ -2049,7 +2053,7 @@ export type StatementColumnCell = StatementColumnAccount | StatementColumnClass
 export type StatementColumnLine =
   | { kind: 'cells'; left: StatementColumnCell | null; right: StatementColumnCell | null }
   | { kind: 'section'; key: StatementAccountSectionKey }
-  | { kind: 'total'; key: 'balance' | 'balance_with_result' | 'section'; section?: StatementAccountSectionKey; left: StatementColumnAmounts; right: StatementColumnAmounts }
+  | { kind: 'total'; key: 'balance' | 'balance_with_result' | 'section' | 'activities'; section?: StatementAccountSectionKey; left: StatementColumnAmounts; right: StatementColumnAmounts }
   | { kind: 'result'; key: string; amounts: StatementColumnAmounts }
 
 export interface StatementColumnPart {
@@ -2105,6 +2109,8 @@ export interface StatementAccountsReport {
     unassigned_count: number
   }
   columns?: StatementAccountColumns
+  /** Jen při `accrual_spread=1`: úpravy jsou přímo v obratech a KS účtů. */
+  accrual_spread?: StatementAccrualSpread
 }
 
 /** Nezaúčtovaná uzávěrková operace z projekce náhledu DPPO (ClosingProjectionCalculator). */
@@ -2127,6 +2133,7 @@ export interface YearEndTaxEstimate {
   closing_items?: YearEndClosingItem[]
   /** Kroky uzávěrky, jejichž náhled selhal; projekce je bez nich neúplná. */
   projection_warnings?: { source: string; reason: string }[]
+  depreciation_warnings?: string[]
   is_projection?: boolean
   vh_before_tax?: number
   increases?: number
@@ -2137,6 +2144,37 @@ export interface YearEndTaxEstimate {
   advances_source?: 'return' | 'schedules' | 'none'
   balance_due?: number
   vh_after_tax?: number
+  /** Můstek od VH k datu výkazu k zaúčtovanému VH období; null bez as_of nebo k poslednímu dni. */
+  bridge?: YearEndProfitBridge | null
+  /** Odhadované změny rozvahy z návrhů uzávěrky a daň na 341. */
+  balance_effects?: YearEndBalanceEffect[]
+  balance_check?: { assets: number; liabilities: number; difference: number; expected: number; matches: boolean }
+}
+
+export type YearEndBridgeGroupKey = 'deferred_revenue' | 'prepaid_expenses' | 'accruals' | 'depreciation' | 'other'
+
+export interface YearEndProfitBridge {
+  as_of: string
+  ends_on: string
+  /** VH k datu; s průběžným rozlišením včetně úprav. */
+  vh_as_of: number
+  /** VH k datu jen ze zaúčtovaných zápisů (bez úprav). */
+  vh_as_of_posted?: number
+  /** Dopad úprav průběžného rozlišení na VH; null bez volby. */
+  accrual_spread?: number | null
+  /** `amount` je bez části, kterou už započetlo průběžné rozlišení (`spread`). */
+  groups: { key: YearEndBridgeGroupKey; amount: number; spread?: number }[]
+  vh_posted: number
+}
+
+export interface YearEndBalanceEffect {
+  key: string
+  label_key: string
+  accounts: string | null
+  side: 'asset' | 'liability' | 'net'
+  assets: number
+  liabilities: number
+  optional: boolean
 }
 
 // ── Saldokonto (audit 2026-07, D6/1)───────────────────────────────────────
@@ -3055,8 +3093,9 @@ export const accountingApi = {
   getStatementAccounts: (params: Omit<StatementParams, 'scope'>) =>
     api.get<StatementAccountsReport | Statement504Report>('/accounting/reports/statement-accounts', { params }).then(r => r.data),
   /** Odhad do konce otevřeného roku (náhled DPPO, uzávěrka, odpisy, zálohy) — samostatný request. */
-  getYearEndTaxEstimate: (periodId: number) =>
-    api.get<YearEndTaxEstimate>('/accounting/reports/statement-accounts/tax-estimate', { params: { period_id: periodId } }).then(r => r.data),
+  getYearEndTaxEstimate: (periodId: number, asOf?: string, accrualSpread = false) =>
+    api.get<YearEndTaxEstimate>('/accounting/reports/statement-accounts/tax-estimate',
+      { params: { period_id: periodId, as_of: asOf || undefined, ...(accrualSpread ? { accrual_spread: 1 } : {}) } }).then(r => r.data),
   /**
    * VZZ v ÚČELOVÉM členění. Bez úplné mapy funkcí backend výkaz NESESTAVÍ a vrátí
    * `function_map_incomplete` s výčtem nepřiřazených účtů — nepřiřazený náklad by z výkazu

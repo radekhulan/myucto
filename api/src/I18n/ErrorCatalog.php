@@ -18,6 +18,13 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'Řádek je přijatý na sklad. Nejdřív stornujte příjemku.' => 'This line has been received into stock. Reverse the goods receipt first.',
+        'Řádek je na rozpracované příjemce. Nejdřív ho z příjemky odeberte.' => 'This line is on a draft goods receipt. Remove it from the receipt first.',
+        'Neplatný model.' => 'Invalid model.',
+        'OpenAI API klíč není uložený.' => 'No OpenAI API key is saved.',
+        'OpenAI endpoint nesplňuje požadavek na EU rezidenci.' => 'The OpenAI endpoint does not meet the EU data residency requirement.',
+        'Seznam modelů z OpenAI se nepodařilo načíst.' => 'Could not load the list of models from OpenAI.',
+        'Model není dostupný v projektu OpenAI.' => 'The model is not available in the OpenAI project.',
         'Chybí oprávnění pro párování banky nebo změnu úhrady faktury.' => 'You do not have permission to match bank transactions or change invoice payments.',
         'Pro rozpad souhrnné platby zadejte pouze payout_allocations se 2 až 100 doklady.' => 'For a payout allocation, supply only payout_allocations with 2 to 100 documents.',
         'Každý doklad uveďte právě jednou a zadejte kladnou částku v celých haléřích.' => 'Specify each document once and enter a positive amount in whole hellers.',
@@ -26,7 +33,9 @@ final class ErrorCatalog
         'Součet rozpadu musí přesně odpovídat bankovnímu pohybu.' => 'The allocation total must exactly match the bank transaction.',
         'Bankovní pohyb již není volný pro souhrnnou úhradu.' => 'The bank transaction is no longer available for payout allocation.',
         'Všechny doklady souhrnné úhrady musí být v CZK.' => 'All documents in the payout allocation must be in CZK.',
-        'Částka souhrnné úhrady musí odpovídat zbývající částce dokladu.' => 'The payout allocation must equal the remaining amount of the document.',
+        'Částka souhrnné úhrady nesmí převýšit zbývající částku dokladu.' => 'The payout allocation must not exceed the remaining amount of the document.',
+        'Částečná úhrada nesmí nechat zbytek do 0,05 Kč, doklad by se uzavřel jako uhrazený. Uhraďte celý zbytek dokladu.' => 'A partial payment must not leave a remainder of up to CZK 0.05, the document would be closed as paid. Pay the whole remainder of the document.',
+        'Stav faktur se mezitím změnil (částka převyšuje zbývající dluh). Zkus párování znovu.' => 'The invoices have changed in the meantime (the amount exceeds the outstanding balance). Try matching again.',
         'Vyberte 2 až 100 různých bankovních pohybů a zkontrolujte náhled.' => 'Select 2 to 100 different bank transactions and review the preview.',
         'Výběr nebo zůstatek faktury se změnil. Načtěte nový náhled.' => 'The selection or outstanding balance has changed. Reload the preview.',
         'Pohyby se nepodařilo spárovat.' => 'The bank transactions could not be matched.',

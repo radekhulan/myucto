@@ -16,7 +16,7 @@ export type StockItemEetKind = 'standard' | 'specific_voucher' | 'stored_value'
 export type StockItemLifecycleStatus = 'draft' | 'ready' | 'retired'
 export type StockTrackingMode = 'none' | 'lot' | 'serial'
 export type StockDocType = 'receipt' | 'issue' | 'transfer'
-export type StockDocOrigin = 'manual' | 'invoice' | 'credit_note' | 'purchase_invoice' | 'inventory' | 'purchase_order'
+export type StockDocOrigin = 'manual' | 'invoice' | 'credit_note' | 'purchase_invoice' | 'inventory' | 'purchase_order' | 'serial_assignment'
 export type StockDocStatus = 'draft' | 'posted' | 'reversed'
 export type StockTakeStatus = 'draft' | 'preparing' | 'counting' | 'closed'
 export type LandedCostAllocation = 'by_value' | 'by_qty'
@@ -223,6 +223,13 @@ export interface StockItemSearchResult extends StockItemEffectivePrice {
   default_sale_unit?: string | null
   /** Kód balení, když dotaz přesně odpovídá EAN balení; jinak null. */
   matched_unit?: string | null
+  /** Jen čtečka (`scanItems`): načtené sériové číslo nebo šarže karty. */
+  matched_tracking?: {
+    tracking_type: 'serial' | 'lot'
+    serial_number: string | null
+    lot_code: string | null
+    expires_on: string | null
+  } | null
   /** Karta má individuální ceny zákazníků (zapíná nacenění v editoru faktury). */
   has_customer_prices?: boolean
   search_match?: StockSearchMatch | null
@@ -554,6 +561,18 @@ export interface WarehouseLocation {
   is_active: boolean
 }
 
+export interface StockLocationQuantity {
+  warehouse_id: number
+  location_id: number
+  location_code: string
+  location_name: string
+  stock_item_id: number
+  sku: string
+  name: string
+  unit: string
+  quantity: string
+}
+
 export interface TrackingAllocationInput {
   stock_tracking_unit_id?: number | null
   quantity: string | number
@@ -579,6 +598,13 @@ export interface StockTrackingOverview {
   units: Array<{ id: number; unit_code: string; numerator: number; denominator: number }>
   inventory: Array<{ stock_tracking_unit_id: number; tracking_type: 'lot' | 'serial'; lot_code: string | null; serial_number: string | null; expires_on: string | null; warehouse_id: number; location_id: number | null; warehouse_code: string; location_code: string | null; quantity: string }>
   history: Array<Record<string, unknown>>
+  serial_assignment_stock?: SerialAssignmentStock[]
+}
+
+export interface SerialAssignmentStock {
+  warehouse_id: number
+  warehouse_code: string
+  quantity: number
 }
 
 /** Oprava kódu a data spotřeby šarže; chybějící klíč hodnotu ponechá, `expires_on: null` expiraci smaže. */
@@ -694,6 +720,8 @@ export interface StockDocumentLine {
   source_qty?: string | null
   line_no?: number
   note?: string | null
+  location_id?: number | null
+  location_to_id?: number | null
   tracking_mode?: StockTrackingMode
   tracking_allocations?: TrackingAllocationInput[]
   // joined (read-only, jen v odpovědi)
@@ -777,7 +805,7 @@ export interface StockDocument {
 
 export interface StockDocumentPayload {
   doc_type: StockDocType
-  origin?: StockDocOrigin
+  origin?: Exclude<StockDocOrigin, 'serial_assignment'>
   doc_date: string
   description: string
   warehouse_id: number
@@ -799,6 +827,8 @@ export interface StockDocumentPayload {
     source_description?: string
     source_qty?: string | number
     note?: string | null
+    location_id?: number | null
+    location_to_id?: number | null
     tracking_allocations?: TrackingAllocationInput[]
   }>
 }
@@ -856,6 +886,7 @@ export interface StockTake {
   id: number
   supplier_id: number
   warehouse_id: number
+  location_id?: number | null
   take_date: string
   status: StockTakeStatus
   note: string | null
@@ -1193,6 +1224,8 @@ export const stockApi = {
   updateWarehouse: (id: number, payload: WarehousePayload) => api.put<Warehouse>(`/stock/warehouses/${id}`, payload).then(r => r.data),
   deleteWarehouse: (id: number) => api.delete<{ deleted: true }>(`/stock/warehouses/${id}`).then(r => r.data),
   listLocations: (warehouseId?: number) => api.get<WarehouseLocation[]>('/stock/locations', { params: warehouseId ? { warehouse_id: warehouseId } : undefined }).then(r => r.data),
+  locationContents: (locationId: number, page: number, perPage: number) =>
+    api.get<{ data: StockLocationQuantity[]; meta: StockPageMeta }>(`/stock/locations/${locationId}/contents`, { params: { page, per_page: perPage } }).then(r => r.data),
   createLocation: (payload: { warehouse_id: number; code: string; name: string; is_active?: boolean }) => api.post<WarehouseLocation>('/stock/locations', payload).then(r => r.data),
   updateLocation: (id: number, payload: { warehouse_id: number; code: string; name: string; is_active?: boolean }) => api.put<WarehouseLocation>(`/stock/locations/${id}`, payload).then(r => r.data),
 
@@ -1232,6 +1265,11 @@ export const stockApi = {
     api.get<StockItemSearchResult[]>('/stock/items/search', {
       params: warehouseId ? { q, limit, warehouse_id: warehouseId } : { q, limit },
     }).then(r => r.data),
+  /** Kód ze čtečky: jen přesné shody kódu karty, EAN karty a EAN balení (`matched_unit`). */
+  scanItems: (code: string, warehouseId?: number | null) =>
+    api.get<StockItemSearchResult[]>('/stock/items/scan', {
+      params: warehouseId ? { code, warehouse_id: warehouseId } : { code },
+    }).then(r => r.data),
   getItem: (id: number, options: { signal?: AbortSignal } = {}) => api.get<StockItem>(`/stock/items/${id}`, { signal: options.signal }).then(r => r.data),
   createItem: (payload: StockItemPayload) => api.post<StockItem>('/stock/items', payload).then(r => r.data),
   updateItem: (id: number, payload: StockItemPayload) => api.put<StockItem>(`/stock/items/${id}`, payload).then(r => r.data),
@@ -1254,6 +1292,8 @@ export const stockApi = {
     return downloadUrl(`/stock/items/${id}/movements/export?${params.toString()}`)
   },
   itemTracking: (id: number) => api.get<StockTrackingOverview>(`/stock/items/${id}/tracking`).then(r => r.data),
+  assignSerialNumbers: (id: number, payload: { warehouse_id: number; location_id: number | null; serial_numbers: string[] }) =>
+    api.post<{ document_id: number; assigned: number }>(`/stock/items/${id}/serial-assignments`, payload).then(r => r.data),
   /** Nabídka kusů pro řádek faktury: skladem ve skladu, u dobropisu i kusy k vrácení (returnable). */
   trackingChoices: (id: number, params: { warehouse_id?: number | null; invoice_id?: number | null }) =>
     api.get<StockTrackingChoices>(`/stock/items/${id}/tracking-choices`, {
@@ -1338,10 +1378,10 @@ export const stockApi = {
     api.post<ReceiptInvoiceCreated>(`/stock/documents/${id}/invoice`, payload).then(r => r.data),
 
   // ── Inventury ───────────────────────────────────────────────────────────
-  listTakes: (filters: { warehouse_id?: number; status?: StockTakeStatus } = {}) =>
+  listTakes: (filters: { warehouse_id?: number; location_id?: number; status?: StockTakeStatus } = {}) =>
     api.get<StockTake[]>('/stock/takes', { params: toParams(filters) }).then(r => r.data),
   getTake: (id: number) => api.get<StockTake>(`/stock/takes/${id}`).then(r => r.data),
-  createTake: (payload: { warehouse_id: number; take_date: string; note?: string | null; counting_method: string; responsible_count_name: string; responsible_inventory_name: string }) =>
+  createTake: (payload: { warehouse_id: number; location_id?: number; take_date: string; note?: string | null; counting_method: string; responsible_count_name: string; responsible_inventory_name: string }) =>
     api.post<StockTake>('/stock/takes', payload).then(r => r.data),
   updateTake: (id: number, lines: Array<{ id: number; counted_qty: string | number | null; surplus_unit_cost?: string | number | null }>, addItemIds: number[] = []) =>
     api.put<StockTake>(`/stock/takes/${id}`, addItemIds.length > 0 ? { lines, add_item_ids: addItemIds } : { lines }).then(r => r.data),

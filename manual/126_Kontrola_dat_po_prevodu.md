@@ -59,7 +59,9 @@ zápočtem, a oprava zapíše přesně to, co ukázal náhled.
 **Jen ke kontrole:**
 
 - doklad vystavený v roce převedené agendy POHODY s uhrazenou částkou vyšší než platby: úhradou minulých
-  let to být nemůže, ověřte úhrady v detailu dokladu,
+  let to být nemůže. Chybějící dorovnání úhrady doplní správce instance skriptem
+  `api/bin/repair-issued-remainders.php --source=pohoda` (k datu úhrady podle POHODY, bez data úhrady k DUZP),
+  doklady vyrovnané ručním zápisem v deníku jen ohlásí,
 - doklad Money S3, jehož úhrada je spárovaná s pohybem převedené banky bez evidované platby: platbu
   doplní opakovaný převod z Money S3 ([§ 106.10.8](106_Prechod_z_Money_S3.md#106108-opakovany-prevod)).
 
@@ -127,7 +129,7 @@ v deníku, takže v agendě Ostatní pohledávky a závazky chyběly a nešly p�
 ## 126.7 Saldokonto proti hlavní knize
 
 **Co kontrola hledá:** rozdíl mezi součtem otevřených položek saldokonta a zůstatkem účtu v hlavní knize
-na účtech 311, 321, 324 a 325, ke konci každého účetního roku s deníkem (nebo k poslednímu zápisu).
+na účtech 311, 314, 315, 321, 324 a 325, ke konci každého účetního roku s deníkem (nebo k poslednímu zápisu).
 Rozdíly do koruny jsou zaokrouhlení a kontrola je nehlásí.
 
 **Postup:** číslo účtu otevře saldokonto k danému dni. Rozdíl může být oprávněný (přeplatek bez dokladu,
@@ -145,8 +147,10 @@ by k němu nabídlo platbu se stejným symbolem znovu a úhradu by započetlo dv
 zápočet interním dokladem navázaným na doklad. Deník ani DPH se nemění, a proto opravu neblokuje uzavřené
 účetní období, jen zámek účtování k datu a podané období DPH.
 
-**Jen ke kontrole:** doklad z POHODY v cizí měně (úhrady POHODY jsou v Kč, krytí doplňte ručně v detailu
-dokladu) a doklad s úhradou za zámkem účtování k datu nebo v podaném období DPH.
+U dokladu z POHODY v cizí měně se doplní zbytek v měně dokladu: úhrady POHODY jsou v Kč, ale uhrazený
+stav znamená nulový zůstatek v Kč a rozdíl (kurzový rozdíl, zápočet) vyrovnala POHODA mimo převedené pohyby.
+
+**Jen ke kontrole:** doklad s úhradou za zámkem účtování k datu nebo v podaném období DPH.
 
 ## 126.9 DDKP bez vazby na zálohu
 
@@ -253,17 +257,110 @@ kontroly nástrojem `migration_data_checks` (přehled, nebo nálezy jedné kontr
 ## 126.14 Neurčený majetkový účet karty z POHODY
 
 Kontrola hledá koncepty a zařazené karty s poznámkou z převodu o neurčeném majetkovém účtu.
-U zařazených karet kontroluje jen karty bez evidovaných odpisů a bez zápisu o zařazení v deníku.
+Kontroluje také karty převzaté z POHODY, na nichž je účet majetku nebo účet oprávek uložený
+na syntetice, ke které má firma v osnově analytiky.
 
-Oprava určí účet podle počátečních stavů převzatých z POHODY, vstupní ceny
-včetně dřívějších technických zhodnocení a účtu oprávek. Součet cen všech přiřazených karet smí přesáhnout
-počáteční stav účtu nejvýše o 1 Kč. Náhled ukáže původní a navržený účet. Potvrzením změníte
-účet na kartě a z jejího popisu odstraníte pouze poznámku o neurčeném účtu.
+Oprava hledá používané účty v deníku podle vazby na kartu nebo inventárního čísla. U převzatého
+historického majetku používá také počáteční stavy. Při doplnění neurčeného majetkového účtu
+podle počátečních stavů zohlední vstupní cenu s dřívějšími technickými zhodnoceními a účet oprávek.
+Součet cen přiřazených karet smí počáteční stav majetkového účtu přesáhnout nejvýše o 1 Kč.
+Náhled ukáže původní a navržené účty. Potvrzením opravíte účty na kartě a odstraníte vyřešenou
+poznámku o neurčeném účtu. Existující zápisy o zařazení a odpisech musí odpovídat účtům na kartě po opravě.
 
-Pokud účet nelze jednoznačně určit nebo jeho počáteční stav nestačí, otevřete kartu
-a ověřte její účet proti původní evidenci POHODY.
+Pokud nelze účet jednoznačně určit, jeho počáteční stav nestačí nebo zápisy používají jiné účty,
+otevřete kartu a ověřte její účty proti původní evidenci POHODY.
 
-## 126.15 Související kapitoly
+## 126.15 Vydané doklady v cizí měně převzaté v Kč
+
+Kontrola ukáže vydané faktury, zálohové faktury, dobropisy a daňové doklady k přijaté platbě z POHODY, které mají v poznámce
+„doklad v EUR, převzat v Kč" (případně jinou měnu). Počet dokladů, které čekají na původní export,
+najdete v detailu kontroly. Při novém převodu se drobné rozdíly zaokrouhlení ukládají jako částky
+v Kč ze zdroje vedle částek v měně dokladu.
+Doklady s datem vystavení i DUZP před začátkem účetnictví firma najde ve výpisu příkazu
+pod označením „minulé období, ponecháno v Kč".
+
+Opravu spouští správce instalace. Použijte původní ZIP z exportního nástroje nebo rozbalenou složku
+agendy. IČO firmy, IČO souborů exportu a rok agendy musí odpovídat běhu převodu, který doklad založil.
+Pokud skupina dokladů pochází z více agend, zadejte všechny odpovídající exporty opakováním volby `--export`.
+
+```bash
+php api/bin/repair-pohoda-foreign-issued.php --all-pohoda
+php api/bin/repair-pohoda-foreign-issued.php --supplier=12 --export=/cesta/12345678_2026.zip
+php api/bin/repair-pohoda-foreign-issued.php --supplier=12 --export=/cesta/12345678_2026.zip --commit
+```
+
+První příkaz vypíše dotčené doklady. Druhý provede celý zápis nanečisto a vrátí ho. Třetí potvrdí
+převod dokladů, u kterých evidence DPH, kontrolní hlášení, saldokonto v Kč a peněžní deník zůstaly
+stejné. Převod se zapisuje do auditní stopy. Volba `--quiet` vypíše jen souhrny.
+
+Oprava převede úhradu z bankovního pohybu ve stejné měně jako doklad. U rozděleného pohybu
+převede všechny jeho alokace společně a jejich součet dorovná na částku pohybu. Úhrady minulých
+let a částku uhrazenou bez řádku úhrady přepočte poměrem k částce k úhradě. Převzaté účetní
+zápisy v bance zůstanou stejné. Výpis u dokladu uvádí počet převedených úhrad, souhrn za firmu
+ukazuje i důvody ruční kontroly a počet dokladů, u kterých chybí export. Při nesouladu plné úhrady
+výpis uvede částku k úhradě i bankovní úhradu v měně dokladu.
+
+Zálohová faktura, konečná faktura a případný daňový doklad k přijaté platbě se ověřují společně.
+U nedaňové zálohy se použije částka odpočtu v měně z exportu. Pokud export uvádí jen Kč, plný
+odpočet převezme celkovou částku zálohy v její měně. Částečný odpočet se vypočte poměrem a musí
+se zpětně shodovat na haléř s částkou v Kč. Pokud už je zálohová faktura ve správné měně, její
+částky a úhrady zůstanou stejné.
+
+Doklady v chráněném období se pouze ohlásí. Ke kontrole patří platby v Kč nebo v jiné měně
+než doklad, zápočty, doklady odeslané z MyÚčta, upomínky, uložená PDF a položky OSS.
+Původní export musí doložit vazbu daňového dokladu k přijaté platbě na zálohu. Pokud podklady
+chybí, částky překračují toleranci, vznikl by nový návrh kurzového rozdílu nebo by se v účetních
+výstupech změnil byť jen haléř v Kč, oprava vrátí převod celé skupiny.
+
+## 126.16 Majetek pořízený v roce převodu bez zařazení na účet majetku
+
+Kontrola hledá koncepty a zařazené karty majetku pořízeného od začátku účetnictví v MyÚčtu
+do konce prvního účetního období. Kartu ohlásí, pokud v deníku chybí zápis s její pořizovací cenou
+na účtu majetku (01x nebo 02x) a účet pořízení (04x) má otevřený zůstatek.
+
+V detailu nálezu otevřete kartu a ověřte, která část zůstatku na účtu pořízení jí patří. Pokud je karta
+zařazená, použijte akci **Vrátit do konceptu**. Poté kartu zařaďte a vyberte **Zaúčtovat zařazení (02x / 04x)**.
+Kontrola zobrazuje nález a zůstatek účtu k ručnímu ověření.
+
+## 126.17 Daňová evidence z POHODY bez pokladních dokladů nebo úhrad
+
+**Co kontrola hledá:** firmu v daňové evidenci převedenou z agendy POHODY, u které převod nepřevzal
+pokladní doklady (v historii převodů hláška „Pokladní doklad … nemá pokladnu, nepřevzat") nebo nenašel
+úhrady z pokladny („Úhrada … v převedené pokladně není"). Hlásí vydané doklady uhrazené jen doplatkem
+z převodu bez pohybu v bance nebo pokladně, přijaté doklady uhrazené v roce agendy úhradou mimo evidenci
+a doklady, které POHODA uhradila pokladnou a v MyÚčtu je evidované úhrady nepokrývají.
+
+**Proč na tom záleží:** peněžní deník počítá jen skutečné pohyby. Příjem uhrazený v hotovosti v něm bez
+pokladního dokladu chybí, výdaj uhrazený mimo evidenci v něm je bez dokladu úhrady a otevřený doklad do něj
+nevstoupí vůbec. Mění se tak základ daně z příjmů.
+
+**Oprava:** kontrola jen hlásí, oprava potřebuje nový export agendy z POHODY (stejný rok, úplný export
+včetně pokladny a pokladních dokladů). Správce instalace spustí opravný převod z příkazové řádky:
+
+```bash
+php api/bin/pohoda-relink.php --supplier=12 --zip=/cesta/export.zip --year=2026            # nanečisto
+php api/bin/pohoda-relink.php --supplier=12 --zip=/cesta/export.zip --year=2026 --commit   # zápis
+```
+
+Opravný převod založí pokladnu z POHODY, převezme chybějící pokladní doklady a naváže z nich úhrady dokladů.
+Krytí úhrady, které dřívější převod zapsal bez pohybu, sníží jen o část, kterou teď pokrývá navázaná nebo
+v MyÚčtu zadaná úhrada. Krytí úhrady, kterou se navázat nepodařilo, zůstane a protokol vypíše úplný seznam
+takových dokladů. U přijatého dokladu s navázanou částí úhrady a zbytkem krytí z dřívějšího převodu peněžní
+deník počítá výdaj jen ve výši navázaných úhrad, protokol takové doklady vypíše zvlášť. Úhradu dokladu
+uhrazeného mezitím úhradou zadanou v MyÚčtu nenaváže podruhé a vypíše ho. Úhrady POHODY jsou v Kč, k dokladům
+v cizí měně je převod nenaváže a vypíše je k ručnímu navázání.
+
+Doklady, výpisy a pokladní doklady zadané v MyÚčtu nechá beze změny. Má-li firma vlastní pokladnu, pokladna
+POHODY se založí vedle ní a protokol na to upozorní. Pokladní doklady POHODY ode dne prvního zaúčtovaného
+pokladního dokladu roku zadaného v MyÚčtu s tržbou, nákupem nebo úhradou dokladu nepřevezme a vypíše je.
+Vklad, výběr ani počáteční stav pokladny tuto hranici neurčují.
+
+Pokladní doklad s DPH do období DPH podaného v MyÚčtu převod nepřevezme a vypíše. Převezme ho až s volbou
+`--allow-filed-vat`, potom podejte dodatečné přiznání a následné kontrolní hlášení. Do roku s dokončenou
+roční uzávěrkou daňové evidence a za zámek dokladů převod nezapisuje. Opravný převod je jedna transakce:
+když skončí chybou, nezapíše se nic.
+
+## 126.18 Související kapitoly
 
 - [Přechod z Money S3](106_Prechod_z_Money_S3.md)
 - [Přechod z POHODY](107_Prechod_z_POHODY.md)

@@ -25,7 +25,7 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
  * spárovaná — pak nechal pohledávku ze zálohy na 314 a závazek na 321 rozjeté. Účetní
  * to viděla jako „nezaúčtované" a platbu přesunula na konečnou fakturu.
  *
- * Mění se VÝHRADNĚ pár zúčtování; ostatní řádky zápisu zůstávají, jak jsou (i ruční
+ * Mění se VÝHRADNĚ řádky zúčtování včetně jeho kurzového rozdílu. Ostatní řádky zůstávají (i ruční
  * přeúčtování nákladového účtu). Očekávaný pár se bere z téhož builderu jako při
  * zaúčtování, takže pravidlo (strop, DDKP, cizí měna) žije na jednom místě. V zápisu se
  * vymění jen řádky páru ({@see PostingService::replaceEntryLines()}) s optimistickým
@@ -202,50 +202,71 @@ final class AdvanceSettlementSync
             return $this->stale($supplierId, $sourceType, $finalId, $entryId, 'posting_group_requires_repost', $userId);
         }
 
-        ['debit' => $debitCode, 'credit' => $creditCode] = $this->posting->advanceSettlementAccounts($supplierId, $side);
-        $debitCode = $this->posting->redirectedAccountCode($supplierId, $debitCode);
-        $creditCode = $this->posting->redirectedAccountCode($supplierId, $creditCode);
-        if ($debitCode === $creditCode) {
-            // Záloha vedená přímo na saldokontu: pár se nezapisuje, není co dorovnávat.
+        $entryDate = (string) $entry['entry_date'];
+        $redirect = fn (string $code): string => $this->posting->redirectedAccountCode($supplierId, $code, $entryDate);
+        $ruleAccounts = $this->posting->advanceSettlementAccounts($supplierId, $side);
+        if ($ruleAccounts['on_saldo']) {
             return ['action' => 'none', 'reason' => 'settlement_on_same_account', 'entry_id' => $entryId];
         }
-        $isPair = static fn (string $code, string $lineSide): bool =>
-            ($code === $debitCode && $lineSide === 'debit') || ($code === $creditCode && $lineSide === 'credit');
 
-        // Záporná konečná faktura (vyúčtování k vyplacení) má saldokonto na opačné straně,
-        // takže by se předpis nedal od páru zúčtování odlišit. Taková se dorovná ručně.
+        // Záporná konečná faktura má předpis na stejné straně jako odpočet.
         if ($this->documentTotal($supplierId, $side, $finalId) < 0.0) {
             return $this->stale($supplierId, $sourceType, $finalId, $entryId, 'negative_final', $userId);
         }
 
         try {
-            $rebuilt = $side === 'sale'
-                ? $this->posting->buildFromInvoice($supplierId, $finalId, ['entry_date' => (string) $entry['entry_date']])
-                : $this->posting->buildFromPurchaseInvoice($supplierId, $finalId, ['entry_date' => (string) $entry['entry_date']]);
+            $rebuilt = $this->posting->buildFinalAdvanceSettlement($supplierId, $side, $finalId, $entryDate);
         } catch (PostingException $e) {
             return $this->stale($supplierId, $sourceType, $finalId, $entryId, $e->errorCode, $userId);
         }
+        $debitCode = $redirect($rebuilt['accounts']['debit']);
+        $creditCode = $redirect($rebuilt['accounts']['credit']);
+        if ($debitCode === $creditCode) {
+            return ['action' => 'none', 'reason' => 'settlement_on_same_account', 'entry_id' => $entryId];
+        }
+        // Přijatá strana: zúčtování odúčtuje účet, na který šla úhrada zálohy, a převádí daň
+        // DDKP z účtu DPH zálohy ({@see AdvancePaidAccount}), takže k němu patří všechny
+        // řádky syntetiky zálohy (314). Konečná faktura jiné řádky 314 nemá.
+        $advanceSynthetic = $side === 'purchase' ? substr($creditCode, 0, 3) : null;
+        $isSettlement = static fn (string $code, array $line): bool =>
+            ($code === $debitCode && $line['side'] === 'debit')
+            || ($code === $creditCode && $line['side'] === 'credit')
+            || ($advanceSynthetic !== null && SaldoAccountMatch::belongsTo($code, $advanceSynthetic))
+            || ($line['line_text'] ?? null) === PostingService::ADVANCE_FX_LINE_TEXT;
+
         $expected = [];
-        foreach ($rebuilt as $line) {
-            $code = $this->posting->redirectedAccountCode($supplierId, (string) $line['account_code'], (string) $entry['entry_date']);
-            if ($isPair($code, (string) $line['side'])) {
+        foreach ($rebuilt['lines'] as $line) {
+            $code = $redirect((string) $line['account_code']);
+            if ($isSettlement($code, $line)) {
                 $expected[] = ['account_code' => $code] + $line;
             }
         }
 
-        $accountMap = $this->accounts->idToAccountMap($supplierId, (string) $entry['entry_date']);
+        $accountMap = $this->accounts->idToAccountMap($supplierId, $entryDate);
+        $settlementSide = $side === 'sale' ? 'credit' : 'debit';
+        $saldoCode = $side === 'sale' ? $creditCode : $debitCode;
+        $oldSaldoCode = $redirect($ruleAccounts[$settlementSide]);
+        $hasPredpisSaldo = false;
         $current = [];
         $currentIds = [];
         foreach ($this->journal->linesForEntry($entryId, $supplierId) as $line) {
             $code = (string) ($accountMap[(int) $line['account_id']]['code'] ?? '');
-            if ($isPair($code, (string) $line['side'])) {
+            if ($code === $saldoCode && $line['side'] !== $settlementSide) {
+                $hasPredpisSaldo = true;
+            }
+            // Starší zápisy mají druhou stranu páru z předkontace zúčtování.
+            if ($isSettlement($code, $line) || ($code === $oldSaldoCode && $line['side'] === $settlementSide)) {
                 $current[] = ['account_code' => $code, 'side' => (string) $line['side'], 'amount' => (float) $line['amount']];
                 $currentIds[] = (int) $line['id'];
             }
         }
+        if (!$hasPredpisSaldo && ($expected !== [] || $current !== [])) {
+            // Po změně kontace může mít živý předpis jiné saldokonto než nový výpočet.
+            return $this->stale($supplierId, $sourceType, $finalId, $entryId, 'final_saldo_changed', $userId);
+        }
 
-        $before = self::pairAmount($current, $creditCode);
-        $after = self::pairAmount($expected, $creditCode);
+        $before = self::pairAmount($current, $creditCode, $side === 'sale' ? $oldSaldoCode : null, $advanceSynthetic);
+        $after = self::pairAmount($expected, $creditCode, null, $advanceSynthetic);
         if (self::signature($current) === self::signature($expected)) {
             return ['action' => 'in_sync', 'entry_id' => $entryId, 'before' => $before, 'after' => $after];
         }
@@ -391,13 +412,25 @@ final class AdvanceSettlementSync
         return $kind === false || $kind === null ? null : (string) $kind;
     }
 
-    /** @param list<array<string,mixed>> $lines */
-    private static function pairAmount(array $lines, string $creditCode): float
+    /**
+     * Částka zúčtování: D na účtu zálohy, u přijaté strany saldo D − MD celé syntetiky
+     * zálohy `$advanceSynthetic` (převod daně DDKP mezi analytikami 314 se vyruší).
+     *
+     * @param list<array<string,mixed>> $lines
+     */
+    private static function pairAmount(array $lines, string $creditCode, ?string $oldCreditCode = null, ?string $advanceSynthetic = null): float
     {
         $sum = 0;
         foreach ($lines as $l) {
-            if ((string) $l['account_code'] === $creditCode && (string) $l['side'] === 'credit') {
-                $sum += (int) round((float) $l['amount'] * 100.0);
+            $cents = (int) round((float) $l['amount'] * 100.0);
+            if ($advanceSynthetic !== null) {
+                if (SaldoAccountMatch::belongsTo((string) $l['account_code'], $advanceSynthetic)) {
+                    $sum += $l['side'] === 'credit' ? $cents : -$cents;
+                }
+                continue;
+            }
+            if ($l['side'] === 'credit' && in_array($l['account_code'], [$creditCode, $oldCreditCode], true)) {
+                $sum += $cents;
             }
         }
         return $sum / 100;
@@ -405,15 +438,16 @@ final class AdvanceSettlementSync
 
     /**
      * @param list<array<string,mixed>> $lines
-     * @return list<string>
+     * @return array<string,int>
      */
     private static function signature(array $lines): array
     {
         $out = [];
         foreach ($lines as $l) {
-            $out[] = $l['side'] . '|' . $l['account_code'] . '|' . (int) round((float) $l['amount'] * 100.0);
+            $key = $l['side'] . '|' . $l['account_code'];
+            $out[$key] = ($out[$key] ?? 0) + self::cents((float) $l['amount']);
         }
-        sort($out);
+        ksort($out);
         return $out;
     }
 }

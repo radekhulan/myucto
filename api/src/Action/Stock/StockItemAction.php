@@ -39,6 +39,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * Skladové karty (Epic SKLAD).
  *
  *   GET    /api/stock/items/search                 — našeptávač (autocomplete)
+ *   GET    /api/stock/items/scan                   — přesné dohledání kódu ze čtečky (?code=)
  *   GET    /api/stock/items                        — seznam, stránkovaný (filtry: type, active, q, only_below_min)
  *   POST   /api/stock/items                        — nová karta
  *   GET    /api/stock/items/{id}                   — detail
@@ -172,6 +173,28 @@ final class StockItemAction
             $this->withPackaging($supplierId, $this->withEffectivePrice($supplierId, $rows), $term),
             $term,
         );
+        $rows = $this->withStockLevel($supplierId, $rows, $warehouseId);
+        return Json::ok($response, array_map(fn (array $row): array => $this->visibleItem($request, $row), $rows));
+    }
+
+    /**
+     * Kód načtený čtečkou (EAN karty, EAN balení nebo kód karty) - jen přesné shody,
+     * ve stejném tvaru jako našeptávač; `matched_unit` = balení, jehož EAN se načetl.
+     */
+    public function scan(Request $request, Response $response): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->guardStockEnabled($this->db, $supplierId, $response, $err)) {
+            return $err;
+        }
+        $q = $request->getQueryParams();
+        $code = mb_substr(trim((string) ($q['code'] ?? '')), 0, 100);
+        if ($code === '') {
+            return Json::error($response, 'stock_scan_code_required', 'Chybí načtený kód.', 422);
+        }
+        $rows = $this->items->scanMatches($supplierId, $code);
+        $warehouseId = !empty($q['warehouse_id']) ? (int) $q['warehouse_id'] : null;
+        $rows = $this->withPackaging($supplierId, $this->withEffectivePrice($supplierId, $rows), $code);
         $rows = $this->withStockLevel($supplierId, $rows, $warehouseId);
         return Json::ok($response, array_map(fn (array $row): array => $this->visibleItem($request, $row), $rows));
     }
@@ -333,6 +356,11 @@ final class StockItemAction
             $stmt->execute([$supplierId, $id]);
             if ($stmt->fetchColumn() !== false) {
                 return Json::error($response, 'tracking_mode_in_use', 'Režim sledování nelze změnit po prvním pohybu šarže nebo sériového čísla.', 409);
+            }
+            $stmt = $this->db->pdo()->prepare('SELECT 1 FROM stock_location_movements WHERE supplier_id = ? AND stock_item_id = ? LIMIT 1');
+            $stmt->execute([$supplierId, $id]);
+            if ($stmt->fetchColumn() !== false) {
+                return Json::error($response, 'tracking_mode_in_use', 'Režim sledování nelze změnit po prvním pohybu karty na skladové lokaci.', 409);
             }
             // Výběr kusů na rozpracované faktuře (2016) by po změně režimu nešel uložit ani vydat.
             if ($this->db->hasColumn('invoice_items', 'tracking_json')) {

@@ -161,17 +161,24 @@ final class EmailPdfInvoiceIngestor
 
         $matchedBy = null;
         $matchScore = null;
+        $unreadable = false;
         if ($embeddedIsdoc) {
             $matchedBy = 'isdoc';
             $matchScore = 100.0;
         } else {
-            $text = (string) ($this->pdfText->extractText($attachment->content) ?? '');
-            $verdict = $this->recognizer->recognize($text, $identity);
-            if (!$verdict['is_invoice']) {
-                return $this->record($base, 'skipped_not_invoice', (string) $verdict['reason']);
+            $text = $this->pdfText->extractText($attachment->content);
+            if ($text === null) {
+                // PDF se nepodařilo přečíst (chyba parseru, ne sken bez textu). O dokladu
+                // nejde rozhodnout, a zahodit fakturu je horší než ji dát ke kontrole.
+                $unreadable = true;
+            } else {
+                $verdict = $this->recognizer->recognize($text, $identity);
+                if (!$verdict['is_invoice']) {
+                    return $this->record($base, 'skipped_not_invoice', (string) $verdict['reason']);
+                }
+                $matchedBy = $verdict['matched_by'] !== null ? (string) $verdict['matched_by'] : null;
+                $matchScore = $verdict['match_score'] !== null ? (float) $verdict['match_score'] : null;
             }
-            $matchedBy = $verdict['matched_by'] !== null ? (string) $verdict['matched_by'] : null;
-            $matchScore = $verdict['match_score'] !== null ? (float) $verdict['match_score'] : null;
         }
 
         try {
@@ -193,7 +200,9 @@ final class EmailPdfInvoiceIngestor
             ? 'Doklad už ve frontě příchozích dokladů je.'
             : ($embeddedIsdoc
                 ? 'PDF obsahuje strojový ISDOC — přidáno do příchozích dokladů.'
-                : 'Rozpoznán doklad naší firmy — přidáno do příchozích dokladů.');
+                : ($unreadable
+                    ? 'Text PDF se nepodařilo přečíst, doklad je v příchozích dokladech ke kontrole.'
+                    : 'Rozpoznán doklad naší firmy — přidáno do příchozích dokladů.'));
 
         return $this->record(
             $base,

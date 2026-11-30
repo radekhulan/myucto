@@ -124,6 +124,10 @@ final class Bootstrap
             // a 2:00 posunul o den zpět. Autentizace na tom nestojí: bezpečnostní časy
             // bere SecurityClock z databáze a zbytek se normalizuje na UTC explicitně.
             ClockInterface::class => fn () => new \Symfony\Component\Clock\NativeClock(),
+            \MyInvoice\Repository\AccountingPeriodRepository::class => fn (ContainerInterface $c) => new \MyInvoice\Repository\AccountingPeriodRepository(
+                $c->get(Connection::class),
+                $c->get(ClockInterface::class),
+            ),
             SecurityClock::class => fn () => new DatabaseSecurityClock(),
             // Limit souběžných relací a licenční brána tokenů jsou v konstruktoru
             // volitelné (přímo sestavené testy je nepotřebují), a PHP-DI volitelný
@@ -228,6 +232,19 @@ final class Bootstrap
                 \DI\get(\MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalMailer::class),
             // PDF přijatého dokladu pro jeho schvalovatele (F6) — nepovinné kvůli
             // testům, které middleware staví ručně.
+            SupplierScopeMiddleware::class => \DI\factory(static function (ContainerInterface $c): SupplierScopeMiddleware {
+                $config = $c->get(Config::class);
+                $myeet = $config->get('myeet.sale_managed', false) === true
+                    && $config->get('app.url') === 'https://eet.myucto.online'
+                    ? $c->get(\MyInvoice\Service\Auth\MyeetCustomerProvisioner::class) : null;
+
+                return new SupplierScopeMiddleware(
+                    $c->get(\MyInvoice\Service\Tenant\SupplierAccessResolver::class),
+                    $c->get(\Slim\Psr7\Factory\ResponseFactory::class),
+                    $config,
+                    $myeet,
+                );
+            }),
             \MyInvoice\Middleware\PermissionMiddleware::class =>
                 \DI\autowire()->constructorParameter(
                     'purchaseApprovals',
@@ -272,11 +289,22 @@ final class Bootstrap
                 )->constructorParameter(
                     'jmhzGate',
                     \DI\get(\MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationGate::class),
+                )->constructorParameter(
+                    'historicalPeriods',
+                    \DI\get(\MyInvoice\Service\Payroll\PayrollHistoricalPeriodService::class),
+                )->constructorParameter(
+                    'healthNotifications',
+                    \DI\get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService::class),
                 ),
             \MyInvoice\Service\Payroll\Submission\Sickness\SicknessCaseFromAbsenceService::class =>
                 \DI\autowire()->constructorParameter(
                     'sicknessEvents',
                     \DI\get(\MyInvoice\Repository\Payroll\PayrollSicknessRepository::class),
+                ),
+            \MyInvoice\Service\Payroll\Submission\PayrollSubmissionInboxService::class =>
+                \DI\autowire()->constructorParameter(
+                    'historicalPeriods',
+                    \DI\get(\MyInvoice\Service\Payroll\PayrollHistoricalPeriodService::class),
                 ),
             \MyInvoice\Service\Payroll\Deadline\PayrollDeadlineOverviewService::class =>
                 \DI\autowire()->constructorParameter(
@@ -285,6 +313,29 @@ final class Bootstrap
                 )->constructorParameter(
                     'awaitingRuns',
                     \DI\get(\MyInvoice\Service\Payroll\Submission\PayrollAwaitingRunDutyService::class),
+                )->constructorParameter(
+                    'agendaDuties',
+                    \DI\get(\MyInvoice\Service\Payroll\Submission\PayrollMonthlyAgendaDutyService::class),
+                )->constructorParameter(
+                    'historicalPeriods',
+                    \DI\get(\MyInvoice\Service\Payroll\PayrollHistoricalPeriodService::class),
+                )->constructorParameter(
+                    'healthNotifications',
+                    \DI\get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService::class),
+                )->constructorParameter(
+                    'checklistCoverage',
+                    \DI\get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class),
+                ),
+            \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class =>
+                fn (ContainerInterface $c) => new \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage(
+                    $c->get(\MyInvoice\Infrastructure\Database\Connection::class),
+                    static fn () => $c->get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService::class),
+                ),
+            // Karta vztahu: oznámení pojišťovně pokryté hromadným oznámením.
+            \MyInvoice\Repository\Payroll\PayrollEmploymentRepository::class =>
+                \DI\autowire()->constructorParameter(
+                    'healthChecklistCoverage',
+                    \DI\get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class),
                 ),
             \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthOfficialFormProvider::class =>
                 fn (ContainerInterface $c) => $c->get(
@@ -578,6 +629,14 @@ final class Bootstrap
                 ->constructorParameter('legacy', \DI\get(\MyInvoice\Service\Migration\MyInvoice\MyInvoiceBackupImportBridge::class))
                 // Průběh obnovy po tabulkách se zapisuje vlastním spojením (obnova běží v jedné transakci).
                 ->constructorParameter('config', \DI\get(Config::class)),
+            \MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftBusiness::class => \DI\autowire()
+                ->constructorParameter('store', \DI\get(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsStore::class)),
+            \MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsService::class => \DI\autowire()
+                ->constructorParameter('microsoft', \DI\get(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftBusiness::class)),
+            // Rozdělování do firem je konstrukčně volitelné (testy workeru ho nepředávají),
+            // autowire volitelný parametr třídy nevyplní.
+            \MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxWorker::class => \DI\autowire()
+                ->constructorParameter('distribution', \DI\get(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxDistribution::class)),
             // DPPO podklady: ClosingService (4. arg) je konstrukčně volitelný (unit testy nad SQLite
             // ho nepředávají), ale PHP-DI autowire optional class-param nevyplní → explicitní bind,
             // aby náhled DPPO měl projekci závěrkových operací (Feature 1) i v produkci.
@@ -1179,6 +1238,7 @@ final class Bootstrap
             // neumí autowire interface → explicitní bind na router. Konkrétní klienti
             // (AnthropicClient), LlmProviderRegistry i ResidencyPolicy zůstávají autowired.
             \MyInvoice\Service\Import\LlmGatewayInterface::class => fn (ContainerInterface $c) => $c->get(\MyInvoice\Service\Import\LlmGatewayRouter::class),
+            \MyInvoice\Service\Import\PdfBundleBoundaryGateway::class => fn (ContainerInterface $c) => $c->get(\MyInvoice\Service\Import\LlmGatewayRouter::class),
             \MyInvoice\Service\Ai\EmbeddingGatewayInterface::class => fn (ContainerInterface $c) => $c->get(\MyInvoice\Service\Ai\EmbeddingGatewayRouter::class),
             \MyInvoice\Service\Ai\LlmClassifierInterface::class => fn (ContainerInterface $c) => $c->get(\MyInvoice\Service\Ai\LlmClassifierRouter::class),
             \MyInvoice\Service\Accounting\Setup\AccountingSetupAiEnricherInterface::class => fn (ContainerInterface $c)
@@ -1379,6 +1439,7 @@ final class Bootstrap
         $app->add(RateLimitMiddleware::class);                       // chrání forgot/setup/login/ARES + per-user/per-token limity
         $app->add(ApiScopeMiddleware::class);                        // bearer-only: enforce read / read_write scope
         $app->add(PermissionMiddleware::class);                      // jemnozrnná route permission kontrola
+        $app->add(\MyInvoice\Middleware\AppDemoAccessMiddleware::class);
         $app->add(SupplierScopeMiddleware::class);                   // multi-supplier scope (X-Supplier-Id / token's supplier_id)
         $app->add(DemoReadOnlyMiddleware::class);                    // demo: globální zákaz business mutací
         // H-10: vyčerpaná disková kvóta → 507 na zápisy, čtení projde. Sedí ZA

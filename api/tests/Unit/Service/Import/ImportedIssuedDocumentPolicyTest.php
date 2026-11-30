@@ -19,6 +19,16 @@ final class ImportedIssuedDocumentPolicyTest extends TestCase
         return ['invoice_type' => $type, 'monetary' => $monetary, 'taxed_deposits' => $taxedDeposits];
     }
 
+    public function testOnlyTaxDocumentIsPaidByNature(): void
+    {
+        self::assertTrue(ImportedIssuedDocumentPolicy::isPaidByNature('tax_document'));
+        foreach (['invoice', 'proforma', 'credit_note'] as $type) {
+            self::assertFalse(ImportedIssuedDocumentPolicy::isPaidByNature($type), $type);
+        }
+        self::assertFalse(method_exists(ImportedIssuedDocumentPolicy::class, 'isInitiallyPaid'),
+            'Odhad úhrady podle splatnosti se nevrací: uhrazeno je jen to, co nese evidence úhrady.');
+    }
+
     public function testMatchingDocumentPasses(): void
     {
         $out = ImportedIssuedDocumentPolicy::assess(self::inv('invoice', ['total' => 1009.0, 'payable' => 1009.0, 'paid_deposits' => 0.0]), 1009.0);

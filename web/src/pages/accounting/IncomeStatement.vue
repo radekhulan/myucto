@@ -13,10 +13,12 @@ import {
   type StatementRowAccount,
   type StatementAccountsReport,
   type StatementParams,
+  type YearEndTaxEstimate as YearEndEstimate,
 } from '@/api/accounting'
 import Statement504Table from '@/components/accounting/Statement504Table.vue'
 import StatementAccountsTable from '@/components/accounting/StatementAccountsTable.vue'
 import YearEndTaxEstimate from '@/components/accounting/YearEndTaxEstimate.vue'
+import StatementAccountsSummary from '@/components/accounting/StatementAccountsSummary.vue'
 import { useToast } from '@/composables/useToast'
 import { formatMoney } from '@/composables/useFormat'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
@@ -29,6 +31,7 @@ import { dimensionValueIdsParam } from '@/utils/dimensionFilter'
 import AccrualSpreadToggle from '@/components/accounting/AccrualSpreadToggle.vue'
 import AccrualSpreadNote from '@/components/accounting/AccrualSpreadNote.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
+import { useDisplayDefault } from '@/composables/useDisplayPrefs'
 
 const { t, locale } = useI18n()
 const toast = useToast()
@@ -43,7 +46,9 @@ function onAccrualSpread(value: boolean) {
 }
 
 // Klientský přepínač Kč / tis. Kč (F4 R17) — jen formátování při renderu, data beze změny.
-const unit = ref<'czk' | 'thousands'>('czk')
+// Výchozí jednotky a přepínače výkazu po účtech z Předvoleb zobrazení; přepnutí
+// na stránce platí jen pro tuto stránku.
+const unit = useDisplayDefault('statement_unit')
 function fm(value: number | null | undefined): string {
   if (unit.value === 'czk') return formatMoney(value)
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
@@ -61,6 +66,8 @@ const report504 = ref<Statement504Report | null>(null)
 const accounts504 = ref<Statement504Report | null>(null)
 const view = ref<'statement' | 'accounts'>('statement')
 const accountsReport = ref<StatementAccountsReport | null>(null)
+// Odhad do konce roku načítá blok pod tabulkou; souhrn nad tabulkou a konec tabulky ho sdílí (jeden request).
+const yearEstimate = ref<YearEndEstimate | null>(null)
 const hasData = computed(() => view.value === 'accounts' ? !!(accountsReport.value || accounts504.value) : !!(report.value || report504.value))
 const category = ref<EntityCategory | null>(null)
 const loading = ref(false)
@@ -85,14 +92,19 @@ function queryParams() {
   }
 }
 
-const hideZero = ref(true)
-const showAnalytics = ref(true)
+// Předvolby načtené až po prvním načtení výkazu ho přenačtou (pohled Po účtech podle nich filtruje).
+function reloadAccountsView() {
+  if (view.value === 'accounts' && filters.period_id) void load()
+}
+const hideZero = useDisplayDefault('statement_hide_zero', reloadAccountsView)
+const showAnalytics = useDisplayDefault('statement_analytics', reloadAccountsView)
 
 function accountsParams(): Omit<StatementParams, 'scope'> {
   const { period_id, as_of, dimension_value_id, dimension_descendants } = queryParams() as StatementParams
   return {
     period_id, as_of, dimension_value_id, dimension_descendants,
     columns: 1, hide_zero: hideZero.value ? 1 : 0, analytics: showAnalytics.value ? 1 : 0,
+    ...accrualSpread.param(),
   }
 }
 
@@ -127,6 +139,7 @@ async function load() {
   if (!filters.period_id) return
   loading.value = true
   expandedRowCode.value = null
+  yearEstimate.value = null
   try {
     if (view.value === 'accounts') {
       const result = await accountingApi.getStatementAccounts(accountsParams())
@@ -297,7 +310,7 @@ onMounted(async () => {
             {{ t(`accounting.income_statement.category_${category.category}`) }}
           </span>
         </div>
-        <div v-if="view === 'statement' && !report504" class="flex items-end pb-2">
+        <div v-if="view === 'statement' ? !report504 : !accounts504" class="flex items-end pb-2">
           <AccrualSpreadToggle :model-value="accrualSpreadOn" @update:model-value="onAccrualSpread" />
         </div>
       </div>
@@ -309,6 +322,7 @@ onMounted(async () => {
       {{ t('dimensions.filter_active_note') }}
     </p>
     <AccrualSpreadNote v-if="view === 'statement' && report?.accrual_spread" :spread="report.accrual_spread" :format="fm" />
+    <AccrualSpreadNote v-else-if="view === 'accounts' && accountsReport?.accrual_spread" :spread="accountsReport.accrual_spread" :format="fm" />
 
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
@@ -323,10 +337,14 @@ onMounted(async () => {
         · {{ t('accounting.income_statement.version') }}: {{ accountsReport.version_code }}
         <template v-if="unit === 'thousands'"> · {{ t('reports.unit_thousands_note') }}</template>
       </div>
+      <StatementAccountsSummary v-if="yearEstimate && !accountsReport.closed && !accountsReport.dimension" :estimate="yearEstimate"
+        :as-of="accountsReport.as_of" :vh-table="accountsReport.profit_loss.profit_before_tax"
+        :accrual-applied="!!accountsReport.accrual_spread?.applied" :format="fm" />
       <StatementAccountsTable :report="accountsReport" part="profit_loss" :format="fm"
-        :hide-zero="hideZero" :show-analytics="showAnalytics"
+        :hide-zero="hideZero" :show-analytics="showAnalytics" :bridge="yearEstimate?.bridge ?? null"
         @update:hide-zero="onHideZero" @update:show-analytics="onShowAnalytics" />
-      <YearEndTaxEstimate v-if="!accountsReport.closed && !accountsReport.dimension" :period-id="accountsReport.period.id" :format="fm" />
+      <YearEndTaxEstimate v-if="!accountsReport.closed && !accountsReport.dimension" :period-id="accountsReport.period.id" :as-of="accountsReport.as_of" :format="fm"
+        :accrual-spread="!!accountsReport.accrual_spread?.applied" @loaded="yearEstimate = $event" />
     </template>
 
     <template v-else-if="report">

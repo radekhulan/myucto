@@ -129,7 +129,9 @@ Počáteční zásoby naskladníte podle [§ 37.4.3](#3743-pocatecni-stav-zasob)
 1. Otevřete `Sklad → Příjemky a výdejky` a klikněte na **Nová příjemka**.
 2. Zvolte **sklad**, **datum dokladu** a vyplňte **popis** (povinný, je to obsah
    účetního případu). **Partner** je volný text.
-3. Přidejte řádky: skladovou kartu, **množství** a **jednotkovou cenu**.
+3. Přidejte řádky: skladovou kartu, **množství** a **jednotkovou cenu**. Se čtečkou
+   čárových kódů stačí načítat EAN do pole nad hlavičkou, viz
+   [§ 37.12.4.3](#371243-editor-dokladu).
 4. Je-li k příjmu vedlejší náklad (doprava, clo, provize), přidejte ho jako
    **vedlejší pořizovací náklad** a zvolte, zda se rozpustí **podle hodnoty**,
    nebo **podle množství** (jen u rozpracované příjemky).
@@ -159,6 +161,10 @@ Počáteční zásoby naskladníte podle [§ 37.4.3](#3743-pocatecni-stav-zasob)
 **Jak poznáte, že je hotovo:** příjemka s původem **Přijatá faktura** je
 zaúčtovaná a zásoba vzrostla.
 
+Při úpravě popisu nebo ceny položky faktury zůstane příjemka u položky a přijaté
+množství se dál započítává. Chcete-li přijatou položku z faktury odstranit,
+nejdřív stornujte příjemku. U rozpracované příjemky stačí řádek z příjemky odebrat.
+
 ### 37.4.3 Počáteční stav zásob
 
 1. Otevřete `Sklad → Příjemky a výdejky` a klikněte na **Import počátečních zásob**.
@@ -178,6 +184,8 @@ Průběh můžete bezpečně zavřít a znovu otevřít, dokončené dávky se n
 > Karty se sledováním šarží nebo sériových čísel naskladněte ruční příjemkou,
 > kde lze vyplnit úplné alokace. Prodat je pak jde přímo fakturou s výběrem kusů
 > ([§ 37.5.1](#3751-vydej-fakturou)).
+> Pokud jste už převzali zásobu sériové karty bez čísel, doplníte je
+> [v detailu karty](#prirazeni-seriovych-cisel-k-prevzate-zasobe).
 
 ### 37.4.4 Převzetí historie skladu z jiného programu
 
@@ -376,8 +384,11 @@ výběr kusů, které jsou ve zvoleném skladu skladem:
 
 ### 37.5.3 Převod mezi sklady
 
-V editoru dokladu přepněte typ na **Převodka**, zvolte různý zdrojový a cílový
-sklad, přidejte řádky a zaúčtujte. Číslo má tvar `PRE-RRRR-NNNN`.
+V editoru dokladu přepněte typ na **Převodka**, zvolte zdrojový a cílový sklad,
+přidejte řádky a zaúčtujte. Číslo má tvar `PRE-RRRR-NNNN`. Při přesunu nesledované
+karty uvnitř skladu zvolte stejný sklad na obou stranách a na každém řádku dvě různá
+umístění. Jedno z nich může být **Bez lokace**. Množství a ocenění celého skladu
+zůstává při tomto přesunu stejné.
 
 ### 37.5.4 Faktura z příjemky
 
@@ -414,12 +425,14 @@ Zaúčtovaný doklad nejde upravit. V editoru klikněte na **Stornovat**, vyplň
 
 1. Otevřete `Sklad → Inventury` a klikněte na **Nová inventura**.
 2. Zvolte **sklad**, **datum**, způsob zjištění skutečného stavu a odpovědné
-   osoby. Poznámka je nepovinná.
+   osoby. Pro inventuru nesledovaných karet na jedné pozici zvolte také **Lokaci**.
+   Poznámka je nepovinná.
 3. Počkejte, až skončí příprava očekávaných stavů (průběh je vidět v detailu
    inventury), a klikněte na **Zahájit sčítání**.
 4. U každé položky zadejte **skutečně napočítané množství**. Sedí-li stav, pomůže
-   **Převzít očekávané u všech**. Rozepsané počty průběžně ukládejte
-   tlačítkem **Uložit rozpracované**.
+   **Převzít očekávané u všech**. Se čtečkou čárových kódů každý sken přičte počet
+   ke kartě (podrobně v [§ 37.12.7](#37127-inventury)). Rozepsané počty průběžně
+   ukládejte tlačítkem **Uložit rozpracované**, po skenech se ukládají samy.
 5. U kladného rozdílu zadejte reprodukční pořizovací cenu za jednotku. Kartu,
    kterou jste našli na skladu navíc, přidejte polem **Přidat kartu nalezenou
    na skladu**.
@@ -485,6 +498,20 @@ Ceník dodavatele můžete nahrát najednou tlačítkem **Import ceníku** (post
 
 **Jak poznáte, že je hotovo:** stav objednávky se sám přepne na **Částečně
 přijato** nebo **Přijato** a pod řádky je sekce **Vzniklé příjemky**.
+
+**Příjem čtečkou čárových kódů.** Dialog předvyplní celé zbývající množství.
+Chcete-li zboží při vybalování načítat, klikněte na **Přijímat skenováním**.
+Přijímaná množství se vynulují a nahoře se objeví pole čtečky. Každý sken
+přičte kartu k jejímu řádku objednávky, EAN balení se přepočte na základní
+jednotku karty a násobek zadáte jako `5*kód`. Je-li karta v objednávce na více
+řádcích, plní se první, který ještě není kompletní. Kód, který v objednávce
+není, čtečka odmítne s chybovým tónem a vibrací.
+
+U každého řádku vidíte **přijato / objednáno** a stav **Chybí**, **Kompletní**
+nebo **Přebytek**, nad řádky souhrn **Kompletní N z M řádků**. Naposledy
+načtený řádek je zvýrazněný. Tlačítkem **Vyplnit vše zbývající** se vrátíte
+k předvyplněným množstvím. Přebytek odešlete jen se zaškrtnutým **Povolit
+nadměrné dodání**.
 
 > [!WARNING]
 > Odhadnutá cena vstupuje rovnou do klouzavého průměru karty. Po doručení faktury
@@ -638,7 +665,8 @@ a přebytků, viz uzávěrka v modulu Účetnictví). Je to jediný podporovaný
 (výchozí stránkování 50 karet).
 
 Vedle hledání podle SKU, názvu nebo EAN jsou rovnou **výrobce, dodavatel, kategorie
-a dostupnost**. Kategorie zahrnuje i své podkategorie. Rozbalené **Filtry** přidávají
+a dostupnost**. V poli **Dodavatel** můžete hledat podle názvu nebo IČO.
+Kategorie zahrnuje i své podkategorie. Rozbalené **Filtry** přidávají
 typ karty, sklad, štítky, chybějící obrázek, kategorii, cenu, výrobce či EAN,
 rozsah množství a filtrovatelný atribut. Sklad omezí stav a hodnotu na vybraný sklad.
 Podmínky platí pro celý katalog, ne jen pro zobrazenou stránku.
@@ -1036,8 +1064,43 @@ Množství je v jednotce karty. Má-li ta jednotka nastavená desetinná místa 
 editor přesnější zadání zvýrazní a doklad neuloží (nic se nezaokrouhluje), viz
 [§ 37.12.2](#37122-skladove-karty).
 
+U karty bez sledování lze na příjemce a výdejce zadat **Lokaci** a na převodce
+**Zdrojovou lokaci** a **Cílovou lokaci**. Příjem bez vybrané lokace se eviduje
+bez umístění. Při výdeji nebo převodu do jiného skladu s automatickým výběrem se
+nejdřív čerpá zásoba bez umístění a potom zásoba z pojmenovaných lokací v pořadí
+jejich založení. U ručně zvolené zdrojové lokace musí být dané množství právě tam.
+Storno vrátí množství do stejných umístění, která použil původní doklad.
+
 Akce v hlavičce editoru: **Zaúčtovat** (uloží a rovnou zaúčtuje), **Uložit koncept**,
 tisk do PDF a u zaúčtovaného dokladu **Stornovat** (přes dialog s polem **Důvod storna**).
+Na mobilu a na čtečce jsou **Uložit** a **Zaúčtovat** navíc v liště u spodního okraje
+spolu s počtem řádků. Množství řádku tam upravíte i tlačítky **−** a **+**.
+
+**Čtečka čárových kódů.** Nad hlavičkou rozpracovaného dokladu je pole **EAN nebo
+kód karty**. Čtečka v klávesnicovém režimu (například Zebra TC22 nebo TC7x
+s DataWedge, který za kód pošle Enter) do něj načte kód a karta se přidá do dokladu:
+
+- hledá se jen **přesná shoda** kódu karty (SKU), EAN karty nebo EAN balení
+  (u balení se přidá jeho obsah v jednotce karty, například 12 ks za karton),
+- opakovaný sken téže karty zvýší množství na jejím řádku. Karta se sledováním
+  šarží nebo sériových čísel dostane pokaždé nový řádek,
+- před kód můžete napsat násobek, například `5*8590000000048` přidá pět kusů,
+- má-li kód víc karet, editor nabídne výběr. Neznámý kód ohlásí pod polem,
+- výsledek ohlásí i zvukem a vibrací a kurzor zůstává v poli, takže lze skenovat
+  dál bez dotyku displeje. Na mobilu zůstává pole nahoře i při rolování řádků,
+- tlačítko s klávesnicí vedle pole skryje dotykovou klávesnici, aby při skenování
+  nezakrývala displej. Volba se pamatuje v zařízení.
+- **štítek lokace** (kód lokace skladu dokladu) nastaví lokaci pro další skeny, pod
+  polem ji ukazuje odznak s křížkem na zrušení. U převodky do jiného skladu načtená
+  lokace cílového skladu nastaví cílovou lokaci. U převodu v rámci skladu je první
+  načtená lokace zdrojová a další cílová. Stejná karta se sčítá jen na řádku se
+  stejnými lokacemi,
+- **sériové číslo nebo šarže**, které už sklad eviduje, rovnou najdou kartu a přidají
+  přiřazení do jejího řádku (sériové číslo jako jeden kus, na dokladu jen jednou;
+  stejná šarže množství sčítá),
+- na **příjemce** po kódu karty se sledováním načtete nová sériová čísla kusů nebo
+  kód šarže. Neznámý kód se pak zapíše k tomuto řádku. Na výdejce a převodce lze
+  načíst jen evidovaná sériová čísla a šarže.
 
 #### 37.12.4.4 Vedlejší pořizovací náklady
 
@@ -1192,10 +1255,15 @@ místo mazání." a nabídne deaktivaci.
 
 Tlačítko **Skladové pozice** u vybraného skladu rozbalí jeho seznam pozic. Hledat lze
 podle kódu nebo názvu. Sklad lze rozdělit na volitelné **lokace**. Lokace vždy
-patří právě jednomu skladu a nelze ji při editaci přesunout jinam. U karet se
-sledováním šarží nebo sériových čísel může příjemka, výdejka a převodka určit
-zdrojovou a cílovou lokaci. Karta bez zapnutého sledování dál používá běžný stav
-skladu a při fakturaci ani při skladovém pohybu nevyžaduje žádnou lokaci.
+patří právě jednomu skladu a nelze ji při editaci přesunout jinam. Tlačítko
+**Obsah pozice** ukazuje karty a aktuální množství na vybrané pozici. U karet se
+sledováním zadáváte lokaci u šarže nebo sériového čísla. U ostatních karet je
+volba lokace přímo na řádku skladového dokladu. Dřívější zásoby bez přiřazené
+lokace můžete do konkrétních pozic rozdělit převodkami v rámci jednoho skladu.
+
+Pro skladové čtečky vrací `GET /api/v1/stock/locations/{id}/contents` obsah pozice
+a `GET /api/v1/stock/items/{id}/locations` množství karty na jednotlivých pozicích.
+Přehled inventur lze filtrovat podle `location_id` na `GET /api/v1/stock/takes`.
 
 Na kartě lze zapnout sledování **šarží a expirace** nebo **sériových čísel**.
 Zaúčtování sledované karty vyžaduje rozdělit celé množství řádku do alokací.
@@ -1204,6 +1272,24 @@ a karty. Šarže dovoluje množství a volitelné datum expirace. Na detailu kar
 v přehledu aktuální zásoby lze hledat sériové číslo, šarži, kód skladu nebo pozice.
 Pohyby ukazují historii od příjmu přes převody a výdeje po vratku. Storno použije
 přesně stejné identity a množství jako původní doklad.
+
+#### Přiřazení sériových čísel k převzaté zásobě
+
+V **Sklad → Skladové karty** otevřete detail sériové karty a v **Přehledu**
+v části **Sériová čísla** vyberte **Přiřadit sériová čísla**. Tlačítko je
+dostupné s právem zapisovat skladové doklady, když na aktivním skladu zbývají
+celé kusy bez sériového čísla a lokace.
+
+Vyberte sklad a případně aktivní cílovou lokaci. Zadejte nebo načtěte čtečkou
+jedno sériové číslo na řádek. Dávka pojme nejvýš 1 000 čísel a patří jedné lokaci.
+Přiřazené kusy jsou dostupné pro výdej a převod ode dne přiřazení. V historii
+je vidět doklad **Přiřazení sériových čísel**. Množství a ocenění skladu
+zůstávají stejné. Chybné přiřazení můžete stornovat, dokud žádný kus z dávky
+nebyl vydán ani převeden.
+
+Čtečka nebo integrace může přiřazení poslat také přes
+`POST /api/v1/stock/items/{id}/serial-assignments` s `warehouse_id`,
+`serial_numbers` a volitelným `location_id`.
 
 Překlep v kódu šarže nebo v datu spotřeby opravíte na úpravě skladové karty
 (`Sklad → Skladové karty`, tlačítko **Upravit**, právo **Spravovat skladové karty**).
@@ -1261,13 +1347,15 @@ se tyto jednotky nepromítají, k tomu slouží balení karty
 `Sklad → Inventury` slouží k fyzické kontrole skutečného stavu zásob podle
 § 29 a 30 zákona o účetnictví. Založíte ji tlačítkem **Nová inventura**: zvolíte
 **sklad**, **datum**, způsob zjištění skutečného stavu a osoby odpovědné za zjištění
-stavu a za provedení inventury. Poznámka je nepovinná.
+stavu a za provedení inventury. Volitelná **Lokace** omezí inventuru na karty bez
+sledování se stavem na této pozici. Případné rozdíly se zaúčtují na stejnou pozici.
+Poznámka je nepovinná.
 
 Na daném skladu smí běžet vždy jen **jedna otevřená** inventura (ve stavu Založena
 nebo Probíhá sčítání). Dokud ji neuzavřete, další na tentýž sklad založit nejde, a to
 bez ohledu na zvolené datum („Na skladu už je rozpracovaná inventura."). Nezávisle na
-tom je i v databázi vynucené, že na jeden sklad a den existuje nejvýš jeden záznam
-inventury vůbec.
+tom platí, že na jeden den lze založit jednu inventuru celého skladu a jednu
+inventuru každé jeho pozice. Seznam inventur lze podle lokace filtrovat.
 
 Průvodce inventurou má tři kroky. Mezi založením a sčítáním probíhá příprava
 očekávaných stavů na pozadí (Založena, Příprava, Probíhá sčítání, Uzavřena). Dokud
@@ -1294,6 +1382,16 @@ inventury, po chybě lze přípravu opakovat a běžící přípravu zrušit.
    uzavřít. Kartu, kterou na skladu najdete navíc a v inventuře není, přidáte polem
    **Přidat kartu nalezenou na skladu** pod řádky. Dostane očekávaný stav 0 a zapíšete
    k ní přebytek.
+
+   Se čtečkou čárových kódů sčítáte do pole nad řádky (na mobilu zůstává přilepené
+   nahoře). Každý načtený EAN nebo kód karty **přičte** jeden kus k napočítanému
+   množství karty, EAN balení přičte celé balení v základní jednotce a násobek se
+   zadá jako `5*kód`. Prázdný počet se bere jako nula. Karta, která v inventuře není,
+   se přidá stejně jako polem **Přidat kartu nalezenou na skladu**. Naposledy načtený
+   řádek se zvýrazní a posune do zorného pole. Když kód odpovídá více kartám, vyberete
+   správnou pod polem čtečky. Napočítané stavy se po skenech průběžně ukládají
+   (zhruba 1,5 s po posledním skenu), tlačítko **Uložit rozpracované** zůstává.
+   Na mobilu mají řádky velké pole počtu a tlačítka −/+.
 3. **Rekapitulace.** Po uzavření (tlačítko **Uzavřít**, s potvrzovacím dialogem,
    akci nejde vzít zpět) se zobrazí jen řádky s nenulovým rozdílem. Uzavření
    v jedné databázové transakci vytvoří (podle znaménka rozdílu) jednu souhrnnou
@@ -1329,6 +1427,11 @@ je šarže vedena. Cyklická inventura celého skladu zahrne jen karty, které n
 někdy byly. Nalezenou kartu mimo ně zapíšete běžnou inventurou (pole **Přidat kartu
 nalezenou na skladu**).
 
+Ve sčítání cyklické inventury je stejné pole čtečky jako v běžné inventuře: sken
+přičte počet ke kartě a počty se průběžně ukládají. Kód karty mimo cyklus skončí
+hláškou, že kód v tomto cyklu není. U karty s více řádky (šarže, sériová čísla)
+zadejte počet do správného řádku ručně.
+
 Rozsah cyklické inventury lze omezit na **kategorii včetně podkategorií** (výběr
 **Kategorie (vč. podkategorií)** vedle skladu a lokace). Výběr se zobrazí jen
 uživateli s právem číst e-shop číselníky, protože strom kategorií patří k nim.
@@ -1341,7 +1444,7 @@ u řádků inventury, karty mimo rozsah se nezmění. Seznam cyklických inventu
 detail zobrazuje zvolenou kategorii. Smazáním kategorie se inventura nesmaže, jen
 přestane kategorii zobrazovat. Na jednom skladu a lokaci smí současně běžet jen jedna
 cyklická inventura, i když se kategorie liší. Běžná (roční) inventura se na kategorii
-omezit nedá a vždy zahrne celý sklad.
+omezit nedá. Při založení lze vybrat celý sklad nebo jednu lokaci pro nesledované karty.
 
 ### 37.12.8 Skladové sestavy
 
@@ -1921,7 +2024,8 @@ uzamkne pro tuto úlohu, takže jej už nelze samostatně upravit, smazat ani za
 a zásoba se nevydá dvakrát. Pro prodejní objednávku zvolte příslušný zdroj
 a identifikátor (UUID) objednávky, nebo otevřete vychystání přímo z jejího detailu.
 
-Na mobilní obrazovce skladník skenuje **SKU nebo EAN**. Každý sken nese vlastní
+Na mobilní obrazovce skladník skenuje **SKU nebo EAN** u úloh založených z výdejky
+i z prodejní objednávky. Každý sken nese vlastní
 identifikátor operace, takže opakování stejného požadavku po výpadku nepřidá další
 kus. Cizí kód a množství nad požadovaný počet systém odmítne. Oprávněná odchylka
 vyžaduje samostatné právo a uvedený důvod.

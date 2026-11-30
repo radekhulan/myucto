@@ -36,8 +36,8 @@ describe('mobilní rám aplikace', () => {
     expect(appLayout).toMatch(/if \(canExtractPurchase\.value\) \{\s*actions\.push\(\{ key: 'capture', capture: true/)
   })
 
-  it('účtenka je jen pro plátce DPH, zjednodušený doklad jinde nedává smysl', () => {
-    expect(snippet("supplierStore.currentSupplier?.is_vat_payer !== false", 200)).toContain("to: '/invoices/new?simplified=1'")
+  it('účtenku může vystavit i neplátce, nabídka zůstává skrytá v klientském režimu', () => {
+    expect(snippet("if (can('/invoices/new'))", 500)).toMatch(/if \(!clientExperience\.value\) \{\s*actions\.push\(\{ key: 'receipt', to: '\/invoices\/new\?simplified=1'/)
   })
 
   it('pokladní dlaždice jen s pokladnou v menu a právem psát doklady', () => {

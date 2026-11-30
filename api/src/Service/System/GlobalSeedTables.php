@@ -195,7 +195,7 @@ final class GlobalSeedTables
         'users', 'sessions', 'trusted_devices', 'login_otps',
         'webauthn_credentials', 'mfa_recovery_codes', 'totp_used_steps',
         // Propojení s poskytovatelem identity je přihlašovací metoda účtu.
-        'user_external_identities',
+        'user_external_identities', 'myeet_checkouts',
         'user_preferences', 'saved_filters', 'user_favorites',
         // Dynamické role a per-firma override zůstávají spolu s uživateli.
         'roles', 'role_permissions', 'user_suppliers',
@@ -223,6 +223,7 @@ final class GlobalSeedTables
         'bank_email_imap_settings', 'bank_email_account_mappings', 'email_templates', 'email_profiles',
         'supplier_email_templates',
         'bank_email_notice_providers', 'bank_email_notice_provider_overrides',
+        'purchase_invoice_cloud_settings', 'purchase_invoice_cloud_tokens',
         // Vlastní bankovní účty, karty a napojení bank. Bez účtů by
         // bank_email_account_mappings ukazovalo na neexistující účty a firma by neměla
         // kam účtovat banku (analytic_suffix, viz 1109). Hraniční: credit_card_accounts
@@ -236,6 +237,7 @@ final class GlobalSeedTables
         // Napojení e-shopů a platebních bran (přístupy a mapování, ne stažená data).
         // Kurzory synchronizace (integration_*_state) se mažou, aby se data stáhla znovu.
         'integration_connections', 'external_bank_account_mappings',
+        'webhook_endpoints',
         'gopay_settings', 'shoptet_settings', 'catalog_import_profiles', 'catalog_import_sources',
         // DPH a daňová identita firmy v čase. Historie plátcovství je jediný zdroj
         // VatStatusService; bez ní by firma byla neplátce za všechna období.
@@ -350,6 +352,7 @@ final class GlobalSeedTables
         'nonprofit_tax_source_evidence_chunks', 'nonprofit_tax_source_evidence_manifests', 'nonprofit_tax_source_evidence_manifest_chunks',
         'nonprofit_dppo_acceptances',
         'nonprofit_legal_profiles', 'nonprofit_tax_saving_sources', 'nonprofit_tax_saving_commands', 'nonprofit_tax_saving_events', 'nonprofit_tax_saving_cost_bindings',
+        'nonprofit_funding_work_sources', 'nonprofit_funding_work_incomes', 'nonprofit_funding_work_allocations', 'nonprofit_funding_work_history',
         'property_module_profiles', 'property_objects', 'property_revisions', 'property_revision_groups',
         'property_revision_members', 'property_revision_roles', 'property_revision_identifiers',
         'property_revision_services', 'property_audit',
@@ -401,7 +404,7 @@ final class GlobalSeedTables
         'document_dimension_splits', 'document_dimensions', 'document_dms_messages', 'document_embeddings',
         'document_extractions', 'document_files', 'document_folders', 'document_links', 'document_requests',
         'document_tag_map', 'document_tags',
-        'documents',
+        'documents', 'entity_tags',
         'external_entity_map',
         'fuelings',
         'fulfillment_return_items', 'fulfillment_returns', 'fulfillment_scan_operations',
@@ -413,9 +416,10 @@ final class GlobalSeedTables
         'instance_admin_events', 'instance_smtp_test_attempts',
         'integration_change_log', 'integration_change_state', 'integration_inbox', 'integration_inbox_state',
         'integration_outbox',
+        'webhook_deliveries',
         'internal_document_lines', 'internal_documents',
         'invoice_advance_deductions', 'invoice_attachments', 'invoice_items', 'invoice_payment_schedule', 'invoice_payments',
-        'invoice_pdfs', 'invoice_settlements',
+        'invoice_pdfs', 'invoice_settlements', 'invoice_tags',
         'invoices',
         'isds_gateway_sessions',
         'accounting_securities_debt_commands', 'accounting_securities_debt_claims', 'accounting_securities_debt_fx_carries',
@@ -437,13 +441,13 @@ final class GlobalSeedTables
         'manufacturers',
         'mfa_step_up_proofs',
         'oauth_sessions',
-        'oidc_link_invites', 'oidc_login_flows',
+        'oidc_link_invites', 'oidc_login_flows', 'mobile_oidc_codes', 'mobile_oidc_authorizations',
         'migration_batch_items', 'migration_parallel_checks',
         'money_s3_import_map', 'money_s3_imports',
         'monthly_report_sends',
         'odometer_readings',
         'offset_agreement_items', 'offset_agreements',
-        'oss_filing_evidence',
+        'oss_filing_evidence', 'oss_threshold_item_decisions',
         'other_item_allocations', 'other_item_auto_match_blocks', 'other_item_installments', 'other_item_posting_lines', 'other_item_posting_overrides',
         'other_item_schedule_occurrences', 'other_item_schedules', 'other_items',
         'accrual_entry_links', 'accrual_schedule', 'accrual_items',
@@ -554,11 +558,12 @@ final class GlobalSeedTables
         'project_billing_emails', 'project_revenue_cache',
         'projects',
         'purchase_invoice_approvals', 'purchase_invoice_inbox_dismissed',
+        'purchase_invoice_cloud_items',
         'purchase_invoice_items', 'purchase_invoice_submission_dimensions', 'purchase_invoice_submissions',
         'purchase_invoice_vat_allocations',
         'purchase_invoices', 'purchase_order_invoice_links', 'purchase_order_lines', 'purchase_orders',
         'rate_limit_counters',
-        'recurring_invoice_template_items', 'recurring_invoice_templates',
+        'recurring_invoice_template_items', 'recurring_invoice_templates', 'recurring_template_tags',
         'retention_holds',
         'sales_order_fulfillment_links', 'sales_order_invoice_links', 'sales_order_lines',
         'sales_order_operation_keys', 'sales_order_reservations', 'sales_order_returns', 'sales_orders',
@@ -576,7 +581,8 @@ final class GlobalSeedTables
         'stock_item_attribute_values', 'stock_item_categories', 'stock_item_customer_prices',
         'stock_item_fees', 'stock_item_i18n', 'stock_item_prices', 'stock_item_promo_prices',
         'stock_item_relations', 'stock_item_tags', 'stock_item_templates', 'stock_item_units',
-        'stock_item_vendors', 'stock_items', 'stock_landed_costs', 'stock_levels', 'stock_locales', 'stock_sales_retired_skus',
+        'stock_item_vendors', 'stock_items', 'stock_landed_costs', 'stock_levels', 'stock_locales',
+        'stock_location_levels', 'stock_location_movements', 'stock_sales_retired_skus',
         'stock_media', 'stock_packaging_units', 'stock_price_level_rules', 'stock_price_levels',
         'stock_pricing_exchange_rates', 'stock_pricing_profiles', 'stock_pricing_rules', 'stock_receipt_invoice_links', 'stock_tags',
         'stock_take_lines', 'stock_takes', 'stock_tracking_allocations', 'stock_tracking_units',
@@ -627,6 +633,7 @@ final class GlobalSeedTables
      * @var array<string, string>
      */
     public const RESET_KEEP_USERS_SUPPLIER_PARTIAL = [
+        'webhook_endpoints' => 'template_id IS NOT NULL',
         // Výchozí dimenze vlastního bankovního účtu: účet, typy i hodnoty dimenzí zůstávají.
         'dimension_defaults' => 'supplier_bank_account_id IS NULL',
     ];

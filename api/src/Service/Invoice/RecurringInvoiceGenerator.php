@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Invoice;
 
+use MyInvoice\Service\Integration\InvoiceWebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ClientRepository;
 use MyInvoice\Repository\InvoiceRepository;
@@ -610,6 +611,13 @@ final class RecurringInvoiceGenerator
                 ] + $ossColumns;
             }
             $this->invoices->replaceItems($newId, $items);
+            // Snímek při vzniku konceptu. Pozdější vystavení převezme štítky samotného konceptu.
+            $pdo->prepare(
+                'INSERT INTO invoice_tags (entity_id, tag_id)
+                 SELECT ?, m.tag_id FROM recurring_template_tags m
+                 JOIN entity_tags t ON t.id = m.tag_id
+                 WHERE t.supplier_id = ? AND m.entity_id = ?'
+            )->execute([$newId, $template['supplier_id'], $template['id']]);
             // Dimenze šablony (hlavička i položky, F1) — položky faktury leží ve stejném
             // pořadí jako položky šablony, sleva z hlavičky až za nimi.
             (new \MyInvoice\Repository\DimensionAssignmentRepository($this->db))->copyDocument(
@@ -747,8 +755,8 @@ final class RecurringInvoiceGenerator
         if ($invoice === null) {
             throw new \RuntimeException("Invoice #$invoiceId not found after generation");
         }
-        // Drobný zákazník bez adresy (#310): stejná brána jako vystavení z editoru.
-        if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)) !== null) {
+        if (($rejected = $this->taxGate->simplifiedOnlyClientRejection($invoice)
+            ?? $this->taxGate->simplifiedRejection($invoice)) !== null) {
             throw new \DomainException($rejected['message']);
         }
 
@@ -796,6 +804,7 @@ final class RecurringInvoiceGenerator
                 throw new \RuntimeException('Faktura byla mezitím změněna.');
             }
             $this->varsymbol->recordSeries($invoiceId, $invoice, $usedSeriesId);
+            InvoiceWebhookEvents::publish($pdo, $invoiceId, InvoiceWebhookEvents::ISSUED);
             // I dříve otevřený koncept může mít platby; PDF/statistiky obnoví stávající tok po commitu.
             $this->payments->recompute($invoiceId, refreshOutputs: false);
             InvoiceIssuer::record($pdo, $invoiceId, $issuerId);

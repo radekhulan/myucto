@@ -280,14 +280,35 @@ final class DphPriznaniBuilder
         // Sbírají se v témž průchodu řádků jako součty (řádky se čtou proudem).
         $missingByDoc = [];
         $documentRefs = [];
-        $vatRows = (function () use ($supplierId, $vatStart, $vatEnd, &$missingByDoc, &$documentRefs): \Generator {
+        $zeroRateSales = [];
+        $vatRows = (function () use ($supplierId, $vatStart, $vatEnd, &$missingByDoc, &$documentRefs, &$zeroRateSales): \Generator {
             foreach ($this->ledger->iterateReturnRows($supplierId, $vatStart, $vatEnd, includeDrafts: false) as $r) {
                 VatLedgerService::collectMissingExchangeRate($missingByDoc, $r);
                 self::collectDocumentRef($documentRefs, $r);
+                if (!empty($r['zero_rate_outside_return']) && $r['source'] === 'sale') {
+                    $number = (string) ($r['doc_number'] ?? '');
+                    $number = $number !== '' ? $number : '#' . $r['invoice_id'];
+                    $zeroRateSales[$number] = ($zeroRateSales[$number] ?? 0.0) + (float) $r['base_czk'];
+                }
                 yield $r;
             }
         })();
-        $lines = $this->mapper->projectDphLines($vatRows);
+        $projection = $this->mapper->dphLineProjection($vatRows);
+        $lines = $projection->lines();
+        // Položka 0 % na vydaném dokladu s kódem 1/2 do přiznání ani KH nevstupuje
+        // ({@see VatLedgerService::isZeroRateOnRateLine()}). Haléřové zaokrouhlení je v pořádku,
+        // větší částka bývá osvobozené plnění (ř. 50) se špatně zvoleným kódem.
+        foreach ($zeroRateSales as $number => $base) {
+            if (abs($base) >= 1.0) {
+                $warnings[] = sprintf(
+                    'Doklad %s obsahuje položky se sazbou 0 %% s kódem pro základní nebo sníženou sazbu (základ %s Kč). '
+                        . 'Do ř. 1/2 ani do KH nevstupují. Jde-li o osvobozené plnění, zvolte kód 3 (ř. 50), '
+                        . 'jinak „mimo" (mimo předmět daně).',
+                    $number,
+                    number_format($base, 2, ',', ' '),
+                );
+            }
+        }
         $missingRates = array_values($missingByDoc);
         if ($missingRates !== []) {
             $warnings[] = 'Chybí kurz u dokladů v cizí měně: '
@@ -298,6 +319,7 @@ final class DphPriznaniBuilder
         if ($isIdentified) {
             $lines = self::filterLinesForIdentified($lines, $warnings);
         }
+        $accountingLines = array_intersect_key($projection->lines(wholeCzkMirror: false), $lines);
         $quarter = $period === 'quarterly' ? (int) ceil($month / 3) : null;
 
         // OPRAVNÉ přiznání (§ 138 DŘ) nahrazuje dříve podané řádné — bez základny nemá co
@@ -324,6 +346,7 @@ final class DphPriznaniBuilder
         $corrections = $this->correctionEntries($supplierId, $year, $month, $period, $isIdentified, !empty($supplier['is_vat_payer']));
         foreach ($corrections['entries'] as $entry) {
             $this->addToLine($lines, $entry['line'], $entry['base'], $entry['vat'], $entry['label']);
+            $this->addToLine($accountingLines, $entry['line'], $entry['base'], $entry['vat'], $entry['label']);
         }
         array_push($warnings, ...$corrections['warnings']);
 
@@ -796,6 +819,7 @@ final class DphPriznaniBuilder
             'typ_platce'              => $isIdentified ? 'I' : 'P',
             'quarter'                 => $quarter,
             'lines'                   => $lines,
+            'accounting_vat_net'      => $this->mapper->dphSummaryTotals($accountingLines)['due'],
             'total_vat_output'        => round($totalDanZdanitelne, 2),
             'total_vat_input'         => round($totalDanOdpocitatelne, 2),
             'tax_due'                 => round($vlastniDan, 2),

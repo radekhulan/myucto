@@ -219,6 +219,18 @@ final class StockItemRepository
         return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
+    /** @param list<int> $ids @return array<int,string> */
+    public function eansForIds(int $supplierId, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT id, ean FROM stock_items WHERE supplier_id = ? AND id IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->execute([$supplierId, ...$ids]);
+        return array_filter($stmt->fetchAll(PDO::FETCH_KEY_PAIR), static fn (?string $ean): bool => $ean !== null && trim($ean) !== '');
+    }
+
     public function facets(int $supplierId, array $filters, int $limit = 100): array
     {
         $limit = max(1, min(500, $limit));
@@ -546,20 +558,75 @@ final class StockItemRepository
               LIMIT ' . $lim
         );
         $stmt->execute([$supplierId, $like, $like, $like, $q, ...($identifiers ? [$like, $like, $like] : [])]);
-        return array_map(static function (array $r): array {
-            return [
-                'id'                     => (int) $r['id'],
-                'sku'                    => (string) $r['sku'],
-                'name'                   => (string) $r['name'],
-                'unit'                   => (string) $r['unit'],
-                'default_sale_unit'      => $r['default_sale_unit'] !== null ? (string) $r['default_sale_unit'] : null,
-                'tracking_mode'          => (string) $r['tracking_mode'],
-                'vat_rate_id'            => $r['vat_rate_id'] !== null ? (int) $r['vat_rate_id'] : null,
-                'sale_price_without_vat' => UnitPricePrecision::toDecimalString($r['sale_price_without_vat']),
-                'is_stocked'             => (bool) $r['is_stocked'],
-                'item_type'              => (string) $r['item_type'],
-            ];
-        }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+        return array_map(self::searchRow(...), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    }
+
+    /**
+     * Načtený kód ze čtečky — aktivní karty, jejichž kód, EAN, EAN balení, sériové
+     * číslo nebo šarže se kódu PŘESNĚ rovná. Každá větev jde po indexu
+     * (`uq_si_supplier_sku`, `idx_si_supplier_ean`, `ix_siu_ean`, `ix_stu_serial`,
+     * `ix_stu_lot`), takže dotaz nezávisí na velikosti katalogu (našeptávač
+     * {@see search()} hledá podřetězcem a vrací i podobné karty).
+     * `matched_tracking` = načtené sériové číslo nebo šarže, jinak null.
+     * @return list<array<string,mixed>> tvar jako {@see search()} + `matched_tracking`
+     */
+    public function scanMatches(int $supplierId, string $code, int $limit = 20): array
+    {
+        $code = trim($code);
+        if ($code === '') {
+            return [];
+        }
+        $columns = 'si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.is_stocked, si.item_type';
+        $noTracking = 'NULL AS t_type, NULL AS t_serial, NULL AS t_lot, NULL AS t_expires';
+        $tracking = 'stu.tracking_type AS t_type, stu.serial_number AS t_serial, stu.lot_code AS t_lot, stu.expires_on AS t_expires';
+        $active = "si.is_active = 1 AND si.lifecycle_status = 'ready'";
+        $trackingJoin = 'FROM stock_tracking_units stu JOIN stock_items si ON si.supplier_id = stu.supplier_id AND si.id = stu.stock_item_id';
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT {$columns}, {$noTracking} FROM stock_items si WHERE si.supplier_id = ? AND si.sku = ? AND {$active}
+             UNION
+             SELECT {$columns}, {$noTracking} FROM stock_items si WHERE si.supplier_id = ? AND si.ean = ? AND {$active}
+             UNION
+             SELECT {$columns}, {$noTracking} FROM stock_item_units u
+               JOIN stock_items si ON si.supplier_id = u.supplier_id AND si.id = u.stock_item_id
+              WHERE u.supplier_id = ? AND u.ean = ? AND {$active}
+             UNION
+             SELECT {$columns}, {$tracking} {$trackingJoin}
+              WHERE stu.supplier_id = ? AND stu.serial_number = ? AND stu.tracking_type = 'serial' AND {$active}
+             UNION
+             SELECT {$columns}, {$tracking} {$trackingJoin}
+              WHERE stu.supplier_id = ? AND stu.lot_code = ? AND stu.tracking_type = 'lot' AND {$active}
+             ORDER BY name ASC
+             LIMIT " . max(1, min(50, $limit))
+        );
+        $stmt->execute([$supplierId, $code, $supplierId, $code, $supplierId, $code, $supplierId, $code, $supplierId, $code]);
+        return array_map(static fn (array $r): array => self::searchRow($r) + [
+            'matched_tracking' => $r['t_type'] === null ? null : [
+                'tracking_type' => (string) $r['t_type'],
+                'serial_number' => $r['t_serial'] !== null ? (string) $r['t_serial'] : null,
+                'lot_code'      => $r['t_lot'] !== null ? (string) $r['t_lot'] : null,
+                'expires_on'    => $r['t_expires'] !== null ? (string) $r['t_expires'] : null,
+            ],
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    }
+
+    /**
+     * @param array<string,mixed> $r
+     * @return array<string,mixed>
+     */
+    private static function searchRow(array $r): array
+    {
+        return [
+            'id'                     => (int) $r['id'],
+            'sku'                    => (string) $r['sku'],
+            'name'                   => (string) $r['name'],
+            'unit'                   => (string) $r['unit'],
+            'default_sale_unit'      => $r['default_sale_unit'] !== null ? (string) $r['default_sale_unit'] : null,
+            'tracking_mode'          => (string) $r['tracking_mode'],
+            'vat_rate_id'            => $r['vat_rate_id'] !== null ? (int) $r['vat_rate_id'] : null,
+            'sale_price_without_vat' => UnitPricePrecision::toDecimalString($r['sale_price_without_vat']),
+            'is_stocked'             => (bool) $r['is_stocked'],
+            'item_type'              => (string) $r['item_type'],
+        ];
     }
 
     /**

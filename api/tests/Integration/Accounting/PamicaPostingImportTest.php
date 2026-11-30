@@ -13,6 +13,8 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\Dimension\DimensionRuleService;
+use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Import\InvoiceImportService;
 use MyInvoice\Service\Import\PamicaPosting\PamicaPostingCodeMap;
 use MyInvoice\Service\Import\PamicaPosting\PamicaPostingException;
@@ -186,6 +188,150 @@ final class PamicaPostingImportTest extends TestCase
         self::assertSame(1, $this->rowCount('payroll_posting_imports'));
     }
 
+    /**
+     * Rámec 504 vyžaduje činnost na nákladech. PAMICA ji nezná: mzdové náklady interního
+     * dokladu i závazků dostanou hlavní činnost, jinak by načtení skončilo na povinné dimenzi.
+     */
+    public function testNonprofitFirmGetsMainActivityOnPayrollCosts(): void
+    {
+        $activity = $this->nonprofit();
+
+        $result = $this->service->apply($this->supplierId, $this->xml, 'mzdy.xml', true, $this->audit());
+
+        $entries = $this->importedEntries($result);
+        $lines = $this->resultLineActivities($entries, $activity['id']);
+        self::assertSame(['521', '524', '524'], array_column($lines, 'account_code'));
+        self::assertSame([$activity['values']['main']], array_values(array_unique(array_column($lines, 'value_id'))));
+        // Závazky nesou činnost v hlavičce, aby ji měl i přeúčtovaný zápis.
+        foreach (array_slice($this->items(), 1, 2) as $item) {
+            self::assertSame($activity['values']['main'], $this->headerActivity((int) $item['id'], $activity['id']));
+        }
+    }
+
+    /** Náhled firmy v rámci 504 řekne, jakou činnost načtení nastaví a kde ji přeřadit. */
+    public function testNonprofitPreviewExplainsActivity(): void
+    {
+        $this->nonprofit();
+        $check = array_column($this->service->preview($this->supplierId, $this->xml)['checks'], null, 'code')['nonprofit_activity_main'] ?? null;
+        self::assertNotNull($check);
+        self::assertSame('info', $check['level']);
+        self::assertStringContainsString('Hlavní činnost', $check['message']);
+        self::assertStringNotContainsString('zapne dimenze', $check['message']);
+
+        $this->pdo->prepare('UPDATE supplier SET dimensions_enabled = 0 WHERE id = ?')->execute([$this->supplierId]);
+        $message = array_column($this->service->preview($this->supplierId, $this->xml)['checks'], 'message', 'code')['nonprofit_activity_main'] ?? '';
+        self::assertStringContainsString('zapne dimenze', $message);
+    }
+
+    /** Pravidlo dimenzí firmy s výchozí činností má přednost před hlavní činností importu. */
+    public function testNonprofitDimensionRuleWinsOverMainActivity(): void
+    {
+        $activity = $this->nonprofit();
+        $economic = $activity['values']['economic'];
+        $this->container->get(DimensionRuleService::class)->create($this->supplierId, [
+            'dimension_type_id' => $activity['id'], 'account_mask' => '52', 'enforcement' => 'error', 'default_value_id' => $economic,
+        ], $this->userId);
+
+        $result = $this->service->apply($this->supplierId, $this->xml, 'mzdy.xml', true, $this->audit());
+
+        $internal = $this->resultLineActivities([(int) $this->row('SELECT journal_entry_id FROM internal_documents WHERE id = ? AND supplier_id = ?',
+            [$result['internal_documents'][0]['id'], $this->supplierId])['journal_entry_id']], $activity['id']);
+        self::assertSame([['account_code' => '521', 'value_id' => $economic]], $internal);
+        $all = $this->resultLineActivities($this->importedEntries($result), $activity['id']);
+        self::assertSame([$economic], array_values(array_unique(array_column($all, 'value_id'))));
+    }
+
+    /** Firma v rámci 500 činnost nedostane a systémové dimenze jí import nezaloží. */
+    public function testFirmUnderFramework500GetsNoActivity(): void
+    {
+        self::assertArrayNotHasKey('nonprofit_activity_main', array_column($this->service->preview($this->supplierId, $this->xml)['checks'], null, 'code'));
+
+        $result = $this->service->apply($this->supplierId, $this->xml, 'mzdy.xml', true, $this->audit());
+
+        self::assertSame(0, $this->countWhere('dimension_types', 'system_key IS NOT NULL'));
+        $entries = $this->importedEntries($result);
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM journal_entry_line_dimensions d JOIN journal_entry_lines l ON l.id = d.line_id
+            WHERE l.supplier_id = ? AND l.entry_id IN (' . implode(',', array_fill(0, count($entries), '?')) . ')');
+        $stmt->execute([$this->supplierId, ...$entries]);
+        self::assertSame(0, (int) $stmt->fetchColumn());
+    }
+
+    /**
+     * Firma v rámci 504 s vypnutými dimenzemi (stav z doby před pojistkou): kontrola činnosti
+     * platí i tak, načtení dimenze zapne a náklady dostanou hlavní činnost.
+     */
+    public function testNonprofitFirmWithDimensionsDisabledImports(): void
+    {
+        $activity = $this->nonprofit();
+        $this->pdo->prepare('UPDATE supplier SET dimensions_enabled = 0 WHERE id = ?')->execute([$this->supplierId]);
+
+        $result = $this->service->apply($this->supplierId, $this->xml, 'mzdy.xml', true, $this->audit());
+
+        self::assertSame(1, (int) $this->row('SELECT dimensions_enabled FROM supplier WHERE id = ?', [$this->supplierId])['dimensions_enabled']);
+        $lines = $this->resultLineActivities($this->importedEntries($result), $activity['id']);
+        self::assertSame(['521', '524', '524'], array_column($lines, 'account_code'));
+        self::assertSame([$activity['values']['main']], array_values(array_unique(array_column($lines, 'value_id'))));
+    }
+
+    /**
+     * Firma v rámci 504 se systémovými dimenzemi, jako ji založí volba rámce v nastavení.
+     *
+     * @return array{id:int,values:array<string,int>}
+     */
+    private function nonprofit(): array
+    {
+        $this->pdo->prepare('DELETE FROM supplier_accounting_frameworks WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, '1900-01-01', 'cz_504')")
+            ->execute([$this->supplierId]);
+        $activity = (new SystemDimensionCatalog($this->db))->ensureForFramework($this->supplierId, '2099-03-31')['activity'] ?? null;
+        self::assertIsArray($activity);
+        return $activity;
+    }
+
+    /**
+     * @param array<string,mixed> $result výsledek apply
+     * @return list<int> zápisy interních dokladů a zaúčtovaných závazků
+     */
+    private function importedEntries(array $result): array
+    {
+        $ids = [];
+        foreach ($result['internal_documents'] as $doc) {
+            $ids[] = (int) $this->row('SELECT journal_entry_id FROM internal_documents WHERE id = ? AND supplier_id = ?', [$doc['id'], $this->supplierId])['journal_entry_id'];
+        }
+        foreach ($this->items() as $item) {
+            if ($item['journal_entry_id'] !== null) $ids[] = (int) $item['journal_entry_id'];
+        }
+        self::assertCount(4, $ids);
+        return $ids;
+    }
+
+    /**
+     * Řádky nákladů a výnosů zápisů a jejich činnost (null = bez činnosti).
+     *
+     * @param list<int> $entries
+     * @return list<array{account_code:string,value_id:?int}>
+     */
+    private function resultLineActivities(array $entries, int $typeId): array
+    {
+        $stmt = $this->pdo->prepare('SELECT ca.account_code, d.dimension_value_id AS value_id
+              FROM journal_entry_lines l JOIN chart_of_accounts ca ON ca.id = l.account_id
+              LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = ?
+             WHERE l.supplier_id = ? AND l.entry_id IN (' . implode(',', array_fill(0, count($entries), '?')) . ")
+               AND ca.account_code REGEXP '^[56]' ORDER BY ca.account_code, l.id");
+        $stmt->execute([$typeId, $this->supplierId, ...$entries]);
+        return array_map(static fn (array $r): array => ['account_code' => (string) $r['account_code'],
+            'value_id' => $r['value_id'] !== null ? (int) $r['value_id'] : null], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    private function headerActivity(int $itemId, int $typeId): ?int
+    {
+        $stmt = $this->pdo->prepare("SELECT dimension_value_id FROM document_dimensions
+            WHERE supplier_id = ? AND doc_type = 'other_item' AND doc_id = ? AND item_no = 0 AND dimension_type_id = ?");
+        $stmt->execute([$this->supplierId, $itemId, $typeId]);
+        $value = $stmt->fetchColumn();
+        return $value === false ? null : (int) $value;
+    }
+
     public function testSecondImportOfSameMonthIsRejected(): void
     {
         $this->service->apply($this->supplierId, $this->xml, null, true, $this->audit());
@@ -255,6 +401,34 @@ final class PamicaPostingImportTest extends TestCase
         $check = array_column($this->service->preview($this->supplierId, $this->xml)['checks'], null, 'code')['converted_month'] ?? null;
         self::assertSame('error', $check['level'] ?? null);
         self::assertStringContainsString('03/2099', (string) $check['message']);
+        $this->expectApplyError('converted_month');
+    }
+
+    /**
+     * Měsíc, jehož mzdy převzal převod z POHODY (POHODA je vede z téhož dataPacku PAMICY),
+     * PAMICA znovu nenačte: předpis mezd je v deníku a druhé načtení by ho zdvojilo.
+     */
+    public function testMonthConvertedFromPohodaIsRejected(): void
+    {
+        $periodId = (int) $this->row('SELECT id FROM accounting_periods WHERE supplier_id = ? AND fiscal_year = 2099', [$this->supplierId])['id'];
+        $accounts = [];
+        foreach (['521', '331'] as $code) {
+            $accounts[$code] = (int) $this->row('SELECT id FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?', [$this->supplierId, $code])['id'];
+        }
+        $this->pdo->prepare("INSERT INTO journal_entries (supplier_id, period_id, entry_date, document_no, description, source_type, posted_at)
+            VALUES (?, ?, '2099-03-31', '99IN0003', 'Mzdy 3/2099', 'manual', NOW())")->execute([$this->supplierId, $periodId]);
+        $id = (int) $this->pdo->lastInsertId();
+        $line = $this->pdo->prepare('INSERT INTO journal_entry_lines (supplier_id, entry_id, line_no, account_id, side, amount) VALUES (?, ?, ?, ?, ?, 30000)');
+        $line->execute([$this->supplierId, $id, 1, $accounts['521'], 'debit']);
+        $line->execute([$this->supplierId, $id, 2, $accounts['331'], 'credit']);
+        self::assertArrayNotHasKey('converted_month', array_column($this->service->preview($this->supplierId, $this->xml)['checks'], 'level', 'code'),
+            'Ruční zápis na 331 načtení nebrání.');
+
+        $this->pdo->prepare("INSERT INTO pohoda_import_map (supplier_id, kind, pohoda_key, target_id) VALUES (?, 'journal_entry', ?, ?)")
+            ->execute([$this->supplierId, '2099|Interní doklady|99IN0003|2099-03-31', $id]);
+        $check = array_column($this->service->preview($this->supplierId, $this->xml)['checks'], null, 'code')['converted_month'] ?? null;
+        self::assertSame('error', $check['level'] ?? null);
+        self::assertStringContainsString('POHODY', (string) $check['message']);
         $this->expectApplyError('converted_month');
     }
 
@@ -398,6 +572,106 @@ final class PamicaPostingImportTest extends TestCase
         // Mapování patří firmě: jiná firma tytéž zkratky přiřazené nemá.
         $this->supplierId = $this->createIsolatedSupplier($this->pdo, $this->supplierId);
         self::assertSame(['7Int', '2Oz'], array_column($this->unmappedCodes($xml), 'code'));
+    }
+
+    public function testMissingAccountingCanBeSavedByDocumentKindAndReused(): void
+    {
+        $deduction = iconv('UTF-8', 'Windows-1250', <<<'XML'
+            <dat:dataPackItem version="2.0" id="008">
+                <inv:invoice version="2.0">
+                    <inv:invoiceHeader>
+                        <inv:invoiceType>commitment</inv:invoiceType>
+                        <inv:symVar>123456789012345678901</inv:symVar>
+                        <inv:symPar>MZ209903</inv:symPar>
+                        <inv:date>2099-04-15</inv:date>
+                        <inv:dateAccounting>2099-03-31</inv:dateAccounting>
+                        <inv:text>Srážka ze mzdy, testovací karta</inv:text>
+                        <inv:partnerIdentity><typ:address/></inv:partnerIdentity>
+                    </inv:invoiceHeader>
+                    <inv:invoiceSummary><inv:homeCurrency><typ:priceNone>580</typ:priceNone></inv:homeCurrency></inv:invoiceSummary>
+                </inv:invoice>
+            </dat:dataPackItem>
+            XML);
+        self::assertIsString($deduction);
+        $xml = str_replace('</dat:dataPack>', $deduction . '</dat:dataPack>',
+            (string) preg_replace('~<int:accounting>.*?</int:accounting>~s', '', $this->xml));
+        $internal = PamicaPostingCodeMap::EMPTY_INTERNAL;
+        $commitment = PamicaPostingCodeMap::EMPTY_COMMITMENT;
+        $all = ['accounting' => 2, 'other_items' => 2, 'accounting.journal.write' => 2, 'accounting.journal.post' => 2];
+        $action = $this->container->get(PayrollPostingImportAction::class);
+        $blocked = $action->preview($this->request(['other_items' => 1] + $all, 'mzdy.xml', $xml), new Response());
+        self::assertSame(422, $blocked->getStatusCode());
+        $error = $this->data($blocked)['error'];
+        self::assertSame('unmapped_accounting_codes', $error['code']);
+        self::assertFalse($error['can_write']);
+        self::assertSame([$internal, $commitment], array_column($error['unmapped_codes'], 'code'));
+        self::assertSame(['debit' => '331', 'credit' => '379.100'], $error['unmapped_codes'][1]['suggested_accounts']);
+        $this->expectApplyErrorKeepingDataFor($xml, 'unmapped_accounting_codes');
+
+        $saved = $action->saveCodeMap($this->jsonRequest($all, ['codes' => [
+            ['code' => strtolower($commitment), 'debit_account_code' => '331', 'credit_account_code' => '379.100'],
+            ['code' => $internal, 'debit_account_code' => '521', 'credit_account_code' => '331'],
+        ]]), new Response());
+        self::assertSame(200, $saved->getStatusCode());
+        self::assertEqualsCanonicalizing([$commitment, $internal], array_column($this->data($saved)['code_map'], 'code'));
+
+        $response = $action->preview($this->request($all, 'mzdy.xml', $xml), new Response());
+        self::assertSame(200, $response->getStatusCode());
+        $preview = $this->data($response);
+        self::assertEqualsCanonicalizing([$commitment, $internal], array_column($preview['code_map'], 'code'));
+        $last = array_column($preview['commitments'], null, 'item_id')['008'];
+        self::assertSame('none', $last['partner_kind']);
+        self::assertNull($last['variable_symbol']);
+        self::assertSame('warning', array_column($preview['checks'], 'level', 'code')['variable_symbol_invalid']);
+        self::assertSame(0, $this->rowCount('internal_documents'));
+        self::assertSame(0, $this->rowCount('other_items'));
+
+        $this->service->apply($this->supplierId, $xml, 'mzdy.xml', true, $this->audit());
+        $items = $this->items();
+        $item = end($items);
+        self::assertNull($item['partner_id']);
+        self::assertNull($item['variable_symbol']);
+        self::assertStringContainsString('Původní VS: 123456789012345678901', $item['note']);
+        self::assertSame(['331:debit:580.00', '379.100:credit:580.00'], $this->entryLines((int) $item['journal_entry_id']));
+        self::assertSame('error', array_column($this->service->preview($this->supplierId, $xml)['checks'], 'level', 'code')['already_imported']);
+        try {
+            $this->service->apply($this->supplierId, $xml, 'mzdy.xml', true, $this->audit());
+            self::fail('Stejný soubor se nesmí načíst dvakrát.');
+        } catch (PamicaPostingException $e) {
+            self::assertSame('already_imported', $e->errorCode);
+            self::assertSame(409, $e->httpStatus);
+        }
+        self::assertSame(count($items), $this->rowCount('other_items'));
+        self::assertSame(1, $this->rowCount('internal_documents'));
+
+        $this->supplierId = $this->createIsolatedSupplier($this->pdo, $this->supplierId);
+        self::assertSame([$internal, $commitment], array_column($this->unmappedCodes($xml), 'code'));
+    }
+
+    public function testBezSpellingCanShareOneAccountOnlyWhenChartResolutionAgrees(): void
+    {
+        $xml = (string) preg_replace('~<inv:invoiceSummary>\s*<inv:homeCurrency>\s*<typ:priceNone>12000</typ:priceNone>\s*</inv:homeCurrency>\s*</inv:invoiceSummary>~',
+            <<<'XML'
+            <inv:invoiceDetail>
+                <inv:invoiceItem><inv:homeCurrency><typ:unitPrice>8000</typ:unitPrice></inv:homeCurrency>
+                    <inv:accounting><typ:ids>BEZ331</typ:ids></inv:accounting></inv:invoiceItem>
+                <inv:invoiceItem><inv:homeCurrency><typ:unitPrice>4000</typ:unitPrice></inv:homeCurrency></inv:invoiceItem>
+            </inv:invoiceDetail>
+            XML, $this->xml, 1);
+        $preview = $this->service->preview($this->supplierId, $xml);
+        $wage = $preview['commitments'][3];
+        self::assertSame('without_posting', $wage['posting']);
+        self::assertSame(['331', '331000'], array_column($wage['lines'], 'credit'));
+        self::assertSame(12000.0, $wage['amount']);
+        $targets = array_column($preview['accounts'], 'target', 'source');
+        self::assertSame(['331', '331'], [$targets['331'], $targets['331000']]);
+        self::assertArrayNotHasKey('multiple_credit_accounts', array_column($preview['checks'], 'level', 'code'));
+
+        $this->analytic('331.000');
+        $preview = $this->service->preview($this->supplierId, $xml);
+        self::assertSame('error', array_column($preview['checks'], 'level', 'code')['multiple_credit_accounts']);
+        self::assertFalse($preview['can_apply']);
+        self::assertFalse($preview['can_apply_with_new_accounts']);
     }
 
     /**

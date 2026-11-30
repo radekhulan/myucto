@@ -9,6 +9,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\AdvanceSettlementEvidenceReader;
 use MyInvoice\Service\Bank\FxPaymentSettlement;
+use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Support\Sql\CreditNoteRefundExpr;
 use MyInvoice\Support\Sql\LinkedManualSettlementSql;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
@@ -18,21 +19,21 @@ final class FxSettlementEvidenceRepository
 {
     public function __construct(private readonly Connection $db, private readonly SaldoRepository $saldo) {}
 
-    public function read(int $supplierId, array $item, string $asOf, bool $currentRead = false): array
+    public function read(int $supplierId, array $item, string $asOf, bool $currentRead = false, bool $split = false): array
     {
         $pdo = $this->db->pdo();
-        if ($currentRead || $pdo->inTransaction()) return $this->readSnapshot($supplierId, $item, $asOf, $currentRead);
+        if ($currentRead || $pdo->inTransaction()) return $this->readSnapshot($supplierId, $item, $asOf, $currentRead, $split);
         $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         $pdo->exec('SET TRANSACTION READ ONLY');
         $pdo->beginTransaction();
         try {
-            return $this->readSnapshot($supplierId, $item, $asOf, false);
+            return $this->readSnapshot($supplierId, $item, $asOf, false, $split);
         } finally {
             if ($pdo->inTransaction()) $pdo->rollBack();
         }
     }
 
-    private function readSnapshot(int $supplierId, array $item, string $asOf, bool $currentRead): array
+    private function readSnapshot(int $supplierId, array $item, string $asOf, bool $currentRead, bool $split): array
     {
         if ($currentRead) {
             if (!$this->db->pdo()->inTransaction()) throw new \LogicException('Current FX settlement evidence requires a transaction.');
@@ -98,8 +99,9 @@ final class FxSettlementEvidenceRepository
                     $member['document_amount'] = null;
                 } else {
                     $amount = (float) $member['amount'];
-                    $full = FxPaymentSettlement::isFullCzkSettlement($amount, abs((float) $document['amount_to_pay']), $documentCurrency, (float) $document['exchange_rate'], $currency);
-                    $member['document_amount'] = JournalLineAmount::decimal(FxPaymentSettlement::amountInInvoiceCurrency($amount, $documentCurrency, (float) $document['exchange_rate'], $currency, abs((float) $document['amount_to_pay']), $full));
+                    $rate = IssuedCzkAmounts::settlementRate($document);
+                    $full = FxPaymentSettlement::isFullCzkSettlement($amount, abs((float) $document['amount_to_pay']), $documentCurrency, $rate, $currency);
+                    $member['document_amount'] = JournalLineAmount::decimal(FxPaymentSettlement::amountInInvoiceCurrency($amount, $documentCurrency, $rate, $currency, abs((float) $document['amount_to_pay']), $full));
                 }
                 if ($type === 'invoice' && $member['document_amount'] !== null && bccomp((string) $member['bank_amount'], '0', 2) < 0) $member['document_amount'] = bcsub('0', $member['document_amount'], 2);
                 if ($bankId > 0) $legacyByBank[$bankId][] = $member;
@@ -189,11 +191,15 @@ final class FxSettlementEvidenceRepository
             'members' => $members,
             'posted_sources' => $sources,
         ];
-        if ($findings === ['document_currency_conflict']
-            && (new FxClosedHomePositionRepository($this->db))->proves($supplierId, $item, $document, $asOf, $evidence, $currentRead)) {
-            $evidence['findings'] = [];
-            $evidence['complete'] = true;
-            $evidence['closed_home_position_proven'] = true;
+        $home = $findings === ['document_currency_conflict'];
+        if ($home || ($split && $findings === [])) {
+            $proof = (new FxClosedPositionRepository($this->db))->lineIds($supplierId, $item, $asOf, $evidence, $home, $split, $currentRead);
+            if ($proof !== []) {
+                $evidence['findings'] = [];
+                $evidence['complete'] = true;
+                if ($home) $evidence['closed_home_position_proven'] = true;
+                if ($split) $evidence['closed_split_position_line_ids'] = $proof;
+            }
         }
         return $evidence;
     }

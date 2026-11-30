@@ -443,6 +443,7 @@ final class PasswordTokenTest extends TestCase
                 new SupplierAccessResolver($this->db, new UserSupplierRepository($this->db)),
                 new PermissionCatalog(),
             ),
+            new \MyInvoice\Service\Demo\AppDemoAccess($cfg, $this->db, new MfaPolicyService($cfg), $loginPolicy),
         );
     }
 

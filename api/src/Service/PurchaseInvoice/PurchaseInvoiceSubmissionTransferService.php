@@ -10,6 +10,7 @@ use MyInvoice\Repository\BankEmailAttachmentIngestRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Document\DocumentStorage;
+use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxJournal;
 
 /**
  * Přesun dokladu z příchozích dokladů jedné firmy do druhé.
@@ -36,6 +37,7 @@ final class PurchaseInvoiceSubmissionTransferService
         private readonly BankEmailAttachmentIngestRepository $attachmentLog,
         private readonly DocumentStorage $storage,
         private readonly ActivityLogger $logger,
+        private readonly CloudInboxJournal $cloudJournal,
     ) {}
 
     /**
@@ -45,13 +47,18 @@ final class PurchaseInvoiceSubmissionTransferService
      */
     public static function blockReason(array $row): ?string
     {
+        if (!empty($row['split_parent_id'])) {
+            return 'Část rozděleného podání musí zůstat u původní firmy.';
+        }
         if (!in_array((string) ($row['status'] ?? ''), self::MOVABLE_STATUSES, true)
             || !empty($row['purchase_invoice_id'])
             || !empty($row['processing_started_at'])
             || ($row['extraction_status'] ?? '') === 'running') {
             return 'Zpracovaný ani právě zpracovávaný doklad přesunout nejde.';
         }
-        if (!in_array((string) ($row['submitted_via'] ?? ''), ['staff', 'email'], true)
+        // Doklad ze sdíleného disku, e-mailu nebo od účetní firmu neváže; podání
+        // z portálu a z výzvy patří klientovi firmy.
+        if (!in_array((string) ($row['submitted_via'] ?? ''), ['staff', 'email', 'cloud'], true)
             || (int) ($row['request_count'] ?? 0) > 0) {
             return 'Doklad od klienta z portálu patří jeho firmě a přesunout ho nejde.';
         }
@@ -114,6 +121,7 @@ final class PurchaseInvoiceSubmissionTransferService
                 );
             }
             $this->attachmentLog->followMovedSubmission($id, $newId, $targetSupplierId);
+            $this->cloudJournal->followMovedSubmission($id, $newId, $targetSupplierId);
             $deleted = $this->deletion->delete($id, $sourceSupplierId, $userId, null, false, $ip, $userAgent);
             $context = [
                 'from_supplier_id' => $sourceSupplierId,

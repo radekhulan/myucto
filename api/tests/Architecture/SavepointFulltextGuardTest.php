@@ -28,12 +28,18 @@ final class SavepointFulltextGuardTest extends TestCase
             => 'DDKP a finální faktura vznikají s novými položkami. Existující položky se nepřepisují.',
         'MyInvoice\Action\Bank\BankStatementAction::manualMatchSplit'
             => 'DDKP a finální faktura vznikají s novými položkami. Existující položky se nepřepisují.',
+        'MyInvoice\Action\Invoice\ImportIssuedInvoiceAction::__invoke'
+            => 'Import vkládá texty do položek nového dokladu. Vrácení importu při neplatné dimenzi zachová dříve vložené položky i jejich vyhledávání.',
         'MyInvoice\Action\Invoice\SetInvoiceAccrualAction::__invoke'
             => 'Mění jen accrual_from a accrual_to. Popis řádku se nemění.',
         'MyInvoice\Action\PurchaseInvoice\ChangePurchaseInvoiceVatTreatmentAction::__invoke'
             => 'Oprava mění na položkách jen vat_classification_code. Popis zůstává nedotčený.',
         'MyInvoice\Action\PurchaseInvoice\SetPurchaseInvoiceProjectAction::__invoke'
             => 'Přiřazuje zakázku v hlavičce a upravuje dimenze deníku.',
+        'MyInvoice\Repository\InvoiceRepository::createDraft'
+            => 'Savepoint vkládá hlavičku faktury a přiřazuje štítky. Položky s FULLTEXT indexem vytváří volající až mimo tento savepoint.',
+        'MyInvoice\Repository\InvoiceRepository::updateDraft'
+            => 'Savepoint upravuje hlavičku faktury a přiřazení štítků. Přepis položek s FULLTEXT indexem provádí volající mimo tento savepoint.',
         'MyInvoice\Repository\PurchaseInvoiceRepository::updateDraft'
             => 'Upravuje hlavičku a případně pomocné sloupce import_tax_* v položkách. Přepis položek provádí až volající mimo tento savepoint.',
         'MyInvoice\Repository\PurchaseInvoiceRepository::setStatus'
@@ -90,6 +96,10 @@ final class SavepointFulltextGuardTest extends TestCase
             => 'Vkládá nové položky. Na existujících mění sazbu, částky, klasifikaci a daňové otisky, bez změny popisu.',
         'MyInvoice\Service\Migration\Pohoda\Payroll\PohodaPayrollImporter::run'
             => 'Přílohy exekucí dostávají nové ID dokumentu. OCR zapisuje do právě vloženého řádku.',
+        'MyInvoice\Service\Migration\Pohoda\PohodaOtherLiabilityRepair::run'
+            => 'Fakturu (kaskáda na položky) maže až poslední krok dokladu, po kterém savepoint dokladu nic nevrací. Nanečisto vrací celou transakci; savepoint firmy jen v cizí transakci.',
+        'MyInvoice\Service\Migration\Pohoda\PohodaOtherLiabilityRepair::supplier'
+            => 'Fakturu (kaskáda na položky) maže až poslední krok dokladu, po kterém savepoint dokladu nic nevrací. Nanečisto vrací celou transakci; savepoint firmy jen v cizí transakci.',
         'MyInvoice\Service\Migration\Pohoda\PohodaImporter::run'
             => 'Vkládá nové položky. Označení drobného majetku na existujícím řádku mění jen expense_kind.',
         'MyInvoice\Service\Migration\Premier\PayrollImporter::import'

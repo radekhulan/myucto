@@ -19,6 +19,7 @@
 | E-mail nedorazil klientovi | Zkontrolovat Odeslané e-maily a SMTP log | [§ 96.14](#9614-krok-za-krokem-diagnostika-odeslanych-e-mailu-a-activity-log) |
 | Často používáte stejný filtr seznamu | Uložit filtr a nastavit sloupce | [§ 96.8](#968-krok-za-krokem-ulozene-filtry-a-zobrazeni-tabulek) |
 | Chcete, aby se faktury účtovaly samy | Zapnout automatické účtování | [§ 96.9](#969-krok-za-krokem-automaticke-uctovani) |
+| Chcete upozornit externí systém na změnu faktury | Nastavit odchozí webhook | [§ 96.16.14](#961614-odchozi-webhooky) |
 | Potřebujete členit náklady a tržby | Spravovat kategorie | [§ 96.10](#9610-krok-za-krokem-kategorie-nakladu-a-trzeb) |
 | Vystavujete pod více značkami | Zapnout brandingové profily | [§ 96.11](#9611-krok-za-krokem-brandingove-profily) |
 | Klienti mají chodit na vlastní doménu | Zapnout vlastní doménu | [§ 96.12](#9612-krok-za-krokem-vlastni-domeny-klientskeho-rozhrani) |
@@ -434,6 +435,13 @@ firmy (typicky **325** Ostatní závazky), zaúčtují se přijaté doklady druh
 závazku z předkontace (321). Ručně zvolená předkontace s jiným závazkem má přednost. Prázdné pole znamená závazek
 z předkontace. Aplikace odmítne účet, který v osnově není nebo není závazkový (například 311 nebo 518).
 
+Vedle něj je pole **Účet závazku pro zahraniční dodavatele**. Zadáte-li závazkový účet třídy 3
+(například analytiku **321.300**), zaúčtují se přijaté doklady dodavatelů z jiné země, než je země
+firmy, na tento účet. Přednost má účet závazku na kartě dodavatele, protiúčet na řádku dokladu
+a ručně zvolená předkontace (viz [§ 23.11.6](23_Prijate_faktury.md#23116-polozky-a-druh-vydaje)).
+Syntetický účet s více analytikami zadat nejde, vyberte analytiku. Prázdné pole znamená závazek
+z předkontace.
+
 Úhrady přijatých dokladů z pokladny, banky, platby kartou i zápočty vždy vyrovnávají účet, na kterém závazek dokladu
 skutečně vznikl. Účtenka zaúčtovaná na 325 se tedy uhradí 325/211 nebo 325/221 a saldo zůstane na jednom účtu.
 Úhrada dokladu, který ještě není zaúčtovaný, jde na závazek z kontace úhrady (321), proto účtenku zaúčtujte dřív,
@@ -442,7 +450,7 @@ než ji uhradíte. Nastavení platí pro nově zaúčtované doklady, už zaúč
 **Postup:**
 
 1. Otevřete `Firma → Nastavení`, záložku **Daně a účetnictví**, sekci **Daňové nastavení (EPO výkazy DPH/KH)**.
-2. Zapněte požadované přepínače, případně vyplňte účet závazku pro účtenky.
+2. Zapněte požadované přepínače, případně vyplňte účet závazku pro účtenky a pro zahraniční dodavatele.
 3. V boxu **Automatika účtování** zvolte preset (**Vypnuto**, **Jen návrhy**, **Asistovaná**, **Plná automatika**).
 4. Případně upravte jednotlivé typy operací na vypnuto / návrh / automaticky, nastavte **Denní limit automatiky (Kč)** a zapněte **Ranní přehled e-mailem**.
 5. Uložte nastavení.
@@ -668,8 +676,8 @@ zahraniční sazby nabídnou na řádku označeném jako OSS; běžný tuzemský
 v editoru položek a v menu `Daně → OSS přiznání` kvartální přehled a XML export. Zařazení jednotlivých řádků do OSS už řešit
 nemusíte: odvozuje se automaticky ze sazby, země odběratele a číselníku sazeb členských států, a to ve všech kanálech
 včetně importu a API. Sporné případy aplikace do OSS zařadí (nebo nechá v tuzemsku, podle kanálu) a označí je k ručnímu
-posouzení. Aplikace celounijní práh 10 000 EUR sleduje orientačně a upozorní na jeho blížící se překročení, ale režim sama
-nezapne. Podrobnosti (odvození řádku, plnění k ručnímu posouzení, hromadná úprava, účtování, podání a evidence) má
+posouzení. Čerpání celounijního prahu pro aktuální a předchozí rok najdete v `Daně → Práh OSS 10 000 EUR`
+i při vypnutém režimu. Podrobnosti (odvození řádku, plnění k ručnímu posouzení, hromadná úprava, účtování, podání a evidence) má
 vlastní kapitola [Režim OSS (One Stop Shop)](45_OSS.md).
 
 **Sazby států OSS.** `Systém → Sazby a číselníky`, záložka **Sazby států OSS**. Číselník obsahuje sazby DPH členských
@@ -1238,6 +1246,35 @@ Po zrušení převodu lze samostatně vrátit a opravit i původní uzávěrku. 
 zachovává zrušený převod jako samostatnou historii včetně původních částek a identit účetních zápisů.
 Osobní texty v historických podkladech se anonymizují; novější opravy původní historie se s převodem
 nesměšují. Neprůkazný nebo změněný historický podklad klonování zastaví.
+
+### 96.16.14 Odchozí webhooky
+
+Webhook upozorní externí systém na vybrané události vydaných faktur,
+přijatých dokladů, skladových dokladů a prodejních objednávek.
+Vyžaduje platnou placenou licenci. Každý webhook patří právě jedné firmě.
+
+1. Vyberte firmu a otevřete **Firma → Externí integrace → Webhooky**.
+2. Přidejte webhook, zadejte jeho název a veřejnou HTTPS adresu příjemce.
+   Vyberte události, které chcete posílat. Odběr událostí vydaných faktur
+   můžete omezit na jednu šablonu pravidelné fakturace.
+3. Uložte nastavení a podpisový klíč bezpečně uložte na straně příjemce.
+   K ověření požadavků použijte stejný klíč.
+4. Odešlete test a zkontrolujte historii doručení. Test použije samostatnou
+   syntetickou událost bez údajů ze skutečných faktur.
+
+U události úhrady lze volitelně zahrnout i konečné faktury plně kryté
+zálohou. Ve výchozím nastavení se posílá plná úhrada vzniklá skutečnou
+platbou, včetně skutečné platby zálohové faktury.
+
+Když příjemce neodpoví úspěšně, MyÚčto opakuje doručení s odstupem.
+V historii zkontrolujte stav a poslední výsledek. Neúspěšné doručení
+můžete zopakovat ručně. Pozastavení ponechá čekající zprávy ve frontě
+a vypne odběr nových událostí. Změna výběru událostí nebo filtru zruší
+nedokončená doručení podle původního odběru. Pro jinou adresu založte nový webhook.
+
+Nastavení povolených cílů pro celou
+instalaci najdete v [§ 5.9.9](05_Po_instalaci.md#599-odchozi-webhooky-na-vlastnim-serveru).
+Smlouvu zpráv a ověření podpisu popisuje [§ 103.9.27](103_API.md#103927-odchozi-webhooky).
 
 ## 96.17 Související kapitoly
 

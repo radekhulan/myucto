@@ -171,7 +171,9 @@ Nezaplacené faktury se řadí do skupin: **V termínu**, **1-30 dní po splatno
 
 Zobrazí klienty, kteří **60 a více dní nemají objednávku**. U každého je poslední
 faktura, počet dní bez objednávky (nad 90 dní varování, nad 180 červeně) a kumulativní tržby.
-Kliknutím na klienta otevřete jeho detail.
+Kliknutím na klienta otevřete jeho detail. Archivovaní klienti se nesledují, ani v úkolu
+**Klienti dlouho bez objednávky**. Jednorázové zákazníky, například z e-shopu, proto stačí
+archivovat.
 
 ### 11.6.10 Tabulky po rocích a měsících
 

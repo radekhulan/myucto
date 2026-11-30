@@ -115,6 +115,26 @@ final class CzkRecapTest extends TestCase
         self::assertSame([['rate' => 21.0, 'vat_czk' => -511.67]], $r);
     }
 
+    public function testImportedAmountsTakePrecedenceWithinOneVatGroup(): void
+    {
+        $items = [
+            [
+                'vat_rate_snapshot' => 21.0,
+                'total_without_vat' => 10.0,
+                'total_vat' => 2.10,
+                'import_tax_base_czk' => 251.21,
+                'import_tax_vat_czk' => 52.76,
+            ],
+            ['vat_rate_snapshot' => 21.0, 'total_without_vat' => 5.0, 'total_vat' => 1.05],
+        ];
+        self::assertSame([['rate' => 21.0, 'vat_czk' => 79.14]], CzkRecap::buildCzechVatForDocument($items, 25.12));
+        $recap = CzkRecap::build([['rate' => 21.0, 'base' => 15.0, 'vat' => 3.15]], 25.12, '2026-05-03',
+            items: $items, sourceTotal: 456.0);
+
+        self::assertSame([['rate' => 21.0, 'base_czk' => 376.81, 'vat_czk' => 79.14, 'with_vat_czk' => 455.95]], $recap['breakdown']);
+        self::assertSame(456.0, $recap['total_with_vat_czk']);
+    }
+
     /**
      * `multiplyHalfUp()` je SSOT přepočtu měny a musí dát MATEMATICKY správný HALF_UP,
      * i když přesný součin padne na půlhaléřovou hranici.
@@ -157,5 +177,24 @@ final class CzkRecapTest extends TestCase
             $expected,
             sprintf('%s × %s se od round() neliší — případ nic nedokazuje.', $amount, $rate),
         );
+    }
+
+    /**
+     * Rozdělení skupiny sazby na řádky dá v součtu Kč rekapitulace, ne součet přepočtů
+     * řádků (467,35 + 8,35 + 0,34 EUR po řádcích 11 596,34 Kč, za skupinu 11 596,33 Kč).
+     */
+    public function testSplitGroupSumsToRecapOfTheGroup(): void
+    {
+        $recap = CzkRecap::build([['rate' => 21.0, 'base' => 476.04, 'vat' => 99.96]], 24.36, '2026-05-03');
+        $split = CzkRecap::splitGroup([467.35, 8.35, 0.34], 24.36);
+        self::assertSame(11596.33, $recap['breakdown'][0]['base_czk']);
+        self::assertSame([11384.64, 203.41, 8.28], $split, 'Haléř ubere řádek s největší částkou ze shodných zbytků.');
+        self::assertSame(11596.33, round(array_sum($split), 2));
+
+        self::assertSame([29688.75, 530.81, 19.0], CzkRecap::splitGroup([1218.75, 21.79, 0.78], 24.36), 'Haléř navíc dostane řádek zaokrouhlený nejvíc dolů.');
+        self::assertSame([-29688.75, -530.81, -19.0], CzkRecap::splitGroup([-1218.75, -21.79, -0.78], 24.36), 'Dobropis zrcadlí doklad.');
+        self::assertSame(['a' => 0.0, 'b' => 243.65], CzkRecap::splitGroup(['a' => 0.0, 'b' => 10.0], 24.365), 'Nulový řádek haléř nedostane, klíče zůstávají.');
+        self::assertSame([511.67], CzkRecap::splitGroup([21.0], 24.365), 'Jeden řádek = přesný HALF_UP přepočet.');
+        self::assertSame([], CzkRecap::splitGroup([], 24.36));
     }
 }

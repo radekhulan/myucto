@@ -177,12 +177,16 @@ final class ApiScopeMiddleware implements MiddlewareInterface
      * @var list<string>
      */
     private const BEARER_SESSION_ONLY = [
+        '#^/api/reports/oss/threshold/items(/|$)#',
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/drafts?(/|$)#',
+        // Zjištění podkladů vypisují řádky deníku s popisem zápisu; jen pro pracovní plochu v aplikaci.
+        '#^/api/accounting/periods/[0-9]+/nonprofit-tax/source-findings(/|$)#',
         '#^/api/accounting/nonprofit-dppo(/|$)#',
         '#^/api/accounting/nonprofit-membership(/|$)#',
         '#^/api/accounting/periods/[0-9]+/nonprofit-membership/reconciliation$#',
         '#^/api/accounting/nonprofit-(funding|capital)(/|$)#',
         '#^/api/accounting/periods/[0-9]+/nonprofit-(funding|capital)/choices$#',
+        '#^/api/accounting/periods/[0-9]+/funding-work(/|$)#',
         '#^/api/accounting/periods/[0-9]+/nonprofit-legal-profile(/|$)#',
         '#^/api/accounting/nonprofit-tax-savings(/|$)#',
         '#^/api/eshop/bulk(/|$)#',

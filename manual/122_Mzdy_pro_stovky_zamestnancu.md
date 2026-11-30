@@ -529,6 +529,13 @@ Druhé označení říká, kam údaj patří: **Nastavení firmy** (jednou), **M
 práce**, nebo **Údaj na kartě osoby** (jednou za osobu). Nález má
 v kontrole před zahájením stejnou závažnost jako po výpočtu.
 
+Nález **Zákonný výpočet zastaví** vychází z téhož výpočtu, jaký proběhne po
+zahájení, jen nanečisto. Ukáže proto předem i podmínky, které závisí na výši
+mzdy: chybějící počáteční roční úhrny u osoby, jejíž mzda se může dotknout
+ročního maxima pojistného, a chybějící příslušnost k sociálnímu pojištění
+u dohody, která založí účast na pojištění. Odkaz u každé osoby otevře místo
+opravy na její kartě.
+
 **Počty a výpis „N z M“.** Týká-li se nález víc osob, než se vejde do
 přehledu, vypíše se jen část a tlačítko **Zobrazit vypsaných N z M** ji
 rozbalí. Celou skupinu otevře odkaz **Zobrazit všech N osob v seznamu
@@ -807,8 +814,9 @@ externí integrace úzký:
   [§ 103.9.7.3](103_API.md#103973-plny-zapis-tokenem-systemwrite)) smí totéž co
   jeho uživatel v aplikaci, tedy i celý měsíc mezd: importy dohod a docházky,
   hromadné akce z kontroly před během, zamknutí, výpočet, schválení běhu,
-  přípravu a test hlášení. Musí ho povolit provozovatel instance
-  (`api.allow_system_write_tokens`) a zapíná se jen při založení tokenu.
+  přípravu a test hlášení. Schopnost se zapíná při založení tokenu.
+  Instalace ji ve výchozím stavu povoluje a provozovatel ji může vypnout
+  volbou `api.allow_system_write_tokens`.
   Platí jen oprávnění uživatele tokenu a pojistky zůstávají: token nezmění
   uzavřené účetní období ani podané období DPH, nespravuje tokeny, hesla
   a MFA a úkony s čerstvým ověřením člověkem (podpis plateb, přímé podání)

@@ -51,6 +51,7 @@
 Aplikace kontroluje, že začátek je dřív než konec, že pro daný rok ještě jiné období není a že se období nepřekrývá s žádným existujícím obdobím firmy.
 
 Při běžném zaúčtování může aplikace založit první období firmy nebo další období po konci účetní řady. Pokud datum účetního případu předchází prvnímu období nebo spadá do mezery mezi obdobími, zkontrolujte datum dokladu. Pro správně datovaný doklad založte chybějící období ručně podle postupu výše.
+Pokud datum spadá do pozdějšího než příštího účetního roku firmy a období ještě neexistuje, zkontrolujte rok a po ověření založte období ručně.
 
 **Začátek prvního období.** První účetní období začíná dnem vzniku firmy (§ 3 zákona o účetnictví).
 Když aplikace založila období od 1. ledna a firma vznikla později, klikněte u prvního období na
@@ -203,6 +204,8 @@ Pokud se v nastavení nevytváří storno přecenění na začátku nového roku
 rozdíl proti již zaúčtované účetní hodnotě; předchozí kurzový rozdíl se proto neúčtuje podruhé.
 
 U cizoměnových pohledávek a závazků se otevřená částka určuje v měně dokladu z doložených úhrad a zúčtovaných záloh. Bankovní párování a samostatná evidence téže platby se nezapočítávají dvakrát. Rozporné vazby, storno platby s ponechanou vazbou nebo nedoložitelné rozdělení zálohy vyžadují opravu evidence před přeceněním. Samotný historický údaj o zaplacení se použije jen bez konkrétní evidence úhrad; pokud evidence existuje, má přednost a rozdíl je uveden jako upozornění.
+
+Přecenění ve vyhlášce 500 vynechá doklad s více cizoměnovými řádky na stejném saldokontním účtu, když lze k rozvahovému dni doložit jeho úplné vyrovnání spárovanými bankovními nebo pokladními zápisy.
 
 ### 72.4.4 Kroky 4 a 5: Dohadné položky a časové rozlišení
 
@@ -730,7 +733,7 @@ kontroly zaměřené na **inventarizaci zůstatků**:
 | Krok je dostupný až po zahájení uzávěrky | Období je ještě Otevřené | Klikněte na **Zahájit uzávěrku**. |
 | Znovuotevření odmítnuto, existují uzávěrkové zápisy | Zaúčtovaná uzavření a otevírací zápisy | Nejdřív vezměte zpět kroky **Otevření nového roku** a **Uzavření knih**. |
 | Schválení odmítnuto: *„… automatické sekce přílohy k závěrce nejsou zmražené …“* | Při uzavření knih ani při schválení se nepodařilo zmrazit přílohu, typicky nejde vyhodnotit kategorii účetní jednotky | Doplňte podklady kategorizace (mapování rozvahy, počet zaměstnanců) a schválení zopakujte. |
-| Kontrola *Kategorii účetní jednotky nelze určit* | Nastavení **Čistý obrat: výnosy obchodního modelu** zahrnuje výnosy jen v jednom členění výsledovky (druhovém, nebo účelovém), případně mapování účtů do výkazů není úplné. Důvod uvádí kontrola. | V nastavení účetnictví zahrňte tytéž výnosy v obou členěních a kontroly spusťte znovu. Do té doby nejde ověřit povinné přehledy podle § 18 odst. 2 ZoÚ. |
+| Kontrola *Kategorii účetní jednotky nelze určit* | Druhová a účelová výsledovka zahrnují do čistého obratu jiné výnosy, případně není úplné mapování účtů do výkazů. | Otevřete podrobnosti nálezu a zkontrolujte uvedené účty. Odkazy **Druhové mapování** a **Účelové mapování** otevřou dotčené období. Po opravě kontroly spusťte znovu. |
 | Schválenou závěrku nelze zrušit ani změnit přechodem stavu | Zákonné schválení je nevratné (§ 17 odst. 7) | Opravte chybu v období zjištění (§ 35). |
 | Otevření roku odmítnuto: *„Následující období … má rozdělanou uzávěrku (stav Uzavírá se)“* | Uzávěrka dalšího roku byla zahájena dřív, než se otevřel nový rok | V uzávěrce dalšího roku klikněte na **Přerušit uzávěrku** (má-li už uzávěrkové zápisy, nejdřív vezměte zpět její kroky) a otevření roku zopakujte. |
 | Otevření roku zablokované, panel ukazuje **Rozdíl** | Převzatý otevírací zápis nesouhlasí s konečnými stavy | Rozdíl dohledejte a opravte, nebo použijte **Nahradit převzaté stavy vypočtenými**. |
@@ -767,9 +770,9 @@ Stavový automat podporuje tyto samostatné přechody s právem Spravovat obdob�
 - **Zahájit interní kontrolu** (Uzavřené na Zkontrolované): označí závěrku jako procházející interní kontrolou. Jde o vratný pracovní stav, žádná zákonná data nevznikají.
 - **Zrušit interní kontrolu** (Zkontrolované na Uzavřené): vyžaduje **důvod** (nejméně 10 znaků). Ruší pouze interní kontrolu, žádná data zákonného schválení se přitom nemažou (protože ve stavu Zkontrolované ještě žádná neexistují).
 - **Schválit závěrku** (Uzavřené nebo Zkontrolované na Schválené): potvrzovací dialog upozorní, že schválení je nevratné a po něm už knihy nepůjde znovu otevřít; vyžaduje potvrzení zaškrtnutím.
-- **Znovuotevřít** (Uzavřené na Otevřené): vyžaduje důvod (nejméně 10 znaků). Má-li období zaúčtované uzávěrkové nebo otevírací zápisy, aplikace znovuotevření odmítne (viz [§ 72.5.2](#7252-krok-11-otevreni-noveho-roku)).
+- **Znovuotevřít** (Uzavřené na Otevřené): vyžaduje důvod (nejméně 10 znaků). Při věcném nesouladu lze knihy znovu otevřít do schválení závěrky, nejdéle do konce následujícího účetního období (§ 17 odst. 7 ZoÚ). Má-li období zaúčtované závěrkové nebo otevírací zápisy, vezměte zpět příslušné kroky průvodce v téže lhůtě (viz [§ 72.5.2](#7252-krok-11-otevreni-noveho-roku)).
 
-Stránka Účetní období nabízí u uzavřeného období tlačítka **Schválit závěrku** a **Znovuotevřít**. Přechody
+Stránka Účetní období nabízí u uzavřeného období **Schválit závěrku**. Volba **Znovuotevřít** po uplynutí lhůty zmizí a stránka uvede důvod. Přechody
 interní kontroly (Zahájit a Zrušit interní kontrolu) a schválení ze stavu Zkontrolované podporuje stavový automat
 na serveru, samostatná tlačítka pro ně ale stránka nemá.
 
@@ -874,6 +877,8 @@ zůstatky si zachovávají doložený původ pro následné kurzové přeceněn�
 ## 72.13 Daňové posouzení činností v rámci 504
 
 V průvodci uzávěrkou otevřete **Daňové posouzení činností**. Podklady vycházejí ze zaúčtovaných výsledkových řádků, jejich doloženého členění a společných alokací. Chybějící členění nebo neprůkaznou alokaci nejprve opravte v účetnictví.
+
+Má-li období zjištění, ukáže je část **Zjištění podkladů** v přehledu aktuálních podkladů. Tlačítko **Zobrazit zjištění** spočítá souhrn po účtu a druhu zjištění jedním průchodem podkladů období. U velkého deníku to chvíli trvá, proto se souhrn nepočítá při každém otevření stránky. **Zobrazit řádky** vypíše řádky vybrané skupiny po stránkách s datem, dokladem, částkou a všemi zjištěními řádku. Odkaz vede na prvotní doklad (fakturu, výpis banky, pokladní doklad, kartu majetku, položku časového rozlišení) a vždy také na zápis v deníku; členění opravte tam, kde ho daný doklad nebo zápis upravuje. Řádky, které vyžadují společnou alokaci nebo s ní nesouhlasí, mají navíc odkaz **Otevřít společné alokace**, kde se opravují. Po opravě souhrn spočítejte znovu; pokud se podklady mezitím změnily, souhrn upozorní na obnovu přehledu. Náhled i potvrzení posouzení dál vyžadují podklady bez zjištění.
 
 Vyberte a doložte postavení poplatníka. U jednotlivých příjmů určete právní titul a rozhodné skutečnosti, u nákladů uznatelnou část a právní podklad. Samostatně vymezte druhy činností a případné cenové kohorty. U darů a dotací doložte financované náklady; dřívější čerpání se zohledňuje podle potvrzených historických podkladů. U částečně uznatelných nákladů doložte souhrnný překryv financování s uznatelnou částí. Stejnou neuznatelnou část nelze přidělit více zdrojům; kontrola zohledňuje také opravy nákladu.
 
