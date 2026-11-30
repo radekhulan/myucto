@@ -181,6 +181,32 @@ export function receiptScanCandidates<T extends { id: number }>(lines: ReceiptSc
   return items.filter(i => ids.has(i.id))
 }
 
+export interface CountLineLike {
+  stock_item_id: number
+  counted_qty: string | null
+}
+
+/**
+ * Řádek inventury pro načtenou kartu: `found` = jediný řádek karty, `missing` = karta
+ * v inventuře není, `ambiguous` = víc řádků (šarže, sériová čísla v cyklické inventuře),
+ * kde kód karty nerozliší, kam počet patří.
+ */
+export function countScanTarget(lines: CountLineLike[], itemId: number): { kind: 'found'; index: number } | { kind: 'missing' } | { kind: 'ambiguous' } {
+  let index = -1
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].stock_item_id !== itemId) continue
+    if (index >= 0) return { kind: 'ambiguous' }
+    index = i
+  }
+  return index >= 0 ? { kind: 'found', index } : { kind: 'missing' }
+}
+
+/** Přičte naskenované množství k napočítanému stavu; nevyplněný počet je nula. */
+export function addCountedQty(current: string | number | null | undefined, qty: number): string {
+  const base = Number(current ?? 0)
+  return formatQty((Number.isFinite(base) ? base : 0) + qty)
+}
+
 /** Krok tlačítek −/+ podle jednotky: celé jednotky, u jemnějších jednotek nejmenší krok. */
 export function stepQty(current: string, delta: number): string {
   const next = roundQty(Number(current || 0) + delta)

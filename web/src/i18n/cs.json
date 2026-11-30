@@ -17563,6 +17563,9 @@
       "col_diff": "Rozdíl",
       "col_surplus_cost": "Cena přebytku / MJ",
       "take_all_expected": "Převzít očekávané u všech",
+      "scan_hint": "Každý sken přičte počet ke kartě, karta mimo inventuru se přidá. Násobek: 5*kód.",
+      "scan_tracked": "Karta {name} má v inventuře více řádků (šarže, sériová čísla), počet zadejte do správného řádku ručně.",
+      "autosave_failed": "Průběžné uložení se nepovedlo: {error}",
       "add_item": "Přidat kartu nalezenou na skladu",
       "add_item_placeholder": "Hledat kartu podle SKU, názvu nebo EAN",
       "add_item_hint": "Inventura nabízí jen karty, které na skladu k datu inventury někdy byly. Kartu, kterou jste na skladu našli navíc, přidejte zde a zapište její přebytek.",
@@ -18148,6 +18151,8 @@
         "cancelled": "Zrušeno",
         "failed": "Chyba"
       },
+      "scan_hint": "Každý sken přičte počet ke kartě v cyklu. Násobek: 5*kód.",
+      "scan_not_in_cycle": "Kód {code} není v tomto cyklu.",
       "reference_hint": "Zadejte fyzický stav platný právě v okamžiku uložení. Uložením se zachytí aktuální evidenční stav; pozdější skladové pohyby zůstanou při uzavření zachované."
     },
     "scan": {

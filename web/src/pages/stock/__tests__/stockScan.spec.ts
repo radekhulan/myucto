@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { StockItemSearchResult } from '@/api/stock'
 import {
   parseScanInput, scannedBaseQty, scanTarget, stepQty, formatQty, matchLocation, addTrackingScan,
-  receiptLineStatus, receiptScanTarget, receiptScanCandidates,
+  receiptLineStatus, receiptScanTarget, receiptScanCandidates, countScanTarget, addCountedQty,
 } from '../stockScan'
 
 const item = (over: Partial<StockItemSearchResult> = {}): StockItemSearchResult => ({
@@ -86,6 +86,30 @@ describe('receipt from purchase order', () => {
   it('keeps only scanned items that are in the order', () => {
     const lines = [pol(7, '0', '1'), pol(null, '0', '1')]
     expect(receiptScanCandidates(lines, [item({ id: 7 }), item({ id: 8 })]).map(i => i.id)).toEqual([7])
+  })
+})
+
+describe('countScanTarget', () => {
+  const take = (stock_item_id: number, counted_qty: string | null = null) => ({ stock_item_id, counted_qty })
+  it('finds the single line of the scanned item', () => {
+    expect(countScanTarget([take(3), take(7, '2')], 7)).toEqual({ kind: 'found', index: 1 })
+  })
+  it('reports item missing from the take', () => {
+    expect(countScanTarget([take(3)], 7)).toEqual({ kind: 'missing' })
+    expect(countScanTarget([], 7)).toEqual({ kind: 'missing' })
+  })
+  it('refuses to guess between lot or serial lines of one item', () => {
+    expect(countScanTarget([take(7), take(3), take(7)], 7)).toEqual({ kind: 'ambiguous' })
+  })
+})
+
+describe('addCountedQty', () => {
+  it('adds scan to counted quantity, blank counts as zero', () => {
+    expect(addCountedQty(null, 1)).toBe('1')
+    expect(addCountedQty('', 2)).toBe('2')
+    expect(addCountedQty('4.000', 1)).toBe('5')
+    expect(addCountedQty(1.5, 0.25)).toBe('1.75')
+    expect(addCountedQty('x', 3)).toBe('3')
   })
 })
 

@@ -17563,6 +17563,9 @@
       "col_diff": "Difference",
       "col_surplus_cost": "Surplus unit cost",
       "take_all_expected": "Accept expected for all",
+      "scan_hint": "Each scan adds to the item count; an item missing from the stock take is added. Multiplier: 5*code.",
+      "scan_tracked": "Item {name} has several lines in the stock take (lots, serial numbers); enter the count in the right line manually.",
+      "autosave_failed": "Saving progress failed: {error}",
       "add_item": "Add item found in the warehouse",
       "add_item_placeholder": "Search item by SKU, name or EAN",
       "add_item_hint": "The stock take lists only items that have ever been in this warehouse by the stock take date. Add an item you found here in addition and record its surplus.",
@@ -18148,6 +18151,8 @@
         "cancelled": "Cancelled",
         "failed": "Failed"
       },
+      "scan_hint": "Each scan adds to the item count in this cycle. Multiplier: 5*code.",
+      "scan_not_in_cycle": "Code {code} is not in this cycle.",
       "reference_hint": "Enter the physical balance valid at the moment you save. Saving captures the current ledger balance; later stock movements are preserved when the count is closed."
     },
     "scan": {

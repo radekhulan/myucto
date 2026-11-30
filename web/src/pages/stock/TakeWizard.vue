@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { stockApi, type StockTake, type Warehouse, type WarehouseLocation, type StockCycleCount, type StockItemSearchResult } from '@/api/stock'
@@ -15,6 +15,8 @@ import { catalogJobsApi, type CatalogJob } from '@/api/catalogJobs'
 import CatalogJobProgress from '@/components/stock/CatalogJobProgress.vue'
 import { eshopApi, type Category } from '@/api/eshop'
 import { indentedCategoryLabel } from '@/utils/categoryLabel'
+import StockScanBar from '@/components/stock/StockScanBar.vue'
+import { parseScanInput, scannedBaseQty, countScanTarget, addCountedQty, formatQty, stepQty, scanFeedback } from './stockScan'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -99,12 +101,15 @@ async function createCycle() {
   } catch (e: any) { toast.error(e?.response?.data?.error?.message || t('common.error')) }
 }
 async function openCycle(row: StockCycleCount) {
+  flushAutosave()
+  await scanQueue
   try { cycle.value = await stockApi.getCycleCount(row.id); cycleOpen.value = true } catch (e: any) { toast.error(e?.response?.data?.error?.message || t('common.error')) }
 }
 async function saveCycle(close = false) {
   if (!cycle.value) return
+  cancelAutosave()
   try {
-    cycle.value = await stockApi.updateCycleCount(cycle.value.id, cycle.value.lines.map(l => ({ id: l.id, counted_qty: l.counted_qty, surplus_unit_cost: l.surplus_unit_cost })))
+    cycle.value = await stockApi.updateCycleCount(cycle.value.id, countPayload(cycle.value.lines))
     if (close) cycle.value = await stockApi.closeCycleCount(cycle.value.id)
     await loadCycles()
     toast.success(t('common.saved'))
@@ -209,9 +214,10 @@ function takeAllExpected() {
 
 async function saveProgress() {
   if (!id.value || !take.value?.lines) return
+  cancelAutosave()
   savingLines.value = true
   try {
-    take.value = await stockApi.updateTake(id.value, take.value.lines.map(l => ({ id: l.id, counted_qty: l.counted_qty, surplus_unit_cost: l.surplus_unit_cost })))
+    take.value = await stockApi.updateTake(id.value, countPayload(take.value.lines))
     toast.success(t('common.saved'))
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
@@ -243,16 +249,147 @@ async function searchAddItem(query: string) {
   }
 }
 async function addItem(itemId: number | null) {
-  if (!id.value || !take.value?.lines || itemId == null) return
-  addingItem.value = true
   try {
-    take.value = await stockApi.updateTake(id.value, take.value.lines.map(l => ({ id: l.id, counted_qty: l.counted_qty, surplus_unit_cost: l.surplus_unit_cost })), [itemId])
+    await addItemToTake(itemId)
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
+  }
+}
+/** Přidá kartu do inventury (s uložením rozpočítaných řádků); chybu nechá volajícímu. */
+async function addItemToTake(itemId: number | null) {
+  if (!id.value || !take.value?.lines || itemId == null) return
+  cancelAutosave()
+  addingItem.value = true
+  try {
+    take.value = await stockApi.updateTake(id.value, countPayload(take.value.lines), [itemId])
   } finally {
     addingItem.value = false
     addItemPick.value = null
   }
+}
+
+function countPayload(lines: Array<{ id: number; counted_qty: string | number | null; surplus_unit_cost: string | number | null }>) {
+  return lines.map(l => ({ id: l.id, counted_qty: l.counted_qty, surplus_unit_cost: l.surplus_unit_cost }))
+}
+function errorText(e: any): string {
+  return e?.response?.data?.error?.message || t('common.error')
+}
+
+// Čtečka při počítání: kód + Enter přičte počet ke kartě (inventura i cyklická inventura).
+type CountKind = 'take' | 'cycle'
+const scanBar = ref<InstanceType<typeof StockScanBar> | null>(null)
+const scanBusy = ref(false)
+const scanStatus = ref<{ ok: boolean; text: string } | null>(null)
+const scanChoices = ref<{ kind: CountKind; code: string; multiplier: number; items: StockItemSearchResult[] } | null>(null)
+const lastScanned = ref<{ kind: CountKind; lineId: number } | null>(null)
+let scanQueue: Promise<void> = Promise.resolve()
+
+function countLines(kind: CountKind) {
+  return kind === 'take' ? take.value?.lines ?? null : cycle.value?.lines ?? null
+}
+function isLastScanned(kind: CountKind, lineId: number) {
+  return lastScanned.value?.kind === kind && lastScanned.value.lineId === lineId
+}
+function scanFailed(text: string) {
+  scanFeedback(false)
+  scanStatus.value = { ok: false, text }
+}
+
+function onScan(kind: CountKind, raw: string) {
+  // Skeny zpracovat postupně: dva rychlé skeny téže karty mimo inventuru by ji přidaly dvakrát.
+  scanQueue = scanQueue.then(() => resolveScan(kind, raw))
+}
+
+async function resolveScan(kind: CountKind, raw: string) {
+  const parsed = parseScanInput(raw)
+  if (!parsed) return
+  scanBusy.value = true
+  scanChoices.value = null
+  try {
+    const warehouseId = kind === 'take' ? take.value?.warehouse_id : cycle.value?.warehouse_id
+    const items = await stockApi.scanItems(parsed.code, warehouseId ?? null)
+    if (items.length === 0) {
+      scanFailed(t('stock.scan.not_found', { code: parsed.code }))
+    } else if (items.length > 1) {
+      scanFailed(t('stock.scan.ambiguous', { code: parsed.code }))
+      scanChoices.value = { kind, code: parsed.code, multiplier: parsed.multiplier, items }
+    } else {
+      await applyCountScan(kind, items[0], parsed.multiplier, parsed.code)
+    }
+  } catch (e: any) {
+    scanFailed(errorText(e))
+  } finally {
+    scanBusy.value = false
+  }
+}
+
+function chooseScan(item: StockItemSearchResult) {
+  const choice = scanChoices.value
+  scanChoices.value = null
+  if (choice) {
+    scanQueue = scanQueue.then(async () => {
+      try { await applyCountScan(choice.kind, item, choice.multiplier, choice.code) } catch (e: any) { scanFailed(errorText(e)) }
+    })
+  }
+  scanBar.value?.focus()
+}
+
+async function applyCountScan(kind: CountKind, item: StockItemSearchResult, multiplier: number, code: string) {
+  let target = countScanTarget(countLines(kind) ?? [], item.id)
+  if (target.kind === 'ambiguous') return scanFailed(t('stock.takes.scan_tracked', { name: item.name }))
+  if (target.kind === 'missing') {
+    // Cyklická inventura má rozsah daný přípravou, kartu do ní dodatečně přidat nejde.
+    if (kind === 'cycle') return scanFailed(t('stock.cycles.scan_not_in_cycle', { code }))
+    await addItemToTake(item.id)
+    target = countScanTarget(countLines(kind) ?? [], item.id)
+    if (target.kind !== 'found') return scanFailed(t('stock.scan.not_found', { code }))
+  }
+  const line = countLines(kind)![target.index]
+  const qty = scannedBaseQty(item, multiplier)
+  line.counted_qty = addCountedQty(line.counted_qty, qty)
+  lastScanned.value = { kind, lineId: line.id }
+  scanFeedback(true)
+  scanStatus.value = { ok: true, text: t('stock.scan.added', { qty: formatQty(qty), unit: item.unit, name: item.name, total: line.counted_qty }) }
+  scheduleAutosave(kind)
+  await nextTick()
+  document.querySelector(`[data-scan-line="${kind}-${line.id}"]`)?.scrollIntoView({ block: 'nearest' })
+  scanBar.value?.focus()
+}
+
+function changeCounted(line: { counted_qty: string | null }, delta: number) {
+  line.counted_qty = stepQty(line.counted_qty == null ? '' : String(line.counted_qty), delta)
+}
+
+// Průběžné uložení po skenech: jedno volání po ~1,5 s klidu, ať se rozpočítaná práce
+// neztratí a API se nevolá po každém kódu. Odpověď nepřepisuje řádky, aby nezmizely
+// skeny načtené mezitím.
+const AUTOSAVE_MS = 1500
+let autosaveTimer: ReturnType<typeof setTimeout> | undefined
+let autosavePending: (() => Promise<void>) | null = null
+
+function scheduleAutosave(kind: CountKind) {
+  cancelAutosave()
+  const subject = kind === 'take' ? take.value : cycle.value
+  if (!subject) return
+  autosavePending = async () => {
+    try {
+      if (kind === 'take' && subject.status === 'counting' && subject.lines) await stockApi.updateTake(subject.id, countPayload(subject.lines))
+      else if (kind === 'cycle' && subject.status === 'counting' && subject.lines) await stockApi.updateCycleCount(subject.id, countPayload(subject.lines))
+    } catch (e: any) {
+      scanFailed(t('stock.takes.autosave_failed', { error: errorText(e) }))
+    }
+  }
+  autosaveTimer = setTimeout(flushAutosave, AUTOSAVE_MS)
+}
+function cancelAutosave() {
+  if (autosaveTimer) clearTimeout(autosaveTimer)
+  autosaveTimer = undefined
+  autosavePending = null
+}
+function flushAutosave() {
+  const save = autosavePending
+  cancelAutosave()
+  if (save) scanQueue = scanQueue.then(save)
 }
 
 const diffLines = computed(() => (take.value?.lines ?? []).filter(l => l.diff_qty != null && Number(l.diff_qty) !== 0))
@@ -260,12 +397,13 @@ const diffLines = computed(() => (take.value?.lines ?? []).filter(l => l.diff_qt
 async function closeTake() {
   if (!id.value) return
   if (!confirm(t('stock.takes.close_confirm'))) return
+  cancelAutosave()
   closing.value = true
   try {
     // M2: nejdřív ulož napočítané stavy (jinak by se inventura uzavřela jako by nic
     // nenapočítala → žádné rozdílové doklady). Až pak uzavři.
     if (take.value?.status === 'counting' && take.value.lines) {
-      await stockApi.updateTake(id.value, take.value.lines.map(l => ({ id: l.id, counted_qty: l.counted_qty, surplus_unit_cost: l.surplus_unit_cost })))
+      await stockApi.updateTake(id.value, countPayload(take.value.lines))
     }
     const res = await stockApi.closeTake(id.value)
     take.value = res
@@ -282,13 +420,17 @@ onMounted(async () => {
   if (id.value) await loadTake()
   else await loadList()
 })
-onBeforeUnmount(() => { disposed = true; if (preparationTimer) clearTimeout(preparationTimer) })
+onBeforeUnmount(() => { disposed = true; if (preparationTimer) clearTimeout(preparationTimer); flushAutosave() })
 
 // TakeWizard slouží pro /stock/takes i /stock/takes/:id — Vue Router recykluje stejnou
 // instanci, takže onMounted se při router.push (po vytvoření / klik na řádek / zpět na seznam)
 // znovu nespustí. Bez tohoto watche zůstane detail prázdný do ručního refreshe.
 watch(id, async (newId, oldId) => {
   if (newId === oldId) return
+  flushAutosave()
+  scanStatus.value = null
+  scanChoices.value = null
+  lastScanned.value = null
   if (newId) {
     await loadTake()
   } else {
@@ -297,6 +439,13 @@ watch(id, async (newId, oldId) => {
   }
 })
 watch(preparationRunning, (value) => { if (preparationTimer) clearTimeout(preparationTimer); if (value) void pollPreparation() })
+watch(cycleOpen, (open) => {
+  if (open) return
+  flushAutosave()
+  scanStatus.value = null
+  scanChoices.value = null
+  lastScanned.value = null
+})
 watch(() => cycleForm.warehouse_id, () => { cycleForm.location_id = null })
 watch(() => createForm.warehouse_id, () => { createForm.location_id = null })
 watch(takeLocationFilter, () => { if (!id.value) void loadTakes() })
@@ -445,11 +594,34 @@ const STATUS_BADGE: Record<string, string> = {
           <p v-if="cycle.status !== 'counting' && cycle.status !== 'closed'" class="text-sm text-neutral-500 py-5">{{ t('stock.cycles.preparing') }}</p>
           <div v-else class="space-y-2">
             <p v-if="cycle.status === 'counting'" class="text-sm text-neutral-600 bg-neutral-50 border border-neutral-200 rounded-md px-3 py-2">{{ t('stock.cycles.reference_hint') }}</p>
-            <div v-for="line in cycle.lines" :key="line.id" class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center border-b border-neutral-100 py-2 text-sm">
-              <div class="sm:col-span-5"><span class="font-mono">{{ line.sku }}</span> {{ line.name }}<div v-if="line.serial_number || line.lot_code" class="text-xs text-neutral-500 font-mono">{{ line.serial_number ?? line.lot_code }}</div></div>
-              <div class="sm:col-span-2 text-right font-mono">{{ line.expected_qty }} {{ line.unit }}</div>
-              <input v-model="line.counted_qty" type="number" step="0.001" min="0" :disabled="cycle.status === 'closed'" class="sm:col-span-2 h-9 px-2 border border-neutral-300 rounded-md text-right font-mono" :placeholder="t('stock.cycles.counted')" />
-              <input v-model="line.surplus_unit_cost" type="number" step="0.000001" min="0" :disabled="cycle.status === 'closed'" class="sm:col-span-3 h-9 px-2 border border-neutral-300 rounded-md text-right font-mono" :placeholder="t('stock.cycles.surplus_cost')" />
+            <div v-if="cycle.status === 'counting' && auth.canWrite('stock.take')" data-test="cycle-scan" class="sticky top-0 z-20 bg-surface border border-neutral-200 rounded-lg shadow-sm p-3">
+              <StockScanBar ref="scanBar" :busy="scanBusy" :status="scanStatus" :hint="t('stock.cycles.scan_hint')" autofocus @scan="onScan('cycle', $event)" />
+              <div v-if="scanChoices?.kind === 'cycle'" data-test="stock-scan-choices" class="mt-2 rounded-md border border-warning-500/50 bg-warning-50 divide-y divide-warning-500/20">
+                <button v-for="item in scanChoices.items" :key="item.id" type="button" @click="chooseScan(item)"
+                  class="cursor-pointer w-full text-left px-3 py-2.5 text-sm hover:bg-warning-100 flex flex-wrap items-center justify-between gap-x-3">
+                  <span><span class="font-mono text-xs text-neutral-500">{{ item.sku }}</span> {{ item.name }}</span>
+                  <span class="text-xs text-neutral-500">{{ item.matched_unit ? `${item.unit} · ${item.matched_unit}` : item.unit }}</span>
+                </button>
+              </div>
+            </div>
+            <div v-for="line in cycle.lines" :key="line.id" :data-scan-line="`cycle-${line.id}`" data-test="cycle-line"
+              :class="['grid grid-cols-2 sm:grid-cols-12 gap-2 items-center border-b border-neutral-100 py-2 text-sm transition-colors', isLastScanned('cycle', line.id) ? 'bg-success-50/70' : '']">
+              <div class="col-span-2 sm:col-span-5 min-w-0 break-words"><span class="font-mono">{{ line.sku }}</span> {{ line.name }}<div v-if="line.serial_number || line.lot_code" class="text-xs text-neutral-500 font-mono">{{ line.serial_number ?? line.lot_code }}</div></div>
+              <div class="col-span-2 sm:col-span-2 sm:text-right font-mono"><span class="sm:hidden font-sans text-xs text-neutral-500">{{ t('stock.takes.col_expected') }}: </span>{{ line.expected_qty }} {{ line.unit }}</div>
+              <div class="col-span-2 sm:col-span-2 flex items-center gap-2">
+                <button v-if="cycle.status === 'counting'" type="button" data-test="cycle-qty-minus" :aria-label="t('stock.scan.qty_minus')" @click="changeCounted(line, -1)"
+                  :class="[btnOutline('neutral'), 'sm:hidden h-11! w-11! px-0! justify-center shrink-0']">
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.minus" /></svg>
+                </button>
+                <input v-model="line.counted_qty" type="number" inputmode="decimal" step="0.001" min="0" :disabled="cycle.status === 'closed'" :aria-label="t('stock.cycles.counted')"
+                  class="flex-1 min-w-0 w-full h-11 sm:h-9 px-2 border border-neutral-300 rounded-md bg-surface text-right font-mono text-base sm:text-sm" :placeholder="t('stock.cycles.counted')" />
+                <button v-if="cycle.status === 'counting'" type="button" data-test="cycle-qty-plus" :aria-label="t('stock.scan.qty_plus')" @click="changeCounted(line, 1)"
+                  :class="[btnOutline('primary'), 'sm:hidden h-11! w-11! px-0! justify-center shrink-0']">
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+                </button>
+              </div>
+              <input v-model="line.surplus_unit_cost" type="number" inputmode="decimal" step="0.000001" min="0" :disabled="cycle.status === 'closed'" :aria-label="t('stock.cycles.surplus_cost')"
+                class="col-span-2 sm:col-span-3 min-w-0 w-full h-11 sm:h-9 px-2 border border-neutral-300 rounded-md bg-surface text-right font-mono text-base sm:text-sm" :placeholder="t('stock.cycles.surplus_cost')" />
             </div>
           </div>
           <div class="flex flex-wrap justify-end gap-2 mt-4"><button type="button" @click="cycleOpen = false" :class="btnOutline('neutral')">{{ t('common.close') }}</button><button v-if="cycle.status === 'counting'" type="button" @click="saveCycle(false)" :class="btnOutline('primary')">{{ t('common.save') }}</button><button v-if="cycle.status === 'counting'" type="button" @click="saveCycle(true)" :class="btnFilled('success')"><svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>{{ t('stock.cycles.close') }}</button></div>
@@ -502,46 +674,69 @@ const STATUS_BADGE: Record<string, string> = {
           <div class="mb-4 px-3 py-2 rounded-md bg-warning-50 border border-warning-500/30 text-warning-700 text-sm">
             {{ t('stock.takes.counting_in_progress', { date: formatDate(take.take_date) }) }}
           </div>
+          <!-- Čtečka: na mobilu přilepená nahoře, aby zůstala vidět i při rolování řádků. -->
+          <div v-if="auth.canWrite('stock.take')" data-test="take-scan" class="sticky top-0 z-20 sm:static bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 sm:px-5 mb-4">
+            <StockScanBar ref="scanBar" :busy="scanBusy" :status="scanStatus" :hint="t('stock.takes.scan_hint')" autofocus @scan="onScan('take', $event)" />
+            <div v-if="scanChoices?.kind === 'take'" data-test="stock-scan-choices" class="mt-2 rounded-md border border-warning-500/50 bg-warning-50 divide-y divide-warning-500/20">
+              <button v-for="item in scanChoices.items" :key="item.id" type="button" @click="chooseScan(item)"
+                class="cursor-pointer w-full text-left px-3 py-2.5 text-sm hover:bg-warning-100 flex flex-wrap items-center justify-between gap-x-3">
+                <span><span class="font-mono text-xs text-neutral-500">{{ item.sku }}</span> {{ item.name }}</span>
+                <span class="text-xs text-neutral-500">{{ item.matched_unit ? `${item.unit} · ${item.matched_unit}` : item.unit }}</span>
+              </button>
+            </div>
+          </div>
           <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
-            <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="px-3 sm:px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.takes.step_counting') }}</h3>
-              <button v-if="auth.canWrite('stock.take')" @click="takeAllExpected" :class="btnOutline('neutral')">
+              <button v-if="auth.canWrite('stock.take')" @click="takeAllExpected" :class="[btnOutline('neutral'), 'whitespace-nowrap']">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.cycle" /></svg>
                 {{ t('stock.takes.take_all_expected') }}
               </button>
             </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-sm">
-                <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
-                  <tr>
-                    <th class="px-3 py-2 text-left font-medium">{{ t('stock.takes.col_item') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('stock.takes.col_expected') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('stock.takes.col_counted') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('stock.takes.col_diff') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('stock.takes.col_surplus_cost') }}</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-neutral-100">
-                  <tr v-for="l in take.lines" :key="l.id">
-                    <td class="px-3 py-2">
-                      <span class="font-mono text-xs text-neutral-500">{{ l.item_sku }}</span> {{ l.item_name }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono">{{ l.expected_qty }}</td>
-                    <td class="px-3 py-2 text-right">
-                      <input v-if="auth.canWrite('stock.take')" v-model="l.counted_qty" type="number" step="0.001" min="0"
-                        class="w-28 h-9 px-2 border border-neutral-300 rounded-md text-right font-mono text-sm" />
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono"
-                      :class="l.counted_qty == null ? 'text-neutral-300' : Number(l.counted_qty) - Number(l.expected_qty) !== 0 ? 'text-warning-600 font-semibold' : 'text-success-600'">
-                      {{ l.counted_qty != null ? (Number(l.counted_qty) - Number(l.expected_qty)) : '—' }}
-                    </td>
-                    <td class="px-3 py-2 text-right">
-                      <input v-if="auth.canWrite('stock.take') && l.counted_qty != null && Number(l.counted_qty) > Number(l.expected_qty)" v-model="l.surplus_unit_cost" type="number" min="0.000001" step="0.000001" class="w-32 h-9 px-2 border border-neutral-300 rounded-md text-right font-mono text-sm" />
-                      <span v-else class="text-neutral-300">—</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+            <!-- Hlavička sloupců jen na desktopu, na mobilu má řádek vlastní popisky. -->
+            <div class="hidden sm:grid grid-cols-12 gap-3 px-4 py-2 border-b border-neutral-200 bg-neutral-50 text-xs font-medium uppercase tracking-wide text-neutral-500">
+              <div class="col-span-4">{{ t('stock.takes.col_item') }}</div>
+              <div class="col-span-2 text-right">{{ t('stock.takes.col_expected') }}</div>
+              <div class="col-span-3 text-right">{{ t('stock.takes.col_counted') }}</div>
+              <div class="col-span-1 text-right">{{ t('stock.takes.col_diff') }}</div>
+              <div class="col-span-2 text-right">{{ t('stock.takes.col_surplus_cost') }}</div>
+            </div>
+            <div class="divide-y divide-neutral-100">
+              <div v-for="l in take.lines" :key="l.id" :data-scan-line="`take-${l.id}`" data-test="take-line"
+                :class="['px-3 sm:px-4 py-2 grid grid-cols-2 sm:grid-cols-12 gap-x-3 gap-y-2 items-center text-sm transition-colors', isLastScanned('take', l.id) ? 'bg-success-50/70' : '']">
+                <div class="col-span-2 sm:col-span-4 sm:order-1 min-w-0 break-words">
+                  <span class="font-mono text-xs text-neutral-500">{{ l.item_sku }}</span> {{ l.item_name }}
+                </div>
+                <div class="sm:col-span-2 sm:order-2 sm:text-right font-mono">
+                  <span class="sm:hidden font-sans text-xs text-neutral-500">{{ t('stock.takes.col_expected') }}: </span>{{ l.expected_qty }}
+                </div>
+                <div class="text-right sm:col-span-1 sm:order-4 font-mono"
+                  :class="l.counted_qty == null || l.counted_qty === '' ? 'text-neutral-300' : Number(l.counted_qty) - Number(l.expected_qty) !== 0 ? 'text-warning-600 font-semibold' : 'text-success-600'">
+                  <span class="sm:hidden font-sans text-xs text-neutral-500 font-normal">{{ t('stock.takes.col_diff') }}: </span>{{ l.counted_qty != null && l.counted_qty !== '' ? formatQty(Number(l.counted_qty) - Number(l.expected_qty)) : '—' }}
+                </div>
+                <div class="col-span-2 sm:col-span-3 sm:order-3">
+                  <div v-if="auth.canWrite('stock.take')" class="flex items-center gap-2">
+                    <!-- −/+ jen na mobilu: palcem na čtečce, ve sloupci na desktopu by zúžily pole. -->
+                    <button type="button" data-test="take-qty-minus" :aria-label="t('stock.scan.qty_minus')" @click="changeCounted(l, -1)"
+                      :class="[btnOutline('neutral'), 'sm:hidden h-11! w-11! px-0! justify-center shrink-0']">
+                      <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.minus" /></svg>
+                    </button>
+                    <input v-model="l.counted_qty" type="number" inputmode="decimal" step="0.001" min="0" :aria-label="t('stock.takes.col_counted')"
+                      class="flex-1 min-w-0 w-full h-11 sm:h-9 px-2 border border-neutral-300 rounded-md bg-surface text-right font-mono text-base sm:text-sm" />
+                    <button type="button" data-test="take-qty-plus" :aria-label="t('stock.scan.qty_plus')" @click="changeCounted(l, 1)"
+                      :class="[btnOutline('primary'), 'sm:hidden h-11! w-11! px-0! justify-center shrink-0']">
+                      <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+                    </button>
+                  </div>
+                  <div v-else class="text-right font-mono">{{ l.counted_qty ?? '—' }}</div>
+                </div>
+                <div v-if="auth.canWrite('stock.take') && l.counted_qty != null && l.counted_qty !== '' && Number(l.counted_qty) > Number(l.expected_qty)" class="col-span-2 sm:order-5 sm:text-right">
+                  <label class="sm:hidden block text-xs font-medium text-neutral-500 mb-1">{{ t('stock.takes.col_surplus_cost') }}</label>
+                  <input v-model="l.surplus_unit_cost" type="number" inputmode="decimal" min="0.000001" step="0.000001" :aria-label="t('stock.takes.col_surplus_cost')"
+                    class="w-full sm:w-32 h-11 sm:h-9 px-2 border border-neutral-300 rounded-md bg-surface text-right font-mono text-base sm:text-sm" />
+                </div>
+                <div v-else class="hidden sm:block sm:col-span-2 sm:order-5 text-right text-neutral-300">—</div>
+              </div>
             </div>
             <div v-if="auth.canWrite('stock.take')" class="px-5 py-3 border-t border-neutral-200" data-test="take-add-item">
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('stock.takes.add_item') }}</label>

@@ -14,6 +14,8 @@ const props = defineProps<{
   /** Výsledek posledního skenu pod polem. */
   status?: { ok: boolean; text: string } | null
   autofocus?: boolean
+  /** Nápověda pod polem, když ještě není výsledek skenu (výchozí platí pro doklad). */
+  hint?: string
 }>()
 const emit = defineEmits<{ scan: [raw: string] }>()
 
@@ -86,6 +88,6 @@ defineExpose({ focus })
       class="text-sm font-medium px-1" :class="status.ok ? 'text-success-600' : 'text-danger-600'">
       {{ status.text }}
     </p>
-    <p v-else class="text-xs text-neutral-400 px-1">{{ t('stock.scan.hint') }}</p>
+    <p v-else class="text-xs text-neutral-400 px-1">{{ hint ?? t('stock.scan.hint') }}</p>
   </form>
 </template>

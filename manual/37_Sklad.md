@@ -430,8 +430,9 @@ Zaúčtovaný doklad nejde upravit. V editoru klikněte na **Stornovat**, vyplň
 3. Počkejte, až skončí příprava očekávaných stavů (průběh je vidět v detailu
    inventury), a klikněte na **Zahájit sčítání**.
 4. U každé položky zadejte **skutečně napočítané množství**. Sedí-li stav, pomůže
-   **Převzít očekávané u všech**. Rozepsané počty průběžně ukládejte
-   tlačítkem **Uložit rozpracované**.
+   **Převzít očekávané u všech**. Se čtečkou čárových kódů každý sken přičte počet
+   ke kartě (podrobně v [§ 37.12.7](#37127-inventury)). Rozepsané počty průběžně
+   ukládejte tlačítkem **Uložit rozpracované**, po skenech se ukládají samy.
 5. U kladného rozdílu zadejte reprodukční pořizovací cenu za jednotku. Kartu,
    kterou jste našli na skladu navíc, přidejte polem **Přidat kartu nalezenou
    na skladu**.
@@ -1381,6 +1382,16 @@ inventury, po chybě lze přípravu opakovat a běžící přípravu zrušit.
    uzavřít. Kartu, kterou na skladu najdete navíc a v inventuře není, přidáte polem
    **Přidat kartu nalezenou na skladu** pod řádky. Dostane očekávaný stav 0 a zapíšete
    k ní přebytek.
+
+   Se čtečkou čárových kódů sčítáte do pole nad řádky (na mobilu zůstává přilepené
+   nahoře). Každý načtený EAN nebo kód karty **přičte** jeden kus k napočítanému
+   množství karty, EAN balení přičte celé balení v základní jednotce a násobek se
+   zadá jako `5*kód`. Prázdný počet se bere jako nula. Karta, která v inventuře není,
+   se přidá stejně jako polem **Přidat kartu nalezenou na skladu**. Naposledy načtený
+   řádek se zvýrazní a posune do zorného pole. Když kód odpovídá více kartám, vyberete
+   správnou pod polem čtečky. Napočítané stavy se po skenech průběžně ukládají
+   (zhruba 1,5 s po posledním skenu), tlačítko **Uložit rozpracované** zůstává.
+   Na mobilu mají řádky velké pole počtu a tlačítka −/+.
 3. **Rekapitulace.** Po uzavření (tlačítko **Uzavřít**, s potvrzovacím dialogem,
    akci nejde vzít zpět) se zobrazí jen řádky s nenulovým rozdílem. Uzavření
    v jedné databázové transakci vytvoří (podle znaménka rozdílu) jednu souhrnnou
@@ -1415,6 +1426,11 @@ a sériových číslech a manko za celý sklad se odečte ze skutečných lokac�
 je šarže vedena. Cyklická inventura celého skladu zahrne jen karty, které na něm
 někdy byly. Nalezenou kartu mimo ně zapíšete běžnou inventurou (pole **Přidat kartu
 nalezenou na skladu**).
+
+Ve sčítání cyklické inventury je stejné pole čtečky jako v běžné inventuře: sken
+přičte počet ke kartě a počty se průběžně ukládají. Kód karty mimo cyklus skončí
+hláškou, že kód v tomto cyklu není. U karty s více řádky (šarže, sériová čísla)
+zadejte počet do správného řádku ručně.
 
 Rozsah cyklické inventury lze omezit na **kategorii včetně podkategorií** (výběr
 **Kategorie (vč. podkategorií)** vedle skladu a lokace). Výběr se zobrazí jen
