@@ -139,6 +139,48 @@ export function addTrackingScan(
   return { result: 'added', total: total() }
 }
 
+/**
+ * Řádek příjmu z objednávky. Množství řádku objednávky je v základní jednotce karty
+ * (příjemka ho přebírá beze změny jako množství skladového dokladu), takže sken
+ * přičítá `scannedBaseQty` a balení se přepočte na základní jednotku.
+ */
+export interface ReceiptScanLine {
+  stock_item_id: number | null
+  /** Přijímá se nyní. */
+  quantity: string
+  /** Zbývá přijmout podle objednávky. */
+  remaining: string
+}
+
+export type ReceiptLineStatus = 'missing' | 'complete' | 'over'
+
+const QTY_EPSILON = 0.0005
+
+export function receiptLineStatus(line: ReceiptScanLine): ReceiptLineStatus {
+  const qty = Number(line.quantity || 0)
+  const remaining = Number(line.remaining || 0)
+  if (qty > remaining + QTY_EPSILON) return 'over'
+  if (qty >= remaining - QTY_EPSILON) return 'complete'
+  return 'missing'
+}
+
+/**
+ * Řádek objednávky pro načtenou kartu: první řádek s kartou, který ještě není plně
+ * přijatý; jsou-li všechny plné, první řádek s kartou (přebytek ohlásí stav řádku).
+ * Karta mimo objednávku vrací -1.
+ */
+export function receiptScanTarget(lines: ReceiptScanLine[], itemId: number): number {
+  const open = lines.findIndex(l => l.stock_item_id === itemId && receiptLineStatus(l) === 'missing')
+  if (open >= 0) return open
+  return lines.findIndex(l => l.stock_item_id === itemId)
+}
+
+/** Karty z výsledku skenu, které v objednávce jsou (kód může patřit i kartám mimo ni). */
+export function receiptScanCandidates<T extends { id: number }>(lines: ReceiptScanLine[], items: T[]): T[] {
+  const ids = new Set(lines.map(l => l.stock_item_id))
+  return items.filter(i => ids.has(i.id))
+}
+
 /** Krok tlačítek −/+ podle jednotky: celé jednotky, u jemnějších jednotek nejmenší krok. */
 export function stepQty(current: string, delta: number): string {
   const next = roundQty(Number(current || 0) + delta)

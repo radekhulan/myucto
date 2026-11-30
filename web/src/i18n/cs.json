@@ -17128,7 +17128,14 @@
         "cost_estimate_warning": "Cena je odhad z objednávky - po doručení faktury přeceňte.",
         "allow_over_delivery": "Povolit nadměrné dodání",
         "over_receipt_error": "Množství přesahuje zbývající k příjmu.",
-        "submit": "Vytvořit příjemku"
+        "submit": "Vytvořit příjemku",
+        "scan_start": "Přijímat skenováním",
+        "fill_remaining": "Vyplnit vše zbývající",
+        "scan_not_in_order": "Kód {code} není v této objednávce.",
+        "complete_summary": "Kompletní {n} z {m} řádků",
+        "status_missing": "Chybí",
+        "status_complete": "Kompletní",
+        "status_over": "Přebytek"
       }
     },
     "warehouses": {

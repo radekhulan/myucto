@@ -17128,7 +17128,14 @@
         "cost_estimate_warning": "The price is an estimate from the order — re-price it once the invoice arrives.",
         "allow_over_delivery": "Allow over-delivery",
         "over_receipt_error": "Quantity exceeds the remaining amount to receive.",
-        "submit": "Create receipt"
+        "submit": "Create receipt",
+        "scan_start": "Receive by scanning",
+        "fill_remaining": "Fill in all remaining",
+        "scan_not_in_order": "Code {code} is not in this order.",
+        "complete_summary": "Complete {n} of {m} lines",
+        "status_missing": "Missing",
+        "status_complete": "Complete",
+        "status_over": "Surplus"
       }
     },
     "warehouses": {

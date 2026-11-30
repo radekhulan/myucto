@@ -498,6 +498,20 @@ Ceník dodavatele můžete nahrát najednou tlačítkem **Import ceníku** (post
 **Jak poznáte, že je hotovo:** stav objednávky se sám přepne na **Částečně
 přijato** nebo **Přijato** a pod řádky je sekce **Vzniklé příjemky**.
 
+**Příjem čtečkou čárových kódů.** Dialog předvyplní celé zbývající množství.
+Chcete-li zboží při vybalování načítat, klikněte na **Přijímat skenováním**.
+Přijímaná množství se vynulují a nahoře se objeví pole čtečky. Každý sken
+přičte kartu k jejímu řádku objednávky, EAN balení se přepočte na základní
+jednotku karty a násobek zadáte jako `5*kód`. Je-li karta v objednávce na více
+řádcích, plní se první, který ještě není kompletní. Kód, který v objednávce
+není, čtečka odmítne s chybovým tónem a vibrací.
+
+U každého řádku vidíte **přijato / objednáno** a stav **Chybí**, **Kompletní**
+nebo **Přebytek**, nad řádky souhrn **Kompletní N z M řádků**. Naposledy
+načtený řádek je zvýrazněný. Tlačítkem **Vyplnit vše zbývající** se vrátíte
+k předvyplněným množstvím. Přebytek odešlete jen se zaškrtnutým **Povolit
+nadměrné dodání**.
+
 > [!WARNING]
 > Odhadnutá cena vstupuje rovnou do klouzavého průměru karty. Po doručení faktury
 > proto cenu na příjemce opravte dřív, než ji zaúčtujete (viz

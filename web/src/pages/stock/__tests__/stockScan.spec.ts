@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { StockItemSearchResult } from '@/api/stock'
-import { parseScanInput, scannedBaseQty, scanTarget, stepQty, formatQty, matchLocation, addTrackingScan } from '../stockScan'
+import {
+  parseScanInput, scannedBaseQty, scanTarget, stepQty, formatQty, matchLocation, addTrackingScan,
+  receiptLineStatus, receiptScanTarget, receiptScanCandidates,
+} from '../stockScan'
 
 const item = (over: Partial<StockItemSearchResult> = {}): StockItemSearchResult => ({
   id: 7, sku: 'A', name: 'Router', unit: 'ks', vat_rate_id: null, sale_price_without_vat: null, ...over,
@@ -47,6 +50,42 @@ describe('scanTarget', () => {
   it('never merges serial or lot tracked items nor purchase invoice lines', () => {
     expect(scanTarget([line(7, { tracking_mode: 'serial' })], 7, 'serial')).toEqual({ kind: 'append', index: 1 })
     expect(scanTarget([line(7, { purchase_invoice_item_id: 4 })], 7, 'none')).toEqual({ kind: 'append', index: 1 })
+  })
+})
+
+describe('receipt from purchase order', () => {
+  const pol = (stock_item_id: number | null, quantity: string, remaining: string) => ({ stock_item_id, quantity, remaining })
+
+  it('rates line status against remaining quantity', () => {
+    expect(receiptLineStatus(pol(7, '0', '3'))).toBe('missing')
+    expect(receiptLineStatus(pol(7, '3', '3'))).toBe('complete')
+    expect(receiptLineStatus(pol(7, '0', '0'))).toBe('complete')
+    expect(receiptLineStatus(pol(7, '3.001', '3'))).toBe('over')
+  })
+
+  it('fills the first line of the item that is not fully received', () => {
+    const lines = [pol(3, '0', '1'), pol(7, '2', '2'), pol(7, '0', '5')]
+    expect(receiptScanTarget(lines, 7)).toBe(2)
+  })
+
+  it('falls back to the first line of the item when all are full, -1 outside the order', () => {
+    const lines = [pol(7, '2', '2'), pol(7, '5', '5')]
+    expect(receiptScanTarget(lines, 7)).toBe(0)
+    expect(receiptScanTarget(lines, 9)).toBe(-1)
+  })
+
+  it('adds packaging scan in base unit of the order line', () => {
+    const lines = [pol(7, '0', '24')]
+    const carton = item({ matched_unit: 'KT', units: [{ unit_code: 'KT', name: 'Karton', factor: '12', numerator: 12, denominator: 1, ean: '1' }] })
+    const idx = receiptScanTarget(lines, carton.id)
+    lines[idx].quantity = formatQty(Number(lines[idx].quantity) + scannedBaseQty(carton, 2))
+    expect(lines[idx].quantity).toBe('24')
+    expect(receiptLineStatus(lines[idx])).toBe('complete')
+  })
+
+  it('keeps only scanned items that are in the order', () => {
+    const lines = [pol(7, '0', '1'), pol(null, '0', '1')]
+    expect(receiptScanCandidates(lines, [item({ id: 7 }), item({ id: 8 })]).map(i => i.id)).toEqual([7])
   })
 })
 
