@@ -129,7 +129,9 @@ Počáteční zásoby naskladníte podle [§ 37.4.3](#3743-pocatecni-stav-zasob)
 1. Otevřete `Sklad → Příjemky a výdejky` a klikněte na **Nová příjemka**.
 2. Zvolte **sklad**, **datum dokladu** a vyplňte **popis** (povinný, je to obsah
    účetního případu). **Partner** je volný text.
-3. Přidejte řádky: skladovou kartu, **množství** a **jednotkovou cenu**.
+3. Přidejte řádky: skladovou kartu, **množství** a **jednotkovou cenu**. Se čtečkou
+   čárových kódů stačí načítat EAN do pole nad hlavičkou, viz
+   [§ 37.12.4.3](#371243-editor-dokladu).
 4. Je-li k příjmu vedlejší náklad (doprava, clo, provize), přidejte ho jako
    **vedlejší pořizovací náklad** a zvolte, zda se rozpustí **podle hodnoty**,
    nebo **podle množství** (jen u rozpracované příjemky).
@@ -1056,6 +1058,23 @@ Storno vrátí množství do stejných umístění, která použil původní dok
 
 Akce v hlavičce editoru: **Zaúčtovat** (uloží a rovnou zaúčtuje), **Uložit koncept**,
 tisk do PDF a u zaúčtovaného dokladu **Stornovat** (přes dialog s polem **Důvod storna**).
+Na mobilu a na čtečce jsou **Uložit** a **Zaúčtovat** navíc v liště u spodního okraje
+spolu s počtem řádků. Množství řádku tam upravíte i tlačítky **−** a **+**.
+
+**Čtečka čárových kódů.** Nad hlavičkou rozpracovaného dokladu je pole **EAN nebo
+kód karty**. Čtečka v klávesnicovém režimu (například Zebra TC22 nebo TC7x
+s DataWedge, který za kód pošle Enter) do něj načte kód a karta se přidá do dokladu:
+
+- hledá se jen **přesná shoda** kódu karty (SKU), EAN karty nebo EAN balení
+  (u balení se přidá jeho obsah v jednotce karty, například 12 ks za karton),
+- opakovaný sken téže karty zvýší množství na jejím řádku. Karta se sledováním
+  šarží nebo sériových čísel dostane pokaždé nový řádek,
+- před kód můžete napsat násobek, například `5*8590000000048` přidá pět kusů,
+- má-li kód víc karet, editor nabídne výběr. Neznámý kód ohlásí pod polem,
+- výsledek ohlásí i zvukem a vibrací a kurzor zůstává v poli, takže lze skenovat
+  dál bez dotyku displeje. Na mobilu zůstává pole nahoře i při rolování řádků,
+- tlačítko s klávesnicí vedle pole skryje dotykovou klávesnici, aby při skenování
+  nezakrývala displej. Volba se pamatuje v zařízení.
 
 #### 37.12.4.4 Vedlejší pořizovací náklady
 

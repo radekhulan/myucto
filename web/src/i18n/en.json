@@ -18142,6 +18142,21 @@
         "failed": "Failed"
       },
       "reference_hint": "Enter the physical balance valid at the moment you save. Saving captures the current ledger balance; later stock movements are preserved when the count is closed."
+    },
+    "scan": {
+      "label": "Scanned code",
+      "placeholder": "EAN or item code",
+      "hint": "The scanner adds the item to the document, the same item increases the quantity. Multiplier: 5*code.",
+      "add": "Add",
+      "keyboard_hide": "Hide keyboard while scanning",
+      "keyboard_show": "Show keyboard",
+      "not_found": "Code {code} does not belong to any active item.",
+      "ambiguous": "Code {code} matches several items, pick the right one.",
+      "added": "+{qty} {unit} {name} (line total {total})",
+      "qty_minus": "Decrease quantity",
+      "qty_plus": "Increase quantity",
+      "lines_count": "Lines: {n}",
+      "save_short": "Save"
     }
   },
   "eshop": {

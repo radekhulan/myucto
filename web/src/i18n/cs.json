@@ -18142,6 +18142,21 @@
         "failed": "Chyba"
       },
       "reference_hint": "Zadejte fyzický stav platný právě v okamžiku uložení. Uložením se zachytí aktuální evidenční stav; pozdější skladové pohyby zůstanou při uzavření zachované."
+    },
+    "scan": {
+      "label": "Kód ze čtečky",
+      "placeholder": "EAN nebo kód karty",
+      "hint": "Čtečka přidá kartu do dokladu, stejná karta zvýší množství. Násobek: 5*kód.",
+      "add": "Přidat",
+      "keyboard_hide": "Skrýt klávesnici při skenování",
+      "keyboard_show": "Zobrazit klávesnici",
+      "not_found": "Kód {code} nepatří žádné aktivní kartě.",
+      "ambiguous": "Kód {code} má více karet, vyberte správnou.",
+      "added": "+{qty} {unit} {name} (na řádku {total})",
+      "qty_minus": "Snížit množství",
+      "qty_plus": "Zvýšit množství",
+      "lines_count": "Řádků: {n}",
+      "save_short": "Uložit"
     }
   },
   "eshop": {

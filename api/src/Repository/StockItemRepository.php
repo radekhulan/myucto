@@ -558,20 +558,57 @@ final class StockItemRepository
               LIMIT ' . $lim
         );
         $stmt->execute([$supplierId, $like, $like, $like, $q, ...($identifiers ? [$like, $like, $like] : [])]);
-        return array_map(static function (array $r): array {
-            return [
-                'id'                     => (int) $r['id'],
-                'sku'                    => (string) $r['sku'],
-                'name'                   => (string) $r['name'],
-                'unit'                   => (string) $r['unit'],
-                'default_sale_unit'      => $r['default_sale_unit'] !== null ? (string) $r['default_sale_unit'] : null,
-                'tracking_mode'          => (string) $r['tracking_mode'],
-                'vat_rate_id'            => $r['vat_rate_id'] !== null ? (int) $r['vat_rate_id'] : null,
-                'sale_price_without_vat' => UnitPricePrecision::toDecimalString($r['sale_price_without_vat']),
-                'is_stocked'             => (bool) $r['is_stocked'],
-                'item_type'              => (string) $r['item_type'],
-            ];
-        }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+        return array_map(self::searchRow(...), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    }
+
+    /**
+     * Načtený kód ze čtečky — aktivní karty, jejichž kód, EAN nebo EAN balení se
+     * kódu PŘESNĚ rovná. Každá větev jde po indexu (`uq_si_supplier_sku`,
+     * `idx_si_supplier_ean`, `ix_siu_ean`), takže dotaz nezávisí na velikosti katalogu
+     * (našeptávač {@see search()} hledá podřetězcem a vrací i podobné karty).
+     * @return list<array<string,mixed>> tvar jako {@see search()}
+     */
+    public function scanMatches(int $supplierId, string $code, int $limit = 20): array
+    {
+        $code = trim($code);
+        if ($code === '') {
+            return [];
+        }
+        $columns = 'si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.is_stocked, si.item_type';
+        $active = "si.is_active = 1 AND si.lifecycle_status = 'ready'";
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT {$columns} FROM stock_items si WHERE si.supplier_id = ? AND si.sku = ? AND {$active}
+             UNION
+             SELECT {$columns} FROM stock_items si WHERE si.supplier_id = ? AND si.ean = ? AND {$active}
+             UNION
+             SELECT {$columns} FROM stock_item_units u
+               JOIN stock_items si ON si.supplier_id = u.supplier_id AND si.id = u.stock_item_id
+              WHERE u.supplier_id = ? AND u.ean = ? AND {$active}
+             ORDER BY name ASC
+             LIMIT " . max(1, min(50, $limit))
+        );
+        $stmt->execute([$supplierId, $code, $supplierId, $code, $supplierId, $code]);
+        return array_map(self::searchRow(...), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    }
+
+    /**
+     * @param array<string,mixed> $r
+     * @return array<string,mixed>
+     */
+    private static function searchRow(array $r): array
+    {
+        return [
+            'id'                     => (int) $r['id'],
+            'sku'                    => (string) $r['sku'],
+            'name'                   => (string) $r['name'],
+            'unit'                   => (string) $r['unit'],
+            'default_sale_unit'      => $r['default_sale_unit'] !== null ? (string) $r['default_sale_unit'] : null,
+            'tracking_mode'          => (string) $r['tracking_mode'],
+            'vat_rate_id'            => $r['vat_rate_id'] !== null ? (int) $r['vat_rate_id'] : null,
+            'sale_price_without_vat' => UnitPricePrecision::toDecimalString($r['sale_price_without_vat']),
+            'is_stocked'             => (bool) $r['is_stocked'],
+            'item_type'              => (string) $r['item_type'],
+        ];
     }
 
     /**

@@ -20,6 +20,8 @@ import { useUnitDecimals } from '@/composables/useUnitDecimals'
 import InsufficientStockDialog from '@/components/stock/InsufficientStockDialog.vue'
 import ReceiptInvoiceModal from '@/components/stock/ReceiptInvoiceModal.vue'
 import { insufficientStockItems, type InsufficientStockItem } from '@/components/stock/insufficientStock'
+import StockScanBar from '@/components/stock/StockScanBar.vue'
+import { parseScanInput, scannedBaseQty, scanTarget, formatQty, stepQty, scanFeedback } from './stockScan'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -199,7 +201,85 @@ function onSelect(rowIndex: number, itemId: number | null) {
 }
 
 function addLine() { lines.value.push(blankLine()) }
-function removeLine(i: number) { lines.value.splice(i, 1) }
+function removeLine(i: number) {
+  lines.value.splice(i, 1)
+  if (lastScannedIndex.value === i) lastScannedIndex.value = null
+  else if (lastScannedIndex.value !== null && lastScannedIndex.value > i) lastScannedIndex.value--
+}
+
+// Čtečka: kód + Enter přidá kartu do dokladu (stejná karta = množství navíc).
+const scanBar = ref<InstanceType<typeof StockScanBar> | null>(null)
+const scanBusy = ref(false)
+const scanStatus = ref<{ ok: boolean; text: string } | null>(null)
+/** Kód odpovídá více kartám: volba přímo pod polem čtečky. */
+const scanChoices = ref<{ code: string; multiplier: number; items: StockItemSearchResult[] } | null>(null)
+const lastScannedIndex = ref<number | null>(null)
+let scanQueue: Promise<void> = Promise.resolve()
+
+function onScan(raw: string) {
+  // Čtečka posílá kódy rychle za sebou: zpracovat postupně, jinak by dva skeny
+  // téže karty založily dva řádky místo jednoho s množstvím 2.
+  scanQueue = scanQueue.then(() => resolveScan(raw))
+}
+
+async function resolveScan(raw: string) {
+  const parsed = parseScanInput(raw)
+  if (!parsed) return
+  scanBusy.value = true
+  scanChoices.value = null
+  try {
+    const items = await stockApi.scanItems(parsed.code, form.warehouse_id)
+    if (items.length === 0) {
+      scanFeedback(false)
+      scanStatus.value = { ok: false, text: t('stock.scan.not_found', { code: parsed.code }) }
+    } else if (items.length > 1) {
+      scanFeedback(false)
+      scanChoices.value = { code: parsed.code, multiplier: parsed.multiplier, items }
+      scanStatus.value = { ok: false, text: t('stock.scan.ambiguous', { code: parsed.code }) }
+    } else {
+      applyScan(items[0], parsed.multiplier)
+    }
+  } catch (e: any) {
+    scanFeedback(false)
+    scanStatus.value = { ok: false, text: mapError(e) }
+  } finally {
+    scanBusy.value = false
+  }
+}
+
+function chooseScan(item: StockItemSearchResult) {
+  const choice = scanChoices.value
+  scanChoices.value = null
+  if (choice) applyScan(item, choice.multiplier)
+  scanBar.value?.focus()
+}
+
+function applyScan(item: StockItemSearchResult, multiplier: number) {
+  itemsCache.set(item.id, item)
+  const qty = scannedBaseQty(item, multiplier)
+  const target = scanTarget(lines.value, item.id, item.tracking_mode ?? 'none')
+  if (target.kind === 'merge') {
+    const row = lines.value[target.index]
+    row.qty = formatQty(Number(row.qty || 0) + qty)
+  } else {
+    if (target.kind === 'append') lines.value.push(blankLine())
+    onSelect(target.index, item.id)
+    lines.value[target.index].qty = formatQty(qty)
+  }
+  const row = lines.value[target.index]
+  lastScannedIndex.value = target.index
+  scanFeedback(true)
+  scanStatus.value = {
+    ok: true,
+    text: t('stock.scan.added', { qty: formatQty(qty), unit: item.unit, name: item.name, total: row.qty }),
+  }
+}
+
+function changeQty(row: LineRow, delta: number) {
+  row.qty = stepQty(row.qty, delta)
+}
+
+const lineCount = computed(() => lines.value.filter(l => l.stock_item_id !== null).length)
 function changeWarehouse(field: 'location_id' | 'location_to_id') {
   for (const row of lines.value) row[field] = null
   if (field === 'location_id') void refreshAvailability()
@@ -278,6 +358,7 @@ async function loadDocument() {
     })
     await Promise.all(lines.value.filter(row => row.stock_item_id !== null).map(row => loadTrackingUnits(row, row.stock_item_id as number)))
     if (lines.value.length === 0) lines.value = [blankLine()]
+    lastScannedIndex.value = null
     landedCosts.value = landedCostRows(d)
     await refreshAvailability()
   } catch (e: any) {
@@ -529,7 +610,7 @@ onMounted(async () => {
     <template v-else>
       <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div>
-          <h1 class="text-2xl font-semibold">
+          <h1 class="text-xl sm:text-2xl font-semibold">
             {{ doc?.doc_number || t('stock.documents.new_title') }}
           </h1>
           <p class="text-sm text-neutral-500 mt-0.5 flex items-center gap-2 flex-wrap">
@@ -566,8 +647,21 @@ onMounted(async () => {
         {{ t('stock.documents.col_origin') }}: {{ t(`stock.origin.${doc.origin}`) }}
       </div>
 
-      <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-5 space-y-4 mb-4">
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <!-- Čtečka: první na stránce (skenování je hlavní práce skladníka), na mobilu
+           přilepená nahoře, aby zůstala vidět i při rolování řádků. -->
+      <div v-if="!readOnly" class="sticky top-0 z-20 sm:static bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 sm:px-5 mb-4">
+        <StockScanBar ref="scanBar" :busy="scanBusy" :status="scanStatus" :autofocus="!isEdit" @scan="onScan" />
+        <div v-if="scanChoices" data-test="stock-scan-choices" class="mt-2 rounded-md border border-warning-500/50 bg-warning-50 divide-y divide-warning-500/20">
+          <button v-for="item in scanChoices.items" :key="item.id" type="button" @click="chooseScan(item)"
+            class="cursor-pointer w-full text-left px-3 py-2.5 text-sm hover:bg-warning-100 flex flex-wrap items-center justify-between gap-x-3">
+            <span><span class="font-mono text-xs text-neutral-500">{{ item.sku }}</span> {{ item.name }}</span>
+            <span class="text-xs text-neutral-500">{{ item.matched_unit ? `${item.unit} · ${item.matched_unit}` : item.unit }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 sm:p-5 space-y-3 sm:space-y-4 mb-4">
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ isTransfer ? t('stock.documents.field_warehouse_from') : t('stock.documents.field_warehouse') }}</label>
             <select v-model="form.warehouse_id" :disabled="readOnly" @change="changeWarehouse('location_id')" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface disabled:bg-neutral-50 text-sm">
@@ -597,15 +691,18 @@ onMounted(async () => {
             <input v-model="form.partner_name" type="text" :disabled="readOnly" class="w-full h-10 px-3 border border-neutral-300 rounded-md disabled:bg-neutral-50 text-sm" />
           </div>
         </div>
-        <p class="text-xs text-neutral-400">{{ t('stock.documents.number_preview_generic') }}</p>
+        <p class="hidden sm:block text-xs text-neutral-400">{{ t('stock.documents.number_preview_generic') }}</p>
       </div>
 
       <!-- Řádky -->
       <!-- overflow-visible: aby našeptávač (SearchableSelect dropdown) nebyl oříznut boxem -->
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4">
-        <div class="px-5 py-3 border-b border-neutral-200 flex items-center justify-between">
-          <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.documents.lines_title') }}</h3>
-          <button v-if="!readOnly" type="button" @click="addLine" :class="btnOutline('primary')">
+        <div class="px-3 sm:px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+            {{ t('stock.documents.lines_title') }}
+            <span v-if="lineCount" data-test="stock-line-count" class="ml-1 normal-case font-medium text-neutral-400">({{ lineCount }})</span>
+          </h3>
+          <button v-if="!readOnly" type="button" @click="addLine" :class="[btnOutline('primary'), 'whitespace-nowrap']">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
             {{ t('stock.documents.add_line') }}
           </button>
@@ -620,8 +717,9 @@ onMounted(async () => {
         </div>
         <div class="divide-y divide-neutral-100">
           <div v-if="lines.length === 0" class="px-5 py-6 text-center text-sm text-neutral-400">{{ t('stock.documents.no_lines') }}</div>
-          <div v-for="(row, i) in lines" :key="i" class="p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-3 items-start">
-            <div class="sm:col-span-4">
+          <div v-for="(row, i) in lines" :key="i" data-test="stock-line"
+            :class="['p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-12 gap-2 sm:gap-3 items-start transition-colors', lastScannedIndex === i && !readOnly ? 'bg-success-50/70' : '']">
+            <div class="col-span-2 sm:col-span-4">
               <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.col_item') }}</label>
               <SearchableSelect
                 :model-value="row.stock_item_id"
@@ -653,15 +751,30 @@ onMounted(async () => {
                 </button>
               </div>
             </div>
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.col_qty') }}</label>
-              <input v-model="row.qty" v-select-on-focus type="number" :step="quantityStepFor(row.unit)" min="0" :readonly="readOnly"
-                :class="['w-full h-10 px-2 border rounded-md text-right font-mono text-sm disabled:bg-neutral-50', !readOnly && quantityTooPrecise(row.qty, row.unit) ? 'border-danger-400' : 'border-neutral-300']" :disabled="readOnly" />
+            <div class="col-span-2 sm:col-span-2">
+              <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.col_qty') }}<span v-if="row.unit"> ({{ row.unit }})</span></label>
+              <div class="flex items-center gap-2">
+                <!-- −/+ jen na mobilu: palcem na čtečce, ve sloupci na desktopu by zúžily pole. -->
+                <button v-if="!readOnly" type="button" data-test="stock-qty-minus" :aria-label="t('stock.scan.qty_minus')" @click="changeQty(row, -1)"
+                  :class="[btnOutline('neutral'), 'sm:hidden h-11! w-11! px-0! justify-center shrink-0']">
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.minus" /></svg>
+                </button>
+                <input v-model="row.qty" v-select-on-focus type="number" inputmode="decimal" :step="quantityStepFor(row.unit)" min="0" :readonly="readOnly"
+                  :class="['flex-1 min-w-0 w-full h-11 sm:h-10 px-2 border rounded-md bg-surface text-right font-mono text-base sm:text-sm disabled:bg-neutral-50', !readOnly && quantityTooPrecise(row.qty, row.unit) ? 'border-danger-400' : 'border-neutral-300']" :disabled="readOnly" />
+                <button v-if="!readOnly" type="button" data-test="stock-qty-plus" :aria-label="t('stock.scan.qty_plus')" @click="changeQty(row, 1)"
+                  :class="[btnOutline('primary'), 'sm:hidden h-11! w-11! px-0! justify-center shrink-0']">
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+                </button>
+                <button v-if="!readOnly" type="button" @click="removeLine(i)" :title="t('common.delete')" :aria-label="t('common.delete')"
+                  class="sm:hidden cursor-pointer w-11 h-11 shrink-0 inline-flex items-center justify-center text-danger-500 hover:bg-danger-50 rounded-md">
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
+                </button>
+              </div>
               <p v-if="!readOnly && quantityTooPrecise(row.qty, row.unit)" data-test="qty-decimals-warning" class="mt-1 text-xs text-danger-600">
                 {{ t('invoice.quantity_decimals_warning', { unit: row.unit, n: unitDecimalsFor(row.unit) }) }}
               </p>
             </div>
-            <div class="sm:col-span-2">
+            <div :class="['col-span-1 sm:col-span-2', isReceipt ? '' : 'hidden sm:block']">
               <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.col_unit_cost') }}</label>
               <input v-if="isReceipt" v-model="row.unit_cost" v-select-on-focus type="number" step="0.000001" min="0" :readonly="readOnly"
                 class="w-full h-10 px-2 border border-neutral-300 rounded-md text-right font-mono text-sm disabled:bg-neutral-50" :disabled="readOnly" />
@@ -673,19 +786,19 @@ onMounted(async () => {
                 {{ t('stock.documents.extra_cost_allocated') }}: <span class="whitespace-nowrap">{{ formatMoney(row.extra_cost) }}</span>
               </p>
             </div>
-            <div class="sm:col-span-3">
+            <div :class="[isReceipt ? 'col-span-1' : 'col-span-2', 'sm:col-span-3']">
               <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.field_description') }}</label>
               <input v-model="row.note" type="text" :disabled="readOnly"
-                class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm disabled:bg-neutral-50" />
+                class="w-full h-10 px-2 border border-neutral-300 rounded-md bg-surface text-sm disabled:bg-neutral-50" />
             </div>
-            <div class="sm:col-span-1 flex sm:justify-end">
+            <div class="hidden sm:flex sm:col-span-1 sm:justify-end">
               <button v-if="!readOnly" type="button" @click="removeLine(i)" :title="t('common.delete')"
                 class="cursor-pointer w-9 h-9 inline-flex items-center justify-center text-danger-500 hover:bg-danger-50 rounded-md">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
               </button>
             </div>
             <div v-if="row.stock_item_id !== null && row.tracking_mode === 'none' && (isLocationTransfer || row.location_id !== null || row.location_to_id !== null || (!readOnly && (sourceLocationOptions.length || (isTransfer && targetLocationOptions.length))))"
-              class="sm:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-md border border-neutral-200 bg-neutral-50/60 p-3">
+              class="col-span-2 sm:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-md border border-neutral-200 bg-neutral-50/60 p-3">
               <div>
                 <label :for="`stock-line-${i}-location`" class="block text-xs font-medium text-neutral-600 mb-1">{{ isTransfer ? t('stock.documents.field_location_from') : t('stock.documents.field_location') }}</label>
                 <SearchableSelect v-model="row.location_id" :input-id="`stock-line-${i}-location`" :options="sourceLocationOptions"
@@ -700,7 +813,7 @@ onMounted(async () => {
                   :placeholder="t('stock.tracking.no_location')" :clear-label="t('stock.locations.clear_selection')" :no-results-label="t('common.no_results')" />
               </div>
             </div>
-            <div v-if="row.tracking_mode !== 'none'" class="sm:col-span-12 rounded-md border border-neutral-200 bg-neutral-50/60 p-3">
+            <div v-if="row.tracking_mode !== 'none'" class="col-span-2 sm:col-span-12 rounded-md border border-neutral-200 bg-neutral-50/60 p-3">
               <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <p class="text-xs font-semibold text-neutral-700">{{ t(`stock.tracking.mode_${row.tracking_mode}`) }}</p>
                 <button v-if="!readOnly" type="button" @click="addTracking(row)" :class="btnOutline('primary')">
@@ -802,6 +915,20 @@ onMounted(async () => {
 
       <div v-if="!readOnly" class="flex justify-end">
         <RouterLink to="/stock/documents" class="text-sm text-neutral-500 hover:text-neutral-700">{{ t('common.cancel') }}</RouterLink>
+      </div>
+
+      <!-- Mobil a čtečky: tytéž akce jako ActionBar nahoře, na dosah palce po skenování. -->
+      <div v-if="!readOnly && auth.canWrite('stock.documents.write')" data-test="stock-mobile-actions"
+        class="sm:hidden sticky bottom-0 z-20 mt-4 -mx-1 flex items-center gap-2 bg-surface border border-neutral-200 rounded-lg shadow-lg p-2">
+        <span class="text-xs text-neutral-500 px-1 whitespace-nowrap">{{ t('stock.scan.lines_count', { n: lineCount }) }}</span>
+        <button type="button" :disabled="saving || posting" @click="saveDraft" :class="[btnOutline('neutral'), 'h-11! ml-auto whitespace-nowrap']">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.doc" /></svg>
+          {{ t('stock.scan.save_short') }}
+        </button>
+        <button type="button" :disabled="saving || posting" @click="post" :class="[btnFilled('primary'), 'h-11! whitespace-nowrap']">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+          {{ t('stock.documents.post') }}
+        </button>
       </div>
     </template>
     <InsufficientStockDialog v-if="insufficientStock" :items="insufficientStock" @close="insufficientStock = null" />

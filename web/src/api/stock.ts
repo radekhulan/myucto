@@ -1258,6 +1258,11 @@ export const stockApi = {
     api.get<StockItemSearchResult[]>('/stock/items/search', {
       params: warehouseId ? { q, limit, warehouse_id: warehouseId } : { q, limit },
     }).then(r => r.data),
+  /** Kód ze čtečky: jen přesné shody kódu karty, EAN karty a EAN balení (`matched_unit`). */
+  scanItems: (code: string, warehouseId?: number | null) =>
+    api.get<StockItemSearchResult[]>('/stock/items/scan', {
+      params: warehouseId ? { code, warehouse_id: warehouseId } : { code },
+    }).then(r => r.data),
   getItem: (id: number, options: { signal?: AbortSignal } = {}) => api.get<StockItem>(`/stock/items/${id}`, { signal: options.signal }).then(r => r.data),
   createItem: (payload: StockItemPayload) => api.post<StockItem>('/stock/items', payload).then(r => r.data),
   updateItem: (id: number, payload: StockItemPayload) => api.put<StockItem>(`/stock/items/${id}`, payload).then(r => r.data),

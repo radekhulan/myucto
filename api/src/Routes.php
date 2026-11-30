@@ -4717,6 +4717,7 @@ final class Routes
             $g->put   ('/locations/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockTrackingAction::class, 'saveLocation']);
 
             $g->get   ('/items/search',                 [\MyInvoice\Action\Stock\StockItemAction::class, 'search']);
+            $g->get   ('/items/scan',                   [\MyInvoice\Action\Stock\StockItemAction::class, 'scan']);
             $g->get   ('/items/{id:[0-9]+}/locations',   [\MyInvoice\Action\Stock\StockTrackingAction::class, 'itemLocations']);
             // Nacenění řádků dokladu v jednotce řádku (balení) — issue #17.
             $g->post  ('/items/quote',                  [\MyInvoice\Action\Stock\StockItemQuoteAction::class, 'quote']);
