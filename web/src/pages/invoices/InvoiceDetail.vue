@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { invoicesApi, type Invoice, type WorkReport, type ApprovalStatus, type InvoiceAttachment, type AdvanceCandidate, type AdvanceDrawdownCandidate, type InvoiceAdvanceDrawdown, type InvoicePayment, type PenaltyPreview, type RelatedBankTransaction } from '@/api/invoices'
 import { defaultDrawdownAmount, uncoveredSupply, type AdvanceDrawdownMode } from './invoiceAdvanceDrawdown'
 import { hasPaymentSchedule, isCalendarType } from '@/utils/invoiceCalendar'
+import { invoiceVatStatusFromSnapshot } from '@/utils/invoiceVatStatus'
 import {
   settingsApi,
   type PdfSignatureDocumentEntityType,
@@ -29,7 +30,7 @@ import EetCreditNoteRefundDialog from '@/components/eet/EetCreditNoteRefundDialo
 import { eetApi, type EetCreditNoteRefundInfo, type EetInvoiceSummaryItem } from '@/api/eet'
 import { useEetCapabilities } from '@/composables/useEetCapabilities'
 import { stockApi, type StockDocument } from '@/api/stock'
-import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatNumber, formatPercent, statusLabel, typeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
+import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatUtcDateTime, formatNumber, formatPercent, statusLabel, typeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
 import { durationTotal, formatDuration, isPreciseUnitPrice, isTimeItem, itemQuantity, workRowTotal } from '@/utils/timeBilling'
 import { invoiceIssuedBy } from '@/pages/invoices/invoiceIssuedBy'
 import { useAuthStore } from '@/stores/auth'
@@ -47,6 +48,7 @@ import WorkReportModal from '@/components/modals/WorkReportModal.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
+import TagInput from '@/components/documents/TagInput.vue'
 import LockedBadge from '@/components/ui/LockedBadge.vue'
 import PostingBadge from '@/components/ui/PostingBadge.vue'
 import DocumentPostingPanel from '@/components/accounting/DocumentPostingPanel.vue'
@@ -115,6 +117,8 @@ const listNav = useListNavigation({
 })
 
 const invoice = ref<Invoice | null>(null)
+const showsSimplifiedTaxFlag = computed(() => invoice.value?.invoice_type !== 'invoice'
+  || (invoiceVatStatusFromSnapshot(invoice.value.supplier_snapshot)?.is_vat_payer ?? supplierIsVatPayer.value))
 const fetchedTaxDocumentLinks = ref<Pick<Invoice, 'id' | 'parent_invoice_id' | 'advance_tax_documents' | 'can_unlink_tax_document_advance'> | null>(null)
 watch(invoice, inv => {
   if (inv?.advance_tax_documents !== undefined || inv?.can_unlink_tax_document_advance !== undefined) {
@@ -226,6 +230,7 @@ const approvalRejectReason = ref('')
 const publicLinkOpen = ref(false)
 const publicLinkUrl = ref('')
 const publicLinkViewedAt = ref<string | null>(null)
+const publicLinkPublishedAt = ref<string | null>(null)
 const publicLinkBusy = ref(false)
 
 const activity = ref<Array<{ id: number; user_name: string | null; action: string; payload: any; created_at: string }>>([])
@@ -307,6 +312,35 @@ const signatureSelectionRows = computed(() => {
   if (workReport.value) rows.push({ entityType: 'work_report', label: t('invoice.signing.output_work_report') as string })
   return rows
 })
+
+// ─── Interní štítky ───────────────────────────────────────────────────────
+// Mění se i u vystavené a zaúčtované faktury samostatnou akcí (bez vynucené úpravy):
+// nejsou účetním údajem a zákazník je nevidí.
+const tagsEditing = ref(false)
+const tagsSaving = ref(false)
+const tagsDraft = ref<string[]>([])
+const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
+const canEditTags = computed(() => !!invoice.value && tagsEnabled.value && auth.canWrite('invoices'))
+
+function startTagsEdit() {
+  tagsDraft.value = (invoice.value?.tags ?? []).map(tag => tag.name)
+  tagsEditing.value = true
+}
+
+async function saveTags() {
+  if (!invoice.value) return
+  tagsSaving.value = true
+  try {
+    const saved = await invoicesApi.setTags(invoice.value.id, tagsDraft.value)
+    invoice.value = { ...invoice.value, tags: saved.tags ?? [] }
+    tagsEditing.value = false
+    toast.success(t('entity_tags.saved'))
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    tagsSaving.value = false
+  }
+}
 
 // ─── Časové rozlišení výnosu (384) ───────────────────────────────────────
 // Období u řádků jde nastavit i u vystavené a zaúčtované faktury: zápis faktury se
@@ -491,6 +525,17 @@ function bankSourceLabel(source: RelatedBankTransaction['statement_source']): st
 const unrecordedBankTransactions = computed(() => {
   const recorded = new Set(payments.value.map(p => p.bank_transaction_id).filter((id): id is number => id !== null))
   return bankTransactions.value.filter(tx => !recorded.has(tx.id))
+})
+
+// Doklad z importu souborů: výchozí datum úhrady je pozdější z vystavení a splatnosti (nejvýš
+// dnes), ne dnešek, jinak by historický doklad dostal úhradu, v daňové evidenci i příjem,
+// v letošním roce. Stejné pravidlo má server (InvoicePaidDateDefault).
+const markPaidDefaultDate = computed<string | undefined>(() => {
+  const inv = invoice.value
+  if (!inv?.import_batch_id) return undefined
+  const latest = [inv.issue_date, inv.due_date].filter((d): d is string => !!d).map(d => d.slice(0, 10)).sort().pop()
+  const today = appIsoDate()
+  return latest && latest < today ? latest : today
 })
 
 const remainingToPay = computed(() => {
@@ -949,6 +994,7 @@ function actionLabel(a: string): string {
     'invoice.created': 'invoice.actions.created',
     'invoice.updated': 'invoice.actions.updated',
     'invoice.force_updated': 'invoice.actions.force_updated',
+    'invoice.tags_changed': 'invoice.actions.tags_changed',
     'invoice.issued': 'invoice.actions.issued',
     'invoice.paid': 'invoice.actions.paid',
     'invoice.cancelled': 'invoice.actions.cancelled',
@@ -968,6 +1014,7 @@ function actionLabel(a: string): string {
     'invoice.approval_reset':         'invoice.actions.approval_reset',
     'invoice.public_link_created':     'invoice.actions.public_link_created',
     'invoice.public_link_regenerated': 'invoice.actions.public_link_regenerated',
+    'invoice.public_link_published':   'invoice.actions.public_link_published',
     'invoice.public_viewed':           'invoice.actions.public_viewed',
     'invoice.public_pdf_downloaded':   'invoice.actions.public_pdf_downloaded',
     'invoice.public_isdoc_downloaded': 'invoice.actions.public_isdoc_downloaded',
@@ -1762,6 +1809,7 @@ async function openPublicLink() {
     const r = await invoicesApi.publicLink(invoice.value.id)
     publicLinkUrl.value = r.url
     publicLinkViewedAt.value = r.public_viewed_at
+    publicLinkPublishedAt.value = r.published_at ?? null
   } catch (e: any) {
     publicLinkOpen.value = false
     toast.error(e?.response?.data?.error?.message || t('invoice.public_link.load_failed'))
@@ -1780,6 +1828,25 @@ async function copyPublicLink() {
   }
 }
 
+async function publishPublicLink() {
+  if (!invoice.value || isDraft.value || invoice.value.status === 'cancelled' || publicLinkBusy.value) return
+  const id = invoice.value.id
+  publicLinkBusy.value = true
+  try {
+    const result = await invoicesApi.publishPublicLink(id)
+    if (invoice.value?.id !== id) return
+    publicLinkUrl.value = result.url
+    publicLinkViewedAt.value = result.public_viewed_at
+    publicLinkPublishedAt.value = result.published_at
+    toast.success(t('invoice.public_link.published'))
+    invoicesApi.activity(id).then(a => { if (invoice.value?.id === id) activity.value = a }).catch(() => {})
+  } catch (e: any) {
+    toast.error(e?.response?.data?.error?.message || t('invoice.public_link.publish_failed'))
+  } finally {
+    publicLinkBusy.value = false
+  }
+}
+
 async function regeneratePublicLink() {
   if (!invoice.value) return
   if (!confirm(t('invoice.public_link.regenerate_confirm'))) return
@@ -1788,6 +1855,7 @@ async function regeneratePublicLink() {
     const r = await invoicesApi.regeneratePublicLink(invoice.value.id)
     publicLinkUrl.value = r.url
     publicLinkViewedAt.value = null
+    publicLinkPublishedAt.value = r.published_at ?? null
     invoice.value.public_viewed_at = null
     toast.success(t('invoice.public_link.regenerated'))
     invoicesApi.activity(invoice.value.id).then(a => { activity.value = a }).catch(() => {})
@@ -1906,6 +1974,11 @@ const isIssued = computed(() => invoice.value && ['issued', 'sent', 'reminded'].
 const canAdminEdit = computed(() =>
   (isAdmin.value || auth.canWrite('invoices.edit_issued'))
   && !isDraft.value && invoice.value?.invoice_type !== 'cancellation')
+// Odečíst zálohu i na vystavené faktuře: server ji přeúčtuje, proto stejné právo jako
+// RequestAuthorization::canRepostIssuedInvoice (úprava vystavené faktury + zaúčtování).
+const canDrawdownIssued = computed(() => !!invoice.value && invoice.value.invoice_type === 'invoice'
+  && ['issued', 'sent', 'reminded', 'paid'].includes(invoice.value.status)
+  && (isAdmin.value || (auth.canWrite('invoices.edit_issued') && auth.canWrite('accounting.journal.post'))))
 const hasPositiveAmountToPay = computed(() => {
   if (!invoice.value) return false
   if (!['invoice', 'proforma'].includes(invoice.value.invoice_type)) return true
@@ -2357,8 +2430,8 @@ const invoiceActions = computed<ActionItem[]>(() => {
         && (inv.currency ?? 'CZK') === 'CZK' && Number(inv.amount_to_pay ?? 0) - Number(inv.paid_total ?? 0) > 0.005,
       to: offsetRoute(Number(inv.client_id), [{ doc_type: 'invoice', doc_id: inv.id, amount: null }]) },
     { key: 'advance-drawdown', label: t('invoice.advance_drawdown.action'), icon: 'coin', tier: 'secondary', variant: 'warning',
-      show: isDraft.value && inv.invoice_type === 'invoice' && w && !lockedForMe.value, disabled: b,
-      title: t('invoice.advance_drawdown.tooltip') as string, run: openDrawdownModal },
+      show: ((isDraft.value && inv.invoice_type === 'invoice' && w) || canDrawdownIssued.value) && !lockedForMe.value, disabled: b,
+      title: t(isDraft.value ? 'invoice.advance_drawdown.tooltip' : 'invoice.advance_drawdown.tooltip_issued') as string, run: openDrawdownModal },
     { key: 'advance-drawdown-remove', label: t('invoice.advance_drawdown.remove'), icon: 'uturn', tier: 'overflow', variant: 'neutral',
       show: isDraft.value && inv.invoice_type === 'invoice' && (inv.parent_invoice?.invoice_type === 'proforma' || drawdownList.value.length > 0)
         && w && !lockedForMe.value,
@@ -2464,6 +2537,7 @@ useWindowRefresh(async () => {
   void openingBalance.load(invoiceId)
   if (stockIntegrationVisible.value) void loadStockDocuments(invoiceId, generation)
 }, () => !loading.value && !busy.value && !accrualEditing.value && !accrualSaving.value
+  && !tagsEditing.value && !tagsSaving.value
   && !sendOpen.value && !reminderOpen.value && !cancelOpen.value && !partialOpen.value
   && !markPaidOpen.value && !advanceModalOpen.value && !drawdownOpen.value && !penaltyOpen.value
   && !approvalStatusOpen.value && !wrModalOpen.value && !refundDialogOpen.value && !bankMatchTarget.value
@@ -2484,8 +2558,10 @@ useWindowRefresh(async () => {
           :busy="listNav.busy.value" @previous="listNav.previous" @next="listNav.next" />
         <RouterLink :to="listNav.listPath.value ?? '/invoices'" class="text-sm text-neutral-600 hover:text-neutral-900">{{ t('invoice.back_to_list') }}</RouterLink>
       </div>
-      <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3 md:gap-4">
-        <h1 class="text-2xl font-semibold flex items-center gap-3 flex-wrap min-w-0">
+      <!-- Hlavička se zalamuje podle místa, ne podle breakpointu: ve sloupci vedle náhledu PDF
+           by štítky vedle akcí dostaly tak úzký pruh, že by šel každý na vlastní řádek. -->
+      <div class="flex flex-wrap items-start justify-between gap-3 md:gap-4" data-test="detail-header">
+        <h1 class="text-2xl font-semibold flex items-center gap-x-3 gap-y-2 flex-wrap min-w-0 flex-[1_1_20rem] *:whitespace-nowrap *:max-w-full">
           <span v-if="invoice.varsymbol" class="font-mono">{{ invoice.varsymbol }}</span>
           <span v-else class="text-neutral-400 font-mono">{{ t('invoice.draft_id', { id: invoice.id }) }}</span>
           <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status))">
@@ -2554,6 +2630,31 @@ useWindowRefresh(async () => {
               ✉ {{ b.email }}<span v-if="b.label" class="text-neutral-400"> ({{ b.label }})</span>
             </span>
           </div>
+          <div v-if="tagsEnabled && (invoice.tags?.length || canEditTags)" class="pt-1" data-test="invoice-tags">
+            <div v-if="!tagsEditing" class="flex flex-wrap items-center gap-1">
+              <span v-for="tag in invoice.tags" :key="tag.id" class="text-xs px-2 py-0.5 rounded-full bg-primary-50 text-primary-700">
+                {{ tag.name }}
+              </span>
+              <button v-if="canEditTags" type="button" class="cursor-pointer text-xs text-primary-700 hover:underline whitespace-nowrap"
+                data-test="invoice-tags-edit" @click="startTagsEdit">
+                {{ invoice.tags?.length ? t('entity_tags.edit') : t('entity_tags.add') }}
+              </button>
+            </div>
+            <div v-else class="flex flex-wrap items-start gap-2">
+              <label :for="`invoice-tags-${invoice.id}`" class="sr-only">{{ t('entity_tags.label') }}</label>
+              <TagInput v-model="tagsDraft" resource="invoices" :input-id="`invoice-tags-${invoice.id}`" :autofocus="true" class="w-full sm:w-96" />
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" :disabled="tagsSaving" @click="tagsEditing = false">
+                  <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.x" /></svg>
+                  {{ t('common.cancel') }}
+                </button>
+                <button type="button" :class="btnFilled('primary')" class="whitespace-nowrap" :disabled="tagsSaving" data-test="invoice-tags-save" @click="saveTags">
+                  <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.check" /></svg>
+                  {{ t('entity_tags.save') }}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
         <div v-if="invoice.client_ic || invoice.client_dic" class="text-xs font-mono text-neutral-500 text-right whitespace-nowrap">
           <span v-if="invoice.client_ic">{{ t('common.ic') }} {{ invoice.client_ic }}</span>
@@ -2594,7 +2695,7 @@ useWindowRefresh(async () => {
       <!-- Označit jako uhrazené — evidenčně / pokladnou / zápočtem -->
       <PaymentMethodModal v-if="markPaidOpen && invoice" doc-type="invoice"
         :doc-id="invoice.id" :doc-number="invoice.varsymbol || `#${invoice.id}`"
-        :amount="remainingToPay" :partner-name="invoice.client_company_name"
+        :amount="remainingToPay" :partner-name="invoice.client_company_name" :default-date="markPaidDefaultDate"
         :thanks="{ enabled: thanksEnabled, hasRecipient: thanksHasRecipient, defaultChecked: sendThanks }"
         :busy="busy === 'paid'"
         @close="markPaidOpen = false" @done="onAltPayDone" @mark-paid="onPlainMarkPaid" />
@@ -2641,6 +2742,18 @@ useWindowRefresh(async () => {
                   : t('invoice.public_link.not_viewed') }}
             </p>
             <p class="text-xs text-neutral-500 mb-4">{{ t('invoice.public_link.email_note') }}</p>
+            <div v-if="publicLinkPublishedAt || (invoice && !isDraft && invoice.status !== 'cancelled')" class="mb-4 flex flex-wrap items-center gap-2">
+              <p v-if="publicLinkPublishedAt" class="text-sm text-success-700" role="status">
+                {{ t('invoice.public_link.published_at', { date: formatUtcDateTime(publicLinkPublishedAt) }) }}
+              </p>
+              <template v-else>
+                <button type="button" :class="btnFilled('primary')" :disabled="publicLinkBusy" @click="publishPublicLink">
+                  <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>
+                  {{ t('invoice.public_link.publish') }}
+                </button>
+                <p class="text-xs text-neutral-500">{{ t('invoice.public_link.publish_hint') }}</p>
+              </template>
+            </div>
 
             <div class="flex flex-wrap justify-between gap-2">
               <button @click="regeneratePublicLink" :disabled="publicLinkBusy"
@@ -3096,6 +3209,9 @@ useWindowRefresh(async () => {
             <button type="button" @click="drawdownOpen = false" class="cursor-pointer text-neutral-400 hover:text-neutral-600">✕</button>
           </div>
           <div class="p-4 overflow-y-auto space-y-4">
+            <p v-if="!isDraft" class="rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700" data-test="drawdown-issued-hint">
+              {{ t('invoice.advance_drawdown.issued_hint') }}
+            </p>
             <div v-if="drawdownSummary" class="text-sm text-neutral-600 flex flex-wrap justify-between gap-2" data-test="drawdown-supply">
               <span>{{ t('invoice.advance_drawdown.supply') }}: <strong>{{ formatMoney(drawdownSummary.supply.gross, invoice.currency) }}</strong></span>
               <span class="text-neutral-500">{{ t('invoice.advance_drawdown.supply_left') }}: {{ formatMoney(uncoveredSupply(drawdownSummary, 'gross'), invoice.currency) }}</span>
@@ -3109,7 +3225,7 @@ useWindowRefresh(async () => {
                     {{ formatMoney(d.gross, invoice.currency) }}
                     <span class="text-xs text-neutral-500">({{ t('invoice.advance_drawdown.mode_net') }} {{ formatMoney(d.base, invoice.currency) }})</span>
                   </span>
-                  <button type="button" :disabled="drawdownSaving" data-test="drawdown-remove-one" @click="removeDrawdownOf(d)"
+                  <button v-if="isDraft || canDrawdownIssued" type="button" :disabled="drawdownSaving" data-test="drawdown-remove-one" @click="removeDrawdownOf(d)"
                     class="cursor-pointer inline-flex items-center gap-1 whitespace-nowrap text-xs px-2 py-1 border border-danger-300 text-danger-700 rounded hover:bg-danger-50 disabled:opacity-50 bg-surface">
                     <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.uturn" /></svg>
                     {{ t('invoice.advance_drawdown.remove_one') }}
@@ -3183,7 +3299,7 @@ useWindowRefresh(async () => {
         {{ phoneDetailsOpen ? t('invoice.phone.details_hide') : t('invoice.phone.details_show') }}
         <svg class="h-4 w-4 transition-transform" :class="phoneDetailsOpen ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.chevron" /></svg>
       </button>
-      <div v-show="!isPhone || phoneDetailsOpen" class="grid grid-cols-1 md:grid-cols-3 gap-4" data-test="invoice-detail-cards">
+      <div v-show="!isPhone || phoneDetailsOpen" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-4" data-test="invoice-detail-cards">
         <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">
             {{ t('invoice.issue_date') }}
@@ -3191,44 +3307,44 @@ useWindowRefresh(async () => {
             / {{ t('invoice.due_date') }}
           </h3>
           <dl class="space-y-1.5 text-sm">
-            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.issue_date') }}</dt><dd>{{ formatDate(invoice.issue_date) }}</dd></div>
-            <div v-if="invoice.tax_date && !isProforma" class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.tax_date') }}</dt><dd>{{ formatDate(invoice.tax_date) }}</dd></div>
-            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.due_date') }}</dt><dd>{{ formatDate(invoice.due_date) }}</dd></div>
-            <div v-if="invoice.calendar_contract_ref" class="flex justify-between gap-3">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('invoice.issue_date') }}</dt><dd>{{ formatDate(invoice.issue_date) }}</dd></div>
+            <div v-if="invoice.tax_date && !isProforma" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('invoice.tax_date') }}</dt><dd>{{ formatDate(invoice.tax_date) }}</dd></div>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('invoice.due_date') }}</dt><dd>{{ formatDate(invoice.due_date) }}</dd></div>
+            <div v-if="invoice.calendar_contract_ref" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right">
               <dt class="text-neutral-500">{{ t('invoice.calendar_contract_ref') }}</dt>
               <dd class="text-right">{{ invoice.calendar_contract_ref }}</dd>
             </div>
-            <div v-if="invoice.payment_variable_symbol" class="flex justify-between gap-3">
+            <div v-if="invoice.payment_variable_symbol" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right">
               <dt class="text-neutral-500">{{ t('invoice.payment_variable_symbol') }}</dt>
               <dd class="font-mono text-right">{{ invoice.payment_variable_symbol }}</dd>
             </div>
-            <div v-if="invoice.supplier_order_number" class="flex justify-between gap-3">
+            <div v-if="invoice.supplier_order_number" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right">
               <dt class="text-neutral-500">{{ t('invoice.supplier_order_number') }}</dt>
               <dd class="font-mono text-right">{{ invoice.supplier_order_number }}</dd>
             </div>
-            <div v-if="invoiceIssuedBy(invoice)" class="flex justify-between gap-3" data-test="invoice-issued-by">
+            <div v-if="invoiceIssuedBy(invoice)" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right" data-test="invoice-issued-by">
               <dt class="text-neutral-500">{{ t('invoice.issued_by') }}</dt>
               <dd class="text-right">{{ invoiceIssuedBy(invoice) }}</dd>
             </div>
-            <div v-if="invoice.paid_at" class="flex justify-between"><dt class="text-neutral-500">{{ t('status.paid') }}</dt><dd>{{ formatDate(invoice.paid_at) }}</dd></div>
+            <div v-if="invoice.paid_at" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('status.paid') }}</dt><dd>{{ formatDate(invoice.paid_at) }}</dd></div>
           </dl>
         </div>
 
         <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('common.currency') }} &amp; {{ t('invoice.totals.vat') }}</h3>
           <dl class="space-y-1.5 text-sm">
-            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('common.currency') }}</dt><dd class="font-mono">{{ invoice.currency }}</dd></div>
-            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.language') }}</dt><dd>{{ invoice.language.toUpperCase() }}</dd></div>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('common.currency') }}</dt><dd class="font-mono">{{ invoice.currency }}</dd></div>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('invoice.language') }}</dt><dd>{{ invoice.language.toUpperCase() }}</dd></div>
             <!-- Reverse charge se ukazuje v kartě „Daňové zařazení" níž (jeden domov
                  pro daňová pole), tady zůstává jen měna, jazyk, OSS doložka a úhrada. -->
             <!-- OSS řádek se ukazuje jen na dokladu, který OSS plnění opravdu má — jinak by
                  u drtivé většiny faktur jen přibyl prázdný řádek. Doklad v tomhle režimu nese
                  v PDF i ve veřejném náhledu doložku o odvodu daně ve státě spotřeby. -->
-            <div v-if="ossConsumerCountries !== null" class="flex justify-between gap-3" :title="t('invoice.oss.clause_hint')">
+            <div v-if="ossConsumerCountries !== null" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right" :title="t('invoice.oss.clause_hint')">
               <dt class="text-neutral-500">{{ t('invoice.oss.clause_row') }}</dt>
               <dd class="text-right">{{ ossConsumerCountries || t('invoice.oss.clause_countries_unknown') }}</dd>
             </div>
-            <div class="flex justify-between">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right">
               <dt class="text-neutral-500">{{ t('payment_method.label') }}</dt>
               <dd>{{ t('payment_method.' + (invoice.payment_method ?? 'bank_transfer')) }}</dd>
             </div>
@@ -3725,8 +3841,8 @@ useWindowRefresh(async () => {
             <dd class="font-medium text-right">{{ priceLevelName ?? '…' }}</dd>
           </div>
           <div class="flex justify-between gap-3">
-            <dt class="text-neutral-500">{{ t('invoice.simplified_document') }}</dt>
-            <dd class="font-medium text-right">{{ invoice.is_simplified ? t('common.yes') : t('common.no') }}</dd>
+            <dt class="text-neutral-500">{{ showsSimplifiedTaxFlag ? t('invoice.simplified_document') : t('invoice.without_customer') }}</dt>
+            <dd class="font-medium text-right">{{ (showsSimplifiedTaxFlag ? invoice.is_simplified : invoice.client_is_walk_in) ? t('common.yes') : t('common.no') }}</dd>
           </div>
           <div class="flex justify-between gap-3">
             <dt class="text-neutral-500">{{ t('invoice.prices_include_vat') }}</dt>

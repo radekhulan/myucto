@@ -29,6 +29,7 @@ require __DIR__ . '/../vendor/autoload.php';
 // createConfiguredMock|getMockBuilder` v `tests/` s `final class` v `src/`.
 \DG\BypassFinals::allowPaths([
     '*/api/src/Infrastructure/Database/ReadOnlySnapshot.php',
+    '*/api/src/Service/Http/OutboundUrlGuard.php',
     '*/api/src/Service/ActivityLogHashChain.php',
     '*/api/src/Service/Nonprofit/Membership/MembershipContactErasure.php',
     '*/api/src/Repository/BankEmailNoticeRepository.php',
@@ -135,6 +136,7 @@ require __DIR__ . '/../vendor/autoload.php';
     '*/api/src/Service/Auth/MfaStepUpProofStore.php',
     '*/api/src/Service/Auth/MfaProtectedOperationService.php',
     '*/api/src/Service/Auth/MfaStepUpService.php',
+    '*/api/src/Service/Auth/MyeetCustomerProvisioner.php',
     '*/api/src/Service/Auth/PasskeyService.php',
     '*/api/src/Service/Auth/PasskeySessionTransitionService.php',
     '*/api/src/Service/Auth/PasswordHasher.php',
@@ -165,6 +167,7 @@ require __DIR__ . '/../vendor/autoload.php';
     '*/api/src/Service/Export/MergedInvoicePdfExporter.php',
     '*/api/src/Service/Export/PohodaXmlExporter.php',
     '*/api/src/Service/Import/AiPdfExtractor.php',
+    '*/api/src/Service/Import/AiPdfBundleBoundaryDetector.php',
     '*/api/src/Service/Import/ClientResolver.php',
     '*/api/src/Service/Import/InvoiceExtractionRouter.php',
     '*/api/src/Service/Import/InvoiceImportService.php',

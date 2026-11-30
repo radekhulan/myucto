@@ -453,6 +453,21 @@ final class Routes
         // Slug helper (název → kód) — sdílený Slugifier; předvyplnění kódu v UI číselníků (eshop, admin/codebooks)
         $app->get   ('/api/slug', \MyInvoice\Action\SlugAction::class);
 
+        $app->post('/api/public/myeet/preflight', [\MyInvoice\Action\Auth\MyeetCheckoutActivationAction::class, 'preflight']);
+        $app->post('/api/public/myeet/activate', [\MyInvoice\Action\Auth\MyeetCheckoutActivationAction::class, 'activate']);
+        $app->post('/api/public/myeet/license', [\MyInvoice\Action\Auth\MyeetCheckoutActivationAction::class, 'license']);
+        foreach (['google', 'apple'] as $myeetProvider) {
+            $app->get('/api/public/myeet/auth/' . $myeetProvider, [\MyInvoice\Action\Auth\MyeetCheckoutOidcAction::class, 'start'])
+                ->setArgument('provider', $myeetProvider);
+            $app->get('/api/public/myeet/auth/' . $myeetProvider . '/callback', [\MyInvoice\Action\Auth\MyeetCheckoutOidcAction::class, 'callback'])
+                ->setArgument('provider', $myeetProvider);
+        }
+        $app->post('/api/public/myeet/auth/apple/callback', [\MyInvoice\Action\Auth\MyeetCheckoutOidcAction::class, 'appleFormCallback']);
+
+        $app->get('/api/public/mobile-auth/providers', [\MyInvoice\Action\Auth\MobileOidcAction::class, 'providers']);
+        $app->map(['GET', 'POST'], '/api/auth/mobile/authorize', [\MyInvoice\Action\Auth\MobileOidcAction::class, 'authorize']);
+        $app->post('/api/public/mobile-auth/token', [\MyInvoice\Action\Auth\MobileOidcAction::class, 'token']);
+
         $app->group('/api/auth', function ($g) {
             $g->get ('/setup-status',    SetupStatusAction::class);
             $g->get ('/setup-preflight', SetupPreflightAction::class);        // audit prostředí před prvním setupem (jen dokud není admin)
@@ -478,7 +493,10 @@ final class Routes
             // Google, Apple a Seznam nahrazují jen heslo: přihlášení a propojení, ověření citlivé operace ne.
             foreach (['google', 'apple', 'seznam'] as $oidcProvider) {
                 $g->get ('/oidc/' . $oidcProvider . '/login',    [\MyInvoice\Action\Auth\OidcAction::class, 'login'])->setArgument('provider', $oidcProvider);
-                $g->get ('/oidc/' . $oidcProvider . '/callback', [\MyInvoice\Action\Auth\OidcAction::class, 'callback'])->setArgument('provider', $oidcProvider);
+                $callback = $oidcProvider === 'seznam'
+                    ? [\MyInvoice\Action\Auth\OidcAction::class, 'callback']
+                    : [\MyInvoice\Action\Auth\MyeetCheckoutOidcAction::class, 'signInCallback'];
+                $g->get ('/oidc/' . $oidcProvider . '/callback', $callback)->setArgument('provider', $oidcProvider);
                 $g->post('/oidc/' . $oidcProvider . '/link',     [\MyInvoice\Action\Auth\OidcAction::class, 'link'])->setArgument('provider', $oidcProvider);
             }
             $g->post  ('/oidc/apple/callback', [\MyInvoice\Action\Auth\OidcAction::class, 'formCallback'])->setArgument('provider', 'apple');
@@ -714,6 +732,7 @@ final class Routes
         $app->get('/api/sales-quotes/{id:[0-9]+}/history/{eventId:[0-9]+}/pdf', [$quotes, 'pdf']);
 
         // Invoices (M3 — draft + editor + sumace; vystavení/odeslání/PDF přijde v M4)
+        $app->get    ('/api/invoices/tags',         \MyInvoice\Action\Tag\SuggestEntityTagsAction::class);
         $app->get    ('/api/invoices',              ListInvoicesAction::class);
         $app->get    ('/api/invoices/export.pdf',   ExportSelectedPdfAction::class);
         // Kniha vystavených faktur (PDF/XLSX) nad filtrem seznamu.
@@ -747,6 +766,8 @@ final class Routes
         $app->delete ('/api/invoices/{id:[0-9]+}/credit-note-offset', [\MyInvoice\Action\Invoice\CreditNoteOffsetAction::class, 'revertInvoice']);
         // Zakázka (issue #29) — smí i u zaúčtovaného dokladu, je to analytická dimenze.
         $app->post   ('/api/invoices/{id:[0-9]+}/project',   SetInvoiceProjectAction::class);
+        // Interní štítky — i u vystaveného a zaúčtovaného dokladu, nejsou účetním údajem.
+        $app->post   ('/api/invoices/{id:[0-9]+}/tags',      \MyInvoice\Action\Invoice\SetInvoiceTagsAction::class);
         // Období časového rozlišení výnosu (384) — smí i u zaúčtovaného dokladu, čte ho až uzávěrka.
         $app->put    ('/api/invoices/{id:[0-9]+}/accrual',   \MyInvoice\Action\Invoice\SetInvoiceAccrualAction::class);
         $app->post   ('/api/invoices/{id:[0-9]+}/rebuild-snapshots', \MyInvoice\Action\Invoice\RebuildInvoiceSnapshotsAction::class);
@@ -823,6 +844,16 @@ final class Routes
         $app->get    ('/api/purchase-invoice-submissions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'list']);
         $app->post   ('/api/purchase-invoice-submissions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'upload']);
         $app->get    ('/api/purchase-invoice-submissions/email-status', \MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceEmailStatusAction::class);
+        $app->get    ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'get']);
+        $app->put    ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'save']);
+        $app->delete ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'delete']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/verify', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'verify']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/enabled', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'setEnabled']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/distribution', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'setDistribution']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/onedrive/start', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'startPersonal']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/onedrive/poll', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'pollPersonal']);
+        $app->get    ('/api/purchase-invoice-submissions/cloud-settings/microsoft', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'microsoftOptions']);
+        $app->post   ('/api/purchase-invoice-submissions/cloud-settings/microsoft', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'microsoft']);
         $app->post   ('/api/purchase-invoice-submissions/dimensions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'bulkDimensions']);
         $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'get']);
         $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}/preview', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionFileAction::class, 'staffPreview']);
@@ -925,8 +956,15 @@ final class Routes
         $app->delete ('/api/purchase-invoices/payment-orders/{id:[0-9]+}',          [PaymentOrderAction::class, 'delete']);
         $app->post   ('/api/purchase-invoices/payment-orders/{id:[0-9]+}/archive',  [PaymentOrderAction::class, 'archive']);
 
+        $app->map(['GET', 'POST'], '/api/admin/webhooks', \MyInvoice\Action\Admin\WebhookAction::class);
+        $app->map(['PATCH', 'DELETE'], '/api/admin/webhooks/{id:[0-9]+}', \MyInvoice\Action\Admin\WebhookAction::class);
+        $app->post('/api/admin/webhooks/{id:[0-9]+}/{operation:rotate|test}', \MyInvoice\Action\Admin\WebhookAction::class);
+        $app->get('/api/admin/webhooks/{id:[0-9]+}/deliveries', \MyInvoice\Action\Admin\WebhookAction::class);
+        $app->post('/api/admin/webhooks/{id:[0-9]+}/deliveries/{deliveryId:[0-9]+}/retry', \MyInvoice\Action\Admin\WebhookAction::class);
+
         // Pravidelné fakturace (recurring templates)
         $app->get    ('/api/recurring',                       [RecurringTemplateAction::class, 'list']);
+        $app->get    ('/api/recurring/tags',                  \MyInvoice\Action\Tag\SuggestEntityTagsAction::class);
         $app->post   ('/api/recurring',                       [RecurringTemplateAction::class, 'create']);
         $app->get    ('/api/recurring/{id:[0-9]+}',           [RecurringTemplateAction::class, 'get']);
         $app->get    ('/api/recurring/{id:[0-9]+}/invoices',  [RecurringTemplateAction::class, 'invoices']);
@@ -957,6 +995,7 @@ final class Routes
         // Web faktura — správa trvalého veřejného odkazu (authenticated)
         $app->post   ('/api/invoices/{id:[0-9]+}/public-link',            [PublicLinkAction::class, 'ensure']);
         $app->post   ('/api/invoices/{id:[0-9]+}/public-link/regenerate', [PublicLinkAction::class, 'regenerate']);
+        $app->post   ('/api/invoices/{id:[0-9]+}/public-link/publish',    [PublicLinkAction::class, 'publish']);
 
         // Veřejná účtenka zákazníka /r/{token} — vytvoření a odvolání odkazu (authenticated)
         $app->post   ('/api/invoices/{id:[0-9]+}/receipt-link',           [\MyInvoice\Action\Invoice\ReceiptLinkAction::class, 'create']);
@@ -3308,6 +3347,23 @@ final class Routes
             $g->get('/periods/{id:[0-9]+}/nonprofit-funding/choices', [\MyInvoice\Action\Nonprofit\FundingAction::class, 'choices']);
             $g->post('/periods/{id:[0-9]+}/nonprofit-funding/preview', [\MyInvoice\Action\Nonprofit\FundingAction::class, 'preview']);
             $g->post('/periods/{id:[0-9]+}/nonprofit-funding/confirm', [\MyInvoice\Action\Nonprofit\FundingAction::class, 'confirm']);
+            // Pracovní evidence čerpání dotací (#403): interní, jen relace; čtení accounting READ, zápis accounting WRITE.
+            $g->get('/periods/{id:[0-9]+}/funding-work', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'overview']);
+            $g->get('/periods/{id:[0-9]+}/funding-work/choices', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'choices']);
+            $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/income-candidates', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'incomeCandidates']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/sources', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'create']);
+            $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'detail']);
+            $g->put('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'update']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/cancel', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'cancel']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/incomes', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'addIncomes']);
+            $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/cost-candidates', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'costCandidates']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/allocations', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'allocate']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/incomes/{iid:[0-9]+}/remove', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'removeIncome']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/incomes/{iid:[0-9]+}/relink', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'relinkIncome']);
+            $g->put('/periods/{id:[0-9]+}/funding-work/allocations/{aid:[0-9]+}', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'updateAllocation']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/allocations/{aid:[0-9]+}/remove', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'removeAllocation']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/allocations/{aid:[0-9]+}/relink', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'relinkAllocation']);
+            $g->get('/periods/{id:[0-9]+}/funding-work/cost-lines/{lid:[0-9]+}/allocations', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'costLine']);
             $g->get('/periods/{id:[0-9]+}/nonprofit-legal-profile', [\MyInvoice\Action\Accounting\Closing\NonprofitDppoAction::class, 'profile']);
             $g->post('/periods/{id:[0-9]+}/nonprofit-legal-profile/confirm', [\MyInvoice\Action\Accounting\Closing\NonprofitDppoAction::class, 'confirmProfile']);
             $g->post('/periods/{id:[0-9]+}/nonprofit-legal-profile/readiness', [\MyInvoice\Action\Accounting\Closing\NonprofitDppoAction::class, 'readiness']);
@@ -3371,6 +3427,8 @@ final class Routes
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/previews/{token:[a-f0-9]{64}}/{kind:decision|result|coverage|usage|funding_reference|funding_history}', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'previewPage']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/confirm', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'confirm']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/summary', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'periodSummary']);
+            $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/source-findings', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'sourceFindings']);
+            $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/source-findings/lines', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'sourceFindingLines']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/source-summary', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'draftSourceSummary']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/assessments/{assessmentId:[0-9]+}/withdraw', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'withdraw']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/assessments/{assessmentId:[0-9]+}/convert', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'convertLegacy']);
@@ -3517,6 +3575,12 @@ final class Routes
             $g->post  ('/other-items/{id:[0-9]+}/allocations', [\MyInvoice\Action\Accounting\OtherItemAction::class, 'allocate']);
             $g->post  ('/other-items/{id:[0-9]+}/match-bank-transaction', [\MyInvoice\Action\Accounting\OtherItemAction::class, 'matchBankTransaction']);
             $g->delete('/other-items/{id:[0-9]+}/allocations/{allocation_id:[0-9]+}', [\MyInvoice\Action\Accounting\OtherItemAction::class, 'unallocate']);
+            $g->get   ('/other-items/{id:[0-9]+}/offset',       [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'context']);
+            $g->get   ('/other-items/{id:[0-9]+}/offset/lines', [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'lines']);
+            $g->post  ('/other-items/{id:[0-9]+}/offset',       [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'create']);
+            $g->post  ('/other-items/{id:[0-9]+}/offset/attach', [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'attach']);
+            $g->delete('/other-items/{id:[0-9]+}/offset/{allocation_id:[0-9]+}', [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'detach']);
+            $g->post  ('/other-items/{id:[0-9]+}/offset/{allocation_id:[0-9]+}/cancel', [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'cancel']);
             // Měsíční zaúčtování mezd z PAMICY: interní doklad + ostatní závazky (migrace 2300).
             $g->post  ('/payroll-posting-imports/preview',          [\MyInvoice\Action\Accounting\PayrollPostingImportAction::class, 'preview']);
             $g->post  ('/payroll-posting-imports/apply',            [\MyInvoice\Action\Accounting\PayrollPostingImportAction::class, 'apply']);
@@ -3762,6 +3826,7 @@ final class Routes
         // Ollama: modely nainstalované na zadané adrese (admin-only, přes SSRF guard).
         // POST, ne GET: request jde ze serveru ven a podvržený odkaz nesmí projít bez CSRF tokenu.
         $app->post   ('/api/admin/imports/ai/ollama/models',     [AiProviderCredentialsAction::class, 'ollamaModels']);
+        $app->post   ('/api/admin/imports/ai/{provider:anthropic|openai|gemini}/models', [AiProviderCredentialsAction::class, 'cloudModels']);
         // Ladění extrakce (poznámky do promptu + rychle/přesně). Žádné secrety.
         $app->put    ('/api/admin/imports/ai/tuning',             [AiProviderCredentialsAction::class, 'updateTuning']);
 
@@ -3851,6 +3916,15 @@ final class Routes
         $app->post   ('/api/portal/document-requests/{id:[0-9]+}/upload', [\MyInvoice\Action\Portal\PortalDocumentRequestAction::class, 'upload']);
         $app->get    ('/api/portal/purchase-invoice-submissions', [\MyInvoice\Action\Portal\PortalPurchaseInvoiceSubmissionAction::class, 'list']);
         $app->post   ('/api/portal/purchase-invoice-submissions', [\MyInvoice\Action\Portal\PortalPurchaseInvoiceSubmissionAction::class, 'upload']);
+        $app->get    ('/api/portal/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'get']);
+        $app->put    ('/api/portal/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'save']);
+        $app->delete ('/api/portal/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'delete']);
+        $app->post   ('/api/portal/purchase-invoice-submissions/cloud-settings/verify', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'verify']);
+        $app->post   ('/api/portal/purchase-invoice-submissions/cloud-settings/enabled', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'setEnabled']);
+        $app->post   ('/api/portal/purchase-invoice-submissions/cloud-settings/onedrive/start', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'startPersonal']);
+        $app->post   ('/api/portal/purchase-invoice-submissions/cloud-settings/onedrive/poll', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'pollPersonal']);
+        $app->get    ('/api/portal/purchase-invoice-submissions/cloud-settings/microsoft', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'microsoftOptions']);
+        $app->post   ('/api/portal/purchase-invoice-submissions/cloud-settings/microsoft', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'microsoft']);
         $app->get    ('/api/portal/purchase-invoice-submissions/dimensions', [\MyInvoice\Action\Portal\PortalPurchaseInvoiceSubmissionAction::class, 'dimensions']);
         $app->delete ('/api/portal/purchase-invoice-submissions/{id:[0-9]+}', [\MyInvoice\Action\Portal\PortalPurchaseInvoiceSubmissionAction::class, 'delete']);
         $app->post   ('/api/portal/purchase-invoice-submissions/{id:[0-9]+}/resubmit', [\MyInvoice\Action\Portal\PortalPurchaseInvoiceSubmissionAction::class, 'resubmit']);
@@ -3914,6 +3988,8 @@ final class Routes
         // Práh 10 000 EUR (§ 8 odst. 3 ZDPH) — bez guardu oss_disabled, protože ho
         // potřebuje znát právě ten, kdo ještě registrovaný není.
         $app->get    ('/api/reports/oss/threshold',    [OssReportAction::class, 'threshold']);
+        $app->get('/api/reports/oss/threshold/items', [\MyInvoice\Action\Oss\OssThresholdItemsAction::class, 'index']);
+        $app->put('/api/reports/oss/threshold/items/{id:[0-9]+}', [\MyInvoice\Action\Oss\OssThresholdItemsAction::class, 'classify']);
         // Archiv OSS podání, rekonciliace a evidence § 110f. Vlastní Action, ale POD
         // /api/reports/oss — díky tomu je chytí modulový fallback `reports` READ
         // v RoutePermissionMap a export navíc pravidlo `reports.export` (klíč `export`
@@ -4641,10 +4717,13 @@ final class Routes
             $g->put   ('/warehouses/{id:[0-9]+}',       [\MyInvoice\Action\Stock\WarehouseAction::class, 'update']);
             $g->delete('/warehouses/{id:[0-9]+}',       [\MyInvoice\Action\Stock\WarehouseAction::class, 'delete']);
             $g->get   ('/locations',                    [\MyInvoice\Action\Stock\StockTrackingAction::class, 'locations']);
+            $g->get   ('/locations/{id:[0-9]+}/contents', [\MyInvoice\Action\Stock\StockTrackingAction::class, 'locationContents']);
             $g->post  ('/locations',                    [\MyInvoice\Action\Stock\StockTrackingAction::class, 'saveLocation']);
             $g->put   ('/locations/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockTrackingAction::class, 'saveLocation']);
 
             $g->get   ('/items/search',                 [\MyInvoice\Action\Stock\StockItemAction::class, 'search']);
+            $g->get   ('/items/scan',                   [\MyInvoice\Action\Stock\StockItemAction::class, 'scan']);
+            $g->get   ('/items/{id:[0-9]+}/locations',   [\MyInvoice\Action\Stock\StockTrackingAction::class, 'itemLocations']);
             // Nacenění řádků dokladu v jednotce řádku (balení) — issue #17.
             $g->post  ('/items/quote',                  [\MyInvoice\Action\Stock\StockItemQuoteAction::class, 'quote']);
             $g->get   ('/item-templates',               [\MyInvoice\Action\Stock\StockItemAction::class, 'templates']);
@@ -4660,6 +4739,7 @@ final class Routes
             $g->post  ('/items',                        [\MyInvoice\Action\Stock\StockItemAction::class, 'create']);
             $g->get   ('/items/{id:[0-9]+}',            [\MyInvoice\Action\Stock\StockItemAction::class, 'get']);
             $g->get   ('/items/{id:[0-9]+}/tracking',   [\MyInvoice\Action\Stock\StockTrackingAction::class, 'item']);
+            $g->post  ('/items/{id:[0-9]+}/serial-assignments', [\MyInvoice\Action\Stock\StockTrackingAction::class, 'assignSerials']);
             $g->get   ('/items/{id:[0-9]+}/tracking-choices', [\MyInvoice\Action\Stock\StockTrackingAction::class, 'choices']);
             // Výchozí účet a dimenze produktu (Účtování podle dimenzí, F1).
             $g->get   ('/items/{id:[0-9]+}/dimensions', [\MyInvoice\Action\Accounting\DimensionDefaultsAction::class, 'getProduct']);
@@ -4824,6 +4904,10 @@ final class Routes
         $app->post('/api/catalog/prices/batch', [\MyInvoice\Action\Eshop\CatalogReadAction::class, 'prices']);
         $app->get('/api/catalog/changes', [\MyInvoice\Action\Eshop\IntegrationChangeFeedAction::class, 'list']);
         $app->post('/api/public/integrations/webhooks/{uuid:[0-9a-f-]{36}}', [\MyInvoice\Action\Eshop\IntegrationWebhookAction::class, 'receive']);
+        $app->post(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftBusiness::BROKER_PATH,
+            \MyInvoice\Action\PurchaseInvoice\PurchaseCloudMicrosoftBrokerAction::class);
+        $app->get(\MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxMicrosoftBusiness::CALLBACK_PATH,
+            [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudMicrosoftBrokerAction::class, 'consentReturn']);
         $app->group('/api/eshop', function ($g) {
             $g->get('/integrations', [\MyInvoice\Action\Eshop\IntegrationAction::class, 'list']);
             $g->get('/integrations/connectors', [\MyInvoice\Action\Eshop\IntegrationAction::class, 'connectors']);

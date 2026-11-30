@@ -15,6 +15,9 @@ final class ImportContext
     /** @var array<string,int> kód účtu v MyÚčtu (`221.001`) => chart_of_accounts.id */
     public array $accountIds = [];
 
+    /** @var array<int,array{account:?string,candidates:list<string>,source:string}> */
+    public array $advanceAccounts = [];
+
     /** @var array<string,int> adresář ROK.nnn => účetní rok */
     public array $dirYears = [];
 
@@ -100,6 +103,15 @@ final class ImportContext
     /** @var array<string,true>|null "rok|zdroj|číslo dokladu" dokladů, které má deník Money (líně) */
     public ?array $journalDocuments = null;
 
+    /** @var array<string,string>|null členění DPH => kód předmětu plnění z číselníku agendy (líně, {@see vatSubjects()}) */
+    private ?array $vatSubjects = null;
+
+    /** @return array<string,string> {@see Ms3VatCode::subjects()} */
+    public function vatSubjects(): array
+    {
+        return $this->vatSubjects ??= Ms3VatCode::subjects($this->backup);
+    }
+
     /**
      * Převod agendy vedené v Money jako daňová evidence ({@see TaxRecordsImporter}): bez
      * deníku, osnovy a účetních období, firma zůstává v daňové evidenci.
@@ -155,6 +167,11 @@ final class ImportContext
         ?FiscalCalendar $calendar = null,
     ) {
         $this->calendar = $calendar ?? FiscalCalendar::calendar();
+    }
+
+    public function nonprofit(): bool
+    {
+        return !$this->taxRecords && $this->backup->hasNonprofitChart();
     }
 
     public function report(string $step, int $done, int $total): void

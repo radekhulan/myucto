@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Pohoda;
 
+use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Infrastructure\Database\Connection;
 use PDO;
 
@@ -77,7 +78,7 @@ final class PohodaPriorYearPayments
         foreach (array_chunk(array_keys($amounts), 500) as $chunk) {
             $in = implode(',', array_map('intval', $chunk));
             $rows = $pdo->prepare(
-                "SELECT i.id, cur.code AS currency, i.exchange_rate, i.paid_total,
+                "SELECT i.id, cur.code AS currency, i.exchange_rate, i.amount_to_pay, i.import_amount_to_pay_czk, i.paid_total,
                         ABS(i.total_with_vat) - i.advance_paid_amount AS to_pay,
                         own.id AS payment_id, own.amount AS payment_amount,
                         COALESCE(other.total, 0) AS other_total, COALESCE(other.earlier, 0) AS other_earlier
@@ -93,9 +94,9 @@ final class PohodaPriorYearPayments
             $rows->execute([self::SOURCE, self::NOTE, $periodStart, self::SOURCE, self::NOTE, $supplierId]);
             foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $amount = (float) $amounts[(int) $r['id']];
-                $rate = $r['exchange_rate'] !== null && (float) $r['exchange_rate'] > 0 ? (float) $r['exchange_rate'] : null;
+                $rate = IssuedCzkAmounts::settlementRate($r);
                 if ((string) $r['currency'] !== 'CZK') {
-                    if ($rate === null) {
+                    if ($rate <= 0) {
                         continue;
                     }
                     $amount /= $rate;
@@ -119,6 +120,48 @@ final class PohodaPriorYearPayments
             }
         }
         return $out;
+    }
+
+    /**
+     * Nastaví úhradu minulých let dokladu absolutně na `$amount` v měně dokladu (oprava podle
+     * knihy pohledávek, {@see PohodaPriorYearPaymentRepair::runBalances()}): stejně jako
+     * {@see record()} platbu založí, změní, nebo pod 0,01 smaže. Další platby s poznámkou
+     * {@see NOTE} (k dokladu má být nejvýš jedna) smaže. Uhrazenou částku ani stav dokladu
+     * nepřepočítává. Volat UVNITŘ transakce volajícího.
+     *
+     * @return 'inserted'|'updated'|'deleted'|'unchanged'
+     */
+    public function set(int $supplierId, int $invoiceId, string $periodStart, float $amount, string $currency, ?int $userId): string
+    {
+        $pdo = $this->db->pdo();
+        $amount = round($amount, 2);
+        $own = $pdo->prepare('SELECT id, amount FROM invoice_payments WHERE invoice_id = ? AND supplier_id = ? AND source = ? AND note = ? ORDER BY id FOR UPDATE');
+        $own->execute([$invoiceId, $supplierId, self::SOURCE, self::NOTE]);
+        $rows = $own->fetchAll(PDO::FETCH_ASSOC);
+        $delete = $pdo->prepare('DELETE FROM invoice_payments WHERE id = ? AND supplier_id = ?');
+        $first = array_shift($rows);
+        foreach ($rows as $extra) {
+            $delete->execute([(int) $extra['id'], $supplierId]);
+        }
+        if ($first === null) {
+            if ($amount < 0.01) {
+                return 'unchanged';
+            }
+            $pdo->prepare('INSERT INTO invoice_payments (supplier_id, invoice_id, paid_on, amount, currency, note, source, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                ->execute([$supplierId, $invoiceId, self::paidOn($periodStart), number_format($amount, 2, '.', ''), $currency, self::NOTE, self::SOURCE, $userId]);
+            return 'inserted';
+        }
+        if ($amount < 0.01) {
+            $delete->execute([(int) $first['id'], $supplierId]);
+            return 'deleted';
+        }
+        if ($rows === [] && abs($amount - (float) $first['amount']) < 0.005) {
+            return 'unchanged';
+        }
+        $pdo->prepare('UPDATE invoice_payments SET amount = ? WHERE id = ? AND supplier_id = ?')
+            ->execute([number_format($amount, 2, '.', ''), (int) $first['id'], $supplierId]);
+        return 'updated';
     }
 
     /**

@@ -13,6 +13,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Ai\OllamaEndpointException;
 use MyInvoice\Service\Import\AiCredentialsBulkApplier;
+use MyInvoice\Service\Import\AiModelCatalog;
 use MyInvoice\Service\Import\ClientAiExtractionPolicy;
 use MyInvoice\Service\Import\ClientAiExtractionQuota;
 use MyInvoice\Service\Import\AnthropicClient;
@@ -36,6 +37,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   GET    /api/admin/imports/ai/credentials       — status všech providerů ({@see LlmProviderRegistry::PROVIDERS})
  *   PUT    /api/admin/imports/ai/credentials        — set klíče + testConnection (body.provider)
  *   DELETE /api/admin/imports/ai/credentials?provider=…  — remove klíč providera
+ *   POST   /api/admin/imports/ai/{anthropic,openai,gemini}/models — modely pro zadaný nebo uložený klíč
  *   POST   /api/admin/imports/ai/ollama/models {base_url}  — modely v Ollamě
  *
  * Secrety jdou VÝHRADNĚ přes {@see \MyInvoice\Service\Auth\SecretEncryption} do
@@ -48,6 +50,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 final class AiProviderCredentialsAction
 {
     private const PROVIDERS = LlmProviderRegistry::PROVIDERS;
+    private const CLOUD_CATALOG_PROVIDERS = ['anthropic', 'openai', 'gemini'];
     /**
      * Zda provider umí pro tenanta dosáhnout EU rezidence dat (FE badge / EU-required
      * filtr). anthropic/gemini v1 = jen US (EU jen přes dedikovaný/Vertex endpoint,
@@ -158,6 +161,7 @@ final class AiProviderCredentialsAction
                 'eu_capable'        => self::EU_CAPABLE[$p] ?? false,
                 'residency_label'   => $caps->residencyLabel,
                 'extractions_count' => $counts[$p] ?? 0,
+                'replaced_model'    => $creds['replaced_model'] ?? null,
             ];
             // Non-secret konfigurace (NIKDY klíč) pro předvyplnění FE formu.
             if ($p === 'azure_openai' && $creds !== null) {
@@ -207,16 +211,15 @@ final class AiProviderCredentialsAction
         if (!in_array($provider, self::PROVIDERS, true)) {
             return Json::error($response, 'validation_failed', 'Neplatný provider.', 400);
         }
-        $apiKey = (string) ($body['api_key'] ?? '');
+        foreach (['api_key', 'default_model', 'base_url'] as $field) {
+            if (isset($body[$field]) && !is_string($body[$field])) {
+                return Json::error($response, 'validation_failed', 'Neplatná hodnota pro ' . $field . '.', 400);
+            }
+        }
+        $apiKey = trim($body['api_key'] ?? '');
 
         // Descriptor pro validaci (bez DB — postaven z body).
         $caps = $this->capabilitiesFromBody($provider, $body);
-
-        // Model whitelist validace (Azure model = deployment, whitelist nemá).
-        $model = trim((string) ($body['default_model'] ?? ''));
-        if ($provider !== 'azure_openai' && $model !== '' && !in_array($model, $caps->models, true)) {
-            return Json::error($response, 'validation_failed', 'Neplatný model.', 400);
-        }
 
         // Rozkopírování do dalších firem jen z přihlášené relace: hromadný zápis
         // klíčů napříč firmami nemá jít přes API token.
@@ -232,16 +235,44 @@ final class AiProviderCredentialsAction
 
         if ($provider === 'anthropic' && array_key_exists('workspace_id', $body)) {
             if (!is_string($body['workspace_id']) && $body['workspace_id'] !== null) {
-                return Json::error($response, 'validation_failed', 'Neplatné ID workspace.', 400);
+                return Json::error($response, 'workspace_id_invalid', 'Neplatné ID workspace.', 400);
             }
             $body['workspace_id'] = trim((string) $body['workspace_id']);
             $wsErr = AnthropicClient::workspaceIdError($body['workspace_id']);
             if ($wsErr !== null) {
-                return Json::error($response, 'validation_failed', $wsErr, 400);
+                return Json::error($response, 'workspace_id_invalid', $wsErr, 400);
             }
         }
 
         $existing = $this->clientFor($provider)->getCredentials($supplierId);
+        if ($apiKey !== '') {
+            $keyErr = $caps->validateKey($apiKey);
+            if ($keyErr !== null) {
+                return Json::error($response, 'validation_failed', $keyErr, 400);
+            }
+        }
+        if (in_array($provider, self::CLOUD_CATALOG_PROVIDERS, true) && ($existing !== null || $apiKey !== '')) {
+            $model = trim((string) ($body['default_model'] ?? ''));
+            $baseUrl = array_key_exists('base_url', $body)
+                ? trim((string) $body['base_url'])
+                : ($apiKey === '' ? ($existing['base_url'] ?? '') : '');
+            $workspaceId = $body['workspace_id'] ?? ($existing['workspace_id'] ?? '');
+            $error = $provider === 'openai' ? OpenAiClient::baseUrlError($baseUrl) : null;
+            if ($error !== null) {
+                return Json::error($response, 'openai_base_url_invalid', $error, 400);
+            }
+            if ($provider === 'openai'
+                && OpenAiClient::normalizeBaseUrl($baseUrl) !== OpenAiClient::normalizeBaseUrl($existing['base_url'] ?? '')
+                && $this->residencyConflict($provider, $supplierId, LlmProviderCapabilities::openai($baseUrl, null)->dataRegion)) {
+                return Json::error($response, 'residency_conflict', 'Poskytovatel nesplňuje požadavek na EU rezidenci.', 422);
+            }
+            if ($model !== '' && !in_array($model, $caps->models, true)) {
+                $error = $this->validateCloudProjectModel($provider, $supplierId, $model, $baseUrl, $workspaceId, $apiKey);
+                if ($error !== null) {
+                    return Json::error($response, $error['code'], $error['message'], 400);
+                }
+            }
+        }
 
         // Config-only update (klíč zůstává) — nemění secret, jen non-secret sloupce.
         if ($apiKey === '' && $existing !== null) {
@@ -250,23 +281,11 @@ final class AiProviderCredentialsAction
                 return Json::error($response, 'validation_failed', $err, 400);
             }
             $this->logger->log('import.ai_config_changed', $userId, 'supplier', $supplierId, ['provider' => $provider], $ip, $ua);
-            if (!$bulk) {
-                // Nešahali jsme na secret ani nevolali testConnection → NEpředstírej úspěšný test
-                // (`test_ok=null`, `tested=false`), ať FE neukáže falešný „spojení OK".
-                return Json::ok($response, ['saved' => true, 'tested' => false, 'test_ok' => null, 'test_error' => null]);
-            }
-            // Do dalších firem jde jen klíč ověřený v tomhle požadavku.
-            $result = ['saved' => true, 'tested' => true] + $this->runTest($provider, $supplierId);
-            return Json::ok($response, $result + $this->bulkOutcome($request, $supplierId, $provider, $onlyUnconfigured, $result, $ip, $ua));
+            return $this->configSaved($response, $bulk);
         }
 
         if ($apiKey === '') {
             return Json::error($response, 'validation_failed', 'api_key je povinné.', 400);
-        }
-        // Per-provider validace klíče (§3.8).
-        $keyErr = $caps->validateKey($apiKey);
-        if ($keyErr !== null) {
-            return Json::error($response, 'validation_failed', $keyErr, 400);
         }
         // Azure vyžaduje endpoint + deployment + api-version.
         if ($provider === 'azure_openai') {
@@ -280,15 +299,6 @@ final class AiProviderCredentialsAction
                 return Json::error($response, 'validation_failed', 'deployment je povinné.', 400);
             }
         }
-        // OpenAI base_url: exact-host allowlist (SSRF guard) — jinak by admin-set URL
-        // dostala dešifrovaný Bearer klíč + PDF faktury server-side (M2). Prázdné = default.
-        if ($provider === 'openai') {
-            $baseErr = self::validateOpenaiBaseUrl((string) ($body['base_url'] ?? ''));
-            if ($baseErr !== null) {
-                return Json::error($response, 'validation_failed', $baseErr, 400);
-            }
-        }
-
         // Persist secret přes dedikovaný setCredentials (do *_enc; NIKDY přes SettingsAction).
         $this->persistCredentials($provider, $supplierId, $apiKey, $body);
         $this->logger->log('import.ai_credentials_set', $userId, 'supplier', $supplierId, ['provider' => $provider], $ip, $ua);
@@ -296,6 +306,15 @@ final class AiProviderCredentialsAction
         $result = ['saved' => true] + $this->runTest($provider, $supplierId);
         if ($bulk) {
             $result += $this->bulkOutcome($request, $supplierId, $provider, $onlyUnconfigured, $result, $ip, $ua);
+        }
+        return Json::ok($response, $result);
+    }
+
+    private function configSaved(Response $response, bool $bulk): Response
+    {
+        $result = ['saved' => true, 'tested' => false, 'test_ok' => null, 'test_error' => null];
+        if ($bulk) {
+            $result['bulk'] = ['applied' => false, 'reason' => 'key_required'];
         }
         return Json::ok($response, $result);
     }
@@ -389,6 +408,106 @@ final class AiProviderCredentialsAction
         ]);
     }
 
+    public function cloudModels(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->isAdmin($request)) return Json::error($response, 'forbidden', 'Pouze admin.', 403);
+        $supplierId = SupplierGuard::currentId($request);
+        $provider = $args['provider'] ?? '';
+        if (!in_array($provider, self::CLOUD_CATALOG_PROVIDERS, true)) {
+            return Json::error($response, 'validation_failed', 'Neplatný provider.', 400);
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        foreach (['api_key', 'base_url', 'workspace_id'] as $field) {
+            if (isset($body[$field]) && !is_string($body[$field])) {
+                return Json::error($response, 'validation_failed', 'Neplatná hodnota pro ' . $field . '.', 400);
+            }
+        }
+        $caps = $this->capabilitiesFromBody($provider, []);
+        $existing = $this->clientFor($provider)->getCredentials($supplierId);
+        $apiKey = trim((string) ($body['api_key'] ?? ''));
+        $baseUrl = trim((string) ($body['base_url'] ?? ($existing['base_url'] ?? '')));
+        $workspaceId = trim((string) ($body['workspace_id'] ?? ($existing['workspace_id'] ?? '')));
+
+        if ($provider === 'openai') {
+            $error = OpenAiClient::baseUrlError($baseUrl);
+            if ($error !== null) {
+                return Json::error($response, 'openai_base_url_invalid', $error, 400);
+            }
+            $caps = LlmProviderCapabilities::openai($baseUrl, null);
+            if ($apiKey === '' && OpenAiClient::normalizeBaseUrl($baseUrl) !== OpenAiClient::normalizeBaseUrl($existing['base_url'] ?? '')) {
+                return Json::error($response, 'model_catalog_endpoint_key_required', 'Pro jinou adresu zadejte API klíč.', 400);
+            }
+        }
+        if ($provider === 'anthropic' && ($error = AnthropicClient::workspaceIdError($workspaceId)) !== null) {
+            return Json::error($response, 'workspace_id_invalid', $error, 400);
+        }
+        if ($this->residencyConflict($provider, $supplierId, $caps->dataRegion)) {
+            return Json::error($response, 'residency_conflict', 'Poskytovatel nesplňuje požadavek na EU rezidenci.', 409);
+        }
+        $apiKey = $apiKey !== '' ? $apiKey : ($existing['api_key'] ?? '');
+        if ($apiKey === '') {
+            return Json::error($response, 'provider_not_configured', 'Zadejte API klíč.', 400);
+        }
+        if ($caps->validateKey($apiKey) !== null) {
+            return Json::error($response, AiModelCatalog::INVALID_KEY, 'API klíč má neplatný formát.', 400);
+        }
+
+        $list = $this->loadCloudModels($provider, $apiKey, $baseUrl, $workspaceId);
+        return match ($list['error']) {
+            null => Json::ok($response, ['models' => $list['models']]),
+            AiModelCatalog::INVALID_KEY => Json::error($response, AiModelCatalog::INVALID_KEY, 'Poskytovatel odmítl API klíč.', 422),
+            AiModelCatalog::INCOMPLETE => Json::ok($response, ['models' => $list['models'] ?: $caps->models, 'catalog_error' => $list['error']]),
+            default => Json::ok($response, ['models' => $caps->models, 'catalog_error' => $list['error']]),
+        };
+    }
+
+    /** @return array{models:list<string>, error:?string} */
+    private function loadCloudModels(string $provider, #[\SensitiveParameter] string $apiKey, string $baseUrl, string $workspaceId): array
+    {
+        return match ($provider) {
+            'anthropic' => $this->anthropic->listModels($apiKey, $workspaceId),
+            'openai' => $this->openai->listModels($apiKey, $baseUrl),
+            'gemini' => $this->gemini->listModels($apiKey),
+        };
+    }
+
+    /** @return array{code:string, message:string}|null */
+    private function validateCloudProjectModel(
+        string $provider,
+        int $supplierId,
+        string $model,
+        string $baseUrl,
+        string $workspaceId,
+        #[\SensitiveParameter] string $apiKey,
+    ): ?array
+    {
+        $supported = match ($provider) {
+            'anthropic' => LlmProviderCapabilities::isAnthropicPdfModel($model),
+            'openai' => LlmProviderCapabilities::isOpenaiPdfModel($model),
+            'gemini' => LlmProviderCapabilities::isGeminiPdfModel($model),
+        };
+        if (!$supported) {
+            return ['code' => 'model_invalid', 'message' => 'Neplatný model.'];
+        }
+        if ($apiKey === '') {
+            return null;
+        }
+        $region = $provider === 'openai' ? LlmProviderCapabilities::openai($baseUrl, null)->dataRegion : 'us';
+        if ($this->residencyConflict($provider, $supplierId, $region)) {
+            return ['code' => 'residency_conflict', 'message' => 'Poskytovatel nesplňuje požadavek na EU rezidenci.'];
+        }
+        $list = $this->loadCloudModels($provider, $apiKey, $baseUrl, $workspaceId);
+        if (in_array($model, $list['models'], true)) {
+            return null;
+        }
+        return match ($list['error']) {
+            null, AiModelCatalog::EMPTY => ['code' => 'model_unavailable', 'message' => 'Model není pro tento API klíč dostupný.'],
+            AiModelCatalog::INVALID_KEY => ['code' => AiModelCatalog::INVALID_KEY, 'message' => 'Poskytovatel odmítl API klíč.'],
+            AiModelCatalog::INCOMPLETE => ['code' => AiModelCatalog::INCOMPLETE, 'message' => 'Seznam modelů od poskytovatele se nepodařilo načíst celý.'],
+            default => ['code' => AiModelCatalog::UNAVAILABLE, 'message' => 'Seznam modelů od poskytovatele se nepodařilo načíst.'],
+        };
+    }
+
     /**
      * POST /api/admin/imports/ai/ollama/models {base_url} — modely nainstalované v Ollamě
      * (admin-only). POST kvůli CSRF: server se podle adresy připojuje ven a GET by spustil
@@ -398,14 +517,26 @@ final class AiProviderCredentialsAction
     {
         if (!$this->isAdmin($request)) return Json::error($response, 'forbidden', 'Pouze admin.', 403);
         $supplierId = SupplierGuard::currentId($request);
-        $baseUrl = trim((string) (((array) ($request->getParsedBody() ?? []))['base_url'] ?? ''));
+        $body = (array) ($request->getParsedBody() ?? []);
+        if ((isset($body['api_key']) && !is_string($body['api_key'])) || (isset($body['base_url']) && !is_string($body['base_url']))) {
+            return Json::error($response, 'validation_failed', 'Neplatný API klíč nebo adresa Ollamy.', 400);
+        }
+        $baseUrl = trim((string) ($body['base_url'] ?? ''));
         if ($baseUrl === '') {
             $baseUrl = (string) ($this->ollama->getCredentials($supplierId)['base_url'] ?? '');
         }
         if ($baseUrl === '') {
             return Json::error($response, 'validation_failed', 'Zadejte adresu Ollamy.', 400);
         }
-        $list = $this->ollama->listModels($baseUrl, $this->storedOllamaKeyFor($supplierId, $baseUrl));
+        $apiKey = trim((string) ($body['api_key'] ?? ''));
+        $clearKey = ($body['clear_api_key'] ?? false) === true;
+        $keyError = LlmProviderCapabilities::ollama(null, 'us')->validateKey($apiKey);
+        if (!$clearKey && $keyError !== null) {
+            return Json::error($response, 'validation_failed', $keyError, 400);
+        }
+        $list = $this->ollama->listModels($baseUrl, $clearKey ? '' : (
+            $apiKey !== '' ? $apiKey : $this->storedOllamaKeyFor($supplierId, $baseUrl)
+        ));
         if (!$list['ok']) {
             return Json::error($response, $list['code'], $list['error'], 422);
         }
@@ -413,12 +544,11 @@ final class AiProviderCredentialsAction
     }
 
     /**
-     * Ollama nemá povinný klíč, takže nejde přes obecnou větev update() (ta klíčem
-     * rozlišuje config-only update). Model se ověřuje proti živému `/api/tags`.
+     * Ollama umožňuje uložení adresy a modelu i bez uloženého API klíče.
      *
      * @param array<string,mixed> $body
      */
-    private function updateOllama(Request $request, Response $response, int $supplierId, array $body, int $userId, ?string $ip, string $ua, bool $bulk, bool $onlyUnconfigured): Response
+    private function updateOllama(Request $request, Response $response, int $supplierId, #[\SensitiveParameter] array $body, int $userId, ?string $ip, string $ua, bool $bulk, bool $onlyUnconfigured): Response
     {
         $existing = $this->ollama->getCredentials($supplierId);
         $baseUrl = trim((string) ($body['base_url'] ?? ($existing['base_url'] ?? '')));
@@ -426,29 +556,34 @@ final class AiProviderCredentialsAction
         if ($baseUrl === '' || $model === '') {
             return Json::error($response, 'validation_failed', 'Adresa Ollamy i model jsou povinné.', 400);
         }
-        $newKey = trim((string) ($body['api_key'] ?? ''));
+        if (strlen($model) > 128 || preg_match('~\A(?:[\w.-]+(?::[0-9]+)?/)*[\w.-]+(?::[\w.-]+)?\z~', $model) !== 1) {
+            return Json::error($response, 'validation_failed', 'Neplatný model.', 400);
+        }
+        $clearKey = ($body['clear_api_key'] ?? false) === true;
+        $newKey = $clearKey ? '' : trim((string) ($body['api_key'] ?? ''));
         if ($newKey !== '') {
             $keyErr = LlmProviderCapabilities::ollama($model, 'us')->validateKey($newKey);
             if ($keyErr !== null) {
                 return Json::error($response, 'validation_failed', $keyErr, 400);
             }
+            $list = $this->ollama->listModels($baseUrl, $newKey);
+            if (!$list['ok']) {
+                return Json::error($response, 'validation_failed', $list['error'], 400);
+            }
+            if (!in_array($model, array_column($list['models'], 'name'), true)) {
+                return Json::error($response, 'validation_failed', OllamaClient::message('ollama_model_missing'), 400);
+            }
         }
-        $apiKey = $this->resolveOllamaKey($supplierId, $baseUrl, $newKey !== '' ? $newKey : null, ($body['clear_api_key'] ?? false) === true);
-        $keyForCheck = $apiKey ?? $this->storedOllamaKeyFor($supplierId, $baseUrl);
-
-        $list = $this->ollama->listModels($baseUrl, $keyForCheck);
-        if (!$list['ok']) {
-            return Json::error($response, 'validation_failed', $list['error'], 400);
-        }
-        if (!in_array($model, array_column($list['models'], 'name'), true)) {
-            return Json::error($response, 'validation_failed', OllamaClient::message('ollama_model_missing'), 400);
-        }
+        $apiKey = $this->resolveOllamaKey($supplierId, $baseUrl, $newKey !== '' ? $newKey : null, $clearKey);
         try {
             $this->ollama->setCredentials($supplierId, $baseUrl, $model, $apiKey);
         } catch (OllamaEndpointException $e) {
             return Json::error($response, 'validation_failed', OllamaClient::message($e->errorCode), 400);
         }
         $this->logger->log('import.ai_credentials_set', $userId, 'supplier', $supplierId, ['provider' => 'ollama'], $ip, $ua);
+        if ($newKey === '') {
+            return $this->configSaved($response, $bulk);
+        }
 
         // Spojení i model ověřil seznam výše; testConnection by /api/tags a všechna /api/show zopakoval.
         $result = ['saved' => true] + $this->runTest('ollama', $supplierId, ['ok' => true, 'model' => $model]);
@@ -463,7 +598,7 @@ final class AiProviderCredentialsAction
      * Změna adresy bez nového klíče (i nečitelná uložená konfigurace) klíč maže — jinak by uložený Bearer token odešel
      * na host, pro který nebyl zadán.
      */
-    private function resolveOllamaKey(int $supplierId, string $baseUrl, ?string $newKey, bool $clear): ?string
+    private function resolveOllamaKey(int $supplierId, string $baseUrl, #[\SensitiveParameter] ?string $newKey, bool $clear): ?string
     {
         if ($clear) {
             return '';
@@ -512,15 +647,15 @@ final class AiProviderCredentialsAction
     {
         return match ($provider) {
             'anthropic'    => LlmProviderCapabilities::anthropic(),
-            'openai'       => LlmProviderCapabilities::openai((string) ($body['base_url'] ?? ''), (string) ($body['default_model'] ?? '')),
-            'gemini'       => LlmProviderCapabilities::gemini((string) ($body['default_model'] ?? '')),
+            'openai'       => LlmProviderCapabilities::openai(null, null),
+            'gemini'       => LlmProviderCapabilities::gemini(null),
             'ollama'       => LlmProviderCapabilities::ollama((string) ($body['default_model'] ?? ''), 'us'),
             'azure_openai' => LlmProviderCapabilities::azureOpenai((string) ($body['endpoint'] ?? ''), (string) ($body['deployment'] ?? ''), 'eu'),
         };
     }
 
     /** @param array<string,mixed> $body */
-    private function persistCredentials(string $provider, int $supplierId, string $apiKey, array $body): void
+    private function persistCredentials(string $provider, int $supplierId, #[\SensitiveParameter] string $apiKey, #[\SensitiveParameter] array $body): void
     {
         switch ($provider) {
             case 'anthropic':
@@ -540,12 +675,12 @@ final class AiProviderCredentialsAction
             case 'openai':
                 $this->openai->setCredentials(
                     $supplierId, $apiKey,
-                    (string) ($body['default_model'] ?? ''),
-                    (string) ($body['base_url'] ?? ''),
+                    trim((string) ($body['default_model'] ?? '')),
+                    trim((string) ($body['base_url'] ?? '')),
                 );
                 break;
             case 'gemini':
-                $this->gemini->setCredentials($supplierId, $apiKey, (string) ($body['default_model'] ?? ''));
+                $this->gemini->setCredentials($supplierId, $apiKey, trim((string) ($body['default_model'] ?? '')));
                 break;
         }
     }
@@ -562,8 +697,8 @@ final class AiProviderCredentialsAction
         $pdo = $this->db->pdo();
         switch ($provider) {
             case 'anthropic':
-                $model = trim((string) ($body['default_model'] ?? ''));
-                if ($model !== '') {
+                if (array_key_exists('default_model', $body)) {
+                    $model = trim((string) $body['default_model']) ?: LlmProviderCapabilities::ANTHROPIC_DEFAULT_MODEL;
                     $this->anthropic->updateDefaultModel($supplierId, $model);
                 }
                 if (array_key_exists('workspace_id', $body)) {
@@ -579,10 +714,6 @@ final class AiProviderCredentialsAction
                 }
                 if (array_key_exists('base_url', $body)) {
                     $baseUrl = trim((string) $body['base_url']);
-                    $baseErr = self::validateOpenaiBaseUrl($baseUrl);
-                    if ($baseErr !== null) {
-                        return $baseErr;
-                    }
                     $sets[] = 'openai_base_url = ?';
                     $params[] = $baseUrl !== '' ? $baseUrl : null;
                 }
@@ -632,11 +763,6 @@ final class AiProviderCredentialsAction
     }
 
     /**
-     * SSRF/residency guard pro OpenAI base_url (M2): povolen jen https na EXACT host
-     * `api.openai.com` / `eu.api.openai.com`. Prázdné = default (api.openai.com). Model
-     * whitelist je fixní, legitimní custom-host neexistuje.
-     */
-    /**
      * Azure endpoint host allowlist (SSRF guard + residency, MEDIUM ze security auditu):
      * bez allowlistu by admin-set URL dostala dešifrovaný klíč + PDF faktury na
      * libovolný host, a `azureRegion` by rezidenci odvozovala z crafted hostname
@@ -651,34 +777,17 @@ final class AiProviderCredentialsAction
         return AzureOpenAiClient::endpointError($endpoint);
     }
 
-    private static function validateOpenaiBaseUrl(string $baseUrl): ?string
-    {
-        $baseUrl = trim($baseUrl);
-        if ($baseUrl === '') {
-            return null; // default endpoint
-        }
-        $scheme = strtolower((string) parse_url($baseUrl, PHP_URL_SCHEME));
-        $host   = strtolower((string) parse_url($baseUrl, PHP_URL_HOST));
-        if ($scheme !== 'https') {
-            return 'openai_base_url musí používat https.';
-        }
-        if (!in_array($host, ['api.openai.com', 'eu.api.openai.com'], true)) {
-            return 'openai_base_url musí směřovat na api.openai.com nebo eu.api.openai.com.';
-        }
-        return null;
-    }
-
     /**
      * L1: vrací true, když tenant vyžaduje EU rezidenci a testovaný provider se
      * (dle reálného regionu z capabilities) rozpadá na non-EU → test se nesmí spustit.
      */
-    private function residencyConflict(string $provider, int $supplierId): bool
+    private function residencyConflict(string $provider, int $supplierId, ?string $region = null): bool
     {
         if (!$this->selection($supplierId)['ai_eu_residency_required']) {
             return false;
         }
         try {
-            $region = $this->clientFor($provider)->capabilities($supplierId)->dataRegion;
+            $region ??= $this->clientFor($provider)->capabilities($supplierId)->dataRegion;
             (new ResidencyPolicy())->assertAllowed($provider, $region, true);
             return false;
         } catch (ResidencyViolationException) {

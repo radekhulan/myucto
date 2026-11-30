@@ -11,6 +11,9 @@ import { revenueCategoriesApi, type RevenueCategory } from '@/api/revenueCategor
 import { useToast } from '@/composables/useToast'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { useSupplierStore } from '@/stores/supplier'
+import { useAuthStore } from '@/stores/auth'
+import { accountingApi, type ChartAccount } from '@/api/accounting'
+import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import { settingsApi, type BrandingProfile } from '@/api/settings'
 import { eshopApi, type PriceLevel } from '@/api/eshop'
 import InvoiceCounterField from '@/components/settings/InvoiceCounterField.vue'
@@ -45,6 +48,7 @@ const { t, locale } = useI18n()
 const toast = useToast()
 const { blockDemoMutation } = useDemoMode()
 const supplierStore = useSupplierStore()
+const auth = useAuthStore()
 const brandingProfiles = ref<BrandingProfile[]>([])
 
 /** Volby předvolené formy úhrady (migrace 1128); null = „nemá názor". */
@@ -198,6 +202,37 @@ const priceLevelId = ref<number | null>(null)
 const priceLevelName = ref<string | null>(null)
 const priceLevelOptions = computed(() => priceLevels.value.filter(l => l.is_active || l.id === priceLevelId.value))
 
+// Účty poskytnutých záloh dodavatele (314) — jen podvojné účetnictví a role s právem
+// zápisu do účetnictví. Drží se mimo `form`, aby se jinak vůbec neposlaly (server je
+// pak nemění). Prázdné pole = předkontace firmy.
+const advanceAccountsEnabled = computed(() => auth.hasCommercialFeatures
+  && supplierStore.currentSupplier?.accounting_mode === 'double_entry'
+  && auth.canWrite('accounting'))
+const advanceAccounts = ref({ advance_paid_account_code: '', advance_paid_vat_account_code: '' })
+const chartAccounts = ref<ChartAccount[]>([])
+const advanceAccountOptions = computed(() => chartAccounts.value
+  .filter(a => a.account_code === '314' || a.account_code.startsWith('314.')))
+const advanceAccountsOpen = ref(false)
+
+// Účet závazku (dodavatel) a pohledávky (odběratel) partnera — stejná pravidla jako
+// účty záloh. Prázdné pole = předkontace dokladu, server ověří druh účtu.
+const settlementAccounts = ref({ payable_account_code: '', receivable_account_code: '' })
+const settlementAccountsOpen = ref(false)
+const payableAccountOptions = computed(() => chartAccounts.value.filter(a => a.account_type === 'liability'
+  && a.account_code.startsWith('3') && !a.account_code.startsWith('343') && !a.account_code.startsWith('314')))
+const receivableAccountOptions = computed(() => chartAccounts.value
+  .filter(a => a.account_code === '311' || a.account_code.startsWith('311.')))
+
+async function loadAdvanceAccountOptions() {
+  if (!advanceAccountsEnabled.value) return
+  try {
+    chartAccounts.value = (await accountingApi.listAccounts()).filter(a => a.is_active)
+  } catch {
+    // Bez osnovy zůstane pole prostým textem, kód ověří server.
+    chartAccounts.value = []
+  }
+}
+
 async function loadPriceLevels() {
   if (!stockEnabled.value) return
   try {
@@ -258,6 +293,8 @@ function setContactRecipient(c: ClientEmailContact, r: EmailContactRecipient) {
 // přejmenuje na „IČ DPH" (DIČ s prefixem SK = IČ DPH, samostatné DIČ je bez prefixu).
 const taxNumberLabel = computed(() => TAX_NUMBER_LABELS[form.value.country_iso2] ?? null)
 const isSkClient = computed(() => form.value.country_iso2 === 'SK')
+/** Tuzemský partner má IČO o 8 číslicích, zahraniční identifikátor své země (Validation::icError). */
+const isDomesticClient = computed(() => !form.value.country_iso2 || form.value.country_iso2 === 'CZ')
 
 const countries = ref<Country[]>([])
 const currencies = ref<Currency[]>([])
@@ -275,6 +312,8 @@ const INLINE_ERROR_FIELDS = [
   'company_name', 'first_name', 'last_name', 'main_email', 'hourly_rate',
   'ic', 'street', 'zip', 'city', 'phone', 'price_level_id',
   'email_subject_format', 'email_attachment_name_format', 'email_attach_isdoc',
+  'advance_paid_account_code', 'advance_paid_vat_account_code',
+  'payable_account_code', 'receivable_account_code',
 ]
 const unplacedErrors = computed(() =>
   Object.entries(errors.value)
@@ -325,6 +364,7 @@ async function loadVatPayerDetails() {
 
 onMounted(async () => {
   void loadPriceLevels()
+  void loadAdvanceAccountOptions()
   const [c, cur, ec, rc, bp] = await Promise.all([
     codebooksApi.countries(),
     codebooksApi.currencies(),
@@ -347,6 +387,16 @@ onMounted(async () => {
     emailFormatOpen.value = !!(c.email_subject_format || c.email_attachment_name_format) || c.email_attach_isdoc != null
     priceLevelId.value = c.price_level_id ?? null
     priceLevelName.value = c.price_level_name ?? null
+    advanceAccounts.value = {
+      advance_paid_account_code: c.advance_paid_account_code ?? '',
+      advance_paid_vat_account_code: c.advance_paid_vat_account_code ?? '',
+    }
+    advanceAccountsOpen.value = !!(c.advance_paid_account_code || c.advance_paid_vat_account_code)
+    settlementAccounts.value = {
+      payable_account_code: c.payable_account_code ?? '',
+      receivable_account_code: c.receivable_account_code ?? '',
+    }
+    settlementAccountsOpen.value = !!(c.payable_account_code || c.receivable_account_code)
     emailContacts.value = (c.email_contacts ?? []).map(ec => ({
       ...ec,
       usages: (ec.usages ?? []).map(u => ({ usage: u.usage, recipient: u.recipient ?? 'to' })),
@@ -541,6 +591,16 @@ async function submit() {
       })),
   }
   if (stockEnabled.value && priceLevelsLoaded.value) payload.price_level_id = priceLevelId.value
+  if (advanceAccountsEnabled.value && form.value.is_vendor) {
+    payload.advance_paid_account_code = advanceAccounts.value.advance_paid_account_code.trim() || null
+    payload.advance_paid_vat_account_code = advanceAccounts.value.advance_paid_vat_account_code.trim() || null
+  }
+  if (advanceAccountsEnabled.value && form.value.is_vendor) {
+    payload.payable_account_code = settlementAccounts.value.payable_account_code.trim() || null
+  }
+  if (advanceAccountsEnabled.value && form.value.is_customer) {
+    payload.receivable_account_code = settlementAccounts.value.receivable_account_code.trim() || null
+  }
   try {
     if (isEdit.value && clientId.value) {
       const updated = await clientsApi.update(clientId.value, payload)
@@ -577,6 +637,12 @@ async function submit() {
       errors.value = data.fields
       if (data.fields.email_subject_format || data.fields.email_attachment_name_format || data.fields.email_attach_isdoc) {
         emailFormatOpen.value = true
+      }
+      if (data.fields.advance_paid_account_code || data.fields.advance_paid_vat_account_code) {
+        advanceAccountsOpen.value = true
+      }
+      if (data.fields.payable_account_code || data.fields.receivable_account_code) {
+        settlementAccountsOpen.value = true
       }
       // Uložit je na patě dlouhého formuláře, chybné pole bývá nahoře mimo
       // obraz — bez odskoku uživatel vidí jen „Validace selhala" (#120).
@@ -620,7 +686,7 @@ if (!props.embedded) {
             <div>
               <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('client.ic') }}</label>
               <div class="flex gap-2">
-                <input autocomplete="off" v-model="form.ic" maxlength="8" placeholder="12345678"
+                <input autocomplete="off" v-model="form.ic" :maxlength="isDomesticClient ? 8 : 20" :placeholder="isDomesticClient ? '12345678' : ''"
                   @blur="checkDuplicateIc"
                   class="min-w-0 flex-1 h-9 px-3 border border-neutral-300 rounded-md font-mono text-sm max-md:h-10 max-md:text-base focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
                 <button type="button" @click="loadFromAres" :disabled="!form.ic || aresLoading"
@@ -1065,6 +1131,58 @@ if (!props.embedded) {
           </select>
           <p class="text-xs text-neutral-500 mt-1">{{ t('client.default_expense_category_hint') }}</p>
         </div>
+
+        <!-- Účty poskytnutých záloh dodavatele (jen podvojné účetnictví) -->
+        <details v-if="form.is_vendor && advanceAccountsEnabled" class="pt-3 border-t border-neutral-100" :open="advanceAccountsOpen"
+          data-test="client-advance-accounts"
+          @toggle="advanceAccountsOpen = ($event.target as HTMLDetailsElement).open">
+          <summary class="cursor-pointer text-sm font-medium text-neutral-700">
+            {{ t('client.advance_accounts_section') }}
+          </summary>
+          <p class="text-xs text-neutral-500 mt-1 mb-3">{{ t('client.advance_accounts_hint') }}</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="client-advance-paid-account" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('client.advance_paid_account_code') }}</label>
+              <ChartAccountSelect v-model="advanceAccounts.advance_paid_account_code" input-id="client-advance-paid-account"
+                :accounts="advanceAccountOptions" placeholder="314" />
+              <p class="text-xs text-neutral-500 mt-1">{{ t('client.advance_paid_account_code_hint') }}</p>
+              <p data-field-error v-if="errors.advance_paid_account_code" class="text-xs text-danger-500 mt-1">{{ errors.advance_paid_account_code[0] }}</p>
+            </div>
+            <div>
+              <label for="client-advance-paid-vat-account" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('client.advance_paid_vat_account_code') }}</label>
+              <ChartAccountSelect v-model="advanceAccounts.advance_paid_vat_account_code" input-id="client-advance-paid-vat-account"
+                :accounts="advanceAccountOptions" placeholder="314" />
+              <p class="text-xs text-neutral-500 mt-1">{{ t('client.advance_paid_vat_account_code_hint') }}</p>
+              <p data-field-error v-if="errors.advance_paid_vat_account_code" class="text-xs text-danger-500 mt-1">{{ errors.advance_paid_vat_account_code[0] }}</p>
+            </div>
+          </div>
+        </details>
+
+        <!-- Účet závazku a pohledávky partnera (jen podvojné účetnictví) -->
+        <details v-if="(form.is_vendor || form.is_customer) && advanceAccountsEnabled" class="pt-3 border-t border-neutral-100"
+          :open="settlementAccountsOpen" data-test="client-settlement-accounts"
+          @toggle="settlementAccountsOpen = ($event.target as HTMLDetailsElement).open">
+          <summary class="cursor-pointer text-sm font-medium text-neutral-700">
+            {{ t('client.settlement_accounts_section') }}
+          </summary>
+          <p class="text-xs text-neutral-500 mt-1 mb-3">{{ t('client.settlement_accounts_hint') }}</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div v-if="form.is_vendor">
+              <label for="client-payable-account" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('client.payable_account_code') }}</label>
+              <ChartAccountSelect v-model="settlementAccounts.payable_account_code" input-id="client-payable-account"
+                :accounts="payableAccountOptions" placeholder="321" />
+              <p class="text-xs text-neutral-500 mt-1">{{ t('client.payable_account_code_hint') }}</p>
+              <p data-field-error v-if="errors.payable_account_code" class="text-xs text-danger-500 mt-1">{{ errors.payable_account_code[0] }}</p>
+            </div>
+            <div v-if="form.is_customer">
+              <label for="client-receivable-account" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('client.receivable_account_code') }}</label>
+              <ChartAccountSelect v-model="settlementAccounts.receivable_account_code" input-id="client-receivable-account"
+                :accounts="receivableAccountOptions" placeholder="311" />
+              <p class="text-xs text-neutral-500 mt-1">{{ t('client.receivable_account_code_hint') }}</p>
+              <p data-field-error v-if="errors.receivable_account_code" class="text-xs text-danger-500 mt-1">{{ errors.receivable_account_code[0] }}</p>
+            </div>
+          </div>
+        </details>
 
         <!-- Výchozí kategorie tržby (jen pro zákazníky) -->
         <div v-if="form.is_customer" class="pt-3 border-t border-neutral-100">

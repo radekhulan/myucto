@@ -18,6 +18,8 @@ const allowed = new Set([
   'components/layout/InstanceAdminLayout.vue',
   'components/cash/CashRegisterManager.vue',
   'pages/payroll/PayrollQuickInputs.vue',
+  // Modální okno přes celou obrazovku s vlastním posuvníkem nad patičkou aplikace.
+  'components/stock/PurchaseOrderReceiptModal.vue',
 ])
 
 function vueFiles(dir: string): string[] {

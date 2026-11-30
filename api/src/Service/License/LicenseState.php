@@ -162,6 +162,11 @@ final class LicenseState
         return $this->commercial && $this->licenseLive();
     }
 
+    public function hasCloudInboxFeatures(): bool
+    {
+        return in_array($this->state, [self::ACTIVE, self::OVERAGE], true) && $this->hasCommercialFeatures();
+    }
+
     public function hasPayrollFeatures(): bool
     {
         return $this->state === self::TRIAL

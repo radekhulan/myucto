@@ -144,7 +144,7 @@ final class StaffClientScopeHttpTest extends TestCase
         self::assertSame(2, (int) $audit->fetchColumn());
     }
 
-    public function testStaffRoleWithoutSubmitPermissionIsForbidden(): void
+    public function testStaffRoleWithoutSubmitWritePermissionIsForbidden(): void
     {
         foreach ([[], ['documents.submit' => 1], ['documents' => 2, 'documents.inbox' => 2, 'documents.requests' => 2]] as $permissions) {
             $session = $this->createSession($this->createStaffUser($permissions));
@@ -153,7 +153,7 @@ final class StaffClientScopeHttpTest extends TestCase
                 'file' => $this->pdf('staff-denied.pdf'),
             ]);
             self::assertSame(403, $upload->getStatusCode(), $label . ' ' . (string) $upload->getBody());
-            self::assertSame(isset($permissions['documents.submit']) ? 200 : 403,
+            self::assertSame(403,
                 $this->request('GET', '/api/portal/purchase-invoice-submissions', $session)->getStatusCode(), $label);
         }
         $count = $this->db->pdo()->prepare('SELECT COUNT(*) FROM purchase_invoice_submissions WHERE submitted_by = ?');

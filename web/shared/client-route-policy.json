@@ -5,7 +5,7 @@
     { "name": "portal-mcp", "path_pattern": "^/portal/mcp/?$", "kind": "self_service" },
     { "name": "portal", "path_pattern": "^/portal/?$", "kind": "permission", "permission": "profile", "access": "read" },
     { "name": "portal-document-requests", "path_pattern": "^/portal/document-requests/?$", "kind": "permission", "permission": "documents.submit", "access": "read" },
-    { "name": "portal-purchase-invoice-submissions", "path_pattern": "^/portal/purchase-invoice-submissions/?$", "kind": "permission", "permission": "documents.submit", "access": "read" },
+    { "name": "portal-purchase-invoice-submissions", "path_pattern": "^/portal/purchase-invoice-submissions/?$", "kind": "permission", "permission": "documents.submit", "access": "write" },
     { "name": "portal-company-settings", "path_pattern": "^/portal/settings/?$", "kind": "permission", "permission_any": ["settings.email_profiles", "settings.email_templates", "settings.branding", "settings.payment_qr", "settings.invoice_defaults", "settings.signing_profiles"], "access": "write" },
 
     { "name": "admin-codebooks", "path_pattern": "^/admin/codebooks/?$", "kind": "permission", "permission": "settings.company", "access": "read" },
@@ -67,6 +67,7 @@
     { "name": "profile-shortcuts", "path_pattern": "^/profile/shortcuts/?$", "kind": "router_redirect", "permission": "profile", "access": "write", "redirect_to": "/profile/password?tab=shortcuts" },
     { "name": "profile-passkeys", "path_pattern": "^/profile/passkeys/?$", "kind": "router_redirect", "redirect_to": "/profile/password?tab=passkeys", "canonical_handoff": { "to": "/profile/password?tab=passkeys" } },
     { "name": "profile-session-lock", "path_pattern": "^/profile/session-lock/?$", "kind": "router_redirect", "redirect_to": "/profile/password?tab=session-lock" },
+    { "name": "profile-display", "path_pattern": "^/profile/display/?$", "kind": "permission", "permission": "profile", "access": "read" },
 
     { "name": "isds-gateway-callback", "path_pattern": "^/isds-gateway/callback/?$", "kind": "self_service" },
 

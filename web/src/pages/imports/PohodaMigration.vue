@@ -14,6 +14,7 @@ import CompanyProfileBox from '@/components/settings/CompanyProfileBox.vue'
 import MoneyS3Protocol from '@/components/migration/MoneyS3Protocol.vue'
 import MigrationDifferences from '@/components/migration/MigrationDifferences.vue'
 import MigrationNonprofitNotice from '@/components/migration/MigrationNonprofitNotice.vue'
+import MigrationOtherCompanyNotice from '@/components/migration/MigrationOtherCompanyNotice.vue'
 import MigrationPayrollNotice from '@/components/migration/MigrationPayrollNotice.vue'
 import PayrollPostingImport from '@/components/migration/PayrollPostingImport.vue'
 import { formatBytes } from '@/components/documents/docFormat'
@@ -505,7 +506,7 @@ const actions = computed<ActionItem[]>(() => {
       <p class="mt-1 text-sm text-neutral-500">{{ tt('subtitle') }}</p>
     </div>
 
-    <MigrationNonprofitNotice :notice="upload?.nonprofit_notice" />
+    <MigrationNonprofitNotice :notice="upload?.nonprofit_notice" :supports504="props.system === 'pohoda'" />
 
     <div class="rounded-lg border border-warning-500/30 bg-warning-50 px-4 py-3 text-sm text-warning-700" data-testid="pohoda-support-notice">
       <i18n-t :keypath="te(ownKey('support_notice')) ? ownKey('support_notice') : 'pohoda.support_notice'" tag="p">
@@ -756,9 +757,9 @@ const actions = computed<ActionItem[]>(() => {
           </RouterLink>
         </div>
 
-        <p v-if="!years.length" class="mb-5 rounded-lg border border-danger-500/30 bg-danger-50 px-3 py-2 text-sm text-danger-600" data-testid="pohoda-no-agenda">
+        <MigrationOtherCompanyNotice v-if="!years.length" :agendas="agendas" :supplier-ico="upload.supplier_ico" testid="pohoda-no-agenda">
           {{ upload.supplier_ico ? tt('no_matching_agenda', { ico: upload.supplier_ico }) : tt('supplier_ico_missing') }}
-        </p>
+        </MigrationOtherCompanyNotice>
         <template v-else>
           <div class="mb-5 text-sm" data-testid="pohoda-years">
             <p class="font-medium">{{ tt('year') }}: <span data-testid="pohoda-years-selected">{{ yearsLabel || '—' }}</span></p>

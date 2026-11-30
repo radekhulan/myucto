@@ -153,8 +153,8 @@ final class ExpenseClassificationRuleAction
             throw $this->err('invalid_expense_kind', 'Neplatný druh výdaje.');
         }
         $vendorClientId = $this->assertVendor($supplierId, $body['vendor_client_id'] ?? null);
-        $vendorName = self::nn($body['vendor_name_contains'] ?? null);
-        $description = self::nn($body['description_contains'] ?? null);
+        $vendorName = $this->text('vendor_name_contains', $body['vendor_name_contains'] ?? null);
+        $description = $this->text('description_contains', $body['description_contains'] ?? null);
         // Cenové rozpětí samo nematchuje (viz chk_ecr_criteria v 1093) — pravidlo bez
         // dodavatele i textu by chytalo všechno v pásmu.
         if ($vendorClientId === null && $vendorName === null && $description === null) {
@@ -167,7 +167,7 @@ final class ExpenseClassificationRuleAction
         $this->assertTaxEvidenceFields($supplierId, $body['target_account_code'] ?? null, $recurringPrepaid);
 
         return [
-            'name' => self::nn($body['name'] ?? null) ?? 'Pravidlo',
+            'name' => $this->text('name', $body['name'] ?? null) ?? 'Pravidlo',
             'vendor_client_id' => $vendorClientId,
             'vendor_name_contains' => $vendorName,
             'description_contains' => $description,
@@ -194,7 +194,7 @@ final class ExpenseClassificationRuleAction
     {
         $fields = [];
         if (array_key_exists('name', $body)) {
-            $fields['name'] = self::nn($body['name']) ?? 'Pravidlo';
+            $fields['name'] = $this->text('name', $body['name']) ?? 'Pravidlo';
         }
         if (array_key_exists('is_active', $body)) {
             $fields['is_active'] = (bool) filter_var($body['is_active'], FILTER_VALIDATE_BOOLEAN);
@@ -228,7 +228,7 @@ final class ExpenseClassificationRuleAction
         }
         foreach (['vendor_name_contains', 'description_contains'] as $key) {
             if (array_key_exists($key, $body)) {
-                $fields[$key] = self::nn($body[$key]);
+                $fields[$key] = $this->text($key, $body[$key]);
             }
         }
         // Kritéria se validují proti VÝSLEDNÉMU stavu, ne proti tělu: vynulování jediného
@@ -357,6 +357,33 @@ final class ExpenseClassificationRuleAction
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────
+
+    /** Šířka textových sloupců `expense_classification_rules` (VARCHAR(120), znaky). */
+    private const TEXT_LIMITS = [
+        'name' => ['Název pravidla', 120],
+        'vendor_name_contains' => ['Fragment názvu dodavatele', 120],
+        'description_contains' => ['Fragment textu položky', 120],
+    ];
+
+    /**
+     * Text pravidla v šířce sloupce. Delší text se NEzkracuje: zkrácený fragment by
+     * chytal jiné položky, než uživatel zamýšlel, proto 422 u pole a kratší fragment
+     * zvolí on. Délka ve znacích (`mb_strlen`), stejně jako ji počítá VARCHAR utf8mb4.
+     */
+    private function text(string $field, mixed $value): ?string
+    {
+        $s = self::nn($value);
+        [$label, $max] = self::TEXT_LIMITS[$field];
+        if ($s !== null && ($length = mb_strlen($s)) > $max) {
+            throw new PostingException(
+                'value_too_long',
+                sprintf('%s může mít nejvýš %d znaků, zadáno %d. Zkraťte ho na charakteristickou část textu.', $label, $max, $length),
+                422,
+                ['field' => $field, 'max_length' => $max, 'length' => $length],
+            );
+        }
+        return $s;
+    }
 
     private static function nn(mixed $v): ?string
     {

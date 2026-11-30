@@ -423,6 +423,13 @@ Chyba jednoho vztahu ostatní nezastaví.
 **Jak poznáte, že je hotovo:** Sekce ukáže uložené hodnoty jen jako masku
 a v souhrnu chybějících údajů zmizí „Doplnit OIČ" a „Doplnit ID PPV".
 
+Jedno ID PPV patří jedinému pracovnímu vztahu a jedno OIČ jediné osobě. Nese-li
+zadané číslo už jiný vztah nebo jiná osoba, aplikace ho nezapíše a v hlášce
+vztah či osobu jmenuje. Typicky je tentýž vztah veden dvakrát (například dvě
+dohody téže osoby): sloučte ho přes **Další akce vztahu → Sloučit do jiného
+vztahu**, u osoby vedené dvakrát ponechte jen jednu kartu. Importy takový řádek
+označí a ostatní řádky zapíší, nález z protokolu ČSSZ se ukáže u podání.
+
 Identifikátory z protokolu ČSSZ zapisuje aplikace sama, jakmile přijde
 protokol k registraci odeslané z MyÚčta. Pro víc lidí najednou použijte import
 **OIČ z POHODY** nebo import registrací (viz [Nastavení mezd](90_Nastaveni_mezd.md#9010-krok-za-krokem-import-zamestnancu-z-jmhz-a-registraci)).
@@ -587,7 +594,9 @@ dohod** níže se nic neděje samo, rozhodujete vy.
 3. Zkontrolujte výběr. U ukončení můžete změnit datum, ukončit lze jen k dnešku
    nebo ke dni v minulosti. Vztah, který má po datu konce ještě mzdový vstup,
    docházku nebo zúčtovanou mzdu, je označený **Vyžaduje kontrolu** a není
-   předvybraný. Datum konce u něj opravte, nebo ho ukončete ručně na kartě.
+   předvybraný. Tlačítkem **Otevřít kartu vztahu** u něj přejdete na kartu,
+   kde datum konce opravíte nebo vztah ukončíte ručně ke dni, kdy skutečně
+   skončil.
 4. Klikněte na **Pokračovat**, zkontrolujte souhrn a klikněte na **Potvrdit**.
    Najednou lze zpracovat nejvýše 500 vztahů.
 5. Výsledek ukáže počet provedených a u každého vztahu, který se nepovedl,
@@ -611,7 +620,11 @@ v časové ose, výstupním checklistem a auditní stopou, kde je jako autor
 uvedený systém. Dohodu, která má po sjednaném konci ještě mzdový vstup,
 docházku nebo zúčtovanou mzdu, nechá aktivní. Ta zůstane ve skupině
 **Uplynul sjednaný konec** označená **Vyžaduje kontrolu** a datum konce
-posoudíte vy. Pracovní poměr na dobu určitou se sám neukončuje, protože
+posoudíte vy. Aby nezapadla, tlačítko nad seznamem ji počítá zvlášť
+(**Ukončit skončené dohody (N, k posouzení M)**) a nezmizí do **Další
+funkce**, ani když už není co ukončit hromadně. Kontrola mzdového běhu ji
+jmenuje v nálezu o vztazích se sjednaným koncem před obdobím jako první,
+s měsícem práce nebo mzdy po konci. Pracovní poměr na dobu určitou se sám neukončuje, protože
 pokračováním v práci se mění na dobu neurčitou; ten ukončíte ručně.
 
 **Oprava ukončeného vztahu pro JMHZ.** U ukončeného vztahu jde dál opravit
@@ -1208,8 +1221,10 @@ pruh ukazuje navazující agendy a údaje **Ze zákonné evidence osoby**.
 **Adresa místa výkonu práce.** Měsíční hlášení za období od ledna 2027 uvádí
 u pracoviště v ČR i plnou adresu: **Ulice**, **Číslo popisné**, **Číslo
 orientační**, **PSČ** a nepovinně **Kód adresního místa** (RÚIAN). Pole se
-ukážou po výběru obce pracoviště; vyplňte aspoň číslo popisné a PSČ. U
-pracoviště mimo ČR (kód obce 111111) se adresa nevyplňuje. Bez adresy se
+ukážou po výběru obce pracoviště; vyplňte aspoň číslo popisné a PSČ. Nemá-li
+místo výkonu práce přidělené číslo popisné ani evidenční (například čerpací
+stanice nebo podchod), uveďte jako číslo popisné **9999**. U pracoviště mimo
+ČR (kód obce 111111) se adresa nevyplňuje. Bez adresy se
 hlášení za rok 2027 nesestaví.
 
 **Státní zástupce.** U druhu činnosti K až S nabídne skupina **Místo výkonu

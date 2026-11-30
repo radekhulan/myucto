@@ -56,7 +56,7 @@ final class PurchaseInvoiceSubmissionFileAction
         // Portálový soubor řídí právo předávat doklady (klient i interní role), interní
         // náhled fronty právo `documents.inbox`, které klient mít nemůže.
         $allowed = $portal
-            ? RequestAuthorization::allowsClientDocumentPortal($request, AccessLevel::READ)
+            ? RequestAuthorization::allowsClientDocumentPortal($request, AccessLevel::WRITE)
             : !RequestAuthorization::isClientType($request)
                 && RequestAuthorization::allows($request, 'documents.inbox', AccessLevel::READ);
         if (!$allowed) return Json::error($response, 'forbidden', 'K souboru nemáte oprávnění.', 403);

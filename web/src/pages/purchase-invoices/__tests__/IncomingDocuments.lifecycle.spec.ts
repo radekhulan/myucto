@@ -3,23 +3,25 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import type { PurchaseInvoiceSubmission } from '@/api/purchaseInvoiceSubmissions'
 
 const m = vi.hoisted(() => ({
-  list: vi.fn(), reject: vi.fn(), needsInformation: vi.fn(), remove: vi.fn(),
-  success: vi.fn(), error: vi.fn(), canWrite: vi.fn((_permission: string) => true),
+  list: vi.fn(), reject: vi.fn(), needsInformation: vi.fn(), remove: vi.fn(), extract: vi.fn(),
+  success: vi.fn(), error: vi.fn(), warning: vi.fn(), canWrite: vi.fn((_permission: string) => true),
+  deleteInvoice: vi.fn(),
   supplier: { currentSupplierId: 1, availableSuppliers: [] as Array<{ id: number }> },
 }))
 vi.mock('@/api/purchaseInvoiceSubmissions', () => ({
   purchaseInvoiceSubmissionsApi: {
-    list: m.list, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove,
+    list: m.list, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove, extract: m.extract,
     previewUrl: (id: number) => `/preview/${id}`, downloadUrl: (id: number) => `/download/${id}`,
   },
 }))
+vi.mock('@/api/purchaseInvoices', () => ({ purchaseInvoicesApi: { delete: m.deleteInvoice } }))
 vi.mock('@/stores/supplier', async () => {
   const { reactive } = await import('vue')
   m.supplier = reactive(m.supplier)
   return { useSupplierStore: () => m.supplier }
 })
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: m.canWrite, canRead: () => true }) }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: m.error, warning: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: m.error, warning: m.warning }) }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: Error) => e.message }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ query: {} }) }))
@@ -108,6 +110,54 @@ describe('Příchozí doklady: odmítnutí', () => {
     await flushPromises()
     expect(m.reject.mock.calls).toEqual([[1, 'Duplicitní doklady.'], [2, 'Duplicitní doklady.']])
     expect(m.remove).not.toHaveBeenCalled()
+  })
+
+  it('hromadné vytěžení znovu neposílá doklad, u kterého AI už vrátila nepoužitelný výsledek', async () => {
+    const blank = { ...submission(2, 'submitted', 'staff'), extraction_status: 'failed', extraction_source: 'ai_invalid',
+      extraction_error: 'AI extrakce neprošla validací: na dokladu není čitelný dodavatel' } as PurchaseInvoiceSubmission
+    const timedOut = { ...submission(3, 'submitted', 'staff'), extraction_status: 'failed', extraction_source: 'ai_failed' } as PurchaseInvoiceSubmission
+    const wrapper = await mountPage([submission(1, 'submitted', 'staff'), blank, timedOut])
+    await wrapper.get('[data-testid="inbox-check-all"]').setValue(true)
+    m.extract.mockResolvedValue({ purchase_invoice_id: 0, duplicate: false })
+    m.list.mockResolvedValueOnce({ items: [] })
+    await wrapper.get('[data-testid="inbox-bulk-extract"]').trigger('click')
+    await flushPromises()
+    expect(m.extract.mock.calls.map(call => call[0])).toEqual([1, 3])
+    expect(m.warning).toHaveBeenCalledWith('purchase_submissions.bulk_skipped_failed')
+  })
+
+  it('opravenou verzi faktury hromadně nevytěží a jednotlivě nahradí koncept až po potvrzení', async () => {
+    const changed = { ...submission(2, 'submitted', 'staff'), extraction_status: 'failed', extraction_source: 'changed_duplicate',
+      conflict_purchase_invoice_id: 77, conflict_invoice_status: 'draft', conflict_invoice_number: 'FV-1' } as PurchaseInvoiceSubmission
+    const wrapper = await mountPage([changed, submission(1, 'submitted', 'staff')])
+    await wrapper.get('[data-testid="inbox-check-all"]').setValue(true)
+    m.extract.mockResolvedValue({ purchase_invoice_id: 0, duplicate: false })
+    m.list.mockResolvedValue({ items: [changed] })
+    await wrapper.get('[data-testid="inbox-bulk-extract"]').trigger('click')
+    await flushPromises()
+    expect(m.extract.mock.calls.map(call => call[0])).toEqual([1])
+
+    expect(wrapper.find('[data-testid="inbox-changed-version"]').exists()).toBe(true)
+    m.extract.mockClear()
+    m.extract.mockResolvedValueOnce({ ...changed, status: 'processed', purchase_invoice_id: 78 })
+    await wrapper.get('[data-testid="inbox-replace-draft"]').trigger('click')
+    await flushPromises()
+    expect(m.deleteInvoice).toHaveBeenCalledWith(77)
+    expect(m.extract).toHaveBeenCalledWith(2, false)
+    expect(m.deleteInvoice.mock.invocationCallOrder[0]).toBeLessThan(m.extract.mock.invocationCallOrder[0])
+  })
+
+  it('přijatý původní doklad nenabízí nahrazení a bez práva mazat faktury taky ne', async () => {
+    const posted = { ...submission(2, 'submitted', 'staff'), extraction_status: 'failed', extraction_source: 'changed_duplicate',
+      conflict_purchase_invoice_id: 77, conflict_invoice_status: 'received' } as PurchaseInvoiceSubmission
+    const wrapper = await mountPage([posted])
+    expect(wrapper.find('[data-testid="inbox-changed-version"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="inbox-replace-draft"]').exists()).toBe(false)
+
+    m.canWrite.mockImplementation(permission => permission !== 'purchase_invoices.delete')
+    const draft = { ...posted, conflict_invoice_status: 'draft' } as PurchaseInvoiceSubmission
+    const other = await mountPage([draft])
+    expect(other.find('[data-testid="inbox-replace-draft"]').exists()).toBe(false)
   })
 
   it('při výběru jiného dokladu nepřenáší rozepsaný důvod a opožděná odpověď nevybere původní doklad', async () => {

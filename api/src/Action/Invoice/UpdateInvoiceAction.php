@@ -20,6 +20,7 @@ use MyInvoice\Infrastructure\Database\AfterCommit;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Http\EntityTagInput;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Cash\CashSettlementService;
@@ -85,8 +86,6 @@ final class UpdateInvoiceAction
         private readonly IssuedInvoiceStockGuard $stockGuard,
         private readonly InvoiceItemTracking $itemTracking,
         private readonly UnitPrecision $unitPrecision,
-        // Limit zjednodušeného dokladu podle roku dokladu (§ 30 ZDPH), viz simplifiedRejection().
-        private readonly \MyInvoice\Repository\TaxConstantsRepository $taxConstants,
         private readonly FiledVatPeriodLookup $filedPeriods,
         private readonly NumberSeriesSelection $numberSeries,
         private readonly \MyInvoice\Service\Accounting\Dimension\DraftItemDimensionRealign $itemDimensions,
@@ -119,7 +118,7 @@ final class UpdateInvoiceAction
     public function __invoke(Request $request, Response $response, array $args): Response
     {
         $id = (int) ($args['id'] ?? 0);
-        $existing = $this->repo->find($id);
+        $existing = $this->repo->find($id, includeImportedCzk: true);
         if (!SupplierGuard::owns($request, $existing)) {
             return Json::error($response, 'not_found', 'Faktura nenalezena.', 404);
         }
@@ -134,6 +133,9 @@ final class UpdateInvoiceAction
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
+        if ($error = EntityTagInput::rejectInvalid($request, $response, $body)) {
+            return $error;
+        }
         if ((isset($body['currency_id']) && (int) $body['currency_id'] !== (int) $existing['currency_id'])
             || (isset($body['currency']) && (string) $body['currency'] !== (string) $existing['currency'])) {
             $billingReport = (new \MyInvoice\Repository\WorkReportRepository($this->db))->findByInvoice($id, (int) $existing['supplier_id']);
@@ -174,6 +176,15 @@ final class UpdateInvoiceAction
         // Částečný PUT (#113): vynechaný klíč = uložená hodnota, ne default nového dokladu.
         // Musí předcházet guardům (zámek, notes_only, BOLA) i resolveru defaultů.
         $body = self::mergeStoredHeader($body, $existing);
+        $importedCzk = ($existing['import_total_with_vat_czk'] ?? null) !== null;
+        if ($importedCzk) {
+            if (self::financialFieldsChanged($body, $existing) !== []
+                || (isset($body['currency']) && (string) $body['currency'] !== (string) $existing['currency'])) {
+                return Json::error($response, 'document_locked',
+                    'Účetní údaje převzatého dokladu jsou uložené podle zdroje. Opravte je opravným dokladem.', 409);
+            }
+            unset($body['items']);
+        }
 
         // Zámek dokladu (Epic F6, H1) — PŘED status guardem (klient dostane 403
         // document_locked, ne 409 not_editable): kontrola staré I nové refDate —
@@ -585,6 +596,7 @@ final class UpdateInvoiceAction
                     : !empty($existing['is_simplified']),
                 'issue_date'    => (string) ($body['issue_date'] ?? $existing['issue_date']),
                 'tax_date'      => $body['tax_date'] ?? $existing['tax_date'] ?? null,
+                'corrective_delivered_on' => $existing['corrective_delivered_on'] ?? null,
                 'total_with_vat' => 0,
             ]);
             if ($rejected !== null) {
@@ -729,7 +741,9 @@ final class UpdateInvoiceAction
             );
         }
         $this->paymentSchedule->saveFromPayload(\MyInvoice\Http\SupplierGuard::currentId($request), $id, $body);
-        $this->calc->recompute($id);
+        if (!$importedCzk) {
+            $this->calc->recompute($id);
+        }
 
         // Exchange rate logika:
         //   1. User manuálně nastavil kurz v payloadu → uložit (ruční override má prioritu)
@@ -749,7 +763,7 @@ final class UpdateInvoiceAction
         $userRate = $body['exchange_rate'] ?? null;
         $userRateProvided = $userRate !== null && $userRate !== '' && is_numeric($userRate) && (float) $userRate > 0;
 
-        if ($userRateProvided) {
+        if (!$importedCzk && $userRateProvided) {
             // Manuální override z UI. `rate_date` musí být rozhodný den dokladu (DUZP
             // s fallbackem na vystavení, SSOT ExchangeRateDate) — ne slepě issue_date.
             // Jinak by doklad s DUZP tvrdil, že kurz platí ke dni vystavení, a kontrola
@@ -759,9 +773,9 @@ final class UpdateInvoiceAction
                 (float) $userRate,
                 ExchangeRateDate::forInvoice($body) ?? (string) $body['issue_date'],
             );
-        } elseif ($wasDraft && ($currencyChanged || $issueDateChanged || $taxDateChanged)) {
+        } elseif (!$importedCzk && $wasDraft && ($currencyChanged || $issueDateChanged || $taxDateChanged)) {
             $rateMeta = $this->rateApplier->applyToInvoice($id);
-        } else {
+        } elseif (!$importedCzk) {
             $this->rateApplier->ensureRate($id);
         }
 
@@ -793,7 +807,7 @@ final class UpdateInvoiceAction
         // změny v údajích odběratele/dodavatele/banky promítly do nově generovaného PDF.
         // UI to uživateli avizuje („Změny přepíšou snapshoty"). U draftu se snapshoty
         // nepoužívají (renderer bere live data), takže rebuild řešíme jen pro vystavené.
-        if ($existing['status'] !== 'draft') {
+        if (!$importedCzk && $existing['status'] !== 'draft') {
             $this->pdf->rebuildSnapshots($id);
         }
 
@@ -810,7 +824,7 @@ final class UpdateInvoiceAction
         // příjmový pokladní doklad; odebraná volba ten dřívější zruší. Na draftu se volba
         // jen uloží (inkasovat se dá až vystavený doklad). Měkká brána — chyba pokladny
         // NESMÍ shodit uložení faktury, jen se ohlásí warningem.
-        $settlement = $this->cashSettlement->maybeSettle(
+        $settlement = $importedCzk ? ['status' => CashSettlementService::NOOP] : $this->cashSettlement->maybeSettle(
             SupplierGuard::currentId($request),
             'invoice',
             $id,
@@ -855,7 +869,7 @@ final class UpdateInvoiceAction
         // B11 reconcile: po opravě dokladu stornuj původní zápis a přeúčtuj opravený doklad
         // do aktuálního otevřeného období (deník začne sedět na nový doklad; PostingService
         // sám zaloguje accounting.reversed/posted).
-        if ($forceMode === 'reconcile') {
+        if (!$importedCzk && $forceMode === 'reconcile') {
             try {
                 $reconcile = $this->journalSync->reconcileForceEdit(
                     (int) $existing['supplier_id'],
@@ -875,7 +889,7 @@ final class UpdateInvoiceAction
             if ($reconcile !== null) {
                 $invoice['_reconcile'] = $reconcile;
             }
-        } elseif ($repostOpenForceEdit) {
+        } elseif (!$importedCzk && $repostOpenForceEdit) {
             try {
                 $repostedEntryId = $this->journalSync->repostForceEdit(
                     (int) $existing['supplier_id'],
@@ -954,6 +968,9 @@ final class UpdateInvoiceAction
             if ($warnings !== []) {
                 $invoice['_warnings'] = $warnings;
             }
+        }
+        if (!RequestAuthorization::isClientType($request)) {
+            $invoice['tags'] = $this->repo->tagsForInvoices(SupplierGuard::currentId($request), [$id])[$id] ?? [];
         }
         return Json::ok($response, $invoice);
     }
@@ -1305,31 +1322,32 @@ final class UpdateInvoiceAction
         $reverseCharge = !empty($body['reverse_charge']);
         $totals = \MyInvoice\Service\Invoice\InvoiceMath::compute($items, $reverseCharge, !empty($body['prices_include_vat']))['totals'];
         $type = (string) ($body['invoice_type'] ?? $existing['invoice_type'] ?? 'invoice');
+        $currencyId = $body['currency_id'] ?? $existing['currency_id'] ?? null;
+        $currency = $this->repo->currencyCode($currencyId);
         $withVat = $totals['with_vat'] + \MyInvoice\Service\Invoice\InvoiceRounding::adjustment(
             $totals['with_vat'] - (float) ($body['advance_paid_amount'] ?? 0),
             (string) ($body['rounding_mode'] ?? $existing['rounding_mode'] ?? 'auto'),
-            (string) ($this->repo->currencyCode($body['currency_id'] ?? $existing['currency_id'] ?? null) ?? ''),
+            (string) $currency,
             (string) ($body['payment_method'] ?? $existing['payment_method'] ?? ''),
             $type,
         );
 
-        $code = (string) ($body['vat_classification_code'] ?? $existing['vat_classification_code'] ?? '');
-        $lineStmt = $this->db->pdo()->prepare(
-            'SELECT dphdp3_line FROM vat_classifications
-              WHERE code = ? AND (supplier_id = ? OR supplier_id IS NULL)
-              ORDER BY supplier_id IS NULL LIMIT 1'
-        );
-        $lineStmt->execute([$code, (int) $existing['supplier_id']]);
-        $line = $lineStmt->fetchColumn();
+        $userRate = $body['exchange_rate'] ?? null;
+        $rate = is_numeric($userRate) && (float) $userRate > 0
+            ? (float) $userRate
+            : ((int) $currencyId === (int) $existing['currency_id'] ? ($existing['exchange_rate'] ?? null) : null);
+        $rejected = $this->taxGate->simplifiedRejection([
+            'is_simplified' => true,
+            'supplier_id' => (int) $existing['supplier_id'],
+            'invoice_type' => $type,
+            'corrective_delivered_on' => $existing['corrective_delivered_on'] ?? null,
+            'total_with_vat' => $withVat,
+            'reverse_charge' => $reverseCharge,
+            'currency' => $currency,
+            'exchange_rate' => $rate,
+        ] + $body + $existing);
 
-        $taxDate = (string) (($body['tax_date'] ?? null) ?: ($body['issue_date'] ?? $existing['issue_date'] ?? ''));
-        $year = (int) substr($taxDate, 0, 4);
-        return \MyInvoice\Service\Invoice\SimplifiedDocumentPolicy::rejectionReason(
-            ['total_with_vat' => $withVat, 'reverse_charge' => $reverseCharge],
-            $line === false || $line === null ? null : (string) $line,
-            (float) ($this->taxConstants->forYear($year)['simplified_document_limit_with_vat']
-                ?? \MyInvoice\Service\Invoice\SimplifiedDocumentPolicy::LIMIT_WITH_VAT),
-        );
+        return $rejected['message'] ?? null;
     }
 
     /**

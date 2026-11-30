@@ -53,6 +53,15 @@ final class LicenseMiddlewareTest extends TestCase
             'degraded invoice stock link'   => [LicenseState::DEGRADED, 'GET', '/api/invoices/12/stock-documents'],
             'expired invoice posting'       => [LicenseState::TRIAL_EXPIRED, 'POST', '/api/invoices/12/book'],
             'expired purchase stock link'   => [LicenseState::TRIAL_EXPIRED, 'GET', '/api/purchase-invoices/8/stock-receipts'],
+            'expired portal cloud settings' => [LicenseState::TRIAL_EXPIRED, 'GET', '/api/portal/purchase-invoice-submissions/cloud-settings'],
+            'trial portal cloud wizard'     => [LicenseState::TRIAL, 'POST', '/api/portal/purchase-invoice-submissions/cloud-settings/microsoft'],
+            'trial cloud broker'            => [LicenseState::TRIAL, 'POST', '/api/public/purchase-cloud/microsoft'],
+            'expired cloud settings'        => [LicenseState::TRIAL_EXPIRED, 'GET', '/api/purchase-invoice-submissions/cloud-settings'],
+            'degraded cloud verification'   => [LicenseState::DEGRADED, 'POST', '/api/purchase-invoice-submissions/cloud-settings/verify'],
+            'degraded cloud deletion'       => [LicenseState::DEGRADED, 'DELETE', '/api/purchase-invoice-submissions/cloud-settings'],
+            'expired encoded cloud OAuth'   => [LicenseState::TRIAL_EXPIRED, 'POST', '/api/purchase-invoice-submissions/%63loud-settings/microsoft'],
+            'expired cloud callback'        => [LicenseState::TRIAL_EXPIRED, 'GET', '/api/public/purchase-cloud/microsoft/consent'],
+            'degraded cloud broker'         => [LicenseState::DEGRADED, 'POST', '/api/public/purchase-cloud/microsoft'],
             'degraded purchase AI suggest'  => [LicenseState::DEGRADED, 'POST', '/api/purchase-invoices/8/ai-suggest'],
             'expired bank posting'          => [LicenseState::TRIAL_EXPIRED, 'POST', '/api/bank-transactions/21/post'],
             'degraded bank unposting'       => [LicenseState::DEGRADED, 'POST', '/api/bank-transactions/21/unpost'],
@@ -99,6 +108,10 @@ final class LicenseMiddlewareTest extends TestCase
             'invoice list'        => ['GET', '/api/invoices'],
             'invoice create'      => ['POST', '/api/invoices'],
             'purchase create'     => ['POST', '/api/purchase-invoices'],
+            'portal document history' => ['GET', '/api/portal/purchase-invoice-submissions'],
+            'portal document upload'  => ['POST', '/api/portal/purchase-invoice-submissions'],
+            'incoming documents'  => ['GET', '/api/purchase-invoice-submissions'],
+            'email documents'     => ['GET', '/api/purchase-invoice-submissions/email-status'],
             'client create'       => ['POST', '/api/clients'],
             'bank import'         => ['POST', '/api/bank-statements/upload'],
             'VAT report'          => ['GET', '/api/reports/dphdp3/preview'],
@@ -161,6 +174,33 @@ final class LicenseMiddlewareTest extends TestCase
         $allowed = $this->middleware($licensed)
             ->process($this->request('GET', '/api/accounting/payroll/preview'), $this->handler());
         self::assertSame(204, $allowed->getStatusCode());
+    }
+
+    public function testCloudSettingsRequireConfirmedCommercialEntitlement(): void
+    {
+        $request = $this->request('GET', '/api/purchase-invoice-submissions/cloud-settings');
+        $freePlan = $this->createStub(LicenseService::class);
+        $freePlan->method('current')->willReturn($this->state(LicenseState::ACTIVE, commercial: false));
+        self::assertSame(403, $this->middleware($freePlan)->process($request, $this->handler())->getStatusCode());
+
+        $licensed = $this->stateReturning(LicenseState::ACTIVE);
+        self::assertSame(403, $this->middleware($licensed, false)->process($request, $this->handler())->getStatusCode());
+        self::assertSame(204, $this->middleware($licensed)->process($request, $this->handler())->getStatusCode());
+        $trial = $this->stateReturning(LicenseState::TRIAL);
+        self::assertSame(403, $this->middleware($trial)->process($request, $this->handler())->getStatusCode());
+        $overage = $this->stateReturning(LicenseState::OVERAGE);
+        self::assertSame(204, $this->middleware($overage)->process($request, $this->handler())->getStatusCode());
+    }
+
+    public function testUnavailableLicenseStateBlocksCloudButLeavesIncomingDocumentsAvailable(): void
+    {
+        $license = $this->createStub(LicenseService::class);
+        $license->method('current')->willThrowException(new \RuntimeException('unavailable'));
+        $middleware = $this->middleware($license);
+        $cloud = $this->request('GET', '/api/purchase-invoice-submissions/cloud-settings');
+        $incoming = $this->request('GET', '/api/purchase-invoice-submissions');
+        self::assertSame(503, $middleware->process($cloud, $this->handler())->getStatusCode());
+        self::assertSame(204, $middleware->process($incoming, $this->handler())->getStatusCode());
     }
 
     public function testQuotesRequireTheCommercialEntitlement(): void

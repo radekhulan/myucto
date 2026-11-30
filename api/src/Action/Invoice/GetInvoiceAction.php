@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Invoice;
 
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Http\Json;
 use MyInvoice\Middleware\DemoReadOnlyMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -39,9 +40,10 @@ final class GetInvoiceAction
             (string) ($invoice['currency'] ?? 'CZK') !== 'CZK'
             && empty($invoice['exchange_rate'])
         ) {
-            $demo = DemoReadOnlyMiddleware::enabled($request);
-            $resolved = $this->rateApplier->ensureRate($id, persist: !$demo);
-            $invoice = $demo
+            $readOnly = DemoReadOnlyMiddleware::enabled($request)
+                || $request->getAttribute(SupplierScopeMiddleware::ATTR_MYEET_READONLY_SUPPLIER_ID) !== null;
+            $resolved = $this->rateApplier->ensureRate($id, persist: !$readOnly);
+            $invoice = $readOnly
                 ? $this->rateApplier->applyResolvedToInvoiceData($invoice, $resolved)
                 : $this->repo->find($id);
         }
@@ -53,6 +55,9 @@ final class GetInvoiceAction
         // dokladů), aby editor nemusel rozlišovat „nemá rozpis" od „ještě se nenačetl".
         $invoice['payment_schedule'] = $this->paymentSchedule->forInvoice($sid, $id);
 
+        if (!RequestAuthorization::isClientType($request)) {
+            $invoice['tags'] = $this->repo->tagsForInvoices($sid, [$id])[$id] ?? [];
+        }
         $invoice['cash_documents'] = $this->repo->cashDocumentsForInvoice($sid, $id);
         $invoice = $this->taxDocumentLinks->withDetail($sid, $invoice);
 

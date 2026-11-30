@@ -8,6 +8,7 @@
     "common",
     "crm",
     "demo",
+    "display_prefs",
     "eet",
     "favorites",
     "hosting",
@@ -82,6 +83,7 @@
     "domain_login",
     "domains",
     "electronic_signatures",
+    "entity_tags",
     "errors",
     "eshop",
     "expense_categories",
@@ -110,8 +112,10 @@
     "mfa_setup",
     "migrationChecks",
     "migration_nonprofit_notice",
+    "migration_other_company",
     "migration_overview",
     "migration_payroll_notice",
+    "mobile_authorize",
     "money_s3",
     "monthly_report",
     "myucto_import",
@@ -157,6 +161,7 @@
     "propertySetup",
     "publicReceipt",
     "public_holidays",
+    "purchase_cloud",
     "purchase_email",
     "purchase_invoice",
     "purchase_submissions",
@@ -205,6 +210,9 @@
     "login": [
       "app",
       "domain_login"
+    ],
+    "mcp-oauth-continue": [
+      "mobile_authorize"
     ],
     "domain-login-callback": [
       "app",
@@ -272,6 +280,8 @@
     ],
     "portal-purchase-invoice-submissions": [
       "capture_photo",
+      "purchase_cloud",
+      "purchase_email",
       "purchase_invoice",
       "purchase_submissions"
     ],
@@ -339,6 +349,7 @@
       "bulk_actions",
       "dimensions",
       "documents",
+      "entity_tags",
       "linked_documents",
       "lock",
       "oss_rates",
@@ -373,6 +384,8 @@
       "cash",
       "cash_settlement",
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "lock",
       "number_series",
@@ -401,6 +414,7 @@
       "credit_note_offset",
       "dimensions",
       "documents",
+      "entity_tags",
       "linked_documents",
       "list_nav",
       "lock",
@@ -422,6 +436,8 @@
       "cash",
       "cash_settlement",
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "lock",
       "number_series",
@@ -468,11 +484,11 @@
     "purchase-invoice-submissions": [
       "capture_photo",
       "dimensions",
+      "integrations",
+      "purchase_cloud",
+      "purchase_email",
       "purchase_invoice",
       "purchase_submissions"
-    ],
-    "purchase-invoices-email": [
-      "purchase_email"
     ],
     "purchase-invoices-export": [
       "aiGateway",
@@ -518,6 +534,7 @@
       "company_profile",
       "imports",
       "migration_nonprofit_notice",
+      "migration_other_company",
       "migration_payroll_notice",
       "pamica",
       "payroll_posting_import",
@@ -528,6 +545,7 @@
       "company_profile",
       "imports",
       "migration_nonprofit_notice",
+      "migration_other_company",
       "migration_payroll_notice",
       "pamica",
       "payroll_posting_import",
@@ -538,6 +556,7 @@
       "company_profile",
       "imports",
       "migration_nonprofit_notice",
+      "migration_other_company",
       "premier"
     ],
     "imports-stereo-nx": [
@@ -631,7 +650,8 @@
     ],
     "documents": [
       "capture_photo",
-      "documents"
+      "documents",
+      "entity_tags"
     ],
     "scan-attach": [
       "attachment_check",
@@ -639,6 +659,7 @@
     ],
     "document-detail": [
       "documents",
+      "entity_tags",
       "other_items"
     ],
     "other-items": [
@@ -861,12 +882,16 @@
     "accounting-balance-sheet": [
       "activation",
       "dimensions",
-      "reports"
+      "reports",
+      "taxReturn"
     ],
     "accounting-income-statement": [
       "activation",
       "dimensions",
       "reports",
+      "taxReturn"
+    ],
+    "accounting-income-statement-by-function": [
       "taxReturn"
     ],
     "accounting-dimension-profit": [
@@ -1376,6 +1401,7 @@
     "admin-integrations": [
       "aiGateway",
       "automation",
+      "errors",
       "integrations"
     ],
     "crm-dashboard": [
@@ -1453,6 +1479,9 @@
     "reports-oss": [
       "reports"
     ],
+    "reports-oss-threshold": [
+      "reports"
+    ],
     "tax-optimizer": [
       "settings",
       "tax"
@@ -1491,11 +1520,15 @@
       "price_list"
     ],
     "recurring": [
+      "entity_tags",
       "recurring"
     ],
     "recurring-new": [
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
+      "integrations",
       "number_template",
       "payment_method",
       "project",
@@ -1511,7 +1544,10 @@
     ],
     "recurring-edit": [
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
+      "integrations",
       "number_template",
       "payment_method",
       "project",
@@ -1538,6 +1574,9 @@
       "domain_login",
       "mfa_setup",
       "recovery_codes"
+    ],
+    "profile-display": [
+      "reports"
     ],
     "profile-api-tokens": [
       "api_tokens"

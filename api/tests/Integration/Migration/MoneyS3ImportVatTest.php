@@ -26,6 +26,7 @@ use MyInvoice\Service\Migration\MoneyS3\MoneyS3Importer;
 use MyInvoice\Service\Migration\MoneyS3\MoneyS3ImportJobService;
 use MyInvoice\Service\Migration\MoneyS3\Ms3Backup;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
+use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use PDO;
@@ -184,6 +185,39 @@ final class MoneyS3ImportVatTest extends MoneyS3ImportTestCase
      * samovyměření (jiný kurz) je položka mimo předmět daně - přiznání i KH A.2 zůstávají
      * přesně ze základu interního dokladu, jako je vykázalo Money.
      */
+    /**
+     * Přijatá faktura s krácenou hlavičkou a položkou s plným nárokem v téže sazbě: převod
+     * založí rozpis DPH, takže přiznání vykáže 400 Kč na ř. 40 a zbytek 600 Kč na ř. 40k
+     * (dřív celou sazbu jako krácenou podle hlavičky).
+     */
+    public function testMixedDeductionItemsOfOneRateSplitIntoVatAllocations(): void
+    {
+        $supplierId = $this->supplier();
+        SyntheticAgenda::writeLzFiles($this->tmp . '/split.lz', SyntheticAgenda::filesWithMixedPurchaseDeduction());
+        $backup = Ms3Backup::extract($this->tmp . '/split.lz', $this->tmp . '/split');
+        $protocol = $this->importer->run($supplierId, $this->userId, $backup, new ImportOptions(ImportOptions::MODE_IMPORT, true));
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT a.vat_deduction, a.base_amount, a.vat_amount FROM purchase_invoice_vat_allocations a
+               JOIN purchase_invoices p ON p.id = a.purchase_invoice_id
+              WHERE p.supplier_id = ? AND p.vendor_invoice_number = 'DF-2025-010' ORDER BY a.order_index"
+        );
+        $stmt->execute([$supplierId]);
+        self::assertSame([['reduced', '600.00', '126.00'], ['full', '400.00', '84.00']],
+            array_map('array_values', $stmt->fetchAll(PDO::FETCH_ASSOC)), $this->explain($protocol));
+
+        $rows = array_values(array_filter(
+            $this->container(VatLedgerService::class)->rows($supplierId, '2025-03-01', '2025-03-31'),
+            static fn (array $r): bool => $r['source'] === 'purchase' && ($r['vendor_invoice_number'] ?? '') === 'DF-2025-010',
+        ));
+        $byLine = [];
+        foreach ($rows as $r) {
+            $byLine[(string) $r['dphdp3_line']] = round(($byLine[(string) $r['dphdp3_line']] ?? 0.0) + (float) $r['vat_czk'], 2);
+        }
+        self::assertSame(['40k' => 126.0, '40' => 84.0], $byLine, json_encode($rows, JSON_UNESCAPED_UNICODE) ?: '');
+    }
+
     public function testSelfAssessedPurchaseIsFlaggedAndRateDifferenceStaysOutsideTheReturn(): void
     {
         $supplierId = $this->supplier();
@@ -319,6 +353,23 @@ final class MoneyS3ImportVatTest extends MoneyS3ImportTestCase
         self::assertEqualsWithDelta(1000.0, (float) ($august['25']['base'] ?? 0), 0.005, json_encode($august, JSON_UNESCAPED_UNICODE) ?: '');
     }
 
+    /**
+     * Předmět plnění tuzemského přenosu podle číselníku členění agendy: `19Ř25` firmy, která
+     * vykupuje elektřinu, je v KH A.1 kód 19, ne výchozí odpad (5).
+     */
+    public function testDomesticReverseSaleTakesSubjectFromAgendaCodebook(): void
+    {
+        $supplierId = $this->supplier();
+        SyntheticAgenda::writeLzFiles($this->tmp . '/el.lz', SyntheticAgenda::filesWithElectricityReverseSale());
+        $backup = Ms3Backup::extract($this->tmp . '/el.lz', $this->tmp . '/el');
+        $protocol = $this->importer->run($supplierId, $this->userId, $backup, new ImportOptions(ImportOptions::MODE_IMPORT, true));
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+
+        self::assertSame(1, $this->rowCount('invoices', $supplierId, "varsymbol = 'FV25002' AND vat_classification_code = '25s19' AND reverse_charge = 1 AND status <> 'draft'"), $this->explain($protocol));
+        $kh = $this->container(KontrolniHlaseniBuilder::class)->build($supplierId, 2025, 8);
+        self::assertMatchesRegularExpression('/<VetaA1[^>]*kod_pred_pl="19"/', $kh['xml']);
+    }
+
     /** `19Ř26`: tuzemský odběratel = § 71i, zahraniční = služba s místem plnění mimo tuzemsko. */
     public function testLine26SplitsByCustomerCountry(): void
     {
@@ -341,23 +392,59 @@ final class MoneyS3ImportVatTest extends MoneyS3ImportTestCase
     }
 
     /**
+     * Dodání zboží do EU v EUR se zaokrouhlením dokladu (položky 5 599,70 EUR, doklad
+     * 5 600,00 EUR, kurz 24,39). Money vede zaokrouhlení v základu sazby (`ValutyZak0`
+     * 5 600,00, `Zaklad_0` 136 584,00 Kč) a z něj staví ř. 20. Převzatý doklad v EUR musí
+     * mít celkem 5 600,00 EUR a ř. 20 přesně 136 584,00 Kč jako Money, ne 5 599,70 × 24,39
+     * = 136 576,68 Kč.
+     */
+    public function testForeignEuSupplyKeepsMoneyRoundingInLine20(): void
+    {
+        $supplierId = $this->supplier();
+        $this->db->pdo()->prepare(
+            "INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default) VALUES (?, 'EUR', 'EUR', '€', 'Euro', 'Euro', 2, 1, 0)"
+        )->execute([$supplierId]);
+        SyntheticAgenda::writeLzFiles($this->tmp . '/eu-rounding.lz', SyntheticAgenda::filesWithForeignEuSupplyRounding());
+        $backup = Ms3Backup::extract($this->tmp . '/eu-rounding.lz', $this->tmp . '/eu-rounding');
+        $protocol = $this->importer->run($supplierId, $this->userId, $backup, new ImportOptions(ImportOptions::MODE_IMPORT, true));
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+
+        $doc = $this->db->pdo()->prepare(
+            "SELECT c.code, i.exchange_rate, i.total_with_vat + i.rounding, i.vat_classification_code, SUM(ii.import_tax_base_czk)
+               FROM invoices i JOIN currencies c ON c.id = i.currency_id JOIN invoice_items ii ON ii.invoice_id = i.id
+              WHERE i.supplier_id = ? AND i.varsymbol = 'FV25060' AND i.status <> 'draft' GROUP BY i.id"
+        );
+        $doc->execute([$supplierId]);
+        self::assertSame(['EUR', '24.390000', '5600.00', '20', '136584.00'], $doc->fetch(PDO::FETCH_NUM) ?: [], $this->explain($protocol));
+
+        $june = $this->container(DphPriznaniBuilder::class)->build($supplierId, 2025, 6, 'monthly')['summary']['lines'];
+        self::assertSame(136584.0, round((float) ($june['20']['base'] ?? 0), 2), 'Ř. 20 jako v Money.');
+    }
+
+    /**
      * Doklad v cizí měně FP25004 (100 + 21 EUR, kurz 25 = 2 500 + 525 Kč z Money) se ve firmě
      * s eurem v číselníku měn převezme v EUR; firma bez eura ho převezme v Kč jako dřív.
-     * Přiznání DPH, KH, rekonciliace i deník obou firem se musí shodovat na haléř.
+     * Vydaná FV25001 má daň 8,39 EUR a 210 Kč (rozdíl 0,25 Kč). Přiznání DPH, KH,
+     * rekonciliace i deník obou firem se musí shodovat na haléř.
      */
     public function testForeignCurrencyDocumentIsTakenOverInItsCurrencyWithIdenticalReturn(): void
     {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/issued-fx.lz', SyntheticAgenda::files(issuedCurrencyRounding: true));
+        $backup = Ms3Backup::extract($this->tmp . '/issued-fx.lz', $this->tmp . '/issued-fx');
+        $import = fn (int $supplierId): ImportProtocol => $this->importer->run(
+            $supplierId, $this->userId, $backup, new ImportOptions(ImportOptions::MODE_IMPORT, true, null, [], []),
+        );
         $foreign = $this->supplier();
         $this->db->pdo()->prepare(
             "INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default) VALUES (?, 'EUR', 'EUR', '€', 'Euro', 'Euro', 2, 1, 0)"
         )->execute([$foreign]);
-        $protocol = $this->import($foreign);
+        $protocol = $import($foreign);
         self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
         foreach ($protocol->get('reconciliation') as $year) {
             self::assertTrue($year['ok'], json_encode($year, JSON_UNESCAPED_UNICODE) ?: '');
         }
         $home = $this->supplier();
-        $inCrowns = $this->import($home);
+        $inCrowns = $import($home);
         self::assertFalse($inCrowns->hasErrors(), $this->explain($inCrowns));
 
         $doc = static fn (Connection $db, int $supplierId): array => (function () use ($db, $supplierId): array {
@@ -373,9 +460,17 @@ final class MoneyS3ImportVatTest extends MoneyS3ImportTestCase
         self::assertSame(['CZK', null, '2500.00', '525.00', '3025.00'], array_slice($czk, 0, 5));
         self::assertStringContainsString('doklad v EUR, převzat v Kč (měna EUR není v číselníku měn firmy)', (string) $czk[5]);
 
+        $issued = $this->db->pdo()->prepare(
+            "SELECT c.code, i.total_with_vat, i.import_amount_to_pay_czk, ii.total_vat, ii.import_tax_vat_czk
+               FROM invoices i JOIN currencies c ON c.id = i.currency_id JOIN invoice_items ii ON ii.invoice_id = i.id
+              WHERE i.supplier_id = ? AND i.varsymbol = 'FV25001'"
+        );
+        $issued->execute([$foreign]);
+        self::assertSame([['EUR', '48.39', '1210.00', '8.39', '210.00']], $issued->fetchAll(PDO::FETCH_NUM));
+
         $dph = $this->container(DphPriznaniBuilder::class);
         $kh = $this->container(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class);
-        foreach ([4] as $month) {
+        foreach ([4, 5] as $month) {
             self::assertSame($dph->build($home, 2025, $month, 'monthly')['summary']['lines'], $dph->build($foreign, 2025, $month, 'monthly')['summary']['lines']);
             $khHome = $kh->build($home, 2025, $month);
             $khForeign = $kh->build($foreign, 2025, $month);
@@ -394,7 +489,7 @@ final class MoneyS3ImportVatTest extends MoneyS3ImportTestCase
         self::assertSame($homeJournal, $journal->fetchAll(PDO::FETCH_KEY_PAIR));
 
         // Opakovaný převod porovná doklad v EUR s Money v Kč - změna to není.
-        $again = $this->import($foreign);
+        $again = $import($foreign);
         self::assertNotContains('changed_in_money', array_column(array_merge(...array_map(static fn (array $s): array => $s['messages'] ?? [], $again->toArray()['steps'])), 'code'));
     }
 }

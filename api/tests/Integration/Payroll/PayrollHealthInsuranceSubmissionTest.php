@@ -36,6 +36,7 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
     use IsolatedSupplierTrait;
 
     private Connection $db;
+    private \DI\Container $container;
     private PayrollSubmissionRepository $repository;
     private HealthInsuranceSubmissionService $service;
     private HealthInsuranceSchemaCatalog $schemas;
@@ -67,6 +68,7 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
                 $this->markTestSkipped("Chybí tabulka {$table}.");
             }
         }
+        $this->container = $container;
         $service = $container->get(HealthInsuranceSubmissionService::class);
         $submissions = $container->get(PayrollSubmissionService::class);
         $sensitive = $container->get(PayrollSensitiveData::class);
@@ -1330,6 +1332,123 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         $again = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
 
         self::assertSame($first, $again['submission_id']);
+    }
+
+    /**
+     * Nástup zakládá povinnost oznámit ho pojišťovně (`employment:{id}`), ale
+     * podává se jen hromadným oznámením za měsíc. Po odeslání HOZ zůstávala
+     * individuální povinnost otevřená a hlídač termínů ji hlásil po termínu
+     * vedle hromadného, které ji pokrylo.
+     */
+    public function testDeliveredBulkNotificationCoversTheIndividualDuty(): void
+    {
+        $registered = $this->service->registerPeriodObligations($this->supplierId, 'production', '2026-03');
+        self::assertSame(1, $registered['total']);
+        $obligationId = (int) $registered['items'][0]['obligation_id'];
+        $statement = $this->db->pdo()->prepare(
+            'SELECT source_event_type, source_event_reference, period_start
+               FROM payroll_obligations WHERE supplier_id = ? AND id = ?',
+        );
+        $statement->execute([$this->supplierId, $obligationId]);
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $reference = (string) $rows[0]['source_event_reference'];
+
+        $clock = $this->createStub(ClockInterface::class);
+        $clock->method('now')->willReturn(new \DateTimeImmutable('2026-03-20 09:00:00', new \DateTimeZone('Europe/Prague')));
+        $overview = new \MyInvoice\Service\Payroll\Deadline\PayrollDeadlineOverviewService(
+            new \MyInvoice\Repository\Payroll\PayrollDeadlineOverviewRepository($this->db),
+            new \MyInvoice\Service\Payroll\Submission\PayrollDeadlineAssessmentService($clock),
+            new \MyInvoice\Repository\Payroll\PayrollRegistrationChangeProposalRepository($this->db),
+            $this->container->get(\MyInvoice\Service\Payroll\Submission\Registration\Change\PayrollRegistrationChangeDetectionService::class),
+            new \MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy(),
+            new \MyInvoice\Repository\Payroll\PayrollSicknessCaseRepository($this->db),
+            new \MyInvoice\Service\Payroll\Submission\Sickness\SicknessDeadlinePolicy(
+                $this->container->get(\MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider::class),
+            ),
+            $clock,
+            healthNotifications: $this->service,
+        );
+        $individual = fn (): array => array_values(array_filter(
+            $overview->overview($this->supplierId, 'production')['items'],
+            static fn (array $item): bool => $item['reference'] === 'payroll_obligation:' . $obligationId,
+        ));
+
+        self::assertSame([], $this->service->bulkNotifiedAmong($this->supplierId, 'production', $rows));
+        self::assertCount(1, $individual(), 'Bez hromadného oznámení je povinnost otevřená.');
+
+        // Připravené, ale neodeslané HOZ povinnost nesplnilo.
+        $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+        self::assertSame([], $this->service->bulkNotifiedAmong($this->supplierId, 'production', $rows));
+
+        $this->deliverMarchBulkNotification();
+        self::assertSame(
+            [$reference => true],
+            $this->service->bulkNotifiedAmong($this->supplierId, 'production', $rows),
+        );
+        self::assertSame([], $individual(), 'Odeslané HOZ povinnost pokrylo.');
+        // Na jiném prostředí hromadné oznámení neodešlo.
+        self::assertSame([], $this->service->bulkNotifiedAmong($this->supplierId, 'test', $rows));
+    }
+
+    /**
+     * Položka checklistu „Oznámení pojišťovně o nástupu" má za doklad
+     * individuální povinnost ve stavu odesláno. Ta vlastní podání nemá, takže
+     * karta vztahu i Termíny ji po odeslání hromadného oznámení dál hlásily
+     * jako nesplněnou, zatímco přehled podání už mlčel.
+     */
+    public function testDeliveredBulkNotificationCompletesTheChecklistItem(): void
+    {
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_employment_checklist_items
+                (supplier_id, employment_id, phase, item_key, status, due_date)
+             VALUES (?, ?, "onboarding", "health_insurance_registration", "pending", "2026-03-09")',
+        )->execute([$this->supplierId, $this->employmentId]);
+        $itemId = (int) $this->db->pdo()->lastInsertId();
+        $this->service->registerPeriodObligations($this->supplierId, 'production', '2026-03');
+
+        $employments = $this->container->get(\MyInvoice\Repository\Payroll\PayrollEmploymentRepository::class);
+        $cardItem = function () use ($employments, $itemId): array {
+            foreach ($employments->listForEmployee($this->supplierId, $this->employeeId) as $employment) {
+                foreach ($employment['checklist'] as $item) {
+                    if ((int) $item['id'] === $itemId) {
+                        return $item;
+                    }
+                }
+            }
+            self::fail('Položka checklistu na kartě chybí.');
+        };
+        $clock = $this->createStub(ClockInterface::class);
+        $clock->method('now')->willReturn(new \DateTimeImmutable('2026-03-20 09:00:00', new \DateTimeZone('Europe/Prague')));
+        $overview = new \MyInvoice\Service\Payroll\Deadline\PayrollDeadlineOverviewService(
+            new \MyInvoice\Repository\Payroll\PayrollDeadlineOverviewRepository($this->db),
+            new \MyInvoice\Service\Payroll\Submission\PayrollDeadlineAssessmentService($clock),
+            new \MyInvoice\Repository\Payroll\PayrollRegistrationChangeProposalRepository($this->db),
+            $this->container->get(\MyInvoice\Service\Payroll\Submission\Registration\Change\PayrollRegistrationChangeDetectionService::class),
+            new \MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy(),
+            new \MyInvoice\Repository\Payroll\PayrollSicknessCaseRepository($this->db),
+            new \MyInvoice\Service\Payroll\Submission\Sickness\SicknessDeadlinePolicy(
+                $this->container->get(\MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider::class),
+            ),
+            $clock,
+            checklistCoverage: new \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage(
+                $this->db,
+                fn () => $this->service,
+            ),
+        );
+        $overviewItem = fn (): array => array_values(array_filter(
+            $overview->overview($this->supplierId, 'production')['items'],
+            static fn (array $item): bool => $item['reference'] === 'payroll_checklist_item:' . $itemId,
+        ));
+
+        self::assertSame('pending', $cardItem()['effective_status']);
+        self::assertCount(1, $overviewItem());
+
+        $this->deliverMarchBulkNotification();
+
+        $item = $cardItem();
+        self::assertSame('completed', $item['effective_status']);
+        self::assertSame('evidence', $item['effective_reason']);
+        self::assertSame([], $overviewItem());
     }
 
     private function deliverMarchBulkNotification(): int

@@ -199,6 +199,7 @@ nespustí. Převod jedné firmy běží vždy jen jeden.
    průvodcem. Zkontrolujte rekonciliaci: obratová předvaha MyÚčta proti
    předvaze z deníku POHODY na haléř, obraty MD = D, vyrovnané počáteční stavy,
    rozvaha, doklady proti deníku (321, 311, 211, 221).
+   Pokud se datum zaúčtování liší od data dokladu o víc než rok nebo spadá mimo vybrané období, zatímco datum dokladu do něj spadá, převod použije datum dokladu a v protokolu uvede číslo dokladu i obě data.
 2. Doklady označené jako **doklad bez zápisu** zaúčtujte v
    `Účetnictví → Doúčtovat doklady`.
 3. Koncepty k ruční kontrole (doklad s daní bez členění DPH, neznámé členění,
@@ -765,7 +766,41 @@ Ostatní závazek bez členění DPH a s nulovou daní (u mzdových dokladů ho 
 export z MDB) je doklad mimo přiznání, ne přijatá faktura. Protokol převodu uvádí
 počet mzdových závazků v kroku ostatních pohledávek a závazků. Předpisy DPH (343)
 a doplatky daně z příjmů (341) zůstávají jen v deníku, zálohy na daň z příjmů
-převod převezme jako předpisy záloh.
+převod převezme jako předpisy záloh. Ostatní pohledávka nebo závazek nese variabilní
+symbol, partnera a účet protistrany z dokladu POHODY, podle nich se nabídne
+k párování s platbou z banky.
+
+**Doplnění mzdových závazků u převedené firmy.** Když mzdové závazky firmy, která už
+účtuje v MyÚčtu, v agendě Ostatní pohledávky a závazky chybí a jsou jen v deníku,
+doplní je správce instalace příkazem
+`php api/bin/pohoda-backfill-payroll-items.php --supplier=<id firmy> --export=<ZIP exportu nebo složka agendy>`.
+Potřebuje export POHODY, ze kterého se firma převáděla, MyÚčto ho po převodu nedrží.
+Založí jen chybějící mzdové závazky stejně jako převod: závazek s vlastním zápisem
+ho převezme bez nového zaúčtování, mzda zaměstnance a závazek z počátečního stavu
+se uloží jako potvrzené bez zápisu a úhrady z POHODY se přiřadí k převzatým pohybům
+banky a pokladny. Do deníku nic nezapíše a opakované spuštění nic nezdvojí. Bez
+`--commit` běží nanečisto. Vypíše založené závazky, vynechané s důvodem (například
+zápis smazaný v deníku nebo převzatý jiným dokladem) a porovnání zůstatku účtů 331,
+336 a 342 v deníku s otevřenými položkami ke konci roku agendy a k dnešku. Příkaz
+s `--all` bez exportu vypíše firmy, kterým převod mzdové závazky vynechal. Běh se
+zapíše do historie převodů. Mzdové závazky měsíce načteného z PAMICY doplnění ani
+převod nezakládá, stejně jako závazek bez vlastního zápisu, jehož předpis už
+interní doklady mezd jeho měsíce pokrývají jinými závazky (tentýž závazek v POHODĚ
+dvakrát); protokol ho uvede k ověření.
+
+Parametr `--check` (bez exportu) zkontroluje mzdové závazky převedené firmy:
+duplicitní závazky, závazky bez předpisu v deníku, měsíce s předpisem mezd v deníku
+dvakrát (převzatý z POHODY i načtený z PAMICY) a srážky 331 v zápisech ostatních
+závazků. Opravy běží jen výslovně a bez `--commit` nanečisto: `--cancel-duplicates`
+zruší duplicitní závazky z převodu bez úhrad a bez předpisu, deník se nemění.
+`--reverse-pamica-overlap` stornuje zaúčtování mezd z PAMICY za měsíce, které už
+nese převzatý deník POHODY. Mění deník, proto ho spouštějte jen se souhlasem
+vlastníka firmy a s `--user=<id autora>`. Načtení, jehož předpis na 331 se od
+převzatého deníku liší o víc než 5 Kč, ani načtení s uhrazeným závazkem se
+nestornuje; příkaz pak skončí nenulovým kódem. Měsíc mzdového závazku určuje párovací
+symbol dokladu, a když ho doklad nemá, měsíc předpisu mezd (mzda za leden s datem
+výplaty v únoru patří k lednu). Položky založené v uzavřeném účetním období výpis
+uvede zvlášť.
 
 **Samovyměření jen na interních dokladech.** Někdy účetní vede přijatou fakturu
 v členění mimo přiznání (například `PN`) a výstup i odpočet zachytí až dvojicí
@@ -834,13 +869,20 @@ zůstane k zaúčtování, i když starší pohyb téhož čísla zaúčtovaný 
   v `Dokumenty → Skeny k dokladům`.
 - **Číselné řady a podaná přiznání.** Přiznání k DPH a kontrolní hlášení za
   převáděný rok zůstávají v POHODĚ.
-- **Cizí měny.** Doklad v cizí měně se převezme v měně a kurzu dokladu, když
-  částky položek v měně přepočtené kurzem dávají na haléř koruny z POHODY
-  (DPH, kontrolní hlášení i deník tak zůstávají v Kč přesně stejné). Jinak se
-  převezme v Kč a poznámka dokladu i protokol uvedou důvod: odpočet nedaňové
-  zálohy, částečná úhrada vydaného dokladu, položky jen z rekapitulace,
-  smíšené samovyměření nebo nesedící přepočet. Měnu, kterou firma v číselníku
-  měn nemá, převod založí a protokol to uvede.
+- **Cizí měny.** Vydané faktury, zálohové faktury a dobropisy se přebírají v měně
+  a kurzu dokladu. Převod k nim ukládá i částky položek v Kč z POHODY, ze kterých
+  vychází DPH, kontrolní hlášení a ocenění pohledávky v Kč. Pojistka dovoluje rozdíl
+  z přepočtu do 1 Kč na položku a nejvýše 5 Kč na doklad podle počtu položek.
+  Odpočet nedaňové zálohy lze převzít spolu s dokladem, pokud export uvádí
+  odpovídající částku odpočtu v jeho měně. Při ostrém převodu se po spárování
+  úhrad ověří také doklady placené bankovním pohybem ve stejné měně a úhrady
+  z minulých let. Doklad zůstane v Kč, pokud částky ze zdroje nesouhlasí,
+  úhradu v měně nelze doložit nebo by se změnilo saldo v Kč, evidence DPH,
+  kontrolní hlášení či peněžní deník. Protokol uvádí důvod.
+  Takové vydané doklady ukáže Kontrola dat po převodu
+  ([§ 126.15](126_Kontrola_dat_po_prevodu.md#12615-vydane-doklady-v-cizi-mene-prevzate-v-kc)).
+  Běžné přijaté doklady se přebírají v měně, když přepočet odpovídá částkám v Kč na haléř.
+  Chybějící měnu převod založí v číselníku firmy.
 - **Samovyměření v cizí měně.** Přijatá faktura v cizí měně se samovyměřením
   DPH (interní doklad POHODY) se převezme v měně dokladu jednou položkou.
   Vyměřila-li POHODA daň jiným kurzem (ke dni plnění), nese položka základ
@@ -1114,6 +1156,28 @@ a zahraniční plnění v přenesení daňové povinnosti s daty v různých mě
 se opravou nemění, mění se jen DUZP v kontrolním hlášení a případně datum nákladu. Zápisy
 převzaté z deníku POHODY zůstávají beze změny. Každý opravený doklad má záznam
 v auditní stopě a opakované spuštění už opravené doklady nemění.
+
+**Ostatní závazky převedené jako přijaté faktury.** Firma převedená verzí starší než
+6.72 má ostatní závazky bez členění DPH s nulovou daní (mzdy, odvody, nájem od neplátce,
+doplatek daně) mezi přijatými fakturami. Ty, které v POHODĚ vlastní zápis nemají (předpis
+nese interní doklad mezd nebo počáteční stav), jsou nezaúčtované a doklady minulého roku
+visí v saldokontu 321, ačkoli je deník vede na 325, 331 nebo 342. Správce instalace je
+převede příkazem `php api/bin/repair-pohoda-other-liabilities.php --all-pohoda` (nebo
+`--supplier=<id firmy>`, i opakovaně). Bez `--commit` jen vypíše, co by se změnilo,
+včetně rozdílu saldokonta 321 a 325 proti hlavní knize před opravou a po ní. Doklad se
+stane ostatním závazkem: zápis z deníku POHODY převezme, jinak se založí jako potvrzený
+bez zaúčtování. Úhrady z banky a pokladny se přesunou na ostatní závazek, nic se znovu
+neúčtuje. S `--include-posted` převede i zaúčtované přijaté faktury z ostatních závazků
+bez DPH, které pak převezmou svůj zápis. Ostatní závazek s DPH zůstává přijatou fakturou.
+Pokud ho POHODA zaúčtovala pod číslem z doby před prodloužením číselné řady
+(`26OZ033` proti `26OZ0033`), oprava ho na tento zápis naváže. Nový převod takové doklady
+páruje sám. Oprava vynechá a vypíše doklady v uzavřeném nebo zamčeném období, doklady
+v přiznání DPH, v cizí měně, s více možnými zápisy, s dalším zápisem v deníku (storno,
+přeúčtování), s připojeným souborem, se závazkem na účtech 341 a 343, s úhradou, která
+hradí i jiný doklad, a doklady, na které navazuje majetek, sklad, zápočet, dimenze nebo
+příkaz k úhradě. Chyba u jedné firmy vrátí jen její změny a výpis ji označí. Každý
+převedený doklad má záznam v auditní stopě a opakované spuštění nic nemění. Opakovaný
+převod z POHODY převedené doklady jako faktury znovu nezakládá.
 
 Před převodem firmy znovu od začátku stáhněte v průvodci **profil firmy** a po
 ostrém převodu ho nahrajte zpět, viz [§ 96.13](96_Nastaveni.md#9613-krok-za-krokem-profil-firmy).

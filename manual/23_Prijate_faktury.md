@@ -158,6 +158,9 @@ upravit bez administrátorského zásahu.
    (viz [§ 25.4](25_AI_extrakce.md#254-krok-za-krokem-importovat-prijate-faktury-z-pdf)).
 4. Patří-li doklad jiné vaší firmě, klikněte na **Přesunout do …** u navržené firmy, nebo na **Přesunout do jiné firmy** a firmu vyberte.
 5. Pro více dokladů najednou je zaškrtněte a použijte hromadnou akci, například **Vytěžit označené**.
+   Doklad, na kterém vytěžení už jednou nenašlo použitelné údaje (typicky prázdná zadní strana
+   oboustranného skenu bez dodavatele), hromadná akce znovu neposílá. Otevřete ho jednotlivě
+   a údaje doplňte ručně, nebo ho smažte.
 
 Originál vybraného dokladu je vedle údajů o dokladu. Tlačítkem **Skrýt originál** ho schováte; umístění a šířku nastavíte stejně jako v editoru faktury (viz [§ 23.11.4](#23114-nahrani-dokladu-drag-and-drop-isdoc-a-limity)).
 
@@ -501,7 +504,7 @@ Filtrem **Zdroj** nad seznamem zobrazíte jen doklady z jedné cesty: **Od klien
 **Nahráno ručně** nebo **E-mail**. Odkaz ze stránky `Nákup → Doklady z e-mailu` otevře frontu rovnou se zdrojem E-mail.
 
 Stránka je určená účetní. Nahoře to připomíná informační rámeček s odkazem na předání dokladů klientem
-(`Dokumenty → Předat doklady účetní`, vidí ho jen uživatel s právem předávat doklady) a na stránku
+(`Dokumenty → Předat doklady účetní`, vyžaduje **Zápis** u oprávnění **Předávat doklady účetní**) a na stránku
 [Doklady z e-mailu](#231126-doklady-z-e-mailu).
 
 Účetní tak nemusí čekat na klienta: co dostane e-mailem nebo naskenuje, vloží do fronty sama a zpracuje to stejným
@@ -549,7 +552,8 @@ počítají jen firmy, kde máte oprávnění doklad založit.
 jen uživateli s přístupem k víc firmám a jen do firem, kde smí zapisovat příchozí doklady. Aplikace firmu sama navrhne,
 když pozná odběratele: z ISDOC, z IČO nebo DIČ v textu PDF, nebo z vytěžení, které skončilo hláškou, že faktura patří
 jinému odběrateli. Takový doklad má v seznamu štítek **Patří firmě …** a v detailu tlačítko **Přesunout do …**. Účtenku
-bez odběratele přesunete přes **Přesunout do jiné firmy** a výběr firmy.
+bez odběratele přesunete přes **Přesunout do jiné firmy** a výběr firmy. Přesouvat jde doklady nahrané účetní, přijaté
+e-mailem i doklady ze sdíleného disku.
 
 V cílové firmě vznikne nové podání s vlastním originálem a ve zdrojové firmě jde originál do koše Dokumentů. Dimenze se
 nepřenášejí, každá firma má vlastní. Přesunout nejde zpracovaný ani právě zpracovávaný doklad, doklad od klienta z portálu
@@ -717,11 +721,34 @@ pole, takže řádek nese celou dvojici účtů:
 
 - **Předkontace** vybere předkontaci řádku. Doplní nákladový účet (MD) a závazek (Dal), pokud je
   řádek ještě nemá. Vyplněný účet má vždy přednost.
-- **Účet Dal (závazek)** je protiúčet řádku, například 325 u účtenky. Prázdné pole použije závazek
-  z předkontace dokladu (obvykle 321). Zadat lze aktivní závazkový účet třídy 3 mimo DPH a zálohy.
+- **Účet Dal (závazek)** je protiúčet řádku, například 325 u účtenky. Prázdné pole použije účet
+  závazku z karty dodavatele, u zahraničního dodavatele účet firmy pro zahraniční dodavatele,
+  jinak závazek z předkontace dokladu (obvykle 321). Účet, který se použije, ukazuje prázdné pole
+  jako nápovědu („z karty partnera“ nebo „z předkontace“) a po změně dodavatele se přepočítá. Zadat lze aktivní závazkový účet třídy 3 mimo DPH a zálohy.
   Všechny řádky dokladu musí mít stejný protiúčet, protože úhrada z banky nebo pokladny uzavírá
   jeden závazek dokladu. U finální faktury navázané na zálohu a u daňového dokladu k platbě se
   protiúčet z řádku použít nedá.
+
+Závazek dokladu bez protiúčtu na řádku určuje aplikace v tomto pořadí:
+
+1. **Účet Dal na řádku** (nebo závazek z předkontace řádku).
+2. **Ručně zvolená předkontace** dokladu při zaúčtování.
+3. **Účet závazku na kartě dodavatele** (např. 321.200 pro tuzemské faktury), viz
+   [Klienti](18_Klienti.md).
+4. **Účet závazku pro zahraniční dodavatele** z nastavení firmy (např. 321.300), pokud je země
+   dodavatele jiná než země firmy, viz [Nastavení](96_Nastaveni.md).
+5. Závazek z předkontace dokladu, u účtenky případně účet závazku pro účtenky z nastavení firmy.
+
+Úhrady bankou, pokladnou, kartou i zápočtem vyrovnají účet, na kterém závazek dokladu vznikl.
+Zúčtování zaplacené zálohy konečnou fakturou jde proti stejnému závazku jako faktura. Dobropis
+k zaúčtované faktuře jde na účet, na kterém leží faktura, i když se mezitím změnila karta
+dodavatele. Výjimkou je doklad, který zúčtovává zálohu vedenou přímo na závazku (předkontace
+zúčtování zálohy se stejnými účty): ten zůstává na závazku z předkontace, protože tam leží úhrada
+zálohy. Změna karty nebo nastavení platí pro nově zaúčtované doklady, už zaúčtované se samy
+nepřeúčtují. Při přeúčtování (oprava dokladu, hromadné přeúčtování) přejde na nový účet jen doklad,
+který ještě nemá žádnou úhradu. Doklad uhrazený celý nebo zčásti (banka, karta, pokladna,
+zápočet) zůstane na účtu, na kterém je zaúčtovaný a který úhrada vyrovnala. Stejně se chová
+účet závazku pro účtenky z nastavení firmy.
 
 Středisko, zakázku a další dimenze řádku zadáte ikonou dimenzí u popisu položky (viz
 [Dimenze](114_Dimenze.md)), do deníku se propíšou na řádky zápisu.
@@ -1211,6 +1238,17 @@ nevede na náklad, daň odpočtu vrací DPH uplatněnou z DDKP a zbytek zálohy 
 MD 321 / D 314. Odpočet musí s DDKP sedět s tolerancí 1 Kč a zbytek zálohy se základem odpočtu, jinak zaúčtování skončí
 hláškou s čísly. Uhrazenou zálohu v hlavičce faktura s odpočtovým řádkem neodečítá, aby se záloha neodečetla dvakrát.
 
+**Účty záloh podle dodavatele.** V podvojném účetnictví může mít karta dodavatele vlastní účty záloh (sekce **Účty
+poskytnutých záloh** v [úpravě klienta](18_Klienti.md#1872-pole-formulare)): **Účet zálohy** (například 314.610) a **Účet
+DPH ze zálohy** (například 314.611). Oba musí být účtovatelné analytiky účtu 314 v osnově firmy a měnit je smí jen role
+s právem zápisu do účetnictví. Úhrada zálohy bankou, pokladnou i zápočtem pak jde na účet zálohy (MD 314.610 / D 221),
+DDKP čerpá daň z účtu DPH ze zálohy (MD 343 / D 314.611) a konečná faktura zúčtuje zálohu z účtu, na který úhrada
+skutečně šla (MD 321 / D 314.610), a daň DDKP převede zpět (MD 314.611 / D 314.610). Po vyúčtování jsou oba účty na nule.
+Vyplnit lze i jen jeden z nich, prázdné pole znamená předkontaci firmy (**Poskytnutá záloha, úhrada** a **Daňový doklad
+k poskytnuté záloze**). Účet se z karty neodvozuje, analytiku DPH ze zálohy je potřeba vyplnit výslovně. Ručně zvolená předkontace
+dokladu s jiným účtem a firma, která zálohy účtuje rovnou na saldokonto 321, zůstávají beze změny. Změna účtů na kartě
+nepřeúčtuje už zaúčtované úhrady, zúčtování konečnou fakturou se vždy řídí účtem, na kterém úhrada leží.
+
 Finální faktura navázaná na zálohu s DDKP **bez** odpočtového řádku se nezaúčtuje: hláška spočítá, kolik DPH z faktury
 zbývá doúčtovat nad rámec toho, co DDKP uplatnil, a detail faktury nabídne **Doplnit odpočet zálohy z DDKP**. Takové
 doklady (i ze starších období) najdete v [Měsíční kontrole](62_Mesicni_kontrola.md) jako konečné přijaté faktury bez odpočtu
@@ -1380,6 +1418,398 @@ bez textové vrstvy se neověřuje (nemá čím), takže u něj varování nikdy
 **Bezpečnost:** soubory mimo nakonfigurovaný `inbox_dir` jsou odmítnuty (ochrana proti path traversal přes `realpath()`).
 Maximum je 500 souborů na běh (ochrana proti zahlcení velkými adresáři).
 
+#### Příjem z cloudové složky
+
+MyÚčto může převzít soubory z Google Disku (včetně Sdílených disků), SharePointu, firemního či osobního OneDrivu.
+Každý zdroj patří konkrétní firmě. Plánovač ho kontroluje každých 10 minut a načítá soubory přímo ze vstupní složky.
+PDF, ISDOC, ISDOCX, XML s ISDOC a snímky JPG/PNG do 25 MiB se objeví v **Příchozích dokladech** pod zdrojem
+**Cloudová složka**. Vytěžení nebo ruční zpracování spustíte z této fronty.
+
+V **Nákup → Příchozí doklady → Sdílený disk** nastavuje připojení správce firmy s právem měnit její nastavení.
+Stejné připojení lze spravovat v klientském portálu přes **Dokumenty → Předat doklady účetní → Sdílený disk**.
+Klientská role potřebuje úroveň **Zápis** u oprávnění **Předávat doklady účetní** i **Spravovat sdílený disk v klientském portálu**.
+V jedné firmě lze současně zapnout Google Drive, SharePoint / firemní OneDrive a osobní OneDrive.
+V poli **Poskytovatel** vyberte službu, jejíž nastavení chcete zobrazit nebo změnit. Záložka
+**Doklady z e-mailu** ukazuje příjem z připojených schránek.
+
+| Kde jsou doklady | Co si připravit |
+|---|---|
+| Osobní nebo firemní OneDrive či SharePoint přes **Microsoft přes MyÚčto** | Účet Microsoft s přístupem ke složce. Složku vyberete po přihlášení. |
+| Google Drive nebo Sdílený disk Google Workspace | Adresu složky, servisní účet a jeho soubor s klíčem JSON. |
+| SharePoint nebo firemní OneDrive přes vlastní aplikační registraci | Aplikaci v Microsoft Entra, dvojici certifikát a soukromý klíč, ID knihovny a oprávnění k vybraným složkám. |
+| Osobní OneDrive přes vlastní registraci | ID aplikace Entra pro osobní účty, složku a přihlášení jednorázovým kódem. |
+
+##### Společná pole a zapnutí importu
+
+1. **Vstupní složka** je místo, kam ukládáte skeny. Otevřete ji v prohlížeči a zkopírujte její adresu,
+   případně zadejte ID složky podle postupu pro daného poskytovatele. Import se dívá přímo do této složky.
+2. **Archivní složka** je volitelná. Vyberte jinou složku na stejném disku. U Microsoftu musí být na stejném
+   disku nebo ve stejné knihovně dokumentů. Bez archivu bude MyÚčto originály v cloudu ponechávat ve vstupu.
+3. **Převzít soubory vytvořené od** omezuje příjem podle data vytvoření souboru u poskytovatele. Se starší fakturou
+   může být soubor vytvořený dnes, například při novém skenování. Pokud přesunete starý soubor do vstupu až dnes,
+   jeho původní datum vytvoření může zůstat stejné. Prázdné datum zahrne i stávající soubory.
+4. Klikněte na **Uložit**. U Google a firemního Microsoftu s vlastní aplikační registrací pokračujte tlačítkem **Ověřit připojení**.
+   U volby **Microsoft přes MyÚčto** a u osobního OneDrivu s vlastní registrací se přihlaste podle jejich samostatných postupů. Úspěšné ověření potvrdí dostupnost složky,
+   u volitelného archivu je třeba v pilotu vyzkoušet skutečný přesun.
+5. Klikněte na **Spustit**. Vložte jeden zkušební PDF sken a po nejbližším běhu plánovače jej vyhledejte
+   v **Příchozích dokladech** pod filtrem **Cloudová složka**.
+
+U uloženého připojení uvidíte stav, názvy složek a poslední ověření. Pokud se u staršího nastavení zobrazuje jen
+**Nastavená složka**, načtěte její název tlačítkem **Ověřit připojení**. Chcete-li změnit složku nebo přihlašovací údaje,
+klikněte na **Upravit připojení**. U již připojeného osobního OneDrivu pak použijte **Znovu přihlásit osobní OneDrive**.
+
+**Spustit**, **Pozastavit** a **Obnovit** ovládají právě vybranou službu. Pauza vypne její plánované načítání
+i přesouvání souborů. Po obnovení plánovač při dalším běhu znovu zkontroluje vstupní složku.
+
+**Doklady jiných firem posílat rovnou do nich.** Vede-li jeden sdílený disk doklady víc vašich firem, zaškrtněte
+tuto volbu u uloženého připojení. Doklad pak při stažení půjde rovnou do příchozích dokladů firmy, které patří IČO
+nebo DIČ odběratele v ISDOC nebo v textu PDF. Cílem jsou jen firmy, do kterých smí zapisovat příchozí doklady
+uživatel, který volbu zapnul; jeho oprávnění se ověřují při každém stažení. Doklad bez odběratele (účtenka, sken
+bez textu) a doklad, který zmiňuje víc vašich firem, zůstane ve firmě disku a přesunete ho ručně. Volba je jen
+v aplikaci účetní, v klientském portálu ji klient nevidí. Doklad ze sdíleného disku jde přesunout do jiné firmy
+i ručně z fronty. Soubor v cloudu se do archivu přesune, až doklad zpracuje firma, ve které skončil.
+
+**Smazat** po potvrzení odstraní nastavení a uložené přihlašovací údaje vybrané služby z MyÚčta. Importované doklady i soubory
+v cloudu zůstanou. Pokud stejnou složku připojíte znovu, MyÚčto přeskočí už převzaté verze souborů.
+
+Záložka **Sdílený disk** i plánované načítání vyžadují platnou licenci s účetní nadstavbou a firmu se zapnutým podvojným účetnictvím.
+Po skončení licence nebo vypnutí podvojného účetnictví se načítání pozastaví. Připojení a historie převzatých souborů se zachovají.
+
+##### Microsoft přes MyÚčto
+
+V nabídce **Poskytovatel** zvolte **Microsoft přes MyÚčto** a vyberte typ účtu Microsoft.
+Při přihlášení osobním nebo pracovním účtem používá každá instalace MyÚčta společnou aplikaci Microsoft Entra.
+Po potvrzení přístupu si bezpečně uloží obnovovací token pro plánované načítání. Tento postup funguje bez certifikátu,
+soukromého klíče i centrální služby MyÚčta.
+
+- **Osobní účet.** Před přihlášením zvolte, zda se mají originály po zpracování přesouvat do archivu. Klikněte na
+  **Připojit osobní OneDrive**, otevřete Microsoft, zadejte zobrazený kód a potvrďte přístup. V MyÚčtu klikněte na
+  **Dokončit přihlášení**. V dialogu otevřete vstupní složku a potvrďte ji tlačítkem **Vybrat tuto složku**.
+  Při výběru archivu se dialog otevře ve vstupní složce, kde lze rovnou otevřít podsložku, například **Importováno**.
+  Pro archiv mimo vstup použijte tlačítko **O úroveň výš** a vyberte jinou složku na stejném disku.
+  MyÚčto ukáže cesty k vybraným složkám. Klikněte na **Uložit → Spustit**. Při zapnutém přesunu Microsoft požádá o právo zápisu. Při změně režimu se připojte znovu.
+- **Firemní nebo školní účet.** Vyberte **Firemní OneDrive** nebo **SharePoint** a klikněte na **Přihlásit se pracovním účtem Microsoft**.
+  Otevřete Microsoft pomocí tlačítka v průvodci a zadejte zobrazený kód. Po dokončení přihlášení v MyÚčtu vyberte pro SharePoint
+  web a knihovnu podle názvu. Vyberte vstupní a případně archivní složku a klikněte na **Uložit → Spustit**.
+  Přesun do archivu nastavte před přihlášením. Microsoft vyžádá právo zápisu a podle nastavení organizace může vyžadovat souhlas správce.
+- **Správa aplikačního přístupu.** Pokud firma používá přístup bez účtu konkrétního uživatele, rozbalte v nastavení firemního účtu tuto možnost.
+  Klikněte na **Otevřít souhlas správce v Microsoftu** a potvrďte souhlas na otevřené stránce.
+  Správce připraví vstupní a případně archivní složku pro vaši firmu. Správce Microsoft 365 povolí
+  aplikaci přístup ke složkám podle postupu v části **SharePoint a firemní OneDrive** níže. Pro samotný příjem
+  stačí role `read`. Pro přesun je potřeba `write` na vstupu i archivu. Pokud formulář nabídne pole pro ID knihovny
+  a složek, vyplňte je podle níže uvedeného postupu v Graph Exploreru. U ostatních instalací přiřadí složky provozovatel.
+  Klikněte na **Ověřit a uložit → Spustit**. MyÚčto zobrazí názvy složek po úspěšném ověření.
+
+Spravované připojení nahradí nastavení příslušného typu účtu v této firmě a ovládá se pod volbou **Microsoft přes MyÚčto**.
+Chcete-li později použít vlastní registraci, vyberte příslušného poskytovatele a klikněte na **Nastavit vlastní připojení**. Při připojení stejného disku a stejné
+vstupní složky MyÚčto využije historii převzatých verzí. Oba typy účtů lze spravovat samostatně.
+
+**Nastavení pro provozovatele.** Veřejné ID společné registrace je součástí distribuce MyÚčta a použije se i při prázdném nastavení.
+Vlastní veřejné ID lze nastavit přes `MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID` nebo v
+`purchase_invoice.cloud_inbox.microsoft.client_id`. Vlastní registrace musí mít povolené **Allow public client flows**
+a podporovat typy účtů, které chcete připojit.
+Přihlášení pomocí kódu funguje bez nastavení návratové adresy na každé instalaci.
+
+**Volitelný aplikační přístup bez uživatelského účtu.** Tento režim obsluhuje centrální instalace MyÚčta. Její veřejný endpoint je
+`/api/public/purchase-cloud/microsoft`. V Entra v **App registrations → Authentication → Add a platform → Web**
+přidejte adresu `https://myucto.cz/oauth/microsoft/callback`. Na centrální instalaci nastavte stejnou hodnotu
+v `MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CONSENT_REDIRECT_URI` nebo `purchase_invoice.cloud_inbox.microsoft.consent_redirect_uri`.
+V konfiguraci veřejného webu nastavte `MICROSOFT_OAUTH_RELAY_HOSTS` na seznam hostů centrálních instalací bez protokolu a cesty.
+U samostatné testovací registrace lze tuto volbu v centrální instalaci vynechat. V Entra se pak registruje její přímá HTTPS
+adresa zakončená `/api/public/purchase-cloud/microsoft/consent`.
+V **Certificates & secrets → Certificates** nahrajte veřejný certifikát a centrální instalaci nastavte absolutní cesty
+`certificate_file` a `private_key_file`. Instalace zákazníka stahuje originály přímo od Microsoftu.
+
+Pro každou firmu vytvořte odlišný 64znakový hexadecimální token. Na centrální instalaci v `broker_connections`
+uložte pod klíčem SHA-256 tohoto tokenu `tenant_id`. V zákaznické instalaci nastavte `broker_url` na plnou HTTPS
+adresu endpointu a ve `companies` pod ID firmy stejný `tenant_id` a samotný `token`. S tímto nastavením lze
+požádat o souhlas správce. Pro ověření a spuštění importu doplňte na obou stranách `drive_id`, `folder` a případné
+`archive` pro konkrétní firemní složky. Token a soukromý klíč uložte do soukromé konfigurace serveru.
+Pokud firma běží přímo na centrální instalaci, lze v její položce `broker_connections` místo ID složek nastavit
+číselné `local_supplier_id` této firmy. Správce instance pak zadá ID knihovny a složek přímo v MyÚčtu. Server
+uloží přiřazení ke konkrétní firmě po ověření přístupu v Microsoft Graphu.
+[Souhlas správce v Entra](https://learn.microsoft.com/en-us/entra/identity-platform/v2-admin-consent) ·
+[Ověření vydavatele aplikace](https://learn.microsoft.com/en-us/entra/identity-platform/mark-app-as-publisher-verified)
+
+##### Google Drive a sdílené disky
+
+**1. Aktivujte Drive API.** Otevřete [Google Drive API v konzoli](https://console.cloud.google.com/apis/library/drive.googleapis.com)
+a nahoře zkontrolujte vybraný Google Cloud projekt. Pokud vidíte **Povolit / Enable**, klikněte na něj.
+Tlačítko **Spravovat / Manage** znamená, že je API už aktivní. Adresa pro konkrétní projekt má tvar
+`https://console.cloud.google.com/apis/library/drive.googleapis.com?project=ID_PROJEKTU`.
+
+**2. Vytvořte servisní účet.** Otevřete [Servisní účty v konzoli](https://console.cloud.google.com/iam-admin/serviceaccounts)
+ve stejném projektu. Klikněte na **Vytvořit servisní účet / Create service account**, zadejte například
+`myucto-import` a dokončete průvodce. Kroky pro přidělení projektových rolí IAM jsou pro import z Drive
+volitelné. Opište si celou e-mailovou adresu účtu končící `.iam.gserviceaccount.com`. Přístup k dokumentům
+přidělíte přímo u složky na Disku Google. Adresa seznamu účtů pro konkrétní projekt má tvar
+`https://console.cloud.google.com/iam-admin/serviceaccounts?project=ID_PROJEKTU`.
+[Zapnutí API](https://developers.google.com/workspace/guides/enable-apis) · [Vytvoření servisního účtu](https://docs.cloud.google.com/iam/docs/service-accounts-create)
+
+**3. Stáhněte soubor JSON.** V seznamu servisních účtů otevřete právě vytvořený účet. Na kartě **Keys / Klíče**
+zvolte **Add key → Create new key → JSON** a potvrďte vytvoření. Prohlížeč stáhne soubor s přihlašovacími údaji.
+Otevřete ho v textovém editoru a vložte celý obsah včetně složených závorek do pole **Přihlašovací údaje Google
+ve formátu JSON**. E-mail účtu je v poli `client_email`, soubor také obsahuje soukromý klíč. Stáhnutý klíč
+uchovávejte jako heslo a vložte ho přímo do MyÚčta. Pokud ověření selže hned po vytvoření klíče,
+počkejte asi minutu a zkuste to znovu. Google může potřebovat čas na zpřístupnění nového klíče.
+[Vytvoření klíče JSON](https://docs.cloud.google.com/iam/docs/keys-create-delete)
+
+**4. Nasdílejte složku.** V [Disku Google](https://drive.google.com/) otevřete nabídku sdílení vstupní složky, zadejte e-mail servisního účtu
+a při čtení mu přidělte roli **Čtenář / Viewer**. Jeho přístup musí umožnit výpis složky i stažení souborů.
+Otevřete složku a zkopírujte adresu jako `https://drive.google.com/drive/folders/ID_SLOZKY`. Část za `/folders/`
+můžete použít také jako samotné ID. Adresu nebo ID vložte do **Vstupní složky**. Přístup udělujte přímo vyhrazenému
+účtu přes nastavení sdílení.
+[Sdílení souborů a složek](https://developers.google.com/workspace/drive/api/guides/manage-sharing)
+
+**5. Při archivaci ověřte oprávnění k přesunu.** V režimu archivace potřebuje účet odebrat soubor ze vstupu
+a přidat jej do cíle. Na Sdíleném disku Google vyžaduje přesouvání v rámci disku roli **Správce obsahu /
+Content Manager** nebo odpovídající vyšší roli na rodičovské složce. Nastavte ji pouze tam, kde je potřeba.
+Přístup pro čtení můžete ověřit a import spustit také s prázdným polem archivu.
+[Role a operace na Sdíleném disku](https://developers.google.com/workspace/drive/api/guides/ref-roles#operations_specific_to_shared_drives)
+
+Pokud v Google Cloud chybí možnost vytvořit klíč nebo v Disku nelze přidat servisní účet, požádejte správce
+Google Cloud nebo Workspace o kontrolu zásad organizace. Servisní účet nemusí být považovaný za uživatele domény.
+Pokud organizace vyžaduje interní identitu, MyÚčto umí také přijmout JSON typu `authorized_user` s údaji schválené
+OAuth aplikace a obnovovacím tokenem vyhrazeného interního účtu. Tuto variantu připravuje správce podle pravidel
+organizace. V panelu MyÚčta se vkládá výsledný soubor JSON.
+[Zásady klíčů servisních účtů](https://docs.cloud.google.com/iam/docs/keys-create-delete) · [Přístup ke Sdíleným diskům](https://developers.google.com/workspace/drive/api/guides/manage-shareddrives)
+
+##### SharePoint a firemní OneDrive
+
+Tento postup je pro správce Microsoft 365. Stejný konektor funguje pro SharePoint
+(`https://contoso.sharepoint.com/sites/Finance`) i firemní OneDrive (`https://contoso-my.sharepoint.com/my`).
+MyÚčto se po nastavení přihlašuje certifikátem a přístupový token získává samo.
+
+**1. Zaregistrujte aplikaci v Entra.** V [Microsoft Entra admin center](https://entra.microsoft.com/) vyberte správnou
+organizaci a otevřete **App registrations → New registration**. Pro jednu organizaci vyberte
+**Accounts in this organizational directory only**, ponechte **Redirect URI** prázdné a klikněte na **Register**.
+Z přehledu aplikace (**Overview**) si uložte **Application (client) ID** a **Directory (tenant) ID**.
+ID organizace najdete také přes **Entra ID → Overview → Properties → Tenant ID**.
+[Registrace aplikace](https://learn.microsoft.com/en-us/graph/auth-register-app-v2) ·
+[Kde najít ID organizace](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-find-tenant)
+
+V registraci otevřete **API permissions → Add a permission → Microsoft Graph → Application permissions**,
+přidejte `Files.SelectedOperations.Selected` a potvrďte **Grant admin consent for …**. V seznamu musí být
+**Type: Application** a **Status: Granted for …**. Přístup ke konkrétním složkám přidělíte v kroku 4.
+[Vybraná oprávnění Microsoft Graph](https://learn.microsoft.com/en-us/graph/permissions-selected-overview)
+
+**2. Nahrajte certifikát do registrace.** Připravte RSA certifikát a odpovídající soukromý klíč ve formátu PEM.
+Dvojici můžete vytvořit lokálně pomocí OpenSSL 3 v Linuxu, WSL nebo Git Bash.
+
+```bash
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -noenc \
+  -subj "/CN=MyUcto Cloud Inbox" -keyout myucto-key.pem -out myucto-cert.pem
+```
+
+V registraci aplikace otevřete **Certificates & secrets → Certificates → Upload certificate**. Vyberte veřejný
+soubor `myucto-cert.pem` a klikněte na **Add**. Soukromý `myucto-key.pem` uložte bezpečně. Jeho obsah budete
+vkládat do MyÚčta v kroku 5. Certifikát před vypršením vyměňte, v MyÚčtu aktualizujte oba PEM soubory a připojení
+znovu ověřte. [Nahrání certifikátu](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials)
+
+**3. Zjistěte ID disku a složek.** Připravte vyhrazenou složku `Import`. Pro přesun originálů připravte
+`Importováno` na stejném disku. Může být podsložkou složky `Import` a dědit její oprávnění.
+
+Přihlaste se do [Graph Exploreru](https://developer.microsoft.com/graph/graph-explorer) pracovním účtem,
+který může spravovat přístup ke složkám. V **Modify permissions** nebo přes **avatar → Consent to permissions**
+případně udělte `Files.ReadWrite`. Tento souhlas platí pro Graph Explorer při práci pod vaším účtem.
+Pokud už je udělený, pokračujte rovnou k dotazu. [Souhlas v Graph Exploreru](https://learn.microsoft.com/en-us/graph/graph-explorer/graph-explorer-features#consent-to-permissions)
+
+Spusťte tento řádek v PowerShellu. **Až PowerShell zobrazí výzvu**, ve složce `Import` otevřete **Sdílet**
+a zkopírujte odkaz pro **Lidi se stávajícím přístupem**. Vložte ho do výzvy a stiskněte Enter. PowerShell uloží
+do schránky hotovou adresu dotazu pro Graph Explorer.
+
+```powershell
+$odkaz = (Read-Host 'Vloz odkaz na slozku z OneDrivu').Trim(); $kod = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($odkaz)).TrimEnd('=').Replace('/','_').Replace('+','-'); Set-Clipboard "https://graph.microsoft.com/v1.0/shares/u!$kod/driveItem"
+```
+
+V Graph Exploreru vyberte **GET** a **v1.0**, vložte adresu ze schránky a klikněte na **Run query**.
+Při **200 OK** zkontrolujte `name` a přítomnost objektu `folder`. Zkopírujte `id` složky a
+`parentReference.driveId` disku. Pro archiv postup zopakujte. Hodnota `parentReference.driveId` musí být
+u obou složek stejná. [Načtení složky z odkazu](https://learn.microsoft.com/en-us/graph/api/shares-get?view=graph-rest-1.0)
+
+**4. Přidělte aplikaci přístup ke složkám.** V Graph Exploreru otevřete následující adresu metodou **GET**
+a dosaďte ID disku a vstupní složky z kroku 3. V seznamu `value` vyhledejte záznam podle
+`grantedToV2.application.id` z kroku 1.
+
+```http
+GET https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{folder-id}/permissions
+```
+
+**Aplikace zatím nemá oprávnění.** Přepněte na **POST** a ponechte stejnou adresu. Vložte do **Request Body**
+následující JSON a nahraďte ukázkové ID hodnotou **Application (client) ID**. Pro import bez přesunu použijte
+`"roles": ["read"]`. Pro přesun použijte `"roles": ["write"]`, která zahrnuje také čtení.
+Klikněte na **Run query**. Při **201 Created** si uložte vrácené `id` oprávnění.
+
+```json
+{
+  "grantedToV2": {
+    "application": {
+      "id": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "roles": ["write"]
+}
+```
+
+**Aplikace už má `read` a chcete povolit přesun.** Přepněte na **PATCH**. Na konec adresy za
+`/permissions/` vložte celé `id` záznamu oprávnění získané přes **GET** nebo z odpovědi původního **POST**.
+Do **Request Body** vložte pouze `{"roles":["write"]}`. Po kliknutí na **Run query** očekávejte **200 OK**.
+
+```http
+PATCH https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{folder-id}/permissions/{permission-id}
+Content-Type: application/json
+```
+
+**Znovu spusťte GET na adrese končící `/permissions` a ověřte uloženou roli.** Po opakovaném **POST** může Graph
+vrátit `201 Created` s rolí `write`, i když **GET** nadále vrací uložené `read`. Existující oprávnění proto změňte
+přes **PATCH**. Při přesunu musí být `write` na vstupu i v archivu. Pokud archiv v odpovědi
+ukazuje `inheritedFrom` a dědí `write` ze vstupu, stačí přidělení na vstupu. Má-li archiv vlastní oprávnění,
+stejný postup proveďte s ID archivu.
+[Přidělení přístupu](https://learn.microsoft.com/en-us/graph/api/driveitem-post-permissions?view=graph-rest-1.0) ·
+[Změna existující role](https://learn.microsoft.com/en-us/graph/api/permission-update?view=graph-rest-1.0) ·
+[Oprávnění pro správu přístupu](https://learn.microsoft.com/en-us/graph/permissions-selected-overview#what-permissions-do-i-need-to-manage-permissions)
+
+**5. Vyplňte připojení v MyÚčtu.** Otevřete **Nákup → Příchozí doklady → Sdílený disk**, vyberte firmu
+a v poli **Poskytovatel** zvolte **SharePoint / firemní OneDrive**.
+
+| Pole v MyÚčtu | Co zadat |
+|---|---|
+| **ID aplikace Microsoft** | `Application (client) ID` z přehledu registrace. |
+| **ID organizace v Microsoft Entra** | `Directory (tenant) ID` ze stejného přehledu. |
+| **ID knihovny nebo firemního disku** | `parentReference.driveId` z Graph Exploreru. |
+| **URL nebo ID vstupní složky** | `id` složky `Import`. |
+| **URL nebo ID archivní složky (volitelné)** | `id` složky `Importováno`. Pro import bez přesunu ponechte prázdné. |
+| **URL knihovny pro převod odkazu na složku** | Při zadávání ID složek můžete pole nechat prázdné. |
+| **Certifikát aplikace PEM** | Celý obsah souboru `myucto-cert.pem`. |
+| **Soukromý klíč aplikace PEM** | Celý obsah souboru `myucto-key.pem`. |
+
+**6. Otestujte import a přesun.** Klikněte na **Uložit → Ověřit připojení → Spustit**. Vložte jeden zkušební PDF
+soubor do vstupu. Po nejbližším běhu plánovače jej najděte v **Příchozích dokladech** pod filtrem
+**Cloudová složka**. Pokud je nastaven archiv, zpracujte PDF do přijatého dokladu a po dalším běhu ověřte,
+že originál je ve složce `Importováno`. Tlačítko **Ověřit připojení** prověřuje přístup ke složkám.
+Přesun potvrdíte kontrolou originálu v archivu.
+[Přesun položky v Microsoft Graphu](https://learn.microsoft.com/en-us/graph/api/driveitem-move?view=graph-rest-1.0)
+
+**Adresy složek místo ID.** Ve firemním OneDrivu můžete do polí **URL nebo ID vstupní složky** a **URL nebo ID
+archivní složky (volitelné)** vložit adresy z prohlížeče ve tvaru `https://contoso-my.sharepoint.com/my?id=…`.
+MyÚčto z nich zjistí cestu i kořen knihovny `Documents`. Stejnou adresu přijme v poli **URL knihovny pro převod
+odkazu na složku** a uloží kořen knihovny. Parametry `share` a `viewid` se neukládají.
+
+U SharePointu můžete použít kořen knihovny, například
+`https://contoso.sharepoint.com/sites/Finance/Shared%20Documents`, a přímou adresu podsložky s koncovkou
+`/Import`. Je-li třeba dohledat knihovnu a složku podle cesty, první dotaz vrátí `id` webu, druhý seznam
+knihoven s jejich `id` a `webUrl` a třetí `id` složky ve vybrané knihovně.
+
+```http
+GET https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com:/sites/Finance
+GET https://graph.microsoft.com/v1.0/sites/{site-id}/drives?$select=id,name,webUrl
+GET https://graph.microsoft.com/v1.0/drives/{drive-id}/root:/Import?$select=id,name,folder,webUrl
+```
+
+ID disku vyplňte i při použití adres složek. Pro přidělení oprávnění v Graph Exploreru použijte ID složky.
+[Vyhledání webu podle cesty](https://learn.microsoft.com/en-us/graph/api/site-getbypath?view=graph-rest-1.0) ·
+[Seznam knihoven](https://learn.microsoft.com/en-us/graph/api/drive-list?view=graph-rest-1.0)
+
+**Když se nastavení nedaří**
+
+| Co vidíte | Co zkontrolovat |
+|---|---|
+| Graph Explorer vrací `400 invalidRequest` a hlásí neplatné ID sdílení. | Znovu spusťte PowerShell a teprve potom zkopírujte odkaz na složku. Do Graph Exploreru vložte adresu, kterou uložil PowerShell. |
+| Graph Explorer vrací `401` nebo má prázdnou záložku **Access token**. | Odhlaste se a znovu se přihlaste pracovním účtem ve správné organizaci. |
+| Graph Explorer vrací `403 accessDenied`. | Ověřte přístup pracovního účtu, udělené `Files.ReadWrite` v Graph Exploreru a při změně role i právo účtu spravovat přístup ke složce. |
+| Dotaz `/me/drive` vrací `404`. | Použijte odkaz na konkrétní složku podle kroku 3. |
+| MyÚčto nedokáže ověřit připojení. | Zkontrolujte souhlas správce v Entra, dvojici certifikát a klíč, správná ID a přidělení aplikace ke složkám. Po čerstvém souhlasu chvíli počkejte a ověřte znovu. |
+| MyÚčto soubor načte, ale přesun selže s `403`. | V kroku 4 znovu ověřte v odpovědi **GET** roli `write` pro obě složky. Pokud vidíte `read`, změňte roli existujícího oprávnění pomocí **PATCH**. |
+
+##### Osobní OneDrive
+
+1. V [Microsoft Entra admin center](https://entra.microsoft.com/) vytvořte registraci, která podporuje
+   **osobní účty Microsoft**. Na stránce **Authentication** povolte **Allow public client flows**. Pro tento
+   typ přihlášení se používá jednorázový kód. V MyÚčtu budete potřebovat **Application (client) ID**,
+   které je v přehledu registrace.
+2. Pro aplikaci použijte delegované oprávnění Microsoft Graph `Files.Read`. Pro přesun originálů do archivu
+   je potřeba delegované `Files.ReadWrite`. MyÚčto žádá také o `offline_access`, aby plánovač mohl obnovovat
+   přístup mezi jednotlivými běhy. Souhlas udělí majitel účtu při přihlášení.
+3. Přihlaste se do [osobního OneDrivu](https://onedrive.live.com/) a otevřete vybranou složku. Zkopírujte adresu
+   z prohlížeče, například `https://onedrive.live.com/my?id=…` nebo `https://onedrive.live.com/?id=ID_SLOZKY`.
+   Stejně zadejte případnou archivní složku. Pokud máte zkrácený odkaz `1drv.ms`, otevřete složku přímo v OneDrivu.
+   MyÚčto přijímá i adresy s `resid` a samotné ID složky. ID zjistíte jako přihlášený vlastník také přes Microsoft Graph
+   dotazem `GET https://graph.microsoft.com/v1.0/me/drive/root:/Import?$select=id,name,folder`.
+   Formát `/my?id=…` ověřuje MyÚčto vůči disku přihlášeného účtu.
+   Pole **ID disku** pro vlastní účet ponechte prázdné. Vyplňuje se, pokud výslovně připojujete složku na jiném disku,
+   ke kterému má přihlášený účet přístup.
+4. V MyÚčtu vyberte **Osobní OneDrive**, vyplňte **ID aplikace Microsoft** a **Vstupní složku** a uložte nastavení.
+   Klikněte na **Připojit osobní OneDrive**. Přes **Otevřít Microsoft** přejděte na přihlašovací stránku
+   (obvykle [Microsoft Device Login](https://www.microsoft.com/devicelogin)), zadejte
+   zobrazený kód, přihlaste se osobním účtem se složkou a potvrďte vyžádaný souhlas.
+5. Vraťte se do stejné firmy v MyÚčtu a klikněte na **Dokončit přihlášení**. Po ověření složky zapněte import.
+   Pokud kód vyprší, začněte položkou **Připojit osobní OneDrive** znovu. Přidání archivu vyžaduje nový souhlas
+   s právem zápisu.
+
+[Podporované účty](https://learn.microsoft.com/en-us/entra/identity-platform/howto-modify-supported-accounts) · [Veřejný klient](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-configuration#enable-public-client-flow) · [Přihlášení kódem](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code) · [Oprávnění Microsoft Graph](https://learn.microsoft.com/en-us/graph/permissions-reference#filesread)
+
+##### Zkušební běh a řešení potíží
+
+| Co vidíte | Co zkontrolovat |
+|---|---|
+| Připojení zamítnuto nebo složka nenalezena | Přihlášení, přímé sdílení složky na správnou identitu, ID správné knihovny a dostupnost stahování. U Microsoftu zkontrolujte oba kroky, správní souhlas i přidělení přístupu k vybrané složce. |
+| Připojení prošlo, ale doklad se zatím neobjevil | Zda je import zapnutý, proběhl plánovač `cron-purchase-cloud-inbox` a soubor je přímo ve vstupu, má podporovaný formát, je v limitu 25 MiB a splňuje datum vytvoření. Stav běhu najdete v **Systém → Plánované úlohy**. |
+| Doklad už je v MyÚčtu, ale originál je ještě ve vstupu | Ověřte, že je podání zpracované a je k němu uložená příloha. Pokud bylo PDF rozděleno na více dokladů, čeká se na všechny části. Při chybě přesunu MyÚčto zaznamená stav a příště opakuje jen archivaci stejné verze. Zkontrolujte práva k přesunu a to, že je archiv na stejném disku. |
+| Potřebujete zdroj odpojit nebo vyměnit klíč | Pozastavte import. Po změně ověřte připojení a znovu jej zapněte. Pro trvalé zrušení zneplatněte klíč nebo odeberte přístup také u poskytovatele. |
+
+Přihlašovací údaje uložené přes formulář MyÚčto šifruje. Trvale převzaté originály jsou součástí běžného
+úložiště a zálohy dokumentů MyÚčta. Cloudový archiv slouží k přesunu původního souboru po zpracování.
+Poškozené a nepodporované soubory zůstanou ve vstupu.
+
+##### Volitelná serverová konfigurace
+
+Při serverové správě zdrojů lze konfiguraci dál zadat v `cfg.local.php` pod `purchase_invoice.cloud_inbox`. Například:
+
+```php
+'purchase_invoice' => [
+    'cloud_inbox' => [
+        'enabled' => true,
+        'sources' => [
+            'google-prijem' => [
+                'supplier_id' => 101,
+                'provider' => 'google',
+                'folder' => 'https://drive.google.com/drive/folders/ID_VSTUPU',
+                'archive' => 'ID_ARCHIVU',
+                'credential_file' => '/run/secrets/google-document-inbox.json',
+                'import_since' => '2026-11-29T00:00:00+01:00',
+            ],
+            'sharepoint-prijem' => [
+                'supplier_id' => 102,
+                'provider' => 'sharepoint',
+                'tenant_id' => '00000000-0000-0000-0000-000000000000',
+                'client_id' => '00000000-0000-0000-0000-000000000000',
+                'drive_id' => 'ID_KNIHOVNY',
+                'library_url' => 'https://example.sharepoint.com/sites/finance/Shared%20Documents',
+                'folder' => 'https://example.sharepoint.com/sites/finance/Shared%20Documents/Import',
+                'credential_file' => '/run/secrets/sharepoint-key.pem',
+                'certificate_file' => '/run/secrets/sharepoint-cert.pem',
+                'enabled' => false,
+            ],
+            'osobni-onedrive' => [
+                'supplier_id' => 103,
+                'provider' => 'onedrive',
+                'client_id' => '00000000-0000-0000-0000-000000000000',
+                'folder' => 'ID_SLOZKY',
+                'enabled' => false,
+            ],
+        ],
+    ],
+],
+```
+
+Soubory s přihlašovacími údaji nebo klíči uložte mimo webroot a omezte jejich čtení na účet plánovače.
+Volba `import_since` v serverové konfiguraci přijímá také datum a čas včetně časového posunu jako v ukázce.
+
+- Osobní OneDrive přihlásíte příkazem `php api/bin/cron-purchase-cloud-inbox.php --authorize-onedrive=osobni-onedrive`.
+  Podle výpisu použijte jednorázový kód na webu Microsoftu. Obnovovací token se uloží šifrovaně k tomuto zdroji.
+- Přístup k vybranému zdroji ověříte příkazem `php api/bin/cron-purchase-cloud-inbox.php --verify=google-prijem`.
+  V parametru použijte jméno zdroje ze sekce `sources`. Příkaz vypíše ověřená ID disku, vstupu a archivu.
+
 ### 23.11.21 Klienti vs. dodavatelé
 
 V adresáři protistran se používají dvě role: klient, kterému fakturujete, a dodavatel, od kterého přijímáte faktury.
@@ -1468,6 +1898,19 @@ takže `FV 2025/0042` a `FV-2025-0042` jsou shoda, `ZF-2025-0042` už ne. Ulože
 
 Pokud jde opravdu o tentýž doklad, koncept smažte nebo stornujte. Pokud jde o jiný doklad (například další splátka
 s opakovaným číslem), hlášení potvrďte tlačítkem **Beru na vědomí**.
+
+**Opravená verze se stejným číslem i datem.** Dodavatel někdy pošle opravenou fakturu pod původním číslem a datem
+(například recepce naskenuje opravu do sdíleného disku). Vytěžení v příchozích dokladech porovná částky s dokladem, který
+už je v evidenci. Shodné částky jsou běžná duplicita. Liší-li se celková částka nebo základ o víc než 1 jednotku měny,
+podání zůstane ve frontě se žlutým hlášením **Opravená verze faktury, která už je v evidenci** a odkazem na původní
+doklad:
+
+- je-li původní doklad **koncept**, tlačítko **Nahradit koncept** ho smaže a podání vytěží znovu jako nový koncept
+  (potřebujete právo mazat přijaté faktury),
+- je-li původní doklad už **přijatý**, rozdíl zaúčtujte opravným dokladem,
+- platí-li původní doklad, podání smažte.
+
+Hromadné vytěžení takové podání znovu neposílá.
 
 ### 23.11.26 Doklady z e-mailu
 

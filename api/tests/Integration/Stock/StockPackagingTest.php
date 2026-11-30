@@ -368,6 +368,67 @@ final class StockPackagingTest extends StockTestCase
         self::assertNull($bySku[0]['matched_unit']);
     }
 
+    /**
+     * Čtečka: jen přesná shoda kódu karty, EAN karty nebo EAN balení. Podřetězec
+     * (našeptávač by ho našel) ani neaktivní karta se nevrací.
+     */
+    public function testScanMatchesExactCodeOnly(): void
+    {
+        $sid = $this->createSupplier();
+        $carton = $this->packagedItem($sid, 'SCAN-KT', '12', '8590000000055');
+        $piece = $this->item($sid, 'SCAN-KS');
+        $inactive = $this->item($sid, 'SCAN-OLD');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE stock_items SET ean = '8590000000062' WHERE id = ?")->execute([$piece]);
+        $pdo->prepare("UPDATE stock_items SET ean = '8590000000079', is_active = 0 WHERE id = ?")->execute([$inactive]);
+        $action = $this->container->get(StockItemAction::class);
+        $scan = fn (string $code): array => $this->body($action->scan($this->request('GET', $sid, null, ['code' => $code]), new Psr7Response()));
+
+        $byPackaging = $scan('8590000000055');
+        self::assertSame([$carton], array_column($byPackaging, 'id'));
+        self::assertSame('KT', $byPackaging[0]['matched_unit']);
+        self::assertSame('12', $byPackaging[0]['units'][0]['factor']);
+
+        $byEan = $scan(' 8590000000062 ');
+        self::assertSame([$piece], array_column($byEan, 'id'));
+        self::assertNull($byEan[0]['matched_unit']);
+        self::assertSame([$piece], array_column($scan('scan-ks'), 'id'), 'Kód karty bez ohledu na velikost písmen.');
+
+        self::assertSame([], $scan('85900000000'), 'Podřetězec EAN není shoda.');
+        self::assertSame([], $scan('SCAN'), 'Podřetězec kódu není shoda.');
+        self::assertSame([], $scan('8590000000079'), 'Neaktivní karta se nenačte.');
+
+        $missing = $action->scan($this->request('GET', $sid, null, ['code' => '  ']), new Psr7Response());
+        self::assertSame(422, $missing->getStatusCode());
+    }
+
+    /** Čtečka najde kartu i podle přesného sériového čísla a šarže, s údaji o nich. */
+    public function testScanFindsSerialNumberAndLot(): void
+    {
+        $sid = $this->createSupplier();
+        $serialItem = $this->item($sid, 'SCAN-SN');
+        $lotItem = $this->item($sid, 'SCAN-LOT');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE stock_items SET tracking_mode = 'serial' WHERE id = ?")->execute([$serialItem]);
+        $pdo->prepare("UPDATE stock_items SET tracking_mode = 'lot' WHERE id = ?")->execute([$lotItem]);
+        $unit = $pdo->prepare('INSERT INTO stock_tracking_units (supplier_id, stock_item_id, tracking_type, tracking_key, lot_code, serial_number, expires_on) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $unit->execute([$sid, $serialItem, 'serial', 'serial:SN-0001', null, 'SN-0001', null]);
+        $unit->execute([$sid, $lotItem, 'lot', 'lot:L2026-07', 'L2026-07', null, '2027-01-31']);
+        $action = $this->container->get(StockItemAction::class);
+        $scan = fn (string $code): array => $this->body($action->scan($this->request('GET', $sid, null, ['code' => $code]), new Psr7Response()));
+
+        $bySerial = $scan('SN-0001');
+        self::assertSame([$serialItem], array_column($bySerial, 'id'));
+        self::assertSame(['tracking_type' => 'serial', 'serial_number' => 'SN-0001', 'lot_code' => null, 'expires_on' => null], $bySerial[0]['matched_tracking']);
+
+        $byLot = $scan('L2026-07');
+        self::assertSame([$lotItem], array_column($byLot, 'id'));
+        self::assertSame('2027-01-31', $byLot[0]['matched_tracking']['expires_on']);
+
+        self::assertSame([], $scan('SN-000'), 'Část sériového čísla není shoda.');
+        self::assertNull($scan('SCAN-SN')[0]['matched_tracking'], 'Kód karty sériové číslo nenese.');
+    }
+
     public function testSearchReturnsStockLevelPerWarehouse(): void
     {
         $sid = $this->createSupplier();

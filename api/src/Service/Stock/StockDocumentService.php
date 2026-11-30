@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Stock;
 
+use MyInvoice\Service\Integration\WebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Codebook\UnitPrecision;
 use MyInvoice\Repository\AccountingPeriodRepository;
@@ -11,6 +12,7 @@ use MyInvoice\Repository\StockDocumentRepository;
 use MyInvoice\Repository\StockItemRepository;
 use MyInvoice\Repository\StockLandedCostRepository;
 use MyInvoice\Repository\StockTakeRepository;
+use MyInvoice\Repository\StockTrackingRepository;
 use MyInvoice\Repository\WarehouseRepository;
 use MyInvoice\Service\Accounting\Closing\DocumentSeriesService;
 use PDO;
@@ -76,6 +78,8 @@ final class StockDocumentService
         private readonly UnitPrecision $unitPrecision,
         private readonly ReceiptCardUpdater $cardUpdates,
         private readonly StockAcquisitionCostService $acquisitionCosts,
+        private readonly StockLocationService $locations,
+        private readonly StockTrackingRepository $trackingStock,
     ) {}
 
     // ── CRUD draftu ──────────────────────────────────────────────────────────────
@@ -308,6 +312,77 @@ final class StockDocumentService
         });
     }
 
+    public function assignSerials(
+        int $supplierId,
+        int $itemId,
+        int $warehouseId,
+        ?int $locationId,
+        array $serialNumbers,
+        ?int $userId,
+    ): array {
+        if (!array_is_list($serialNumbers) || $serialNumbers === [] || count($serialNumbers) > 1000) {
+            throw new StockException('invalid_tracking_allocations', 'Zadejte 1 až 1000 sériových čísel.', 422);
+        }
+        $allocations = [];
+        foreach ($serialNumbers as $serial) {
+            if (!is_string($serial) || trim($serial) === '') {
+                throw new StockException('tracking_identity_required', 'Každé sériové číslo musí být neprázdný text.', 422);
+            }
+            $allocations[] = ['serial_number' => trim($serial), 'quantity' => '1', 'location_id' => $locationId];
+        }
+        usort($allocations, static fn (array $a, array $b): int => strcmp($a['serial_number'], $b['serial_number']));
+        $date = date('Y-m-d');
+        return $this->runInTransaction(function () use ($supplierId, $itemId, $warehouseId, $allocations, $date, $userId): array {
+            $item = $this->trackingStock->item($supplierId, $itemId);
+            if ($item === null) {
+                throw new StockException('not_found', 'Skladová karta nenalezena.', 404);
+            }
+            if ($item['tracking_mode'] !== 'serial') {
+                throw new StockException('tracking_mode_mismatch', 'Na kartě musí být zapnuté sledování sériových čísel.', 422);
+            }
+            $this->guardPeriodOpen($supplierId, $date);
+            $this->guardHistoryUnlocked($supplierId, $date);
+            $this->requireActiveWarehouse($supplierId, $warehouseId);
+            $this->warehouses->lockForStockOperation($supplierId, [$warehouseId]);
+            $this->requireActiveWarehouse($supplierId, $warehouseId);
+            $this->guardNoOpenStockTake($supplierId, $warehouseId, null);
+            $this->levels->lockLevels($supplierId, [['warehouse_id' => $warehouseId, 'stock_item_id' => $itemId]]);
+            $count = count($allocations);
+            $this->requireSerialRemainder($supplierId, $itemId, $warehouseId, $count * 1000);
+            $trackingJson = $this->tracking->normalizeDraftInput($supplierId, $itemId, $allocations);
+            $documentId = $this->docs->insertHeader($supplierId, [
+                'doc_type' => 'transfer',
+                'origin' => 'serial_assignment',
+                'warehouse_id' => $warehouseId,
+                'warehouse_to_id' => $warehouseId,
+                'doc_date' => $date,
+                'description' => 'Přiřazení sériových čísel',
+                'created_by' => $userId,
+            ]);
+            $line = [
+                'document_id' => $documentId,
+                'stock_item_id' => $itemId,
+                'qty' => (string) $count,
+                'line_no' => 1,
+                'tracking_input_json' => $trackingJson,
+            ];
+            $lineId = $this->docs->insertLine($supplierId, $line);
+            $this->tracking->postLine($supplierId, 'receipt', $warehouseId, null, [
+                'id' => $lineId,
+                'tracking_mode' => 'serial',
+                'tracking_allocations' => json_decode($trackingJson, true, 512, JSON_THROW_ON_ERROR),
+            ] + $line);
+            $number = $this->series->next($supplierId, self::SERIES['transfer'], (int) substr($date, 0, 4));
+            if (!$this->docs->markPosted($supplierId, $documentId, $number, $userId)) {
+                throw new StockException('invalid_document', 'Přiřazení se nepodařilo uložit.', 500);
+            }
+            WebhookEvents::enqueue($this->db->pdo(), $supplierId, WebhookEvents::STOCK_POSTED, [
+                'stock_document_id' => $documentId, 'document_type' => 'transfer', 'warehouse_id' => $warehouseId,
+            ]);
+            return ['document_id' => $documentId, 'assigned' => $count];
+        });
+    }
+
     /** @return array<string,mixed> */
     private function doPost(int $supplierId, int $id, ?int $userId, array $shipmentAllowance = [], bool &$justPosted = false): array
     {
@@ -337,6 +412,7 @@ final class StockDocumentService
         $warehouseId   = (int) $doc['warehouse_id'];
         $warehouseToId = $doc['warehouse_to_id'] !== null ? (int) $doc['warehouse_to_id'] : null;
         $docDate       = (string) $doc['doc_date'];
+        $locationTransfer = $docType === 'transfer' && $warehouseToId === $warehouseId;
 
         $lines = $this->docs->lines($supplierId, $id);
         if ($lines === []) {
@@ -351,8 +427,8 @@ final class StockDocumentService
         // 2a) Sklady musí být platné i v okamžiku post (mohly být deaktivovány po draftu).
         $this->requireActiveWarehouse($supplierId, $warehouseId);
         if ($docType === 'transfer') {
-            if ($warehouseToId === null || $warehouseToId === $warehouseId) {
-                throw new StockException('invalid_document', 'Převodka vyžaduje odlišný cílový sklad.');
+            if ($warehouseToId === null) {
+                throw new StockException('invalid_document', 'Převodka vyžaduje cílový sklad.');
             }
             $this->requireActiveWarehouse($supplierId, $warehouseToId);
         }
@@ -364,36 +440,40 @@ final class StockDocumentService
         // 2c) Otevřená inventura na dotčených skladech blokuje pohyby (A13).
         $this->warehouses->lockForStockOperation($supplierId, array_filter([$warehouseId, $warehouseToId]));
         $this->guardNoOpenStockTake($supplierId, $warehouseId, $warehouseToId);
+        $this->locations->validateLines($supplierId, $docType, $warehouseId, $warehouseToId, $lines, lock: true);
 
         // 3) Zámky VŠECH dotčených stavů jedním lockLevels (převodka: oba sklady).
         $pairs = $this->buildPairs($docType, $warehouseId, $warehouseToId, $lines);
-        $this->levels->lockLevels($supplierId, $pairs);
-        $this->snapshots->invalidate($supplierId, $pairs, $docDate);
+        $warehouseLevels = $this->levels->lockLevels($supplierId, $pairs);
 
         // 4) Backdating (§3.2): starší doc_date než poslední pohyb karty → replay
         //    NEJDŘÍV (normalizace stavů + guard uzavřených období), pod drženými zámky.
         $backdated = [];
-        foreach ($pairs as $pair) {
-            $last = $this->docs->lastPostedDocDateForItem($supplierId, $pair['warehouse_id'], $pair['stock_item_id']);
-            if ($last !== null && $docDate < $last) {
-                $backdated[] = $pair;
+        if (!$locationTransfer) {
+            $this->snapshots->invalidate($supplierId, $pairs, $docDate);
+            foreach ($pairs as $pair) {
+                $last = $this->docs->lastPostedDocDateForItem($supplierId, $pair['warehouse_id'], $pair['stock_item_id']);
+                if ($last !== null && $docDate < $last) {
+                    $backdated[] = $pair;
+                }
             }
-        }
-        foreach ($backdated as $pair) {
-            $this->recompute->replay($supplierId, $pair['warehouse_id'], $pair['stock_item_id'], $docDate);
-        }
-
-        // 5) Kontrola dostupnosti VŠECH výdejových noh najednou — PŘED výdejem
-        //    čísla řady (B3), s úplným výčtem chybějících položek (A3).
-        $this->assertAvailability($supplierId, $docType, $warehouseId, $lines, $shipmentAllowance);
-
-        foreach ($lines as $line) {
-            $this->tracking->postLine($supplierId, $docType, $warehouseId, $warehouseToId, $line);
+            foreach ($backdated as $pair) {
+                $this->recompute->replay($supplierId, $pair['warehouse_id'], $pair['stock_item_id'], $docDate);
+            }
+            if ($backdated !== []) {
+                $warehouseLevels = $this->levels->lockLevels($supplierId, $pairs);
+            }
+            $this->assertAvailability($supplierId, $docType, $warehouseId, $lines, $shipmentAllowance);
         }
 
-        // 6) Aplikace pohybů v deterministickém pořadí řádků (line_no, id).
-        foreach ($lines as $line) {
-            $this->applyLine($supplierId, $docType, $warehouseId, $warehouseToId, $docDate, $line);
+        $this->locations->applyDocument($supplierId, $docType, $warehouseId, $warehouseToId, $docDate, $lines, $warehouseLevels);
+        if (!$locationTransfer) {
+            foreach ($lines as $line) {
+                $this->tracking->postLine($supplierId, $docType, $warehouseId, $warehouseToId, $line, $docDate);
+            }
+            foreach ($lines as $line) {
+                $this->applyLine($supplierId, $docType, $warehouseId, $warehouseToId, $docDate, $line);
+            }
         }
 
         // 7) Číslo řady až PO kontrolách (B3) + přepnutí do posted.
@@ -413,8 +493,10 @@ final class StockDocumentService
         // 7b) Stav objednávek dotčených tímhle pohybem — UVNITŘ téže transakce.
         //     Kdyby se přepočet dělal až po commitu, existovalo by okno, ve kterém
         //     zboží na skladě leží, ale objednávka pořád tvrdí, že je na cestě.
-        $this->recomputeTouchedOrders($supplierId, $lines);
-        $this->priceJobs->enqueue($supplierId, array_column($lines, 'stock_item_id'));
+        if (!$locationTransfer) {
+            $this->recomputeTouchedOrders($supplierId, $lines);
+            $this->priceJobs->enqueue($supplierId, array_column($lines, 'stock_item_id'));
+        }
 
         // 8) Způsob B — žádný deníkový zápis.
         $posted = $this->docs->findWithLines($supplierId, $id);
@@ -422,6 +504,9 @@ final class StockDocumentService
             throw new StockException('not_found', 'Skladový doklad nenalezen.', 404);
         }
         $posted['warnings'] = $this->collectPostWarnings($supplierId, $lines);
+        WebhookEvents::enqueue($this->db->pdo(), $supplierId, WebhookEvents::STOCK_POSTED, [
+            'stock_document_id' => $id, 'document_type' => $docType, 'warehouse_id' => $warehouseId,
+        ]);
         $justPosted = true;
         return $posted;
     }
@@ -489,12 +574,16 @@ final class StockDocumentService
 
             // Zámky všech dotčených stavů (u převodky oba sklady dohromady).
             $pairs = $this->buildPairs($counterType, $counterWh, $counterWhTo, $origLines);
-            $this->levels->lockLevels($supplierId, $pairs);
-            $this->snapshots->invalidate($supplierId, $pairs, $docDate);
-
-            // Kontrola dostupnosti výdejových noh protidokladu — storno příjemky
-            // po výdejích nesmí vytvořit minus; PŘED výdejem čísla řady (B3).
-            $this->assertAvailability($supplierId, $counterType, $counterWh, $origLines);
+            $warehouseLevels = $this->levels->lockLevels($supplierId, $pairs);
+            $locationTransfer = $counterType === 'transfer' && $counterWh === $counterWhTo;
+            if ($orig['origin'] === 'serial_assignment'
+                && $this->trackingStock->serialAssignmentWasUsed($supplierId, (int) $origLines[0]['id'])) {
+                throw new StockException('serial_assignment_already_used', 'Přiřazení nelze stornovat, některé sériové číslo už bylo vydáno nebo převedeno.', 409);
+            }
+            if (!$locationTransfer) {
+                $this->snapshots->invalidate($supplierId, $pairs, $docDate);
+                $this->assertAvailability($supplierId, $counterType, $counterWh, $origLines);
+            }
 
             $reason      = trim((string) ($meta['reason'] ?? ''));
             $description = 'Storno ' . (string) ($orig['doc_number'] ?? ('#' . $id))
@@ -516,6 +605,7 @@ final class StockDocumentService
                 'stock_take_id'       => $orig['stock_take_id'],
                 'created_by'          => $userId,
             ]);
+            $counterLines = [];
             foreach ($origLines as $line) {
                 // Stejné hodnoty (hodnotová neutralita §4.4) — NEpřeceňuje se.
                 //
@@ -527,7 +617,7 @@ final class StockDocumentService
                 // cestu, ani do rezervací — bez chyby, bez varování, jen jiné číslo
                 // na kartě. Regresi hlídá InTransitTest (R-1 + zrcadlový případ
                 // výdejky), který bez těchhle dvou řádků padá.
-                $counterLineId = $this->docs->insertLine($supplierId, [
+                $counterLine = [
                     'document_id'              => $counterId,
                     'stock_item_id'            => (int) $line['stock_item_id'],
                     'qty'                      => (string) $line['qty'],
@@ -542,9 +632,30 @@ final class StockDocumentService
                     'line_no'                  => (int) $line['line_no'],
                     'note'                     => $line['note'],
                     'tracking_input_json'      => $line['tracking_input_json'] ?? null,
-                ]);
+                    'location_id'              => $origType === 'transfer' ? $line['location_to_id'] : $line['location_id'],
+                    'location_to_id'           => $origType === 'transfer' ? $line['location_id'] : null,
+                    'tracking_mode'            => $line['tracking_mode'],
+                    'original_line_id'         => (int) $line['id'],
+                ];
+                $counterLineId = $this->docs->insertLine($supplierId, $counterLine);
+                $counterLines[] = ['id' => $counterLineId] + $counterLine;
                 $this->tracking->reverseLine($supplierId, (int) $line['id'], $counterLineId);
             }
+            if ($orig['origin'] === 'serial_assignment') {
+                $this->requireSerialRemainder($supplierId, (int) $origLines[0]['stock_item_id'], $counterWh, 0);
+            } elseif (!$locationTransfer && $counterType !== 'receipt') {
+                $this->guardUntrackedReversal($supplierId, $counterWh, $counterLines);
+            }
+            $this->locations->applyDocument(
+                $supplierId,
+                $counterType,
+                $counterWh,
+                $counterWhTo,
+                $docDate,
+                $locationTransfer ? array_reverse($counterLines) : $counterLines,
+                $warehouseLevels,
+                reversal: true,
+            );
 
             $docNumber = $this->series->next($supplierId, self::SERIES[$counterType], (int) substr($docDate, 0, 4));
             if (!$this->docs->markPosted($supplierId, $counterId, $docNumber, $userId)) {
@@ -558,22 +669,62 @@ final class StockDocumentService
             // (is_reversal detekce), takže storno-výdeje jdou ve FIXNÍ původní ceně;
             // validace non-negative + uzavřených období v každém kroku. Selhání →
             // rollback celé transakce (vč. čísla řady i statusů).
-            foreach ($pairs as $pair) {
-                $this->recompute->replay($supplierId, $pair['warehouse_id'], $pair['stock_item_id'], $docDate);
+            if (!$locationTransfer) {
+                foreach ($pairs as $pair) {
+                    $this->recompute->replay($supplierId, $pair['warehouse_id'], $pair['stock_item_id'], $docDate);
+                }
+                $this->recomputeTouchedOrders($supplierId, $origLines);
+                $this->priceJobs->enqueue($supplierId, array_column($origLines, 'stock_item_id'));
             }
-
-            // Storno příjemky vrací zboží „na cestu" → stav objednávky se musí
-            // vrátit z received/partially_received zpátky, ve stejné transakci.
-            $this->recomputeTouchedOrders($supplierId, $origLines);
-            $this->priceJobs->enqueue($supplierId, array_column($origLines, 'stock_item_id'));
 
             $original = $this->docs->findWithLines($supplierId, $id);
             $reversal = $this->docs->findWithLines($supplierId, $counterId);
             if ($original === null || $reversal === null) {
                 throw new StockException('not_found', 'Skladový doklad nenalezen.', 500);
             }
+            WebhookEvents::enqueue($this->db->pdo(), $supplierId, WebhookEvents::STOCK_REVERSED, [
+                'stock_document_id' => $id, 'document_type' => $origType, 'warehouse_id' => (int) $orig['warehouse_id'],
+                'reversal_stock_document_id' => $counterId,
+            ]);
             return ['original' => $original, 'reversal' => $reversal];
         });
+    }
+
+    private function guardUntrackedReversal(int $supplierId, int $warehouseId, array $counterLines): void
+    {
+        $serialLines = array_filter($counterLines, static fn (array $line): bool => $line['tracking_mode'] === 'serial');
+        if ($serialLines === []) {
+            return;
+        }
+        $allocations = $this->tracking->canonicalAllocationsForLines($supplierId, array_column($serialLines, 'id'), 'out');
+        $outgoing = [];
+        $untracked = [];
+        foreach ($serialLines as $line) {
+            $itemId = $line['stock_item_id'];
+            $quantityT = StockValuation::qtyToT($line['qty']);
+            $outgoing[$itemId] = ($outgoing[$itemId] ?? 0) + $quantityT;
+            $trackedT = array_sum(array_map(StockValuation::qtyToT(...),
+                array_column($allocations[$line['id']] ?? [], 'quantity')));
+            $untracked[$itemId] = ($untracked[$itemId] ?? 0) + $quantityT - $trackedT;
+        }
+        foreach ($untracked as $itemId => $quantityT) {
+            if ($quantityT > 0) {
+                $this->requireSerialRemainder($supplierId, $itemId, $warehouseId, $outgoing[$itemId]);
+            }
+        }
+    }
+
+    private function requireSerialRemainder(int $supplierId, int $itemId, int $warehouseId, int $requiredT): void
+    {
+        $remainderT = $this->trackingStock->serialRemainders($supplierId, $itemId, $warehouseId)[0]['remainderT'] ?? 0;
+        if ($remainderT < $requiredT) {
+            throw new StockException('serial_assignment_insufficient_stock', 'Na skladě není dost kusů bez sériového čísla.', 409, [
+                'warehouse_id' => $warehouseId,
+                'stock_item_id' => $itemId,
+                'available_quantity' => StockValuation::tToDecimal(max(0, $remainderT)),
+                'required_quantity' => StockValuation::tToDecimal($requiredT),
+            ]);
+        }
     }
 
     /**
@@ -907,9 +1058,6 @@ final class StockDocumentService
             if ($warehouseToId <= 0) {
                 throw new StockException('invalid_document', 'Převodka vyžaduje cílový sklad.');
             }
-            if ($warehouseToId === $warehouseId) {
-                throw new StockException('invalid_document', 'Cílový sklad převodky musí být odlišný od zdrojového.');
-            }
             $this->requireActiveWarehouse($supplierId, $warehouseToId);
         }
 
@@ -1015,6 +1163,9 @@ final class StockDocumentService
                     ? StockValuation::tToDecimal(StockValuation::qtyToT((string) $rl['source_qty'])) : null,
                 'line_no'                  => $lineNo++,
                 'note'                     => self::nullableString($rl['note'] ?? null),
+                'tracking_mode'            => $meta[$itemId]['tracking_mode'],
+                'location_id'              => StockLocationService::id($rl['location_id'] ?? null),
+                'location_to_id'           => StockLocationService::id($rl['location_to_id'] ?? null),
                 'tracking_input_json'      => $this->tracking->normalizeDraftInput(
                     $supplierId,
                     $itemId,
@@ -1049,6 +1200,7 @@ final class StockDocumentService
             'allow_over_delivery' => !empty($body['allow_over_delivery']),
         ];
 
+        $this->locations->validateLines($supplierId, $docType, $warehouseId, $warehouseToId, $lines);
         $this->assertReferencesOwned($supplierId, $header, $lines);
         $this->assertCardSourceIsOwnInvoice($supplierId, $header, $lines);
 
@@ -1104,7 +1256,7 @@ final class StockDocumentService
         }
         $place = implode(',', array_fill(0, count($ids), '?'));
         $stmt = $this->db->pdo()->prepare(
-            "SELECT id, sku, name, item_type, is_active, supplier_id, unit
+            "SELECT id, sku, name, item_type, is_active, supplier_id, unit, tracking_mode
                FROM stock_items WHERE supplier_id = ? AND id IN ($place)"
         );
         $stmt->execute(array_merge([$supplierId], $ids));
@@ -1116,6 +1268,7 @@ final class StockDocumentService
                 'is_active' => (bool) $r['is_active'],
                 'item_type' => (string) $r['item_type'],
                 'unit'      => (string) $r['unit'],
+                'tracking_mode' => (string) $r['tracking_mode'],
             ];
         }
         return $out;

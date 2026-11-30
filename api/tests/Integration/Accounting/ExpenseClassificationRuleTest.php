@@ -214,6 +214,39 @@ final class ExpenseClassificationRuleTest extends BankPostingTestCase
         self::assertSame('notebook', $this->repo->find($this->supplierId, $id)['description_contains']);
     }
 
+    /**
+     * Fragment delší než sloupec (VARCHAR(120)) je validační chyba u konkrétního pole,
+     * ne 500 z DB (FORTOM 30. 11. 2026, 270 znaků). Hranice se počítá ve znacích včetně
+     * diakritiky, stejně jako ji počítá databáze; text se nezkracuje, fragment volí uživatel.
+     */
+    public function testApiRejectsTextLongerThanColumnOnCreateAndUpdate(): void
+    {
+        $fit = str_repeat('ěščřžýáíéů', 12);          // přesně 120 znaků, 240 bajtů
+        $over = $fit . 'ř';                            // 121 znaků
+        self::assertSame(120, mb_strlen($fit));
+        $base = ['name' => 'Delší text', 'expense_kind' => 'service'];
+
+        $ok = $this->callAction($this->action, 'create', 'POST', 'accountant', ['description_contains' => $fit] + $base);
+        self::assertSame(201, $ok['status'], json_encode($ok['body'], JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame($fit, $ok['body']['rule']['description_contains']);
+
+        foreach (['description_contains', 'vendor_name_contains', 'name'] as $field) {
+            $body = [$field => $over] + $base + ($field === 'description_contains' ? [] : ['description_contains' => 'notebook']);
+            $res = $this->callAction($this->action, 'create', 'POST', 'accountant', $body);
+            self::assertSame(422, $res['status'], $field);
+            self::assertSame('value_too_long', $res['body']['error']['code'], $field);
+            self::assertSame($field, $res['body']['error']['field']);
+            self::assertSame(120, $res['body']['error']['max_length']);
+            self::assertSame(121, $res['body']['error']['length']);
+        }
+
+        $id = (int) $ok['body']['rule']['id'];
+        $res = $this->callAction($this->action, 'update', 'PUT', 'accountant', ['description_contains' => $over], ['id' => (string) $id]);
+        self::assertSame(422, $res['status']);
+        self::assertSame('description_contains', $res['body']['error']['field']);
+        self::assertSame($fit, $this->repo->find($this->supplierId, $id)['description_contains'], 'Odmítnutá úprava nic nemění.');
+    }
+
     public function testApiRejectsInvalidKindPriorityAndBand(): void
     {
         $base = ['name' => 'X', 'vendor_name_contains' => 'Alza', 'expense_kind' => 'small_asset'];

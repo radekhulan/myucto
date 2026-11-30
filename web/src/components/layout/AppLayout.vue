@@ -58,7 +58,8 @@ import { formatShortcut, useKeyboardShortcuts, type ShortcutAction } from '@/com
 import { usesClientNavigation } from '@/security/clientRoutePolicy'
 import { useWorkspaceNavigation } from '@/composables/useWorkspaceNavigation'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { manualChapter, manualChapterPath } from '@/config/manualChapters'
+import { resolveIntegrationTab } from '@/config/integrationTabs'
+import { manualHelpHref } from '@/config/manualChapters'
 import {
   canFitCompactNavigation,
   NAV_COMPACT_SIDE,
@@ -398,7 +399,7 @@ const navSections = computed<NavSection[]>(() => {
         title: t('nav.section_documents'),
         accent: 'neutral',
         items: [
-          { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey },
+          { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey, access: 'write' as const },
           { to: '/portal/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc, permission: 'documents.submit' as PermissionKey },
           { to: '/reports/submissions', label: t('nav.reports_submissions'), icon: ICONS.tax_archive, permission: 'reports.submissions' as PermissionKey },
         ],
@@ -521,7 +522,6 @@ const navSections = computed<NavSection[]>(() => {
         // 1) Doklady a jejich pořízení.
         { to: '/purchase-invoices',          label: t('nav.purchase_invoices'),  icon: ICONS.purchase, newTo: '/purchase-invoices/new' },
         { to: '/purchase-invoices/incoming', label: t('nav.incoming_documents'), icon: ICONS.documents, permission: 'documents.inbox' as PermissionKey },
-        { to: '/purchase-invoices/email', label: t('nav.email_documents'), icon: ICONS.email, permission: 'documents.inbox' as PermissionKey },
         // AI import přijaté faktury (§12b) — denní operativa účetní (nahrát PDF → draft PF);
         // nastavení AI brány (klíče, DPA) zůstává v adminu (Firma → AI nastavení).
         // Samostatné oprávnění extrakce zrcadlí backend; readonly ji nevidí.
@@ -579,7 +579,7 @@ const navSections = computed<NavSection[]>(() => {
         { to: '/documents', label: t('nav.documents'), icon: ICONS.documents },
         { to: '/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc },
         // Předání dokladů účetní řídí právo `documents.submit` (klient i interní role).
-        { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey },
+        { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey, access: 'write' as const },
         // Požadavky účetní na straně předávajícího. Kdo vidí interní Požadavky klientovi
         // (`documents.requests`), má je tam, druhá položka se stejným názvem by mátla.
         ...(!auth.canRead('documents.requests') ? [{ to: '/portal/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc, permission: 'documents.submit' as PermissionKey }] : []),
@@ -637,6 +637,9 @@ const navSections = computed<NavSection[]>(() => {
         // OSS hned za souhrnným hlášením: obojí je hlášení plnění do jiných členských
         // států, účetní je vyplňuje ve stejné části měsíce.
         ...(ossEnabled ? [{ to: '/reports/oss', label: t('nav.reports_oss'), icon: ICONS.tax_shv }] : []),
+        ...(auth.hasCommercialFeatures ? [
+          { to: '/reports/oss-threshold', label: t('nav.reports_oss_threshold'), icon: ICONS.stats },
+        ] : []),
         // Oprava odpočtu §74b se přesunula do Účetních nástrojů za Spojené osoby
         // (vedle §46 — obě jsou korekce DPH nad saldem, ne běžná měsíční agenda).
         ...(auth.hasCommercialFeatures ? [
@@ -1539,16 +1542,9 @@ const tabletNavSections = computed(() => orderedNav.value.map(section => ({
 })))
 
 const manualHref = computed(() => {
-  const chapter = manualChapter(manualChapterPath(activeRoute.value.path, activeRoute.value.query.tab))
-  const path = chapter ? `/manual?ch=${chapter}` : '/manual'
-  const canonicalBaseUrl = auth.domainContext?.canonical_base_url
-  if (!auth.domainContext?.locked || !canonicalBaseUrl) return path
-
-  try {
-    return `${new URL(canonicalBaseUrl).origin}${path}`
-  } catch {
-    return path
-  }
+  const { name, path, query } = activeRoute.value
+  const tab = name === 'admin-integrations' ? resolveIntegrationTab(query.tab, auth.canManageWebhooks) : query.tab
+  return manualHelpHref(path, tab, auth.domainContext?.locked ? auth.domainContext.canonical_base_url : null)
 })
 
 /**
@@ -1767,7 +1763,7 @@ const mobileSheetActions = computed<SheetAction[]>(() => {
   if (key === 'sales') {
     if (can('/invoices/new')) {
       actions.push({ key: 'invoice', to: '/invoices/new', label: t('nav.mobile.issue_invoice'), hint: t('nav.mobile.issue_invoice_hint'), icon: ICONS.invoices })
-      if (supplierStore.currentSupplier?.is_vat_payer !== false && !clientExperience.value) {
+      if (!clientExperience.value) {
         actions.push({ key: 'receipt', to: '/invoices/new?simplified=1', label: t('nav.mobile.receipt'), hint: t('nav.mobile.receipt_hint'), icon: MOBILE_ICONS.receipt })
       }
     }

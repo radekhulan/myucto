@@ -86,7 +86,8 @@ final class OssLedgerService
         // Vypnutý OSS sem už nedojde — OssReportAction vrací 409 dřív, než se preview zavolá,
         // a UI stránku bez zapnutého režimu vůbec nezpřístupní. Varování proto odpadlo.
 
-        $rows = $this->vatLedger->ossRows($supplierId, $start, $end);
+        $returnCurrency = strtoupper((string) ($settings['oss_return_currency'] ?? 'EUR'));
+        $rows = $this->vatLedger->ossRows($supplierId, $start, $end, returnInCzk: $returnCurrency === 'CZK');
         $countries = [];
         $corrections = [];
         $invoiceIds = [];
@@ -97,7 +98,6 @@ final class OssLedgerService
         $invalidCorrectionCount = 0;
         $conversionMissingCount = 0;
         $manualReviewCount = 0;
-        $returnCurrency = strtoupper((string) ($settings['oss_return_currency'] ?? 'EUR'));
         $currentPeriod = sprintf('%04dQ%d', $year, $quarter);
 
         // Kurz se zjišťuje JEDNOU za období, ne per doklad — viz docblock třídy.
@@ -335,6 +335,7 @@ final class OssLedgerService
             <=> [$b['year'], $b['quarter'], $b['state_consumption']]
         );
 
+        $threshold = $this->threshold->progress($supplierId, $year, (bool) ($settings['oss_enabled'] ?? false));
         return [
             'period' => [
                 'year' => $year,
@@ -375,15 +376,8 @@ final class OssLedgerService
             'corrections' => $correctionRows,
             // Práh 10 000 EUR (§ 8 odst. 3 ZDPH) se sleduje za CELÝ kalendářní rok, ne za
             // čtvrtletí podání — proto vlastní blok vedle kvartálních čísel.
-            'threshold' => $this->threshold->progress($supplierId, $year),
-            'warnings' => array_values(array_unique(array_merge(
-                $warnings,
-                $this->threshold->registrationSanityWarnings(
-                    $supplierId,
-                    $year,
-                    (bool) ($settings['oss_enabled'] ?? false),
-                ),
-            ))),
+            'threshold' => $threshold,
+            'warnings' => array_values(array_unique(array_merge($warnings, $threshold['warnings']))),
         ];
     }
 
@@ -753,6 +747,11 @@ final class OssLedgerService
     /** @return array<string,mixed> */
     private function emptyPreview(int $year, int $quarter, string $start, string $end, array $settings, array $warnings): array
     {
+        $emptyYear = [
+            'threshold_eur' => 0.0, 'total_eur' => 0.0, 'pct' => 0.0,
+            'exceeded' => false, 'exceeded_on' => null, 'near_threshold' => false,
+            'by_country' => [], 'unconverted_rows' => 0, 'unclassified_rows' => 0, 'warnings' => [],
+        ];
         return [
             'period' => [
                 'year' => $year,
@@ -783,10 +782,8 @@ final class OssLedgerService
             'corrections' => [],
             // Bez OSS sloupců nelze práh počítat — nulový blok drží tvar odpovědi,
             // ať se UI nemusí ptát, jestli klíč vůbec existuje.
-            'threshold' => [
-                'year' => $year, 'threshold_eur' => 0.0, 'total_eur' => 0.0, 'pct' => 0.0,
-                'exceeded' => false, 'exceeded_on' => null, 'near_threshold' => false,
-                'by_country' => [], 'unconverted_rows' => 0, 'warnings' => [],
+            'threshold' => $emptyYear + [
+                'year' => $year, 'previous_year' => $emptyYear + ['year' => $year - 1], 'exceeded_in_either_year' => false,
             ],
             'warnings' => $warnings,
         ];

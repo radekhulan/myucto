@@ -21,7 +21,7 @@ use Psr\Log\LoggerInterface;
  *
  * Strict JSON output přes structured response — anti-hallucination.
  */
-final class AnthropicClient implements LlmGatewayInterface
+final class AnthropicClient implements LlmGatewayInterface, PdfBundleBoundaryGateway
 {
     private const API_URL = 'https://api.anthropic.com/v1/messages';
     private const API_VERSION = '2023-06-01';
@@ -38,6 +38,9 @@ final class AnthropicClient implements LlmGatewayInterface
     private const RATE_LIMIT_THROTTLE_THRESHOLD = 5000;
 
     private Client $http;
+
+    /** @var array<int,string> */
+    private array $storedModels = [];
 
     /** @var array{remaining_input:int, reset_at:int}|null */
     private ?array $rateLimitState = null;
@@ -62,7 +65,7 @@ final class AnthropicClient implements LlmGatewayInterface
      *
      * @return array<string,string>
      */
-    public static function requestHeaders(string $apiKey, ?string $workspaceId = null): array
+    public static function requestHeaders(#[\SensitiveParameter] string $apiKey, ?string $workspaceId = null): array
     {
         $headers = [
             'x-api-key'         => $apiKey,
@@ -90,7 +93,7 @@ final class AnthropicClient implements LlmGatewayInterface
     }
 
     /**
-     * @return array{api_key:string, default_model:string, workspace_id:?string}|null
+     * @return array{api_key:string, default_model:string, stored_model:string, replaced_model:?string, workspace_id:?string}|null
      */
     public function getCredentials(int $supplierId): ?array
     {
@@ -99,6 +102,7 @@ final class AnthropicClient implements LlmGatewayInterface
         );
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $storedModel = $this->storedModels[$supplierId] = (string) ($row['anthropic_default_model'] ?? '');
         if (!$row || empty($row['anthropic_api_key_enc'])) return null;
         try {
             $key = $this->crypto->decrypt((string) $row['anthropic_api_key_enc']);
@@ -106,9 +110,12 @@ final class AnthropicClient implements LlmGatewayInterface
             $this->logger->error('Anthropic API key decryption failed', ['supplier_id' => $supplierId]);
             return null;
         }
+        $model = LlmProviderCapabilities::resolveModel('anthropic', $storedModel);
         return [
             'api_key'       => $key,
-            'default_model' => (string) ($row['anthropic_default_model'] ?? LlmProviderCapabilities::ANTHROPIC_DEFAULT_MODEL),
+            'default_model' => $model,
+            'stored_model'  => $storedModel,
+            'replaced_model' => $storedModel !== '' && $storedModel !== $model ? $storedModel : null,
             'workspace_id'  => ($row['anthropic_workspace_id'] ?? '') !== '' ? (string) $row['anthropic_workspace_id'] : null,
         ];
     }
@@ -116,10 +123,11 @@ final class AnthropicClient implements LlmGatewayInterface
     /**
      * @param string|null $workspaceId null = ponechat uložené ID workspace, '' = smazat
      */
-    public function setCredentials(int $supplierId, string $apiKey, ?string $defaultModel = null, ?string $workspaceId = null): void
+    public function setCredentials(int $supplierId, #[\SensitiveParameter] string $apiKey, ?string $defaultModel = null, ?string $workspaceId = null): void
     {
         $enc = $apiKey === '' ? null : $this->crypto->encrypt($apiKey);
         $model = $defaultModel ?: LlmProviderCapabilities::ANTHROPIC_DEFAULT_MODEL;
+        unset($this->storedModels[$supplierId]);
         if ($workspaceId === null) {
             $this->db->pdo()->prepare(
                 'UPDATE supplier SET anthropic_api_key_enc = ?, anthropic_default_model = ?
@@ -146,6 +154,7 @@ final class AnthropicClient implements LlmGatewayInterface
         $this->db->pdo()->prepare(
             'UPDATE supplier SET anthropic_default_model = ? WHERE id = ?'
         )->execute([$defaultModel, $supplierId]);
+        unset($this->storedModels[$supplierId]);
     }
 
     /**
@@ -164,13 +173,50 @@ final class AnthropicClient implements LlmGatewayInterface
                 'messages' => [['role' => 'user', 'content' => 'Reply OK']],
             ], $creds);
             if ($code !== 200) {
-                $msg = is_array($body) ? ($body['error']['message'] ?? 'HTTP ' . $code) : 'HTTP ' . $code;
-                return ['ok' => false, 'error' => $msg];
+                return ['ok' => false, 'error' => 'Poskytovatel vrátil HTTP ' . $code . '.'];
             }
-            return ['ok' => true, 'model' => $body['model'] ?? null, 'usage' => $body['usage'] ?? null];
-        } catch (\Throwable $e) {
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => true, 'model' => $creds['default_model'], 'usage' => $body['usage'] ?? null];
+        } catch (\Throwable) {
+            return ['ok' => false, 'error' => 'Spojení s poskytovatelem se nepodařilo.'];
         }
+    }
+
+    /** @return array{models:list<string>, error:?string} */
+    public function listModels(#[\SensitiveParameter] string $apiKey, ?string $workspaceId = null): array
+    {
+        $query = ['limit' => 1000];
+        $seen = [];
+        $models = [];
+        $deadline = AiModelCatalog::deadline();
+        for ($i = 0; $i < AiModelCatalog::MAX_PAGES; $i++) {
+            $page = AiModelCatalog::fetchPage(
+                $this->http, 'https://api.anthropic.com/v1/models',
+                self::requestHeaders($apiKey, $workspaceId), $query, $deadline,
+            );
+            $data = $page['body']['data'] ?? null;
+            if (!is_array($data) || !array_is_list($data)) {
+                if ($models !== [] && $page['error'] !== AiModelCatalog::INVALID_KEY) {
+                    break;
+                }
+                return ['models' => [], 'error' => $page['error'] ?? AiModelCatalog::UNAVAILABLE];
+            }
+            foreach ($data as $entry) {
+                $id = $entry['id'] ?? null;
+                if (is_string($id) && LlmProviderCapabilities::isAnthropicPdfModel($id)) {
+                    $models[] = $id;
+                }
+            }
+            if (!(bool) ($page['body']['has_more'] ?? false)) {
+                return AiModelCatalog::result($models, LlmProviderCapabilities::ANTHROPIC_MODELS);
+            }
+            $cursor = $page['body']['last_id'] ?? null;
+            if (!is_string($cursor) || $cursor === '' || isset($seen[$cursor])) {
+                break;
+            }
+            $seen[$cursor] = true;
+            $query['after_id'] = $cursor;
+        }
+        return AiModelCatalog::result($models, LlmProviderCapabilities::ANTHROPIC_MODELS, incomplete: true);
     }
 
     /**
@@ -189,7 +235,12 @@ final class AnthropicClient implements LlmGatewayInterface
      */
     public function capabilities(int $supplierId): LlmProviderCapabilities
     {
-        return LlmProviderCapabilities::anthropic('us');
+        if (!isset($this->storedModels[$supplierId])) {
+            $stmt = $this->db->pdo()->prepare('SELECT anthropic_default_model FROM supplier WHERE id = ?');
+            $stmt->execute([$supplierId]);
+            $this->storedModels[$supplierId] = (string) $stmt->fetchColumn();
+        }
+        return LlmProviderCapabilities::anthropic(defaultModel: $this->storedModels[$supplierId]);
     }
 
     /**
@@ -313,6 +364,9 @@ JSON schema:
 DŮLEŽITÉ k DATŮM (`issue_date`, `tax_date`, `due_date`) — NEJDŮLEŽITĚJŠÍ, ČTI POZORNĚ:
 - Na faktuře jsou typicky TŘI různá data. Přiřaď je VÝHRADNĚ podle POPISKU u data,
   NIKDY podle pořadí/pozice na stránce. Stejné datum se může opakovat u více popisků.
+- Datum může být rozdělené mezi řádky, i uprostřed roku. Pokud je to možné, spoj
+  části data u jeho popisku a dej přednost čitelnému čtyřmístnému roku u data
+  se stejným dnem a měsícem na jiném místě dokladu, například na dokladu z terminálu.
 - `issue_date` = DATUM VYSTAVENÍ dokladu. Popisky: „Datum vystavení", „Vystaveno",
   „Datum vystavení dokladu", „Vystavená dňa" / „Dátum vystavenia" (SK), „Date of issue",
   „Invoice date", „Issued".
@@ -736,7 +790,7 @@ EOT . "\n\n" . InvoiceExtractionPrompt::accrualFieldRules() . "\n\n" . InvoiceEx
             ];
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractInvoice failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Anthropic', self::TIMEOUT)];
         }
     }
 
@@ -827,7 +881,7 @@ EOT;
             ];
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractFuelTransactions failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Anthropic', self::TIMEOUT)];
         }
     }
 
@@ -926,7 +980,34 @@ EOT;
             ];
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractPdfTotal failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Anthropic', self::TIMEOUT)];
+        }
+    }
+
+    public function detectPdfBundle(int $supplierId, string $pdfBytes, int $pageCount): array
+    {
+        $creds = $this->getCredentials($supplierId);
+        if ($creds === null || strlen($pdfBytes) > self::MAX_PDF_BYTES || !str_starts_with($pdfBytes, '%PDF')) {
+            return ['ok' => false, 'error' => 'pdf_bundle_unavailable'];
+        }
+        try {
+            ['code' => $code, 'body' => $body] = $this->postWithRetry([
+                'model' => $creds['default_model'],
+                'max_tokens' => 350,
+                'system' => AiPdfBundleBoundaryDetector::SYSTEM_PROMPT,
+                'messages' => [['role' => 'user', 'content' => [
+                    ['type' => 'document', 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => base64_encode($pdfBytes)]],
+                    ['type' => 'text', 'text' => AiPdfBundleBoundaryDetector::userPrompt($pageCount)],
+                ]]],
+            ], $creds, $supplierId);
+            if ($code !== 200) {
+                return ['ok' => false, 'error' => 'pdf_bundle_unavailable'];
+            }
+            $this->db->pdo()->prepare('UPDATE supplier SET anthropic_extractions_count = anthropic_extractions_count + 1 WHERE id = ?')
+                ->execute([$supplierId]);
+            return ['ok' => true, 'text' => self::responseText($body)];
+        } catch (\Throwable) {
+            return ['ok' => false, 'error' => 'pdf_bundle_unavailable'];
         }
     }
 
@@ -1019,7 +1100,7 @@ EOT;
             ];
         } catch (\Throwable $e) {
             $this->logger->error('Anthropic extractPaymentAccount failed', ['supplier_id' => $supplierId, 'error' => $e->getMessage()]);
-            return ['ok' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'error' => AiTransportError::message($e, 'Anthropic', self::TIMEOUT)];
         }
     }
 
@@ -1099,7 +1180,7 @@ EOT;
     }
 
     /** @param array{api_key:string, workspace_id?:?string} $creds */
-    private function authHeaders(array $creds): array
+    private function authHeaders(#[\SensitiveParameter] array $creds): array
     {
         return self::requestHeaders($creds['api_key'], $creds['workspace_id'] ?? null);
     }
@@ -1115,7 +1196,7 @@ EOT;
      * @param array{api_key:string, workspace_id?:?string} $creds
      * @return array{code:int, body:array<string,mixed>|null}
      */
-    private function postWithRetry(array $payload, array $creds, ?int $supplierId = null): array
+    private function postWithRetry(array $payload, #[\SensitiveParameter] array $creds, ?int $supplierId = null): array
     {
         $model = (string) ($payload['model'] ?? '');
         if ($supplierId !== null) {

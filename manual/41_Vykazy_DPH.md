@@ -577,6 +577,8 @@ Každá faktura (nebo její řádek) má klasifikaci DPH, například `1`, `40`,
 | **25s** | Tuzemský přenos, stavební a montážní práce § 92e (dodavatel) | 25 | KH A.1, `kod_pred_pl=4` |
 | **25s5** | Tuzemský přenos, odpad a šrot § 92c (dodavatel) | 25 | KH A.1, `kod_pred_pl=5` |
 | **25s3** | Tuzemský přenos, dodání nemovité věci § 92d (dodavatel) | 25 | KH A.1, `kod_pred_pl=3` |
+| **25s19** | Tuzemský přenos, dodání elektřiny soustavou obchodníkovi § 92ea (dodavatel, např. výkup z fotovoltaiky) | 25 | KH A.1, `kod_pred_pl=19` |
+| **25s20** | Tuzemský přenos, dodání plynu soustavou obchodníkovi § 92ea (dodavatel) | 25 | KH A.1, `kod_pred_pl=20` |
 | **26** | Vývoz zboží do 3. země (§ 66) | 22 | - |
 | **26s** | Služba s místem plnění mimo tuzemsko, 3. země (§ 9 odst. 1) | 26 | - |
 
@@ -590,6 +592,8 @@ Každá faktura (nebo její řádek) má klasifikaci DPH, například `1`, `40`,
 | **5** | Tuzemský přenos, stavební a montážní práce § 92e (příjemce) | 10 + odpočet 43 | KH B.1, `kod_pred_pl=4` |
 | **5c** | Tuzemský přenos, odpad a šrot § 92c (příjemce) | 10 + 43 | KH B.1, `kod_pred_pl=5` |
 | **5d** | Tuzemský přenos, dodání nemovité věci § 92d (příjemce) | 10 + 43 | KH B.1, `kod_pred_pl=3` |
+| **5s19** | Tuzemský přenos, dodání elektřiny soustavou obchodníkovi § 92ea (příjemce) | 10 + 43 | KH B.1, `kod_pred_pl=19` |
+| **5s20** | Tuzemský přenos, dodání plynu soustavou obchodníkovi § 92ea (příjemce) | 10 + 43 | KH B.1, `kod_pred_pl=20` |
 | **23** | Pořízení zboží z JČS (§ 25) | 3 + 43 | KH A.2 |
 | **24e** | Přijetí služby z JČS (§ 9 odst. 1) | 5 + 43 | KH A.2 |
 | **24** | Přijetí služby ze 3. země nebo od osoby neusazené v tuzemsku | 12 + 43 | KH A.2 |
@@ -628,6 +632,7 @@ Hodnoty se berou z číselníku klasifikací platného k DUZP dokladu, takže po
 Prázdná klasifikace je někdy správný výsledek, ne opomenutí:
 
 - **Nulová sazba v tuzemsku.** Nula sama nerozlišuje osvobození bez nároku (§ 51), plnění mimo předmět daně, přeúčtování nákladů, náhradu škody ani smluvní pokutu. Přiznání na neklasifikovaný nulový řádek upozorní a zahrne ho, až mu vyberete kód.
+- **Položka 0 % na dokladu s kódem pro sazbu** (`1`, `2`, `40`, `41`), například zaokrouhlení, vratné obaly nebo poplatek na faktuře v 21 %. Řádky 1/2 a 40/41 jsou základ v dané sazbě, položka bez daně do nich nepatří. Evidence DPH ji proto vynechá z přiznání, kontrolního hlášení i knihy DPH najednou, takže řádky přiznání souhlasí s oddílem C kontrolního hlášení. U vydaného dokladu s takovou položkou od 1 Kč přiznání upozorní: jde-li o osvobozené plnění, zvolte kód `3` (ř. 50), jinak `mimo`.
 - **Poplatek orgánu veřejné moci:** soudní a správní poplatky, kolky, evropský platební rozkaz, `Gerichtskosten`, `court fee`. Orgán při výkonu veřejné správy není osobou povinnou k dani (§ 5 odst. 4 ZDPH), takže plnění není předmětem daně ani u zahraničního soudu či úřadu: nesamovyměřuje se podle § 9 odst. 1 a doklad nepatří do přiznání ani do KH. Aplikace ho pozná z popisu položky, nechá bez klasifikace a řekne to upozorněním v detailu dokladu. Účetně jde o běžný náklad (typicky 538 Ostatní daně a poplatky).
 - **Sazba, kterou český číselník nezná** (např. německých 19 %). Cizí daň nelze uplatnit jako odpočet, takže se nepřiřadí ani `40`, ani `41`. Doklad dostane upozornění, že bez zásahu nevstoupí do přiznání ani do KH. Zkontrolujte sazby a rozhodněte, zda jde o náklad včetně cizí daně, nebo o špatně vytěžený doklad.
 
@@ -769,7 +774,7 @@ Přiznání k DPH hlásí varování se seznamem dokladů u řádků, které zů
 
 Stránka pro zvolený měsíc nejprve vytvoří náhled nanečisto. Vybírá tuzemské přijaté zdanitelné doklady s uplatněným odpočtem, vylučuje reverse charge a stornované doklady a porovnává je s evidovanými úhradami. Do úhrady vstupuje záloha, bankovní párování i pokladna. Stav **Zaplaceno** je autoritativní signál plné úhrady i u starších dokladů bez detailní historie plateb.
 
-Korekce vzniká po uplynutí šesti kalendářních měsíců následujících po měsíci splatnosti. Aplikace počítá:
+Korekce vzniká po uplynutí šesti kalendářních měsíců následujících po měsíci splatnosti u plnění s datem uskutečnění v roce 2025 nebo 2026. U plnění uskutečněných od 1. 1. 2027 platí tříměsíční lhůta (§ 74b odst. 3 ZDPH a § 33 bod 1 zákona č. 180/2026 Sb.). Například při splatnosti v lednu 2027 vychází první korekce za červenec u plnění z prosince 2026 a za duben u plnění z ledna 2027. Aplikace počítá:
 
 `cílová korekce = původně uplatněný odpočet × neuhrazená část / částka s DPH`
 

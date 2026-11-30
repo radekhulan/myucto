@@ -58,6 +58,12 @@ final class PohodaVat
         return isset($this->classes[$code]);
     }
 
+    /** Členění mimo přiznání (řádky `---`, typicky `PN`/`UN` „Nezahrnovat do přiznání DPH"). */
+    public function outsideReturn(string $code): bool
+    {
+        return ($this->classes[$code]['lines'] ?? null) === [];
+    }
+
     public function name(string $code): string
     {
         return $this->classes[$code]['name'] ?? $code;

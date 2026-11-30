@@ -49,10 +49,16 @@ function label(window: WorkspaceWindowState): string {
   return window.fullPath === '/' ? t('workspace.homepage') : window.fullPath
 }
 
+function tabLabel(window: WorkspaceWindowState): string {
+  const title = label(window)
+  const company = window.supplierName?.trim()
+  return supplier.hasMultiple && company ? `${title} / ${company}` : title
+}
+
 function tooltip(tab: WindowTab): string {
   const window = tab.window
   const location = window.subtitle || (window.fullPath === '/' ? t('workspace.homepage') : window.fullPath)
-  return [label(window), location !== label(window) ? location : '', window.supplierName ?? '',
+  return [tabLabel(window), location !== label(window) ? location : '', supplier.hasMultiple ? '' : window.supplierName,
     tab.windows.length > 1 ? t('workspace.tab_window_count', { count: tab.windows.length }) : ''].filter(Boolean).join('\n')
 }
 
@@ -62,8 +68,8 @@ function panelNumbers(tab: WindowTab): number[] {
 
 function closeLabel(tab: WindowTab): string {
   return tab.windows.length > 1
-    ? t('workspace.close_tab_named', { title: label(tab.window), count: tab.windows.length })
-    : t('workspace.close_window_named', { title: label(tab.window) })
+    ? t('workspace.close_tab_named', { title: tabLabel(tab.window), count: tab.windows.length })
+    : t('workspace.close_window_named', { title: tabLabel(tab.window) })
 }
 
 function select(tab: WindowTab): void {
@@ -280,8 +286,7 @@ onBeforeUnmount(() => {
           <svg v-if="otherCompany(tab.window)" class="h-3.5 w-3.5 shrink-0 text-neutral-400" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
             <path d="M3.5 17V4.5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1V17M11.5 8h4a1 1 0 0 1 1 1v8M2 17h16M6.5 7h2M6.5 10h2M6.5 13h2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
-          <span class="min-w-0 flex-1 truncate">{{ label(tab.window) }}</span>
-          <span v-if="otherCompany(tab.window)" class="sr-only">{{ t('workspace.tab_other_company', { name: tab.window.supplierName ?? '' }) }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ tabLabel(tab.window) }}</span>
           <template v-if="multiPane">
             <span
               v-for="number in panelNumbers(tab)"
@@ -376,7 +381,7 @@ onBeforeUnmount(() => {
         class="fixed z-[76] w-56 border border-neutral-200 bg-surface-raised py-1 text-sm shadow-xl"
         :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
         role="menu"
-        :aria-label="label(menu.tab.window)"
+        :aria-label="tabLabel(menu.tab.window)"
         data-window-tab-menu
         @keydown="onMenuKeydown"
       >

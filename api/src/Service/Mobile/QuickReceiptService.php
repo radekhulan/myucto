@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Mobile;
 
+use MyInvoice\Service\Integration\InvoiceWebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\ClientRepository;
@@ -11,6 +12,7 @@ use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Accounting\Cash\CashSettlementService;
 use MyInvoice\Service\Accounting\DocumentAutoPoster;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Demo\AppDemoAccess;
 use MyInvoice\Service\Eet\EetCommandException;
 use MyInvoice\Service\Eet\EetPaymentCommand;
 use MyInvoice\Service\Eet\EetPolicyInput;
@@ -97,6 +99,7 @@ final class QuickReceiptService
         private readonly StatsRecomputer $stats,
         private readonly ActivityLogger $logger,
         private readonly ClockInterface $clock,
+        private readonly AppDemoAccess $appDemo,
     ) {}
 
     /**
@@ -141,6 +144,9 @@ final class QuickReceiptService
                 $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
                 $pdo->beginTransaction();
                 try {
+                    if ($userId > 0 && $userId === $this->appDemo->accountId() && !$this->appDemo->lockReceiptEnvironment($pdo, $supplierId)) {
+                        throw new QuickReceiptException('app_demo_read_only', 'Ukázkový účet může vystavit pouze testovací rychlou účtenku.', 403);
+                    }
                     $created = $this->createInTransaction($supplierId, $userId, $key, $hash, $in, $now, $device, $registerId, $client, $currencyId);
                     $pdo->commit();
                     return $created;
@@ -322,6 +328,7 @@ final class QuickReceiptService
             throw new \RuntimeException('Doklad účtenky byl mezitím změněn.');
         }
         InvoiceIssuer::record($pdo, $invoiceId, $userId > 0 ? $userId : null);
+        InvoiceWebhookEvents::publish($pdo, $invoiceId, InvoiceWebhookEvents::ISSUED);
         if ($this->stockIssue->isStockEnabled($supplierId)) {
             $this->stockIssue->issueForInvoice($supplierId, array_merge($invoice, ['varsymbol' => $varsymbol]), $userId > 0 ? $userId : null);
         }

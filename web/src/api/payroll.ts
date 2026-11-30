@@ -4284,6 +4284,12 @@ export interface PayrollDeadlineItem {
   path: string
   status?: string
   submission_status?: string | null
+  /** Podání: kdy odešlo (UTC), u neodeslaného `null`. */
+  submitted_at?: string | null
+  /** Podání odešlo až po lhůtě — u fáze `awaiting_result` místo „po termínu". */
+  submitted_late?: boolean
+  /** Podání odešlo datovou schránkou; odpověď úřadu se tam vyzvedává ručně. */
+  dispatched_via_isds?: boolean
   remaining_minor?: number
   employee_id?: number
   employment_id?: number
@@ -4295,6 +4301,11 @@ export interface PayrollDeadlineItem {
   deadline_source?: string | null
   deadline_source_status?: string | null
   deadline_ruleset_id?: string
+  /**
+   * Položka checklistu, jejíž lhůta uplynula dřív, než firma aktivovala mzdy
+   * v aplikaci: původní lhůta. Položka je ve fázi `undated`, po termínu není.
+   */
+  lapsed_due_on?: string | null
   /** Roční vyúčtování: `dpzvd6` (zálohová daň) nebo `dpsvd2` (srážková). */
   form_code?: string
   /** Zdaňovací období, ZA které se vyúčtování podává. */
@@ -5450,7 +5461,7 @@ export interface PayrollRegistrationSubmission {
   created: boolean
   /**
    * Připravená změna nebo oprava bez data skončení ve formátu REGZEC25, kterou
-   * ČSSZ od 23. 12. 2026 odmítne. Místo odeslání se nabízí Připravit znovu.
+   * ČSSZ od 24. 12. 2026 odmítne. Místo odeslání se nabízí Připravit znovu.
    */
   vintage_expired?: boolean
   /** Podání, které nová věta nahradila (zrušené jako `cancelled_in_time`). */
@@ -7775,6 +7786,7 @@ export type PayrollRunCommand =
   | 'mark_paid'
   | 'request_correction'
   | 'withdraw_correction'
+  | 'discard_correction'
   | 'change_payment_date'
   | 'exclude_employee'
   | 'include_employee'
@@ -7798,6 +7810,8 @@ export type PayrollRunOutcomeCode =
   | 'payments_prepared'
   | 'payments_not_applicable'
   | 'payments_settled'
+  | 'inputs_unchanged'
+  | 'correction_discarded'
 
 export interface PayrollRunOutcome {
   outcome: PayrollRunOutcomeCode

@@ -368,6 +368,119 @@ final class SyntheticPohodaExport
             self::bank('BAN0010030', 'expense', '2026-02-18', 6000, '', 'Správa sociálního zabezpečení Test'));
     }
 
+    /** Daň ze mzdy s vlastním zápisem 331/342, variabilním symbolem a účtem finančního úřadu ({@see withPayrollTaxLiability()}). */
+    public const PAYROLL_TAX = '26OZF0001';
+    public const PAYROLL_TAX_VS = '7720001234';
+
+    /**
+     * Doplní agendu z {@see withPayrollItems()} o neuhrazenou daň ze mzdy jako ostatní závazek
+     * s vlastním zápisem 331/342, variabilním symbolem a účtem protistrany
+     * ({@see PARTNER_ACCOUNT}/{@see PARTNER_BANK}). Úhradu dostane až v MyÚčtu. `$symPar` =
+     * párovací symbol dokladu (dataPack PAMICY ho do POHODY předává).
+     */
+    public static function withPayrollTaxLiability(string $dir, string $symPar = ''): void
+    {
+        self::append($dir . '/26_faktury_commitment.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader>'
+            . '<inv:number><typ:numberRequested>' . self::PAYROLL_TAX . '</typ:numberRequested></inv:number>'
+            . '<inv:symVar>' . self::PAYROLL_TAX_VS . '</inv:symVar>'
+            . ($symPar !== '' ? '<inv:symPar>' . $symPar . '</inv:symPar>' : '')
+            . '<inv:date>2026-03-05</inv:date><inv:dateAccounting>2026-03-05</inv:dateAccounting><inv:dateDue>2026-03-20</inv:dateDue>'
+            . '<inv:text>Daň ze mzdy 2/2026</inv:text><inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT>'
+            . '<inv:partnerIdentity><typ:address><typ:company>Finanční úřad Test</typ:company></typ:address></inv:partnerIdentity>'
+            . '<inv:paymentAccount><typ:accountNo>' . self::PARTNER_ACCOUNT . '</typ:accountNo><typ:bankCode>' . self::PARTNER_BANK . '</typ:bankCode></inv:paymentAccount>'
+            . '<inv:liquidation><typ:amountHome>2500</typ:amountHome></inv:liquidation>'
+            . '</inv:invoiceHeader><inv:invoiceSummary><inv:homeCurrency>'
+            . '<typ:priceNone>2500</typ:priceNone><typ:priceLow>0</typ:priceLow>'
+            . '<typ:priceLowVAT>0</typ:priceLowVAT><typ:priceHigh>0</typ:priceHigh>'
+            . '<typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary></lst:invoice>');
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Ostatní závazky', self::PAYROLL_TAX, 'Daň ze mzdy 2/2026', 2500, '331000', '342000', '2026-03-05'));
+    }
+
+    /** Tatáž mzda zaměstnance v POHODĚ podruhé, jiným číslem ({@see withDuplicatePayrollWage()}). */
+    public const PAYROLL_WAGE_DUPLICATE = '26MZ0002';
+
+    /**
+     * Doplní agendu z {@see withPayrollItems()} o druhý závazek téže mzdy (jiné číslo, stejný
+     * zaměstnanec, částka i měsíc, předkontace „bez"). Předpis v interním dokladu mezd je jen
+     * jeden, druhý závazek ho nemá.
+     */
+    public static function withDuplicatePayrollWage(string $dir): void
+    {
+        self::append($dir . '/26_faktury_commitment.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader>'
+            . '<inv:number><typ:numberRequested>' . self::PAYROLL_WAGE_DUPLICATE . '</typ:numberRequested></inv:number>'
+            . '<inv:date>2026-02-08</inv:date><inv:dateAccounting>2026-02-08</inv:dateAccounting><inv:dateDue>2026-02-20</inv:dateDue>'
+            . '<inv:text>Mzda zaměstnance 1/2026</inv:text><inv:accounting><typ:ids>BEZ331000</typ:ids></inv:accounting>'
+            . '<inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT>'
+            . '<inv:partnerIdentity><typ:address><typ:company>Zaměstnanci Test</typ:company></typ:address></inv:partnerIdentity>'
+            . '<inv:liquidation><typ:amountHome>20000</typ:amountHome></inv:liquidation>'
+            . '</inv:invoiceHeader><inv:invoiceSummary><inv:homeCurrency>'
+            . '<typ:priceNone>20000</typ:priceNone><typ:priceLow>0</typ:priceLow>'
+            . '<typ:priceLowVAT>0</typ:priceLowVAT><typ:priceHigh>0</typ:priceHigh>'
+            . '<typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary></lst:invoice>');
+    }
+
+    /** Mzda za prosinec minulého roku vyplacená v lednu ({@see withDecemberWagePaidInJanuary()}). */
+    public const PAYROLL_DECEMBER_WAGE = '26MZ0099';
+
+    /**
+     * Doplní agendu z {@see withPayrollItems()} o mzdu za prosinec minulého roku s datem výplaty
+     * 10. 1. (předkontace „bez"). Předpis je v počátečním stavu, lednový předpis mezd (31. 1.)
+     * patří lednové mzdě.
+     */
+    public static function withDecemberWagePaidInJanuary(string $dir): void
+    {
+        self::append($dir . '/26_faktury_commitment.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader>'
+            . '<inv:number><typ:numberRequested>' . self::PAYROLL_DECEMBER_WAGE . '</typ:numberRequested></inv:number>'
+            . '<inv:date>2026-01-10</inv:date><inv:dateAccounting>2026-01-10</inv:dateAccounting><inv:dateDue>2026-01-15</inv:dateDue>'
+            . '<inv:text>Mzda zaměstnance 12/2025</inv:text><inv:accounting><typ:ids>BEZ331000</typ:ids></inv:accounting>'
+            . '<inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT>'
+            . '<inv:partnerIdentity><typ:address><typ:company>Zaměstnanci Test</typ:company></typ:address></inv:partnerIdentity>'
+            . '<inv:liquidation><typ:amountHome>20000</typ:amountHome></inv:liquidation>'
+            . '</inv:invoiceHeader><inv:invoiceSummary><inv:homeCurrency>'
+            . '<typ:priceNone>20000</typ:priceNone><typ:priceLow>0</typ:priceLow>'
+            . '<typ:priceLowVAT>0</typ:priceLowVAT><typ:priceHigh>0</typ:priceHigh>'
+            . '<typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary></lst:invoice>');
+    }
+
+    /** Mzda druhého zaměstnance se stejnou částkou a nižším číslem dokladu ({@see withSecondEmployeeWage()}). */
+    public const PAYROLL_SECOND_WAGE = '26MZ0000';
+
+    /**
+     * Doplní agendu z {@see withPayrollItems()} o mzdu druhého zaměstnance (jiný partner,
+     * stejná částka 20 000 Kč a datum) a lednový předpis mezd v interním dokladu pro ni.
+     */
+    public static function withSecondEmployeeWage(string $dir): void
+    {
+        self::append($dir . '/26_faktury_commitment.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader>'
+            . '<inv:number><typ:numberRequested>' . self::PAYROLL_SECOND_WAGE . '</typ:numberRequested></inv:number>'
+            . '<inv:date>2026-02-08</inv:date><inv:dateAccounting>2026-02-08</inv:dateAccounting><inv:dateDue>2026-02-20</inv:dateDue>'
+            . '<inv:text>Mzda zaměstnance 1/2026</inv:text><inv:accounting><typ:ids>BEZ331000</typ:ids></inv:accounting>'
+            . '<inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT>'
+            . '<inv:partnerIdentity><typ:address><typ:company>Zaměstnanec Druhý Test</typ:company></typ:address></inv:partnerIdentity>'
+            . '<inv:liquidation><typ:amountHome>20000</typ:amountHome></inv:liquidation>'
+            . '</inv:invoiceHeader><inv:invoiceSummary><inv:homeCurrency>'
+            . '<typ:priceNone>20000</typ:priceNone><typ:priceLow>0</typ:priceLow>'
+            . '<typ:priceLowVAT>0</typ:priceLowVAT><typ:priceHigh>0</typ:priceHigh>'
+            . '<typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary></lst:invoice>');
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Interní doklady', '26IN0012', 'Mzdy 1/2026 druhý zaměstnanec', 20000, '521000', '331000', '2026-01-31'));
+    }
+
+    /**
+     * Interní doklad na začátku února se srážkou na Má dáti 331 (331/342), bez předpisu mezd
+     * na Dal 331 ({@see withPayrollItems()}). Měsíc lednové mzdy s datem 8. 2. nemění.
+     */
+    public static function withEarlyFebruaryDeduction(string $dir): void
+    {
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Interní doklady', '26IN0014', 'Srážka ze mzdy', 1000, '331000', '342000', '2026-02-03'));
+    }
+
     /** Ostatní závazek uhrazený v minulém roce ({@see withOtherItemSettlements()}). */
     public const OTHER_ITEM_PAID_EARLIER = '26OZP0001';
     /** Ostatní závazek uhrazený pokladnou ({@see withOtherItemSettlements()}). */
@@ -545,6 +658,63 @@ final class SyntheticPohodaExport
             . '<typ:sourceDocument><typ:number>BAN9990001</typ:number></typ:sourceDocument><typ:amount>600</typ:amount></typ:liquidation></inv:liquidations></lst:invoice>');
     }
 
+    /** Přijatá faktura se zaokrouhlením v sazbě mimo přiznání ({@see withRoundingItemOutsideReturn()}). */
+    public const PURCHASE_ROUNDING_PN = '26PF0097';
+
+    /**
+     * Přijatá faktura 26PF0097 v členění `PD`: služba 1 000 + 210 Kč a položka
+     * „Zaokrouhlení (21 %)" 0,83 + 0,17 Kč s členěním `PN`, celkem 1 211 Kč. Rekapitulace
+     * POHODY vede zaokrouhlení v základní sazbě, do přiznání ho ale nezahrne.
+     */
+    public static function withRoundingItemOutsideReturn(string $dir): void
+    {
+        $item = static fn (string $text, float $base, float $vat, string $class): string =>
+            '<inv:invoiceItem><inv:text>' . $text . '</inv:text><inv:quantity>1</inv:quantity><inv:rateVAT>high</inv:rateVAT>'
+            . '<inv:homeCurrency><typ:unitPrice>' . $base . '</typ:unitPrice><typ:price>' . $base . '</typ:price><typ:priceVAT>' . $vat . '</typ:priceVAT><typ:priceSum>' . ($base + $vat) . '</typ:priceSum></inv:homeCurrency>'
+            . ($class !== '' ? '<inv:classificationVAT><typ:ids>' . $class . '</typ:ids></inv:classificationVAT>' : '') . '</inv:invoiceItem>';
+        self::append($dir . '/20_faktury_receivedInvoice.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader><inv:invoiceType>receivedInvoice</inv:invoiceType>'
+            . '<inv:number><typ:numberRequested>' . self::PURCHASE_ROUNDING_PN . '</typ:numberRequested></inv:number>'
+            . '<inv:symVar>2697</inv:symVar><inv:originalDocument>RE-2026-97</inv:originalDocument><inv:date>2026-02-17</inv:date><inv:dateTax>2026-02-17</inv:dateTax>'
+            . '<inv:dateAccounting>2026-02-17</inv:dateAccounting><inv:dateDue>2026-03-03</inv:dateDue>'
+            . '<inv:classificationVAT><typ:ids>PD</typ:ids></inv:classificationVAT><inv:text>Telefon</inv:text>'
+            . self::partner('inv', 'Dodavatel Test s.r.o.', self::VENDOR_ICO, 'CZ' . self::VENDOR_ICO)
+            . '<inv:liquidation><typ:amountHome>1211</typ:amountHome></inv:liquidation></inv:invoiceHeader>'
+            . '<inv:invoiceDetail>' . $item('Telefon', 1000, 210, '') . $item('Zaokrouhlení (21 %)', 0.83, 0.17, 'PN') . '</inv:invoiceDetail>'
+            . '<inv:invoiceSummary><inv:homeCurrency><typ:priceNone>0</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT rate="12">0</typ:priceLowVAT>'
+            . '<typ:priceLowSum>0</typ:priceLowSum><typ:priceHigh>1000.83</typ:priceHigh><typ:priceHighVAT rate="21">210.17</typ:priceHighVAT><typ:priceHighSum>1211</typ:priceHighSum>'
+            . '<typ:round><typ:priceRound>0</typ:priceRound></typ:round></inv:homeCurrency></inv:invoiceSummary></lst:invoice>');
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Přijaté faktury', self::PURCHASE_ROUNDING_PN, 'Telefon', 1000.83, '518000', '321001', '2026-02-17')
+            . self::entry('Přijaté faktury', self::PURCHASE_ROUNDING_PN, 'DPH', 210.17, '343011', '321001', '2026-02-17'));
+    }
+
+    /** Přijatá faktura v EUR uhrazená podle POHODY zápočtem ({@see withForeignPurchasePaidOutside()}). */
+    public const PURCHASE_EUR_PAID_OUTSIDE = '26PF0098';
+
+    /**
+     * Přijatá faktura 26PF0098 na 200 EUR (kurz 25, 5 000 Kč), kterou POHODA vede jako
+     * uhrazenou (zůstatek 0 Kč) zápočtem interním dokladem bez pohybu v bance. Úhrada POHODY je
+     * v Kč a částku v měně dokladu nenese.
+     */
+    public static function withForeignPurchasePaidOutside(string $dir): void
+    {
+        self::append($dir . '/20_faktury_receivedInvoice.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader><inv:invoiceType>receivedInvoice</inv:invoiceType>'
+            . '<inv:number><typ:numberRequested>' . self::PURCHASE_EUR_PAID_OUTSIDE . '</typ:numberRequested></inv:number>'
+            . '<inv:symVar>2698</inv:symVar><inv:originalDocument>RE-2026-98</inv:originalDocument><inv:date>2026-02-10</inv:date><inv:dateTax>2026-02-10</inv:dateTax>'
+            . '<inv:dateAccounting>2026-02-10</inv:dateAccounting><inv:dateDue>2026-02-24</inv:dateDue>'
+            . '<inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT><inv:text>Pronájem stánku</inv:text>'
+            . '<inv:partnerIdentity><typ:address><typ:company>Messe Test GmbH</typ:company><typ:city>Berlin</typ:city>'
+            . '<typ:country><typ:ids>DE</typ:ids></typ:country></typ:address></inv:partnerIdentity>'
+            . '<inv:liquidation><typ:amountHome>0</typ:amountHome><typ:date>2026-02-20</typ:date></inv:liquidation></inv:invoiceHeader>'
+            . '<inv:invoiceSummary><inv:homeCurrency><typ:priceNone>5000</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT>'
+            . '<typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency>'
+            . '<inv:foreignCurrency><typ:currency><typ:ids>EUR</typ:ids></typ:currency><typ:rate>25</typ:rate><typ:priceSum>200</typ:priceSum></inv:foreignCurrency></inv:invoiceSummary>'
+            . '<inv:liquidations><typ:liquidation><typ:id>' . abs(crc32('26PF0098liq')) . '</typ:id><typ:date>2026-02-20</typ:date><typ:sourceAgenda>internalDocuments</typ:sourceAgenda>'
+            . '<typ:sourceDocument><typ:number>26ID9998</typ:number></typ:sourceDocument><typ:amount>5000</typ:amount></typ:liquidation></inv:liquidations></lst:invoice>');
+    }
+
     /** Vydaná faktura minulého roku uhrazená zčásti v minulém roce ({@see withIssuedPaidEarlier()}). */
     public const ISSUED_PAID_EARLIER = '25FV0098';
 
@@ -635,6 +805,120 @@ final class SyntheticPohodaExport
             self::append($file, '</lst:listVoucher>', $vouchers);
         } else {
             self::file($file, '<lst:listVoucher version="2.0" state="ok">' . $vouchers . '</lst:listVoucher>');
+        }
+    }
+
+    public const ISSUED_PAID_BY_CASH = '26FV0070';
+    public const CASH_ISSUED_PAYMENT = '26PP0070';
+
+    /**
+     * Vydaná faktura 1 210 Kč (1 000 + DPH 21 %) uhrazená 5. 3. příjmovým pokladním dokladem
+     * 26PP0070 v pokladně `HP` ({@see withPurchasePaidByCash()} založí pokladní soubor).
+     * `$paid` nad 1 210 = odběratel zaplatil víc (přeplatek).
+     */
+    public static function withIssuedPaidByCash(string $dir, float $paid = 1210.0): void
+    {
+        $invoice = str_replace(
+            ['<typ:sourceAgenda>bank</typ:sourceAgenda>', '<typ:amount>1210</typ:amount>'],
+            ['<typ:date>2026-03-05</typ:date><typ:sourceAgenda>voucher</typ:sourceAgenda>', '<typ:amount>' . $paid . '</typ:amount>'],
+            self::invoice('issuedInvoice', self::ISSUED_PAID_BY_CASH, '2026070', '2026-03-02', 1000, 210, '', self::CASH_ISSUED_PAYMENT),
+        );
+        self::append($dir . '/12_faktury_issuedInvoice.xml', '</lst:listInvoice>', $invoice);
+        $voucher = '<lst:voucher version="2.0"><vch:voucherHeader>'
+            . '<vch:voucherType>receipt</vch:voucherType><vch:cashAccount><typ:ids>HP</typ:ids></vch:cashAccount>'
+            . '<vch:number><typ:numberRequested>' . self::CASH_ISSUED_PAYMENT . '</typ:numberRequested></vch:number>'
+            . '<vch:date>2026-03-05</vch:date><vch:datePayment>2026-03-05</vch:datePayment><vch:text>Úhrada faktury ' . self::ISSUED_PAID_BY_CASH . '</vch:text>'
+            . '<vch:classificationVAT><typ:ids>UN</typ:ids></vch:classificationVAT>'
+            . '</vch:voucherHeader><vch:voucherSummary><vch:homeCurrency><typ:priceNone>' . $paid . '</typ:priceNone>'
+            . '<typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT><typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT>'
+            . '</vch:homeCurrency></vch:voucherSummary></lst:voucher>';
+        $file = $dir . '/28_pokladna.xml';
+        if (is_file($file)) {
+            self::append($file, '</lst:listVoucher>', $voucher);
+        } else {
+            self::file($file, '<lst:listVoucher version="2.0" state="ok">' . $voucher . '</lst:listVoucher>');
+        }
+    }
+
+    public const PURCHASE_PARTLY_BY_CASH = '26PF0065';
+
+    /**
+     * Přijatá faktura 1 000 Kč mimo DPH uhrazená dvěma výdajovými pokladními doklady: 26VP0065
+     * na 600 Kč (v exportu je) a 26VP0066 na 400 Kč, který v exportu chybí.
+     */
+    public static function withPurchasePartlyPaidByCash(string $dir): void
+    {
+        $liq = static fn (string $voucher, float $amount): string => '<typ:liquidation><typ:id>' . abs(crc32('26PF0065' . $voucher)) . '</typ:id><typ:date>2026-02-16</typ:date>'
+            . '<typ:sourceAgenda>voucher</typ:sourceAgenda><typ:sourceDocument><typ:number>' . $voucher . '</typ:number></typ:sourceDocument><typ:amount>' . $amount . '</typ:amount></typ:liquidation>';
+        self::append($dir . '/20_faktury_receivedInvoice.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader><inv:invoiceType>receivedInvoice</inv:invoiceType>'
+            . '<inv:number><typ:numberRequested>' . self::PURCHASE_PARTLY_BY_CASH . '</typ:numberRequested></inv:number>'
+            . '<inv:symVar>2026065</inv:symVar><inv:originalDocument>RE-2026-65</inv:originalDocument><inv:date>2026-02-13</inv:date><inv:dateTax>2026-02-13</inv:dateTax>'
+            . '<inv:dateAccounting>2026-02-13</inv:dateAccounting><inv:dateDue>2026-02-27</inv:dateDue>'
+            . '<inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT><inv:text>Materiál</inv:text>'
+            . self::partner('inv', 'Dodavatel Test s.r.o.', self::VENDOR_ICO, 'CZ' . self::VENDOR_ICO)
+            . '<inv:liquidation><typ:amountHome>0</typ:amountHome><typ:date>2026-02-16</typ:date></inv:liquidation></inv:invoiceHeader>'
+            . '<inv:invoiceSummary><inv:homeCurrency><typ:priceNone>1000</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT>'
+            . '<typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary>'
+            . '<inv:liquidations>' . $liq('26VP0065', 600) . $liq('26VP0066', 400) . '</inv:liquidations></lst:invoice>');
+        $voucher = '<lst:voucher version="2.0"><vch:voucherHeader>'
+            . '<vch:voucherType>expense</vch:voucherType><vch:cashAccount><typ:ids>HP</typ:ids></vch:cashAccount>'
+            . '<vch:number><typ:numberRequested>26VP0065</typ:numberRequested></vch:number>'
+            . '<vch:date>2026-02-16</vch:date><vch:datePayment>2026-02-16</vch:datePayment><vch:text>Úhrada materiálu</vch:text>'
+            . '<vch:classificationVAT><typ:ids>PN</typ:ids></vch:classificationVAT>'
+            . '</vch:voucherHeader><vch:voucherSummary><vch:homeCurrency><typ:priceNone>600</typ:priceNone>'
+            . '<typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT><typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT>'
+            . '</vch:homeCurrency></vch:voucherSummary></lst:voucher>';
+        $file = $dir . '/28_pokladna.xml';
+        if (is_file($file)) {
+            self::append($file, '</lst:listVoucher>', $voucher);
+        } else {
+            self::file($file, '<lst:listVoucher version="2.0" state="ok">' . $voucher . '</lst:listVoucher>');
+        }
+    }
+
+    /**
+     * `$count` přijatých faktur po 100 Kč mimo DPH (26PF1001 …), každá uhrazená pokladním
+     * dokladem, který v exportu není: úhrad z pokladny nenalezených víc než zpráv v protokolu kroku.
+     */
+    public static function withManyMissingCashPayments(string $dir, int $count): void
+    {
+        $xml = '';
+        for ($n = 1; $n <= $count; $n++) {
+            $number = sprintf('26PF%04d', 1000 + $n);
+            $xml .= '<lst:invoice version="2.0"><inv:invoiceHeader><inv:invoiceType>receivedInvoice</inv:invoiceType>'
+                . '<inv:number><typ:numberRequested>' . $number . '</typ:numberRequested></inv:number>'
+                . '<inv:symVar>' . (2026000 + $n) . '</inv:symVar><inv:originalDocument>RE-' . $number . '</inv:originalDocument><inv:date>2026-04-01</inv:date><inv:dateTax>2026-04-01</inv:dateTax>'
+                . '<inv:dateAccounting>2026-04-01</inv:dateAccounting><inv:dateDue>2026-04-15</inv:dateDue>'
+                . '<inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT><inv:text>Drobný nákup</inv:text>'
+                . self::partner('inv', 'Dodavatel Test s.r.o.', self::VENDOR_ICO, 'CZ' . self::VENDOR_ICO)
+                . '<inv:liquidation><typ:amountHome>0</typ:amountHome><typ:date>2026-04-02</typ:date></inv:liquidation></inv:invoiceHeader>'
+                . '<inv:invoiceSummary><inv:homeCurrency><typ:priceNone>100</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT>'
+                . '<typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary>'
+                . '<inv:liquidations><typ:liquidation><typ:id>' . abs(crc32($number . 'liq')) . '</typ:id><typ:date>2026-04-02</typ:date><typ:sourceAgenda>voucher</typ:sourceAgenda>'
+                . '<typ:sourceDocument><typ:number>' . sprintf('26VP%04d', 1000 + $n) . '</typ:number></typ:sourceDocument><typ:amount>100</typ:amount></typ:liquidation></inv:liquidations></lst:invoice>';
+        }
+        self::append($dir . '/20_faktury_receivedInvoice.xml', '</lst:listInvoice>', $xml);
+    }
+
+    public const CASH_VAT_SALE = '26PP0080';
+
+    /** Tržba v hotovosti s DPH 21 % (1 000 + 210 Kč) 10. 3. v pokladně `HP`, bez faktury. */
+    public static function withVatCashSale(string $dir): void
+    {
+        $voucher = '<lst:voucher version="2.0"><vch:voucherHeader>'
+            . '<vch:voucherType>receipt</vch:voucherType><vch:cashAccount><typ:ids>HP</typ:ids></vch:cashAccount>'
+            . '<vch:number><typ:numberRequested>' . self::CASH_VAT_SALE . '</typ:numberRequested></vch:number>'
+            . '<vch:date>2026-03-10</vch:date><vch:datePayment>2026-03-10</vch:datePayment><vch:dateTax>2026-03-10</vch:dateTax><vch:text>Tržba v hotovosti s DPH</vch:text>'
+            . '<vch:classificationVAT><typ:ids>UD</typ:ids></vch:classificationVAT>'
+            . '</vch:voucherHeader><vch:voucherSummary><vch:homeCurrency><typ:priceNone>0</typ:priceNone>'
+            . '<typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT><typ:priceHigh>1000</typ:priceHigh><typ:priceHighVAT rate="21">210</typ:priceHighVAT>'
+            . '</vch:homeCurrency></vch:voucherSummary></lst:voucher>';
+        $file = $dir . '/28_pokladna.xml';
+        if (is_file($file)) {
+            self::append($file, '</lst:listVoucher>', $voucher);
+        } else {
+            self::file($file, '<lst:listVoucher version="2.0" state="ok">' . $voucher . '</lst:listVoucher>');
         }
     }
 
@@ -1244,6 +1528,86 @@ final class SyntheticPohodaExport
     public const FOREIGN_PURCHASE_BANK = 'BAN0010021';
     public const FOREIGN_RECEIPT = 'BAN0010020';
     public const FOREIGN_RATE = 25.12;
+    public const FOREIGN_ADVANCE = '26ZL0301';
+    public const FOREIGN_ADVANCE_FINAL = '26FV0301';
+    public const FOREIGN_ADVANCE_DDKP = '26DD0301';
+
+    public static function withForeignIssuedAdvancePair(
+        string $dir,
+        float $drawCzk = 2420.0,
+        bool $matchingProforma = false,
+        bool $withDdkp = false,
+        ?float $drawForeign = null,
+    ): void {
+        $header = static function (string $ns, string $tag, string $number, string $vs, string $date, string $type, string $extra): string {
+            return "<{$ns}:{$tag}Header>{$type}<{$ns}:number><typ:numberRequested>{$number}</typ:numberRequested></{$ns}:number>"
+                . "<{$ns}:symVar>{$vs}</{$ns}:symVar><{$ns}:date>{$date}</{$ns}:date><{$ns}:dateTax>{$date}</{$ns}:dateTax>"
+                . "<{$ns}:dateAccounting>{$date}</{$ns}:dateAccounting><{$ns}:dateDue>{$date}</{$ns}:dateDue>"
+                . "<{$ns}:classificationVAT><typ:ids>UD</typ:ids></{$ns}:classificationVAT><{$ns}:text>Služby</{$ns}:text>"
+                . self::partner($ns, 'Odběratel Test s.r.o.', self::CUSTOMER_ICO, 'CZ' . self::CUSTOMER_ICO)
+                . $extra . "</{$ns}:{$tag}Header>";
+        };
+        $amount = static function (string $ns, string $type, float $base, float $vat): string {
+            $total = round($base + $vat, 2);
+            return "<{$ns}:{$type}Currency><typ:unitPrice>{$base}</typ:unitPrice><typ:price>{$base}</typ:price>"
+                . "<typ:priceVAT>{$vat}</typ:priceVAT><typ:priceSum>{$total}</typ:priceSum></{$ns}:{$type}Currency>";
+        };
+        $item = static fn (string $ns, string $tag, string $text, float $base, float $vat, float $fxBase, float $fxVat): string =>
+            "<{$ns}:{$tag}Item><{$ns}:text>{$text}</{$ns}:text><{$ns}:quantity>1</{$ns}:quantity><{$ns}:rateVAT value=\"21\">high</{$ns}:rateVAT>"
+            . $amount($ns, 'home', $base, $vat) . $amount($ns, 'foreign', $fxBase, $fxVat) . "</{$ns}:{$tag}Item>";
+        $summary = static function (string $ns, string $tag, float $base, float $vat, float $rate, float $total): string {
+            $home = str_replace('invoiceSummary', $tag . 'Summary', self::summary($ns, $base, $vat));
+            $foreign = "<{$ns}:foreignCurrency><typ:currency><typ:ids>EUR</typ:ids></typ:currency><typ:rate>{$rate}</typ:rate>"
+                . "<typ:amount>1</typ:amount><typ:priceSum>{$total}</typ:priceSum></{$ns}:foreignCurrency>";
+            return str_replace("</{$ns}:{$tag}Summary>", $foreign . "</{$ns}:{$tag}Summary>", $home);
+        };
+
+        $advanceNumber = self::FOREIGN_ADVANCE;
+        $advance = '<lst:invoice version="2.0">'
+            . $header('inv', 'invoice', $advanceNumber, '260301', '2026-02-10', '<inv:invoiceType>issuedProformaInvoice</inv:invoiceType>',
+                '<inv:accounting><typ:accountingType>withoutAccounting</typ:accountingType></inv:accounting>'
+                . '<inv:liquidation><typ:amountHome>2420</typ:amountHome></inv:liquidation>')
+            . '<inv:invoiceDetail>' . $item('inv', 'invoice', 'Záloha', 2000, 420, $matchingProforma ? 80 : 81, $matchingProforma ? 16.8 : 15.8)
+            . '</inv:invoiceDetail>' . $summary('inv', 'invoice', 2000, 420, 25, 96.80) . '</lst:invoice>';
+        self::file($dir . '/16_faktury_issuedProformaInvoice.xml', '<lst:listInvoice version="2.0" state="ok">' . $advance . '</lst:listInvoice>');
+
+        $finalNumber = self::FOREIGN_ADVANCE_FINAL;
+        $rate = $withDdkp ? 25 : 26;
+        $base = 200 * $rate;
+        $vat = 42 * $rate;
+        $remaining = $base + $vat - $drawCzk;
+        $advanceReference = "<typ:sourceDocument><typ:number>{$advanceNumber}</typ:number></typ:sourceDocument>";
+        $deduction = '<inv:invoiceAdvancePaymentItem><inv:quantity>1</inv:quantity>'
+            . ($withDdkp
+                ? '<inv:rateVAT value="21">high</inv:rateVAT>' . $amount('inv', 'home', -2000, -420) . $amount('inv', 'foreign', -80, -16.80)
+                : '<inv:rateVAT value="0">none</inv:rateVAT>' . $amount('inv', 'home', -$drawCzk, 0)
+                    . ($drawForeign === null ? '' : $amount('inv', 'foreign', -$drawForeign, 0)))
+            . str_replace('typ:sourceDocument', 'inv:sourceDocument', $advanceReference) . '</inv:invoiceAdvancePaymentItem>';
+        $final = '<lst:invoice version="2.0">'
+            . $header('inv', 'invoice', $finalNumber, '260302', '2026-02-27', '<inv:invoiceType>issuedInvoice</inv:invoiceType>',
+                "<inv:liquidation><typ:amountHome>{$remaining}</typ:amountHome></inv:liquidation>")
+            . '<inv:invoiceDetail>' . $item('inv', 'invoice', 'Služby', $base, $vat, 200, 42) . $deduction . '</inv:invoiceDetail>'
+            . $summary('inv', 'invoice', $base, $vat, $rate, 242) . '</lst:invoice>';
+        self::append($dir . '/12_faktury_issuedInvoice.xml', '</lst:listInvoice>', $final);
+        self::append($dir . '/02_uctova_osnova.xml', '</lst:listAccount>', '<lst:itemAccount id="324000" code="324000" name="Přijaté zálohy"/>');
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Vydané faktury', $finalNumber, 'Služby', $base, '311001', '602000', '2026-02-27')
+            . self::entry('Vydané faktury', $finalNumber, 'DPH', $vat - ($withDdkp ? 420 : 0), '311001', '343021', '2026-02-27')
+            . self::entry('Vydané faktury', $finalNumber, 'Vyúčtování zálohy', $withDdkp ? 2000 : $drawCzk, '324000', '311001', '2026-02-27'));
+
+        if ($withDdkp) {
+            $number = self::FOREIGN_ADVANCE_DDKP;
+            $tax = '<lst:intDoc version="2.0">'
+                . $header('int', 'intDoc', $number, '260303', '2026-02-25', '', '')
+                . '<int:intDocDetail>' . $item('int', 'intDoc', 'Přijatá záloha', 2000, 420, 80, 16.80) . '</int:intDocDetail>'
+                . $summary('int', 'intDoc', 2000, 420, 25, 96.80)
+                . '<int:linkedDocuments><typ:link><typ:sourceAgenda>issuedAdvanceInvoice</typ:sourceAgenda>' . $advanceReference . '</typ:link></int:linkedDocuments>'
+                . '</lst:intDoc>';
+            self::file($dir . '/27_interni_doklady.xml', '<lst:listIntDoc version="2.0" state="ok">' . $tax . '</lst:listIntDoc>');
+            self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+                self::entry('Interní doklady', $number, 'DPH z přijaté zálohy', 420, '324000', '343021', '2026-02-25'));
+        }
+    }
 
     /**
      * Agenda z {@see write()} s doklady v EUR tak, jak je vede POHODA: částky položek v EUR
@@ -1251,8 +1615,8 @@ final class SyntheticPohodaExport
      *
      *  - 26FV0020: 2 položky, 100 + 21 EUR a 40 + 8,40 EUR, v Kč 2 512 + 527,52 a 1 004,80 + 211,01
      *    (přesně kurzem 25,12), celkem 169,40 EUR = 4 255,33 Kč, neuhrazená;
-     *  - 26FV0021: 10 + 2,10 EUR, daň v Kč 52,76 místo 52,75 (POHODA ji spočítala jinak než
-     *    přepočtem daně v EUR) - kurzem nevyjde, převod ji musí nechat v Kč;
+     *  - 26FV0021: 329 + 69,09 EUR, základ 8 264,45 a daň 1 735,55 Kč ze zdroje.
+     *    Zdrojový součet je 10 000 Kč, přepočet kurzem 10 000,02 Kč (hranice KH A.4/A.5).
      *  - 26PF0020: přijatá 200 + 42 EUR = 5 024 + 1 055,04 Kč, uhrazená bankou 6 079,04 Kč.
      */
     public static function withForeignCurrencyDocuments(string $agendaDir): void
@@ -1280,7 +1644,7 @@ final class SyntheticPohodaExport
                 $item('Konzultace', 2.0, 2512.0, 527.52, 100.0, 21.0) . $item('Licence', 1.0, 1004.8, 211.01, 40.0, 8.4),
                 3516.8, 738.53, 169.4, '<inv:liquidation><typ:amountHome>4255.33</typ:amountHome></inv:liquidation>')
             . $document('issuedInvoice', self::FOREIGN_MISMATCH, '260021', '2026-02-21',
-                $item('Podpora', 1.0, 251.2, 52.76, 10.0, 2.1), 251.2, 52.76, 12.1, '<inv:liquidation><typ:amountHome>303.96</typ:amountHome></inv:liquidation>'));
+                $item('Podpora', 1.0, 8264.45, 1735.55, 329.0, 69.09), 8264.45, 1735.55, 398.09, '<inv:liquidation><typ:amountHome>10000.00</typ:amountHome></inv:liquidation>'));
         self::append($agendaDir . '/20_faktury_receivedInvoice.xml', '</lst:listInvoice>',
             $document('receivedInvoice', self::FOREIGN_PURCHASE, '2026020', '2026-02-22',
                 $item('Vývoj', 1.0, 5024.0, 1055.04, 200.0, 42.0), 5024.0, 1055.04, 242.0,
@@ -1293,8 +1657,8 @@ final class SyntheticPohodaExport
         self::append($agendaDir . '/01_ucetni_denik.xml', '</lst:accountancy>',
             self::entry('Vydané faktury', self::FOREIGN_ISSUED, 'Služby v EUR', 3516.8, '311001', '602000', '2026-02-20')
             . self::entry('Vydané faktury', self::FOREIGN_ISSUED, 'DPH', 738.53, '311001', '343021', '2026-02-20')
-            . self::entry('Vydané faktury', self::FOREIGN_MISMATCH, 'Služby v EUR', 251.2, '311001', '602000', '2026-02-21')
-            . self::entry('Vydané faktury', self::FOREIGN_MISMATCH, 'DPH', 52.76, '311001', '343021', '2026-02-21')
+            . self::entry('Vydané faktury', self::FOREIGN_MISMATCH, 'Služby v EUR', 8264.45, '311001', '602000', '2026-02-21')
+            . self::entry('Vydané faktury', self::FOREIGN_MISMATCH, 'DPH', 1735.55, '311001', '343021', '2026-02-21')
             . self::entry('Přijaté faktury', self::FOREIGN_PURCHASE, 'Vývoj', 5024, '518000', '321001', '2026-02-22')
             . self::entry('Přijaté faktury', self::FOREIGN_PURCHASE, 'DPH', 1055.04, '343011', '321001', '2026-02-22')
             . self::entry('Banka', self::FOREIGN_PURCHASE_BANK, 'Úhrada ' . self::FOREIGN_PURCHASE, 6079.04, '321001', '221001', '2026-02-25'));
@@ -1893,6 +2257,81 @@ final class SyntheticPohodaExport
         self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>', $journal);
     }
 
+    /** Ostatní závazek v přiznání DPH přečíslovaný po zaúčtování ({@see withRenumberedCommitments()}). */
+    public const RENUMBERED_VAT_COMMITMENT = '26OZR0033';
+    /** Ostatní závazek mimo přiznání přečíslovaný po zaúčtování ({@see withRenumberedCommitments()}). */
+    public const RENUMBERED_COMMITMENT = '26OZR0040';
+    /** Přečíslovaný ostatní závazek s DPH zaúčtovaný dva dny po vystavení ({@see withRenumberedCommitments()}). */
+    public const RENUMBERED_BOOKED_LATER = '26OZR0050';
+
+    /**
+     * Doplní agendu z {@see withOtherItems()} o ostatní závazky, které POHODA zaúčtovala pod
+     * číslem z doby před prodloužením číselné řady (deník `26OZR033`, doklad `26OZR0033`):
+     *   - nákup s DPH (členění PD) 800 + 168 Kč, zápis 518/325 a 343/325,
+     *   - nájem mimo přiznání (PN) 500 Kč, zápis 518/325,
+     *   - nářadí s DPH 1 000 + 210 Kč vystavené 10. 3., zaúčtované (a v deníku) 12. 3.
+     */
+    public static function withRenumberedCommitments(string $dir): void
+    {
+        $doc = static fn (string $number, string $date, string $vat, float $none, float $base, float $tax, string $text, ?string $accounting = null): string =>
+            '<lst:invoice version="2.0"><inv:invoiceHeader>'
+            . '<inv:number><typ:numberRequested>' . $number . '</typ:numberRequested></inv:number>'
+            . '<inv:date>' . $date . '</inv:date><inv:dateTax>' . $date . '</inv:dateTax><inv:dateAccounting>' . ($accounting ?? $date) . '</inv:dateAccounting>'
+            . '<inv:dateDue>2026-04-01</inv:dateDue><inv:text>' . $text . '</inv:text>'
+            . '<inv:classificationVAT><typ:ids>' . $vat . '</typ:ids></inv:classificationVAT>'
+            . self::partner('inv', 'Dodavatel Test s.r.o.', self::VENDOR_ICO, 'CZ' . self::VENDOR_ICO)
+            . '<inv:liquidation><typ:amountHome>' . ($none + $base + $tax) . '</typ:amountHome></inv:liquidation>'
+            . '</inv:invoiceHeader><inv:invoiceSummary><inv:homeCurrency>'
+            . '<typ:priceNone>' . $none . '</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT rate="12">0</typ:priceLowVAT>'
+            . '<typ:priceHigh>' . $base . '</typ:priceHigh><typ:priceHighVAT rate="21">' . $tax . '</typ:priceHighVAT>'
+            . '<typ:priceHighSum>' . ($base + $tax) . '</typ:priceHighSum></inv:homeCurrency></inv:invoiceSummary></lst:invoice>';
+        self::append($dir . '/26_faktury_commitment.xml', '</lst:listInvoice>',
+            $doc(self::RENUMBERED_VAT_COMMITMENT, '2026-03-05', 'PD', 0, 800, 168, 'Stavební materiál')
+            . $doc(self::RENUMBERED_COMMITMENT, '2026-03-06', 'PN', 500, 0, 0, 'Nájem garáže')
+            . $doc(self::RENUMBERED_BOOKED_LATER, '2026-03-10', 'PD', 0, 1000, 210, 'Nářadí', '2026-03-12'));
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Ostatní závazky', '26OZR033', 'Stavební materiál', 800, '518000', '325000', '2026-03-05')
+            . self::entry('Ostatní závazky', '26OZR033', 'DPH', 168, '343011', '325000', '2026-03-05')
+            . self::entry('Ostatní závazky', '26OZR040', 'Nájem garáže', 500, '518000', '325000', '2026-03-06')
+            . self::entry('Ostatní závazky', '26OZR050', 'Nářadí', 1000, '518000', '325000', '2026-03-12')
+            . self::entry('Ostatní závazky', '26OZR050', 'DPH', 210, '343011', '325000', '2026-03-12'));
+    }
+
+    /** Ostatní závazek s členěním do přiznání, ale bez daně ({@see withZeroVatClassifiedCommitment()}). */
+    public const ZERO_VAT_CLASSIFIED_COMMITMENT = '26OZK0001';
+
+    /**
+     * Ostatní závazek 700 Kč s členěním PD (tuzemský odpočet) bez daně a bez zápisu v deníku
+     * (předkontace „bez"): převod ho podle členění bere jako přijatou fakturu.
+     */
+    public static function withZeroVatClassifiedCommitment(string $dir): void
+    {
+        self::append($dir . '/26_faktury_commitment.xml', '</lst:listInvoice>',
+            '<lst:invoice version="2.0"><inv:invoiceHeader>'
+            . '<inv:number><typ:numberRequested>' . self::ZERO_VAT_CLASSIFIED_COMMITMENT . '</typ:numberRequested></inv:number>'
+            . '<inv:date>2026-03-15</inv:date><inv:dateTax>2026-03-15</inv:dateTax><inv:dateAccounting>2026-03-15</inv:dateAccounting>'
+            . '<inv:dateDue>2026-04-15</inv:dateDue><inv:text>Pronájem vozidla</inv:text>'
+            . '<inv:classificationVAT><typ:ids>PD</typ:ids></inv:classificationVAT>'
+            . '<inv:partnerIdentity><typ:address><typ:company>Pronajímatel Test s.r.o.</typ:company></typ:address></inv:partnerIdentity>'
+            . '<inv:liquidation><typ:amountHome>700</typ:amountHome></inv:liquidation>'
+            . '</inv:invoiceHeader><inv:invoiceSummary><inv:homeCurrency>'
+            . '<typ:priceNone>700</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT>'
+            . '<typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary></lst:invoice>');
+    }
+
+    /**
+     * Počáteční stavy k {@see withPayrollItems()} a {@see withPurchasePaidEarlier()}: daň ze mzdy
+     * {@see PAYROLL_OPENING_TAX} 1 500 Kč na 342 a zbytek faktury {@see PURCHASE_PAID_EARLIER}
+     * 400 Kč na 321.
+     */
+    public static function withPayrollOpeningBalances(string $dir): void
+    {
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Počáteční stavy účtů', 'ZAV', 'Počáteční stav účtu', 1500, '701000', '342000', '2026-01-01')
+            . self::entry('Počáteční stavy účtů', 'ZAV', 'Počáteční stav účtu', 400, '701000', '321001', '2026-01-01')
+            . self::entry('Počáteční stavy účtů', 'ZAV', 'Počáteční stav účtu', 1900, '411000', '701000', '2026-01-01'));
+    }
+
     private static function append(string $file, string $closing, string $xml): void
     {
         $content = (string) file_get_contents($file);
@@ -1971,7 +2410,11 @@ final class SyntheticPohodaExport
                 $journal .= self::entry('Dlouhodobý majetek', self::IMPROVED_ASSET, 'Odpis - Testovací linka', 5000, '551000', '082002', $date);
             }
         }
-        if ($withOss) {
+        // Doklad minulého období nemá zápis v deníku agendy, jeho zůstatek nese počáteční stav.
+        if ($withOss && $oss->date < self::YEAR . '-01-01') {
+            $journal .= self::entry('Počáteční stavy účtů', 'ZAV', 'Počáteční stav účtu', 1230, '311001', '701000', self::YEAR . '-01-01')
+                . self::entry('Počáteční stavy účtů', 'ZAV', 'Počáteční stav účtu', 1230, '701000', '411000', self::YEAR . '-01-01');
+        } elseif ($withOss) {
             $journal .= self::entry('Vydané faktury', '26FV0002', 'Zboží na dálku SK', 1000, '311001', '604000', '2026-02-10')
                 . self::entry('Vydané faktury', '26FV0002', 'DPH OSS', 230, '311001', '343090', '2026-02-10');
         }
@@ -2061,7 +2504,8 @@ final class SyntheticPohodaExport
         if ($withOss) {
             $percent = $ossRateForm !== self::OSS_RATE_VALUE;
             $issued .= '<lst:invoice version="2.0"><inv:invoiceHeader><inv:invoiceType>issuedInvoice</inv:invoiceType><inv:number><typ:numberRequested>' . self::OSS_DOCUMENT . '</typ:numberRequested></inv:number>'
-                . '<inv:symVar>260002</inv:symVar><inv:date>2026-02-10</inv:date><inv:dateTax>2026-02-10</inv:dateTax><inv:dateAccounting>2026-02-10</inv:dateAccounting><inv:dateDue>2026-02-24</inv:dateDue>'
+                . '<inv:symVar>260002</inv:symVar><inv:date>' . $oss->date . '</inv:date><inv:dateTax>' . $oss->date . '</inv:dateTax><inv:dateAccounting>' . $oss->date . '</inv:dateAccounting>'
+                . '<inv:dateDue>' . date('Y-m-d', strtotime($oss->date . ' +14 days')) . '</inv:dateDue>'
                 . '<inv:classificationVAT><typ:ids>UN</typ:ids></inv:classificationVAT><inv:text>Prodej zboží na dálku - SK</inv:text>'
                 . ($oss->moss !== null ? '<inv:MOSS><typ:ids>' . $oss->moss . '</typ:ids></inv:MOSS><inv:evidentiaryResourcesMOSS><typ:ids>G</typ:ids></inv:evidentiaryResourcesMOSS>' : '')
                 . '<inv:partnerIdentity><typ:address><typ:name>Jana</typ:name><typ:surname>Testovacia</typ:surname><typ:city>Bratislava</typ:city>'

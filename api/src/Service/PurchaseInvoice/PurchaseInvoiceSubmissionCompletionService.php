@@ -60,6 +60,11 @@ final class PurchaseInvoiceSubmissionCompletionService
 
         $documentId = (int) $submission['document_id'];
         $this->requests->markProcessedBySubmission($submissionId, $supplierId, $purchaseInvoiceId);
+        if (!empty($submission['split_parent_id'])) {
+            $this->db->pdo()->prepare("UPDATE document_requests SET purchase_invoice_id = ?
+                WHERE supplier_id = ? AND submission_id = ? AND status = 'uploaded' AND purchase_invoice_id IS NULL")
+                ->execute([$purchaseInvoiceId, $supplierId, $submission['split_parent_id']]);
+        }
         $this->archiveOrigin($submission, $supplierId, $purchaseInvoiceId);
         // Originál shodný s PDF faktury se k faktuře neváže: detail by ho ukázal podruhé
         // vedle vlastního PDF dokladu. Jiný soubor (fotka převedená na PDF, ISDOCX) ano.

@@ -5,7 +5,9 @@ import type { PurchaseInvoiceSubmission } from '@/api/purchaseInvoiceSubmissions
 const m = vi.hoisted(() => ({
   list: vi.fn(), dimensions: vi.fn(), remove: vi.fn(), resubmit: vi.fn(), upload: vi.fn(),
   success: vi.fn(), error: vi.fn(), canWrite: true,
-  supplier: { currentSupplierId: 1 },
+  supplier: { currentSupplierId: 1, currentSupplier: { accounting_mode: 'double_entry', accounting_enabled: true } },
+  license: null as { state: string; commercial_features: boolean } | null,
+  manageCloud: false,
   viewport: { wide: true },
 }))
 vi.mock('@/api/purchaseInvoiceSubmissions', () => ({
@@ -19,10 +21,17 @@ vi.mock('@/stores/supplier', async () => {
   m.supplier = reactive(m.supplier)
   return { useSupplierStore: () => m.supplier }
 })
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => m.canWrite, canRead: () => false }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({
+  license: m.license, isClientRole: true,
+  canWrite: (key: string) => key === 'documents.cloud_settings' ? m.manageCloud : m.canWrite,
+  canRead: () => false,
+}) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: m.error, warning: vi.fn() }) }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: Error) => e.message }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key }),
+}))
 vi.mock('@vueuse/core', async () => {
   const { computed, reactive } = await import('vue')
   m.viewport = reactive(m.viewport)
@@ -52,10 +61,40 @@ describe('Předání dokladů: smazání a odmítnutí', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     m.canWrite = true
+    m.manageCloud = false
+    m.license = null
+    m.supplier.currentSupplier = { accounting_mode: 'double_entry', accounting_enabled: true }
     m.viewport.wide = true
     m.supplier.currentSupplierId = 1
     m.dimensions.mockResolvedValue([])
     vi.stubGlobal('confirm', vi.fn(() => true))
+  })
+
+  it('ukáže stejný Sdílený disk jen oprávněnému klientovi a zachová rozpracované předání', async () => {
+    m.license = { state: 'active', commercial_features: true }
+    m.manageCloud = true
+    const wrapper = await mountPage([])
+    const file = new File(['%PDF'], 'rozpracovany.pdf', { type: 'application/pdf' })
+    await wrapper.get('[data-test="portal-dropzone"]').trigger('drop', { dataTransfer: { files: [file] } })
+    await wrapper.get('[data-portal-inbox-tab="documents"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.get('[data-portal-inbox-tab="cloud"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('cloud-inbox-settings-stub').attributes('portal')).toBe('true')
+    expect(wrapper.get('#portal-inbox-panel-documents').attributes('style')).toContain('display: none')
+    await wrapper.get('[data-portal-inbox-tab="documents"]').trigger('click')
+    expect(wrapper.get('[data-test="portal-selected-files"]').text()).toBe('rozpracovany.pdf')
+
+    await wrapper.get('[data-portal-inbox-tab="cloud"]').trigger('click')
+    m.supplier.currentSupplier.accounting_mode = 'tax_evidence'
+    await flushPromises()
+    expect(wrapper.find('[data-portal-inbox-tab="cloud"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="portal-dropzone"]').isVisible()).toBe(true)
+  })
+
+  it('samotné právo předávat doklady záložku Sdílený disk neotevře', async () => {
+    m.license = { state: 'active', commercial_features: true }
+    const wrapper = await mountPage([])
+    expect(wrapper.find('[data-portal-inbox-tab="cloud"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="portal-dropzone"]').isVisible()).toBe(true)
   })
 
   it('na velké obrazovce otevře PDF v pravém panelu a výběrem obrázku přepne obsah', async () => {

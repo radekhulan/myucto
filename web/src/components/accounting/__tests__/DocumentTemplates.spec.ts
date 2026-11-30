@@ -60,6 +60,25 @@ describe('templates from source documents', () => {
     expect(wrapper.emitted('saved')).toHaveLength(1)
   })
 
+  it('keeps a too long item text for the user to shorten and blocks saving until it fits 120 characters', async () => {
+    const long = 'Žluťoučký kůň úpěl ďábelské ódy '.repeat(9).trim()
+    expect([...long].length).toBeGreaterThan(120)
+    const wrapper = mount(ExpenseRules, { props: { initialDraft: { vendorId: 7, vendorName: 'Synthetic vendor', description: long } }, global })
+    await flushPromises()
+    const input = wrapper.find('input[id$="-description"]')
+    expect((input.element as HTMLInputElement).value).toBe(long)
+    expect(input.attributes('maxlength')).toBe('120')
+    expect(wrapper.find('[data-test="expense-rule-description-too-long"]').exists()).toBe(true)
+    const save = () => wrapper.findAll('button').find(button => button.text() === 'common.save')!
+    expect(save().attributes('disabled')).toBeDefined()
+
+    await input.setValue('ďábelské ódy')
+    expect(wrapper.find('[data-test="expense-rule-description-too-long"]').exists()).toBe(false)
+    await save().trigger('click')
+    await flushPromises()
+    expect(m.createRule).toHaveBeenCalledWith(expect.objectContaining({ description_contains: 'ďábelské ódy' }))
+  })
+
   it('in tax evidence sets deductibility instead of an account and never loads the chart of accounts', async () => {
     supplierState.currentSupplier.accounting_mode = 'tax_evidence'
     const wrapper = mount(ExpenseRules, { props: { initialDraft: { vendorId: 7, description: 'pokuta' } }, global })

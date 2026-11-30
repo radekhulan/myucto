@@ -48,6 +48,7 @@ final class LicenseMiddleware implements MiddlewareInterface
     public function process(Request $request, Handler $handler): Response
     {
         $method = strtoupper($request->getMethod());
+        $path = RequestPath::normalize($request->getUri()->getPath());
 
         // Denní obnova jen pro přihlášené requesty (má smysl a šetří síť u anonymních).
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
@@ -65,6 +66,14 @@ final class LicenseMiddleware implements MiddlewareInterface
         } catch (\Throwable $e) {
             // Když stav nejde spočítat (DB výpadek při startu), nech request projít.
             $this->logger->error('license.state.failed', ['error' => $e->getMessage()]);
+            if ($method !== 'OPTIONS' && CommercialFeatureAccess::restrictsCloudInboxPath($path)) {
+                return Json::error(
+                    $this->responseFactory->createResponse(503),
+                    'license_state_unavailable',
+                    'Stav licence se nepodařilo ověřit. Zkuste to za chvíli.',
+                    503,
+                );
+            }
             return $handler->handle($request);
         }
 
@@ -76,7 +85,6 @@ final class LicenseMiddleware implements MiddlewareInterface
 
         // Normalizovaná cesta (jedno rawurldecode jako router) — jinak by
         // `/api/%61ccounting/...` restrictsApiPath() minulo a licenční brána se přeskočila.
-        $path = RequestPath::normalize($request->getUri()->getPath());
         if (CommercialFeatureAccess::restrictsPayrollPath($path)) {
             // Druhá, nezávislá kontrola: stav licence musí potvrdit i token
             // ověřený zabudovaným klíčem (LicenseConsistency), ne jen LicenseState.
@@ -97,7 +105,9 @@ final class LicenseMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        if ($state->hasCommercialFeatures() && $this->consistency->allowsCommercial()) {
+        $allowed = CommercialFeatureAccess::restrictsCloudInboxPath($path)
+            ? $state->hasCloudInboxFeatures() : $state->hasCommercialFeatures();
+        if ($allowed && $this->consistency->allowsCommercial()) {
             return $handler->handle($request);
         }
 

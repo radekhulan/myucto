@@ -11,6 +11,8 @@ import {
   type SubmissionMoveTargets,
   type SubmissionUploadResult,
 } from '@/api/purchaseInvoiceSubmissions'
+import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
+import { splitReviewIds, type PdfPagePlan, type PdfPart } from '@/api/purchasePdfSplit'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -20,6 +22,9 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
 import CapturePhotoButton from '@/components/upload/CapturePhotoButton.vue'
 import ExtractionReviewModal from '@/components/purchase/ExtractionReviewModal.vue'
+import PdfPageSplitDialog from '@/components/purchase/PdfPageSplitDialog.vue'
+import PdfSplitResults from '@/components/purchase/PdfSplitResults.vue'
+import Modal from '@/components/ui/Modal.vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import DimensionChips from '@/components/dimensions/DimensionChips.vue'
 import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vue'
@@ -41,7 +46,7 @@ const preview = useSidePreview('purchase_invoices', 'inbox_preview_open', { defa
 const items = ref<PurchaseInvoiceSubmission[]>([])
 const selected = ref<PurchaseInvoiceSubmission | null>(null)
 const status = ref<PurchaseInvoiceSubmissionStatus | ''>('submitted')
-const SOURCES: PurchaseInvoiceSubmissionSource[] = ['portal', 'document_request', 'staff', 'email']
+const SOURCES: PurchaseInvoiceSubmissionSource[] = ['portal', 'document_request', 'staff', 'email', 'cloud']
 const initialSource = String(route.query.source ?? '')
 const source = ref<PurchaseInvoiceSubmissionSource | ''>(
   (SOURCES as string[]).includes(initialSource) ? initialSource as PurchaseInvoiceSubmissionSource : '',
@@ -70,19 +75,19 @@ const ALLOWED_FILES = '.pdf,.jpg,.jpeg,.png,.isdoc,.xml,.isdocx,application/pdf,
 const MAX_FILE_BYTES = 50 * 1024 * 1024
 
 const canWrite = computed(() => auth.canWrite('documents.inbox'))
-const canOpenPortal = computed(() => auth.canRead('documents.submit'))
+const canOpenPortal = computed(() => auth.canWrite('documents.submit'))
 const canCreateInvoice = computed(() => auth.canWrite('purchase_invoices.create'))
 const canDelete = computed(() => auth.canWrite('documents.inbox.delete'))
 /** U dokladu, který si účetní nahrála sama, není komu psát „co doplnit". */
 const hasClientToInform = computed(() => selected.value !== null
-  && selected.value.submitted_via !== 'staff' && selected.value.submitted_via !== 'email')
+  && ['portal', 'document_request'].includes(selected.value.submitted_via))
 
 // ── Přesun do jiné firmy ────────────────────────────────────────────────────
 // Nabízí se jen uživateli s víc firmami. Cílové firmy a návrh podle odběratele
 // počítá server (oprávnění v cílové firmě, ISDOC, text PDF, vytěžený odběratel).
 const hasOtherCompanies = computed(() => supplierStore.availableSuppliers.length > 1)
 function canMove(item: PurchaseInvoiceSubmission): boolean {
-  return canWrite.value && hasOtherCompanies.value
+  return canWrite.value && hasOtherCompanies.value && !item.split_parent_id
     && ['submitted', 'needs_information', 'rejected'].includes(item.status)
     && item.purchase_invoice_id === null
     && (item.submitted_via === 'staff' || item.submitted_via === 'email')
@@ -148,7 +153,7 @@ function canExtract(item: PurchaseInvoiceSubmission): boolean {
   return item.status === 'submitted' || !!item.processing_stale
 }
 function canDeleteItem(item: PurchaseInvoiceSubmission): boolean {
-  return item.status !== 'processed' && (item.status !== 'processing' || !!item.processing_stale)
+  return !item.split_parent_id && item.status !== 'processed' && (item.status !== 'processing' || !!item.processing_stale)
 }
 const canDeleteSelected = computed(() => canDelete.value && selected.value !== null && canDeleteItem(selected.value))
 
@@ -213,10 +218,54 @@ function reportBulk(result: { ok: number; failed: number; lastError: string }, s
   else toast.warning(t('purchase_submissions.bulk_done_partial', { ok: result.ok, failed }))
 }
 
+/**
+ * AI už doklad přečetla a výsledek byl nepoužitelný (typicky prázdná stránka skenu bez
+ * dodavatele). Stejný vstup dá stejný výsledek, proto ho hromadné vytěžení znovu
+ * neposílá; jednotlivě vytěžit, doplnit ručně nebo smazat ho jde dál.
+ */
+function repeatsFailedExtraction(item: PurchaseInvoiceSubmission): boolean {
+  if (item.extraction_status !== 'failed' || item.processing_stale) return false
+  return item.extraction_source === 'ai_invalid' || item.extraction_source === 'changed_duplicate'
+}
+
+/**
+ * Opravená verze faktury (stejné číslo a datum, jiné částky) nahradí původní koncept:
+ * koncept se smaže a podání se vytěží znovu, tentokrát už bez kolize. Přijatý doklad se
+ * takhle nenahrazuje, rozdíl patří do opravného dokladu.
+ */
+const canReplaceConflict = computed(() => !!selected.value?.conflict_purchase_invoice_id
+  && selected.value.conflict_invoice_status === 'draft'
+  && auth.canWrite('purchase_invoices.delete') && canCreateInvoice.value)
+
+async function replaceConflictingDraft() {
+  const item = selected.value
+  const conflictId = item?.conflict_purchase_invoice_id
+  if (!item || !conflictId || acting.value) return
+  if (!confirm(t('purchase_submissions.changed_version_confirm', { number: item.conflict_invoice_number ?? conflictId }))) return
+  acting.value = true
+  try {
+    await purchaseInvoicesApi.delete(conflictId)
+    const fresh = await purchaseInvoiceSubmissionsApi.extract(item.id, extractWithoutItems.value)
+    selected.value = fresh
+    toast.success(t('purchase_submissions.changed_version_replaced'))
+    if (fresh.purchase_invoice_id) reviewInvoiceId.value = fresh.purchase_invoice_id
+    else await load()
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+    await refreshSelected()
+  } finally {
+    acting.value = false
+  }
+}
+
 async function bulkExtract() {
   if (acting.value || !bulkCanExtract.value) return
-  const targets = checkedItems.value.filter(canExtract)
-  const skipped = checkedItems.value.length - targets.length
+  const extractable = checkedItems.value.filter(canExtract)
+  const targets = extractable.filter(item => !repeatsFailedExtraction(item))
+  const repeated = extractable.length - targets.length
+  const skipped = checkedItems.value.length - extractable.length
+  if (repeated > 0) toast.warning(t('purchase_submissions.bulk_skipped_failed', { n: repeated }))
+  if (targets.length === 0) return
   const invoiceIds: number[] = []
   let duplicates = 0
   acting.value = true
@@ -457,6 +506,76 @@ async function extract() {
   }
 }
 
+const canSuggestSplitWithAi = computed(() => auth.canWrite('purchase_invoices.scan'))
+const canSplitSelected = computed(() => canWrite.value && canCreateInvoice.value
+  && selected.value?.doc_type === 'pdf' && !selected.value.split_parent_id && canExtract(selected.value))
+const splitEditor = ref<{ item: PurchaseInvoiceSubmission; plan: PdfPagePlan | null; loading: boolean; error?: string } | null>(null)
+const splitOutcome = ref<{ item: PurchaseInvoiceSubmission; ranges: string[]; withoutItems: boolean; parts: PdfPart[] } | null>(null)
+const showSplitOutcome = ref(false)
+const splitOutcomeReviewIds = computed(() => splitReviewIds(splitOutcome.value?.parts ?? []))
+
+function openPdfSplit() {
+  const item = selected.value
+  if (!item || !canSplitSelected.value || acting.value) return
+  if (splitOutcome.value?.item.id === item.id && splitOutcome.value.parts.some(part => part.error)) {
+    showSplitOutcome.value = true
+    return
+  }
+  splitEditor.value = { item, plan: null, loading: false }
+  void requestSplitPlan()
+}
+
+async function requestSplitPlan(useAi = false) {
+  const editor = splitEditor.value
+  if (!editor || editor.loading || (useAi && !canSuggestSplitWithAi.value)) return
+  editor.loading = true
+  editor.error = undefined
+  try {
+    const plan = await purchaseInvoiceSubmissionsApi.planPdfExtraction(editor.item.id, useAi)
+    if (splitEditor.value === editor) editor.plan = plan
+  } catch (e) {
+    if (splitEditor.value === editor) editor.error = apiErrorMessage(e)
+  } finally {
+    if (splitEditor.value === editor) editor.loading = false
+  }
+}
+
+function confirmPdfSplit(ranges: string[]) {
+  const item = splitEditor.value?.item
+  if (!item || selected.value?.id !== item.id || !canSplitSelected.value) return
+  splitEditor.value = null
+  void extractPdfSplit(item, ranges, extractWithoutItems.value)
+}
+
+async function extractPdfSplit(item: PurchaseInvoiceSubmission, ranges: string[], withoutItems: boolean) {
+  if (acting.value || !canWrite.value || !canCreateInvoice.value) return
+  const currentContext = context
+  acting.value = true
+  try {
+    const result = await purchaseInvoiceSubmissionsApi.extractPdfParts(item.id, withoutItems, ranges)
+    if (currentContext !== context) return
+    splitOutcome.value = { item, ranges, withoutItems, parts: result.pdf_parts }
+    await load()
+    if (currentContext === context) showSplitOutcome.value = true
+  } catch (e) {
+    if (currentContext !== context) return
+    toast.error(apiErrorMessage(e))
+    await load()
+  } finally {
+    if (currentContext === context) acting.value = false
+  }
+}
+
+function retryPdfSplit() {
+  const outcome = splitOutcome.value
+  if (outcome) void extractPdfSplit(outcome.item, outcome.ranges, outcome.withoutItems)
+}
+
+function reviewPdfSplit() {
+  showSplitOutcome.value = false
+  bulkReviewInvoiceIds.value = splitOutcomeReviewIds.value
+}
+
 async function removeSelected() {
   const item = selected.value
   if (!item || acting.value || !canDeleteSelected.value) return
@@ -678,12 +797,20 @@ const phoneScrollAttrs = {
 
 onMounted(() => { void load(false); void dims.load() })
 watch([status, source], () => { selected.value = null; checkedIds.value = new Set(); void load(false) })
-watch(() => selected.value?.id, () => { reason.value = ''; moveOpen.value = false; moveTargets.value = null })
+watch(() => selected.value?.id, () => {
+  reason.value = ''
+  moveOpen.value = false
+  moveTargets.value = null
+  splitEditor.value = null
+})
 watch(() => supplierStore.currentSupplierId, () => {
   if (phoneOpen.value) closePhoneDetail()
   context++
   items.value = []
   selected.value = null
+  splitEditor.value = null
+  splitOutcome.value = null
+  showSplitOutcome.value = false
   acting.value = false
   checkedIds.value = new Set()
   void load(false)
@@ -720,6 +847,9 @@ onBeforeUnmount(() => { context++; loadRequest++ })
       </div>
     </header>
 
+    <button v-if="splitOutcome" type="button" :class="btnOutline('primary')" @click="showSplitOutcome = true">
+      {{ t('purchase_invoice.pdf_split.results_for', { name: splitOutcome.item.original_name }) }}
+    </button>
     <div class="flex items-start gap-2 rounded-md bg-primary-50 border border-primary-200 px-3 py-2.5 text-sm text-primary-800" data-testid="inbox-role-info">
       <svg class="w-5 h-5 flex-shrink-0 mt-0.5 text-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>
       <div class="min-w-0 space-y-1">
@@ -729,7 +859,7 @@ onBeforeUnmount(() => { context++; loadRequest++ })
           <RouterLink v-if="canOpenPortal" to="/portal/purchase-invoice-submissions" class="text-primary-700 underline hover:text-primary-900" data-testid="inbox-role-portal">
             {{ t('purchase_submissions.role_link_portal') }}
           </RouterLink>
-          <RouterLink to="/purchase-invoices/email" class="text-primary-700 underline hover:text-primary-900" data-testid="inbox-role-email">
+          <RouterLink to="/purchase-invoices/incoming?tab=email" class="text-primary-700 underline hover:text-primary-900" data-testid="inbox-role-email">
             {{ t('purchase_submissions.role_link_email') }}
           </RouterLink>
         </p>
@@ -1019,6 +1149,27 @@ onBeforeUnmount(() => { context++; loadRequest++ })
           <p v-if="selected.processing_stale" class="text-xs rounded bg-warning-50 text-warning-700 px-3 py-2">
             {{ t('purchase_submissions.processing_stale') }}
           </p>
+          <div v-if="selected.conflict_purchase_invoice_id && selected.status === 'submitted'"
+            class="rounded border border-warning-200 bg-warning-50 px-3 py-2 text-sm text-warning-800 space-y-2" data-testid="inbox-changed-version">
+            <p class="font-medium">{{ t('purchase_submissions.changed_version_title') }}</p>
+            <p class="text-xs">
+              {{ selected.conflict_invoice_status === 'draft'
+                ? t('purchase_submissions.changed_version_draft_hint')
+                : t('purchase_submissions.changed_version_posted_hint') }}
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <RouterLink :to="`/purchase-invoices/${selected.conflict_purchase_invoice_id}`"
+                :class="[btnOutline('neutral'), 'whitespace-nowrap']">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2z" /></svg>
+                {{ t('purchase_submissions.changed_version_open', { number: selected.conflict_invoice_number ?? selected.conflict_purchase_invoice_id }) }}
+              </RouterLink>
+              <button v-if="canReplaceConflict" type="button" :disabled="acting"
+                :class="[btnFilled('warning'), 'whitespace-nowrap']" data-testid="inbox-replace-draft" @click="replaceConflictingDraft">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.1 15a7 7 0 0012.5 2.3M18.9 9A7 7 0 006.4 6.7" /></svg>
+                {{ t('purchase_submissions.changed_version_replace') }}
+              </button>
+            </div>
+          </div>
 
           <label v-if="canExtract(selected) && canWrite && canCreateInvoice"
             class="flex items-start gap-2 text-sm text-neutral-700 cursor-pointer max-md:min-h-11 max-md:text-base" data-testid="inbox-without-items">
@@ -1033,6 +1184,10 @@ onBeforeUnmount(() => { context++; loadRequest++ })
               :disabled="acting" :class="btnFilled('primary')" @click="extract">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18m9-9H3" /></svg>
               {{ acting ? t('purchase_submissions.processing') : t('purchase_submissions.extract') }}
+            </button>
+            <button v-if="canSplitSelected" type="button" :disabled="acting" :class="btnOutline('primary')"
+              data-testid="inbox-split-pdf" @click="openPdfSplit">
+              {{ t('purchase_invoice.pdf_split.title') }}
             </button>
             <RouterLink v-if="selected.status === 'submitted' && canWrite && canCreateInvoice"
               :to="{ path: '/purchase-invoices/new', query: { submission_id: selected.id } }" :class="btnOutline('primary')">
@@ -1136,6 +1291,10 @@ onBeforeUnmount(() => { context++; loadRequest++ })
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18m9-9H3" /></svg>
             {{ acting ? t('purchase_submissions.processing') : t('purchase_submissions.extract') }}
           </button>
+          <button v-if="canSplitSelected" type="button" :disabled="acting" :class="btnOutline('primary')"
+            data-testid="inbox-phone-split-pdf" @click="openPdfSplit">
+            {{ t('purchase_invoice.pdf_split.title') }}
+          </button>
           <RouterLink v-if="selected.status === 'submitted' && canWrite && canCreateInvoice"
             :to="{ path: '/purchase-invoices/new', query: { submission_id: selected.id } }" :class="btnOutline('primary')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z" /></svg>
@@ -1157,6 +1316,29 @@ onBeforeUnmount(() => { context++; loadRequest++ })
         </div>
       </section>
     </div>
+    <PdfPageSplitDialog v-if="splitEditor" :file-name="splitEditor.item.original_name"
+      :preview-url="purchaseInvoiceSubmissionsApi.previewUrl(splitEditor.item.id)" :plan="splitEditor.plan" :error="splitEditor.error"
+      :loading="splitEditor.loading" :can-suggest-with-ai="canSuggestSplitWithAi"
+      @close="splitEditor = null" @confirm="confirmPdfSplit" @suggest="requestSplitPlan(true)" />
+    <Modal v-if="splitOutcome && showSplitOutcome" :title="t('purchase_invoice.pdf_split.results')" @close="showSplitOutcome = false">
+      <p class="mb-3 break-words text-sm font-medium">{{ splitOutcome.item.original_name }}</p>
+      <PdfSplitResults :parts="splitOutcome.parts" />
+      <p v-if="splitOutcome.parts.some(part => part.error)" class="mt-3 text-sm text-neutral-600">
+        {{ t('purchase_invoice.pdf_split.inbox_partial') }}
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :class="btnOutline('neutral')" @click="showSplitOutcome = false">{{ t('common.close') }}</button>
+          <button v-if="splitOutcome.parts.some(part => part.error) && canWrite && canCreateInvoice"
+            type="button" :class="btnOutline('primary')" :disabled="acting" @click="retryPdfSplit">
+            {{ acting ? t('purchase_submissions.processing') : t('purchase_invoice.pdf_split.retry') }}
+          </button>
+          <button v-if="splitOutcomeReviewIds.length" type="button" :class="btnFilled('primary')" :disabled="acting" @click="reviewPdfSplit">
+            {{ t('purchase_invoice.extraction_review.open_count', { count: splitOutcomeReviewIds.length }) }}
+          </button>
+        </div>
+      </template>
+    </Modal>
     <ExtractionReviewModal v-if="reviewInvoiceId" :invoice-ids="[reviewInvoiceId]" silent-when-empty @close="onReviewClosed" />
     <ExtractionReviewModal v-else-if="bulkReviewInvoiceIds.length" :invoice-ids="bulkReviewInvoiceIds" silent-when-empty
       @close="bulkReviewInvoiceIds = []" />

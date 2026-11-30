@@ -8,20 +8,17 @@ use MyInvoice\Action\Auth\Tokens\CreateTokenAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
-use MyInvoice\Repository\PasskeyCredentialRepository;
 use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\CrossSupplierAuthorization;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\ApiTokenService;
+use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
 use MyInvoice\Service\Auth\BruteForceGuard;
 use MyInvoice\Service\Auth\LoginPolicyService;
-use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\MfaProtectedOperationService;
 use MyInvoice\Service\Auth\PasswordHasher;
-use MyInvoice\Service\Auth\SecretEncryption;
-use MyInvoice\Service\Auth\TotpService;
 use MyInvoice\Service\IpMatcher;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -116,14 +113,11 @@ final class CreateTokenIssuedInvoiceEditTest extends TestCase
         $action = new CreateTokenAction(
             $c->get(Connection::class),
             $c->get(ApiTokenService::class),
-            $c->get(TotpService::class),
-            $c->get(SecretEncryption::class),
+            $c->get(ApiTokenStepUpPolicy::class),
             $c->get(ActivityLogger::class),
             $c->get(IpMatcher::class),
             $c->get(UserSupplierRepository::class),
             $c->get(PasswordHasher::class),
-            $c->get(PasskeyCredentialRepository::class),
-            $c->get(MfaPolicyService::class),
             $c->get(BruteForceGuard::class),
             $protected,
             $policy,

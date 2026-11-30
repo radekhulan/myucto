@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Check;
 
 use MyInvoice\Service\Migration\Check\Checks\AssetAccountUndeterminedCheck;
+use MyInvoice\Service\Migration\Check\Checks\AssetActivationMissingCheck;
 use MyInvoice\Service\Migration\Check\Checks\FinalInvoiceAdvanceVatCheck;
 use MyInvoice\Service\Migration\Check\Checks\ForeignBankInCzkCheck;
+use MyInvoice\Service\Migration\Check\Checks\ForeignIssuedInCzkCheck;
 use MyInvoice\Service\Migration\Check\Checks\ForeignPurchaseInCzkCheck;
 use MyInvoice\Service\Migration\Check\Checks\ImportedStatementBalanceCheck;
 use MyInvoice\Service\Migration\Check\Checks\PayrollLiabilitiesCheck;
@@ -14,6 +16,7 @@ use MyInvoice\Service\Migration\Check\Checks\PurchaseSettledUncoveredCheck;
 use MyInvoice\Service\Migration\Check\Checks\SettledWithoutPaymentCheck;
 use MyInvoice\Service\Migration\Check\Checks\SubledgerLedgerCheck;
 use MyInvoice\Service\Migration\Check\Checks\TaxDocumentAdvanceLinkCheck;
+use MyInvoice\Service\Migration\Check\Checks\TaxEvidenceCashMissingCheck;
 
 /**
  * Seznam kontrol dat po převodu v pořadí, ve kterém je ukazuje přehled. Kontroly dodává
@@ -35,7 +38,10 @@ final class MigrationDataCheckRegistry
         TaxDocumentAdvanceLinkCheck $taxDocumentLink,
         FinalInvoiceAdvanceVatCheck $finalInvoiceVat,
         ForeignPurchaseInCzkCheck $foreignPurchase,
+        ForeignIssuedInCzkCheck $foreignIssued,
         AssetAccountUndeterminedCheck $assetAccount,
+        AssetActivationMissingCheck $assetActivation,
+        TaxEvidenceCashMissingCheck $taxEvidenceCash,
     ) {
         foreach (func_get_args() as $check) {
             $this->checks[$check->key()] = $check;

@@ -224,6 +224,118 @@ final class ClientAiExtractionTest extends StockTestCase
         self::assertSame(0, $this->container->get(ClientAiExtractionQuota::class)->usage($this->sid)['used']);
     }
 
+    public function testScannedBundleCallsBoundaryModelOnlyWhenExplicitlyRequested(): void
+    {
+        $this->configure();
+        $pdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), ...\MyInvoice\Service\Pdf\MpdfFontConfig::options()]);
+        foreach (['Faktura A', 'Detail tankovani', 'Faktura B'] as $index => $heading) {
+            $scan = imagecreatetruecolor(480, 160);
+            imagefill($scan, 0, 0, imagecolorallocate($scan, 255, 255, 255));
+            imagestring($scan, 5, 20, 40, $heading, imagecolorallocate($scan, 0, 0, 0));
+            ob_start();
+            imagepng($scan);
+            $image = base64_encode((string) ob_get_clean());
+            if ($index > 0) $pdf->AddPage();
+            $pdf->WriteHTML('<img src="data:image/png;base64,' . $image . '">');
+        }
+        $bytes = $pdf->Output('', \Mpdf\Output\Destination::STRING_RETURN);
+        $gateway = $this->createMock(\MyInvoice\Service\Import\PdfBundleBoundaryGateway::class);
+        $gateway->expects(self::once())->method('detectPdfBundle')->with($this->sid, $bytes, 3)
+            ->willReturn(['ok' => true, 'text' => '{"starts":[1,3],"uncertain":false}']);
+        $detector = new \MyInvoice\Service\Import\AiPdfBundleBoundaryDetector(
+            $this->container->get(\MyInvoice\Service\Import\PurchaseInvoicePdfSplitter::class), $gateway,
+        );
+        $action = $this->rebuild($this->container->get(AiExtractPdfAction::class), ['bundleDetector' => $detector]);
+        $upload = function (array $query) use ($bytes) {
+            $stream = new Stream(fopen('php://temp', 'w+'));
+            $stream->write($bytes);
+            $stream->rewind();
+            return $this->request()->withQueryParams($query)->withUploadedFiles([
+                'pdf' => new UploadedFile($stream, 'synthetic-scan.pdf', 'application/pdf', strlen($bytes), UPLOAD_ERR_OK),
+            ]);
+        };
+        $local = $action($upload(['pdf_page_plan' => '1']), new Response());
+        self::assertTrue(json_decode((string) $local->getBody(), true)['uncertain']);
+        self::assertSame(0, $this->container->get(ClientAiExtractionQuota::class)->usage($this->sid)['used']);
+        $ai = $action($upload(['pdf_page_plan' => '1', 'pdf_page_ai' => '1']), new Response());
+        self::assertSame(200, $ai->getStatusCode());
+        self::assertSame(['page_count' => 3, 'ranges' => ['1-2', '3'], 'uncertain' => false, 'splittable' => true],
+            json_decode((string) $ai->getBody(), true));
+        self::assertSame(1, $this->container->get(ClientAiExtractionQuota::class)->usage($this->sid)['used']);
+        self::assertSame(0, (int) $this->db->pdo()->query('SELECT COUNT(*) FROM purchase_invoices WHERE supplier_id = ' . $this->sid)->fetchColumn());
+    }
+
+    public function testPdfPlanIsLocalAndSplitRetrySkipsTheCompletedPart(): void
+    {
+        $this->configure();
+        $this->client($this->sid, 'Synthetic AI vendor');
+        $pdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), ...\MyInvoice\Service\Pdf\MpdfFontConfig::options()]);
+        foreach (['Faktura SYN-1001', 'Soupis tankování', 'Faktura SYN-1002'] as $index => $heading) {
+            if ($index > 0) $pdf->AddPage();
+            $pdf->WriteHTML('<p>' . $heading . '</p>');
+        }
+        $bytes = $pdf->Output('', \Mpdf\Output\Destination::STRING_RETURN);
+        $upload = function (array $query = [], array $body = []) use ($bytes) {
+            $stream = new Stream(fopen('php://temp', 'w+'));
+            $stream->write($bytes);
+            $stream->rewind();
+            return $this->request()->withQueryParams($query)->withParsedBody($body)
+                ->withUploadedFiles(['pdf' => new UploadedFile($stream, 'synthetic-bundle.pdf', 'application/pdf', strlen($bytes), UPLOAD_ERR_OK)]);
+        };
+
+        $provider = $this->createMock(LlmGatewayInterface::class);
+        $provider->method('strongerModel')->willReturn(null);
+        $call = 0;
+        $provider->expects(self::exactly(3))->method('extractInvoice')->willReturnCallback(function (int $_, string $part) use (&$call): array {
+            $parsed = (new \Smalot\PdfParser\Parser())->parseContent($part);
+            ++$call;
+            self::assertCount($call === 1 ? 2 : 1, $parsed->getPages());
+            self::assertStringContainsString($call === 1 ? 'Soupis tankování' : 'SYN-1002', $parsed->getText());
+            if ($call === 2) return ['ok' => false, 'error' => 'Synthetic retryable failure'];
+            $data = $this->data();
+            $data['vendor_invoice_number'] = $call === 1 ? 'SYN-1001' : 'SYN-1002';
+            return ['ok' => true, 'data' => $data];
+        });
+        $extractor = $this->rebuild($this->container->get(AiPdfExtractor::class), ['anthropic' => $provider]);
+        $action = $this->rebuild($this->container->get(AiExtractPdfAction::class), ['extractor' => $extractor]);
+
+        $preview = $action($upload(['pdf_page_plan' => '1']), new Response());
+        self::assertSame(200, $preview->getStatusCode());
+        self::assertSame(['1-2', '3'], json_decode((string) $preview->getBody(), true)['ranges']);
+        self::assertSame(0, $this->container->get(ClientAiExtractionQuota::class)->usage($this->sid)['used']);
+        self::assertSame(422, $action($upload(body: ['pdf_page_ranges' => '["1","3"]']), new Response())->getStatusCode());
+
+        $body = ['pdf_page_ranges' => '["1-2","3"]'];
+        $this->db->pdo()->prepare('UPDATE supplier SET client_ai_extraction_monthly_limit = 0 WHERE id = ?')->execute([$this->sid]);
+        self::assertSame(429, $action($upload(body: $body), new Response())->getStatusCode());
+        self::assertNull($this->container->get(\MyInvoice\Repository\PurchaseInvoiceSubmissionRepository::class)
+            ->findByHash($this->sid, hash('sha256', $bytes)));
+        $this->db->pdo()->prepare('UPDATE supplier SET client_ai_extraction_monthly_limit = 100 WHERE id = ?')->execute([$this->sid]);
+        $response = $action($upload(body: $body), new Response());
+        self::assertSame(200, $response->getStatusCode());
+        $parts = json_decode((string) $response->getBody(), true)['pdf_parts'];
+        self::assertGreaterThan(0, $parts[0]['purchase_invoice_id']);
+        self::assertArrayHasKey('error', $parts[1]);
+        $second = $action($upload(body: $body), new Response());
+        self::assertSame(200, $second->getStatusCode());
+        $retried = json_decode((string) $second->getBody(), true)['pdf_parts'];
+        self::assertTrue($retried[0]['duplicate']);
+        self::assertSame($parts[0]['purchase_invoice_id'], $retried[0]['purchase_invoice_id']);
+        self::assertNotSame($retried[0]['purchase_invoice_id'], $retried[1]['purchase_invoice_id']);
+        foreach ($retried as $part) {
+            $invoice = $this->invoice((int) $part['purchase_invoice_id']);
+            self::assertNotSame(hash('sha256', $bytes), $invoice['source_hash']);
+            self::assertSame('draft', $invoice['status']);
+        }
+        $archive = $this->container->get(\MyInvoice\Repository\PurchaseInvoiceSubmissionRepository::class)
+            ->findByHash($this->sid, hash('sha256', $bytes));
+        self::assertSame('pdf_split_manual', $archive['extraction_source']);
+        self::assertSame('1-2,3', $archive['split_page_plan']);
+        self::assertSame(409, $action($upload(body: ['pdf_page_ranges' => '["1","2-3"]']), new Response())->getStatusCode());
+        self::assertSame(409, $action($upload(), new Response())->getStatusCode());
+        self::assertSame(3, $this->container->get(ClientAiExtractionQuota::class)->usage($this->sid)['used']);
+    }
+
     public function testClientUsesCompanyModelAndFailedAttemptConsumesQuota(): void
     {
         $this->configure();

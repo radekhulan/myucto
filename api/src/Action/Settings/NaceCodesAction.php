@@ -25,8 +25,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *                          "name": "Činnosti reklamních agentur",
  *                          "valid_from": "2026-01-01" } ] }
  *
- * Read-only referenční data — stačí přihlášení (pole samo je editovatelné
- * jen adminem, to hlídá PUT /api/settings/supplier).
+ * Číselník pro nastavení firmy a evidenční jednotky EET.
  */
 final class NaceCodesAction
 {

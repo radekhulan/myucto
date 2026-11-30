@@ -32,6 +32,7 @@ use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Repository\AssetRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\ClosingRepository;
+use MyInvoice\Service\Migration\MoneyS3\MoneyS3ClosingTakeover;
 use MyInvoice\Repository\DimensionAccountMapRepository;
 use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Repository\DimensionRepository;
@@ -53,6 +54,7 @@ use MyInvoice\Service\Tax\Return\LegalProvisionLedgerService;
 use MyInvoice\Service\Accounting\Reports\BalanceInventoryService;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
 use MyInvoice\Service\Accounting\Reports\SmallAssetReportService;
+use MyInvoice\Service\Accounting\Reports\StatementSupplementPolicy;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Bank\Match\PaymentMatchAuditChecker;
 use MyInvoice\Service\Currency\CnbRateDeviationChecker;
@@ -283,6 +285,7 @@ final class ClosingService
         // Nativní zdroj DPPO 504 pro návrh daně v kroku Daň z příjmů (#400). Mimo 504 ho
         // DppoReturnDataProvider::gather nepoužije, takže ostatní firmy počítají jako dosud.
         private readonly \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider $nonprofitDppo,
+        private readonly AssetSaleDerecognitionCheck $assetSaleDerecognition,
     ) {}
 
     /**
@@ -301,7 +304,7 @@ final class ClosingService
      *
      * @return array<string,mixed>
      */
-    public function state(int $supplierId, int $periodId): array
+    public function state(int $supplierId, int $periodId, bool $moneyS3History = false): array
     {
         $period = $this->periods->findById($supplierId, $periodId);
         if ($period === null) {
@@ -310,6 +313,9 @@ final class ClosingService
         $steps = $this->stepsMap($supplierId, $periodId);
         $prev = $this->previousPeriod($supplierId, (string) $period['starts_on']);
         $next = $this->periods->nextPeriod($supplierId, (string) $period['ends_on']);
+        $expiredReopenDeadline = in_array($period['status'], ['closed', 'reviewed'], true)
+            ? $this->periods->expiredReopenDeadline((string) $period['ends_on'], $next['ends_on'] ?? null)
+            : null;
 
         $prevOk = $prev === null || AccountingPeriodStatus::isClosed((string) $prev['status']);
         $requiredPreClose = $this->preCloseStepKeys($supplierId, $period);
@@ -364,18 +370,19 @@ final class ClosingService
             'can_open_next' => AccountingPeriodStatus::isClosed((string) $period['status'])
                 && $steps['close_books']['status'] === 'done'
                 && $steps['open_next']['status'] !== 'done',
+            'expired_reopen_deadline' => $expiredReopenDeadline,
             'can_revert_open_next' => $steps['open_next']['status'] === 'done'
-                && $period['status'] === 'closed' && $nextAllowsRevert,
+                && $period['status'] === 'closed' && $nextAllowsRevert && $expiredReopenDeadline === null,
             'can_revert_close_books' => $period['status'] === 'closed'
                 && $steps['close_books']['status'] === 'done'
-                && $steps['open_next']['status'] !== 'done',
+                && $steps['open_next']['status'] !== 'done' && $expiredReopenDeadline === null,
             'can_revert_fx_revaluation' => $period['status'] === 'closing'
                 && $steps['fx_revaluation']['status'] === 'done',
             'can_revert_stock' => $period['status'] === 'closing'
                 && $steps['stock']['status'] === 'done',
             'opening_takeover' => $steps['open_next']['status'] === 'done'
                 ? null
-                : $this->openingTakeoverPreview($supplierId, $period, $steps, $next),
+                : $this->openingTakeoverPreview($supplierId, $period, $steps, $next, $moneyS3History),
         ];
     }
 
@@ -409,7 +416,7 @@ final class ClosingService
      * @param array<string,mixed>|null $next
      * @return array<string,mixed>
      */
-    private function openingTakeoverPreview(int $supplierId, array $period, array $steps, ?array $next): array
+    private function openingTakeoverPreview(int $supplierId, array $period, array $steps, ?array $next, bool $moneyS3History = false): array
     {
         $entries = $next === null ? [] : $this->closing->openingEntriesInPeriod($supplierId, (int) $next['id']);
         $base = [
@@ -421,16 +428,19 @@ final class ClosingService
         ];
         try {
             $openingDate = $next['starts_on'] ?? (new \DateTimeImmutable((string) $period['ends_on']))->modify('+1 day')->format('Y-m-d');
-            $this->assertOpeningFramework($supplierId, (string) $period['ends_on'], $openingDate);
+            $profile = $this->assertOpeningFramework($supplierId, (string) $period['ends_on'], $openingDate);
             if ($entries === []) {
                 return ['status' => 'to_create'] + $base;
             }
+            $moneyS3 = $moneyS3History && $profile->framework === AccountingFrameworkService::CZ_504
+                && (new MoneyS3ClosingTakeover($this->db))->isImportedOpening($supplierId, $entries);
             $accountLevel = $this->openingComparedByAccount($supplierId, $period, $steps, $entries);
             $cmp = $this->compareOpeningBalances(
                 $supplierId,
                 (int) $next['id'],
-                $this->expectedOpeningLines($supplierId, $period, $steps),
+                $this->expectedOpeningLines($supplierId, $period, $steps, $moneyS3),
                 $accountLevel !== null,
+                $moneyS3,
             );
         } catch (ClosingException $e) {
             // Nevyvážené zůstatky (rozbitý deník) hlásí precheck; stav průvodce kvůli
@@ -438,6 +448,7 @@ final class ClosingService
             return ['status' => 'unavailable', 'message' => $e->getMessage()] + $base;
         }
         return ['status' => $cmp['diff'] === [] ? 'match' : 'mismatch', 'diff' => $cmp['diff'], 'accounts' => $cmp['accounts']]
+            + ($moneyS3 ? ['compare_reason' => 'money_s3_history'] : [])
             + ($accountLevel !== null ? ['compare_level' => 'account', 'compare_reason' => $accountLevel] : []) + $base;
     }
 
@@ -494,7 +505,14 @@ final class ClosingService
         return $stmt->fetchColumn() === false ? 'opening_without_dimensions' : null;
     }
 
-    private function compareOpeningBalances(int $supplierId, int $nextPeriodId, array $expectedLines, bool $accountLevel = false): array
+    private function matchesImportedMoneyOpening(int $supplierId, array $period, array $steps): bool
+    {
+        $next = $this->periods->nextPeriod($supplierId, (string) $period['ends_on']);
+        $comparison = $this->openingTakeoverPreview($supplierId, $period, $steps, $next, true);
+        return $comparison['status'] === 'match' && ($comparison['compare_reason'] ?? null) === 'money_s3_history';
+    }
+
+    private function compareOpeningBalances(int $supplierId, int $nextPeriodId, array $expectedLines, bool $accountLevel = false, bool $moneyS3 = false): array
     {
         if ($accountLevel) {
             return OpeningTakeoverComparison::compare(
@@ -516,6 +534,7 @@ final class ClosingService
             $this->closing->openingBalancesWithDimensionsInPeriod($supplierId, $nextPeriodId),
             $linkedTypes,
             $this->roleProfile($supplierId, (string) $this->periods->findById($supplierId, $nextPeriodId)['starts_on']),
+            $moneyS3,
         );
         if ($comparison['diff'] !== []) {
             $values = array_column($dimensions->listValues($supplierId), null, 'id');
@@ -587,7 +606,7 @@ final class ClosingService
      * @param array<string, array<string,mixed>> $steps
      * @return list<array{account_code:string, side:'debit'|'credit', amount:float}>
      */
-    private function expectedOpeningLines(int $supplierId, array $period, array $steps): array
+    private function expectedOpeningLines(int $supplierId, array $period, array $steps, bool $preserveRetainedResult = false): array
     {
         $periodId = (int) $period['id'];
         $next = $this->periods->nextPeriod($supplierId, (string) $period['ends_on']);
@@ -600,12 +619,12 @@ final class ClosingService
         if ($steps['close_books']['status'] === 'done') {
             $closingEntry = $this->findEntryWithLines($supplierId, 'closing', $periodId);
             $profit = round((float) ($steps['close_books']['payload']['profit'] ?? 0.0), 2);
-            return OpeningEntryExpectation::fromClosingLines($closingEntry['lines'] ?? [], $profit, $profile);
+            return OpeningEntryExpectation::fromClosingLines($closingEntry['lines'] ?? [], $profit, $profile, $preserveRetainedResult);
         }
         $pl = $this->plBalancesForProfile($supplierId, $period, $profile);
         $bs = $this->bsBalancesForProfile($supplierId, $period, $profile);
         $profit = round((float) $this->builder->closingLines($pl, $bs, $profile)['profit'], 2);
-        return $this->builder->openingLines($bs, $profit, $profile, ClosingEntryBuilder::resultBalances($pl));
+        return $this->builder->openingLines($bs, $profit, $profile, ClosingEntryBuilder::resultBalances($pl), preserveRetainedResult: $preserveRetainedResult);
     }
 
     /**
@@ -2392,6 +2411,32 @@ final class ClosingService
         $data = $this->deferredRevenueAccrualData($supplierId, $periodId);
         unset($data['lines'], $data['snapshot']);
         return $data;
+    }
+
+    /**
+     * Řádky zápisu odkladu výnosů příštích období po účtech a dimenzích, ze kterých krok
+     * uzávěrky účtuje (`amount` se znaménkem, kladná = výnos se odloží). Read-only, pro
+     * rozpad odhadu do konce roku po dimenzích.
+     *
+     * @return array{total:float, lines:list<array<string,mixed>>}
+     */
+    public function deferredRevenueAccrualLines(int $supplierId, int $periodId): array
+    {
+        $data = $this->deferredRevenueAccrualData($supplierId, $periodId);
+        return ['total' => (float) $data['total'], 'lines' => $data['lines']];
+    }
+
+    /**
+     * Řádky zápisu odkladu nákladů příštích období po účtech a dimenzích, ze kterých krok
+     * uzávěrky účtuje (`amount` se znaménkem, kladná = náklad se odloží). Read-only, pro
+     * rozpad odhadu do konce roku po dimenzích.
+     *
+     * @return array{total:float, lines:list<array<string,mixed>>}
+     */
+    public function prepaidExpenseAccrualLines(int $supplierId, int $periodId): array
+    {
+        $data = $this->prepaidExpenseAccrualData($supplierId, $periodId);
+        return ['total' => (float) $data['total'], 'lines' => $data['lines']];
     }
 
     /**
@@ -4942,9 +4987,9 @@ final class ClosingService
      * @param array{user_id?:?int, posted_by?:?int, ip?:?string, user_agent?:?string} $meta
      * @return array<string,mixed>
      */
-    public function closeBooks(int $supplierId, int $periodId, int $rowVersion, array $meta = [], bool $overrideUnposted = false, ?string $overrideReason = null): array
+    public function closeBooks(int $supplierId, int $periodId, int $rowVersion, array $meta = [], bool $overrideUnposted = false, ?string $overrideReason = null, bool $moneyS3History = false): array
     {
-        return $this->tx(function () use ($supplierId, $periodId, $rowVersion, $meta, $overrideUnposted, $overrideReason): array {
+        return $this->tx(function () use ($supplierId, $periodId, $rowVersion, $meta, $overrideUnposted, $overrideReason, $moneyS3History): array {
             (new \MyInvoice\Service\Accounting\Dimension\SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
             $period = $this->lockPeriod($supplierId, $periodId, $rowVersion);
             $this->assertStatus($period, ['closing']);
@@ -4955,11 +5000,15 @@ final class ClosingService
 
 
             $taxAssessment = $this->nonprofitTaxAssessment->closingCheck($supplierId, $periodId, true);
-            if (!$taxAssessment['complete']) {
+            $steps = $this->stepsMap($supplierId, $periodId);
+            $taxAssessmentTakenOver = !$taxAssessment['complete'] && $moneyS3History && $taxAssessment['assessment_id'] === null
+                && $this->roleProfile($supplierId, (string) $period['ends_on'])->framework === AccountingFrameworkService::CZ_504
+                && (new MoneyS3ClosingTakeover($this->db))->hasOnlyImportedEntries($supplierId, $periodId)
+                && $this->matchesImportedMoneyOpening($supplierId, $period, $steps);
+            if (!$taxAssessment['complete'] && !$taxAssessmentTakenOver) {
                 throw new ClosingException('nonprofit_tax_assessment_required', 'Uzavření knih vyžaduje aktuální potvrzené daňové posouzení činností.', 422);
             }
 
-            $steps = $this->stepsMap($supplierId, $periodId);
             if (!$this->stepsComplete($steps, $this->preCloseStepKeys($supplierId, $period))) {
                 throw new ClosingException(
                     'closing_steps_incomplete',
@@ -4987,6 +5036,9 @@ final class ClosingService
                 );
             }
             $failing = $this->failingErrorChecks($supplierId, $period);
+            if ($taxAssessmentTakenOver) {
+                $failing = array_values(array_diff($failing, ['nonprofit_tax_assessment']));
+            }
             if ($failing !== []) {
                 throw new ClosingException(
                     'precheck_failed',
@@ -5144,6 +5196,9 @@ final class ClosingService
                 'category_frozen' => $categoryFrozen,
                 'notes_frozen' => $notesFrozen,
             ] + ($takenOverClosing !== [] ? ['closing_taken_over' => true, 'taken_over_entry_ids' => $takenOverClosing] : []);
+            if ($taxAssessmentTakenOver) {
+                $payload['nonprofit_tax_assessment_skipped'] = 'money_s3_history';
+            }
             if ($unpostedOverride !== null) {
                 // Výjimka do závěrkového balíčku (EP-10b) — auditovatelný záznam, že se
                 // knihy uzavřely přes nezaúčtované doklady, s důvodem a seznamem dokladů.
@@ -5170,7 +5225,7 @@ final class ClosingService
                 'profit' => $profit,
                 'document_no' => $docNo,
                 'category_frozen' => $categoryFrozen,
-            ], $meta);
+            ] + array_intersect_key($payload, ['nonprofit_tax_assessment_skipped' => true]), $meta);
             return $payload + ['status' => 'closed'];
         });
     }
@@ -5255,13 +5310,13 @@ final class ClosingService
      * @param array{user_id?:?int, posted_by?:?int, ip?:?string, user_agent?:?string} $meta
      * @return array<string,mixed>
      */
-    public function openNext(int $supplierId, int $periodId, int $rowVersion, array $meta = [], ?string $replaceTakenOverReason = null): array
+    public function openNext(int $supplierId, int $periodId, int $rowVersion, array $meta = [], ?string $replaceTakenOverReason = null, bool $moneyS3History = false): array
     {
         $replaceTakenOverReason = $replaceTakenOverReason === null ? null : trim($replaceTakenOverReason);
         if ($replaceTakenOverReason === '') {
             $replaceTakenOverReason = null;
         }
-        return $this->tx(fn (): array => (new DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $periodId, $rowVersion, $meta, $replaceTakenOverReason): array {
+        return $this->tx(fn (): array => (new DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $periodId, $rowVersion, $meta, $replaceTakenOverReason, $moneyS3History): array {
             (new \MyInvoice\Service\Accounting\Dimension\SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
             $period = $this->lockPeriod($supplierId, $periodId, $rowVersion);
             // Past #37: open_next musí jít i nad 'approved' obdobím. Je to čistě technický
@@ -5311,7 +5366,11 @@ final class ClosingService
             $takenOverAccounts = 0;
             if ($takenOver !== []) {
                 $accountLevel = $this->openingComparedByAccount($supplierId, $period, $steps, $takenOver);
-                $cmp = $this->compareOpeningBalances($supplierId, $nextId, $lines, $accountLevel !== null);
+                $moneyS3 = $moneyS3History && $replaceTakenOverReason === null
+                    && $openingProfile->framework === AccountingFrameworkService::CZ_504
+                    && (new MoneyS3ClosingTakeover($this->db))->isImportedOpening($supplierId, $takenOver);
+                $comparisonLines = $moneyS3 ? $this->expectedOpeningLines($supplierId, $period, $steps, true) : $lines;
+                $cmp = $this->compareOpeningBalances($supplierId, $nextId, $comparisonLines, $accountLevel !== null, $moneyS3);
                 if ($replaceTakenOverReason !== null) {
                     $replacedDumps = [];
                     foreach ($takenOver as $entry) {
@@ -5648,10 +5707,19 @@ final class ClosingService
             $dumps = [];
             $result = ['step' => $stepKey];
 
+            $next = null;
+            if (in_array($stepKey, ['open_next', 'close_books'], true)) {
+                $next = $this->periods->nextPeriod($supplierId, (string) $period['ends_on'], forUpdate: true);
+                $deadline = $this->periods->expiredReopenDeadline((string) $period['ends_on'], $next['ends_on'] ?? null);
+                if ($period['status'] === 'closed' && $deadline !== null) {
+                    throw new ClosingException('reopen_deadline_passed',
+                        'Lhůta pro znovuotevření účetních knih skončila dne ' . $deadline . ' (§ 17 odst. 7 ZoÚ).');
+                }
+            }
+
             switch ($stepKey) {
                 case 'open_next':
                     $this->assertStatus($period, ['closed', 'closing']);
-                    $next = $this->periods->nextPeriod($supplierId, (string) $period['ends_on']);
                     // §17/7: do uzavřených knih následujícího období se nesahá —
                     // opening jde smazat, jen dokud N+1 nemá vlastní uzávěrku
                     // (deleteClosingEntry jde mimo PostingService a jeho guardy).
@@ -5728,7 +5796,6 @@ final class ClosingService
 
                 case 'close_books':
                     $this->assertStatus($period, ['closed']);
-                    $next = $this->periods->nextPeriod($supplierId, (string) $period['ends_on']);
                     if ($steps['open_next']['status'] === 'done'
                         || ($next !== null && $this->closing->hasOpeningEntries(
                             $supplierId,
@@ -5919,6 +5986,26 @@ final class ClosingService
             ], $this->periods->emptyBeforeAccountingStart($supplierId));
             $checks[] = [
                 'key' => 'empty_period_before_accounting_start',
+                'severity' => 'warning',
+                'ok' => $items === [],
+                'value' => ['items' => $items],
+            ];
+        }
+
+        if ($wants('posting_period_after_horizon')) {
+            $items = array_map(static fn (array $row): array => [
+                'doc_type' => 'accounting_period',
+                'doc_id' => (int) $row['id'],
+                'doc_no' => (string) $row['fiscal_year'],
+                'issues' => ['posting_period_after_horizon'],
+                'detail' => ['posting_period_after_horizon' => [
+                    'starts_on' => $row['starts_on'],
+                    'ends_on' => $row['ends_on'],
+                    'entry_count' => (int) $row['entry_count'],
+                ]],
+            ], $this->periods->postingPeriodsAfterHorizon($supplierId));
+            $checks[] = [
+                'key' => 'posting_period_after_horizon',
                 'severity' => 'warning',
                 'ok' => $items === [],
                 'value' => ['items' => $items],
@@ -6125,6 +6212,18 @@ final class ClosingService
                 'ok' => $missingDepRows === [],
                 'value' => ['count' => count($missingDepRows), 'items' => $missingDepRows],
             ];
+        }
+
+        // Tržba z prodeje majetku bez odúčtování zůstatkové ceny. Od začátku období, ne jen
+        // za zvolený měsíc: odúčtování se páruje s prodeji postupně podle data, takže
+        // zapomenutý zápis z minulého měsíce se neschová za řádný zápis v tomto.
+        if ($wants(AssetSaleDerecognitionCheck::KEY)) {
+            $checks[] = $this->assetSaleDerecognition->check(
+                $supplierId,
+                $startsOn,
+                $rangeTo,
+                $this->roleProfile($supplierId, $rangeTo)->framework,
+            );
         }
 
         // Otevřené cizoměnové položky nesou i SEZNAM. Dřív se posílal jen `count`, takže
@@ -6463,17 +6562,7 @@ final class ClosingService
             ];
         }
 
-        // § 18 odst. 2 ZoÚ — velká a střední ÚJ (a každá s povinným auditem) musí mít
-        // v závěrce i přehled o peněžních tocích a o změnách vlastního kapitálu. Balíček
-        // závěrky je mezi povinnými částmi nemá, takže takové firmě hlásil „hotovo"
-        // u závěrky, které dvě povinné části chyběly — a to je vada, kterou nikdo
-        // nezachytí, dokud ji nenajde auditor.
-        //
-        // Oba přehledy jsou nově součástí balíčku závěrky (`cash_flow`, `equity_changes`),
-        // takže kontrola už nemá být natvrdo `ok => false` — to bylo správně jen do doby,
-        // kdy se výkazy nedaly vygenerovat a účetní je musela přiložit ručně. Nově se
-        // ptá na to, co jediné může být špatně: SEDÍ oba výkazy? Nesedící přehled je vada
-        // v datech (typicky pohyb, jehož protiúčet nejde zařadit) a takhle se odevzdat nedá.
+        // § 18 odst. 2 ZoÚ: u povinných přehledů zkontrolujeme soulad s účetní evidencí.
         $category = null;
         if ($wants('section18_statements_required', 'entity_category_unavailable')) {
             try {
@@ -6486,14 +6575,13 @@ final class ClosingService
                     'key' => 'entity_category_unavailable',
                     'severity' => 'warning',
                     'ok' => false,
-                    'value' => $e->getMessage(),
+                    'value' => $e->errorCode === 'net_turnover_membership_conflict' && !empty($e->context['accounts'])
+                        ? $e->context
+                        : $e->getMessage(),
                 ];
             }
         }
-        $needsSection18 = $category !== null
-            && (in_array((string) $category['category'], ['large', 'medium'], true)
-                || ($category['scope_override'] === null && (string) $category['scope'] === 'full'));
-        if ($needsSection18) {
+        if (StatementSupplementPolicy::requiredForCategory($category['category'] ?? null)) {
             $cashFlow = $this->cashFlowStatement->build($supplierId, $periodId);
             $equityReconciles = $this->equityStatement->build($supplierId, $periodId)['reconciles'];
             $checks[] = [

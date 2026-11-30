@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountDefinitionRepository;
+use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
 
 /**
@@ -16,6 +17,8 @@ use PDO;
  * na účet z nastavení firmy `supplier.receipt_payable_account_code` (typicky 325), pokud
  * je vyplněný a předkontace dokladu nese výchozí závazek. Ručně zvolená předkontace
  * s jiným závazkem zůstává, jak ji účetní vybrala. Prázdné nastavení = beze změny.
+ * Účet závazku z karty dodavatele a firemní účet pro zahraniční dodavatele mají přednost
+ * a určuje je {@see PartnerSettlementAccount}, tahle třída je jeho poslední krok.
  *
  * Úhrada ({@see forPayment}): odúčtuje se účet, na kterém závazek dokladu SKUTEČNĚ
  * vznikl (živý zápis předpisu v deníku), ne pevný účet z kontace úhrady. Bez toho by
@@ -113,13 +116,48 @@ final class PurchasePayableAccount
     }
 
     /**
+     * Uhrazený (i částečně) a zaúčtovaný doklad zůstává při opětovném zaúčtování na závazku,
+     * na kterém v deníku leží, ať by nový účet přišel odkudkoli (předkontace dokladu nebo
+     * řádků, protiúčet řádků, karta dodavatele, účet pro zahraniční dodavatele, účet pro
+     * účtenky): úhrady už ten účet vyrovnaly a přesun by saldo rozdělil na dva účty.
+     * Neuhrazený doklad a doklad bez živého zápisu jde podle nastavení. Přijatá strana
+     * pravidla, které platí pro obě strany ({@see PartnerSettlementAccount::keptForPaidDocument}).
+     *
+     * @param string|null $postedSaldo závazek zápisu, který volající právě stornuje; null = živý zápis
+     */
+    public function keptForPaidDocument(int $supplierId, int $purchaseInvoiceId, ?string $postedSaldo = null): ?string
+    {
+        if ($purchaseInvoiceId <= 0 || !$this->hasPayment($supplierId, $purchaseInvoiceId)) {
+            return null;
+        }
+        return $postedSaldo ?? $this->postedPayable($supplierId, $purchaseInvoiceId);
+    }
+
+    /**
+     * Má přijatý doklad evidovanou úhradu (banka včetně karty, pokladna, zápočty, zápočet
+     * dobropisu, úhrada mimo evidenci)? Součet ze SSOT {@see PurchaseSettledExpr}.
+     */
+    public function hasPayment(int $supplierId, int $purchaseInvoiceId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . PurchaseSettledExpr::settled('pi') . ' FROM purchase_invoices pi WHERE pi.supplier_id = ? AND pi.id = ?'
+        );
+        $stmt->execute([$supplierId, $purchaseInvoiceId]);
+        return abs((float) $stmt->fetchColumn()) >= 0.005;
+    }
+
+    /**
      * Účet, který úhrada přijatého dokladu odúčtuje: závazek z živého zápisu dokladu,
      * jinak $fallback (účet z kontace úhrady). Nezaúčtovaný doklad, zápis bez závazku
      * nebo s víc různými závazky → $fallback.
      */
     public function forPayment(int $supplierId, int $purchaseInvoiceId, string $fallback): string
     {
-        $posted = $this->postedPayable($supplierId, $purchaseInvoiceId);
+        return self::paymentCode($this->postedPayable($supplierId, $purchaseInvoiceId), $fallback);
+    }
+
+    public static function paymentCode(?string $posted, string $fallback): string
+    {
         if ($posted === null || substr($posted, 0, 3) === substr($fallback, 0, 3)) {
             return $fallback;
         }
@@ -149,10 +187,17 @@ final class PurchasePayableAccount
                 AND a.account_code LIKE '3%'"
         );
         $stmt->execute([$supplierId, $purchaseInvoiceId]);
-        $codes = array_values(array_filter(
-            array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN) ?: []),
-            static fn (string $code): bool => !in_array(substr($code, 0, 3), self::NON_PAYABLE_SYNTHETICS, true),
+        return self::payableFromCodes($stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** @param list<string> $codes */
+    public static function payableFromCodes(array $codes): ?string
+    {
+        $payables = array_values(array_filter(
+            $codes,
+            static fn (string $code): bool => str_starts_with($code, '3')
+                && !in_array(substr($code, 0, 3), self::NON_PAYABLE_SYNTHETICS, true),
         ));
-        return count($codes) === 1 ? $codes[0] : null;
+        return count($payables) === 1 ? $payables[0] : null;
     }
 }

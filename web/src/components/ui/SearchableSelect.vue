@@ -39,6 +39,7 @@ const props = withDefaults(defineProps<{
   ariaLabel?: string
   inputId?: string
   clearLabel?: string
+  parseCustomValue?: (query: string) => T | null | undefined
   /**
    * Nabídku vykreslit do <body> s position:fixed. Nutné uvnitř kontejneru s overflow
    * (např. tabulka položek faktury s overflow-x-auto), který by absolutně polohovaný
@@ -174,6 +175,20 @@ function onInput() {
   if (props.remote) emitSearchDebounced(query.value.trim())
 }
 
+function closeWithQuery() {
+  const label = selected.value?.label ?? ''
+  const custom = open.value && query.value !== label ? props.parseCustomValue?.(query.value) : undefined
+  open.value = false
+  if (custom !== undefined) emit('update:modelValue', custom)
+  query.value = custom === undefined ? label : String(custom ?? '')
+}
+
+function onBlur(e: FocusEvent) {
+  if (!props.parseCustomValue) return
+  const target = e.relatedTarget as Node | null
+  if (!root.value?.contains(target) && !listbox.value?.contains(target)) closeWithQuery()
+}
+
 function onKey(e: KeyboardEvent) {
   if (props.disabled) return
   if (e.key === 'ArrowDown') {
@@ -194,8 +209,7 @@ function onKey(e: KeyboardEvent) {
     if (option) {
       selectOption(option)
     } else {
-      open.value = false
-      query.value = selected.value?.label ?? ''
+      closeWithQuery()
     }
   } else if (e.key === 'Home' && open.value && filtered.value.length > 0) {
     e.preventDefault()
@@ -213,8 +227,7 @@ function onKey(e: KeyboardEvent) {
     query.value = selected.value?.label ?? ''
     input.value?.blur()
   } else if (e.key === 'Tab') {
-    open.value = false
-    query.value = selected.value?.label ?? ''
+    closeWithQuery()
   }
 }
 
@@ -231,9 +244,7 @@ function onClickOutside(e: MouseEvent) {
   // V teleport režimu je nabídka mimo `root` (visí na <body>) — bez téhle větve by
   // mousedown na položce zavřel seznam dřív, než se stihne vybrat.
   if (!root.value.contains(target) && !(listbox.value?.contains(target) ?? false)) {
-    open.value = false
-    // při zavření bez výběru: pokud query neshodí s vybraným, vrať na vybraný label
-    query.value = selected.value?.label ?? ''
+    closeWithQuery()
   }
 }
 
@@ -304,6 +315,7 @@ onUnmounted(() => {
           inputClass,
         ]"
         @focus="onFocus"
+        @blur="onBlur"
         @input="onInput"
         @keydown="onKey"
       />

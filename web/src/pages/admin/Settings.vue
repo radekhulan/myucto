@@ -20,7 +20,7 @@ import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/butt
 import AutomationPolicyBox from '@/components/settings/AutomationPolicyBox.vue'
 import CompanyEmailTemplates from '@/components/settings/CompanyEmailTemplates.vue'
 import CompanyProfileBox from '@/components/settings/CompanyProfileBox.vue'
-import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import NaceCodeSelect from '@/components/settings/NaceCodeSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SupplierDomainsSettings from '@/components/settings/SupplierDomainsSettings.vue'
 import InvoiceCounterField from '@/components/settings/InvoiceCounterField.vue'
@@ -64,6 +64,8 @@ function syncSupplierStore(s: Supplier) {
     accounting_enabled: s.accounting_enabled ?? true,
     payroll_enabled: s.payroll_enabled ?? false,
     dimensions_enabled: s.dimensions_enabled ?? false,
+    dashboard_work_reports: s.dashboard_work_reports ?? true,
+    tags_enabled: s.tags_enabled ?? false,
   })
 }
 
@@ -351,36 +353,15 @@ const workReportDisplayKey = (options: Supplier['work_report_display_options']) 
     .map(key => options?.[key] ?? (key !== 'compact')))
 const FISCAL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 
-// ── CZ-NACE našeptávač nad číselníkem ČINNOSTI ─────────────────────────────
-const naceItems = ref<NaceCode[]>([])
-const naceLoading = ref(false)
 const naceResolved = ref<NaceResolved | null>(null)
-
-const naceOptions = computed(() =>
-  naceItems.value.map(i => ({ value: i.code, label: `${i.display} - ${i.name}` })))
-
-// Vybraná hodnota bývá mimo aktuální výsledky hledání (načtení stránky, po filtru),
-// proto ji SearchableSelect dostává zvlášť — jinak by pole vypadalo prázdné.
-const naceSelected = computed(() => {
-  const code = supplier.value?.cz_nace_code
-  if (!code) return null
+const naceSelectedLabel = computed(() => {
   const r = naceResolved.value
-  return { value: code, label: r?.name ? `${r.display} - ${r.name}` : code }
+  return r?.name ? `${r.display} - ${r.name}` : undefined
 })
 
-async function searchNace(q: string) {
-  naceLoading.value = true
-  try {
-    naceItems.value = await settingsApi.searchNaceCodes(q, 25)
-  } catch {
-    naceItems.value = []
-  } finally { naceLoading.value = false }
-}
-
-function pickNace(code: string | null) {
+function pickNace(code: string | null, hit?: NaceCode) {
   if (!supplier.value) return
   supplier.value.cz_nace_code = code
-  const hit = code !== null ? naceItems.value.find(i => i.code === code) : undefined
   // Našeptávač nabízí jen kódy platné k dnešku, takže vybraný je vždy `active`.
   // Stav ručně uloženého kódu dopočítá backend a vrátí ho v `cz_nace_resolved`.
   naceResolved.value = code === null || !hit
@@ -588,6 +569,8 @@ async function saveSupplier() {
       default_prices_include_vat: supplier.value.default_prices_include_vat,
       default_rounding_mode: supplier.value.default_rounding_mode ?? 'auto',
       allow_refund_invoices: supplier.value.allow_refund_invoices ?? false,
+      dashboard_work_reports: supplier.value.dashboard_work_reports ?? true,
+      tags_enabled: supplier.value.tags_enabled ?? false,
       ...(auth.canWrite('settings.invoice_defaults') ? {
         default_payment_due_days: supplier.value.default_payment_due_days,
         default_payment_due_unit: supplier.value.default_payment_due_unit,
@@ -678,7 +661,11 @@ async function saveSupplier() {
       auto_match_other_items: supplier.value.auto_match_other_items ?? false,
       // Účet závazku pro účtenky (2204) — jen v podvojném účetnictví, kde ho pole ukazuje.
       ...(supplier.value.accounting_mode === 'double_entry'
-        ? { receipt_payable_account_code: (supplier.value.receipt_payable_account_code ?? '').trim() || null }
+        ? {
+            receipt_payable_account_code: (supplier.value.receipt_payable_account_code ?? '').trim() || null,
+            // Účet závazku pro zahraniční dodavatele (2353), vedle účtu pro účtenky.
+            foreign_payable_account_code: (supplier.value.foreign_payable_account_code ?? '').trim() || null,
+          }
         : {}),
       taxpayer_type: (supplier.value as any).taxpayer_type ?? null,
       vat_period: (supplier.value as any).vat_period ?? null,
@@ -1209,6 +1196,13 @@ async function confirmTaxRepDelete() {
               <span class="font-medium">{{ t('settings.dashboard_work_reports') }}</span>
             </label>
             <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.dashboard_work_reports_hint') }}</p>
+          </div>
+          <div class="md:col-span-2">
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="supplier.tags_enabled" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="tags-enabled" />
+              <span class="font-medium">{{ t('settings.tags_enabled') }}</span>
+            </label>
+            <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.tags_enabled_hint') }}</p>
           </div>
           <PdfAppearanceSettings v-if="auth.canWrite('settings.branding')" class="md:col-span-2" :model-value="supplier" part="main"
             @change="Object.assign(supplier, $event)" />
@@ -1765,6 +1759,12 @@ async function confirmTaxRepDelete() {
                   class="w-40 h-9 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
                 <p class="text-xs text-neutral-500 mt-1">{{ t('settings.receipt_payable_account_hint') }}</p>
               </div>
+              <div class="max-w-md pt-2" data-test="settings-foreign-payable">
+                <label for="foreign-payable-account" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.foreign_payable_account') }}</label>
+                <input id="foreign-payable-account" v-model="supplier.foreign_payable_account_code" type="text" maxlength="10" inputmode="numeric" placeholder="321"
+                  class="w-40 h-9 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
+                <p class="text-xs text-neutral-500 mt-1">{{ t('settings.foreign_payable_account_hint') }}</p>
+              </div>
             </div>
             <label class="md:col-span-2 flex items-start gap-2 cursor-pointer" data-test="settings-auto-match-other-items">
               <input v-model="supplier.auto_match_other_items" type="checkbox" class="mt-0.5 rounded border-neutral-300 text-primary-600" />
@@ -2255,15 +2255,12 @@ async function confirmTaxRepDelete() {
                    ARES eviduje klasifikaci ještě podle NACE rev. 2, kdežto číselník EPO
                    je od 1. 1. 2026 na rev. 2.1 — prefill z ARES tak často přinese kód,
                    na který portál hlásí propustnou chybu 30, a tady se najde nástupce. -->
-              <SearchableSelect
+              <NaceCodeSelect
                 :model-value="supplier.cz_nace_code ?? null"
-                remote
-                :loading="naceLoading"
-                :options="naceOptions"
-                :selected-option="naceSelected"
+                :selected-label="naceSelectedLabel"
+                :aria-label="t('settings.cz_nace_code')"
                 :placeholder="t('settings.cz_nace_placeholder')"
                 :no-results-label="t('settings.cz_nace_no_results')"
-                @search="searchNace"
                 @update:model-value="pickNace"
               />
               <!-- Stav uloženého kódu proti číselníku. Nic z toho neblokuje uložení

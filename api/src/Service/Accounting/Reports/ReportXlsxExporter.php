@@ -211,7 +211,11 @@ final class ReportXlsxExporter
             (string) (($inv['responsible_person'] ?? '') ?: '_________________'),
             ($inv['inventory_date'] ?? null) ? $this->czDate((string) $inv['inventory_date']) : '_________________',
             (string) (($inv['protocol_ref'] ?? '') ?: '_________________'),
-            ($inv['completed'] ?? false) ? 'dokončeno' : 'rozpracováno',
+            match ($inv['status'] ?? 'not_started') {
+                'completed' => 'dokončeno',
+                'in_progress' => 'rozpracováno',
+                default => 'bez uložené inventury',
+            },
         ), DataType::TYPE_STRING);
         $sheet->getStyle('A5')->getFont()->setItalic(true);
         if (($inv['note'] ?? null) !== null) {
@@ -263,8 +267,8 @@ final class ReportXlsxExporter
             $sheet->getStyle("A{$nr}")->getFont()->setItalic(true);
             $nr++;
         }
-        if (!empty($inv['back_filled'])) {
-            $sheet->setCellValue("A{$nr}", 'Skutečný stav je doplněn z účetních zůstatků uzavřeného období, nejde o doklad o provedené inventuře.');
+        if (($inv['status'] ?? 'not_started') === 'not_started') {
+            $sheet->setCellValue("A{$nr}", 'Podklad z účetních zůstatků. Doložte skutečný stav inventurním soupisem.');
             $sheet->getStyle("A{$nr}")->getFont()->setBold(true);
             $nr++;
         }
@@ -829,9 +833,11 @@ final class ReportXlsxExporter
             . ' ke dni ' . $this->czDate($asOf) . ($thousands ? ' (v celých tisících Kč)' : ' (v Kč)'));
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $this->entityHeader($sheet, $data);
-        $sheet->setCellValue('A5', 'Zůstatky účtů před uzavřením účetních knih (bez uzávěrkového zápisu), se znaménkem podle typu účtu. Červeně = neobvyklá strana.');
+        $sheet->setCellValue('A5', 'Zůstatky účtů před uzavřením účetních knih (bez uzávěrkového zápisu), se znaménkem podle typu účtu. Červeně = neobvyklá strana.'
+            . (!empty($data['accrual_spread']['applied']) ? ' Žlutě a hvězdičkou = účet obsahuje úpravu průběžného časového rozlišení a odpisů, která není v deníku.' : ''));
         $sheet->getStyle('A5')->getFont()->setSize(9)->setItalic(true);
         $this->dimensionLine($sheet, 'A6', $data);
+        $this->accrualSpreadLine($sheet, 'A6', $data);
 
         $head = 8;
         $sheet->setCellValue([1, $head - 1], $isBalance ? 'AKTIVA' : 'NÁKLADY');
@@ -856,8 +862,12 @@ final class ReportXlsxExporter
                 $class = (string) $cell['class'];
                 $sheet->setCellValueExplicit([$firstCol, $r], 'Třída ' . $class . ' · ' . (self::ACCOUNT_CLASS_LABELS[$class] ?? ''), DataType::TYPE_STRING);
             } else {
-                $sheet->setCellValueExplicit([$firstCol, $r], ($cell['kind'] === 'analytic' ? '    ' : '') . (string) $cell['account_code'], DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([$firstCol, $r], ($cell['kind'] === 'analytic' ? '    ' : '') . (string) $cell['account_code']
+                    . (isset($cell['spread']) ? ' *' : ''), DataType::TYPE_STRING);
                 $sheet->setCellValueExplicit([$firstCol + 1, $r], (string) $cell['name'], DataType::TYPE_STRING);
+            }
+            if (isset($cell['spread']) && $cell['kind'] !== 'class') {
+                $sheet->getStyle([$firstCol + 3, $r, $firstCol + 5, $r])->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('FEF3C7');
             }
             $writeAmounts($cell, $firstCol + 2);
             if ($cell['kind'] !== 'analytic') {
@@ -892,7 +902,9 @@ final class ReportXlsxExporter
                     $this->boldRow($sheet, $r, 12);
                     break;
                 case 'result':
-                    $sheet->setCellValue([7, $r], self::ACCOUNT_RESULT_LABELS[(string) $line['key']] ?? (string) $line['key']);
+                    $sheet->setCellValue([7, $r], $line['key'] === 'profit_row'
+                        ? 'Výsledek hospodaření k ' . $this->czDate($asOf)
+                        : (self::ACCOUNT_RESULT_LABELS[(string) $line['key']] ?? (string) $line['key']));
                     $writeAmounts($line['amounts'], 9);
                     $this->boldRow($sheet, $r, 12);
                     break;
@@ -921,6 +933,7 @@ final class ReportXlsxExporter
         return match ($line['key']) {
             'balance' => $side === 'left' ? 'Aktiva celkem' : 'Pasiva celkem',
             'balance_with_result' => $side === 'left' ? 'Aktiva celkem' : 'Pasiva s výsledkem hospodaření',
+            'activities' => $side === 'left' ? 'Náklady celkem za všechny činnosti' : 'Výnosy celkem za všechny činnosti',
             default => $side === 'left' ? 'Náklady celkem' : 'Výnosy celkem',
         };
     }
@@ -1799,7 +1812,29 @@ final class ReportXlsxExporter
         }
 
         $head = 6;
-        $this->headerRow($sheet, $head, ['Kód', $typeName !== '' ? $typeName : 'Hodnota', 'Odpovědná osoba', 'Výnosy', 'Náklady', 'Výsledek']);
+        // Odhad do konce roku: sloupce za výsledkem, v hlavičce označené jako nezaúčtované.
+        $estimate = ($data['estimate']['applicable'] ?? false) === true;
+        $estimateColumns = [];
+        if ($estimate) {
+            if (($data['estimate']['posted_later_from'] ?? null) !== null) {
+                $estimateColumns['posted_later'] = 'Zaúčtováno od ' . $this->czDate((string) $data['estimate']['posted_later_from']);
+            }
+            $estimateColumns['accruals'] = 'Odhad časového rozlišení (nezaúčtováno)';
+            $estimateColumns['depreciation'] = 'Odhad odpisů (nezaúčtováno)';
+            if (!empty($data['estimate']['has_other'])) {
+                $estimateColumns['other'] = 'Odhad ostatní uzávěrky (nezaúčtováno)';
+            }
+            $estimateColumns['result'] = 'Odhad VH do konce roku (odhad, nezaúčtováno)';
+            $sheet->setCellValue('A5', 'Sloupce odhadu nejsou v účetnictví: přebírají náhled uzávěrky a plán odpisů, daň z příjmů se po hodnotách nerozpočítává.');
+        }
+        $cols = 6 + count($estimateColumns);
+        $this->headerRow($sheet, $head, ['Kód', $typeName !== '' ? $typeName : 'Hodnota', 'Odpovědná osoba', 'Výnosy', 'Náklady', 'Výsledek', ...array_values($estimateColumns)]);
+        $writeEstimate = function (int $r, ?array $values) use ($sheet, $estimateColumns): void {
+            $c = 7;
+            foreach (array_keys($estimateColumns) as $key) {
+                $sheet->setCellValue([$c++, $r], (float) ($values[$key] ?? 0));
+            }
+        };
         $r = $head + 1;
         foreach ($data['rows'] ?? [] as $row) {
             $sheet->setCellValueExplicit([1, $r], (string) $row['code'], DataType::TYPE_STRING);
@@ -1808,8 +1843,11 @@ final class ReportXlsxExporter
             $sheet->setCellValue([4, $r], (float) $row['total']['revenue']);
             $sheet->setCellValue([5, $r], (float) $row['total']['cost']);
             $sheet->setCellValue([6, $r], (float) $row['total']['result']);
+            if ($estimate) {
+                $writeEstimate($r, $row['estimate']['total'] ?? null);
+            }
             if (!empty($row['has_children'])) {
-                $this->boldRow($sheet, $r, 6);
+                $this->boldRow($sheet, $r, $cols);
             }
             $r++;
         }
@@ -1818,14 +1856,20 @@ final class ReportXlsxExporter
             $sheet->setCellValue([4, $r], (float) ($data['unassigned']['revenue'] ?? 0));
             $sheet->setCellValue([5, $r], (float) ($data['unassigned']['cost'] ?? 0));
             $sheet->setCellValue([6, $r], (float) ($data['unassigned']['result'] ?? 0));
+            if ($estimate) {
+                $writeEstimate($r, $data['unassigned_estimate'] ?? null);
+            }
             $r++;
         }
         $sheet->setCellValue([2, $r], 'Celkem');
         $sheet->setCellValue([4, $r], (float) ($data['totals']['revenue'] ?? 0));
         $sheet->setCellValue([5, $r], (float) ($data['totals']['cost'] ?? 0));
         $sheet->setCellValue([6, $r], (float) ($data['totals']['result'] ?? 0));
-        $this->boldRow($sheet, $r, 6);
-        $this->finishTable($sheet, $head, $r, 6, 4);
+        if ($estimate) {
+            $writeEstimate($r, $data['totals_estimate'] ?? null);
+        }
+        $this->boldRow($sheet, $r, $cols);
+        $this->finishTable($sheet, $head, $r, $cols, 4);
 
         $matrix = $data['matrix'] ?? null;
         if (is_array($matrix)) {
@@ -1982,12 +2026,19 @@ final class ReportXlsxExporter
         }
         $money = static fn (mixed $v): string => number_format((float) $v, 2, ',', ' ') . ' Kč';
         $depreciation = (float) ($spread['depreciation'] ?? 0);
+        $later = is_array($spread['later_dated'] ?? null) ? $spread['later_dated'] : null;
         $sheet->setCellValueExplicit($cell, 'Průběžné časové rozlišení a odpisy mimo deník: náklady a výnosy dokladů s obdobím od–do'
             . ' rozložené poměrně podle dnů do rozvahového dne, zbytek jako náklady příštích období ('
             . $money($spread['prepaid_expense'] ?? 0) . ') a výnosy příštích období (' . $money($spread['deferred_revenue'] ?? 0)
             . ').' . ((int) round($depreciation * 100) !== 0
                 ? ' Účetní odpisy majetku za uplynulé měsíce, které ještě nejsou zaúčtované: ' . $money($depreciation) . '.'
                 : '')
+            . ($later !== null && (int) ($later['entries'] ?? 0) > 0
+                ? ' Rozpuštění a odpisy zaúčtované s datem po rozvahovém dni jsou započtené za uplynulou dobu: výnosy příštích období '
+                    . $money($later['deferred_revenue'] ?? 0) . ', náklady příštích období ' . $money($later['prepaid_expense'] ?? 0)
+                    . ', odpisy ' . $money($later['depreciation'] ?? 0) . '.'
+                : '')
+            . (isset($spread['vh_effect']) ? ' Výsledek hospodaření se úpravou mění o ' . $money($spread['vh_effect']) . '.' : '')
             . ' Úprava není zaúčtovaná v deníku, nejde o výkaz účetní závěrky.', DataType::TYPE_STRING);
         $sheet->getStyle($cell)->getFont()->setBold(true);
     }

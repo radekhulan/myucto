@@ -109,6 +109,44 @@ final class OpeningBalanceAdvanceSettlementTest extends BankPostingTestCase
         self::assertSame('opening_document_in_use', $this->errorCode($refused), 'DDKP čerpané zálohy taky ne.');
     }
 
+    /**
+     * Issue #474: měsíční kontrola „zaplacené proformy bez zaúčtované přijaté zálohy"
+     * uzná zálohu převzatou z počátečních stavů stejně jako zúčtování a saldokonto
+     * (#409). Varování zůstává bez vazby na otevírací zápis, u stornovaného zápisu,
+     * u zápisu po dni kontroly a u úhrady, kterou deník skutečně nezaúčtoval.
+     */
+    public function testMonthlyCheckAcceptsAdvanceTakenOverFromOpeningBalance(): void
+    {
+        $client = $this->client('Odběratel kontroly záloh');
+        [$takenOver] = $this->takenOverAdvance($client, 'ZL-K-1', 'DD-K-1');
+        self::assertSame(200, $this->callOpening('markInvoice', 'PUT', $takenOver)['status']);
+
+        [$unlinked] = $this->takenOverAdvance($client, 'ZL-K-2', 'DD-K-2');
+
+        [$reversed] = $this->takenOverAdvance($client, 'ZL-K-3', 'DD-K-3');
+        $reversedOpening = $this->openingEntry('PS-474-STORNO', self::YEAR . '-01-01');
+        $this->db->pdo()->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([$this->openingEntry, $reversedOpening]);
+        $this->linkOpening($reversedOpening, $reversed);
+
+        [$later] = $this->takenOverAdvance($client, 'ZL-K-4', 'DD-K-4');
+        $this->linkOpening($this->openingEntry('PS-474-POZDEJI', self::YEAR . '-03-01'), $later);
+
+        $ordinary = $this->document('proforma', 'ZL-K-5', $client, 500.00, 60.00, self::YEAR . '-01-10');
+        $this->manualPayment($ordinary, self::YEAR . '-01-15', 560.00);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'paid', paid_total = 560 WHERE id = ?")->execute([$ordinary]);
+        $this->linkOpening($this->openingEntry, $ordinary);
+
+        $findings = array_column(
+            $this->container->get(\MyInvoice\Repository\ClosingRepository::class)->paidProformasWithoutAdvance($this->supplierId, self::YEAR . '-01-31'),
+            'id',
+        );
+        sort($findings);
+        self::assertNotContains($takenOver, $findings, 'Převzatá záloha s platným otevíracím zápisem je zaúčtovaná.');
+        $expected = [$unlinked, $reversed, $later, $ordinary];
+        sort($expected);
+        self::assertSame($expected, $findings);
+    }
+
     public function testControlCaseWithBankReceiptPostsTheSameLines(): void
     {
         $client = $this->client('Odběratel zálohy bankou');
@@ -159,6 +197,32 @@ final class OpeningBalanceAdvanceSettlementTest extends BankPostingTestCase
 
         // Ruční úhrada po otevření knih se nepočítá ani u zálohy převzaté z počátečních stavů.
         self::assertSame(422, $this->callOpening('markInvoice', 'PUT', $proforma)['status'], 'Záloha z doby po otevření knih se nepřevezme.');
+    }
+
+    /**
+     * Firma s podvojným účetnictvím, která má vypnuté „Vést účetnictví" (účetnictví vede externí
+     * účetní), konečnou fakturu nezaúčtuje. Kontrola zaúčtované úhrady zálohy proto neplatí:
+     * zálohu jde čerpat i vyúčtovat s úhradou, kterou deník nenese.
+     */
+    public function testAdvanceWithoutPostedReceiptIsUsableWhenAccountingDisabled(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET accounting_enabled = 0 WHERE id = ?')->execute([$this->supplierId]);
+        $client = $this->client('Odběratel bez vedení účetnictví');
+
+        $proforma = $this->document('proforma', 'ZL-VU-1', $client, 500.00, 60.00, self::YEAR . '-02-01');
+        $this->manualPayment($proforma, self::YEAR . '-02-02', 560.00);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'paid', paid_total = 560 WHERE id = ?")->execute([$proforma]);
+        $this->document('tax_document', 'DD-VU-1', $client, 500.00, 60.00, self::YEAR . '-02-02', $proforma);
+        self::assertGreaterThan(0, $this->container->get(FinalFromProformaCreator::class)->create($proforma, $this->userId, self::YEAR . '-02-10'));
+
+        $drawn = $this->document('proforma', 'ZL-VU-2', $client, 500.00, 60.00, self::YEAR . '-02-01');
+        $this->manualPayment($drawn, self::YEAR . '-02-02', 560.00);
+        $this->document('tax_document', 'DD-VU-2', $client, 500.00, 60.00, self::YEAR . '-02-02', $drawn);
+        $final = $this->draft($client, 1500.00, 180.00);
+        $drawdown = $this->container->get(AdvancePartialDrawdown::class);
+        $candidates = array_column($drawdown->candidates($this->supplierId, $final), null, 'id');
+        self::assertTrue($candidates[$drawn]['receipt_posted']);
+        $drawdown->apply($this->supplierId, $final, $drawn, 560.00);
     }
 
     public function testFinalFromProformaRefusesAdvanceWithoutPostedReceipt(): void
@@ -275,6 +339,32 @@ final class OpeningBalanceAdvanceSettlementTest extends BankPostingTestCase
         $this->db->pdo()->prepare("UPDATE invoices SET status = 'paid', paid_total = 560 WHERE id = ?")->execute([$proforma]);
         $ddkp = $this->document('tax_document', $ddkpVs, $client, 500.00, 60.00, '2098-12-15', $proforma);
         return [$proforma, $ddkp];
+    }
+
+    private function openingEntry(string $documentNo, string $date): int
+    {
+        $map = $this->accounts->codeToIdMap($this->supplierId);
+        return $this->journal->insert([
+            'supplier_id' => $this->supplierId,
+            'period_id'   => $this->periodId,
+            'entry_date'  => $date,
+            'document_no' => $documentNo,
+            'description' => 'Počáteční stavy',
+            'source_type' => 'opening',
+            'source_id'   => null,
+            'posted_at'   => date('Y-m-d H:i:s'),
+            'posted_by'   => $this->userId,
+        ], [
+            ['account_id' => $map['701']['id'], 'side' => 'debit', 'amount' => 500.00],
+            ['account_id' => $map['324']['id'], 'side' => 'credit', 'amount' => 500.00],
+        ]);
+    }
+
+    private function linkOpening(int $entryId, int $invoiceId): void
+    {
+        $this->db->pdo()->prepare(
+            "INSERT INTO journal_entry_document_links (supplier_id, entry_id, doc_type, doc_id, created_by) VALUES (?, ?, 'invoice', ?, ?)"
+        )->execute([$this->supplierId, $entryId, $invoiceId, $this->userId]);
     }
 
     private function document(string $type, string $vs, int $clientId, float $base, float $vat, string $date, ?int $parentId = null): int

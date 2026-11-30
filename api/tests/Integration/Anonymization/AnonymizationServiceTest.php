@@ -180,11 +180,25 @@ final class AnonymizationServiceTest extends TestCase
         $cloner->copyTables($plan, $this->source, static function (): void {});
         $cloner->finalize($plan, $this->source);
         $this->seedSource();
+        $cloudSourceKey = str_repeat('a', 64);
+        $this->server->prepare("INSERT INTO purchase_invoice_cloud_settings (supplier_id, provider, revision, config_json, credential_enc, enabled)
+            VALUES (?, 'sharepoint', ?, ?, 'synthetic-cloud-credential', 1)")
+            ->execute([$this->supplierId, str_repeat('b', 32), '{"folder":"synthetic-cloud-folder"}']);
+        $this->server->prepare("INSERT INTO purchase_invoice_cloud_tokens (supplier_id, source_key, refresh_token_enc)
+            VALUES (?, ?, 'synthetic-cloud-token')")
+            ->execute([$this->supplierId, $cloudSourceKey]);
+        $this->server->prepare("INSERT INTO purchase_invoice_cloud_items (supplier_id, source_key, item_id, revision_key, status)
+            VALUES (?, ?, 'synthetic-cloud-item', ?, 'archived')")
+            ->execute([$this->supplierId, $cloudSourceKey, str_repeat('c', 64)]);
         $report = (new AnonymizationService($this->config))->run(
             new AnonymizationOptions(source: $this->source, target: $this->target, seed: 'integration'),
             static function (): void {},
         );
 
+        foreach (['purchase_invoice_cloud_settings', 'purchase_invoice_cloud_tokens', 'purchase_invoice_cloud_items'] as $table) {
+            self::assertGreaterThan(0, (int) $this->scalar($this->source, 'SELECT COUNT(*) FROM ' . $table));
+            self::assertSame('0', $this->scalar($this->target, 'SELECT COUNT(*) FROM ' . $table));
+        }
         self::assertGreaterThan(0, array_sum($report['changed_rows']));
         $history = json_encode($this->server->query('SELECT description FROM ' . DatabaseCloner::quote($this->target) . '.journal_entries FOR SYSTEM_TIME ALL')->fetchAll(PDO::FETCH_COLUMN), JSON_UNESCAPED_UNICODE);
         self::assertStringContainsString('Úhrada od ', $history);

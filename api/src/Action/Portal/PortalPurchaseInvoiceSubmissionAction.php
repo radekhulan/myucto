@@ -38,6 +38,7 @@ final class PortalPurchaseInvoiceSubmissionAction
         'document_sha256', 'document_filename', 'thumb_status',
         'processed_by', 'processed_by_name', 'processing_started_at',
         'document_link_count', 'resolved_request_count',
+        'conflict_purchase_invoice_id', 'conflict_invoice_status', 'conflict_invoice_number',
     ];
 
     public function __construct(
@@ -96,13 +97,13 @@ final class PortalPurchaseInvoiceSubmissionAction
 
     public function upload(Request $request, Response $response): Response
     {
-        if ($denied = $this->deny($request, $response, true)) return $denied;
+        if ($denied = $this->deny($request, $response)) return $denied;
         return $this->handleUpload($request, $response, null, 'portal');
     }
 
     public function delete(Request $request, Response $response, array $args): Response
     {
-        if ($denied = $this->deny($request, $response, true)) return $denied;
+        if ($denied = $this->deny($request, $response)) return $denied;
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $userId = (int) ($user['id'] ?? 0);
         try {
@@ -119,7 +120,7 @@ final class PortalPurchaseInvoiceSubmissionAction
 
     public function resubmit(Request $request, Response $response, array $args): Response
     {
-        if ($denied = $this->deny($request, $response, true)) return $denied;
+        if ($denied = $this->deny($request, $response)) return $denied;
         $id = (int) ($args['id'] ?? 0);
         return $this->handleUpload($request, $response, $id, 'portal');
     }
@@ -221,10 +222,9 @@ final class PortalPurchaseInvoiceSubmissionAction
         ], $this->batchStatus($items, $errors, $duplicates));
     }
 
-    private function deny(Request $request, Response $response, bool $write = false): ?Response
+    private function deny(Request $request, Response $response): ?Response
     {
-        $level = $write ? AccessLevel::WRITE : AccessLevel::READ;
-        if (!RequestAuthorization::allowsClientDocumentPortal($request, $level)) {
+        if (!RequestAuthorization::allowsClientDocumentPortal($request, AccessLevel::WRITE)) {
             return Json::error($response, 'forbidden', 'K předávání dokladů nemáte oprávnění.', 403);
         }
         return null;

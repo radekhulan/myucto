@@ -7,7 +7,7 @@ namespace MyInvoice\Service\Migration\Pohoda;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\AccountingFrameworkException;
 use MyInvoice\Service\Accounting\AccountingFrameworkImportGuard;
-use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
+use MyInvoice\Service\Migration\Shared\NonprofitActivityDefault;
 use MyInvoice\Infrastructure\Database\TableStatistics;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingPeriodRepository;
@@ -71,6 +71,7 @@ final class PohodaImporter
         private readonly PohodaTaxEvidenceImporter $taxEvidence,
         private readonly OrderImporter $orders,
         private readonly PohodaForeignBank $foreignBank,
+        private readonly PohodaForeignIssuedRepair $foreignIssued,
     ) {}
 
     /**
@@ -184,7 +185,7 @@ final class PohodaImporter
         if ($taxEvidence) {
             // Daňová evidence nemá účetní období ani rámec: kontroly deníku, období a osnovy
             // neziskovky se jí netýkají. Rok agendy je kalendářní rok exportu.
-            array_push($out, ...$this->taxEvidence->preflight($supplierId, $supplier, $export->year));
+            array_push($out, ...$this->taxEvidence->preflight($supplierId, $supplier, $export->year, $relinkOnly));
             if ($export->path('payroll') !== null) {
                 $add('info', 'payroll_separate', 'Export obsahuje mzdy z datového souboru POHODY (91_mzdy.xml). Převod daňové evidence je nepřevádí, zaměstnanci a mzdy se převádějí zvlášť.');
             }
@@ -203,9 +204,9 @@ final class PohodaImporter
         // skutečného data, takže do rozjetého účetnictví se nesmí přimíchat ani tam. Pozdější
         // roky z přehledu exportu jsou kalendářní (náhled firmu nezná); u hospodářského roku
         // firmy se proto počítají znovu podle jejího kalendáře.
-        $allLaterYears = $laterYears !== null && $agendaYear->calendar->isCalendar() ? array_map('intval', $laterYears) : $agendaYear->laterYears();
+        $allLaterYears = $laterYears !== null && $agendaYear->calendar->isCalendar() ? array_map('intval', $laterYears) : $agendaYear->laterYears($export);
         $laterYears = array_values(array_diff($allLaterYears, $skipYears));
-        $skipped = array_values(array_intersect($allLaterYears, $skipYears));
+        $skipped = $skipYears === [] ? [] : array_values(array_intersect($agendaYear->laterYears(), $skipYears));
         $nonprofit = $export->hasNonprofitChart();
         $guard = new AccountingFrameworkImportGuard($this->db, $nonprofit);
         $targetPeriods = $guard->periodsForYears($supplierId, [$agendaLabel, ...$laterYears]);
@@ -300,32 +301,11 @@ final class PohodaImporter
      */
     private function stampNonprofitActivity(PohodaContext $ctx): void
     {
-        $periodIds = $ctx->periodIds();
-        if (!$ctx->export->hasNonprofitChart() || $periodIds === []) {
-            return;
-        }
-        $pdo = $this->db->pdo();
-        $activity = (new SystemDimensionCatalog($this->db))->ensureForFramework($ctx->supplierId, $ctx->periodStart(), $ctx->userOrNull())['activity'] ?? null;
-        if ($activity === null) {
-            return;
-        }
-        $periodFilter = implode(',', array_fill(0, count($periodIds), '?'));
-        $stmt = $pdo->prepare("INSERT IGNORE INTO journal_entry_line_dimensions
-                (line_id, dimension_type_id, supplier_id, dimension_value_id, assignment_origin, assignment_origin_ref)
-            SELECT l.id, ?, l.supplier_id, ?, 'explicit', 'pohoda_import'
-              FROM journal_entry_lines l
-              JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
-              JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
-             WHERE l.supplier_id = ? AND e.posted_at IS NOT NULL AND a.account_code REGEXP '^[56]'
-               AND e.period_id IN ({$periodFilter})
-               AND NOT EXISTS (SELECT 1 FROM journal_entry_line_dimension_splits sp WHERE sp.line_id = l.id AND sp.dimension_type_id = ?)");
-        $stmt->execute([$activity['id'], $activity['values']['main'], $ctx->supplierId, ...$periodIds, $activity['id']]);
-        $lines = $stmt->rowCount() + $ctx->nonprofitLines;
-        if ($lines > 0) {
-            $ctx->protocol->warn(PohodaReconciler::STEP, 'nonprofit_activity_default', sprintf(
-                '%d řádkům nákladů a výnosů převod nastavil hlavní činnost, hlavní a hospodářskou činnost z POHODY neodvozuje (činnosti POHODY převádí do samostatné dimenze Činnost POHODY). Účetní přeřadí hospodářskou činnost podle skutečnosti, ovlivňuje to výkazy i daň z příjmů.',
-                $lines,
-            ), ['lines' => $lines]);
+        if ($ctx->export->hasNonprofitChart()) {
+            (new NonprofitActivityDefault($this->db))->assign($ctx->supplierId, $ctx->periodIds(), $ctx->periodStart(),
+                $ctx->userOrNull(), 'pohoda_import', $ctx->protocol, PohodaReconciler::STEP,
+                'hlavní a hospodářskou činnost z POHODY neodvozuje (činnosti POHODY převádí do samostatné dimenze Činnost POHODY)',
+                $ctx->nonprofitLines);
         }
     }
 
@@ -350,8 +330,9 @@ final class PohodaImporter
      * @param bool $relinkOnly opravný převod vazeb už převedené firmy ({@see PohodaContext::$relinkOnly})
      * @param array<string,mixed>|null $payroll přehled mezd agendy z `meta.json` (`employees`, `months`, `first`, `last`);
      *        mzdy, které firma převzít nemůže, protokol zapíše jako upozornění ({@see PayrollMigrationNotice})
+     * @param bool $allowFiledVat daňová evidence převezme pokladní doklady s DPH i do podaného období DPH ({@see PohodaContext::$allowFiledVat})
      */
-    public function run(int $supplierId, int $userId, PohodaExport $export, bool $dryRun, ?int $runId = null, ?callable $progress = null, ?callable $shouldCancel = null, array $skipYears = [], bool $acceptDifferences = false, ?array $stock = null, bool $relinkOnly = false, bool $keepOwnJournal = false, ?array $payroll = null, ?array $selectedYears = null): ImportProtocol
+    public function run(int $supplierId, int $userId, PohodaExport $export, bool $dryRun, ?int $runId = null, ?callable $progress = null, ?callable $shouldCancel = null, array $skipYears = [], bool $acceptDifferences = false, ?array $stock = null, bool $relinkOnly = false, bool $keepOwnJournal = false, ?array $payroll = null, ?array $selectedYears = null, bool $allowFiledVat = false): ImportProtocol
     {
         // Dorovnání: deník nese i vlastní zápisy, rozdíl proti POHODĚ je očekávaný a hlásí se.
         $acceptDifferences = $acceptDifferences || $keepOwnJournal;
@@ -360,6 +341,7 @@ final class PohodaImporter
         if ($selectedYears !== null) {
             $skipYears = array_values(array_unique([...$skipYears, ...array_diff($agendaYear->laterYears(), $selectedYears)]));
         }
+        $export = $export->withPostingYears($agendaYear->calendar, $agendaYear->label, $skipYears, $selectedYears);
         $protocol = new ImportProtocol($dryRun ? 'dry_run' : 'import', $acceptDifferences);
         $protocol->set('agenda', [
             'ico' => $export->ico,
@@ -378,7 +360,7 @@ final class PohodaImporter
                 $protocol->error(self::STEP_PREFLIGHT, $m['code'], $m['message'], $m['context']);
             } elseif ($m['level'] === 'warning') {
                 $protocol->warn(self::STEP_PREFLIGHT, $m['code'], $m['message'], $m['context']);
-                $protocol->count(self::STEP_PREFLIGHT, 'skipped_documents');
+                $protocol->count(self::STEP_PREFLIGHT, $m['code'] === 'accounting_date_corrected' ? 'corrected_accounting_dates' : 'skipped_documents');
             }
         }
         // Mzdy agendy, které se nepřevedou (licence, modul Mzdy): upozornění zůstane
@@ -399,6 +381,7 @@ final class PohodaImporter
         $ctx->selectedYears = $selectedYears === null ? null : array_fill_keys($selectedYears, true);
         $ctx->stock = $stock;
         $ctx->relinkOnly = $relinkOnly;
+        $ctx->allowFiledVat = $allowFiledVat;
         $ctx->taxEvidence = self::isTaxEvidenceAgenda($export);
         // Daňová evidence se neúčtuje: automatika účtování, účetní období ani účetní rámec se
         // jí netýkají a převod je nemění.
@@ -412,9 +395,10 @@ final class PohodaImporter
 
         $frameworkGuard = new AccountingFrameworkImportGuard($this->db, $export->hasNonprofitChart());
         $frameworkPeriods = $automationManaged
-            ? $frameworkGuard->periodsForYears($supplierId, [$agendaYear->label, ...array_values(array_diff($agendaYear->laterYears(), $skipYears))])
+            ? $frameworkGuard->periodsForYears($supplierId, [$agendaYear->label, ...array_values(array_diff($agendaYear->laterYears($export), $skipYears))])
             : [];
         $pdo = $this->db->pdo();
+        $ctx->verifyPaidIssuedCurrency = !$dryRun && !$relinkOnly && !$pdo->inTransaction();
         // Zkouška nanečisto uvnitř cizí transakce (testy, vnořené volání) jede přes savepoint -
         // vlastní BEGIN by PDO odmítlo a vnější transakci by nesměla vrátit.
         $savepoint = $dryRun && $pdo->inTransaction();
@@ -438,6 +422,16 @@ final class PohodaImporter
             $automation = ['before' => $snapshot, 'during' => $dryRun || !$automationManaged ? 'off' : $this->unit->automationLevel($supplierId), 'restored' => false, 'after' => null];
 
             $steps = $ctx->taxEvidence ? $this->taxEvidenceSteps($ctx) : $this->steps($ctx);
+            // Opravný převod daňové evidence zakládá pokladní doklady a navazuje z nich úhrady
+            // a mění krytí úhrad z dřívějšího převodu: celý běh je jedna transakce (savepoint
+            // uvnitř cizí), aby selhání nebo zrušení nenechalo pokladní doklady bez úhrad.
+            $atomic = $ctx->relinkOnly && $ctx->taxEvidence && !$dryRun;
+            $atomicOwn = $atomic && !$pdo->inTransaction();
+            if ($atomicOwn) {
+                $pdo->beginTransaction();
+            } elseif ($atomic) {
+                $pdo->exec('SAVEPOINT pohoda_relink');
+            }
             $total = count($steps);
             $index = 0;
             foreach ($steps as $key => $fn) {
@@ -456,6 +450,9 @@ final class PohodaImporter
                         $this->assertPeriodsWritable($supplierId, $frameworkPeriods);
                         $fn();
                     });
+                    if ($key === DocumentLinker::STEP_PAYMENTS && $ctx->foreignIssuedPaymentIds !== []) {
+                        $this->convertPaidIssued($ctx, $key);
+                    }
                     $protocol->finish($key);
                 } catch (\Throwable $e) {
                     // Odvolaná transakce (1020/1213) nesmí zůstat viset jako otevřená:
@@ -476,6 +473,10 @@ final class PohodaImporter
                     break;
                 }
             }
+            if ($atomic) {
+                $this->finishAtomicRelink($pdo, $atomicOwn, $protocol);
+                $atomic = false;
+            }
             $ctx->report('done', $total, $total);
             if (!$dryRun) {
                 $this->invoices->recomputeClientStats($ctx);
@@ -491,6 +492,9 @@ final class PohodaImporter
             $protocol->error(self::STEP_PREFLIGHT, $e->errorCode, $e->getMessage());
             $protocol->fail(self::STEP_PREFLIGHT);
         } finally {
+            if (($atomic ?? false) && $pdo->inTransaction()) {
+                $atomicOwn ? $pdo->rollBack() : $pdo->exec('ROLLBACK TO SAVEPOINT pohoda_relink');
+            }
             if ($savepoint && $pdo->inTransaction()) {
                 $pdo->exec('ROLLBACK TO SAVEPOINT pohoda_dry_run');
             } elseif ($dryRun && $pdo->inTransaction()) {
@@ -502,6 +506,34 @@ final class PohodaImporter
             }
         }
         return $protocol;
+    }
+
+    /** Konec opravného převodu daňové evidence: bez chyby se zapíše celý, jinak se celý vrátí. */
+    private function finishAtomicRelink(\PDO $pdo, bool $own, ImportProtocol $protocol): void
+    {
+        if (!$pdo->inTransaction()) {
+            return;
+        }
+        if (!$protocol->hasErrors()) {
+            $own ? $pdo->commit() : $pdo->exec('RELEASE SAVEPOINT pohoda_relink');
+            return;
+        }
+        $own ? $pdo->rollBack() : $pdo->exec('ROLLBACK TO SAVEPOINT pohoda_relink');
+        $protocol->info(self::STEP_PREFLIGHT, 'relink_rolled_back', 'Opravný převod skončil chybou nebo byl zrušen, nic z něj se nezapsalo.');
+    }
+
+    private function convertPaidIssued(PohodaContext $ctx, string $step): void
+    {
+        $protocol = $ctx->protocol;
+        foreach ($this->foreignIssued->run($ctx->supplierId, $ctx->export, true, $ctx->userOrNull(), $ctx->foreignIssuedPaymentIds) as $row) {
+            $converted = $row['status'] === 'converted';
+            $code = $converted ? 'foreign_currency' : 'foreign_currency_in_home';
+            $protocol->count($step, $code);
+            $protocol->info($step, $code, $converted
+                ? sprintf('Doklad %s převzat v %s, převedeno úhrad: %d.', $row['document_no'], $row['currency'], $row['payments_converted'])
+                : sprintf('Doklad %s ponechán v Kč. %s', $row['document_no'], $row['reason']),
+                ['document_no' => $row['document_no'], 'currency' => $row['currency']]);
+        }
     }
 
     private function periodBlockers(int $supplierId, array $periods, bool $currentRead = false): array
@@ -662,9 +694,20 @@ final class PohodaImporter
      * vazby na pohyby ({@see PohodaTaxEvidenceImporter}). Dlouhodobý majetek převod v daňové
      * evidenci nepřevádí: karta bez účetních odpisů z deníku by byla neúplná.
      *
+     * Opravný převod ({@see PohodaContext::$relinkOnly}) vynechá stejné kroky jako u podvojného
+     * účetnictví a nové doklady, výpisy ani partnery nepřidá. Doplní jen pokladnu a pokladní
+     * doklady, které dřívější převod nepřevzal, a úhrady dokladů z nich.
+     *
      * @return array<string,callable():void>
      */
     private function taxEvidenceSteps(PohodaContext $ctx): array
+    {
+        $steps = $this->allTaxEvidenceSteps($ctx);
+        return $ctx->relinkOnly ? array_diff_key($steps, array_flip(self::RELINK_SKIPPED_STEPS)) : $steps;
+    }
+
+    /** @return array<string,callable():void> */
+    private function allTaxEvidenceSteps(PohodaContext $ctx): array
     {
         return [
             PartnerImporter::STEP_PARTNERS => fn () => $this->partners->importPartners($ctx),

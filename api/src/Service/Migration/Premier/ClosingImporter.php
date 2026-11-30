@@ -148,6 +148,20 @@ final class ClosingImporter
             throw new PremierException('cannot_close', 'průvodce uzávěrky knihy uzavřít nedovolí');
         }
         $this->closing->closeBooks($ctx->supplierId, $periodId, $version(), $meta);
+        $this->ensureSourceSuccessor($ctx, (string) $state['period']['ends_on']);
         $this->closing->openNext($ctx->supplierId, $periodId, $version(), $meta);
+    }
+
+    private function ensureSourceSuccessor(PremierContext $ctx, string $endsOn): void
+    {
+        ['fiscal_year' => $year, 'starts_on' => $nextStart, 'ends_on' => $nextEnd] = AccountingPeriodRepository::nextPeriodBounds($endsOn);
+        if (!in_array($year, $ctx->backup->fiscalYears($ctx->calendar), true)
+            || $ctx->calendar->periodStart($year) !== $nextStart
+            || $ctx->calendar->periodEnd($year) !== $nextEnd
+            || $this->periods->findByYear($ctx->supplierId, $year, true) !== null
+            || $this->periods->overlapping($ctx->supplierId, $nextStart, $nextEnd) !== null) {
+            return;
+        }
+        $this->periods->create($ctx->supplierId, $year, $nextStart, $nextEnd);
     }
 }

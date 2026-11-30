@@ -6,7 +6,7 @@ namespace MyInvoice\Security;
 
 final class PermissionCatalog
 {
-    public const VERSION = '2026-11-staff-client-scope-v1';
+    public const VERSION = '2026-11-staff-client-scope-v2';
 
     /** @var list<string> */
     private const GROUPS = [
@@ -80,6 +80,7 @@ final class PermissionCatalog
             ['documents.inbox', 'documents', 'Příchozí doklady', $staffOnly],
             ['documents.inbox.delete', 'documents', 'Trvale vyřadit z příchozí fronty', $staffOnly],
             ['documents.submit', 'documents', 'Předávat doklady účetní', $both],
+            ['documents.cloud_settings', 'documents', 'Spravovat sdílený disk v klientském portálu', ['client']],
             ['accounting', 'accounting', 'Účetnictví', $staffOnly],
             ['accounting.journal.write', 'accounting', 'Zápisy v deníku', $staffOnly],
             ['accounting.journal.post', 'accounting', 'Zaúčtovat doklad', $staffOnly],

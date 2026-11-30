@@ -9,8 +9,10 @@ use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Invoice\CzkRecap;
 use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Invoice\MultiPurposeVoucher;
+use MyInvoice\Support\Sql\CzkAmountExpr;
 
 /**
  * Kanonický producent VAT řádků — JEDNO místo se sdílenou logikou pro všechny
@@ -32,7 +34,7 @@ use MyInvoice\Service\Invoice\MultiPurposeVoucher;
  *     DPH/KH ne); u vystavených navíc bez 'proforma', u přijatých bez 'advance'
  *     (zálohová/proforma není daňový doklad)
  *   - resolve klasifikačního kódu: řádek → hlavička → auto-default dle sazby + RC + směru
- *   - přepočet na CZK kurzem faktury
+ *   - převzaté částky v Kč, pokud je doklad nese, jinak přepočet kurzem faktury
  *   - RC samovyměření (jen přijaté): když pii.total_vat=0 a (reverse_charge flag NEBO
  *     is_reverse_charge kódu) → daň = základ × sazba/100; má-li řádek sazbu 0 %
  *     (import z cizího dokladu), použije se sazba klasifikačního kódu (issue #116)
@@ -145,14 +147,10 @@ final class VatLedgerService
         $saleIds = $documentIds === null ? null : ($documentIds['sale'] ?? []);
         $purchaseIds = $documentIds === null ? null : ($documentIds['purchase'] ?? []);
         if ($saleIds !== []) {
-            foreach ($this->fetchSales($supplierId, $start, $end, $includeDrafts, $saleIds, $sourceLines) as $r) {
-                yield $this->normalize($r, 'sale', $map, $bucket);
-            }
+            yield from $this->normalizeDocuments($this->fetchSales($supplierId, $start, $end, $includeDrafts, $saleIds, $sourceLines), 'sale', $map, $bucket);
         }
         if ($purchaseIds !== []) {
-            foreach ($this->fetchPurchases($supplierId, $start, $end, $includeDrafts, $purchaseIds, $sourceLines) as $r) {
-                yield $this->normalize($r, 'purchase', $map, $bucket);
-            }
+            yield from $this->normalizeDocuments($this->fetchPurchases($supplierId, $start, $end, $includeDrafts, $purchaseIds, $sourceLines), 'purchase', $map, $bucket);
         }
         if ($documentIds === null) {
             foreach ($this->fetchCash($supplierId, $start, $end, $includeDrafts, null, null, $sourceLines) as $r) {
@@ -240,11 +238,85 @@ final class VatLedgerService
         $fetched = $source === 'sale'
             ? $this->fetchSales($supplierId, $start, $end, $includeDrafts, [$invoiceId])
             : $this->fetchPurchases($supplierId, $start, $end, $includeDrafts, [$invoiceId]);
-        $rows = [];
-        foreach ($fetched as $r) {
-            $rows[] = $this->normalize($r, $source, $map, $bucket);
+        return iterator_to_array($this->normalizeDocuments($fetched, $source, $map, $bucket), false);
+    }
+
+    /**
+     * Normalizované řádky vydaných nebo přijatých dokladů z {@see fetchSales()} či
+     * {@see fetchPurchases()}. Oba dotazy řadí řádky podle dokladu, takže se v paměti drží
+     * vždy jen řádky jednoho dokladu. Doklad v cizí měně dostane Kč po skupinách sazby
+     * ({@see alignForeignCurrencyGroups()}).
+     *
+     * @param iterable<array<string,mixed>> $raw
+     * @param 'sale'|'purchase' $source
+     * @return \Generator<int, array<string,mixed>>
+     */
+    private function normalizeDocuments(iterable $raw, string $source, array $map, float $bucket): \Generator
+    {
+        $document = null;
+        $buffer = [];
+        foreach ($raw as $r) {
+            $id = (int) $r['invoice_id'];
+            if ($document !== null && $id !== $document) {
+                yield from $this->alignForeignCurrencyGroups($buffer, $source, $map, $bucket);
+                $buffer = [];
+            }
+            $document = $id;
+            $buffer[] = $r;
         }
-        return $rows;
+        if ($buffer !== []) {
+            yield from $this->alignForeignCurrencyGroups($buffer, $source, $map, $bucket);
+        }
+    }
+
+    /**
+     * Řádky jednoho dokladu. U dokladu v cizí měně jsou Kč základu a daně v každé sazbě
+     * přepočtem SOUČTU sazby, rozděleným na řádky ({@see CzkRecap::splitGroup()}), tedy
+     * přesně částky rekapitulace DPH v Kč na daňovém dokladu ({@see CzkRecap::build()}).
+     * Přepočet po řádcích se od ní lišil o haléře a o ty se pak rozcházelo přiznání, KH
+     * i kniha DPH s dokladem. Řádky s převzatými Kč, s krácením § 75 a samovyměřená daň
+     * (počítá se ze základu v Kč) se kurzem nenásobí a do skupiny nevstupují
+     * ({@see normalize()}), stejně jako převzaté Kč v rekapitulaci.
+     *
+     * @param list<array<string,mixed>> $raws
+     * @param 'sale'|'purchase' $source
+     * @return list<array<string,mixed>>
+     */
+    private function alignForeignCurrencyGroups(array $raws, string $source, array $map, float $bucket): array
+    {
+        $rows = [];
+        $groups = [];
+        foreach ($raws as $i => $r) {
+            $row = $this->normalize($r, $source, $map, $bucket);
+            $fx = $row['_fx'] ?? null;
+            unset($row['_fx']);
+            $rows[$i] = $row;
+            if ($fx === null) {
+                continue;
+            }
+            $groups[$fx['group']]['rate'] = $fx['rate'];
+            foreach (['base', 'vat'] as $kind) {
+                if ($fx[$kind] !== null) {
+                    $groups[$fx['group']][$kind][$i] = $fx[$kind];
+                }
+            }
+        }
+        $overrides = [];
+        foreach ($groups as $group) {
+            foreach (['base', 'vat'] as $kind) {
+                foreach (CzkRecap::splitGroup($group[$kind] ?? [], $group['rate']) as $i => $czk) {
+                    if (abs($czk - (float) $rows[$i][$kind . '_czk']) >= 0.005) {
+                        $overrides[$i]['fx_' . $kind . '_czk'] = $czk;
+                    }
+                }
+            }
+        }
+        foreach ($overrides as $i => $override) {
+            $row = $this->normalize($override + $raws[$i], $source, $map, $bucket);
+            unset($row['_fx']);
+            $rows[$i] = $row;
+        }
+        return array_values($rows);
     }
 
     /**
@@ -491,12 +563,15 @@ final class VatLedgerService
         $map = $this->classificationMap($supplierId);
         $bucket = $this->taxConstants->vatBucketThreshold((int) substr($start, 0, 4));
         $docs = [];
-        foreach ($this->fetchPurchases($supplierId, $start, $end, true) as $raw) {
-            $id = (int) $raw['invoice_id'];
-            if (!isset($pending[$id])) {
-                continue;
+        $pendingRows = (static function (iterable $raw) use ($pending): \Generator {
+            foreach ($raw as $r) {
+                if (isset($pending[(int) $r['invoice_id']])) {
+                    yield $r;
+                }
             }
-            $row = $this->normalize($raw, 'purchase', $map, $bucket);
+        })($this->fetchPurchases($supplierId, $start, $end, true));
+        foreach ($this->normalizeDocuments($pendingRows, 'purchase', $map, $bucket) as $row) {
+            $id = $row['invoice_id'];
             $doc = $docs[$id] ?? [
                 'invoice_id'            => $id,
                 'doc_number'            => $row['doc_number'],
@@ -588,12 +663,14 @@ final class VatLedgerService
                          {$clientAlias}.dic)";
     }
 
-    private static function saleTaxSignExpr(Connection $db, string $alias): string
+    public static function saleTaxSignExpr(Connection $db, string $alias): string
     {
         $sourceSign = $db->hasColumn('invoices', 'import_tax_sign')
             ? "WHEN {$alias}.import_tax_sign IN (-1, 1) THEN {$alias}.import_tax_sign " : '';
+        $total = $db->hasColumn('invoices', 'import_total_with_vat_czk')
+            ? "COALESCE({$alias}.import_total_with_vat_czk, {$alias}.total_with_vat)" : "{$alias}.total_with_vat";
         return "CASE {$sourceSign}WHEN {$alias}.invoice_type = 'credit_note'
-            AND {$alias}.total_with_vat > 0 THEN -1 ELSE 1 END";
+            AND {$total} > 0 THEN -1 ELSE 1 END";
     }
 
     /**
@@ -616,19 +693,29 @@ final class VatLedgerService
      * Splátka kalendáře se hlásí pod číslem kalendáře a limit kontrolního hlášení se posuzuje
      * podle jeho součtu: odběratel zná jen kalendář, FS posuzuje celý doklad (§ 31, § 31a).
      *
-     * @return array{0:string, 1:string, 2:string} JOIN, výraz čísla, výraz celkové částky
+     * @return array{0:string, 1:string, 2:string, 3:string} JOIN, číslo, celková částka a převzatá částka v Kč
      */
     private function calendarInstalmentSql(): array
     {
+        $imported = $this->db->hasColumn('invoices', 'import_total_with_vat_czk');
         if (!$this->db->hasColumn('invoices', 'calendar_id')) {
-            return ['', 'i.varsymbol', 'i.total_with_vat'];
+            return ['', 'i.varsymbol', 'i.total_with_vat', $imported ? 'i.import_total_with_vat_czk' : 'NULL'];
         }
 
         return [
             'LEFT JOIN invoices cal ON cal.id = i.calendar_id AND cal.supplier_id = i.supplier_id',
             'COALESCE(cal.varsymbol, i.varsymbol)',
             'COALESCE(cal.total_with_vat, i.total_with_vat)',
+            $imported ? 'IF(cal.id IS NULL, i.import_total_with_vat_czk, cal.import_total_with_vat_czk)' : 'NULL',
         ];
+    }
+
+    /** @return array{string, string} Podepsaný základ a DPH položky ve zdrojových Kč. */
+    private function saleItemSourceAmounts(string $sign): array
+    {
+        return $this->db->hasColumn('invoice_items', 'import_tax_base_czk')
+            ? ["({$sign}) * ii.import_tax_base_czk", "({$sign}) * ii.import_tax_vat_czk"]
+            : ['NULL', 'NULL'];
     }
 
     /**
@@ -643,7 +730,8 @@ final class VatLedgerService
         $saleSign = self::saleTaxSignExpr($this->db, 'i');
         // DIČ protistrany ze snapshotu dokladu s fallbackem na živého klienta (viz helper).
         $dicExpr = self::saleCounterpartyDicExpr($this->db, 'i', 'c');
-        [$calendarJoin, $calendarNumber, $calendarTotal] = $this->calendarInstalmentSql();
+        [$calendarJoin, $calendarNumber, $calendarTotal, $calendarTotalCzk] = $this->calendarInstalmentSql();
+        [$sourceBase, $sourceVat] = $this->saleItemSourceAmounts($saleSign);
         $ossFilter = $this->db->hasColumn('invoice_items', 'oss_applicable')
             ? 'AND COALESCE(ii.oss_applicable, 0) = 0'
             : '';
@@ -658,19 +746,30 @@ final class VatLedgerService
         // s daní zůstává, jeho daň se z přiznání ztratit nesmí.
         // Hodnota dokladu pro limit KH (§ 101e) je hodnota plnění, poukaz do ní nepatří.
         $vouchers = $this->db->hasColumn('stock_items', 'eet_item_kind');
-        [$voucherJoin, $voucherFilter, $voucherParams, $voucherTotal] = $vouchers
+        [$voucherDocumentFilter, $voucherDocumentParams] = self::idFilter('vi.id', $invoiceIds);
+        $voucherSource = $sourceBase !== 'NULL'
+            ? ', SUM(CASE WHEN vii.import_tax_base_czk IS NOT NULL THEN vii.total_with_vat ELSE 0 END) AS source_foreign,
+                 SUM(COALESCE(vii.import_tax_base_czk, 0) + COALESCE(vii.import_tax_vat_czk, 0)) AS source_czk'
+            : ', 0 AS source_foreign, 0 AS source_czk';
+        $voucherRate = CzkAmountExpr::rate('i');
+        [$voucherJoin, $voucherFilter, $voucherParams, $voucherTotal, $voucherTotalCzk] = $vouchers
             ? [
                 MultiPurposeVoucher::stockJoinSql('ii', 'vsi', 'i.supplier_id') . "
-         LEFT JOIN (SELECT vii.invoice_id, SUM(vii.total_with_vat) AS total
-                      FROM stock_items vs
-                      JOIN invoice_items vii ON vii.stock_item_id = vs.id
-                     WHERE vs.supplier_id = ? AND " . MultiPurposeVoucher::untaxedLineSql('vii', 'vs') . "
+         LEFT JOIN (SELECT vii.invoice_id, SUM(vii.total_with_vat) AS total {$voucherSource}
+                      FROM invoices vi
+                      JOIN invoice_items vii ON vii.invoice_id = vi.id
+                      JOIN stock_items vs ON vs.id = vii.stock_item_id AND vs.supplier_id = vi.supplier_id
+                     WHERE vi.supplier_id = ? AND vi.effective_tax_date BETWEEN ? AND ?
+                       {$voucherDocumentFilter}
+                       AND " . MultiPurposeVoucher::untaxedLineSql('vii', 'vs') . "
                   GROUP BY vii.invoice_id) vtot ON vtot.invoice_id = i.id",
                 'AND NOT ' . MultiPurposeVoucher::untaxedLineSql('ii', 'vsi'),
-                [$supplierId],
+                [$supplierId, $start, $end, ...$voucherDocumentParams],
                 ' - COALESCE(vtot.total, 0)',
+                " - COALESCE(vtot.source_czk, 0)
+                  - ROUND((COALESCE(vtot.total, 0) - COALESCE(vtot.source_foreign, 0)) * {$voucherRate}, 2)",
             ]
-            : ['', '', [], ''];
+            : ['', '', [], '', ''];
         // Práh základní/snížená sazba pro fallback klasifikaci — per rok období
         // (číselník daňových konstant, ne natvrdo 20.5).
         // ZÁKLADNÍ sazba, ne práh mezi buckety: fallback rozhoduje, jestli je sazba česká
@@ -693,6 +792,7 @@ final class VatLedgerService
                    -- Normalizuje se CELÝ DOKLAD jedním znaménkem podle jeho součtu, ne každá
                    -- položka zvlášť — zdůvodnění a precedent viz tentýž výraz ve fetchPurchases().
                    ({$saleSign}) * ({$calendarTotal}{$voucherTotal}) AS inv_total,
+                   ({$saleSign}) * ({$calendarTotalCzk}{$voucherTotalCzk}) AS inv_total_czk,
                    i.reverse_charge AS rc_flag,
                    c.company_name AS counterparty_name, {$dicExpr} AS counterparty_dic,
                    co.iso2 AS country_iso2, COALESCE(co.is_eu, 0) AS country_is_eu,
@@ -732,7 +832,9 @@ final class VatLedgerService
                    ii.description AS description,
                    -- Totéž dokladové znaménko jako u inv_total výše (viz komentář tam).
                    ({$saleSign}) * COALESCE(ii.total_without_vat, 0) AS base,
-                   ({$saleSign}) * COALESCE(ii.total_vat, 0) AS vat
+                   ({$saleSign}) * COALESCE(ii.total_vat, 0) AS vat,
+                   {$sourceBase} AS import_tax_base_czk,
+                   {$sourceVat} AS import_tax_vat_czk
               FROM invoices i
          {$calendarJoin}
               JOIN clients c ON c.id = i.client_id
@@ -767,7 +869,7 @@ final class VatLedgerService
      *
      * @return list<array<string,mixed>>
      */
-    public function ossRows(int $supplierId, string $start, string $end): array
+    public function ossRows(int $supplierId, string $start, string $end, bool $returnInCzk = false): array
     {
         if (!$this->db->hasColumn('invoice_items', 'oss_applicable')) {
             return [];
@@ -775,6 +877,12 @@ final class VatLedgerService
         $manualReview = $this->db->hasColumn('invoice_items', 'oss_needs_manual_review')
             ? 'ii.oss_needs_manual_review'
             : '0 AS oss_needs_manual_review';
+        $ossBase = 'ii.oss_taxable_amount_return';
+        $ossVat = 'ii.oss_vat_amount_return';
+        if ($returnInCzk && $this->db->hasColumn('invoice_items', 'import_tax_base_czk')) {
+            $ossBase = "COALESCE({$ossBase}, IF(ii.oss_exchange_rate IS NULL, ii.import_tax_base_czk, NULL))";
+            $ossVat = "COALESCE({$ossVat}, IF(ii.oss_exchange_rate IS NULL, ii.import_tax_vat_czk, NULL))";
+        }
 
         $stmt = $this->db->pdo()->prepare(
             "SELECT i.id AS invoice_id, i.varsymbol AS doc_number, i.invoice_type, i.status,
@@ -784,7 +892,7 @@ final class VatLedgerService
                     ii.total_without_vat, ii.total_vat,
                     ii.oss_consumer_country, ii.oss_rate_type, ii.oss_supply_type,
                     ii.oss_exchange_rate, ii.oss_exchange_rate_date,
-                    ii.oss_taxable_amount_return, ii.oss_vat_amount_return,
+                    {$ossBase} AS oss_taxable_amount_return, {$ossVat} AS oss_vat_amount_return,
                     ii.oss_original_period, {$manualReview}
                FROM invoice_items ii
                JOIN invoices i ON i.id = ii.invoice_id
@@ -855,7 +963,8 @@ final class VatLedgerService
      * položky z tuzemské evidence vylučuje (daň z nich jde do OSS přiznání, ne na
      * ř. 1/2), takže dřív z přiznání zmizely úplně a ř. 24 zůstal prázdný.
      *
-     * Hodnota je ZÁKLAD bez zahraniční daně v Kč kurzem dokladu, zařazená podle DUZP
+     * Hodnota je základ bez zahraniční daně v Kč, převzatý ze zdroje nebo přepočtený
+     * kurzem dokladu, zařazený podle DUZP
      * jako ostatní uskutečněná plnění; zahraniční daň do přiznání nevstupuje (vat = 0).
      * Kód `24z` je tentýž, kterým se na ř. 24 vykazují plnění mimo OSS zadaná ručně —
      * dvojí započtení nehrozí, protože {@see fetchSales()} bere jen `oss_applicable = 0`
@@ -884,13 +993,15 @@ final class VatLedgerService
         [$documentFilter, $documentParams] = self::idFilter('i.id', $invoiceIds);
         $saleSign = self::saleTaxSignExpr($this->db, 'i');
         $dicExpr = self::saleCounterpartyDicExpr($this->db, 'i', 'c');
-        [$calendarJoin, $calendarNumber, $calendarTotal] = $this->calendarInstalmentSql();
+        [$calendarJoin, $calendarNumber, $calendarTotal, $calendarTotalCzk] = $this->calendarInstalmentSql();
+        [$sourceBase] = $this->saleItemSourceAmounts($saleSign);
         $stmt = $this->db->pdo()->prepare("
             SELECT i.id AS invoice_id, {$calendarNumber} AS doc_number, {$calendarNumber} AS vendor_invoice_number,
                    i.invoice_type AS document_kind, i.status,
                    i.effective_tax_date AS tax_date, i.issue_date,
                    i.exchange_rate AS exchange_rate, COALESCE(cur.code, 'CZK') AS currency,
                    ({$saleSign}) * {$calendarTotal} AS inv_total,
+                   ({$saleSign}) * {$calendarTotalCzk} AS inv_total_czk,
                    0 AS rc_flag,
                    c.company_name AS counterparty_name, {$dicExpr} AS counterparty_dic,
                    co.iso2 AS country_iso2, COALESCE(co.is_eu, 0) AS country_is_eu,
@@ -900,6 +1011,7 @@ final class VatLedgerService
                    {$lineColumns}
                    ii.description AS description,
                    ({$saleSign}) * COALESCE(ii.total_without_vat, 0) AS base,
+                   {$sourceBase} AS import_tax_base_czk,
                    0 AS vat
               FROM invoices i
          {$calendarJoin}
@@ -1390,12 +1502,14 @@ final class VatLedgerService
         $vatRate = (float) $r['vat_rate'];
         $baseRaw = (float) $r['base'];
         $vatRaw = (float) $r['vat'];
+        $sourceVatCzk = $r['import_tax_vat_czk'] ?? null;
         $projectionVatCzk = $source === 'purchase' ? ($r['import_projection_vat_czk'] ?? null) : null;
 
         $code = $r['code'] !== null ? (string) $r['code'] : null;
         if ($source === 'sale' && in_array($code, ['26', '24z'], true)
             && isset($r['tax_country']) && strtoupper((string) $r['tax_country']) !== 'CZ') {
             $vatRaw = 0.0;
+            $sourceVatCzk = null;
         }
         $clsf = $code !== null ? ($map[$code] ?? null) : null;
         // Dvě různé otázky. `$isRc` (klasifikace NEBO příznak v hlavičce) řídí samovyměření
@@ -1477,10 +1591,17 @@ final class VatLedgerService
             }
         }
 
+        // Částky, které se kurzem dokladu násobí, a proto patří do přepočtu po skupinách
+        // sazby ({@see alignForeignCurrencyGroups()}): `fx_*_czk` je díl skupiny, který sem
+        // vrací druhé volání. Krácení § 75 násobí kurzem už zkrácenou částku, zůstává po řádku.
+        $foreignCurrency = !$isCzk && !$exchangeRateMissing;
         $sourceBaseCzk = $r['import_tax_base_czk'] ?? null;
+        $fxBase = $foreignCurrency && $sourceBaseCzk === null && !($isPartialDeduction && !$rcSelfAssess) ? $baseRaw : null;
         $baseCzk = $sourceBaseCzk !== null
             ? round((float) $sourceBaseCzk * ($isPartialDeduction && !$rcSelfAssess ? $deductionRatio : 1.0), 2)
-            : round($baseRaw * $rate, 2);
+            : ($fxBase !== null && isset($r['fx_base_czk']) ? (float) $r['fx_base_czk'] : round($baseRaw * $rate, 2));
+        $fxVat = $foreignCurrency && $projectionVatCzk === null && !$rcSelfAssess && $sourceVatCzk === null && !$isPartialDeduction
+            ? $vatRaw : null;
         // Daň u RC samovyměření = ZÁKLAD přepočtený na CZK × sazba (§ 37 odst. 1:
         // „daň se vypočte ze základu daně" — a základem je hodnota v Kč). Počítat ji
         // z cizoměnové daně přenásobené kurzem by dvojím zaokrouhlením rozešlo KH
@@ -1491,9 +1612,9 @@ final class VatLedgerService
             ? round((float) $projectionVatCzk * ($isPartialDeduction && !$rcSelfAssess ? $deductionRatio : 1.0), 2)
             : ($rcSelfAssess
                 ? round($baseCzk * $vatRate / 100, 2)
-                : (($r['import_tax_vat_czk'] ?? null) !== null
-                    ? round((float) $r['import_tax_vat_czk'] * ($isPartialDeduction ? $deductionRatio : 1.0), 2)
-                    : round($vatRaw * $rate, 2)));
+                : ($sourceVatCzk !== null
+                    ? round((float) $sourceVatCzk * ($isPartialDeduction ? $deductionRatio : 1.0), 2)
+                    : ($fxVat !== null && isset($r['fx_vat_czk']) ? (float) $r['fx_vat_czk'] : round($vatRaw * $rate, 2))));
         $deductionBaseCzk = $rcSelfAssess && $isPartialDeduction
             ? round($baseCzk * $deductionRatio, 2)
             : $baseCzk;
@@ -1541,6 +1662,12 @@ final class VatLedgerService
             }
         }
 
+        $zeroRateOutside = self::isZeroRateOnRateLine($primaryLine, $vatRate, $vatCzk, $codeIsRc);
+        if ($zeroRateOutside) {
+            $primaryLine = null;
+            $secondaryLine = null;
+        }
+
         return [
             'source'                => $source,
             'invoice_id'            => (int) $r['invoice_id'],
@@ -1574,7 +1701,10 @@ final class VatLedgerService
             'code'                  => $code,
             'dphdp3_line'           => $primaryLine,
             'dphdp3_line_secondary' => $secondaryLine,
-            'kh_section'            => $clsf['kh_section'] ?? null,
+            'kh_section'            => $zeroRateOutside ? null : ($clsf['kh_section'] ?? null),
+            // Řádek 0 % bez daně na tuzemském sazbovém kódu ({@see isZeroRateOnRateLine()}):
+            // kód zůstává pro dohledání, do přiznání, KH ani knihy DPH nevstupuje.
+            'zero_rate_outside_return' => $zeroRateOutside,
             'kod_pred_pl'           => $clsf['kod_pred_pl'] ?? null,
             'kh_regime_code'         => $clsf['kh_regime_code'] ?? null,
             'kh_bad_debt'            => $clsf['kh_bad_debt'] ?? null,
@@ -1593,12 +1723,17 @@ final class VatLedgerService
             'vat_czk'               => $vatCzk,
             'deduction_base_czk'    => $deductionBaseCzk,
             'deduction_vat_czk'     => $deductionVatCzk,
-            'total_with_vat_czk'    => round((float) $r['inv_total'] * $rate, 2),
+            'total_with_vat_czk'    => isset($r['inv_total_czk'])
+                ? (float) $r['inv_total_czk']
+                : round((float) $r['inv_total'] * $rate, 2),
             'document_total'        => (float) $r['inv_total'],
             'is_fixed_asset'        => (bool) $r['is_fixed_asset'],
             'exchange_rate'         => $rate,
             'exchange_rate_missing' => $exchangeRateMissing,
-        ] + (array_key_exists('line_id', $r) ? [
+        ] + ($fxBase !== null || $fxVat !== null ? [
+            // Jen pro {@see alignForeignCurrencyGroups()}, ven se nevrací.
+            '_fx' => ['group' => number_format((float) $r['vat_rate'], 2, '.', ''), 'rate' => $rate, 'base' => $fxBase, 'vat' => $fxVat],
+        ] : []) + (array_key_exists('line_id', $r) ? [
             // Zdrojový řádek dokladu (položka faktury, rozpis DPH přijatého dokladu, řádek
             // DPH pokladního dokladu) jen pro rozpad podle dimenze ({@see ledgerRows()}).
             'line_id'               => (int) $r['line_id'],
@@ -1619,7 +1754,54 @@ final class VatLedgerService
     public static function isSelfAssessedRow(array $row): bool
     {
         return !empty($row['is_reverse_charge'])
-            && (!empty($row['classification_reverse_charge']) || ($row['dphdp3_line'] ?? null) === null);
+            && (!empty($row['classification_reverse_charge'])
+                || (($row['dphdp3_line'] ?? null) === null && empty($row['zero_rate_outside_return'])));
+    }
+
+    /** Tuzemské sazbové řádky přiznání: ř. 1/2 na výstupu, 40/41 na vstupu včetně kráceného 40k/41k. */
+    private const DOMESTIC_RATE_LINES = ['1' => true, '2' => true, '40' => true, '41' => true, '40k' => true, '41k' => true];
+
+    /**
+     * Patří řádek evidence s tuzemským sazbovým kódem (1/2, 40/41) mimo přiznání i KH?
+     *
+     * Ano, když nese sazbu 0 % a žádnou daň: zaokrouhlení, vratné obaly, poplatky nebo
+     * osvobozená část dokladu, který je jinak v základní či snížené sazbě. Ř. 1/2 a 40/41
+     * jsou základ v dané sazbě (a z ř. 40/41 nárok na odpočet), plnění bez daně tam
+     * nepatří; KH je do VetaC (obrat23/5, pln23/5) nepočítá stejně. Kdyby se počítalo do
+     * přiznání a ne do KH, oddíl C by s přiznáním nesouhlasil.
+     *
+     * Jediné místo pravidla: {@see normalize()} takovému řádku vyprázdní řádek přiznání
+     * i oddíl KH a nastaví `zero_rate_outside_return`, takže přiznání, KH, kniha DPH,
+     * křížové kontroly i sestava podle dimenzí ho vynechají bez vlastní podmínky.
+     * Řádky samovyměření (kód s přenesením) se netýká: ty sazbu doplňují z klasifikace.
+     */
+    public static function isZeroRateOnRateLine(?string $primaryLine, float $vatRate, float $vatCzk, bool $classificationReverseCharge): bool
+    {
+        return $primaryLine !== null
+            && isset(self::DOMESTIC_RATE_LINES[$primaryLine])
+            && !$classificationReverseCharge
+            && $vatRate == 0.0
+            && abs($vatCzk) < 0.005;
+    }
+
+    /** Sazbová skupina základní sazby (ř. 1/40, KH sloupec 1). */
+    public const RATE_BASIC = 'basic';
+    /** Sazbová skupina snížené sazby (ř. 2/41, KH sloupec 2). */
+    public const RATE_REDUCED = 'reduced';
+
+    /**
+     * Sazbová skupina řádku pro přiznání a KH: základní od prahu `$threshold`
+     * ({@see \MyInvoice\Repository\TaxConstantsRepository::vatBucketThreshold()}), snížená
+     * nad nulou, null pro 0 %. Sazba 0 % nepatří do žádné sazbové skupiny, ani u oprav
+     * § 46 / § 74b ({@see isZeroRateOnRateLine()}).
+     */
+    public static function rateBucket(float $vatRate, float $threshold): ?string
+    {
+        return match (true) {
+            $vatRate >= $threshold => self::RATE_BASIC,
+            $vatRate > 0.0         => self::RATE_REDUCED,
+            default                => null,
+        };
     }
 
     /**
