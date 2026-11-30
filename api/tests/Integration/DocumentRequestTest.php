@@ -481,6 +481,35 @@ final class DocumentRequestTest extends TestCase
         self::assertStringContainsString('čitelný dodavatel', (string) $after['extraction_error']);
     }
 
+    /**
+     * Opravená verze faktury (stejné číslo a datum, jiné částky) zůstane ve frontě
+     * s vazbou na původní doklad, aby ji fronta mohla nabídnout k nahrazení konceptu.
+     */
+    public function testChangedVersionKeepsLinkToOriginalInvoice(): void
+    {
+        $original = $this->createPurchaseInvoiceDraft($this->supplierA, 'OPRAVA-' . strtoupper(bin2hex(random_bytes(3))));
+        $row = $this->upload->submitBytes("%PDF-1.4\n% synthetic corrected invoice " . bin2hex(random_bytes(6)), 'opravena-faktura.pdf',
+            $this->supplierA, $this->userId, 'staff')['submission'];
+        $this->trackSubmissionFile($row);
+        $ai = $this->createMock(\MyInvoice\Service\Import\AiPdfExtractor::class);
+        $ai->method('extractAndCreate')->willReturn([
+            'ok' => false, 'source' => 'changed_duplicate', 'conflict_invoice_id' => $original, 'ai_data' => [],
+            'error' => 'Faktura se stejným datem už je v systému, ale má jiné částky. Jde nejspíš o opravenou verzi.',
+        ]);
+        $container = Bootstrap::buildContainer();
+        $container->set(\MyInvoice\Service\Import\AiPdfExtractor::class, $ai);
+        try {
+            $container->get(PurchaseInvoiceSubmissionProcessingService::class)->extract((int) $row['id'], $this->supplierA, $this->userId, true);
+            self::fail('Opravená verze nesmí projít jako duplicita.');
+        } catch (\MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionException) {
+        }
+        $after = $this->submissions->find((int) $row['id'], $this->supplierA);
+        self::assertSame('submitted', $after['status']);
+        self::assertSame('changed_duplicate', $after['extraction_source']);
+        self::assertSame($original, (int) $after['conflict_purchase_invoice_id']);
+        self::assertSame('draft', $after['conflict_invoice_status']);
+    }
+
     private function folderPath(int $documentId): array
     {
         $pdo = $this->db->pdo();

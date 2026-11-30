@@ -1267,7 +1267,8 @@
         "2361_purchase_invoice_cloud_settings_paused.sql",
         "2362_purchase_invoice_cloud_settings_per_provider.sql",
         "2363_stock_tracking_scan_index.sql",
-        "2364_purchase_cloud_distribution.sql"
+        "2364_purchase_cloud_distribution.sql",
+        "2365_purchase_submission_conflict_invoice.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24586,6 +24587,7 @@
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "bank_transaction_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "conflict_purchase_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "detected_buyer_dic": "varchar(20) NULL DEFAULT NULL",
                 "detected_buyer_ic": "varchar(20) NULL DEFAULT NULL",
@@ -24618,6 +24620,7 @@
                 "fk_pi_submission_split_parent": "BTREE (split_parent_id)",
                 "fk_pi_submission_submitted_by": "BTREE (submitted_by)",
                 "idx_pi_submission_bank_tx": "BTREE (bank_transaction_id)",
+                "idx_pi_submission_conflict": "BTREE (conflict_purchase_invoice_id)",
                 "idx_pi_submission_invoice": "BTREE (purchase_invoice_id)",
                 "idx_pi_submission_queue": "BTREE (supplier_id, status, created_at)",
                 "uq_pi_submission_document": "UNIQUE BTREE (document_id)",
@@ -24627,6 +24630,7 @@
             },
             "foreign_keys": {
                 "fk_pi_submission_bank_tx": "(bank_transaction_id) -> bank_transactions (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_pi_submission_conflict_invoice": "(conflict_purchase_invoice_id) -> purchase_invoices (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_pi_submission_document": "(document_id) -> documents (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_pi_submission_invoice": "(purchase_invoice_id) -> purchase_invoices (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_pi_submission_processed_by": "(processed_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",

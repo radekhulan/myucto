@@ -36,6 +36,8 @@ final class PurchaseInvoiceSubmissionRepository
                processor.name AS processed_by_name,
                pi.vendor_invoice_number, pi.varsymbol AS purchase_invoice_varsymbol,
                vendor.company_name AS vendor_name,
+               conflict.status AS conflict_invoice_status,
+               conflict.vendor_invoice_number AS conflict_invoice_number,
                (SELECT COUNT(*)
                   FROM document_requests dr
                  WHERE dr.submission_id = s.id AND dr.supplier_id = s.supplier_id) AS request_count,
@@ -59,6 +61,8 @@ final class PurchaseInvoiceSubmissionRepository
         LEFT JOIN purchase_invoices pi
                ON pi.id = s.purchase_invoice_id AND pi.supplier_id = s.supplier_id
         LEFT JOIN clients vendor ON vendor.id = pi.vendor_id AND vendor.supplier_id = s.supplier_id
+        LEFT JOIN purchase_invoices conflict
+               ON conflict.id = s.conflict_purchase_invoice_id AND conflict.supplier_id = s.supplier_id
         SQL;
 
     public function __construct(private readonly Connection $db) {}
@@ -243,15 +247,16 @@ final class PurchaseInvoiceSubmissionRepository
         return $stmt->rowCount() === 1;
     }
 
-    public function extractionFailed(int $id, int $supplierId, string $source, string $error): void
+    /** @param int|null $conflictInvoiceId evidovaná faktura se stejným číslem a datem, ale jinými částkami */
+    public function extractionFailed(int $id, int $supplierId, string $source, string $error, ?int $conflictInvoiceId = null): void
     {
         $stmt = $this->db->pdo()->prepare(
             "UPDATE purchase_invoice_submissions
                 SET status = 'submitted', extraction_status = 'failed', extraction_source = ?,
-                    extraction_error = ?, processing_started_at = NULL
+                    extraction_error = ?, processing_started_at = NULL, conflict_purchase_invoice_id = ?
               WHERE id = ? AND supplier_id = ? AND status = 'processing'"
         );
-        $stmt->execute([$source, mb_substr($error, 0, 8000), $id, $supplierId]);
+        $stmt->execute([$source, mb_substr($error, 0, 8000), $conflictInvoiceId, $id, $supplierId]);
     }
 
     /** Odběratel, kterého na dokladu našel ISDOC nebo AI; podle něj fronta nabízí přesun. */

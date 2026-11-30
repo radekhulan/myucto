@@ -11,6 +11,7 @@ import {
   type SubmissionMoveTargets,
   type SubmissionUploadResult,
 } from '@/api/purchaseInvoiceSubmissions'
+import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
 import { splitReviewIds, type PdfPagePlan, type PdfPart } from '@/api/purchasePdfSplit'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
@@ -223,7 +224,38 @@ function reportBulk(result: { ok: number; failed: number; lastError: string }, s
  * neposílá; jednotlivě vytěžit, doplnit ručně nebo smazat ho jde dál.
  */
 function repeatsFailedExtraction(item: PurchaseInvoiceSubmission): boolean {
-  return item.extraction_status === 'failed' && item.extraction_source === 'ai_invalid' && !item.processing_stale
+  if (item.extraction_status !== 'failed' || item.processing_stale) return false
+  return item.extraction_source === 'ai_invalid' || item.extraction_source === 'changed_duplicate'
+}
+
+/**
+ * Opravená verze faktury (stejné číslo a datum, jiné částky) nahradí původní koncept:
+ * koncept se smaže a podání se vytěží znovu, tentokrát už bez kolize. Přijatý doklad se
+ * takhle nenahrazuje, rozdíl patří do opravného dokladu.
+ */
+const canReplaceConflict = computed(() => !!selected.value?.conflict_purchase_invoice_id
+  && selected.value.conflict_invoice_status === 'draft'
+  && auth.canWrite('purchase_invoices.delete') && canCreateInvoice.value)
+
+async function replaceConflictingDraft() {
+  const item = selected.value
+  const conflictId = item?.conflict_purchase_invoice_id
+  if (!item || !conflictId || acting.value) return
+  if (!confirm(t('purchase_submissions.changed_version_confirm', { number: item.conflict_invoice_number ?? conflictId }))) return
+  acting.value = true
+  try {
+    await purchaseInvoicesApi.delete(conflictId)
+    const fresh = await purchaseInvoiceSubmissionsApi.extract(item.id, extractWithoutItems.value)
+    selected.value = fresh
+    toast.success(t('purchase_submissions.changed_version_replaced'))
+    if (fresh.purchase_invoice_id) reviewInvoiceId.value = fresh.purchase_invoice_id
+    else await load()
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+    await refreshSelected()
+  } finally {
+    acting.value = false
+  }
 }
 
 async function bulkExtract() {
@@ -1117,6 +1149,27 @@ onBeforeUnmount(() => { context++; loadRequest++ })
           <p v-if="selected.processing_stale" class="text-xs rounded bg-warning-50 text-warning-700 px-3 py-2">
             {{ t('purchase_submissions.processing_stale') }}
           </p>
+          <div v-if="selected.conflict_purchase_invoice_id && selected.status === 'submitted'"
+            class="rounded border border-warning-200 bg-warning-50 px-3 py-2 text-sm text-warning-800 space-y-2" data-testid="inbox-changed-version">
+            <p class="font-medium">{{ t('purchase_submissions.changed_version_title') }}</p>
+            <p class="text-xs">
+              {{ selected.conflict_invoice_status === 'draft'
+                ? t('purchase_submissions.changed_version_draft_hint')
+                : t('purchase_submissions.changed_version_posted_hint') }}
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <RouterLink :to="`/purchase-invoices/${selected.conflict_purchase_invoice_id}`"
+                :class="[btnOutline('neutral'), 'whitespace-nowrap']">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2z" /></svg>
+                {{ t('purchase_submissions.changed_version_open', { number: selected.conflict_invoice_number ?? selected.conflict_purchase_invoice_id }) }}
+              </RouterLink>
+              <button v-if="canReplaceConflict" type="button" :disabled="acting"
+                :class="[btnFilled('warning'), 'whitespace-nowrap']" data-testid="inbox-replace-draft" @click="replaceConflictingDraft">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.1 15a7 7 0 0012.5 2.3M18.9 9A7 7 0 006.4 6.7" /></svg>
+                {{ t('purchase_submissions.changed_version_replace') }}
+              </button>
+            </div>
+          </div>
 
           <label v-if="canExtract(selected) && canWrite && canCreateInvoice"
             class="flex items-start gap-2 text-sm text-neutral-700 cursor-pointer max-md:min-h-11 max-md:text-base" data-testid="inbox-without-items">

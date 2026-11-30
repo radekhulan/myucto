@@ -55,6 +55,10 @@ export interface PurchaseInvoiceSubmission {
   extraction_status?: 'not_started' | 'running' | 'succeeded' | 'failed'
   extraction_source?: string | null
   extraction_error?: string | null
+  /** Evidovaná faktura se stejným číslem a datem, ale jinými částkami (opravená verze). */
+  conflict_purchase_invoice_id?: number | null
+  conflict_invoice_status?: string | null
+  conflict_invoice_number?: string | null
   /** Vytěžení se nedokončilo (přerušený požadavek); podání jde vytěžit znovu nebo smazat. */
   processing_stale?: boolean
   split_parent_id?: number | null

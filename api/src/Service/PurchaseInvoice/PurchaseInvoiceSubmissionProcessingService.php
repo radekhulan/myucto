@@ -56,6 +56,7 @@ final class PurchaseInvoiceSubmissionProcessingService
 
         $source = 'unknown';
         $buyer = null;
+        $conflictInvoiceId = null;
         try {
             $submission = $this->submissions->find($id, $supplierId);
             if ($submission === null) throw new \RuntimeException('Převzaté podání nebylo nalezeno.');
@@ -139,6 +140,7 @@ final class PurchaseInvoiceSubmissionProcessingService
                     // výsledek je nepoužitelný): hromadné vytěžení takový doklad znovu
                     // neposílá, stejný vstup by dal stejný výsledek.
                     $source = (string) ($result['source'] ?? 'ai_failed');
+                    $conflictInvoiceId = isset($result['conflict_invoice_id']) ? (int) $result['conflict_invoice_id'] : null;
                     throw new PurchaseInvoiceSubmissionException(
                         'extraction_failed',
                         (string) ($result['error'] ?? 'Vytěžení dokladu selhalo.'),
@@ -173,7 +175,7 @@ final class PurchaseInvoiceSubmissionProcessingService
                 'duplicate' => $duplicate,
             ];
         } catch (\Throwable $e) {
-            $this->submissions->extractionFailed($id, $supplierId, $source, $e->getMessage());
+            $this->submissions->extractionFailed($id, $supplierId, $source, $e->getMessage(), $conflictInvoiceId);
             // Doklad jiné firmy poznáme až z vytěžených dat. Odběratel zůstane u podání,
             // aby fronta nabídla přesun do firmy, které doklad patří.
             $buyerIc = CompanyIdNormalizer::ic(isset($buyer['ic']) ? (string) $buyer['ic'] : null);

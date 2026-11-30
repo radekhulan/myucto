@@ -38,6 +38,7 @@ final class PortalPurchaseInvoiceSubmissionAction
         'document_sha256', 'document_filename', 'thumb_status',
         'processed_by', 'processed_by_name', 'processing_started_at',
         'document_link_count', 'resolved_request_count',
+        'conflict_purchase_invoice_id', 'conflict_invoice_status', 'conflict_invoice_number',
     ];
 
     public function __construct(

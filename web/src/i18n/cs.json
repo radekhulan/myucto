@@ -16307,7 +16307,14 @@
     "phone_prev": "Předchozí doklad",
     "phone_next": "Další doklad",
     "phone_move": "Přesunout",
-    "bulk_skipped_failed": "Vynecháno {n}: vytěžení už jednou nenašlo použitelné údaje (např. prázdná stránka). Otevřete je jednotlivě, doplňte ručně nebo smažte."
+    "bulk_skipped_failed": "Vynecháno {n}: vytěžení už jednou nenašlo použitelné údaje (např. prázdná stránka) nebo jde o opravenou verzi existující faktury. Otevřete je jednotlivě, doplňte ručně nebo smažte.",
+    "changed_version_title": "Opravená verze faktury, která už je v evidenci",
+    "changed_version_draft_hint": "Původní doklad je zatím koncept. Nahraďte ho touto verzí, nebo toto podání smažte, pokud platí původní.",
+    "changed_version_posted_hint": "Původní doklad už je přijatý. Rozdíl zaúčtujte opravným dokladem, nebo toto podání smažte, pokud platí původní.",
+    "changed_version_open": "Původní doklad {number}",
+    "changed_version_replace": "Nahradit koncept",
+    "changed_version_confirm": "Smazat koncept faktury {number} a vytěžit místo něj tuto opravenou verzi?",
+    "changed_version_replaced": "Koncept je nahrazený opravenou verzí."
   },
   "portfolio": {
     "title": "Přehled firem",

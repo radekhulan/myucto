@@ -374,6 +374,19 @@ final class AiPdfExtractor
             // Stejná faktura v jiném PDF (jiný hash, stejný dodavatel + číslo + datum) —
             // existující doklad se nesmí měnit: žádné nové PDF ani automatika navíc.
             if ($existed) {
+                // Stejné číslo i datum, ale jiné částky = nejspíš opravená verze, kterou
+                // dodavatel poslal znovu. Tichá duplicita by opravu zahodila; doklad proto
+                // zůstane k rozhodnutí účetní s odkazem na původní fakturu.
+                $changed = $this->changedAgainstExisting($supplierId, $invoiceId, $data);
+                if ($changed !== null) {
+                    return [
+                        'ok'                  => false,
+                        'source'              => 'changed_duplicate',
+                        'conflict_invoice_id' => $invoiceId,
+                        'error'               => $changed,
+                        'ai_data'             => $data,
+                    ];
+                }
                 return [
                     'ok'                  => true,
                     'purchase_invoice_id' => $invoiceId,
@@ -533,6 +546,47 @@ final class AiPdfExtractor
         $data[self::ISSUE_DATE_FALLBACK] = true;
 
         return $data;
+    }
+
+    /**
+     * Liší se nově přečtená faktura od už evidované se stejným dodavatelem, číslem
+     * a datem? Porovnávají se částky celkem a bez DPH v měně dokladu (absolutně,
+     * dobropis může AI vrátit kladně); rozdíl do 1 jednotky měny je zaokrouhlení.
+     * Vrací hlášku pro účetní, nebo null, když jde o skutečnou duplicitu.
+     *
+     * @param array<string,mixed> $data výstup AI
+     */
+    private function changedAgainstExisting(int $supplierId, int $invoiceId, array $data): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT vendor_invoice_number, total_with_vat, total_without_vat, status
+               FROM purchase_invoices WHERE id = ? AND supplier_id = ?'
+        );
+        $stmt->execute([$invoiceId, $supplierId]);
+        $existing = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($existing === false) {
+            return null;
+        }
+        $differs = static function (mixed $new, mixed $old): bool {
+            return is_numeric($new) && is_numeric($old) && abs(abs((float) $new) - abs((float) $old)) > 1.0;
+        };
+        if (!$differs($data['total_with_vat'] ?? null, $existing['total_with_vat'])
+            && !$differs($data['total_without_vat'] ?? null, $existing['total_without_vat'])) {
+            return null;
+        }
+        $money = static fn (mixed $v): string => number_format(abs((float) $v), 2, ',', ' ');
+        $next = in_array((string) $existing['status'], ['draft'], true)
+            ? 'Koncept můžete nahradit opravenou verzí, nebo tento doklad smazat.'
+            : 'Původní doklad už je přijatý, rozdíl řešte opravným dokladem, nebo tento doklad smažte.';
+        return sprintf(
+            'Faktura %s se stejným datem už je v systému (doklad #%d), ale má jiné částky: celkem %s místo %s. '
+                . 'Jde nejspíš o opravenou verzi. %s',
+            (string) $existing['vendor_invoice_number'],
+            $invoiceId,
+            $money($data['total_with_vat'] ?? $data['total_without_vat'] ?? 0),
+            $money($existing['total_with_vat']),
+            $next,
+        );
     }
 
     /**

@@ -1899,6 +1899,19 @@ takže `FV 2025/0042` a `FV-2025-0042` jsou shoda, `ZF-2025-0042` už ne. Ulože
 Pokud jde opravdu o tentýž doklad, koncept smažte nebo stornujte. Pokud jde o jiný doklad (například další splátka
 s opakovaným číslem), hlášení potvrďte tlačítkem **Beru na vědomí**.
 
+**Opravená verze se stejným číslem i datem.** Dodavatel někdy pošle opravenou fakturu pod původním číslem a datem
+(například recepce naskenuje opravu do sdíleného disku). Vytěžení v příchozích dokladech porovná částky s dokladem, který
+už je v evidenci. Shodné částky jsou běžná duplicita. Liší-li se celková částka nebo základ o víc než 1 jednotku měny,
+podání zůstane ve frontě se žlutým hlášením **Opravená verze faktury, která už je v evidenci** a odkazem na původní
+doklad:
+
+- je-li původní doklad **koncept**, tlačítko **Nahradit koncept** ho smaže a podání vytěží znovu jako nový koncept
+  (potřebujete právo mazat přijaté faktury),
+- je-li původní doklad už **přijatý**, rozdíl zaúčtujte opravným dokladem,
+- platí-li původní doklad, podání smažte.
+
+Hromadné vytěžení takové podání znovu neposílá.
+
 ### 23.11.26 Doklady z e-mailu
 
 Stránka `Nákup → Doklady z e-mailu` vysvětluje, jak si aplikace sama vyzvedává faktury z e-mailové schránky,
