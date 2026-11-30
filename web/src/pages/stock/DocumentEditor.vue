@@ -1021,7 +1021,7 @@ onMounted(async () => {
 
       <!-- Mobil a čtečky: tytéž akce jako ActionBar nahoře, na dosah palce po skenování. -->
       <div v-if="!readOnly && auth.canWrite('stock.documents.write')" data-test="stock-mobile-actions"
-        class="sm:hidden sticky bottom-0 z-20 mt-4 -mx-1 flex items-center gap-2 bg-surface border border-neutral-200 rounded-lg shadow-lg p-2">
+        class="sm:hidden sticky bottom-[var(--app-footer-height,0px)] z-20 mt-4 -mx-1 flex items-center gap-2 bg-surface border border-neutral-200 rounded-lg shadow-lg p-2">
         <span class="text-xs text-neutral-500 px-1 whitespace-nowrap">{{ t('stock.scan.lines_count', { n: lineCount }) }}</span>
         <button type="button" :disabled="saving || posting" @click="saveDraft" :class="[btnOutline('neutral'), 'h-11! ml-auto whitespace-nowrap']">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.doc" /></svg>
