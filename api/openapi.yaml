@@ -26393,6 +26393,31 @@ paths:
           description: Volitelně sklad, pro který se počítá `qty` (sklad řádku dokladu).
       responses:
         '200': { description: OK }
+  /api/v1/stock/items/scan:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Kód ze čtečky (přesná shoda)
+      description: |
+        Aktivní karty, jejichž SKU, EAN karty, EAN balení, sériové číslo nebo šarže se
+        `code` přesně rovná (bez podřetězců, na rozdíl od `/stock/items/search`). Výsledek
+        má stejný tvar jako našeptávač; `matched_unit` je balení, jehož EAN se načetl,
+        a `matched_tracking` (`tracking_type`, `serial_number`, `lot_code`, `expires_on`)
+        načtené sériové číslo nebo šarže, jinak null.
+      parameters:
+        - in: query
+          name: code
+          required: true
+          schema: { type: string, maxLength: 100 }
+          description: Načtený kód.
+        - in: query
+          name: warehouse_id
+          schema: { type: integer, format: int64 }
+          description: Volitelně sklad, pro který se počítá `qty`.
+      responses:
+        '200': { description: OK }
+        '422': { description: Chybí kód (`stock_scan_code_required`). }
   /api/v1/stock/items/quote:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
