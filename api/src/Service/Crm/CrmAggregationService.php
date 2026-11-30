@@ -1172,7 +1172,8 @@ final class CrmAggregationService
     }
 
     /**
-     * Customer churn risk — klienti, kteří neměli fakturu 60+ dní.
+     * Customer churn risk — klienti, kteří neměli fakturu 60+ dní. Archivovaní klienti
+     * (typicky jednorázoví zákazníci e-shopu, issue #472) se nesledují.
      *
      * @return list<array{client_id:int, company_name:string, last_invoice_date:string,
      *                    days_since:int, total_revenue:float, currency:string}>
@@ -1195,6 +1196,7 @@ final class CrmAggregationService
               WHERE c.supplier_id = ?
                 AND i.invoice_type NOT IN ('proforma','rent_calendar','advance_calendar')
                 AND c.is_customer = 1
+                AND c.archived_at IS NULL
            GROUP BY c.id, c.company_name
              HAVING DATEDIFF(?, MAX(i.issue_date)) > ?
            ORDER BY days_since ASC
@@ -1210,6 +1212,32 @@ final class CrmAggregationService
             'currency'          => 'CZK',
             'currencies'        => (string) ($r['currencies'] ?? 'CZK'),
         ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Klienti 90+ dní bez faktury pro doporučení „Klienti dlouho bez objednávky“ i jeho
+     * odklad (snapshot id). Jedna definice pro obě místa; archivovaní klienti se
+     * nesledují stejně jako v {@see churnRisk()}.
+     *
+     * @return list<int>
+     */
+    private function churnActionClientIds(int $supplierId, string $today): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "WITH last_invoice AS (
+                SELECT client_id, MAX(issue_date) AS last_date
+                  FROM invoices
+                 WHERE supplier_id = ?
+                   AND status NOT IN ('draft', 'cancelled')
+                 GROUP BY client_id
+              )
+              SELECT li.client_id FROM last_invoice li
+              JOIN clients c ON c.id = li.client_id
+             WHERE DATEDIFF(?, li.last_date) >= 90
+               AND c.archived_at IS NULL"
+        );
+        $stmt->execute([$supplierId, $today]);
+        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     /**
@@ -1736,20 +1764,7 @@ final class CrmAggregationService
         }
 
         // 5. Klienti dlouho bez objednávky (90+ dní)
-        $stmt = $pdo->prepare(
-            "WITH last_invoice AS (
-                SELECT client_id, MAX(issue_date) AS last_date
-                  FROM invoices
-                 WHERE supplier_id = ?
-                   AND status NOT IN ('draft', 'cancelled')
-                 GROUP BY client_id
-              )
-              SELECT li.client_id FROM last_invoice li
-              JOIN clients c ON c.id = li.client_id
-             WHERE DATEDIFF(?, li.last_date) >= 90"
-        );
-        $stmt->execute([$supplierId, $today]);
-        $churnIds = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $churnIds = $this->churnActionClientIds($supplierId, $today);
         $churnIds = $this->filterByDismissal($churnIds, $dismissals, 'churn_risk');
         $churnCount = count($churnIds);
         if ($churnCount > 0) {
@@ -3298,20 +3313,7 @@ final class CrmAggregationService
             case 'purchase_approvals_rejected':
                 return (new \MyInvoice\Repository\PurchaseInvoiceApprovalRepository($this->db))->rejectedInvoiceIds($supplierId);
             case 'churn_risk':
-                $stmt = $pdo->prepare(
-                    "WITH last_invoice AS (
-                        SELECT client_id, MAX(issue_date) AS last_date
-                          FROM invoices
-                         WHERE supplier_id = ?
-                           AND status NOT IN ('draft','cancelled')
-                         GROUP BY client_id
-                      )
-                      SELECT li.client_id FROM last_invoice li
-                      JOIN clients c ON c.id = li.client_id
-                     WHERE DATEDIFF(?, li.last_date) >= 90"
-                );
-                $stmt->execute([$supplierId, $today]);
-                break;
+                return $this->churnActionClientIds($supplierId, $today);
             case 'bank_notice_unprocessed':
                 return $this->unprocessedBankNoticeIds($supplierId, $today);
             case 'proforma_awaiting_document':

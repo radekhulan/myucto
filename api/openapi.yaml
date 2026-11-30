@@ -14124,6 +14124,7 @@ paths:
     get:
       tags: [CRM]
       summary: Klienti dlouho bez objednávky
+      description: Odběratelé bez vydané faktury déle než `days` dní. Archivovaní klienti se nepočítají.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: days, schema: { type: integer, default: 60 } }
