@@ -9,11 +9,24 @@
 </head>
 <body>
 
+{# Název formy úhrady, stejné texty jako editor (i18n `payment_method.*`). #}
+{% set payment_method_label = {
+     'bank_transfer': t('Bankovní převod', 'Bank transfer'),
+     'direct_debit': t('Inkaso', 'Direct debit'),
+     'card': t('Platební karta', 'Card'),
+     'cash': t('Hotově', 'Cash'),
+     'cash_on_delivery': t('Dobírka', 'Cash on delivery'),
+     'offset': t('Zápočet', 'Offset'),
+     'other': t('Jiný způsob', 'Other'),
+   }[payment_method] ?? t('Bankovní převod', 'Bank transfer') %}
+{# Formy, u kterých odběratel neposílá peníze převodem na náš účet: platební panel
+   ukáže jen formu úhrady, bez bankovního spojení a QR. #}
+{% set pays_without_bank = payment_method in ['card', 'cash', 'direct_debit', 'cash_on_delivery', 'offset'] %}
 {# Bankovní spojení v patičce každé strany (volba firmy, migrace 2198). Jen když by ho
    jinak tiskl platební panel (převod k úhradě), panel pak ukáže jen QR. Uhrazeno,
-   hotově, kartou a vratka zůstávají beze změny. #}
+   forma úhrady bez převodu a vratka zůstávají beze změny. #}
 {% set bank_in_footer = supplier.invoice_pdf_bank_in_footer|default(false) and bank and refund_amount is null
-     and not is_paid and payment_method != 'card' and payment_method != 'cash' %}
+     and not is_paid and not pays_without_bank %}
 {# ─── PAGE FOOTER (každá stránka) — attribution ─── #}
 <htmlpagefooter name="attribution">
 {% if bank_in_footer %}
@@ -176,10 +189,7 @@
   <tr>
     <td class="meta-label">{{ t('Úhrada', 'Payment') }}</td>
     <td class="meta-value">
-      {%- if payment_method == 'card' -%}{{ t('Platební karta', 'Card') }}
-      {%- elseif payment_method == 'cash' -%}{{ t('Hotově', 'Cash') }}
-      {%- elseif payment_method == 'other' -%}{{ t('Jiný způsob', 'Other') }}
-      {%- else -%}{{ t('Bankovní převod', 'Bank transfer') }}{%- endif -%}
+      {{- payment_method_label -}}
     </td>
     {% if invoice.project_name %}
       <td class="meta-label">{{ t('Zakázka', 'Project') }}</td>
@@ -409,7 +419,7 @@
     <td class="left">
       {# QR + bankovní spojení sloučené do jednoho podbarveného „platebního" panelu —
          vizuální kotva dokladu. Renderuje se jen když je co platit/ukázat. #}
-      {% set _has_pay = qr_data_uri or is_paid or payment_method == 'card' or payment_method == 'cash' or (bank and not bank_in_footer) or refund_amount is not null %}
+      {% set _has_pay = qr_data_uri or is_paid or pays_without_bank or (bank and not bank_in_footer) or refund_amount is not null %}
       {% if _has_pay %}
       <table class="pay-panel{% if is_paid %} pay-panel-paid{% endif %}{% if bank_in_footer %} pay-panel-qr{% endif %}">
         <tr>
@@ -462,10 +472,11 @@
               <div class="bank-value">{{ t('Platební karta', 'Card') }}</div>
               <div class="spacer-2">&nbsp;</div>
               <div class="bank-meta-line">{{ t('Bankovní převod ani QR se nepoužije.', 'Bank transfer and QR are not used.') }}</div>
-            {% elseif payment_method == 'cash' %}
+            {% elseif pays_without_bank %}
+              {# Hotově, inkaso (strhává se z účtu odběratele), dobírka, zápočet. #}
               <div class="bank-label">{{ t('Způsob úhrady', 'Payment method') }}</div>
               <div class="spacer-3">&nbsp;</div>
-              <div class="bank-value">{{ t('Hotově', 'Cash') }}</div>
+              <div class="bank-value">{{ payment_method_label }}</div>
             {% elseif bank %}
               <div class="bank-label">{{ t('Bankovní spojení', 'Bank account') }}</div>
               <div class="spacer-3">&nbsp;</div>

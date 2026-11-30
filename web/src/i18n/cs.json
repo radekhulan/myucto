@@ -27334,7 +27334,7 @@
   },
   "payment_method": {
     "label": "Způsob úhrady",
-    "hint": "U platby kartou nebo v hotovosti se v PDF a e-mailu nezobrazí QR kód ani bankovní spojení.",
+    "hint": "U platby kartou, v hotovosti, inkasem, na dobírku nebo zápočtem se v PDF ani na online faktuře nezobrazí QR kód ani bankovní spojení.",
     "purchase_hint": "U inkasa se netvoří platební příkaz - dodavatel si částku strhne sám.",
     "include_non_transfer": "Zobrazit i faktury hrazené jinak než převodem",
     "include_non_transfer_hint": "Inkaso, karta, dobírka a zápočet se do platebního příkazu nedávají. Zapněte, když potřebujete opravit špatně označenou fakturu.",
