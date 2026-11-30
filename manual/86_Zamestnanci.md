@@ -1227,6 +1227,11 @@ stanice nebo podchod), uveďte jako číslo popisné **9999**. U pracoviště mi
 ČR (kód obce 111111) se adresa nevyplňuje. Bez adresy se
 hlášení za rok 2027 nesestaví.
 
+Tlačítko **Vyhledat podle adresy** odešle zadanou adresu pracoviště do veřejného
+registru ČÚZK. Z nabídnutých úplných adres vyberte odpovídající místo. Jeho kód
+se doplní do pole **Kód adresního místa** a uloží se spolu s kartou. Kód můžete
+také zadat ručně nebo pole ponechat prázdné.
+
 **Státní zástupce.** U druhu činnosti K až S nabídne skupina **Místo výkonu
 práce** volbu **Státní zástupce** (Ano, Ne). Hlášení za období od ledna 2027
 ji u těchto formulářů vyžaduje; **Neuvedeno** hlášení zastaví.
