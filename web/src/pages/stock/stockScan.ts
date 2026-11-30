@@ -44,21 +44,99 @@ export interface ScanLineLike {
   qty: string
   tracking_mode: string
   purchase_invoice_item_id: number | null
+  location_id?: number | null
+  location_to_id?: number | null
+}
+
+/** Lokace načtená čtečkou: platí pro další skeny, dokud ji skladník nezmění. */
+export interface ScanLocations {
+  from: number | null
+  to: number | null
 }
 
 /**
- * Kam načtená karta patří: řádek se stejnou kartou bez sledování šarží a sériových
- * čísel a bez vazby na řádek přijaté faktury dostane množství navíc (`merge`), jinak
- * se vyplní prázdný řádek (`fill`) nebo přidá nový (`append`).
+ * Kam načtená karta patří: řádek se stejnou kartou a lokacemi bez vazby na řádek
+ * přijaté faktury dostane množství navíc (`merge`), jinak se vyplní prázdný řádek
+ * (`fill`) nebo přidá nový (`append`). Karta se šaržemi nebo sériovými čísly se
+ * slučuje jen při `mergeTracked` (načtené sériové číslo nebo šarže jde do přiřazení
+ * řádku), samotný kód takové karty založí vždy nový řádek.
  */
-export function scanTarget(lines: ScanLineLike[], itemId: number, trackingMode: string): { kind: 'merge' | 'fill' | 'append'; index: number } {
-  if (trackingMode === 'none') {
-    const same = lines.findIndex(l => l.stock_item_id === itemId && l.tracking_mode === 'none' && l.purchase_invoice_item_id === null)
+export function scanTarget(
+  lines: ScanLineLike[], itemId: number, trackingMode: string,
+  locations: ScanLocations = { from: null, to: null }, mergeTracked = false,
+): { kind: 'merge' | 'fill' | 'append'; index: number } {
+  if (trackingMode === 'none' || mergeTracked) {
+    const same = lines.findIndex(l => l.stock_item_id === itemId && l.tracking_mode === trackingMode && l.purchase_invoice_item_id === null
+      && (trackingMode !== 'none' || ((l.location_id ?? null) === locations.from && (l.location_to_id ?? null) === locations.to)))
     if (same >= 0) return { kind: 'merge', index: same }
   }
   const blank = lines.findIndex(l => l.stock_item_id === null)
   if (blank >= 0) return { kind: 'fill', index: blank }
   return { kind: 'append', index: lines.length }
+}
+
+export interface ScanLocationLike {
+  id: number
+  warehouse_id: number
+  code: string
+  is_active: boolean
+}
+
+/**
+ * Načtený kód lokace (štítek regálu) ve skladu dokladu. Kód lokace se porovnává
+ * bez ohledu na velikost písmen; neaktivní lokace se nenačte.
+ */
+export function matchLocation<T extends ScanLocationLike>(locations: T[], code: string, warehouseIds: Array<number | null>): T | null {
+  const wanted = code.trim().toLocaleLowerCase('cs')
+  if (wanted === '') return null
+  return locations.find(l => l.is_active && warehouseIds.includes(l.warehouse_id) && l.code.trim().toLocaleLowerCase('cs') === wanted) ?? null
+}
+
+export interface ScanAllocationLike {
+  quantity: string | number
+  serial_number?: string | null
+  lot_code?: string | null
+  expires_on?: string | null
+  location_id?: number | null
+  location_to_id?: number | null
+}
+
+/**
+ * Sériové číslo nebo šarže načtená do řádku. Sériové číslo = 1 kus a na dokladu jen
+ * jednou (`duplicate`); stejná šarže na stejné lokaci množství sčítá. Vrací nové
+ * množství řádku = součet přiřazení.
+ */
+export function addTrackingScan(
+  allocations: ScanAllocationLike[],
+  scan: { tracking_type: 'serial' | 'lot'; serial_number: string | null; lot_code: string | null; expires_on: string | null },
+  qty: number,
+  locations: ScanLocations,
+): { result: 'added' | 'merged' | 'duplicate'; total: string } {
+  const total = () => formatQty(allocations.reduce((sum, a) => sum + Number(a.quantity || 0), 0))
+  if (scan.tracking_type === 'serial') {
+    const serial = (scan.serial_number ?? '').trim()
+    if (allocations.some(a => (a.serial_number ?? '').trim().toLowerCase() === serial.toLowerCase())) {
+      return { result: 'duplicate', total: total() }
+    }
+    allocations.push({ quantity: '1', serial_number: serial, lot_code: null, expires_on: null, location_id: locations.from, location_to_id: locations.to })
+    return { result: 'added', total: total() }
+  }
+  const lot = (scan.lot_code ?? '').trim()
+  const same = allocations.find(a => (a.lot_code ?? '').trim().toLowerCase() === lot.toLowerCase()
+    && (a.location_id ?? null) === locations.from && (a.location_to_id ?? null) === locations.to)
+  if (same) {
+    same.quantity = formatQty(Number(same.quantity || 0) + qty)
+    return { result: 'merged', total: total() }
+  }
+  // Řádek načtený kódem karty bez šarže: první šarže převezme jeho dosavadní množství.
+  const unassigned = allocations.find(a => !(a.lot_code ?? '').trim())
+  if (unassigned) {
+    unassigned.lot_code = lot
+    unassigned.expires_on ??= scan.expires_on
+    return { result: 'added', total: total() }
+  }
+  allocations.push({ quantity: formatQty(qty), serial_number: null, lot_code: lot, expires_on: scan.expires_on, location_id: locations.from, location_to_id: locations.to })
+  return { result: 'added', total: total() }
 }
 
 /** Krok tlačítek −/+ podle jednotky: celé jednotky, u jemnějších jednotek nejmenší krok. */

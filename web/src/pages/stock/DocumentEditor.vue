@@ -21,7 +21,9 @@ import InsufficientStockDialog from '@/components/stock/InsufficientStockDialog.
 import ReceiptInvoiceModal from '@/components/stock/ReceiptInvoiceModal.vue'
 import { insufficientStockItems, type InsufficientStockItem } from '@/components/stock/insufficientStock'
 import StockScanBar from '@/components/stock/StockScanBar.vue'
-import { parseScanInput, scannedBaseQty, scanTarget, formatQty, stepQty, scanFeedback } from './stockScan'
+import {
+  parseScanInput, scannedBaseQty, scanTarget, formatQty, stepQty, scanFeedback, matchLocation, addTrackingScan, type ScanLocations,
+} from './stockScan'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -203,8 +205,9 @@ function onSelect(rowIndex: number, itemId: number | null) {
 function addLine() { lines.value.push(blankLine()) }
 function removeLine(i: number) {
   lines.value.splice(i, 1)
-  if (lastScannedIndex.value === i) lastScannedIndex.value = null
-  else if (lastScannedIndex.value !== null && lastScannedIndex.value > i) lastScannedIndex.value--
+  const shift = (index: number | null) => index === null || index === i ? null : index > i ? index - 1 : index
+  lastScannedIndex.value = shift(lastScannedIndex.value)
+  trackingCaptureIndex.value = shift(trackingCaptureIndex.value)
 }
 
 // Čtečka: kód + Enter přidá kartu do dokladu (stejná karta = množství navíc).
@@ -222,16 +225,55 @@ function onScan(raw: string) {
   scanQueue = scanQueue.then(() => resolveScan(raw))
 }
 
+/**
+ * Lokace načtená štítkem regálu platí pro další skeny. U převodky mezi sklady
+ * patří lokace cílového skladu do „kam"; u převodu v rámci skladu je první načtená
+ * lokace „odkud" a další „kam".
+ */
+const scanLocations = reactive<ScanLocations>({ from: null, to: null })
+/** Příjemka: řádek karty se sériovými čísly/šaržemi, kam jdou další neznámé kódy. */
+const trackingCaptureIndex = ref<number | null>(null)
+
+function scanError(text: string) {
+  scanFeedback(false)
+  scanStatus.value = { ok: false, text }
+}
+
+function locationLabel(id: number | null): string {
+  if (id === null) return ''
+  const location = locations.value.find(l => l.id === id)
+  return location ? location.code : `#${id}`
+}
+
+function applyLocationScan(code: string): boolean {
+  const warehouseIds = isTransfer.value ? [form.warehouse_id, form.warehouse_to_id] : [form.warehouse_id]
+  const location = matchLocation(locations.value, code, warehouseIds)
+  if (!location) return false
+  const intoTarget = isTransfer.value && (isLocationTransfer.value
+    ? scanLocations.from !== null && scanLocations.from !== location.id
+    : location.warehouse_id === form.warehouse_to_id)
+  if (intoTarget) scanLocations.to = location.id
+  else scanLocations.from = location.id
+  scanFeedback(true)
+  scanStatus.value = { ok: true, text: t(intoTarget ? 'stock.scan.location_to_set' : 'stock.scan.location_set', { code: location.code, name: location.name }) }
+  return true
+}
+
+function clearScanLocation(which: 'from' | 'to') {
+  scanLocations[which] = null
+  scanBar.value?.focus()
+}
+
 async function resolveScan(raw: string) {
   const parsed = parseScanInput(raw)
   if (!parsed) return
-  scanBusy.value = true
   scanChoices.value = null
+  if (parsed.multiplier === 1 && applyLocationScan(parsed.code)) return
+  scanBusy.value = true
   try {
     const items = await stockApi.scanItems(parsed.code, form.warehouse_id)
     if (items.length === 0) {
-      scanFeedback(false)
-      scanStatus.value = { ok: false, text: t('stock.scan.not_found', { code: parsed.code }) }
+      if (!captureTracking(parsed.code, parsed.multiplier)) scanError(t('stock.scan.not_found', { code: parsed.code }))
     } else if (items.length > 1) {
       scanFeedback(false)
       scanChoices.value = { code: parsed.code, multiplier: parsed.multiplier, items }
@@ -240,8 +282,7 @@ async function resolveScan(raw: string) {
       applyScan(items[0], parsed.multiplier)
     }
   } catch (e: any) {
-    scanFeedback(false)
-    scanStatus.value = { ok: false, text: mapError(e) }
+    scanError(mapError(e))
   } finally {
     scanBusy.value = false
   }
@@ -257,22 +298,70 @@ function chooseScan(item: StockItemSearchResult) {
 function applyScan(item: StockItemSearchResult, multiplier: number) {
   itemsCache.set(item.id, item)
   const qty = scannedBaseQty(item, multiplier)
-  const target = scanTarget(lines.value, item.id, item.tracking_mode ?? 'none')
-  if (target.kind === 'merge') {
-    const row = lines.value[target.index]
-    row.qty = formatQty(Number(row.qty || 0) + qty)
-  } else {
+  const tracking = item.matched_tracking ?? null
+  const mode = item.tracking_mode ?? 'none'
+  const target = scanTarget(lines.value, item.id, mode, { ...scanLocations }, tracking !== null)
+  if (target.kind !== 'merge') {
     if (target.kind === 'append') lines.value.push(blankLine())
     onSelect(target.index, item.id)
-    lines.value[target.index].qty = formatQty(qty)
+    const fresh = lines.value[target.index]
+    fresh.qty = formatQty(tracking ? 0 : qty)
+    if (mode === 'none') {
+      fresh.location_id = scanLocations.from
+      fresh.location_to_id = isTransfer.value ? scanLocations.to : null
+    }
   }
   const row = lines.value[target.index]
   lastScannedIndex.value = target.index
+  if (tracking) {
+    trackingCaptureIndex.value = null
+    const res = addTrackingScan(row.tracking_allocations, tracking, qty, { from: scanLocations.from, to: isTransfer.value ? scanLocations.to : null })
+    row.qty = res.total
+    if (res.result === 'duplicate') {
+      scanError(t('stock.scan.serial_duplicate', { serial: tracking.serial_number ?? '' }))
+      return
+    }
+    scanFeedback(true)
+    scanStatus.value = { ok: true, text: t(tracking.tracking_type === 'serial' ? 'stock.scan.serial_added' : 'stock.scan.lot_added', {
+      serial: tracking.serial_number ?? '', lot: tracking.lot_code ?? '', name: item.name, total: row.qty,
+    }) }
+    return
+  }
+  if (target.kind === 'merge') row.qty = formatQty(Number(row.qty || 0) + qty)
+  // Kód karty se sledováním: na příjemce čekají další skeny na nová sériová čísla / šarži.
+  trackingCaptureIndex.value = mode !== 'none' && isReceipt.value ? target.index : null
   scanFeedback(true)
   scanStatus.value = {
     ok: true,
-    text: t('stock.scan.added', { qty: formatQty(qty), unit: item.unit, name: item.name, total: row.qty }),
+    text: mode === 'none'
+      ? t('stock.scan.added', { qty: formatQty(qty), unit: item.unit, name: item.name, total: row.qty })
+      : t(isReceipt.value ? `stock.scan.awaiting_${mode}` : 'stock.scan.tracked_scan_code', { name: item.name }),
   }
+}
+
+/**
+ * Příjemka: neznámý kód po kódu karty se sledováním je nové sériové číslo (1 kus)
+ * nebo šarže řádku. Jinde se neznámý kód nepřijímá - vydat lze jen evidované.
+ */
+function captureTracking(code: string, multiplier: number): boolean {
+  const index = trackingCaptureIndex.value
+  const row = index !== null ? lines.value[index] : undefined
+  if (!isReceipt.value || !row || row.tracking_mode === 'none' || row.stock_item_id === null) return false
+  const serial = row.tracking_mode === 'serial'
+  const qty = !serial && row.tracking_allocations.length === 0 ? Number(row.qty || 0) || multiplier : multiplier
+  const res = addTrackingScan(row.tracking_allocations, {
+    tracking_type: serial ? 'serial' : 'lot', serial_number: serial ? code : null, lot_code: serial ? null : code, expires_on: null,
+  }, qty, { from: scanLocations.from, to: null })
+  row.qty = res.total
+  lastScannedIndex.value = index
+  if (res.result === 'duplicate') {
+    scanError(t('stock.scan.serial_duplicate', { serial: code }))
+    return true
+  }
+  scanFeedback(true)
+  const name = row.option?.label ?? ''
+  scanStatus.value = { ok: true, text: t(serial ? 'stock.scan.serial_added' : 'stock.scan.lot_added', { serial: code, lot: code, name, total: row.qty }) }
+  return true
 }
 
 function changeQty(row: LineRow, delta: number) {
@@ -282,6 +371,7 @@ function changeQty(row: LineRow, delta: number) {
 const lineCount = computed(() => lines.value.filter(l => l.stock_item_id !== null).length)
 function changeWarehouse(field: 'location_id' | 'location_to_id') {
   for (const row of lines.value) row[field] = null
+  scanLocations[field === 'location_id' ? 'from' : 'to'] = null
   if (field === 'location_id') void refreshAvailability()
 }
 function changeDocumentType(type: StockDocType) {
@@ -359,6 +449,7 @@ async function loadDocument() {
     await Promise.all(lines.value.filter(row => row.stock_item_id !== null).map(row => loadTrackingUnits(row, row.stock_item_id as number)))
     if (lines.value.length === 0) lines.value = [blankLine()]
     lastScannedIndex.value = null
+    trackingCaptureIndex.value = null
     landedCosts.value = landedCostRows(d)
     await refreshAvailability()
   } catch (e: any) {
@@ -651,6 +742,17 @@ onMounted(async () => {
            přilepená nahoře, aby zůstala vidět i při rolování řádků. -->
       <div v-if="!readOnly" class="sticky top-0 z-20 sm:static bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 sm:px-5 mb-4">
         <StockScanBar ref="scanBar" :busy="scanBusy" :status="scanStatus" :autofocus="!isEdit" @scan="onScan" />
+        <div v-if="scanLocations.from !== null || scanLocations.to !== null" data-test="stock-scan-locations" class="mt-2 flex flex-wrap items-center gap-2">
+          <span v-for="which in (['from', 'to'] as const)" v-show="scanLocations[which] !== null" :key="which"
+            class="inline-flex items-center gap-1.5 rounded-full bg-primary-50 text-primary-700 border border-primary-500/30 pl-3 pr-1 h-8 text-sm whitespace-nowrap">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.pin" /></svg>
+            {{ t(which === 'to' ? 'stock.scan.location_chip_to' : isTransfer ? 'stock.scan.location_chip_from' : 'stock.scan.location_chip', { code: locationLabel(scanLocations[which]) }) }}
+            <button type="button" :aria-label="t('stock.scan.location_clear')" :title="t('stock.scan.location_clear')" @click="clearScanLocation(which)"
+              class="cursor-pointer w-6 h-6 inline-flex items-center justify-center rounded-full hover:bg-primary-100">
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+            </button>
+          </span>
+        </div>
         <div v-if="scanChoices" data-test="stock-scan-choices" class="mt-2 rounded-md border border-warning-500/50 bg-warning-50 divide-y divide-warning-500/20">
           <button v-for="item in scanChoices.items" :key="item.id" type="button" @click="chooseScan(item)"
             class="cursor-pointer w-full text-left px-3 py-2.5 text-sm hover:bg-warning-100 flex flex-wrap items-center justify-between gap-x-3">

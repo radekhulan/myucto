@@ -18146,7 +18146,7 @@
     "scan": {
       "label": "Scanned code",
       "placeholder": "EAN or item code",
-      "hint": "The scanner adds the item to the document, the same item increases the quantity. Multiplier: 5*code.",
+      "hint": "The scanner adds the item to the document, the same item increases the quantity. A scanned location label applies to the next scans. Multiplier: 5*code.",
       "add": "Add",
       "keyboard_hide": "Hide keyboard while scanning",
       "keyboard_show": "Show keyboard",
@@ -18156,7 +18156,19 @@
       "qty_minus": "Decrease quantity",
       "qty_plus": "Increase quantity",
       "lines_count": "Lines: {n}",
-      "save_short": "Save"
+      "save_short": "Save",
+      "location_set": "Location {code} ({name}) applies to the next scans.",
+      "location_to_set": "Target location {code} ({name}) applies to the next scans.",
+      "location_chip": "Location {code}",
+      "location_chip_from": "From {code}",
+      "location_chip_to": "To {code}",
+      "location_clear": "Clear scanned location",
+      "serial_added": "Serial number {serial}: {name} (line total {total})",
+      "lot_added": "Lot {lot}: {name} (line total {total})",
+      "serial_duplicate": "Serial number {serial} is already on the document.",
+      "awaiting_serial": "{name}: scan the serial numbers of the pieces.",
+      "awaiting_lot": "{name}: scan the lot code.",
+      "tracked_scan_code": "{name} tracks lots or serial numbers: scan their code."
     }
   },
   "eshop": {

@@ -562,11 +562,13 @@ final class StockItemRepository
     }
 
     /**
-     * Načtený kód ze čtečky — aktivní karty, jejichž kód, EAN nebo EAN balení se
-     * kódu PŘESNĚ rovná. Každá větev jde po indexu (`uq_si_supplier_sku`,
-     * `idx_si_supplier_ean`, `ix_siu_ean`), takže dotaz nezávisí na velikosti katalogu
-     * (našeptávač {@see search()} hledá podřetězcem a vrací i podobné karty).
-     * @return list<array<string,mixed>> tvar jako {@see search()}
+     * Načtený kód ze čtečky — aktivní karty, jejichž kód, EAN, EAN balení, sériové
+     * číslo nebo šarže se kódu PŘESNĚ rovná. Každá větev jde po indexu
+     * (`uq_si_supplier_sku`, `idx_si_supplier_ean`, `ix_siu_ean`, `ix_stu_serial`,
+     * `ix_stu_lot`), takže dotaz nezávisí na velikosti katalogu (našeptávač
+     * {@see search()} hledá podřetězcem a vrací i podobné karty).
+     * `matched_tracking` = načtené sériové číslo nebo šarže, jinak null.
+     * @return list<array<string,mixed>> tvar jako {@see search()} + `matched_tracking`
      */
     public function scanMatches(int $supplierId, string $code, int $limit = 20): array
     {
@@ -575,20 +577,36 @@ final class StockItemRepository
             return [];
         }
         $columns = 'si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.is_stocked, si.item_type';
+        $noTracking = 'NULL AS t_type, NULL AS t_serial, NULL AS t_lot, NULL AS t_expires';
+        $tracking = 'stu.tracking_type AS t_type, stu.serial_number AS t_serial, stu.lot_code AS t_lot, stu.expires_on AS t_expires';
         $active = "si.is_active = 1 AND si.lifecycle_status = 'ready'";
+        $trackingJoin = 'FROM stock_tracking_units stu JOIN stock_items si ON si.supplier_id = stu.supplier_id AND si.id = stu.stock_item_id';
         $stmt = $this->db->pdo()->prepare(
-            "SELECT {$columns} FROM stock_items si WHERE si.supplier_id = ? AND si.sku = ? AND {$active}
+            "SELECT {$columns}, {$noTracking} FROM stock_items si WHERE si.supplier_id = ? AND si.sku = ? AND {$active}
              UNION
-             SELECT {$columns} FROM stock_items si WHERE si.supplier_id = ? AND si.ean = ? AND {$active}
+             SELECT {$columns}, {$noTracking} FROM stock_items si WHERE si.supplier_id = ? AND si.ean = ? AND {$active}
              UNION
-             SELECT {$columns} FROM stock_item_units u
+             SELECT {$columns}, {$noTracking} FROM stock_item_units u
                JOIN stock_items si ON si.supplier_id = u.supplier_id AND si.id = u.stock_item_id
               WHERE u.supplier_id = ? AND u.ean = ? AND {$active}
+             UNION
+             SELECT {$columns}, {$tracking} {$trackingJoin}
+              WHERE stu.supplier_id = ? AND stu.serial_number = ? AND stu.tracking_type = 'serial' AND {$active}
+             UNION
+             SELECT {$columns}, {$tracking} {$trackingJoin}
+              WHERE stu.supplier_id = ? AND stu.lot_code = ? AND stu.tracking_type = 'lot' AND {$active}
              ORDER BY name ASC
              LIMIT " . max(1, min(50, $limit))
         );
-        $stmt->execute([$supplierId, $code, $supplierId, $code, $supplierId, $code]);
-        return array_map(self::searchRow(...), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+        $stmt->execute([$supplierId, $code, $supplierId, $code, $supplierId, $code, $supplierId, $code, $supplierId, $code]);
+        return array_map(static fn (array $r): array => self::searchRow($r) + [
+            'matched_tracking' => $r['t_type'] === null ? null : [
+                'tracking_type' => (string) $r['t_type'],
+                'serial_number' => $r['t_serial'] !== null ? (string) $r['t_serial'] : null,
+                'lot_code'      => $r['t_lot'] !== null ? (string) $r['t_lot'] : null,
+                'expires_on'    => $r['t_expires'] !== null ? (string) $r['t_expires'] : null,
+            ],
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
     /**

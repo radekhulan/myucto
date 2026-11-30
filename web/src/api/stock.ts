@@ -223,6 +223,13 @@ export interface StockItemSearchResult extends StockItemEffectivePrice {
   default_sale_unit?: string | null
   /** Kód balení, když dotaz přesně odpovídá EAN balení; jinak null. */
   matched_unit?: string | null
+  /** Jen čtečka (`scanItems`): načtené sériové číslo nebo šarže karty. */
+  matched_tracking?: {
+    tracking_type: 'serial' | 'lot'
+    serial_number: string | null
+    lot_code: string | null
+    expires_on: string | null
+  } | null
   /** Karta má individuální ceny zákazníků (zapíná nacenění v editoru faktury). */
   has_customer_prices?: boolean
   search_match?: StockSearchMatch | null

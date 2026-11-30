@@ -18146,7 +18146,7 @@
     "scan": {
       "label": "Kód ze čtečky",
       "placeholder": "EAN nebo kód karty",
-      "hint": "Čtečka přidá kartu do dokladu, stejná karta zvýší množství. Násobek: 5*kód.",
+      "hint": "Čtečka přidá kartu do dokladu, stejná karta zvýší množství. Načtený štítek lokace platí pro další skeny. Násobek: 5*kód.",
       "add": "Přidat",
       "keyboard_hide": "Skrýt klávesnici při skenování",
       "keyboard_show": "Zobrazit klávesnici",
@@ -18156,7 +18156,19 @@
       "qty_minus": "Snížit množství",
       "qty_plus": "Zvýšit množství",
       "lines_count": "Řádků: {n}",
-      "save_short": "Uložit"
+      "save_short": "Uložit",
+      "location_set": "Lokace {code} ({name}) platí pro další skeny.",
+      "location_to_set": "Cílová lokace {code} ({name}) platí pro další skeny.",
+      "location_chip": "Lokace {code}",
+      "location_chip_from": "Z {code}",
+      "location_chip_to": "Do {code}",
+      "location_clear": "Zrušit načtenou lokaci",
+      "serial_added": "Sériové číslo {serial}: {name} (na řádku {total})",
+      "lot_added": "Šarže {lot}: {name} (na řádku {total})",
+      "serial_duplicate": "Sériové číslo {serial} už na dokladu je.",
+      "awaiting_serial": "{name}: načtěte sériová čísla kusů.",
+      "awaiting_lot": "{name}: načtěte kód šarže.",
+      "tracked_scan_code": "{name} sleduje šarže nebo sériová čísla: načtěte jejich kód."
     }
   },
   "eshop": {

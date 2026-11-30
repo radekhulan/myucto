@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StockItemSearchResult } from '@/api/stock'
-import { parseScanInput, scannedBaseQty, scanTarget, stepQty, formatQty } from '../stockScan'
+import { parseScanInput, scannedBaseQty, scanTarget, stepQty, formatQty, matchLocation, addTrackingScan } from '../stockScan'
 
 const item = (over: Partial<StockItemSearchResult> = {}): StockItemSearchResult => ({
   id: 7, sku: 'A', name: 'Router', unit: 'ks', vat_rate_id: null, sale_price_without_vat: null, ...over,
@@ -56,5 +56,49 @@ describe('stepQty', () => {
     expect(stepQty('0.5', -1)).toBe('0')
     expect(stepQty('', 1)).toBe('1')
     expect(formatQty(1.2000001)).toBe('1.2')
+  })
+})
+
+describe('matchLocation', () => {
+  const locations = [
+    { id: 1, warehouse_id: 10, code: 'A-01', is_active: true },
+    { id: 2, warehouse_id: 20, code: 'A-01', is_active: true },
+    { id: 3, warehouse_id: 10, code: 'OLD', is_active: false },
+  ]
+  it('matches active location of document warehouse case-insensitively', () => {
+    expect(matchLocation(locations, 'a-01', [10])?.id).toBe(1)
+    expect(matchLocation(locations, 'A-01', [20])?.id).toBe(2)
+    expect(matchLocation(locations, 'OLD', [10])).toBeNull()
+    expect(matchLocation(locations, 'A-01', [30])).toBeNull()
+  })
+})
+
+describe('scanTarget with locations', () => {
+  it('merges only the line on the same scanned location', () => {
+    const lines = [line(7, { location_id: 1 }), line(7, { location_id: 2 })]
+    expect(scanTarget(lines, 7, 'none', { from: 2, to: null })).toEqual({ kind: 'merge', index: 1 })
+    expect(scanTarget(lines, 7, 'none', { from: null, to: null })).toEqual({ kind: 'append', index: 2 })
+  })
+  it('merges scanned serial into the tracked line of the item', () => {
+    expect(scanTarget([line(7, { tracking_mode: 'serial' })], 7, 'serial', { from: null, to: null }, true)).toEqual({ kind: 'merge', index: 0 })
+  })
+})
+
+describe('addTrackingScan', () => {
+  const none = { from: null, to: null }
+  it('adds serial once and counts pieces', () => {
+    const allocations: Array<Record<string, any>> = []
+    const serial = { tracking_type: 'serial' as const, serial_number: 'SN-1', lot_code: null, expires_on: null }
+    expect(addTrackingScan(allocations as any, serial, 1, none)).toEqual({ result: 'added', total: '1' })
+    expect(addTrackingScan(allocations as any, { ...serial, serial_number: 'sn-1' }, 1, none)).toEqual({ result: 'duplicate', total: '1' })
+    expect(addTrackingScan(allocations as any, { ...serial, serial_number: 'SN-2' }, 1, none).total).toBe('2')
+  })
+  it('sums the same lot and fills lot of an unassigned allocation', () => {
+    const lot = { tracking_type: 'lot' as const, serial_number: null, lot_code: 'L1', expires_on: '2027-01-31' }
+    const allocations: Array<Record<string, any>> = [{ quantity: '4', lot_code: null }]
+    expect(addTrackingScan(allocations as any, lot, 1, none)).toEqual({ result: 'added', total: '4' })
+    expect(allocations[0]).toMatchObject({ lot_code: 'L1', expires_on: '2027-01-31' })
+    expect(addTrackingScan(allocations as any, lot, 2, none)).toEqual({ result: 'merged', total: '6' })
+    expect(addTrackingScan(allocations as any, { ...lot, lot_code: 'L2' }, 1, none).total).toBe('7')
   })
 })

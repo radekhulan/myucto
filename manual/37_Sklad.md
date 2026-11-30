@@ -1075,6 +1075,17 @@ s DataWedge, který za kód pošle Enter) do něj načte kód a karta se přidá
   dál bez dotyku displeje. Na mobilu zůstává pole nahoře i při rolování řádků,
 - tlačítko s klávesnicí vedle pole skryje dotykovou klávesnici, aby při skenování
   nezakrývala displej. Volba se pamatuje v zařízení.
+- **štítek lokace** (kód lokace skladu dokladu) nastaví lokaci pro další skeny, pod
+  polem ji ukazuje odznak s křížkem na zrušení. U převodky do jiného skladu načtená
+  lokace cílového skladu nastaví cílovou lokaci. U převodu v rámci skladu je první
+  načtená lokace zdrojová a další cílová. Stejná karta se sčítá jen na řádku se
+  stejnými lokacemi,
+- **sériové číslo nebo šarže**, které už sklad eviduje, rovnou najdou kartu a přidají
+  přiřazení do jejího řádku (sériové číslo jako jeden kus, na dokladu jen jednou;
+  stejná šarže množství sčítá),
+- na **příjemce** po kódu karty se sledováním načtete nová sériová čísla kusů nebo
+  kód šarže. Neznámý kód se pak zapíše k tomuto řádku. Na výdejce a převodce lze
+  načíst jen evidovaná sériová čísla a šarže.
 
 #### 37.12.4.4 Vedlejší pořizovací náklady
 

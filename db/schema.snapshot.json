@@ -1265,7 +1265,8 @@
         "2359_purchase_invoice_cloud_inbox.sql",
         "2360_purchase_invoice_cloud_settings.sql",
         "2361_purchase_invoice_cloud_settings_paused.sql",
-        "2362_purchase_invoice_cloud_settings_per_provider.sql"
+        "2362_purchase_invoice_cloud_settings_per_provider.sql",
+        "2363_stock_tracking_scan_index.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -27868,6 +27869,8 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_stu_lot": "BTREE (supplier_id, lot_code)",
+                "ix_stu_serial": "BTREE (supplier_id, serial_number)",
                 "uq_tracking_identity": "UNIQUE BTREE (supplier_id, stock_item_id, tracking_key)",
                 "uq_tracking_owner": "UNIQUE BTREE (supplier_id, stock_item_id, id)",
                 "uq_tracking_supplier_id": "UNIQUE BTREE (supplier_id, id)"

@@ -402,6 +402,33 @@ final class StockPackagingTest extends StockTestCase
         self::assertSame(422, $missing->getStatusCode());
     }
 
+    /** Čtečka najde kartu i podle přesného sériového čísla a šarže, s údaji o nich. */
+    public function testScanFindsSerialNumberAndLot(): void
+    {
+        $sid = $this->createSupplier();
+        $serialItem = $this->item($sid, 'SCAN-SN');
+        $lotItem = $this->item($sid, 'SCAN-LOT');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE stock_items SET tracking_mode = 'serial' WHERE id = ?")->execute([$serialItem]);
+        $pdo->prepare("UPDATE stock_items SET tracking_mode = 'lot' WHERE id = ?")->execute([$lotItem]);
+        $unit = $pdo->prepare('INSERT INTO stock_tracking_units (supplier_id, stock_item_id, tracking_type, tracking_key, lot_code, serial_number, expires_on) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $unit->execute([$sid, $serialItem, 'serial', 'serial:SN-0001', null, 'SN-0001', null]);
+        $unit->execute([$sid, $lotItem, 'lot', 'lot:L2026-07', 'L2026-07', null, '2027-01-31']);
+        $action = $this->container->get(StockItemAction::class);
+        $scan = fn (string $code): array => $this->body($action->scan($this->request('GET', $sid, null, ['code' => $code]), new Psr7Response()));
+
+        $bySerial = $scan('SN-0001');
+        self::assertSame([$serialItem], array_column($bySerial, 'id'));
+        self::assertSame(['tracking_type' => 'serial', 'serial_number' => 'SN-0001', 'lot_code' => null, 'expires_on' => null], $bySerial[0]['matched_tracking']);
+
+        $byLot = $scan('L2026-07');
+        self::assertSame([$lotItem], array_column($byLot, 'id'));
+        self::assertSame('2027-01-31', $byLot[0]['matched_tracking']['expires_on']);
+
+        self::assertSame([], $scan('SN-000'), 'Část sériového čísla není shoda.');
+        self::assertNull($scan('SCAN-SN')[0]['matched_tracking'], 'Kód karty sériové číslo nenese.');
+    }
+
     public function testSearchReturnsStockLevelPerWarehouse(): void
     {
         $sid = $this->createSupplier();
