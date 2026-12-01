@@ -665,6 +665,20 @@ final class PohodaMdbAccountingTest extends TestCase
         self::assertSame([], $orders[1]['items']);
     }
 
+    /** Osnova `pOS` nese u výsledkových účtů daňovost (`RelTypU` 3 daňový, 4 nedaňový), rozvahové ji nemají. */
+    public function testChartCarriesTaxDeductibilityOfResultAccounts(): void
+    {
+        $chart = iterator_to_array($this->mapper(['pOS' => [
+            ['Ucet' => '513000', 'Nazev' => 'Náklady na reprezentaci', 'RelDruhU' => '2', 'RelTypU' => '4'],
+            ['Ucet' => '518999', 'Nazev' => 'Ostatní služby - nedaňové', 'RelDruhU' => '2', 'RelTypU' => '4'],
+            ['Ucet' => '549000', 'Nazev' => 'Manka a škody', 'RelDruhU' => '2', 'RelTypU' => '3'],
+            ['Ucet' => '211000', 'Nazev' => 'Pokladna', 'RelDruhU' => '1', 'RelTypU' => '1'],
+        ]])->records('chart'), false);
+
+        self::assertSame(['513000' => 'non_deductible', '518999' => 'non_deductible', '549000' => 'deductible', '211000' => ''],
+            array_column($chart, '@taxDeductibility', '@code'));
+    }
+
     private function mapper(array $data): PohodaMdbAccounting
     {
         $tables = array_fill_keys(['pUD', 'pOS', 'sDPH', 'sDPHTp', 'pPK', 'FA', 'FApol', 'AD', 'sUcet', 'sZeme', 'sCMeny', 'sFormUh', 'BV', 'BVpol', 'HO', 'HOpol', 'pINT', 'pINTpol', 'Uhrady'], []);

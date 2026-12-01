@@ -642,23 +642,38 @@ final class PayrollPaymentBatchBuilderTest extends TestCase
     {
         $pdo = $this->db->pdo();
         $employment = $pdo->prepare(
-            'INSERT INTO payroll_employments (supplier_id, employee_id, code, relation_type, is_primary)
-             VALUES (?, ?, ?, ?, ?)',
+            'INSERT INTO payroll_employments (supplier_id, employee_id, code, relation_type, is_primary, start_date)
+             VALUES (?, ?, ?, ?, ?, ?)',
         );
-        $employment->execute([$this->supplierId, $this->employeeId, '987', 'dpp', 0]);
-        $employment->execute([$this->supplierId, $this->employeeId, '123', 'employment', 1]);
+        $employment->execute([$this->supplierId, $this->employeeId, '987', 'dpp', 0, '2098-01-01']);
+        $secondaryId = (int) $pdo->lastInsertId();
+        $employment->execute([$this->supplierId, $this->employeeId, '123', 'employment', 1, '2098-01-01']);
+        $primaryId = (int) $pdo->lastInsertId();
+        $snapshot = $pdo->prepare(
+            'INSERT INTO payroll_run_employments
+                (supplier_id, revision_id, period_start, employee_id, employment_id, input_json, input_hash)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+        );
+        foreach ([[$secondaryId, '987', false], [$primaryId, '123', true]] as [$id, $code, $primary]) {
+            $input = CanonicalJson::encode(['employment' => ['id' => $id, 'code' => $code, 'is_primary' => $primary]]);
+            $snapshot->execute([$this->supplierId, $this->revisionId, '2099-01-01', $this->employeeId,
+                $id, $input, hash('sha256', $input)]);
+        }
+        $pdo->prepare('UPDATE payroll_employments SET end_date = ?, is_primary = 0 WHERE id = ?')
+            ->execute(['2099-01-31', $primaryId]);
+        $employment->execute([$this->supplierId, $this->employeeId, '456', 'employment', 1, '2099-02-01']);
         $settings = $pdo->prepare(
             'UPDATE payroll_person_accounts SET variable_symbol_template = ?, specific_symbol_template = ?
              WHERE supplier_id = ? AND id = ?',
         );
-        $settings->execute(['{YY}{MM}{0,6:OSC}', '000987', $this->supplierId, $this->accountId]);
+        $settings->execute(['{YY}{MM}{0,6:OSC}', '{0,6:OSC}', $this->supplierId, $this->accountId]);
         $liabilityId = $this->insertBankLiability(100_000);
         $request = [['liability_id' => $liabilityId, 'amount_minor' => 60_000]];
         $payer = "currency:{$this->payerCurrencyId}";
-        $first = $this->builder->build($this->supplierId, 'abo', $payer, $request, $this->actorId, '2099-02-01', true);
+        $first = $this->builder->build($this->supplierId, 'abo', $payer, $request, $this->actorId, '2099-02-10', true);
 
         $settings->execute([null, '987', $this->supplierId, $this->accountId]);
-        $again = $this->builder->build($this->supplierId, 'abo', $payer, $request, $this->actorId, '2099-02-01', true);
+        $again = $this->builder->build($this->supplierId, 'abo', $payer, $request, $this->actorId, '2099-02-10', true);
         self::assertTrue($again['replayed']);
         self::assertSame($first['batch_id'], $again['batch_id']);
         $item = $this->items($again['batch_id'])[0];
@@ -667,9 +682,9 @@ final class PayrollPaymentBatchBuilderTest extends TestCase
             "payroll-payment-item:{$this->supplierId}:" . $this->stringValue($item, 'item_reference'),
         ), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($instruction);
-        self::assertSame('2099-02-01', $instruction['planned_payment_date']);
+        self::assertSame('2099-02-10', $instruction['planned_payment_date']);
         self::assertSame('9901000123', $instruction['variable_symbol']);
-        self::assertSame('000987', $instruction['specific_symbol']);
+        self::assertSame('000123', $instruction['specific_symbol']);
     }
 
     public function testSameAccountWithDistinctPeriodSymbolsProducesSeparateTransfers(): void

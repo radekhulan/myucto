@@ -825,7 +825,11 @@ final class PayrollPaymentExportService
                 'currency' => $batch['currency_code'],
             ];
             if ($withQr) {
-                $this->assertVariableSymbol($instruction, $this->isInstitutionalInstruction($instruction));
+                try {
+                    $this->assertVariableSymbol($instruction, $this->isInstitutionalInstruction($instruction));
+                } catch (\DomainException $e) {
+                    $item['qr_error'] = $e->getMessage();
+                }
             }
             $items[] = $item;
         }

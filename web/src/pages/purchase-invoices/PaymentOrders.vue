@@ -62,6 +62,7 @@ const selectedPayerId = ref<number | ''>('')
 const loading = ref(true)
 const error = ref('')
 const creating = ref(false)
+const downloadFailure = ref<{ id: number; reason: string } | null>(null)
 const deletingOrderId = ref<number | null>(null)
 
 async function deleteOrder(item: PaymentOrderListItem) {
@@ -80,6 +81,7 @@ async function deleteOrder(item: PaymentOrderListItem) {
       await paymentOrdersApi.archiveAfterBankCancellation(item.id)
       archived = true
     }
+    if (downloadFailure.value?.id === item.id) downloadFailure.value = null
     removedOrderIds.add(item.id)
     history.value = history.value.filter(order => order.id !== item.id)
     if (bankOrderId.value === item.id) bankOrderId.value = null
@@ -726,10 +728,11 @@ async function createAndDownload(format: PaymentOrderFormat | 'bank') {
     }
 
     toast.success(t('payment_order.created', { n: res.view.item_count }))
-    if (format !== 'bank') paymentOrdersApi.downloadPaymentOrder(res.order_id, format)
 
     // Reset výběru + přenačtení (uhrazené/zařazené faktury vypadnou) a historie.
     clearSelection()
+    downloadFailure.value = null
+    if (format !== 'bank') await downloadSaved(res.order_id, format)
     await refreshCandidatesKeepSelection()
     await loadHistory()
     if (format === 'bank') bankOrderId.value = res.order_id
@@ -778,8 +781,13 @@ const phoneBarActions = computed<RowAction[]>(() => [
     disabled: creating.value || selectedCount.value === 0, run: () => { void createAndDownload('pdf_qr') } },
 ])
 
-function redownload(item: PaymentOrderListItem, format: PaymentOrderFormat) {
-  paymentOrdersApi.downloadPaymentOrder(item.id, format)
+async function downloadSaved(id: number, format: PaymentOrderFormat) {
+  try {
+    await paymentOrdersApi.downloadPaymentOrder(id, format)
+    if (downloadFailure.value?.id === id) downloadFailure.value = null
+  } catch (e) {
+    downloadFailure.value = { id, reason: apiErrorMessage(e) }
+  }
 }
 
 function payerAccountDisplay(item: PaymentOrderListItem): string {
@@ -802,6 +810,14 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
         <h1 class="text-2xl font-semibold">{{ t('payment_order.title') }}</h1>
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('payment_order.subtitle') }}</p>
       </div>
+    </div>
+
+    <div v-if="downloadFailure" role="alert" class="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm">
+      <span>{{ t('payment_order.saved_download_failed', downloadFailure) }}</span>
+      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="downloadSaved(downloadFailure.id, 'pdf')">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.download" /></svg>
+        {{ t('payment_order.export_pdf') }}
+      </button>
     </div>
 
     <!-- ═══ Ovládací box ═══ -->
@@ -1703,26 +1719,26 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
                 </td>
                 <td class="px-4 py-2.5 text-right">
                   <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-                    <button type="button" @click="redownload(item, 'csv')"
+                    <button type="button" @click="downloadSaved(item.id, 'csv')"
                       class="cursor-pointer text-xs px-2 py-1 border border-neutral-300 rounded hover:bg-neutral-100 text-neutral-600">
                       CSV
                     </button>
-                    <button type="button" @click="redownload(item, 'pdf')"
+                    <button type="button" @click="downloadSaved(item.id, 'pdf')"
                       class="cursor-pointer text-xs px-2 py-1 border border-neutral-300 rounded hover:bg-neutral-100 text-neutral-600">
                       PDF
                     </button>
-                    <button v-if="item.currency.toUpperCase() === 'CZK'" type="button" @click="redownload(item, 'pdf_qr')"
+                    <button v-if="item.currency.toUpperCase() === 'CZK'" type="button" @click="downloadSaved(item.id, 'pdf_qr')"
                       :class="OUTLINE.primary" class="inline-flex items-center gap-1 whitespace-nowrap cursor-pointer text-xs px-2 py-1 rounded">
                       <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.qr" /></svg>
                       {{ t('payment_order.export_pdf_qr') }}
                     </button>
-                    <button type="button" @click="redownload(item, 'abo')"
+                    <button type="button" @click="downloadSaved(item.id, 'abo')"
                       :disabled="item.currency.toUpperCase() !== 'CZK'"
                       :title="item.currency.toUpperCase() !== 'CZK' ? t('payment_order.abo_only_czk') : ''"
                       class="cursor-pointer text-xs px-2 py-1 border border-primary-300 rounded hover:bg-primary-50 text-primary-700 disabled:opacity-40 disabled:cursor-not-allowed">
                       ABO
                     </button>
-                    <button v-if="item.currency.toUpperCase() === 'EUR'" type="button" @click="redownload(item, 'sepa')"
+                    <button v-if="item.currency.toUpperCase() === 'EUR'" type="button" @click="downloadSaved(item.id, 'sepa')"
                       :disabled="!item.payer_iban"
                       :title="!item.payer_iban ? t('payment_order.no_payer_iban') : ''"
                       class="cursor-pointer text-xs px-2 py-1 border border-primary-300 rounded hover:bg-primary-50 text-primary-700 disabled:opacity-40 disabled:cursor-not-allowed">

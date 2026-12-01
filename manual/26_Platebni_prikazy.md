@@ -51,12 +51,14 @@
    - **Jen označit** - faktury se označí jako předané k úhradě, soubor se nevytvoří.
    - **Export CSV** - přehled plateb ke stažení.
    - **Export PDF** - tištěný přehled příkazu.
-   - **PDF s QR platbami** - u tuzemského příkazu v Kč obsahuje každý řádek vlastní QR kód.
+   - **PDF s QR platbami** - u tuzemského příkazu v Kč má každá způsobilá platba vlastní kód.
+     U ostatních zůstanou platební údaje a důvod, proč kód chybí.
      Načtením kódu v mobilním bankovnictví vyplníte účet příjemce, částku, datum a uložené platební symboly.
    - **Export ABO (KPC)** - soubor pro banku, jen pro CZK.
    - **Export SEPA (pain.001)** - soubor pro banku, jen pro EUR.
 6. Soubor se stáhne. Nahrajte ho v internetovém bankovnictví do importu hromadných
    příkazů (ABO) nebo SEPA příkazů a platbu tam autorizujte.
+   Pokud stažení selže, aplikace zobrazí číslo uloženého příkazu a nabídne běžné PDF ze stejné dávky.
 
 **Jak poznáte, že je hotovo:** u faktur se objeví štítek **Zařazeno k úhradě** (v seznamu
 přijatých faktur **Předáno k úhradě**) a příkaz je v části **Historie příkazů** dole
@@ -332,7 +334,7 @@ Tabulka **Daně finančnímu úřadu** nabízí daně firmy, které se platí fi
 
 Daně se platí jen z účtu v **CZK** a jdou do stejné dávky jako faktury a vratky,
 včetně ABO a odeslání do banky. Volbou **PDF s QR platbami** získáte samostatný kód
-pro každé vybrané přiznání nebo zálohu. Volba **Jen označit** se na daně nevztahuje, daň
+pro každou způsobilou platbu přiznání nebo zálohy. Volba **Jen označit** se na daně nevztahuje, daň
 zařadí jen skutečný příkaz. Zařazená daň nese štítek **Zařazeno k úhradě**, zaplacená
 je až po spárování odchozí platby z výpisu. Daň ze závislé činnosti, srážková daň
 a pojistné se platí mzdovými dávkami v **Mzdy → Platby**, ne tady.

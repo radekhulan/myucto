@@ -243,11 +243,12 @@ Export se ukládá šifrovaně přesně v bajtech, které se stáhnou do banky.
 Opakování se stejným klíčem vrátí tentýž export a nevytvoří další závazek.
 Stažení vyžaduje právo zápisu a používá krátkodobé jednorázové oprávnění.
 
-U tuzemské bankovní dávky v Kč nabízí **PDF s QR platbami** u každé transakce
+U tuzemské bankovní dávky v Kč nabízí **PDF s QR platbami** u každé způsobilé transakce
 samostatný QR kód vedle příjemce a částky. Načtěte kód v mobilním bankovnictví,
 zkontrolujte účet, částku, datum příkazu a platební symboly a platbu potvrďte.
 Kód přebírá údaje z vytvořené dávky včetně zprávy pro příjemce (nejvýše 60 znaků).
-Při rozdělení mzdy na dva účty má každý převod vlastní kód.
+Při rozdělení mzdy na dva účty se každý převod posuzuje samostatně.
+Pokud kód nelze vytvořit, například kvůli částce nad limitem QR Platby, řádek obsahuje platební údaje a důvod.
 
 ### 82.8.5 Přímé předání do banky
 

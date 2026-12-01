@@ -31,8 +31,16 @@ final class PaymentOrderPdfRenderer
                 throw new \DomainException('PDF s QR platbami vyžaduje tuzemský příkaz v Kč.');
             }
             foreach ($data['items'] as $index => $item) {
+                if (isset($item['qr_error'])) {
+                    continue;
+                }
                 $key = 'payment-qr-' . $index;
-                $images[$key] = QrPaymentGenerator::domesticOrderItemPng($item, $data['payment_date']);
+                try {
+                    $images[$key] = QrPaymentGenerator::domesticOrderItemPng($item, $data['payment_date']);
+                } catch (\DomainException|\InvalidArgumentException $e) {
+                    $data['items'][$index]['qr_error'] = $e->getMessage();
+                    continue;
+                }
                 $data['items'][$index]['qr'] = 'var:' . $key;
             }
         }
@@ -57,7 +65,7 @@ final class PaymentOrderPdfRenderer
         ]);
         $mpdf->SetTitle('Platební příkaz ' . (string) ($data['payment_date'] ?? ''));
         $mpdf->SetCreator('MyÚčto.cz');
-        if ($images !== []) {
+        if ($data['with_qr'] ?? false) {
             // Obrázky předáváme mimo HTML, jinak samotná base64 větší dávky překročí limit mPDF.
             $mpdf->imageVars = $images;
             ChunkedHtmlWriter::write($mpdf, $body);

@@ -804,7 +804,7 @@ stavu ověření zneplatní.
 
 U každého výplatního účtu můžete zadat variabilní a specifický symbol zvlášť.
 Zadejte pevné číslice nebo šablonu s rokem a měsícem mzdy (`{YYYY}`, `{YY}`,
-`{MM}`) a číselným osobním číslem hlavního pracovního vztahu (`{OSC}`).
+`{MM}`) a číselným osobním číslem hlavního pracovního vztahu ze schválené revize mezd (`{OSC}`).
 Při souběhu poměrů se výplata sestavuje za osobu. Pokud žádný vztah není
 označený jako hlavní, použije se číslo prvního založeného vztahu.
 `{0,6:OSC}` doplní osobní číslo zleva nulami alespoň na šest číslic. Pro mzdu
@@ -1238,6 +1238,11 @@ místo výkonu práce přidělené číslo popisné ani evidenční (například
 stanice nebo podchod), uveďte jako číslo popisné **9999**. U pracoviště mimo
 ČR (kód obce 111111) se adresa nevyplňuje. Bez adresy se
 hlášení za rok 2027 nesestaví.
+
+Tlačítko **Vyhledat podle adresy** odešle zadanou adresu pracoviště do veřejného
+registru ČÚZK. Z nabídnutých úplných adres vyberte odpovídající místo. Jeho kód
+se doplní do pole **Kód adresního místa** a uloží se spolu s kartou. Kód můžete
+také zadat ručně nebo pole ponechat prázdné.
 
 **Státní zástupce.** U druhu činnosti K až S nabídne skupina **Místo výkonu
 práce** volbu **Státní zástupce** (Ano, Ne). Hlášení za období od ledna 2027

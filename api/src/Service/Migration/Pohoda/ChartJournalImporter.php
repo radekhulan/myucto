@@ -54,11 +54,17 @@ final class ChartJournalImporter
         }
 
         $names = [];
+        $taxDeductibility = [];
         foreach ($ctx->export->records('chart', 'itemAccount') as $r) {
             $code = trim((string) ($r['@code'] ?? ''));
             $name = trim((string) ($r['@name'] ?? ''));
             if ($code !== '' && ctype_digit($code) && $name !== '') {
                 $names[$code] = $name;
+            }
+            // Daňovost nese jen osnova z MDB a DPPO ji čte jen u nákladů; bez ní analytika dědí od syntetiky.
+            $tax = (string) ($r['@taxDeductibility'] ?? '');
+            if (str_starts_with($code, '5') && in_array($tax, ['deductible', 'non_deductible'], true)) {
+                $taxDeductibility[$code] = $tax;
             }
         }
         $p->setCount(self::STEP_CHART, 'pohoda_accounts', count($names));
@@ -97,11 +103,12 @@ final class ChartJournalImporter
                 continue;
             }
             $synthetic = substr($target, 0, 3);
-            $parent = $this->accounts->findByCode($ctx->supplierId, $synthetic) ?? $this->createSynthetic($ctx, $synthetic, $names);
+            $parent = $this->accounts->findByCode($ctx->supplierId, $synthetic) ?? $this->createSynthetic($ctx, $synthetic, $names, $taxDeductibility[$synthetic . '000'] ?? null);
             if ($parent === null) {
                 continue;
             }
-            $id = (new ChartAccountCreator($this->accounts))->createAnalytic($ctx->supplierId, $target, $names[$pohodaCode] ?? ('Analytika ' . $pohodaCode), $parent);
+            $id = (new ChartAccountCreator($this->accounts))->createAnalytic($ctx->supplierId, $target, $names[$pohodaCode] ?? ('Analytika ' . $pohodaCode), $parent,
+                taxDeductibility: $taxDeductibility[$pohodaCode] ?? null);
             $ctx->accountIds[$target] = $id;
             $this->map->put($ctx->supplierId, PohodaImportRepository::KIND_ACCOUNT, $target, $id, $ctx->runId);
             $p->count(self::STEP_CHART, 'created');
@@ -587,10 +594,10 @@ final class ChartJournalImporter
      * @param array<string,string> $names
      * @return array<string,mixed>|null
      */
-    private function createSynthetic(PohodaContext $ctx, string $synthetic, array $names): ?array
+    private function createSynthetic(PohodaContext $ctx, string $synthetic, array $names, ?string $taxDeductibility = null): ?array
     {
         $created = (new ChartAccountCreator($this->accounts))
-            ->createSynthetic($ctx->supplierId, $synthetic, $names[$synthetic . '000'] ?? ('Účet ' . $synthetic), $ctx->protocol, self::STEP_CHART);
+            ->createSynthetic($ctx->supplierId, $synthetic, $names[$synthetic . '000'] ?? ('Účet ' . $synthetic), $ctx->protocol, self::STEP_CHART, taxDeductibility: $taxDeductibility);
         if ($created === null) {
             return null;
         }
