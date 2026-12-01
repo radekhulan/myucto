@@ -606,8 +606,9 @@ hlášení, kniha DPH) ukazují stejné číslo.
 
 Pole **Způsob úhrady** (**Bankovní převod**, **Inkaso**, **Platební karta**, **Hotově**,
 **Dobírka**, **Zápočet**, **Jiný způsob**) se tiskne na fakturu. QR platba se tiskne jen u
-**Bankovního převodu**. U platby kartou, v hotovosti, inkasem, na dobírku nebo zápočtem se v PDF
-ani na online faktuře nezobrazí ani bankovní spojení, platební panel PDF ukáže jen způsob úhrady. Volba **Hotově** navíc
+**Bankovního převodu**. U platby kartou, v hotovosti, inkasem, na dobírku nebo zápočtem PDF ani
+online faktura nenabízí úhradu převodem. Bankovní spojení lze na PDF zobrazit informativně
+v nastavení vzhledu, viz [§ 16.10.4](16_Faktura_PDF.md#16104-pdf-struktura). Volba **Hotově** navíc
 otevře **hotovostní vyrovnání**, třetí způsob, jak se faktura stane uhrazenou, vedle bankovního
 výpisu a ručního označení.
 
@@ -992,8 +993,8 @@ Se zapnutou volbou:
 - Zaokrouhlení na celé koruny (viz Zaokrouhlení úhrady v [§ 15.9.2](#1592-hlavicka)) platí i
   pro vyplácenou částku: -607,60 Kč hotově je -608 Kč.
 
-**PDF a e-mail.** Místo „K úhradě“ se tiskne **K vrácení** s kladnou částkou a bez QR platby i
-bez našeho bankovního spojení. U převodu věta „Částku vám vrátíme převodem pod variabilním
+**PDF a e-mail.** Místo „K úhradě“ se tiskne **K vrácení** s kladnou částkou a bez QR platby.
+Bankovní spojení může být na PDF uvedené informativně podle nastavení vzhledu. U převodu věta „Částku vám vrátíme převodem pod variabilním
 symbolem {VS}.“, u hotovosti „Částku vám vyplatíme v hotovosti.“, po vyplacení „Vyplaceno v
 hotovosti.“. Dobropisy si ponechávají své texty.
 

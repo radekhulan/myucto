@@ -10192,7 +10192,7 @@ paths:
         `invoice_pdf_monochrome`, `branding_profiles_enabled`, `invoice_pdf_compact_items`,
         `invoice_pdf_compact_header`,
         `invoice_pdf_show_issued_by`, `invoice_pdf_show_line_discount`,
-        `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer` a `work_report_display_options`.
+        `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer`, `invoice_pdf_bank_always` a `work_report_display_options`.
         Samotné `settings.company.write` toto oprávnění nenahrazuje; změna bez něj
         vrátí `403 forbidden_permission`. Nezměněné hodnoty vrácené formulářem se neukládají.
         Výchozí splatnost (`default_payment_due_days`, `default_payment_due_unit`),
@@ -56086,8 +56086,9 @@ components:
           default: bank_transfer
           description: |
             Způsob úhrady (doména `Support\PaymentMethods::ALL`, migrace 1128 — společná
-            pro vystavené i přijaté faktury). U card/cash se v PDF/emailu nezobrazuje QR
-            ani bankovní spojení a místo výzvy k platbě se uvede odpovídající poznámka.
+            pro vystavené i přijaté faktury). U `card` a `cash` se v PDF ani e-mailu
+            nenabízí převod nebo QR platba. Nastavení `invoice_pdf_bank_always` může na PDF
+            přidat informativní bankovní spojení.
         cash_register_id:
           type: [integer, "null"]
           description: |
@@ -56457,7 +56458,8 @@ components:
           default: bank_transfer
           description: |
             Způsob úhrady (doména `Support\PaymentMethods::ALL`, migrace 1128).
-            Pro card/cash se v PDF/emailu nevygeneruje QR ani bankovní spojení.
+            U `card` a `cash` se nenabízí převod nebo QR platba. Nastavení
+            `invoice_pdf_bank_always` může na PDF přidat informativní bankovní spojení.
         rounding_mode:
           type: string
           enum: [auto, none, whole_czk]
@@ -58213,6 +58215,7 @@ components:
         invoice_pdf_compact_items: { type: boolean, default: false, description: "Kompaktní řádky položek na PDF faktury: menší odsazení a písmo, rozpis balení a sériová čísla na řádku popisu; víc položek na stranu (migrace 2199)." }
         invoice_pdf_compact_header: { type: boolean, default: false, description: "Kompaktní hlavička PDF faktury: označení a číslo dokladu na jednom řádku, název firmy jen v bloku Dodavatel, menší strany a údaje dokladu; hlavička zabere zhruba čtvrtinu strany místo poloviny (migrace 2366)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
+        invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2367)." }
         branding_profiles_enabled: { type: boolean, description: "Zapíná volbu brandingových profilů; výchozí hodnota je false." }
         default_branding_profile_id: { type: [integer, "null"], readOnly: true }
         auto_send_reminders: { type: boolean, description: "Automatické odesílání upomínek; u nově založené firmy je výchozí hodnota false." }
@@ -58401,6 +58404,7 @@ components:
         invoice_pdf_compact_items: { type: boolean, default: false, description: "Kompaktní řádky položek na PDF faktury: menší odsazení a písmo, rozpis balení a sériová čísla na řádku popisu; víc položek na stranu (migrace 2199)." }
         invoice_pdf_compact_header: { type: boolean, default: false, description: "Kompaktní hlavička PDF faktury: označení a číslo dokladu na jednom řádku, název firmy jen v bloku Dodavatel, menší strany a údaje dokladu; hlavička zabere zhruba čtvrtinu strany místo poloviny (migrace 2366)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
+        invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2367)." }
         invoice_number_format:
           type: [string, "null"]
           example: "{YY}{MM}{CCC}"

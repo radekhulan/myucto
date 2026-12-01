@@ -413,6 +413,18 @@ Vygenerované PDF obsahuje:
    zůstává v údajích dokladu nad položkami. Uhrazená faktura, platba hotově nebo kartou
    a vyúčtování k vrácení vypadají stejně jako bez volby. Projeví se na konceptech a na PDF
    vytvořených po zapnutí. Již uložená PDF vystavených dokladů zůstávají zachována.
+   Bez další volby se bankovní spojení tiskne jen u převodu k úhradě. Kdo ho chce mít na
+   každém dokladu jako údaj firmy, zapne volbu **Bankovní spojení na každém PDF faktury**
+   (na stejném místě, výchozí vypnuto). Číslo účtu, IBAN, BIC a banka se pak vytisknou
+   na každém dokladu vždy na stejném místě, v údajích dokladu pod řádkem **Úhrada**: u převodu,
+   u uhrazené faktury, u platby hotově, kartou, inkasem, na dobírku nebo zápočtem
+   i u vyúčtování k vrácení. U převodu k úhradě se účet v rámečku u součtu neopakuje, rámeček
+   ukáže **Způsob úhrady: Bankovní převod**, variabilní symbol a QR platbu. Se zapnutým
+   bankovním spojením v patičce se tisknou v patičce každé strany, tentokrát u všech
+   dokladů, a převod k úhradě vypadá stejně jako bez volby. QR platba se tiskne jen u převodu.
+   U uhrazených faktur, vratek a plateb bez převodu jsou bankovní údaje označené jako
+   informativní. Platební panel zachová stav **UHRAZENO** i pokyn k platbě kartou.
+   Volba se projeví na konceptech a na PDF vytvořených po zapnutí.
 6. **Položky** - tabulka (Popis, Množství, Cena, DPH, Celkem). U položky s vybranými
    kusy skladové karty se pod popisem vypíšou sériová čísla („Výr. č.: …“, například VIN)
    nebo šarže s expirací a množstvím („Šarže: …“), viz [§ 37.5.1](37_Sklad.md#3751-vydej-fakturou).
