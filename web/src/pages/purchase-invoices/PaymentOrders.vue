@@ -774,6 +774,8 @@ const phoneBarActions = computed<RowAction[]>(() => [
     disabled: creating.value || selectedCount.value === 0, run: () => { void createAndDownload('csv') } },
   { key: 'pdf', label: t('payment_order.export_pdf'), icon: 'download', show: canOrder.value && phonePrimaryFormat.value !== 'pdf',
     disabled: creating.value || selectedCount.value === 0, run: () => { void createAndDownload('pdf') } },
+  { key: 'pdf_qr', label: t('payment_order.export_pdf_qr'), icon: 'qr', show: canOrder.value && isCzk.value,
+    disabled: creating.value || selectedCount.value === 0, run: () => { void createAndDownload('pdf_qr') } },
 ])
 
 function redownload(item: PaymentOrderListItem, format: PaymentOrderFormat) {
@@ -902,6 +904,11 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
         :class="btnOutline('primary')">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
         {{ t('payment_order.export_pdf') }}
+      </button>
+      <button v-if="canOrder && isCzk" type="button" @click="createAndDownload('pdf_qr')"
+        :disabled="creating || selectedCount === 0" :class="btnOutline('primary')" class="whitespace-nowrap">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.qr" /></svg>
+        {{ t('payment_order.export_pdf_qr') }}
       </button>
       <button v-if="auth.canWrite('purchase_invoices.payment_orders')" type="button" @click="createAndDownload('abo')"
         :disabled="creating || selectedCount === 0 || !isCzk"
@@ -1703,6 +1710,11 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
                     <button type="button" @click="redownload(item, 'pdf')"
                       class="cursor-pointer text-xs px-2 py-1 border border-neutral-300 rounded hover:bg-neutral-100 text-neutral-600">
                       PDF
+                    </button>
+                    <button v-if="item.currency.toUpperCase() === 'CZK'" type="button" @click="redownload(item, 'pdf_qr')"
+                      :class="OUTLINE.primary" class="inline-flex items-center gap-1 whitespace-nowrap cursor-pointer text-xs px-2 py-1 rounded">
+                      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.qr" /></svg>
+                      {{ t('payment_order.export_pdf_qr') }}
                     </button>
                     <button type="button" @click="redownload(item, 'abo')"
                       :disabled="item.currency.toUpperCase() !== 'CZK'"

@@ -104,7 +104,8 @@
                 <td class="mono">{{ it.specific_symbol }}</td>
                 <td>
                     {% if with_qr %}<img src="{{ it.qr }}" alt="QR Platba" style="width: 32mm; height: 32mm">
-                    {% elseif it.account_verified == 'verified' %}<span class="badge badge-ok">zveřejněný</span>
+                    {% endif %}
+                    {% if it.account_verified == 'verified' %}<span class="badge badge-ok">zveřejněný</span>
                     {% elseif it.account_verified == 'unreliable' %}<span class="badge badge-bad">nespolehlivý</span>
                     {% elseif it.account_verified == 'not_listed' %}<span class="badge badge-warn">nezveřejněný</span>
                     {% endif %}

@@ -10,7 +10,6 @@ use MyInvoice\Service\Payment\AboPaymentOrderWriter;
 use MyInvoice\Service\Payment\SepaPaymentOrderWriter;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Pdf\PaymentOrderPdfRenderer;
-use MyInvoice\Service\Qr\QrPaymentGenerator;
 
 final class PayrollPaymentExportService
 {
@@ -788,8 +787,7 @@ final class PayrollPaymentExportService
         bool $withQr = false,
     ): array {
         $items = [];
-        $images = [];
-        foreach ($instructions as $index => $instruction) {
+        foreach ($instructions as $instruction) {
             $item = [
                 'payee_name' => $this->requiredString(
                     $instruction,
@@ -828,16 +826,12 @@ final class PayrollPaymentExportService
             ];
             if ($withQr) {
                 $this->assertVariableSymbol($instruction, $this->isInstitutionalInstruction($instruction));
-                $imageKey = 'payment-qr-' . $index;
-                $images[$imageKey] = QrPaymentGenerator::domesticOrderItemPng($item, $batch['planned_payment_date']);
-                $item['qr'] = 'var:' . $imageKey;
             }
             $items[] = $item;
         }
 
         return [
             'with_qr' => $withQr,
-            'images' => $images,
             'title' => 'Hromadný příkaz k úhradě',
             'note' => 'Mzdové platby a odvody',
             // Období je to podstatné: datum splatnosti bývá až v dalším

@@ -727,7 +727,7 @@ final class PaymentOrderService
         // ven jde jako RuntimeException, kterou akce vrací jako 422 s textem chyby.
         try {
             return $this->renderFormat($view, $format, $base);
-        } catch (\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException|\DomainException $e) {
             throw new \RuntimeException($e->getMessage(), 0, $e);
         }
     }
@@ -744,10 +744,10 @@ final class PaymentOrderService
                 'content_type' => 'text/csv; charset=utf-8',
                 'bytes'        => $this->csv->build($view),
             ],
-            'pdf' => [
-                'filename'     => $base . '.pdf',
+            'pdf', 'pdf_qr' => [
+                'filename'     => $base . ($format === 'pdf_qr' ? '-qr.pdf' : '.pdf'),
                 'content_type' => 'application/pdf',
-                'bytes'        => $this->pdf->render($view),
+                'bytes'        => $this->pdf->render($view + ['with_qr' => $format === 'pdf_qr']),
             ],
             'abo', 'kpc' => [
                 'filename'     => $base . '.kpc',

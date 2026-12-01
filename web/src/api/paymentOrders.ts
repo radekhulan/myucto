@@ -316,7 +316,7 @@ export interface CreateRefundOrderResponse {
   saved_account: Record<string, unknown> | null
 }
 
-export type PaymentOrderFormat = 'abo' | 'csv' | 'pdf' | 'sepa'
+export type PaymentOrderFormat = 'abo' | 'csv' | 'pdf' | 'pdf_qr' | 'sepa'
 
 export const paymentOrdersApi = {
   delete: (id: number) => api.delete(`/purchase-invoices/payment-orders/${id}`),

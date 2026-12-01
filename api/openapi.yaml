@@ -11235,7 +11235,7 @@ paths:
       summary: Vytvoří platební příkaz z vybraných přijatých faktur
       description: |
         Vyžaduje roli `accountant` nebo vyšší. Sestaví příkaz k úhradě
-        (ke stažení jako ABO/KPC, CSV, PDF nebo SEPA XML přes `/payment-orders/{id}/download`).
+        (ke stažení jako ABO/KPC, CSV, PDF, PDF s QR platbami nebo SEPA XML přes `/payment-orders/{id}/download`).
         Volitelně rovnou označí faktury jako „předáno k úhradě" (`mark_paid`).
       requestBody:
         required: true
@@ -11418,8 +11418,8 @@ paths:
         schema: { type: integer, format: int64 }
       - in: query
         name: format
-        schema: { type: string, enum: [abo, csv, pdf, sepa], default: abo }
-        description: "Formát ke stažení: abo (KPC/ABO, jen CZK), csv, pdf, nebo sepa (SEPA Credit Transfer XML, ISO 20022 pain.001.001.03 — vyžaduje IBAN plátce i příjemců)."
+        schema: { $ref: '#/components/schemas/PaymentOrderDownloadFormat' }
+        description: "Formát ke stažení: abo (KPC/ABO, jen CZK), csv, pdf, pdf_qr (PDF s QR platbou pro každou tuzemskou položku v Kč) nebo sepa (SEPA Credit Transfer XML, ISO 20022 pain.001.001.03 — vyžaduje IBAN plátce i příjemců)."
     get:
       tags: [Purchase invoices]
       summary: Stáhne soubor platebního příkazu (ABO/CSV/PDF/SEPA)
@@ -41324,6 +41324,11 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    PaymentOrderDownloadFormat:
+      type: string
+      enum: [abo, csv, pdf, pdf_qr, sepa]
+      default: abo
+
     PropertyResult:
       type: object
       additionalProperties: true

@@ -23,7 +23,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   POST   /api/purchase-invoices/payment-orders                          → vytvoř dávku (write)
  *   GET    /api/purchase-invoices/payment-orders                          → historie dávek (read)
  *   GET    /api/purchase-invoices/payment-orders/{id}                     → detail dávky (read)
- *   GET    /api/purchase-invoices/payment-orders/{id}/download?format=abo|csv|pdf → soubor (read)
+ *   GET    /api/purchase-invoices/payment-orders/{id}/download?format=abo|csv|pdf|pdf_qr|sepa → soubor (read)
  *
  * RBAC (defense-in-depth): PermissionMiddleware gatuje celou rodinu
  * /purchase-invoices/payment-orders na 'purchase_invoices.payment_orders' (GET = read,
@@ -219,7 +219,7 @@ final class PaymentOrderAction
         return Json::ok($response, $view);
     }
 
-    /** GET — stažení souboru (csv/pdf/abo). */
+    /** GET — stažení souboru (csv/pdf/pdf_qr/abo/sepa). */
     public function download(Request $request, Response $response, array $args): Response
     {
         if ($err = $this->denied($request, $response, AccessLevel::READ)) return $err;

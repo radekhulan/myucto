@@ -46,6 +46,24 @@ final class QrPaymentGeneratorTest extends TestCase
         }
     }
 
+    public function testPurchaseOrderQrUsesStoredIbanAmountAndMessage(): void
+    {
+        $item = [
+            'currency' => 'CZK', 'amount' => 1300.7, 'account_number' => null, 'bank_code' => null,
+            'iban' => 'CZ18 0100 0000 0010 0000 0005', 'variable_symbol' => '00042',
+            'specific_symbol' => null, 'constant_symbol' => '0308', 'message' => 'Testovací doklad',
+        ];
+        $png = QrPaymentGenerator::domesticOrderItemPng($item, '2026-12-10');
+        $payload = (string) (new \chillerlan\QRCode\QRCode())->readFromBlob($png);
+        self::assertSame('SPD*1.0*ACC:CZ1801000000001000000005*AM:1300.70*CC:CZK*DT:20261210'
+            . '*X-VS:00042*X-KS:0308*MSG:' . rawurlencode($item['message']), $payload);
+
+        $this->expectException(\DomainException::class);
+        QrPaymentGenerator::domesticOrderItemPng(array_replace($item, [
+            'account_number' => '19-1000000005', 'bank_code' => '0100',
+        ]), '2026-12-10');
+    }
+
     public function testDomesticOrderQrRejectsAmountOutsideSpaydLimit(): void
     {
         $this->expectException(\DomainException::class);

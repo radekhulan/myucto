@@ -24610,6 +24610,7 @@
     "selected_summary": "Selected {n}, total",
     "export_csv": "Export CSV",
     "export_pdf": "Export PDF",
+    "export_pdf_qr": "PDF with QR payments",
     "export_abo": "Export ABO (KPC)",
     "abo_only_czk": "ABO (KPC) can only be created for an order in CZK.",
     "warn_not_abo_eligible": "{n} selected invoices have no domestic account (account number / bank code) — they cannot be included in an ABO order. Use CSV/PDF, or fill in the account.",

@@ -24610,6 +24610,7 @@
     "selected_summary": "Vybráno {n}, celkem",
     "export_csv": "Export CSV",
     "export_pdf": "Export PDF",
+    "export_pdf_qr": "PDF s QR platbami",
     "export_abo": "Export ABO (KPC)",
     "abo_only_czk": "ABO (KPC) lze vytvořit jen pro příkaz v CZK.",
     "warn_not_abo_eligible": "{n} vybraných faktur nemá tuzemský účet (číslo účtu / kód banky) - nelze je zařadit do ABO příkazu. Použijte CSV/PDF, nebo doplňte účet.",

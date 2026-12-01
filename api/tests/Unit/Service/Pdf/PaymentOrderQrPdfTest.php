@@ -15,14 +15,14 @@ final class PaymentOrderQrPdfTest extends TestCase
         $row = [
             'payee_name' => 'Syntetický příjemce', 'account_number' => '1000000005', 'bank_code' => '0100',
             'currency' => 'CZK', 'amount' => '12500.09', 'variable_symbol' => '000123',
-            'specific_symbol' => null, 'constant_symbol' => null, 'description' => 'Výplata', 'qr' => 'var:payment-qr-test',
+            'specific_symbol' => null, 'constant_symbol' => null, 'description' => 'Výplata',
         ];
         $date = '2026-12-10';
         $png = QrPaymentGenerator::domesticOrderItemPng($row, $date);
         $size = getimagesizefromstring($png);
         self::assertIsArray($size);
         $pdf = (new PaymentOrderPdfRenderer())->render([
-            'with_qr' => true, 'images' => ['payment-qr-test' => $png], 'payment_date' => $date,
+            'with_qr' => true, 'payment_date' => $date,
             'items' => array_fill(0, 500, $row), 'currency' => 'CZK', 'total_amount' => '6250045.00',
         ]);
         // mPDF při chybějícím či nečitelném obrázku tiše vloží malou zástupnou ikonu.
