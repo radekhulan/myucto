@@ -50,7 +50,7 @@ function optionChanged(item: LayoutItem, key: string, event: Event) {
   void props.state.query()
 }
 function alreadyAdded(widget: WidgetDefinition) {
-  return widget.type === 'actions.todo' && props.state.draft.value?.items.some(item => item.kind === 'widget' && item.type === widget.type)
+  return widget.type === 'actions.todo' && props.state.hasTaskFeed.value
 }
 </script>
 <template>
@@ -88,7 +88,7 @@ function alreadyAdded(widget: WidgetDefinition) {
         </li>
       </ol>
       <div class="rounded-lg border border-dashed border-neutral-300 p-3 text-center text-xs text-neutral-500" @dragover.prevent="target = null" @drop.prevent="drop(null)">{{ t('dashboardLayout.dropEnd') }}</div>
-      <section v-if="missingSections.length" class="space-y-2"><h3 class="text-sm font-medium">{{ t('dashboardLayout.restoreBlocks') }}</h3><div class="flex flex-wrap gap-2"><button v-for="section in missingSections" :key="section.type" type="button" :disabled="state.saving.value || (state.draft.value?.items.length ?? 0) >= 64" :class="btnOutline('neutral')" @click="state.addSection(section.type)"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t(section.titleKey) }}</button></div></section>
+      <section v-if="missingSections.length" class="space-y-2"><h3 class="text-sm font-medium">{{ t('dashboardLayout.restoreBlocks') }}</h3><div class="flex flex-wrap gap-2"><button v-for="section in missingSections" :key="section.type" type="button" :disabled="state.saving.value || (state.draft.value?.items.length ?? 0) >= 64 || (section.type === 'actions' && state.hasTaskFeed.value)" :class="btnOutline('neutral')" @click="state.addSection(section.type)"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t(section.titleKey) }}</button></div></section>
       <section class="space-y-3">
         <h3 class="text-sm font-medium">{{ t('dashboardLayout.catalog') }}</h3>
         <input v-model="search" type="search" :aria-label="t('dashboardLayout.search')" :placeholder="t('dashboardLayout.search')" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm" />

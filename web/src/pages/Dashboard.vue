@@ -225,32 +225,35 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
       {{ error }}
     </div>
 
-    <!-- Prázdný Přehled (typicky čerstvá instance ze SaaS provisioningu): místo
-         holého „zatím tu nic není" ukážeme rozcestník po prvním nastavení.
-         `EmptyState` zůstává pro readonly uživatele a pro chvíli, kdy si uživatel
-         průvodce schová — bez něj by stránka byla úplně prázdná. -->
-    <template v-else-if="!hasAnyData">
-      <OnboardingGuide v-if="auth.canWrite('dashboard')" @update:visible="guideVisible = $event" />
-
-      <EmptyState v-if="!guideVisible" boxed icon="chart"
-        :title="t('dashboard.welcome')"
-        :message="t('dashboard.empty_hint')"
-        :cta="auth.canWrite('dashboard') ? t('client.new') : undefined"
-        to="/clients/new"
-        :secondary="auth.canWrite('dashboard') ? t('invoice.new') : undefined"
-        secondary-to="/invoices/new"
-        secondary-icon="doc"
-        class="mt-6" />
-    </template>
-
-    <div v-else-if="summary && summary.kpi" class="space-y-6">
+    <div v-else class="space-y-6">
       <!-- Přehled byl jediná stránka v aplikaci bez H1 — začínal rovnou widgetem,
            takže nebylo vidět, čí čísla se vlastně čtou (a při přepínání mezi
            firmami to bylo znát nejvíc). Nadpisem je název aktivní firmy. -->
-      <header class="flex flex-wrap items-start justify-between gap-3"><div class="min-w-0">
-        <h1 class="text-2xl font-semibold">{{ supplierStore.currentSupplier?.company_name ?? t('nav.dashboard') }}</h1>
-        <p v-if="supplierIdentity" class="text-sm text-neutral-500 mt-0.5">{{ supplierIdentity }}</p>
-      </div><DashboardLayoutToolbar :state="dashboardLayout" /></header>
+      <header class="flex flex-wrap items-start gap-3" :class="hasAnyData ? 'justify-between' : 'justify-end'">
+        <div v-if="hasAnyData" class="min-w-0">
+          <h1 class="text-2xl font-semibold">{{ supplierStore.currentSupplier?.company_name ?? t('nav.dashboard') }}</h1>
+          <p v-if="supplierIdentity" class="text-sm text-neutral-500 mt-0.5">{{ supplierIdentity }}</p>
+        </div>
+        <DashboardLayoutToolbar :state="dashboardLayout" />
+      </header>
+
+      <!-- Prázdný Přehled (typicky čerstvá instance ze SaaS provisioningu): místo
+           holého „zatím tu nic není" ukážeme rozcestník po prvním nastavení.
+           `EmptyState` zůstává pro readonly uživatele a pro chvíli, kdy si uživatel
+           průvodce schová — bez něj by stránka byla úplně prázdná. -->
+      <template v-if="!hasAnyData">
+        <OnboardingGuide v-if="auth.canWrite('dashboard')" @update:visible="guideVisible = $event" />
+
+        <EmptyState v-if="!guideVisible" boxed icon="chart"
+          :title="t('dashboard.welcome')"
+          :message="t('dashboard.empty_hint')"
+          :cta="auth.canWrite('dashboard') ? t('client.new') : undefined"
+          to="/clients/new"
+          :secondary="auth.canWrite('dashboard') ? t('invoice.new') : undefined"
+          secondary-to="/invoices/new"
+          secondary-icon="doc"
+          class="mt-6" />
+      </template>
 
       <!-- „Akce pro tebe" a „Daňový kalendář" jsou obojí resty s termínem — na
            širokém monitoru patří vedle sebe, jinak jeden vytlačí druhý pod ohyb.
@@ -262,7 +265,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
            (374 px) karty přerostly viewport a `overflow-x: clip` na body jim
            uřízl pravý okraj i se stavovými štítky. Pod `sm` je proto plná
            šířka a widgety jdou pod sebe. -->
-      <DashboardLayoutCanvas :state="dashboardLayout">
+      <DashboardLayoutCanvas v-if="hasAnyData || dashboardLayout.personalized.value" :state="dashboardLayout">
       <template #actions>
         <div class="flex flex-wrap items-start gap-4">
           <ActionItemsWidget v-if="auth.canWrite('dashboard')" class="flex-1 min-w-full sm:min-w-[26rem]" />
@@ -271,7 +274,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
       </template>
 
       <!-- ═══ Výkazy práce — rozpracované (draft) vystavené faktury k doplnění (skryto pro readonly) ═══ -->
-      <template #drafts>
+      <template v-if="hasAnyData && summary?.kpi" #drafts>
         <section v-if="auth.canWrite('dashboard') && supplierStore.currentSupplier?.dashboard_work_reports !== false && summary.draft_invoices && summary.draft_invoices.length" class="space-y-3">
           <!-- Sekční štítek: caps popisek + hairline k pravému okraji (.rule-label).
                Plovoucí barevné pilulky přetahovaly pozornost na nadpisy sekcí,
@@ -317,17 +320,17 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
       </template>
 
       <!-- Daňový widget „co mi zbyde" — jen pro OSVČ (komponenta se sama skryje jinak) -->
-      <template #tax-net>
+      <template v-if="hasAnyData && summary?.kpi" #tax-net>
         <TaxNetWidget />
       </template>
 
       <!-- Nadcházející zálohy na daň a pojistné (E9) — self-gating -->
-      <template #tax-advances>
+      <template v-if="hasAnyData && summary?.kpi" #tax-advances>
         <TaxAdvancesWidget />
       </template>
 
       <!-- ═══ Sekce 1: VYSTAVENÉ FAKTURY ═══ -->
-      <template #sales>
+      <template v-if="hasAnyData && summary?.kpi" #sales>
         <section class="space-y-3">
           <h2 class="rule-label">
             <span>{{ t('dashboard.section_issued') }}</span>
@@ -418,7 +421,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
       </template>
 
       <!-- ═══ Sekce 2: PŘIJATÉ FAKTURY (visible jen pokud existují YTD) ═══ -->
-      <template #purchases>
+      <template v-if="hasAnyData && summary?.kpi" #purchases>
         <section v-if="(summary.kpi.purchase_count_ytd ?? 0) > 0" class="space-y-3">
           <h2 class="rule-label">
             <span>{{ t('dashboard.section_purchase') }}</span>
@@ -481,7 +484,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
         </section>
       </template>
 
-      <template #statistics>
+      <template v-if="hasAnyData && summary?.kpi" #statistics>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4" :class="kpiGridCols">
           <!-- Pending approvals tile (admin only, jen pokud existují requested) -->
           <RouterLink
@@ -558,7 +561,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
       </template>
 
       <!-- ═══ Sekce 3: SPLATNOST POHLEDÁVEK (vystavené, příchozí platby) ═══ -->
-      <template #due>
+      <template v-if="hasAnyData && summary?.kpi" #due>
         <section v-if="summary.due_buckets.length" class="space-y-3">
           <h2 class="rule-label">
             <span>{{ t('dashboard.section_receivables_due') }}</span>
@@ -598,7 +601,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
       </template>
 
       <!-- Cash-flow forecast 30 / 60 / 90 dní — kolik se očekává inkasovat -->
-      <template #forecast>
+      <template v-if="hasAnyData && summary?.kpi" #forecast>
         <div v-if="forecast.length || forecastLoading || forecastError" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <div class="flex flex-col gap-1 mb-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
             <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('dashboard.cashflow_forecast') }}</h3>
@@ -636,7 +639,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
         </div>
       </template>
 
-      <template #invoice-lists>
+      <template v-if="hasAnyData && summary?.kpi" #invoice-lists>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <!-- Po splatnosti -->
           <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
@@ -761,7 +764,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
       </template>
 
       <!-- Top klienti — posledních 12 měsíců: tabulka vlevo, koláč vpravo -->
-      <template #top-clients>
+      <template v-if="hasAnyData && summary?.kpi" #top-clients>
         <div v-if="summary.top_clients_12m.length" class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
           <header class="px-5 py-3 border-b border-neutral-200">

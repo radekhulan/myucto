@@ -111,6 +111,24 @@ final class DashboardLayoutServiceTest extends TestCase
         self::assertFalse($saved['recovered']);
     }
 
+    public function testReadingOlderLayoutPreservesOtherChoicesAndOnlyShowsOneTaskFeed(): void
+    {
+        $items = [
+            ['id' => 'my-kpis', 'kind' => 'widget', 'type' => 'business.kpi', 'span' => 6, 'height' => 'auto', 'options' => []],
+            $this->registry->defaults('home')['items'][0],
+            ['id' => 'extra-todo', 'kind' => 'widget', 'type' => 'actions.todo', 'span' => 12, 'height' => 'auto', 'options' => []],
+        ];
+        $raw = json_encode(['layout' => ['schemaVersion' => 2, 'items' => $items]], JSON_THROW_ON_ERROR);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO user_preferences (user_id, pref_key, payload) VALUES (?, 'dashboard.home', ?)")
+            ->execute([$this->users[0], $raw]);
+        $result = $this->layouts->get($this->users[0], 'home');
+        self::assertFalse($result['recovered']);
+        self::assertSame(['my-kpis', 'section-actions'], array_column($result['layout']['items'], 'id'));
+        self::assertSame(substr(hash('sha256', $raw), 0, 32), $result['revision']);
+        self::assertEquals($result['layout'], $this->layouts->put($this->users[0], 'home', $result['layout'], $result['revision'])['layout']);
+    }
+
     public function testDemoCannotSaveOrResetButCanReadOwnPreference(): void
     {
         $saved = $this->layouts->put($this->users[0], 'home', $this->registry->defaults('home'), '0');

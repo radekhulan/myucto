@@ -36,6 +36,22 @@ describe('personal dashboard layout', () => {
     expect(api.query).not.toHaveBeenCalled()
     expect(state.visible.value).toHaveLength(11)
   })
+  it('keeps one task feed when adding a widget or restoring the original section', async () => {
+    const todo = { type: 'actions.todo', titleKey: 'todo', descriptionKey: 'todo', options: {} }
+    vi.mocked(api.catalog).mockResolvedValue({ board: 'home', widgets: [todo] })
+    render(); await flushPromises(); state.edit()
+    state.add(todo)
+    expect(state.draft.value!.items).toEqual(defaultLayout('home').items)
+    state.remove('section-actions')
+    state.add(todo)
+    const added = state.draft.value!.items.find(item => item.type === 'actions.todo')!
+    expect(added).toBeDefined()
+    state.addSection('actions')
+    expect(state.draft.value!.items.some(item => item.type === 'actions')).toBe(false)
+    state.remove(added.id)
+    state.addSection('actions')
+    expect(state.draft.value!.items.at(-1)?.type).toBe('actions')
+  })
   it('keeps the original layout available when preference loading fails', async () => {
     vi.mocked(api.layout).mockRejectedValue(new Error('offline'))
     render(); await flushPromises()

@@ -25,6 +25,9 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
   let queryEpoch = 0
   let activated = false
   const layout = computed(() => draft.value ?? saved.value ?? defaultLayout(board))
+  const personalized = computed(() => draft.value !== null || saved.value !== null)
+  const hasTaskFeed = computed(() => layout.value.items.some(item =>
+    (item.kind === 'section' && item.type === 'actions') || (item.kind === 'widget' && item.type === 'actions.todo')))
   const allowedTypes = computed(() => new Set(catalog.value?.widgets.map(widget => widget.type) ?? []))
   const dataItems = computed(() => layout.value.items.filter(item => item.kind === 'widget' && allowedTypes.value.has(item.type)))
   const visible = computed(() => layout.value.items.filter(item => item.kind !== 'widget' || allowedTypes.value.has(item.type)))
@@ -69,6 +72,7 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
   function remove(id: string) { if (draft.value && !saving.value) draft.value.items = draft.value.items.filter(item => item.id !== id) }
   function move(id: string, before: string | null) { if (draft.value && !saving.value) moveBefore(draft.value, id, before) }
   function addSection(type: string) {
+    if (type === 'actions' && hasTaskFeed.value) return
     const item = defaultLayout(board).items.find(section => section.type === type)
     if (item && draft.value && !saving.value && draft.value.items.length < 64 && !draft.value.items.some(row => row.kind === 'section' && row.type === type)) draft.value.items.push(item)
   }
@@ -76,7 +80,7 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
     if (!draft.value || saving.value || draft.value.items.length >= 64 || draft.value.items.filter(item => item.kind === 'widget').length >= 32) return
     const geometry = geometryFor(definition.type)
     if (!geometry || !allowedTypes.value.has(definition.type)
-      || (definition.type === 'actions.todo' && draft.value.items.some(item => item.kind === 'widget' && item.type === definition.type))) return
+      || (definition.type === 'actions.todo' && hasTaskFeed.value)) return
     draft.value.items.push({ id: `widget-${Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16)).join('-')}`, kind: 'widget', type: definition.type,
       span: geometry.defaultSpan, height: geometry.defaultHeight,
       options: Object.fromEntries(Object.entries(definition.options).map(([key, option]) => [key, option.default])) })
@@ -115,7 +119,7 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
   onActivated(() => { if (activated) void load(); activated = true })
   onBeforeUnmount(invalidate)
   useWindowRefresh(load, () => !editing.value && !saving.value, { partial: true })
-  return { board, catalog, layout, draft, visible, hiddenCount, results, revision, editing, loading, saving, recovered, writable, error,
+  return { board, catalog, layout, draft, personalized, hasTaskFeed, visible, hiddenCount, results, revision, editing, loading, saving, recovered, writable, error,
     load, query, edit, cancel, remove, move, add, addDivider, addSection, persist, reloadWidget }
 }
 export type DashboardLayoutState = ReturnType<typeof useDashboardLayout>

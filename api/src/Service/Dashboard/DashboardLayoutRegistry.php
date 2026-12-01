@@ -26,7 +26,7 @@ final class DashboardLayoutRegistry
     }
 
     /** Práva se ověřují při čtení dat; známá dočasně nedostupná položka zůstává uložená. */
-    public function validate(string $board, mixed $layout): array
+    public function validate(string $board, mixed $layout, bool $fromStorage = false): array
     {
         DashboardWidgetRegistry::assertBoard($board);
         try {
@@ -46,7 +46,8 @@ final class DashboardLayoutRegistry
             if (!is_array($item) || count($item) !== 6
                 || array_diff(array_keys($item), ['id', 'kind', 'type', 'span', 'height', 'options']) !== []
                 || !is_string($item['id'] ?? null) || preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z/D', $item['id']) !== 1
-                || isset($ids[$item['id']]) || !is_string($item['type'] ?? null)
+                || isset($ids[$item['id']]) || !in_array($item['kind'] ?? null, ['section', 'widget', 'divider'], true)
+                || !is_string($item['type'] ?? null)
                 || !is_int($item['span'] ?? null) || !is_string($item['height'] ?? null)) {
                 throw new \InvalidArgumentException('Neplatná nebo duplicitní položka rozložení.');
             }
@@ -81,6 +82,14 @@ final class DashboardLayoutRegistry
             $ids[$item['id']] = true;
             $normalized[] = ['id' => $item['id'], 'kind' => $item['kind'], 'type' => $item['type'],
                 'span' => $item['span'], 'height' => $item['height'], 'options' => (object) $options];
+        }
+        if (isset($sections['actions']) && $todos > 0) {
+            if (!$fromStorage) {
+                throw new \InvalidArgumentException('Výchozí blok již obsahuje Akce pro tebe.');
+            }
+            // Starší sestava mohla obsahovat obě podoby úkolů. Zachováme blok s kalendářem i ostatní položky.
+            $normalized = array_values(array_filter($normalized,
+                static fn (array $item): bool => $item['kind'] !== 'widget' || $item['type'] !== 'actions.todo'));
         }
         $result = ['schemaVersion' => 2, 'items' => $normalized];
         if (strlen(json_encode($result, JSON_THROW_ON_ERROR)) > self::MAX_BYTES) {

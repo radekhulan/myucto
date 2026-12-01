@@ -44,7 +44,7 @@ final class DashboardLayoutService
             if (!is_array($stored) || !array_key_exists('layout', $stored)) {
                 throw new \InvalidArgumentException('Neplatný záznam rozložení.');
             }
-            return ['layout' => $stored['layout'] === null ? null : $this->registry->validate($board, $stored['layout']),
+            return ['layout' => $stored['layout'] === null ? null : $this->registry->validate($board, $stored['layout'], fromStorage: true),
                 'revision' => $revision, 'recovered' => false];
         } catch (\JsonException|\InvalidArgumentException) {
             return ['layout' => null, 'revision' => $revision, 'recovered' => true];

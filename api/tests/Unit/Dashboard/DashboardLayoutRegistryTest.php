@@ -44,6 +44,10 @@ final class DashboardLayoutRegistryTest extends TestCase
 
     public static function invalidLayouts(): iterable
     {
+        foreach ([true, false, 1, null] as $i => $kind) {
+            $section = ['id' => 'business', 'kind' => $kind, 'type' => 'business', 'span' => 12, 'height' => 'auto', 'options' => []];
+            yield 'non-string section kind ' . $i => [['schemaVersion' => 2, 'items' => [$section]]];
+        }
         yield 'scalar' => [null];
         yield 'unknown field' => [['schemaVersion' => 2, 'items' => [], 'user_id' => 1]];
         yield 'old schema' => [['schemaVersion' => 1, 'items' => []]];
@@ -57,6 +61,14 @@ final class DashboardLayoutRegistryTest extends TestCase
         yield 'widget limit' => [['schemaVersion' => 2, 'items' => array_map(static fn (int $i): array => array_replace(self::widget('business.kpi'), ['id' => 'w-' . $i]), range(1, 33))]];
         yield 'duplicate todo feed' => [['schemaVersion' => 2, 'items' => [self::widget('actions.todo'), array_replace(self::widget('actions.todo'), ['id' => 'second'])]]];
         yield 'invented option cannot be persisted' => [['schemaVersion' => 2, 'items' => [array_replace(self::widget('cashflow.weekly'), ['options' => ['currency' => 'auto']])]]];
+    }
+
+    public function testOriginalActionsAndTodoWidgetCannotBeSavedTogether(): void
+    {
+        $layout = $this->registry()->defaults('home');
+        array_unshift($layout['items'], self::widget('actions.todo'));
+        $this->expectException(\InvalidArgumentException::class);
+        $this->registry()->validate('home', $layout);
     }
 
     private static function widget(string $type): array

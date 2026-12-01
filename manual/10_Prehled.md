@@ -131,7 +131,7 @@ Volba se uloží v prohlížeči. Podrobnosti jsou v [§ 10.10.12](#101012-vzhle
 4. Tlačítkem **Náhled v přehledu** zkontrolujte výsledek přímo v přehledu. **Pokračovat v úpravě** otevře editor znovu.
 5. Klikněte na **Uložit**. **Zrušit** zahodí rozepsané úpravy; **Obnovit výchozí** vrátí původní sestavu.
 
-Rozložení je osobní, ukládá se u vašeho účtu a platí napříč firmami. **Akce pro tebe** a **Přehled firmy** mají vlastní nastavení. Bez uložených úprav zůstává původní sestava bloků.
+Rozložení je osobní, ukládá se u vašeho účtu a platí napříč firmami. **Akce pro tebe** a **Přehled firmy** mají vlastní nastavení. Bez uložených úprav zůstává původní sestava bloků. Editor funguje i ve firmě bez dokladů. Průvodce prvním nastavením zůstává dostupný a pod ním se zobrazí uložené widgety, ke kterým máte oprávnění. Výchozí blok s daňovým kalendářem už obsahuje **Akce pro tebe**. Chcete-li úkoly umístit jako samostatný widget, nejprve tento blok odeberte.
 
 Katalog nabízí jen widgety dostupné podle vašich práv a nastavení aktivní firmy. Dříve přidaný widget, který dočasně není dostupný, se skryje, ale zůstává uložený. Volby měny **Automaticky** a **Všechny** ukazují měny odděleně; týdenní peněžní výhled používá konkrétní měnu.
 
