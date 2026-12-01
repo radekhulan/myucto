@@ -8183,6 +8183,7 @@
         "house_number": "House number",
         "orientation_number": "Street number",
         "postal_code": "Postcode",
+        "ruian_clear": "Clear address point code",
         "ruian_search": "Search by address",
         "ruian_hint": "Enter a street or a house number.",
         "ruian_empty": "ČÚZK found no matching address. You can enter the code manually.",

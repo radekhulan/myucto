@@ -8183,6 +8183,7 @@
         "house_number": "Číslo popisné",
         "orientation_number": "Číslo orientační",
         "postal_code": "PSČ",
+        "ruian_clear": "Vymazat kód adresního místa",
         "ruian_search": "Vyhledat podle adresy",
         "ruian_hint": "Zadejte ulici nebo číslo domu.",
         "ruian_empty": "ČÚZK pro tuto adresu nenašel žádné adresní místo. Kód můžete zadat ručně.",
