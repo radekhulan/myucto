@@ -409,6 +409,31 @@ final class PayrollPaymentExportServiceTest extends TestCase
         );
     }
 
+    public function testFrozenEmployeeSymbolsReachBankFilesAndPdf(): void
+    {
+        foreach (['abo', 'sepa'] as $format) {
+            $batchId = $this->insertBatch($format, employeeSymbols: true);
+            $result = $this->service->export(
+                $this->supplierId, $batchId, 'synthetic-employee-' . $format, $this->userId,
+            );
+            $bytes = $this->storage->readVerified($this->supplierId, $result['storage_key']);
+            if ($format === 'sepa') {
+                self::assertStringContainsString('/VS/2611000123/SS/000123', $bytes);
+                continue;
+            }
+            self::assertStringContainsString('2611000123', $bytes);
+            self::assertStringContainsString('0000000123', $bytes);
+            $pdf = $this->service->export(
+                $this->supplierId, $batchId, 'synthetic-employee-pdf', $this->userId, null, 'pdf',
+            );
+            $text = (new \Smalot\PdfParser\Parser())->parseContent(
+                $this->storage->readVerified($this->supplierId, $pdf['storage_key']),
+            )->getText();
+            self::assertStringContainsString('2611000123', $text);
+            self::assertStringContainsString('000123', $text);
+        }
+    }
+
     public function testPdfDocumentLivesNextToBankFileOfSameBatch(): void
     {
         $batchId = $this->insertBatch('abo', institutionSymbols: true);
@@ -993,6 +1018,7 @@ final class PayrollPaymentExportServiceTest extends TestCase
         bool $tampered = false,
         ?int $supplierId = null,
         bool $institutionSymbols = false,
+        bool $employeeSymbols = false,
     ): int {
         $supplierId ??= $this->supplierId;
         $isSepa = $format === 'sepa';
@@ -1030,6 +1056,7 @@ final class PayrollPaymentExportServiceTest extends TestCase
                 ),
             ]],
             'recipient_name' => 'Syntetická platební osoba',
+            ...($employeeSymbols ? ['variable_symbol' => '2611000123', 'specific_symbol' => '000123'] : []),
             ...($institutionSymbols
                 ? [
                     'variable_symbol' => '1234567890',

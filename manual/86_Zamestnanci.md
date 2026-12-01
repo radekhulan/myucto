@@ -802,6 +802,19 @@ změně účtu je ověření zablokované, aby se neověřila předchozí hodnot
 zobrazenými údaji. Každá pozdější změna čísla účtu, účinnosti nebo aktivního
 stavu ověření zneplatní.
 
+U každého výplatního účtu můžete zadat variabilní a specifický symbol zvlášť.
+Zadejte pevné číslice nebo šablonu s rokem a měsícem mzdy (`{YYYY}`, `{YY}`,
+`{MM}`) a číselným osobním číslem hlavního pracovního vztahu ze schválené revize mezd (`{OSC}`).
+Při souběhu poměrů se výplata sestavuje za osobu. Pokud se hlavní vztahy
+v období střídají, použije se osobní číslo posledního z nich. Pokud žádný
+vztah není označený jako hlavní, použije se číslo prvního založeného vztahu.
+`{0,6:OSC}` doplní osobní číslo zleva nulami alespoň na šest číslic. Pro mzdu
+za listopad 2026 a osobní číslo 123 dá šablona `{YY}{MM}{0,6:OSC}` symbol
+`2611000123`, i když platba odejde v prosinci. Pod polem se ukazuje náhled
+pro aktuální měsíc. Výsledek smí mít nejvýše deset číslic. Prázdné pole
+ponechá platbu bez daného symbolu. Symboly se uloží při sestavení příkazu,
+odkud se přenesou do bankovního exportu a PDF.
+
 ### 86.12.3 Zákonná evidence osoby
 
 Sekce **Zákonná evidence osoby** vede:

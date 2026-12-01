@@ -36,6 +36,7 @@ import { accountingApi, type ChartAccount } from '@/api/accounting'
 import { todayIso } from './employmentLifecycleUi'
 import { registrationItemLabel } from './registrationMissingItems'
 import { usePersonCardSaveSection } from './personCardSave'
+import PayrollPaymentSymbolInput from './PayrollPaymentSymbolInput.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 
 const props = defineProps<{
@@ -131,6 +132,8 @@ interface AccountFormRow {
   deleted?: boolean
   label: string
   bank_account_masked: string
+  variable_symbol_template: string
+  specific_symbol_template: string
   bank_account: string
   allocation_basis_points: number
   effective_from: string
@@ -969,6 +972,8 @@ function hydrate(value: PayrollPersonProfile) {
     id: row.id,
     label: row.label,
     bank_account_masked: row.bank_account_masked,
+    variable_symbol_template: row.variable_symbol_template ?? '',
+    specific_symbol_template: row.specific_symbol_template ?? '',
     bank_account: '',
     allocation_basis_points: row.allocation_basis_points,
     effective_from: row.effective_from,
@@ -1150,6 +1155,8 @@ function payload(): PayrollPersonProfilePayload {
       ...(optionalValue(row.bank_account) !== undefined
         ? { bank_account: row.bank_account.trim() }
         : {}),
+      variable_symbol_template: row.variable_symbol_template.trim() || null,
+      specific_symbol_template: row.specific_symbol_template.trim() || null,
       allocation_basis_points: Number(row.allocation_basis_points),
       effective_from: row.effective_from,
       effective_to: optionalValue(row.effective_to) ?? null,
@@ -1398,6 +1405,8 @@ function addAccount() {
   form.accounts.unshift({
     label: '',
     bank_account_masked: '',
+    variable_symbol_template: '',
+    specific_symbol_template: '',
     bank_account: '',
     allocation_basis_points: 10000,
     effective_from: todayIso(),
@@ -1842,6 +1851,14 @@ onMounted(load)
                 </div>
                 <label v-if="canWrite" :class="[labelClass, 'lg:col-span-2']">{{ t('payroll.people.profile.new_bank_account') }} <RequiredMark v-if="!row.id" /><input v-model="row.bank_account" :required="!row.id" autocomplete="off" :class="inputClass" :placeholder="row.id ? t('payroll.people.profile.keep_masked') : t('payroll.people.profile.bank_account_placeholder')" data-test="bank-account-plaintext" :data-a1-field="index === 0 ? 'payout.bank_account' : undefined"></label>
                 <label class="flex items-center gap-2 text-sm text-neutral-700"><input v-model="row.is_active" type="checkbox" :disabled="!canWrite" class="rounded border-neutral-300 text-payroll-600">{{ t('payroll.people.profile.active') }}</label>
+              </div>
+
+              <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                <PayrollPaymentSymbolInput v-model="row.variable_symbol_template" :label="t('payroll.people.profile.symbol_vs')"
+                  :personal-number="profile?.personal_number" :disabled="!canWrite" :input-class="inputClass" />
+                <PayrollPaymentSymbolInput v-model="row.specific_symbol_template" :label="t('payroll.people.profile.symbol_ss')"
+                  :personal-number="profile?.personal_number" :disabled="!canWrite" :input-class="inputClass" />
+                <p class="text-xs text-neutral-500 md:col-span-2">{{ t('payroll.people.profile.symbol_hint', { example: '{YY}{MM}{0,6:OSC}' }) }}</p>
               </div>
 
               <div v-if="!row.id && canWrite && !row.deleted" class="mt-4 rounded-lg border border-neutral-200 bg-neutral-50 p-3" data-test="new-account-verification">

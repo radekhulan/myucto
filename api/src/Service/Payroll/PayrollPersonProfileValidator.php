@@ -43,7 +43,7 @@ use MyInvoice\Service\Payroll\Net\PayrollPartnerSettlement;
  * @phpstan-type AddressInput array{id:?int,delete:bool,address_type:string,address_present:bool,street_line:?string,city:?string,postal_code:?string,country_code:?string,effective_from:string,effective_to:?string}
  * @phpstan-type ContactInput array{id:?int,delete:bool,contact_type:string,value:?string,is_primary:bool,is_active:bool}
  * @phpstan-type IdentifierInput array{id:?int,delete:bool,identifier_type:string,value:?string}
- * @phpstan-type AccountInput array{id:?int,delete:bool,label:string,bank_account:?string,allocation_basis_points:int,effective_from:string,effective_to:?string,is_active:bool}
+ * @phpstan-type AccountInput array{id:?int,delete:bool,label:string,bank_account:?string,variable_symbol_template?:?string,specific_symbol_template?:?string,allocation_basis_points:int,effective_from:string,effective_to:?string,is_active:bool}
  * @phpstan-type ProfileInput array{
  *   profile_status:string,
  *   payout_method:string,
@@ -700,6 +700,12 @@ final class PayrollPersonProfileValidator
                 'delete' => false,
                 'label' => $this->text($row['label'] ?? null, "accounts.{$index}.label", 128),
                 'bank_account' => $plaintext,
+                ...(array_key_exists('variable_symbol_template', $row)
+                    ? ['variable_symbol_template' => $this->nullableText($row['variable_symbol_template'], "accounts.{$index}.variable_symbol_template", 80)]
+                    : []),
+                ...(array_key_exists('specific_symbol_template', $row)
+                    ? ['specific_symbol_template' => $this->nullableText($row['specific_symbol_template'], "accounts.{$index}.specific_symbol_template", 80)]
+                    : []),
                 'allocation_basis_points' => $this->integer(
                     $row['allocation_basis_points'] ?? 10000,
                     "accounts.{$index}.allocation_basis_points",

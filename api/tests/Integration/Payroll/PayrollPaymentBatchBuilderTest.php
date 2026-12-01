@@ -21,6 +21,7 @@ use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
@@ -638,6 +639,93 @@ final class PayrollPaymentBatchBuilderTest extends TestCase
         self::assertSame('2099-01-06', $instruction['planned_payment_date'] ?? null);
     }
 
+    #[TestWith([false], 'změna po výplatním období')]
+    #[TestWith([true], 'změna uvnitř výplatního období')]
+    public function testEmployeeSymbolsUsePayrollMonthAndPrimaryEmploymentAndRemainFrozen(bool $withinPeriod): void
+    {
+        $pdo = $this->db->pdo();
+        $employment = $pdo->prepare(
+            'INSERT INTO payroll_employments (supplier_id, employee_id, code, relation_type, is_primary, start_date)
+             VALUES (?, ?, ?, ?, ?, ?)',
+        );
+        $employment->execute([$this->supplierId, $this->employeeId, '987', 'dpp', 0, '2098-01-01']);
+        $secondaryId = (int) $pdo->lastInsertId();
+        $employment->execute([$this->supplierId, $this->employeeId, '123', 'employment', 1, '2098-01-01']);
+        $primaryId = (int) $pdo->lastInsertId();
+        $primaryEnd = $withinPeriod ? '2099-01-15' : '2099-01-31';
+        $successorStart = $withinPeriod ? '2099-01-16' : '2099-02-01';
+        $pdo->prepare('UPDATE payroll_employments SET end_date = ?, is_primary = 0 WHERE id = ?')
+            ->execute([$primaryEnd, $primaryId]);
+        $employment->execute([$this->supplierId, $this->employeeId, '456', 'employment', 1, $successorStart]);
+        $successorId = (int) $pdo->lastInsertId();
+        $snapshot = $pdo->prepare(
+            'INSERT INTO payroll_run_employments
+                (supplier_id, revision_id, period_start, employee_id, employment_id, input_json, input_hash)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+        );
+        $employments = [[$secondaryId, '987', false, '2098-01-01', null], [$primaryId, '123', true, '2098-01-01', $primaryEnd]];
+        if ($withinPeriod) {
+            $employments[] = [$successorId, '456', true, $successorStart, null];
+        }
+        foreach ($employments as [$id, $code, $primary, $start, $end]) {
+            $input = CanonicalJson::encode(['employment' => [
+                'id' => $id, 'code' => $code, 'is_primary' => $primary, 'start_date' => $start, 'end_date' => $end,
+            ]]);
+            $snapshot->execute([$this->supplierId, $this->revisionId, '2099-01-01', $this->employeeId,
+                $id, $input, hash('sha256', $input)]);
+        }
+        $settings = $pdo->prepare(
+            'UPDATE payroll_person_accounts SET variable_symbol_template = ?, specific_symbol_template = ?
+             WHERE supplier_id = ? AND id = ?',
+        );
+        $settings->execute(['{YY}{MM}{0,6:OSC}', '{0,6:OSC}', $this->supplierId, $this->accountId]);
+        $liabilityId = $this->insertBankLiability(100_000);
+        $request = [['liability_id' => $liabilityId, 'amount_minor' => 60_000]];
+        $payer = "currency:{$this->payerCurrencyId}";
+        $first = $this->builder->build($this->supplierId, 'abo', $payer, $request, $this->actorId, '2099-02-10', true);
+
+        $settings->execute([null, '987', $this->supplierId, $this->accountId]);
+        $again = $this->builder->build($this->supplierId, 'abo', $payer, $request, $this->actorId, '2099-02-10', true);
+        self::assertTrue($again['replayed']);
+        self::assertSame($first['batch_id'], $again['batch_id']);
+        $item = $this->items($again['batch_id'])[0];
+        $instruction = json_decode($this->encryption->decryptFor(
+            $this->stringValue($item, 'instruction_ciphertext'),
+            "payroll-payment-item:{$this->supplierId}:" . $this->stringValue($item, 'item_reference'),
+        ), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($instruction);
+        self::assertSame('2099-02-10', $instruction['planned_payment_date']);
+        self::assertSame($withinPeriod ? '9901000456' : '9901000123', $instruction['variable_symbol']);
+        self::assertSame($withinPeriod ? '000456' : '000123', $instruction['specific_symbol']);
+    }
+
+    public function testSameAccountWithDistinctPeriodSymbolsProducesSeparateTransfers(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'UPDATE payroll_person_accounts SET specific_symbol_template = ? WHERE supplier_id = ? AND id = ?',
+        )->execute(['{YY}{MM}', $this->supplierId, $this->accountId]);
+        $january = $this->insertBankLiability(100_000);
+        $this->revisionId = $this->createApprovedRevision($pdo, '2098-12-01');
+        $december = $this->insertBankLiability(60_000);
+        $batch = $this->builder->build($this->supplierId, 'abo', "currency:{$this->payerCurrencyId}", [
+            ['liability_id' => $january, 'amount_minor' => 100_000],
+            ['liability_id' => $december, 'amount_minor' => 60_000],
+        ], $this->actorId);
+        $symbols = [];
+        foreach ($this->items($batch['batch_id']) as $item) {
+            $instruction = json_decode($this->encryption->decryptFor(
+                $this->stringValue($item, 'instruction_ciphertext'),
+                "payroll-payment-item:{$this->supplierId}:" . $this->stringValue($item, 'item_reference'),
+            ), true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($instruction);
+            self::assertNull($instruction['variable_symbol'] ?? null);
+            $symbols[] = $instruction['specific_symbol'];
+        }
+        sort($symbols);
+        self::assertSame(['9812', '9901'], $symbols);
+    }
+
     public function testRejectsPaymentDateInThePast(): void
     {
         $builder = $this->builderAt('2099-01-06 08:00:00 Europe/Prague');
@@ -897,14 +985,14 @@ final class PayrollPaymentBatchBuilderTest extends TestCase
         return (int) $this->db->pdo()->lastInsertId();
     }
 
-    private function createApprovedRevision(PDO $pdo): int
+    private function createApprovedRevision(PDO $pdo, string $periodStart = '2099-01-01'): int
     {
         $pdo->prepare(
             'INSERT INTO payroll_runs
                 (supplier_id, period_start, payment_date, status,
                  current_revision_no)
-             VALUES (?, "2099-01-01", "2099-01-10", "approved", 1)',
-        )->execute([$this->supplierId]);
+             VALUES (?, ?, "2099-01-10", "approved", 1)',
+        )->execute([$this->supplierId, $periodStart]);
         $runId = (int) $pdo->lastInsertId();
         $input = '{"schema_version":"payroll-run-input.v2"}';
         $result = '{"schema_version":"payroll-run-result.v2"}';
