@@ -880,6 +880,17 @@ describe('CashDocumentEditor — našeptávač partnera', () => {
     expect(m.clientsList.mock.calls[0][0].q).toBe('Zeta')
   })
 
+  it('po zavření editoru nepokračuje v odloženém hledání partnera', async () => {
+    const wrapper = await mountEditor()
+    m.clientsList.mockClear()
+    await wrapper.get('input[list$="-cash-partners"]').setValue('Zeta')
+    wrapper.unmount()
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+
+    expect(m.clientsList).not.toHaveBeenCalled()
+  })
+
   it('po výběru klienta předvyplní IČO a DIČ', async () => {
     m.clientsList.mockResolvedValue(clientPage([client(7, 'Zeta s.r.o.', '12345678', 'CZ12345678')]))
     const wrapper = await mountEditor()
