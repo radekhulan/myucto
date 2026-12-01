@@ -1,4 +1,5 @@
 import { requestSupplierId } from '@/workspace/supplierContext'
+import { downloadApiFile } from '@/utils/downloadFile'
 import { api } from './client'
 import type { PaymentAccountSource } from './purchaseInvoices'
 import type { PaymentMethod, PaymentMethodSource } from './invoices'
@@ -316,7 +317,7 @@ export interface CreateRefundOrderResponse {
   saved_account: Record<string, unknown> | null
 }
 
-export type PaymentOrderFormat = 'abo' | 'csv' | 'pdf' | 'sepa'
+export type PaymentOrderFormat = 'abo' | 'csv' | 'pdf' | 'pdf_qr' | 'sepa'
 
 export const paymentOrdersApi = {
   delete: (id: number) => api.delete(`/purchase-invoices/payment-orders/${id}`),
@@ -359,11 +360,6 @@ export const paymentOrdersApi = {
       params: { invoice_id: invoiceId },
     }).then(r => r.data),
 
-  /**
-   * Stažení vygenerovaného souboru příkazu (ABO/KPC, CSV nebo PDF).
-   * Mirror Export.vue: přímá navigace v prohlížeči (session cookie),
-   * supplier_id v query param (X-Supplier-Id header se při window.open neposílá).
-   */
   downloadUrl: (id: number, format: PaymentOrderFormat): string => {
     const sid = requestSupplierId()
     const params = new URLSearchParams({ format })
@@ -371,8 +367,9 @@ export const paymentOrdersApi = {
     return `/api/purchase-invoices/payment-orders/${id}/download?${params.toString()}`
   },
 
-  downloadPaymentOrder: (id: number, format: PaymentOrderFormat): void => {
-    window.open(paymentOrdersApi.downloadUrl(id, format), '_blank')
+  downloadPaymentOrder: (id: number, format: PaymentOrderFormat) => {
+    const extensions = { abo: 'kpc', sepa: 'xml', pdf_qr: 'pdf', pdf: 'pdf', csv: 'csv' }
+    return downloadApiFile(paymentOrdersApi.downloadUrl(id, format), `prikaz-${id}.${extensions[format]}`)
   },
 
   /** Podklady pro „Vrátit peníze" z detailu dokladu k vyplacení. */

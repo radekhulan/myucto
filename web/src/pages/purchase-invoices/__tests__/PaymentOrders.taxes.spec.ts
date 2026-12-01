@@ -28,8 +28,9 @@ const empty = { data: [], meta: { total: 0, page: 1, pages: 1, per_page: 50 } }
 
 type State = {
   toggleTax: (c: TaxPaymentCandidate) => void
-  createAndDownload: (format: 'abo') => Promise<void>
+  createAndDownload: (format: 'abo' | 'pdf_qr') => Promise<void>
   markOnly: () => Promise<void>
+  markPaid: boolean
   selectedTotal: number
   taxCandidates: TaxPaymentCandidate[]
 }
@@ -64,6 +65,44 @@ describe('Platební příkazy — daně finančnímu úřadu', () => {
       tax_advance_ids: [21],
       payer_currency_id: 7,
     }))
+    wrapper.unmount()
+  })
+
+  it('stáhne PDF s QR platbami pro vybrané přiznání i zálohu', async () => {
+    const wrapper = shallowMount(PaymentOrders, {
+      global: { stubs: { BulkActionBar: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    const vm = wrapper.vm as unknown as State
+    vm.toggleTax(vm.taxCandidates[0])
+    vm.toggleTax(vm.taxCandidates[1])
+    await wrapper.vm.$nextTick()
+    const button = wrapper.findAll('button').find(b => b.text() === 'payment_order.export_pdf_qr')
+    expect(button).toBeDefined()
+    await button!.trigger('click')
+    await flushPromises()
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ tax_submission_ids: [11], tax_advance_ids: [21] }))
+    expect(m.download).toHaveBeenCalledWith(5, 'pdf_qr')
+    wrapper.unmount()
+  })
+
+  it('po chybě stažení nabídne běžné PDF uloženého příkazu bez dalšího označení dokladů', async () => {
+    const wrapper = shallowMount(PaymentOrders)
+    await flushPromises()
+    const vm = wrapper.vm as unknown as State
+    vm.toggleTax(vm.taxCandidates[0])
+    vm.markPaid = true
+    m.download.mockRejectedValueOnce(new Error('HTTP 503'))
+    await vm.createAndDownload('pdf_qr')
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ mark_paid: true }))
+    expect(vm.selectedTotal).toBe(0)
+    const failure = wrapper.get('[role="alert"]')
+    expect(failure.text()).toContain('payment_order.saved_download_failed')
+    await failure.get('button').trigger('click')
+    await flushPromises()
+    expect(m.download.mock.calls).toEqual([[5, 'pdf_qr'], [5, 'pdf']])
+    expect(m.create).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

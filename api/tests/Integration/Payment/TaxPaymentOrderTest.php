@@ -179,6 +179,51 @@ final class TaxPaymentOrderTest extends TestCase
         self::assertNull($this->taxCandidates()['vat:' . $this->submissionId]['ordered_at']);
     }
 
+    public function testQrPdfContainsOnePaymentForEachTax(): void
+    {
+        $created = $this->service->create($this->supplierId, [
+            'tax_submission_ids' => [$this->submissionId],
+            'tax_advance_ids' => [$this->advanceId],
+            'payer_currency_id' => $this->currencyId,
+        ], $this->userId);
+        $orderId = $created['order_id'];
+        $this->orderIds[] = $orderId;
+
+        $file = $this->service->download($orderId, $this->supplierId, 'pdf_qr');
+        self::assertSame('application/pdf', $file['content_type']);
+        self::assertStringEndsWith('-qr.pdf', $file['filename']);
+        self::assertSame(2, substr_count($file['bytes'], '/Subtype /Image'));
+        $plain = $this->service->download($orderId, $this->supplierId, 'pdf');
+        self::assertStringNotContainsString('/Subtype /Image', $plain['bytes']);
+    }
+
+    public function testMixedQrOrderCanBeDownloadedAgainFromStoredInstructions(): void
+    {
+        $updateAmount = $this->db->pdo()->prepare('UPDATE tax_advance_schedules SET amount = ? WHERE id = ?');
+        $updateAmount->execute([10000000, $this->advanceId]);
+        $created = $this->service->create($this->supplierId, [
+            'tax_submission_ids' => [$this->submissionId],
+            'tax_advance_ids' => [$this->advanceId],
+            'payer_currency_id' => $this->currencyId,
+        ], $this->userId);
+        $orderId = $created['order_id'];
+        $this->orderIds[] = $orderId;
+        $updateAmount->execute([100, $this->advanceId]);
+
+        $parser = new \Smalot\PdfParser\Parser();
+        foreach (['pdf_qr', 'pdf', 'pdf_qr'] as $format) {
+            $pdf = $this->service->download($orderId, $this->supplierId, $format)['bytes'];
+            self::assertSame($format === 'pdf' ? 0 : 1, substr_count($pdf, '/Subtype /Image'));
+            $text = preg_replace('/\s+/u', ' ', $parser->parseContent($pdf)->getText());
+            self::assertStringContainsString('10 000 000,00', $text);
+            if ($format === 'pdf_qr') {
+                self::assertStringContainsString('9 999 999,99', $text);
+            } else {
+                self::assertStringNotContainsString('QR Platba', $text);
+            }
+        }
+    }
+
     public function testOrderNeedsKnownTaxOffice(): void
     {
         $this->db->pdo()->prepare('UPDATE supplier SET financial_office_code = NULL WHERE id = ?')->execute([$this->supplierId]);
