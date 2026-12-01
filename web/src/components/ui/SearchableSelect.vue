@@ -198,7 +198,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'ArrowDown') {
     e.preventDefault()
     open.value = true
-    highlightIdx.value = Math.min(highlightIdx.value + 1, filtered.value.length - 1)
+    highlightIdx.value = Math.max(0, Math.min(highlightIdx.value + 1, filtered.value.length - 1))
     scrollHighlightIntoView()
   } else if (e.key === 'ArrowUp') {
     e.preventDefault()
@@ -346,10 +346,10 @@ onUnmounted(() => {
         teleport ? '' : 'absolute z-50 left-0 right-0 mt-1 max-h-72',
       ]"
     >
-      <div v-if="remote && loading" class="px-3 py-2 text-sm text-neutral-400">
+      <div v-if="remote && loading" role="status" class="px-3 py-2 text-sm text-neutral-400">
         {{ loadingLabel }}
       </div>
-      <div v-else-if="filtered.length === 0" class="px-3 py-2 text-sm text-neutral-400">
+      <div v-else-if="filtered.length === 0" role="status" class="px-3 py-2 text-sm text-neutral-400">
         {{ noResultsLabel }}
       </div>
       <button

@@ -1604,6 +1604,28 @@ describe('EmploymentCard', () => {
       wrapper.unmount()
     })
 
+    it('po stisku šipky během načítání lze první výsledek vybrat Enterem', async () => {
+      let resolve!: (response: Response) => void
+      const fetchAddress = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ suggestions: [{ magicKey: '8' }] }))
+        .mockImplementationOnce(() => new Promise<Response>(done => { resolve = done }))
+      vi.stubGlobal('fetch', fetchAddress)
+      const wrapper = await mountCard(workplace())
+      const field = wrapper.get('[data-test="ruian-field"]')
+      const input = field.get<HTMLInputElement>('[role="combobox"]')
+      await field.get('[data-test="ruian-search"]').trigger('click')
+      await flushPromises()
+      expect(field.get('[role="status"]').text()).toBe('common.loading')
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      resolve(Response.json({ features: [{ attributes: { objectid: 8, kod: 50000008, adresa: 'Testovací 21/3' } }] }))
+      await flushPromises()
+
+      expect(input.attributes('aria-activedescendant')).toBe(field.get('[role="option"]').attributes('id'))
+      await input.trigger('keydown', { key: 'Enter' })
+      expect(input.element.value).toBe('50000008')
+      wrapper.unmount()
+    })
+
     it('křížkem vymaže kód a zavře nabídku, ruční zadání nevolá ČÚZK', async () => {
       const fetchAddress = vi.fn().mockResolvedValue(Response.json({ suggestions: [] }))
       vi.stubGlobal('fetch', fetchAddress)
@@ -1631,7 +1653,8 @@ describe('EmploymentCard', () => {
       const wrapper = await mountCard(workplace())
       await wrapper.get('[data-test="ruian-search"]').trigger('click')
       await flushPromises()
-      expect(wrapper.text()).toContain('jmhz_evidence.ruian_' + state)
+      expect(wrapper.get('[data-test="ruian-field"] [role="status"]').text())
+        .toContain('jmhz_evidence.ruian_' + state)
       const input = wrapper.get<HTMLInputElement>('[data-test="jmhz-address-point"]')
       expect(input.element.value).toBe('50000001')
       await input.setValue('')
