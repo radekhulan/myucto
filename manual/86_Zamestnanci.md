@@ -805,8 +805,9 @@ stavu ověření zneplatní.
 U každého výplatního účtu můžete zadat variabilní a specifický symbol zvlášť.
 Zadejte pevné číslice nebo šablonu s rokem a měsícem mzdy (`{YYYY}`, `{YY}`,
 `{MM}`) a číselným osobním číslem hlavního pracovního vztahu ze schválené revize mezd (`{OSC}`).
-Při souběhu poměrů se výplata sestavuje za osobu. Pokud žádný vztah není
-označený jako hlavní, použije se číslo prvního založeného vztahu.
+Při souběhu poměrů se výplata sestavuje za osobu. Pokud se hlavní vztahy
+v období střídají, použije se osobní číslo posledního z nich. Pokud žádný
+vztah není označený jako hlavní, použije se číslo prvního založeného vztahu.
 `{0,6:OSC}` doplní osobní číslo zleva nulami alespoň na šest číslic. Pro mzdu
 za listopad 2026 a osobní číslo 123 dá šablona `{YY}{MM}{0,6:OSC}` symbol
 `2611000123`, i když platba odejde v prosinci. Pod polem se ukazuje náhled

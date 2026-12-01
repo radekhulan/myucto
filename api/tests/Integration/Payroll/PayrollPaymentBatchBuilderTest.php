@@ -21,6 +21,7 @@ use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
@@ -638,7 +639,9 @@ final class PayrollPaymentBatchBuilderTest extends TestCase
         self::assertSame('2099-01-06', $instruction['planned_payment_date'] ?? null);
     }
 
-    public function testEmployeeSymbolsUsePayrollMonthAndPrimaryEmploymentAndRemainFrozen(): void
+    #[TestWith([false], 'změna po výplatním období')]
+    #[TestWith([true], 'změna uvnitř výplatního období')]
+    public function testEmployeeSymbolsUsePayrollMonthAndPrimaryEmploymentAndRemainFrozen(bool $withinPeriod): void
     {
         $pdo = $this->db->pdo();
         $employment = $pdo->prepare(
@@ -649,19 +652,28 @@ final class PayrollPaymentBatchBuilderTest extends TestCase
         $secondaryId = (int) $pdo->lastInsertId();
         $employment->execute([$this->supplierId, $this->employeeId, '123', 'employment', 1, '2098-01-01']);
         $primaryId = (int) $pdo->lastInsertId();
+        $primaryEnd = $withinPeriod ? '2099-01-15' : '2099-01-31';
+        $successorStart = $withinPeriod ? '2099-01-16' : '2099-02-01';
+        $pdo->prepare('UPDATE payroll_employments SET end_date = ?, is_primary = 0 WHERE id = ?')
+            ->execute([$primaryEnd, $primaryId]);
+        $employment->execute([$this->supplierId, $this->employeeId, '456', 'employment', 1, $successorStart]);
+        $successorId = (int) $pdo->lastInsertId();
         $snapshot = $pdo->prepare(
             'INSERT INTO payroll_run_employments
                 (supplier_id, revision_id, period_start, employee_id, employment_id, input_json, input_hash)
              VALUES (?, ?, ?, ?, ?, ?, ?)',
         );
-        foreach ([[$secondaryId, '987', false], [$primaryId, '123', true]] as [$id, $code, $primary]) {
-            $input = CanonicalJson::encode(['employment' => ['id' => $id, 'code' => $code, 'is_primary' => $primary]]);
+        $employments = [[$secondaryId, '987', false, '2098-01-01', null], [$primaryId, '123', true, '2098-01-01', $primaryEnd]];
+        if ($withinPeriod) {
+            $employments[] = [$successorId, '456', true, $successorStart, null];
+        }
+        foreach ($employments as [$id, $code, $primary, $start, $end]) {
+            $input = CanonicalJson::encode(['employment' => [
+                'id' => $id, 'code' => $code, 'is_primary' => $primary, 'start_date' => $start, 'end_date' => $end,
+            ]]);
             $snapshot->execute([$this->supplierId, $this->revisionId, '2099-01-01', $this->employeeId,
                 $id, $input, hash('sha256', $input)]);
         }
-        $pdo->prepare('UPDATE payroll_employments SET end_date = ?, is_primary = 0 WHERE id = ?')
-            ->execute(['2099-01-31', $primaryId]);
-        $employment->execute([$this->supplierId, $this->employeeId, '456', 'employment', 1, '2099-02-01']);
         $settings = $pdo->prepare(
             'UPDATE payroll_person_accounts SET variable_symbol_template = ?, specific_symbol_template = ?
              WHERE supplier_id = ? AND id = ?',
@@ -683,8 +695,8 @@ final class PayrollPaymentBatchBuilderTest extends TestCase
         ), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($instruction);
         self::assertSame('2099-02-10', $instruction['planned_payment_date']);
-        self::assertSame('9901000123', $instruction['variable_symbol']);
-        self::assertSame('000123', $instruction['specific_symbol']);
+        self::assertSame($withinPeriod ? '9901000456' : '9901000123', $instruction['variable_symbol']);
+        self::assertSame($withinPeriod ? '000456' : '000123', $instruction['specific_symbol']);
     }
 
     public function testSameAccountWithDistinctPeriodSymbolsProducesSeparateTransfers(): void
