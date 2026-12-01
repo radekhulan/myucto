@@ -39,6 +39,9 @@ final class PohodaContext
     /** @var array<string,float> „typ|id“ dokladu => zbývá uhradit podle Pohody (Kč) */
     public array $remaining = [];
 
+    public array $invoiceRevaluations = [];
+    public ?PohodaInvoiceFxLinker $invoiceFxLinks = null;
+
     /** @var array<string,string> kód střediska z nově převedených řádků deníku => název */
     public array $costCenters = [];
 

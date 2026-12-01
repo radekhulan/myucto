@@ -1272,7 +1272,8 @@
         "2366_supplier_invoice_pdf_compact_header.sql",
         "2367_supplier_invoice_pdf_bank_always.sql",
         "2368_payroll_person_account_symbols.sql",
-        "2369_payroll_payment_qr_document.sql"
+        "2369_payroll_payment_qr_document.sql",
+        "2370_journal_link_fx_revaluation.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8448,6 +8449,8 @@
                 "doc_id": "bigint(20) unsigned NOT NULL",
                 "doc_type": "enum('invoice','purchase_invoice','cash','bank') NOT NULL",
                 "entry_id": "bigint(20) unsigned NOT NULL",
+                "fx_basis_foreign": "decimal(15,2) NULL DEFAULT NULL",
+                "fx_revaluation": "tinyint(1) NOT NULL DEFAULT 0",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "note": "varchar(255) NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL"

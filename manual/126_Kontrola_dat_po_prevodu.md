@@ -195,6 +195,9 @@ převzat v Kč (samovyměření DPH …)". DPH, kontrolní hlášení i deník t
 měna, kurz a částka v měně: platbu v měně nejde spárovat a kurzový rozdíl ani přecenění ke konci roku se
 nespočítá.
 
+Kontrola ukáže také přijatý doklad s převzatým přeceněním, který zůstal v Kč.
+U neověřeného přecenění je potřeba doložit původní zápis a částky v měně dokladu.
+
 **Oprava:** měnu a kurz databáze nezná (POHODA je bere k různým datům i ručně), proto je oprava čte
 z původního exportu z POHODY a spouští ji správce instalace z příkazové řádky:
 
@@ -299,6 +302,11 @@ let a částku uhrazenou bez řádku úhrady přepočte poměrem k částce k ú
 zápisy v bance zůstanou stejné. Výpis u dokladu uvádí počet převedených úhrad, souhrn za firmu
 ukazuje i důvody ruční kontroly a počet dokladů, u kterých chybí export. Při nesouladu plné úhrady
 výpis uvede částku k úhradě i bankovní úhradu v měně dokladu.
+
+Oprava podle MDB exportu umí doložit i uzávěrkové přecenění z POHODY. Pokud převod jeho
+částku vykázal jako úhradu, oprava ji z uhrazené částky odebere. Původní přecenění ponechá
+v deníku a zohlední je v korunovém saldu i při další úhradě. Doklad převzatý v Kč zůstává
+v kontrole, dokud jej oprava nepřevede.
 
 Zálohová faktura, konečná faktura a případný daňový doklad k přijaté platbě se ověřují společně.
 U nedaňové zálohy se použije částka odpočtu v měně z exportu. Pokud export uvádí jen Kč, plný

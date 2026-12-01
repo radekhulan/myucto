@@ -171,8 +171,10 @@ final class PohodaIssuedPaymentConversion
         $amounts = $plan['amounts'];
         $dueCzk = (float) $doc['amount_to_pay'];
         $dueForeign = round($amounts['total'] - $amounts['advance'], 2);
-        $paidCzk = (float) $doc['paid_total'];
+        $phantom = $plan['fx_phantom'] ?? 0.0;
+        $paidCzk = round((float) $doc['paid_total'] - $phantom, 2);
         $changed = [];
+        $removed = [];
         $recordedCzk = 0.0;
         foreach ($rows as $row) {
             if (($reason = $this->locks->reason($supplierId, $row['paid_on'], true)) !== null) {
@@ -182,6 +184,12 @@ final class PohodaIssuedPaymentConversion
             $home = (float) $row['amount'];
             if ($row['currency'] !== 'CZK' || $home <= 0.0) {
                 return 'Doklad má evidovanou úhradu s jinou měnou nebo nepodporovanou částkou.';
+            }
+            if ($phantom > 0.0 && $home === $phantom && $removed === [] && $row['note'] === DocumentLinker::REMAINDER_NOTE
+                && $row['source'] === PohodaPriorYearPayments::SOURCE && $row['bank_transaction_id'] === null
+                && $row['tax_document_invoice_id'] === null) {
+                $removed[] = $id;
+                continue;
             }
             $amount = $bankAmounts[$id] ?? null;
             if ($amount === null && $row['source'] === PohodaPriorYearPayments::SOURCE && $row['bank_transaction_id'] === null
@@ -212,7 +220,7 @@ final class PohodaIssuedPaymentConversion
             }
             return $reason;
         }
-        return ['paid' => $paid, 'rows' => $changed, 'links' => array_filter(array_column($rows, 'tax_document_invoice_id', 'id')),
+        return ['paid' => $paid, 'rows' => $changed, 'removed' => $removed, 'links' => array_filter(array_column($rows, 'tax_document_invoice_id', 'id')),
             'dates' => array_column($rows, 'paid_on'),
             'bank_ids' => array_values(array_unique(array_map('intval', array_filter(array_column($rows, 'bank_transaction_id')))))];
     }

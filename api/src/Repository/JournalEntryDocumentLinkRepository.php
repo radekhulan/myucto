@@ -46,7 +46,7 @@ final class JournalEntryDocumentLinkRepository
     public function listForEntry(int $entryId, int $supplierId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT l.id, l.entry_id, l.doc_type, l.doc_id, l.note, l.created_by, l.created_at,
+            'SELECT l.id, l.entry_id, l.doc_type, l.doc_id, l.note, l.created_by, l.created_at, l.fx_revaluation,
                     u.name AS created_by_name
                FROM journal_entry_document_links l
                LEFT JOIN users u ON u.id = l.created_by
@@ -64,6 +64,7 @@ final class JournalEntryDocumentLinkRepository
             'created_by'      => $r['created_by'] !== null ? (int) $r['created_by'] : null,
             'created_by_name' => $r['created_by_name'] !== null ? (string) $r['created_by_name'] : null,
             'created_at'      => (string) $r['created_at'],
+            'fx_revaluation' => (bool) $r['fx_revaluation'],
         ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
@@ -109,7 +110,7 @@ final class JournalEntryDocumentLinkRepository
     public function delete(int $id, int $entryId, int $supplierId): bool
     {
         $stmt = $this->db->pdo()->prepare(
-            'DELETE FROM journal_entry_document_links WHERE id = ? AND entry_id = ? AND supplier_id = ?'
+            'DELETE FROM journal_entry_document_links WHERE id = ? AND entry_id = ? AND supplier_id = ? AND fx_revaluation = 0'
         );
         $stmt->execute([$id, $entryId, $supplierId]);
         return $stmt->rowCount() > 0;

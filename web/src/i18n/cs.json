@@ -34390,6 +34390,7 @@
       "other_item_unavailable": "Ostatní položku pravidla nelze uhradit (je uhrazená, stornovaná nebo platba převyšuje dluh). Po schválení přiřaďte úhradu ručně.",
       "duplicate_suspect": "Podobný zápis už v deníku existuje - zkontrolujte, ať se neúčtuje dvakrát.",
       "cross_currency": "Převod mezi měnami se zatím účtuje ručně kvůli kurzovým rozdílům.",
+      "fx_revaluation_unproven": "Z převzatého přecenění nelze určit účetní hodnotu úhrady. Ověřte původní zápis a úhradu zaúčtujte ručně.",
       "advance_settlement_ambiguous": "Vyúčtování zálohy vyžaduje ruční posouzení DPH.",
       "missing_document": "K platbě chybí doklad.",
       "anomaly": "Částka je pro tuto protistranu neobvyklá - proto vznikl jen návrh.",

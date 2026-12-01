@@ -334,7 +334,7 @@ final class InvoiceImporter
     {
         $p = $ctx->protocol;
         $bucket = match ($agenda) { 'receivable' => 'receivable', 'internal' => 'internal_sale', default => 'issued' };
-        $doc = self::withoutSkippedPayments($ctx, $this->header($r, $prefix), $r);
+        $doc = self::withoutSkippedPayments($ctx, self::withoutFxRevaluations($this->header($r, $prefix), $r), $r);
         if ($doc['number'] === '' || $doc['issue'] === null) {
             $p->warn($step, 'missing_number_or_date', "Doklad {$doc['number']} ({$agenda}) nemá číslo nebo datum, nepřevzat.");
             return;
@@ -423,9 +423,11 @@ final class InvoiceImporter
         $blocked = $deferred ? PohodaForeignIssuedRepair::PAYMENT_PENDING
             : ForeignCurrencyTakeover::paymentBlock(0.0, $pay['paid'], round($amounts['total'] - $amounts['advance'], 2));
         if (!$deferred && $ctx->taxEvidence && ($doc['paid_date'] !== null || PohodaXml::all($r, 'liquidations/liquidation') !== []
-            || (is_numeric($doc['remaining']) && abs((float) $doc['remaining'] - ($amounts['total'] - $amounts['advance'])) >= 0.005))) {
+            || (is_numeric($doc['remaining']) && !self::fxOnly($doc, $amounts['total'] - $amounts['advance'])
+                && abs((float) $doc['remaining'] - ($amounts['total'] - $amounts['advance'])) >= 0.005))) {
             $blocked = 'převod úhrad v daňové evidenci vyžaduje doložené párování v Kč';
         }
+        $blocked ??= $this->revaluationBlock($ctx, $doc);
         $fx = $this->foreignCurrency->decideIssued($ctx->supplierId, $doc['foreign'], $doc['foreign_rate'], $doc['foreign_units'], $amounts,
             self::issuedForeignTotal($doc, $amounts), $blocked);
         if ($fx->inForeignCurrency()) {
@@ -522,7 +524,7 @@ final class InvoiceImporter
     {
         $p = $ctx->protocol;
         $bucket = match ($agenda) { 'commitment' => 'commitment', 'internal' => 'internal_purchase', default => 'purchase' };
-        $doc = self::withoutSkippedPayments($ctx, $this->header($r, $prefix), $r);
+        $doc = self::withoutSkippedPayments($ctx, self::withoutFxRevaluations($this->header($r, $prefix), $r), $r);
         if ($doc['number'] === '' || $doc['issue'] === null) {
             $p->warn($step, 'missing_number_or_date', "Doklad {$doc['number']} ({$agenda}) nemá číslo nebo datum, nepřevzat.");
             return;
@@ -658,6 +660,7 @@ final class InvoiceImporter
             $candidate = ForeignCurrencyTakeover::withDerivedAmounts($amounts['items'], $doc['foreign_rate'], $doc['foreign_units'], $doc['foreign_total']);
         }
         // Přijatý doklad úhradu v částce nevede (jen stav), částečná úhrada ho proto neblokuje.
+        $block ??= $this->revaluationBlock($ctx, $doc);
         $fx = $this->foreignCurrency->decide($ctx->supplierId, $doc['foreign'], $doc['foreign_rate'], $doc['foreign_units'], $candidate, $amounts['total'],
             $block ?? ForeignCurrencyTakeover::paymentBlock($amounts['advance'], 0.0, 0.0));
         $notes = $bucket === 'commitment' ? [self::OTHER_ITEM_IN_VAT_NOTE['commitment']] : [];
@@ -810,14 +813,18 @@ final class InvoiceImporter
         $h = PohodaXml::get($r, $prefix . 'Header') ?? [];
         $number = PohodaXml::text($h, 'number/numberRequested');
         $issue = PohodaXml::date($h, 'date') ?? PohodaXml::date($h, 'dateAccounting');
-        return ['key' => self::mapKey($agenda, $number, $issue), 'number' => $number] + self::foreignCurrency($r, $prefix);
+        $settlement = self::withoutFxRevaluations([
+            'remaining' => PohodaXml::text($h, 'liquidation/amountHome'),
+            'paid_date' => PohodaXml::date($h, 'liquidation/date'),
+        ], $r);
+        return ['key' => self::mapKey($agenda, $number, $issue), 'number' => $number] + self::foreignCurrency($r, $prefix) + $settlement;
     }
 
     /** @return array{doc:array<string,mixed>,amounts:array<string,mixed>,id:string,advance_links:list<string>} */
     public function issuedRepairSource(PohodaContext $ctx, array $record, string $agenda): array
     {
         $prefix = $agenda === 'internal' ? 'intDoc' : 'invoice';
-        $doc = $this->header($record, $prefix);
+        $doc = self::withoutFxRevaluations($this->header($record, $prefix), $record);
         $amounts = self::issuedCurrencyItems($doc, $this->amounts($ctx, self::STEP_ISSUED, $doc, $record, $prefix));
         $doc['foreign_total'] = self::issuedForeignTotal($doc, $amounts);
         return [
@@ -1051,7 +1058,7 @@ final class InvoiceImporter
     private function refreshSettlement(PohodaContext $ctx, string $step, string $table, int $id, array $doc): void
     {
         // Daňová evidence vede úhradu jen z navázaných pohybů ({@see PohodaTaxEvidenceImporter::payments()}).
-        if ($ctx->taxEvidence || ($doc['payment_outside_selection'] ?? false)) {
+        if ($ctx->taxEvidence || ($doc['payment_outside_selection'] ?? false) || ($doc['fx_has_no_liquidation'] ?? false)) {
             return;
         }
         $remaining = is_numeric($doc['remaining']) ? round((float) $doc['remaining'], 2) : 0.0;
@@ -1097,7 +1104,7 @@ final class InvoiceImporter
     private static function payment(array $doc, array $amounts, bool $proforma = false): array
     {
         $toPay = round($amounts['total'] - $amounts['advance'], 2);
-        if ($doc['payment_outside_selection'] ?? false) {
+        if (($doc['payment_outside_selection'] ?? false) || self::fxOnly($doc, $toPay)) {
             return ['paid' => 0.0, 'settled' => false, 'paid_at' => null];
         }
         $remaining = is_numeric($doc['remaining']) ? round((float) $doc['remaining'], 2) : 0.0;
@@ -1453,6 +1460,13 @@ final class InvoiceImporter
 
     private function captureLiquidations(PohodaContext $ctx, string $docType, int $docId, string $number, array $r): void
     {
+        if (!$ctx->taxEvidence) {
+            foreach ($r['fxRevaluations'] ?? [] as $revaluation) {
+                if (!$ctx->skipsDate($revaluation['date'])) {
+                    $ctx->invoiceRevaluations[$docType][$docId][] = $revaluation;
+                }
+            }
+        }
         foreach (PohodaXml::all($r, 'liquidations/liquidation') as $l) {
             $ctx->liquidations[] = [
                 'doc' => $docType,
@@ -1467,6 +1481,40 @@ final class InvoiceImporter
                 'tax_document_ref' => PohodaXml::text($l, 'taxDocumentRef'),
             ];
         }
+    }
+
+    private static function withoutFxRevaluations(array $doc, array $record): array
+    {
+        $revaluations = $record['fxRevaluations'] ?? [];
+        if ($revaluations === [] || !is_numeric($doc['remaining'])) {
+            return $doc;
+        }
+        $remaining = (float) $doc['remaining'];
+        $liquidations = PohodaXml::all($record, 'liquidations/liquidation');
+        $doc['fx_revaluations'] = $revaluations;
+        $doc['fx_raw_remaining'] = $remaining;
+        $doc['fx_has_no_liquidation'] = $liquidations === [] && $doc['paid_date'] === null;
+        if (abs($remaining) >= 0.005 || $doc['fx_has_no_liquidation']) {
+            $doc['remaining'] = number_format($remaining - array_sum(array_column($revaluations, 'delta')), 2, '.', '');
+        }
+        return $doc;
+    }
+
+    private function revaluationBlock(PohodaContext $ctx, array $doc): ?string
+    {
+        if ($ctx->taxEvidence || !isset($doc['fx_revaluations'])) {
+            return null;
+        }
+        $revaluations = array_filter($doc['fx_revaluations'],
+            static fn (array $fx): bool => !$ctx->skipsDate($fx['date']) && $fx['date'] >= $ctx->periodStart());
+        $links = $ctx->invoiceFxLinks ??= new PohodaInvoiceFxLinker($this->db);
+        return $links->entries($ctx->supplierId, $ctx->year(), $revaluations) === null
+            ? PohodaForeignPurchaseRepair::UNVERIFIED_REVALUATION : null;
+    }
+
+    private static function fxOnly(array $doc, float $toPay): bool
+    {
+        return ($doc['fx_has_no_liquidation'] ?? false) && abs($toPay - (float) $doc['remaining']) <= 0.035;
     }
 
     /**

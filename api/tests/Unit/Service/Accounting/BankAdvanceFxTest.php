@@ -41,9 +41,9 @@ final class BankAdvanceFxTest extends TestCase
         (new \ReflectionProperty($bank, 'postingRules'))->setValue($bank, new PostingRuleRepository($db));
 
         $result = $method === 'incomingFxSaldo'
-            ? (new \ReflectionMethod($bank, $method))->invoke($bank, 1, 10, $saldo, 'EUR', 100.0, 26.0, null)
-            : (new \ReflectionMethod($bank, $method))->invoke($bank, 1, 10, $saldo, 'EUR', 26.0);
-        self::assertSame($method === 'incomingFxSaldo' ? [$advance, 26.0, 2600.0, true] : [$advance, 26.0, true], $result);
+            ? (new \ReflectionMethod($bank, $method))->invoke($bank, 1, 10, $saldo, 'EUR', 100.0, 26.0, null, '2026-03-20')
+            : (new \ReflectionMethod($bank, $method))->invoke($bank, 1, 10, $saldo, 'EUR', 26.0, 100.0, ['posted_at' => '2026-03-20']);
+        self::assertSame($method === 'incomingFxSaldo' ? [$advance, 26.0, 2600.0, true] : [$advance, 26.0, 0.0, true], $result);
     }
 
     public function testReadsHistoricalCzkOnlyForTheRequestedPostedAllocation(): void

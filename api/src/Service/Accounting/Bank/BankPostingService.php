@@ -536,8 +536,8 @@ final class BankPostingService
             // Nejistá křížová měna (dvojí konverze / hrubá odchylka kurzu / proforma) →
             // blokovaný návrh k ručnímu ověření (ne tichý skip). Čistý případ „CZK faktura
             // uhrazená přes cizoměnový účet" se zaúčtuje automaticky (viz buildIncomingCrossCurrencyFx).
-            if ($e->errorCode === 'cross_currency') {
-                return $this->paymentMatchSuggestion($supplierId, $tx, 'cross_currency');
+            if (in_array($e->errorCode, ['cross_currency', 'fx_revaluation_unproven'], true)) {
+                return $this->paymentMatchSuggestion($supplierId, $tx, $e->errorCode);
             }
             // fx_not_supported / document_not_posted / allocation_mismatch → skip bez suggestion.
             return ['action' => 'skipped', 'reason' => $e->errorCode];
@@ -894,7 +894,7 @@ final class BankPostingService
         ), $receivable);
         $rate = $this->predpisFxRate($supplierId, $saldo, $invoice);
         $foreign = round($foreignAmount, 2);
-        $predpisCzk = $this->incomingPredpisAmount($supplierId, $invoice, $foreign, $rate, $paymentId);
+        $predpisCzk = $this->incomingPredpisAmount($supplierId, $invoice, $foreign, $rate, $paymentId, $saldo, (string) $tx['posted_at']);
         $bankCzk = round(abs((float) $tx['amount']), 2);
 
         $lines = [
@@ -1096,8 +1096,10 @@ final class BankPostingService
             $rate = $this->predpisFxRate($supplierId, $saldo, [
                 'exchange_rate' => $allocation['purchase_exchange_rate'] ?? null,
             ]);
+            $czk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'purchase_invoice', $purchaseId,
+                (string) $tx['posted_at'], $foreign, 0.0, $foreign, FxPaymentSettlement::expectedLocalAmount($foreign, $rate));
             $lines[] = $this->withFxTrace(
-                $this->line($saldo['code'], 'debit', FxPaymentSettlement::expectedLocalAmount($foreign, $rate)),
+                $this->line($saldo['code'], 'debit', $czk),
                 $currency,
                 $rate,
                 $foreign,
@@ -1172,7 +1174,9 @@ final class BankPostingService
                 'Korunová platba nepokrývá zbytek cizoměnové přijaté faktury #' . $purchaseId . ' v kurzové toleranci — vyžaduje ruční ověření.',
             );
         }
-        $predpisCzk = round($foreign * $rate, 2);
+        $predpisCzk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'purchase_invoice', $purchaseId,
+            (string) $tx['posted_at'], (float) $purchase['amount_to_pay'], (float) $purchase['amount_to_pay'] - $foreign,
+            $foreign, round($foreign * $rate, 2));
 
         $lines = [
             $this->withFxTrace(
@@ -1442,7 +1446,8 @@ final class BankPostingService
             $allocForeign = $usedFallback ? $absForeign : round((float) $a['amount'], 2);
             $allocForeignSum += $allocForeign;
             [$counter, $fxRate, $amountCzk, $advance] = $this->incomingFxSaldo(
-                $supplierId, $invId, $receivable, $currency, $allocForeign, $paymentRate, isset($a['id']) ? (int) $a['id'] : null,
+                $supplierId, $invId, $receivable, $currency, $allocForeign, $paymentRate,
+                isset($a['id']) ? (int) $a['id'] : null, (string) $tx['posted_at'],
             );
             $czk = $advance
                 ? $this->allocateFxAdvance($advanceForeign, $allocForeign, $paymentRate)
@@ -1657,10 +1662,12 @@ final class BankPostingService
             $pfId = (int) $a['purchase_invoice_id'];
             $allocForeign = round((float) $a['amount'], 2);
             $allocForeignSum += $allocForeign;
-            [$counter, $fxRate, $advance] = $this->outgoingFxSaldo($supplierId, $pfId, $payable, $currency, $paymentRate);
+            [$counter, $fxRate, $amountCzk, $advance] = $this->outgoingFxSaldo(
+                $supplierId, $pfId, $payable, $currency, $paymentRate, $allocForeign, $tx,
+            );
             $czk = $advance
                 ? $this->allocateFxAdvance($advanceForeign, $allocForeign, $paymentRate)
-                : round($allocForeign * $fxRate, 2);
+                : $amountCzk;
             $lines[] = $this->withFxTrace(
                 $this->line($counter, 'debit', $czk),
                 $currency, $fxRate, $allocForeign,
@@ -1704,7 +1711,9 @@ final class BankPostingService
             $supplierId, 'invoice', $invoiceId, true, 'Vydaný dobropis #' . $invoiceId . ' nemá zaúčtovaný předpis.',
         ), $rule['credit_account_code'] ?? '311');
         $rate = $this->predpisFxRate($supplierId, $saldo, $doc);
-        $czk = IssuedCzkAmounts::allocated($doc, $foreign, $rate, (float) $payments[0]['prior_amount']);
+        $previous = (float) $payments[0]['prior_amount'];
+        $czk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'invoice', $invoiceId, (string) $tx['posted_at'],
+            (float) $doc['amount_to_pay'], $previous, $foreign, IssuedCzkAmounts::allocated($doc, $foreign, $rate, $previous));
         $paymentRate = $this->paymentRateForDay($supplierId, $currency, (string) $tx['posted_at']);
         $lines = [
             $this->withFxTrace($this->line($saldo['code'], 'debit', $czk), $currency, $rate, $foreign),
@@ -1783,6 +1792,10 @@ final class BankPostingService
             );
         }
 
+        $predpisCzk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'purchase_invoice', $purchaseId,
+            (string) $tx['posted_at'], (float) $purchase['amount_to_pay'], (float) $purchase['amount_to_pay'] - $foreign,
+            $foreign, $predpisCzk);
+
         $lines = [
             $this->withFxTrace($this->line($saldo['code'], 'debit', $predpisCzk), $documentCurrency, $rate, $foreign),
             $this->withFxTrace($this->line($bankAcc, 'credit', $bankCzk), $currency, $paymentRate, $absForeign),
@@ -1798,7 +1811,7 @@ final class BankPostingService
      *
      * @return array{0:string, 1:float, 2:float, 3:bool} [účet, kurz, částka v Kč, záloha]
      */
-    private function incomingFxSaldo(int $supplierId, int $invoiceId, string $receivable, string $txCurrency, float $amount, float $paymentRate, ?int $paymentId): array
+    private function incomingFxSaldo(int $supplierId, int $invoiceId, string $receivable, string $txCurrency, float $amount, float $paymentRate, ?int $paymentId, string $date): array
     {
         $inv = $this->loadInvoice($supplierId, $invoiceId);
         if ($inv === null) {
@@ -1816,10 +1829,10 @@ final class BankPostingService
         ), $receivable);
         $rate = $this->predpisFxRate($supplierId, $saldo, $inv);
         $counter = $inv['import_amount_to_pay_czk'] !== null ? $saldo['code'] : $receivable;
-        return [$counter, $rate, $this->incomingPredpisAmount($supplierId, $inv, $amount, $rate, $paymentId), false];
+        return [$counter, $rate, $this->incomingPredpisAmount($supplierId, $inv, $amount, $rate, $paymentId, $saldo, $date), false];
     }
 
-    private function incomingPredpisAmount(int $supplierId, array $invoice, float $amount, float $rate, ?int $paymentId): float
+    private function incomingPredpisAmount(int $supplierId, array $invoice, float $amount, float $rate, ?int $paymentId, array $saldo, string $date): float
     {
         $previous = 0.0;
         if ($invoice['import_amount_to_pay_czk'] !== null) {
@@ -1832,16 +1845,17 @@ final class BankPostingService
                 $previous = (float) $stmt->fetchColumn();
             }
         }
-        return IssuedCzkAmounts::allocated($invoice, $amount, $rate, $previous);
+        return $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'invoice', (int) $invoice['id'], $date,
+            (float) $invoice['amount_to_pay'], $previous, $amount, IssuedCzkAmounts::allocated($invoice, $amount, $rate, $previous));
     }
 
     /**
      * Závazek ve stejné měně se odúčtuje kurzem předpisu, poskytnutá záloha
      * vzniká v korunové hodnotě platby (symetrie k {@see incomingFxSaldo}).
      *
-     * @return array{string, float, bool} Protiúčet, kurz a příznak zálohy.
+     * @return array{string, float, float, bool} Protiúčet, kurz, částka v Kč a příznak zálohy.
      */
-    private function outgoingFxSaldo(int $supplierId, int $pfId, string $payable, string $txCurrency, float $paymentRate): array
+    private function outgoingFxSaldo(int $supplierId, int $pfId, string $payable, string $txCurrency, float $paymentRate, float $amount, array $tx): array
     {
         $pf = $this->loadPurchase($supplierId, $pfId);
         if ($pf === null) {
@@ -1854,14 +1868,24 @@ final class BankPostingService
             throw new PostingException('cross_currency', 'Měna úhrady neodpovídá měně přijaté faktury #' . $pfId . '.');
         }
         if ((string) $pf['document_kind'] === 'advance') {
-            return [$this->advancePaymentAccount($supplierId, false, $pfId), $paymentRate, true];
+            return [$this->advancePaymentAccount($supplierId, false, $pfId), $paymentRate, 0.0, true];
         }
         $payable = $this->purchasePayable($supplierId, $pfId, $payable);
         $saldo = $this->predpisSaldo($supplierId, $this->predpis(
             $supplierId, 'purchase_invoice', $pfId, false,
             'Přijatá faktura #' . $pfId . ' nemá zaúčtovaný předpis.',
         ), $payable);
-        return [$payable, $this->predpisFxRate($supplierId, $saldo, $pf), false];
+        $rate = $this->predpisFxRate($supplierId, $saldo, $pf);
+        $previous = function () use ($supplierId, $pfId, $tx): float {
+            $settled = PurchaseSettledExpr::settled('pi', excludeBankTransactionId: (int) $tx['id']);
+            $stmt = $this->db->pdo()->prepare("SELECT {$settled} FROM purchase_invoices pi WHERE pi.id = ? AND pi.supplier_id = ?");
+            $stmt->execute([$pfId, $supplierId]);
+            return (float) $stmt->fetchColumn();
+        };
+        $originalCzk = round($amount * $rate, 2);
+        $czk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'purchase_invoice', $pfId, (string) $tx['posted_at'],
+            (float) $pf['amount_to_pay'], $previous, $amount, $originalCzk);
+        return [$czk === $originalCzk ? $payable : $saldo['code'], $rate, $czk, false];
     }
 
     /**
@@ -2025,7 +2049,7 @@ final class BankPostingService
             'note'                => $note,
             'confidence'          => 1.00,
             'operation_type'      => OperationType::BANK_PAYMENT_MATCHED,
-            'status'              => in_array($note, ['period_closed', 'period_before_start', 'period_after_horizon', 'period_gap', 'cross_currency'], true)
+            'status'              => in_array($note, ['period_closed', 'period_before_start', 'period_after_horizon', 'period_gap', 'cross_currency', 'fx_revaluation_unproven'], true)
                 ? 'blocked' : (in_array($note, ['already_paid_verify', 'overpaid_verify'], true) ? 'needs_input' : 'pending'),
         ]);
         return ['action' => 'suggested', 'reason' => $note, 'suggestion_id' => $res['id']];

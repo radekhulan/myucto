@@ -14,6 +14,7 @@ use MyInvoice\Service\Migration\Pohoda\PohodaExport;
 use MyInvoice\Service\Migration\Pohoda\PohodaImporter;
 use MyInvoice\Service\TaxEvidence\CashJournalService;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport;
+use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -491,6 +492,25 @@ final class PohodaTaxEvidenceImportTest extends TestCase
         self::assertSame([$foreignIssued], $again->listOf('foreign_converter_settlement'), $this->explain($again));
         self::assertContains($foreignIssued, $again->listOf('foreign_currency_payment'));
         self::assertSame(1, (int) $this->row("SELECT COUNT(*) AS n FROM invoice_payments WHERE invoice_id = ? AND source = 'settlement'", [$id])['n']);
+    }
+
+    public function testMdbFxClosingDoesNotReachTaxEvidenceCashJournal(): void
+    {
+        SyntheticPohodaExport::writeTaxEvidence($this->tmp . '/tax-unit');
+        copy($this->tmp . '/tax-unit/' . PohodaExport::UNITS_FILE, $this->tmp . '/' . PohodaExport::UNITS_FILE);
+        $export = PohodaExport::open(SyntheticPohodaMdbExport::writeInvoiceFxClosing($this->tmp));
+        self::assertTrue(PohodaImporter::isTaxEvidenceAgenda($export));
+        $supplierId = $this->supplier();
+        $result = $this->importer->run($supplierId, $this->userId, $export, false);
+        self::assertFalse($result->hasErrors(), $this->explain($result));
+        $this->assertNoAccounting($supplierId);
+        $invoice = $this->row("SELECT c.code, i.paid_total, i.paid_at,
+                (SELECT COUNT(*) FROM invoice_payments p WHERE p.supplier_id = i.supplier_id AND p.invoice_id = i.id) AS payments
+            FROM invoices i JOIN currencies c ON c.id = i.currency_id WHERE i.supplier_id = ? AND i.varsymbol = ?",
+            [$supplierId, SyntheticPohodaMdbExport::FX_CLOSING_ISSUED]);
+        self::assertSame(['code' => 'EUR', 'paid_total' => '0.00', 'paid_at' => null, 'payments' => 0], $invoice);
+        $report = $this->cashJournal->build($supplierId, '2026-02-01', '2026-02-28');
+        self::assertSame([], $report['rows']);
     }
 
     /**

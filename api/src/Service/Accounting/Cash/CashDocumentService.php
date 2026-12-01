@@ -1538,6 +1538,11 @@ final class CashDocumentService
         $amountCzk = $docType === 'invoice'
             ? IssuedCzkAmounts::allocated($header, $foreign, $rate, (float) $header['paid_total'])
             : FxPaymentSettlement::expectedLocalAmount($foreign, $rate);
+        $due = (float) $header['amount_to_pay'];
+        $previous = $docType === 'invoice' ? (float) $header['paid_total']
+            : fn (): float => $due - $this->purchaseRemaining($supplierId, $docId, (int) $doc['id']);
+        $amountCzk = $fx->carryingAmount($supplierId, $saldo, $docType, $docId, (string) $doc['issue_date'],
+            $due, $previous, $foreign, $amountCzk);
         $saldoLine = FxSettlementPosting::withFxTrace(
             $this->line($saldo['code'], $docType === 'invoice' ? 'credit' : 'debit', $amountCzk),
             strtoupper((string) $header['currency']),

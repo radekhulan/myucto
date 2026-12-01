@@ -179,7 +179,7 @@ function canOpen(link: JournalDocumentLink): boolean {
             </svg>
             {{ t('accounting.journal.related.open_document') }}
           </RouterLink>
-          <button v-if="canWrite" type="button" :class="btnOutlineSm('danger')" :disabled="saving" @click="remove(l)">
+          <button v-if="canWrite && !l.fx_revaluation" type="button" :class="btnOutlineSm('danger')" :disabled="saving" @click="remove(l)">
             <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" />
             </svg>

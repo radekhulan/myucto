@@ -391,6 +391,7 @@ export interface JournalDocumentLink {
   created_by: number | null
   created_by_name: string | null
   created_at: string
+  fx_revaluation?: boolean
   /** Popis navázaného dokladu; null = doklad byl mezitím smazán. */
   document?: JournalRelatedItem | null
 }

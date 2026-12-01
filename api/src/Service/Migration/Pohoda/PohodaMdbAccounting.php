@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Http\IsoDate;
+use MyInvoice\Service\Migration\MoneyS3\AccountCode;
 use MyInvoice\Support\CompanyIdNormalizer;
 
 final class PohodaMdbAccounting
@@ -73,14 +74,15 @@ final class PohodaMdbAccounting
     /** Tabulky, jejichž řádky se kontrolují při otevření, v pořadí hlášení chyb. */
     private const VALIDATED = ['pUD', 'FA', 'BV', 'HO', 'pINT'];
     /** Číselníky a doklady, na které se odkazuje přes `ID` ({@see lookup()}). */
-    private const LOOKUPS = ['sDPHTp', 'sFormUh', 'sCMeny', 'sZeme', 'pPK', 'sDPH', 'sUcet', 'FA', 'BV'];
+    private const LOOKUPS = ['sDPHTp', 'sFormUh', 'sCMeny', 'sZeme', 'pPK', 'sDPH', 'sUcet', 'FA', 'BV', 'HO', 'pINT'];
     /** Položky a úhrady dokladů podle sloupce odkazu na doklad ({@see group()}). */
-    private const GROUPS = [['FApol', 'RefAg'], ['pINTpol', 'RefAg'], ['HOpol', 'RefAg'], ['BVpol', 'RefAg'], ['BVpol', 'RelIDUhrady'], ['Uhrady', 'RelIDH']];
+    private const GROUPS = [['FApol', 'RefAg'], ['pINTpol', 'RefAg'], ['HOpol', 'RefAg'], ['BVpol', 'RefAg'], ['BVpol', 'RelIDUhrady'], ['Uhrady', 'RelIDH'], ['Uhrady', 'RelIDU']];
 
     private array $indexes = [];
     private array $groups = [];
     private array $warnings = [];
     private readonly array $postingDateCandidates;
+    private readonly array $internalPostings;
 
     /**
      * Otevře XML převodu: úvodní průchod souborem ověří strukturu a zároveň sebere řádky
@@ -90,7 +92,7 @@ final class PohodaMdbAccounting
      */
     public static function scan(string $path): array
     {
-        $checked = ['config' => [], 'errors' => [], 'posting_dates' => []];
+        $checked = ['config' => [], 'errors' => [], 'posting_dates' => [], 'internal_postings' => []];
         $tables = new PohodaMdbTables($path, ['sKonfig', ...self::VALIDATED], static function (string $table, array $r) use (&$checked): void {
             self::check($checked, $table, $r);
         });
@@ -109,7 +111,7 @@ final class PohodaMdbAccounting
             }
         }
         if ($checked === null) {
-            $checked = ['config' => [], 'errors' => [], 'posting_dates' => []];
+            $checked = ['config' => [], 'errors' => [], 'posting_dates' => [], 'internal_postings' => []];
             foreach ($tables->each(['sKonfig', ...self::VALIDATED]) as $table => $r) {
                 self::check($checked, $table, $r);
             }
@@ -126,6 +128,7 @@ final class PohodaMdbAccounting
             }
         }
         $this->postingDateCandidates = $checked['posting_dates'];
+        $this->internalPostings = $checked['internal_postings'];
     }
 
     /**
@@ -137,6 +140,14 @@ final class PohodaMdbAccounting
         if ($table === 'sKonfig') {
             $checked['config'][] = $r;
             return;
+        }
+        if ($table === 'pUD' && (int) ($r['RelUdAg'] ?? 0) === 29 && (int) ($r['RelAgID'] ?? 0) > 0) {
+            $id = $r['RelAgID'];
+            $rows = &$checked['internal_postings'];
+            $rows[$id] = array_key_exists($id, $rows) ? null : array_intersect_key(
+                $r, array_flip(['ID', 'Cislo', 'Datum', 'UMD', 'UD', 'Kc']),
+            );
+            unset($rows);
         }
         $accountingDate = self::date($r, 'DatUcP');
         $documentDate = self::date($r, 'Datum');
@@ -539,10 +550,21 @@ final class PohodaMdbAccounting
         }
         if ($prefix === 'invoice') {
             $source = match ((int) $r['RelTpFak']) { 1, 8 => 2, 4, 6 => 43, 5 => 18, 11, 18 => 3, 14, 16 => 44, 15 => 19 };
-            foreach ($this->group('Uhrady', 'RelIDH')[$r['ID']] ?? [] as $u) {
-                if ((int) ($u['RelAgH'] ?? 0) !== $source) {
-                    continue;
+            $payments = array_filter($this->group('Uhrady', 'RelIDH')[$r['ID']] ?? [],
+                static fn (array $payment): bool => (int) ($payment['RelAgH'] ?? 0) === $source);
+            $revaluations = [];
+            foreach ($payments as $u) {
+                $revaluation = $currency === [] ? null : $this->invoiceRevaluation($source, $u);
+                if ($revaluation !== null) {
+                    $revaluations[$u['ID']] = $revaluation;
                 }
+            }
+            $payments = array_filter($payments, static fn (array $u): bool => !isset($revaluations[$u['ID']]));
+            foreach ($revaluations as $revaluation) {
+                $revaluation['basis'] = $this->revaluationBasis($r, $payments, $revaluation['date']);
+                $d['fxRevaluations'][] = $revaluation;
+            }
+            foreach ($payments as $u) {
                 $agenda = (int) ($u['RelAgU'] ?? 0);
                 if ($agenda !== 0 && !isset(self::LINKS[$agenda])) {
                     throw new PohodaException('mdb_payment_source', 'MDB obsahuje nepodporovaný zdroj úhrady ' . $agenda . '.');
@@ -568,6 +590,71 @@ final class PohodaMdbAccounting
             $d['linkedDocuments']['link'] = array_values($unique);
         }
         return $d;
+    }
+
+    private function invoiceRevaluation(int $agenda, array $payment): ?array
+    {
+        $internalId = $payment['RelIDU'] ?? '';
+        if ((int) ($payment['RelAgU'] ?? 0) !== 29 || !is_numeric($payment['KcU'] ?? null) || (float) $payment['KcU'] !== 0.0) {
+            return null;
+        }
+        $entry = $this->internalPostings[$internalId] ?? null;
+        $internal = $this->lookup('pINT', $internalId);
+        $date = self::date($payment, 'DatumU');
+        if ($entry === null || !is_numeric($internal['KcCelkem'] ?? null) || (float) $internal['KcCelkem'] !== 0.0
+            || isset($this->group('pINTpol', 'RefAg')[$internalId])
+            || !IsoDate::isValid($date) || $date !== self::date($entry, 'Datum') || $date !== self::date($internal, 'Datum')
+            || ($entry['Cislo'] ?? '') === '' || $entry['Cislo'] !== ($internal['Cislo'] ?? '')
+            || !is_numeric($entry['Kc'] ?? null) || abs((float) $entry['Kc']) < 0.005
+            || !$this->exclusivePayment(29, $internalId)) {
+            return null;
+        }
+        $saldo = match ($agenda) { 2 => '311', 3 => '321', 18 => '315', 19 => '325', 43 => '324', 44 => '314' };
+        $debit = AccountCode::fromMoney($entry['UMD'] ?? '');
+        $credit = AccountCode::fromMoney($entry['UD'] ?? '');
+        $side = match (true) {
+            AccountCode::synthetic($entry['UMD'] ?? '') === $saldo && AccountCode::synthetic($entry['UD'] ?? '') === '663' => 'debit',
+            AccountCode::synthetic($entry['UD'] ?? '') === $saldo && AccountCode::synthetic($entry['UMD'] ?? '') === '563' => 'credit',
+            default => null,
+        };
+        if ($side === null) {
+            return null;
+        }
+        $amount = round((float) $entry['Kc'], 2);
+        $direction = in_array($agenda, [2, 18, 44], true) ? 'debit' : 'credit';
+        return [
+            'number' => $entry['Cislo'], 'date' => $date, 'account' => $side === 'debit' ? $debit : $credit,
+            'counter' => $side === 'debit' ? $credit : $debit, 'side' => $side, 'amount' => $amount,
+            'delta' => $side === $direction ? $amount : -$amount,
+        ];
+    }
+
+    private function exclusivePayment(int $agenda, string $id): bool
+    {
+        return count(array_filter($this->group('Uhrady', 'RelIDU')[$id] ?? [],
+            static fn (array $payment): bool => (int) ($payment['RelAgU'] ?? 0) === $agenda)) === 1;
+    }
+
+    private function revaluationBasis(array $invoice, array $payments, string $date): ?float
+    {
+        $remaining = abs((float) ($invoice['CmCelkem'] ?? 0));
+        foreach ($payments as $payment) {
+            if (self::date($payment, 'DatumU') > $date) {
+                continue;
+            }
+            $agenda = (int) ($payment['RelAgU'] ?? 0);
+            $id = $payment['RelIDU'] ?? '';
+            $table = match ($agenda) { 27 => 'HO', 28 => 'BV', default => null };
+            if ($table === null || !$this->exclusivePayment($agenda, $id)) {
+                return null;
+            }
+            $movement = $this->lookup($table, $id);
+            if (($movement['RefCM'] ?? null) !== ($invoice['RefCM'] ?? null) || !is_numeric($movement['CmCelkem'] ?? null)) {
+                return null;
+            }
+            $remaining -= abs((float) $movement['CmCelkem']);
+        }
+        return $remaining > 0.005 ? round($remaining, 2) : null;
     }
 
     /**

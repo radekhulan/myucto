@@ -34390,6 +34390,7 @@
       "other_item_unavailable": "The rule's other item cannot be settled (it is paid, reversed or the payment exceeds the debt). After approval assign the payment manually.",
       "duplicate_suspect": "A similar journal entry already exists — review it to avoid duplicate posting.",
       "cross_currency": "Cross-currency transfers are currently posted manually because of exchange-rate differences.",
+      "fx_revaluation_unproven": "The imported revaluation does not establish the carrying amount of this payment. Check the original entry and post the payment manually.",
       "advance_settlement_ambiguous": "The advance settlement requires a manual VAT assessment.",
       "missing_document": "The payment has no supporting document.",
       "anomaly": "The amount is unusual for this counterparty, so only a suggestion was created.",

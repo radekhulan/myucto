@@ -29,6 +29,7 @@ import type { Client } from '@/api/clients'
 export const POSTING_REASON_KEYS: Record<string, string> = {
   ...POSTING_PERIOD_ERROR_KEYS,
   fx_not_supported: 'bank.posting.reason_fx_not_supported',
+  fx_revaluation_unproven: 'automation.reason.fx_revaluation_unproven',
   document_not_posted: 'bank.posting.reason_document_not_posted',
   posting_group_saldo_ambiguous: 'bank.posting.reason_posting_group_saldo_ambiguous',
   period_closed: 'bank.posting.err_period_closed',
