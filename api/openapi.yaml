@@ -10192,7 +10192,7 @@ paths:
         `invoice_pdf_monochrome`, `branding_profiles_enabled`, `invoice_pdf_compact_items`,
         `invoice_pdf_compact_header`,
         `invoice_pdf_show_issued_by`, `invoice_pdf_show_line_discount`,
-        `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer`, `invoice_pdf_show_item_code`,
+        `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer`, `invoice_pdf_bank_always`, `invoice_pdf_show_item_code`,
         `invoice_pdf_hide_item_with_vat` a `work_report_display_options`.
         Samotné `settings.company.write` toto oprávnění nenahrazuje; změna bez něj
         vrátí `403 forbidden_permission`. Nezměněné hodnoty vrácené formulářem se neukládají.
@@ -58216,6 +58216,7 @@ components:
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
         invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty); s kompaktními řádky dlouhý název nejvýš na dva řádky, u řádku s výrobními čísly nebo rozpisem balení na jeden (migrace 2366)." }
         invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2366)." }
+        invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2368)." }
         branding_profiles_enabled: { type: boolean, description: "Zapíná volbu brandingových profilů; výchozí hodnota je false." }
         default_branding_profile_id: { type: [integer, "null"], readOnly: true }
         auto_send_reminders: { type: boolean, description: "Automatické odesílání upomínek; u nově založené firmy je výchozí hodnota false." }
@@ -58406,6 +58407,7 @@ components:
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
         invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty); s kompaktními řádky dlouhý název nejvýš na dva řádky, u řádku s výrobními čísly nebo rozpisem balení na jeden (migrace 2366)." }
         invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2366)." }
+        invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2368)." }
         invoice_number_format:
           type: [string, "null"]
           example: "{YY}{MM}{CCC}"

@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import WorkReportDisplaySettings from '@/components/invoices/WorkReportDisplaySettings.vue'
 import type { Supplier } from '@/api/settings'
 
-type PdfSettings = Pick<Supplier, 'invoice_pdf_monochrome' | 'invoice_pdf_show_issued_by' | 'invoice_pdf_show_line_discount' | 'invoice_pdf_compact_items' | 'invoice_pdf_compact_header' | 'invoice_pdf_bank_in_footer' | 'invoice_pdf_show_item_code' | 'invoice_pdf_hide_item_with_vat' | 'invoice_pdf_show_base_qty' | 'work_report_display_options'>
+type PdfSettings = Pick<Supplier, 'invoice_pdf_monochrome' | 'invoice_pdf_show_issued_by' | 'invoice_pdf_show_line_discount' | 'invoice_pdf_compact_items' | 'invoice_pdf_compact_header' | 'invoice_pdf_bank_in_footer' | 'invoice_pdf_bank_always' | 'invoice_pdf_show_item_code' | 'invoice_pdf_hide_item_with_vat' | 'invoice_pdf_show_base_qty' | 'work_report_display_options'>
 /** `main` = běžné volby a výkaz, `nonstandard` = jen nestandardní volby, výchozí obojí. */
 const props = withDefaults(defineProps<{ modelValue: PdfSettings; part?: 'all' | 'main' | 'nonstandard' }>(), { part: 'all' })
 const emit = defineEmits<{ change: [patch: Partial<PdfSettings>] }>()
@@ -19,6 +19,7 @@ const trailingOptions = [
   { key: 'invoice_pdf_monochrome', label: 'settings.branding_pdf_monochrome', hint: 'settings.branding_pdf_monochrome_hint', test: 'branding-invoice-pdf-monochrome', fallback: false },
   { key: 'invoice_pdf_compact_items', label: 'settings.invoice_pdf_compact_items', hint: 'settings.invoice_pdf_compact_items_hint', test: 'invoice-pdf-compact-items', fallback: false },
   { key: 'invoice_pdf_compact_header', label: 'settings.invoice_pdf_compact_header', hint: 'settings.invoice_pdf_compact_header_hint', test: 'invoice-pdf-compact-header', fallback: false },
+  { key: 'invoice_pdf_bank_always', label: 'settings.invoice_pdf_bank_always', hint: 'settings.invoice_pdf_bank_always_hint', test: 'invoice-pdf-bank-always', fallback: false },
   { key: 'invoice_pdf_bank_in_footer', label: 'settings.invoice_pdf_bank_in_footer', hint: 'settings.invoice_pdf_bank_in_footer_hint', test: 'invoice-pdf-bank-in-footer', fallback: false },
   { key: 'invoice_pdf_hide_item_with_vat', label: 'settings.invoice_pdf_hide_item_with_vat', hint: 'settings.invoice_pdf_hide_item_with_vat_hint', test: 'invoice-pdf-hide-item-with-vat', fallback: false },
 ] as const

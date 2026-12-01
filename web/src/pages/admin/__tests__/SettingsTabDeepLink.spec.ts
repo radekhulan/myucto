@@ -444,7 +444,7 @@ describe('Nastavení — sdílená podoba PDF', () => {
     await flushPromises()
     const payload = m.updateSupplier.mock.calls[0]![0]
     for (const key of ['invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_monochrome', 'invoice_pdf_show_issued_by',
-      'invoice_pdf_show_line_discount', 'invoice_pdf_show_base_qty', 'invoice_pdf_bank_in_footer', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
+      'invoice_pdf_show_line_discount', 'invoice_pdf_show_base_qty', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
       'work_report_display_options']) {
       expect(payload).not.toHaveProperty(key)
     }
