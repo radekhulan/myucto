@@ -5,8 +5,8 @@
 -- u převodu k úhradě. Zapnutá volba ho vytiskne u každé formy úhrady v údajích dokladu
 -- pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s volbou
 -- invoice_pdf_bank_in_footer v patičce každé strany.
--- Karta bez věty „Bankovní převod ani QR se nepoužije.", hotově uhrazený doklad jako
--- „Hotově – již uhrazeno" s datem úhrady.
+-- Účet je u plateb bez převodu, uhrazených faktur a vratek informativní.
+-- Pokyny k úhradě a stav zaplacení zůstávají v platebním panelu.
 --
 -- Výchozí 0 = PDF beze změny. Hodnota se čte z živého dodavatele (snapshot dokladu
 -- ji nenese). Po změně se zneplatní PDF konceptů; už vygenerovaná PDF vystavených

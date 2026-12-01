@@ -734,7 +734,7 @@ final class SettingsAction
             'invoice_pdf_show_line_discount',
             // Kompaktní řádky položek na PDF faktury (migrace 2199), výchozí vypnuto.
             'invoice_pdf_compact_items', 'work_report_display_options',
-            // Kompaktní hlavička PDF faktury (migrace 2367), výchozí vypnuto.
+            // Kompaktní hlavička PDF faktury (migrace 2366), výchozí vypnuto.
             'invoice_pdf_compact_header',
             // Výkazy práce na úvodní stránce (migrace 2312), výchozí zapnuto.
             'dashboard_work_reports',
@@ -742,9 +742,7 @@ final class SettingsAction
             'tags_enabled',
             // Bankovní spojení v patičce PDF faktury, u součtu jen QR (migrace 2200), výchozí vypnuto.
             'invoice_pdf_bank_in_footer',
-            // Kód položky a skrytý sloupec „S DPH" u položek PDF faktury (migrace 2366), výchozí vypnuto.
-            'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
-            // Bankovní spojení na všech dokladech bez ohledu na formu úhrady (migrace 2368), výchozí vypnuto.
+            // Bankovní spojení na všech dokladech bez ohledu na formu úhrady (migrace 2367), výchozí vypnuto.
             'invoice_pdf_bank_always',
             // Auto-post hook (A2, migrace 1035) — auto-zaúčtování FV po vystavení / PF po
             // přijetí; admin-only (jako ostatní účetní nastavení firmy), účinek jen v double_entry.
@@ -1219,7 +1217,7 @@ final class SettingsAction
             }
             if (array_key_exists($f, $body)) {
                 $sets[] = "$f = ?";
-                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'dashboard_work_reports', 'tags_enabled', DefaultInvoiceNote::ENABLED_COLUMN], true)
+                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'dashboard_work_reports', 'tags_enabled', DefaultInvoiceNote::ENABLED_COLUMN], true)
                     ? ((int) (bool) $body[$f])
                     : $body[$f];
             }

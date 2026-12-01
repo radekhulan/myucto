@@ -455,7 +455,7 @@ final class AnonymizationPolicy
         'number_series' => ['doc_kind' => 'keep', 'legacy_key' => 'keep', 'name' => 'text', 'prefix' => 'keep', 'template' => 'keep'],
         'number_series_counters' => ['period_key' => 'keep'],
         'number_series_user_defaults' => ['doc_kind' => 'keep'],
-        'invoice_items' => ['sales_quote_item_key' => 'wipe', 'work_report_billing_key' => 'keep', 'counter_account_code' => 'keep', 'posting_rule_key' => 'keep', 'description' => 'text', 'oss_consumer_country' => 'keep', 'oss_original_period' => 'keep', 'oss_rate_type' => 'keep', 'revenue_account_code' => 'keep', 'seller_item_code' => 'keep', 'stock_item_code' => 'keep', 'tracking_json' => 'keep', 'unit' => 'keep', 'vat_classification_code' => 'keep'],
+        'invoice_items' => ['sales_quote_item_key' => 'wipe', 'work_report_billing_key' => 'keep', 'counter_account_code' => 'keep', 'posting_rule_key' => 'keep', 'description' => 'text', 'oss_consumer_country' => 'keep', 'oss_original_period' => 'keep', 'oss_rate_type' => 'keep', 'revenue_account_code' => 'keep', 'seller_item_code' => 'keep', 'tracking_json' => 'keep', 'unit' => 'keep', 'vat_classification_code' => 'keep'],
         'invoice_payment_schedule' => ['note' => 'text'],
         'invoice_payments' => ['bank_reference' => 'keep', 'currency' => 'keep', 'note' => 'text', 'variable_symbol' => 'symbol'],
         'invoice_pdfs' => ['filename' => 'file_path', 'reason' => 'keep', 'sent_to' => 'json', 'sha256' => 'keep'],

@@ -26,15 +26,15 @@ use Slim\Psr7\Response;
  * 3. S volbou se bankovní spojení tiskne na každém dokladu na stejném místě: v údajích
  *    dokladu pod řádkem Úhrada, u všech forem úhrady; s volbou patičky v patičce bez výjimek.
  *    Panel převodu k úhradě pak účet neopakuje, nese QR a variabilní symbol.
- * 4. Karta bez věty o nepoužití převodu, hotově uhrazeno jako „Hotově – již uhrazeno"
- *    s datem úhrady. QR jen u převodu k úhradě.
+ * 4. U zaplaceného dokladu, vratky a nepřevodových plateb je účet informativní.
+ *    Stav úhrady a pokyn ke kartě se zachovají. QR jen u převodu k úhradě.
  */
 #[Group('integration')]
 final class InvoicePdfBankAlwaysTest extends TestCase
 {
     use IsolatedSupplierTrait;
 
-    private const BANK_ROW = '~<td class="meta-label">Bankovní spojení</td>\s*<td class="meta-value" colspan="3" style="white-space:normal;">1000000005 / 0100 · IBAN: CZ6501000000001000000005 · BIC: KOMBCZPP · Testovací banka</td>~u';
+    private const BANK_ROW = '~<td class="meta-label">Bankovní spojení(?: \(informativně\))?</td>\s*<td class="meta-value" colspan="3" style="white-space:normal;">1000000005 / 0100 · IBAN: CZ6501000000001000000005 · BIC: KOMBCZPP · Testovací banka</td>~u';
 
     private InvoicePdfRenderer $renderer;
 
@@ -110,6 +110,7 @@ final class InvoicePdfBankAlwaysTest extends TestCase
         $html = $this->render($state + $this->invoice(['invoice_pdf_bank_always' => 1]));
 
         self::assertMatchesRegularExpression(self::BANK_ROW, $html);
+        self::assertStringContainsString('Bankovní spojení (informativně)', $html);
         self::assertStringNotContainsString('pay-qr', $html, 'QR jen u převodu k úhradě.');
         self::assertStringNotContainsString('page-bank', $html);
     }
@@ -121,7 +122,7 @@ final class InvoicePdfBankAlwaysTest extends TestCase
         $html = $this->render($state + $this->invoice(['invoice_pdf_bank_always' => 1, 'invoice_pdf_bank_in_footer' => 1]));
 
         self::assertStringContainsString(
-            '1000000005 / 0100 · IBAN: CZ6501000000001000000005 · BIC: KOMBCZPP · Testovací banka',
+            'Bankovní spojení (informativně): 1000000005 / 0100 · IBAN: CZ6501000000001000000005 · BIC: KOMBCZPP · Testovací banka',
             $this->pageFooter($html),
         );
         self::assertDoesNotMatchRegularExpression(self::BANK_ROW, $html, 'S patičkou se v údajích dokladu neopakuje.');
@@ -165,29 +166,30 @@ final class InvoicePdfBankAlwaysTest extends TestCase
         );
     }
 
-    public function testCardDropsTheSentenceAboutBankTransferOnlyWithTheOption(): void
+    public function testCardKeepsTheSentenceAboutBankTransferWithTheOption(): void
     {
         $sentence = 'Bankovní převod ani QR se nepoužije.';
         self::assertStringContainsString($sentence, $this->render(['payment_method' => 'card'] + $this->invoice()));
 
         $html = $this->render(['payment_method' => 'card'] + $this->invoice(['invoice_pdf_bank_always' => 1]));
-        self::assertStringNotContainsString($sentence, $html);
+        self::assertStringContainsString($sentence, $html);
         self::assertMatchesRegularExpression($this->methodPanel('Platební karta'), $html);
     }
 
-    public function testPaidCashShowsMethodWithPaidDateOnlyWithTheOption(): void
+    public function testPaidCashKeepsPaidStatusMethodAndDateWithTheOption(): void
     {
         $state = ['payment_method' => 'cash'] + self::paid();
         $off = $this->render($state + $this->invoice());
         self::assertStringContainsString('UHRAZENO', $off);
 
         $html = $this->render($state + $this->invoice(['invoice_pdf_bank_always' => 1]));
-        self::assertStringNotContainsString('UHRAZENO', $html);
-        self::assertMatchesRegularExpression($this->methodPanel('Hotově – již uhrazeno'), $html);
+        self::assertStringContainsString('UHRAZENO', $html);
+        self::assertStringContainsString('<div class="bank-value paid-mark">Hotově</div>', $html);
         self::assertStringContainsString('<div class="bank-meta-line">Datum úhrady: 26. 11. 2026</div>', $html);
 
         $en = $this->render(['language' => 'en'] + $state + $this->invoice(['invoice_pdf_bank_always' => 1]));
-        self::assertStringContainsString('Cash – already paid', $en);
+        self::assertStringContainsString('Bank account (for information only)', $en);
+        self::assertStringContainsString('<div class="bank-value paid-mark">Cash</div>', $en);
     }
 
     public function testUnpaidCashPanelIsUnchanged(): void

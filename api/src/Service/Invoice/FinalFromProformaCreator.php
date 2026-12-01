@@ -289,9 +289,9 @@ final class FinalFromProformaCreator
                     vat_rate_id, vat_rate_snapshot,
                     total_without_vat, total_vat, total_with_vat, order_index, item_kind,
                     stock_item_id, warehouse_id, small_asset_id, asset_id, accrual_from, accrual_to, revenue_account_code,
-                    vat_classification_code, stock_item_code'
+                    vat_classification_code'
                 . ($ossColumns !== [] ? ', ' . implode(', ', $ossColumns) : '')
-                . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
+                . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
                 . $this->ossCarry->placeholders()
                 . ')'
             );
@@ -324,8 +324,6 @@ final class FinalFromProformaCreator
                     // Klasifikace je vlastností plnění: bez ní by se zvláštní režim, majetek
                     // nebo osvobození na vyúčtování odhadly jen podle sazby.
                     $item['vat_classification_code'] ?? null,
-                    // Snímek kódu karty jako na proformě.
-                    $item['stock_item_code'] ?? null,
                     // Místo plnění se vyúčtováním nemění — přenáší se z proformy, protože
                     // ta už derivací i případnou ruční opravou prošla (viz OssItemCarryOver).
                     ...$this->ossCarry->values($item),
@@ -399,7 +397,6 @@ final class FinalFromProformaCreator
                     null,
                     null,
                     $r['vat_classification_code'] ?? null,
-                    null,
                     // Zato OSS profil nese: odpočet ruší přesně tu daň, kterou přiznal
                     // daňový doklad k platbě, takže musí jít do TÉŽE evidence. Jinak by
                     // kladná polovina zůstala v OSS podání a záporná spadla na ř. 1
@@ -590,7 +587,6 @@ final class FinalFromProformaCreator
             $dominant['revenue_account_code'] ?? null,
             // Klasifikace taky: zbytek téže zakázky je totéž plnění.
             $dominant['vat_classification_code'] ?? null,
-            null,
             // OSS profil dědí po dominantním řádku: zbytek téže zakázky patří do téže
             // evidence jako to, co už bylo fakturováno zálohou.
             ...$this->ossCarry->values($dominant),

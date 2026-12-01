@@ -414,7 +414,7 @@ Vygenerované PDF obsahuje:
    a vyúčtování k vrácení vypadají stejně jako bez volby. Projeví se na konceptech a na PDF
    vytvořených po zapnutí. Již uložená PDF vystavených dokladů zůstávají zachována.
    Bez další volby se bankovní spojení tiskne jen u převodu k úhradě. Kdo ho chce mít na
-   každém dokladu jako údaj firmy, zapne volbu **Bankovní spojení na všech dokladech**
+   každém dokladu jako údaj firmy, zapne volbu **Bankovní spojení na každém PDF faktury**
    (na stejném místě, výchozí vypnuto). Číslo účtu, IBAN, BIC a banka se pak vytisknou
    na každém dokladu vždy na stejném místě, v údajích dokladu pod řádkem **Úhrada**: u převodu,
    u uhrazené faktury, u platby hotově, kartou, inkasem, na dobírku nebo zápočtem
@@ -422,11 +422,9 @@ Vygenerované PDF obsahuje:
    ukáže **Způsob úhrady: Bankovní převod**, variabilní symbol a QR platbu. Se zapnutým
    bankovním spojením v patičce se tisknou v patičce každé strany, tentokrát u všech
    dokladů, a převod k úhradě vypadá stejně jako bez volby. QR platba se tiskne jen u převodu.
-   Volba platí jen pro PDF, online faktura a e-mail se nemění.
-   Platební panel u platby kartou vynechá větu „Bankovní převod ani QR se nepoužije.“
-   a hotově uhrazená faktura v něm má **Způsob úhrady: Hotově – již uhrazeno** s datem
-   úhrady místo **UHRAZENO**. Uhrazená faktura s jinou formou úhrady má dál panel
-   **UHRAZENO**. Projeví se na konceptech a na PDF vytvořených po zapnutí.
+   U uhrazených faktur, vratek a plateb bez převodu jsou bankovní údaje označené jako
+   informativní. Platební panel zachová stav **UHRAZENO** i pokyn k platbě kartou.
+   Volba se projeví na konceptech a na PDF vytvořených po zapnutí.
 6. **Položky** - tabulka (Popis, Množství, Cena, DPH, Celkem). U položky s vybranými
    kusy skladové karty se pod popisem vypíšou sériová čísla („Výr. č.: …“, například VIN)
    nebo šarže s expirací a množstvím („Šarže: …“), viz [§ 37.5.1](37_Sklad.md#3751-vydej-fakturou).
@@ -448,22 +446,6 @@ Vygenerované PDF obsahuje:
    Volba mění jen vzhled tabulky, částky ani ostatní části dokladu ne. Projeví se na
    konceptech a na PDF vytvořených po zapnutí. Již uložená PDF vystavených dokladů
    zůstávají zachována. PDF může také zobrazit rozpis základního množství a počtu balení.
-   Volba **Kód položky na PDF faktury** (interně `Firma → Nastavení`, klientsky `Firma → Nastavení firmy → Branding`,
-   výchozí vypnuto) přidá tabulce první sloupec **Kód**. U převzatých faktur (import ISDOC
-   a POHODA XML) je to kód položky z importu. U položky se skladovou kartou je to kód karty,
-   který se uloží s řádkem při prvním uložení s kartou a drží se, dokud se karta na řádku
-   nezmění: pozdější přejmenování karty doklad nezmění, po výměně karty platí kód nové
-   karty. Dobropis, kopie faktury a konečná faktura ze zálohy přebírají kód z původního
-   dokladu. Řádek s kartou, u kterého kód uložený není, dostane dnešní kód karty. Položka bez
-   karty a bez kódu má sloupec prázdný. Dlouhý kód se v buňce zalomí na další řádek.
-   Spolu s kompaktními řádky se dlouhý název položky zkrátí nejvýš na dva řádky a zakončí
-   třemi tečkami, celý název zůstává v dokladu. Ruční zalomení v názvu zůstává a počítá se
-   do těch dvou řádků. U položky s výrobními čísly, šaržemi nebo rozpisem balení se název
-   zkrátí na jeden řádek, protože tyto údaje se tisknou za ním. Víc výrobních čísel
-   u jedné položky řádek prodlouží.
-   Volba **Bez ceny s DPH u položek PDF faktury (nestandardní vzhled)** (výchozí vypnuto) u plátce DPH
-   netiskne u jednotlivých položek sloupec **S DPH**, jeho šířku dostane popis. Součty
-   a rekapitulace DPH zůstávají. U neplátce se nic nemění.
 7. **Sumář** - mezisoučet, sleva, rozpis DPH, **CELKEM**.
 8. **Přepočet do CZK** (EUR a cizí měna) - u českého odběratele kurz ČNB a tabulka
    základů a DPH v CZK; u zahraničního odběratele pouze česká DPH v CZK, pokud na
