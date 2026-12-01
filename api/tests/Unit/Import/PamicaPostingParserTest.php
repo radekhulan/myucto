@@ -161,6 +161,34 @@ final class PamicaPostingParserTest extends TestCase
         (new PamicaPostingParser())->parse($xml);
     }
 
+    public function testNegativeWageWithoutPostingIsAReceivable(): void
+    {
+        $xml = self::pack(self::commitment(header: self::accounting('inv', 'BEZ331000'), amount: '-580'));
+        $item = (new PamicaPostingParser())->parse($xml)['commitments'][0];
+
+        self::assertTrue($item['without_posting']);
+        self::assertSame('receivable', $item['side']);
+        self::assertSame(-580.0, $item['amount']);
+    }
+
+    public function testDeclaredTaxOffsetReducesPositiveCommitment(): void
+    {
+        $postings = self::line('inv', '331000/342001', '580') . self::line('inv', '342001/342001', '-80');
+        $declaration = '<dat:dataPackItem id="099"><lst:createAccountingDoubleEntry>'
+            . '<lst:createAccounting agenda="commitment" debit="342001" credit="342001" code="342001/342001"/>'
+            . '</lst:createAccountingDoubleEntry></dat:dataPackItem>';
+        $parser = new PamicaPostingParser();
+        $item = $parser->parse(self::pack(self::commitment(details: $postings), $declaration))['commitments'][0];
+
+        self::assertSame('payable', $item['side']);
+        self::assertSame(500.0, $item['amount']);
+        self::assertSame(80.0, $item['tax_offset']);
+        self::assertTrue($item['lines'][1]['tax_offset']);
+
+        $this->expectExceptionMessage('má stejný účet na obou stranách');
+        $parser->parse(self::pack(self::commitment(details: $postings)));
+    }
+
     public function testDifferentAccountingMonthsRequireSeparateExports(): void
     {
         $xml = self::pack(
@@ -181,6 +209,17 @@ final class PamicaPostingParserTest extends TestCase
         (new PamicaPostingParser())->parse($xml);
     }
 
+    public function testStandaloneAccidentInsurancePointsToTheOtherItemsAgenda(): void
+    {
+        $xml = self::pack(self::commitment(
+            header: self::accounting('inv', '548000/325002'),
+            title: 'Zákonné pojištění úrazu',
+            symPar: '',
+        ));
+        $this->expectExceptionMessage('Účetnictví → Ostatní pohledávky a závazky');
+        (new PamicaPostingParser())->parse($xml);
+    }
+
     private static function pack(string $first, string $second = '', string $encoding = 'UTF-8'): string
     {
         return <<<XML
@@ -189,6 +228,7 @@ final class PamicaPostingParserTest extends TestCase
                 xmlns:dat="http://www.stormware.cz/schema/version_2/data.xsd"
                 xmlns:int="http://www.stormware.cz/schema/version_2/intDoc.xsd"
                 xmlns:inv="http://www.stormware.cz/schema/version_2/invoice.xsd"
+                xmlns:lst="http://www.stormware.cz/schema/version_2/list.xsd"
                 xmlns:typ="http://www.stormware.cz/schema/version_2/type.xsd">
                 {$first}{$second}
             </dat:dataPack>
