@@ -26,6 +26,7 @@ export interface SheetLink {
   active: boolean
   external?: boolean
   badge?: number
+  dividerBefore?: boolean
 }
 
 type Accent = 'primary' | 'warning' | 'success'
@@ -130,7 +131,8 @@ const tileClass = 'flex min-h-[5.5rem] cursor-pointer flex-col items-start justi
       <template v-for="group in [{ label: linksLabel, items: links }, { label: moreLinksLabel ?? '', items: moreLinks ?? [] }]" :key="group.label">
       <h3 v-if="group.items.length" class="mb-1.5 mt-4 px-1 text-[11px] font-bold uppercase tracking-wider text-neutral-500">{{ group.label }}</h3>
       <div v-if="group.items.length" class="grid grid-cols-2 gap-1.5">
-        <template v-for="link in group.items" :key="link.to">
+        <template v-for="(link, index) in group.items" :key="link.to">
+          <div v-if="index > 0 && link.dividerBefore" class="col-span-2 my-1 border-t border-neutral-200" aria-hidden="true" />
           <a
             v-if="link.external"
             :href="link.to"

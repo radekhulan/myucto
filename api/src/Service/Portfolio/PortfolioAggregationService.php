@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Portfolio;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\CompanyMessageRepository;
 use MyInvoice\Repository\UserSupplierRepository;
+use MyInvoice\Security\CrossSupplierAuthorization;
+use MyInvoice\Security\RequestAuthorization;
+use Psr\Http\Message\ServerRequestInterface;
 use MyInvoice\Service\Accounting\UnbookedDocumentsCounter;
 use MyInvoice\Service\Crm\CrmAggregationService;
 use MyInvoice\Service\Supplier\SupplierDirectory;
@@ -33,6 +37,8 @@ final class PortfolioAggregationService
         private readonly CrmAggregationService $crm,
         private readonly SupplierDirectory $directory,
         private readonly \MyInvoice\Service\Tenant\SupplierAccessResolver $supplierAccess,
+        private readonly CompanyMessageRepository $messages,
+        private readonly CrossSupplierAuthorization $supplierAuthorization,
     ) {}
 
     /**
@@ -42,6 +48,7 @@ final class PortfolioAggregationService
     {
         $supplierIds = $this->allowedSupplierIds($userId, $isSuperadmin, $boundSupplierId, $request);
         $volumes = (new PortfolioVolumeCounter($this->db))->countsFor($supplierIds);
+        $unread = $this->unreadMessageCounts($request, $supplierIds, $userId);
         // Urgenci počítá jediné místo, totéž co ve správě firem. Vlastní varianta by se
         // od ní rozešla v predikátech (schvalované koncepty, pohyby mimo faktury).
         $directory = [];
@@ -54,6 +61,7 @@ final class PortfolioAggregationService
         foreach ($supplierIds as $sid) {
             $row = $this->buildRow($sid, $now, $volumes[$sid] ?? array_fill_keys(PortfolioVolumeCounter::KEYS, 0));
             if ($row !== null) {
+                $row['unread_message_topics'] = $unread[$sid] ?? 0;
                 $row['urgency'] = $directory[$sid]['urgency'] ?? null;
                 $row['last_invoice_date'] = $directory[$sid]['last_invoice_date'] ?? null;
                 $row['last_activity_at'] = $directory[$sid]['last_activity_at'] ?? null;
@@ -112,6 +120,23 @@ final class PortfolioAggregationService
         }
         if ($boundSupplierId !== null) $ids = in_array($boundSupplierId, $ids, true) ? [$boundSupplierId] : [];
         return $request !== null ? $this->supplierAccess->filterAllowedSupplierIds($request, $ids) : $ids;
+    }
+
+    /** @param list<int> $supplierIds @return array<int, int> */
+    private function unreadMessageCounts(?ServerRequestInterface $request, array $supplierIds, int $userId): array
+    {
+        if ($request === null || !RequestAuthorization::isSessionAuth($request) || $userId < 1) return [];
+
+        $staff = $this->messages->unreadCounts($supplierIds, $userId, false);
+        $clients = $this->messages->unreadCounts($supplierIds, $userId, true);
+        $counts = [];
+        foreach (array_keys($staff + $clients) as $supplierId) {
+            $scoped = $this->supplierAuthorization->scopedRequest($request, $supplierId);
+            if ($scoped !== null && RequestAuthorization::allows($scoped, 'documents.messages')) {
+                $counts[$supplierId] = (RequestAuthorization::isClientType($scoped) ? $clients : $staff)[$supplierId] ?? 0;
+            }
+        }
+        return $counts;
     }
 
     /** @return list<int> */

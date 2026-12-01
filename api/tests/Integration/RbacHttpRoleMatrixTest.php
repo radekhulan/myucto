@@ -13,6 +13,7 @@ use MyInvoice\Repository\SigningProfileRepository;
 use MyInvoice\Service\Auth\DatabaseSecurityClock;
 use MyInvoice\Service\Auth\SessionManager;
 use MyInvoice\Service\Mail\Mailer;
+use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use MyInvoice\Tests\Support\OpensslConfigTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -21,10 +22,12 @@ use Psr\Http\Message\ResponseInterface;
 use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Factory\StreamFactory;
+use Slim\Psr7\UploadedFile;
 
 #[Group('integration')]
 final class RbacHttpRoleMatrixTest extends TestCase
 {
+    use IsolatedSupplierTrait;
     use OpensslConfigTrait;
 
     private Connection $db;
@@ -192,6 +195,86 @@ final class RbacHttpRoleMatrixTest extends TestCase
             if ($id > 0) $this->clientIds[] = $id;
         } else {
             self::assertSame($before, $this->clientCount($email), 'Zamítnutá mutace nesmí změnit DB.');
+        }
+    }
+
+    public function testCompanyMessagesBetweenClientAndAccountants(): void
+    {
+        $pdo = $this->db->pdo();
+        $otherSupplier = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierId = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierIds = [$this->supplierId, $otherSupplier];
+        $clientId = $this->createUser('messages_client', 'client', 2, true, ['documents.messages']);
+        $accountantId = $this->createUser('messages_accountant', 'staff', 2, true, ['documents.messages', 'dashboard.portfolio']);
+        $readerId = $this->createUser('messages_reader', 'staff', 1, true, ['documents.messages']);
+        $unapprovedId = $this->createUser('without_messages', 'staff', 1, true);
+        $client = $this->createSession($clientId);
+        $accountant = $this->createSession($accountantId);
+        $reader = $this->createSession($readerId);
+        $unapproved = $this->createSession($unapprovedId);
+
+        $pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')
+            ->execute([$accountantId, $otherSupplier]);
+        $pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')
+            ->execute([$clientId, $otherSupplier]);
+        $pdo->prepare("UPDATE user_suppliers SET role_id = (SELECT role_id FROM users WHERE id = ?)
+                      WHERE user_id = ? AND supplier_id = ?")->execute([$unapprovedId, $accountantId, $otherSupplier]);
+
+        $base = '/api/document-messages';
+        $pdf = "%PDF-1.4\n%\xff\x00\xfe\n";
+        $tempPath = tempnam(sys_get_temp_dir(), 'messages-test-');
+        file_put_contents($tempPath, $pdf);
+        try {
+            $upload = new UploadedFile($tempPath, 'podklad č. 1.pdf', 'text/plain', strlen($pdf));
+            $created = $this->request('POST', $base, $client, ['title' => 'Podklady', 'body' => 'Posílám fakturu.'], ['file' => $upload]);
+            self::assertSame(201, $created->getStatusCode(), (string) $created->getBody());
+            ['topic_id' => $topicId, 'message_id' => $firstMessage] = $this->json($created);
+            $topic = $base . '/' . $topicId;
+            $attachment = $topic . '/attachments/' . $firstMessage;
+
+            self::assertSame(0, $this->json($this->request('GET', $base . '/unread', $client))['unread_topics']);
+            self::assertSame(1, $this->json($this->request('GET', $base . '/unread', $accountant))['unread_topics']);
+            self::assertSame($topicId, $this->json($this->request('GET', $base . '?unread=1', $reader))['items'][0]['id']);
+            $elsewhere = $this->request('POST', $base, $client, ['title' => 'Jiná firma', 'body' => 'Vlastní konverzace.'], supplierId: $otherSupplier);
+            self::assertSame(201, $elsewhere->getStatusCode(), (string) $elsewhere->getBody());
+            $home = $this->json($this->request('GET', '/api/portfolio/overview', $accountant));
+            $counts = array_column($home['companies'], 'unread_message_topics', 'supplier_id');
+            self::assertSame(1, $counts[$this->supplierId]);
+            self::assertSame(0, $counts[$otherSupplier]);
+
+            $download = $this->request('GET', $attachment, $accountant);
+            self::assertSame(200, $download->getStatusCode());
+            self::assertSame($pdf, (string) $download->getBody());
+            self::assertSame('application/octet-stream', $download->getHeaderLine('Content-Type'));
+            self::assertStringContainsString('podklad%20%C4%8D.%201.pdf', $download->getHeaderLine('Content-Disposition'));
+            self::assertSame('nosniff', $download->getHeaderLine('X-Content-Type-Options'));
+
+            self::assertSame(403, $this->request('POST', $topic . '/replies', $reader, ['body' => 'Poznámka'])->getStatusCode());
+            self::assertSame(403, $this->request('GET', $topic, $unapproved)->getStatusCode());
+            $admin = $this->createSession($this->createUser('superadmin', 'superadmin', 2, true));
+            self::assertSame(404, $this->request('GET', $topic, $admin, supplierId: $otherSupplier)->getStatusCode());
+            self::assertSame(404, $this->request('GET', $attachment, $admin, supplierId: $otherSupplier)->getStatusCode());
+            self::assertSame(404, $this->request('POST', $topic . '/read', $admin, ['message_id' => $firstMessage], supplierId: $otherSupplier)->getStatusCode());
+
+            self::assertSame(204, $this->request('POST', $topic . '/read', $accountant, ['message_id' => $firstMessage])->getStatusCode());
+            self::assertSame(0, $this->json($this->request('GET', $base . '/unread', $accountant))['unread_topics']);
+            self::assertSame(1, $this->json($this->request('GET', $base . '/unread', $reader))['unread_topics']);
+
+            $reply = $this->request('POST', $topic . '/replies', $accountant, ['body' => 'Děkuji.']);
+            self::assertSame(201, $reply->getStatusCode(), (string) $reply->getBody());
+            $replyId = $this->json($reply)['message_id'];
+            $conversation = $this->json($this->request('GET', $topic, $client));
+            self::assertSame(['client', 'staff'], array_column($conversation['messages'], 'author_type'));
+            self::assertSame(['Posílám fakturu.', 'Děkuji.'], array_column($conversation['messages'], 'body'));
+            self::assertArrayNotHasKey('attachment_content', $conversation['messages'][0]);
+            self::assertSame(1, $this->json($this->request('GET', $base . '/unread', $client))['unread_topics']);
+            self::assertSame(204, $this->request('POST', $topic . '/read', $client, ['message_id' => $firstMessage])->getStatusCode());
+            self::assertSame(1, $this->json($this->request('GET', $base . '/unread', $client))['unread_topics']);
+            self::assertSame(204, $this->request('POST', $topic . '/read', $client, ['message_id' => $replyId])->getStatusCode());
+            self::assertSame(204, $this->request('POST', $topic . '/read', $client, ['message_id' => $firstMessage])->getStatusCode());
+            self::assertSame([], $this->json($this->request('GET', $base . '?unread=1', $client))['items']);
+        } finally {
+            unlink($tempPath);
         }
     }
 
@@ -1399,7 +1482,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
         $this->templateBackups[] = [$table, $keys, $stmt->fetch(\PDO::FETCH_ASSOC)];
     }
 
-    private function createUser(string $variant, string $roleType, int $level, bool $hasSupplier): int
+    private function createUser(string $variant, string $roleType, int $level, bool $hasSupplier, array $extraGrants = []): int
     {
         if ($variant === 'superadmin') {
             $roleId = (int) $this->db->pdo()->query("SELECT id FROM roles WHERE system_key = 'superadmin'")->fetchColumn();
@@ -1412,7 +1495,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
                 ? ['clients', 'clients.create', 'invoices', 'invoices.send', 'purchase_invoices', 'purchase_invoices.create', 'settings.company', 'settings.branding', 'settings.email_profiles', 'settings.email_templates', 'settings.payment_qr', 'settings.signing_profiles', 'settings.invoice_defaults']
                 : ['clients', 'clients.create', 'invoices', 'invoices.send', 'purchase_invoices', 'purchase_invoices.create', 'documents', 'bank', 'accounting', 'reports', 'settings.company', 'settings.company.write', 'settings.branding', 'settings.email_profiles', 'settings.email_templates', 'settings.payment_qr', 'settings.invoice_defaults'];
             $insert = $this->db->pdo()->prepare('INSERT INTO role_permissions (role_id, permission_key, access_level) VALUES (?, ?, ?)');
-            foreach ($keys as $key) $insert->execute([$roleId, $key, $level]);
+            foreach ([...$keys, ...$extraGrants] as $key) $insert->execute([$roleId, $key, $level]);
         }
 
         $stmt = $this->db->pdo()->prepare(

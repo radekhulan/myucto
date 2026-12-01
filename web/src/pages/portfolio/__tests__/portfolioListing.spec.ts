@@ -76,6 +76,13 @@ describe('portfolioListing', () => {
     expect(names(applyListing(rows, listingFromQuery({ mode: 'double_entry', urgency: 'without' })))).toEqual(['Alfa'])
   })
 
+  it('filters for companies with unread message topics and retains the filter in the URL', () => {
+    const listing = listingFromQuery({ messages: 'unread' })
+    const messages = [company(1, 'Alfa', { unread_message_topics: 0 }), company(2, 'Beta', { unread_message_topics: 2 }), company(3, 'Cyril')]
+    expect(names(applyListing(messages, listing))).toEqual(['Beta'])
+    expect(queryFromListing(listing)).toEqual({ messages: 'unread' })
+  })
+
   it('round-trips the URL and drops defaults', () => {
     expect(queryFromListing(listingFromQuery({}))).toEqual({})
     expect(queryFromListing(listingFromQuery({ sort: 'deadline', dir: 'desc', urgency: 'with', bogus: 'x' })))

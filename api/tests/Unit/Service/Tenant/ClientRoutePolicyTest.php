@@ -39,9 +39,9 @@ final class ClientRoutePolicyTest extends TestCase
         $patterns = array_column($routes, 'path_pattern');
 
         // Současně zahrnuje archiv podání, samoobslužné klientské MCP a Předvolby zobrazení.
-        self::assertCount(62, $routes);
-        self::assertCount(62, array_unique($names));
-        self::assertCount(62, array_unique($patterns));
+        self::assertCount(63, $routes);
+        self::assertCount(63, array_unique($names));
+        self::assertCount(63, array_unique($patterns));
         self::assertContains('admin-work-report-billing-templates', $names);
         self::assertContains('profile-display', $names);
         self::assertContains('reports-submissions', $names);
@@ -85,6 +85,7 @@ final class ClientRoutePolicyTest extends TestCase
             '/portal/document-requests',
             '/portal/purchase-invoice-submissions',
             '/portal/settings',
+            '/documents/messages',
             '/clients',
             '/clients/new',
             '/clients/42',
@@ -233,6 +234,9 @@ final class ClientRoutePolicyTest extends TestCase
             ['POST', '/api/auth/change-password'],
             ['GET', '/api/portal/summary'],
             ['POST', '/api/portal/document-requests/7/upload'],
+            ['GET', '/api/document-messages/unread'],
+            ['POST', '/api/document-messages/7/replies'],
+            ['GET', '/api/document-messages/7/attachments/8'],
             ['GET', '/api/clients/7'],
             ['POST', '/api/clients'],
             ['POST', '/api/invoices/7/issue'],
