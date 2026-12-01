@@ -557,6 +557,7 @@ const amountReadonly = computed(() =>
 const clients = ref<Client[]>([])
 const partnersFailed = ref(false)
 let partnerTimer: ReturnType<typeof setTimeout> | null = null
+onBeforeUnmount(() => { if (partnerTimer !== null) clearTimeout(partnerTimer) })
 let matchedPartner = ''
 /** Klient z číselníku, jehož název partner přesně nese (zdroj výchozích dimenzí). */
 const partnerClientId = ref<number | null>(null)
