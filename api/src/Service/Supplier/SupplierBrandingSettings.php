@@ -23,6 +23,8 @@ final class SupplierBrandingSettings
         'invoice_pdf_show_line_discount',
         'invoice_pdf_show_base_qty',
         'invoice_pdf_bank_in_footer',
+        'invoice_pdf_show_item_code',
+        'invoice_pdf_hide_item_with_vat',
         'work_report_display_options',
     ];
 

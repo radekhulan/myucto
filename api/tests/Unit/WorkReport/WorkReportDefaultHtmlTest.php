@@ -132,6 +132,7 @@ final class WorkReportDefaultHtmlTest extends TestCase
     {
         $twig = new Environment(new FilesystemLoader($dir), ['autoescape' => 'html', 'strict_variables' => false]);
         $twig->addFunction(new TwigFunction('t', static fn (string $cs, string $en): string => $locale === 'en' ? $en : $cs));
+        $twig->addFilter(new \Twig\TwigFilter('clamp_lines', [\MyInvoice\Service\Pdf\PdfTextClamp::class, 'lines']));
         return $twig;
     }
 }

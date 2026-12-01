@@ -637,6 +637,8 @@ async function saveSupplier() {
         invoice_pdf_show_line_discount: supplier.value.invoice_pdf_show_line_discount ?? false,
         invoice_pdf_compact_items: supplier.value.invoice_pdf_compact_items ?? false,
         invoice_pdf_bank_in_footer: supplier.value.invoice_pdf_bank_in_footer ?? false,
+        invoice_pdf_show_item_code: supplier.value.invoice_pdf_show_item_code ?? false,
+        invoice_pdf_hide_item_with_vat: supplier.value.invoice_pdf_hide_item_with_vat ?? false,
         ...(workReportDisplayKey(supplier.value.work_report_display_options) !== originalWorkReportDisplay.value
           ? { work_report_display_options: supplier.value.work_report_display_options ?? null }
           : {}),

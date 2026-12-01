@@ -10191,7 +10191,8 @@ paths:
         `email_branding_enabled`, `email_accent_color`, `pdf_logo_show_name`,
         `invoice_pdf_monochrome`, `branding_profiles_enabled`, `invoice_pdf_compact_items`,
         `invoice_pdf_show_issued_by`, `invoice_pdf_show_line_discount`,
-        `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer` a `work_report_display_options`.
+        `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer`, `invoice_pdf_show_item_code`,
+        `invoice_pdf_hide_item_with_vat` a `work_report_display_options`.
         Samotné `settings.company.write` toto oprávnění nenahrazuje; změna bez něj
         vrátí `403 forbidden_permission`. Nezměněné hodnoty vrácené formulářem se neukládají.
         Výchozí splatnost (`default_payment_due_days`, `default_payment_due_unit`),
@@ -58211,6 +58212,8 @@ components:
             volby si při změně výsledné podoby ponechají dosavadní zobrazení, koncepty převezmou nové.
         invoice_pdf_compact_items: { type: boolean, default: false, description: "Kompaktní řádky položek na PDF faktury: menší odsazení a písmo, rozpis balení a sériová čísla na řádku popisu; víc položek na stranu (migrace 2199)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
+        invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty); s kompaktními řádky dlouhý název nejvýš na dva řádky, u řádku s výrobními čísly nebo rozpisem balení na jeden (migrace 2366)." }
+        invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2366)." }
         branding_profiles_enabled: { type: boolean, description: "Zapíná volbu brandingových profilů; výchozí hodnota je false." }
         default_branding_profile_id: { type: [integer, "null"], readOnly: true }
         auto_send_reminders: { type: boolean, description: "Automatické odesílání upomínek; u nově založené firmy je výchozí hodnota false." }
@@ -58398,6 +58401,8 @@ components:
         work_report_display_options: { $ref: '#/components/schemas/WorkReportDisplayOptions' }
         invoice_pdf_compact_items: { type: boolean, default: false, description: "Kompaktní řádky položek na PDF faktury: menší odsazení a písmo, rozpis balení a sériová čísla na řádku popisu; víc položek na stranu (migrace 2199)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
+        invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty); s kompaktními řádky dlouhý název nejvýš na dva řádky, u řádku s výrobními čísly nebo rozpisem balení na jeden (migrace 2366)." }
+        invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2366)." }
         invoice_number_format:
           type: [string, "null"]
           example: "{YY}{MM}{CCC}"
@@ -58594,6 +58599,7 @@ components:
         accrual_from: { type: [string, "null"], format: date, description: "Začátek období, do kterého výnos řádku patří (časové rozlišení výnosů 384). NULL = bez rozlišení." }
         accrual_to: { type: [string, "null"], format: date, description: "Konec období výnosu řádku. Část výnosu za koncem účetního období odloží uzávěrka na 384 (MD výnos / D 384) a v dalším roce ji rozpustí." }
         seller_item_code: { type: [string, "null"], maxLength: 64, description: "Kód položky prodávajícího (ISDOC SellersItemIdentification). Import ho přebírá, páruje podle něj pravidla výnosů." }
+        stock_item_code: { type: [string, "null"], maxLength: 64, readOnly: true, description: "Snímek kódu skladové karty (sku) z uložení řádku s kartou; drží se, dokud se karta řádku nezmění. Tiskne ho PDF ve sloupci Kód, když řádek nemá `seller_item_code` (migrace 2366)." }
         advance_invoice_id: { type: [integer, "null"], description: "Zálohová faktura, ze které odpočtový řádek § 37a čerpá (čerpání záloh). NULL u odpočtového řádku = záloha z `parent_invoice_id`. Při uložení položek se zachová jen záloha, kterou řádky faktury už nesly; klient, který ji nepošle, ji dostane podle shodného popisu a sazby uloženého odpočtového řádku." }
         revenue_account_code: { type: [string, "null"], maxLength: 10, example: "604", description: "Účet položky: výnosový, nebo u přefakturace rozvahový či nákladový; saldokontní, daňové a peněžní účty (311, 314, 321, 324, 325, 33x, 34x, 211, 221) nejsou povolené. NULL = účet produktu (stock_item_id) > jeho kategorie > předkontace dokladu. Prodej majetku (asset_id / small_asset_id) má přednost." }
         small_asset_name: { type: [string, "null"], description: "Název navázané karty drobného majetku (read-only, z JOINu)." }

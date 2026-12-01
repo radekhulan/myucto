@@ -1268,7 +1268,8 @@
         "2362_purchase_invoice_cloud_settings_per_provider.sql",
         "2363_stock_tracking_scan_index.sql",
         "2364_purchase_cloud_distribution.sql",
-        "2365_purchase_submission_conflict_invoice.sql"
+        "2365_purchase_submission_conflict_invoice.sql",
+        "2366_supplier_invoice_pdf_item_code.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -7639,6 +7640,7 @@
                 "sales_quote_item_key": "char(36) NULL DEFAULT NULL COLLATE ascii_general_ci",
                 "seller_item_code": "varchar(64) NULL DEFAULT NULL",
                 "small_asset_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "stock_item_code": "varchar(64) NULL DEFAULT NULL",
                 "stock_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "total_vat": "decimal(12,2) NOT NULL",
                 "total_with_vat": "decimal(12,2) NOT NULL",
@@ -28593,9 +28595,11 @@
                 "invoice_number_period": "enum('year','month','none') NOT NULL DEFAULT 'month'",
                 "invoice_pdf_bank_in_footer": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_compact_items": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_hide_item_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_monochrome": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_base_qty": "tinyint(1) NOT NULL DEFAULT 1",
                 "invoice_pdf_show_issued_by": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_show_item_code": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_line_discount": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_qr_include_due_date": "tinyint(1) NOT NULL DEFAULT 0",
                 "is_identified": "tinyint(1) NOT NULL DEFAULT 0",

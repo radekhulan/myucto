@@ -47,6 +47,8 @@ final class SupplierBrandingSettingsTest extends TestCase
         self::assertFalse($response['invoice_pdf_show_issued_by']);
         self::assertFalse($response['invoice_pdf_show_line_discount']);
         self::assertFalse($response['invoice_pdf_bank_in_footer']);
+        self::assertFalse($response['invoice_pdf_show_item_code']);
+        self::assertFalse($response['invoice_pdf_hide_item_with_vat']);
         self::assertSame('#3B2D83', $response['email_accent_color']);
         self::assertSame('#3B2D83', SupplierBrandingSettings::normalizeResponse(['email_accent_color' => ''])['email_accent_color']);
     }
