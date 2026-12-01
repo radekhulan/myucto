@@ -407,7 +407,9 @@ final class PohodaMdbAccounting
             // Činnost ve tvaru `acv:activityHeader` z XML (agenda Činnosti).
             return ['activityHeader' => ['id' => $r['ID'] ?? '', 'code' => trim($r['IDS']), 'name' => $r['SText'] ?? '']];
         } elseif ($key === 'chart') {
-            return ['@code' => $r['Ucet'] ?? '', '@name' => $r['Nazev'] ?? ''];
+            // RelTypU u výsledkových účtů (RelDruhU 2): 3 = daňový, 4 = nedaňový.
+            $tax = ($r['RelDruhU'] ?? '') === '2' ? match ($r['RelTypU'] ?? '') { '3' => 'deductible', '4' => 'non_deductible', default => '' } : '';
+            return ['@code' => $r['Ucet'] ?? '', '@name' => $r['Nazev'] ?? '', '@taxDeductibility' => $tax];
         } elseif ($key === 'posting_rules') {
             if (($r['RelPkAg'] ?? '') === '0') {
                 return null;
