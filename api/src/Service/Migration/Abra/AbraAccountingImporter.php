@@ -709,10 +709,11 @@ final class AbraAccountingImporter
                     }
                 }
                 $this->db->pdo()->prepare('INSERT INTO chart_of_accounts
-                    (supplier_id, account_code, name, account_type, normal_side, is_synthetic, parent_id, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)')->execute([
+                    (supplier_id, account_code, name, account_type, normal_side, is_synthetic, parent_id, is_active, tax_deductibility)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([
                     $supplierId, $code, $plan['name'], $plan['account_type'], $plan['normal_side'],
                     $plan['is_synthetic'] ? 1 : 0, $parentId, $plan['active'] ? 1 : 0,
+                    (new ChartOfAccountsRepository($this->db))->inheritedDeductibility($supplierId, $parentId),
                 ]);
                 $id = (int) $this->db->pdo()->lastInsertId();
                 $ids[$code] = $id;
