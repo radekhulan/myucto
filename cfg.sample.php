@@ -757,7 +757,9 @@ return [
         // jinak jediná firma v DB; u více firem firma 1 s varováním. Ruční sken volí firma v UI.
         'cron_supplier_id'  => null,
         'inbox_recursive'   => true,                 // procházet i podadresáře
-        'allowed_exts'      => ['pdf', 'isdoc', 'xml'],  // jen tyto přípony se zpracují (.xml = ISDOC payload bez wrapping PDF)
+        // Jen tyto přípony se zpracují (.xml = ISDOC payload bez wrapping PDF).
+        // Fotky (jpg/png/webp/heic/…) se před importem převedou na PDF; HEIC vyžaduje Imagick.
+        'allowed_exts'      => ['pdf', 'isdoc', 'isdocx', 'xml', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
         'cloud_inbox' => ['enabled' => false, 'sources' => [], 'microsoft' => [
             'client_id' => '',
             'broker_url' => '',

@@ -16,7 +16,9 @@ final readonly class InboxFileGroup
     /**
      * @param string|null   $data   Strojově čitelný originál (`.isdoc` / `.isdocx` / `.xml`),
      *                              null když v zásilce dorazilo jen PDF.
-     * @param string|null   $pdf    Čitelné PDF, null když dorazila jen data.
+     * @param string|null   $pdf    Čitelný obraz dokladu, null když dorazila jen data.
+     *                              Typicky PDF; může to být i fotka ({@see InboxFileGrouper}),
+     *                              kterou si scanner před importem převede na PDF.
      * @param list<string>  $extras Další sourozenci téhož základu jména (např. druhý datový
      *                              formát) — jen se přeskočí, ale patří do dedup kontroly.
      */
