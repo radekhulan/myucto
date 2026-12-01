@@ -263,6 +263,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
         $before = $this->pdfAppearanceRow($this->supplierId);
         $payload = [
             'invoice_pdf_compact_items' => true,
+            'invoice_pdf_compact_header' => true,
             'invoice_pdf_show_issued_by' => true,
             'invoice_pdf_show_line_discount' => true,
             'invoice_pdf_show_base_qty' => false,
@@ -579,11 +580,11 @@ final class RbacHttpRoleMatrixTest extends TestCase
     {
         $insert = $this->db->pdo()->prepare("INSERT INTO supplier
             (company_name, street, city, zip, country_id, email, default_currency_id, default_vat_rate_id,
-             invoice_pdf_compact_items, invoice_pdf_show_issued_by, invoice_pdf_show_line_discount,
+             invoice_pdf_compact_items, invoice_pdf_compact_header, invoice_pdf_show_issued_by, invoice_pdf_show_line_discount,
              invoice_pdf_show_base_qty, invoice_pdf_bank_in_footer, work_report_display_options)
             SELECT '__TEST PDF appearance', 'Testovací 1', 'Praha', '11000', country_id,
                    'pdf-appearance@example.test', default_currency_id, default_vat_rate_id,
-                   0, 0, 0, 1, 0, NULL FROM supplier WHERE id = ?");
+                   0, 0, 0, 0, 1, 0, NULL FROM supplier WHERE id = ?");
         $insert->execute([$this->supplierId]);
         self::assertSame(1, $insert->rowCount(), 'Test vyžaduje zdrojovou syntetickou firmu.');
         $id = (int) $this->db->pdo()->lastInsertId();
@@ -593,7 +594,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
 
     private function pdfAppearanceRow(int $supplierId): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT invoice_pdf_compact_items, invoice_pdf_show_issued_by,
+        $stmt = $this->db->pdo()->prepare('SELECT invoice_pdf_compact_items, invoice_pdf_compact_header, invoice_pdf_show_issued_by,
             invoice_pdf_show_line_discount, invoice_pdf_show_base_qty, invoice_pdf_bank_in_footer,
             work_report_display_options FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);

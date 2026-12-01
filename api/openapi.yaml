@@ -10190,6 +10190,7 @@ paths:
         Změna brandingu a vzhledu PDF vyžaduje také `settings.branding` se zápisem:
         `email_branding_enabled`, `email_accent_color`, `pdf_logo_show_name`,
         `invoice_pdf_monochrome`, `branding_profiles_enabled`, `invoice_pdf_compact_items`,
+        `invoice_pdf_compact_header`,
         `invoice_pdf_show_issued_by`, `invoice_pdf_show_line_discount`,
         `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer` a `work_report_display_options`.
         Samotné `settings.company.write` toto oprávnění nenahrazuje; změna bez něj
@@ -58210,6 +58211,7 @@ components:
             se uloží i hodnota, která se standardní podobou shoduje. Výkazy vystavených faktur bez vlastní
             volby si při změně výsledné podoby ponechají dosavadní zobrazení, koncepty převezmou nové.
         invoice_pdf_compact_items: { type: boolean, default: false, description: "Kompaktní řádky položek na PDF faktury: menší odsazení a písmo, rozpis balení a sériová čísla na řádku popisu; víc položek na stranu (migrace 2199)." }
+        invoice_pdf_compact_header: { type: boolean, default: false, description: "Kompaktní hlavička PDF faktury: označení a číslo dokladu na jednom řádku, název firmy jen v bloku Dodavatel, menší strany a údaje dokladu; hlavička zabere zhruba čtvrtinu strany místo poloviny (migrace 2366)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
         branding_profiles_enabled: { type: boolean, description: "Zapíná volbu brandingových profilů; výchozí hodnota je false." }
         default_branding_profile_id: { type: [integer, "null"], readOnly: true }
@@ -58397,6 +58399,7 @@ components:
         invoice_pdf_show_line_discount: { type: boolean, default: false, description: "Na PDF faktury rozepsat slevu z ceníkové ceny: sloupce „Cena/j před slevou | Sleva | Cena/j po slevě\". Jen když má aspoň jeden řádek slevu; přirážka se nerozepisuje (migrace 2035)." }
         work_report_display_options: { $ref: '#/components/schemas/WorkReportDisplayOptions' }
         invoice_pdf_compact_items: { type: boolean, default: false, description: "Kompaktní řádky položek na PDF faktury: menší odsazení a písmo, rozpis balení a sériová čísla na řádku popisu; víc položek na stranu (migrace 2199)." }
+        invoice_pdf_compact_header: { type: boolean, default: false, description: "Kompaktní hlavička PDF faktury: označení a číslo dokladu na jednom řádku, název firmy jen v bloku Dodavatel, menší strany a údaje dokladu; hlavička zabere zhruba čtvrtinu strany místo poloviny (migrace 2366)." }
         invoice_pdf_bank_in_footer: { type: boolean, default: false, description: "Bankovní spojení (číslo účtu, IBAN, BIC, banka) v patičce každé strany PDF faktury, platební panel u součtu ukáže jen QR. Uhrazeno, hotově, kartou a vratka beze změny (migrace 2200)." }
         invoice_number_format:
           type: [string, "null"]

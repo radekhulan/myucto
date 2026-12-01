@@ -46,6 +46,36 @@
 <sethtmlpagefooter name="attribution" value="on" />
 
 {# ─── HLAVIČKA ─── #}
+{# Kompaktní hlavička (volba firmy): označení a číslo dokladu na jednom řádku, název firmy
+   jen v bloku Dodavatel, menší strany a údaje dokladu. Třída `hc` zmenší prvky uvnitř
+   buněk (mPDF tam nepoužije selektor potomka, jen třídu na prvku). Země pokračuje na
+   řádku s PSČ a městem, IČO a první daňové číslo jsou na jednom řádku (`ic_sep`), IČ DPH
+   nebo DIČ za národním daňovým číslem zůstává na dalším (štítky se nelámou uprostřed). #}
+{% set compact_header = supplier.invoice_pdf_compact_header|default(false) %}
+{% set hc = compact_header ? ' hc' : '' %}
+{% set ic_sep = compact_header ? ' · ' : '<br>' %}
+{% if compact_header %}
+<table class="head head-compact{% if invoice.invoice_type == 'credit_note' %} credit-note{% elseif invoice.invoice_type == 'cancellation' %} cancellation{% endif %}">
+  <tr>
+    {% if logo_path and logo_path is not empty %}
+      <td class="logo-compact"><img src="{{ logo_path }}" alt="logo" style="max-width: 40mm; max-height: 9mm;"></td>
+      {% if logo_show_name %}
+        <td class="logo-name">{{ supplier.display_name|default(supplier.company_name) }}</td>
+      {% endif %}
+    {% endif %}
+    <td class="doc-type-compact">
+      {# Řádek se smí zalomit jen mezi celky (označení, odkaz na fakturu, ISDOC), uvnitř
+         nich drží nezlomitelné mezery. Bez zalomení by mPDF zmenšilo celou hlavičku. #}
+      <span class="doc-type hc">{{ doc_type_label|e|replace({' ': '&nbsp;'})|raw }}</span>
+      {% if parent_varsymbol %}<span class="parent-ref hc"> · {{ (t('k faktuře', 'to invoice') ~ ' ' ~ parent_varsymbol)|e|replace({' ': '&nbsp;'})|raw }}</span>{% endif %}
+      {% if isdoc_attachment %} <span class="isdoc-badge hc">ISDOC</span>{% endif %}
+    </td>
+    {% if invoice.varsymbol %}
+      <td class="number-compact"><span class="varsymbol-big hc">{{ invoice.varsymbol }}</span></td>
+    {% endif %}
+  </tr>
+</table>
+{% else %}
 <table class="head{% if invoice.invoice_type == 'credit_note' %} credit-note{% elseif invoice.invoice_type == 'cancellation' %} cancellation{% endif %}">
   <tr>
     {% if logo_show_name and logo_path and logo_path is not empty %}
@@ -81,23 +111,24 @@
     </td>
   </tr>
 </table>
+{% endif %}
 
 {# ─── STRANY ─── #}
-<table class="parties">
+<table class="parties{% if compact_header %} parties-compact{% endif %}">
   <tr>
     <td>
-      <h2>{{ t('Dodavatel', 'Supplier') }}</h2>
-      <div class="spacer-3">&nbsp;</div>
-      <div class="party-name">{{ supplier.company_name }}</div>
+      <h2{% if compact_header %} class="hc"{% endif %}>{{ t('Dodavatel', 'Supplier') }}</h2>
+      <div class="spacer-3{{ hc }}">&nbsp;</div>
+      <div class="party-name{{ hc }}">{{ supplier.company_name }}</div>
       {% if supplier.display_name and supplier.display_name != supplier.company_name %}
         <div>{{ supplier.display_name }}</div>
       {% endif %}
       <div>{{ supplier.street }}</div>
-      <div>{{ supplier.zip }} {{ supplier.city }}</div>
-      <div>{{ locale == 'en' ? supplier.country_name_en : supplier.country_name_cs }}</div>
-      <div class="spacer-4">&nbsp;</div>
-      <div class="ic-dic">
-        {% if supplier.ic %}{{ t('IČO', 'Reg. No.') }}: {{ supplier.ic }}<br>{% endif %}
+      <div>{{ supplier.zip }} {{ supplier.city }}{% if compact_header %}{{ (supplier.zip or supplier.city) and (locale == 'en' ? supplier.country_name_en : supplier.country_name_cs) ? ', ' }}{{ locale == 'en' ? supplier.country_name_en : supplier.country_name_cs }}{% else %}</div>
+      <div>{{ locale == 'en' ? supplier.country_name_en : supplier.country_name_cs }}{% endif %}</div>
+      <div class="spacer-4{{ hc }}">&nbsp;</div>
+      <div class="ic-dic{{ hc }}">
+        {% if supplier.ic %}{{ t('IČO', 'Reg. No.') }}: {{ supplier.ic }}{{ supplier.dic or not compact_header ? ic_sep|raw }}{% endif %}
         {# SK plátce DPH (#120): DIČ s prefixem SK je „IČ DPH"; vedle něj patří DIČ = totéž bez
            prefixu (supplier skdic nevede, SK DIČ se od IČ DPH liší jen prefixem). Neplátce má
            v poli jen číslo bez prefixu → spadne do else a tiskne se jako DIČ. #}
@@ -116,17 +147,17 @@
        Totéž při volbě „netisknout odběratele" na zjednodušeném dokladu (hide_customer). #}
     {% if not client.is_walk_in|default(false) and not hide_customer|default(false) %}
     <td class="party-customer">
-      <h2>{{ t('Odběratel', 'Customer') }}</h2>
-      <div class="spacer-3">&nbsp;</div>
-      <div class="party-name">{{ client.company_name }}</div>
+      <h2{% if compact_header %} class="hc"{% endif %}>{{ t('Odběratel', 'Customer') }}</h2>
+      <div class="spacer-3{{ hc }}">&nbsp;</div>
+      <div class="party-name{{ hc }}">{{ client.company_name }}</div>
       {% if client.first_name or client.last_name %}
         <div>{{ client.first_name }} {{ client.last_name }}</div>
       {% endif %}
       <div>{{ client.street }}</div>
-      <div>{{ client.zip }} {{ client.city }}</div>
-      <div>{{ locale == 'en' ? client.country_name_en : client.country_name_cs }}</div>
-      <div class="spacer-4">&nbsp;</div>
-      <div class="ic-dic">
+      <div>{{ client.zip }} {{ client.city }}{% if compact_header %}{{ (client.zip or client.city) and (locale == 'en' ? client.country_name_en : client.country_name_cs) ? ', ' }}{{ locale == 'en' ? client.country_name_en : client.country_name_cs }}{% else %}</div>
+      <div>{{ locale == 'en' ? client.country_name_en : client.country_name_cs }}{% endif %}</div>
+      <div class="spacer-4{{ hc }}">&nbsp;</div>
+      <div class="ic-dic{{ hc }}">
         {# Národní daňové číslo (#120): SK DIČ / DE+AT Steuernummer / PL NIP / HU Adószám —
            nativní label podle země klienta. `dic` zůstává VAT ID s prefixem (u SK = IČ DPH,
            u SK se proto VAT řádek labeluje „IČ DPH"). Pořadí dle SK praxe: IČO, DIČ, IČ DPH.
@@ -135,7 +166,7 @@
         {% set tax_no_labels = {'SK': 'DIČ', 'DE': 'Steuernummer', 'AT': 'Steuernummer', 'PL': 'NIP', 'HU': 'Adószám'} %}
         {% set client_dic_sk = client.dic and (client.dic|upper starts with 'SK') %}
         {% set client_tax_no = client.tax_number|default(client_dic_sk ? client.dic|slice(2) : '') %}
-        {% if client.ic %}{{ t('IČO', 'Reg. No.') }}: {{ client.ic }}<br>{% endif %}
+        {% if client.ic %}{{ t('IČO', 'Reg. No.') }}: {{ client.ic }}{{ client_tax_no or client.dic or not compact_header ? ic_sep|raw }}{% endif %}
         {% if client_tax_no %}
           {{ tax_no_labels[client.country_iso2|default('')]|default(client_dic_sk ? 'DIČ' : t('Daňové číslo', 'Tax No.')) }}: {{ client_tax_no }}{% if client.dic %}<br>{% endif %}
         {% endif %}
@@ -149,7 +180,7 @@
 </table>
 
 {# ─── METADATA ─── #}
-<table class="meta-grid">
+<table class="meta-grid{% if compact_header %} meta-grid-compact{% endif %}">
   <tr>
     <td class="meta-label">{{ t('Vystaveno', 'Issued') }}</td>
     <td class="meta-value">{{ invoice.issue_date|date(date_format) }}</td>
