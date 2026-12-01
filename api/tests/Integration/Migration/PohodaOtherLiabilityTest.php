@@ -343,11 +343,18 @@ final class PohodaOtherLiabilityTest extends TestCase
         $dir = SyntheticPohodaExport::write($this->tmp);
         SyntheticPohodaExport::withOtherItems($dir, true);
         SyntheticPohodaExport::withOtherItemSettlements($dir);
+        SyntheticPohodaExport::withPurchasePaidEarlier($dir);
         $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false);
         self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
         $pi = $this->legacy($supplierId, SyntheticPohodaExport::OTHER_ITEM_PAID_BY_CASH);
         $cash = (int) $this->one("SELECT id FROM cash_documents WHERE supplier_id = {$supplierId} AND purchase_invoice_id = {$pi}");
-        $other = (int) $this->one("SELECT id FROM purchase_invoices WHERE supplier_id = {$supplierId} AND id <> {$pi} ORDER BY id LIMIT 1");
+        // Sdílený pokladní doklad musí být v mapě jednoznačný i při shodě ID s bankovním párováním.
+        $other = (int) $this->one("SELECT p.id FROM purchase_invoices p
+            WHERE p.supplier_id = {$supplierId} AND p.id <> {$pi}
+              AND NOT EXISTS (SELECT 1 FROM payment_matches m WHERE m.supplier_id = p.supplier_id
+                  AND m.id = {$cash} AND (m.purchase_invoice_id = p.id OR m.invoice_id = p.id))
+            ORDER BY p.id LIMIT 1");
+        self::assertGreaterThan(0, $other);
         $pdo = $this->db->pdo();
         $pdo->prepare("INSERT INTO pohoda_import_map (supplier_id, kind, pohoda_key, target_id) VALUES (?, 'payment', ?, ?)")
             ->execute([$supplierId, 'purchase_invoice|' . $other . '|shared', $cash]);
@@ -363,7 +370,10 @@ final class PohodaOtherLiabilityTest extends TestCase
         $item = (int) $this->one("SELECT id FROM other_items WHERE supplier_id = {$supplierId} AND document_no = '" . SyntheticPohodaExport::OTHER_ITEM_PAID_BY_CASH . "'");
         self::assertSame('250.00', (string) $this->one("SELECT SUM(amount) FROM other_item_allocations WHERE other_item_id = {$item} AND cash_document_id = {$cash}"));
         self::assertNull($this->one("SELECT purchase_invoice_id FROM cash_documents WHERE id = {$cash}"));
-        self::assertSame(1, $this->rows('pohoda_import_map', $supplierId, "kind = 'payment' AND pohoda_key LIKE 'other_item|{$item}|%' AND target_id <> {$cash}"));
+        $allocation = (int) $this->one("SELECT id FROM other_item_allocations WHERE supplier_id = {$supplierId}
+            AND other_item_id = {$item} AND cash_document_id = {$cash}");
+        self::assertGreaterThan(0, $allocation);
+        self::assertSame(1, $this->rows('pohoda_import_map', $supplierId, "kind = 'payment' AND pohoda_key LIKE 'other_item|{$item}|%' AND target_id = {$allocation}"));
     }
 
     /**
