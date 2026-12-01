@@ -181,6 +181,37 @@ td.meta-value.mono { font-family: 'geistmono', monospace; }
 .spacer-4 { font-size: 12pt; line-height: 1; }
 .spacer-5 { font-size: 15pt; line-height: 1; }
 
+/* ─── KOMPAKTNÍ HLAVIČKA (volba firmy invoice_pdf_compact_header) ───
+   Označení a číslo dokladu na jednom řádku, menší strany a údaje dokladu. Prvky uvnitř
+   buněk nesou třídu `hc` (mPDF v buňce selektor potomka nepoužije). Jen velikosti
+   a odsazení: barvy a plochy zůstávají ze základních pravidel (a černobílé varianty). */
+table.head-compact { margin-bottom: 2mm; }
+.head-compact td { vertical-align: middle; padding-bottom: 1.2mm; }
+td.logo-compact { padding-right: 4mm; }
+/* Název vedle loga a označení se smí zalomit, jinak by mPDF při dlouhém řádku zmenšilo celou tabulku. */
+.head-compact td.logo-name { font-size: 10pt; padding-right: 4mm; white-space: normal; width: 50mm; }
+td.number-compact { text-align: right; white-space: nowrap; padding-left: 3mm; }
+.doc-type.hc { font-size: 12pt; margin-bottom: 0; }
+.parent-ref.hc { font-size: 8.5pt; margin-top: 0; }
+.varsymbol-big.hc { font-size: 15pt; letter-spacing: 0; }
+.isdoc-badge.hc { margin-top: 0; font-size: 6.5pt; }
+table.parties-compact { margin-bottom: 2mm; }
+.parties-compact td { padding: 1.6mm 3mm; font-size: 8pt; line-height: 1.25; }
+h2.hc {
+    margin: 0;
+    font-size: 7pt;
+    text-transform: uppercase;
+    letter-spacing: 0.8pt;
+    font-weight: bold;
+}
+.spacer-3.hc { font-size: 1pt; }
+.spacer-4.hc { font-size: 1pt; }
+.party-name.hc { font-size: 9.5pt; margin-bottom: 0.3mm; line-height: 1.2; }
+.ic-dic.hc { font-size: 7.5pt; margin-top: 0; line-height: 1.3; }
+table.meta-grid-compact { margin-bottom: 2mm; font-size: 8pt; }
+.meta-grid-compact td { padding: 0.3mm 2mm; line-height: 1.15; }
+.meta-grid-compact td.meta-label { width: 24mm; font-size: 7pt; }
+
 /* ─── POLOŽKY ─── */
 table.items {
     width: 100%;

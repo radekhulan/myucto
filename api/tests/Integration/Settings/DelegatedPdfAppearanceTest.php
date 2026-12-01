@@ -26,6 +26,7 @@ final class DelegatedPdfAppearanceTest extends TestCase
         foreach ([false, true] as $delegated) {
             foreach ([
                 'invoice_pdf_compact_items' => true,
+                'invoice_pdf_compact_header' => true,
                 'invoice_pdf_show_issued_by' => true,
                 'invoice_pdf_show_line_discount' => true,
                 'invoice_pdf_show_base_qty' => false,

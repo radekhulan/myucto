@@ -362,6 +362,8 @@ export interface Supplier {
   invoice_pdf_show_line_discount?: boolean
   /** Kompaktní řádky položek na PDF faktury (migrace 2199). Výchozí vypnuto. */
   invoice_pdf_compact_items?: boolean
+  /** Kompaktní hlavička PDF faktury (migrace 2367). Výchozí vypnuto. */
+  invoice_pdf_compact_header?: boolean
   /** Bankovní spojení v patičce PDF faktury, u součtu jen QR (migrace 2200). Výchozí vypnuto. */
   invoice_pdf_bank_in_footer?: boolean
   /** Sloupec „Kód" s kódem položky v tabulce položek PDF faktury (migrace 2366). Výchozí vypnuto. */
@@ -540,6 +542,7 @@ export interface OperationalBrandingSettings {
   invoice_pdf_show_issued_by?: boolean
   invoice_pdf_show_line_discount?: boolean
   invoice_pdf_compact_items?: boolean
+  invoice_pdf_compact_header?: boolean
   invoice_pdf_bank_in_footer?: boolean
   invoice_pdf_show_item_code?: boolean
   invoice_pdf_hide_item_with_vat?: boolean

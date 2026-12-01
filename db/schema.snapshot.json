@@ -1269,7 +1269,8 @@
         "2363_stock_tracking_scan_index.sql",
         "2364_purchase_cloud_distribution.sql",
         "2365_purchase_submission_conflict_invoice.sql",
-        "2366_supplier_invoice_pdf_item_code.sql"
+        "2366_supplier_invoice_pdf_item_code.sql",
+        "2367_supplier_invoice_pdf_compact_header.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -28594,6 +28595,7 @@
                 "invoice_number_format": "varchar(60) NULL DEFAULT NULL",
                 "invoice_number_period": "enum('year','month','none') NOT NULL DEFAULT 'month'",
                 "invoice_pdf_bank_in_footer": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_compact_header": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_compact_items": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_hide_item_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_monochrome": "tinyint(1) NOT NULL DEFAULT 0",
