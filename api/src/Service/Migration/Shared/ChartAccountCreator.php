@@ -78,7 +78,7 @@ final class ChartAccountCreator
             'is_synthetic' => false,
             'parent_id' => (int) $parent['id'],
             'is_active' => true,
-            'tax_deductibility' => $taxDeductibility ?? 'deductible',
+            'tax_deductibility' => $taxDeductibility ?? $this->accounts->inheritedDeductibility($supplierId, (int) $parent['id']),
         ]);
     }
 }

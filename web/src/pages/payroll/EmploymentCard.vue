@@ -20,6 +20,7 @@ import {
 } from '@/api/payroll'
 import type { PayrollOffice } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
+import WorkplaceAddressLookup from '@/components/payroll/WorkplaceAddressLookup.vue'
 import CzIscoPicker from '@/components/payroll/CzIscoPicker.vue'
 import FieldNote from '@/components/ui/FieldNote.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -2427,6 +2428,10 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
                   <input v-model="termsForm.jmhz_workplace_address_point_code" :disabled="!canEditJmhzTerms || busy" :class="[INPUT, fieldClass('jmhz_workplace_address_point_code')]" :aria-invalid="fieldInvalid('jmhz_workplace_address_point_code')" inputmode="numeric" maxlength="9" data-test="jmhz-address-point">
                   <FieldNote :error="fieldError('jmhz_workplace_address_point_code')" :warning="fieldWarning('jmhz_workplace_address_point_code')" />
                 </label>
+                <WorkplaceAddressLookup
+                  v-if="canEditJmhzTerms && !busy" :key="employment.id" :terms="termsForm"
+                  @select="termsForm.jmhz_workplace_address_point_code = $event"
+                />
               </template>
               <label v-if="stateProsecutorApplies" :class="FIELD">
                 {{ t('payroll.people.jmhz_evidence.state_prosecutor') }}

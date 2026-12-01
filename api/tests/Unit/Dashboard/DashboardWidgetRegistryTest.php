@@ -52,6 +52,13 @@ final class DashboardWidgetRegistryTest extends TestCase
         self::assertSame(['id', 'type', 'options'], array_keys($widgets[0]));
     }
 
+    public function testCounterWidgetsDoNotOfferRowOptions(): void
+    {
+        $registry = new DashboardWidgetRegistry();
+        self::assertSame([], $registry->get('invoices.approvals')['options']);
+        self::assertSame([], $registry->get('documents.requests')['options']);
+    }
+
     public function testWeeklyForecastRequiresAnExplicitCurrencyInsteadOfSilentlyChoosingCzk(): void
     {
         $registry = new DashboardWidgetRegistry();

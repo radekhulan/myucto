@@ -9,14 +9,36 @@
 </head>
 <body>
 
+{# Název formy úhrady, stejné texty jako editor (i18n `payment_method.*`). #}
+{% set payment_method_label = {
+     'bank_transfer': t('Bankovní převod', 'Bank transfer'),
+     'direct_debit': t('Inkaso', 'Direct debit'),
+     'card': t('Platební karta', 'Card'),
+     'cash': t('Hotově', 'Cash'),
+     'cash_on_delivery': t('Dobírka', 'Cash on delivery'),
+     'offset': t('Zápočet', 'Offset'),
+     'other': t('Jiný způsob', 'Other'),
+   }[payment_method] ?? t('Bankovní převod', 'Bank transfer') %}
+{# Formy, u kterých odběratel neposílá peníze převodem na náš účet: platební panel
+   ukáže jen formu úhrady, bez bankovního spojení a QR. #}
+{% set pays_without_bank = payment_method in ['card', 'cash', 'direct_debit', 'cash_on_delivery', 'offset'] %}
 {# Bankovní spojení v patičce každé strany (volba firmy, migrace 2198). Jen když by ho
    jinak tiskl platební panel (převod k úhradě), panel pak ukáže jen QR. Uhrazeno,
-   hotově, kartou a vratka zůstávají beze změny. #}
+   forma úhrady bez převodu a vratka zůstávají beze změny. #}
 {% set bank_in_footer = supplier.invoice_pdf_bank_in_footer|default(false) and bank and refund_amount is null
-     and not is_paid and payment_method != 'card' and payment_method != 'cash' %}
+     and not is_paid and not pays_without_bank %}
+{# Bankovní spojení na všech dokladech (volba firmy invoice_pdf_bank_always): s volbou patičky
+   v patičce každé strany u všech dokladů, jinak vždy v údajích dokladu pod řádkem Úhrada
+   (platební panel převodu pak účet neopakuje, nechá QR a VS). #}
+{% set bank_always = supplier.invoice_pdf_bank_always|default(false) and bank %}
+{% set footer_bank = bank_in_footer or (bank_always and supplier.invoice_pdf_bank_in_footer|default(false)) %}
+{% set header_bank = bank_always and not supplier.invoice_pdf_bank_in_footer|default(false) %}
+{% set bank_details_label = bank_always and (is_paid or pays_without_bank or refund_amount is not null)
+     ? t('Bankovní spojení (informativně)', 'Bank account (for information only)')
+     : t('Bankovní spojení', 'Bank account') %}
 {# ─── PAGE FOOTER (každá stránka) — attribution ─── #}
 <htmlpagefooter name="attribution">
-{% if bank_in_footer %}
+{% if footer_bank or header_bank %}
   {% set _bank_parts = [] %}
   {% set _foreign_code = bank.foreign_bank_code|default(null) %}
   {% if bank.account_number %}{% set _bank_parts = _bank_parts|merge([bank.account_number ~ (bank.bank_code and not _foreign_code ? ' / ' ~ bank.bank_code : '')]) %}{% endif %}
@@ -24,7 +46,7 @@
   {% if bank.iban %}{% set _bank_parts = _bank_parts|merge(['IBAN: ' ~ bank.iban]) %}{% endif %}
   {% if bank.bic %}{% set _bank_parts = _bank_parts|merge(['BIC: ' ~ bank.bic]) %}{% endif %}
   {% if bank.bank_name %}{% set _bank_parts = _bank_parts|merge([bank.bank_name]) %}{% endif %}
-  {% if _bank_parts is not empty %}<div class="page-bank">{{ t('Bankovní spojení', 'Bank account') }}: {{ _bank_parts|join(' · ') }}</div>{% endif %}
+  {% if footer_bank and _bank_parts is not empty %}<div class="page-bank">{{ bank_details_label }}: {{ _bank_parts|join(' · ') }}</div>{% endif %}
 {% endif %}
   <div class="page-attribution">
     {% if locale == 'en' %}Powered by <a href="https://myucto.cz/">MyÚčto.cz</a> accounting system by <a href="https://mywebdesign.cz/">MyWebdesign.cz</a>{% else %}Používá účetní systém <a href="https://myucto.cz/">MyÚčto.cz</a> od <a href="https://mywebdesign.cz/">MyWebdesign.cz</a>{% endif %}
@@ -33,6 +55,36 @@
 <sethtmlpagefooter name="attribution" value="on" />
 
 {# ─── HLAVIČKA ─── #}
+{# Kompaktní hlavička (volba firmy): označení a číslo dokladu na jednom řádku, název firmy
+   jen v bloku Dodavatel, menší strany a údaje dokladu. Třída `hc` zmenší prvky uvnitř
+   buněk (mPDF tam nepoužije selektor potomka, jen třídu na prvku). Země pokračuje na
+   řádku s PSČ a městem, IČO a první daňové číslo jsou na jednom řádku (`ic_sep`), IČ DPH
+   nebo DIČ za národním daňovým číslem zůstává na dalším (štítky se nelámou uprostřed). #}
+{% set compact_header = supplier.invoice_pdf_compact_header|default(false) %}
+{% set hc = compact_header ? ' hc' : '' %}
+{% set ic_sep = compact_header ? ' · ' : '<br>' %}
+{% if compact_header %}
+<table class="head head-compact{% if invoice.invoice_type == 'credit_note' %} credit-note{% elseif invoice.invoice_type == 'cancellation' %} cancellation{% endif %}">
+  <tr>
+    {% if logo_path and logo_path is not empty %}
+      <td class="logo-compact"><img src="{{ logo_path }}" alt="logo" style="max-width: 40mm; max-height: 9mm;"></td>
+      {% if logo_show_name %}
+        <td class="logo-name">{{ supplier.display_name|default(supplier.company_name) }}</td>
+      {% endif %}
+    {% endif %}
+    <td class="doc-type-compact">
+      {# Řádek se smí zalomit jen mezi celky (označení, odkaz na fakturu, ISDOC), uvnitř
+         nich drží nezlomitelné mezery. Bez zalomení by mPDF zmenšilo celou hlavičku. #}
+      <span class="doc-type hc">{{ doc_type_label|e|replace({' ': '&nbsp;'})|raw }}</span>
+      {% if parent_varsymbol %}<span class="parent-ref hc"> · {{ (t('k faktuře', 'to invoice') ~ ' ' ~ parent_varsymbol)|e|replace({' ': '&nbsp;'})|raw }}</span>{% endif %}
+      {% if isdoc_attachment %} <span class="isdoc-badge hc">ISDOC</span>{% endif %}
+    </td>
+    {% if invoice.varsymbol %}
+      <td class="number-compact"><span class="varsymbol-big hc">{{ invoice.varsymbol }}</span></td>
+    {% endif %}
+  </tr>
+</table>
+{% else %}
 <table class="head{% if invoice.invoice_type == 'credit_note' %} credit-note{% elseif invoice.invoice_type == 'cancellation' %} cancellation{% endif %}">
   <tr>
     {% if logo_show_name and logo_path and logo_path is not empty %}
@@ -68,23 +120,24 @@
     </td>
   </tr>
 </table>
+{% endif %}
 
 {# ─── STRANY ─── #}
-<table class="parties">
+<table class="parties{% if compact_header %} parties-compact{% endif %}">
   <tr>
     <td>
-      <h2>{{ t('Dodavatel', 'Supplier') }}</h2>
-      <div class="spacer-3">&nbsp;</div>
-      <div class="party-name">{{ supplier.company_name }}</div>
+      <h2{% if compact_header %} class="hc"{% endif %}>{{ t('Dodavatel', 'Supplier') }}</h2>
+      <div class="spacer-3{{ hc }}">&nbsp;</div>
+      <div class="party-name{{ hc }}">{{ supplier.company_name }}</div>
       {% if supplier.display_name and supplier.display_name != supplier.company_name %}
         <div>{{ supplier.display_name }}</div>
       {% endif %}
       <div>{{ supplier.street }}</div>
-      <div>{{ supplier.zip }} {{ supplier.city }}</div>
-      <div>{{ locale == 'en' ? supplier.country_name_en : supplier.country_name_cs }}</div>
-      <div class="spacer-4">&nbsp;</div>
-      <div class="ic-dic">
-        {% if supplier.ic %}{{ t('IČO', 'Reg. No.') }}: {{ supplier.ic }}<br>{% endif %}
+      <div>{{ supplier.zip }} {{ supplier.city }}{% if compact_header %}{{ (supplier.zip or supplier.city) and (locale == 'en' ? supplier.country_name_en : supplier.country_name_cs) ? ', ' }}{{ locale == 'en' ? supplier.country_name_en : supplier.country_name_cs }}{% else %}</div>
+      <div>{{ locale == 'en' ? supplier.country_name_en : supplier.country_name_cs }}{% endif %}</div>
+      <div class="spacer-4{{ hc }}">&nbsp;</div>
+      <div class="ic-dic{{ hc }}">
+        {% if supplier.ic %}{{ t('IČO', 'Reg. No.') }}: {{ supplier.ic }}{{ supplier.dic or not compact_header ? ic_sep|raw }}{% endif %}
         {# SK plátce DPH (#120): DIČ s prefixem SK je „IČ DPH"; vedle něj patří DIČ = totéž bez
            prefixu (supplier skdic nevede, SK DIČ se od IČ DPH liší jen prefixem). Neplátce má
            v poli jen číslo bez prefixu → spadne do else a tiskne se jako DIČ. #}
@@ -103,17 +156,17 @@
        Totéž při volbě „netisknout odběratele" na zjednodušeném dokladu (hide_customer). #}
     {% if not client.is_walk_in|default(false) and not hide_customer|default(false) %}
     <td class="party-customer">
-      <h2>{{ t('Odběratel', 'Customer') }}</h2>
-      <div class="spacer-3">&nbsp;</div>
-      <div class="party-name">{{ client.company_name }}</div>
+      <h2{% if compact_header %} class="hc"{% endif %}>{{ t('Odběratel', 'Customer') }}</h2>
+      <div class="spacer-3{{ hc }}">&nbsp;</div>
+      <div class="party-name{{ hc }}">{{ client.company_name }}</div>
       {% if client.first_name or client.last_name %}
         <div>{{ client.first_name }} {{ client.last_name }}</div>
       {% endif %}
       <div>{{ client.street }}</div>
-      <div>{{ client.zip }} {{ client.city }}</div>
-      <div>{{ locale == 'en' ? client.country_name_en : client.country_name_cs }}</div>
-      <div class="spacer-4">&nbsp;</div>
-      <div class="ic-dic">
+      <div>{{ client.zip }} {{ client.city }}{% if compact_header %}{{ (client.zip or client.city) and (locale == 'en' ? client.country_name_en : client.country_name_cs) ? ', ' }}{{ locale == 'en' ? client.country_name_en : client.country_name_cs }}{% else %}</div>
+      <div>{{ locale == 'en' ? client.country_name_en : client.country_name_cs }}{% endif %}</div>
+      <div class="spacer-4{{ hc }}">&nbsp;</div>
+      <div class="ic-dic{{ hc }}">
         {# Národní daňové číslo (#120): SK DIČ / DE+AT Steuernummer / PL NIP / HU Adószám —
            nativní label podle země klienta. `dic` zůstává VAT ID s prefixem (u SK = IČ DPH,
            u SK se proto VAT řádek labeluje „IČ DPH"). Pořadí dle SK praxe: IČO, DIČ, IČ DPH.
@@ -122,7 +175,7 @@
         {% set tax_no_labels = {'SK': 'DIČ', 'DE': 'Steuernummer', 'AT': 'Steuernummer', 'PL': 'NIP', 'HU': 'Adószám'} %}
         {% set client_dic_sk = client.dic and (client.dic|upper starts with 'SK') %}
         {% set client_tax_no = client.tax_number|default(client_dic_sk ? client.dic|slice(2) : '') %}
-        {% if client.ic %}{{ t('IČO', 'Reg. No.') }}: {{ client.ic }}<br>{% endif %}
+        {% if client.ic %}{{ t('IČO', 'Reg. No.') }}: {{ client.ic }}{{ client_tax_no or client.dic or not compact_header ? ic_sep|raw }}{% endif %}
         {% if client_tax_no %}
           {{ tax_no_labels[client.country_iso2|default('')]|default(client_dic_sk ? 'DIČ' : t('Daňové číslo', 'Tax No.')) }}: {{ client_tax_no }}{% if client.dic %}<br>{% endif %}
         {% endif %}
@@ -136,7 +189,7 @@
 </table>
 
 {# ─── METADATA ─── #}
-<table class="meta-grid">
+<table class="meta-grid{% if compact_header %} meta-grid-compact{% endif %}">
   <tr>
     <td class="meta-label">{{ t('Vystaveno', 'Issued') }}</td>
     <td class="meta-value">{{ invoice.issue_date|date(date_format) }}</td>
@@ -176,10 +229,7 @@
   <tr>
     <td class="meta-label">{{ t('Úhrada', 'Payment') }}</td>
     <td class="meta-value">
-      {%- if payment_method == 'card' -%}{{ t('Platební karta', 'Card') }}
-      {%- elseif payment_method == 'cash' -%}{{ t('Hotově', 'Cash') }}
-      {%- elseif payment_method == 'other' -%}{{ t('Jiný způsob', 'Other') }}
-      {%- else -%}{{ t('Bankovní převod', 'Bank transfer') }}{%- endif -%}
+      {{- payment_method_label -}}
     </td>
     {% if invoice.project_name %}
       <td class="meta-label">{{ t('Zakázka', 'Project') }}</td>
@@ -188,6 +238,13 @@
       <td></td><td></td>
     {% endif %}
   </tr>
+{% if header_bank and _bank_parts is not empty %}
+  <tr>
+    <td class="meta-label">{{ bank_details_label }}</td>
+    {# Dlouhý název banky nebo zahraniční IBAN se zalomí, .meta-value jinak nezalamuje. #}
+    <td class="meta-value" colspan="3" style="white-space:normal;">{{ _bank_parts|join(' · ') }}</td>
+  </tr>
+{% endif %}
   {% if invoice.project_number or invoice.contract_number %}
   <tr>
     {% if invoice.project_number %}
@@ -409,7 +466,7 @@
     <td class="left">
       {# QR + bankovní spojení sloučené do jednoho podbarveného „platebního" panelu —
          vizuální kotva dokladu. Renderuje se jen když je co platit/ukázat. #}
-      {% set _has_pay = qr_data_uri or is_paid or payment_method == 'card' or payment_method == 'cash' or (bank and not bank_in_footer) or refund_amount is not null %}
+      {% set _has_pay = qr_data_uri or is_paid or pays_without_bank or (bank and not bank_in_footer) or refund_amount is not null %}
       {% if _has_pay %}
       <table class="pay-panel{% if is_paid %} pay-panel-paid{% endif %}{% if bank_in_footer %} pay-panel-qr{% endif %}">
         <tr>
@@ -462,10 +519,20 @@
               <div class="bank-value">{{ t('Platební karta', 'Card') }}</div>
               <div class="spacer-2">&nbsp;</div>
               <div class="bank-meta-line">{{ t('Bankovní převod ani QR se nepoužije.', 'Bank transfer and QR are not used.') }}</div>
-            {% elseif payment_method == 'cash' %}
+            {% elseif pays_without_bank %}
+              {# Hotově, inkaso (strhává se z účtu odběratele), dobírka, zápočet. #}
               <div class="bank-label">{{ t('Způsob úhrady', 'Payment method') }}</div>
               <div class="spacer-3">&nbsp;</div>
-              <div class="bank-value">{{ t('Hotově', 'Cash') }}</div>
+              <div class="bank-value">{{ payment_method_label }}</div>
+            {% elseif header_bank %}
+              {# Účet je v údajích dokladu, panel převodu nese QR a variabilní symbol. #}
+              <div class="bank-label">{{ t('Způsob úhrady', 'Payment method') }}</div>
+              <div class="spacer-3">&nbsp;</div>
+              <div class="bank-value">{{ payment_method_label }}</div>
+              {% set _vs = payment_varsymbol|default(invoice.varsymbol) %}
+              {% if _vs %}
+                <div class="bank-meta-line">{{ t('Var. symbol', 'Var. symbol') }}: <span style="font-family:'geistmono',monospace;color:#15131D;">{{ _vs }}</span></div>
+              {% endif %}
             {% elseif bank %}
               <div class="bank-label">{{ t('Bankovní spojení', 'Bank account') }}</div>
               <div class="spacer-3">&nbsp;</div>

@@ -19,10 +19,12 @@ final class SupplierBrandingSettings
         'invoice_pdf_monochrome',
         'branding_profiles_enabled',
         'invoice_pdf_compact_items',
+        'invoice_pdf_compact_header',
         'invoice_pdf_show_issued_by',
         'invoice_pdf_show_line_discount',
         'invoice_pdf_show_base_qty',
         'invoice_pdf_bank_in_footer',
+        'invoice_pdf_bank_always',
         'work_report_display_options',
     ];
 

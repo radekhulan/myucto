@@ -306,6 +306,16 @@ onMounted(async () => {
                   <div v-else-if="inv.payment_method === 'cash'" class="text-sm text-neutral-600">
                     {{ tt('Úhrada v hotovosti.', 'Cash payment.') }}
                   </div>
+                  <!-- Inkaso, dobírka a zápočet se převodem na náš účet neplatí, jako v PDF. -->
+                  <div v-else-if="inv.payment_method === 'direct_debit'" class="text-sm text-neutral-600">
+                    {{ tt('Úhrada inkasem.', 'Payment by direct debit.') }}
+                  </div>
+                  <div v-else-if="inv.payment_method === 'cash_on_delivery'" class="text-sm text-neutral-600">
+                    {{ tt('Úhrada na dobírku.', 'Payment cash on delivery.') }}
+                  </div>
+                  <div v-else-if="inv.payment_method === 'offset'" class="text-sm text-neutral-600">
+                    {{ tt('Úhrada zápočtem.', 'Payment by offset.') }}
+                  </div>
                   <div v-else-if="data.bank" class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
                     <div v-if="data.bank.account_number">
                       <span class="text-neutral-500 text-xs block">{{ tt('Číslo účtu', 'Account number') }}</span>

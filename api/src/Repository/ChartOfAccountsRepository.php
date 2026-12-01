@@ -96,11 +96,12 @@ final class ChartOfAccountsRepository
      *
      * @param array{account_code:string, name:string, account_type:string,
      *              normal_side:?string, is_synthetic?:bool, parent_id?:?int, is_active?:bool,
-     *              tax_deductibility?:string} $data
+     *              tax_deductibility?:string} $data bez `tax_deductibility` analytika dědí příznak rodiče
      */
     public function insert(int $supplierId, array $data, ?string $effectiveFrom = null, ?int $actor = null): int
     {
         $definitions=new AccountDefinitionRepository($this->db);
+        $data['tax_deductibility'] ??= $this->inheritedDeductibility($supplierId, isset($data['parent_id']) ? (int) $data['parent_id'] : null);
         $insert=function()use($supplierId,$data):int {
             $pdo = $this->db->pdo();
             $pdo->prepare(
@@ -116,12 +117,28 @@ final class ChartOfAccountsRepository
                 (int) ($data['is_synthetic'] ?? false),
                 $data['parent_id'] ?? null,
                 (int) ($data['is_active'] ?? true),
-                $data['tax_deductibility'] ?? 'deductible',
+                $data['tax_deductibility'],
             ]);
             return (int) $pdo->lastInsertId();
 
         };
         return $definitions->transaction($supplierId,function()use($insert,$definitions,$supplierId,$effectiveFrom,$actor,$data){$historical=$definitions->hasHistory($supplierId,null,true);if($historical&&$this->codeExists($supplierId,$data['account_code'],true))throw new \MyInvoice\Service\Accounting\AccountDefinitionException('account_definition_code_exists');$id=$insert();if($historical)$definitions->initializeCreated($supplierId,$id,$effectiveFrom??date('Y-m-d'),$actor);return $id;});
+    }
+
+    /**
+     * Daňová uznatelnost nové analytiky, kterou zdroj neurčil: přebírá ji od syntetiky.
+     * Analytika pod nedaňovou 513 nebo 545 jinak vznikla jako daňová a náklad na ní se
+     * nepřičetl k základu daně. Účet bez rodiče je daňový.
+     */
+    public function inheritedDeductibility(int $supplierId, ?int $parentId): string
+    {
+        if ($parentId === null || $parentId <= 0) {
+            return 'deductible';
+        }
+        $q = $this->db->pdo()->prepare('SELECT tax_deductibility FROM chart_of_accounts WHERE supplier_id = ? AND id = ?');
+        $q->execute([$supplierId, $parentId]);
+        $value = $q->fetchColumn();
+        return $value === 'non_deductible' ? 'non_deductible' : 'deductible';
     }
 
     /**

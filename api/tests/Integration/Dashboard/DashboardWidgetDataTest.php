@@ -311,6 +311,14 @@ final class DashboardWidgetDataTest extends TestCase
         self::assertNotEmpty($data['upcoming']['data']['items']);
     }
 
+    public function testDraftsListLinkIncludesAllYears(): void
+    {
+        $data = (array) $this->container->get(DashboardWidgetDataService::class)->query($this->request('admin'),
+            [['id' => 'drafts', 'type' => 'invoices.drafts', 'options' => (object) []]])['widgets'];
+        self::assertSame('/invoices?status=draft&year=all', $data['drafts']['data']['links']['list']);
+        self::assertNotEmpty($data['drafts']['data']['items']);
+    }
+
     public function testQuarterlyVatWidgetUsesPortalStatusAndPeriodLink(): void
     {
         $this->db->pdo()->prepare("UPDATE supplier SET vat_period='quarterly' WHERE id=?")->execute([$this->sid]);

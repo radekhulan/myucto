@@ -26,10 +26,12 @@ final class DelegatedPdfAppearanceTest extends TestCase
         foreach ([false, true] as $delegated) {
             foreach ([
                 'invoice_pdf_compact_items' => true,
+                'invoice_pdf_compact_header' => true,
                 'invoice_pdf_show_issued_by' => true,
                 'invoice_pdf_show_line_discount' => true,
                 'invoice_pdf_show_base_qty' => false,
                 'invoice_pdf_bank_in_footer' => true,
+                'invoice_pdf_bank_always' => true,
                 'work_report_display_options' => ['amount' => false],
             ] as $field => $value) {
                 yield ($delegated ? 'delegované ' : 'běžné ') . $field => [$delegated, $field, $value];
