@@ -27,9 +27,18 @@
    forma úhrady bez převodu a vratka zůstávají beze změny. #}
 {% set bank_in_footer = supplier.invoice_pdf_bank_in_footer|default(false) and bank and refund_amount is null
      and not is_paid and not pays_without_bank %}
+{# Bankovní spojení na všech dokladech (volba firmy invoice_pdf_bank_always): s volbou patičky
+   v patičce každé strany u všech dokladů, jinak vždy v údajích dokladu pod řádkem Úhrada
+   (platební panel převodu pak účet neopakuje, nechá QR a VS). #}
+{% set bank_always = supplier.invoice_pdf_bank_always|default(false) and bank %}
+{% set footer_bank = bank_in_footer or (bank_always and supplier.invoice_pdf_bank_in_footer|default(false)) %}
+{% set header_bank = bank_always and not supplier.invoice_pdf_bank_in_footer|default(false) %}
+{% set bank_details_label = bank_always and (is_paid or pays_without_bank or refund_amount is not null)
+     ? t('Bankovní spojení (informativně)', 'Bank account (for information only)')
+     : t('Bankovní spojení', 'Bank account') %}
 {# ─── PAGE FOOTER (každá stránka) — attribution ─── #}
 <htmlpagefooter name="attribution">
-{% if bank_in_footer %}
+{% if footer_bank or header_bank %}
   {% set _bank_parts = [] %}
   {% set _foreign_code = bank.foreign_bank_code|default(null) %}
   {% if bank.account_number %}{% set _bank_parts = _bank_parts|merge([bank.account_number ~ (bank.bank_code and not _foreign_code ? ' / ' ~ bank.bank_code : '')]) %}{% endif %}
@@ -37,7 +46,7 @@
   {% if bank.iban %}{% set _bank_parts = _bank_parts|merge(['IBAN: ' ~ bank.iban]) %}{% endif %}
   {% if bank.bic %}{% set _bank_parts = _bank_parts|merge(['BIC: ' ~ bank.bic]) %}{% endif %}
   {% if bank.bank_name %}{% set _bank_parts = _bank_parts|merge([bank.bank_name]) %}{% endif %}
-  {% if _bank_parts is not empty %}<div class="page-bank">{{ t('Bankovní spojení', 'Bank account') }}: {{ _bank_parts|join(' · ') }}</div>{% endif %}
+  {% if footer_bank and _bank_parts is not empty %}<div class="page-bank">{{ bank_details_label }}: {{ _bank_parts|join(' · ') }}</div>{% endif %}
 {% endif %}
   <div class="page-attribution">
     {% if locale == 'en' %}Powered by <a href="https://myucto.cz/">MyÚčto.cz</a> accounting system by <a href="https://mywebdesign.cz/">MyWebdesign.cz</a>{% else %}Používá účetní systém <a href="https://myucto.cz/">MyÚčto.cz</a> od <a href="https://mywebdesign.cz/">MyWebdesign.cz</a>{% endif %}
@@ -229,6 +238,13 @@
       <td></td><td></td>
     {% endif %}
   </tr>
+{% if header_bank and _bank_parts is not empty %}
+  <tr>
+    <td class="meta-label">{{ bank_details_label }}</td>
+    {# Dlouhý název banky nebo zahraniční IBAN se zalomí, .meta-value jinak nezalamuje. #}
+    <td class="meta-value" colspan="3" style="white-space:normal;">{{ _bank_parts|join(' · ') }}</td>
+  </tr>
+{% endif %}
   {% if invoice.project_number or invoice.contract_number %}
   <tr>
     {% if invoice.project_number %}
@@ -508,6 +524,15 @@
               <div class="bank-label">{{ t('Způsob úhrady', 'Payment method') }}</div>
               <div class="spacer-3">&nbsp;</div>
               <div class="bank-value">{{ payment_method_label }}</div>
+            {% elseif header_bank %}
+              {# Účet je v údajích dokladu, panel převodu nese QR a variabilní symbol. #}
+              <div class="bank-label">{{ t('Způsob úhrady', 'Payment method') }}</div>
+              <div class="spacer-3">&nbsp;</div>
+              <div class="bank-value">{{ payment_method_label }}</div>
+              {% set _vs = payment_varsymbol|default(invoice.varsymbol) %}
+              {% if _vs %}
+                <div class="bank-meta-line">{{ t('Var. symbol', 'Var. symbol') }}: <span style="font-family:'geistmono',monospace;color:#15131D;">{{ _vs }}</span></div>
+              {% endif %}
             {% elseif bank %}
               <div class="bank-label">{{ t('Bankovní spojení', 'Bank account') }}</div>
               <div class="spacer-3">&nbsp;</div>
