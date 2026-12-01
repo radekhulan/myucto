@@ -282,9 +282,9 @@ final class BulkReissueAction
                    (invoice_id, description, quantity, duration_minutes, unit, unit_price_without_vat,
                     vat_rate_id, vat_rate_snapshot,
                     total_without_vat, total_vat, total_with_vat, order_index, item_kind, vat_classification_code,
-                    stock_item_id, warehouse_id, revenue_account_code, counter_account_code, posting_rule_key'
+                    stock_item_id, warehouse_id, revenue_account_code, counter_account_code, posting_rule_key, stock_item_code'
                 . ($ossColumns !== [] ? ', ' . implode(', ', $ossColumns) : '')
-                . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?'
+                . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?'
                 . str_repeat(', ?', count($ossColumns))
                 . ')'
             );
@@ -332,6 +332,8 @@ final class BulkReissueAction
                     // Protiúčet a předkontace řádku patří k zaúčtování plnění stejně jako účet.
                     $item['counter_account_code'] ?? null,
                     $item['posting_rule_key'] ?? null,
+                    // Snímek kódu karty pro PDF jde s řádkem (migrace 2371).
+                    $item['stock_item_code'] ?? null,
                 ];
                 if ($supportsOss) {
                     $ossApplicable = !empty($item['oss_applicable']);

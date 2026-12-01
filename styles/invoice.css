@@ -260,6 +260,9 @@ table.items-compact td.num { font-size: 7.5pt; }
 table.items-ld.items-compact td.num { font-size: 7.5pt; }
 table.items-compact .vat { font-size: 7.5pt; }
 table.items-compact th.vat { font-size: 7pt; }
+/* Kód položky (volba firmy invoice_pdf_show_item_code) o půl bodu menší jako čísla,
+   v kompaktních řádcích se tak na řádek vejde kód zhruba do 14 znaků. */
+table.items-compact td.item-code { font-size: 7.5pt; }
 
 /* ─── SUMACE ─── */
 .totals {

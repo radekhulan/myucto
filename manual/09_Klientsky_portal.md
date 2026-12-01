@@ -239,7 +239,7 @@ Každá provozní oblast má samostatné oprávnění **Zápis**. Klient vidí a
 - odesílací profily, odesílatele, Reply-To, DKIM a SMTP/IMAP nastavení firmy,
 - firemní podpisové profily s podporovaným nativním backendem a šifrovaně uloženým heslem k certifikátu; klientský správce může nahrát P12/PFX, nastavit použití pro PDF a vybrat profil v odesílacím profilu pro S/MIME e-mail,
 - obsah e-mailových šablon firmy v češtině a angličtině,
-- branding komunikace, logo, barvy, patičky a brandingové profily; také volby vzhledu PDF, jako jsou kompaktní řádky položek, zobrazení autora, rozpis slevy a balení, bankovní spojení v patičce a sloupce a kompaktní zobrazení výkazu práce,
+- branding komunikace, logo, barvy, patičky a brandingové profily; také volby vzhledu PDF, jako jsou kompaktní řádky položek, zobrazení autora, rozpis slevy a balení, bankovní spojení v patičce, kód položky, skrytí sloupce S DPH u položek a sloupce a kompaktní zobrazení výkazu práce,
 - dvě samostatné volby, zda do nově generovaných platebních QR kódů vystavených a přijatých dokladů zahrnout datum splatnosti,
 - výchozí hodnoty nových dokladů: splatnost, hodinovou sazbu a zapnutí a text poznámky pod položkami v češtině a angličtině.
 
