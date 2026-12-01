@@ -649,6 +649,16 @@ EOT;
         if ($tenantRole === LlmGatewayInterface::TENANT_ROLE_ANY) {
             return self::roleNeutralContext($tenantHint) . $notes;
         }
+        if ($tenantRole === LlmGatewayInterface::TENANT_ROLE_VENDOR) {
+            return sprintf(
+                "DŮLEŽITÝ KONTEXT (čti jako první, předchází všechna ostatní pravidla):\n"
+                . "- Toto je extrakce VYDANÉ faktury pro firmu: %s. Tato firma je dodavatel a patří do `vendor`.\n"
+                . "- Pole `customer` vyplň z bloku Odběratel, Zákazník nebo Bill to. Odběratelem může být soukromá osoba.\n"
+                . "- U odběratele bez IČO a DIČ uveď jeho jméno do `customer.company_name` a chybějící údaje ponech `null`.\n"
+                . "- Pokud odběratele nelze přečíst, ponech jeho pole `null`. Údaje z hlavičky dodavatele patří do `vendor`.\n\n",
+                $tenantHint,
+            ) . $notes;
+        }
 
         return sprintf(
             "DŮLEŽITÝ KONTEXT (čti jako první, předchází všechna ostatní pravidla):\n"
