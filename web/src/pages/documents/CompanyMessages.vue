@@ -3,8 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { isAxiosError } from 'axios'
-import { companyMessagesApi, companyMessagesPath, type CompanyMessage, type CompanyMessageTopic } from '@/api/companyMessages'
+import { companyMessagesApi, companyMessagesPath, type CompanyMessage, type CompanyMessageList, type CompanyMessageTopic } from '@/api/companyMessages'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formatDateTime } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
@@ -22,7 +23,11 @@ const toast = useToast()
 const paneActive = usePaneActivity()
 
 const canWrite = computed(() => auth.canWrite('documents.messages'))
-const unreadOnly = computed(() => route.query.unread === '1')
+const canDelete = computed(() => auth.canWrite('documents.messages.delete'))
+const view = computed<CompanyMessageList>(() => {
+  if (route.query.archived === '1') return 'archived'
+  return route.query.unread === '1' ? 'unread' : 'active'
+})
 const selectedId = computed(() => {
   const value = typeof route.query.topic === 'string' ? Number(route.query.topic) : 0
   return Number.isSafeInteger(value) && value > 0 ? value : null
@@ -34,7 +39,9 @@ const loadingTopics = ref(false)
 const topicError = ref(false)
 const conversation = ref<Awaited<ReturnType<typeof companyMessagesApi.get>> | null>(null)
 const loadingConversation = ref(false)
-const conversationError = ref(false)
+const conversationError = ref('')
+const confirmingDelete = ref(false)
+const updatingTopic = ref(false)
 const scrollArea = ref<HTMLElement | null>(null)
 const sending = ref(false)
 const title = ref('')
@@ -48,18 +55,28 @@ let timer: number | undefined
 
 const actions = computed<ActionItem[]>(() => [
   { key: 'create', label: t('company_messages.create'), icon: 'plus', tier: 'primary', variant: 'primary',
-    show: canWrite.value && !creating.value, disabled: sending.value, run: startCreate },
+    show: canWrite.value && !creating.value, disabled: sending.value || updatingTopic.value, run: startCreate },
 ])
-const canSend = computed(() => canWrite.value && !sending.value && (creating.value
+const topicActions = computed<ActionItem[]>(() => [
+  { key: 'archive', label: t(conversation.value?.is_archived ? 'company_messages.restore_topic' : 'company_messages.archive_topic'),
+    icon: 'archive', tier: 'primary', variant: 'neutral', show: canWrite.value,
+    disabled: sending.value || updatingTopic.value, run: () => changeTopic(false) },
+  { key: 'delete', label: t('company_messages.delete_topic'), icon: 'trash', tier: 'secondary', variant: 'danger',
+    show: canDelete.value, disabled: sending.value || updatingTopic.value, run: () => { confirmingDelete.value = true } },
+])
+const canSend = computed(() => canWrite.value && !sending.value && !updatingTopic.value && (creating.value
   ? !!title.value.trim() && !!body.value.trim()
-  : !!body.value.trim() || !!file.value))
+  : !!conversation.value && !conversation.value.is_archived && (!!body.value.trim() || !!file.value)))
 
 function errorText(error: unknown): string {
   return isAxiosError(error) ? error.response?.data?.error?.message || t('common.error') : t('common.error')
 }
 
-function topicRoute(id: number | null, unread = unreadOnly.value) {
-  return { path: companyMessagesPath, query: { unread: unread ? '1' : undefined, topic: id ?? undefined } }
+function topicRoute(id: number | null, list = view.value) {
+  return {
+    path: companyMessagesPath,
+    query: { unread: list === 'unread' ? '1' : undefined, archived: list === 'archived' ? '1' : undefined, topic: id ?? undefined },
+  }
 }
 
 function clearDraft() {
@@ -79,7 +96,7 @@ function cancelCreate() {
 }
 
 function openTopic(event: MouseEvent) {
-  if (sending.value) event.preventDefault()
+  if (sending.value || updatingTopic.value) event.preventDefault()
   else if (creating.value) cancelCreate()
 }
 
@@ -104,7 +121,7 @@ async function loadTopics(before?: number, silent = false) {
   const revision = ++listRevision
   if (!silent) loadingTopics.value = true
   try {
-    const result = await companyMessagesApi.list(unreadOnly.value, before)
+    const result = await companyMessagesApi.list(view.value, before)
     if (revision !== listRevision) return
     if (before) {
       const shown = new Set(topics.value.map(topic => topic.id))
@@ -133,6 +150,7 @@ async function loadConversation(before?: number, silent = false) {
     if (before && conversation.value) {
       const area = scrollArea.value
       const previousHeight = area?.scrollHeight ?? 0
+      conversation.value.is_archived = result.is_archived
       conversation.value.messages.unshift(...result.messages)
       conversation.value.next_before = result.next_before
       await nextTick()
@@ -152,21 +170,28 @@ async function loadConversation(before?: number, silent = false) {
     const last = result.messages.at(-1)?.id ?? 0
     const changed = last !== previous?.messages.at(-1)?.id
     conversation.value = result
-    conversationError.value = false
+    conversationError.value = ''
     await nextTick()
     if (revision !== conversationRevision) return
     if (changed && scrollArea.value) scrollArea.value.scrollTop = scrollArea.value.scrollHeight
-    if (last > latestMarked && paneActive.value && !document.hidden && !creating.value) {
+    if (!result.is_archived && last > latestMarked && paneActive.value && !document.hidden && !creating.value) {
       await companyMessagesApi.markRead(id, last)
       if (revision !== conversationRevision) return
       latestMarked = last
-      if (unreadOnly.value) topics.value = topics.value.filter(topic => topic.id !== id || topic.last_message_id > last)
+      if (view.value === 'unread') topics.value = topics.value.filter(topic => topic.id !== id || topic.last_message_id > last)
       else topics.value.forEach(topic => {
         if (topic.id === id && topic.last_message_id <= last) topic.unread = false
       })
     }
-  } catch {
-    if (revision === conversationRevision && !silent && !conversation.value) conversationError.value = true
+  } catch (error) {
+    if (revision !== conversationRevision) return
+    if (isAxiosError(error) && error.response?.status === 404) {
+      conversation.value = null
+      confirmingDelete.value = false
+      conversationError.value = t('company_messages.topic_missing')
+    } else if (!silent && !conversation.value) {
+      conversationError.value = errorText(error)
+    }
   } finally {
     if (revision === conversationRevision) loadingConversation.value = false
   }
@@ -184,13 +209,54 @@ async function submit() {
     if (supplier.currentSupplierId !== companyId || selectedId.value !== previousSelection || creating.value !== newTopic) return
     clearDraft()
     creating.value = false
-    if (id === null) await router.push(topicRoute(result.topic_id, false))
+    if (id === null) await router.push(topicRoute(result.topic_id, 'active'))
     else if (id === selectedId.value) await loadConversation()
     await loadTopics()
   } catch (error) {
-    if (companyId === supplier.currentSupplierId) toast.error(errorText(error))
+    if (companyId === supplier.currentSupplierId) {
+      toast.error(errorText(error))
+      if (id !== null && id === selectedId.value && isAxiosError(error) && error.response?.status === 409) {
+        await loadConversation()
+      }
+    }
   } finally {
     sending.value = false
+  }
+}
+
+function closeDelete() {
+  if (!updatingTopic.value) confirmingDelete.value = false
+}
+
+async function changeTopic(remove: boolean) {
+  const topic = conversation.value
+  if (!topic || updatingTopic.value || sending.value || !(remove ? canDelete.value : canWrite.value)) return
+  const companyId = supplier.currentSupplierId
+  const archived = !topic.is_archived
+  updatingTopic.value = true
+  ++conversationRevision
+  loadingConversation.value = false
+  try {
+    if (remove) await companyMessagesApi.remove(topic.id)
+    else await companyMessagesApi.setArchived(topic.id, archived)
+
+    if (companyId !== supplier.currentSupplierId || selectedId.value !== topic.id) return
+    confirmingDelete.value = false
+    const nextView = remove ? view.value : archived ? 'archived' : 'active'
+    const sameView = nextView === view.value
+    if (!remove && conversation.value) conversation.value.is_archived = archived
+    await router.replace(topicRoute(remove ? null : topic.id, nextView))
+    if (sameView) await loadTopics()
+    if (!remove && !archived) await loadConversation()
+  } catch (error) {
+    if (companyId === supplier.currentSupplierId && selectedId.value === topic.id) {
+      toast.error(errorText(error))
+      if (isAxiosError(error) && error.response?.status === 404) {
+        await Promise.all([loadTopics(), loadConversation()])
+      }
+    }
+  } finally {
+    updatingTopic.value = false
   }
 }
 
@@ -204,7 +270,7 @@ async function download(message: CompanyMessage) {
 }
 
 function refreshVisible() {
-  if (!paneActive.value || document.hidden || !auth.canRead('documents.messages')) return
+  if (!paneActive.value || document.hidden || updatingTopic.value || !auth.canRead('documents.messages')) return
   if (!loadingTopics.value && topics.value.length <= 50) void loadTopics(undefined, true)
   const area = scrollArea.value
   if (!creating.value && !loadingConversation.value && conversation.value
@@ -213,7 +279,7 @@ function refreshVisible() {
   }
 }
 
-watch([unreadOnly, () => supplier.currentSupplierId], () => {
+watch([view, () => supplier.currentSupplierId], () => {
   topics.value = []
   topicBefore.value = null
   topicError.value = false
@@ -223,7 +289,8 @@ watch([unreadOnly, () => supplier.currentSupplierId], () => {
 watch([selectedId, () => supplier.currentSupplierId], () => {
   ++conversationRevision
   conversation.value = null
-  conversationError.value = false
+  conversationError.value = ''
+  confirmingDelete.value = false
   loadingConversation.value = false
   latestMarked = 0
   creating.value = false
@@ -263,9 +330,13 @@ onBeforeUnmount(() => {
         :aria-label="t('company_messages.topics')"
       >
         <label class="flex flex-wrap items-center gap-2 border-b border-neutral-200 p-3 text-sm text-neutral-700">
-          <input type="checkbox" class="accent-primary-600" :checked="unreadOnly"
-            @change="router.push(topicRoute(null, ($event.target as HTMLInputElement).checked))" />
-          {{ t('company_messages.unread_only') }}
+          {{ t('company_messages.show_topics') }}
+          <select :value="view" :disabled="sending || updatingTopic" class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1.5"
+            @change="router.push(topicRoute(null, ($event.target as HTMLSelectElement).value as CompanyMessageList))">
+            <option value="active">{{ t('company_messages.active_topics') }}</option>
+            <option value="unread">{{ t('company_messages.unread_only') }}</option>
+            <option value="archived">{{ t('company_messages.archived_topics') }}</option>
+          </select>
         </label>
         <div v-if="topicError" class="p-3 text-sm text-danger-700" role="alert">
           {{ t('common.error') }}
@@ -273,7 +344,7 @@ onBeforeUnmount(() => {
         </div>
         <p v-else-if="loadingTopics && !topics.length" class="p-4 text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
         <p v-else-if="!topics.length" class="p-4 text-sm text-neutral-500">
-          {{ t(unreadOnly ? 'company_messages.no_unread' : 'company_messages.no_topics') }}
+          {{ t(view === 'unread' ? 'company_messages.no_unread' : view === 'archived' ? 'company_messages.no_archived' : 'company_messages.no_topics') }}
         </p>
         <ul v-if="topics.length" class="divide-y divide-neutral-100">
           <li v-for="topic in topics" :key="topic.id">
@@ -296,7 +367,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-if="selectedId || creating" class="min-w-0 overflow-hidden rounded-lg border border-neutral-200 bg-surface">
-        <header class="flex flex-wrap items-center gap-2 border-b border-neutral-200 px-4 py-3">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-4 py-3">
           <RouterLink v-if="!creating" :to="topicRoute(null)" class="inline-flex items-center gap-1 text-sm font-medium text-primary-700 lg:hidden">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path :d="ICONS.chevronLeft" /></svg>
             {{ t('company_messages.topics') }}
@@ -304,10 +375,14 @@ onBeforeUnmount(() => {
           <h2 class="w-full min-w-0 break-words text-lg font-semibold lg:w-auto">
             {{ creating ? t('company_messages.create') : conversation?.title }}
           </h2>
+          <ActionBar v-if="!creating && conversation" :actions="topicActions" />
         </header>
 
+        <p v-if="!creating && conversation?.is_archived" class="border-b border-neutral-200 bg-neutral-50 px-4 py-2 text-sm text-neutral-700">
+          {{ t(canWrite ? 'company_messages.archived_reply_hint' : 'company_messages.archived_status') }}
+        </p>
         <div v-if="!creating && conversationError" class="p-4 text-sm text-danger-700" role="alert">
-          {{ t('common.error') }}
+          {{ conversationError }}
           <button type="button" class="ml-2 underline" @click="loadConversation()">{{ t('company_messages.retry') }}</button>
         </div>
         <p v-else-if="!creating && !conversation" class="p-4 text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
@@ -337,7 +412,7 @@ onBeforeUnmount(() => {
           </ol>
         </div>
 
-        <form v-if="canWrite && (creating || conversation)" class="space-y-3 p-4" :class="creating ? '' : 'border-t border-neutral-200'" @submit.prevent="submit">
+        <form v-if="canWrite && (creating || (conversation && !conversation.is_archived))" class="space-y-3 p-4" :class="creating ? '' : 'border-t border-neutral-200'" @submit.prevent="submit">
           <label v-if="creating" class="block text-sm font-medium">
             {{ t('company_messages.subject') }}
             <input v-model="title" type="text" required maxlength="180" :disabled="sending"
@@ -345,17 +420,17 @@ onBeforeUnmount(() => {
           </label>
           <label class="block text-sm font-medium">
             {{ t(creating ? 'company_messages.description' : 'company_messages.reply') }}
-            <textarea v-model="body" :required="creating" maxlength="10000" :disabled="sending" :rows="creating ? 5 : 3"
+            <textarea v-model="body" :required="creating" maxlength="10000" :disabled="sending || updatingTopic" :rows="creating ? 5 : 3"
               class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" />
           </label>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
-              <input ref="fileInput" type="file" class="hidden" :disabled="sending" @change="chooseFile" />
-              <button type="button" :class="btnOutline('neutral')" :disabled="sending" @click="fileInput?.click()">
+              <input ref="fileInput" type="file" class="hidden" :disabled="sending || updatingTopic" @change="chooseFile" />
+              <button type="button" :class="btnOutline('neutral')" :disabled="sending || updatingTopic" @click="fileInput?.click()">
                 {{ t('company_messages.attach') }}
               </button>
               <span v-if="file" class="min-w-0 break-words text-sm text-neutral-600">{{ file.name }}</span>
-              <button v-if="file" type="button" class="text-sm text-neutral-600 underline" :disabled="sending" @click="removeFile">
+              <button v-if="file" type="button" class="text-sm text-neutral-600 underline" :disabled="sending || updatingTopic" @click="removeFile">
                 {{ t('company_messages.remove_attachment') }}
               </button>
             </div>
@@ -373,5 +448,9 @@ onBeforeUnmount(() => {
         {{ t('company_messages.select_topic') }}
       </div>
     </div>
+    <ConfirmDialog v-if="confirmingDelete && conversation" :title="t('company_messages.delete_topic')"
+      :message="t('company_messages.delete_confirmation', { title: conversation.title })"
+      :confirm-label="t('company_messages.delete_topic')" variant="danger" :busy="updatingTopic"
+      @cancel="closeDelete" @confirm="changeTopic(true)" />
   </div>
 </template>

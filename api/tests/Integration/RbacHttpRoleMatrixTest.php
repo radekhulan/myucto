@@ -273,6 +273,47 @@ final class RbacHttpRoleMatrixTest extends TestCase
             self::assertSame(204, $this->request('POST', $topic . '/read', $client, ['message_id' => $replyId])->getStatusCode());
             self::assertSame(204, $this->request('POST', $topic . '/read', $client, ['message_id' => $firstMessage])->getStatusCode());
             self::assertSame([], $this->json($this->request('GET', $base . '?unread=1', $client))['items']);
+
+            $lastReply = $this->request('POST', $topic . '/replies', $client, ['body' => 'Další podklad.']);
+            self::assertSame(201, $lastReply->getStatusCode(), (string) $lastReply->getBody());
+            $lastMessage = $this->json($lastReply)['message_id'];
+            self::assertSame(1, $this->json($this->request('GET', $base . '/unread', $accountant))['unread_topics']);
+            self::assertSame(403, $this->request('POST', $topic . '/archive', $reader)->getStatusCode());
+            self::assertSame(404, $this->request('POST', $topic . '/archive', $admin, supplierId: $otherSupplier)->getStatusCode());
+            self::assertSame(204, $this->request('POST', $topic . '/archive', $accountant)->getStatusCode());
+            self::assertSame(204, $this->request('POST', $topic . '/archive', $accountant)->getStatusCode());
+            self::assertSame([], $this->json($this->request('GET', $base, $client))['items']);
+            self::assertSame([], $this->json($this->request('GET', $base . '?unread=1', $accountant))['items']);
+            $archivedTopics = $this->json($this->request('GET', $base . '?archived=1', $accountant))['items'];
+            self::assertSame([$topicId], array_column($archivedTopics, 'id'));
+            self::assertFalse($archivedTopics[0]['unread']);
+            self::assertTrue($this->json($this->request('GET', $topic, $client))['is_archived']);
+            self::assertSame(0, $this->json($this->request('GET', $base . '/unread', $accountant))['unread_topics']);
+            $home = $this->json($this->request('GET', '/api/portfolio/overview', $accountant));
+            self::assertSame(0, array_column($home['companies'], 'unread_message_topics', 'supplier_id')[$this->supplierId]);
+            self::assertSame($pdf, (string) $this->request('GET', $attachment, $accountant)->getBody());
+            self::assertSame(409, $this->request('POST', $topic . '/replies', $client, ['body' => 'Pozdě.'])->getStatusCode());
+            self::assertSame(204, $this->request('POST', $topic . '/read', $accountant, ['message_id' => $lastMessage])->getStatusCode());
+            self::assertSame(204, $this->request('POST', $topic . '/restore', $client)->getStatusCode());
+            self::assertFalse($this->json($this->request('GET', $topic, $client))['is_archived']);
+            self::assertSame(1, $this->json($this->request('GET', $base . '/unread', $accountant))['unread_topics']);
+            self::assertSame(201, $this->request('POST', $topic . '/replies', $client, ['body' => 'Pokračuji.'])->getStatusCode());
+
+            self::assertSame(403, $this->request('DELETE', $topic, $client)->getStatusCode());
+            self::assertSame(403, $this->request('DELETE', $topic, $accountant)->getStatusCode());
+            $deleteOnly = $this->createSession($this->createUser('messages_delete_only', 'staff', 2, true, ['documents.messages.delete']));
+            self::assertSame(403, $this->request('DELETE', $topic, $deleteOnly)->getStatusCode());
+            self::assertSame(404, $this->request('DELETE', $topic, $admin, supplierId: $otherSupplier)->getStatusCode());
+            self::assertSame(204, $this->request('POST', $topic . '/archive', $admin)->getStatusCode());
+            self::assertSame(204, $this->request('DELETE', $topic, $admin)->getStatusCode());
+            self::assertSame(404, $this->request('DELETE', $topic, $admin)->getStatusCode());
+            self::assertSame(404, $this->request('GET', $topic, $client)->getStatusCode());
+            self::assertSame(404, $this->request('GET', $attachment, $accountant)->getStatusCode());
+            foreach (['company_message_topics' => 'id', 'company_messages' => 'topic_id', 'company_message_reads' => 'topic_id'] as $table => $column) {
+                $remaining = $pdo->prepare("SELECT COUNT(*) FROM $table WHERE supplier_id = ? AND $column = ?");
+                $remaining->execute([$this->supplierId, $topicId]);
+                self::assertSame(0, (int) $remaining->fetchColumn(), $table);
+            }
         } finally {
             unlink($tempPath);
         }

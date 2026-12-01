@@ -87,6 +87,10 @@ final class DynamicRolesMigrationRuntimeTest extends TestCase
             JOIN role_permissions rp ON r.id = rp.role_id
             WHERE rp.permission_key = 'documents.messages' ORDER BY r.system_key")->fetchAll(PDO::FETCH_KEY_PAIR);
         self::assertSame(['accountant' => 2, 'admin' => 2, 'admin_plus' => 2, 'client' => 2, 'readonly' => 1], array_map('intval', $messageGrants));
+        $messageDeleteGrants = $db->query("SELECT r.system_key, rp.access_level FROM roles r
+            JOIN role_permissions rp ON r.id = rp.role_id
+            WHERE rp.permission_key = 'documents.messages.delete' ORDER BY r.system_key")->fetchAll(PDO::FETCH_KEY_PAIR);
+        self::assertSame(['admin' => 2, 'admin_plus' => 2], array_map('intval', $messageDeleteGrants));
 
         $propertyPermissions = $db->query("SELECT r.system_key,rp.permission_key,rp.access_level FROM roles r JOIN role_permissions rp ON rp.role_id=r.id WHERE rp.permission_key LIKE 'property%' ORDER BY r.system_key,rp.permission_key")->fetchAll(PDO::FETCH_ASSOC);
         $expectedProperty = [];
@@ -431,6 +435,7 @@ final class DynamicRolesMigrationRuntimeTest extends TestCase
                 '2327_sales_quote_permissions.sql',
                 '2332_accrual_agenda_permissions.sql',
                 '2371_company_messages.sql',
+                '2372_company_message_archives.sql',
             ]),
         ];
         $env = getenv();

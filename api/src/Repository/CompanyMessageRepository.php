@@ -24,27 +24,29 @@ final class CompanyMessageRepository
             "SELECT t.supplier_id, COUNT(*) AS unread_count
              FROM company_message_topics t
              LEFT JOIN company_message_reads r ON r.supplier_id = t.supplier_id AND r.topic_id = t.id AND r.user_id = ?
-             WHERE t.supplier_id IN ($placeholders) AND $unread
+             WHERE t.supplier_id IN ($placeholders) AND t.is_archived = 0 AND $unread
              GROUP BY t.supplier_id"
         );
         $stmt->execute([$userId, ...$supplierIds]);
         return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
-    public function topics(int $supplierId, int $userId, bool $isClient, bool $unreadOnly, int $before): array
+    public function topics(int $supplierId, int $userId, bool $isClient, bool $unreadOnly, bool $archived, int $before): array
     {
         $unread = $this->unreadExpression($isClient);
-        $filter = $unreadOnly ? " AND $unread" : '';
+        $filter = $unreadOnly && !$archived ? " AND $unread" : '';
         $cursor = $before > 0 ? ' AND t.last_message_id < ?' : '';
         $limit = self::PAGE_SIZE + 1;
         $stmt = $this->db->pdo()->prepare(
-            "SELECT t.id, t.title, t.last_message_id, t.last_activity_at, ($unread) AS unread
+            "SELECT t.id, t.title, t.last_message_id, t.last_activity_at, (t.is_archived = 0 AND $unread) AS unread
              FROM company_message_topics t
              LEFT JOIN company_message_reads r ON r.supplier_id = t.supplier_id AND r.topic_id = t.id AND r.user_id = ?
-             WHERE t.supplier_id = ?$filter$cursor
+             WHERE t.supplier_id = ? AND t.is_archived = ?$filter$cursor
              ORDER BY t.last_message_id DESC LIMIT $limit"
         );
-        $stmt->execute($before > 0 ? [$userId, $supplierId, $before] : [$userId, $supplierId]);
+        $params = [$userId, $supplierId, (int) $archived];
+        if ($before > 0) $params[] = $before;
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
         $more = count($rows) > self::PAGE_SIZE;
         if ($more) array_pop($rows);
@@ -59,10 +61,11 @@ final class CompanyMessageRepository
     public function conversation(int $supplierId, int $topicId, int $before): ?array
     {
         $pdo = $this->db->pdo();
-        $topic = $pdo->prepare('SELECT id, title FROM company_message_topics WHERE supplier_id = ? AND id = ?');
+        $topic = $pdo->prepare('SELECT id, title, is_archived FROM company_message_topics WHERE supplier_id = ? AND id = ?');
         $topic->execute([$supplierId, $topicId]);
         $result = $topic->fetch();
         if ($result === false) return null;
+        $result['is_archived'] = (bool) $result['is_archived'];
 
         $cursor = $before > 0 ? ' AND m.id < ?' : '';
         $limit = self::PAGE_SIZE + 1;
@@ -100,11 +103,10 @@ final class CompanyMessageRepository
                 $stmt->execute([$supplierId, $title]);
                 $topicId = (int) $pdo->lastInsertId();
             } else {
-                $stmt = $pdo->prepare('SELECT id FROM company_message_topics WHERE supplier_id = ? AND id = ? FOR UPDATE');
-                $stmt->execute([$supplierId, $topicId]);
-                if ($stmt->fetchColumn() === false) {
+                $archived = $this->lockTopic($pdo, $supplierId, $topicId);
+                if ($archived === null || $archived) {
                     $pdo->rollBack();
-                    return null;
+                    return $archived === null ? null : ['archived' => true];
                 }
             }
 
@@ -128,20 +130,64 @@ final class CompanyMessageRepository
         return ['topic_id' => $topicId, 'message_id' => $messageId];
     }
 
+    public function setArchived(int $supplierId, int $topicId, bool $archived): bool
+    {
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare('UPDATE company_message_topics SET is_archived = ? WHERE supplier_id = ? AND id = ?');
+        $stmt->execute([(int) $archived, $supplierId, $topicId]);
+        if ($stmt->rowCount() > 0) return true;
+
+        $stmt = $pdo->prepare('SELECT id FROM company_message_topics WHERE supplier_id = ? AND id = ?');
+        $stmt->execute([$supplierId, $topicId]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public function delete(int $supplierId, int $topicId): bool
+    {
+        $stmt = $this->db->pdo()->prepare('DELETE FROM company_message_topics WHERE supplier_id = ? AND id = ?');
+        $stmt->execute([$supplierId, $topicId]);
+        return $stmt->rowCount() === 1;
+    }
+
     public function markRead(int $supplierId, int $topicId, int $userId, int $messageId): bool
     {
         $pdo = $this->db->pdo();
-        $stmt = $pdo->prepare('SELECT id FROM company_messages WHERE supplier_id = ? AND topic_id = ? AND id = ?');
-        $stmt->execute([$supplierId, $topicId, $messageId]);
-        if ($stmt->fetchColumn() === false) return false;
+        $pdo->beginTransaction();
+        try {
+            $archived = $this->lockTopic($pdo, $supplierId, $topicId);
+            if ($archived === null) {
+                $pdo->rollBack();
+                return false;
+            }
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO company_message_reads (supplier_id, topic_id, user_id, last_read_message_id)
-             VALUES (?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE last_read_message_id = GREATEST(last_read_message_id, VALUES(last_read_message_id))'
-        );
-        $stmt->execute([$supplierId, $topicId, $userId, $messageId]);
+            $stmt = $pdo->prepare('SELECT id FROM company_messages WHERE supplier_id = ? AND topic_id = ? AND id = ?');
+            $stmt->execute([$supplierId, $topicId, $messageId]);
+            if ($stmt->fetchColumn() === false) {
+                $pdo->rollBack();
+                return false;
+            }
+            if (!$archived) {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO company_message_reads (supplier_id, topic_id, user_id, last_read_message_id)
+                     VALUES (?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE last_read_message_id = GREATEST(last_read_message_id, VALUES(last_read_message_id))'
+                );
+                $stmt->execute([$supplierId, $topicId, $userId, $messageId]);
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
         return true;
+    }
+
+    private function lockTopic(PDO $pdo, int $supplierId, int $topicId): ?bool
+    {
+        $stmt = $pdo->prepare('SELECT is_archived FROM company_message_topics WHERE supplier_id = ? AND id = ? FOR UPDATE');
+        $stmt->execute([$supplierId, $topicId]);
+        $archived = $stmt->fetchColumn();
+        return $archived === false ? null : (bool) $archived;
     }
 
     public function attachment(int $supplierId, int $topicId, int $messageId): ?array

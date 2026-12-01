@@ -3909,6 +3909,9 @@ final class Routes
         $app->post('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'create']);
         $app->get('/api/document-messages/{id:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'get']);
         $app->post('/api/document-messages/{id:[0-9]+}/replies', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'reply']);
+        $app->post('/api/document-messages/{id:[0-9]+}/archive', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'archive']);
+        $app->post('/api/document-messages/{id:[0-9]+}/restore', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'restore']);
+        $app->delete('/api/document-messages/{id:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'delete']);
         $app->post('/api/document-messages/{id:[0-9]+}/read', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'markRead']);
         $app->get('/api/document-messages/{id:[0-9]+}/attachments/{messageId:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'download']);
 

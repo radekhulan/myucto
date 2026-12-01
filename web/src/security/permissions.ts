@@ -13,7 +13,7 @@ export const PERMISSION_KEYS = [
   'recurring', 'recurring.create', 'recurring.run', 'recurring.pause', 'recurring.delete',
   'bank', 'bank.import', 'bank.match', 'bank.ignore', 'bank.post', 'bank.unpost', 'bank.rules',
   'documents', 'documents.upload', 'documents.move', 'documents.delete',
-  'documents.restore', 'documents.requests', 'documents.messages', 'documents.inbox', 'documents.inbox.delete',
+  'documents.restore', 'documents.requests', 'documents.messages', 'documents.messages.delete', 'documents.inbox', 'documents.inbox.delete',
   'documents.submit', 'documents.cloud_settings',
   'accounting', 'other_items', 'accounting.journal.write', 'accounting.journal.post', 'accounting.accruals', 'accounting.accruals.write',
   'accounting.periods.manage', 'accounting.periods.close', 'accounting.periods.close_override', 'accounting.period_lock', 'accounting.journal.bulk_repost', 'accounting.bulk_changes', 'accounting.offsets',

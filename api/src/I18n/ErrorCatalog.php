@@ -23,6 +23,7 @@ final class ErrorCatalog
         'Nahrání souboru se nezdařilo.' => 'The file could not be uploaded.',
         'Zadejte název tématu (nejvýše 180 znaků).' => 'Enter a topic title (up to 180 characters).',
         'Zpráva smí mít nejvýše 10 000 znaků.' => 'A message can have up to 10,000 characters.',
+        'Před odpovědí obnovte téma z archivu.' => 'Restore the topic from the archive before replying.',
         'Zadejte text zprávy.' => 'Enter a message.',
         'Příloha může mít nejvýše 10 MiB.' => 'The attachment can be up to 10 MiB.',
         'Téma nebo zpráva nebyly nalezeny.' => 'The topic or message was not found.',

@@ -1274,7 +1274,8 @@
         "2368_payroll_person_account_symbols.sql",
         "2369_payroll_payment_qr_document.sql",
         "2370_journal_link_fx_revaluation.sql",
-        "2371_company_messages.sql"
+        "2371_company_messages.sql",
+        "2372_company_message_archives.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4785,6 +4786,7 @@
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "is_archived": "tinyint(1) NOT NULL DEFAULT 0",
                 "last_activity_at": "datetime NOT NULL",
                 "last_client_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
                 "last_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
@@ -4794,7 +4796,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
-                "idx_message_topic_activity": "BTREE (supplier_id, last_message_id)",
+                "idx_message_topic_archive_activity": "BTREE (supplier_id, is_archived, last_message_id)",
                 "uq_message_topic_supplier": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {

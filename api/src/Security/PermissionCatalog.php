@@ -77,6 +77,7 @@ final class PermissionCatalog
             ['documents.delete', 'documents', 'Smazat dokument', $staffOnly],
             ['documents.restore', 'documents', 'Obnovit dokument', $staffOnly],
             ['documents.messages', 'documents', 'Zprávy klienta a účetní', $both],
+            ['documents.messages.delete', 'documents', 'Trvale smazat téma zpráv', $staffOnly],
             ['documents.requests', 'documents', 'Požadavky klientovi', $staffOnly],
             ['documents.inbox', 'documents', 'Příchozí doklady', $staffOnly],
             ['documents.inbox.delete', 'documents', 'Trvale vyřadit z příchozí fronty', $staffOnly],
@@ -248,7 +249,7 @@ final class PermissionCatalog
                 'profile.mcp',
                 // Neměnný originál je auditní stopa; trvalé vyřazení je zásah pro správce,
                 // který si ho může kterékoli roli přidělit v editoru rolí.
-                'documents.inbox.delete',
+                'documents.inbox.delete', 'documents.messages.delete',
                 // Úprava vystavené faktury mění doklad, který už odběratel dostal; roli ji
                 // přidělí správce v editoru rolí, výchozí účetní ji nemá.
                 'invoices.edit_issued',

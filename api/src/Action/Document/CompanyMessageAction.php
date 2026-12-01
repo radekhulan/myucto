@@ -33,6 +33,7 @@ final class CompanyMessageAction
             $this->userId($request),
             RequestAuthorization::isClientType($request),
             ($query['unread'] ?? null) === '1',
+            ($query['archived'] ?? null) === '1',
             $this->positiveId($query['before'] ?? null),
         ));
     }
@@ -64,6 +65,33 @@ final class CompanyMessageAction
     public function reply(Request $request, Response $response, array $args): Response
     {
         return $this->send($request, $response, (int) $args['id']);
+    }
+
+    public function archive(Request $request, Response $response, array $args): Response
+    {
+        return $this->setArchived($request, $response, (int) $args['id'], true);
+    }
+
+    public function restore(Request $request, Response $response, array $args): Response
+    {
+        return $this->setArchived($request, $response, (int) $args['id'], false);
+    }
+
+    public function delete(Request $request, Response $response, array $args): Response
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+        if (!RequestAuthorization::allows($request, 'documents.messages')) {
+            return Json::error($response, 'forbidden_permission', 'Pro tuto akci nemáte oprávnění.', 403);
+        }
+        $deleted = $this->messages->delete(SupplierGuard::currentId($request), (int) $args['id']);
+        return $deleted ? $response->withStatus(204) : $this->notFound($response);
+    }
+
+    private function setArchived(Request $request, Response $response, int $topicId, bool $archived): Response
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+        $updated = $this->messages->setArchived(SupplierGuard::currentId($request), $topicId, $archived);
+        return $updated ? $response->withStatus(204) : $this->notFound($response);
     }
 
     public function markRead(Request $request, Response $response, array $args): Response
@@ -126,7 +154,11 @@ final class CompanyMessageAction
             $body,
             $attachment,
         );
-        return $result === null ? $this->notFound($response) : Json::ok($response, $result, 201);
+        if ($result === null) return $this->notFound($response);
+        if ($result['archived'] ?? false) {
+            return Json::error($response, 'topic_archived', 'Před odpovědí obnovte téma z archivu.', 409);
+        }
+        return Json::ok($response, $result, 201);
     }
 
     private function readAttachment(mixed $file): array

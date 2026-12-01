@@ -754,6 +754,7 @@ final class RoutePermissionMap
         // Odznak a potvrzení jednoho dokladu visí pod cestou dokladu a řídí se jeho oprávněním.
         ['GET', '#^/api/attachment-checks(/|$)#', 'documents', AccessLevel::READ],
         ['*', '#^/api/attachment-checks(/|$)#', 'documents.upload', AccessLevel::WRITE],
+        ['DELETE', '#^/api/document-messages/[0-9]+$#', 'documents.messages.delete', AccessLevel::WRITE],
         ['GET', '#^/api/document-messages(/|$)#', 'documents.messages', AccessLevel::READ],
         ['POST', '#^/api/document-messages/[0-9]+/read$#', 'documents.messages', AccessLevel::READ],
         ['POST', '#^/api/document-messages(/|$)#', 'documents.messages', AccessLevel::WRITE],

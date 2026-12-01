@@ -366,7 +366,16 @@ firem** se u jednotlivých firem ukazuje počet nepřečtených témat. Filtrem
 **Firmy s nepřečtenými zprávami** lze zobrazit jen firmy, které čekají na přečtení.
 
 Přístup řídí oprávnění **Zprávy klienta a účetní**. Čtení dovoluje procházet témata
-a stahovat přílohy. Zápis dovoluje také zakládat témata a odpovídat.
+a stahovat přílohy. Zápis dovoluje také zakládat témata, odpovídat, archivovat a obnovovat.
+
+V detailu tématu použijte **Archivovat téma**, jakmile je konverzace hotová.
+Archivovaná témata najdete přes filtr **Archivovaná témata**. V archivu lze číst
+zprávy a stahovat přílohy. Téma se přestane počítat do upozornění a pro další
+odpovědi ho nejprve **Obnovte z archivu**.
+
+Akce **Trvale smazat** po potvrzení odstraní téma se všemi zprávami a přílohami.
+Vyžaduje samostatné oprávnění **Trvale smazat téma zpráv**, které mají ve výchozím
+nastavení správci.
 
 ## 34.11 Související kapitoly
 
