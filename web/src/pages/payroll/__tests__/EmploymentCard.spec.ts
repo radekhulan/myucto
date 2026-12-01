@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { payrollApi, type PayrollEmployment } from '@/api/payroll'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -1549,6 +1549,87 @@ describe('EmploymentCard', () => {
 
     expect(vi.mocked(payrollApi.correctEmploymentTerms).mock.calls.at(-1)?.[2]
       .jmhz_relationship_detail_code).toBeNull()
+  })
+
+  describe('vyhledání adresního místa', () => {
+    function workplace() {
+      const row = employment()
+      Object.assign(row.terms[0]!, {
+        work_place: 'Hlavní město Praha', jmhz_workplace_municipality_code: '554782',
+        jmhz_workplace_street: 'Testovací', jmhz_workplace_house_number: '21',
+        jmhz_workplace_orientation_number: '3', jmhz_workplace_postal_code: '110 00',
+        jmhz_workplace_address_point_code: '50000001',
+      })
+      return row
+    }
+
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('po výběru uloží kód vybrané adresy, i když mapa vrátí výsledky v opačném pořadí', async () => {
+      const fetchAddress = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ suggestions: [{ magicKey: '8' }, { magicKey: '9' }] }))
+        .mockResolvedValueOnce(Response.json({ features: [
+          { attributes: { objectid: 9, kod: 50000009, adresa: 'Testovací 21/3, Druhá část, 11000 Praha' } },
+          { attributes: { objectid: 8, kod: 50000008, adresa: 'Testovací 21/3, První část, 11000 Praha' } },
+        ] }))
+      vi.stubGlobal('fetch', fetchAddress)
+      const row = workplace()
+      vi.mocked(payrollApi.correctEmploymentTerms).mockResolvedValue({ employment: row, warnings: [] })
+      const wrapper = await mountCard(row)
+      expect(fetchAddress).not.toHaveBeenCalled()
+      await wrapper.get('[data-test="ruian-search"]').trigger('click')
+      await flushPromises()
+      const [suggest, query] = fetchAddress.mock.calls
+      expect(new URL(String(suggest![0])).searchParams.get('text')).toBe('Testovací 21/3 11000 Praha')
+      expect(suggest![1]).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer' })
+      expect(new URL(String(query![0])).searchParams.get('objectIds')).toBe('8,9')
+      const choices = wrapper.get('[data-test="terms-workplace"]').findAll('li button')
+      expect(choices.map(button => button.text())).toEqual([
+        'Testovací 21/3, První část, 11000 Praha', 'Testovací 21/3, Druhá část, 11000 Praha',
+      ])
+      const input = wrapper.get<HTMLInputElement>('[data-test="jmhz-address-point"]')
+      expect(input.element.value).toBe('50000001')
+      await choices[1]!.trigger('click')
+      expect(input.element.value).toBe('50000009')
+      await wrapper.get('form[data-test="employment-terms"]').trigger('submit')
+      await flushPromises()
+      expect(vi.mocked(payrollApi.correctEmploymentTerms).mock.calls.at(-1)?.[2].jmhz_workplace_address_point_code).toBe('50000009')
+      wrapper.unmount()
+    })
+
+    it.each([
+      ['empty', { suggestions: [] }],
+      ['error', { error: { code: 500 } }],
+    ])('zachová ruční zadání při výsledku %s', async (state, response) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(response)))
+      const wrapper = await mountCard(workplace())
+      await wrapper.get('[data-test="ruian-search"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('jmhz_evidence.ruian_' + state)
+      const input = wrapper.get<HTMLInputElement>('[data-test="jmhz-address-point"]')
+      expect(input.element.value).toBe('50000001')
+      await input.setValue('')
+      expect(input.element.value).toBe('')
+      wrapper.unmount()
+    })
+
+    it('zahodí rozpracované návrhy po změně adresy a respektuje právo editace', async () => {
+      let resolve!: (response: Response) => void
+      const fetchAddress = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ suggestions: [{ magicKey: '8' }] }))
+        .mockImplementationOnce(() => new Promise<Response>(done => { resolve = done }))
+      vi.stubGlobal('fetch', fetchAddress)
+      const wrapper = await mountCard(workplace())
+      await wrapper.get('[data-test="ruian-search"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-test="jmhz-street"]').setValue('Jiná')
+      expect(fetchAddress.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
+      resolve(Response.json({ features: [{ attributes: { objectid: 8, kod: 50000008, adresa: 'Stará adresa' } }] }))
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('Stará adresa')
+      await wrapper.setProps({ canWrite: false })
+      expect(wrapper.find('[data-test="ruian-search"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
   })
 
   it('vybere obec atomicky z připnutého CISOB a odešle kanonický název i kód', async () => {
