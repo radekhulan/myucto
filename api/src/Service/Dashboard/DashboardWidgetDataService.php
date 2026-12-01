@@ -111,7 +111,12 @@ final class DashboardWidgetDataService
                     // Detail znovu vyhodnotí zámky období a dokladu; widget nenabízí přímý zápis.
                 }
                 unset($row);
-                return ['items' => $rows, 'total' => $total, 'links' => ['list' => '/invoices?' . ($name === 'overdue' ? 'overdue=1' : ($name === 'drafts' ? 'status=draft' : 'unpaid=1'))]];
+                $filter = match ($name) {
+                    'overdue' => 'overdue=1',
+                    'drafts' => 'status=draft&year=all',
+                    'upcoming' => 'unpaid=1',
+                };
+                return ['items' => $rows, 'total' => $total, 'links' => ['list' => '/invoices?' . $filter]];
             case 'clients.top':
                 $months = (int) ($o['months'] ?? 12);
                 $rows = $this->memo($memo, 'top:' . $months . ':' . ($currency ?? '*'), fn () => $this->crm->topClients($sid, $months, 20, $currency));

@@ -278,17 +278,7 @@
       "descriptionKey": "dashboardWidgets.widgets.invoices_approvals.description",
       "accessRule": "invoices.approval.read",
       "scope": "company",
-      "options": {
-        "rows": {
-          "type": "enum",
-          "values": [
-            5,
-            10,
-            20
-          ],
-          "default": 5
-        }
-      },
+      "options": {},
       "dependencies": [
         "invoices.approvals"
       ]
@@ -299,17 +289,7 @@
       "descriptionKey": "dashboardWidgets.widgets.documents_requests.description",
       "accessRule": "documents.requests",
       "scope": "company",
-      "options": {
-        "rows": {
-          "type": "enum",
-          "values": [
-            5,
-            10,
-            20
-          ],
-          "default": 5
-        }
-      },
+      "options": {},
       "dependencies": [
         "documents.requests"
       ]
