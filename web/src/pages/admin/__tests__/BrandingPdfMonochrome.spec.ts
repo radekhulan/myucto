@@ -71,6 +71,20 @@ describe('úsporná černobílá faktura v Brandingu', () => {
     expect(m.updateClientBranding).toHaveBeenCalledWith(expect.objectContaining({ invoice_pdf_monochrome: true }), 3)
     wrapper.unmount()
   })
+  it('bankovní spojení na všech dokladech je výchozí vypnuté a ukládá se brandingovým výřezem', async () => {
+    m.getClientBranding.mockResolvedValue(supplier())
+    m.updateClientBranding.mockImplementation(async (payload: object) => ({ ...supplier(), ...payload }))
+    const wrapper = await mountBranding(true)
+
+    const toggle = wrapper.get('[data-testid="invoice-pdf-bank-always"]')
+    expect((toggle.element as HTMLInputElement).checked).toBe(false)
+    await toggle.setValue(true)
+    await flushPromises()
+
+    expect(m.updateClientBranding).toHaveBeenCalledWith({ invoice_pdf_bank_always: true }, 3)
+    expect((wrapper.get('[data-testid="invoice-pdf-bank-always"]').element as HTMLInputElement).checked).toBe(true)
+    wrapper.unmount()
+  })
   it('kompaktní položky ukládá úzkým endpointem a nesmaže pozdější volbu starou odpovědí', async () => {
     m.getClientBranding.mockResolvedValue(supplier())
     let finish!: (value: object) => void
