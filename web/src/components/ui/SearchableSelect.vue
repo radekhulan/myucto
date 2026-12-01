@@ -140,6 +140,10 @@ function emitSearchDebounced(q: string) {
   searchTimer = setTimeout(() => emit('search', q), 250)
 }
 
+function setOpen(value: boolean) {
+  open.value = value && !props.disabled
+}
+
 function selectOption(o: Option) {
   emit('update:modelValue', o.value)
   query.value = o.label
@@ -194,7 +198,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'ArrowDown') {
     e.preventDefault()
     open.value = true
-    highlightIdx.value = Math.min(highlightIdx.value + 1, filtered.value.length - 1)
+    highlightIdx.value = Math.max(0, Math.min(highlightIdx.value + 1, filtered.value.length - 1))
     scrollHighlightIntoView()
   } else if (e.key === 'ArrowUp') {
     e.preventDefault()
@@ -290,7 +294,9 @@ onUnmounted(() => {
 <template>
   <div ref="root" class="relative">
     <div class="relative">
-      <input
+      <slot v-if="$slots.trigger" name="trigger" :expanded="open" :set-open="setOpen"
+        :listbox-id="listboxId" :active-option-id="activeOptionId" :on-key="onKey" />
+      <input v-else
         ref="input"
         v-model="query"
         :id="inputId"
@@ -324,9 +330,9 @@ onUnmounted(() => {
         type="button"
         @click="clear"
         class="cursor-pointer absolute right-7 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center text-neutral-400 hover:text-neutral-700 text-lg leading-none"
-        :aria-label="clearLabel"
+        :aria-label="clearLabel" :title="clearLabel"
       >×</button>
-      <span class="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none text-xs">▼</span>
+      <span v-if="!$slots.trigger" class="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none text-xs">▼</span>
     </div>
     <WorkspaceTeleport :disabled="!teleport">
     <div
@@ -340,10 +346,10 @@ onUnmounted(() => {
         teleport ? '' : 'absolute z-50 left-0 right-0 mt-1 max-h-72',
       ]"
     >
-      <div v-if="remote && loading" class="px-3 py-2 text-sm text-neutral-400">
+      <div v-if="remote && loading" role="status" class="px-3 py-2 text-sm text-neutral-400">
         {{ loadingLabel }}
       </div>
-      <div v-else-if="filtered.length === 0" class="px-3 py-2 text-sm text-neutral-400">
+      <div v-else-if="filtered.length === 0" role="status" class="px-3 py-2 text-sm text-neutral-400">
         {{ noResultsLabel }}
       </div>
       <button
