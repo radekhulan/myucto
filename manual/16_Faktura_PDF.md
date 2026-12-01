@@ -395,6 +395,17 @@ Vygenerované PDF obsahuje:
    nebo pravidelná fakturace spuštěná automaticky) ukáže také autora. Stejné jméno vidíte
    v detailu faktury. U už vystavených dokladů se řádek objeví až po přegenerování
    jejich PDF (například po úpravě dokladu), dříve uložené PDF se samo nemění.
+   Hlavička s body 1 až 4 zabírá zhruba polovinu první strany. Volba **Kompaktní hlavička
+   PDF faktury (nestandardní vzhled)** (interně `Firma → Nastavení`, klientsky `Firma → Nastavení firmy → Branding`,
+   výchozí vypnuto) ji zhustí asi na čtvrtinu strany: označení dokladu (například „Zálohová
+   faktura“ nebo „Opravný daňový doklad“) je vlevo a číslo dokladu vpravo na jednom
+   řádku, název firmy se bez loga netiskne nahoře, ale jen v bloku Dodavatel (logo
+   zůstává vlevo na stejném řádku, s volbou názvu vedle loga i název). Dodavatel
+   a odběratel mají menší písmo a mezery, země pokračuje na řádku s PSČ a městem, IČO
+   a DIČ jsou na jednom řádku. Údaje dokladu (data, symboly, úhrada, Vystavil) mají menší
+   řádky. Odkaz na původní fakturu a štítek ISDOC jsou na řádku s označením dokladu.
+   Nic z hlavičky nezmizí, černobílá faktura i anglická verze fungují stejně. Volba mění
+   jen vzhled, projeví se na konceptech a na PDF vytvořených po zapnutí.
 5. **Bankovní spojení** - číslo účtu nebo IBAN, BIC, banka, variabilní symbol.
    Se zapnutou volbou **Bankovní spojení jen v patičce PDF faktury (nestandardní umístění)** (interně `Firma → Nastavení`, klientsky `Firma → Nastavení firmy → Branding`,
    výchozí vypnuto) se číslo účtu, IBAN, BIC a banka tisknou v patičce každé strany

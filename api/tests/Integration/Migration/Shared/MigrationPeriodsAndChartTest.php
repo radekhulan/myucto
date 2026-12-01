@@ -129,6 +129,30 @@ final class MigrationPeriodsAndChartTest extends SharedMigrationDbTestCase
         self::assertNull($accounts->findById($supplier, $analyticId)['normal_side']);
     }
 
+    public function testAnalyticInheritsNonDeductibilityFromSynthetic(): void
+    {
+        $supplier = $this->supplier();
+        $accounts = new ChartOfAccountsRepository($this->db);
+        $representation = $accounts->insert($supplier, ['account_code' => '513', 'name' => 'Náklady na reprezentaci',
+            'account_type' => 'expense', 'normal_side' => 'debit', 'is_synthetic' => true, 'tax_deductibility' => 'non_deductible']);
+        $services = $accounts->insert($supplier, ['account_code' => '518', 'name' => 'Ostatní služby',
+            'account_type' => 'expense', 'normal_side' => 'debit', 'is_synthetic' => true]);
+        $creator = new ChartAccountCreator($accounts);
+
+        $imported = $creator->createAnalytic($supplier, '513.000', 'Náklady na reprezentaci', $accounts->findById($supplier, $representation));
+        self::assertSame('non_deductible', $accounts->findById($supplier, $imported)['tax_deductibility'], 'převod: analytika pod nedaňovou 513 je nedaňová');
+
+        $manual = $accounts->insert($supplier, ['account_code' => '513.100', 'name' => 'Pohoštění',
+            'account_type' => 'expense', 'normal_side' => 'debit', 'is_synthetic' => false, 'parent_id' => $representation]);
+        self::assertSame('non_deductible', $accounts->findById($supplier, $manual)['tax_deductibility'], 'ruční založení dědí stejně');
+
+        $deductible = $creator->createAnalytic($supplier, '518.000', 'Ostatní služby', $accounts->findById($supplier, $services));
+        self::assertSame('deductible', $accounts->findById($supplier, $deductible)['tax_deductibility']);
+
+        $explicit = $creator->createAnalytic($supplier, '518.990', 'Nedaňové služby', $accounts->findById($supplier, $services), null, false, 'non_deductible');
+        self::assertSame('non_deductible', $accounts->findById($supplier, $explicit)['tax_deductibility'], 'příznak ze zdroje má přednost');
+    }
+
     /** @return array<string,mixed> */
     private static function step(ImportProtocol $p, string $key): array
     {

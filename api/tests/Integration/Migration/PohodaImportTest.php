@@ -104,6 +104,21 @@ final class PohodaImportTest extends TestCase
         }
     }
 
+    /** Daňovost účtu z osnovy POHODY má přednost před příznakem syntetiky ze šablony. */
+    public function testImportedAnalyticTakesTaxDeductibilityFromPohodaChart(): void
+    {
+        $supplierId = $this->supplier();
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        $chart = (string) (array_merge(glob($dir . '/' . PohodaExport::FILES['chart']) ?: [], glob($dir . '/*/' . PohodaExport::FILES['chart']) ?: [])[0] ?? '');
+        file_put_contents($chart, str_replace('code="518000" ', 'code="518000" taxDeductibility="non_deductible" ',(string) file_get_contents($chart), $count));
+        self::assertSame(1, $count);
+
+        $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame(1, $this->rows('chart_of_accounts', $supplierId, "account_code = '518.000' AND tax_deductibility = 'non_deductible'"));
+        self::assertSame(1, $this->rows('chart_of_accounts', $supplierId, "account_code = '518' AND tax_deductibility = 'deductible'"));
+    }
+
     public function testImportReconcilesToTheCentAndIsIdempotent(): void
     {
         $supplierId = $this->supplier();

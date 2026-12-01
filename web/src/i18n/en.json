@@ -8182,6 +8182,10 @@
         "house_number": "House number",
         "orientation_number": "Street number",
         "postal_code": "Postcode",
+        "ruian_search": "Search by address",
+        "ruian_hint": "Enter a street or a house number.",
+        "ruian_empty": "ČÚZK found no matching address. You can enter the code manually.",
+        "ruian_error": "The ČÚZK lookup failed. Try again or enter the code manually.",
         "address_point_code": "Address point code (RÚIAN, optional)",
         "state_prosecutor": "Public prosecutor (reported from January 2027)",
         "state_prosecutor_unset": "Not stated",
@@ -27341,7 +27345,7 @@
   },
   "payment_method": {
     "label": "Payment method",
-    "hint": "For card or cash payments the PDF and email omit the QR code and bank account.",
+    "hint": "For card, cash, direct debit, cash on delivery or offset payments the PDF and the online invoice omit the QR code and bank account.",
     "purchase_hint": "No payment order is created for direct debit — the vendor collects the amount themselves.",
     "include_non_transfer": "Also show invoices not paid by bank transfer",
     "include_non_transfer_hint": "Direct debit, card, cash on delivery and offset are never added to a payment order. Turn this on to fix an incorrectly marked invoice.",
@@ -29642,6 +29646,8 @@
     "invoice_pdf_line_discount_hint": "Items with a discount get the columns Unit price before discount, Discount and Unit price after discount. Only when the invoice has at least one such item; a markup is not itemised. The list price comes from pricing the stock card. The invoice editor then offers a Discount % field on each item.",
     "invoice_pdf_compact_items": "Compact item rows on the invoice PDF (non-standard layout)",
     "invoice_pdf_compact_items_hint": "Smaller padding and font in the item table, a wider description column, package breakdown and serial numbers on the description line. An invoice with many items needs roughly half as many pages, slightly more with the per-line discount breakdown. On already issued documents it shows only after their PDF is regenerated.",
+    "invoice_pdf_compact_header": "Compact header on the invoice PDF (non-standard layout)",
+    "invoice_pdf_compact_header_hint": "Document type and number on one line, the company name only in the Supplier block (the logo stays), smaller font and spacing for the supplier, customer and document details. The header takes roughly a quarter of the first page instead of half, so more items fit on it. On already issued documents it shows only after their PDF is regenerated.",
     "invoice_pdf_bank_in_footer": "Bank details only in the invoice PDF footer (non-standard placement)",
     "invoice_pdf_bank_in_footer_hint": "Account number, IBAN, BIC and bank are printed in the footer of every page, only the QR payment stays in a box next to the totals. The variable symbol is in the document details. Paid invoices and cash or card payments look as before. On already issued documents it shows only after their PDF is regenerated.",
     "default_hourly_rate": "Default hourly rate",
@@ -47346,6 +47352,102 @@
         "title": "Tax records from POHODA without cash documents or payments",
         "hint": "Cash documents and cash payments that an older tax records conversion did not take over.",
         "description": "An older conversion of a POHODA agenda kept as tax records did not create the cash register, so it skipped the cash documents and left cash-paid documents paid without a movement or unpaid. The cash journal then differs from POHODA and the income tax base changes. The repair needs a new export of the agenda from POHODA and a repair conversion run by the installation administrator as described in the manual."
+      }
+    }
+  },
+  "dashboardWidgets": {
+    "widgets": {
+      "business_kpi": {
+        "title": "Period results",
+        "description": "Invoiced amounts, costs and their difference by currency."
+      },
+      "business_monthly": {
+        "title": "Monthly invoicing and costs",
+        "description": "Monthly invoiced amounts and costs."
+      },
+      "sales_summary": {
+        "title": "Issued invoices",
+        "description": "Document counts, due amounts and average payment time."
+      },
+      "purchases_summary": {
+        "title": "Received invoices",
+        "description": "Document counts and unpaid liabilities."
+      },
+      "receivables_aging": {
+        "title": "Receivables aging",
+        "description": "Receivables by age and currency."
+      },
+      "payables_aging": {
+        "title": "Payables aging",
+        "description": "Payables by age and currency."
+      },
+      "cashflow_weekly": {
+        "title": "Four-week net cash flow",
+        "description": "Expected business inflows and outflows."
+      },
+      "cashflow_collections": {
+        "title": "Expected collections",
+        "description": "Expected invoice collections in 30, 60 and 90 days."
+      },
+      "receivables_due": {
+        "title": "Upcoming due dates",
+        "description": "Receivables due today, this week and this month."
+      },
+      "invoices_overdue": {
+        "title": "Overdue invoices",
+        "description": "Individual unpaid overdue invoices."
+      },
+      "invoices_upcoming": {
+        "title": "Invoices not yet due",
+        "description": "Individual unpaid invoices not yet due."
+      },
+      "clients_top": {
+        "title": "Top customers",
+        "description": "Leading customers by invoiced amounts."
+      },
+      "invoices_drafts": {
+        "title": "Draft invoices",
+        "description": "Draft invoices and work reports."
+      },
+      "invoices_approvals": {
+        "title": "Invoice approvals",
+        "description": "Issued invoices awaiting approval."
+      },
+      "documents_requests": {
+        "title": "Missing documents",
+        "description": "Open requests for missing documents."
+      },
+      "actions_quick": {
+        "title": "Quick actions",
+        "description": "Create an invoice, received invoice or contact."
+      },
+      "actions_todo": {
+        "title": "Your tasks",
+        "description": "Tasks available with your permissions."
+      },
+      "vat_current": {
+        "title": "Current VAT",
+        "description": "Indicative summary of the current VAT period."
+      },
+      "tax_deadlines": {
+        "title": "Tax deadlines",
+        "description": "Upcoming company tax deadlines."
+      },
+      "tax_calendar": {
+        "title": "Tax calendar",
+        "description": "Extended overview of deadlines, filings and payments."
+      },
+      "tax_net": {
+        "title": "Projected net income",
+        "description": "Projected net income for a self-employed person."
+      },
+      "tax_advances": {
+        "title": "Upcoming advances",
+        "description": "Upcoming tax and insurance advance payments."
+      },
+      "accounting_status": {
+        "title": "Accounting processing status",
+        "description": "Backfill, bank posting and automatic postings."
       }
     }
   },

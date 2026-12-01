@@ -159,9 +159,11 @@ final class PayrollPaymentBatchRepository
                     liability.source_snapshot_json,
                     liability.source_snapshot_hash, run.period_start,
                     account.variable_symbol_template, account.specific_symbol_template,
-                    (SELECT emp.code FROM payroll_employments emp
-                      WHERE emp.supplier_id = account.supplier_id AND emp.employee_id = account.employee_id
-                      ORDER BY emp.is_primary DESC, emp.id LIMIT 1) AS personal_number,
+                    (SELECT JSON_VALUE(emp.input_json, \'$.employment.code\') FROM payroll_run_employments emp
+                      WHERE emp.supplier_id = account.supplier_id AND emp.revision_id = liability.revision_id
+                        AND emp.employee_id = account.employee_id
+                      ORDER BY (JSON_VALUE(emp.input_json, \'$.employment.is_primary\') = \'1\') DESC,
+                               emp.employment_id LIMIT 1) AS personal_number,
                     (
                       SELECT COALESCE(SUM(allocation.amount_minor), 0)
                         FROM payroll_payment_allocations allocation
