@@ -395,6 +395,7 @@ final class GlobalSeedTables
         'quick_receipts', 'receipt_links',
         'client_bank_accounts', 'client_email_contacts', 'client_revenue_cache',
         'clients',
+        'company_message_reads', 'company_message_topics', 'company_messages',
         'credit_note_offsets',
         'crm_action_item_dismissals', 'crm_monthly_summary',
         'cron_dispatch_claims', 'cron_heartbeat', 'cron_runs',
