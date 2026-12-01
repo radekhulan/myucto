@@ -352,6 +352,22 @@ obsahu (ne podle přípony), spustitelné soubory a HTML či SVG jsou odmítnuty
 ZIP má ochranu proti „zip bombě" i průniku cesty (Zip Slip) a parsování ZFO a XML je
 chráněno proti útokům přes XML entity (XXE).
 
+### 34.10.10 Zprávy mezi klientem a účetní
+
+1. Přepněte se do správné firmy a otevřete **Dokumenty → Zprávy**.
+2. Klikněte na **Nové téma**, vyplňte název a popis a téma založte. Pro další
+   odpovědi otevřete stejné téma.
+3. K první zprávě i odpovědi můžete přiložit jeden soubor do 10 MiB. Příjemce
+   jej stáhne kliknutím na jeho název.
+
+Nové zprávy od druhé strany se zobrazí v **Akcích pro tebe** na Přehledu.
+Otevřením tématu si uživatel označí zobrazené zprávy jako přečtené. V **Přehledu
+firem** se u jednotlivých firem ukazuje počet nepřečtených témat. Filtrem
+**Firmy s nepřečtenými zprávami** lze zobrazit jen firmy, které čekají na přečtení.
+
+Přístup řídí oprávnění **Zprávy klienta a účetní**. Čtení dovoluje procházet témata
+a stahovat přílohy. Zápis dovoluje také zakládat témata a odpovídat.
+
 ## 34.11 Související kapitoly
 
 - [Připojení skenů k dokladům](35_Pripojeni_skenu.md) - hromadné připojení skenů ke stávajícím dokladům

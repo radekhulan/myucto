@@ -8,6 +8,7 @@ import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { formatMoney, formatDate, formatMonth } from '@/composables/useFormat'
 import PortalMonthlyChart from '@/components/charts/PortalMonthlyChart.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import ActionItemsWidget from '@/components/dashboard/ActionItemsWidget.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -128,6 +129,8 @@ function vatPeriodLabel(status: PortalVatStatus): string {
         </p>
         <p class="text-xs text-neutral-400 mt-1">{{ t('portal.disclaimer') }}</p>
       </div>
+
+      <ActionItemsWidget v-if="auth.canRead('documents.messages')" messages-only />
 
       <!-- ═══ Vyžádání chybějících dokladů (Fáze F, audit 2026-07) ═══ -->
       <RouterLink v-if="auth.canRead('documents.submit') && (data.document_requests_open?.open ?? 0) > 0" to="/portal/document-requests"

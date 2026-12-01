@@ -1273,7 +1273,8 @@
         "2367_supplier_invoice_pdf_bank_always.sql",
         "2368_payroll_person_account_symbols.sql",
         "2369_payroll_payment_qr_document.sql",
-        "2370_journal_link_fx_revaluation.sql"
+        "2370_journal_link_fx_revaluation.sql",
+        "2371_company_messages.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4756,6 +4757,75 @@
                 "PRIMARY": "UNIQUE BTREE (valid_from)"
             },
             "foreign_keys": [],
+            "checks": []
+        },
+        "company_message_reads": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "last_read_message_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "topic_id": "bigint(20) unsigned NOT NULL",
+                "user_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, topic_id, user_id)",
+                "fk_company_message_read_user": "BTREE (user_id)"
+            },
+            "foreign_keys": {
+                "fk_company_message_read_topic": "(supplier_id, topic_id) -> company_message_topics (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_company_message_read_user": "(user_id) -> users (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "company_message_topics": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "last_activity_at": "datetime NOT NULL",
+                "last_client_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "last_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "last_staff_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "title": "varchar(180) NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_message_topic_activity": "BTREE (supplier_id, last_message_id)",
+                "uq_message_topic_supplier": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_message_topic_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "company_messages": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "attachment_content": "mediumblob NULL DEFAULT NULL",
+                "attachment_name": "varchar(200) NULL DEFAULT NULL",
+                "author_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "author_type": "enum('client','staff') NOT NULL",
+                "body": "text NOT NULL",
+                "created_at": "datetime NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "topic_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_company_message_author": "BTREE (author_id)",
+                "idx_company_message_topic": "BTREE (supplier_id, topic_id, id)"
+            },
+            "foreign_keys": {
+                "fk_company_message_author": "(author_id) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_company_message_topic": "(supplier_id, topic_id) -> company_message_topics (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
             "checks": []
         },
         "cost_centers": {

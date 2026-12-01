@@ -3904,6 +3904,14 @@ final class Routes
 
         // Vyžádání chybějících dokladů od klienta (Fáze F, audit 2026-07):
         //   účetní pohled (accountant|admin CRUD, readonly GET) — PermissionMiddleware níže.
+        $app->get('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'list']);
+        $app->get('/api/document-messages/unread', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'unread']);
+        $app->post('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'create']);
+        $app->get('/api/document-messages/{id:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'get']);
+        $app->post('/api/document-messages/{id:[0-9]+}/replies', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'reply']);
+        $app->post('/api/document-messages/{id:[0-9]+}/read', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'markRead']);
+        $app->get('/api/document-messages/{id:[0-9]+}/attachments/{messageId:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'download']);
+
         $app->get    ('/api/document-requests',                [\MyInvoice\Action\Document\DocumentRequestAction::class, 'list']);
         $app->post   ('/api/document-requests',                [\MyInvoice\Action\Document\DocumentRequestAction::class, 'create']);
         $app->get    ('/api/document-requests/{id:[0-9]+}',    [\MyInvoice\Action\Document\DocumentRequestAction::class, 'get']);

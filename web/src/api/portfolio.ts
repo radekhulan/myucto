@@ -44,6 +44,7 @@ export interface PortfolioCompany {
   purchase_drafts: number
   /** Doklady v příchozích dokladech čekající na vytěžení. */
   inbox_pending: number
+  unread_message_topics?: number
   period_status: PortfolioPeriodStatus | null
   last_bank_import_at: string | null
   volume: PortfolioVolume

@@ -43,6 +43,14 @@ describe('navigace podle RBAC oprávnění', () => {
     expect(appLayout).toContain("if (path === '/crm') return 'dashboard.portfolio'")
   })
 
+  it('řadí Zprávy za Knihu jízd v klientských i interních Dokumentech', () => {
+    const sections = appLayout.split("key: 'documents',").slice(1)
+    expect(sections).toHaveLength(2)
+    for (const section of sections) {
+      expect(section).toMatch(/to: '\/logbook'[^\n]*dividerBefore: true[^\n]*\n\s*\{ to: '\/documents\/messages'[^\n]*permission: 'documents\.messages'[^\n]*dividerBefore: true/)
+    }
+  })
+
   it('GoPay je v menu podvojného účetnictví i daňové evidence, jen s komerčními funkcemi', () => {
     expect(appLayout).toContain("...((isDoubleEntry || isTaxEvidence) && auth.hasCommercialFeatures ? [{ to: '/gopay'")
   })

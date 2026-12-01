@@ -76,6 +76,7 @@ final class PermissionCatalog
             ['documents.move', 'documents', 'Přesunout dokument', $staffOnly],
             ['documents.delete', 'documents', 'Smazat dokument', $staffOnly],
             ['documents.restore', 'documents', 'Obnovit dokument', $staffOnly],
+            ['documents.messages', 'documents', 'Zprávy klienta a účetní', $both],
             ['documents.requests', 'documents', 'Požadavky klientovi', $staffOnly],
             ['documents.inbox', 'documents', 'Příchozí doklady', $staffOnly],
             ['documents.inbox.delete', 'documents', 'Trvale vyřadit z příchozí fronty', $staffOnly],
@@ -290,7 +291,7 @@ final class PermissionCatalog
         $keys = match ($systemKey) {
             'readonly' => [
                 'dashboard', 'dashboard.portfolio', 'clients', 'projects', 'invoices', 'sales_quotes',
-                'purchase_invoices', 'purchase_invoices.approve', 'recurring', 'price_list', 'bank', 'documents', 'documents.requests', 'documents.inbox',
+                'purchase_invoices', 'purchase_invoices.approve', 'recurring', 'price_list', 'bank', 'documents', 'documents.requests', 'documents.messages', 'documents.inbox',
                 'accounting', 'accounting.accruals', 'property', 'other_items', 'tax_evidence', 'tax_evidence.export', 'reports', 'reports.export',
                 'cash', 'eet', 'assets', 'stock', 'eshop', 'logbook', 'settings.company', 'utilities',
                 'utilities.export', 'utilities.archives', 'profile', 'profile.tokens',
@@ -300,7 +301,7 @@ final class PermissionCatalog
                 'invoices.issue', 'invoices.send', 'invoices.reminder', 'invoices.mark_paid',
                 'invoices.cancel', 'invoices.clone', 'invoices.delete', 'invoices.approval',
                 'purchase_invoices', 'purchase_invoices.create', 'purchase_invoices.extract', 'purchase_invoices.transition',
-                'purchase_invoices.delete', 'documents.submit', 'recurring', 'recurring.create', 'recurring.run',
+                'purchase_invoices.delete', 'documents.submit', 'documents.messages', 'recurring', 'recurring.create', 'recurring.run',
                 'recurring.pause', 'recurring.delete', 'settings.company', 'profile',
             ],
             default => [],

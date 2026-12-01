@@ -226,6 +226,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
          `EmptyState` zůstává pro readonly uživatele a pro chvíli, kdy si uživatel
          průvodce schová — bez něj by stránka byla úplně prázdná. -->
     <template v-else-if="!hasAnyData">
+      <ActionItemsWidget v-if="auth.canRead('documents.messages')" messages-only class="mb-4" />
       <OnboardingGuide v-if="auth.canWrite('dashboard')" @update:visible="guideVisible = $event" />
 
       <EmptyState v-if="!guideVisible" boxed icon="chart"
@@ -259,7 +260,8 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
            uřízl pravý okraj i se stavovými štítky. Pod `sm` je proto plná
            šířka a widgety jdou pod sebe. -->
       <div class="flex flex-wrap items-start gap-4">
-        <ActionItemsWidget v-if="auth.canWrite('dashboard')" class="flex-1 min-w-full sm:min-w-[26rem]" />
+        <ActionItemsWidget v-if="auth.canWrite('dashboard') || auth.canRead('documents.messages')"
+          :messages-only="!auth.canWrite('dashboard')" class="flex-1 min-w-full sm:min-w-[26rem]" />
         <TaxCalendarWidget class="flex-1 min-w-full sm:min-w-[26rem]" />
       </div>
 

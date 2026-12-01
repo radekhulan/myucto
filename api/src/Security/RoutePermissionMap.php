@@ -754,6 +754,9 @@ final class RoutePermissionMap
         // Odznak a potvrzení jednoho dokladu visí pod cestou dokladu a řídí se jeho oprávněním.
         ['GET', '#^/api/attachment-checks(/|$)#', 'documents', AccessLevel::READ],
         ['*', '#^/api/attachment-checks(/|$)#', 'documents.upload', AccessLevel::WRITE],
+        ['GET', '#^/api/document-messages(/|$)#', 'documents.messages', AccessLevel::READ],
+        ['POST', '#^/api/document-messages/[0-9]+/read$#', 'documents.messages', AccessLevel::READ],
+        ['POST', '#^/api/document-messages(/|$)#', 'documents.messages', AccessLevel::WRITE],
         ['GET', '#^/api/document-requests(/|$)#', 'documents.requests', AccessLevel::READ],
         ['*', '#^/api/document-requests(/|$)#', 'documents.requests', AccessLevel::WRITE],
         // AI shrnutí a vytěžení mění jen metadata dokumentu (ne soubor) → obecné `documents` WRITE.

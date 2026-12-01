@@ -9,7 +9,7 @@
 export type DataArea =
   | 'sales' | 'quotes' | 'purchases' | 'recurring' | 'clients' | 'projects' | 'crm'
   | 'bank' | 'cash' | 'eet' | 'ledger' | 'assets' | 'other-items' | 'tax'
-  | 'stock' | 'eshop' | 'documents' | 'payroll' | 'property' | 'logbook' | 'settings'
+  | 'stock' | 'eshop' | 'documents' | 'messages' | 'payroll' | 'property' | 'logbook' | 'settings'
 
 export type AreaSet = readonly DataArea[] | 'all'
 
@@ -44,6 +44,7 @@ const EFFECTS: Record<DataArea, readonly DataArea[]> = {
   stock: ['sales', 'purchases', 'ledger', 'eshop'],
   eshop: ['stock', 'sales'],
   documents: ['sales', 'purchases', 'other-items'],
+  messages: [],
   payroll: ['ledger', 'bank', 'tax'],
   property: ['ledger', 'bank', 'sales', 'tax'],
   logbook: ['tax'],
@@ -78,6 +79,7 @@ const MUTATION_RULES: readonly (readonly [RegExp, AreaSet])[] = [
   [/^\/stock\/reports\//, []],
   [/^\/(?:stock|price-list-items)(?:\/|$)/, ['stock']],
   [/^\/(?:eshop|catalog)(?:\/|$)/, ['eshop']],
+  [/^\/document-messages(?:\/|$)/, ['messages']],
   [/^\/(?:portal\/)?(?:documents|document-folders|document-requests|scan-attach|attachment-checks)(?:\/|$)/, ['documents']],
   [/^\/payroll(?:\/|$)/, ['payroll']],
   [/^\/property(?:\/|$)/, ['property']],
@@ -114,6 +116,7 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^projects(?:\/\d+)?$/, ['projects']],
   [/^other-items\/\d+\/edit$/, ['other-items'], 'manual'],
   [/^other-items(?:\/\d+)?$/, ['other-items']],
+  [/^documents\/messages$/, ['messages'], 'manual'],
   [/^documents\/scan-attach$/, ['documents'], 'manual'],
   [/^(?:documents(?:\/\d+)?|document-requests)$/, ['documents']],
   [/^crm$/, ['crm', 'clients']],
