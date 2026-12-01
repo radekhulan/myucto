@@ -366,10 +366,6 @@ export interface Supplier {
   invoice_pdf_compact_header?: boolean
   /** Bankovní spojení v patičce PDF faktury, u součtu jen QR (migrace 2200). Výchozí vypnuto. */
   invoice_pdf_bank_in_footer?: boolean
-  /** Sloupec „Kód" s kódem položky v tabulce položek PDF faktury (migrace 2366). Výchozí vypnuto. */
-  invoice_pdf_show_item_code?: boolean
-  /** Plátce DPH netiskne u položek PDF faktury sloupec „S DPH" (migrace 2366). Výchozí vypnuto. */
-  invoice_pdf_hide_item_with_vat?: boolean
   // Auto-post hook (A2, migrace 1035) — auto-zaúčtování FV po vystavení / PF po přijetí;
   // účinek jen v režimu double_entry.
   auto_post_invoices?: boolean
@@ -544,8 +540,6 @@ export interface OperationalBrandingSettings {
   invoice_pdf_compact_items?: boolean
   invoice_pdf_compact_header?: boolean
   invoice_pdf_bank_in_footer?: boolean
-  invoice_pdf_show_item_code?: boolean
-  invoice_pdf_hide_item_with_vat?: boolean
   invoice_pdf_show_base_qty?: boolean
   work_report_display_options?: Partial<import('./invoices').WorkReportDisplayOptions> | null
   branding_profiles_enabled: boolean
