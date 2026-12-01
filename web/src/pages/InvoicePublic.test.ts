@@ -68,6 +68,36 @@ describe('public invoice paid state', () => {
 })
 
 
+describe('public invoice payment method without bank transfer', () => {
+  it.each([
+    { method: 'direct_debit', language: 'cs', label: 'Úhrada inkasem.' },
+    { method: 'cash_on_delivery', language: 'cs', label: 'Úhrada na dobírku.' },
+    { method: 'offset', language: 'cs', label: 'Úhrada zápočtem.' },
+    { method: 'offset', language: 'en', label: 'Payment by offset.' },
+  ])('$method ($language) shows the method instead of the bank account', async ({ method, language, label }) => {
+    api.get.mockResolvedValue({
+      invoice: {
+        invoice_type: 'invoice', status: 'issued', language, currency: 'CZK',
+        amount_to_pay: 100, paid_total: 0, due_date: '2099-01-01', prices_include_vat: false,
+        payment_method: method,
+        totals: { without_vat: 100, vat: 0, with_vat: 100, amount_to_pay: 100 },
+        vat_breakdown: [], items: [],
+      },
+      supplier: { is_vat_payer: false }, client: {}, bank: { account_number: '1000000005', bank_code: '0100' },
+      attachments: [], oss_clause: null, qr_data_uri: null,
+    })
+    const wrapper = mount(InvoicePublic, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })
+    await flushPromises()
+    try {
+      expect(wrapper.text()).toContain(label)
+      expect(wrapper.text()).not.toContain('1000000005')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+
 describe('public invoice ISDOC download', () => {
   it.each([
     { available: true, language: 'cs', label: 'Stáhnout ISDOC' },

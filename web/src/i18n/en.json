@@ -27334,7 +27334,7 @@
   },
   "payment_method": {
     "label": "Payment method",
-    "hint": "For card or cash payments the PDF and email omit the QR code and bank account.",
+    "hint": "For card, cash, direct debit, cash on delivery or offset payments the PDF and the online invoice omit the QR code and bank account.",
     "purchase_hint": "No payment order is created for direct debit — the vendor collects the amount themselves.",
     "include_non_transfer": "Also show invoices not paid by bank transfer",
     "include_non_transfer_hint": "Direct debit, card, cash on delivery and offset are never added to a payment order. Turn this on to fix an incorrectly marked invoice.",
