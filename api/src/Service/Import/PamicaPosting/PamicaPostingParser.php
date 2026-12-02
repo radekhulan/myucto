@@ -40,6 +40,7 @@ final class PamicaPostingParser
     public const NS_INT = 'http://www.stormware.cz/schema/version_2/intDoc.xsd';
     public const NS_INV = 'http://www.stormware.cz/schema/version_2/invoice.xsd';
     public const NS_TYP = 'http://www.stormware.cz/schema/version_2/type.xsd';
+    private const NS_LST = 'http://www.stormware.cz/schema/version_2/list.xsd';
 
     private const MAX_ITEMS = 2000;
     private const MAX_LINES = 50;
@@ -49,6 +50,8 @@ final class PamicaPostingParser
     private array $unmapped = [];
     /** @var array<string,array{debit:string,credit:string}> */
     private array $codeMap = [];
+    /** @var array<string,true> */
+    private array $taxOffsetAccounts = [];
 
     /**
      * @param array<string,array{debit:string,credit:string}> $codeMap zkratka (velkými písmeny) => účty MD a Dal
@@ -62,6 +65,7 @@ final class PamicaPostingParser
     {
         $this->unmapped = [];
         $this->codeMap = [];
+        $this->taxOffsetAccounts = [];
         foreach ($codeMap as $code => $pair) {
             $this->codeMap[PamicaPostingCodeMap::key((string) $code)] = $pair;
         }
@@ -98,6 +102,7 @@ final class PamicaPostingParser
         $xp->registerNamespace('int', self::NS_INT);
         $xp->registerNamespace('inv', self::NS_INV);
         $xp->registerNamespace('typ', self::NS_TYP);
+        $xp->registerNamespace('lst', self::NS_LST);
 
         $items = $xp->query('/dat:dataPack/dat:dataPackItem');
         if ($items === false || $items->length === 0) {
@@ -107,11 +112,7 @@ final class PamicaPostingParser
             throw new PamicaPostingException('too_many_items', 'Soubor obsahuje víc než ' . self::MAX_ITEMS . ' dokladů.');
         }
 
-        $internal = [];
-        $commitments = [];
-        $symPars = [];
-        $accountingDates = [];
-        $documentDates = [];
+        $documents = [];
         foreach ($items as $item) {
             if (!$item instanceof \DOMElement) continue;
             $itemId = trim($item->getAttribute('id'));
@@ -123,11 +124,24 @@ final class PamicaPostingParser
                 }
             }
             if ($doc === null) continue;
+            if ($doc->namespaceURI === self::NS_LST && $doc->localName === 'createAccountingDoubleEntry') {
+                $this->readTaxOffsetAccounts($xp, $doc, $itemId);
+                continue;
+            }
+            $documents[] = [$itemId, $doc];
+        }
+
+        $internal = [];
+        $commitments = [];
+        $symPars = [];
+        $accountingDates = [];
+        $documentDates = [];
+        foreach ($documents as [$itemId, $doc]) {
             if ($doc->namespaceURI === self::NS_INT && $doc->localName === 'intDoc') {
                 $parsed = $this->internalDocument($xp, $doc, $itemId);
                 $internal[] = $parsed;
             } elseif ($doc->namespaceURI === self::NS_INV && $doc->localName === 'invoice') {
-                $parsed = $this->commitment($xp, $doc, $itemId);
+                $parsed = $this->commitment($xp, $doc, $itemId, $items->length === 1);
                 $commitments[] = $parsed;
             } else {
                 throw new PamicaPostingException('unsupported_document',
@@ -180,6 +194,26 @@ final class PamicaPostingParser
         ];
     }
 
+    private function readTaxOffsetAccounts(\DOMXPath $xp, \DOMElement $doc, string $itemId): void
+    {
+        $declarations = $xp->query('*', $doc);
+        if ($declarations === false || $declarations->length === 0) {
+            throw new PamicaPostingException('unsupported_document', "Položka {$itemId} neobsahuje předkontaci přeplatku daně.");
+        }
+        foreach ($declarations as $declaration) {
+            $debit = $declaration->getAttribute('debit');
+            if ($declaration->namespaceURI !== self::NS_LST || $declaration->localName !== 'createAccounting'
+                || $declaration->getAttribute('agenda') !== 'commitment'
+                || preg_match('/^342\d{0,6}$/D', $debit) !== 1
+                || $declaration->getAttribute('credit') !== $debit
+                || $declaration->getAttribute('code') !== $debit . '/' . $debit) {
+                throw new PamicaPostingException('unsupported_document',
+                    "Položka {$itemId} obsahuje nepodporované založení předkontace.");
+            }
+            $this->taxOffsetAccounts[$debit] = true;
+        }
+    }
+
     /** @return array<string,mixed> */
     private function internalDocument(\DOMXPath $xp, \DOMElement $doc, string $itemId): array
     {
@@ -228,7 +262,7 @@ final class PamicaPostingParser
     }
 
     /** @return array<string,mixed> */
-    private function commitment(\DOMXPath $xp, \DOMElement $doc, string $itemId): array
+    private function commitment(\DOMXPath $xp, \DOMElement $doc, string $itemId, bool $isOnlyDocument): array
     {
         $label = "Závazek {$itemId}";
         $header = $this->first($xp, 'inv:invoiceHeader', $doc)
@@ -238,6 +272,14 @@ final class PamicaPostingParser
             throw new PamicaPostingException('unsupported_document',
                 "Doklad {$itemId} je typu „{$type}\". Zaúčtování mezd nese jen ostatní závazky (commitment).");
         }
+        $headerAccounting = $this->text($xp, 'inv:accounting/typ:ids', $header);
+        $title = $this->text($xp, 'inv:text', $header);
+        if ($isOnlyDocument && $this->text($xp, 'inv:symPar', $header) === ''
+            && preg_match('/^548\d{0,6}\/325\d{0,6}$/D', str_replace(' ', '', $headerAccounting)) === 1
+            && preg_match('/\bzákonné\s+(?:úrazové\s+pojištění|pojištění\s+úrazu)\b/iu', $title) === 1) {
+            throw new PamicaPostingException('missing_sym_par',
+                'Soubor obsahuje samostatný závazek za zákonné pojištění úrazu. Pořiďte jej v Účetnictví → Ostatní pohledávky a závazky.');
+        }
         [$symPar, $documentDate, $accountingDate] = $this->headerBasics($xp, $header, 'inv', $label);
         $dueOn = $this->text($xp, 'inv:dateDue', $header);
         if ($dueOn === '') {
@@ -245,9 +287,6 @@ final class PamicaPostingParser
         } elseif (!IsoDate::isValid($dueOn)) {
             throw new PamicaPostingException('invalid_date', "{$label} má neplatné datum splatnosti.");
         }
-        $headerAccounting = $this->text($xp, 'inv:accounting/typ:ids', $header);
-        $title = $this->text($xp, 'inv:text', $header);
-
         $address = $this->first($xp, 'inv:partnerIdentity/typ:address', $header);
         $company = $address ? $this->text($xp, 'typ:company', $address) : '';
         $name = $address ? $this->text($xp, 'typ:name', $address) : '';
@@ -282,8 +321,14 @@ final class PamicaPostingParser
         if (count($lines) > self::MAX_LINES) {
             throw new PamicaPostingException('too_many_lines', "{$label} má víc než " . self::MAX_LINES . ' položek.');
         }
-        foreach ($lines as $i => $line) {
-            if ($line['amount'] < 0) {
+        $amount = self::sum($lines);
+        $negativeLines = array_filter($lines, static fn (array $line): bool => $line['amount'] < 0);
+        $isWageReceivable = count($negativeLines) === count($lines)
+            && array_all($lines, static fn (array $line): bool => $line['without_posting']
+                && preg_match('/^331\d{0,6}$/D', $line['credit']) === 1);
+        $taxOffsets = array_filter($negativeLines, static fn (array $line): bool => $line['tax_offset'] ?? false);
+        foreach ($negativeLines as $i => $line) {
+            if (!$isWageReceivable && ($amount <= 0 || !isset($taxOffsets[$i]))) {
                 throw new PamicaPostingException('negative_amount',
                     "{$label}, položka " . ($i + 1) . ' má zápornou částku. Opravu zpracujte samostatně v MyÚčtu, '
                     . 'například interním dokladem, a z PAMICY vyvezte zbytek zaúčtování bez této opravy.');
@@ -348,9 +393,11 @@ final class PamicaPostingParser
             'account_number' => $accountNo !== '' ? $accountNo : null,
             'bank_code' => $bankCode !== '' ? $bankCode : null,
             'without_posting' => $withoutPosting[0],
+            'side' => $isWageReceivable ? 'receivable' : 'payable',
             'credit' => $credits[0],
             'lines' => $lines,
-            'amount' => self::sum($lines),
+            'amount' => $amount,
+            'tax_offset' => -self::sum($taxOffsets),
         ];
     }
 
@@ -421,7 +468,10 @@ final class PamicaPostingParser
         }
         if (preg_match('/^(\d{3,9})\/(\d{3,9})$/', $ids, $m) === 1) {
             if ($m[1] === $m[2]) {
-                throw new PamicaPostingException('invalid_accounting', "{$label}: předkontace {$accounting} má stejný účet na obou stranách.");
+                if ($usage !== 'commitment' || $amount > 0 || !isset($this->taxOffsetAccounts[$m[1]])) {
+                    throw new PamicaPostingException('invalid_accounting', "{$label}: předkontace {$accounting} má stejný účet na obou stranách.");
+                }
+                $base['tax_offset'] = true;
             }
             return $base + ['debit' => $m[1], 'credit' => $m[2], 'without_posting' => false, 'amount' => $amount];
         }

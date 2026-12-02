@@ -6,6 +6,7 @@
     "codebooks",
     "command",
     "common",
+    "company_messages",
     "crm",
     "demo",
     "display_prefs",
@@ -429,6 +430,7 @@
       "linked_documents",
       "list_nav",
       "lock",
+      "other_items",
       "payment_method",
       "payment_order",
       "purchase_invoice",
@@ -636,6 +638,7 @@
       "linked_documents",
       "list_nav",
       "lock",
+      "other_items",
       "payment_method",
       "purchase_invoice",
       "stock",
@@ -932,6 +935,7 @@
     ],
     "accounting-saldo": [
       "cash",
+      "other_items",
       "purchase_invoice"
     ],
     "accounting-document-completeness": [
@@ -1252,6 +1256,7 @@
       "kb_plus",
       "linked_documents",
       "number_template",
+      "other_items",
       "payment_method",
       "purchase_invoice",
       "settings",
@@ -1271,6 +1276,7 @@
       "errors",
       "linked_documents",
       "number_template",
+      "other_items",
       "payment_method",
       "purchase_invoice",
       "settings",
@@ -1334,6 +1340,7 @@
       "automation",
       "bank",
       "cash",
+      "other_items",
       "purchase_invoice"
     ],
     "eet-settings": [
@@ -1347,6 +1354,7 @@
       "bank",
       "cash",
       "credit_cards",
+      "other_items",
       "purchase_invoice"
     ],
     "admin-codebooks": [

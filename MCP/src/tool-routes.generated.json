@@ -179,6 +179,15 @@
       ]
     ]
   },
+  "adopt_other_item_ledger_balance": {
+    "write": true,
+    "api": [
+      [
+        "POST",
+        "/api/accounting/saldo-settlements/other-item"
+      ]
+    ]
+  },
   "aging_payables": {
     "write": false,
     "api": [
@@ -2457,6 +2466,15 @@
       ]
     ]
   },
+  "get_other_item_loan_plan": {
+    "write": false,
+    "api": [
+      [
+        "GET",
+        "/api/accounting/other-items/{id}/loan-plan"
+      ]
+    ]
+  },
   "get_other_item_schedule": {
     "write": false,
     "api": [
@@ -2985,6 +3003,15 @@
       [
         "GET",
         "/api/portfolio/group-dashboard"
+      ]
+    ]
+  },
+  "import_other_item_loan_plan": {
+    "write": true,
+    "api": [
+      [
+        "POST",
+        "/api/accounting/other-items/loan-plan-import"
       ]
     ]
   },
@@ -4950,6 +4977,19 @@
       ]
     ]
   },
+  "match_other_item_euro_payment": {
+    "write": true,
+    "api": [
+      [
+        "GET",
+        "/api/accounting/other-items/{id}"
+      ],
+      [
+        "POST",
+        "/api/accounting/other-items/{id}/match-bank-transaction"
+      ]
+    ]
+  },
   "migration_data_checks": {
     "write": false,
     "api": [
@@ -5865,6 +5905,19 @@
       [
         "GET",
         "/api/crm/yearly"
+      ]
+    ]
+  },
+  "reverse_other_item_euro_payment": {
+    "write": true,
+    "api": [
+      [
+        "DELETE",
+        "/api/accounting/other-items/{id}/allocations/{id}"
+      ],
+      [
+        "GET",
+        "/api/accounting/other-items/{id}/allocations"
       ]
     ]
   },

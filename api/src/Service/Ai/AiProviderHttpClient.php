@@ -807,6 +807,9 @@ final class AiProviderHttpClient
             }
             if ($key === 'type' && is_string($value)) {
                 $out[$key] = strtoupper($value);
+            } elseif ($key === 'type' && is_array($value) && count($value) === 2 && in_array('null', $value, true)) {
+                $out[$key] = strtoupper($value[0] === 'null' ? $value[1] : $value[0]);
+                $out['nullable'] = true;
             } elseif (is_array($value)) {
                 $out[$key] = $this->geminiSchema($value);
             } else {

@@ -31,7 +31,8 @@ final class PohodaIssuedRemainders
     {
         return "(EXISTS (SELECT 1 FROM journal_entry_document_links jl
                           JOIN journal_entries je ON je.id = jl.entry_id AND je.supplier_id = jl.supplier_id AND je.source_type = 'manual'
-                         WHERE jl.supplier_id = {$alias}.supplier_id AND jl.doc_type = 'invoice' AND jl.doc_id = {$alias}.id)
+                         WHERE jl.supplier_id = {$alias}.supplier_id AND jl.doc_type = 'invoice' AND jl.doc_id = {$alias}.id
+                           AND jl.fx_revaluation = 0)
                  OR EXISTS (SELECT 1 FROM journal_settlement_allocations ja
                          WHERE ja.supplier_id = {$alias}.supplier_id AND ja.doc_type = 'invoice' AND ja.doc_id = {$alias}.id))";
     }

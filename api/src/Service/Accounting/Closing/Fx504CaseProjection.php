@@ -111,7 +111,8 @@ final class Fx504CaseProjection
         }
         $candidates = $origins[$cell['line_id']] ?? [];
         if ($candidates !== [] && !in_array($origin, $candidates, true)) throw self::invalid();
-        if ($origin['kind'] === 'cash_account' && !in_array($origin, $candidates, true)) throw self::invalid();
+        if (($origin['kind'] === 'cash_account' || ($origin['doc_type'] ?? null) === 'other_item')
+            && !in_array($origin, $candidates, true)) throw self::invalid();
         if ($root !== null && ($cell['account_id'] !== $root['account_id'] || $cell['currency_code'] !== $root['currency_code'])) throw self::invalid();
         if ($origin['kind'] === 'document' && $candidates === []) {
             $evidenced = false;
@@ -150,7 +151,7 @@ final class Fx504CaseProjection
         $kind = $origin['kind'] ?? null;
         $allowed = match ($kind) { 'document' => ['kind', 'doc_type', 'doc_id'], 'declared_title' => ['kind', 'origin_line_id', 'reference'], 'cash_account' => ['kind', 'account_id', 'currency_code'], default => [] };
         if ($allowed === [] || array_diff(array_keys($origin), $allowed) !== []) throw self::invalid();
-        if ($kind === 'document' && in_array($origin['doc_type'] ?? null, ['invoice', 'purchase_invoice'], true) && self::id($origin['doc_id'] ?? null)) {
+        if ($kind === 'document' && in_array($origin['doc_type'] ?? null, ['invoice', 'purchase_invoice', 'other_item'], true) && self::id($origin['doc_id'] ?? null)) {
             return ['kind' => 'document', 'doc_type' => $origin['doc_type'], 'doc_id' => (int) $origin['doc_id']];
         }
         if ($kind === 'declared_title' && self::id($origin['origin_line_id'] ?? null) && is_string($origin['reference'] ?? null) && trim($origin['reference']) !== '') {

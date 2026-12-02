@@ -1339,7 +1339,7 @@ async function generateExport(
       ))
     pendingExportKeys.delete(`${batch.id}:${format ?? 'batch'}`)
     toast.success(t(
-      format === 'pdf'
+      (format === 'pdf' || format === 'pdf_qr')
         ? 'payroll.payments.batch.pdf_created'
         : 'payroll.payments.batch.export_created',
     ))
@@ -1348,7 +1348,7 @@ async function generateExport(
     toast.error(apiErrorMessage(
       error,
       t(
-        format === 'pdf'
+        (format === 'pdf' || format === 'pdf_qr')
           ? 'payroll.payments.batch.pdf_failed'
           : 'payroll.payments.batch.export_failed',
       ),
@@ -1357,6 +1357,12 @@ async function generateExport(
     generatingBatchId.value = null
     generatingFormat.value = null
   }
+}
+
+function exportFileLabel(file: PayrollPaymentExport): string {
+  if (file.export_format === 'pdf_qr') return t('payroll.payments.batch.generate_pdf_qr')
+  if (file.export_format === 'pdf') return t('payroll.payments.batch.export_document')
+  return t('payroll.payments.batch.export_bank_file')
 }
 
 async function downloadExport(file: PayrollPaymentExport): Promise<void> {
@@ -2378,9 +2384,7 @@ onMounted(load)
                     <div v-if="batch.exports.length" class="space-y-2">
                       <div v-for="file in batch.exports" :key="file.id" class="flex flex-wrap items-center gap-2">
                         <span class="text-neutral-700">
-                          {{ file.export_format === 'pdf'
-                            ? t('payroll.payments.batch.export_document')
-                            : t('payroll.payments.batch.export_bank_file') }}
+                          {{ exportFileLabel(file) }}
                           ·
                           {{ t('payroll.payments.batch.revision', { revision: file.revision_no }) }}
                         </span>
@@ -2463,6 +2467,21 @@ onMounted(load)
                         {{ generatingBatchId === batch.id && generatingFormat === 'pdf'
                           ? t('payroll.payments.batch.generating')
                           : t('payroll.payments.batch.generate_pdf') }}
+                      </button>
+                      <button
+                        v-if="batch.export_format === 'abo' && batch.currency_code === 'CZK'"
+                        type="button" class="whitespace-nowrap"
+                        data-test="batch-generate-pdf-qr"
+                        :class="btnOutlineSm('neutral')"
+                        :disabled="generatingBatchId !== null"
+                        @click="generateExport(batch, 'pdf_qr')"
+                      >
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <path :d="ICONS.qr" />
+                        </svg>
+                        {{ generatingBatchId === batch.id && generatingFormat === 'pdf_qr'
+                          ? t('payroll.payments.batch.generating')
+                          : t('payroll.payments.batch.generate_pdf_qr') }}
                       </button>
                       <template v-if="canChangeBatch(batch)">
                         <button
@@ -2558,9 +2577,7 @@ onMounted(load)
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p class="text-sm font-medium text-neutral-800">
-                      {{ file.export_format === 'pdf'
-                        ? t('payroll.payments.batch.export_document')
-                        : t('payroll.payments.batch.export_bank_file') }}
+                      {{ exportFileLabel(file) }}
                       ·
                       {{ t('payroll.payments.batch.revision', { revision: file.revision_no }) }}
                     </p>
@@ -2636,6 +2653,21 @@ onMounted(load)
                 {{ generatingBatchId === batch.id && generatingFormat === 'pdf'
                   ? t('payroll.payments.batch.generating')
                   : t('payroll.payments.batch.generate_pdf') }}
+              </button>
+              <button
+                v-if="batch.export_format === 'abo' && batch.currency_code === 'CZK'"
+                type="button"
+                class="cursor-pointer whitespace-nowrap"
+                :class="btnOutline('neutral')"
+                :disabled="generatingBatchId !== null"
+                @click="generateExport(batch, 'pdf_qr')"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path :d="ICONS.qr" />
+                </svg>
+                {{ generatingBatchId === batch.id && generatingFormat === 'pdf_qr'
+                  ? t('payroll.payments.batch.generating')
+                  : t('payroll.payments.batch.generate_pdf_qr') }}
               </button>
               <template v-if="canChangeBatch(batch)">
                 <button

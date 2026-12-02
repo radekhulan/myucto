@@ -31,6 +31,13 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
   const allowedTypes = computed(() => new Set(catalog.value?.widgets.map(widget => widget.type) ?? []))
   const dataItems = computed(() => layout.value.items.filter(item => item.kind === 'widget' && allowedTypes.value.has(item.type)))
   const visible = computed(() => layout.value.items.filter(item => item.kind !== 'widget' || allowedTypes.value.has(item.type)))
+  // Při chybě dávky či nedostupném widgetu zobrazí stránka oznámení o zprávách samostatně.
+  const rendersTaskFeed = computed(() => visible.value.some(item => {
+    if (item.kind === 'section') return item.type === 'actions'
+    if (item.type !== 'actions.todo') return false
+    const status = results.value[item.id]?.status
+    return status === 'ok' || status === 'empty'
+  }))
   const hiddenCount = computed(() => layout.value.items.length - visible.value.length)
 
   function invalidate() {
@@ -119,7 +126,7 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
   onActivated(() => { if (activated) void load(); activated = true })
   onBeforeUnmount(invalidate)
   useWindowRefresh(load, () => !editing.value && !saving.value, { partial: true })
-  return { board, catalog, layout, draft, personalized, hasTaskFeed, visible, hiddenCount, results, revision, editing, loading, saving, recovered, writable, error,
+  return { board, catalog, layout, draft, personalized, hasTaskFeed, rendersTaskFeed, visible, hiddenCount, results, revision, editing, loading, saving, recovered, writable, error,
     load, query, edit, cancel, remove, move, add, addDivider, addSection, persist, reloadWidget }
 }
 export type DashboardLayoutState = ReturnType<typeof useDashboardLayout>

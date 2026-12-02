@@ -8,16 +8,19 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\OtherItemRepository;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Currency\PaymentExchangeRate;
 use PDO;
 
 /**
  * Párování bankovního pohybu s ostatní pohledávkou nebo závazkem z dialogu „Spárovat"
  * u pohybu. Protějšek výběru platby z detailu položky ({@see OtherItemService::paymentCandidates}).
  *
- * Přiřazení samo nic nového nepočítá: nezaúčtovaný pohyb zaúčtuje ručním zápisem
+ * Korunový nezaúčtovaný pohyb zaúčtuje ručním zápisem
  * banka / účet pohledávky či závazku ({@see BankPostingService::postManual}) a úhradu
  * přiřadí přes {@see OtherItemService::allocate}, který hlídá přeplatek, měnu, směr
- * i zaúčtování proti správnému účtu.
+ * i zaúčtování proti správnému účtu. Eurový pohyb odúčtuje jistinu v korunové
+ * účetní hodnotě a kurzový rozdíl vyrovná v témže zápisu.
  */
 final class OtherItemBankMatchService
 {
@@ -29,6 +32,7 @@ final class OtherItemBankMatchService
         private readonly BankPostingService $bankPosting,
         private readonly OtherItemRepository $repository,
         private readonly OtherItemPostingResolver $postingResolver,
+        private readonly OtherItemForeignBalance $foreignBalance,
     ) {}
 
     /**
@@ -43,17 +47,34 @@ final class OtherItemBankMatchService
      * @return list<array{type:string,id:int,ref:?string,amount:float,currency:string,
      *   converted_amount:null,converted_currency:null,issue_date:string,due_date:?string,
      *   party:?string,paid:bool,currency_mismatch:bool,side:string,match_score:int,
-     *   match_confidence:float,match_reasons:list<string>,installment:?array<string,mixed>}>
+     *   match_confidence:float,match_reasons:list<string>,installment:?array<string,mixed>,
+     *   requires_payment_components?:bool}>
      */
     public function candidates(int $supplierId, int $txId, string $search = '', int $limit = 25): array
     {
-        $tx = $this->freeTransaction($supplierId, $txId, false);
+        $tx = $this->freeTransaction($supplierId, $txId, false, includeEuro: true);
         if ($tx === null) return [];
+        $euro = $tx['currency'] === 'EUR';
+        $posted = $this->hasLiveEntry($supplierId, $txId);
+        if ($euro && ($posted || $tx['used_amount'] > 0 || !$this->bankPosting->supportsEuroOtherItemStatement($supplierId, $tx))) return [];
         $limit = max(1, min(50, $limit));
         $free = round(abs((float) $tx['amount']) - (float) $tx['used_amount'], 2);
         $account = OtherItemCounterpartyAccount::fromTransaction($tx['counterparty_account'], $tx['counterparty_bank']);
         $remaining = 'oi.amount - oi.settled_outside_amount - COALESCE(p.paid_amount, 0)';
-        $params = [$supplierId, $supplierId, (float) $tx['amount'] > 0 ? 'receivable' : 'payable'];
+        $params = [$supplierId, $supplierId, (float) $tx['amount'] > 0 ? 'receivable' : 'payable', $tx['currency']];
+        $open = "{$remaining} > 0.005";
+        if ($euro) {
+            $open = "(oi.status = 'posted' OR EXISTS (
+                SELECT 1 FROM journal_settlement_allocations oa
+                  JOIN journal_entries e ON e.id = oa.entry_id AND e.supplier_id = oa.supplier_id
+                 WHERE oa.supplier_id = oi.supplier_id AND oa.doc_type = 'other_item' AND oa.doc_id = oi.id
+                   AND oa.kind = 'origin' AND oa.released_on IS NULL AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+            )) AND (
+                {$open} OR (SELECT COALESCE(SUM(i.interest_amount + i.fee_amount), 0)
+                    FROM other_item_installments i WHERE i.supplier_id = oi.supplier_id AND i.other_item_id = oi.id)
+                > COALESCE(p.paid_components, 0)
+            )";
+        }
         $where = '';
         if ($tx['locked_item_ids'] !== []) {
             // Po stornu přiřazení smí platba zpět jen k původním položkám (pravidlo allocate()).
@@ -76,21 +97,20 @@ final class OtherItemBankMatchService
         $stmt = $this->db->pdo()->prepare(
             "SELECT oi.id, oi.document_no, oi.title, oi.partner_name, oi.issued_on, oi.due_on, oi.side,
                     oi.journal_entry_id, oi.account_code, oi.variable_symbol, oi.counterparty_account,
-                    oi.counterparty_bank_code, {$remaining} AS remaining_amount
+                    oi.counterparty_bank_code, oi.currency, oi.kind, {$remaining} AS remaining_amount
                FROM other_items oi
-          LEFT JOIN (SELECT other_item_id, SUM(amount) paid_amount FROM other_item_allocations
+          LEFT JOIN (SELECT other_item_id, SUM(amount) paid_amount, SUM(interest_amount + fee_amount) paid_components FROM other_item_allocations
                       WHERE supplier_id = ? AND reversed_on IS NULL GROUP BY other_item_id) p
                  ON p.other_item_id = oi.id
               WHERE oi.supplier_id = ? AND oi.side = ? AND oi.status IN ('confirmed', 'posted')
-                AND oi.deleted_at IS NULL AND oi.currency = 'CZK'
-                AND {$remaining} > 0.005{$where}
+                AND oi.deleted_at IS NULL AND oi.currency = ?
+                AND {$open}{$where}
               ORDER BY ABS({$remaining} - ?) <= ? DESC, oi.due_on DESC, oi.id DESC
               LIMIT {$limit}"
         );
         // Shoda částky první — stejný VS mívá u jednoho partnera víc položek.
         array_push($params, $free, self::AMOUNT_TOLERANCE);
         $stmt->execute($params);
-        $posted = $this->hasLiveEntry($supplierId, $txId);
         $found = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             // Pohyb zaúčtovaný jinam by potvrzení odmítlo, stejně filtruje výběr z detailu položky.
@@ -106,13 +126,14 @@ final class OtherItemBankMatchService
         ];
         $rows = [];
         foreach ($found as $row) {
+            $installments = $coverage[(int) $row['id']] ?? [];
             // Rozdělené splátky: zbývá zaplatit i úrok a poplatek, nejen jistina (saldo).
-            $row['remaining_amount'] = OtherItemService::payableOf($row, $coverage[(int) $row['id']] ?? []);
+            $row['remaining_amount'] = OtherItemService::payableOf($row, $installments);
             $match = OtherItemPaymentCandidateRanker::evaluate($payment, [
                 'variable_symbol' => $row['variable_symbol'], 'counterparty_account' => $row['counterparty_account'],
                 'counterparty_bank_code' => $row['counterparty_bank_code'],
                 'remaining_amount' => (float) $row['remaining_amount'],
-                'installments' => $coverage[(int) $row['id']] ?? [],
+                'installments' => $installments,
             ]);
             // Předvýběr podle celé splátky propustí i už uhrazenou splátku; bez hledání nemá důvod.
             if ($search === '' && $match['score'] === 0) continue;
@@ -121,7 +142,7 @@ final class OtherItemBankMatchService
                 'id' => (int) $row['id'],
                 'ref' => ($row['document_no'] ?? '') !== '' ? (string) $row['document_no'] : null,
                 'amount' => round((float) $row['remaining_amount'], 2),
-                'currency' => 'CZK',
+                'currency' => (string) $row['currency'],
                 'converted_amount' => null,
                 'converted_currency' => null,
                 'issue_date' => (string) $row['issued_on'],
@@ -134,7 +155,7 @@ final class OtherItemBankMatchService
                 'match_confidence' => $match['confidence'],
                 'match_reasons' => $match['reasons'],
                 'installment' => $match['installment'],
-            ];
+            ] + ($euro ? ['requires_payment_components' => $row['kind'] === 'loan' && $installments === []] : []);
         }
         usort($rows, static fn (array $a, array $b): int => $b['match_score'] <=> $a['match_score']);
         return $rows;
@@ -148,23 +169,26 @@ final class OtherItemBankMatchService
      * @param array<string,mixed> $meta auditní údaje pro ruční zápis pohybu
      * @param bool $mayPost volající smí zapisovat do účetnictví (zaúčtování pohybu)
      */
-    public function match(int $supplierId, int $txId, int $itemId, ?int $userId, array $meta, bool $mayPost): array
+    public function match(int $supplierId, int $txId, int $itemId, ?int $userId, array $meta, bool $mayPost, ?array $foreignComponents = null): array
     {
         $pdo = $this->db->pdo();
         return TransactionFailure::retrying($pdo,
-            fn (): array => $this->matchOnce($pdo, $supplierId, $txId, $itemId, $userId, $meta, $mayPost));
+            fn (): array => $this->matchOnce($pdo, $supplierId, $txId, $itemId, $userId, $meta, $mayPost, $foreignComponents));
     }
 
-    private function matchOnce(PDO $pdo, int $supplierId, int $txId, int $itemId, ?int $userId, array $meta, bool $mayPost): array
+    private function matchOnce(PDO $pdo, int $supplierId, int $txId, int $itemId, ?int $userId, array $meta, bool $mayPost, ?array $foreignComponents): array
     {
         $ownTx = !$pdo->inTransaction();
         if ($ownTx) $pdo->beginTransaction();
         try {
+            $currency = $pdo->prepare('SELECT currency FROM other_items WHERE supplier_id = ? AND id = ?');
+            $currency->execute([$supplierId, $itemId]);
+            if ($currency->fetchColumn() === 'EUR') (new DimensionPeriodGuard($this->db))->lockPeriods($supplierId);
             // Pořadí zámků položka, pohyb sdílí s allocate(); zbytek se čte až pod zámkem položky.
             $item = $this->items->lockForAllocation($supplierId, $itemId);
-            $tx = $this->freeTransaction($supplierId, $txId, true)
+            $tx = $this->freeTransaction($supplierId, $txId, true, includeEuro: $item['currency'] === 'EUR')
                 ?? throw new OtherItemException('payment_unavailable',
-                    'Platbu nelze přiřadit: je už spárovaná, vyčerpaná nebo není v CZK.', 409);
+                    'Platbu nelze přiřadit: je už spárovaná, vyčerpaná nebo má nepodporovanou měnu.', 409);
             if ($tx['locked_item_ids'] !== [] && !in_array($itemId, $tx['locked_item_ids'], true)) {
                 throw new OtherItemException('payment_reallocation_conflict',
                     'Po stornu lze platbu znovu přiřadit jen k původní položce.', 409);
@@ -174,6 +198,15 @@ final class OtherItemBankMatchService
                 throw new OtherItemException('payment_direction', $side === 'receivable'
                     ? 'Příchozí platbu lze přiřadit jen pohledávce.'
                     : 'Odchozí platbu lze přiřadit jen závazku.', 409);
+            }
+            if ($item['currency'] === 'EUR') {
+                $result = (new DimensionPeriodGuard($this->db))->transaction(fn (): array =>
+                    $this->matchEuro($supplierId, $item, $tx, $userId, $meta, $mayPost, $foreignComponents));
+                if ($ownTx) $pdo->commit();
+                return $result;
+            }
+            if ($foreignComponents !== null) {
+                throw new OtherItemException('foreign_payment_currency', 'Samostatné složky jsou určeny pro eurovou úhradu.', 422);
             }
             // Rozdělené splátky: platí se jistina, úrok i poplatek, saldo snižuje jen jistina.
             $payable = OtherItemService::payableOf($item,
@@ -205,6 +238,86 @@ final class OtherItemBankMatchService
         } catch (\Throwable $e) {
             if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $item
+     * @param array<string,mixed> $tx
+     * @param array<string,mixed> $meta
+     */
+    private function matchEuro(int $supplierId, array $item, array $tx, ?int $userId, array $meta, bool $mayPost, ?array $foreignComponents): array
+    {
+        $txId = (int) $tx['id'];
+        $itemId = (int) $item['id'];
+        if (!$this->bankPosting->supportsEuroOtherItemStatement($supplierId, $tx, true)) {
+            throw new OtherItemException('foreign_payment_currency',
+                'Eurovou položku lze uhradit pohybem v EUR z vlastního eurového účtu.', 409);
+        }
+        if ($tx['used_amount'] > 0 || $this->hasLiveEntry($supplierId, $txId)) {
+            throw new OtherItemException('foreign_payment_already_posted',
+                'Eurovou úhradu lze spárovat jen jako dosud nepřiřazený nezaúčtovaný pohyb v celé částce.', 409);
+        }
+        if (!$mayPost) {
+            throw new OtherItemException('posting_forbidden', 'Platbu je potřeba zaúčtovat a k tomu chybí oprávnění k účetnictví.', 403);
+        }
+        if (!in_array($item['status'], ['posted', 'confirmed'], true)
+            || ($account = $this->items->settlementAccountCode($supplierId, $item)) === null) {
+            throw new OtherItemException('payment_not_posted', 'Eurová položka potřebuje doložený účetní předpis.', 409);
+        }
+        if (!in_array(substr($account, 0, 3), OtherItemService::EUR_SETTLEMENT_ACCOUNTS, true)) {
+            throw new OtherItemException('foreign_item_account', 'Pro EUR vyberte účet 315, 325 nebo 461 včetně analytik.', 409);
+        }
+        $this->assertEuroPaymentChronology($supplierId, $itemId, $txId, (string) $tx['posted_at']);
+        $this->foreignBalance->assertNotBackdated($supplierId, $itemId, (string) $tx['posted_at']);
+        $amount = abs((float) $tx['amount']);
+        $split = $this->items->splitForeignBankPayment($supplierId, $item, $amount, $foreignComponents);
+        $principal = JournalLineAmount::cents($split['principal']);
+        $balance = $this->foreignBalance->beforePayment($supplierId, $item, (string) $tx['posted_at']);
+        $carrying = 0.0;
+        if ($principal > 0) {
+            $open = JournalLineAmount::cents($balance['amount']);
+            $openCzk = JournalLineAmount::cents($balance['amount_czk']);
+            if ($open < $principal || $openCzk <= 0) {
+                throw new OtherItemException('foreign_payment_unproven', 'Účetní hodnotu zbývající jistiny nelze doložit.', 409);
+            }
+            $carrying = ($principal === $open ? $openCzk : PaymentExchangeRate::roundCents($openCzk * ($principal / $open))) / 100;
+            if ($carrying <= 0 || ($principal < $open && JournalLineAmount::cents($carrying) >= $openCzk)) {
+                throw new OtherItemException('foreign_payment_unproven', 'Účetní hodnotu této částečné úhrady nelze rozdělit na haléře.', 409);
+            }
+        }
+        $rule = $this->postingResolver->payment($supplierId, $item, OtherItemPostingEvent::PaymentBank, $account);
+        $postings = [$rule];
+        $components = [];
+        foreach ([OtherItemPostingEvent::Interest, OtherItemPostingEvent::Fee] as $event) {
+            $value = $split[$event->value];
+            if ($value <= 0) continue;
+            $component = $this->postingResolver->component($supplierId, $item, $event);
+            $components[] = ['account' => $component['account_code'], 'amount' => $value];
+            $postings[] = $component;
+        }
+        $entryId = $this->bankPosting->postOtherItemEuro($supplierId, $txId, $rule['money_account_code'], $account,
+            $split['principal'], $carrying, $components, $rule['description'], $meta);
+        $result = $this->items->allocateForeignBank($supplierId, $itemId, $txId, $amount, $entryId, $carrying, $userId, $foreignComponents);
+        foreach ($postings as $applied) {
+            if ($applied['source'] !== OtherItemPostingResolver::SOURCE_DEFAULT) {
+                $this->items->logPostingProvenance($supplierId, $itemId, $applied, $entryId, $userId);
+            }
+        }
+        return $result;
+    }
+
+    private function assertEuroPaymentChronology(int $supplierId, int $itemId, int $txId, string $date): void
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM other_item_allocations
+              WHERE supplier_id = ? AND other_item_id = ? AND bank_transaction_id = ? AND reversed_on > ?
+              LIMIT 1 FOR UPDATE'
+        );
+        $stmt->execute([$supplierId, $itemId, $txId, $date]);
+        if ($stmt->fetchColumn() !== false) {
+            throw new OtherItemException('foreign_payment_chronology',
+                'Dřívější úhradu nelze znovu přiřadit před datem jejího storna.', 409);
         }
     }
 
@@ -264,12 +377,14 @@ final class OtherItemBankMatchService
      * @return array{id:int,amount:float,variable_symbol:?string,counterparty_account:?string,
      *     counterparty_bank:?string,posted_at:?string,used_amount:float,locked_item_ids:list<int>}|null
      */
-    public function freeTransaction(int $supplierId, int $txId, bool $lock, bool $membershipReplay = false): ?array
+    public function freeTransaction(int $supplierId, int $txId, bool $lock, bool $membershipReplay = false, bool $includeEuro = false): ?array
     {
         if ($lock && $this->bankPosting->lockTransaction($supplierId, $txId) === null) return null;
         $stmt = $this->db->pdo()->prepare(
             'SELECT bt.id, bt.amount, ROUND(bt.amount*100) amount_cents, bt.variable_symbol, bt.counterparty_account, bt.counterparty_bank, bt.posted_at,
-                    COALESCE(a.used_amount, 0) used_amount,
+                    COALESCE(a.used_amount, 0) used_amount, COALESCE(bt.currency, bs.currency, \'CZK\') AS currency,
+                    bs.currency AS statement_currency, bs.account_number AS recipient_account, bs.bank_code AS recipient_bank,
+                    bt.source, bt.card_last4, bt.match_reason,
                     (SELECT GROUP_CONCAT(DISTINCT previous.other_item_id) FROM other_item_allocations previous
                       WHERE previous.supplier_id = bs.supplier_id AND previous.bank_transaction_id = bt.id
                         AND previous.reversed_on IS NOT NULL) locked_item_ids
@@ -281,7 +396,7 @@ final class OtherItemBankMatchService
                       GROUP BY bank_transaction_id) a
                  ON a.bank_transaction_id = bt.id
               WHERE bt.id = ? AND bt.amount <> 0
-                AND ' . OtherItemService::freeBankPaymentSql($membershipReplay)
+                AND ' . OtherItemService::freeBankPaymentSql($membershipReplay, $includeEuro) . ($lock && $includeEuro ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$supplierId, $supplierId, $txId, $txId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -290,6 +405,13 @@ final class OtherItemBankMatchService
             'id' => (int) $row['id'],
             'amount' => (float) $row['amount'],
             'amount_cents' => (string) $row['amount_cents'],
+            'currency' => (string) $row['currency'],
+            'statement_currency' => $row['statement_currency'],
+            'recipient_account' => $row['recipient_account'],
+            'recipient_bank' => $row['recipient_bank'],
+            'source' => $row['source'],
+            'card_last4' => $row['card_last4'],
+            'match_reason' => $row['match_reason'],
             'variable_symbol' => $row['variable_symbol'] !== null ? (string) $row['variable_symbol'] : null,
             'counterparty_account' => $row['counterparty_account'] !== null ? (string) $row['counterparty_account'] : null,
             'counterparty_bank' => $row['counterparty_bank'] !== null ? (string) $row['counterparty_bank'] : null,

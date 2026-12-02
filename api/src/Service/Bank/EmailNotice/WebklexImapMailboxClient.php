@@ -75,6 +75,8 @@ final class WebklexImapMailboxClient implements ImapMailboxClientInterface
             attachments: (empty($settings['ingest_pdf_invoices']) && empty($settings['ingest_pdf_statements']))
                 ? []
                 : $this->attachments($message),
+            previewText: $text,
+            previewHtml: trim($text) === '' ? $html : null,
         );
     }
 

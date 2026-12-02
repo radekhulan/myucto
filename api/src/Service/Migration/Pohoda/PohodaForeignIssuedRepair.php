@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\CashJournalRepository;
 use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Repository\PohodaImportRepository;
+use MyInvoice\Service\Accounting\FxCarryingAmount;
 use MyInvoice\Service\Accounting\Closing\FxRevaluationService;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
 use MyInvoice\Service\ActivityLogger;
@@ -402,6 +403,10 @@ final class PohodaForeignIssuedRepair
                 $this->locks->reset();
                 $start = $this->accountingStart($supplierId);
                 $docs = $this->candidates($supplierId, $ids);
+                $mode = $pdo->prepare('SELECT accounting_mode FROM supplier WHERE id = ?');
+                $mode->execute([$supplierId]);
+                $doubleEntry = $mode->fetchColumn() === 'double_entry';
+                $fxLinks = new PohodaInvoiceFxLinker($this->db);
                 [$groups, $roots, $unchanged, $problems] = PohodaIssuedAdvanceGroups::scope($families, $pending, $sources, $initial);
                 $plans = $outcomes = [];
                 $proformas = array_filter($pending, static fn (array $doc): bool => $doc['invoice_type'] === 'proforma');
@@ -439,7 +444,12 @@ final class PohodaForeignIssuedRepair
                         $problems[$id] = $plan;
                         continue;
                     }
-                    $plans[$id] = $plan + ['doc' => $doc, 'advance_group' => $root];
+                    $fx = $this->revaluationPlan($supplierId, $doc, $plan['source'], $doubleEntry, $fxLinks);
+                    if (is_string($fx)) {
+                        $problems[$id] = $fx;
+                        continue;
+                    }
+                    $plans[$id] = $plan + $fx + ['doc' => $doc, 'advance_group' => $root];
                 }
                 foreach (self::relatedProblems($problems, $groups) as $id => $reason) {
                     if (isset($pending[$id])) {
@@ -471,6 +481,16 @@ final class PohodaForeignIssuedRepair
                 $snapshotPlans = $plans;
                 foreach ($unchanged as $id => $plan) {
                     $snapshotPlans[$id] = $plan + ['payment' => $payments[$id]];
+                }
+                $fxLinks->link($supplierId, ['invoice' => array_map(static fn (array $plan): array => $plan['fx_entries'], $plans)], $userId);
+                $removed = array_merge(...array_map(static fn (array $plan): array => $plan['payment']['removed'] ?? [], $plans));
+                foreach (array_chunk($removed, 300) as $chunk) {
+                    $in = implode(',', array_fill(0, count($chunk), '?'));
+                    $delete = $pdo->prepare("DELETE FROM invoice_payments WHERE supplier_id = ? AND id IN ({$in})");
+                    $delete->execute([$supplierId, ...$chunk]);
+                    if ($delete->rowCount() !== count($chunk)) {
+                        throw new \RuntimeException('Dorovnání úhrady se mezitím změnilo.');
+                    }
                 }
                 $before = $this->snapshot($supplierId, $snapshotPlans);
                 $this->write($supplierId, $plans);
@@ -512,6 +532,37 @@ final class PohodaForeignIssuedRepair
             break;
         }
         return $out;
+    }
+
+    private function revaluationPlan(int $supplierId, array $doc, array $source, bool $doubleEntry, PohodaInvoiceFxLinker $links): array|string
+    {
+        $header = $source['doc'];
+        $revaluations = $header['fx_revaluations'] ?? [];
+        $entries = [];
+        if ($revaluations === [] || $doc['invoice_type'] !== 'invoice' || $doc['parent_invoice_id'] !== null) {
+            return ['fx_entries' => $entries, 'fx_phantom' => 0.0];
+        }
+        foreach ($revaluations as $fx) {
+            if (($reason = $this->locks->reason($supplierId, $fx['date'], true)) !== null) {
+                return $reason;
+            }
+        }
+        if ($doubleEntry) {
+            $entries = $links->entries($supplierId, $source['export']->year, $revaluations);
+            if ($entries === null) {
+                return 'Převzaté přecenění se nepodařilo doložit původním zápisem v deníku.';
+            }
+        }
+        $due = (float) $doc['amount_to_pay'];
+        $paid = (float) $doc['paid_total'];
+        $legacy = round($due - $header['fx_raw_remaining'], 2);
+        $verified = round($due - (float) $header['remaining'], 2);
+        if ($header['fx_has_no_liquidation'] && abs($verified) <= 0.035) {
+            $verified = 0.0;
+        }
+        $phantom = $due > 0.0 && $paid === $legacy && $verified >= 0.0 && $verified < $due
+            ? round($legacy - $verified, 2) : 0.0;
+        return ['fx_entries' => $entries, 'fx_phantom' => $phantom, 'fx_no_payment' => $header['fx_has_no_liquidation']];
     }
 
     /** @param list<list<int>> $groups */
@@ -562,7 +613,7 @@ final class PohodaForeignIssuedRepair
         $pdo = $this->db->pdo();
         $header = $pdo->prepare(
             'UPDATE invoices SET currency_id = ?, exchange_rate = ?, total_without_vat = ?, total_vat = ?, total_with_vat = ?,
-                    rounding = ?, advance_paid_amount = ?, paid_total = ?, note_below_items = ?, import_total_without_vat_czk = ?,
+                    rounding = ?, advance_paid_amount = ?, paid_total = ?, status = ?, paid_at = ?, note_below_items = ?, import_total_without_vat_czk = ?,
                     import_total_vat_czk = ?, import_total_with_vat_czk = ?, import_amount_to_pay_czk = ?, import_advance_paid_czk = ?
               WHERE supplier_id = ? AND id = ? AND exchange_rate IS NULL'
         );
@@ -582,12 +633,14 @@ final class PohodaForeignIssuedRepair
             }
             $amounts = $plan['amounts'];
             $snapshot = $amounts['snapshot'];
+            $unmarkPaid = $plan['fx_phantom'] !== 0.0 && ($plan['fx_no_payment'] ?? false) && $plan['payment']['paid'] === 0.0;
             $note = preg_replace_callback(self::NOTE_PATTERN, static fn (): string => sprintf(
                 'doklad v %s, převzat v měně dokladu kurzem %s Kč', $doc['currency'],
                 rtrim(rtrim(number_format($rate, 6, ',', ''), '0'), ','),
             ), (string) $doc['note_below_items'], 1);
             $header->execute([
-                $fx->currencyId, $rate, $amounts['base'], $amounts['vat'], $amounts['total'], $amounts['rounding'], $amounts['advance'], $plan['payment']['paid'], $note,
+                $fx->currencyId, $rate, $amounts['base'], $amounts['vat'], $amounts['total'], $amounts['rounding'], $amounts['advance'], $plan['payment']['paid'],
+                $unmarkPaid && $doc['status'] === 'paid' ? 'sent' : $doc['status'], $unmarkPaid ? null : $doc['paid_at'], $note,
                 $snapshot['import_total_without_vat_czk'], $snapshot['import_total_vat_czk'], $snapshot['import_total_with_vat_czk'],
                 $snapshot['import_amount_to_pay_czk'], $snapshot['import_advance_paid_czk'], $supplierId, $id,
             ]);
@@ -645,6 +698,8 @@ final class PohodaForeignIssuedRepair
                 'paid_total_czk_before' => (float) $doc['paid_total'],
                 'paid_total_after' => $plan['payment']['paid'],
                 'payments_converted' => count($plan['payment']['rows']),
+                'removed_payment_ids' => $plan['payment']['removed'] ?? [],
+                'revaluation_entry_ids' => array_keys($plan['fx_entries']),
             ], null, null, $supplierId);
         }
     }
@@ -678,9 +733,23 @@ final class PohodaForeignIssuedRepair
             FROM invoices WHERE supplier_id = ? AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
         $stmt->execute([$supplierId, ...$ids]);
         foreach ($stmt as $doc) {
+            $plan = $plans[(int) $doc['id']];
             $due = IssuedCzkAmounts::due($doc);
             $paid = IssuedCzkAmounts::allocated($doc, (float) $doc['paid_total'], (float) ($doc['exchange_rate'] ?? 1.0));
-            $out[(int) $doc['id']]['saldo dokladu'][] = serialize([$paid, round($due - $paid, 2)]);
+            if ($doc['exchange_rate'] === null) {
+                $paid = round($paid - ($plan['fx_phantom'] ?? 0.0), 2);
+            }
+            $delta = 0.0;
+            if (($plan['fx_entries'] ?? []) !== []) {
+                $carrying = new FxCarryingAmount($this->db);
+                $nominal = round($plan['amounts']['total'] - $plan['amounts']['advance'], 2);
+                $settled = $doc['exchange_rate'] === null
+                    ? PohodaIssuedPaymentConversion::proportional($paid, $due, $nominal) : (float) $doc['paid_total'];
+                foreach ($plan['fx_entries'] as $fx) {
+                    $delta += $carrying->outstanding($fx['delta'], (float) $fx['basis'], $nominal, $settled);
+                }
+            }
+            $out[(int) $doc['id']]['saldo dokladu'][] = serialize([$paid, round($due - $paid + $delta, 2)]);
         }
         $byBank = [];
         foreach ($plans as $id => $plan) {

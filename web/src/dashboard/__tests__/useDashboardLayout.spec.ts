@@ -52,6 +52,19 @@ describe('personal dashboard layout', () => {
     state.addSection('actions')
     expect(state.draft.value!.items.at(-1)?.type).toBe('actions')
   })
+  it('přenechá zprávy vlastnímu widgetu jen tehdy, když se widget skutečně vykreslí', async () => {
+    const layout = savedLayout()
+    const item = layout.items[0]!
+    item.type = 'actions.todo'
+    vi.mocked(api.catalog).mockResolvedValue({ board: 'home', widgets: [{ ...definition, type: item.type }] })
+    vi.mocked(api.layout).mockResolvedValue(personal(layout))
+    render(); await flushPromises()
+    for (const status of ['ok', 'empty', 'error', 'unavailable'] as const) {
+      vi.mocked(api.query).mockResolvedValue({ widgets: { [item.id]: { status } } })
+      await state.query()
+      expect(state.rendersTaskFeed.value).toBe(status === 'ok' || status === 'empty')
+    }
+  })
   it('keeps the original layout available when preference loading fails', async () => {
     vi.mocked(api.layout).mockRejectedValue(new Error('offline'))
     render(); await flushPromises()

@@ -38,7 +38,8 @@ const periods = ref<AccountingPeriod[]>([])
 const report = ref<SaldoReport | null>(null)
 const loading = ref(false)
 
-const ACCOUNT_OPTIONS = ['all', '311', '321', '314', '324', '315', '325']
+const DEFAULT_ACCOUNTS = ['311', '321', '314', '324', '315', '325']
+const ACCOUNT_OPTIONS = ['all', ...DEFAULT_ACCOUNTS, '461']
 
 const filters = reactive({
   period_id: '' as number | '',
@@ -212,7 +213,7 @@ async function fetchReport(): Promise<SaldoReport> {
   const params = queryParams()
   if (params.account !== 'all') return accountingApi.getSaldo(params)
   const parts = await Promise.all(
-    ACCOUNT_OPTIONS.filter(a => a !== 'all').map(account => accountingApi.getSaldo({ ...params, account })),
+    DEFAULT_ACCOUNTS.map(account => accountingApi.getSaldo({ ...params, account })),
   )
   return {
     ...parts[0],
@@ -682,7 +683,7 @@ onMounted(async () => {
                   <td class="px-3 py-2 text-right font-mono">
                     {{ formatMoney(amountOf(it)) }}
                     <span v-if="it.currency_code !== 'CZK' && it.kind !== 'advance_pending'" class="block text-xs text-neutral-400">
-                      {{ formatMoney(it.amount_foreign) }} {{ it.currency_code }}
+                      {{ it.doc_type === 'other_item' && it.currency_code === 'EUR' ? formatMoney(it.amount_foreign, 'EUR') : `${formatMoney(it.amount_foreign)} ${it.currency_code}` }}
                     </span>
                   </td>
                   <td class="px-3 py-2 text-right font-mono" :title="paidTitle(it)">
@@ -691,7 +692,11 @@ onMounted(async () => {
                       {{ t('accounting.saldo.advance_vat_hint') }}
                     </span>
                   </td>
-                  <td class="px-3 py-2 text-right font-mono">{{ formatMoney(it.remaining_czk) }}</td>
+                  <td class="px-3 py-2 text-right font-mono">
+                    {{ formatMoney(it.remaining_czk) }}
+                    <span v-if="it.doc_type === 'other_item' && it.currency_code === 'EUR' && it.remaining_foreign != null"
+                      class="block text-xs text-neutral-500" data-test="saldo-eur-remaining">{{ formatMoney(it.remaining_foreign, 'EUR') }}</span>
+                  </td>
                   <td v-if="canSettle" class="px-3 py-2 text-right">
                     <button v-if="canSettleItem(it, it.account_code)" type="button" :class="[btnOutlineSm('success'), 'whitespace-nowrap']"
                       :aria-label="t('accounting.saldo_settle.settle_aria', { doc: it.doc_no })" @click="openSettle([it])">
@@ -816,7 +821,7 @@ onMounted(async () => {
                     <td class="px-3 py-2 text-right font-mono">
                       {{ formatMoney(amountOf(it)) }}
                       <span v-if="it.currency_code !== 'CZK' && it.kind !== 'advance_pending'" class="block text-xs text-neutral-400">
-                        {{ formatMoney(it.amount_foreign) }} {{ it.currency_code }}
+                        {{ it.doc_type === 'other_item' && it.currency_code === 'EUR' ? formatMoney(it.amount_foreign, 'EUR') : `${formatMoney(it.amount_foreign)} ${it.currency_code}` }}
                       </span>
                     </td>
                     <td class="px-3 py-2 text-right font-mono" :title="paidTitle(it)">
@@ -825,7 +830,11 @@ onMounted(async () => {
                         {{ t('accounting.saldo.advance_vat_hint') }}
                       </span>
                     </td>
-                    <td class="px-3 py-2 text-right font-mono">{{ formatMoney(it.remaining_czk) }}</td>
+                    <td class="px-3 py-2 text-right font-mono">
+                      {{ formatMoney(it.remaining_czk) }}
+                      <span v-if="it.doc_type === 'other_item' && it.currency_code === 'EUR' && it.remaining_foreign != null"
+                        class="block text-xs text-neutral-500" data-test="saldo-eur-remaining">{{ formatMoney(it.remaining_foreign, 'EUR') }}</span>
+                    </td>
                     <td v-if="canSettle" class="px-3 py-2 text-right">
                       <button v-if="canSettleItem(it, b.account.code)" type="button" :class="[btnOutlineSm('success'), 'whitespace-nowrap']"
                         :aria-label="t('accounting.saldo_settle.settle_aria', { doc: it.doc_no })" @click="openSettlePartner(it, b, p.partner_id, p.partner_name)">

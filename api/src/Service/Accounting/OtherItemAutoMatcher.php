@@ -91,6 +91,10 @@ final class OtherItemAutoMatcher
             return ['status' => 'unmatched', 'reason' => self::RESULT_CANDIDATES];
         }
         $itemId = (int) $decision['item_id'];
+        if (array_any($candidates, static fn (array $candidate): bool =>
+            (int) $candidate['id'] === $itemId && !empty($candidate['requires_payment_components']))) {
+            return ['status' => 'unmatched', 'reason' => self::RESULT_CANDIDATES];
+        }
         $this->allocate($supplierId, $transactionId, $itemId, (string) $decision['reason'], null);
         return [
             'status' => 'unmatched', 'reason' => self::RESULT_ALLOCATED,

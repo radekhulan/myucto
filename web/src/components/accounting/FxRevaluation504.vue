@@ -4,6 +4,7 @@ import SecuritiesValuation504Editor from './SecuritiesValuation504Editor.vue'
 import type { SecuritiesEvidence } from '@/api/securities504'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import { fx504Api, type Fx504AccountDecision, type Fx504Decision, type Fx504Position, type Fx504Preview, type Fx504Map, type Fx504CaseDecision } from '@/api/fx504'
 import { apiErrorMessage } from '@/api/errors'
 import { useSupplierStore } from '@/stores/supplier'
@@ -178,7 +179,13 @@ onBeforeUnmount(() => { ++generation })
       <Fx504CaseEditor :cells="preview.case_source_cells" :decisions="preview.case_decisions" :unresolved="preview.case_unresolved" :locked="preview.case_locked_cell_keys" :disabled="!canEdit" @change="caseChange" />
       <p v-if="!preview.positions.length" class="text-sm text-neutral-500">{{ t('fx504.empty') }}</p>
       <article v-for="position in preview.positions" :key="position.key" class="rounded-lg border border-neutral-200 p-4 space-y-3">
-        <h3 class="font-semibold">{{ position.account_code }} · {{ position.currency_code }}</h3>
+        <h3 class="font-semibold">
+          {{ position.account_code }} · {{ position.currency_code }}
+          <RouterLink v-if="position.case_origin?.kind === 'document' && position.case_origin.doc_type === 'other_item'"
+            :to="`/other-items/${position.case_origin.doc_id}`" class="ml-1 text-primary-700 hover:underline">
+            {{ t('fx504.case_other_item', { id: position.case_origin.doc_id }) }}
+          </RouterLink>
+        </h3>
         <p class="text-sm">{{ dimensionsLabel(position) }}</p>
         <div class="flex flex-wrap gap-4 text-sm">
           <span>{{ t('fx504.foreign') }}: {{ position.foreign_balance }} {{ position.currency_code }}</span>
@@ -187,7 +194,7 @@ onBeforeUnmount(() => { ++generation })
         </div>
         <p v-if="position.finding" class="text-sm text-warning-700">{{ t(`fx504.finding.${position.finding}`) }}</p>
         <p v-if="position.classification === 'nonmonetary'" class="text-sm">{{ t('fx504.nonmonetary_record') }}</p>
-        <fieldset v-if="position.finding !== 'securities_valuation_required'" :disabled="!canEdit" class="flex flex-wrap items-end gap-3">
+        <fieldset v-if="position.finding !== 'securities_valuation_required' && !(position.case_origin?.kind === 'document' && position.case_origin.doc_type === 'other_item')" :disabled="!canEdit" class="flex flex-wrap items-end gap-3">
           <label class="text-sm">{{ t('fx504.classification') }}
             <select :value="accounts[position.account_code]?.classification ?? ''" class="block h-9 rounded border border-neutral-300 px-2" @change="classify(position, ($event.target as HTMLSelectElement).value)">
               <option value="">{{ t('fx504.source_classification') }}</option><option value="monetary">{{ t('fx504.monetary') }}</option><option value="nonmonetary">{{ t('fx504.nonmonetary') }}</option>

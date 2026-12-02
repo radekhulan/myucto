@@ -29,6 +29,7 @@ use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use MyInvoice\Tests\Fixtures\Pohoda\OssVariant;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -3006,6 +3007,92 @@ final class PohodaImportTest extends TestCase
         // Deník převzatý z POHODY se nemění.
         $journal = fn (int $supplierId): array => $this->journalTotals($supplierId);
         self::assertSame($journal($home), $journal($foreign));
+    }
+
+    public static function purchasePaymentAtFxClosing(): array
+    {
+        return ['bez úhrady' => [false], 's částečnou bankovní úhradou' => [true]];
+    }
+
+    #[DataProvider('purchasePaymentAtFxClosing')]
+    public function testMdbInvoiceFxClosingIsNotAPayment(bool $withPurchasePayment): void
+    {
+        $supplierId = $this->supplier();
+        $this->currency($supplierId, 'EUR');
+        $export = PohodaExport::open(SyntheticPohodaMdbExport::writeInvoiceFxClosing($this->tmp, $withPurchasePayment));
+        $pdo = $this->db->pdo();
+        $ledger = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\VatLedgerService::class);
+
+        foreach ([1, 2] as $run) {
+            $protocol = $this->importer->run($supplierId, $this->userId, $export, false);
+            self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+            $issuedId = $this->documentId('invoices', $supplierId, SyntheticPohodaMdbExport::FX_CLOSING_ISSUED);
+            $purchaseId = $this->documentId('purchase_invoices', $supplierId, SyntheticPohodaMdbExport::FX_CLOSING_PURCHASE);
+
+            foreach ([['sale', $issuedId], ['purchase', $purchaseId]] as [$side, $id]) {
+                $vat = $ledger->documentRows($supplierId, $side, $id, '2026-02-01', '2026-02-28');
+                self::assertCount(1, $vat, "DPH {$side}, běh {$run}");
+                self::assertSame([25000.0, 5250.0, 30250.0],
+                    [$vat[0]['base_czk'], $vat[0]['vat_czk'], $vat[0]['total_with_vat_czk']], "DPH {$side}, běh {$run}");
+            }
+            $journal = $this->journalTotals($supplierId);
+            self::assertSame('25.00', $journal['563.000'], "uzávěrka pohledávky, běh {$run}");
+            self::assertSame('-25.00', $journal['663.000'], "uzávěrka závazku, běh {$run}");
+            self::assertSame('30225.00', $journal['311.001'], "hlavní kniha pohledávek, běh {$run}");
+            self::assertSame($withPurchasePayment ? '-23975.00' : '-30225.00', $journal['321.001'], "hlavní kniha závazků, běh {$run}");
+
+            $purchase = $pdo->query("SELECT c.code, pi.exchange_rate, pi.amount_to_pay, pi.settled_outside_amount, pi.status, pi.paid_at
+                FROM purchase_invoices pi JOIN currencies c ON c.id = pi.currency_id WHERE pi.id = {$purchaseId}")->fetch(\PDO::FETCH_NUM);
+            self::assertSame(['EUR', '25.000000', '1210.00', '0.00', 'booked', null], $purchase, "přijatá faktura, běh {$run}");
+            $expectedMatches = $withPurchasePayment ? ['250.00'] : [];
+            $matches = $pdo->query("SELECT amount FROM payment_matches WHERE supplier_id = {$supplierId} AND purchase_invoice_id = {$purchaseId}")->fetchAll(\PDO::FETCH_COLUMN);
+            self::assertSame($expectedMatches, $matches, "skutečná bankovní úhrada, běh {$run}");
+
+            $issued = $pdo->query("SELECT c.code, i.exchange_rate, i.amount_to_pay, i.paid_total, i.status, i.paid_at
+                FROM invoices i JOIN currencies c ON c.id = i.currency_id WHERE i.id = {$issuedId}")->fetch(\PDO::FETCH_NUM);
+            self::assertSame(['EUR', '25.000000', '1210.00', '0.00', 'sent', null], $issued, "vydaná faktura, běh {$run}");
+            self::assertSame(0, $this->rows('invoice_payments', $supplierId, "invoice_id = {$issuedId}"), "uzávěrka nesmí založit úhradu, běh {$run}");
+            $links = $pdo->query("SELECT doc_type, fx_basis_foreign FROM journal_entry_document_links
+                WHERE supplier_id = {$supplierId} AND fx_revaluation = 1 ORDER BY doc_type")->fetchAll(\PDO::FETCH_KEY_PAIR);
+            self::assertSame(['invoice' => '1210.00', 'purchase_invoice' => $withPurchasePayment ? '960.00' : '1210.00'], $links);
+        }
+
+        self::assertSame(['difference' => 0.0, 'gl' => 30225.0, 'open' => 30225.0], $this->saldoOf($supplierId, '311'));
+        $purchaseBalance = $withPurchasePayment ? 23975.0 : 30225.0;
+        self::assertSame(['difference' => 0.0, 'gl' => $purchaseBalance, 'open' => $purchaseBalance], $this->saldoOf($supplierId, '321'));
+
+        $date = '2026-03-20';
+        $pdo->prepare("INSERT INTO exchange_rates (rate_date, currency_code, rate) VALUES (?, 'EUR', 25)
+            ON DUPLICATE KEY UPDATE rate = VALUES(rate)")->execute([$date]);
+        $pdo->prepare("INSERT INTO auto_posting_policy (supplier_id, operation_type, level, updated_by)
+            VALUES (?, 'bank.payment.matched', 'auto', ?) ON DUPLICATE KEY UPDATE level = 'auto'")->execute([$supplierId, $this->userId]);
+        $pdo->prepare("INSERT INTO bank_statements (supplier_id, file_name, file_hash, account_number, bank_code, currency, statement_date, imported_by)
+            VALUES (?, 'test-eur.gpc', ?, ?, ?, 'EUR', ?, ?)")->execute([$supplierId, hash('sha256', 'pohoda-fx-closing-' . $supplierId),
+                SyntheticPohodaExport::EUR_ACCOUNT_NUMBER, SyntheticPohodaExport::BANK_CODE, $date, $this->userId]);
+        $statement = (int) $pdo->lastInsertId();
+        $transaction = $pdo->prepare("INSERT INTO bank_transactions (statement_id, source, posted_at, amount, currency, match_status, matched_invoice_id)
+            VALUES (?, 'statement', ?, ?, 'EUR', 'manual', ?)");
+        foreach ([
+            [$issuedId, null, 400.0],
+            [$issuedId, null, 810.0],
+            [null, $purchaseId, $withPurchasePayment ? -960.0 : -1210.0],
+        ] as [$sale, $purchase, $amount]) {
+            $transaction->execute([$statement, $date, $amount, $sale]);
+            $tx = (int) $pdo->lastInsertId();
+            $pdo->prepare("INSERT INTO payment_matches (supplier_id, bank_transaction_id, invoice_id, purchase_invoice_id, amount, match_type)
+                VALUES (?, ?, ?, ?, ?, 'manual')")->execute([$supplierId, $tx, $sale, $purchase, abs($amount)]);
+            if ($sale !== null) {
+                $pdo->prepare("INSERT INTO invoice_payments (supplier_id, invoice_id, paid_on, amount, currency, source, bank_transaction_id)
+                    VALUES (?, ?, ?, ?, 'EUR', 'bank', ?)")->execute([$supplierId, $sale, $date, $amount, $tx]);
+            }
+            $preview = $this->bankPosting->previewTransaction($supplierId, $tx);
+            self::assertNotNull($this->bankPosting->postMatched($supplierId, $tx, $this->userId), json_encode($preview, JSON_UNESCAPED_UNICODE));
+        }
+        $after = $this->journalTotals($supplierId);
+        self::assertSame('0.00', $after['311.001']);
+        self::assertSame('0.00', $after['321.001']);
+        $result = array_filter($after, static fn (string $code): bool => in_array(substr($code, 0, 3), ['563', '663'], true), ARRAY_FILTER_USE_KEY);
+        self::assertSame(0.0, (float) array_sum($result), 'Kurz úhrady je původní kurz faktury, celkový realizovaný rozdíl je nula.');
     }
 
     /** @return array<string,string> účet => obrat MD - D převedeného deníku firmy */

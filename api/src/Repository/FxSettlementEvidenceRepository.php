@@ -6,6 +6,7 @@ namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Accounting\FxCarryingAmount;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\AdvanceSettlementEvidenceReader;
 use MyInvoice\Service\Bank\FxPaymentSettlement;
@@ -51,7 +52,8 @@ final class FxSettlementEvidenceRepository
         $members = $this->members($supplierId, $type, $id, $currentRead);
         $manual = $this->manualMembers($supplierId, $type, $id, (int) $item['account_id'], $asOf, $currentRead);
         $manualLifecycle = $this->manualLifecycle($supplierId, $type, $id, (int) $item['account_id'], $currentRead);
-        $hasEvidence = $members !== [] || $manualLifecycle !== [];
+        $revaluations = $this->revaluationMembers($supplierId, $type, $id, (int) $item['account_id'], $asOf, $currentRead);
+        $hasEvidence = $members !== [] || $manualLifecycle !== [] || $revaluations !== [];
         $sources = [];
         $nativeByBank = [];
         $legacyByBank = [];
@@ -163,6 +165,11 @@ final class FxSettlementEvidenceRepository
             if (count($originals) !== 1) $findings[] = 'manual_original_allocation_unproven';
         }
         $booked = bcsub(JournalLineAmount::decimal(bcmul($remaining, (string) $item['fx_rate'], 16)), $manualCzk, 2);
+        $carrying = new FxCarryingAmount($this->db);
+        foreach ($revaluations as $revaluation) {
+            $delta = $carrying->outstanding((float) $revaluation['delta'], (float) $revaluation['basis'], abs((float) $nominal), abs((float) $settled));
+            $booked = bcadd($booked, JournalLineAmount::decimal($delta), 2);
+        }
         if ($advanceEvidence['active']) {
             $adjustment = bcsub($advanceEvidence['applied_czk'], JournalLineAmount::decimal(bcmul($advance, (string) $item['fx_rate'], 16)), 2);
             $booked = bcsub($booked, $adjustment, 2);
@@ -188,6 +195,7 @@ final class FxSettlementEvidenceRepository
             'manual_settlement_czk' => $manualCzk,
             'manual_settlement_foreign' => $manualForeign,
             'manual_members' => $manual,
+            'revaluation_members' => $revaluations,
             'members' => $members,
             'posted_sources' => $sources,
         ];
@@ -238,6 +246,13 @@ final class FxSettlementEvidenceRepository
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute([$supplierId, $asOf, $asOf]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function revaluationMembers(int $supplierId, string $type, int $id, int $accountId, string $asOf, bool $currentRead): array
+    {
+        $sql = LinkedManualSettlementSql::revaluationsSql($type, $type === 'invoice' ? 'credit' : 'debit',
+            "ca.id = {$accountId} AND dl.doc_id = {$id}");
+        return $this->rows($sql . ' ORDER BY e.id, l.id', [$supplierId, $asOf, $asOf], $currentRead);
     }
 
     private function members(int $supplierId, string $type, int $id, bool $currentRead): array

@@ -2236,6 +2236,7 @@ final class ClosingRepository
             $docType,
             $settleSide,
             LinkedManualSettlementSql::accountPrefixPredicate($accountPrefix),
+            includeRevaluation: true,
         );
     }
 

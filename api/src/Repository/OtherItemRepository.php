@@ -33,7 +33,7 @@ final class OtherItemRepository
             $row['kind_name'] = $kind->fetchColumn() ?: null;
         }
         $row['posting_lines'] = $this->postingLines($supplierId, $id);
-        if ($row['posting_lines'] === [] && $row['counter_account_code'] !== null) {
+        if ($row['posting_lines'] === [] && $row['counter_account_code'] !== null && $row['amount_czk'] !== null) {
             $row['posting_lines'] = [[
                 'account_code' => (string) $row['counter_account_code'],
                 'amount' => (float) $row['amount_czk'],

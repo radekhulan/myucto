@@ -15,7 +15,7 @@ const rowsByCell = computed(() => {
 })
 const identity = (origin: Fx504CaseOrigin) => origin.kind === 'declared_title' ? `declared:${origin.origin_line_id}` : JSON.stringify(origin)
 function options(cell: Fx504SourceCell) {
-  const origins = cell.candidates.length ? cell.candidates : props.cells.filter(c => c.account_id === cell.account_id && c.currency_code === cell.currency_code).flatMap(c => c.candidates)
+  const origins = cell.candidates.length ? cell.candidates : props.cells.filter(c => c.account_id === cell.account_id && c.currency_code === cell.currency_code).flatMap(c => c.candidates).filter(origin => origin.kind !== 'document' || origin.doc_type !== 'other_item')
   const unique = new Map(origins.map(origin => [identity(origin), { value: identity(origin), label: origin.kind === 'document' ? t(`fx504.case_${origin.doc_type}`, { id: origin.doc_id }) : t('fx504.case_cash'), origin }]))
   if (!cell.candidates.length) for (const source of props.cells.filter(c => c.account_id === cell.account_id && c.currency_code === cell.currency_code)) {
     const origin: Fx504CaseOrigin = { kind: 'declared_title', origin_line_id: source.line_id, reference: '' }

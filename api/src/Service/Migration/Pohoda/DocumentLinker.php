@@ -580,6 +580,20 @@ final class DocumentLinker
     public function matchPayments(PohodaContext $ctx): void
     {
         $p = $ctx->protocol;
+        $fxLinks = $ctx->invoiceFxLinks ??= new PohodaInvoiceFxLinker($this->db);
+        $provenRevaluations = [];
+        foreach ($ctx->invoiceRevaluations as $type => $documents) {
+            foreach ($documents as $id => $revaluations) {
+                $entries = $fxLinks->entries($ctx->supplierId, $ctx->year(), $revaluations);
+                if ($entries === null) {
+                    $p->warn(self::STEP_PAYMENTS, 'invoice_fx_revaluation_unresolved',
+                        "Přecenění dokladu {$type} #{$id}: původní zápis se nepodařilo ověřit.");
+                    continue;
+                }
+                $provenRevaluations[$type][$id] = $entries;
+            }
+        }
+        $fxLinks->link($ctx->supplierId, $provenRevaluations, $ctx->userOrNull());
         $pdo = $this->db->pdo();
         $existing = $this->map->all($ctx->supplierId, PohodaImportRepository::KIND_PAYMENT);
         $insertMatch = $pdo->prepare(

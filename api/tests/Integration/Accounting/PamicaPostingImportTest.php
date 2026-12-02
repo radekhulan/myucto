@@ -15,6 +15,7 @@ use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\DimensionRuleService;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
+use MyInvoice\Service\Accounting\OtherItemService;
 use MyInvoice\Service\Import\InvoiceImportService;
 use MyInvoice\Service\Import\PamicaPosting\PamicaPostingCodeMap;
 use MyInvoice\Service\Import\PamicaPosting\PamicaPostingException;
@@ -186,6 +187,58 @@ final class PamicaPostingImportTest extends TestCase
         self::assertSame('23520.00', $this->balance('331'));
         self::assertSame(0.0, round(array_sum(array_map(fn (array $i): float => $this->entryTotal($i['journal_entry_id']), $items)) - 16620.0, 2));
         self::assertSame(1, $this->rowCount('payroll_posting_imports'));
+    }
+
+    public function testNegativeWageIsAReceivableWithoutDuplicatePosting(): void
+    {
+        $xml = str_replace(
+            ['<typ:priceNone>12000</typ:priceNone>', '<typ:unitPrice>30000</typ:unitPrice>'],
+            ['<typ:priceNone>-1000</typ:priceNone>', '<typ:unitPrice>17000</typ:unitPrice>'],
+            $this->xml,
+        );
+        $preview = $this->service->preview($this->supplierId, $xml);
+        self::assertSame('receivable', $preview['commitments'][3]['side']);
+        self::assertSame(-1000.0, $preview['commitments'][3]['amount']);
+        self::assertSame(0.0, $preview['totals']['clearing']['331000']['difference']);
+
+        $this->service->apply($this->supplierId, $xml, 'mzdy.xml', true, $this->audit());
+        $items = $this->items();
+        self::assertSame(['receivable', 'confirmed', '1000.00', '331', null],
+            array_map(static fn (string $key): mixed => $items[3][$key], ['side', 'status', 'amount', 'account_code', 'journal_entry_id']));
+        self::assertSame('payable', $items[4]['side']);
+        self::assertSame('10520.00', $this->balance('331'));
+    }
+
+    public function testTaxOffsetChangesPaymentButKeepsGrossPosting(): void
+    {
+        $declaration = '<dat:dataPackItem id="099"><lst:createAccountingDoubleEntry>'
+            . '<lst:createAccounting agenda="commitment" debit="342000" credit="342000" code="342000/342000"/>'
+            . '</lst:createAccountingDoubleEntry></dat:dataPackItem>';
+        $offset = '<inv:invoiceItem><inv:homeCurrency><typ:unitPrice>-300</typ:unitPrice></inv:homeCurrency>'
+            . '<inv:accounting><typ:ids>342000/342000</typ:ids></inv:accounting></inv:invoiceItem>';
+        $xml = str_replace(
+            ['xmlns:typ=', '</dat:dataPack>'],
+            ['xmlns:lst="http://www.stormware.cz/schema/version_2/list.xsd" xmlns:typ=', $declaration . '</dat:dataPack>'],
+            $this->xml,
+        );
+        $firstInvoiceDetailEnd = strpos($xml, '</inv:invoiceDetail>');
+        self::assertNotFalse($firstInvoiceDetailEnd);
+        $xml = substr_replace($xml, $offset, $firstInvoiceDetailEnd, 0);
+
+        $preview = $this->service->preview($this->supplierId, $xml);
+        self::assertSame(2700.0, $preview['commitments'][0]['amount']);
+        self::assertSame([3000.0], array_column($preview['commitments'][0]['lines'], 'amount'));
+        self::assertSame('warning', array_column($preview['checks'], 'level', 'code')['tax_offset']);
+        self::assertSame(0.0, $preview['totals']['clearing']['331000']['difference']);
+
+        $this->service->apply($this->supplierId, $xml, 'mzdy.xml', true, $this->audit());
+        $tax = $this->items()[0];
+        self::assertSame('3000.00', $tax['amount']);
+        self::assertSame('300.00', $tax['settled_outside_amount']);
+        self::assertSame(['331:debit:3000.00', '342.000:credit:3000.00'], $this->entryLines((int) $tax['journal_entry_id']));
+        $item = $this->container->get(OtherItemService::class)->get($this->supplierId, (int) $tax['id']);
+        self::assertSame(2700.0, (float) $item['remaining_amount']);
+        self::assertSame('error', array_column($this->service->preview($this->supplierId, $xml)['checks'], 'level', 'code')['already_imported']);
     }
 
     /**

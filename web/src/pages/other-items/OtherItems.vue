@@ -40,6 +40,7 @@ import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useScrollLoadMore } from '@/composables/useScrollLoadMore'
 import { ICONS, btnFilled, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { DRAFT_ACCRUAL_ERRORS, accrualErrorKey } from './accrualError'
+import LoanPlanImport from './LoanPlanImport.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -59,6 +60,7 @@ useFillViewportHeight(listBox)
 const removingId = ref<number | null>(null)
 const showKinds = ref(route.query.kinds === '1')
 const showDocumentSettings = ref(false)
+const showLoanPlanImport = ref(false)
 const items = ref<OtherItem[]>([])
 const sources = ref<OtherItem[]>([])
 const totals = ref<OtherItemRemainingTotal[]>([])
@@ -287,6 +289,9 @@ const actions = computed<ActionItem[]>(() => [
   { key: 'kinds', label: t('other_items.kinds.title'), icon: 'tag', variant: 'neutral', run: () => { showKinds.value = true } },
   { key: 'documents', label: t('other_items.documents_settings.title'), icon: 'folderOpen', variant: 'neutral',
     show: auth.canRead('documents'), run: () => { showDocumentSettings.value = true } },
+  { key: 'loan-plan', label: t('other_items.loan_plan.import'), icon: 'upload', tier: 'overflow', variant: 'neutral',
+    show: side.value !== 'receivable' && auth.canWrite('other_items') && auth.canRead('documents'),
+    run: () => { showLoanPlanImport.value = true } },
   { key: 'renumber', label: t('common.renumber_by_date'), icon: 'cycle', tier: 'overflow', variant: 'warning',
     show: auth.canWrite('other_items') && !auth.isClientRole,
     to: { path: '/purchase-invoices/renumber', query: { agenda: side.value === 'payable' ? 'other_payable' : 'other_receivable' } } },
@@ -332,7 +337,7 @@ function sourceLabel(value: string): string {
 function rowActions(item: OtherItem): RowAction[] {
   const draft = item.status === 'draft' && auth.canWrite('other_items')
   return [
-    { key: 'edit', label: t('common.edit'), icon: 'edit', show: draft, to: { name: 'other-item-edit', params: { id: item.source_id } } },
+    { key: 'edit', label: t('common.edit'), icon: 'edit', show: draft && !item.loan_plan_reference, to: { name: 'other-item-edit', params: { id: item.source_id } } },
     { key: 'delete', label: t('common.delete'), icon: 'trash', variant: 'danger', show: draft,
       disabled: removingId.value !== null, run: () => void removeItem(item) },
   ]
@@ -709,6 +714,7 @@ onMounted(async () => {
                   </td>
                   <td v-else-if="column.key === 'title'" class="px-3 py-2.5">
                     <div class="max-w-[13rem] truncate font-medium text-neutral-900" :title="item.title">{{ item.title }}</div>
+                    <span v-if="item.loan_plan_reference" class="text-xs font-medium text-primary-700">{{ t('other_items.loan_plan.badge') }}</span>
                   </td>
                   <td v-else-if="column.key === 'side'" class="whitespace-nowrap px-3 py-2.5 text-xs">{{ t(`other_items.side.${item.side}`) }}</td>
                   <td v-else-if="column.key === 'kind'" class="px-3 py-2.5 text-xs"><span class="inline-block max-w-32 truncate align-middle" :title="kindLabel(item)" data-test="kind-cell">{{ kindLabel(item) }}</span></td>
@@ -746,6 +752,7 @@ onMounted(async () => {
               <div class="min-w-0 truncate font-medium text-neutral-900 max-md:line-clamp-2 max-md:whitespace-normal max-md:break-words">{{ item.title }}</div>
               <div class="whitespace-nowrap font-mono text-sm">{{ formatMoney(item.amount, item.currency) }}</div>
             </div>
+            <p v-if="item.loan_plan_reference" class="text-xs font-medium text-primary-700">{{ t('other_items.loan_plan.badge') }}</p>
             <div class="mt-1 flex items-baseline justify-between gap-2 text-xs text-neutral-500">
               <div class="min-w-0 truncate font-mono">
                 <RouterLink class="row-link" :to="detailRoute(item)" data-test="other-item-card-link" @click.stop="listNav.markOpen(Number(item.source_id))" @auxclick.stop="listNav.markOpen(Number(item.source_id))">
@@ -803,5 +810,7 @@ onMounted(async () => {
     <ListLoadingSpinner :show="loadingMore || refreshing || (loading && (items.length > 0 || sources.length > 0))" />
     <OtherItemKindsModal v-if="showKinds" @close="closeKinds" @changed="onKindsChanged" />
     <OtherItemDocumentSettingsModal v-if="showDocumentSettings" @close="showDocumentSettings = false" />
+    <LoanPlanImport v-if="showLoanPlanImport" :key="supplierStore.currentSupplierId ?? undefined"
+      @close="showLoanPlanImport = false" @imported="showLoanPlanImport = false; load()" />
   </div>
 </template>

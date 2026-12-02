@@ -279,7 +279,11 @@ final class SaldoService
             // (H2 fix) — vynásobením zachová znaménko bookedNative automaticky.
             $bookedNative = $normalSide === 'debit' ? $it['booked_signed'] : -$it['booked_signed'];
             $foreignNative = $normalSide === 'debit' ? $it['foreign_signed'] : -$it['foreign_signed'];
-            $settlement = SaldoRepository::settlementAmounts($bookedNative, (float) $it['paid_ratio']);
+            $orientation = $normalSide === 'debit' ? 1 : -1;
+            $fxBooked = $orientation * ($it['fx_booked'] ?? 0.0);
+            $settlement = SaldoRepository::settlementAmounts(
+                $bookedNative, (float) $it['paid_ratio'], $orientation * ($it['fx_remaining'] ?? 0.0), $fxBooked,
+            );
             $paidNative = $settlement['paid'];
             $remaining = $settlement['remaining'];
 
@@ -315,7 +319,8 @@ final class SaldoService
                 'due_date'      => $it['due_date'],
                 'currency_code' => $it['currency_code'],
                 'amount_foreign' => $it['currency_code'] !== 'CZK' ? $foreignNative : 0.0,
-                'booked_czk'    => $bookedNative,
+                ...isset($it['remaining_foreign_signed']) ? ['remaining_foreign' => $orientation * $it['remaining_foreign_signed']] : [],
+                'booked_czk'    => round($bookedNative + $fxBooked, 2),
                 'paid_czk'      => $paidNative,
                 'remaining_czk' => $remaining,
                 'days_overdue'  => $daysOverdue,

@@ -365,6 +365,38 @@ final class PayrollPersonProfileApiTest extends TestCase
         self::assertSame('Jana Testovací', $legacy['full_name']);
     }
 
+    public function testAccountSymbolSettingsRoundTripAndLegacyUpdatePreservesThem(): void
+    {
+        $payload = $this->completePayload();
+        $payload['accounts'][0]['variable_symbol_template'] = '{YY}{MM}';
+        $payload['accounts'][0]['specific_symbol_template'] = '00123';
+        $response = $this->put($this->supplierId, $this->employeeId, $payload);
+        self::assertSame(200, $response->getStatusCode());
+        $created = $this->json($response)['profile'];
+        self::assertSame('{YY}{MM}', $created['accounts'][0]['variable_symbol_template']);
+        self::assertSame('00123', $created['accounts'][0]['specific_symbol_template']);
+        unset($created['accounts'][0]['variable_symbol_template'], $created['accounts'][0]['specific_symbol_template']);
+        $response = $this->put($this->supplierId, $this->employeeId, $created);
+        self::assertSame(200, $response->getStatusCode());
+        $saved = $this->json($response)['profile'];
+        self::assertSame('{YY}{MM}', $saved['accounts'][0]['variable_symbol_template']);
+        self::assertSame('00123', $saved['accounts'][0]['specific_symbol_template']);
+
+        $saved['accounts'][0]['specific_symbol_template'] = '';
+        $response = $this->put($this->supplierId, $this->employeeId, $saved);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertNull($this->json($response)['profile']['accounts'][0]['specific_symbol_template']);
+    }
+
+    public function testSymbolRequiringMissingPersonalNumberRejectsWholeUpdate(): void
+    {
+        $payload = $this->completePayload();
+        $payload['accounts'][0]['specific_symbol_template'] = '{0,6:OSC}';
+        $response = $this->put($this->supplierId, $this->employeeId, $payload);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame(0, $this->profileRowCount($this->employeeId));
+    }
+
     public function testChangingAccountThroughProfileClearsPreviousVerification(): void
     {
         $created = $this->json($this->put(

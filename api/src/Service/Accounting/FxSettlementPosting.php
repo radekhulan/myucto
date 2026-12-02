@@ -432,6 +432,19 @@ final class FxSettlementPosting
         }
     }
 
+    public function carryingAmount(
+        int $supplierId, array $saldo, string $type, int $id, string $date,
+        float $due, float|\Closure $previous, float $portion, float $czk,
+    ): float {
+        $carrying = new FxCarryingAmount($this->db);
+        $revaluations = $carrying->revaluations($supplierId, $type, $id, $date);
+        if ($revaluations === []) {
+            return $czk;
+        }
+        return $carrying->settlement($revaluations, $saldo['code'], $due,
+            $previous instanceof \Closure ? $previous() : $previous, $portion, $czk);
+    }
+
     /**
      * FX role k datu platby zachovávají kontace 500. Protiúčet je dynamický
      * (saldokonto/peněžní účet daného případu), proto seed nese jen jednu stranu.

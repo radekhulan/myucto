@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 
-const { overview, cashflow } = vi.hoisted(() => ({ overview: vi.fn(), cashflow: vi.fn() }))
+const { overview, cashflow, canWrite } = vi.hoisted(() => ({ overview: vi.fn(), cashflow: vi.fn(), canWrite: vi.fn(() => true) }))
 const personal = vi.hoisted(() => ({ layout: vi.fn(), catalog: vi.fn(), query: vi.fn(), save: vi.fn() }))
 vi.mock('@/dashboard/api', () => ({ dashboardLayoutApi: personal }))
 vi.mock('@/i18n', () => ({ ensureNamespaces: vi.fn().mockResolvedValue(undefined) }))
 const supplier = vi.hoisted(() => ({ company_name: 'Testovací firma', dashboard_work_reports: true }))
 vi.mock('@/api/dashboard', () => ({ dashboardApi: { overview, cashflow } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, canWrite: () => true, canRead: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, canWrite, canRead: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ hasSupplier: true, currentSupplier: supplier }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), RouterLink: { template: '<a><slot /></a>' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -26,13 +26,14 @@ function exampleOverview(hasPurchases: boolean) {
 
 function mountDashboard() {
   return mount(Dashboard, { global: { stubs: {
-    ActionItemsWidget: true, TaxCalendarWidget: true, TaxNetWidget: true, TaxAdvancesWidget: true,
+    OnboardingGuide: true, ActionItemsWidget: true, TaxCalendarWidget: true, TaxNetWidget: true, TaxAdvancesWidget: true,
     SparklineChart: true, TopClientsPieChart: true, WorkReportModal: true, DashboardLayoutToolbar: true,
   } } })
 }
 
 describe('dashboard onboarding', () => {
   beforeEach(() => {
+    canWrite.mockReturnValue(true)
     personal.layout.mockResolvedValue({ layout: null, revision: '0' })
     personal.catalog.mockResolvedValue({ board: 'home', widgets: [] })
     personal.query.mockResolvedValue({ widgets: {} })
@@ -48,6 +49,23 @@ describe('dashboard onboarding', () => {
     if (hasPurchases) expect(wrapper.find('h1').text()).toBe('Testovací firma')
     expect(cashflow).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it.each([
+    { hasData: false, writer: true, messagesOnly: true },
+    { hasData: false, writer: false, messagesOnly: true },
+    { hasData: true, writer: false, messagesOnly: true },
+    { hasData: true, writer: true, messagesOnly: false },
+  ])('zobrazí zprávy právě jednou ve výchozím přehledu ($hasData, $writer)', async ({ hasData, writer, messagesOnly }) => {
+    canWrite.mockReturnValue(writer)
+    overview.mockResolvedValue({ ...exampleOverview(hasData), cashflow_forecast: [] })
+    const wrapper = mountDashboard()
+    try {
+      await flushPromises()
+      const feeds = wrapper.findAllComponents({ name: 'ActionItemsWidget' })
+      expect(feeds).toHaveLength(1)
+      expect(feeds[0]!.props('messagesOnly')).toBe(messagesOnly)
+    } finally { wrapper.unmount() }
   })
 
   it('keeps the guide, editor and saved widgets available for a company without documents', async () => {
@@ -69,6 +87,7 @@ describe('dashboard onboarding', () => {
       await flushPromises()
       expect(wrapper.findComponent({ name: 'OnboardingGuide' }).exists()).toBe(true)
       expect(wrapper.find('[data-layout-widget="my-kpis"]').exists()).toBe(true)
+      expect(wrapper.findAllComponents({ name: 'ActionItemsWidget' })).toHaveLength(1)
       const edit = wrapper.findAll('button').find(button => button.text() === 'dashboardBoard.edit')
       expect(edit).toBeDefined()
       await edit!.trigger('click')

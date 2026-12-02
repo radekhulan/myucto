@@ -38,6 +38,8 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Auth/Tokens/CreateTokenAction.php' => 'token nesmí zakládat tokeny',
         'Action/Auth/Tokens/DeleteTokenAction.php' => 'správa tokenů',
         'Action/Auth/TotpAction.php' => 'MFA',
+        'Action/Bank/BankEmailNoticeAction.php' => 'soukromý obsah zpráv z připojené IMAP schránky',
+        'Action/Document/CompanyMessageAction.php' => 'soukromá komunikace klienta a účetní včetně příloh a osobního stavu přečtení',
         'Action/Eet/EetCertificatesAction.php' => 'certifikáty EET',
         'Action/InstanceAdmin/InstanceAdminAction.php' => 'správa instance',
         'Action/Invoice/UpdateInvoiceAction.php' => 'schopnost #355 rozlišuje kanál, ne bránu agendy',
@@ -73,6 +75,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Service/Auth/SensitiveOperationReauth.php' => 'opětovné ověření',
         'Service/Bank/Connector/BankOAuthCallbackHandler.php' => 'napojení banky',
         'Service/Epo/EpoStepUpService.php' => 'MFA step-up podání',
+        'Service/Portfolio/PortfolioAggregationService.php' => 'počty nepřečtené soukromé komunikace jen v přihlášené relaci',
         'Service/Submission/IsdsAccessService.php' => 'použití osobních či sdílených údajů k datové schránce po potvrzení v relaci',
     ];
 
@@ -159,6 +162,7 @@ final class SystemWriteTokenGuardTest extends TestCase
             '/api/settings/email-profiles', '/api/settings/databox', '/api/settings/isds-gateway',
             '/api/settings/bank-connections', '/api/settings/domains', '/api/settings/ai-assist',
             '/api/settings/client/signing/profiles',
+            '/api/document-messages', '/api/document-messages/unread', '/api/document-messages/7/attachments/8',
         ] as $path) {
             self::assertTrue(ApiScopeMiddleware::isSystemWriteForbidden($path), $path);
         }

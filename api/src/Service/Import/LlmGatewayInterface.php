@@ -16,6 +16,7 @@ interface LlmGatewayInterface
 {
     /** Firma je na dokladu odběratel (přijatá faktura) — výchozí režim extrakce. */
     public const TENANT_ROLE_BUYER = 'buyer';
+    public const TENANT_ROLE_VENDOR = 'vendor';
 
     /**
      * Role firmy není předem daná — sken k existujícímu dokladu může být přijatý

@@ -80,6 +80,37 @@ describe('OtherItemPlans', () => {
     expect(m.installments).toHaveBeenCalledTimes(2)
   })
 
+  it('u rozděleného EUR kalendáře nezamění nevyplněný úrok ani poplatek za nulu', async () => {
+    m.installments.mockResolvedValue([])
+    m.setInstallments.mockResolvedValue([])
+    const wrapper = shallowMount(OtherItemPlans, {
+      props: { item: item({ currency: 'EUR', paid_amount: 0, remaining_amount: 3000 }) },
+      global: { stubs },
+    })
+    await flushPromises()
+    ;(wrapper.vm as unknown as { openInstallments: () => void }).openInstallments()
+    await flushPromises()
+    await wrapper.get('[data-test="installment-components"]').trigger('change')
+    await wrapper.get('[data-test="installment-add"]').trigger('click')
+    await wrapper.get('[data-test="installment-add"]').trigger('click')
+    const rows = wrapper.findAll('[data-test="installment-draft-row"]')
+    expect(rows[0]!.get('[data-test="installment-draft-amount"]').text()).toBe('—')
+    expect(wrapper.get('[data-test="installments-save"]').attributes('disabled')).toBeDefined()
+    for (const [index, row] of rows.entries()) {
+      await row.get('[data-test="installment-principal_amount"]').setValue(1500)
+      await row.get('[data-test="installment-interest_amount"]').setValue(index === 0 ? 50 : 0)
+      await row.get('[data-test="installment-fee_amount"]').setValue(0)
+    }
+    await wrapper.get('[data-test="installments-save"]').trigger('click')
+    await flushPromises()
+    expect(m.setInstallments).toHaveBeenCalledWith(9, [
+      expect.objectContaining({ amount: 1550, principal_amount: 1500, interest_amount: 50, fee_amount: 0 }),
+      expect.objectContaining({ amount: 1500, principal_amount: 1500, interest_amount: 0, fee_amount: 0 }),
+    ])
+    expect(wrapper.emitted('installments-updated')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('návrh úvěru vyplní jistinu, úrok a poplatek a uloží je se součtem splátky', async () => {
     m.installments.mockResolvedValue([])
     m.planLoan.mockResolvedValue([

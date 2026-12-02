@@ -8,6 +8,8 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\JournalSettlementException;
+use MyInvoice\Service\Accounting\JournalSettlementService;
 use MyInvoice\Service\Accounting\OtherItemException;
 use MyInvoice\Service\Accounting\OtherItemService;
 use MyInvoice\Service\Accounting\PostingService;
@@ -25,6 +27,7 @@ final class OtherItemServiceTest extends TestCase
     private Connection $db;
     private PDO $pdo;
     private OtherItemService $service;
+    private JournalSettlementService $settlements;
     private PostingService $posting;
     private int $supplierId;
 
@@ -33,6 +36,7 @@ final class OtherItemServiceTest extends TestCase
         $container = Bootstrap::buildContainer();
         $this->db = $container->get(Connection::class);
         $this->service = $container->get(OtherItemService::class);
+        $this->settlements = $container->get(JournalSettlementService::class);
         $this->posting = $container->get(PostingService::class);
         $this->pdo = $this->db->pdo();
         $this->pdo->beginTransaction();
@@ -182,16 +186,56 @@ final class OtherItemServiceTest extends TestCase
         self::assertNull($cancelled['reversal_entry_id']);
     }
 
-    public function testForeignCurrencyDraftIsRejectedUntilRevaluationIsSupported(): void
+    public function testEuroDraftRequiresRateAndPostsWithSeparateNativeAndCzkAmounts(): void
     {
+        $draft = $this->service->create($this->supplierId, $this->input(['currency' => 'EUR', 'amount' => 80.23]), null);
+        $id = (int) $draft['id'];
+        self::assertSame(['EUR', '80.23', null, null, null],
+            [$draft['currency'], $draft['amount'], $draft['exchange_rate'], $draft['amount_czk'], $draft['journal_entry_id']]);
         try {
-            $this->service->create($this->supplierId, $this->input([
-                'currency' => 'EUR', 'exchange_rate' => 25.0,
-            ]), null);
-            self::fail('Cizoměnový závazek bez kurzového přecenění nelze pořídit.');
+            $this->service->post($this->supplierId, $id, null);
+            self::fail('Předpis EUR bez kurzu se nesmí zaúčtovat.');
         } catch (OtherItemException $e) {
-            self::assertSame('currency_unsupported', $e->errorCode);
+            self::assertSame('foreign_item_posting_requires_rate', $e->errorCode);
         }
+        $updated = $this->service->update($this->supplierId, $id, ['exchange_rate' => 25.8], null);
+        self::assertSame(['80.23', '25.80000000', '2069.93'], [$updated['amount'], $updated['exchange_rate'], $updated['amount_czk']]);
+        $updated = $this->service->update($this->supplierId, $id, ['title' => 'Změna popisu'], null);
+        self::assertSame('2069.93', $updated['amount_czk']);
+        self::assertNull($this->service->get($this->supplierId, $id)['journal_entry_id']);
+        $posted = $this->service->post($this->supplierId, $id, null);
+        self::assertSame('posted', $posted['status']);
+        $stmt = $this->pdo->prepare("SELECT amount, currency_code, amount_foreign FROM journal_entry_lines
+            WHERE supplier_id = ? AND entry_id = ? AND side = 'credit'");
+        $stmt->execute([$this->supplierId, $posted['journal_entry_id']]);
+        self::assertSame(['2069.93', 'EUR', '80.23'], array_values($stmt->fetch(PDO::FETCH_ASSOC)));
+    }
+
+    public function testAdoptsWholeDocumentedEurLoanWithoutPostingDrawdownAgain(): void
+    {
+        $entryId = $this->posting->postDocument($this->supplierId, 'manual', null, [
+            ['account_code' => '221', 'side' => 'debit', 'amount' => 2500.01],
+            ['account_code' => '461', 'side' => 'credit', 'amount' => 2500.01,
+                'currency_code' => 'EUR', 'fx_rate' => 25.0, 'amount_foreign' => 100],
+        ], ['entry_date' => '2099-01-02', 'posted' => true]);
+        $stmt = $this->pdo->prepare("SELECT id FROM journal_entry_lines WHERE entry_id = ? AND supplier_id = ? AND side = 'credit'");
+        $stmt->execute([$entryId, $this->supplierId]);
+        $lineId = (int) $stmt->fetchColumn();
+        try {
+            $this->settlements->createOtherItem($this->supplierId, ['line_id' => $lineId, 'amount' => 2500], null);
+            self::fail('Rozpad cizoměnové jistiny bez jednoznačné měnové stopy je nutné odmítnout.');
+        } catch (JournalSettlementException $e) {
+            self::assertSame('line_eur_balance', $e->errorCode);
+        }
+        $result = $this->settlements->createOtherItem($this->supplierId, ['line_id' => $lineId, 'amount' => 2500.01], null);
+        $item = $result['item'];
+        self::assertSame(['confirmed', 'loan', 'EUR', '100.00', '2500.01', null],
+            [$item['status'], $item['kind'], $item['currency'], $item['amount'], $item['amount_czk'], $item['journal_entry_id']]);
+        self::assertSame($entryId, $result['line']['entry_id']);
+        self::assertSame('461', $this->service->settlementAccountCode($this->supplierId, $item));
+        $count = $this->pdo->prepare("SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ? AND source_type = 'other_item'");
+        $count->execute([$this->supplierId]);
+        self::assertSame(0, (int) $count->fetchColumn());
     }
 
     public function testItemAmountMustBePositiveWholeCents(): void

@@ -52,6 +52,7 @@ use PDO;
 final class PohodaForeignPurchaseRepair
 {
     public const AUDIT_ACTION = 'purchase_invoice.pohoda_foreign_currency_repaired';
+    public const UNVERIFIED_REVALUATION = 'původní zápis přecenění se nepodařilo ověřit';
 
     /** Poznámka dokladu převzatého v Kč kvůli samovyměření ({@see ForeignCurrencyTakeover::purchaseBlock()}). */
     private const NOTE_SQL = '%, převzat v Kč (samovyměření DPH%';
@@ -79,9 +80,9 @@ final class PohodaForeignPurchaseRepair
         $stmt = $this->db->pdo()->prepare(
             'SELECT DISTINCT pi.supplier_id FROM purchase_invoices pi
                JOIN pohoda_import_map m ON m.supplier_id = pi.supplier_id AND m.kind = ? AND m.target_id = pi.id
-              WHERE pi.exchange_rate IS NULL AND pi.reverse_charge = 1 AND pi.note_below_items LIKE ? ORDER BY pi.supplier_id'
+              WHERE pi.exchange_rate IS NULL AND ' . self::currencyReviewSql() . ' ORDER BY pi.supplier_id'
         );
-        $stmt->execute([PohodaImportRepository::KIND_PURCHASE_INVOICE, self::NOTE_SQL]);
+        $stmt->execute([PohodaImportRepository::KIND_PURCHASE_INVOICE, ...self::currencyReviewTerms()]);
         return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
     }
 
@@ -126,7 +127,17 @@ final class PohodaForeignPurchaseRepair
                 $out[] = ['status' => 'locked', 'reason' => $lock] + $row;
                 continue;
             }
-            $blocked = self::blocked($d);
+            if ($d['revaluation_review']) {
+                $out[] = ['status' => 'review', 'reason' => 'Doklad s uzávěrkovým přeceněním zůstal v Kč. Ověřte částky v měně dokladu a původní zápis přecenění.'] + $row;
+                continue;
+            }
+            $source = $sources[(string) $d['pohoda_key']] ?? null;
+            $fx = $source['fx_revaluations'] ?? [];
+            $falsePaid = ($source['fx_has_no_liquidation'] ?? false) && abs($source['fx_raw_remaining']) < 0.005
+                && (float) $d['amount_to_pay'] > 0.0 && abs((float) $d['amount_to_pay'] - (float) $source['remaining']) < 0.005
+                && $d['status'] === 'paid' && $d['paid_at'] === null && $d['entry_dates'] !== null
+                && !(bool) $d['has_bank'] && !(bool) $d['has_cash'];
+            $blocked = self::blocked($d, $falsePaid);
             if ($blocked !== null) {
                 $out[] = ['status' => 'review', 'reason' => $blocked] + $row;
                 continue;
@@ -144,14 +155,14 @@ final class PohodaForeignPurchaseRepair
                     $d['agenda_ico'], (int) $d['agenda_year'], $export->ico, $export->year, self::ADVICE)] + $row;
                 continue;
             }
-            $plan = self::plan($d, $items[(int) $d['id']] ?? [], $sources[(string) $d['pohoda_key']] ?? null);
+            $plan = self::plan($d, $items[(int) $d['id']] ?? [], $source);
             if (is_string($plan)) {
                 $out[] = ['status' => 'review', 'reason' => $plan] + $row;
                 continue;
             }
             $row = ['rate' => $plan['rate'], 'total_foreign' => $plan['total'], 'tax_base_czk' => $plan['tax_base_czk'],
                 'removed_items' => count($plan['remove'])] + $row;
-            $plans[(int) $d['id']] = $plan + ['doc' => $d];
+            $plans[(int) $d['id']] = $plan + ['doc' => $d, 'fx' => $fx, 'fx_false_paid' => $falsePaid, 'year' => $export->year];
             $out[] = $row;
         }
         if ($plans !== []) {
@@ -173,7 +184,7 @@ final class PohodaForeignPurchaseRepair
     {
         $stmt = $this->db->pdo()->prepare(
             "SELECT pi.id, pi.varsymbol, pi.vendor_invoice_number, pi.issue_date, pi.tax_date, pi.received_at, pi.total_without_vat, pi.total_vat,
-                    pi.total_with_vat, pi.rounding, pi.advance_paid_amount, pi.settled_outside_amount, pi.payment_currency_id,
+                    pi.total_with_vat, pi.amount_to_pay, pi.rounding, pi.advance_paid_amount, pi.settled_outside_amount, pi.payment_currency_id,
                     pi.paid_amount_invoice_ccy, pi.paid_amount_payment_ccy, pi.note_below_items, pi.status, pi.paid_at, m.pohoda_key,
                     r.agenda_ico, r.agenda_year,
                     EXISTS (SELECT 1 FROM purchase_invoice_vat_allocations a WHERE a.purchase_invoice_id = pi.id) AS has_allocations,
@@ -192,13 +203,14 @@ final class PohodaForeignPurchaseRepair
                FROM purchase_invoices pi
                JOIN pohoda_import_map m ON m.supplier_id = pi.supplier_id AND m.kind = ? AND m.target_id = pi.id
           LEFT JOIN pohoda_imports r ON r.id = m.run_id AND r.supplier_id = pi.supplier_id
-              WHERE pi.supplier_id = ? AND pi.exchange_rate IS NULL AND pi.reverse_charge = 1 AND pi.note_below_items LIKE ?
+              WHERE pi.supplier_id = ? AND pi.exchange_rate IS NULL AND " . self::currencyReviewSql() . "
               ORDER BY pi.issue_date, pi.id"
         );
-        $stmt->execute([PohodaImportRepository::KIND_PURCHASE_INVOICE, $supplierId, self::NOTE_SQL]);
+        $stmt->execute([PohodaImportRepository::KIND_PURCHASE_INVOICE, $supplierId, ...self::currencyReviewTerms()]);
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $d) {
-            if (preg_match(self::NOTE_PATTERN, (string) $d['note_below_items'], $m) !== 1) {
+            $d['revaluation_review'] = preg_match(self::NOTE_PATTERN, (string) $d['note_below_items'], $m) !== 1;
+            if ($d['revaluation_review'] && preg_match('/doklad v ([A-Z]{3}), převzat v Kč \(/u', (string) $d['note_below_items'], $m) !== 1) {
                 continue;
             }
             $d['currency'] = $m[1];
@@ -206,6 +218,21 @@ final class PohodaForeignPurchaseRepair
             $out[] = $d;
         }
         return $out;
+    }
+
+    private static function currencyReviewSql(): string
+    {
+        return "((pi.reverse_charge = 1 AND pi.note_below_items LIKE ?)
+              OR (pi.note_below_items LIKE ? AND (pi.note_below_items LIKE ? OR EXISTS (
+                  SELECT 1 FROM journal_entry_document_links fx
+                   WHERE fx.supplier_id = pi.supplier_id AND fx.doc_type = 'purchase_invoice'
+                     AND fx.doc_id = pi.id AND fx.fx_revaluation = 1
+              ))))";
+    }
+
+    private static function currencyReviewTerms(): array
+    {
+        return [self::NOTE_SQL, '%doklad v ___, převzat v Kč (%', '%(' . self::UNVERIFIED_REVALUATION . ')%'];
     }
 
     /**
@@ -263,7 +290,7 @@ final class PohodaForeignPurchaseRepair
     }
 
     /** Doklad, jehož částky nebo úhrady na měnu dokladu navázané nejsou jen celkem. */
-    private static function blocked(array $d): ?string
+    private static function blocked(array $d, bool $falsePaid = false): ?string
     {
         return match (true) {
             abs((float) $d['advance_paid_amount']) >= 0.005 => 'Doklad má odečtenou zálohu. ' . self::ADVICE,
@@ -271,7 +298,7 @@ final class PohodaForeignPurchaseRepair
             (bool) $d['has_settlements'] || (bool) $d['has_offsets'] => 'Doklad má zápočet nebo vyrovnání v Kč. ' . self::ADVICE,
             $d['payment_currency_id'] !== null || $d['paid_amount_invoice_ccy'] !== null || $d['paid_amount_payment_ccy'] !== null
                 => 'Doklad má úhradu evidovanou v měně. ' . self::ADVICE,
-            ($d['status'] === 'paid' || $d['paid_at'] !== null) && !(bool) $d['has_bank'] && !(bool) $d['has_cash']
+            !$falsePaid && ($d['status'] === 'paid' || $d['paid_at'] !== null) && !(bool) $d['has_bank'] && !(bool) $d['has_cash']
                 => 'Doklad je uhrazený bez bankovního pohybu i pokladního dokladu, úhrada v měně by se přecenila kurzem dne úhrady. ' . self::ADVICE,
             (bool) $d['has_allocations'] => 'Doklad má rozpis DPH. ' . self::ADVICE,
             (bool) $d['has_item_dimensions'] => 'Doklad má dimenze přiřazené položkám. ' . self::ADVICE,
@@ -353,13 +380,32 @@ final class PohodaForeignPurchaseRepair
             try {
                 $this->lockPeriodState($supplierId);
                 $this->locks->reset();
-                foreach ($plans as $id => $plan) {
+                $fxLinks = new PohodaInvoiceFxLinker($this->db);
+                $mode = $pdo->prepare('SELECT accounting_mode FROM supplier WHERE id = ?');
+                $mode->execute([$supplierId]);
+                $doubleEntry = $mode->fetchColumn() === 'double_entry';
+                foreach ($plans as $id => &$plan) {
+                    $plan['fx_entries'] = [];
                     $lock = $this->lock($supplierId, $plan['doc']);
+                    foreach ($plan['fx'] as $fx) {
+                        $lock ??= $this->locks->reason($supplierId, $fx['date'], true);
+                    }
                     if ($lock !== null) {
                         $failed[$id] = ['locked', $lock];
                         unset($plans[$id]);
+                        continue;
+                    }
+                    if ($doubleEntry && $plan['fx'] !== []) {
+                        $entries = $fxLinks->entries($supplierId, $plan['year'], $plan['fx']);
+                        if ($entries === null) {
+                            $failed[$id] = ['review', 'Převzaté přecenění se nepodařilo doložit původním zápisem v deníku.'];
+                            unset($plans[$id]);
+                            continue;
+                        }
+                        $plan['fx_entries'] = $entries;
                     }
                 }
+                unset($plan);
                 if ($plans === []) {
                     $pdo->rollBack();
                     $done = true;
@@ -367,6 +413,7 @@ final class PohodaForeignPurchaseRepair
                 }
                 $ids = array_keys($plans);
                 [$from, $to] = $this->range($supplierId, $ids);
+                $fxLinks->link($supplierId, ['purchase_invoice' => array_map(static fn (array $plan): array => $plan['fx_entries'], $plans)], $userId);
                 $before = $this->snapshot($supplierId, $from, $to, $ids);
                 $decisions = $this->write($supplierId, $plans);
                 $changed = self::changed($before, $this->snapshot($supplierId, $from, $to, $ids), $ids);
@@ -418,7 +465,7 @@ final class PohodaForeignPurchaseRepair
         $pdo = $this->db->pdo();
         $header = $pdo->prepare(
             'UPDATE purchase_invoices SET currency_id = ?, exchange_rate = ?, total_without_vat = ?, total_vat = 0, total_with_vat = ?, rounding = 0,
-                    note_below_items = ?
+                    note_below_items = ?, status = IF(? AND status = \'paid\' AND paid_at IS NULL, \'booked\', status)
               WHERE id = ? AND supplier_id = ? AND exchange_rate IS NULL AND reverse_charge = 1'
         );
         $item = $pdo->prepare(
@@ -434,7 +481,8 @@ final class PohodaForeignPurchaseRepair
             if (!$fx->inForeignCurrency()) {
                 throw new \RuntimeException(sprintf('Doklad %s nejde převést na %s: %s', $d['varsymbol'], $d['currency'], (string) $fx->reason));
             }
-            $header->execute([$fx->currencyId, $fx->rate, $plan['total'], $plan['total'], self::note((string) $d['note_below_items'], $fx, $plan['tax_base_czk']), $id, $supplierId]);
+            $header->execute([$fx->currencyId, $fx->rate, $plan['total'], $plan['total'], self::note((string) $d['note_below_items'], $fx, $plan['tax_base_czk']),
+                (int) $plan['fx_false_paid'], $id, $supplierId]);
             if ($header->rowCount() !== 1) {
                 throw new \RuntimeException(sprintf('Doklad %s se mezitím změnil, firma %d se neopravuje.', $d['varsymbol'], $supplierId));
             }
@@ -466,6 +514,7 @@ final class PohodaForeignPurchaseRepair
                 'total_with_vat_after' => $plan['total'],
                 'tax_base_czk' => $plan['tax_base_czk'],
                 'removed_items' => $plan['remove'],
+                'revaluation_entry_ids' => array_keys($plan['fx_entries']),
                 'note_before' => $d['note_below_items'],
             ], null, null, $supplierId);
         }

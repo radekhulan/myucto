@@ -65,6 +65,10 @@ final class PostingPairCoverageTest extends TestCase
             'Service/Accounting/Bank/BankPostingService.php::matchedOutcome::postDocument' => ['shape' => 'hub', 'test' => self::PAIR . 'BankPairsTest::testBulkPaymentIsOnePairPerInvoice'],
             'Service/Accounting/Bank/BankPostingService.php::postByRule::postDocument' => ['shape' => 'one', 'test' => $one],
             'Service/Accounting/Bank/BankPostingService.php::postManual::postDocument' => ['shape' => 'user', 'test' => $user],
+            'Service/Accounting/Bank/BankPostingService.php::postOtherItemEuro::postDocument' => [
+                'shape' => 'builder',
+                'test' => 'Integration\Accounting\OtherItemBankMatchServiceTest::testEuroInstallmentBooksSeparateComponentsAndClearsPrincipalAtItsCarryingValue',
+            ],
             'Service/Accounting/Bank/BankPostingService.php::repostMatchedInPlaceLocked::postDocument' => ['shape' => 'hub', 'test' => self::AUTO . '::testMultiInvoiceFxGainIsPairedThroughTheSupplementaryRole'],
             'Service/Accounting/Bank/TransferPairService.php::postLeg::postDocument' => ['shape' => 'one', 'test' => $one],
             'Service/Accounting/Card/CardSettlementService.php::sync::postDocument' => ['shape' => 'hub', 'test' => self::PAIRER . '::testRoundingLineOnHubSideIsPairedNorthWestWithBigLineFirst'],

@@ -307,6 +307,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
      */
     private const BEARER_WRITE_EXCEPTIONS = [
         ['POST', '#^/api/accounting/other-items$#'],
+        ['POST', '#^/api/accounting/other-items/loan-plan-import$#'],
         ['PUT', '#^/api/accounting/other-items/[0-9]+$#'],
         ['DELETE', '#^/api/accounting/other-items/[0-9]+$#'],
         ['PUT', '#^/api/accounting/other-items/[0-9]+/installments$#'],
@@ -342,6 +343,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/dashboard-widgets/(catalog|query)$#',
         // Osobní rozložení je nastavení uživatelské relace, včetně jeho obnovy.
         '#^/api/user/dashboard-layouts/(home|portal)$#',
+        '#^/api/document-messages(/|$)#',
         '#^/api/settings/(domains|signing|pdf-signing|certificates|email-profiles|databox|isds-gateway|bank-connections|ai-assist)(/|$)#',
         '#^/api/settings/client/signing(/|$)#',
     ];

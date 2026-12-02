@@ -124,7 +124,9 @@ final class JournalDocumentLinkAction
         if ($link === null) {
             return Json::error($response, 'not_found', 'Vazba nenalezena.', 404);
         }
-        $this->links->delete($linkId, $entryId, $supplierId);
+        if (!$this->links->delete($linkId, $entryId, $supplierId)) {
+            return Json::error($response, 'journal_link_protected', 'Vazba přecenění je součástí korunové účetní hodnoty dokladu.', 409);
+        }
 
         $userId = $this->userId($request);
         $this->logger->log('accounting.journal_link_deleted', $userId, 'journal_entry', $entryId, [

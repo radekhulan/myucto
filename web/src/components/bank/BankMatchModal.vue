@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { formatMoney, formatMoneyMinor, formatDate } from '@/composables/useFormat'
@@ -7,6 +8,8 @@ import MatchSuggestionPanel from './MatchSuggestionPanel.vue'
 import PaymentMethodModal from '@/components/invoices/PaymentMethodModal.vue'
 import type { BankTransactionActions } from '@/composables/useBankTransactionActions'
 import type { MatchCandidate } from '@/api/bank'
+import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { emptyPaymentComponents, parsePaymentComponents, paymentComponents } from '@/utils/otherItemPaymentSplit'
 
 const props = defineProps<{
   actions: BankTransactionActions
@@ -33,6 +36,27 @@ const {
   acceptTxSuggestion, rejectTxSuggestion,
   purchaseShortfall, closePurchaseShortfall, onPurchaseShortfallSettled,
 } = props.actions
+
+const splitCandidate = ref<MatchCandidate | null>(null)
+const enteredComponents = ref(emptyPaymentComponents())
+const paymentSplit = computed(() => splitCandidate.value && matchCtx.value
+  ? parsePaymentComponents(enteredComponents.value, Math.abs(Number(matchCtx.value.amount)), Number(splitCandidate.value.amount))
+  : null)
+watch(matchingTx, () => { splitCandidate.value = null })
+
+function pickCandidate(candidate: MatchCandidate) {
+  if (candidate.requires_payment_components) {
+    enteredComponents.value = emptyPaymentComponents()
+    splitCandidate.value = candidate
+  } else {
+    void confirmCandidate(candidate)
+  }
+}
+
+async function submitPaymentSplit() {
+  if (!splitCandidate.value || !paymentSplit.value) return
+  if (await confirmCandidate(splitCandidate.value, paymentSplit.value)) splitCandidate.value = null
+}
 
 function candidateLabel(c: MatchCandidate): string {
   if (c.type === 'other_item') return t(c.side === 'payable' ? 'bank.candidate_other_payable' : 'bank.candidate_other_receivable')
@@ -129,7 +153,7 @@ function candidateBadgeClass(c: MatchCandidate): string {
         <div v-else-if="matchCandidates.length === 0" class="text-xs text-neutral-400 py-2">{{ t(matchSearch.trim() ? 'bank.candidate_search_empty' : 'bank.no_candidates') }}</div>
         <ul v-else class="border border-neutral-200 rounded-md divide-y divide-neutral-100 max-h-56 overflow-auto">
           <li v-for="c in matchCandidates" :key="`${c.type}-${c.id}`">
-            <button type="button" @click="confirmCandidate(c)" :disabled="matchingCandidate || !actions.canMatchDocument(c.type)"
+            <button type="button" @click="pickCandidate(c)" :disabled="matchingCandidate || !actions.canMatchDocument(c.type)"
               class="w-full text-left px-3 py-2 hover:bg-primary-50 flex items-center justify-between gap-2 disabled:opacity-50">
               <span class="min-w-0">
                 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold" :class="candidateBadgeClass(c)">
@@ -144,6 +168,7 @@ function candidateBadgeClass(c: MatchCandidate): string {
                 </span>
                 <span class="font-mono text-sm ml-1">{{ c.ref || `#${c.id}` }}</span>
                 <span v-if="c.party" class="text-xs text-neutral-500 block truncate">{{ c.party }}</span>
+                <span v-if="c.requires_payment_components" class="text-xs text-neutral-500 block">{{ t('other_items.eur_manual_split') }}</span>
                 <span v-if="otherItemReasons(c).length" class="mt-0.5 flex flex-wrap gap-1" data-testid="other-item-reasons">
                   <span v-for="label in otherItemReasons(c)" :key="label"
                     class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold bg-success-50 text-success-700">{{ label }}</span>
@@ -160,6 +185,28 @@ function candidateBadgeClass(c: MatchCandidate): string {
           </li>
         </ul>
       </div>
+
+      <form v-if="splitCandidate" class="mb-4 space-y-3 rounded-md border border-neutral-200 p-3" data-test="bank-eur-payment-split" @submit.prevent="submitPaymentSplit">
+        <h4 class="text-sm font-medium">{{ t('other_items.eur_manual_split') }} {{ splitCandidate.ref || `#${splitCandidate.id}` }}</h4>
+        <p class="text-xs text-neutral-500">{{ t('other_items.eur_split_hint') }}</p>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <label v-for="field in paymentComponents" :key="field.key" class="text-xs font-medium">
+            {{ t(`other_items.loan_plan.${field.label}`) }}
+            <input v-model.number="enteredComponents[field.key]" type="number" step="0.01" min="0" required
+              :data-test="field.key" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2 text-right" />
+          </label>
+        </div>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :class="[btnOutline('neutral'), 'whitespace-nowrap']" @click="splitCandidate = null">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+            {{ t('common.cancel') }}
+          </button>
+          <button type="submit" :class="[btnFilled('success'), 'whitespace-nowrap']" :disabled="!paymentSplit || matchBusy || !actions.canMatchDocument('other_item')">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+            {{ t('other_items.link_payment') }}
+          </button>
+        </div>
+      </form>
 
       <section v-if="matchCtx && matchCtx.amount > 0 && actions.canSeeMembershipCandidates()" class="mb-4" data-testid="membership-bank-match">
         <h4 class="text-sm font-medium text-neutral-700">{{ t('bank.membership_candidates') }}</h4>

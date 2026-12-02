@@ -29,6 +29,8 @@ final class BankEmailNoticeMessage
         public readonly bool $allowForwarded = false,
         public readonly string $forwardedFrom = '',
         public readonly array $attachments = [],
+        public readonly ?string $previewText = null,
+        public readonly ?string $previewHtml = null,
     ) {}
 
     /**

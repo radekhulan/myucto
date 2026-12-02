@@ -406,6 +406,11 @@ export interface FxLedgerLine {
   direction: 'gain' | 'loss' | null
 }
 
+export interface FxOtherItemLine extends Omit<FxLedgerLine, 'label'> {
+  doc_id: number
+  document_no: string | null
+}
+
 export interface FxSettlementWarning {
   code: 'payment_header_divergence'
   doc_type: 'invoice' | 'purchase_invoice'
@@ -417,6 +422,7 @@ export interface FxPreview {
   saldo: { lines: FxAggregateLine[]; detail: FxDetailRow[] }
   bank: { lines: FxBankRow[] }
   ledger?: { lines: FxLedgerLine[] }
+  other_items?: { lines: FxOtherItemLine[] }
   proposals?: FxBankProposal[]
   totals: { loss: number; gain: number }
   warnings?: FxSettlementWarning[]

@@ -1036,6 +1036,10 @@ describe('PayrollPayments', () => {
     expect(m.success).toHaveBeenCalledWith(
       expect.stringContaining('payroll.payments.batch.pdf_created'),
     )
+
+    await wrapper.get('[data-layout="batch-desktop"] [data-test="batch-generate-pdf-qr"]').trigger('click')
+    await flushPromises()
+    expect(m.generateExport).toHaveBeenLastCalledWith(51, expect.stringMatching(/^payroll-export-51-pdf_qr-/), 'pdf_qr')
   })
 
   it('hides generate and download actions from a read-only user on both layouts', async () => {

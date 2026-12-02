@@ -25,6 +25,7 @@ export interface PortfolioListing {
   vat?: 'payer' | 'non_payer'
   mode?: 'double_entry' | 'tax_evidence'
   urgency?: 'with' | 'without'
+  messages?: 'unread'
 }
 
 function pick<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
@@ -40,6 +41,7 @@ export function listingFromQuery(q: LocationQuery): PortfolioListing {
     vat: pick(q.vat, ['payer', 'non_payer'] as const),
     mode: pick(q.mode, ['double_entry', 'tax_evidence'] as const),
     urgency: pick(q.urgency, ['with', 'without'] as const),
+    messages: pick(q.messages, ['unread'] as const),
   }
 }
 
@@ -52,6 +54,7 @@ export function queryFromListing(l: PortfolioListing): Record<string, string> {
   if (l.vat) out.vat = l.vat
   if (l.mode) out.mode = l.mode
   if (l.urgency) out.urgency = l.urgency
+  if (l.messages) out.messages = l.messages
   return out
 }
 
@@ -86,7 +89,8 @@ export function applyListing(companies: PortfolioCompany[], l: PortfolioListing)
     (!needle || c.company_name.toLocaleLowerCase('cs').includes(needle) || (c.ic ?? '').includes(needle))
     && (!l.vat || c.is_vat_payer === (l.vat === 'payer'))
     && (!l.mode || c.accounting_mode === l.mode)
-    && (!l.urgency || (score(c) > 0) === (l.urgency === 'with')))
+    && (!l.urgency || (score(c) > 0) === (l.urgency === 'with'))
+    && (!l.messages || (c.unread_message_topics ?? 0) > 0))
 
   const sign = l.dir === 'asc' ? 1 : -1
   return rows.sort((a, b) => {

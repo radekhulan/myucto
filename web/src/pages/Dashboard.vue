@@ -158,6 +158,8 @@ const hasAnyData = computed(() => {
       || (summary.value.unpaid_upcoming?.length ?? 0) > 0
 })
 
+const showCanvas = computed(() => hasAnyData.value || dashboardLayout.personalized.value)
+
 watch([() => supplierStore.currentSupplierId, hasSupplier], () => {
   summary.value = null
   forecast.value = []
@@ -241,6 +243,7 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
            holého „zatím tu nic není" ukážeme rozcestník po prvním nastavení.
            `EmptyState` zůstává pro readonly uživatele a pro chvíli, kdy si uživatel
            průvodce schová — bez něj by stránka byla úplně prázdná. -->
+      <ActionItemsWidget v-if="auth.canRead('documents.messages') && !(showCanvas && dashboardLayout.rendersTaskFeed.value)" messages-only />
       <template v-if="!hasAnyData">
         <OnboardingGuide v-if="auth.canWrite('dashboard')" @update:visible="guideVisible = $event" />
 
@@ -265,10 +268,11 @@ const hasCostsData = computed(() => (summary.value?.purchase_costs_by_month ?? [
            (374 px) karty přerostly viewport a `overflow-x: clip` na body jim
            uřízl pravý okraj i se stavovými štítky. Pod `sm` je proto plná
            šířka a widgety jdou pod sebe. -->
-      <DashboardLayoutCanvas v-if="hasAnyData || dashboardLayout.personalized.value" :state="dashboardLayout">
+      <DashboardLayoutCanvas v-if="showCanvas" :state="dashboardLayout">
       <template #actions>
         <div class="flex flex-wrap items-start gap-4">
-          <ActionItemsWidget v-if="auth.canWrite('dashboard')" class="flex-1 min-w-full sm:min-w-[26rem]" />
+          <ActionItemsWidget v-if="auth.canWrite('dashboard') || auth.canRead('documents.messages')"
+            :messages-only="!auth.canWrite('dashboard')" class="flex-1 min-w-full sm:min-w-[26rem]" />
           <TaxCalendarWidget class="flex-1 min-w-full sm:min-w-[26rem]" />
         </div>
       </template>

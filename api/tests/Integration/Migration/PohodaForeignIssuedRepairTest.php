@@ -15,6 +15,7 @@ use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
 use MyInvoice\Service\Migration\Check\Checks\ForeignIssuedInCzkCheck;
 use MyInvoice\Service\Migration\Check\MigrationDataCheckRegistry;
+use MyInvoice\Service\Migration\Pohoda\DocumentLinker;
 use MyInvoice\Service\Migration\Pohoda\PohodaExport;
 use MyInvoice\Service\Migration\Pohoda\PohodaForeignIssuedRepair;
 use MyInvoice\Service\Migration\Pohoda\PohodaImporter;
@@ -24,6 +25,7 @@ use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\TaxEvidence\CashJournalService;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport;
+use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport;
 use MyInvoice\Tests\Support\OwnedSandboxDatabase;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -129,6 +131,35 @@ final class PohodaForeignIssuedRepairTest extends TestCase
         self::assertStringContainsString('podaném období DPH', $result[0]['reason']);
         self::assertSame($before, $this->invoice($id));
         self::assertSame(0, $this->auditCount($supplierId, $id));
+    }
+
+    public function testRepairRemovesOnlyProvenFxClosingPayment(): void
+    {
+        [$supplierId, $id, $export] = $this->legacyInvoice(mdbClosing: true);
+        $pdo = $this->db->pdo();
+        $journal = $this->journal($supplierId, $id);
+        $pdo->prepare('UPDATE invoices SET paid_total = 25 WHERE id = ?')->execute([$id]);
+        $pdo->prepare("UPDATE journal_entry_document_links SET fx_revaluation = 0, fx_basis_foreign = NULL
+            WHERE supplier_id = ? AND doc_type = 'invoice' AND doc_id = ? AND fx_revaluation = 1")->execute([$supplierId, $id]);
+        $pdo->prepare("INSERT INTO invoice_payments (supplier_id, invoice_id, paid_on, amount, currency, source, note)
+            VALUES (?, ?, '2026-02-20', 25, 'CZK', 'settlement', ?)")->execute([$supplierId, $id, DocumentLinker::REMAINDER_NOTE]);
+        $oldPaymentState = $this->paymentState($id);
+        $oldPayments = $this->payments($id);
+
+        $repair = $this->container->get(PohodaForeignIssuedRepair::class);
+        $dryRun = $repair->run($supplierId, $export, false);
+        self::assertSame(['convert'], array_column($dryRun, 'status'), json_encode($dryRun, JSON_UNESCAPED_UNICODE));
+        self::assertSame($oldPaymentState, $this->paymentState($id));
+        self::assertSame($oldPayments, $this->payments($id));
+        self::assertSame(0, $this->auditCount($supplierId, $id));
+
+        $applied = $repair->run($supplierId, $export, true);
+        self::assertSame([array_replace($dryRun[0], ['status' => 'converted'])], $applied);
+        self::assertSame(['EUR', '25.000000', '1210.00', '30250.00', '30250.00'], array_slice(array_values($this->invoice($id)), 0, 5));
+        self::assertSame(['sent', '0.00', '1210.00', null], $this->paymentState($id));
+        self::assertSame([], $this->payments($id));
+        self::assertSame($journal, $this->journal($supplierId, $id));
+        self::assertSame(1, $this->auditCount($supplierId, $id));
     }
 
     public function testIssuedRepairRejectsExistingCrownPaymentWithoutChangingIt(): void
@@ -534,7 +565,7 @@ final class PohodaForeignIssuedRepairTest extends TestCase
     }
 
     /** @return array{int,int,PohodaExport} */
-    private function legacyInvoice(bool $paidInExport = false, bool $restoreLegacy = true, ?\Closure $addDocuments = null): array
+    private function legacyInvoice(bool $paidInExport = false, bool $restoreLegacy = true, ?\Closure $addDocuments = null, bool $mdbClosing = false): array
     {
         $pdo = $this->db->pdo();
         $userId = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
@@ -561,9 +592,13 @@ final class PohodaForeignIssuedRepairTest extends TestCase
             ->execute([$supplierId, $ico, SyntheticPohodaExport::YEAR]);
         $runId = (int) $pdo->lastInsertId();
 
-        $dir = SyntheticPohodaExport::write($this->tmp);
-        SyntheticPohodaExport::withForeignCurrencyDocuments($dir);
-        $addDocuments?->__invoke($dir);
+        if ($mdbClosing) {
+            $dir = SyntheticPohodaMdbExport::writeInvoiceFxClosing($this->tmp);
+        } else {
+            $dir = SyntheticPohodaExport::write($this->tmp);
+            SyntheticPohodaExport::withForeignCurrencyDocuments($dir);
+            $addDocuments?->__invoke($dir);
+        }
         if ($paidInExport) {
             $path = $dir . '/12_faktury_issuedInvoice.xml';
             $xml = file_get_contents($path);
@@ -576,6 +611,9 @@ final class PohodaForeignIssuedRepairTest extends TestCase
         $protocol = $this->container->get(PohodaImporter::class)->run($supplierId, $userId, $export, false, $runId);
         self::assertFalse($protocol->hasErrors(), json_encode($protocol->toArray(), JSON_UNESCAPED_UNICODE));
 
+        if ($mdbClosing) {
+            return [$supplierId, $this->makeLegacy($supplierId, SyntheticPohodaMdbExport::FX_CLOSING_ISSUED, 25000.0, 5250.0), $export];
+        }
         if ($restoreLegacy) {
             $id = $this->makeLegacy($supplierId, SyntheticPohodaExport::FOREIGN_MISMATCH, 8264.45, 1735.55);
         } else {

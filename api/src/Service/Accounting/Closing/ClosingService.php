@@ -50,6 +50,7 @@ use MyInvoice\Service\Accounting\Pair\PairGroups;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\JournalLineAmount;
+use MyInvoice\Service\Accounting\OtherItemForeignBalance;
 use MyInvoice\Service\Tax\Return\LegalProvisionLedgerService;
 use MyInvoice\Service\Accounting\Reports\BalanceInventoryService;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
@@ -1218,7 +1219,8 @@ final class ClosingService
         if ($period === null) {
             throw new ClosingException('not_found', 'Účetní období #' . $periodId . ' neexistuje.', 404);
         }
-        $preview = $this->fx->preview($supplierId, $period, $bankRows);
+        $otherItems = (new OtherItemForeignBalance($this->db))->closingPositions($supplierId, $period, false);
+        $preview = $this->fx->preview($supplierId, $period, $bankRows, false, $otherItems);
         $preview['proposals'] = $this->closing->bankProposals($supplierId, (string) $period['ends_on']);
         return $preview;
     }
@@ -1243,7 +1245,10 @@ final class ClosingService
             $endsOn = (string) $period['ends_on'];
             $fiscalYear = (int) $period['fiscal_year'];
 
-            $preview = $this->fx->preview($supplierId, $period, $bankRows, true);
+            $foreignItems = new OtherItemForeignBalance($this->db);
+            $otherItems = $foreignItems->closingPositions($supplierId, $period, true);
+            $foreignItems->assertCanRevalue($supplierId, $period, array_column($otherItems, 'doc_id'));
+            $preview = $this->fx->preview($supplierId, $period, $bankRows, true, $otherItems);
             $entries = $this->fx->buildEntries($supplierId, $preview, $endsOn);
 
             $slots = [
@@ -1279,6 +1284,14 @@ final class ClosingService
                 }
             }
 
+            if (isset($entryIds['bank'])) {
+                $itemWitnesses = [];
+                foreach ($preview['other_items']['lines'] as $row) {
+                    if ($row['delta_cents'] === 0) continue;
+                    $itemWitnesses[] = $row + ['ledger_side' => $row['direction'] === 'gain' ? 'debit' : 'credit'];
+                }
+                $foreignItems->registerRevaluation($supplierId, $entryIds['bank'], $itemWitnesses);
+            }
             $payload = [
                 'rate_info' => $preview['rate_info'] ?? [],
                 'detail' => $preview['saldo']['detail'] ?? [],
@@ -1288,6 +1301,7 @@ final class ClosingService
                 'bank_rows' => $bankRows,
                 'bank_lines' => $preview['bank']['lines'] ?? [],
                 'ledger_lines' => $preview['ledger']['lines'] ?? [],
+                'other_item_lines' => $preview['other_items']['lines'],
                 'totals' => $preview['totals'] ?? [],
                 'entry_ids' => $entryIds,
                 'ran_at' => date('Y-m-d H:i:s'),
@@ -5825,6 +5839,7 @@ final class ClosingService
                             'Nejprve proveď revert kroku close_books (vynucené pořadí R12).',
                         );
                     }
+                    (new OtherItemForeignBalance($this->db))->assertCanRevalue($supplierId, $period);
                     foreach (['saldo' => ClosingSourceId::fxSaldo($periodId), 'bank' => ClosingSourceId::fxBank($periodId)] as $slot => $sourceId) {
                         $dump = $this->closing->deleteClosingEntry($supplierId, 'fx_revaluation', $sourceId);
                         if ($dump !== null) {

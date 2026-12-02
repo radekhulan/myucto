@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { formatDate } from '@/composables/useFormat'
-import type { JournalEntryDetail } from '@/api/accounting'
+import type { JournalEntryDetail, JournalLine } from '@/api/accounting'
 import type { DimensionSplits } from '@/api/dimensions'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import JournalLinesTable from './JournalLinesTable.vue'
@@ -50,6 +50,8 @@ const emit = defineEmits<{
   'open-reversal': [entryId: number]
   reposted: [entryId: number]
 }>()
+
+defineSlots<{ 'line-actions'?: (props: { line: JournalLine }) => void }>()
 
 const { t } = useI18n()
 
@@ -110,7 +112,11 @@ function onLineDimensionsSaved(byLine: Record<number, Record<number, number>>, s
   <div>
     <!-- Rozpad na účty — sdílená karta, tutéž ukazuje panel Souvisí
          u protějšku, aby je účetní poznal jako stejnou věc. -->
-    <JournalLinesTable v-if="!hasPairs" class="mb-3" :lines="detail.lines" :date-from="dateFrom" :date-to="dateTo" />
+    <JournalLinesTable v-if="!hasPairs" class="mb-3" :lines="detail.lines" :date-from="dateFrom" :date-to="dateTo">
+      <template v-if="$slots['line-actions']" #line-actions="{ line }">
+        <slot name="line-actions" :line="line" />
+      </template>
+    </JournalLinesTable>
     <JournalLineDimensionsEditor v-if="canWrite" class="mb-3" :entry-id="detail.id" :lines="detail.lines" @saved="onLineDimensionsSaved" />
     <!-- Souvisí hned za kontacemi: protějšek zápisu (doklad ↔ úhrada)
          je to první, co účetní po rozpadu na účty hledá. -->

@@ -47,6 +47,19 @@ Asistent je dostupný firmám v podvojném účetnictví.
 
 Odkazy na stránky aplikace v odpovědi otevřou danou stránku přímo v aplikaci.
 
+### 123.3.1 EUR závazky a splátkové plány
+
+U návrhu závazku zkontrolujte původní částku v EUR, případný kurz a přepočet do Kč.
+Vyčíslený kalendář může v návrhu zobrazit zvlášť jistinu, úrok a poplatek.
+Tlačítkem u návrhu uložíte po potvrzení koncept.
+
+Pro rozpis existujícího úvěru použijte v záhlaví asistenta **Importovat EUR splátkový plán**.
+Vyberte CSV z Dokumentů a zkontrolujte náhled před uložením. Import zachová odkaz na zdroj,
+označení **ODHAD** i nevyčíslené složky. Vzniknou pouze koncepty pro plánování cash flow.
+
+U doloženého EUR závazku může asistent dohledat kandidáty na bankovní úhradu a přehled úhrad,
+pokud má k těmto údajům přístup. Zaúčtování nebo storno potvrdíte v detailu položky.
+
 ## 123.4 Krok za krokem: dotaz nad daty firmy
 
 Příklady dotazů:

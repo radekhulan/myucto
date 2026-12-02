@@ -3537,6 +3537,7 @@ final class Routes
             $g->get   ('/other-items',                         [\MyInvoice\Action\Accounting\OtherItemAction::class, 'list']);
             $g->get   ('/other-items/book',                    [\MyInvoice\Action\Accounting\OtherItemBookAction::class, 'book']);
             $g->post  ('/other-items',                         [\MyInvoice\Action\Accounting\OtherItemAction::class, 'create']);
+            $g->post  ('/other-items/loan-plan-import',        [\MyInvoice\Action\Accounting\OtherItemLoanPlanAction::class, 'import']);
             $g->get   ('/other-items/bank-candidates',         [\MyInvoice\Action\Accounting\OtherItemAction::class, 'bankMatchCandidates']);
             $g->get   ('/other-items/settings',                [\MyInvoice\Action\Accounting\OtherItemSettingsAction::class, 'get']);
             $g->put   ('/other-items/settings',                [\MyInvoice\Action\Accounting\OtherItemSettingsAction::class, 'update']);
@@ -3560,6 +3561,7 @@ final class Routes
             $g->put   ('/other-items/{item_id:[0-9]+}/installments', [\MyInvoice\Action\Accounting\OtherItemScheduleAction::class, 'setInstallments']);
             $g->post  ('/other-items/{item_id:[0-9]+}/installments/plan', [\MyInvoice\Action\Accounting\OtherItemScheduleAction::class, 'planInstallments']);
             $g->get   ('/other-items/{id:[0-9]+}',             [\MyInvoice\Action\Accounting\OtherItemAction::class, 'get']);
+            $g->get   ('/other-items/{id:[0-9]+}/loan-plan',   [\MyInvoice\Action\Accounting\OtherItemLoanPlanAction::class, 'get']);
             $g->put   ('/other-items/{id:[0-9]+}',             [\MyInvoice\Action\Accounting\OtherItemAction::class, 'update']);
             $g->delete('/other-items/{id:[0-9]+}',             [\MyInvoice\Action\Accounting\OtherItemAction::class, 'delete']);
             $g->put   ('/other-items/{id:[0-9]+}/counterparty-account', [\MyInvoice\Action\Accounting\OtherItemAction::class, 'updateCounterpartyAccount']);
@@ -3909,6 +3911,17 @@ final class Routes
 
         // Vyžádání chybějících dokladů od klienta (Fáze F, audit 2026-07):
         //   účetní pohled (accountant|admin CRUD, readonly GET) — PermissionMiddleware níže.
+        $app->get('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'list']);
+        $app->get('/api/document-messages/unread', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'unread']);
+        $app->post('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'create']);
+        $app->get('/api/document-messages/{id:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'get']);
+        $app->post('/api/document-messages/{id:[0-9]+}/replies', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'reply']);
+        $app->post('/api/document-messages/{id:[0-9]+}/archive', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'archive']);
+        $app->post('/api/document-messages/{id:[0-9]+}/restore', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'restore']);
+        $app->delete('/api/document-messages/{id:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'delete']);
+        $app->post('/api/document-messages/{id:[0-9]+}/read', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'markRead']);
+        $app->get('/api/document-messages/{id:[0-9]+}/attachments/{messageId:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'download']);
+
         $app->get    ('/api/document-requests',                [\MyInvoice\Action\Document\DocumentRequestAction::class, 'list']);
         $app->post   ('/api/document-requests',                [\MyInvoice\Action\Document\DocumentRequestAction::class, 'create']);
         $app->get    ('/api/document-requests/{id:[0-9]+}',    [\MyInvoice\Action\Document\DocumentRequestAction::class, 'get']);
@@ -4430,6 +4443,7 @@ final class Routes
         $app->post   ('/api/settings/bank-email-notices/parser/test', [BankEmailNoticeAction::class, 'testParser']);
         $app->post   ('/api/settings/bank-email-notices/scan',        [BankEmailNoticeAction::class, 'scan']);
         $app->get    ('/api/settings/bank-email-notices/messages',    [BankEmailNoticeAction::class, 'messages']);
+        $app->get    ('/api/settings/bank-email-notices/messages/{id:[0-9]+}/preview', [BankEmailNoticeAction::class, 'messagePreview']);
         $app->delete ('/api/settings/bank-email-notices/messages/{id:[0-9]+}', [BankEmailNoticeAction::class, 'deleteMessage']);
 
         $app->get    ('/api/settings/vat-rates',                      [SettingsAction::class, 'listVatRates']);

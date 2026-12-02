@@ -11,6 +11,7 @@ use MyInvoice\Repository\Fx504ReadRepository;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Accounting\OtherItemForeignBalance;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\ActivityLogger;
 use PDO;
@@ -71,6 +72,12 @@ final class Fx504Service
             if (isset($body['securities_evidence']) && !is_array($body['securities_evidence'])) throw Fx504JournalProof::changed();
             $preview = SecuritiesValuation504Evidence::preview($snapshot, $body['account_decisions'] ?? [], $body['case_decisions'] ?? null, $body['securities_evidence'] ?? null);
             $built = Fx504Builder::build($preview, $body['decisions'] ?? [], $snapshot['required_types']);
+            $otherItems = new OtherItemForeignBalance($this->db);
+            $itemIds = [];
+            foreach ($built['case_materialization']['bank'] as $proof) {
+                if (($proof['origin']['doc_type'] ?? null) === 'other_item') $itemIds[] = (int) $proof['origin']['doc_id'];
+            }
+            $otherItems->assertCanRevalue($supplierId, $period, $itemIds);
             (new SecuritiesDebt504FxCarryRegistrar($this->db))->beginRefresh($supplierId, $periodId);
             $record = ['expected_version' => $rowVersion, 'snapshot_hash' => $snapshot['snapshot_hash'],
                 'account_decisions' => $body['account_decisions'] ?? [], 'decisions' => $body['decisions'] ?? [],
@@ -95,6 +102,9 @@ final class Fx504Service
             $stepId = (int) $step->fetchColumn();
             $ids = [];
             foreach (['saldo', 'bank'] as $slot) $ids[$slot] = $this->journal->upsertCurrentFx504($supplierId, $stepId, $slot, $rowVersion);
+            if ($ids['bank'] !== null) {
+                $otherItems->register504($supplierId, $ids['bank'], $built['case_materialization']['bank']);
+            }
             $done = $this->db->pdo()->prepare("UPDATE accounting_closing_steps SET status = 'done', done_at = CURRENT_TIMESTAMP, done_by = ? WHERE supplier_id = ? AND id = ? AND status = 'pending'");
             $done->execute([$meta['user_id'] ?? null, $supplierId, $stepId]);
             if ($done->rowCount() !== 1) throw Fx504JournalProof::changed();
@@ -181,6 +191,7 @@ final class Fx504Service
                 throw new ClosingException('revert_order_violation', 'Nejprve zrušte otevření následujícího období a uzavření knih.', 422);
             }
             (new SecuritiesDebt504FxCarryRegistrar($this->db))->beginRefresh($supplierId, $periodId);
+            (new OtherItemForeignBalance($this->db))->assertCanRevalue($supplierId, $period);
             $ids = [];
             foreach (['saldo' => ClosingSourceId::fxSaldo($periodId), 'bank' => ClosingSourceId::fxBank($periodId)] as $slot => $sourceId) {
                 $entry = $this->journal->findActiveBySourceForUpdate($supplierId, 'fx_revaluation', $sourceId);

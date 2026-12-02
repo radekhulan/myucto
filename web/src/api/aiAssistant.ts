@@ -32,6 +32,14 @@ export interface AiJournalEntry {
 
 export type AiOtherItemKind = 'other' | 'rent' | 'loan' | 'deposit' | 'insurance' | 'fee' | 'claim'
 
+export interface AiOtherItemInstallment {
+  due_on: string
+  amount: number
+  principal_amount?: number | null
+  interest_amount?: number | null
+  fee_amount?: number | null
+}
+
 /** Návrh ostatní pohledávky / závazku — zakládá se jen jako koncept. */
 export interface AiOtherItem {
   side: 'receivable' | 'payable'
@@ -42,6 +50,8 @@ export interface AiOtherItem {
   partner_ico: string | null
   amount: number
   currency: string
+  exchange_rate?: number | null
+  amount_czk?: number | null
   issued_on: string
   due_on: string
   variable_symbol: string | null
@@ -50,7 +60,7 @@ export interface AiOtherItem {
   counter_account_code: string | null
   counter_account_name: string | null
   note: string | null
-  installments: { due_on: string; amount: number }[]
+  installments: AiOtherItemInstallment[]
   installments_valid: boolean
   unknown_accounts: string[]
 }

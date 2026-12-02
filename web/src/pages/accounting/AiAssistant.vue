@@ -18,12 +18,15 @@ import AiJournalProposal from '@/components/ai/AiJournalProposal.vue'
 import AiOtherItemProposal from '@/components/ai/AiOtherItemProposal.vue'
 import AiInternalDocumentProposal from '@/components/ai/AiInternalDocumentProposal.vue'
 import AiToolTrace from '@/components/ai/AiToolTrace.vue'
+import LoanPlanImport from '@/pages/other-items/LoanPlanImport.vue'
 
 const { t, tm, rt } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const toast = useToast()
+const canImportLoanPlans = computed(() => auth.canWrite('other_items') && auth.canRead('documents'))
+const loanImportOpen = ref(false)
 
 const MAX_FILES = 5
 const MAX_DOCS = 5
@@ -579,12 +582,18 @@ onMounted(async () => {
         <span v-if="status?.available && status.model" class="text-xs text-neutral-400 whitespace-nowrap">
           {{ status.provider }} · {{ selectedModel || status.model }}
         </span>
+        <button v-if="canImportLoanPlans" type="button" :class="btnOutline('neutral')"
+          data-test="ai-assistant-loan-import" @click="loanImportOpen = true">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
+          {{ t('other_items.loan_plan.import') }}
+        </button>
         <button v-if="available" type="button" :class="btnOutline('primary')" :disabled="sending" data-test="ai-assistant-new" @click="newConversation">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('accounting.ai_assistant.history.new') }}
         </button>
       </div>
     </div>
+    <LoanPlanImport v-if="loanImportOpen && canImportLoanPlans" @close="loanImportOpen = false" @imported="loanImportOpen = false" />
 
     <div v-if="statusLoading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-8 text-center text-neutral-400">
       {{ t('common.loading') }}

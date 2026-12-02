@@ -258,6 +258,33 @@ final class AccountingAssistantServiceTest extends TestCase
         self::assertTrue($out['other_items'][0]['installments_valid']);
     }
 
+    public function testAskPreservesEurAndSplitInstallmentsInTheProposal(): void
+    {
+        $service = $this->service([self::toolResponse([
+            'answer' => 'Návrh konceptu úvěru v EUR.', 'journal_entries' => [], 'document_suggestions' => [], 'warnings' => [],
+            'other_items' => [[
+                'side' => 'payable', 'kind' => 'loan', 'title' => 'Syntetický EUR úvěr', 'partner_name' => '',
+                'amount' => 1000, 'currency' => 'EUR', 'exchange_rate' => 25.2, 'issued_on' => '2026-01-01', 'due_on' => '2026-03-01',
+                'installments' => [
+                    ['due_on' => '2026-02-01', 'amount' => 525, 'principal_amount' => 500, 'interest_amount' => 20, 'fee_amount' => 5],
+                    ['due_on' => '2026-03-01', 'amount' => 512, 'principal_amount' => 500, 'interest_amount' => 12, 'fee_amount' => 0],
+                ],
+            ]],
+        ])]);
+
+        $out = $service->ask($this->supplierId, DocumentViewerContext::admin(),
+            'Připravte koncept úvěru v EUR podle doloženého kalendáře.', [], [], [], false);
+
+        self::assertCount(1, $out['other_items']);
+        $proposal = $out['other_items'][0];
+        self::assertSame(['EUR', 1000.0, 25.2, 25200.0], [
+            $proposal['currency'], $proposal['amount'], $proposal['exchange_rate'], $proposal['amount_czk'],
+        ]);
+        self::assertTrue($proposal['installments_valid']);
+        self::assertSame([20.0, 12.0], array_column($proposal['installments'], 'interest_amount'));
+        self::assertSame([5.0, 0.0], array_column($proposal['installments'], 'fee_amount'));
+    }
+
     /** Rozvrh označí účty s analytikami a návrh na takovou syntetiku dostane upozornění. */
     public function testChartMarksAnalyticsAndWarnsOnSyntheticAccount(): void
     {

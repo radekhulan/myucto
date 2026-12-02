@@ -1353,6 +1353,34 @@ final class PostingService
             throw new PostingException('period_not_open', 'Období storna je "' . $period['status'] . '" — storno nelze zaúčtovat.');
         }
 
+        if ($original['source_type'] === 'bank' && $original['source_id'] !== null) {
+            $fx = $pdo->prepare('SELECT other_item_id, payment_on FROM other_item_allocations
+                WHERE supplier_id = ? AND fx_entry_id = ? AND reversed_on IS NULL');
+            $fx->execute([$supplierId, $entryId]);
+            $allocation = $fx->fetch(\PDO::FETCH_ASSOC);
+            if ($allocation !== false) {
+                if ($pairNos !== null || $reversalDate < $allocation['payment_on']) {
+                    throw new PostingException('foreign_item_payment_reversal',
+                        'Eurovou úhradu lze stornovat jen celým protizápisem v den platby nebo později.', 409);
+                }
+                try {
+                    (new OtherItemForeignBalance($this->db))->assertNotBackdated(
+                        $supplierId, (int) $allocation['other_item_id'], $reversalDate);
+                } catch (OtherItemException $e) {
+                    throw new PostingException($e->errorCode, $e->getMessage(), $e->httpStatus);
+                }
+            }
+        }
+        if ($pairNos !== null && $original['source_type'] === 'other_item'
+            && array_any($origLines, static fn (array $line): bool => ($line['currency_code'] ?? null) === 'EUR')) {
+            throw new PostingException('foreign_item_posting_reversal',
+                'Předpis v EUR lze stornovat jen celý z detailu ostatní položky.', 409);
+        }
+        if ($pairNos === null && in_array($original['source_type'], ['other_item', 'manual', 'opening'], true)
+            && array_any($origLines, static fn (array $line): bool => ($line['currency_code'] ?? null) === 'EUR')) {
+            $this->assertOtherItemEuroOriginReversible($supplierId, $entryId, $original);
+        }
+
         // Běžný protizápis obrací stranu. Červené storno už nese záporný obrat,
         // proto se ruší kladným řádkem na stejné straně.
         // Dimenze se přenáší ze stejného důvodu jako zakázka — storno musí odečíst
@@ -1521,6 +1549,28 @@ final class PostingService
      *
      * @param array<string,mixed> $meta
      */
+    private function assertOtherItemEuroOriginReversible(int $supplierId, int $entryId, array $entry): void
+    {
+        $native = $entry['source_type'] === 'other_item';
+        $origin = $native ? 'oi.id = ?' : "EXISTS (SELECT 1 FROM journal_settlement_allocations oa
+            WHERE oa.supplier_id = oi.supplier_id AND oa.doc_type = 'other_item'
+              AND oa.doc_id = oi.id AND oa.kind = 'origin' AND oa.released_on IS NULL AND oa.entry_id = ?)";
+        $stmt = $this->db->pdo()->prepare("SELECT 1 FROM other_items oi
+            WHERE oi.supplier_id = ? AND oi.currency = 'EUR' AND oi.deleted_at IS NULL AND {$origin}
+              AND (EXISTS (SELECT 1 FROM other_item_allocations a WHERE a.supplier_id = oi.supplier_id
+                            AND a.other_item_id = oi.id AND a.fx_entry_id IS NOT NULL AND a.reversed_on IS NULL)
+                OR EXISTS (SELECT 1 FROM other_item_fx_revaluations f
+                            JOIN journal_entries fe ON fe.supplier_id = f.supplier_id AND fe.id = f.journal_entry_id
+                           WHERE f.supplier_id = oi.supplier_id AND f.other_item_id = oi.id
+                             AND fe.posted_at IS NOT NULL AND fe.reversed_by IS NULL))
+            LIMIT 1");
+        $stmt->execute([$supplierId, $native ? (int) $entry['source_id'] : $entryId]);
+        if ($stmt->fetchColumn() !== false) {
+            throw new PostingException('foreign_item_origin_used',
+                'Předpis v EUR má účinnou úhradu nebo přecenění. Nejprve stornujte úhradu nebo vraťte přecenění v uzávěrce.', 409);
+        }
+    }
+
     private function reverseReplacementPairs(int $supplierId, int $entryId, array $meta): void
     {
         $links = $this->db->pdo()->prepare(
@@ -1655,6 +1705,27 @@ final class PostingService
     ): int
     {
         $entryId = (int) $existing['id'];
+        $sourceType = (string) $existing['source_type'];
+        if ($sourceType === 'bank') {
+            $paid = $this->db->pdo()->prepare('SELECT 1 FROM other_item_allocations
+                WHERE supplier_id = ? AND fx_entry_id = ? LIMIT 1');
+            $paid->execute([$supplierId, $entryId]);
+            if ($paid->fetchColumn() !== false) {
+                throw new PostingException('foreign_payment_managed',
+                    'Zaúčtovanou EUR úhradu lze opravit stornem z detailu ostatní položky.', 409);
+            }
+        } elseif (in_array($sourceType, ['other_item', 'manual', 'opening'], true)
+            && array_any($existing['lines'] ?? [], static fn (array $line): bool => ($line['currency_code'] ?? null) === 'EUR')) {
+            $origin = $this->db->pdo()->prepare("SELECT 1 FROM journal_settlement_allocations oa
+                JOIN other_items oi ON oi.id = oa.doc_id AND oi.supplier_id = oa.supplier_id AND oi.currency = 'EUR'
+                WHERE oa.supplier_id = ? AND oa.entry_id = ? AND oa.kind = 'origin'
+                  AND oa.doc_type = 'other_item' AND oa.released_on IS NULL LIMIT 1");
+            $origin->execute([$supplierId, $entryId]);
+            if ($sourceType === 'other_item' || $origin->fetchColumn() !== false) {
+                throw new PostingException('foreign_item_origin_used',
+                    'Předpis v EUR je podkladem ostatní položky. Opravte jej stornem a novým zápisem.', 409);
+            }
+        }
 
         if ($expectedRowVersion !== null && (int) ($existing['row_version'] ?? -1) !== $expectedRowVersion) {
             throw new PostingException(

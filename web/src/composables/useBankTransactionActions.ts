@@ -19,7 +19,7 @@ import {
   type PayoutAllocation,
 } from '@/api/bank'
 import { invoicesApi } from '@/api/invoices'
-import { otherItemsApi } from '@/api/otherItems'
+import { otherItemsApi, type OtherItemBankPaymentSplit } from '@/api/otherItems'
 import { membershipBankApi, type MembershipBankCandidate } from '@/api/membershipBank'
 import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
 import { documentRequestsApi } from '@/api/documentRequests'
@@ -29,6 +29,7 @@ import type { Client } from '@/api/clients'
 export const POSTING_REASON_KEYS: Record<string, string> = {
   ...POSTING_PERIOD_ERROR_KEYS,
   fx_not_supported: 'bank.posting.reason_fx_not_supported',
+  fx_revaluation_unproven: 'automation.reason.fx_revaluation_unproven',
   document_not_posted: 'bank.posting.reason_document_not_posted',
   posting_group_saldo_ambiguous: 'bank.posting.reason_posting_group_saldo_ambiguous',
   period_closed: 'bank.posting.err_period_closed',
@@ -84,7 +85,11 @@ export function useBankTransactionActions(opts: {
 
   function canMatchDocument(type: MatchCandidate['type']): boolean {
     const auth = useAuthStore()
-    if (type === 'other_item') return canMatchBank() && canSeeOtherItemCandidates() && auth.canWrite('other_items')
+    if (type === 'other_item') {
+      const currency = matchCtx.value?.currency || opts.fallbackCurrency?.()
+      return canMatchBank() && canSeeOtherItemCandidates() && auth.canWrite('other_items')
+        && (currency !== 'EUR' || (auth.canWrite('bank.post') && auth.canWrite('accounting')))
+    }
     return canMatchBank() && (!auth.isClientRole || (type === 'invoice'
       ? auth.canRead('invoices') && auth.canWrite('invoices.mark_paid')
       : auth.canRead('purchase_invoices') && auth.canWrite('purchase_invoices.transition')))
@@ -661,12 +666,13 @@ export function useBankTransactionActions(opts: {
     await opts.reload()
   }
 
-  async function matchOtherItem(txId: number, c: Pick<MatchCandidate, 'id' | 'ref'>): Promise<boolean> {
+  async function matchOtherItem(txId: number, c: Pick<MatchCandidate, 'id' | 'ref'>, split?: OtherItemBankPaymentSplit): Promise<boolean> {
     matchingCandidate.value = true
     const supplierId = matchSupplier.currentSupplierId
     matchError.value = ''
     try {
-      await otherItemsApi.matchBankTransaction(c.id, txId)
+      if (split) await otherItemsApi.matchBankTransaction(c.id, txId, split)
+      else await otherItemsApi.matchBankTransaction(c.id, txId)
       if (supplierId !== matchSupplier.currentSupplierId) return true
       if (matchingTx.value === txId) { detailReturnTarget.value = null; dismissMatch() }
       toast.success(t('bank.other_item_matched', { ref: c.ref || `#${c.id}` }))
@@ -680,9 +686,9 @@ export function useBankTransactionActions(opts: {
     }
   }
 
-  async function matchCandidate(txId: number, c: Pick<MatchCandidate, 'id' | 'type' | 'ref'>, fromDocument = false): Promise<boolean> {
+  async function matchCandidate(txId: number, c: Pick<MatchCandidate, 'id' | 'type' | 'ref'>, fromDocument = false, split?: OtherItemBankPaymentSplit): Promise<boolean> {
     if (matchBusy.value || !canMatchDocument(c.type)) return false
-    if (c.type === 'other_item') return !fromDocument && matchOtherItem(txId, c)
+    if (c.type === 'other_item') return !fromDocument && matchOtherItem(txId, c, split)
     if (useAuthStore().isClientRole && fromDocument) return false
     matchingCandidate.value = true
     const supplierId = matchSupplier.currentSupplierId
@@ -717,8 +723,9 @@ export function useBankTransactionActions(opts: {
     }
   }
 
-  async function confirmCandidate(c: MatchCandidate): Promise<boolean> {
-    return matchingTx.value !== null && matchCandidate(matchingTx.value, c)
+  async function confirmCandidate(c: MatchCandidate, split?: OtherItemBankPaymentSplit): Promise<boolean> {
+    if (c.requires_payment_components && !split) return false
+    return matchingTx.value !== null && matchCandidate(matchingTx.value, c, false, split)
   }
 
   function matchDocument(txId: number, document: Pick<MatchCandidate, 'id' | 'type' | 'ref'>): Promise<boolean> {

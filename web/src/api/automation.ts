@@ -26,6 +26,7 @@ export const AUTOMATION_NOTE_CODES = [
   'rule_conflict',
   'duplicate_suspect',
   'cross_currency',
+  'fx_revaluation_unproven',
   'advance_settlement_ambiguous',
   'missing_document',
   'anomaly',

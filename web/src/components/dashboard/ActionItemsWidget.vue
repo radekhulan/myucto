@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -10,15 +10,62 @@ import { ensureInstanceStatus, instanceStatus } from '@/api/instanceStatus'
 import { resolveHostingActions, type HostingActionSeverity } from '@/api/hostingActions'
 import { PWA_INSTALL_ITEM_TYPE, usePwaInstall } from '@/composables/usePwaInstall'
 
-// Editor používá stejnou komponentu a dávkově načtená data. Původní umístění
-// bez těchto props zachovává vlastní načtení i odkládání úkolů.
-const props = defineProps<{ providedData?: ActionItemsResult; reloadData?: () => Promise<ActionItemsResult> }>()
+import { companyMessagesApi, unreadCompanyMessagesPath } from '@/api/companyMessages'
+import { useSupplierStore } from '@/stores/supplier'
+import { usePaneActivity } from '@/workspace/paneActivity'
+import { useWindowRefresh } from '@/composables/useWindowRefresh'
+
+const props = defineProps<{
+  messagesOnly?: boolean
+  providedData?: ActionItemsResult
+  reloadData?: () => Promise<ActionItemsResult>
+}>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
+const supplier = useSupplierStore()
+const paneActive = usePaneActivity()
+const unreadTopics = ref(0)
+let unreadRevision = 0
+
+async function loadUnread() {
+  const revision = ++unreadRevision
+  if (!auth.canRead('documents.messages')) {
+    unreadTopics.value = 0
+    return
+  }
+  try {
+    const count = await companyMessagesApi.unread()
+    if (revision === unreadRevision) unreadTopics.value = count
+  } catch {
+    // Ostatní akce se načítají nezávisle.
+  }
+}
+
+function refreshUnread() {
+  if (paneActive.value && !document.hidden) void loadUnread()
+}
+
+watch([() => supplier.currentSupplierId, () => auth.canRead('documents.messages')], () => {
+  unreadTopics.value = 0
+  void loadUnread()
+}, { immediate: true })
+watch(paneActive, active => { if (active) refreshUnread() })
+useWindowRefresh(loadUnread, () => auth.canRead('documents.messages'), { partial: true })
+
+let unreadTimer: number | undefined
+onMounted(() => {
+  unreadTimer = window.setInterval(refreshUnread, 15000)
+  document.addEventListener('visibilitychange', refreshUnread)
+})
+onBeforeUnmount(() => {
+  ++unreadRevision
+  window.clearInterval(unreadTimer)
+  document.removeEventListener('visibilitychange', refreshUnread)
+})
 
 const actionItems = ref<ActionItemsResult | null>(null)
-const openMenuIdx = ref<number | null>(null)
+const openMenuType = ref<string | null>(null)
 
 /**
  * Provoz instalace — nahoře a barevně.
@@ -31,11 +78,11 @@ const openMenuIdx = ref<number | null>(null)
  * ⚠️ Na self-hosted instalaci je seznam prázdný a nevykreslí se ani řádek;
  * `instanceStatus` tam nic nenačte (viz `ensureInstanceStatus`).
  */
-const hostingItems = computed(() => resolveHostingActions(instanceStatus.status.value))
+const hostingItems = computed(() => props.messagesOnly ? [] : resolveHostingActions(instanceStatus.status.value))
 
 watch(
-  () => [auth.isManagedInstallation, auth.isSuperadmin] as const,
-  ([managed, superadmin]) => { void ensureInstanceStatus({ managed, superadmin }) },
+  () => [props.messagesOnly, auth.isManagedInstallation, auth.isSuperadmin] as const,
+  ([messagesOnly, managed, superadmin]) => { if (!messagesOnly) void ensureInstanceStatus({ managed, superadmin }) },
   { immediate: true },
 )
 
@@ -68,23 +115,36 @@ const pwaItem = computed<ActionItem | null>(() => {
   if (actionItems.value.dismissed_types?.includes(PWA_INSTALL_ITEM_TYPE)) return null
   return { type: PWA_INSTALL_ITEM_TYPE, severity: 'low', title: '', hint: '', link: '', dismissible: true }
 })
-const displayItems = computed<ActionItem[]>(() => [...(actionItems.value?.items ?? []), ...(pwaItem.value ? [pwaItem.value] : [])])
+const messagesItem = computed<ActionItem | null>(() => unreadTopics.value > 0 ? {
+  type: 'company_messages',
+  severity: 'medium',
+  title: t('company_messages.unread_title'),
+  hint: t('company_messages.unread_count', unreadTopics.value),
+  link: unreadCompanyMessagesPath,
+  dismissible: false,
+} : null)
+const displayItems = computed<ActionItem[]>(() => [
+  ...(messagesItem.value ? [messagesItem.value] : []),
+  ...(props.messagesOnly ? [] : (actionItems.value?.items ?? [])),
+  ...(!props.messagesOnly && pwaItem.value ? [pwaItem.value] : []),
+])
 
 async function installPwa() {
   if (await pwa.install()) toast.success(t('crm.action_items.pwa_install_done'))
 }
 
 /** Kolik toho celkem čeká — hostingové položky se počítají taky. */
-const totalCount = computed(() => (actionItems.value?.total ?? 0) + hostingItems.value.length + (pwaItem.value ? 1 : 0))
+const totalCount = computed(() => (messagesItem.value ? 1 : 0)
+  + (props.messagesOnly ? 0 : (actionItems.value?.total ?? 0) + hostingItems.value.length + (pwaItem.value ? 1 : 0)))
 
-function toggleMenu(idx: number) {
-  openMenuIdx.value = openMenuIdx.value === idx ? null : idx
+function toggleMenu(type: string) {
+  openMenuType.value = openMenuType.value === type ? null : type
 }
 
 async function dismissItem(itemType: string, mode: 'day' | 'week' | 'forever' | 'historical') {
   try {
     await crmApi.dismissActionItem(itemType, mode)
-    openMenuIdx.value = null
+    openMenuType.value = null
     await reload()
     toast.success(t('crm.action_items.dismissed'))
   } catch (e) {
@@ -111,9 +171,10 @@ async function restoreAllDismissed() {
  * Selhání je tiché a bez následků — zbytek seznamu je už zobrazený.
  */
 async function loadTaxBalance() {
+  const feed = actionItems.value
   try {
     const r = await crmApi.actionItemTaxBalance()
-    if (r.item && actionItems.value) {
+    if (r.item && feed && actionItems.value === feed) {
       appendItem(r.item)
     }
   } catch {
@@ -135,25 +196,25 @@ async function reload() {
   await loadTaxBalance()
 }
 
-let mounted = false
-watch(() => props.providedData, data => {
-  if (data) {
-    actionItems.value = { ...data, items: data.items.map(item => ({ ...item })) }
-    if (mounted) void loadTaxBalance()
+watch([() => props.messagesOnly, () => props.providedData], async ([messagesOnly, data], _, onCleanup) => {
+  actionItems.value = null
+  if (messagesOnly) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    if (data) {
+      // Lokální doplatek DPPO nesmí měnit položky z dávkové odpovědi editoru.
+      actionItems.value = { ...data, items: data.items.map(item => ({ ...item })) }
+    } else {
+      const result = await (props.reloadData ? props.reloadData() : crmApi.actionItems())
+      if (!current) return
+      actionItems.value = result
+    }
+    void loadTaxBalance()
+  } catch {
+    // Oznámení o zprávách funguje i při chybě načtení úkolů.
   }
 }, { immediate: true })
-
-onMounted(async () => {
-  mounted = true
-  if (props.providedData) { void loadTaxBalance(); return }
-  try {
-    actionItems.value = await (props.reloadData ? props.reloadData() : crmApi.actionItems())
-  } catch {
-    // tichý fail — widget se prostě nezobrazí
-    return
-  }
-  void loadTaxBalance()
-})
 </script>
 
 <template>
@@ -172,7 +233,7 @@ onMounted(async () => {
         {{ t('crm.action_items.title') }}
         <span class="inline-flex items-center justify-center min-w-5 h-5 px-1.5 bg-primary-600 text-white rounded-full text-xs font-semibold tabular-nums">{{ totalCount }}</span>
       </h3>
-      <button v-if="actionItems && actionItems.dismissed_count > 0 && auth.canWrite('dashboard')" type="button" @click="restoreAllDismissed"
+      <button v-if="!messagesOnly && actionItems && actionItems.dismissed_count > 0 && auth.canWrite('dashboard')" type="button" @click="restoreAllDismissed"
         class="text-xs text-neutral-500 hover:text-primary-600 underline decoration-dotted">
         {{ t('crm.action_items.restore_n', { n: actionItems.dismissed_count }) }}
       </button>
@@ -196,7 +257,7 @@ onMounted(async () => {
         <svg class="w-4 h-4 shrink-0 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
       </RouterLink>
 
-      <div v-for="(item, idx) in displayItems" :key="item.type + idx"
+      <div v-for="item in displayItems" :key="item.type"
         class="relative px-5 py-3 last:rounded-b-xl"
         :class="item.type === PWA_INSTALL_ITEM_TYPE ? 'bg-primary-50/60 hover:bg-primary-50' : 'hover:bg-neutral-50'">
         <div class="flex items-center justify-between">
@@ -239,12 +300,12 @@ onMounted(async () => {
             :title="t('crm.action_items.pwa_install_hide')" :aria-label="t('crm.action_items.pwa_install_hide')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
-          <button v-else-if="item.dismissible !== false && auth.canWrite('dashboard')" type="button" @click.stop="toggleMenu(idx)"
+          <button v-else-if="item.dismissible !== false && auth.canWrite('dashboard')" type="button" @click.stop="toggleMenu(item.type)"
             class="text-neutral-400 hover:text-neutral-700 p-1 rounded hover:bg-neutral-100"
             :title="t('crm.action_items.dismiss')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm0 7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm0 7a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg>
           </button>
-          <div v-if="(openMenuIdx === idx) && auth.canWrite('dashboard')"
+          <div v-if="(openMenuType === item.type) && auth.canWrite('dashboard')"
             class="absolute right-3 top-12 z-20 bg-surface border border-neutral-200 rounded-md shadow-lg py-1 w-[280px]"
             @click.stop>
             <div class="px-3 py-1.5 text-xs uppercase tracking-wide text-neutral-500 font-semibold border-b border-neutral-100">

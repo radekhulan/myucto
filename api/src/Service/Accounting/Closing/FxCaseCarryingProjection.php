@@ -237,7 +237,7 @@ final class FxCaseCarryingProjection
         $foreignNominal = [];
         $projectedOpenings = [];
         $manualCurrencies = [];
-        foreach ($native as $projection) foreach ($projection['evidence']['manual_members'] ?? [] as $member) {
+        foreach ($native as $projection) foreach ([...($projection['evidence']['manual_members'] ?? []), ...($projection['evidence']['revaluation_members'] ?? [])] as $member) {
             $id = (int) $member['line_id'];
             $currency = $projection['item']['currency_code'];
             $this->require(!isset($manualCurrencies[$id]) || $manualCurrencies[$id] === $currency, 'historical_manual_currency_unproven');

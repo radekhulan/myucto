@@ -279,6 +279,9 @@ final class BankEmailNoticeScanner
                 'known_id' => (int) $known['id'],
             ];
         }
+        if (empty($settings['distribute_to_suppliers'])) {
+            $base['preview_text'] = BankEmailTextPreview::fromBody($message->previewText ?? $message->text, $message->previewHtml ?? '');
+        }
 
         // Možnost A: ověření autenticity z hlavičky Authentication-Results (DKIM/DMARC).
         // FAIL-CLOSED: kontrola je u nových účtů zapnutá defaultně (`require_email_auth`

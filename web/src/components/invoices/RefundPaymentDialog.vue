@@ -141,7 +141,12 @@ async function ensureOrder(): Promise<PaymentOrderView | null> {
 
 async function download(format: PaymentOrderFormat) {
   const created = await ensureOrder()
-  if (created) paymentOrdersApi.downloadPaymentOrder(created.id, format)
+  if (!created) return
+  try {
+    await paymentOrdersApi.downloadPaymentOrder(created.id, format)
+  } catch (e) {
+    toast.error(t('payment_order.saved_download_failed', { id: created.id, reason: apiErrorMessage(e) }))
+  }
 }
 
 async function sendToBank() {
@@ -268,6 +273,10 @@ async function addToBatch() {
             <button type="button" :class="btnOutline('primary')" class="whitespace-nowrap" :disabled="busy" @click="download('pdf')">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
               PDF
+            </button>
+            <button v-if="prefill.invoice.currency === 'CZK'" type="button" :class="btnOutline('primary')" class="whitespace-nowrap" :disabled="busy" @click="download('pdf_qr')">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.qr" /></svg>
+              {{ t('payment_order.export_pdf_qr') }}
             </button>
             <button v-if="canSubmitToBank" type="button" :class="btnOutline('primary')" class="whitespace-nowrap" :disabled="busy || bankOrderId !== null" @click="sendToBank">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.send" /></svg>

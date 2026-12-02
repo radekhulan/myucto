@@ -8,6 +8,10 @@ const m = vi.hoisted(() => ({
   get: vi.fn(),
   allocations: vi.fn(),
   paymentCandidates: vi.fn(),
+  allocate: vi.fn(),
+  matchBankTransaction: vi.fn(),
+  unallocate: vi.fn(),
+  noWrite: [] as string[],
   updateCounterpartyAccount: vi.fn(),
   updateText: vi.fn(),
   updateAccrual: vi.fn(),
@@ -32,6 +36,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/api/otherItems', () => ({
   otherItemsApi: { get: m.get, allocations: m.allocations, paymentCandidates: m.paymentCandidates,
+    allocate: m.allocate, matchBankTransaction: m.matchBankTransaction, unallocate: m.unallocate,
     updateCounterpartyAccount: m.updateCounterpartyAccount, updateText: m.updateText, updateAccrual: m.updateAccrual, removePosted: m.removePosted, post: m.post, list: m.list, remove: m.remove },
 }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.listAccounts } }))
@@ -56,11 +61,13 @@ vi.mock('@/api/otherItemSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/otherItemSettings')>()),
   otherItemSettingsApi: { get: vi.fn().mockResolvedValue({ document_folder: 'Smlouvy/{YYYY}', document_folder_default: 'Ostatní pohledávky a závazky/{YYYY}/{MM}', is_default: false }), update: vi.fn() },
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: (key: string) => key !== 'other_items' || m.canWriteOtherItems, canRead: (key: string) => !m.noRead.includes(key) }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: (key: string) => !m.noWrite.includes(key) && (key !== 'other_items' || m.canWriteOtherItems), canRead: (key: string) => !m.noRead.includes(key) }) }))
 vi.mock('@/composables/useIsPhone', () => ({ useIsPhone: () => ({ get value() { return m.phone } }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: m.mode } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: m.toastError, success: m.toastSuccess }) }))
-vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number) => `${v} Kč`,
+vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v,
+  formatNumber: (v: number | null) => v === null ? '—' : String(v),
+  formatMoney: (v: number | null | undefined, currency = 'CZK') => v == null ? '—' : `${v} ${currency === 'CZK' ? 'Kč' : currency}`,
   statusBadgeClass: (status: string) => `badge badge-${status}` }))
 vi.mock('vue-router', () => ({
   useRoute: () => m.route,
@@ -95,6 +102,7 @@ describe('OtherItemDetail', () => {
     m.mode = 'tax_evidence'
     m.phone = false
     m.noRead = []
+    m.noWrite = []
     m.route = reactive({ params: { id: '9' } })
     m.listAccounts.mockResolvedValue([])
     m.get.mockResolvedValue({
@@ -110,6 +118,92 @@ describe('OtherItemDetail', () => {
       { source: 'bank', id: 42, payment_on: '2099-03-30', amount: 999, currency: 'CZK', description: 'Jiná platba',
         match_score: 0, match_reasons: [], installment: null },
     ])
+  })
+
+  it('zobrazí uložený přepočet EUR do Kč samostatně', async () => {
+    m.get.mockResolvedValue({ ...(await m.get()), currency: 'EUR', amount: 100, exchange_rate: 24.7, amount_czk: 2470 })
+    const wrapper = shallowMount(OtherItemDetail)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('100 EUR')
+    expect(wrapper.get('[data-test="item-exchange-rate"]').text()).toBe('24.7')
+    expect(wrapper.get('[data-test="item-amount-czk"]').text()).toBe('2470 Kč')
+  })
+
+  it('u konceptu v EUR vyžaduje kurz pro zaúčtování', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ ...(await m.get()), status: 'draft', currency: 'EUR', exchange_rate: null, amount_czk: null })
+    const wrapper = shallowMount(OtherItemDetail)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="item-amount-czk"]').text()).toBe('—')
+    const actions = wrapper.getComponent(ActionBar).props('actions') as ActionItem[]
+    expect(actions.find(action => action.key === 'post')).toMatchObject({
+      show: true, disabled: true, disabledReason: 'other_items.exchange_rate_required',
+    })
+  })
+
+  it('nabídne zaúčtování EUR konceptu s kurzem, částkou v Kč a analytikou účtu 461', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ ...(await m.get()), status: 'draft', currency: 'EUR', exchange_rate: 24.7,
+      amount_czk: 2470, account_code: '461.100' })
+    const wrapper = shallowMount(OtherItemDetail)
+    await flushPromises()
+    expect((wrapper.getComponent(ActionBar).props('actions') as ActionItem[]).find(action => action.key === 'post'))
+      .toMatchObject({ show: true, disabled: false })
+  })
+
+  it.each([{ remaining: 1000, principal: 950 }, { remaining: 0, principal: 0 }])(
+    'zaúčtuje celý pohyb v EUR až po vyplnění všech doložených složek půjčky (zůstatek $remaining)',
+    async ({ remaining, principal }) => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ ...(await m.get()), status: 'posted', currency: 'EUR', has_installments: false,
+      remaining_amount: remaining, paid_amount: 3000 - remaining })
+    const candidate = { source: 'bank', id: 41, payment_on: '2099-03-09', amount: principal + 50, currency: 'EUR', description: 'Syntetická platba' }
+    m.paymentCandidates.mockResolvedValue([candidate, { ...candidate, id: 42, source: 'cash' }, { ...candidate, id: 43, currency: 'CZK' }])
+    const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('input[type="search"]').trigger('focus')
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="payment-candidate"]')).toHaveLength(1)
+    await wrapper.get('[data-test="payment-candidate"]').trigger('click')
+    const form = wrapper.get('[data-test="payment-allocation-form"]')
+    const submit = form.get('button[type="submit"]')
+    expect(submit.attributes('disabled')).toBeDefined()
+    await form.get('[data-test="principal_amount"]').setValue(principal)
+    await form.get('[data-test="interest_amount"]').setValue(50)
+    expect(submit.attributes('disabled')).toBeDefined()
+    await form.get('[data-test="fee_amount"]').setValue(0)
+    expect(submit.attributes('disabled')).toBeUndefined()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(m.matchBankTransaction).toHaveBeenCalledWith(9, 41, { principal_amount: principal, interest_amount: 50, fee_amount: 0 })
+    expect(m.allocate).not.toHaveBeenCalled()
+  })
+
+  it('u EUR úhrady vyžaduje účetní práva, nabízí potvrzené storno a schová akci po stornu', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ ...(await m.get()), status: 'posted', currency: 'EUR', has_installments: true })
+    const payment = { id: 1, bank_transaction_id: 41, amount: 1000, payment_on: '2099-02-10', reversed_on: null }
+    m.allocations.mockResolvedValue([payment, { ...payment, id: 2, reversed_on: '2099-02-11' }])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('[data-test="allocation-unlink"]')).toHaveLength(1)
+      await wrapper.get('[data-test="allocation-unlink"]').trigger('click')
+      expect(confirm).toHaveBeenCalledWith('other_items.confirm_reverse_eur_payment')
+      expect(m.unallocate).toHaveBeenCalledWith(9, 1)
+      m.noWrite = ['bank.post']
+      const readOnly = shallowMount(OtherItemDetail, { global: { stubs } })
+      await flushPromises()
+      expect(readOnly.find('[data-test="allocation-unlink"]').exists()).toBe(false)
+      expect(readOnly.find('[data-test="payment-allocation-form"]').exists()).toBe(false)
+      readOnly.unmount()
+    } finally {
+      confirm.mockRestore()
+      wrapper.unmount()
+    }
   })
 
   it('v okně pracovní plochy s firmou okna se založí celý i s lištou akcí', async () => {
@@ -870,6 +964,7 @@ describe('OtherItemDetail obnova a přepínání', () => {
     m.mode = 'tax_evidence'
     m.route = reactive({ params: { id: '9' } })
     m.noRead = []
+    m.noWrite = []
     m.listAccounts.mockResolvedValue([])
     m.get.mockResolvedValue({ ...base })
     m.allocations.mockResolvedValue([])
@@ -982,6 +1077,7 @@ describe('OtherItemDetail kolo 2', () => {
     vi.clearAllMocks()
     m.mode = 'tax_evidence'
     m.noRead = []
+    m.noWrite = []
     m.route = reactive({ params: { id: '9' } })
     m.listAccounts.mockResolvedValue([])
     m.get.mockResolvedValue({ ...base })
@@ -1004,6 +1100,7 @@ describe('OtherItemDetail kolo 2', () => {
     expect(wrapper.text()).toContain('other_items.repost_current')
 
     m.noRead = []
+    m.noWrite = []
     const withJournal = shallowMount(OtherItemDetail, { global: { stubs } })
     await flushPromises()
     expect(withJournal.findComponent(DocumentPostingPanel).exists()).toBe(true)
@@ -1070,6 +1167,7 @@ describe('OtherItemDetail kolo 3', () => {
     vi.clearAllMocks()
     m.mode = 'tax_evidence'
     m.noRead = []
+    m.noWrite = []
     m.route = reactive({ params: { id: '9' } })
     m.listAccounts.mockResolvedValue([])
     m.get.mockResolvedValue({ id: 9, side: 'payable', kind: 'loan', title: 'Syntetický úvěr', partner_name: null,
@@ -1101,6 +1199,7 @@ describe('OtherItemDetail kolo 4', () => {
     vi.useFakeTimers()
     m.mode = 'tax_evidence'
     m.noRead = []
+    m.noWrite = []
     m.route = reactive({ params: { id: '9' } })
     m.listAccounts.mockResolvedValue([])
     m.get.mockResolvedValue({ id: 9, side: 'payable', kind: 'loan', title: 'Syntetický úvěr', partner_name: null,
@@ -1130,6 +1229,7 @@ describe('OtherItemDetail návrat na seznam', () => {
     vi.clearAllMocks()
     m.mode = 'tax_evidence'
     m.noRead = []
+    m.noWrite = []
     m.route = reactive({ params: { id: '9' } })
     m.listAccounts.mockResolvedValue([])
     m.get.mockResolvedValue({ id: 9, side: 'payable', kind: 'loan', title: 'Syntetický úvěr', partner_name: null,
@@ -1159,6 +1259,7 @@ describe('OtherItemDetail listování ve výběru', () => {
     vi.clearAllMocks()
     m.mode = 'tax_evidence'
     m.noRead = []
+    m.noWrite = []
     m.listPath = '/other-items?side=payable&status=all'
     m.route = reactive({ params: { id: '9' } })
     m.listAccounts.mockResolvedValue([])

@@ -147,7 +147,7 @@ async function applyAll(wrapper: Awaited<ReturnType<typeof mountWithPreview>>) {
   await wrapper.get('[data-testid="registration-confirm"]').setValue(true)
   await wrapper.get('[data-testid="registration-apply"]').trigger('click')
   await vi.waitFor(() => expect(wrapper.find('[data-testid="registration-result"]').exists()).toBe(true))
-  await flushPromises()
+  await vi.waitFor(() => expect(wrapper.get('[data-testid="registration-preview"]').attributes('disabled')).toBeUndefined())
 }
 
 describe('import JMHZ — souběžný vztah, druh vztahu, odhadnutý nástup, neúplný import', () => {

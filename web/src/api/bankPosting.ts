@@ -291,6 +291,7 @@ const ERROR_KEYS: Record<string, string> = {
   ...POSTING_PERIOD_ERROR_KEYS,
   document_not_posted: 'automation.reason.document_not_posted',
   posting_group_saldo_ambiguous: 'bank.posting.reason_posting_group_saldo_ambiguous',
+  fx_revaluation_unproven: 'automation.reason.fx_revaluation_unproven',
   already_paid_verify: 'automation.reason.already_paid_verify',
   overpaid_verify: 'automation.reason.overpaid_verify',
   allocation_mismatch: 'activation.skip.allocation_mismatch',

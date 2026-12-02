@@ -409,6 +409,31 @@ final class PayrollPaymentExportServiceTest extends TestCase
         );
     }
 
+    public function testFrozenEmployeeSymbolsReachBankFilesAndPdf(): void
+    {
+        foreach (['abo', 'sepa'] as $format) {
+            $batchId = $this->insertBatch($format, employeeSymbols: true);
+            $result = $this->service->export(
+                $this->supplierId, $batchId, 'synthetic-employee-' . $format, $this->userId,
+            );
+            $bytes = $this->storage->readVerified($this->supplierId, $result['storage_key']);
+            if ($format === 'sepa') {
+                self::assertStringContainsString('/VS/2611000123/SS/000123', $bytes);
+                continue;
+            }
+            self::assertStringContainsString('2611000123', $bytes);
+            self::assertStringContainsString('0000000123', $bytes);
+            $pdf = $this->service->export(
+                $this->supplierId, $batchId, 'synthetic-employee-pdf', $this->userId, null, 'pdf',
+            );
+            $text = (new \Smalot\PdfParser\Parser())->parseContent(
+                $this->storage->readVerified($this->supplierId, $pdf['storage_key']),
+            )->getText();
+            self::assertStringContainsString('2611000123', $text);
+            self::assertStringContainsString('000123', $text);
+        }
+    }
+
     public function testPdfDocumentLivesNextToBankFileOfSameBatch(): void
     {
         $batchId = $this->insertBatch('abo', institutionSymbols: true);
@@ -467,6 +492,27 @@ final class PayrollPaymentExportServiceTest extends TestCase
             'Syntetická platební osoba',
             $manifest,
         );
+    }
+
+    public function testQrDocumentHasIndependentArchiveAndRevision(): void
+    {
+        $batch = $this->insertBatch('abo', institutionSymbols: true);
+        $plain = $this->service->export($this->supplierId, $batch, 'plain', exportFormat: 'pdf');
+        $qr = $this->service->export($this->supplierId, $batch, 'qr', exportFormat: 'pdf_qr');
+        self::assertSame('pdf_qr', $qr['export_format']);
+        self::assertSame('application/pdf', $qr['mime_type']);
+        self::assertStringEndsWith('-prikaz-qr.pdf', $qr['suggested_filename']);
+        self::assertSame(1, $qr['export_revision_no']);
+        self::assertNotSame($plain['export_id'], $qr['export_id']);
+        self::assertStringNotContainsString('/Subtype /Image', $this->storage->readVerified($this->supplierId, $plain['storage_key']));
+        self::assertStringContainsString('/Subtype /Image', $this->storage->readVerified($this->supplierId, $qr['storage_key']));
+        $again = $this->service->export($this->supplierId, $batch, 'other-qr', exportFormat: 'pdf_qr');
+        self::assertSame($qr['export_id'], $again['export_id']);
+        $again = $this->service->export($this->supplierId, $batch, 'other-plain', exportFormat: 'pdf');
+        self::assertSame($plain['export_id'], $again['export_id']);
+
+        $this->expectException(\DomainException::class);
+        $this->service->export($this->supplierId, $this->insertBatch('sepa'), 'qr-eur', exportFormat: 'pdf_qr');
     }
 
     public function testPdfDocumentReplaysArchivedRevisionForSameSnapshot(): void
@@ -993,6 +1039,7 @@ final class PayrollPaymentExportServiceTest extends TestCase
         bool $tampered = false,
         ?int $supplierId = null,
         bool $institutionSymbols = false,
+        bool $employeeSymbols = false,
     ): int {
         $supplierId ??= $this->supplierId;
         $isSepa = $format === 'sepa';
@@ -1030,6 +1077,7 @@ final class PayrollPaymentExportServiceTest extends TestCase
                 ),
             ]],
             'recipient_name' => 'Syntetická platební osoba',
+            ...($employeeSymbols ? ['variable_symbol' => '2611000123', 'specific_symbol' => '000123'] : []),
             ...($institutionSymbols
                 ? [
                     'variable_symbol' => '1234567890',

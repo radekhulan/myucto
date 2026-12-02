@@ -22,6 +22,9 @@ final class SyntheticPohodaMdbExport
     public const TEXT_ONLY_TAX_DOCUMENT = 'TEST-DDP3';
     public const TEXT_ADVANCE = 'TEST-ZFP2';
     public const TEXT_FALLBACK_TAX_DOCUMENT = 'TEST-DDP4';
+    public const FX_CLOSING_ISSUED = '26FV0081';
+    public const FX_CLOSING_PURCHASE = '26PF0082';
+    public const FX_CLOSING_PURCHASE_BANK = 'BANE0082';
 
     /** Scénáře {@see writeTaxDocumentPayments()}: DDKP s textem zálohy A, úhrada s RefDD u zálohy B. */
     public const SCENARIO_RELINK = 'relink';
@@ -115,6 +118,82 @@ final class SyntheticPohodaMdbExport
                 $bank('22', '2', 'BANE0002', '2026-02-27T00:00:00', '48.5', '0', '0', '0'),
             ],
         ]);
+    }
+
+    public static function writeInvoiceFxClosing(string $root, bool $withPurchasePayment = false): string
+    {
+        $issue = '2026-02-20';
+        $closing = '2026-02-28';
+        $payment = '2026-02-25';
+        $customer = ['Firma' => 'Odběratel Test s.r.o.', 'ICO' => SyntheticPohodaExport::CUSTOMER_ICO, 'DIC' => 'CZ' . SyntheticPohodaExport::CUSTOMER_ICO];
+        $vendor = ['Firma' => 'Dodavatel Test s.r.o.', 'ICO' => SyntheticPohodaExport::VENDOR_ICO, 'DIC' => 'CZ' . SyntheticPohodaExport::VENDOR_ICO];
+        $invoice = static fn (string $id, string $number, string $type, string $vatClass, string $remaining): array => [
+            'ID' => $id, 'Cislo' => $number, 'RelTpFak' => $type, 'Datum' => $issue, 'DatZdPln' => $issue,
+            'DatUcP' => $issue, 'DatSplat' => '2026-03-31', 'RelTpDPH' => $vatClass,
+            'RefCM' => '7', 'CmKurs' => '25', 'CmMnoz' => '1', 'CmCelkem' => '1210',
+            'Kc2' => '25000', 'KcDPH2' => '5250', 'KcCelkem' => '30250', 'KcLikv' => $remaining,
+        ];
+        $item = static fn (string $id, string $vatClass): array => [
+            'ID' => $id, 'RefAg' => $id, 'SText' => 'Syntetická služba', 'Mnozstvi' => '1', 'MJ' => 'ks',
+            'RelSzDPH' => '2', 'ProcentoDPH' => '21', 'RelTpDPH' => $vatClass,
+            'KcJedn' => '25000', 'Kc' => '25000', 'KcDPH' => '5250', 'CmJedn' => '1000', 'Cm' => '1000', 'CmDPH' => '210',
+        ];
+        $journal = static fn (string $id, string $agenda, string $source, string $number, string $date, string $amount, string $debit, string $credit, string $text = 'Syntetický zápis'): array => [
+            'ID' => $id, 'RelUdAg' => $agenda, 'RelAgID' => $source, 'Cislo' => $number,
+            'Datum' => $date, 'Kc' => $amount, 'UMD' => $debit, 'UD' => $credit, 'SText' => $text,
+        ];
+        $closingText = static fn (string $number): string => 'Uzávěrka kurz. rozdílů - ' . $number;
+        $closingDocument = static fn (string $id, string $number, string $invoiceNumber): array => [
+            'ID' => $id, 'Cislo' => $number, 'Datum' => $closing, 'DatUcP' => $closing, 'KcCelkem' => '0',
+            'SText' => $closingText($invoiceNumber),
+        ];
+        $liquidation = static fn (string $id, string $agenda, string $invoiceId, string $invoiceNumber, string $sourceAgenda, string $sourceId, string $sourceNumber, string $date, string $amount): array => [
+            'ID' => $id, 'RelAgH' => $agenda, 'RelIDH' => $invoiceId, 'CisloH' => $invoiceNumber,
+            'RelAgU' => $sourceAgenda, 'RelIDU' => $sourceId, 'CisloU' => $sourceNumber, 'DatumU' => $date, 'KcU' => $amount,
+        ];
+
+        $tables = [
+            'pOS' => array_map(static fn (string $code): array => ['Ucet' => $code, 'Nazev' => 'Účet ' . $code],
+                ['221001', '311001', '321001', '343011', '343021', '518000', '563000', '602000', '663000']),
+            'sDPHTp' => [['ID' => '1', 'Radky' => '1, 2'], ['ID' => '2', 'Radky' => '40, 41']],
+            'sDPH' => [
+                ['ID' => '1', 'IDS' => 'UD', 'RefTpDph' => '1', 'RelVlivKHDPH' => '6'],
+                ['ID' => '2', 'IDS' => 'PD', 'RefTpDph' => '2', 'RelVlivKHDPH' => '10'],
+            ],
+            'sCMeny' => [['ID' => '7', 'Kod' => 'EUR']],
+            'FA' => [
+                $invoice('1', self::FX_CLOSING_ISSUED, '1', '1', '30225') + $customer,
+                $invoice('2', self::FX_CLOSING_PURCHASE, '11', '2', $withPurchasePayment ? '23975' : '30225')
+                    + ['PDoklad' => self::FX_CLOSING_PURCHASE] + ($withPurchasePayment ? ['DatLikv' => $payment] : []) + $vendor,
+            ],
+            'FApol' => [$item('1', '1'), $item('2', '2')],
+            'pUD' => [
+                $journal('1', '2', '1', self::FX_CLOSING_ISSUED, $issue, '25000', '311001', '602000'),
+                $journal('2', '2', '1', self::FX_CLOSING_ISSUED, $issue, '5250', '311001', '343021'),
+                $journal('3', '3', '2', self::FX_CLOSING_PURCHASE, $issue, '25000', '518000', '321001'),
+                $journal('4', '3', '2', self::FX_CLOSING_PURCHASE, $issue, '5250', '343011', '321001'),
+                $journal('5', '29', '11', '26ZU0081', $closing, '25', '563000', '311001', $closingText(self::FX_CLOSING_ISSUED)),
+                $journal('6', '29', '12', '26ZU0082', $closing, '25', '321001', '663000', $closingText(self::FX_CLOSING_PURCHASE)),
+            ],
+            'pINT' => [
+                $closingDocument('11', '26ZU0081', self::FX_CLOSING_ISSUED),
+                $closingDocument('12', '26ZU0082', self::FX_CLOSING_PURCHASE),
+            ],
+            'Uhrady' => [
+                $liquidation('1', '2', '1', self::FX_CLOSING_ISSUED, '29', '11', '26ZU0081', $closing, '0'),
+                $liquidation('2', '3', '2', self::FX_CLOSING_PURCHASE, '29', '12', '26ZU0082', $closing, '0'),
+            ],
+        ];
+        if ($withPurchasePayment) {
+            $tables['sUcet'] = [['ID' => '1', 'RelJeUcet' => '2', 'IDS' => SyntheticPohodaExport::EUR_ACCOUNT,
+                'SText' => SyntheticPohodaExport::EUR_ACCOUNT_NUMBER, 'KodBanky' => SyntheticPohodaExport::BANK_CODE, 'AUcet' => '221001', 'RefCM' => '7']];
+            $tables['BV'] = [['ID' => '21', 'RelTpBV' => '2', 'Cislo' => self::FX_CLOSING_PURCHASE_BANK, 'Datum' => $payment,
+                'DatPlat' => $payment, 'RefUcet' => '1', 'Vypis' => '001/1', 'Kc0' => '6250',
+                'RefCM' => '7', 'CmKurs' => '25', 'CmMnoz' => '1', 'CmCelkem' => '250'] + $vendor];
+            $tables['pUD'][] = $journal('7', '28', '21', self::FX_CLOSING_PURCHASE_BANK, $payment, '6250', '321001', '221001');
+            $tables['Uhrady'][] = $liquidation('3', '3', '2', self::FX_CLOSING_PURCHASE, '28', '21', self::FX_CLOSING_PURCHASE_BANK, $payment, '6250');
+        }
+        return self::write($root, $tables);
     }
 
     /** Přijatá faktura s různým DUZP a datem odpočtu ({@see writeSplitVatDates()}). */

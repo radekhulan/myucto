@@ -334,10 +334,20 @@ final class PamicaPostingImportService
                     : null,
                 'account_error' => $accountError,
                 'posting' => $c['without_posting'] ? 'without_posting' : 'posted',
+                'side' => $c['side'],
                 'credit' => $c['credit'],
-                'lines' => $c['lines'],
+                'lines' => self::commitmentPostingLines($c),
                 'amount' => $c['amount'],
             ];
+            if ($c['side'] === 'receivable') {
+                $checks[] = self::check('wage_receivable', 'warning',
+                    'Doklad „' . $c['title'] . '" se načte jako pohledávka bez nového zápisu do deníku.');
+            }
+            if ($c['tax_offset'] > 0) {
+                $checks[] = self::check('tax_offset', 'warning',
+                    'Závazek „' . $c['title'] . '": předpis se zaúčtuje v hrubé výši. Přeplatek '
+                    . self::money($c['tax_offset']) . ' Kč převzatý z PAMICY se odečte od částky k úhradě.');
+            }
             if ($c['source_variable_symbol'] !== null) {
                 $checks[] = self::check('variable_symbol_invalid', 'warning',
                     'Závazek „' . $c['title'] . '": variabilní symbol pro platbu musí mít 1 až 10 číslic. '
@@ -566,8 +576,9 @@ final class PamicaPostingImportService
         if ($c['payment_type'] === 'cash') $noteParts[] = 'Vyplácí se hotově.';
         $noteParts[] = self::sourceNote($parsed);
         if ($c['source_variable_symbol'] !== null) $noteParts[] = 'Původní VS: ' . $c['source_variable_symbol'];
+        if ($c['tax_offset'] > 0) $noteParts[] = 'Přeplatek z PAMICY započtený k úhradě: ' . self::money($c['tax_offset']) . ' Kč.';
         $input = [
-            'side' => 'payable',
+            'side' => $c['side'],
             'kind' => 'other',
             'title' => $c['title'],
             'partner_id' => $partnerId,
@@ -576,7 +587,7 @@ final class PamicaPostingImportService
             'accounting_on' => $c['accounting_date'],
             'due_on' => $c['due_on'],
             'currency' => 'CZK',
-            'amount' => $c['amount'],
+            'amount' => round(abs($c['amount']) + $c['tax_offset'], 2),
             'variable_symbol' => $c['variable_symbol'],
             'counterparty_account' => $account['counterparty_account'],
             'counterparty_bank_code' => $account['counterparty_bank_code'],
@@ -590,13 +601,19 @@ final class PamicaPostingImportService
         $input['posting_lines'] = array_map(static fn (array $line): array => [
             'account_code' => self::mapped($map, (string) $line['debit']),
             'amount' => $line['amount'],
-        ], $c['lines']);
+        ], self::commitmentPostingLines($c));
         $draft = $this->otherItems->create($supplierId, $input, $userId);
         $nonprofit = $activity($c['accounting_date']);
         if ($nonprofit !== null) {
             $this->stampCommitmentActivity($supplierId, (int) $draft['id'], $input, $nonprofit, $c['accounting_date']);
         }
-        return $this->otherItems->post($supplierId, (int) $draft['id'], $userId);
+        $posted = $this->otherItems->post($supplierId, (int) $draft['id'], $userId);
+        if ($c['tax_offset'] <= 0) {
+            return $posted;
+        }
+        $offset = $this->db->pdo()->prepare('UPDATE other_items SET settled_outside_amount = ? WHERE supplier_id = ? AND id = ?');
+        $offset->execute([$c['tax_offset'], $supplierId, (int) $draft['id']]);
+        return $this->otherItems->get($supplierId, (int) $draft['id']);
     }
 
     /**
@@ -723,7 +740,7 @@ final class PamicaPostingImportService
                 continue;
             }
             $posted += $cents($c['amount']);
-            foreach ($c['lines'] as $line) {
+            foreach (self::commitmentPostingLines($c) as $line) {
                 $k = $key((string) $line['debit']);
                 $clearing[$k]['debit'] = ($clearing[$k]['debit'] ?? 0) + $cents($line['amount']);
             }
@@ -744,6 +761,14 @@ final class PamicaPostingImportService
             'commitments' => self::fromCents($posted + $without),
             'clearing' => $out,
         ];
+    }
+
+    /** @param array<string,mixed> $commitment
+     *  @return list<array<string,mixed>>
+     */
+    private static function commitmentPostingLines(array $commitment): array
+    {
+        return array_values(array_filter($commitment['lines'], static fn (array $line): bool => !($line['tax_offset'] ?? false)));
     }
 
     /**

@@ -119,9 +119,7 @@ final class SaldoRepository
      * stejně jako u přijatých faktur, a je to jediný údaj, kterým převod uzavře položku vyrovnanou
      * zápočtem nebo interním dokladem: ruční zápis na položku navázat nejde a bankovní párování
      * ji jako uhrazenou nenabídne. Úhradu mimo evidenci započítává stejně {@see OtherItemRepository}
-     * (detail, seznam, párování v bance). Obě složky jsou v měně položky: úhradu jde přiřadit jen
-     * položce v Kč a převody plní úhradu mimo evidenci také jen u položek v Kč (POHODA cizí měnu
-     * nepřevádí, ABRA zakládá položky v Kč), poměr k zaúčtované Kč částce tedy sedí.
+     * (detail, seznam, párování v bance). Pro EUR používáme zaúčtovanou korunovou jistinu.
      */
     private const OTHER_ITEM_PAID_SQL = '(COALESCE(paid.paid_sum, 0) + oi.settled_outside_amount)';
     private const CANDIDATE_PAGE_SIZE = 5000;
@@ -282,9 +280,12 @@ final class SaldoRepository
         bool $orderByDue,
     ): array {
         $booked = "ROUND(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 2)";
-        $paid = self::OTHER_ITEM_PAID_SQL;
+        $paid = "CASE WHEN oi.currency = 'EUR' THEN COALESCE(paid.paid_czk, 0) ELSE " . self::OTHER_ITEM_PAID_SQL . " END";
+        $valuation = "COALESCE(fx.delta_czk, 0)";
         $ratio = "CASE WHEN ABS({$booked}) < 0.005 THEN 0
                        ELSE LEAST(1, GREATEST(0, {$paid} / ABS({$booked}))) END";
+        $adjustment = "CASE WHEN oi.currency = 'EUR'
+            THEN SIGN({$booked}) * ({$valuation} - GREATEST(0, {$paid} - ABS({$booked}))) ELSE 0 END";
         $partnerFilter = $partnerId === null ? '' : ' AND oi.partner_id = ' . $partnerId;
         $dueFilter = self::dueBeforeSql('oi', $dueBefore, 'due_on');
         $order = $orderByDue
@@ -295,7 +296,8 @@ final class SaldoRepository
                        COALESCE(oi.partner_id, -CAST(oi.id AS SIGNED)) AS partner_id,
                        COALESCE(cl.company_name, NULLIF(oi.partner_name, ''), 'Bez partnera') AS partner_name,
                        oi.currency AS currency_code, oi.amount AS amount_foreign,
-                       {$booked} AS booked_signed, {$paid} AS paid_as_of
+                       {$booked} AS booked_signed, {$paid} AS paid_as_of,
+                       COALESCE(paid.paid_sum, 0) AS paid_foreign, {$valuation} AS delta_czk
                   FROM journal_entries e
                   JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
                   JOIN chart_of_accounts ca ON ca.id = l.account_id
@@ -303,7 +305,7 @@ final class SaldoRepository
                   JOIN other_items oi ON oi.id = e.source_id AND oi.supplier_id = e.supplier_id
                   LEFT JOIN clients cl ON cl.id = oi.partner_id AND cl.supplier_id = oi.supplier_id
                   LEFT JOIN (
-                    SELECT a.other_item_id, SUM(a.amount) AS paid_sum
+                    SELECT a.other_item_id, SUM(a.amount) AS paid_sum, SUM(a.principal_czk) AS paid_czk
                       FROM other_item_allocations a
                       JOIN other_items payment_item ON payment_item.id = a.other_item_id
                            AND payment_item.supplier_id = a.supplier_id
@@ -316,6 +318,7 @@ final class SaldoRepository
                           WHERE pe.supplier_id = a.supplier_id
                             AND pe.source_type = CASE WHEN a.bank_transaction_id IS NOT NULL THEN 'bank' ELSE 'cash' END
                             AND pe.source_id = COALESCE(a.bank_transaction_id, a.cash_document_id)
+                            AND (a.fx_entry_id IS NULL OR pe.id = a.fx_entry_id)
                             AND pe.posted_at IS NOT NULL AND pe.entry_date <= ?
                             AND (pe.reversed_by IS NULL OR prev.entry_date > ?)
                             AND pl.side = CASE WHEN payment_item.side = 'receivable' THEN 'credit' ELSE 'debit' END
@@ -353,6 +356,7 @@ final class SaldoRepository
                        )))
                      GROUP BY a.other_item_id
                   ) paid ON paid.other_item_id = oi.id
+                  " . self::otherItemRevaluationsSql($supplierId) . "
                  WHERE e.supplier_id = {$supplierId} AND e.source_type = 'other_item'
                    AND e.posted_at IS NOT NULL AND e.entry_date <= ?
                    AND (e.reversed_by IS NULL OR rev.entry_date > ?)
@@ -362,13 +366,13 @@ final class SaldoRepository
                    {$partnerFilter}{$dueFilter}
                  GROUP BY oi.id, oi.document_no, oi.issued_on, oi.due_on, oi.status,
                           oi.partner_id, cl.company_name, oi.partner_name, oi.currency, oi.amount,
-                          oi.settled_outside_amount, paid.paid_sum
-                HAVING " . self::openFilterSql($booked, $ratio) . $order;
+                          oi.settled_outside_amount, paid.paid_sum, paid.paid_czk, fx.delta_czk
+                HAVING " . self::openFilterSql($booked, $ratio, $adjustment) . $order;
 
         $map = static function (array $row): array {
             $booked = round((float) $row['booked_signed'], 2);
             $paid = (float) $row['paid_as_of'];
-            return [
+            $item = [
                 'doc_type' => 'other_item',
                 'doc_id' => (int) $row['doc_id'],
                 'doc_no' => (string) $row['doc_no'],
@@ -383,6 +387,14 @@ final class SaldoRepository
                     : ($booked < 0 ? -1 : 1) * (float) $row['amount_foreign'],
                 'paid_ratio' => abs($booked) < 0.005 ? 0.0 : min(1.0, max(0.0, $paid / abs($booked))),
             ];
+            if ($row['currency_code'] === 'EUR') {
+                $sign = $booked < 0 ? -1 : 1;
+                $delta = (float) $row['delta_czk'];
+                $item['fx_booked'] = $sign * $delta;
+                $item['fx_remaining'] = $sign * ($delta - max(0.0, $paid - abs($booked)));
+                $item['remaining_foreign_signed'] = $sign * round((float) $row['amount_foreign'] - (float) $row['paid_foreign'], 2);
+            }
+            return $item;
         };
         $rows = $this->fetchDefinitiveOpenRows(
             $sql,
@@ -427,7 +439,8 @@ final class SaldoRepository
                        COALESCE(cl.company_name, NULLIF(oi.partner_name, ''), 'Bez partnera') AS partner_name,
                        oi.currency AS currency_code, oi.amount AS amount_foreign,
                        ROUND(SUM(CASE WHEN l.side = 'debit' THEN ja.amount ELSE -ja.amount END), 2) AS booked_signed,
-                       " . self::OTHER_ITEM_PAID_SQL . " AS paid_as_of
+                       CASE WHEN oi.currency = 'EUR' THEN COALESCE(paid.paid_czk, 0) ELSE " . self::OTHER_ITEM_PAID_SQL . " END AS paid_as_of,
+                       COALESCE(paid.paid_sum, 0) AS paid_foreign, COALESCE(fx.delta_czk, 0) AS delta_czk
                   FROM journal_settlement_allocations ja
                   JOIN journal_entries e ON e.id = ja.entry_id AND e.supplier_id = ja.supplier_id
                   " . JournalSettlementAllocationSql::lineJoin('ja', 'l') . "
@@ -436,7 +449,7 @@ final class SaldoRepository
                   JOIN other_items oi ON oi.id = ja.doc_id AND oi.supplier_id = ja.supplier_id
                   LEFT JOIN clients cl ON cl.id = oi.partner_id AND cl.supplier_id = oi.supplier_id
                   LEFT JOIN (
-                    SELECT a.other_item_id, SUM(a.amount) AS paid_sum
+                    SELECT a.other_item_id, SUM(a.amount) AS paid_sum, SUM(a.principal_czk) AS paid_czk
                       FROM other_item_allocations a
                       JOIN other_items payment_item ON payment_item.id = a.other_item_id
                            AND payment_item.supplier_id = a.supplier_id
@@ -453,6 +466,7 @@ final class SaldoRepository
                           WHERE pe.supplier_id = a.supplier_id
                             AND pe.source_type = CASE WHEN a.bank_transaction_id IS NOT NULL THEN 'bank' ELSE 'cash' END
                             AND pe.source_id = COALESCE(a.bank_transaction_id, a.cash_document_id)
+                            AND (a.fx_entry_id IS NULL OR pe.id = a.fx_entry_id)
                             AND pe.posted_at IS NOT NULL AND pe.entry_date <= ?
                             AND (pe.reversed_by IS NULL OR prev.entry_date > ?)
                             AND pl.side = CASE WHEN payment_item.side = 'receivable' THEN 'credit' ELSE 'debit' END
@@ -471,6 +485,7 @@ final class SaldoRepository
                        )))
                      GROUP BY a.other_item_id
                   ) paid ON paid.other_item_id = oi.id
+                  " . self::otherItemRevaluationsSql($supplierId) . "
                  WHERE ja.supplier_id = {$supplierId} AND ja.kind = 'origin' AND ja.doc_type = 'other_item'
                    AND e.posted_at IS NOT NULL AND e.entry_date <= ?
                    AND (e.reversed_by IS NULL OR rev.entry_date > ?)
@@ -480,14 +495,15 @@ final class SaldoRepository
                    {$partnerFilter}" . self::dueBeforeSql('oi', $dueBefore, 'due_on') . "
                  GROUP BY oi.id, oi.document_no, oi.issued_on, oi.due_on, oi.status,
                           oi.partner_id, cl.company_name, oi.partner_name, oi.currency, oi.amount,
-                          oi.settled_outside_amount, paid.paid_sum
+                          oi.settled_outside_amount, paid.paid_sum, paid.paid_czk, fx.delta_czk
                  ORDER BY {$order}";
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute(self::asOfParams($sql, $asOf));
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $item = $map($row);
-            if (self::settlementAmounts((float) $item['booked_signed'], (float) $item['paid_ratio'])['open']) {
+            if (self::settlementAmounts((float) $item['booked_signed'], (float) $item['paid_ratio'],
+                (float) ($item['fx_remaining'] ?? 0))['open']) {
                 $out[] = $item;
                 if ($limit !== null && count($out) >= $limit) {
                     break;
@@ -495,6 +511,19 @@ final class SaldoRepository
             }
         }
         return $out;
+    }
+
+    private static function otherItemRevaluationsSql(int $supplierId): string
+    {
+        return "LEFT JOIN (
+            SELECT f.other_item_id, SUM(f.delta_czk) AS delta_czk
+              FROM other_item_fx_revaluations f
+              JOIN journal_entries fe ON fe.id = f.journal_entry_id AND fe.supplier_id = f.supplier_id
+              LEFT JOIN journal_entries fr ON fr.id = fe.reversed_by AND fr.supplier_id = fe.supplier_id
+             WHERE f.supplier_id = {$supplierId} AND fe.posted_at IS NOT NULL AND fe.entry_date <= ?
+               AND (fe.reversed_by IS NULL OR fr.entry_date > ?)
+             GROUP BY f.other_item_id
+        ) fx ON fx.other_item_id = oi.id AND oi.currency = 'EUR'";
     }
 
     /**
@@ -992,9 +1021,19 @@ final class SaldoRepository
      * @param string $booked SQL výraz se signed zaúčtovanou částkou (zaokrouhlenou na 2 des. místa)
      * @param string $ratio  SQL výraz s poměrem uhrazeno/celkem v ⟨0;1⟩
      */
-    private static function openFilterSql(string $booked, string $ratio): string
+    private static function openFilterSql(string $booked, string $ratio, string $adjustment = '0'): string
     {
-        return 'ABS(' . $booked . ' * (1 - (' . $ratio . '))) >= ' . self::OPEN_EPSILON;
+        return 'ABS(' . $booked . ' * (1 - (' . $ratio . ')) + (' . $adjustment . ')) >= ' . self::OPEN_EPSILON;
+    }
+
+    private static function revaluationRemainingSql(string $toPay, string $ratio, int $sign): string
+    {
+        return "COALESCE((SELECT SUM(
+                    CASE WHEN ({$ratio}) >= 1 THEN 0
+                         WHEN fx.basis IS NULL OR fx.basis <= 0 THEN fx.delta
+                         ELSE ROUND(fx.delta * LEAST(1, ABS({$toPay}) * (1 - ({$ratio})) / fx.basis), 2)
+                    END)
+                  FROM fx WHERE fx.doc_id = d.id), 0) * {$sign}";
     }
 
     /**
@@ -1091,12 +1130,12 @@ final class SaldoRepository
     /**
      * @return array{paid:float, remaining:float, open:bool}
      */
-    public static function settlementAmounts(float $bookedAmount, float $paidRatio): array
+    public static function settlementAmounts(float $bookedAmount, float $paidRatio, float $fxRemaining = 0.0, float $fxBooked = 0.0): array
     {
         $paid = round($bookedAmount * $paidRatio, 2);
-        $remaining = round($bookedAmount - $paid, 2);
+        $remaining = round($bookedAmount - $paid + $fxRemaining, 2);
         return [
-            'paid' => $paid,
+            'paid' => round($paid + $fxBooked - $fxRemaining, 2),
             'remaining' => $remaining,
             'open' => (int) round($remaining * 100.0) !== 0,
         ];
@@ -1130,7 +1169,7 @@ final class SaldoRepository
             $stmt->closeCursor();
             foreach ($rows as $row) {
                 $item = $map($row);
-                if (!$componentsOnly && !self::settlementAmounts((float) $item['booked_signed'], (float) $item['paid_ratio'])['open']) {
+                if (!$componentsOnly && !self::settlementAmounts((float) $item['booked_signed'], (float) $item['paid_ratio'], $item['fx_remaining'] ?? 0.0)['open']) {
                     continue;
                 }
                 yield $item;
@@ -1812,10 +1851,14 @@ final class SaldoRepository
         // SSOT predikátu: {@see CreditNoteRefundExpr}.
         $refundedExpr = CreditNoteRefundExpr::refundedAsOfSql('d');
         $manualExpr = 'ROUND(COALESCE(man.settled, 0), 2)';
-        $ratio = self::withManualSettlementSql("CASE WHEN {$refundedExpr} THEN 1 ELSE " . self::paidRatioSql(
+        $paymentRatio = "CASE WHEN {$refundedExpr} THEN 1 ELSE " . self::paidRatioSql(
             "{$paidExpr} + {$advanceExpr}",
             "{$toPayExpr} + {$advanceExpr}",
-        ) . ' END', $manualExpr, $bookedExpr);
+        ) . ' END';
+        $ratio = self::withManualSettlementSql($paymentRatio, $manualExpr, $bookedExpr);
+        $fxCte = LinkedManualSettlementSql::revaluationsSql('invoice', 'credit',
+            LinkedManualSettlementSql::accountIdPredicate($accountId), (string) $supplierId);
+        $fxRemaining = self::revaluationRemainingSql($toPayExpr, $paymentRatio, 1);
         $manualCte = LinkedManualSettlementSql::settledSql(
             'invoice',
             'credit',
@@ -1827,6 +1870,8 @@ final class SaldoRepository
         $sql =
             "WITH bank_settle AS (
                 " . self::bankSettleCte($supplierId, $currentRead) . "
+            ), fx AS (
+                {$fxCte}
             ), man AS (
                 {$manualCte}
             ), paid AS (
@@ -1850,6 +1895,8 @@ final class SaldoRepository
                    {$paidExpr} AS paid_as_of,
                    {$advanceExpr} AS advance_on_account,
                    {$manualExpr} AS manual_settled,
+                   {$fxRemaining} AS fx_remaining,
+                   COALESCE((SELECT SUM(fx.delta) FROM fx WHERE fx.doc_id = d.id), 0) AS fx_booked,
                    {$bookedExpr} AS booked_signed,
                    {$foreignExpr} AS foreign_signed
               FROM (" . self::bookedByDocSql('invoice', $supplierId, $accountId, $currentRead, $invoiceIds) . ") b
@@ -1865,7 +1912,7 @@ final class SaldoRepository
              GROUP BY d.id, doc_no, d.issue_date, d.due_date, d.status, d.invoice_type, d.paid_at, d.parent_invoice_id,
                       cl.id, cl.company_name, cur.code, d.amount_to_pay, d.total_with_vat, d.import_amount_to_pay_czk, d.import_total_with_vat_czk,
                       paid.paid_sum, advl.lines_sum, man.settled
-            HAVING " . ($componentsOnly ? '1=1' : self::openFilterSql($bookedExpr, $ratio)) . "
+            HAVING " . ($componentsOnly ? '1=1' : self::openFilterSql($bookedExpr, $ratio, 'fx_remaining')) . "
              " . ($stream ? ' ORDER BY cl.id, d.due_date, d.id' : self::orderSql('d', $orderByDue));
 
         $fetch = $stream ? 'iterateDefinitiveOpenRows' : 'fetchDefinitiveOpenRows';
@@ -1891,6 +1938,8 @@ final class SaldoRepository
                     'currency_code'  => (string) $r['currency_code'],
                     'booked_signed'  => round((float) $r['booked_signed'], 2),
                     'foreign_signed' => round((float) $r['foreign_signed'], 2),
+                    'fx_remaining'   => (float) $r['fx_remaining'],
+                    'fx_booked'      => (float) $r['fx_booked'],
                     // Doklad s vlastním předpisem na účtu: jen ten jde vyrovnat rozpadem zápisu.
                     'settleable'     => true,
                     // Stejnoměnný poměr k asOf; invoice_payments pokrývá bankovní,
@@ -2232,6 +2281,9 @@ final class SaldoRepository
                      THEN 1 ELSE {$signalRatio} END";
         };
         $manualExpr = 'ROUND(COALESCE(man.settled, 0), 2)';
+        $fxCte = LinkedManualSettlementSql::revaluationsSql('purchase_invoice', 'debit',
+            LinkedManualSettlementSql::accountIdPredicate($accountId), (string) $supplierId);
+        $fxRemaining = self::revaluationRemainingSql($toPayExpr, $ratioFor($offsets), -1);
         $manualCte = LinkedManualSettlementSql::settledSql(
             'purchase_invoice',
             'debit',
@@ -2269,6 +2321,8 @@ final class SaldoRepository
                  GROUP BY cd.purchase_invoice_id{$lock}
             ), advances AS (
                 {$advanceCte}
+            ), fx AS (
+                {$fxCte}
             ), man AS (
                 {$manualCte}
             )
@@ -2285,6 +2339,8 @@ final class SaldoRepository
                    d.settled_outside_amount,
                    {$advanceExpr} AS advance_on_account,
                    {$manualExpr} AS manual_settled,
+                   {$fxRemaining} AS fx_remaining,
+                   -COALESCE((SELECT SUM(fx.delta) FROM fx WHERE fx.doc_id = d.id), 0) AS fx_booked,
                    {$bookedExpr} AS booked_signed,
                    {$foreignExpr} AS foreign_signed
               FROM (" . self::bookedByDocSql('purchase_invoice', $supplierId, $accountId, $currentRead, $documentId === null ? null : [$documentId]) . ") b
@@ -2309,7 +2365,7 @@ final class SaldoRepository
                 $ratioFor(PurchaseSettledExpr::offsetSettledAsOf('d', $currentRead)),
                 $manualExpr,
                 "-({$bookedExpr})",
-            ))) . "
+            ), 'fx_remaining')) . "
              " . self::orderSql('d', $orderByDue);
 
         return iterator_to_array($this->iterateDefinitiveOpenRows(
@@ -2352,6 +2408,8 @@ final class SaldoRepository
                     'currency_code'  => (string) $r['currency_code'],
                     'booked_signed'  => round((float) $r['booked_signed'], 2),
                     'foreign_signed' => round((float) $r['foreign_signed'], 2),
+                    'fx_remaining'   => (float) $r['fx_remaining'],
+                    'fx_booked'      => (float) $r['fx_booked'],
                     'settleable'     => true,
                     // status='paid' je autoritativní až od paid_at (a jen bez nedoplatku); jinak
                     // se poměr skládá z kanálů, kterými se přijatá faktura umí vyrovnat: banka

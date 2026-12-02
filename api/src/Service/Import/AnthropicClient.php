@@ -1116,7 +1116,7 @@ EOT;
      */
     private function buildTenantContextBlock(int $supplierId, string $tenantRole = self::TENANT_ROLE_BUYER): string
     {
-        if ($tenantRole === self::TENANT_ROLE_ANY) {
+        if ($tenantRole !== self::TENANT_ROLE_BUYER) {
             return InvoiceExtractionPrompt::tenantContext($this->db, $supplierId, $tenantRole);
         }
         try {
