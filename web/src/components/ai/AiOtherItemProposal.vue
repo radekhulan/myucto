@@ -36,6 +36,8 @@ watch(() => props.appliedId, v => { if (v) createdId.value = v })
 const unknown = computed(() => props.item.unknown_accounts ?? [])
 const installments = computed(() => props.item.installments ?? [])
 const installmentsSum = computed(() => installments.value.reduce((s, i) => s + Number(i.amount || 0), 0))
+const installmentParts = ['principal', 'interest', 'fee'] as const
+const splitInstallments = computed(() => installments.value.some(row => row.principal_amount != null))
 const kindLabel = computed(() => {
   const key = `other_items.kind_by_side.${props.item.side}.${props.item.kind}`
   const v = t(key)
@@ -62,7 +64,7 @@ async function create() {
       accounting_on: it.issued_on,
       due_on: it.due_on,
       currency: it.currency || 'CZK',
-      exchange_rate: null,
+      exchange_rate: it.exchange_rate ?? null,
       amount: Number(it.amount),
       variable_symbol: it.variable_symbol,
       account_code: it.account_code,
@@ -73,7 +75,7 @@ async function create() {
     createdId.value = newId
     if (installments.value.length >= 2 && it.installments_valid) {
       try {
-        await otherItemPlansApi.setInstallments(newId, installments.value.map(i => ({ due_on: i.due_on, amount: Number(i.amount) })))
+        await otherItemPlansApi.setInstallments(newId, installments.value)
       } catch (e) {
         toast.warning(aiErrorMessage(e, t('accounting.ai_assistant.other_item.installments_failed')))
       }
@@ -114,6 +116,16 @@ async function create() {
         <dt class="text-neutral-400 text-xs">{{ t('accounting.ai_assistant.other_item.due_on') }}</dt>
         <dd class="text-neutral-800">{{ formatDate(item.due_on) }}</dd>
       </div>
+      <template v-if="item.currency === 'EUR'">
+        <div>
+          <dt class="text-neutral-400 text-xs">{{ t('other_items.exchange_rate') }}</dt>
+          <dd class="text-neutral-800">{{ item.exchange_rate ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt class="text-neutral-400 text-xs">{{ t('other_items.amount_czk') }}</dt>
+          <dd class="text-neutral-800">{{ item.amount_czk == null ? '—' : formatMoney(item.amount_czk, 'CZK') }}</dd>
+        </div>
+      </template>
       <div class="sm:col-span-2">
         <dt class="text-neutral-400 text-xs">{{ t('accounting.ai_assistant.other_item.accounts') }}</dt>
         <dd class="text-neutral-800 break-words">
@@ -140,6 +152,9 @@ async function create() {
           <tr>
             <th class="px-3 py-1.5 text-left font-medium w-12">{{ t('accounting.ai_assistant.other_item.installment_no') }}</th>
             <th class="px-3 py-1.5 text-left font-medium">{{ t('accounting.ai_assistant.other_item.installment_due') }}</th>
+            <template v-if="splitInstallments">
+              <th v-for="part in installmentParts" :key="part" class="px-3 py-1.5 text-right font-medium">{{ t(`other_items.loan_plan.${part}`) }}</th>
+            </template>
             <th class="px-3 py-1.5 text-right font-medium">{{ t('accounting.ai_assistant.other_item.installment_amount') }}</th>
           </tr>
         </thead>
@@ -147,20 +162,25 @@ async function create() {
           <tr v-for="(ins, i) in installments" :key="i" class="border-t border-neutral-100">
             <td class="px-3 py-1 text-neutral-500 tabular-nums">{{ i + 1 }}.</td>
             <td class="px-3 py-1 whitespace-nowrap">{{ formatDate(ins.due_on) }}</td>
+            <template v-if="splitInstallments">
+              <td v-for="part in installmentParts" :key="part" class="px-3 py-1 text-right tabular-nums whitespace-nowrap">
+                {{ ins[`${part}_amount`] == null ? '—' : formatMoney(ins[`${part}_amount`]!, item.currency || 'CZK') }}
+              </td>
+            </template>
             <td class="px-3 py-1 text-right tabular-nums whitespace-nowrap">{{ formatMoney(ins.amount, item.currency || 'CZK') }}</td>
           </tr>
         </tbody>
         <tfoot>
           <tr class="border-t border-neutral-200 font-medium">
-            <td class="px-3 py-1.5 text-neutral-500" colspan="2">{{ t('accounting.ai_assistant.other_item.installments_sum') }}</td>
+            <td class="px-3 py-1.5 text-neutral-500" :colspan="splitInstallments ? 5 : 2">{{ t('accounting.ai_assistant.other_item.installments_sum') }}</td>
             <td class="px-3 py-1.5 text-right tabular-nums whitespace-nowrap">{{ formatMoney(installmentsSum, item.currency || 'CZK') }}</td>
           </tr>
         </tfoot>
       </table>
     </div>
 
-    <div v-if="(installments.length && !item.installments_valid) || unknown.length" class="px-3 py-2 space-y-1 border-t border-neutral-100">
-      <p v-if="installments.length && !item.installments_valid" class="text-xs text-warning-700">{{ t('accounting.ai_assistant.other_item.installments_invalid') }}</p>
+    <div v-if="!item.installments_valid || unknown.length" class="px-3 py-2 space-y-1 border-t border-neutral-100">
+      <p v-if="!item.installments_valid" class="text-xs text-warning-700">{{ t('accounting.ai_assistant.other_item.installments_invalid') }}</p>
       <p v-if="unknown.length" class="text-xs text-danger-600">{{ t('accounting.ai_assistant.proposal.unknown_accounts', { codes: unknown.join(', ') }) }}</p>
     </div>
 

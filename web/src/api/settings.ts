@@ -686,6 +686,14 @@ export interface BankEmailProcessedMessage {
   processed_at: string
 }
 
+export interface BankEmailMessagePreview {
+  sender: string | null
+  subject: string | null
+  message_date: string | null
+  text: string | null
+  truncated: boolean
+}
+
 /** Posouzená PDF příloha z e-mailu (i zamítnutá — drží se kvůli dohledatelnosti). */
 export interface BankEmailAttachmentIngest {
   id: number
@@ -1295,6 +1303,8 @@ export const settingsApi = {
     api.post<Record<string, any>>('/settings/bank-email-notices/scan', limit ? { limit } : {}).then(r => r.data),
   listBankEmailMessages: (page = 1) =>
     api.get<BankEmailMessagePage>('/settings/bank-email-notices/messages', { params: { page } }).then(r => r.data),
+  getBankEmailMessagePreview: (id: number, signal?: AbortSignal) =>
+    api.get<BankEmailMessagePreview>(`/settings/bank-email-notices/messages/${id}/preview`, { signal }).then(r => r.data),
   deleteBankEmailMessage: (id: number) =>
     api.delete<{ deleted: boolean }>(`/settings/bank-email-notices/messages/${id}`).then(r => r.data),
 

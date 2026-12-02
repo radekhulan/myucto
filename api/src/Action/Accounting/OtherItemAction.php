@@ -373,17 +373,20 @@ final class OtherItemAction
         if (RequestAuthorization::isClientType($request) || !$this->canManagePayment($request, 'bank')) {
             return Json::error($response, 'forbidden', 'Pro tuto akci nemáte oprávnění.', 403);
         }
-        $txId = (int) (((array) ($request->getParsedBody() ?? []))['bank_transaction_id'] ?? 0);
+        $body = (array) ($request->getParsedBody() ?? []);
+        $txId = (int) ($body['bank_transaction_id'] ?? 0);
+        $components = array_intersect_key($body, array_fill_keys(['principal_amount', 'interest_amount', 'fee_amount'], true));
         if ($txId <= 0) {
             return Json::error($response, 'validation_failed', 'Chybí bankovní pohyb.', 422);
         }
-        return $this->run($response, function () use ($request, $args, $txId) {
+        return $this->run($response, function () use ($request, $args, $txId, $components) {
             $id = (int) $args['id'];
             $item = $this->bankMatch->match($this->currentSupplierId($request), $txId, $id,
                 $this->userId($request), $this->auditMeta($request),
                 // Stejná práva jako ruční zaúčtování pohybu (POST /bank-transactions/{id}/post).
                 RequestAuthorization::allows($request, 'bank.post', AccessLevel::WRITE)
-                    && RequestAuthorization::allows($request, 'accounting', AccessLevel::WRITE));
+                    && RequestAuthorization::allows($request, 'accounting', AccessLevel::WRITE),
+                $components !== [] ? $components : null);
             $this->logger->log('other_item.payment_allocated', $this->userId($request), 'other_item', $id,
                 ['bank_transaction_id' => $txId],
                 $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
@@ -432,7 +435,12 @@ final class OtherItemAction
             if (!$this->canManagePayment($request, $source)) {
                 throw new OtherItemException('forbidden', 'Pro tuto akci nemáte oprávnění.', 403);
             }
-            $item = $this->service->unallocate($supplierId, $id, $allocationId);
+            if ($allocation['principal_czk'] !== null
+                && (!RequestAuthorization::allows($request, 'bank.post', AccessLevel::WRITE)
+                    || !RequestAuthorization::allows($request, 'accounting', AccessLevel::WRITE))) {
+                throw new OtherItemException('forbidden', 'Ke stornu eurové úhrady potřebujete právo účtovat banku.', 403);
+            }
+            $item = $this->service->unallocate($supplierId, $id, $allocationId, $this->userId($request));
             $this->log($request, 'other_item.payment_unallocated', $id);
             return $item;
         });

@@ -29,6 +29,7 @@ final class OtherItemForecastService
                  AND a.reversed_on IS NULL
                  WHERE oi.supplier_id = ? AND oi.deleted_at IS NULL
                    AND oi.status IN (\'draft\',\'confirmed\',\'posted\')
+                   AND oi.loan_plan_reference IS NULL
                    AND NOT EXISTS (SELECT 1 FROM other_item_installments i WHERE i.other_item_id = oi.id)
                    AND oi.due_on BETWEEN ? AND ?';
         $params = [$supplierId, $from, $to];
@@ -75,6 +76,26 @@ final class OtherItemForecastService
                 ] + self::identity($item);
             }
         }
+        if ($currency === null || $currency === 'EUR') {
+            $plan = $this->db->pdo()->prepare(
+                "SELECT oi.id, oi.document_no, oi.title, oi.partner_name, oi.issued_on, oi.side, oi.currency, oi.status,
+                        lr.due_on, lr.remaining
+                   FROM (SELECT supplier_id, other_item_id, due_on, SUM(amount) AS remaining
+                           FROM other_item_loan_plan_rows
+                          WHERE supplier_id = ? AND due_on BETWEEN ? AND ? AND amount > 0
+                          GROUP BY supplier_id, other_item_id, due_on) lr
+                   JOIN other_items oi ON oi.id = lr.other_item_id AND oi.supplier_id = lr.supplier_id
+                  WHERE oi.status = 'draft' AND oi.deleted_at IS NULL"
+            );
+            $plan->execute([$supplierId, $from, $to]);
+            foreach ($plan->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $rows[] = [
+                    'side' => (string) $row['side'], 'currency' => (string) $row['currency'],
+                    'due_on' => (string) $row['due_on'], 'remaining' => (float) $row['remaining'],
+                    'status' => (string) $row['status'],
+                ] + self::identity($row);
+            }
+        }
         usort($rows, static fn (array $a, array $b): int => $a['due_on'] <=> $b['due_on']);
         return $rows;
     }
@@ -99,7 +120,9 @@ final class OtherItemForecastService
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT oi.currency, oi.side,
-                    COALESCE(line.amount, oi.amount) amount,
+                    CASE WHEN line.amount IS NULL THEN oi.amount
+                         WHEN oi.currency = \'CZK\' THEN line.amount
+                         ELSE ROUND(line.amount / oi.exchange_rate, 2) END amount,
                     COALESCE(line.amount, oi.amount_czk) amount_czk, a.account_type
                FROM other_items oi
           LEFT JOIN other_item_posting_lines line ON line.supplier_id = oi.supplier_id
@@ -107,6 +130,8 @@ final class OtherItemForecastService
                JOIN chart_of_accounts a ON a.supplier_id = oi.supplier_id
                 AND a.account_code = COALESCE(line.account_code, oi.counter_account_code) AND a.is_active = 1
               WHERE oi.supplier_id = ? AND oi.deleted_at IS NULL AND oi.status = \'draft\'
+                AND oi.loan_plan_reference IS NULL
+                AND oi.amount_czk IS NOT NULL
                 AND oi.accounting_on >= ? AND oi.accounting_on < ?
                 AND a.account_type IN (\'revenue\',\'expense\')'
         );

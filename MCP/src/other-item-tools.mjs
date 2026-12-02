@@ -39,7 +39,7 @@ const ACTIVE = ['draft', 'confirmed', 'posted'];
 
 const POSTING_LINES = {
   type: 'array',
-  description: 'Protiřádky kontace (protiúčty) v Kč. Součet musí přesně odpovídat `amount`. '
+  description: 'Protiřádky kontace (protiúčty) v Kč. Součet musí přesně odpovídat přepočtené částce dokladu. '
     + 'Pro jediný protiúčet stačí `counter_account_code`.',
   minItems: 1,
   maxItems: 50,
@@ -93,7 +93,9 @@ const ITEM_INPUT = {
   accrual_from: nullable(date('Časové rozlišení od (YYYY-MM-DD), spolu s accrual_to. Jen v podvojném účetnictví; uzávěrka odloží '
     + 'část výsledku za koncem roku: výnos pohledávky na 384, náklad závazku na 381. Změna strany uložené období zahodí, pokud ho nezadáte výslovně; období zadané spolu se změnou strany (i shodné s uloženým) patří nové straně. Null = bez rozlišení.')),
   accrual_to: nullable(date('Časové rozlišení do (YYYY-MM-DD), nejdříve v den accrual_from.')),
-  amount: num('Celková částka v Kč na haléře. Agenda je jen v CZK.', { exclusiveMinimum: 0 }),
+  currency: str('Měna konceptu. Výchozí CZK. EUR je dostupné pro koncepty a plánování.', { enum: ['CZK', 'EUR'] }),
+  exchange_rate: nullable(num('Kurz CZK za 1 EUR, nejvýše osm desetinných míst. Neznámý kurz nechte prázdný.', { exclusiveMinimum: 0 })),
+  amount: num('Celková částka v měně dokladu na dvě desetinná místa.', { exclusiveMinimum: 0 }),
   variable_symbol: nullable(str('Variabilní symbol, jen číslice.', { pattern: '^[0-9]{1,20}$' })),
   counterparty_account: nullable(str('Účet protistrany pro párování úhrad: český účet ve tvaru '
     + '„předčíslí-číslo/kód banky" (ověří se modulo 11) nebo IBAN. Prázdná hodnota účet smaže.', { maxLength: 60 })),
@@ -113,7 +115,7 @@ const ITEM_INPUT = {
 /** Pole hlavičky, která PUT přepisuje vždy celá. Kontace se skládá zvlášť. */
 const HEAD_KEYS = [
   'side', 'kind', 'kind_id', 'title', 'partner_id', 'partner_name', 'issued_on', 'accounting_on',
-  'due_on', 'accrual_from', 'accrual_to', 'amount', 'variable_symbol', 'counterparty_account', 'counterparty_bank_code', 'account_code', 'note',
+  'due_on', 'accrual_from', 'accrual_to', 'currency', 'exchange_rate', 'amount', 'variable_symbol', 'counterparty_account', 'counterparty_bank_code', 'account_code', 'note',
 ];
 const ITEM_KEYS = [...HEAD_KEYS, 'counter_account_code', 'posting_lines', 'posting_overrides'];
 
@@ -134,6 +136,7 @@ function cents(value) {
 }
 
 const czk = (c) => `${(c / 100).toFixed(2)} Kč`;
+const amountLabel = (c, currency) => currency === 'EUR' ? `${(c / 100).toFixed(2)} EUR` : czk(c);
 
 function assertPostingLines(lines, amount) {
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
@@ -162,10 +165,16 @@ function assertKontace(a) {
 
 const sideLabel = (side) => (side === 'receivable' ? 'pohledávka' : 'závazek');
 const itemLabel = (row) => `${row?.title ?? `#${row?.id ?? '?'}`} (${sideLabel(row?.side)} `
-  + `${cents(row?.amount) !== null ? czk(cents(row.amount)) : row?.amount}, splatnost ${row?.due_on ?? '?'})`;
+  + `${cents(row?.amount) !== null ? amountLabel(cents(row.amount), row.currency) : row?.amount}, splatnost ${row?.due_on ?? '?'})`;
 
 /** DB vrací čísla jako řetězce; do těla PUT je posíláme jako čísla. */
 const numeric = (value) => (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value);
+
+function postingAmountCzk(input) {
+  if (input.currency !== 'EUR') return numeric(input.amount);
+  if (!(numeric(input.exchange_rate) > 0)) return null;
+  return Math.round(numeric(input.amount) * numeric(input.exchange_rate) * 100) / 100;
+}
 
 /**
  * Úplné tělo PUT pro úpravu konceptu.
@@ -179,6 +188,10 @@ function updateBody(current, a) {
   assertKontace(a);
   const body = merged(current, a, HEAD_KEYS);
   for (const key of ['amount', 'partner_id']) body[key] = numeric(body[key]);
+  if (a.currency !== undefined && a.currency !== current?.currency && a.exchange_rate === undefined) {
+    body.exchange_rate = null;
+  }
+  if (body.exchange_rate !== undefined) body.exchange_rate = numeric(body.exchange_rate);
   if (body.kind_id !== undefined) body.kind_id = numeric(body.kind_id);
   // Jiný vestavěný druh než other bez kind_id = přepnutí z vlastního druhu (shodně se serverem).
   if (a.kind !== undefined && a.kind !== 'other' && a.kind_id === undefined) body.kind_id = null;
@@ -202,8 +215,11 @@ function updateBody(current, a) {
   // Vlastní kontace úhrad: server vynechanou událost nemění, proto jde jen to, co model poslal.
   if (a.posting_overrides !== undefined) body.posting_overrides = a.posting_overrides;
 
+  const postingAmount = postingAmountCzk(body);
+  if (a.currency === undefined) delete body.currency;
+  if (a.exchange_rate === undefined && a.currency === undefined) delete body.exchange_rate;
   if (a.posting_lines !== undefined) {
-    assertPostingLines(a.posting_lines, body.amount);
+    assertPostingLines(a.posting_lines, postingAmount);
     body.posting_lines = a.posting_lines;
     return body;
   }
@@ -213,10 +229,11 @@ function updateBody(current, a) {
   }
   const lines = Array.isArray(current?.posting_lines) ? current.posting_lines : [];
   if (lines.length === 1) {
-    body.posting_lines = [{ account_code: lines[0].account_code, amount: body.amount }];
+    if (postingAmount === null) body.counter_account_code = lines[0].account_code;
+    else body.posting_lines = [{ account_code: lines[0].account_code, amount: postingAmount }];
   } else if (lines.length > 1) {
     const sum = lines.reduce((total, line) => total + (cents(line.amount) ?? 0), 0);
-    if (sum !== cents(body.amount)) {
+    if (sum !== cents(postingAmount)) {
       throw new Error(`NEPROVEDENO: koncept má ${lines.length} protiřádků kontace a změnou částky by `
         + 'přestaly sedět. Pošli nové `posting_lines` se součtem rovným nové částce.');
     }
@@ -253,6 +270,7 @@ function assertInstallments(item, rows) {
   let previous = '';
   let sum = 0;
   let split = false;
+  const formatted = (amount) => amountLabel(amount, item.currency);
   for (const [i, row] of rows.entries()) {
     if (!isDate(row?.due_on)) {
       throw new Error(`NEPROVEDENO: splátka ${i + 1} má neplatné datum „${row?.due_on}" (čekám YYYY-MM-DD).`);
@@ -271,7 +289,7 @@ function assertInstallments(item, rows) {
     const parts = componentCents(row, i);
     if (parts !== null && parts.principal + parts.interest + parts.fee !== c) {
       throw new Error(`NEPROVEDENO: splátka ${i + 1}: jistina, úrok a poplatek dávají `
-        + `${czk(parts.principal + parts.interest + parts.fee)}, ale částka splátky je ${czk(c)}.`);
+        + `${formatted(parts.principal + parts.interest + parts.fee)}, ale částka splátky je ${formatted(c)}.`);
     }
     sum += parts === null ? c : parts.principal;
     if (parts !== null) split = true;
@@ -279,8 +297,8 @@ function assertInstallments(item, rows) {
   }
   const total = cents(item.amount);
   if (sum !== total) {
-    throw new Error(`NEPROVEDENO: součet ${split ? 'jistiny ' : ''}splátek ${czk(sum)} neodpovídá částce dokladu `
-      + `${total === null ? String(item.amount) : czk(total)} (rozdíl ${czk((total ?? 0) - sum)}). `
+    throw new Error(`NEPROVEDENO: součet ${split ? 'jistiny ' : ''}splátek ${formatted(sum)} neodpovídá částce dokladu `
+      + `${total === null ? String(item.amount) : formatted(total)} (rozdíl ${formatted((total ?? 0) - sum)}). `
       + 'U úvěru a leasingu je částkou dokladu jistina; úrok a poplatek patří do interest_amount a fee_amount '
       + 'splátky (s jistinou v principal_amount).');
   }
@@ -342,12 +360,13 @@ export const OTHER_ITEM_TOOLS = [
     { id: id('ID dokladu.') }, (a) => `${BASE}/${seg(a.id)}`, () => null, ['id']),
   read('list_other_item_allocations', 'Úhrady ostatní položky',
     'Spárované bankovní a pokladní úhrady dokladu s odkazem na výpis (`bank_statement_id`), číslem pokladního '
-    + 'dokladu (`cash_doc_number`) a živým zaúčtovaným zápisem platby (`journal_entry_id`, jen s právem číst '
-    + 'účetnictví). Vyrovnání zápočtem (`journal_allocation_id`, zápis `journal_entry_id`, číslo `offset_document_no`, '
+    + 'dokladu (`cash_doc_number`) a zaúčtovaným zápisem platby (`journal_entry_id`, jen s právem číst '
+    + 'účetnictví). U EUR uvádí účetní hodnotu jistiny `principal_czk` a datum případného storna. '
+    + 'Vyrovnání zápočtem (`journal_allocation_id`, zápis `journal_entry_id`, číslo `offset_document_no`, '
     + 'interní doklad zápočtu `internal_document_id`) vrací jen s právem číst účetnictví. Párování se dělá ve webovém rozhraní.',
     { id: id('ID dokladu.') }, (a) => `${BASE}/${seg(a.id)}/allocations`, () => null, ['id']),
   read('other_item_payment_candidates', 'Kandidáti úhrady ostatní položky',
-    'Volné bankovní a pokladní platby v Kč, které by mohly doklad uhradit. Jen k přehledu, nic nepáruje. '
+    'Volné bankovní a pokladní platby v Kč nebo bankovní platby v EUR podle měny dokladu. Jen k přehledu, nic nepáruje. '
     + 'Vyžaduje právo číst banku nebo pokladnu.', {
       id: id('ID dokladu.'),
       query: str('Hledaný text v popisu platby.'),
@@ -357,6 +376,79 @@ export const OTHER_ITEM_TOOLS = [
       if (a.query !== undefined) q.q = a.query;
       return q;
     }, ['id']),
+  {
+    name: 'adopt_other_item_ledger_balance',
+    api: false,
+    apiReason: NOT_IN_CLIENT_CATALOG,
+    title: 'Převzít zůstatek řádku deníku do ostatních položek',
+    description: 'Založí potvrzenou položku z už zaúčtovaného řádku. Nic se znovu nezaúčtuje. Vyžaduje token '
+      + 'system_write a oprávnění k deníku a ostatním položkám. U zůstatku v EUR uveďte celou doloženou účetní '
+      + 'hodnotu řádku v Kč na haléře. Částku v EUR a původní kurz přečte server ze zápisu.',
+    inputSchema: schema({
+      confirm: CONFIRM,
+      line_id: id('ID doloženého řádku deníku.'),
+      amount: num('Účetní hodnota řádku v Kč.', { exclusiveMinimum: 0 }),
+      title: str('Název položky.'),
+      due_on: date('Datum splatnosti, je-li doložené.'),
+      partner_id: id('ID partnera v dané firmě.'),
+    }, ['line_id', 'amount']),
+    write: true,
+    run: (c, a, tool) => {
+      requireConfirm(a, 'převzít zůstatek řádku deníku', 'řádek ' + a.line_id);
+      return c.post('/accounting/saldo-settlements/other-item', changed(a, ['line_id', 'amount', 'title', 'due_on', 'partner_id']), tool);
+    },
+  },
+  {
+    name: 'match_other_item_euro_payment',
+    api: false,
+    apiReason: NOT_IN_CLIENT_CATALOG,
+    title: 'Spárovat a zaúčtovat eurovou úhradu jiné pohledávky nebo závazku',
+    description: 'Zaúčtuje jeden skutečný pohyb eurového výpisu a realizovaný kurzový rozdíl. Vyžaduje token '
+      + 'system_write a oprávnění účtovat banku. Nejdřív ukažte uživateli doklad, pohyb a doložené složky a vyžádejte '
+      + 'si výslovný souhlas. Je-li doklad úvěr bez kalendáře, předejte všechny tři doložené složky. '
+      + 'U úvěru s kalendářem je načte server. Odhady a nevyčíslené částky se do účtování nepoužívají.',
+    inputSchema: schema({
+      confirm: CONFIRM,
+      id: id('ID potvrzené nebo zaúčtované položky v EUR.'),
+      bank_transaction_id: id('ID nezaúčtovaného pohybu eurového výpisu.'),
+      principal_amount: num('Doložená jistina v EUR.', { minimum: 0 }),
+      interest_amount: num('Doložený úrok v EUR.', { minimum: 0 }),
+      fee_amount: num('Doložený poplatek v EUR.', { minimum: 0 }),
+    }, ['id', 'bank_transaction_id']),
+    write: true,
+    run: async (c, a, tool) => {
+      requireConfirm(a, 'zaúčtovat a přiřadit eurovou úhradu', 'pohyb ' + a.bank_transaction_id);
+      const item = await c.get(`${BASE}/${seg(a.id)}`, null, tool);
+      if (item?.currency !== 'EUR') throw new Error('NEPROVEDENO: nástroj je určen pro položku v EUR.');
+      return c.post(`${BASE}/${seg(a.id)}/match-bank-transaction`,
+        changed(a, ['bank_transaction_id', 'principal_amount', 'interest_amount', 'fee_amount']), tool);
+    },
+  },
+  {
+    name: 'reverse_other_item_euro_payment',
+    api: false,
+    apiReason: NOT_IN_CLIENT_CATALOG,
+    title: 'Stornovat eurovou bankovní úhradu jiné pohledávky nebo závazku',
+    description: 'Stornuje celý bankovní zápis eurové úhrady včetně kurzového rozdílu. Zachová historii a obnoví zůstatek. '
+      + 'Vyžaduje token system_write a právo účtovat banku. Před potvrzením ukažte uživateli přesnou úhradu a doklad.',
+    inputSchema: schema({
+      confirm: CONFIRM,
+      id: id('ID položky, jíž patří eurová bankovní úhrada.'),
+      allocation_id: id('ID aktivní eurové úhrady z list_other_item_allocations.'),
+    }, ['id', 'allocation_id']),
+    write: true,
+    destructive: true,
+    run: async (c, a, tool) => {
+      requireConfirm(a, 'stornovat eurovou úhradu', 'úhrada ' + a.allocation_id);
+      const base = `${BASE}/${seg(a.id)}/allocations`;
+      const result = await c.get(base, null, tool);
+      const payment = result?.items?.find((row) => Number(row.id) === a.allocation_id);
+      if (payment?.principal_czk == null || payment?.reversed_on != null) {
+        throw new Error('NEPROVEDENO: aktivní úhrada v EUR nebyla nalezena.');
+      }
+      return c.del(`${base}/${seg(a.allocation_id)}`, tool);
+    },
+  },
   read('list_other_item_kinds', 'Druhy ostatních položek',
     'Vestavěné druhy (builtin_code = hodnota `kind`) a vlastní druhy firmy po stranách, s příznakem vlastní číselné '
     + 'řady (own_series, series_prefix) a skrytí (is_active). `id` vlastního druhu se zadává jako `kind_id`, vestavěný '
@@ -385,7 +477,7 @@ export const OTHER_ITEM_TOOLS = [
     description:
       'Založí KONCEPT ostatní pohledávky nebo závazku, např. nájem, půjčku, úvěr, leasing, kauci nebo pojistné. '
       + `${NO_POSTING} Kontaci zadej jedním protiúčtem (\`counter_account_code\`) nebo protiřádky `
-      + '(`posting_lines`, součet = `amount`). Údaje může asistent vyčíst ze smlouvy. Splátky nastav potom '
+      + '(`posting_lines`, součet v Kč). Pro EUR zadej částku v EUR; neznámý kurz vynech. Splátky nastav potom '
       + 'nástrojem set_other_item_installments, opakování create_other_item_schedule. Smlouvu nahranou '
       + 'nástrojem upload_document připojíš rovnou přes `document_id`.',
     inputSchema: schema({
@@ -396,7 +488,7 @@ export const OTHER_ITEM_TOOLS = [
     run: async (c, a, tool) => {
       assertKontace(a);
       if (cents(a.amount) === null) throw new Error('NEPROVEDENO: částka musí být kladná a zadaná na haléře.');
-      if (a.posting_lines !== undefined) assertPostingLines(a.posting_lines, a.amount);
+      if (a.posting_lines !== undefined) assertPostingLines(a.posting_lines, postingAmountCzk(a));
       // Dokument se ověří PŘED založením, ať po chybném ID nezůstane koncept bez smlouvy.
       if (a.document_id !== undefined) await c.get(`/documents/${seg(a.document_id)}`, null, tool);
       const item = await c.post(BASE, changed(a, ITEM_KEYS), tool);
@@ -407,6 +499,34 @@ export const OTHER_ITEM_TOOLS = [
       }, tool);
       return { ...item, document_links: link?.links ?? link };
     },
+  },
+  read('get_other_item_loan_plan', 'Importovaný splátkový plán v EUR',
+    'Vrátí složky, odhady, nevyčíslené hodnoty a zdroje importovaného úvěrového plánu.',
+    { id: id('ID konceptu.') }, (a) => `${BASE}/${seg(a.id)}/loan-plan`, () => null, ['id']),
+  {
+    name: 'import_other_item_loan_plan',
+    api: false,
+    apiReason: NOT_IN_CLIENT_CATALOG,
+    title: 'Importovat EUR splátkový plán jako koncept',
+    description: 'Nejdříve vrať náhled rozpisu. Bez rows načte rozpis přímo ze zdrojového CSV v Dokumentech. '
+      + 'Po výslovném potvrzení ulož koncepty a jejich splátky v EUR. Opakování stejného rozpisu se přeskočí. '
+      + 'Nedoložené částky ve strukturovaných rows musí být null a označeny unknown. '
+      + 'Plán nic nezaúčtuje a nevytváří čerpání úvěru ani úhradu.',
+    inputSchema: schema({
+      confirm: CONFIRM,
+      source_document_id: id('ID zdrojového dokumentu této firmy.'),
+      rows: { type: 'array', minItems: 1, maxItems: 2500, items: schema({
+        loan_reference: str('Identifikátor smlouvy nebo úvěrového účtu.', { minLength: 1, maxLength: 120 }),
+        due_on: date('Termín splátky (YYYY-MM-DD).'),
+        component: str('Složka splátky.', { enum: ['principal', 'interest', 'fee'] }),
+        amount: nullable(num('Částka v EUR na centy. null znamená nevyčísleno.', { minimum: 0 })),
+        quality: str('Doloženo v podkladu, odhad nebo nevyčísleno.', { enum: ['documented', 'estimate', 'unknown'] }),
+      }, ['loan_reference', 'due_on', 'component', 'amount', 'quality']) },
+    }, ['source_document_id']),
+    write: true,
+    run: (c, a, tool) => c.post(`${BASE}/loan-plan-import`, {
+      ...changed(a, ['source_document_id', 'rows']), preview: a.confirm !== true,
+    }, tool),
   },
   {
     name: 'set_other_item_dimensions',
@@ -512,10 +632,10 @@ export const OTHER_ITEM_TOOLS = [
         maxItems: 120,
         items: schema({
           due_on: date('Termín splátky (YYYY-MM-DD).'),
-          amount: num('Částka splátky v Kč na haléře (u rozdělené splátky jistina + úrok + poplatek).', { exclusiveMinimum: 0 }),
-          principal_amount: nullable(num('Jistina splátky v Kč na haléře.', { minimum: 0 })),
-          interest_amount: nullable(num('Úrok splátky v Kč na haléře.', { minimum: 0 })),
-          fee_amount: nullable(num('Poplatek splátky v Kč na haléře.', { minimum: 0 })),
+          amount: num('Částka splátky v měně dokladu (jistina + úrok + poplatek).', { exclusiveMinimum: 0 }),
+          principal_amount: nullable(num('Jistina v měně dokladu.', { minimum: 0 })),
+          interest_amount: nullable(num('Úrok v měně dokladu.', { minimum: 0 })),
+          fee_amount: nullable(num('Poplatek v měně dokladu.', { minimum: 0 })),
         }, ['due_on', 'amount']),
       },
     }, ['item_id', 'installments']),

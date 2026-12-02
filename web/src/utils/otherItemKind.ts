@@ -13,3 +13,7 @@ export function otherItemKindLabel(t: (key: string) => string, item: Pick<OtherI
 export function kindSettingLabel(t: (key: string) => string, kind: Pick<OtherItemKind, 'side' | 'builtin_code' | 'name'>): string {
   return kind.name || t(`other_items.kind_by_side.${kind.side}.${kind.builtin_code}`)
 }
+
+export function isEuroOtherItemBalanceAccount(code?: string | null): boolean {
+  return ['315', '325', '461'].includes((code ?? '').slice(0, 3))
+}

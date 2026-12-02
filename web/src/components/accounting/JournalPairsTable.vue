@@ -54,6 +54,8 @@ const emit = defineEmits<{
   'open-entry': [entryId: number]
 }>()
 
+defineSlots<{ 'pair-actions'?: (props: { pair: PairRow }) => void }>()
+
 const { t } = useI18n()
 
 const total = computed(() =>
@@ -127,6 +129,7 @@ function amountText(p: PairRow): string {
             <td class="px-3 py-2 text-right font-mono whitespace-nowrap">
               {{ amountText(p) }}
               <span v-if="p.is_red_storno" class="ml-1 text-xs font-sans text-danger-600">{{ t('accounting.journal.red_storno') }}</span>
+              <slot name="pair-actions" :pair="p" />
             </td>
             <td v-if="hasText" class="px-3 py-2 text-neutral-700">
               {{ p.line_text || '' }}
@@ -161,6 +164,7 @@ function amountText(p: PairRow): string {
           <span class="font-mono whitespace-nowrap">{{ amountText(p) }}</span>
         </div>
         <div v-if="p.line_text" class="mt-0.5 text-xs text-neutral-600">{{ p.line_text }}</div>
+        <slot name="pair-actions" :pair="p" />
         <button v-if="p.reversed_by_entry_id" type="button"
           class="cursor-pointer mt-1 text-xs px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 hover:underline"
           @click="emit('open-entry', p.reversed_by_entry_id!)">

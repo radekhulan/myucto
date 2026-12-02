@@ -38,6 +38,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Auth/Tokens/CreateTokenAction.php' => 'token nesmí zakládat tokeny',
         'Action/Auth/Tokens/DeleteTokenAction.php' => 'správa tokenů',
         'Action/Auth/TotpAction.php' => 'MFA',
+        'Action/Bank/BankEmailNoticeAction.php' => 'soukromý obsah zpráv z připojené IMAP schránky',
         'Action/Document/CompanyMessageAction.php' => 'soukromá komunikace klienta a účetní včetně příloh a osobního stavu přečtení',
         'Action/Eet/EetCertificatesAction.php' => 'certifikáty EET',
         'Action/InstanceAdmin/InstanceAdminAction.php' => 'správa instance',

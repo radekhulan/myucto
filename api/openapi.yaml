@@ -19902,6 +19902,7 @@ paths:
 
         `other_doc_no` = druhé číslo přijaté faktury vedle `doc_no` (naše číslo nebo číslo
         dodavatele); `null`, když doklad druhé číslo nemá nebo je stejné.
+        Zaúčtovaná ostatní položka v EUR má navíc `remaining_foreign`, zůstatek jistiny v EUR.
 
         `settleable` = vydaný nebo přijatý doklad s vlastním předpisem na účtu, který lze
         vyrovnat přiřazením zápisu v deníku (`/api/v1/accounting/saldo-settlements/*`).
@@ -20013,6 +20014,45 @@ paths:
                   items: { type: array, items: { $ref: '#/components/schemas/SaldoSettlementLine' } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/saldo-settlements/other-item:
+    post:
+      tags: [Accounting]
+      summary: Převezme doložený zůstatek řádku deníku do ostatních položek
+      description: >-
+        Zápis do deníku už existuje. EUR lze převzít z celého volného řádku na účtu
+        315, 325 nebo 461 včetně analytik. Částka požadavku je v Kč, původní částku
+        a kurz v EUR načte server z řádku. Dostupné v relaci nebo tokenem s plným
+        zápisem (`system_write`) s právem na zápis deníku i ostatních položek.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_id, amount]
+              properties:
+                line_id: { type: integer, format: int64 }
+                amount: { type: number, exclusiveMinimum: 0, description: Celá účetní hodnota EUR řádku v Kč. }
+                partner_id: { type: integer, format: int64 }
+                title: { type: string }
+                due_on: { type: string, format: date }
+      responses:
+        '201':
+          description: Potvrzená položka s vazbou na původní řádek.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: '#/components/schemas/OtherItem' }
+                  allocation_id: { type: integer, format: int64 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Zůstatek, řádek nebo období nelze převzít. }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/accounting/saldo-settlements/suggestions:
@@ -23104,7 +23144,7 @@ paths:
     post:
       tags: [Accounting]
       summary: Vytvoří koncept ostatní pohledávky nebo závazku
-      description: Dostupné i API tokenu se scope read_write. Vzniká vždy koncept bez zápisu do deníku; potvrzení a zaúčtování dělá účetní ve webovém rozhraní.
+      description: Dostupné i API tokenu se scope read_write. Pro CZK i EUR vzniká vždy koncept bez zápisu do deníku.
       parameters:
         - { $ref: '#/components/parameters/SupplierIdHeader' }
       requestBody:
@@ -23114,6 +23154,97 @@ paths:
         '201': { description: Koncept, content: { application/json: { schema: { $ref: '#/components/schemas/OtherItem' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/other-items/loan-plan-import:
+    post:
+      tags: [Accounting]
+      summary: Zkontroluje nebo uloží dávku splátkových plánů v EUR
+      description: Vyžaduje zápis ostatních položek a čtení Dokumentů. Bez pole rows načte podklady přímo ze zdrojového CSV. Výchozí náhled nic nezapisuje. Uložení tvoří pouze koncepty a přesné duplicity přeskočí. Rozdílná částka nebo stav při shodě firmy, úvěru, termínu a složky blokuje celou dávku.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_document_id]
+              properties:
+                source_document_id: { type: integer, minimum: 1, description: ID zdrojového dokumentu této firmy. }
+                preview: { type: boolean, default: true }
+                rows:
+                  type: array
+                  description: Volitelné strukturované složky. Při vynechání se načtou z dokumentu CSV.
+                  minItems: 1
+                  maxItems: 2500
+                  items: { $ref: '#/components/schemas/OtherItemLoanPlanComponent' }
+      responses:
+        '200':
+          description: Náhled nebo výsledek dávky.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  preview: { type: boolean }
+                  created_plans: { type: integer }
+                  inserted_rows: { type: integer }
+                  duplicate_rows: { type: integer }
+                  unknown_rows: { type: integer }
+                  estimate_rows: { type: integer }
+                  conflicts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        loan_reference: { type: string }
+                        due_on: { type: [string, 'null'], format: date }
+                        component: { type: [string, 'null'] }
+                        reason: { type: string }
+                  plans:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: [integer, 'null'] }
+                        loan_reference: { type: string }
+                        known_amount: { type: [number, 'null'] }
+                        row_count: { type: integer }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Rozpis se střetává se stávajícím plánem nebo obsahuje protichůdné řádky. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/other-items/{id}/loan-plan:
+    get:
+      tags: [Accounting]
+      summary: Termíny, složky a zdroje importovaného úvěrového plánu v EUR
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Splátkový plán včetně nevyčíslených částek a odhadů.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item_id: { type: integer }
+                  loan_reference: { type: string }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        due_on: { type: string, format: date }
+                        component: { type: string, enum: [principal, interest, fee] }
+                        amount: { type: [number, 'null'] }
+                        quality: { type: string, enum: [documented, estimate, unknown] }
+                        source_document_id: { type: [integer, 'null'] }
+                        source_title: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/accounting/other-items/book:
     get:
@@ -23512,8 +23643,11 @@ paths:
   /api/v1/accounting/other-items/{id}/allocations/{allocation_id}:
     delete:
       tags: [Accounting]
-      summary: Odpojí spárovanou úhradu
-      description: Přes API token nedostupné (403 token_write_forbidden).
+      summary: Zruší přiřazení nebo stornuje eurovou úhradu
+      description: >-
+        Pro EUR zaúčtuje celý protizápis ke dni storna, obnoví zůstatek jistiny
+        a ponechá původní úhradu v historii. Vyžaduje právo účtovat banku a zápis
+        účetnictví. Dostupné v relaci nebo tokenem s plným zápisem (`system_write`).
       parameters:
         - { $ref: '#/components/parameters/SupplierIdHeader' }
         - { in: path, name: id, required: true, schema: { type: integer } }
@@ -23521,6 +23655,8 @@ paths:
       responses:
         '200': { description: Aktualizovaný doklad, content: { application/json: { schema: { $ref: '#/components/schemas/OtherItem' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Úhrada už byla stornovaná nebo storno nelze zaúčtovat do zvoleného období. }
 
   /api/v1/accounting/other-items/{id}/offset:
     get:
@@ -23687,14 +23823,46 @@ paths:
       responses:
         '200': { description: Kandidáti, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/OtherItemPaymentCandidate' } } } } } } }
 
+  /api/v1/accounting/other-items/{id}/match-bank-transaction:
+    post:
+      tags: [Accounting]
+      summary: Přiřadí a podle potřeby zaúčtuje bankovní úhradu
+      description: >-
+        Zaúčtování vyžaduje právo účtovat banku a zápis účetnictví. Dostupné v relaci
+        nebo tokenem s plným zápisem (`system_write`). Pro EUR se použije celý
+        nezaúčtovaný pohyb z vlastního EUR účtu. U EUR úvěru bez kalendáře musí být
+        všechny tři doložené složky v EUR. U existujícího splátkového kalendáře
+        složky určí server. Realizovaný kurzový rozdíl se zaúčtuje v témže zápisu.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bank_transaction_id]
+              properties:
+                bank_transaction_id: { type: integer, format: int64 }
+                principal_amount: { type: number, minimum: 0, description: Doložená jistina v EUR. }
+                interest_amount: { type: number, minimum: 0, description: Doložený úrok v EUR. }
+                fee_amount: { type: number, minimum: 0, description: Doložený poplatek v EUR. }
+      responses:
+        '200': { description: Aktualizovaná položka, content: { application/json: { schema: { $ref: '#/components/schemas/OtherItem' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Pohyb nebo účetní období nelze použít. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/accounting/other-items/bank-candidates:
     get:
       tags: [Accounting]
       summary: Ostatní pohledávky a závazky k přiřazení bankovního pohybu
       description: >-
         Protějšek `payment-candidates` z pohledu bankovního pohybu. Příchozí pohyb nabídne
-        pohledávky, odchozí závazky; jen potvrzené či zaúčtované položky v CZK se zbývající
-        částkou. Bez `q` vrací shodu zbývající částky (±0,01) nebo variabilního symbolu, shoda
+        pohledávky, odchozí závazky. Nabídne potvrzené či zaúčtované položky v měně pohybu
+        (CZK nebo EUR). EUR vyžaduje pohyb výpisu vlastního EUR účtu. Bez `q` vrací shodu
+        zbývající částky (±0,01) nebo variabilního symbolu, shoda
         částky je první. S `q` hledá podle čísla dokladu, VS, partnera nebo názvu bez ohledu
         na částku. Pohyb už přiřazený faktuře, mzdám, dani nebo vyčerpaný vrací prázdný seznam.
         Klientské role dostanou 403.
@@ -48350,9 +48518,9 @@ components:
         accrual_from: { type: [string, "null"], format: date, description: "Začátek období, do kterého patří výnos pohledávky (časové rozlišení výnosů 384), resp. náklad závazku (náklady příštích období 381). Zadává se spolu s accrual_to, jen v podvojném účetnictví (jinak 422 other_items.error.accrual_period_incomplete / accrual_period_invalid / accrual_double_entry_only). NULL = bez rozlišení. PUT konceptu bez obou polí uložené období zachová (i v daňové evidenci, kde ho nejde změnit, jen ponechat nebo smazat). Změna strany (side) období poslané beze změny zahodí, protože období výnosu není obdobím nákladu; nové období zadané spolu se stranou zůstane. Změnu či smazání období dokladu, ze kterého už uzávěrka odložila, odmítne 409 (other_items.error.period_closed / accrual_deferral_posted)." }
         accrual_to: { type: [string, "null"], format: date, description: "Konec období výnosu pohledávky či nákladu závazku (nejdříve v den accrual_from). Uzávěrka odloží na 384 (výnos) či 381 (náklad) část výsledku zaúčtovaného zápisem položky, která připadá na dny za rozvahovým dnem, a další rok ji rozpustí." }
         accrual_side: { type: string, enum: [receivable, payable], writeOnly: true, description: "Strana, ke které patří poslané období. Při změně strany (side) se období shodné s uloženým bere jako vrácený uložený stav a zahodí se; s accrual_side rovným nové straně zůstane (období zadané záměrně pro novou stranu). Bez změny strany se ignoruje. Neukládá se." }
-        currency: { type: string, enum: [CZK], default: CZK }
-        amount: { type: number, exclusiveMinimum: 0 }
-        exchange_rate: { type: [number, 'null'], description: Ignorováno, pro tuto agendu je podporována pouze CZK }
+        currency: { type: string, enum: [CZK, EUR], default: CZK }
+        amount: { type: number, exclusiveMinimum: 0, description: Částka v měně dokladu. }
+        exchange_rate: { type: [number, 'null'], exclusiveMinimum: 0, description: Kč za 1 EUR. U EUR konceptu je kurz volitelný. U CZK je vždy 1. }
         variable_symbol: { type: [string, 'null'] }
         counterparty_account:
           type: [string, 'null']
@@ -48478,6 +48646,15 @@ components:
           properties:
             interest: { type: string }
             fee: { type: string }
+    OtherItemLoanPlanComponent:
+      type: object
+      required: [loan_reference, due_on, component, amount, quality]
+      properties:
+        loan_reference: { type: string, minLength: 1, maxLength: 120 }
+        due_on: { type: string, format: date }
+        component: { type: string, enum: [principal, interest, fee] }
+        amount: { type: [number, 'null'], minimum: 0, multipleOf: 0.01, description: Částka v EUR. Pro stav unknown povinně null. }
+        quality: { type: string, enum: [documented, estimate, unknown] }
     OtherItem:
       allOf:
         - { $ref: '#/components/schemas/OtherItemInput' }
@@ -48488,13 +48665,15 @@ components:
             status: { type: string, enum: [draft, confirmed, posted, reversed, cancelled] }
             document_no: { type: [string, 'null'], description: Číslo z řady druhu s vlastní řadou, jinak ze společné řady OP/OZ. }
             kind_name: { type: [string, 'null'], description: Název vlastního druhu (kind_id); null u vestavěného druhu. }
-            amount_czk: { type: number }
+            amount_czk: { type: [number, 'null'], description: Přepočet do Kč. U EUR konceptu bez vyplněného kurzu je null. }
+            loan_plan_reference: { type: [string, 'null'], description: Identifikátor úvěru u importovaného splátkového plánu. }
             settled_outside_amount: { type: number, description: Část uhrazená mimo banku a pokladnu (zápočet, interní doklad, stav úhrady převzatý z jiného programu). Je součástí paid_amount. }
             paid_amount: { type: number, description: Alokované úhrady z banky a pokladny včetně settled_outside_amount. }
             posted_deletion: { $ref: '#/components/schemas/PostedDeletion', description: Jen v detailu zaúčtovaného dokladu se zápisem v deníku }
             remaining_amount: { type: number, description: Saldo položky. U úvěru s rozdělenými splátkami jen jistina. }
             remaining_payment: { type: number, description: Kolik zbývá zaplatit; u rozdělených splátek i úrok a poplatek, jinak rovno remaining_amount. Podle něj se odvozuje stav úhrady ve výpisu i v detailu. }
             has_split_installments: { type: boolean, description: Splátkový kalendář má aspoň jednu splátku rozdělenou na jistinu, úrok a poplatek. }
+            has_installments: { type: boolean, description: Položka má běžný splátkový kalendář. Vrací se v detailu. }
             journal_entry_id: { type: [integer, 'null'], format: int64 }
             reversal_entry_id: { type: [integer, 'null'], format: int64 }
             posted_at: { type: [string, 'null'], format: date-time }
@@ -48701,6 +48880,7 @@ components:
         offset_document_no: { type: [string, 'null'], description: Číslo zápisu zápočtu. }
         offset_account_code: { type: [string, 'null'], description: Účet položky na řádku zápočtu. }
         amount: { type: number, description: Jistina, o kterou úhrada snižuje saldo položky (u nerozdělené splátky celá úhrada). }
+        principal_czk: { type: [number, 'null'], description: Účetní hodnota uhrazené jistiny u EUR úhrady. U CZK vrací null. }
         interest_amount: { type: number, description: Úrok rozdělené splátky uhrazený touto platbou. }
         fee_amount: { type: number, description: Poplatek rozdělené splátky uhrazený touto platbou. }
         total_amount: { type: number, description: Peněžní částka úhrady (amount + interest_amount + fee_amount). Platba se pokryje nejdřív na úrok, pak poplatek, pak jistinu splátky. }
@@ -48712,7 +48892,7 @@ components:
         reversed_on: { type: [string, 'null'], format: date }
         bank_statement_id: { type: [integer, 'null'], format: int64, description: Bankovní výpis pohybu úhrady. Null u pokladní platby. }
         cash_doc_number: { type: [string, 'null'], description: Číslo pokladního dokladu úhrady. Null u bankovní platby. }
-        journal_entry_id: { type: [integer, 'null'], format: int64, description: Živý (nestornovaný) zaúčtovaný zápis platby v deníku, u zápočtu jeho zápis. Null bez zaúčtování platby, u stornované úhrady nebo bez práva číst účetnictví. }
+        journal_entry_id: { type: [integer, 'null'], format: int64, description: Zápis platby v deníku. U EUR zůstává odkaz na originál i po stornu. Null bez zaúčtování nebo bez práva číst účetnictví. }
     OtherItemBankCandidate:
       type: object
       description: Ostatní položka nabídnutá k bankovnímu pohybu; tvar odpovídá kandidátům faktur v párování pohybu.
@@ -48721,8 +48901,9 @@ components:
         type: { type: string, enum: [other_item] }
         id: { type: integer, format: int64 }
         ref: { type: [string, "null"], description: Číslo dokladu položky. }
-        amount: { type: number, description: Zbývající částka k úhradě v CZK. }
-        currency: { type: string, enum: [CZK] }
+        amount: { type: number, description: Zbývající částka k úhradě v měně položky. }
+        currency: { type: string, enum: [CZK, EUR] }
+        requires_payment_components: { type: boolean, description: U EUR úvěru bez kalendáře musí účetní rozdělit úhradu na doloženou jistinu, úrok a poplatek. }
         converted_amount: { type: "null" }
         converted_currency: { type: "null" }
         issue_date: { type: string, format: date }

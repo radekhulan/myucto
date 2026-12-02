@@ -215,6 +215,9 @@ final class JournalSettlementAction
             'other_item_id' => (int) $result['item']['id'],
             'allocation_id' => $result['allocation_id'],
             'amount'        => (float) $result['item']['amount'],
+            ...$result['item']['currency'] === 'EUR' ? [
+                'currency' => 'EUR', 'amount_czk' => (float) $result['item']['amount_czk'],
+            ] : [],
         ], $supplierId);
         return Json::ok($response, ['item' => $result['item'], 'allocation_id' => $result['allocation_id']], 201);
     }

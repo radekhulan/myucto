@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Mail\Imap\ImapAuthSettings;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
+use MyInvoice\Service\Bank\EmailNotice\BankEmailTextPreview;
 
 final class BankEmailNoticeRepository
 {
@@ -521,7 +522,7 @@ final class BankEmailNoticeRepository
      */
     public function knownMessage(int $supplierId, ?int $imapAccountId, ?string $messageId, string $fallbackHash): ?array
     {
-        $sql = 'SELECT * FROM bank_email_processed_messages WHERE supplier_id = ? AND imap_account_id = ? AND (fallback_hash = ?';
+        $sql = 'SELECT id FROM bank_email_processed_messages WHERE supplier_id = ? AND imap_account_id = ? AND (fallback_hash = ?';
         $params = [$supplierId, $imapAccountId, $fallbackHash];
         if ($messageId !== null && $messageId !== '') {
             $sql .= ' OR message_id = ?';
@@ -539,24 +540,35 @@ final class BankEmailNoticeRepository
      */
     public function recordMessage(array $data): int
     {
+        $supplierId = (int) $data['supplier_id'];
+        $target = (int) ($data['target_supplier_id'] ?? 0);
+        $fallbackHash = (string) $data['fallback_hash'];
+        $preview = BankEmailTextPreview::limit($target === 0 || $target === $supplierId ? (string) ($data['preview_text'] ?? '') : '');
+        $ciphertext = null;
+        if ($preview['text'] !== null) {
+            try {
+                $ciphertext = $this->secrets->encryptFor($preview['text'], self::previewContext($supplierId, $fallbackHash));
+            } catch (\RuntimeException) {
+                $preview['truncated'] = false;
+            }
+        }
         $stmt = $this->db->pdo()->prepare(
             'INSERT INTO bank_email_processed_messages
                 (supplier_id, target_supplier_id, imap_account_id, imap_uid, message_id, fallback_hash, message_date, sender, subject,
                  provider_id, provider_code, status, attempts, parsed_payload, bank_statement_id,
-                 bank_transaction_id, matched_invoice_id, error_message)
+                 bank_transaction_id, matched_invoice_id, error_message, preview_ciphertext, preview_truncated)
              VALUES
                 (:supplier_id, :target_supplier_id, :imap_account_id, :imap_uid, :message_id, :fallback_hash, :message_date, :sender, :subject,
                  :provider_id, :provider_code, :status, :attempts, :parsed_payload, :bank_statement_id,
-                 :bank_transaction_id, :matched_invoice_id, :error_message)'
+                 :bank_transaction_id, :matched_invoice_id, :error_message, :preview_ciphertext, :preview_truncated)'
         );
-        $target = isset($data['target_supplier_id']) ? (int) $data['target_supplier_id'] : 0;
         $stmt->execute([
-            'supplier_id' => (int) $data['supplier_id'],
-            'target_supplier_id' => $target > 0 && $target !== (int) $data['supplier_id'] ? $target : null,
+            'supplier_id' => $supplierId,
+            'target_supplier_id' => $target > 0 && $target !== $supplierId ? $target : null,
             'imap_account_id' => $data['imap_account_id'] ?? null,
             'imap_uid' => $data['imap_uid'] ?? null,
             'message_id' => $this->nullable($data['message_id'] ?? null),
-            'fallback_hash' => (string) $data['fallback_hash'],
+            'fallback_hash' => $fallbackHash,
             'message_date' => $data['message_date'] ?? null,
             'sender' => $this->nullable($data['sender'] ?? null),
             'subject' => $this->nullable($data['subject'] ?? null),
@@ -569,6 +581,8 @@ final class BankEmailNoticeRepository
             'bank_transaction_id' => $data['bank_transaction_id'] ?? null,
             'matched_invoice_id' => $data['matched_invoice_id'] ?? null,
             'error_message' => $this->nullable($data['error_message'] ?? null),
+            'preview_ciphertext' => $ciphertext,
+            'preview_truncated' => (int) $preview['truncated'],
         ]);
         return (int) $this->db->pdo()->lastInsertId();
     }
@@ -585,7 +599,11 @@ final class BankEmailNoticeRepository
         // (a případný link na přijatou fakturu z payment_matches). Sloupec `status`
         // zůstává věrným záznamem výsledku skenu; pro zobrazení řídí `effective_status`.
         $stmt = $this->db->pdo()->prepare(
-            "SELECT pm.*, im.name AS imap_account_name, i.varsymbol AS matched_varsymbol,
+            "SELECT pm.id, pm.supplier_id, pm.target_supplier_id, pm.imap_account_id, pm.imap_uid,
+                    pm.message_id, pm.fallback_hash, pm.message_date, pm.sender, pm.subject,
+                    pm.provider_id, pm.provider_code, pm.status, pm.attempts, pm.parsed_payload,
+                    pm.bank_statement_id, pm.bank_transaction_id, pm.matched_invoice_id, pm.error_message,
+                    pm.processed_at, pm.updated_at, im.name AS imap_account_name, i.varsymbol AS matched_varsymbol,
                     bt.match_status AS tx_match_status,
                     COALESCE(NULLIF(target.display_name, ''), target.company_name) AS target_supplier_name,
                     (SELECT recv.purchase_invoice_id
@@ -649,6 +667,37 @@ final class BankEmailNoticeRepository
         $stmt = $this->db->pdo()->prepare('SELECT COUNT(*) FROM bank_email_processed_messages WHERE supplier_id = ?');
         $stmt->execute([$supplierId]);
         return (int) $stmt->fetchColumn();
+    }
+
+    /** @return array{sender:?string,subject:?string,message_date:?string,text:?string,truncated:bool}|null */
+    public function processedMessagePreview(int $supplierId, int $id): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT sender, subject, message_date, fallback_hash, target_supplier_id, preview_ciphertext, preview_truncated
+               FROM bank_email_processed_messages WHERE supplier_id = ? AND id = ?'
+        );
+        $stmt->execute([$supplierId, $id]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false) return null;
+
+        $text = null;
+        if ($row['target_supplier_id'] === null && $row['preview_ciphertext'] !== null
+            && $this->secrets->keyIdOf($row['preview_ciphertext']) !== null) {
+            try {
+                $text = $this->secrets->decryptFor($row['preview_ciphertext'], self::previewContext($supplierId, $row['fallback_hash']));
+            } catch (\RuntimeException) {
+                $text = null;
+            }
+        }
+        return [
+            'sender' => $row['sender'], 'subject' => $row['subject'], 'message_date' => $row['message_date'],
+            'text' => $text, 'truncated' => $text !== null && (bool) $row['preview_truncated'],
+        ];
+    }
+
+    private static function previewContext(int $supplierId, string $fallbackHash): string
+    {
+        return "bank_email_processed_messages:{$supplierId}:{$fallbackHash}";
     }
 
     public function deleteProcessedMessage(int $supplierId, int $id): bool

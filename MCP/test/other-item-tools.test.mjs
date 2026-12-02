@@ -87,6 +87,11 @@ test('katalog registruje nástroje ostatních položek a nenabízí účtování
     assert.equal(TOOLS_BY_NAME.has(forbidden), false, forbidden);
   }
   for (const entry of OTHER_ITEM_TOOLS.filter(({ write }) => write)) {
+    if (['match_other_item_euro_payment', 'reverse_other_item_euro_payment'].includes(entry.name)) {
+      assert.match(entry.description, /system_write/);
+      assert.ok(Object.hasOwn(entry.inputSchema.properties, 'confirm'), entry.name);
+      continue;
+    }
     assert.match(entry.description, /nezaúčtuje|neúčt|nic nezapisuj|nezapíná/i, entry.name);
   }
 });

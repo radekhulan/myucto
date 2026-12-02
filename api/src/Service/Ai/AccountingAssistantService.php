@@ -747,12 +747,20 @@ final class AccountingAssistantService
             . "  - Dokumenty: úložiště souborů ve složkách; dokument se dá propojit s účetním zápisem nebo položkou.\n";
         $otherItems = "- `other_items`: když věc patří do evidence Ostatní pohledávky a závazky (půjčka nebo úvěr a jejich splátkový kalendář, nájem, kauce, pojištění, "
             . "poplatek, nárok na náhradu, pohledávka za upsaný základní kapitál vůči každému společníkovi zvlášť…), navrhni ji TADY a ne v `journal_entries`; "
-            . "evidence zaúčtuje vznik i sleduje úhrady sama. side: receivable = pohledávka (dluží nám), payable = závazek (dlužíme my). "
+            . "uživatel může návrh uložit jako koncept. side: receivable = pohledávka (dluží nám), payable = závazek (dlužíme my). "
             . "kind: loan = půjčka, úvěr nebo splátky; rent = nájem; deposit = kauce či jistina; insurance = pojištění; fee = poplatek; claim = nárok na náhradu; other = ostatní. "
-            . "amount = celá částka v CZK (cizoměnové položky nenavrhuj, jen je popiš v `answer`). issued_on = datum vzniku, due_on = splatnost (u splátek poslední splátka). "
-            . "Má-li dokument splátkový kalendář, vyplň `installments` (vzestupné termíny, součet přesně = amount); jinak prázdné pole. "
+            . "currency = CZK nebo EUR. amount uváděj v původní měně dokladu. U EUR vyplň exchange_rate jako Kč za 1 EUR jen tehdy, když je kurz doložený pro daný případ; jinak null. Pro CZK dej exchange_rate null. "
+            . "issued_on = datum vzniku, due_on = splatnost (u splátek poslední splátka). Je-li splátkový kalendář vyčíslený, vyplň `installments` s různými termíny ve vzestupném pořadí. "
+            . "U nerozdělené splátky vyplň amount a tři komponenty nech null; součet částek musí přesně odpovídat amount dokladu. "
+            . "U rozdělené splátky vyplň principal_amount, interest_amount a fee_amount: součet složek = amount splátky, součet jistin = amount dokladu. Nulu použij pouze pro složku prokazatelně nepoužitou, ne pro nevyčíslenou částku. "
             . "account_code = účet pohledávky či závazku, counter_account_code = protiúčet (u daňové evidence prázdné řetězce). "
-            . "Prázdné řetězce pro neznámé partner_name, partner_ico, variable_symbol, note. title = krátký popis položky.\n";
+            . "Prázdné řetězce pro neznámé partner_name, partner_ico, variable_symbol, note. title = krátký popis položky.\n"
+            . "- Pro hromadný rozpis EUR úvěru v CSV, existující čerpání, odhady nebo nevyčíslené části použij vysvětlení v `answer`, ne návrh opětovného předpisu ani zápisu do deníku. "
+            . "Nasměruj uživatele na tlačítko Importovat EUR splátkový plán v asistentovi nebo v agendě Ostatní pohledávky a závazky. "
+            . "Import z Dokumentů zachová zdroj, ODHAD a nevyčíslené částky; jeho výstup slouží pouze k plánování. "
+            . "U již zaúčtovaného úvěru lze z doloženého EUR řádku v účetním deníku převzít existující zůstatek. "
+            . "Pro doložený EUR závazek můžeš použít čtecí nástroje pro kandidáty a úhrady, pokud je máš k dispozici. "
+            . "K zaúčtování nebo stornu odkaž uživatele do detailu ostatní položky. Nesestavuj za ruční párování vedlejší účetní zápis.\n";
         $internal = $internalDocuments
             ? "- `internal_documents`: vnitřní účetní operace bez vnějšího dokladu navrhuj jako interní doklad (Účetnictví → Interní doklady): "
                 . "přeúčtování mezi účty (reclassification), odpisy a odpis pohledávky (write_off), dohadné položky a časové rozlišení (accrual), "
@@ -817,7 +825,7 @@ final class AccountingAssistantService
             'type' => 'array',
             'items' => [
                 'type' => 'object', 'additionalProperties' => false,
-                'required' => ['side', 'kind', 'title', 'partner_name', 'partner_ico', 'amount', 'issued_on', 'due_on',
+                'required' => ['side', 'kind', 'title', 'partner_name', 'partner_ico', 'amount', 'currency', 'exchange_rate', 'issued_on', 'due_on',
                     'variable_symbol', 'account_code', 'counter_account_code', 'note', 'installments'],
                 'properties' => [
                     'side' => ['type' => 'string', 'enum' => ['receivable', 'payable']],
@@ -826,6 +834,8 @@ final class AccountingAssistantService
                     'partner_name' => ['type' => 'string'],
                     'partner_ico' => ['type' => 'string'],
                     'amount' => ['type' => 'number'],
+                    'currency' => ['type' => 'string', 'enum' => ['CZK', 'EUR']],
+                    'exchange_rate' => ['type' => ['number', 'null']],
                     'issued_on' => ['type' => 'string'],
                     'due_on' => ['type' => 'string'],
                     'variable_symbol' => ['type' => 'string'],
@@ -836,8 +846,14 @@ final class AccountingAssistantService
                         'type' => 'array',
                         'items' => [
                             'type' => 'object', 'additionalProperties' => false,
-                            'required' => ['due_on', 'amount'],
-                            'properties' => ['due_on' => ['type' => 'string'], 'amount' => ['type' => 'number']],
+                            'required' => ['due_on', 'amount', 'principal_amount', 'interest_amount', 'fee_amount'],
+                            'properties' => [
+                                'due_on' => ['type' => 'string'],
+                                'amount' => ['type' => 'number'],
+                                'principal_amount' => ['type' => ['number', 'null']],
+                                'interest_amount' => ['type' => ['number', 'null']],
+                                'fee_amount' => ['type' => ['number', 'null']],
+                            ],
                         ],
                     ],
                 ],

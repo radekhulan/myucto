@@ -68,6 +68,10 @@ final class OtherItemScheduleService
                 if ($field === 'posting_lines' && $item[$field] === []) continue;
                 $template[$field] = $item[$field];
             }
+            if ($item['currency'] === 'EUR') {
+                $template['exchange_rate'] = null;
+                unset($template['posting_lines']);
+            }
             // Vlastní kontace úhrad jde s šablonou na každý výskyt (vznik nesou pole výše).
             $overrides = [];
             foreach ($this->postingProfiles->overridesForItem($supplierId, $itemId) as $event => $rule) {
@@ -388,6 +392,9 @@ final class OtherItemScheduleService
         try {
             $item = $this->items->find($supplierId, $itemId, true)
                 ?? throw new OtherItemException('not_found', 'Doklad nebyl nalezen.', 404);
+            if ($item['loan_plan_reference'] !== null) {
+                throw new OtherItemException('loan_plan_only', 'Importovaný splátkový plán se upravuje jeho zdrojovým rozpisem.', 409);
+            }
             // Zámek kalendáře po první úhradě: i úhrada jen úroku či poplatku (jistina 0) ho zamyká.
             if (!in_array($item['status'], ['draft', 'confirmed', 'posted'], true)
                 || (float) $item['paid_amount'] > 0 || $this->service->hasActivePayments($supplierId, $itemId)) {
@@ -403,7 +410,7 @@ final class OtherItemScheduleService
                 if ($date <= $previous || $date < $item['issued_on']) {
                     throw new OtherItemException('invalid_installment_date', 'Termíny splátek musí být vzestupné a po vystavení.');
                 }
-                $installment = self::installmentRow($row);
+                $installment = self::installmentRow($row, $item['currency'] === 'EUR');
                 $principalTotal += (int) round(($installment['principal_amount'] ?? $installment['amount']) * 100);
                 $normalized[] = ['due_on' => $date] + $installment;
                 $previous = $date;
@@ -451,7 +458,7 @@ final class OtherItemScheduleService
      * @param array<string,mixed> $row
      * @return array{amount:float,principal_amount:?float,interest_amount:?float,fee_amount:?float}
      */
-    private static function installmentRow(array $row): array
+    private static function installmentRow(array $row, bool $requireKnownComponents = false): array
     {
         $parts = [];
         foreach (['principal_amount', 'interest_amount', 'fee_amount'] as $key) {
@@ -463,6 +470,10 @@ final class OtherItemScheduleService
                 throw new OtherItemException('invalid_installment_component', 'Jistina, úrok a poplatek musí být nezáporné částky na haléře.');
             }
             $parts[$key] = (int) round((float) $number * 100);
+        }
+        if ($requireKnownComponents && $parts !== [] && count($parts) !== 3) {
+            throw new OtherItemException('invalid_installment_component',
+                'Do rozdělené splátky v EUR zadejte doloženou jistinu, úrok a poplatek. Pro odhady použijte import plánu.');
         }
         $amountRaw = $row['amount'] ?? null;
         if (($amountRaw === null || $amountRaw === '') && $parts !== []) {
@@ -510,6 +521,9 @@ final class OtherItemScheduleService
     /** Z dokladu jde založit rozvrh: aktivní a sám není výskytem jiného rozvrhu (založení i náhled). */
     private function assertSchedulable(int $supplierId, array $item): void
     {
+        if ($item['loan_plan_reference'] !== null) {
+            throw new OtherItemException('loan_plan_only', 'Importovaný splátkový plán nelze použít jako zdroj opakování.', 409);
+        }
         if (!in_array($item['status'], ['draft', 'confirmed', 'posted'], true)) {
             throw new OtherItemException('invalid_status', 'Opakování lze založit jen z aktivního dokladu.', 409);
         }
@@ -571,6 +585,9 @@ final class OtherItemScheduleService
 
     private static function assertConfirmedSource(array $source): void
     {
+        if ($source['currency'] !== 'CZK') {
+            throw new OtherItemException('foreign_item_posting_unsupported', 'Opakování v EUR může vytvářet pouze koncepty.', 409);
+        }
         if (!in_array($source['status'], ['confirmed', 'posted'], true)) {
             throw new OtherItemException('schedule_source_unconfirmed', 'Před automatickým účtováním potvrďte zdrojový doklad.', 409);
         }

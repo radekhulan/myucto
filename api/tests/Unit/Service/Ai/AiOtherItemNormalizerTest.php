@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Service\Ai;
 
 use MyInvoice\Service\Ai\AiOtherItemNormalizer;
+use MyInvoice\Service\Ai\AccountingAssistantService;
+use MyInvoice\Service\Ai\AiProviderHttpClient;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
+use ReflectionMethod;
 
 final class AiOtherItemNormalizerTest extends TestCase
 {
@@ -60,6 +64,59 @@ final class AiOtherItemNormalizerTest extends TestCase
         $unordered = self::item();
         $unordered['installments'][1]['due_on'] = '2026-01-15';
         self::assertFalse(AiOtherItemNormalizer::normalize([$unordered], self::CHART, '2026-10-11', [])[0]['installments_valid']);
+    }
+
+    public function testEurPrincipalAndSplitInstallmentsKeepTheirCurrencyAndSeparateConversion(): void
+    {
+        $split = [
+            ['due_on' => '2026-02-10', 'amount' => 80.50, 'principal_amount' => 75, 'interest_amount' => 5, 'fee_amount' => 0.50],
+            ['due_on' => '2026-03-10', 'amount' => 27, 'principal_amount' => 25, 'interest_amount' => 2, 'fee_amount' => 0],
+        ];
+        [$out] = AiOtherItemNormalizer::normalize([
+            self::item(['currency' => 'EUR', 'amount' => 100, 'exchange_rate' => 25.125, 'installments' => $split]),
+        ], self::CHART, '2026-10-11', []);
+
+        self::assertSame(['EUR', 100.0, 25.125, 2512.50], [$out['currency'], $out['amount'], $out['exchange_rate'], $out['amount_czk']]);
+        self::assertSame([80.50, 27.0], array_column($out['installments'], 'amount'));
+        self::assertSame([75.0, 25.0], array_column($out['installments'], 'principal_amount'));
+        self::assertSame([5.0, 2.0], array_column($out['installments'], 'interest_amount'));
+        self::assertSame([0.50, 0.0], array_column($out['installments'], 'fee_amount'));
+        self::assertTrue($out['installments_valid']);
+    }
+
+    public function testUnknownEurRateAndMissingSplitComponentAreNeverAssumed(): void
+    {
+        [$out] = AiOtherItemNormalizer::normalize([
+            self::item(['currency' => 'USD']),
+            self::item(['currency' => null]),
+            self::item(['currency' => 'EUR', 'amount' => 100, 'exchange_rate' => null, 'installments' => [
+                ['due_on' => '2026-02-10', 'amount' => 50, 'principal_amount' => 50, 'interest_amount' => null, 'fee_amount' => 0],
+                ['due_on' => '2026-03-10', 'amount' => 50, 'principal_amount' => 50, 'interest_amount' => null, 'fee_amount' => 0],
+            ]]),
+        ], self::CHART, '2026-10-11', []);
+
+        self::assertSame('EUR', $out['currency']);
+        self::assertNull($out['exchange_rate']);
+        self::assertNull($out['amount_czk']);
+        self::assertSame([], $out['installments']);
+        self::assertFalse($out['installments_valid']);
+    }
+
+    public function testGeminiSchemaSupportsNullableLoanFieldsInAssistantAndAnalysis(): void
+    {
+        $assistant = (new ReflectionClass(AccountingAssistantService::class))->newInstanceWithoutConstructor();
+        $provider = (new ReflectionClass(AiProviderHttpClient::class))->newInstanceWithoutConstructor();
+        $convert = new ReflectionMethod($provider, 'geminiSchema');
+        foreach ([$assistant->askSchema(), $assistant->analysisSchema()] as $schema) {
+            $gemini = $convert->invoke($provider, $schema);
+            $item = $gemini['properties']['other_items']['items']['properties'];
+            self::assertSame(['type' => 'STRING', 'enum' => ['CZK', 'EUR']], $item['currency']);
+            self::assertSame(['type' => 'NUMBER', 'nullable' => true], $item['exchange_rate']);
+            $installment = $item['installments']['items']['properties'];
+            self::assertSame(['type' => 'NUMBER', 'nullable' => true], $installment['principal_amount']);
+            self::assertSame(['type' => 'NUMBER', 'nullable' => true], $installment['interest_amount']);
+            self::assertSame(['type' => 'NUMBER', 'nullable' => true], $installment['fee_amount']);
+        }
     }
 
     public function testInvalidItemsDropOrGetSafeDefaults(): void

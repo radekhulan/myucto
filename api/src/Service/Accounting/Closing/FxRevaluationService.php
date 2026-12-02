@@ -11,6 +11,7 @@ use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Service\Accounting\ForeignCurrencyAccountPolicy;
 use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Service\Accounting\JournalLineAmount;
+use MyInvoice\Service\Accounting\OtherItemForeignBalance;
 use MyInvoice\Service\Currency\CnbExchangeRateClient;
 
 /**
@@ -122,7 +123,7 @@ final class FxRevaluationService
      *     warnings: list<array<string,mixed>>
      * }
      */
-    public function preview(int $supplierId, array $period, array $bankRows = [], bool $currentRead = false): array
+    public function preview(int $supplierId, array $period, array $bankRows = [], bool $currentRead = false, array $otherItems = []): array
     {
         $endsOn = (string) $period['ends_on'];
         $rates = [];
@@ -237,6 +238,7 @@ final class FxRevaluationService
         // Action, proto duplicitu odmítáme tady doménovou výjimkou: buildEntries se
         // pak vůbec nespustí → ŽÁDNÝ zápis (idempotence R6, §24/6 ZoÚ).
         $bankLines = [];
+        $otherItemAccounts = array_fill_keys(array_column($otherItems, 'account_code'), true);
         $seenBankAccounts = [];
         foreach ($bankRows as $row) {
             $currency = strtoupper(trim((string) $row['currency_code']));
@@ -259,6 +261,10 @@ final class FxRevaluationService
                     'Účet ' . $accountCode . ' se přeceňuje automaticky z deníku; do devizových zůstatků '
                         . 'banky a pokladny nepatří.',
                 );
+            }
+            if (isset($otherItemAccounts[$accountCode])) {
+                throw new ClosingException('fx_other_item_account_in_bank_rows',
+                    'Účet ' . $accountCode . ' se přeceňuje z doložených ostatních položek a nelze ho započítat i do devizových zůstatků banky.');
             }
             $seenBankAccounts[$accountCode] = true;
             $foreignBalance = round((float) $row['foreign_balance'], 2);
@@ -312,12 +318,28 @@ final class FxRevaluationService
             ];
         }
 
+        $otherItemLines = [];
+        foreach ($otherItems as $item) {
+            $rate = $this->rateFor($item['currency_code'], $endsOn, $rates);
+            $newCents = (int) bcround(bcmul((string) $item['amount_cents'], (string) $rate, 8), 0);
+            $delta = $newCents - $item['carrying_cents'];
+            $signedDelta = $item['side'] === 'receivable' ? $delta : -$delta;
+            $otherItemLines[] = $item + [
+                'foreign_balance' => $item['amount_cents'] / 100.0,
+                'ledger_czk' => $item['carrying_cents'] / 100.0,
+                'new_czk' => $newCents / 100.0,
+                'rate_cnb' => $rate, 'delta_cents' => $delta,
+                'diff' => $signedDelta / 100.0,
+                'direction' => $signedDelta === 0 ? null : ($signedDelta > 0 ? 'gain' : 'loss'),
+            ];
+        }
+
         $loss = 0.0;
         $gain = 0.0;
         foreach ($groups as $g) {
             $g['direction'] === 'gain' ? $gain += $g['amount'] : $loss += $g['amount'];
         }
-        foreach ([...$bankLines, ...$ledgerLines] as $b) {
+        foreach ([...$bankLines, ...$ledgerLines, ...$otherItemLines] as $b) {
             if ($b['direction'] === 'gain') {
                 $gain += abs($b['diff']);
             } elseif ($b['direction'] === 'loss') {
@@ -330,6 +352,7 @@ final class FxRevaluationService
             'saldo'     => ['lines' => array_values($groups), 'detail' => $detail],
             'bank'      => ['lines' => $bankLines],
             'ledger'    => ['lines' => $ledgerLines],
+            'other_items' => ['lines' => $otherItemLines],
             'totals'    => ['loss' => round($loss, 2), 'gain' => round($gain, 2)],
             'warnings'  => $warnings,
             'case_projection_version' => 1,
@@ -394,6 +417,16 @@ final class FxRevaluationService
                 $bank[] = ['account_code' => $lossAccount, 'side' => 'debit', 'amount' => $amount];
                 $bank[] = ['account_code' => (string) $b['account_code'], 'side' => 'credit', 'amount' => $amount] + $trace;
             }
+        }
+        foreach ($preview['other_items']['lines'] ?? [] as $item) {
+            if ($item['delta_cents'] === 0) continue;
+            $gain = $item['direction'] === 'gain';
+            $amount = abs($item['delta_cents']) / 100.0;
+            $tuple = $item['source_tuple'];
+            $bank[] = ['account_code' => $item['account_code'], 'side' => $gain ? 'debit' : 'credit', 'amount' => $amount,
+                'currency_code' => $item['currency_code'], 'fx_rate' => $item['rate_cnb'], 'amount_foreign' => 0.0,
+                'line_text' => OtherItemForeignBalance::valuationLineText((int) $item['doc_id'])] + $tuple;
+            $bank[] = ['account_code' => $gain ? $gainAccount : $lossAccount, 'side' => $gain ? 'credit' : 'debit', 'amount' => $amount] + $tuple;
         }
 
         return ['saldo' => $saldo, 'bank' => $bank];

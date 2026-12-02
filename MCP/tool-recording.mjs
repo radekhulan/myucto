@@ -46,7 +46,11 @@ export class RecordingClient {
     if (path.startsWith('/payroll/people/')) return { employments: [{ id: 7, row_version: 1 }] };
     if (path === '/stock/purchase-orders/7/receipt') return { lines: [{ purchase_order_line_id: 7, remaining_qty: 2 }] };
     if (path === '/accounting/other-items/7') {
-      return { ...row, side: 'receivable', issued_on: '2026-01-01', due_on: '2026-03-01', amount: 100 };
+      return { ...row, side: 'receivable', issued_on: '2026-01-01', due_on: '2026-03-01', amount: 100,
+        ...(this.name === 'match_other_item_euro_payment' ? { currency: 'EUR' } : {}) };
+    }
+    if (path === '/accounting/other-items/7/allocations' && this.name === 'reverse_other_item_euro_payment') {
+      return { items: [{ id: 7, principal_czk: 1250, reversed_on: null }] };
     }
     if (path === '/accounting/other-items/7/installments') return { items: [{ due_on: '2026-02-01', amount: 50 }] };
     if (this.name === 'unlink_purchase_advance') return { ...row, linked_advance: { id: 8, total_with_vat: 100, currency: 'CZK' } };
@@ -130,6 +134,7 @@ function basicArgs(tool) {
 export function scenarios(tool) {
   const args = basicArgs(tool);
   const cases = [{ args }];
+  if (tool.name === 'reverse_other_item_euro_payment') cases.push({ args: { ...args, allocation_id: 7 } });
   if (tool.api === false && args.confirm === true) cases.push({ args: { ...args, confirm: false } });
   if (tool.name === 'change_payroll_salary') {
     cases.push({ args: { ...args, employment_id: 7, effective_from: '2026-01-01' } });

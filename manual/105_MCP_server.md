@@ -339,7 +339,7 @@ Podstatné vlastnosti:
 | Pohledávky a závazky | zaplacené / nezaplacené / po splatnosti, stáří pohledávek |
 | Daně | odhad DPH za měsíc i kvartál, kontrolní a souhrnné hlášení, daň z příjmů, daňový kalendář, kontroly před podáním DPH (změny po podání, § 46, § 74b, koeficient, spojené osoby), detail podání s platebními údaji, odhad daně OSVČ, rozhodnutí FÚ o zálohách, roční daňové konstanty, evidence a archiv OSS s rekonciliací, zdroje podaného KH a obnovení daně podle § 46 - **jen čtení** |
 | Účetnictví | obratovka, rozvaha, výsledovka, hlavní kniha, saldo, deník včetně dvojic jednoduchého zápisu a formy zápisu firmy, historie a vazby zápisu, zápisy faktury, otevřené položky, fronty zaúčtování, nálezy kontrol období, karty účtů, interní doklady, účetní šablony, náhledy uzávěrky, plány časového rozlišení, vypořádání DPH a měsíční přehled pro klienta: **jen čtení** ([§ 105.8.15](#105815-jednoduchy-zapis-a-dvojice-v-deniku)); výjimkou jsou koncepty ostatních pohledávek a závazků a založení či úprava analytického účtu v osnově |
-| Ostatní pohledávky a závazky | čtení dokladů, úhrad, opakování a splátek; **zápis jen konceptů**: založení, úprava, smazání, splátkový kalendář (i vyčtený ze smlouvy), opakování bez automatického účtování, dimenze a připojení smlouvy. Nic se nezaúčtuje ([§ 105.8.8.5](#105885-ostatni-pohledavky-a-zavazky)) |
+| Ostatní pohledávky a závazky | čtení dokladů, úhrad, opakování a splátek. Zápis a import konceptů v CZK a EUR. S tokenem `system_write` lze po výslovném potvrzení převzít zůstatek řádku deníku, spárovat a zaúčtovat eurovou úhradu nebo ji stornovat. ([§ 105.8.8.5](#105885-ostatni-pohledavky-a-zavazky)) |
 | Pokladna a majetek | pokladny, pokladní doklady a pokladní kniha, majetkové karty, plány odpisů, inventární karty PDF, drobný majetek, přijaté faktury na majetek bez karty - **jen čtení** |
 | Dimenze | typy a hodnoty, zisk, roční a měsíční vývoj, manažerské cash flow, rozvaha a výsledovka s filtrem dimenze, přiřazení na dokladech, výchozí dimenze a kontrola pravidel - **jen čtení**; zápis dimenzí je dostupný jen u konceptů vydaných a přijatých faktur a ostatních pohledávek a závazků |
 | Číselníky dokladů | kategorie tržeb, členění DPH, předkontace, číselné řady, brandingové profily, pravidla klasifikace nákladů, cenové hladiny, pokladny, kategorie nákladů, měrné jednotky, svátky, platné sazby DPH k datu a činnosti NACE - jen čtení |
@@ -395,14 +395,15 @@ nepřiřazený rozdíl a kontrolu shody. Úhrada bez dimenze proto není vydáv�
 peněžní pohyb konkrétního projektu.
 
 > [!WARNING]
-> **Do účetnictví a daní asistent nezapisuje.** Zaúčtovat doklad, uzavřít období,
+> **Běžný token do účetnictví a daní nezapisuje.** Zaúčtovat doklad, uzavřít období,
 > zaevidovat opravu podle § 46 / § 74b ani odeslat podání na EPO nemůže. Je to
 > agenda s daňovou odpovědností a tyto akce nejsou v katalogu nástrojů MCP.
 > Běžný token na přímý účetní nebo daňový zápis dostane
 > `403 token_write_forbidden`. REST API umožňuje zvlášť povolený
 > **Plný zápis** ([§ 103.9.7.3](103_API.md#103973-plny-zapis-tokenem-systemwrite));
-> tím se však katalog MCP ani vlastní kontroly jeho nástrojů nerozšiřují.
-> Online OAuth připojení MCP plný zápis nepřebírá.
+> lokální MCP server s tímto tokenem dovoluje výslovně potvrzené převzetí zůstatku
+> a zaúčtování nebo storno EUR úhrady ostatní položky. Online OAuth připojení MCP
+> plný zápis nepřebírá.
 >
 > Výjimkou jsou **koncepty ostatních pohledávek a závazků** a **analytické účty
 > účtové osnovy** ([§ 105.8.8.5](#105885-ostatni-pohledavky-a-zavazky)). Koncept
@@ -1122,22 +1123,26 @@ s oprávněním čtení a zápis.
 
 Nájem, půjčka nebo úvěr, leasing, kauce, pojistné a poplatky se evidují jako
 ostatní pohledávky a závazky (viz [§ 52.14.14](52_Ucetni_denik.md) a [§ 50.10.4](50_Pruvodce_ucetniho.md)). Asistent
-je umí číst i připravit, ale **jen jako koncept**. Koncept nemá zápis v deníku;
-potvrdí a zaúčtuje ho účetní v aplikaci, kde vidí kontext a krok potvrzuje.
+je umí číst i připravit jako **koncept**. Koncept potvrdí a zaúčtuje účetní
+v aplikaci. Nástroje pro potvrzené operace se zůstatkem nebo EUR úhradou vyžadují
+token `system_write`.
 
 | Co | Nástroje |
 |---|---|
 | Čtení | `list_other_items`, `get_other_item`, `list_other_item_kinds`, `list_other_item_allocations`, `other_item_payment_candidates`, `list_other_item_schedules`, `get_other_item_schedule`, `get_other_item_installments` |
 | Koncept | `create_other_item`, `update_other_item`, `delete_other_item` |
 | Splátkový kalendář | `set_other_item_installments`, `clear_other_item_installments` |
-| Úhrada | `allocate_other_item_payment` (po potvrzení uživatele) |
+| Úhrada v Kč | `allocate_other_item_payment` (po potvrzení uživatele) |
+| EUR plán z Dokumentů | `import_other_item_loan_plan`, `get_other_item_loan_plan` |
+| Převzetí zůstatku a úhrada v EUR | `adopt_other_item_ledger_balance`, `match_other_item_euro_payment`, `reverse_other_item_euro_payment` (token `system_write`, `confirm: true`) |
 | Opakování | `create_other_item_schedule`, `set_other_item_schedule_status`, `set_other_item_schedule_title` (šablona názvu budoucích položek; ne u opakování s automatickým účtováním) |
 | Analytické účty | `chart_of_accounts` (čtení), `create_analytic_account`, `update_analytic_account` |
 | Smlouva a další dokumenty | `upload_document` nebo `link_document` s typem `other_item`, `list_entity_documents`, `unlink_document` |
 | Dimenze (středisko, projekt) | `list_dimensions`, `get_document_dimensions` (typ `other-items`), `set_other_item_dimensions` |
 
 **Koncept.** Kontaci zadáte buď jedním protiúčtem, nebo několika protiřádky,
-jejichž součet musí přesně odpovídat částce dokladu. Agenda je jen v Kč. Při
+jejichž součet musí přesně odpovídat částce dokladu v Kč. U dokladu v EUR
+zadejte původní částku a případný doložený kurz. Při
 úpravě asistent načte současný stav a pošle celý doklad, takže nezadaná pole se
 nezmění. Jediný protiřádek se při změně částky přepočte, u více protiřádků se
 asistent zeptá na nové rozdělení. Upravit a smazat lze jen koncept. Koncept může
@@ -1166,9 +1171,9 @@ nástrojem `set_other_item_dimensions`, jen u konceptu. Pošle vždy celou sadu
 konceptu z opakování s automatickým účtováním se dimenze mění jen v aplikaci.
 Firma musí mít dimenze zapnuté.
 
-**Úroky.** Samostatnou evidenci úroků agenda nemá. Úrok ze zápůjčky asistent
-založí jako další koncept (např. na analytice `378.810`), případně jako
-opakování, a jistinu drží ve splátkovém kalendáři původního dokladu.
+**Úroky.** Doložený úrok a poplatek patří do příslušných složek splátky.
+U eurového úvěru bez běžného kalendáře je zadejte spolu s jistinou při
+potvrzení skutečné bankovní úhrady. Odhady patří do plánovacího rozpisu.
 
 **Splátkový kalendář** může asistent vyčíst z dokumentu, třeba z úvěrové nebo
 leasingové smlouvy či splátkového kalendáře banky, a poslat ho jako data. Před

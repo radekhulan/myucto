@@ -5,7 +5,7 @@ export type Fx504Map<T> = Record<string, T> | []
 export interface Fx504AccountDecision { classification: 'monetary' | 'nonmonetary'; reason: string }
 export interface Fx504Cell { amount: string; dimensions: Record<string, number> }
 export interface Fx504Decision { reason: string; cells: Fx504Cell[] }
-export type Fx504CaseOrigin = { kind: 'document'; doc_type: 'invoice' | 'purchase_invoice'; doc_id: number }
+export type Fx504CaseOrigin = { kind: 'document'; doc_type: 'invoice' | 'purchase_invoice' | 'other_item'; doc_id: number }
   | { kind: 'declared_title'; origin_line_id: number; reference: string }
   | { kind: 'cash_account'; account_id: number; currency_code: string }
 export interface Fx504CaseDecision { origin: Fx504CaseOrigin; reason: string; contributions: { cell_key: string; czk_signed: string; foreign_signed: string }[] }
@@ -13,6 +13,7 @@ export interface Fx504SourceCell { cell_key: string; line_id: number; entry_id: 
   dimensions: Fx504Map<number>; czk_signed: string; foreign_signed: string; candidates: Fx504CaseOrigin[] }
 export interface Fx504Position {
   key: string; account_code: string; currency_code: string; booked_czk: string; foreign_balance: string
+  case_origin?: Fx504CaseOrigin | null
   dimensions: Fx504Map<number>; source_line_ids: number[]; diff: string | null; new_czk: string | null; rate: string | null
   classification: 'monetary' | 'nonmonetary' | 'securities' | null
   finding: 'monetary_title_required' | 'profit_dimensions_required' | 'rate_required' | 'securities_valuation_required' | 'case_evidence_required' | null

@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Closing\Fx504Builder;
 use MyInvoice\Service\Accounting\Closing\Fx504CaseProjection;
 use MyInvoice\Service\Accounting\JournalLineAmount;
+use MyInvoice\Service\Accounting\OtherItemForeignBalance;
 use PDO;
 
 final class Fx504CaseReadRepository
@@ -44,7 +45,7 @@ final class Fx504CaseReadRepository
             if (!$same) { $findings[] = ['code' => 'case_cancellation_changed', 'entry_id' => $id]; continue; }
             $removed[$id] = $removed[$reverseId] = true;
         }
-        $origins = $native['origins'];
+        $origins = (new OtherItemForeignBalance($this->db))->caseOrigins504($supplierId, $period, $rows, $native['origins'], $currentRead);
         $openings = [];
         $priorDecisions = [];
         foreach ($steps as $step) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
@@ -11,7 +11,9 @@ import { useToast } from '@/composables/useToast'
 import { useHotkey } from '@/composables/useHotkey'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { useWindowTitle } from '@/composables/useWindowTitle'
+import { formatMoney } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
+import { isEuroOtherItemBalanceAccount } from '@/utils/otherItemKind'
 import { isCounterpartyAccountFormat, joinAccountBankCode } from '@/utils/bankAccount'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { formDateInput, formInput, formTextarea } from '@/components/ui/formStyles'
@@ -56,6 +58,8 @@ const canReadDocuments = computed(() => auth.canRead('documents'))
 const pendingDocuments = ref<PendingDocuments>({ files: [], existing: [] })
 const folderTemplate = ref(OTHER_ITEM_DEFAULT_FOLDER)
 const editorForm = ref<HTMLFormElement | null>(null)
+const czkTotalId = useId()
+const splitRateHintId = useId()
 const form = reactive({
   side: (route.query.side === 'receivable' ? 'receivable' : 'payable') as OtherItemSide,
   kind: 'other',
@@ -68,6 +72,8 @@ const form = reactive({
   accrual_from: null as string | null,
   accrual_to: null as string | null,
   amount: null as number | null,
+  currency: 'CZK',
+  exchange_rate: null as number | '' | null,
   variable_symbol: '',
   counterparty_account: '',
   account_code: '',
@@ -75,7 +81,20 @@ const form = reactive({
   note: '',
 })
 
-type FieldKey = 'title' | 'issued_on' | 'due_on' | 'amount' | 'variable_symbol' | 'counterparty_account' | 'posting_lines' | 'accrual'
+const isForeign = computed(() => form.currency !== 'CZK')
+const exchangeRate = computed(() => isForeign.value && form.exchange_rate !== '' ? form.exchange_rate : null)
+const validExchangeRate = computed(() => exchangeRate.value === null || (
+  Number.isFinite(exchangeRate.value) && exchangeRate.value > 0
+  && exchangeRate.value < 10000000000 && Number(exchangeRate.value.toFixed(8)) === exchangeRate.value
+))
+const postingAmountCzk = computed(() => {
+  const rate = isForeign.value ? exchangeRate.value : 1
+  if (rate === null || !validExchangeRate.value || !form.amount) return null
+  return Math.round(Number(form.amount) * rate * 100) / 100
+})
+const splitRequiresRate = computed(() => isForeign.value && exchangeRate.value === null)
+
+type FieldKey = 'title' | 'issued_on' | 'due_on' | 'amount' | 'exchange_rate' | 'variable_symbol' | 'counterparty_account' | 'posting_lines' | 'accrual'
 /** Chyby u polí zůstávají vidět, dokud uživatel pole neopraví (toast by zmizel dřív, než ho najde). */
 const fieldErrors = reactive<Partial<Record<FieldKey, string>>>({})
 /** Trvalá hláška nad formulářem: souhrn chyb polí nebo odmítnutí serverem. */
@@ -104,7 +123,8 @@ const customKindChoices = computed(() => kinds.value.filter(kind =>
   !kind.builtin && kind.side === form.side && offered(kind, `${CUSTOM_PREFIX}${kind.id}`)))
 const accountChoices = computed(() => accounts.value.filter(a => a.is_active).sort((a, b) => a.account_code.localeCompare(b.account_code)))
 const balanceAccountChoices = computed(() => accountChoices.value.filter(a =>
-  a.account_type === (form.side === 'receivable' ? 'asset' : 'liability'),
+  a.account_type === (form.side === 'receivable' ? 'asset' : 'liability')
+    && (form.currency !== 'EUR' || isEuroOtherItemBalanceAccount(a.account_code)),
 ))
 /** Druh vybraný ve formuláři (vestavěný má řádek až po první změně nastavení). */
 const selectedKind = computed(() => form.kind.startsWith(CUSTOM_PREFIX)
@@ -137,10 +157,12 @@ const originSuggestion = computed(() => {
   if (!isDoubleEntry.value || splitPosting.value || !kind || !suggestion?.available) return null
   if (kind.posting_profiles?.origin || form.account_code || form.counter_account_code) return null
   const receivable = form.side === 'receivable'
+  const account = receivable ? suggestion.debit_account_code : suggestion.credit_account_code
+  if (form.currency === 'EUR' && !isEuroOtherItemBalanceAccount(account)) return null
   return {
     debit: suggestion.debit_account_code,
     credit: suggestion.credit_account_code,
-    account: receivable ? suggestion.debit_account_code : suggestion.credit_account_code,
+    account,
     counter: receivable ? suggestion.credit_account_code : suggestion.debit_account_code,
   }
 })
@@ -214,8 +236,9 @@ function onSideChange(event: Event) {
   form.accrual_to = stored && stored.side === form.side ? stored.to : null
 }
 function startSplitPosting() {
+  if (splitRequiresRate.value) return
   postingLines.value = [
-    { account_code: form.counter_account_code, amount: Number(form.amount || 0) },
+    { account_code: form.counter_account_code, amount: postingAmountCzk.value ?? 0 },
     { account_code: '', amount: 0 },
   ]
   splitPosting.value = true
@@ -264,6 +287,8 @@ async function load() {
       form.accrual_to = item.accrual_to ? item.accrual_to.slice(0, 10) : null
       storedAccrual.value = { side: item.side, from: form.accrual_from, to: form.accrual_to }
       form.amount = Number(item.amount)
+      form.currency = item.currency
+      form.exchange_rate = item.currency !== 'CZK' && item.exchange_rate != null ? Number(item.exchange_rate) : null
       form.variable_symbol = item.variable_symbol || ''
       form.counterparty_account = joinAccountBankCode(item.counterparty_account, item.counterparty_bank_code)
       form.account_code = item.account_code || ''
@@ -299,6 +324,7 @@ watch(() => form.issued_on, () => { delete fieldErrors.issued_on })
 watch(() => form.due_on, () => { delete fieldErrors.due_on })
 // Platnost rozpadu závisí i na částce, proto ji oprava částky také ruší.
 watch(() => form.amount, () => { delete fieldErrors.amount; delete fieldErrors.posting_lines })
+watch([() => form.currency, exchangeRate], () => { delete fieldErrors.exchange_rate; delete fieldErrors.posting_lines })
 watch(() => form.variable_symbol, () => { delete fieldErrors.variable_symbol })
 watch(() => form.counterparty_account, () => { delete fieldErrors.counterparty_account })
 watch(postingLines, () => { delete fieldErrors.posting_lines }, { deep: true })
@@ -328,9 +354,10 @@ function validate(): boolean {
   if (!form.issued_on) fieldErrors.issued_on = t('other_items.errors.required')
   if (!form.due_on) fieldErrors.due_on = t('other_items.errors.required')
   if (!form.amount || form.amount <= 0) fieldErrors.amount = t('other_items.errors.amount_positive')
+  if (!validExchangeRate.value) fieldErrors.exchange_rate = t('other_items.errors.exchange_rate_invalid')
   if (splitPosting.value && (postingLines.value.some(line => !line.account_code || !Number.isFinite(line.amount) || line.amount <= 0)
-    || postingLines.value.reduce((sum, line) => sum + Math.round(line.amount * 100), 0) !== Math.round(Number(form.amount) * 100))) {
-    fieldErrors.posting_lines = t('other_items.posting_lines_invalid')
+    || postingLines.value.reduce((sum, line) => sum + Math.round(line.amount * 100), 0) !== Math.round(Number(postingAmountCzk.value) * 100))) {
+    fieldErrors.posting_lines = t(splitRequiresRate.value ? 'other_items.posting_lines_require_rate' : 'other_items.posting_lines_invalid')
   }
   // `novalidate` vypíná nativní pattern, VS se proto kontroluje tady stejně jako na serveru.
   if (form.variable_symbol.trim() && !/^[0-9]+$/.test(form.variable_symbol.trim())) {
@@ -368,8 +395,8 @@ async function save() {
     accrual_to: form.accrual_to || null,
     // Období v editoru vždy patří zvolené straně: shodné s uloženým po změně strany server nezahodí.
     accrual_side: form.side,
-    currency: 'CZK',
-    exchange_rate: null,
+    currency: form.currency,
+    exchange_rate: exchangeRate.value,
     amount: Number(form.amount),
     variable_symbol: form.variable_symbol.trim() || null,
     // Kód banky jde v čísle za lomítkem; uložený kód by u nového účtu nebo IBANu odporoval.
@@ -457,8 +484,29 @@ onMounted(load)
             <FieldNote :error="fieldErrors.amount" />
           </label>
           <label class="text-sm font-medium">{{ t('other_items.currency') }}
-            <input value="CZK" readonly :class="['mt-1 block bg-neutral-50', formInput]" />
+            <select v-model="form.currency" :class="['mt-1 block', formInput]" data-test="editor-currency">
+              <option value="CZK">CZK</option>
+              <option value="EUR">EUR</option>
+              <option v-if="form.currency !== 'CZK' && form.currency !== 'EUR'" :value="form.currency" disabled>{{ form.currency }}</option>
+            </select>
           </label>
+          <template v-if="isForeign">
+            <label class="text-sm font-medium">{{ t('other_items.exchange_rate') }}
+              <input v-model.number="form.exchange_rate" type="number" min="0.00000001" step="0.00000001"
+                :aria-invalid="!!fieldErrors.exchange_rate" :class="['mt-1 block text-right', formInput, fieldErrors.exchange_rate ? 'border-danger-500' : '']"
+                data-test="editor-exchange-rate" />
+              <FieldNote :error="fieldErrors.exchange_rate" />
+              <span v-if="!fieldErrors.exchange_rate" class="mt-1 block text-xs font-normal text-neutral-500">
+                {{ t('other_items.exchange_rate_draft_hint') }}
+              </span>
+            </label>
+            <div class="text-sm font-medium">
+              <label :for="czkTotalId">{{ t('other_items.amount_czk') }}</label>
+              <output :id="czkTotalId" :class="['mt-1 block bg-neutral-50 text-right tabular-nums', formInput]" data-test="editor-amount-czk">
+                {{ formatMoney(postingAmountCzk, 'CZK') }}
+              </output>
+            </div>
+          </template>
           <label class="text-sm font-medium">{{ t('other_items.variable_symbol') }}
             <input v-model="form.variable_symbol" maxlength="20" inputmode="numeric" pattern="[0-9]*" :aria-invalid="!!fieldErrors.variable_symbol" :class="['mt-1 block', formInput, fieldErrors.variable_symbol ? 'border-danger-500' : '']" data-test="editor-vs" />
             <FieldNote :error="fieldErrors.variable_symbol" />
@@ -484,6 +532,7 @@ onMounted(load)
           </label>
           <label class="text-sm font-medium">{{ t('other_items.account_code') }}
             <ChartAccountSelect v-model="form.account_code" :accounts="balanceAccountChoices" :placeholder="accountPlaceholder" class="mt-1 block" />
+            <FieldNote v-if="form.currency === 'EUR'" :hint="t('other_items.euro_account_required')" />
           </label>
           <label v-if="!splitPosting" class="text-sm font-medium">{{ t('other_items.counter_account_code') }}
             <ChartAccountSelect v-model="form.counter_account_code" :accounts="accountChoices" :placeholder="counterPlaceholder" class="mt-1 block" />
@@ -502,13 +551,18 @@ onMounted(load)
         </div>
         <p v-if="originProfile" class="mt-2 text-xs text-neutral-500" data-test="origin-inherited">{{ t('other_items.posting.inherited_note') }}</p>
         <div v-if="splitPosting" class="mt-4">
-          <OtherItemPostingLines v-model="postingLines" :accounts="accountChoices" :total="Number(form.amount || 0)" />
+          <OtherItemPostingLines v-model="postingLines" :accounts="accountChoices" :total="postingAmountCzk ?? 0" />
           <FieldNote :error="fieldErrors.posting_lines" />
         </div>
-        <button v-if="!splitPosting" type="button" :class="[btnOutline('neutral'), 'mt-4 whitespace-nowrap']" @click="startSplitPosting">
+        <button v-if="!splitPosting" type="button" :class="[btnOutline('neutral'), 'mt-4 whitespace-nowrap']" :disabled="splitRequiresRate"
+          :title="splitRequiresRate ? t('other_items.posting_lines_require_rate') : undefined"
+          :aria-describedby="splitRequiresRate ? splitRateHintId : undefined" @click="startSplitPosting">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('other_items.split_posting') }}
         </button>
+        <p v-if="!splitPosting && splitRequiresRate" :id="splitRateHintId" class="mt-1 text-xs text-neutral-500">
+          {{ t('other_items.posting_lines_require_rate') }}
+        </p>
         <button v-else type="button" :class="[btnOutline('neutral'), 'mt-3 whitespace-nowrap']" @click="stopSplitPosting">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
           {{ t('other_items.single_posting') }}

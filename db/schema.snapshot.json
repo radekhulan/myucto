@@ -1275,7 +1275,10 @@
         "2369_payroll_payment_qr_document.sql",
         "2370_journal_link_fx_revaluation.sql",
         "2371_company_messages.sql",
-        "2372_company_message_archives.sql"
+        "2372_company_message_archives.sql",
+        "2373_other_item_euro_loan_plans.sql",
+        "2374_bank_email_text_preview.sql",
+        "2375_other_item_euro_settlement.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -3471,6 +3474,8 @@
                 "message_date": "datetime NULL DEFAULT NULL",
                 "message_id": "varchar(255) NULL DEFAULT NULL",
                 "parsed_payload": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
+                "preview_ciphertext": "text NULL DEFAULT NULL",
+                "preview_truncated": "tinyint(1) NOT NULL DEFAULT 0",
                 "processed_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "provider_code": "varchar(80) NULL DEFAULT NULL",
                 "provider_id": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -11507,6 +11512,7 @@
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "fee_amount": "decimal(14,2) NOT NULL DEFAULT 0.00",
+                "fx_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "installment_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "interest_amount": "decimal(14,2) NOT NULL DEFAULT 0.00",
@@ -11514,8 +11520,10 @@
                 "journal_allocation_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "other_item_id": "bigint(20) unsigned NOT NULL",
                 "payment_on": "date NOT NULL",
+                "principal_czk": "decimal(15,2) NULL DEFAULT NULL",
                 "reversed_on": "date NULL DEFAULT NULL",
-                "supplier_id": "int(10) unsigned NOT NULL"
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "unique_bank_transaction_id": "bigint(20) unsigned NULL DEFAULT NULL VIRTUAL GENERATED AS (case when `fx_entry_id` is null or `reversed_on` is null then `bank_transaction_id` end)"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
@@ -11526,9 +11534,11 @@
                 "idx_other_allocation_installment": "BTREE (installment_id)",
                 "idx_other_allocation_internal_doc": "BTREE (internal_document_id)",
                 "idx_other_allocation_supplier": "BTREE (supplier_id, payment_on)",
+                "idx_other_item_allocations_history": "BTREE (supplier_id, other_item_id, payment_on)",
                 "uq_other_allocation_journal": "UNIQUE BTREE (journal_allocation_id)",
-                "uq_other_item_bank": "UNIQUE BTREE (other_item_id, bank_transaction_id)",
-                "uq_other_item_cash": "UNIQUE BTREE (other_item_id, cash_document_id)"
+                "uq_other_item_cash": "UNIQUE BTREE (other_item_id, cash_document_id)",
+                "uq_other_item_current_bank": "UNIQUE BTREE (other_item_id, unique_bank_transaction_id)",
+                "uq_other_item_fx_entry": "UNIQUE BTREE (fx_entry_id)"
             },
             "foreign_keys": {
                 "fk_other_allocation_bank": "(bank_transaction_id) -> bank_transactions (id) ON UPDATE RESTRICT ON DELETE CASCADE",
@@ -11538,11 +11548,13 @@
                 "fk_other_allocation_item": "(other_item_id) -> other_items (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_other_allocation_journal": "(journal_allocation_id) -> journal_settlement_allocations (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_other_allocation_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
-                "fk_other_allocation_user": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+                "fk_other_allocation_user": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_other_item_fx_entry": "(fx_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "chk_other_allocation_amounts": "`amount` >= 0 and `interest_amount` >= 0 and `fee_amount` >= 0 and `amount` + `interest_amount` + `fee_amount` > 0",
-                "chk_other_allocation_target": "(`bank_transaction_id` is not null) + (`cash_document_id` is not null) + (`journal_allocation_id` is not null) = 1"
+                "chk_other_allocation_target": "(`bank_transaction_id` is not null) + (`cash_document_id` is not null) + (`journal_allocation_id` is not null) = 1",
+                "chk_other_item_fx_allocation": "`fx_entry_id` is null and `principal_czk` is null or `fx_entry_id` is not null and `bank_transaction_id` is not null and `principal_czk` is not null and `principal_czk` >= 0"
             }
         },
         "other_item_auto_match_blocks": {
@@ -11564,6 +11576,31 @@
                 "fk_other_auto_block_item": "(other_item_id) -> other_items (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_other_auto_block_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_other_auto_block_tx": "(bank_transaction_id) -> bank_transactions (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "other_item_fx_revaluations": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "basis_foreign": "decimal(14,2) NOT NULL",
+                "delta_czk": "decimal(15,2) NOT NULL",
+                "journal_entry_id": "bigint(20) unsigned NOT NULL",
+                "journal_line_id": "bigint(20) unsigned NOT NULL",
+                "other_item_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (journal_line_id)",
+                "fk_other_item_fx_item": "BTREE (other_item_id, supplier_id)",
+                "idx_other_item_fx_history": "BTREE (supplier_id, other_item_id, journal_entry_id)",
+                "idx_other_item_fx_journal_entry": "BTREE (journal_entry_id)"
+            },
+            "foreign_keys": {
+                "fk_other_item_fx_item": "(other_item_id, supplier_id) -> other_items (id, supplier_id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_other_item_fx_reval_entry": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_other_item_fx_reval_line": "(journal_line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },
@@ -11625,6 +11662,36 @@
             },
             "checks": {
                 "chk_other_item_kind_type": "`builtin_code` is null <> (`name` is null)"
+            }
+        },
+        "other_item_loan_plan_rows": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "amount": "decimal(14,2) NULL DEFAULT NULL",
+                "component": "enum('principal','interest','fee') NOT NULL",
+                "due_on": "date NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "loan_reference": "varchar(120) NOT NULL",
+                "other_item_id": "bigint(20) unsigned NOT NULL",
+                "quality": "enum('documented','estimate','unknown') NOT NULL",
+                "source_document_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_other_loan_plan_document": "BTREE (source_document_id)",
+                "idx_other_loan_plan_due": "BTREE (supplier_id, due_on)",
+                "idx_other_loan_plan_item": "BTREE (other_item_id, supplier_id, due_on, component)",
+                "uq_other_loan_plan_row": "UNIQUE BTREE (supplier_id, loan_reference, due_on, component)"
+            },
+            "foreign_keys": {
+                "fk_other_loan_plan_document": "(source_document_id) -> documents (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_other_loan_plan_item": "(other_item_id, supplier_id) -> other_items (id, supplier_id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_other_loan_plan_amount": "`quality` = 'unknown' and `amount` is null or `quality` <> 'unknown' and `amount` is not null and `amount` >= 0"
             }
         },
         "other_item_posting_lines": {
@@ -11824,6 +11891,7 @@
                 "journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "kind": "varchar(64) NOT NULL DEFAULT 'other'",
                 "kind_id": "int(10) unsigned NULL DEFAULT NULL",
+                "loan_plan_reference": "varchar(120) NULL DEFAULT NULL",
                 "note": "text NULL DEFAULT NULL",
                 "partner_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "partner_name": "varchar(190) NULL DEFAULT NULL",
@@ -11854,7 +11922,8 @@
                 "idx_other_item_partner": "BTREE (supplier_id, partner_id, status)",
                 "idx_other_item_source": "BTREE (supplier_id, deleted_at, issued_on)",
                 "idx_other_item_tenant_identity": "BTREE (id, supplier_id)",
-                "uq_other_item_doc_no": "UNIQUE BTREE (supplier_id, document_no)"
+                "uq_other_item_doc_no": "UNIQUE BTREE (supplier_id, document_no)",
+                "uq_other_item_loan_plan": "UNIQUE BTREE (supplier_id, loan_plan_reference)"
             },
             "foreign_keys": {
                 "fk_other_item_created_by": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",

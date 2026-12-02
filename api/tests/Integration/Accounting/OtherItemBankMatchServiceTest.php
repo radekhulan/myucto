@@ -10,14 +10,19 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\EntryForm\EntryForm;
+use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\JournalSettlementService;
 use MyInvoice\Service\Accounting\OtherItemBankMatchService;
 use MyInvoice\Service\Accounting\OtherItemException;
+use MyInvoice\Service\Accounting\OtherItemScheduleService;
 use MyInvoice\Service\Accounting\OtherItemService;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Bank\OtherItemPaymentMatchReader;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -157,6 +162,123 @@ final class OtherItemBankMatchServiceTest extends TestCase
         self::assertContains('325:debit:500.00', $this->bankLines($txId));
     }
 
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testEuroInstallmentBooksSeparateComponentsAndClearsPrincipalAtItsCarryingValue(bool $single): void
+    {
+        $this->enableEuroStatement();
+        if ($single) {
+            Bootstrap::buildContainer()->get(EntryFormService::class)->seedInstallationDefault($this->supplierId, EntryForm::Single);
+        }
+        $item = $this->postedItem(['kind' => 'loan', 'title' => 'Syntetický EUR úvěr', 'amount' => 100,
+            'currency' => 'EUR', 'exchange_rate' => 25]);
+        $schedules = Bootstrap::buildContainer()->get(OtherItemScheduleService::class);
+        $schedules->setInstallments($this->supplierId, $item, [
+            ['due_on' => '2099-01-20', 'principal_amount' => 40, 'interest_amount' => 5, 'fee_amount' => 1],
+            ['due_on' => '2099-02-20', 'principal_amount' => 60, 'interest_amount' => 0, 'fee_amount' => 0],
+        ]);
+        $txId = $this->transaction(-46, 'EUR');
+        $candidates = $this->service->candidates($this->supplierId, $txId);
+        self::assertSame([$item], array_column($candidates, 'id'));
+        self::assertSame('EUR', $candidates[0]['currency']);
+        self::assertFalse($candidates[0]['requires_payment_components']);
+
+        $part = $this->service->match($this->supplierId, $txId, $item, null, [], true);
+        self::assertEqualsWithDelta(60.0, (float) $part['remaining_amount'], 0.001);
+        self::assertEqualsCanonicalizing([
+            '221:credit:1196.00:EUR:46.00',
+            '325:debit:1000.00:EUR:40.00',
+            '562:debit:130.00::',
+            '568:debit:26.00::',
+            '563:debit:40.00::',
+        ], $this->bankCurrencyLines($txId));
+        $allocation = $this->items->allocations($this->supplierId, $item)[0];
+        self::assertEquals(40, $allocation['amount']);
+        self::assertEquals(5, $allocation['interest_amount']);
+        self::assertEquals(1, $allocation['fee_amount']);
+
+        $lastTx = $this->transaction(-60, 'EUR', '2099-02-20');
+        $last = $this->service->match($this->supplierId, $lastTx, $item, null, [], true);
+        self::assertEqualsWithDelta(0.0, (float) $last['remaining_amount'], 0.001);
+        self::assertEqualsCanonicalizing([
+            '221:credit:1680.00:EUR:60.00',
+            '325:debit:1500.00:EUR:60.00',
+            '563:debit:180.00::',
+        ], $this->bankCurrencyLines($lastTx));
+    }
+
+    public function testEuroGainAndComponentsArePairedInSingleEntryForm(): void
+    {
+        $this->enableEuroStatement();
+        Bootstrap::buildContainer()->get(EntryFormService::class)
+            ->seedInstallationDefault($this->supplierId, EntryForm::Single);
+        $item = $this->postedItem(['kind' => 'loan', 'amount' => 100, 'currency' => 'EUR', 'exchange_rate' => 30]);
+        $txId = $this->transaction(-46, 'EUR');
+        $result = $this->service->match($this->supplierId, $txId, $item, null, [], true,
+            ['principal_amount' => 40, 'interest_amount' => 5, 'fee_amount' => 1]);
+        self::assertSame(60.0, (float) $result['remaining_amount']);
+        self::assertEqualsCanonicalizing([
+            '221:credit:1196.00:EUR:46.00',
+            '325:debit:1200.00:EUR:40.00',
+            '562:debit:130.00::',
+            '568:debit:26.00::',
+            '663:credit:160.00::',
+        ], $this->bankCurrencyLines($txId));
+    }
+
+    public function testEuroBankMatchAcceptsVerifiedComponentsAndRejectsAnEmailNotice(): void
+    {
+        $this->enableEuroStatement();
+        $item = $this->postedItem(['kind' => 'loan', 'title' => 'Syntetický úvěr bez kalendáře',
+            'amount' => 100, 'currency' => 'EUR', 'exchange_rate' => 25]);
+        $txId = $this->transaction(-108, 'EUR');
+        $components = ['principal_amount' => 100, 'interest_amount' => 7, 'fee_amount' => 1];
+        $candidates = $this->service->candidates($this->supplierId, $txId, 'bez kalendáře');
+        self::assertTrue($candidates[0]['requires_payment_components']);
+        $notice = $this->transaction(-108, 'EUR');
+        $this->pdo->prepare("UPDATE bank_transactions SET source = 'email_notice' WHERE id = ?")->execute([$notice]);
+        self::assertSame([], $this->service->candidates($this->supplierId, $notice, 'bez kalendáře'));
+        try {
+            $this->service->match($this->supplierId, $notice, $item, null, [], true, $components);
+            self::fail('Avízo nesmí uhradit závazek.');
+        } catch (OtherItemException $e) {
+            self::assertSame('foreign_payment_currency', $e->errorCode);
+        }
+        self::assertSame([], $this->bankCurrencyLines($notice));
+
+        foreach ([
+            'eur_components_required' => null,
+            'invalid_payment_components' => array_replace($components, ['interest_amount' => null]),
+        ] as $code => $input) {
+            try {
+                $this->service->match($this->supplierId, $txId, $item, null, [], true, $input);
+                self::fail('Složky úhrady musí být doloženy.');
+            } catch (OtherItemException $e) {
+                self::assertSame($code, $e->errorCode);
+            }
+        }
+        self::assertSame([], $this->bankCurrencyLines($txId));
+
+        $result = $this->service->match($this->supplierId, $txId, $item, null, [], true, $components);
+        self::assertEqualsWithDelta(0.0, (float) $result['remaining_amount'], 0.001);
+        self::assertEqualsCanonicalizing([
+            '221:credit:2808.00:EUR:108.00',
+            '325:debit:2500.00:EUR:100.00',
+            '562:debit:182.00::',
+            '568:debit:26.00::',
+            '563:debit:100.00::',
+        ], $this->bankCurrencyLines($txId));
+
+        $interestTx = $this->transaction(-7, 'EUR', '2099-02-20');
+        $interest = $this->service->match($this->supplierId, $interestTx, $item, null, [], true,
+            ['principal_amount' => 0, 'interest_amount' => 7, 'fee_amount' => 0]);
+        self::assertEqualsWithDelta(0.0, (float) $interest['remaining_amount'], 0.001);
+        self::assertEqualsCanonicalizing([
+            '221:credit:196.00:EUR:7.00',
+            '562:debit:196.00::',
+        ], $this->bankCurrencyLines($interestTx));
+    }
+
     public function testBalanceItemFromJournalLineIsPostedAgainstItsAccount(): void
     {
         $id = $this->balanceItem(1000.0);
@@ -166,6 +288,49 @@ final class OtherItemBankMatchServiceTest extends TestCase
 
         self::assertEqualsWithDelta(0.0, (float) $result['remaining_amount'], 0.001);
         self::assertContains('325:debit:1000.00', $this->bankLines($txId), 'Bez zaúčtování by saldokonto ukazovalo dluh dál.');
+    }
+
+    public function testEuroMatchSettlesAdoptedLoanWithoutPostingItsDraw(): void
+    {
+        $this->enableEuroStatement();
+        $id = $this->balanceItem(2475.0, 'EUR');
+        $item = $this->items->get($this->supplierId, $id);
+        self::assertSame('confirmed', $item['status']);
+        self::assertNull($item['journal_entry_id']);
+        self::assertSame('461', $item['account_code']);
+
+        $txId = $this->transaction(-41, 'EUR');
+        $candidates = $this->service->candidates($this->supplierId, $txId, 'Syntetický zůstatek');
+        self::assertSame([$id], array_column($candidates, 'id'));
+        self::assertTrue($candidates[0]['requires_payment_components']);
+        $result = $this->service->match($this->supplierId, $txId, $id, null, [], true,
+            ['principal_amount' => 40, 'interest_amount' => 1, 'fee_amount' => 0]);
+
+        self::assertEqualsWithDelta(60.0, (float) $result['remaining_amount'], 0.001);
+        self::assertEqualsCanonicalizing([
+            '221:credit:1066.00:EUR:41.00',
+            '461:debit:990.00:EUR:40.00',
+            '562:debit:26.00::',
+            '563:debit:50.00::',
+        ], $this->bankCurrencyLines($txId));
+        $container = Bootstrap::buildContainer();
+        $journal = $container->get(JournalEntryRepository::class);
+        self::assertNull($journal->findBySource($this->supplierId, 'other_item', $id));
+
+        $bank = $container->get(BankPostingService::class);
+        $entryId = (int) $journal->findBySource($this->supplierId, 'bank', $txId)['id'];
+        foreach ([
+            fn () => $bank->prepareRepostLines($this->supplierId, $txId, [], true),
+            fn () => $bank->prepareEntryDeletion($this->supplierId, $txId, $entryId, []),
+            fn () => $bank->repostMatchedInPlace($this->supplierId, $txId),
+        ] as $rewrite) {
+            try {
+                $rewrite();
+                self::fail('Párování v EUR se opravuje stornem.');
+            } catch (PostingException $e) {
+                self::assertSame('foreign_payment_managed', $e->errorCode);
+            }
+        }
     }
 
     public function testBalanceItemRejectsPaymentPostedElsewhere(): void
@@ -230,21 +395,25 @@ final class OtherItemBankMatchServiceTest extends TestCase
     }
 
     /** Předpis na řádku ručního zápisu, jako položka založená ze zůstatku při převodu. */
-    private function balanceItem(float $amount): int
+    private function balanceItem(float $amount, string $currency = 'CZK'): int
     {
         $period = (int) Bootstrap::buildContainer()->get(AccountingPeriodRepository::class)->findByYear($this->supplierId, 2099)['id'];
         $accounts = $this->pdo->prepare(
-            "SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = ? AND account_code IN ('325', '518')"
+            'SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = ? AND account_code IN (?, ?)'
         );
-        $accounts->execute([$this->supplierId]);
+        $euro = $currency === 'EUR';
+        $debit = $euro ? '221' : '518';
+        $credit = $euro ? '461' : '325';
+        $foreign = $euro ? ['currency_code' => 'EUR', 'fx_rate' => 24.75, 'amount_foreign' => $amount / 24.75] : [];
+        $accounts->execute([$this->supplierId, $debit, $credit]);
         $map = $accounts->fetchAll(PDO::FETCH_KEY_PAIR);
         $entry = Bootstrap::buildContainer()->get(JournalEntryRepository::class)->insert([
             'supplier_id' => $this->supplierId, 'period_id' => $period, 'entry_date' => '2099-01-01',
             'document_no' => 'ZUSTATEK-1', 'description' => 'Syntetický zůstatek', 'source_type' => 'manual',
             'source_id' => null, 'posted_at' => '2099-01-01 00:00:00', 'posted_by' => null,
         ], [
-            ['account_id' => (int) $map['518'], 'side' => 'debit', 'amount' => $amount],
-            ['account_id' => (int) $map['325'], 'side' => 'credit', 'amount' => $amount],
+            ['account_id' => (int) $map[$debit], 'side' => 'debit', 'amount' => $amount] + $foreign,
+            ['account_id' => (int) $map[$credit], 'side' => 'credit', 'amount' => $amount] + $foreign,
         ]);
         $line = $this->pdo->prepare('SELECT id FROM journal_entry_lines WHERE entry_id = ? AND side = "credit"');
         $line->execute([$entry]);
@@ -273,13 +442,27 @@ final class OtherItemBankMatchServiceTest extends TestCase
         return (int) $draft['id'];
     }
 
-    private function transaction(float $amount): int
+    private function enableEuroStatement(): void
+    {
+        $this->pdo->prepare("UPDATE bank_statements SET currency = 'EUR', account_number = '3000000004' WHERE id = ?")
+            ->execute([$this->statementId]);
+        $this->pdo->prepare(
+            "INSERT INTO supplier_bank_accounts (supplier_id, account_canonical, account_number, bank_code, bank_code_norm, currency)
+             VALUES (?, '3000000004', '3000000004', '0100', '0100', 'EUR')"
+        )->execute([$this->supplierId]);
+        $this->pdo->exec(
+            "INSERT INTO exchange_rates (rate_date, currency_code, rate)
+             VALUES ('2099-01-20', 'EUR', 26), ('2099-02-20', 'EUR', 28) ON DUPLICATE KEY UPDATE rate = VALUES(rate)"
+        );
+    }
+
+    private function transaction(float $amount, string $currency = 'CZK', string $date = '2099-01-20'): int
     {
         $this->pdo->prepare(
             'INSERT INTO bank_transactions
                 (statement_id, posted_at, amount, currency, match_status, counterparty_name, description)
              VALUES (?, ?, ?, ?, "unmatched", "Syntetický partner", "Syntetická platba")'
-        )->execute([$this->statementId, '2099-01-20', $amount, 'CZK']);
+        )->execute([$this->statementId, $date, $amount, $currency]);
         return (int) $this->pdo->lastInsertId();
     }
 
@@ -293,6 +476,22 @@ final class OtherItemBankMatchServiceTest extends TestCase
                JOIN chart_of_accounts a ON a.id = l.account_id
               WHERE e.supplier_id = ? AND e.source_type = 'bank' AND e.source_id = ? AND e.reversed_by IS NULL
               ORDER BY l.id"
+        );
+        $stmt->execute([$this->supplierId, $txId]);
+        return $stmt->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    /** @return list<string> */
+    private function bankCurrencyLines(int $txId): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT CONCAT(LEFT(a.account_code, 3), ':', l.side, ':', SUM(l.amount), ':', COALESCE(l.currency_code, ''),
+                           ':', COALESCE(CAST(SUM(l.amount_foreign) AS CHAR), ''))
+               FROM journal_entries e
+               JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+               JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+              WHERE e.supplier_id = ? AND e.source_type = 'bank' AND e.source_id = ? AND e.reversed_by IS NULL
+              GROUP BY LEFT(a.account_code, 3), l.side, l.currency_code"
         );
         $stmt->execute([$this->supplierId, $txId]);
         return $stmt->fetchAll(PDO::FETCH_COLUMN);

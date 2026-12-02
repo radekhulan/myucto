@@ -1747,7 +1747,8 @@ V konceptu vyplníte:
 | Datum vzniku | den, kdy nárok nebo dluh vznikl; výchozí dnešek |
 | Datum zaúčtování | jen v podvojném účetnictví; výchozí datum vzniku |
 | Splatnost | kdy se má platit; řídí přehled, filtr a výhled cash-flow |
-| Částka | kladná částka v Kč; jiná měna zatím není podporovaná |
+| Měna a částka | kladná částka v CZK nebo EUR |
+| Kurz | u EUR volitelný kurz v Kč za 1 EUR. Přepočet je uveden zvlášť a v konceptu je orientační. |
 | Variabilní symbol | jen číslice; usnadní dohledání platby |
 | Poznámka | volný text k položce |
 
@@ -1761,6 +1762,34 @@ Upravovat lze jen koncept.
 Povinná pole mají hvězdičku. Chybějící nebo neplatný údaj se ukáže přímo u pole
 a nad formulářem zůstane hláška, dokud chybná pole neopravíte; stejně zůstane vidět
 i důvod, proč uložení odmítl server. Formulář uložíte také klávesou **Ctrl+S**.
+
+V nabídce **Další akce** můžete zvolit **Importovat EUR splátkový plán**.
+Stejný import otevřete také tlačítkem v **Účetnictví → AI asistent**.
+Vyberte firemní CSV z Dokumentů a zkontrolujte náhled. Soubor se odděluje
+středníkem a obsahuje identifikátor ve sloupci **Úvěr** nebo **Smlouva**,
+**Splatnost**, **Měna**, **Jistina** a podle zdroje **Úrok** a **Poplatek**.
+Měna musí být EUR. Splatnost zadejte jako RRRR-MM-DD. Částku uveďte na centy.
+Prázdná buňka zůstane nevyčíslená. Sloupec s označením ODHAD v názvu
+zachová toto označení u příslušné složky.
+
+Import seskupí složky do nezaúčtovaných plánů podle identifikátoru úvěru.
+Shodné složky stejného úvěru a termínu přeskočí. Pokud se částka nebo stav liší,
+dávku odmítne. Ve splátkovém plánu je u každé složky odkaz na zdroj. Výhled
+cash flow počítá jen vyčíslené částky. Importovaný plán slouží pouze k plánování.
+
+Jestliže je eurový úvěr již zaúčtovaný, otevřete zápis v **Účetním deníku**
+a u doloženého řádku na účtu 461 zvolte převzetí zůstatku do ostatních položek.
+Převezme se celý doložený řádek v EUR s jeho účetní hodnotou v Kč. Převzetí
+nezapisuje další čerpání úvěru.
+
+Běžný EUR doklad zaúčtujete v podvojném účetnictví s vyplněným kurzem a účtem
+315, 325 nebo 461 včetně analytik. Úhradu přiřadíte z detailu položky nebo
+z nezaúčtovaného pohybu výpisu vlastního EUR účtu. U úvěru bez doloženého
+kalendáře při potvrzení zadejte jistinu, úrok a poplatek podle podkladu.
+Párování vyrovná jistinu v účetní hodnotě a zaznamená vzniklý kurzový rozdíl.
+Storno zaúčtuje celý protizápis, ponechá doklad úhrady v historii a obnoví zůstatek.
+Otevřený EUR zůstatek vstupuje do kurzového přecenění při uzávěrce.
+Pro kontrolu úvěru vyberte v **Saldokontu** účet **461 - Dlouhodobé úvěry**.
 
 #### 52.14.14.3 Účtování v podvojném účetnictví
 

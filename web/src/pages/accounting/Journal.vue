@@ -12,6 +12,8 @@ import {
   type AccountingPeriod,
   type ChartAccount,
   type JournalEntryPair,
+  type JournalLine,
+  type SaldoSettlementLine,
   type JournalFilters,
 } from '@/api/accounting'
 import { usePaneDom } from '@/composables/usePaneDom'
@@ -43,6 +45,8 @@ import ActivationBanner from '@/components/settings/activation/ActivationBanner.
 import JournalSourceDrawer from '@/components/accounting/JournalSourceDrawer.vue'
 import JournalEntryDetailPanel from '@/components/accounting/JournalEntryDetailPanel.vue'
 import JournalPairsTable from '@/components/accounting/JournalPairsTable.vue'
+import JournalEuroBalanceAction from '@/components/accounting/JournalEuroBalanceAction.vue'
+import SaldoResidualDialog from '@/components/accounting/SaldoResidualDialog.vue'
 import Modal from '@/components/ui/Modal.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -52,6 +56,7 @@ import { useListBulkActions } from '@/components/bulk/useListBulkActions'
 import { useListKeyboard } from '@/composables/useListKeyboard'
 import { journalListFilterParams } from '@/api/listQueries'
 import { apiErrorText, hasAnySingle } from '@/utils/entryForm'
+import { isEuroOtherItemBalanceAccount } from '@/utils/otherItemKind'
 import LockedPeriodAckModal from '@/components/accounting/LockedPeriodAckModal.vue'
 import { useLockedPeriodAck } from '@/composables/useLockedPeriodAck'
 import { journalSourceLink, journalSourceRefLabel } from '@/utils/journalSourceLink'
@@ -887,6 +892,55 @@ const expandedIds = ref<number[]>([])
 const details = ref<Record<number, JournalEntryDetail>>({})
 const detailLoadingIds = ref<number[]>([])
 
+const euroBalance = ref<{ line: SaldoSettlementLine; accountName: string; supplierId: string } | null>(null)
+const adoptedEuroBalances = ref<Record<number, number>>({})
+const canAdoptEuro = computed(() => auth.canWrite('accounting.journal.write') && auth.canWrite('other_items'))
+watch(() => supplierStore.currentSupplierId, () => {
+  euroBalance.value = null
+  adoptedEuroBalances.value = {}
+})
+
+function canAdoptEuroLine(entry: JournalEntryDetail, line: JournalLine): boolean {
+  return canAdoptEuro.value && !!entry.posted_at && !entry.reversed_by && !entry.reverses_entry_id
+    && (entry.source_type === 'manual' || entry.source_type === 'opening')
+    && !line.is_red_storno && line.currency_code === 'EUR'
+    && isEuroOtherItemBalanceAccount(line.account_code)
+    && Number(line.amount) > 0 && Number(line.amount_foreign) > 0 && Number(line.fx_rate) > 0
+}
+
+function euroLinesInPair(entry: JournalEntryDetail, pairNo: number): JournalLine[] {
+  const pair = entry.pairs?.find(p => p.pair_no === pairNo)
+  if (!pair || pair.is_red_storno || pair.reversed_by_entry_id) return []
+  return entry.lines.filter(line => (line.id === pair.debit_line_id || line.id === pair.credit_line_id)
+    && canAdoptEuroLine(entry, line))
+}
+
+function openEuroBalance(entry: JournalEntryDetail, line: JournalLine) {
+  const supplierId = requestSupplierId()
+  if (supplierId == null || !canAdoptEuroLine(entry, line) || adoptedEuroBalances.value[line.id]) return
+  const amount = Number(line.amount)
+  euroBalance.value = {
+    supplierId,
+    accountName: line.account_name ?? '',
+    line: {
+      line_id: line.id, entry_id: entry.id, line_no: line.line_no, account_id: line.account_id,
+      account_code: line.account_code ?? '', side: line.side, entry_date: entry.entry_date,
+      document_no: entry.document_no, description: line.line_text || entry.description,
+      line_amount: amount, free_amount: amount, currency_code: 'EUR',
+      amount_foreign: Number(line.amount_foreign), fx_rate: Number(line.fx_rate),
+      links: [], amount_match: false, doc_match: false, partner_match: false,
+    },
+  }
+}
+
+function onEuroBalanceAdopted(itemId: number) {
+  const balance = euroBalance.value
+  euroBalance.value = null
+  if (!balance || balance.supplierId !== requestSupplierId()) return
+  adoptedEuroBalances.value[balance.line.line_id] = itemId
+  onLinksChanged(balance.line.entry_id)
+}
+
 function isExpanded(id: number): boolean { return expandedIds.value.includes(id) }
 function isDetailLoading(id: number): boolean { return detailLoadingIds.value.includes(id) }
 
@@ -1548,7 +1602,12 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                       <JournalPairsTable :pairs="details[e.id]!.pairs!" :selectable="pairsEditable(details[e.id]!)"
                         :model-value="selectedPairs(e.id)" :disabled-pairs="pairsDisabled(details[e.id]!)"
                         :actions="pairActions(details[e.id]!)" @update:model-value="nos => setSelectedPairs(e.id, nos)"
-                        @open-entry="onFocusEntry" />
+                        @open-entry="onFocusEntry">
+                        <template v-if="canAdoptEuro" #pair-actions="{ pair }">
+                          <JournalEuroBalanceAction v-for="line in euroLinesInPair(details[e.id]!, pair.pair_no)" :key="line.id"
+                            :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(details[e.id]!, line)" />
+                        </template>
+                      </JournalPairsTable>
                       <p v-if="pairsEditable(details[e.id]!) && details[e.id]!.source_type !== 'manual' && !details[e.id]!.internal_document"
                         class="mt-1 text-xs text-neutral-500">{{ t('accounting.pairs.document_repost_only') }}</p>
                     </section>
@@ -1560,7 +1619,12 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                       @preview="id => sourceDrawerEntryId = id" @focus-entry="onFocusEntry"
                       @description-updated="onDescriptionUpdated" @links-changed="onLinksChanged"
                       @reverse="reverse" @remove="deleteEntry" @remove-pair="deleteEntryPair" @open-reversal="openReversal"
-                      @reposted="onReposted" />
+                      @reposted="onReposted">
+                      <template v-if="canAdoptEuro" #line-actions="{ line }">
+                        <JournalEuroBalanceAction v-if="canAdoptEuroLine(details[e.id]!, line)"
+                          :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(details[e.id]!, line)" />
+                      </template>
+                    </JournalEntryDetailPanel>
                   </template>
                   </div>
                 </td>
@@ -1653,7 +1717,12 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                 <JournalPairsTable :pairs="details[e.id]!.pairs!" :selectable="pairsEditable(details[e.id]!)"
                   :model-value="selectedPairs(e.id)" :disabled-pairs="pairsDisabled(details[e.id]!)"
                   :actions="pairActions(details[e.id]!)" @update:model-value="nos => setSelectedPairs(e.id, nos)"
-                  @open-entry="onFocusEntry" />
+                  @open-entry="onFocusEntry">
+                  <template v-if="canAdoptEuro" #pair-actions="{ pair }">
+                    <JournalEuroBalanceAction v-for="line in euroLinesInPair(details[e.id]!, pair.pair_no)" :key="line.id"
+                      :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(details[e.id]!, line)" />
+                  </template>
+                </JournalPairsTable>
                 <p v-if="pairsEditable(details[e.id]!) && details[e.id]!.source_type !== 'manual' && !details[e.id]!.internal_document"
                   class="mt-1 text-xs text-neutral-500">{{ t('accounting.pairs.document_repost_only') }}</p>
               </section>
@@ -1665,7 +1734,12 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                 @preview="id => sourceDrawerEntryId = id" @focus-entry="onFocusEntry"
                 @description-updated="onDescriptionUpdated" @links-changed="onLinksChanged"
                 @reverse="reverse" @remove="deleteEntry" @remove-pair="deleteEntryPair" @open-reversal="openReversal"
-                @reposted="onReposted" />
+                @reposted="onReposted">
+                <template v-if="canAdoptEuro" #line-actions="{ line }">
+                  <JournalEuroBalanceAction v-if="canAdoptEuroLine(details[e.id]!, line)"
+                    :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(details[e.id]!, line)" />
+                </template>
+              </JournalEntryDetailPanel>
             </div>
           </div>
         </div>
@@ -1689,6 +1763,8 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
       :filter-selection="bulk.dialog.value.filterSelection" :filter-count="bulk.dialog.value.filterCount"
       @close="bulk.close" @changed="onBulkChanged" />
 
+    <SaldoResidualDialog v-if="euroBalance" :account-code="euroBalance.line.account_code" :account-name="euroBalance.accountName"
+      :as-of="euroBalance.line.entry_date" :initial-line="euroBalance.line" @close="euroBalance = null" @done="onEuroBalanceAdopted" />
     <JournalSourceDrawer v-if="sourceDrawerEntryId" :entry-id="sourceDrawerEntryId"
       @close="sourceDrawerEntryId = null" @focus-entry="onFocusEntry" />
     <LockedPeriodAckModal :ref="(el: any) => { lockedAck.modal.value = el }" />

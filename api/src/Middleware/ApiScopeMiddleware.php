@@ -307,6 +307,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
      */
     private const BEARER_WRITE_EXCEPTIONS = [
         ['POST', '#^/api/accounting/other-items$#'],
+        ['POST', '#^/api/accounting/other-items/loan-plan-import$#'],
         ['PUT', '#^/api/accounting/other-items/[0-9]+$#'],
         ['DELETE', '#^/api/accounting/other-items/[0-9]+$#'],
         ['PUT', '#^/api/accounting/other-items/[0-9]+/installments$#'],

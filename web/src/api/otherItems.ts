@@ -104,6 +104,7 @@ export interface OtherItem {
   currency: string
   exchange_rate?: number | null
   amount_czk?: number | null
+  loan_plan_reference?: string | null
   amount: number
   paid_amount: number
   settled_outside_amount?: number
@@ -112,6 +113,7 @@ export interface OtherItem {
   remaining_payment?: number
   /** Kalendář má splátku rozdělenou na jistinu, úrok a poplatek (jen detail). */
   has_split_installments?: boolean
+  has_installments?: boolean
   /** Položku vytvořilo opakování (jen detail; zdroj rozvrhu a položka mimo rozvrh mají null). */
   occurrence?: OtherItemOccurrence | null
   /** Vydaná faktura, kterou zápis pohledávky účtuje (jen detail). */
@@ -247,6 +249,12 @@ export interface OtherItemOffsetPayload {
 
 export type OtherItemAutoMatchReason = 'other_item_vs_account' | 'other_item_vs_installment' | 'other_item_vs_remaining'
   | 'other_item_account_installment' | 'bank_rule'
+
+export interface OtherItemBankPaymentSplit {
+  principal_amount: number
+  interest_amount: number
+  fee_amount: number
+}
 
 export interface OtherItemAllocationPayload {
   bank_transaction_id?: number
@@ -408,7 +416,7 @@ export const otherItemsApi = {
       params: { bank_transaction_id: bankTransactionId, q: q || undefined },
     }).then(r => r.data.candidates),
   /** Přiřadí pohyb položce; nezaúčtovaný pohyb server zároveň zaúčtuje proti účtu položky. */
-  matchBankTransaction: (id: number, bankTransactionId: number) =>
-    api.post<OtherItem>(`/accounting/other-items/${id}/match-bank-transaction`, { bank_transaction_id: bankTransactionId })
+  matchBankTransaction: (id: number, bankTransactionId: number, split?: OtherItemBankPaymentSplit) =>
+    api.post<OtherItem>(`/accounting/other-items/${id}/match-bank-transaction`, { bank_transaction_id: bankTransactionId, ...split })
       .then(r => r.data),
 }

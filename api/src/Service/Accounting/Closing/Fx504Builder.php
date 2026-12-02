@@ -88,24 +88,25 @@ final class Fx504Builder
             $code = $position['account_code'];
             $decision = $accountDecisions[$code] ?? null;
             $known = in_array(substr($code, 0, 3), ['211', '221', '311', '321', '378', '379'], true);
+            $otherItem = ($position['case_origin']['doc_type'] ?? null) === 'other_item';
             $inventoryMonetary = $monetaryInventoryCells !== [] && array_all($position['source_line_ids'], static fn (int $id): bool => in_array(hash('sha256', json_encode([$id, $position['account_id'], $position['currency_code'], $position['dimensions'], $position['cost_center'], $position['project_id']], JSON_THROW_ON_ERROR)), $monetaryInventoryCells, true));
             $classification = $known || $inventoryMonetary ? 'monetary' : null;
             if ($decision !== null) {
                 if (!is_array($decision) || !in_array($decision['classification'] ?? null, ['monetary', 'nonmonetary'], true) || (!is_string($decision['reason'] ?? null) || trim($decision['reason']) === '')) throw self::invalid('fx_title_decision_invalid', 'Posouzení peněžní povahy účtu vyžaduje doložený důvod.');
                 $classification = $decision['classification'];
             }
-            if ($inventoryMonetary) $classification = 'monetary';
+            if ($inventoryMonetary || $otherItem) $classification = 'monetary';
             $position['classification'] = $classification;
             $position['title_decision'] = $decision;
             $position['booked_czk'] = self::decimal($position['czk_cents']);
             $position['foreign_balance'] = self::decimal($position['foreign_cents']);
-            $position['slot'] = in_array(substr($code, 0, 2), ['21', '22', '26'], true) ? 'bank' : 'saldo';
+            $position['slot'] = $otherItem || in_array(substr($code, 0, 2), ['21', '22', '26'], true) ? 'bank' : 'saldo';
             $position['finding'] = null;
             $position['diff'] = null;
             $position['diff_cents'] = null;
             $position['rate'] = null;
             $position['new_czk'] = null;
-            if (!$inventoryMonetary && \MyInvoice\Repository\SecuritiesValuation504ReadRepository::candidate($code)) {
+            if (!$inventoryMonetary && !$otherItem && \MyInvoice\Repository\SecuritiesValuation504ReadRepository::candidate($code)) {
                 $position['classification'] = 'securities';
                 $position['finding'] = 'securities_valuation_required';
                 $complete = false;
@@ -172,7 +173,7 @@ final class Fx504Builder
                 $cells = $decision['cells'];
                 $used[$key] = true;
             }
-            $assigned = 0;
+            $assigned = $foreignAssigned = 0;
             foreach ($cells as $cell) {
                 $part = ProfitDistribution504Builder::allocationCents($cell['amount'] ?? null);
                 $dims = self::dimensions($cell['dimensions'] ?? []);
@@ -187,6 +188,15 @@ final class Fx504Builder
                     'side' => $gain ? 'credit' : 'debit', 'amount' => self::decimal($part), 'dimensions' => $dims] + $metadata;
                 $lineNo = count($entries[$position['slot']]) - 2;
                 $caseMaterialization[$position['slot']][$lineNo] = ['origin' => $position['case_origin'] ?? null, 'line' => $entries[$position['slot']][$lineNo]];
+                if (($position['case_origin']['doc_type'] ?? null) === 'other_item') {
+                    $foreignThroughCell = (int) bcround(bcdiv(
+                        bcmul((string) abs($position['foreign_cents']), (string) $assigned, 0), (string) $amount, 12
+                    ), 0);
+                    $caseMaterialization[$position['slot']][$lineNo] += [
+                        'other_item_account_id' => $position['account_id'], 'other_item_basis_cents' => $foreignThroughCell - $foreignAssigned,
+                    ];
+                    $foreignAssigned = $foreignThroughCell;
+                }
             }
             if ($assigned !== $amount) throw self::invalid('fx_decision_mismatch', 'Částky společných buněk musí přesně odpovídat kurzovému rozdílu.');
         }

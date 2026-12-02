@@ -108,6 +108,16 @@ final class BankStatementDeletionGuard extends ForeignKeyDeletionGuard
         if ($counts !== []) {
             return new DeletionConflict('has_dependencies', self::describe($counts), $counts);
         }
+        $euroPayments = $this->db->pdo()->prepare('SELECT COUNT(*) FROM bank_transactions bt
+            JOIN other_item_allocations a ON a.bank_transaction_id = bt.id AND a.supplier_id = ?
+            WHERE bt.statement_id = ? AND a.fx_entry_id IS NOT NULL');
+        $euroPayments->execute([$supplierId, $statementId]);
+        $paymentCount = (int) $euroPayments->fetchColumn();
+        if ($paymentCount > 0) {
+            return new DeletionConflict('has_dependencies',
+                sprintf('Výpis obsahuje podklady k %d eurovým úhradám v účetním deníku a je součástí jejich historie.', $paymentCount),
+                ['other_item_euro_payments' => $paymentCount]);
+        }
 
         $release = $this->release->deletionBlockers($supplierId, $statementId);
         if ($release === []) {

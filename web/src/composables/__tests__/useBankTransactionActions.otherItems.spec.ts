@@ -84,6 +84,28 @@ describe('ostatní pohledávky a závazky v dialogu Spárovat', () => {
     expect(actions.matchingTx.value).toBeNull()
   })
 
+  it('u EUR úvěru vyžádá doložené složky přímo v dialogu bankovního pohybu', async () => {
+    const loan = { ...other, currency: 'EUR', amount: 1180, requires_payment_components: true }
+    mocks.otherItems.bankCandidates.mockResolvedValue([loan])
+    const actions = useBankTransactionActions({ reload: mocks.reload })
+    actions.startMatch({ ...tx, currency: 'EUR' })
+    await flushPromises()
+    const wrapper = mount(BankMatchModal, { props: { actions }, global: { stubs } })
+    const candidate = wrapper.findAll('button').find(button => button.text().includes('OP-2099-1'))!
+    await candidate.trigger('click')
+    expect(mocks.otherItems.matchBankTransaction).not.toHaveBeenCalled()
+    const form = wrapper.get('[data-test="bank-eur-payment-split"]')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.get('[data-test="principal_amount"]').setValue(1180)
+    await form.get('[data-test="interest_amount"]').setValue(20)
+    await form.get('[data-test="fee_amount"]').setValue(0)
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.otherItems.matchBankTransaction).toHaveBeenCalledWith(9, 41, { principal_amount: 1180, interest_amount: 20, fee_amount: 0 })
+    wrapper.unmount()
+  })
+
   it('chyba ostatních položek neschová kandidáty faktur', async () => {
     mocks.otherItems.bankCandidates.mockRejectedValue(new Error('Forbidden'))
     const actions = useBankTransactionActions({ reload: mocks.reload })

@@ -656,6 +656,12 @@ Sekce **Zpracované e-maily** je debug přehled:
 - vytěžené platební údaje,
 - navázanou transakci nebo fakturu.
 
+Tlačítko **Náhled** v řádku otevře odesílatele, předmět, datum a začátek těla
+zprávy jako prostý text. Formátování odstavců zůstane čitelné. Náhled nenačítá
+obrázky, přílohy ani vzdálený obsah a odkazy se zobrazují jako text. U starších
+záznamů bez uloženého těla a u schránek rozdělujících zprávy mezi firmy se
+otevřou pouze hlavičky.
+
 Hlavní stav se průběžně odvozuje z aktuálního párování transakce. Pokud byla platba úspěšně spárovaná, případná chyba následného přesunu nebo označení e-mailu v IMAP už nezobrazuje párování jako neúspěšné; původní post-processing chyba zůstane viditelná jako upozornění.
 
 Smazání záznamu (**Smazat záznam**) zde nemaže transakci ani fakturu. Maže jen deduplikační záznam, takže je možné stejný e-mail znovu zpracovat při dalším scanu. Používejte to jen jako emergency/debug akci.

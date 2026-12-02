@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import type { BankEmailImapSettings, BankEmailProvider } from '@/api/settings'
+import { reactive } from 'vue'
+import type { BankEmailImapSettings, BankEmailMessagePreview, BankEmailProcessedMessage, BankEmailProvider } from '@/api/settings'
 
 // Společný (globální) provider — např. seedovaná Česká spořitelna — nepatří žádné
 // firmě, takže se jeho definice needituje a UI u něj nenabízí Editovat. Zapnout ho
@@ -16,6 +17,7 @@ const m = vi.hoisted(() => ({
   getSupplier: vi.fn(),
   listCurrencies: vi.fn(),
   getBankEmailOverview: vi.fn(),
+  getBankEmailMessagePreview: vi.fn(),
   updateBankEmailProvider: vi.fn(),
   createBankEmailImapAccount: vi.fn(),
   updateBankEmailImapAccount: vi.fn(),
@@ -29,6 +31,7 @@ vi.mock('@/api/settings', () => ({
     getSupplier: m.getSupplier,
     listCurrencies: m.listCurrencies,
     getBankEmailOverview: m.getBankEmailOverview,
+    getBankEmailMessagePreview: m.getBankEmailMessagePreview,
     updateBankEmailProvider: m.updateBankEmailProvider,
     createBankEmailImapAccount: m.createBankEmailImapAccount,
     updateBankEmailImapAccount: m.updateBankEmailImapAccount,
@@ -38,7 +41,9 @@ vi.mock('@/api/settings', () => ({
 
 vi.mock('@/api/clients', () => ({ clientsApi: { lookupBank: vi.fn() } }))
 vi.mock('@/api/bank', () => ({ bankApi: { accountBalances: m.accountBalances } }))
+vi.mock('@/api/bankConnections', () => ({ bankConnectionsApi: { list: async () => ({ connections: [], providers: [] }) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ get isClientRole() { return m.client } }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => supplierScope }))
 vi.mock('@/api/errors', () => ({
   apiErrorMessage: (_e: unknown, fallback: string) => fallback,
   apiErrorCode: (e: any) => e?.response?.data?.error?.code ?? '',
@@ -78,6 +83,8 @@ vi.mock('vue-router', () => ({
 
 import BankAccounts from '@/pages/admin/BankAccounts.vue'
 
+const supplierScope = reactive({ currentSupplierId: 1 })
+
 function sharedProvider(overrides: Partial<BankEmailProvider> = {}): BankEmailProvider {
   return {
     id: 2,
@@ -96,7 +103,12 @@ function sharedProvider(overrides: Partial<BankEmailProvider> = {}): BankEmailPr
   }
 }
 
-async function mountWith(providers: BankEmailProvider[], currencies: unknown[] = [], imapAccounts: Partial<BankEmailImapSettings>[] = []) {
+async function mountWith(
+  providers: BankEmailProvider[],
+  currencies: unknown[] = [],
+  imapAccounts: Partial<BankEmailImapSettings>[] = [],
+  messages: BankEmailProcessedMessage[] = [],
+) {
   m.getSupplier.mockResolvedValue({ id: 1 })
   m.listCurrencies.mockResolvedValue(currencies)
   m.getBankEmailOverview.mockResolvedValue({
@@ -104,13 +116,100 @@ async function mountWith(providers: BankEmailProvider[], currencies: unknown[] =
     imap_accounts: imapAccounts,
     providers,
     mappings: [],
-    messages: [],
-    messages_total: 0,
+    messages,
+    messages_total: messages.length,
   })
-  const wrapper = mount(BankAccounts)
+  const wrapper = mount(BankAccounts, { global: { stubs: { teleport: true } } })
   await flushPromises()
   return wrapper
 }
+
+describe('BankAccounts - náhled zpracovaného e-mailu', () => {
+  const message: BankEmailProcessedMessage = {
+    id: 7,
+    imap_account_id: null,
+    imap_uid: null,
+    message_id: 'sample@example.test',
+    fallback_hash: 'test',
+    message_date: '2026-03-01 10:00:00',
+    sender: 'example@example.test',
+    subject: 'Zkušební e-mail',
+    provider_code: null,
+    status: 'parse_failed',
+    parsed_payload: null,
+    bank_transaction_id: null,
+    matched_invoice_id: null,
+    error_message: null,
+    processed_at: '2026-03-01 10:01:00',
+  }
+  const preview: BankEmailMessagePreview = {
+    sender: message.sender,
+    subject: message.subject,
+    message_date: message.message_date,
+    text: null,
+    truncated: false,
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    m.tab = 'email'
+    m.client = false
+    supplierScope.currentSupplierId = 1
+  })
+
+  it('načte tělo až po otevření a zobrazí značky i odkazy jen jako text', async () => {
+    const body = 'První odstavec\n\n<b>Podklad</b> <img src="/ignored.png"> https://example.test/'
+    m.getBankEmailMessagePreview.mockResolvedValueOnce({ ...preview, text: body, truncated: true })
+    const wrapper = await mountWith([], [], [], [message])
+    expect(m.getBankEmailMessagePreview).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="bank-email-preview"]').trigger('click')
+    await flushPromises()
+
+    expect(m.getBankEmailMessagePreview).toHaveBeenCalledWith(message.id, expect.any(AbortSignal))
+    const dialog = wrapper.get('[role="dialog"]')
+    const text = dialog.get('[data-test="bank-email-preview-text"]')
+    expect(text.element.textContent).toBe(body)
+    expect(text.find('b, img, a').exists()).toBe(false)
+    expect(dialog.text()).toContain('bank_accounts.message_preview_truncated')
+    expect(dialog.text()).toContain(message.sender)
+    expect(dialog.text()).toContain(message.subject)
+
+    await dialog.findAll('button').find(button => button.text() === 'common.close')!.trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('u staršího záznamu zobrazí dostupné údaje i bez těla', async () => {
+    m.getBankEmailMessagePreview.mockResolvedValueOnce(preview)
+    const wrapper = await mountWith([], [], [], [message])
+    await wrapper.get('[data-test="bank-email-preview"]').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('bank_accounts.message_preview_unavailable')
+    expect(dialog.text()).toContain(message.subject)
+    expect(dialog.find('[data-test="bank-email-preview-text"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('při přepnutí firmy zahodí nedokončený náhled', async () => {
+    let resolvePreview!: (value: BankEmailMessagePreview) => void
+    m.getBankEmailMessagePreview.mockReturnValueOnce(new Promise<BankEmailMessagePreview>(resolve => { resolvePreview = resolve }))
+    const wrapper = await mountWith([], [], [], [message])
+    await wrapper.get('[data-test="bank-email-preview"]').trigger('click')
+    expect(wrapper.get('[role="dialog"]').get('[role="status"]').text()).toBe('common.loading')
+
+    supplierScope.currentSupplierId = 2
+    const signal = m.getBankEmailMessagePreview.mock.calls[0]?.[1] as AbortSignal
+    expect(signal.aborted).toBe(true)
+    resolvePreview({ ...preview, text: 'Zpráva předchozí firmy' })
+    await flushPromises()
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Zpráva předchozí firmy')
+    wrapper.unmount()
+  })
+})
 
 function toggleButton(wrapper: Awaited<ReturnType<typeof mountWith>>) {
   return wrapper.findAll('button').find((b) =>

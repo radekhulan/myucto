@@ -26,7 +26,10 @@ export interface OtherItemPlansState {
 }
 
 const props = defineProps<{ item: OtherItem }>()
-const emit = defineEmits<{ (e: 'state', value: OtherItemPlansState): void }>()
+const emit = defineEmits<{
+  (e: 'state', value: OtherItemPlansState): void
+  (e: 'installments-updated'): void
+}>()
 const { t, te } = useI18n()
 const auth = useAuthStore()
 const supplier = useSupplierStore()
@@ -85,6 +88,7 @@ const installmentsOpen = ref(false)
 /** Rozepsaný kalendář v dialogu; uložené splátky v kartě se mění až uložením. */
 const draft = ref<OtherItemInstallment[]>([])
 const draftComponents = ref(false)
+const eurInstallments = computed(() => props.item.currency === 'EUR')
 const hasSavedInstallments = computed(() => installments.value.some(row => row.id))
 // Vygenerovaná položka nový rozvrh nenabízí: zdroj ukazuje detail nad kartami.
 const state = computed<OtherItemPlansState>(() => ({
@@ -341,18 +345,20 @@ function splitInstallments() {
   const base = Math.floor(total / count)
   draft.value = Array.from({ length: count }, (_, index) => {
     const amount = (index === count - 1 ? total - base * (count - 1) : base) / 100
+    const optionalCharge = eurInstallments.value ? null : 0
     return {
       due_on: addMonths(splitFirstDue.value, index * splitStep.value), amount,
-      ...(draftComponents.value ? { principal_amount: amount, interest_amount: 0, fee_amount: 0 } : {}),
+      ...(draftComponents.value ? { principal_amount: amount, interest_amount: optionalCharge, fee_amount: optionalCharge } : {}),
     }
   })
 }
 
 function addInstallment() {
   const last = draft.value[draft.value.length - 1]
+  const component = eurInstallments.value ? null : 0
   draft.value = [...draft.value, {
     due_on: last ? addMonths(last.due_on, 1) : props.item.due_on || appIsoDate(), amount: 0,
-    ...(draftComponents.value ? { principal_amount: 0, interest_amount: 0, fee_amount: 0 } : {}),
+    ...(draftComponents.value ? { principal_amount: component, interest_amount: component, fee_amount: component } : {}),
   }]
 }
 
@@ -367,8 +373,9 @@ function rowAmount(row: OtherItemInstallment, split: boolean): number {
 
 function toggleComponents() {
   draftComponents.value = !draftComponents.value
+  const optionalCharge = eurInstallments.value ? null : 0
   draft.value = draft.value.map(row => draftComponents.value
-    ? { ...row, principal_amount: Number(row.amount || 0), interest_amount: 0, fee_amount: 0 }
+    ? { ...row, principal_amount: Number(row.amount || 0), interest_amount: optionalCharge, fee_amount: optionalCharge }
     : { ...row, amount: Number(row.principal_amount ?? row.amount ?? 0), principal_amount: null, interest_amount: null, fee_amount: null })
 }
 
@@ -401,21 +408,31 @@ async function planLoan() {
   }
 }
 
+function incompleteEurInstallment(row: OtherItemInstallment): boolean {
+  return eurInstallments.value && draftComponents.value
+    && PARTS.some(part => typeof row[part] !== 'number' || !Number.isFinite(row[part]))
+}
+
+const missingEurComponents = computed(() => draft.value.some(incompleteEurInstallment))
+
 async function saveInstallments() {
-  if (busy.value || draft.value.length < 2) return
+  if (busy.value || draft.value.length < 2 || missingEurComponents.value) return
   busy.value = true
+  const stale = staleGuard()
   try {
     const saved = await otherItemPlansApi.setInstallments(Number(props.item.id),
       draft.value.map(row => draftComponents.value
         ? { due_on: row.due_on, amount: rowAmount(row, true), principal_amount: Number(row.principal_amount || 0),
             interest_amount: Number(row.interest_amount || 0), fee_amount: Number(row.fee_amount || 0) }
         : { due_on: row.due_on, amount: Number(row.amount) }))
+    if (stale()) return
     installments.value = saved
     components.value = hasComponents(saved)
     closeInstallments()
     toast.success(t('other_items.plans.installments_saved'))
+    emit('installments-updated')
   } catch (error: any) {
-    toast.error(errorMessage(error))
+    if (!stale()) toast.error(errorMessage(error))
   } finally {
     busy.value = false
   }
@@ -424,13 +441,17 @@ async function saveInstallments() {
 async function clearInstallments() {
   if (busy.value || !window.confirm(t('other_items.plans.confirm_clear'))) return
   busy.value = true
+  const stale = staleGuard()
   try {
-    installments.value = await otherItemPlansApi.setInstallments(Number(props.item.id), [])
+    const saved = await otherItemPlansApi.setInstallments(Number(props.item.id), [])
+    if (stale()) return
+    installments.value = saved
     components.value = false
     closeInstallments()
     toast.success(t('other_items.plans.installments_cleared'))
+    emit('installments-updated')
   } catch (error: any) {
-    toast.error(errorMessage(error))
+    if (!stale()) toast.error(errorMessage(error))
   } finally {
     busy.value = false
   }
@@ -727,7 +748,7 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
                     <input v-model.number="row[part]" type="number" min="0" step="0.01" :aria-label="`${t(`other_items.plans.${part}`)} ${index + 1}`" :data-test="`installment-${part}`"
                       class="block h-9 w-20 rounded-md border border-neutral-300 bg-surface px-2 text-right" />
                   </td>
-                  <td class="whitespace-nowrap px-2 py-1.5 text-right font-medium tabular-nums" data-test="installment-draft-amount">{{ formatMoney(rowAmount(row, true), item.currency) }}</td>
+                  <td class="whitespace-nowrap px-2 py-1.5 text-right font-medium tabular-nums" data-test="installment-draft-amount">{{ incompleteEurInstallment(row) ? '—' : formatMoney(rowAmount(row, true), item.currency) }}</td>
                 </template>
                 <td v-else class="px-2 py-1.5">
                   <input v-model.number="row.amount" type="number" min="0.01" step="0.01" :aria-label="`${t('other_items.amount')} ${index + 1}`" data-test="installment-amount-input"
@@ -747,7 +768,8 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('other_items.plans.add_installment') }}
         </button>
-        <p v-if="draft.length" class="text-sm font-medium" data-test="installment-draft-total">{{ t('other_items.plans.total') }}: {{ formatMoney(draftTotal, item.currency) }}</p>
+        <p v-if="draft.length" class="text-sm font-medium" data-test="installment-draft-total">{{ t('other_items.plans.total') }}: {{ missingEurComponents ? '—' : formatMoney(draftTotal, item.currency) }}</p>
+        <p v-if="missingEurComponents" class="text-sm text-warning-700">{{ t('other_items.eur_installment_components_required') }}</p>
         <p v-if="draft.length && draftComponents" class="text-sm" :class="principalMismatch ? 'text-danger-700' : 'text-neutral-600'" data-test="installment-principal-total">
           {{ t('other_items.plans.principal_total', { amount: formatMoney(draftPrincipal, item.currency), item: formatMoney(Number(item.amount), item.currency) }) }}
         </p>
@@ -762,7 +784,7 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
-          <button type="button" :disabled="busy || draft.length < 2" :class="btnFilled('success')" class="whitespace-nowrap" data-test="installments-save" @click="saveInstallments">
+          <button type="button" :disabled="busy || draft.length < 2 || missingEurComponents" :class="btnFilled('success')" class="whitespace-nowrap" data-test="installments-save" @click="saveInstallments">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ t('common.save') }}
           </button>

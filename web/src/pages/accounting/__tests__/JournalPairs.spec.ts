@@ -70,9 +70,10 @@ vi.mock('@/components/ui/ActionBar.vue', () => ({
 }))
 vi.mock('@/components/ui/Modal.vue', () => ({ default: { template: '<div><slot /><slot name="footer" /></div>' } }))
 
+import SaldoResidualDialog from '@/components/accounting/SaldoResidualDialog.vue'
 import Journal from '@/pages/accounting/Journal.vue'
 import { windowContextKey } from '@/workspace/windowContext'
-import type { JournalEntryDetail } from '@/api/accounting'
+import type { JournalEntryDetail, JournalLine } from '@/api/accounting'
 
 function mountJournal() {
   const root = document.createElement('div')
@@ -86,7 +87,7 @@ function mountJournal() {
         FilterBar: { name: 'FilterBar', props: ['chips', 'activeCount', 'collapsible'], template: '<div><slot name="primary" /><slot /><slot name="actions" /></div>' },
         DimensionReportFilters: true, ActivationBanner: true, SavedFiltersMenu: true, ColumnPicker: true,
         TableColorsMenu: true, DensityToggle: true, EmptyState: true, DateInput: true, JournalSourceDrawer: true,
-        JournalEntryDetailPanel: true, AutomationBadge: true,
+        JournalEntryDetailPanel: true, AutomationBadge: true, SaldoResidualDialog: true,
       },
     },
   })
@@ -125,6 +126,32 @@ async function openEntry(detail: JournalEntryDetail, listPatch: Record<string, u
 }
 
 describe('Journal: dvojice jednoduchého zápisu', () => {
+  it('u doloženého počátečního zůstatku v EUR otevře převzetí celého řádku', async () => {
+    const line: JournalLine = {
+      id: 2, entry_id: 7, supplier_id: 1, line_no: 2, account_id: 23, account_code: '461.100',
+      account_name: 'Syntetický EUR úvěr', side: 'credit', amount: 2470, currency_code: 'EUR', fx_rate: 24.7,
+      amount_foreign: 100, cost_center: null,
+    }
+    const previous = localStorage.getItem('myinvoice.current_supplier_id')
+    localStorage.setItem('myinvoice.current_supplier_id', '1')
+    try {
+      const wrapper = await openEntry(entry(7, { source_type: 'opening', lines: [line] }))
+      const button = wrapper.get('[data-test="journal-adopt-eur"]')
+      expect(button.text()).toContain('461.100')
+      await button.trigger('click')
+      expect(wrapper.getComponent(SaldoResidualDialog).props('initialLine')).toMatchObject({
+        line_id: 2, line_amount: 2470, free_amount: 2470, amount_foreign: 100, fx_rate: 24.7, currency_code: 'EUR',
+      })
+      wrapper.unmount()
+      const rejected = await openEntry(entry(7, { source_type: 'bank', lines: [line] }))
+      expect(rejected.find('[data-test="journal-adopt-eur"]').exists()).toBe(false)
+      rejected.unmount()
+    } finally {
+      if (previous === null) localStorage.removeItem('myinvoice.current_supplier_id')
+      else localStorage.setItem('myinvoice.current_supplier_id', previous)
+    }
+  })
+
   it('ruční zápis nabídne přeúčtování i storno vybraných dvojic; storno pošle pair_nos', async () => {
     m.reversePairs.mockResolvedValue({ id: 99 })
     const confirmSpy = vi.spyOn(window, 'confirm')
