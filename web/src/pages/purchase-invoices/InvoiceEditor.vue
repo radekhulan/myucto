@@ -3371,8 +3371,12 @@ useWindowTitle(
               class="w-full px-3 h-9 border border-neutral-300 rounded-md text-sm bg-surface">
               <option v-for="m in paymentMethodOptions" :key="m" :value="m">{{ t(`payment_method.${m}`) }}</option>
             </select>
+            <!-- Hláška o platebním příkazu platí pro každou formu úhrady mimo převod,
+                 ale důvod má jen inkaso svůj: tam částku strhne dodavatel sám. -->
             <p v-if="form.payment_method !== 'bank_transfer'" class="text-xs text-warning-600 mt-1">
-              {{ t('payment_method.purchase_hint') }}
+              {{ t(form.payment_method === 'direct_debit'
+                ? 'payment_method.purchase_hint'
+                : 'payment_method.purchase_hint_other') }}
             </p>
           </div>
           <!-- Hotovostní vyrovnání (migrace 1327): pokladna k formě úhrady „Hotově".

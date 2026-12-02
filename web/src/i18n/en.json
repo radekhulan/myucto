@@ -27389,6 +27389,7 @@
     "label": "Payment method",
     "hint": "For card, cash, direct debit, cash on delivery or offset payments, the PDF and online invoice do not offer payment by bank transfer or QR code.",
     "purchase_hint": "No payment order is created for direct debit — the vendor collects the amount themselves.",
+    "purchase_hint_other": "This invoice is not paid by bank transfer, so it is not added to a payment order.",
     "include_non_transfer": "Also show invoices not paid by bank transfer",
     "include_non_transfer_hint": "Direct debit, card, cash on delivery and offset are never added to a payment order. Turn this on to fix an incorrectly marked invoice.",
     "non_transfer_tooltip": "This invoice is not paid by bank transfer and cannot be added to a payment order. Change the payment method in the invoice editor.",

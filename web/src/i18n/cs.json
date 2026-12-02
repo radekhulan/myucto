@@ -27389,6 +27389,7 @@
     "label": "Způsob úhrady",
     "hint": "U platby kartou, v hotovosti, inkasem, na dobírku nebo zápočtem PDF ani online faktura nenabízí úhradu bankovním převodem nebo QR kódem.",
     "purchase_hint": "U inkasa se netvoří platební příkaz - dodavatel si částku strhne sám.",
+    "purchase_hint_other": "Faktura se nehradí bankovním převodem, do platebního příkazu se nezařadí.",
     "include_non_transfer": "Zobrazit i faktury hrazené jinak než převodem",
     "include_non_transfer_hint": "Inkaso, karta, dobírka a zápočet se do platebního příkazu nedávají. Zapněte, když potřebujete opravit špatně označenou fakturu.",
     "non_transfer_tooltip": "Tato faktura se nehradí bankovním převodem, do platebního příkazu ji zařadit nelze. Formu úhrady změníte v editoru faktury.",
