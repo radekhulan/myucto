@@ -825,9 +825,6 @@ final class CashDocumentService
             $remainingSql = $refundable ? $nominalSql
                 : "CASE WHEN cur.code = 'CZK' AND pi.document_kind IN ('invoice','receipt') AND pi.rounding <> 0
                         THEN (" . PurchaseSettledExpr::unsettledAmount('pi') . ") ELSE ({$nominalSql}) END";
-            $totalSql = $refundable ? 'pi.total_with_vat'
-                : "CASE WHEN cur.code = 'CZK' AND pi.document_kind IN ('invoice','receipt') AND pi.rounding <> 0
-                        THEN pi.total_with_vat + pi.rounding ELSE pi.total_with_vat END";
             // Cizoměnový doklad: vratka jen v korunách (validatePurchaseRefund), úhrada
             // korunami jen celé neuhrazené faktury nebo účtenky (foreignPurchaseSettlement).
             $currencyFilter = $refundable
@@ -838,7 +835,7 @@ final class CashDocumentService
                 ? "AND ({$remainingSql}) < pi.amount_to_pay - 0.005"
                 : "AND ({$remainingSql}) > 0.005";
             $stmt = $pdo->prepare(
-                "SELECT pi.id, pi.vendor_invoice_number, pi.varsymbol, pi.issue_date, ({$totalSql}) AS total_with_vat,
+                "SELECT pi.id, pi.vendor_invoice_number, pi.varsymbol, pi.issue_date, pi.total_with_vat, pi.rounding,
                         ({$remainingSql}) AS remaining, pi.exchange_rate,
                         pi.document_kind, cur.code AS currency, c.company_name AS partner_name,
                         c.ic AS partner_ic, c.dic AS partner_dic
@@ -861,10 +858,13 @@ final class CashDocumentService
                   LIMIT " . $limit
             );
             $stmt->execute([$supplierId, $like, $like, $like]);
-            return array_map(static function (array $r): array {
+            return array_map(static function (array $r) use ($refundable): array {
                 // M-10/H-1: `remaining` se počítá (zbytek po záloze a už zaúčtovaných
                 // úhradách), `paid` z něj plyne — dřív se obojí vracelo napevno z brutto.
                 $total = (float) $r['total_with_vat'];
+                if (!$refundable && self::usesPurchaseCashRounding($r)) {
+                    $total += (float) $r['rounding'];
+                }
                 $remaining = round((float) $r['remaining'], 2);
                 return [
                     'id'            => (int) $r['id'],
