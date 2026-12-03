@@ -145,6 +145,24 @@ describe('Bank connection account', () => {
       credentials: { contract_number: '10000001', certificate: 'AQID', password: '' } })
     expect(wrapper.text()).not.toContain('synthetic.pfx')
   })
+
+  it('připojí Raiffeisenbank jen certifikátem, Client ID aplikace je nepovinné', async () => {
+    const wrapper = mount(BankConnectionAccount, {
+      props: { account: { ...account, bank_code: '5500' }, connection: null, canWrite: true,
+        providers: [{ ...provider, code: 'raiffeisenbank', bank_codes: ['5500'] }] },
+      global: { stubs: { DateInput: true, RouterLink: true } },
+    })
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.text()).toContain('bank_connection.client_id_optional')
+    const input = wrapper.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [{ name: 'synthetic.p12', size: 3, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }] })
+    await input.trigger('change')
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(m.save).toHaveBeenCalledExactlyOnceWith(3, { provider: 'raiffeisenbank', enabled: true,
+      credentials: { client_id: '', certificate: 'AQID', password: '' } })
+  })
   it('shows a retained connection row without its token as disconnected', async () => {
     const wrapper = await open({ connection: { ...connection, enabled: false, has_token: false } })
     expect(wrapper.text()).toContain('bank_connection.disconnected')

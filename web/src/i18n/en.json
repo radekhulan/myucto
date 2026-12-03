@@ -1492,6 +1492,8 @@
     "archived_cancelled": "The order was archived based on your confirmation of cancellation in the bank.",
     "download_json": "Download original API data (JSON)",
     "client_id": "Application Client ID",
+    "client_id_optional": "Own application Client ID (optional)",
+    "client_id_default": "Empty = MyÚčto application",
     "certificate": "Client certificate (.p12 / .pfx, up to 24 kB)",
     "certificate_password": "Certificate password",
     "certificate_unchanged": "Leave all fields empty to retain stored credentials. To replace them, provide the Client ID, certificate and password together.",

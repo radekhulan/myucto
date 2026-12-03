@@ -1492,6 +1492,8 @@
     "archived_cancelled": "Příkaz byl archivován na základě vašeho potvrzení zrušení v bance.",
     "download_json": "Stáhnout původní API data (JSON)",
     "client_id": "Client ID aplikace",
+    "client_id_optional": "Vlastní Client ID aplikace (nepovinné)",
+    "client_id_default": "Prázdné = aplikace MyÚčto",
     "certificate": "Klientský certifikát (.p12 / .pfx, nejvýše 24 kB)",
     "certificate_password": "Heslo certifikátu",
     "certificate_unchanged": "Pro zachování uloženého přístupu nechte všechna pole prázdná. Při výměně vyplňte Client ID, certifikát i jeho heslo.",

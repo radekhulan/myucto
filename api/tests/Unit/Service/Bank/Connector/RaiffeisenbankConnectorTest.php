@@ -7,6 +7,8 @@ namespace MyInvoice\Tests\Unit\Service\Bank\Connector;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use MyInvoice\Infrastructure\Config\Config;
 use GuzzleHttp\Psr7\Response;
 use MyInvoice\Service\Bank\Connector\BankConnectorOperationException;
 use MyInvoice\Service\Bank\Connector\RaiffeisenbankConnector;
@@ -52,11 +54,37 @@ final class RaiffeisenbankConnectorTest extends TestCase
         $connector->downloadStatement($token, date('Y-m-d'), date('Y-m-d'));
     }
 
-    private function connector(array $responses): RaiffeisenbankConnector
+    /**
+     * Firma Client ID nezadává: do RB jde aplikace MyÚčto, případně Client ID z konfigurace.
+     * Vlastní Client ID zadané k napojení má přednost.
+     */
+    public function testWithoutOwnClientIdTheMyUctoApplicationCalls(): void
     {
-        return new RaiffeisenbankConnector(new RaiffeisenbankPremiumClient(new Client([
-            'handler' => HandlerStack::create(new MockHandler($responses)),
-        ])), new RaiffeisenbankTransactionParser());
+        $account = ['numberPart2' => '1000000005', 'bankCode' => '5500', 'currencyFolders' => [['currency' => 'CZK', 'status' => 'ACTIVE']]];
+        $cases = [
+            'výchozí aplikace' => [[], [], RaiffeisenbankConnector::DEFAULT_CLIENT_ID],
+            'konfigurace instalace' => [[], ['bank_connectors' => ['raiffeisenbank' => ['client_id' => 'install-client']]], 'install-client'],
+            'vlastní Client ID firmy' => [['client_id' => 'own-client'], ['bank_connectors' => ['raiffeisenbank' => ['client_id' => 'install-client']]], 'own-client'],
+        ];
+        foreach ($cases as $case => [$input, $config, $expected]) {
+            $history = [];
+            $connector = $this->connector([$this->response($account), $this->response(['lastPage' => true, 'transactions' => []])], $history, $config);
+            $credentials = array_diff_key($this->certificate(), ['client_id' => true]) + $input;
+            $token = $connector->credentials($credentials, ['account_number' => '1000000005', 'account_code' => 'CZK'], null);
+            $connector->downloadStatement($token, date('Y-m-d'), date('Y-m-d'));
+            self::assertSame($expected, $history[0]['request']->getHeaderLine('X-IBM-Client-Id'), $case);
+            self::assertSame($input === [] ? null : $expected, json_decode($token, true)['client_id'] ?? null,
+                $case . ': výchozí Client ID se k napojení neukládá, změna aplikace se projeví všem.');
+        }
+    }
+
+    private function connector(array $responses, ?array &$history = null, array $config = []): RaiffeisenbankConnector
+    {
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $history = [];
+        $stack->push(Middleware::history($history));
+        return new RaiffeisenbankConnector(new RaiffeisenbankPremiumClient(new Client(['handler' => $stack])),
+            new RaiffeisenbankTransactionParser(), new Config($config));
     }
 
     private function response(array $data): Response
