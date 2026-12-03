@@ -175,6 +175,22 @@ final class J6WorkingStore
             $decision['title'] ?? null, ($row['reference_current'] ?? $current) === true ? 1 : 0]);
     }
 
+    /** @return array<string,mixed>|null zařazený řádek posuzovaného období */
+    public function currentSource(string $id): ?array
+    {
+        $json = $this->scalar('SELECT row_json FROM {sources} WHERE source_id=? AND current_row=1', [$this->identifier($id)]);
+        return $json === false ? null : json_decode((string) $json, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** Nahradí uznatelnou část nákladu posuzovaného období (náklad hrazený z osvobozeného čerpání fondu). */
+    public function replaceCurrentSource(array $row): void
+    {
+        $stmt = $this->prepare('UPDATE {sources} SET row_json=?, deductible_cents=? WHERE source_id=? AND current_row=1');
+        $stmt->execute([NonprofitTaxRules::canonicalJson($row), $this->cents($row['deductible_cents'] ?? 0),
+            $this->identifier($row['id'] ?? null)]);
+        if ($stmt->rowCount() !== 1) throw new \InvalidArgumentException('J6 working source is missing.');
+    }
+
     public function appendPool(string $kind, string $anchor, array $payload, string $recordHash): void
     {
         $this->poolKind($kind);

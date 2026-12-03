@@ -34,10 +34,16 @@ final class NonprofitDppoLegalRules
         if(!in_array($kind,self::KINDS,true)||$unusedReductionAddbackKc<0)self::invalid();
         $taxable=[];
         foreach($rows as $row){
-            if(!is_array($row)||!in_array($row['kind']??null,['revenue','expense'],true)||!is_int($row['amount_cents']??null))self::invalid();
+            if(!is_array($row)||!in_array($row['kind']??null,['revenue','expense','receipt'],true)||!is_int($row['amount_cents']??null))self::invalid();
+            // Neosvobozený dar přijatý na fond se přičítá podle § 23 odst. 3 písm. a) bod 14, zakládá tedy povinnost podat přiznání.
+            if($row['kind']==='receipt'){
+                $regime=$row['classification']['regime']??null;$method=$row['classification']['method']??null;
+                if(!(($regime==='subject'&&in_array($method,['unbooked_addition','deferred'],true))||(in_array($regime,['out_of_scope','exempt'],true)&&$method==='none')))self::invalid();
+                if($method==='unbooked_addition'&&$row['amount_cents']!==0)$taxable[]=$row['id']??null;continue;
+            }
             if($row['kind']!=='revenue')continue;
             $regime=$row['classification']['regime']??null;$method=$row['classification']['method']??null;
-            if(!(($regime==='subject'&&in_array($method,['return','final_withholding'],true))||(in_array($regime,['out_of_scope','exempt'],true)&&$method==='none')))self::invalid();
+            if(!(($regime==='subject'&&in_array($method,['return','final_withholding','already_taxed'],true))||(in_array($regime,['out_of_scope','exempt'],true)&&$method==='none')))self::invalid();
             if($regime==='subject'&&$method==='return'&&$row['amount_cents']!==0)$taxable[]=$row['id']??null;
         }
         $vpp=in_array($kind,['narrow_vpp','broad_vpp'],true);

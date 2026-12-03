@@ -34,6 +34,43 @@ final class J6CloneTypedTransformerTest extends TestCase
         }
     }
 
+    public function testFundReleaseAndFundReceiptRowsCloneUnchanged(): void
+    {
+        $release = $this->sourceRow(['version' => 1]);
+        $release['fund_release'] = ['mode' => 'capital', 'capital_source_id' => 5, 'event_id' => 9, 'operation' => 'release',
+            'receipt_line_id' => 40, 'cost_line_id' => 41];
+        $manual = $this->sourceRow(['version' => 1]);
+        $manual['id'] = 'line:78';
+        $manual['fund_release'] = ['mode' => 'manual', 'fund_line_id' => 42];
+        $receipt = ['id' => 'line:40', 'line_id' => 40, 'entry_id' => 30, 'line_no' => 2, 'account_id' => 61,
+            'account_code' => '911', 'date' => '2025-03-01', 'kind' => 'receipt', 'amount_cents' => 100000,
+            'activity' => null, 'activity_kind_id' => null, 'tax_regime' => null, 'mandatory_non_deductible' => false,
+            'neutral' => false, 'axes' => [], 'provenance' => [], 'origin' => ['type' => 'manual', 'id' => null, 'line_id' => 40],
+            'source_type' => 'manual', 'source_id' => null, 'allocation' => null, 'module_facts' => []];
+        $page = $this->transformer()->sourcePage(new SnapshotPageV2([$release, $manual, $receipt], [], null, null, null, 3));
+
+        self::assertSame($release['fund_release'], $page->rows[0]['fund_release']);
+        self::assertSame($manual['fund_release'], $page->rows[1]['fund_release']);
+        self::assertSame($receipt, $page->rows[2]);
+    }
+
+    public function testFundGiftDecisionsKeepTypedFactsAndScrubTreatmentEvidence(): void
+    {
+        $receipt = ['source_id' => 'line:40', 'payload' => ['title' => 'gift', 'evidence' => 'private@example.test',
+            'facts' => ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'separate_taxable_income',
+                'income_attribution_evidence' => 'private@example.test']], 'record_hash' => hash('sha256', 'old')];
+        $release = ['source_id' => 'line:77', 'payload' => ['title' => 'gift', 'evidence' => 'private@example.test',
+            'facts' => ['claim_exemption' => false, 'receipt' => ['line_id' => 40, 'treatment_evidence' => 'donor-owner@example.test']]],
+            'record_hash' => hash('sha256', 'old')];
+
+        $receiptClone = $this->transformer()->decisionRecord('source', $receipt);
+        self::assertSame(['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'separate_taxable_income'],
+            array_diff_key($receiptClone['payload']['facts'], ['income_attribution_evidence' => true]));
+        $releaseClone = $this->transformer()->decisionRecord('source', $release);
+        self::assertSame(40, $releaseClone['payload']['facts']['receipt']['line_id']);
+        self::assertStringNotContainsString('@example.test', $releaseClone['payload']['facts']['receipt']['treatment_evidence']);
+    }
+
     public function testLegacySourcePageKeepsAxisCodeAndScrubsName(): void
     {
         $legacy = new J6CloneLegacyInputTransformer($this->transformer());

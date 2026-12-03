@@ -18,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 final class CapitalNativeTest extends TestCase
 {
     use IsolatedSupplierTrait;
+    use \MyInvoice\Tests\Support\PagedJ6AssessmentTrait;
     private Connection $db;
     private PDO $pdo;
     private PostingService $posting;
@@ -307,22 +308,30 @@ final class CapitalNativeTest extends TestCase
             try{$service->previewFund($this->supplier,$fund['id'],$cost,20001,'2026-12-31');self::fail('Clone retains actual cost capacity');}catch(CapitalException $e){self::assertSame('nonprofit_capital_cost_overcovered',$e->errorCode);}
         }finally{$target->close();}
     }
-    private function taxAssessment(int $gift,int $cost,int $funded):array
+    /**
+     * J6 období stránkovanou cestou: přijetí na fond (911) a čerpání modulu fondů původní posouzení odmítá.
+     * Dar 682 je osvobozený a financuje náklad, přijetí na fond se posoudí jako částka, která není příjmem.
+     *
+     * @param list<array{anchor:string,members:list<string>,evidence:string}> $pools
+     */
+    private function taxAssessment(int $gift,int $cost,int $funded,string $key,array $pools=[]):int
     {
-        $tax=Bootstrap::buildContainer()->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService::class);$snapshot=$tax->read($this->supplier,$this->period)['snapshot'];
-        $assessment=['profile'=>['kind'=>'narrow_vpp','evidence'=>'Synthetic nonprofit statutes'],'activities'=>[$this->kind=>['evidence'=>'Synthetic documented activity']],'decisions'=>[],'funding'=>[['source_id'=>'line:'.$gift,'cost_id'=>'line:'.$cost,'amount_cents'=>$funded,'evidence'=>'Synthetic original donor funding allocation']]];
-        foreach($snapshot['sources']as$row){$assessment['decisions'][$row['id']]=$row['kind']==='expense'?['title'=>'cost','deductible_cents'=>$row['amount_cents'],'legal_basis'=>'zdp_24_1','evidence'=>'Synthetic expense']
-            :($row['line_id']===$gift?['title'=>'gift','facts'=>['claim_exemption'=>true,'qualifying_purpose'=>true,'election_evidence'=>'Synthetic binding original gift election'],'evidence'=>'Synthetic original gift']
-                :['title'=>'other_taxable','evidence'=>'Synthetic separate actual fund release']);}
-        return [$tax,$snapshot,$assessment];
+        return $this->confirmPagedJ6(Bootstrap::buildContainer(),$this->supplier,$this->period,$this->actor,['kind'=>'narrow_vpp','evidence'=>'Synthetic nonprofit statutes'],null,
+            [$this->kind=>['evidence'=>'Synthetic documented activity']],
+            static fn(array $row):array=>match(true){
+                $row['kind']==='expense'=>['title'=>'cost','deductible_cents'=>$row['amount_cents'],'legal_basis'=>'zdp_24_1','evidence'=>'Synthetic expense'],
+                $row['kind']==='receipt'=>['title'=>'not_income','evidence'=>'Synthetic approved fund allocation'],
+                $row['line_id']===$gift=>['title'=>'gift','facts'=>['claim_exemption'=>true,'qualifying_purpose'=>true,'election_evidence'=>'Synthetic binding original gift election'],'evidence'=>'Synthetic original gift'],
+                default=>['title'=>'other_taxable','evidence'=>'Synthetic separate actual fund release'],
+            },$key,[['source_id'=>'line:'.$gift,'cost_id'=>'line:'.$cost,'amount_cents'=>$funded,'evidence'=>'Synthetic original donor funding allocation']],$pools);
     }
     public function testJ6Then911CannotOvercoverAndWholePeriodRefreshExcludesOnlyItsOldClaim():void
     {
         $source=$this->enroll('fund',$this->posted('911','1000.00'));$gift=$this->posted('682','1000.00');$cost=$this->posted('518','800.00','debit');
-        [$tax,$snapshot,$assessment]=$this->taxAssessment($gift,$cost,40000);$receipt=$tax->confirm($this->supplier,$this->period,$assessment,$snapshot['input_hash'],'Synthetic first J6 use','j6-first',$this->actor);
+        $first=$this->taxAssessment($gift,$cost,40000,'j6-first');
         try{$this->capital->previewFund($this->supplier,$source['id'],$cost,40001,'2026-12-31');self::fail('911 must include earlier native J6 use');}catch(CapitalException $e){self::assertSame('nonprofit_capital_cost_overcovered',$e->errorCode);}
-        $this->fundUse($source,$cost,40000);[$tax,$snapshot,$assessment]=$this->taxAssessment($gift,$cost,40000);
-        $current=$tax->confirm($this->supplier,$this->period,$assessment,$snapshot['input_hash'],'Synthetic whole-period refresh after actual648','j6-refresh',$this->actor,$receipt['id']);self::assertGreaterThan($receipt['id'],$current['id']);
+        $this->fundUse($source,$cost,40000);
+        $current=$this->taxAssessment($gift,$cost,40000,'j6-refresh');self::assertGreaterThan($first,$current);
         self::assertSame('80000',(new \MyInvoice\Service\Accounting\Funding\CostCoverage($this->db))->claimed($this->supplier,$cost));
     }
     public function testFundPreviewBindsExactOtherCapitalClaimsEvenWhenTheirAmountStaysTheSame():void
@@ -332,16 +341,17 @@ final class CapitalNativeTest extends TestCase
     }
     public function testFundConfirmationBindsTheExactSharedCostPoolEvidence():void
     {
-        $source=$this->enroll('fund',$this->posted('911','1000.00'));$gift=$this->posted('682','1000.00');$cost=$this->posted('518','800.00','debit');$other=$this->posted('518','200.00','debit');[$tax,$snapshot,$assessment]=$this->taxAssessment($gift,$cost,40000);$assessment['funding_costs']=[['anchor'=>'line:'.$cost,'members'=>['line:'.$cost,'line:'.$other],'evidence'=>'Synthetic original combined eligible costpool']];$receipt=$tax->confirm($this->supplier,$this->period,$assessment,$snapshot['input_hash'],'Synthetic exact original J6 pool','original-pool',$this->actor);
-        $preview=$this->capital->previewFund($this->supplier,$source['id'],$cost,20000,'2026-12-31');$assessment['funding_costs'][0]['evidence']='Synthetic newly reviewed legal pool evidence';$tax->confirm($this->supplier,$this->period,$assessment,$snapshot['input_hash'],'Synthetic refreshed legal pool','updated-pool',$this->actor,$receipt['id']);
+        $source=$this->enroll('fund',$this->posted('911','1000.00'));$gift=$this->posted('682','1000.00');$cost=$this->posted('518','800.00','debit');$other=$this->posted('518','200.00','debit');
+        $pool=['anchor'=>'line:'.$cost,'members'=>['line:'.$cost,'line:'.$other],'evidence'=>'Synthetic original combined eligible costpool'];
+        $this->taxAssessment($gift,$cost,40000,'original-pool',[$pool]);
+        $preview=$this->capital->previewFund($this->supplier,$source['id'],$cost,20000,'2026-12-31');$pool['evidence']='Synthetic newly reviewed legal pool evidence';$this->taxAssessment($gift,$cost,40000,'updated-pool',[$pool]);
         $this->expectException(CapitalException::class);$this->capital->confirmFund($this->supplier,$source['id'],$cost,20000,'2026-12-31',$preview['input_hash'],'Synthetic outdated earlier preview must be rejected','old-pool-preview',$this->actor);
     }
     public function test911ThenJ6CannotOvercoverTheSameActualCost():void
     {
         $source=$this->enroll('fund',$this->posted('911','1000.00'));$gift=$this->posted('682','1000.00');$cost=$this->posted('518','800.00','debit');$this->fundUse($source,$cost,40000);
-        [$tax,$snapshot,$assessment]=$this->taxAssessment($gift,$cost,40001);
-        try{$tax->preview($this->supplier,$this->period,$assessment);self::fail('J6 must include earlier actual911648 use');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_funding_cost_overcovered',$e->errorCode);}
-        $assessment['funding'][0]['amount_cents']=40000;$tax->confirm($this->supplier,$this->period,$assessment,$snapshot['input_hash'],'Synthetic compatible remaining gift use','j6-after-911',$this->actor);
+        try{$this->taxAssessment($gift,$cost,40001,'j6-overcover');self::fail('J6 must include earlier actual911648 use');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_funding_cost_overcovered',$e->errorCode);}
+        $this->taxAssessment($gift,$cost,40000,'j6-after-911');
         self::assertSame('80000',(new \MyInvoice\Service\Accounting\Funding\CostCoverage($this->db))->claimed($this->supplier,$cost));
     }
 }

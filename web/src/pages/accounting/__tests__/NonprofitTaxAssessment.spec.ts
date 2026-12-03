@@ -230,6 +230,60 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     wrapper.unmount()
   })
 
+  it('links a fund release to its receipt line and offers receipt methods only for a fund receipt', async () => {
+    const release = { ...sourcePage.rows[0], account_code: '648', fund_release: { mode: 'capital', capital_source_id: 5, event_id: 9,
+      operation: 'release', receipt_line_id: 40, cost_line_id: 41 } }
+    const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release, receipt] })
+    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReleaseCapital')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReceiptRow')
+    await assessFirstSource(wrapper, 'gift')
+    const line = wrapper.get('[data-test="receipt-line"]').element as HTMLInputElement
+    expect([line.value, line.readOnly]).toEqual(['40', true])
+    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value')))
+      .toEqual(['', 'return', 'none', 'final_withholding'])
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:1',
+      payload: expect.objectContaining({ title: 'gift', facts: { receipt: { line_id: 40 } } }) })
+    wrapper.unmount()
+  })
+
+  it('offers receipt treatment methods for a fund receipt row', async () => {
+    const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [receipt] })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await assessFirstSource(wrapper, 'gift')
+    expect(wrapper.find('[data-test="receipt-line"]').exists()).toBe(false)
+    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value')))
+      .toEqual(['', 'none', 'unbooked_addition', 'deferred'])
+    wrapper.unmount()
+  })
+
+  it('restores a stored receipt reference with documented treatment and keeps other facts flat', async () => {
+    const row = { source_id: 'line:81', payload: { title: 'gift', evidence: 'Stored evidence',
+      facts: { claim_exemption: false, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in receipt year' } } }, record_hash: 'a'.repeat(64) }
+    mocks.decisions.mockResolvedValueOnce({ draft, rows: [row], after: null })
+    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await button(wrapper, 'tabs.decisions').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'edit').trigger('click')
+    expect((wrapper.get('[data-test="receipt-evidence"]').element as HTMLTextAreaElement).value).toBe('Synthetic taxed in receipt year')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload: row.payload })
+    wrapper.unmount()
+  })
+
   it('saves a revenue decision without an expense field and displays the specific preview error', async () => {
     mocks.patchDecisions.mockResolvedValueOnce(envelope)
     const message = 'Čistý bankovní úrok musí souhlasit s doloženým hrubým úrokem a sraženou daní.'

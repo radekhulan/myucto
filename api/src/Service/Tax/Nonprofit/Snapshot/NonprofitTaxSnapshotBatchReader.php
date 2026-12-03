@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Snapshot;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Accounting\AccountingRoleProfile;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
@@ -123,9 +124,11 @@ final class NonprofitTaxSnapshotBatchReader
             $row += $account;
         }
         unset($row);
+        $releaseEntries = $this->releaseEntries($supplierId, $scanned, $after, $hasMore, $currentRead);
+        $receipts = $this->receiptRows($supplierId, $scanned, $releaseEntries, $currentRead);
         $taxRows = array_values(array_filter($scanned, static fn (array $row): bool => (str_starts_with($row['account_code'], '5')
             || str_starts_with($row['account_code'], '6')) && !str_starts_with($row['account_code'], '59')));
-        if ($taxRows === []) return new SnapshotPageV2([], [], $firstCursor, $lastCursor, $nextCursor, count($scanned));
+        if ($taxRows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead);
         $origins = $this->journalOrigins($supplierId, $taxRows, $currentRead);
         $rows = [];
         foreach ($taxRows as $raw) {
@@ -135,9 +138,9 @@ final class NonprofitTaxSnapshotBatchReader
             $raw['origin_id'] = $origin['source_id'];
             $rows[(int) $raw['id']] = $raw;
         }
-        if ($rows === []) return new SnapshotPageV2([], [], $firstCursor, $lastCursor, $nextCursor, count($scanned));
+        if ($rows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead);
         $this->applyAccountDefinitions($supplierId, $rows, $currentRead);
-        if ($rows === []) return new SnapshotPageV2([], [], $firstCursor, $lastCursor, $nextCursor, count($scanned));
+        if ($rows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead);
         $dimensions = $this->dimensions($supplierId, array_keys($rows), $currentRead);
         $batchIds = $this->pageBatchIds($supplierId, $rows, $period, $currentRead);
         $projections = $this->projections($supplierId, $batchIds, $currentRead);
@@ -147,6 +150,8 @@ final class NonprofitTaxSnapshotBatchReader
         $allTaxRows = $rows + $originLines;
         $purchaseDeductibility = $this->purchaseDeductibility($supplierId, $allTaxRows, $currentRead);
         $neutral = $this->neutralLines($supplierId, $period, $projections, $currentRead);
+        $releases = $this->fundReleases($supplierId, array_filter($rows,
+            static fn (array $row): bool => str_starts_with($row['account_code'], '6')), $releaseEntries, $currentRead);
         $out = [];
         $findings = [];
         foreach ($rows as $id => $row) {
@@ -192,11 +197,221 @@ final class NonprofitTaxSnapshotBatchReader
                 'origin' => ['type' => $ultimate['origin_type'], 'id' => $ultimate['origin_id'], 'line_id' => $ultimateId],
                 'source_type' => $row['source_type'], 'source_id' => $row['source_id'] === null ? null : (int) $row['source_id'],
                 'allocation' => $projection, 'module_facts' => []];
+            // Klíč jen u čerpání fondu: otisk ostatních řádků (a potvrzených posouzení) se nemění.
+            if (isset($releases[$id])) $out[array_key_last($out)]['fund_release'] = $releases[$id];
         }
+        return $this->finishPage($supplierId, $receipts, $out, $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead, $findings);
+    }
+
+    /** Systémové zápisy, jejichž kredit fondu není bezúplatným příjmem (počáteční stav, rozdělení zisku, čerpání a storno modulu fondů). */
+    private const array NON_RECEIPT_ORIGINS = ['closing', 'opening', 'profit_distribution', 'nonprofit_capital'];
+
+    /**
+     * Přijetí na fond (účet role `result.funds`, v rámci 504 911) jako zdroj druhu `receipt`: o daru přijatém na fond
+     * se neúčtuje ve výnosech, rozhodnutí o něm (dar, osvobození § 19b, přičtení § 23 odst. 3 písm. a) bod 14)
+     * ale patří do období přijetí. Kredit je přijetí, storno přijetí (zápis, který stornuje jiný) jde se znaménkem.
+     * Kredit fondu proti debetu 648 (storno nebo ruční vrácení zúčtování) přijetím není: vrací čerpání.
+     *
+     * @param list<array<string,mixed>> $scanned
+     * @param array<int,array{fund?:array<string,int>,release?:array<string,bool>}> $releaseEntries
+     * @return list<array<string,mixed>>
+     */
+    private function receiptRows(int $supplierId, array $scanned, array $releaseEntries, bool $currentRead): array
+    {
+        $fund = self::fundAccount();
+        $candidates = array_values(array_filter($scanned, static fn (array $row): bool => str_starts_with($row['account_code'], $fund)
+            && !($row['side'] === 'credit' && ($releaseEntries[(int) $row['entry_id']]['release']['debit'] ?? false))));
+        if ($candidates === []) return [];
+        $origins = $this->journalOrigins($supplierId, $candidates, $currentRead);
+        $entryIds = array_values(array_unique(array_map(static fn (array $row): int => (int) $row['entry_id'], $candidates)));
+        $reversals = $this->reversedReceipts($supplierId, $fund, $entryIds, $currentRead);
+        $pairReversals = $this->pairReversedReceipts($supplierId, $fund, $entryIds, $currentRead);
+        $out = [];
+        foreach ($candidates as $row) {
+            $entryId = (int) $row['entry_id'];
+            $id = (int) $row['id'];
+            $origin = $origins[$entryId];
+            if (in_array($origin['source_type'], self::NON_RECEIPT_ORIGINS, true)) continue;
+            // Storno přebírá povahu stornovaného zápisu: storno přijetí odečte, storno čerpání přijetím není.
+            // Storno dvojice (opravný zápis bez reversed_by) se posuzuje po řádcích stornovací dvojice.
+            $reversed = array_key_exists($id, $pairReversals) ? $pairReversals[$id]
+                : (array_key_exists($entryId, $reversals) ? $reversals[$entryId] : false);
+            if ($reversed === null || ($reversed === false && $row['side'] !== 'credit')) continue;
+            $out[] = ['id' => 'line:' . $id, 'line_id' => $id, 'entry_id' => $entryId, 'line_no' => (int) $row['line_no'],
+                'account_id' => (int) $row['account_id'], 'account_code' => $row['account_code'], 'date' => $row['entry_date'],
+                'kind' => 'receipt', 'amount_cents' => self::cents($row['signed_amount']) * ($row['side'] === 'credit' ? 1 : -1),
+                'activity' => null, 'activity_kind_id' => null, 'tax_regime' => null, 'mandatory_non_deductible' => false,
+                'neutral' => false, 'axes' => [], 'provenance' => [],
+                // Storno přijetí je týž dar jako stornované přijetí: páruje se s jeho řádkem (stejný titul i volba).
+                'origin' => ['type' => $origin['source_type'], 'id' => $origin['source_id'], 'line_id' => $reversed === false ? $id : $reversed],
+                'source_type' => $row['source_type'], 'source_id' => $row['source_id'] === null ? null : (int) $row['source_id'],
+                'allocation' => null, 'module_facts' => []];
+        }
+        return $out;
+    }
+
+    /**
+     * Zápisy s řádkem 648 Zúčtování fondů: první řádek fondu na každé straně a strany výnosu 648.
+     * Zápis rozdělený na hranici stránek (pokračování z minulé stránky a poslední zápis, má-li stránka
+     * pokračování) se dočte jedním dotazem, jen obsahuje-li stránka jeho řádek fondu nebo 648.
+     *
+     * @param list<array<string,mixed>> $scanned
+     * @return array<int,array{fund?:array<string,int>,release?:array<string,bool>}>
+     */
+    private function releaseEntries(int $supplierId, array $scanned, ?SnapshotCursor $after, bool $hasMore, bool $currentRead): array
+    {
+        $fund = self::fundAccount();
+        $entries = [];
+        $touched = [];
+        foreach ($scanned as $line) {
+            $entryId = (int) $line['entry_id'];
+            if (str_starts_with($line['account_code'], $fund)) {
+                $entries[$entryId]['fund'][$line['side']] = min($entries[$entryId]['fund'][$line['side']] ?? PHP_INT_MAX, (int) $line['id']);
+                $touched[$entryId] = true;
+            } elseif (str_starts_with($line['account_code'], self::FUND_RELEASE_ACCOUNT)) {
+                $entries[$entryId]['release'][$line['side']] = true;
+                $touched[$entryId] = true;
+            }
+        }
+        $partial = [];
+        if ($after !== null) $partial[$after->entryId] = true;
+        if ($hasMore && $scanned !== []) $partial[(int) $scanned[array_key_last($scanned)]['entry_id']] = true;
+        $partial = array_keys(array_intersect_key($partial, $touched));
+        if ($partial !== []) {
+            $marks = implode(',', array_fill(0, count($partial), '?'));
+            $stmt = $this->db->pdo()->prepare("SELECT l.entry_id, l.side, a.account_code LIKE ? AS is_fund, MIN(l.id) AS line_id
+                FROM journal_entry_lines l
+                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+                WHERE l.supplier_id=? AND l.entry_id IN ({$marks}) AND (a.account_code LIKE ? OR a.account_code LIKE ?)
+                GROUP BY l.entry_id, l.side, is_fund ORDER BY l.entry_id" . $this->lock($currentRead));
+            $stmt->execute([$fund . '%', $supplierId, ...$partial, $fund . '%', self::FUND_RELEASE_ACCOUNT . '%']);
+            foreach ($partial as $entryId) unset($entries[$entryId]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $line) {
+                $entryId = (int) $line['entry_id'];
+                if ((bool) $line['is_fund']) $entries[$entryId]['fund'][$line['side']] = (int) $line['line_id'];
+                else $entries[$entryId]['release'][$line['side']] = true;
+            }
+        }
+        return array_filter($entries, static fn (array $entry): bool => ($entry['release'] ?? []) !== []);
+    }
+
+    /**
+     * Zúčtování fondu do výnosů (911/648): čerpání modulu fondů nese zdroj, řádek přijetí a náklad,
+     * ruční zápis (výnos na 648 Zúčtování fondů s řádkem fondu na opačné straně téhož zápisu) jen řádek fondu.
+     * Storno ručního zúčtování (debet 648 proti kreditu fondu) je zúčtování se záporným znaménkem.
+     * Rozhodnutí o daru se pak převezme z přijetí. Události fondů se dotazují jen pro zápisy modulu.
+     *
+     * @param array<int,array<string,mixed>> $revenues výnosové řádky stránky podle id
+     * @param array<int,array{fund?:array<string,int>,release?:array<string,bool>}> $releaseEntries
+     * @return array<int,array<string,mixed>> id řádku výnosu => vazba čerpání
+     */
+    private function fundReleases(int $supplierId, array $revenues, array $releaseEntries, bool $currentRead): array
+    {
+        if ($revenues === []) return [];
+        $lock = $this->lock($currentRead);
+        $capitalEntries = [];
+        foreach ($revenues as $row) {
+            if ($row['source_type'] === 'nonprofit_capital') $capitalEntries[(int) $row['entry_id']] = true;
+        }
+        $capital = [];
+        if ($capitalEntries !== []) {
+            $entries = array_keys($capitalEntries);
+            $marks = implode(',', array_fill(0, count($entries), '?'));
+            $stmt = $this->db->pdo()->prepare("SELECT ev.entry_id, ev.id AS event_id, ev.operation,
+                    COALESCE(ev.cost_line_id, orig.cost_line_id) AS cost_line_id, s.id AS capital_source_id, s.kind AS capital_kind,
+                    s.source_line_id
+                FROM nonprofit_capital_events ev
+                JOIN nonprofit_capital_sources s ON s.supplier_id=ev.supplier_id AND s.id=ev.source_id
+                LEFT JOIN nonprofit_capital_events orig ON orig.supplier_id=ev.supplier_id AND orig.id=ev.original_id
+                WHERE ev.supplier_id=? AND ev.entry_id IN ({$marks}) ORDER BY ev.entry_id" . $lock);
+            $stmt->execute([$supplierId, ...$entries]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $event) $capital[(int) $event['entry_id']] = $event;
+        }
+        $out = [];
+        foreach ($revenues as $id => $row) {
+            $entryId = (int) $row['entry_id'];
+            if ($row['source_type'] === 'nonprofit_capital') {
+                $event = $capital[$entryId] ?? throw new NonprofitTaxAssessmentException('nonprofit_tax_account_changed',
+                    'Zápis modulu fondů nemá dohledatelnou událost čerpání.', 409);
+                // Investiční zdroj (901/649) se zde neřeší: přijetí na vlastní jmění J6 nečte a DPPO majetek se
+                // zdrojem odmítá (NonprofitDppoDepreciationAdjustment).
+                if ($event['capital_kind'] !== 'fund') continue;
+                $out[$id] = ['mode' => 'capital', 'capital_source_id' => (int) $event['capital_source_id'],
+                    'event_id' => (int) $event['event_id'], 'operation' => $event['operation'],
+                    'receipt_line_id' => (int) $event['source_line_id'],
+                    'cost_line_id' => $event['cost_line_id'] === null ? null : (int) $event['cost_line_id']];
+            } elseif (str_starts_with($row['account_code'], self::FUND_RELEASE_ACCOUNT)) {
+                $fundLine = $releaseEntries[$entryId]['fund'][$row['side'] === 'credit' ? 'debit' : 'credit'] ?? null;
+                if ($fundLine !== null) $out[$id] = ['mode' => 'manual', 'fund_line_id' => $fundLine];
+            }
+        }
+        return $out;
+    }
+
+    /** Zúčtování fondů podle směrné účtové osnovy pro neziskové účetní jednotky (vyhláška č. 504/2002 Sb.). */
+    private const string FUND_RELEASE_ACCOUNT = '648';
+
+    /** Účet fondů rámce 504; hlavička snímku jiný rámec odmítne, takže se nemusí dohledávat v databázi. */
+    private static function fundAccount(): string
+    {
+        return (new AccountingRoleProfile(AccountingFrameworkService::CZ_504))->account('result.funds');
+    }
+
+    /**
+     * Storno přebírá povahu stornovaného zápisu (systémové zápisy vyřadí už původ storna, storno storna
+     * odmítne určení původu v JournalTaxOrigin).
+     *
+     * @param list<int> $entryIds
+     * @return array<int,?int> stornovací zápis => řádek stornovaného přijetí (kredit fondu), null u storna jiného zápisu
+     */
+    private function reversedReceipts(int $supplierId, string $fund, array $entryIds, bool $currentRead): array
+    {
+        $marks = implode(',', array_fill(0, count($entryIds), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT o.reversed_by, MIN(CASE WHEN l.side='credit' AND a.account_code LIKE ? THEN l.id END) AS receipt
+            FROM journal_entries o
+            JOIN journal_entry_lines l ON l.supplier_id=o.supplier_id AND l.entry_id=o.id
+            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE o.supplier_id=? AND o.reversed_by IN ({$marks}) GROUP BY o.reversed_by ORDER BY o.reversed_by" . $this->lock($currentRead));
+        $stmt->execute([$fund . '%', $supplierId, ...$entryIds]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['reversed_by']] = $row['receipt'] === null ? null : (int) $row['receipt'];
+        return $out;
+    }
+
+    /**
+     * Storno vybraných dvojic (PostingService::reversePairs): řádek fondu ve stornovací dvojici opravného zápisu
+     * => kredit fondu ve stornované dvojici originálu, null u dvojice bez přijetí. Nová dvojice přeúčtování
+     * je běžný řádek.
+     *
+     * @param list<int> $entryIds
+     * @return array<int,?int>
+     */
+    private function pairReversedReceipts(int $supplierId, string $fund, array $entryIds, bool $currentRead): array
+    {
+        $marks = implode(',', array_fill(0, count($entryIds), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT l.id, MIN(ol.id) AS receipt FROM journal_pair_reversals r
+            JOIN journal_entry_lines l ON l.supplier_id=r.supplier_id AND l.entry_id=r.reversal_entry_id AND l.pair_no=r.reversal_pair_no
+            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
+            LEFT JOIN (journal_entry_lines ol
+                JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id AND oa.account_code LIKE ?)
+              ON ol.supplier_id=r.supplier_id AND ol.entry_id=r.entry_id AND ol.pair_no=r.pair_no AND ol.side='credit'
+            WHERE r.supplier_id=? AND r.reversal_entry_id IN ({$marks}) GROUP BY l.id ORDER BY l.id" . $this->lock($currentRead));
+        $stmt->execute([$fund . '%', $fund . '%', $supplierId, ...$entryIds]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['id']] = $row['receipt'] === null ? null : (int) $row['receipt'];
+        return $out;
+    }
+
+    /** @param list<array<string,mixed>> $receipts @param list<array<string,mixed>> $rows */
+    private function finishPage(int $supplierId, array $receipts, array $rows, ?SnapshotCursor $first, ?SnapshotCursor $last,
+        ?SnapshotCursor $next, int $scanned, bool $currentRead, array $findings = []): SnapshotPageV2
+    {
+        $out = array_merge($rows, $receipts);
+        if ($out === []) return new SnapshotPageV2([], $findings, $first, $last, $next, $scanned);
         $facts = $this->facts->capture($supplierId, $out, $currentRead);
         foreach ($out as &$row) $row['module_facts'] = $facts[$row['line_id']] ?? [];
         unset($row);
-        return new SnapshotPageV2($out, $findings, $firstCursor, $lastCursor, $nextCursor, count($scanned));
+        return new SnapshotPageV2($out, $findings, $first, $last, $next, $scanned);
     }
 
     private function period(int $supplierId, int $periodId, bool $currentRead): array

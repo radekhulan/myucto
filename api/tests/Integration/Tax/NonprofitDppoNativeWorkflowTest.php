@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 final class NonprofitDppoNativeWorkflowTest extends TestCase
 {
+    use \MyInvoice\Tests\Support\PagedJ6AssessmentTrait;
     private NonprofitDppoDataProviderTest $fixture;private Connection $db;private \DI\Container $container;private int $supplier;private int $period;private int $actor;
     protected function setUp():void
     {
@@ -135,14 +136,22 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
         $line=(int)$this->db->pdo()->query('SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts c ON c.id=l.account_id WHERE l.entry_id='.(int)$entry." AND c.account_code='911'")->fetchColumn();
         $policy=['kind'=>'fund','source_line_id'=>$line,'asset_id'=>null,'provider_id'=>null,'revenue_tax_regime_id'=>$catalog['tax_regime']['values']['subject'],'title'=>'Synthetic approved statutory fund','purpose'=>'Synthetic statutory nonbusiness costs','evidence'=>'Synthetic fund conditions','decision_authority'=>'Synthetic governing board','valid_from'=>'2026-07-01','valid_to'=>'2027-06-30','activity_kind_ids'=>[$kind],'account_prefixes'=>['518']];$owner=new \MyInvoice\Service\Nonprofit\Capital\CapitalService($this->db,$this->container->get(\MyInvoice\Service\Accounting\PostingService::class));$p=$owner->previewSource($this->supplier,$policy);$source=$owner->confirmSource($this->supplier,$policy,$p['input_hash'],'Synthetic explicit fund approval','cross-fund',$this->actor);return[$owner,$source];
     }
+    /** Nové posouzení J6 dalšího období po přijetí na fond nebo jeho čerpání (stránkovaná ruční metoda). */
     private function refreshNext(int $next):void
     {
-        $j6=$this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService::class);$read=$j6->read($this->supplier,$next);$a=$read['latest']['assessment'];$a['decisions']=[];
-        foreach($read['snapshot']['sources']as$row)$a['decisions'][$row['id']]=['title'=>$row['kind']==='expense'?'nonbusiness_cost':'other_taxable','deductible_cents'=>0,'final_regime'=>'subject','final_method'=>$row['kind']==='revenue'?'return':'cost','evidence'=>'Synthetic refreshed native owner evidence','legal_basis'=>'zdp_18_25'];$j6->confirm($this->supplier,$next,$a,$read['snapshot']['input_hash'],'Synthetic reviewed new fund release','refresh-next',$this->actor,$read['latest']['id']);
+        $kind=(new \ReflectionProperty($this->fixture,'kind'))->getValue($this->fixture);
+        $this->confirmPagedJ6($this->container,$this->supplier,$next,$this->actor,['kind'=>'documented','entity_kind'=>'narrow_vpp','evidence'=>'Synthetic supported legal form'],
+            ['mode'=>'documented_manual','valid_from'=>'2026-07-01','valid_to'=>'2027-06-30','evidence'=>'Synthetic documented future-period classification','legal_basis'=>'zdp_18a_24_25'],
+            [$kind=>['evidence'=>'Synthetic statutory nonbusiness activity']],
+            static fn(array $row):array=>match($row['kind']){
+                'expense'=>['title'=>'nonbusiness_cost','deductible_cents'=>0,'final_regime'=>'subject','evidence'=>'Synthetic qualifying statutory expense','legal_basis'=>'zdp_25'],
+                'receipt'=>['title'=>'not_income','final_regime'=>'out_of_scope','final_method'=>'none','evidence'=>'Synthetic approved fund allocation','legal_basis'=>'zdp_18_2'],
+                default=>['title'=>'other_taxable','final_regime'=>'subject','final_method'=>'return','evidence'=>'Synthetic reviewed new fund release','legal_basis'=>'zdp_18_25'],
+            },'refresh-next');
     }
     public function testSavingsFirstCannotBeCoveredAgainByFund911():void
     {
-        $f=$this->savingFixture();[$capital,$fund]=$this->fund($f);$owner=new NonprofitTaxSavingsService($this->db);$input=['cost_line_id'=>$f['line'],'amount_cents'=>'2000000','purpose'=>'nonbusiness','evidence'=>'Synthetic proven cost-use'];$p=$owner->previewUse($this->supplier,$f['source']['source']['id'],$input);$owner->confirmUse($this->supplier,$f['source']['source']['id'],$input,$p['preview_hash'],$p['head_hash'],'saving-use',$this->actor);
+        $f=$this->savingFixture();[$capital,$fund]=$this->fund($f);$this->refreshNext($f['next']);$owner=new NonprofitTaxSavingsService($this->db);$input=['cost_line_id'=>$f['line'],'amount_cents'=>'2000000','purpose'=>'nonbusiness','evidence'=>'Synthetic proven cost-use'];$p=$owner->previewUse($this->supplier,$f['source']['source']['id'],$input);$owner->confirmUse($this->supplier,$f['source']['source']['id'],$input,$p['preview_hash'],$p['head_hash'],'saving-use',$this->actor);
         $this->expectException(\MyInvoice\Service\Nonprofit\Capital\CapitalException::class);$capital->previewFund($this->supplier,$fund['id'],$f['line'],9000000,'2026-08-02');
     }
     public function testFund911FirstRestrictsSavingUseOnTheSameNativeCost():void
