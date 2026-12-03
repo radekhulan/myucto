@@ -253,6 +253,33 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     wrapper.unmount()
   })
 
+  it('sends the fund line of a manual release for another title and the receipt-year test result only for a gift', async () => {
+    const release = { ...sourcePage.rows[0], account_code: '648', fund_release: { mode: 'manual', fund_line_id: 77 } }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release] })
+    mocks.patchDecisions.mockResolvedValue(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await assessFirstSource(wrapper, 'other_taxable')
+    await wrapper.get('[data-test="receipt-line"]').setValue('40')
+    await wrapper.get('[data-test="receipt-regime"]').setValue('out_of_scope')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].payload.facts).toEqual({ receipt: { line_id: 40 } })
+    wrapper.unmount()
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release] })
+    const gift = render()
+    await flushPromises()
+    await openNewDraft(gift)
+    await assessFirstSource(gift, 'gift')
+    await gift.get('[data-test="receipt-line"]').setValue('40')
+    await gift.get('[data-test="receipt-regime"]').setValue('out_of_scope')
+    await button(gift, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[1]![3].upserts[0].payload.facts).toEqual({ receipt: { line_id: 40, regime: 'out_of_scope' } })
+    gift.unmount()
+  })
+
   it('offers receipt treatment methods for a fund receipt row', async () => {
     const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
     mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [receipt] })

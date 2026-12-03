@@ -39,7 +39,7 @@ final class NonprofitDppoLegalRules
             if($row['kind']==='receipt'){
                 $regime=$row['classification']['regime']??null;$method=$row['classification']['method']??null;
                 if(!(($regime==='subject'&&in_array($method,['unbooked_addition','deferred'],true))||(in_array($regime,['out_of_scope','exempt'],true)&&$method==='none')))self::invalid();
-                if($method==='unbooked_addition'&&$row['amount_cents']!==0)$taxable[]=$row['id']??null;continue;
+                if($method==='unbooked_addition'&&$row['amount_cents']!==0&&($row['prior_period_reversal']??false)!==true)$taxable[]=$row['id']??null;continue;
             }
             if($row['kind']!=='revenue')continue;
             $regime=$row['classification']['regime']??null;$method=$row['classification']['method']??null;

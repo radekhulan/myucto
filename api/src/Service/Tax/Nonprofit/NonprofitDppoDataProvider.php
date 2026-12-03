@@ -58,7 +58,7 @@ final class NonprofitDppoDataProvider
                 'depreciation_by_group'=>['tangible'=>[],'intangible'=>0.0,'unclassified'=>0.0],
                 'disposal_nondeductible_residual'=>0.0,'disposal_tax_increase'=>0.0,'disposal_tax_decrease'=>0.0,'disposal_decrease_groups'=>[],'disposals'=>[],
                 'securities_cost_excess'=>0.0,'securities_sale'=>[],'closing_projection'=>null,'suggestions'=>['addbacks'=>[],'deductions'=>[]],
-                'warnings'=>[],'nonprofit'=>$context,'j6_receipt'=>$j6Receipt,
+                'warnings'=>NonprofitDppoClassificationBridge::priorPeriodWarnings($assessment['result']),'nonprofit'=>$context,'j6_receipt'=>$j6Receipt,
                 'source_manifest'=>['accounting_decree'=>'504','period'=>['id'=>(int)$period['id'],'starts_on'=>$period['starts_on'],'ends_on'=>$period['ends_on']],
                     'legal_profile'=>$legal,'assessment_id'=>$assessment['id'],'input_hash'=>$assessment['input_hash'],'request_hash'=>$assessment['request_hash'],'j6_receipt_hash'=>$j6Receipt['receipt_hash'],'nonprofit_proof_hash'=>$context['proof_hash'],'saving_due'=>$savingDue,'adjustments'=>$adjustments]];
             $balance=$this->statements->balanceSheet($supplier,(int)$period['id'],$period['ends_on'],'full');

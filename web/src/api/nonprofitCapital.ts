@@ -1,6 +1,6 @@
 import { api } from './client'
 import type { AccountingPeriod } from './accounting'
-export interface CapitalPolicy { kind: 'investment' | 'fund'; source_line_id: number; asset_id: number | null; provider_id: number | null; revenue_tax_regime_id: number; title: string; purpose: string; evidence: string; decision_authority: string; valid_from: string; valid_to: string; activity_kind_ids: number[]; account_prefixes: string[] }
+export interface CapitalPolicy { kind: 'investment' | 'fund'; source_line_id: number; asset_id: number | null; provider_id: number | null; revenue_tax_regime_id: number; title: string; purpose: string; evidence: string; decision_authority: string; valid_from: string; valid_to: string; activity_kind_ids: number[]; account_prefixes: string[]; capital_endowment?: boolean }
 export interface CapitalSource { id: number; kind: CapitalPolicy['kind']; asset_id: number | null; amount_cents: number; policy: CapitalPolicy; basis: { source: { account_code: string; date: string }; provider: { company_name?: string; first_name?: string | null; last_name?: string | null } | null; asset: { valuation_cents: number } | null } }
 export interface CapitalEvent { id: number; operation: 'release' | 'reverse'; active: boolean; entry_id: number; amount_cents: number; receipt: { entry: { period_id: number; entry_date: string }; lines: Array<{ account_code: string; side: string; amount: string }> } }
 export interface CapitalOverview { sources: Array<{ source: CapitalSource; used_cents: number; available_cents: number; events: CapitalEvent[] }> }

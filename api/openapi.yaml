@@ -45779,6 +45779,10 @@ components:
                 anyOf:
                 - type: integer
                 - type: 'null'
+              capital_endowment:
+                type: boolean
+                enum: [true]
+                description: Present only for a fund of capital endowment; for a public benefit taxpayer the cost covered by it stays deductible (Section 25(1)(i)).
           - type: object
             required: [mode, fund_line_id]
             properties:
@@ -45787,6 +45791,14 @@ components:
                 enum: [manual]
               fund_line_id:
                 type: integer
+              prior_period_reversal:
+                type: boolean
+                enum: [true]
+                description: Present only on a reversal of a release from an earlier period; it is not reflected on DPPO line 140.
+        prior_period_reversal:
+          type: boolean
+          enum: [true]
+          description: Present only on a reversal of a fund receipt from an earlier period; it is not reflected on DPPO line 30.
         axes:
           oneOf:
           - type: object

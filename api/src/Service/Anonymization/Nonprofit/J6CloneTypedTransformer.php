@@ -18,8 +18,11 @@ final readonly class J6CloneTypedTransformer
         'origin', 'source_type', 'source_id', 'allocation', 'module_facts',
     ];
 
-    /** Klíče jen u některých řádků: vazba zúčtování daru z fondu (jen u čerpání, otisk ostatních řádků se nemění). */
-    private const OPTIONAL_SOURCE_FIELDS = ['fund_release'];
+    /**
+     * Klíče jen u některých řádků (otisk ostatních řádků se nemění): vazba zúčtování daru z fondu (jen u čerpání)
+     * a příznak storna přijetí na fond z dřívějšího období.
+     */
+    private const OPTIONAL_SOURCE_FIELDS = ['fund_release', 'prior_period_reversal'];
 
     private const HEADER_FIELDS = [
         'schema', 'scope', 'supplier_id', 'period_id', 'period', 'frameworks', 'ruleset', 'funding_history_mode',
@@ -271,6 +274,9 @@ final readonly class J6CloneTypedTransformer
         if (array_key_exists('fund_release', $row)) {
             if (!is_array($row['fund_release'])) throw new \UnexpectedValueException('J6 clone fund release is invalid.');
             $row['fund_release'] = $this->semantic($row['fund_release'], 'source.fund_release');
+        }
+        if (array_key_exists('prior_period_reversal', $row) && $row['prior_period_reversal'] !== true) {
+            throw new \UnexpectedValueException('J6 clone prior period reversal flag is invalid.');
         }
         $facts = [];
         foreach ($row['module_facts'] as $schema => $fact) {

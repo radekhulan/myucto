@@ -112,8 +112,9 @@ final class NonprofitTaxRules
             if ($facts['claim_exemption']) {
                 if ($regime !== 'exempt' || $method !== 'none') self::invalid('Doložený režim daru musí souhlasit s výslovnou volbou osvobození.');
                 self::evidence($facts['election_evidence'] ?? null);
-            } elseif ($regime !== 'subject' || !in_array($method, ['unbooked_addition', 'deferred'], true)) {
-                self::invalid('Neosvobozený dar přijatý na fond se přičítá k výsledku hospodaření, dar na pořízení hmotného majetku se zdaní až jeho zúčtováním do výnosů.');
+            } elseif (!($regime === 'subject' && in_array($method, ['unbooked_addition', 'deferred'], true))
+                && !($regime === 'out_of_scope' && $method === 'none' && ($facts['income_treatment'] ?? null) === 'nonbusiness_activity')) {
+                self::invalid('Neosvobozený dar přijatý na fond se přičítá k výsledku hospodaření, dar na pořízení hmotného majetku se zdaní až jeho zúčtováním do výnosů; mimo předmět daně je jen dar nepodnikatelské činnosti podle ročního testu.');
             }
         } else {
             self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.');
@@ -171,7 +172,8 @@ final class NonprofitTaxRules
      * osvobození podle § 19b odst. 2 písm. b) bod 1 a odst. 3 jen u VPP s doloženým účelem, jinak se hodnota
      * daru přičte podle § 23 odst. 3 písm. a) bod 14 (ř. 30), kromě daru účelově na pořízení hmotného majetku
      * nebo jeho technické zhodnocení (zdaní se až výnosem v poměru k odpisům). Neosvobozený dar v nepodnikatelské
-     * činnosti úzkého VPP (roční test § 18a) přijetím na fond posoudit nelze.
+     * činnosti úzkého VPP vstupuje do ročního testu činnosti (§ 18a odst. 1 písm. a) a odst. 3) jako dar zaúčtovaný
+     * do výnosů: vyjde-li činnost mimo předmět daně, nepřičítá se.
      */
     public static function receipt(string $profile, array $decision): array
     {
@@ -184,41 +186,89 @@ final class NonprofitTaxRules
         if (!array_key_exists('claim_exemption', $facts) || !is_bool($facts['claim_exemption'])) self::invalid('U daru chybí výslovná volba osvobození.');
         if ($facts['claim_exemption']) return self::gift($profile, $facts, []);
         if (!is_bool($facts['asset_purpose'] ?? null)) self::invalid('U neosvobozeného daru přijatého na fond chybí, zda je účelově určen na pořízení hmotného majetku.');
-        if (($facts['income_treatment'] ?? null) !== 'separate_taxable_income') self::invalid('Neosvobozený dar přijatý na fond musí být doložen jako samostatný zdanitelný příjem.');
+        $treatment = $facts['income_treatment'] ?? null;
+        if (!in_array($treatment, ['separate_taxable_income', 'nonbusiness_activity'], true)) self::invalid('Neosvobozený dar vyžaduje doloženou příslušnost příjmu k činnosti.');
         self::evidence($facts['income_attribution_evidence'] ?? null);
-        return $facts['asset_purpose']
-            ? ['regime' => 'subject', 'method' => 'deferred', 'legal_basis' => 'zdp_23_3a_14_asset']
+        if ($facts['asset_purpose']) return ['regime' => 'subject', 'method' => 'deferred', 'legal_basis' => 'zdp_23_3a_14_asset'];
+        return $treatment === 'nonbusiness_activity' && $profile === 'narrow_vpp'
+            ? ['regime' => 'pending', 'method' => 'annual_activity_test', 'legal_basis' => 'zdp_18a_1a_3_19b_3']
             : ['regime' => 'subject', 'method' => 'unbooked_addition', 'legal_basis' => 'zdp_23_3a_14'];
     }
 
     /**
      * Zúčtování daru z fondu do výnosů převezme rozhodnutí z přijetí (`facts.receipt`), postavení období
      * čerpání se nezkoumá: osvobozený dar zůstává osvobozený (ř. 109), neosvobozený byl zdaněn přičtením
-     * v roce přijetí a podruhé se nezahrne (§ 23 odst. 4 písm. d), ř. 140). Dar účelově na hmotný majetek
-     * se v roce přijetí nepřičetl, jeho zúčtování je proto zdanitelný výnos. Shodu volby i účelového určení
-     * s rozhodnutím přijetí hlídá při potvrzení NonprofitGiftElectionGuard (dar = řádek přijetí).
+     * v roce přijetí a podruhé se nezahrne (§ 23 odst. 4 písm. d), ř. 140); vyšel-li v roce přijetí podle
+     * ročního testu činnosti úzkého VPP mimo předmět daně (`receipt.regime`), zůstává mimo předmět (ř. 101).
+     * Dar účelově na hmotný majetek se v roce přijetí nepřičetl, jeho zúčtování je proto výnos roku čerpání
+     * (v nepodnikatelské činnosti úzkého VPP v ročním testu tohoto roku). Shodu s rozhodnutím přijetí hlídá
+     * při potvrzení NonprofitGiftElectionGuard (dar = řádek přijetí). Ruční metoda konečný režim znovu
+     * nedokládá; uvede-li ho, musí s převzatým souhlasit.
      *
      * @param array<string,mixed> $release vazba čerpání ze zdrojového řádku (`fund_release`)
      */
-    public static function releasedGift(array $decision, array $release): array
+    public static function releasedGift(array $decision, array $release, string $profile, bool $manual): array
     {
         self::evidence($decision['evidence'] ?? null);
         $facts = $decision['facts'] ?? [];
         if (!is_array($facts) || !is_bool($facts['claim_exemption'] ?? null)) self::invalid('U daru chybí výslovná volba osvobození.');
+        $receipt = self::fundReceipt($facts, $release) ?? self::invalid('Zúčtování daru z fondu musí odkazovat na jeho přijetí.');
+        if ($facts['claim_exemption']) {
+            $result = ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'];
+        } elseif (!is_bool($facts['asset_purpose'] ?? null)) {
+            self::invalid('U neosvobozeného daru z fondu chybí, zda byl účelově určen na pořízení hmotného majetku.');
+        } elseif ($facts['asset_purpose']) {
+            $nonbusiness = ($facts['income_treatment'] ?? null) === 'nonbusiness_activity';
+            if (!$manual) {
+                $result = $nonbusiness && $profile === 'narrow_vpp'
+                    ? ['regime' => 'pending', 'method' => 'annual_activity_test', 'legal_basis' => 'zdp_18a_1a_3_19b_3']
+                    : ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'zdp_23_3a_14_asset'];
+            } elseif ($nonbusiness && ($decision['final_regime'] ?? null) === 'out_of_scope') {
+                $result = ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18a_1a_3_19b_3'];
+            } else {
+                $result = ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'zdp_23_3a_14_asset'];
+            }
+        } else {
+            $result = match ($receipt['regime'] ?? 'subject') {
+                'subject' => ['regime' => 'subject', 'method' => 'already_taxed', 'legal_basis' => 'zdp_23_4d'],
+                'out_of_scope' => ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18a_1a_3_19b_3'],
+                default => self::invalid('Výsledek ročního testu činnosti v roce přijetí daru musí být zdanitelný, nebo mimo předmět daně.'),
+            };
+        }
+        // Storno zúčtování z dřívějšího roku se do ř. 140 nepromítá (výnos zůstává v základu); upozornění vede k opravě
+        // posouzení roku zúčtování (dodatečné přiznání).
+        if (($release['prior_period_reversal'] ?? false) === true && $result['method'] === 'already_taxed') {
+            $result = ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'fund_prior_period_reversal'];
+        }
+        if ($manual && (array_key_exists('final_regime', $decision) || array_key_exists('final_method', $decision))
+            && (($decision['final_regime'] ?? null) !== $result['regime'] || ($decision['final_method'] ?? null) !== $result['method'])) {
+            self::invalid('Doložený režim zúčtování daru z fondu musí souhlasit s rozhodnutím o daru v roce přijetí.');
+        }
+        return $result;
+    }
+
+    /**
+     * Odkaz zúčtování fondu na řádek přijetí (`facts.receipt`). Každý zůstatek fondu (i počáteční stav) má v deníku
+     * kreditní řádek: bez něj by čerpání nešlo spárovat s rozhodnutím přijetí. Ruční zúčtování (911/648) ho musí
+     * uvést u každého titulu, čerpání modulu fondů ho zná ze zdroje a uvedený se s ním musí shodovat.
+     *
+     * @param array<string,mixed> $release vazba čerpání ze zdrojového řádku (`fund_release`)
+     * @return ?array<string,mixed>
+     */
+    public static function fundReceipt(array $facts, array $release): ?array
+    {
         $receipt = $facts['receipt'] ?? null;
-        if (!is_array($receipt)) self::invalid('Zúčtování daru z fondu musí odkazovat na jeho přijetí.');
-        // Každý zůstatek fondu (i počáteční stav) má v deníku kreditní řádek: bez něj by čerpání nešlo spárovat s volbou přijetí.
+        if ($receipt === null) {
+            if (($release['mode'] ?? null) === 'manual') self::invalid('Ruční zúčtování fondu musí odkazovat na řádek fondu, ze kterého se čerpá.');
+            return null;
+        }
+        if (!is_array($receipt)) self::invalid('Odkaz na přijetí daru musí být strukturovaný.');
         $line = $receipt['line_id'] ?? null;
         if (!is_int($line) || $line <= 0) self::invalid('Odkaz na přijetí daru musí být řádek deníku.');
         if (($release['mode'] ?? null) === 'capital' && $line !== $release['receipt_line_id']) {
             self::invalid('Čerpání fondu musí odkazovat na přijetí, ze kterého modul fondů čerpá.');
         }
-        if ($facts['claim_exemption']) return ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'];
-        // Dar účelově na pořízení hmotného majetku se při přijetí nepřičetl, zdaní se až jeho zúčtováním do výnosů.
-        if (!is_bool($facts['asset_purpose'] ?? null)) self::invalid('U neosvobozeného daru z fondu chybí, zda byl účelově určen na pořízení hmotného majetku.');
-        return $facts['asset_purpose']
-            ? ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'zdp_23_3a_14_asset']
-            : ['regime' => 'subject', 'method' => 'already_taxed', 'legal_basis' => 'zdp_23_4d'];
+        return $receipt;
     }
 
     private static function membership(string $profile, array $facts, array $ordinary): array

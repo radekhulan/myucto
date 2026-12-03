@@ -316,7 +316,7 @@ final class J6WorkingStore
                 source_id $id PRIMARY KEY,
                 current_row TINYINT NOT NULL CHECK(current_row IN (0,1)),
                 row_json $json CHECK(JSON_VALID(row_json)),
-                kind VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL CHECK(kind IN ('revenue','expense')),
+                kind VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL CHECK(kind IN ('revenue','expense','receipt')),
                 amount_cents BIGINT NOT NULL,
                 deductible_cents BIGINT NOT NULL,
                 activity_kind_id $id,

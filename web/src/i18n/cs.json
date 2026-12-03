@@ -43590,6 +43590,8 @@
     "debt_workflow_pending": "Ocenění dluhových cenných papírů vyžaduje samostatný podklad naběhlých a zaplacených úroků. Tato navazující větev zatím není dokončena."
   },
   "nonprofitCapital": {
+    "capitalEndowment": "Kapitálové dovybavení (fond, ze kterého veřejně prospěšný poplatník kapitálově dovybavuje sám sebe)",
+    "capitalEndowmentHint": "U veřejně prospěšného poplatníka se na použití prostředků z kapitálového dovybavení nevztahuje omezení nákladů hrazených z osvobozeného daru (§ 25 odst. 1 písm. i) ZDP).",
     "title": "Investiční zdroje a fondy",
     "subtitle": "Doložený účel, skutečné účetní použití a zbývající prostředky.",
     "explanation": "Investiční dotace a účelové dary na účtu 901 se rozpouštějí poměrně současně se skutečným účetním odpisem do výnosu 649. Skutečné fondy na účtu 911 se čerpají proti doloženému nákladu do výnosu 648. Každý zdroj vyžaduje oprávněné rozhodnutí a podmínky způsobilosti. Zálohy na účtu 955 nejsou fondem.",
@@ -45054,9 +45056,13 @@
     "cohortEvidence": "Důkaz skupiny činnosti",
     "evidence": "Důkaz",
     "structuredFacts": "Strukturované rozhodné skutečnosti",
+    "receiptRegime": "Výsledek ročního testu činnosti v roce přijetí",
+    "receiptRegimeSubject": "Dar byl přičten (zdanitelný)",
+    "receiptRegimeOutOfScope": "Mimo předmět daně (úzký VPP, nepodnikatelská činnost)",
+    "fundPriorPeriodReversal": "Storno z dřívějšího roku: do řádků 30 a 140 se nepromítá. Opravte posouzení a přiznání roku přijetí nebo zúčtování (dodatečné přiznání).",
     "receiptLine": "Řádek přijetí daru na fond",
     "receiptTreatmentEvidence": "Doložení zacházení s darem v roce přijetí",
-    "receiptHint": "U zúčtování daru z fondu zadejte titul „gift“ a stejná fakta claim_exemption a (u neosvobozeného daru) asset_purpose jako v roce přijetí; jiné hodnoty aplikace odmítne. Osvobozený dar zůstává osvobozený, dar zdaněný v roce přijetí se podruhé nezahrnuje a zúčtování neosvobozeného daru na majetek je zdanitelný výnos. Řádek přijetí (nebo počátečního stavu fondu) je povinný; bez potvrzeného posouzení roku přijetí navíc doložte, jak se s darem tehdy naložilo. Fond, který nevznikl z daru, posuďte jiným titulem; odkaz na přijetí se pak neodesílá.",
+    "receiptHint": "U zúčtování daru z fondu zadejte titul „gift“ a stejná fakta claim_exemption a (u neosvobozeného daru) asset_purpose jako v roce přijetí; jiné hodnoty aplikace odmítne. Osvobozený dar zůstává osvobozený, dar zdaněný v roce přijetí se podruhé nezahrnuje a zúčtování neosvobozeného daru na majetek je zdanitelný výnos. Řádek přijetí (nebo počátečního stavu fondu) je povinný; bez potvrzeného posouzení roku přijetí navíc doložte, jak se s darem tehdy naložilo. Fond, který nevznikl z daru (příděl ze zisku), posuďte jiným titulem; u ručního zúčtování 911/648 i tehdy uveďte řádek fondu, ze kterého se čerpá. Vyšel-li dar úzkého VPP v roce přijetí podle ročního testu činnosti mimo předmět daně, zvolte to ve výsledku testu.",
     "fundReceiptHint": "Přijetí na fond se posuzuje v roce přijetí. Titul „gift“ (dar) vyžaduje fakt claim_exemption (ano/ne). Osvobozený dar navíc qualifying_purpose a election_evidence. Neosvobozený dar asset_purpose (ano/ne), income_treatment = separate_taxable_income a income_attribution_evidence; přičte se k výsledku hospodaření (ř. 30), dar účelově na pořízení hmotného majetku se v roce přijetí nepřičítá a zdaní se až jeho zúčtováním do výnosů. Titul „not_income“ = částka, která není příjmem (např. převod jiného vlastního zdroje).",
     "fundReceiptRow": "Přijetí na fond – posuzuje se v roce přijetí, výsledek hospodaření nemění.",
     "fundReleaseCapital": "Zúčtování fondu z modulu fondů, přijetí na řádku {line}.",

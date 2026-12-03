@@ -42345,9 +42345,13 @@
     "cohortEvidence": "Activity cohort evidence",
     "evidence": "Evidence",
     "structuredFacts": "Structured decision facts",
+    "receiptRegime": "Annual activity test result in the year of receipt",
+    "receiptRegimeSubject": "Gift was added back (taxable)",
+    "receiptRegimeOutOfScope": "Outside the scope of tax (narrow public benefit taxpayer, non-business activity)",
+    "fundPriorPeriodReversal": "Reversal from an earlier year: it is not reflected on lines 30 and 140. Correct the assessment and the return of the year of receipt or release (supplementary return).",
     "receiptLine": "Fund receipt line of the gift",
     "receiptTreatmentEvidence": "Evidence of the gift treatment in the receipt year",
-    "receiptHint": "For a gift released from the fund enter title “gift” and the same facts claim_exemption and (for a non-exempt gift) asset_purpose as in the receipt year; other values are rejected. An exempt gift stays exempt, a gift taxed in the receipt year is not included again, and the release of a non-exempt asset gift is taxable revenue. The receipt line (or the opening balance line of the fund) is required; without a confirmed assessment of the receipt year, also document how the gift was treated then. Assess a fund that did not arise from a gift with another title; the receipt reference is then not sent.",
+    "receiptHint": "For a gift released from the fund enter title “gift” and the same facts claim_exemption and (for a non-exempt gift) asset_purpose as in the receipt year; other values are rejected. An exempt gift stays exempt, a gift taxed in the receipt year is not included again, and the release of a non-exempt asset gift is taxable revenue. The receipt line (or the opening balance line of the fund) is required; without a confirmed assessment of the receipt year, also document how the gift was treated then. Assess a fund that did not arise from a gift (profit allocation) with another title; for a manual 911/648 release still enter the fund line it is drawn from. If a gift of a narrow public benefit taxpayer was outside the scope of tax under the annual activity test in the year of receipt, choose that as the test result.",
     "fundReceiptHint": "A fund receipt is assessed in the year of receipt. Title “gift” requires the fact claim_exemption (yes/no). An exempt gift also needs qualifying_purpose and election_evidence. A non-exempt gift needs asset_purpose (yes/no), income_treatment = separate_taxable_income and income_attribution_evidence; it is added to the accounting result (line 30), while a gift earmarked for acquiring tangible assets is not added in the receipt year and is taxed when released to revenue. Title “not_income” = an amount that is not income (e.g. a transfer of another own source).",
     "fundReceiptRow": "Fund receipt – assessed in the year of receipt, does not change the accounting result.",
     "fundReleaseCapital": "Fund release from the fund module, receipt on line {line}.",
@@ -43419,6 +43423,8 @@
     "debt_workflow_pending": "Debt-security valuation requires separate evidence of accrued and paid interest. This follow-up workflow is not yet implemented."
   },
   "nonprofitCapital": {
+    "capitalEndowment": "Capital endowment (a fund the public benefit taxpayer uses to endow itself)",
+    "capitalEndowmentHint": "For a public benefit taxpayer, the restriction on costs covered by an exempt gift (Section 25(1)(i) of the Income Tax Act) does not apply to the use of capital endowment resources.",
     "title": "Investment funding and funds",
     "subtitle": "Documented purpose, actual accounting use and remaining resources.",
     "explanation": "Investment grants and purpose restricted gifts in account 901 are released proportionally into revenue 649 together with actual accounting depreciation. Actual funds in account 911 are drawn against evidenced costs into revenue 648. Each source requires an authorized decision and eligibility conditions. Advances in account 955 are not funds.",

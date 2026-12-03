@@ -7,6 +7,26 @@ use MyInvoice\Service\Tax\Return\TaxReturnException;
 
 final class NonprofitDppoClassificationBridge
 {
+    /**
+     * Upozornění na storna daru přes fond z dřívějšího roku: do ř. 30 a 140 posuzovaného roku se nepromítají,
+     * opravuje se posouzení a přiznání roku přijetí nebo zúčtování (dodatečné přiznání).
+     *
+     * @return list<string>
+     */
+    public static function priorPeriodWarnings(array $result):array
+    {
+        $receipts=$releases=[];
+        foreach($result['rows']??[] as $row){
+            if(!is_array($row))continue;
+            if(($row['kind']??null)==='receipt'&&($row['prior_period_reversal']??false)===true)$receipts[]=(string)($row['line_id']??$row['id']??'');
+            elseif(($row['classification']['legal_basis']??null)==='fund_prior_period_reversal')$releases[]=(string)($row['line_id']??$row['id']??'');
+        }
+        $out=[];
+        if($receipts!==[])$out[]='Storno přijetí daru na fond z dřívějšího roku (řádky deníku '.implode(', ',$receipts).') se do řádku 30 nepromítá. Opravte posouzení J6 a přiznání roku přijetí (dodatečné přiznání).';
+        if($releases!==[])$out[]='Storno zúčtování fondu z dřívějšího roku (řádky deníku '.implode(', ',$releases).') se do řádku 140 nepromítá a zůstává ve výsledku hospodaření. Opravte posouzení J6 a přiznání roku zúčtování (dodatečné přiznání).';
+        return $out;
+    }
+
     public function build(array $result,array $documentedLines=[]):array
     {
         if(($result['ruleset']??null)!==NonprofitTaxRules::VERSION||($result['scope']??null)!=='classification_bridge_before_general_adjustments'||!is_array($result['rows']??null))self::invalid();
@@ -19,7 +39,7 @@ final class NonprofitDppoClassificationBridge
             // Řádky 30 a 140 vznikají jen u darů přes fond, aby se otisk mostu ostatních přiznání neměnil.
             if(($row['kind']??null)==='receipt'){
                 if($adjustment!=='0')self::invalid();
-                $line=($row['classification']['regime']??null)==='subject'&&($row['classification']['method']??null)==='unbooked_addition'?30:null;if($line===30)$lines[30]=bcadd($lines[30]??'0',$amount,0);
+                $line=($row['classification']['regime']??null)==='subject'&&($row['classification']['method']??null)==='unbooked_addition'&&($row['prior_period_reversal']??false)!==true?30:null;if($line===30)$lines[30]=bcadd($lines[30]??'0',$amount,0);
                 $details[]=['source_id'=>$id,'line'=>$line,'amount_cents'=>(int)$amount];continue;
             }
             if(($row['kind']??null)==='expense'){
@@ -33,8 +53,9 @@ final class NonprofitDppoClassificationBridge
             $details[]=['source_id'=>$id,'line'=>$line,'amount_cents'=>(int)($line===40?$adjustment:$amount)];
         }
         if(array_diff_key($documentedLines,$seen)!==[])self::invalid();
-        // Storno daru přičteného nebo vyloučeného v dřívějším roce (záporný ř. 30 nebo 140) most neumí zařadit: posuzuje se mimo něj.
-        foreach([30,140] as $fundLine)if(bccomp($lines[$fundLine]??'0','0',0)<0)throw new TaxReturnException('nonprofit_dppo_bridge_invalid','Storno daru přes fond z dřívějšího roku vede k záporné částce na řádku '.$fundLine.'. Takovou opravu aplikace do přiznání nezařadí; posuďte ji a přiznání sestavte mimo aplikaci.',422);
+        // Storno z dřívějšího roku (prior_period_reversal) se na ř. 30 a 140 nepromítá; záporný součet zbývá jen u ruční
+        // opravy bez vazby na stornovaný zápis, kterou most zařadit neumí.
+        foreach([30,140] as $fundLine)if(bccomp($lines[$fundLine]??'0','0',0)<0)throw new TaxReturnException('nonprofit_dppo_bridge_invalid','Oprava daru přes fond vede k záporné částce na řádku '.$fundLine.'. Opravte ji stornem původního zápisu, nebo posuďte a přiznání sestavte mimo aplikaci.',422);
         foreach(['accounting_result_cents'=>$lines[10],'excluded_revenue_cents'=>$excluded,'cost_addbacks_cents'=>$costs,'assessed_result_cents'=>bcadd(bcsub($lines[10],$excluded,0),$costs,0)] as $key=>$value)if(self::cents($result[$key]??null)!==$value)self::invalid();
         foreach($lines as &$amount)$amount=(int)self::cents($this->integer($amount));unset($amount);
         return ['line_cents'=>$lines,'source_lines'=>$details,'external_adjustments'=>$result['external_adjustments']??[],'scope'=>'classification_only','general_adjustments_included'=>false];

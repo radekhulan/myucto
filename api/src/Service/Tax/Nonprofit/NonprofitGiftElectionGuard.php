@@ -39,9 +39,11 @@ final readonly class NonprofitGiftElectionGuard
     public function assert(int $supplierId, iterable $current, ?int $currentId = null): void
     {
         $elections = [];
+        // Rozhodnutí přijetí na fond podle řádku přijetí a zúčtování z fondu (porovnají se s přijetím až na konci).
         $receipts = [];
-        $assets = [];
-        $releaseAssets = [];
+        $releases = [];
+        // Volba u čerpání bez posouzeného přijetí se dokládá u každého čerpání zvlášť a drží ji jeho vlastní řádek.
+        $ownElections = [];
         // Čerpání podle období: platí poslední potvrzená revize, potvrzované období nahrazuje revize právě potvrzovaná.
         $drawn = [];
         $currentPeriod = null;
@@ -51,11 +53,15 @@ final readonly class NonprofitGiftElectionGuard
             $period = (int) $revision['period_id'];
             $drawn[$period] = [];
             foreach ($this->rowsOf($revision) as $row) {
-                if ($row['release']) $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
-                if ($row['receipt']) $receipts[$row['origin']] = $row['title'];
-                if ($row['receipt'] && $row['asset'] !== null) $assets[$row['origin']] = $row['asset'];
-                // Potvrzené čerpání drží účelové určení i proti pozdější změně rozhodnutí roku přijetí.
-                if ($row['release'] && $row['asset'] !== null) $releaseAssets[$row['origin']][] = $row['asset'];
+                if ($row['release']) {
+                    $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
+                    $releases[] = $row + ['period' => $period, 'current' => false];
+                    if ($row['title'] !== 'gift') continue;
+                    if (isset($ownElections[$row['own']]) && $ownElections[$row['own']] !== $row['claim_exemption']) self::locked();
+                    $ownElections[$row['own']] = $row['claim_exemption'];
+                    continue;
+                }
+                if ($row['receipt']) $receipts[$row['origin']] = $row + ['current' => false];
                 if ($row['title'] !== 'gift') continue;
                 if (isset($elections[$row['origin']]) && $elections[$row['origin']] !== $row['claim_exemption']) self::locked();
                 $elections[$row['origin']] = $row['claim_exemption'];
@@ -63,21 +69,19 @@ final readonly class NonprofitGiftElectionGuard
         }
         $gifts = [];
         $others = [];
-        $releases = [];
         $currentDrawn = [];
+        $conflicts = [];
         foreach ($current as $row) {
             $origin = $row['origin'];
-            if (($row['release'] ?? false) === true) $currentDrawn[$origin] = ($currentDrawn[$origin] ?? 0) + (int) ($row['amount'] ?? 0);
-            if (($row['receipt'] ?? false) === true) {
-                $receipts[$origin] = $row['title'];
-                if (($row['asset'] ?? null) !== null) $assets[$origin] = $row['asset'];
+            if (($row['release'] ?? false) === true) {
+                $currentDrawn[$origin] = ($currentDrawn[$origin] ?? 0) + (int) ($row['amount'] ?? 0);
+                $releases[] = $row + ['current' => true];
+                $own = $row['own'] ?? $origin;
+                if (isset($ownElections[$own]) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $ownElections[$own])) self::locked();
+                continue;
             }
-            if (($row['release'] ?? false) === true && ($row['asset'] ?? null) !== null) $releaseAssets[$origin][] = $row['asset'];
-            // Čerpání pod jiným titulem (fond, který nevznikl z daru) se nedokládá; s darem ho nesrovná gifts/others níže.
-            if (($row['release'] ?? false) === true && $row['title'] === 'gift') {
-                $releases[$origin] = ($releases[$origin] ?? true) && ($row['documented'] ?? false) === true;
-            }
-            if (isset($elections[$origin]) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $elections[$origin])) self::locked();
+            if (($row['receipt'] ?? false) === true) $receipts[$origin] = $row + ['current' => true];
+            if (isset($elections[$origin]) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $elections[$origin])) $conflicts[$origin] = true;
             if ($row['title'] !== 'gift') {
                 $others[$origin] = true;
                 continue;
@@ -85,11 +89,15 @@ final readonly class NonprofitGiftElectionGuard
             if (isset($gifts[$origin]) && $gifts[$origin] !== $row['claim_exemption']) self::inconsistent();
             $gifts[$origin] = $row['claim_exemption'];
         }
-        if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
-        // Čerpání přebírá i účelové určení přijetí: dar na majetek se v roce přijetí nepřičetl, zdaní se při čerpání.
-        foreach ($releaseAssets as $origin => $values) {
-            if (count(array_unique($values)) > 1 || (isset($assets[$origin]) && $assets[$origin] !== $values[0])) self::locked();
+        if ($conflicts !== []) {
+            // Dar, jehož rozhodnutí už převzala potvrzená zúčtování, vypíše jejich období (co je nutné přehodnotit).
+            $periods = [];
+            foreach ($releases as $release) if (!$release['current'] && isset($conflicts[$release['origin']])) $periods[$release['period']] = true;
+            if ($periods === []) self::locked();
+            $this->lockedByReleases($supplierId, array_keys($periods));
         }
+        if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
+        $this->assertReleases($supplierId, $releases, $receipts);
         if ($currentDrawn === []) return;
         unset($drawn[$currentPeriod]);
         foreach ($drawn as $origins) {
@@ -99,13 +107,56 @@ final readonly class NonprofitGiftElectionGuard
     }
 
     /**
-     * Zúčtování z fondu musí odkazovat na skutečné přijetí na fond (kredit účtu fondů) a to musí mít
-     * rozhodnutí o daru v posouzení svého období. Přijetí z období bez posouzení (např. před nasazením J6)
-     * vyžaduje doložení, jak se s darem v roce přijetí naložilo (`treatment_evidence`).
+     * Zúčtování daru z fondu přebírá rozhodnutí přijetí: titul, volbu osvobození, účelové určení na hmotný
+     * majetek i výsledek ročního testu činnosti. Čerpání jiným titulem než dar (příděl ze zisku, zdroj, který
+     * není příjmem) nesmí čerpat přijatý dar. Změnu rozhodnutí přijetí, které už převzalo potvrzené čerpání
+     * pozdějšího období, odmítne se seznamem těchto období.
+     *
+     * @param list<array<string,mixed>> $releases
+     * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
+     */
+    private function assertReleases(int $supplierId, array $releases, array $receipts): void
+    {
+        $lockedPeriods = [];
+        foreach ($releases as $release) {
+            $receipt = $receipts[$release['origin']] ?? null;
+            if ($receipt === null) continue;
+            $gift = $receipt['title'] === 'gift';
+            $same = $gift === ($release['title'] === 'gift') && (!$gift || ($release['claim_exemption'] === $receipt['claim_exemption']
+                && ($release['asset'] === null || $receipt['asset'] === null || $release['asset'] === $receipt['asset'])
+                && ($release['settled'] === null || $receipt['settled'] === null || $release['settled'] === $receipt['settled'])));
+            if ($same) continue;
+            if ($release['current'] && $receipt['current']) self::inconsistent();
+            if ($release['current']) self::locked();
+            $lockedPeriods[$release['period']] = true;
+        }
+        if ($lockedPeriods !== []) $this->lockedByReleases($supplierId, array_keys($lockedPeriods));
+    }
+
+    /** @param list<int> $periods období potvrzených zúčtování, která převzala měněné rozhodnutí přijetí */
+    private function lockedByReleases(int $supplierId, array $periods): never
+    {
+        $labels = [];
+        foreach ($periods as $period) {
+            $stmt = $this->db->pdo()->prepare('SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id=?');
+            $stmt->execute([$supplierId, $period]);
+            $bounds = $stmt->fetch(PDO::FETCH_ASSOC);
+            $labels[] = $bounds === false ? (string) $period : $bounds['starts_on'] . ' – ' . $bounds['ends_on'];
+        }
+        sort($labels, SORT_STRING);
+        throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked',
+            'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . implode(', ', $labels)
+            . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.', 409);
+    }
+
+    /**
+     * Zúčtování z fondu musí odkazovat na skutečné přijetí na fond (kredit účtu fondů). Dar bez potvrzeného
+     * posouzení přijetí (např. z doby před nasazením J6 nebo z počátečního stavu fondu) vyžaduje u každého
+     * čerpání doložení, jak se s darem v roce přijetí naložilo (`treatment_evidence`).
      * Čerpání všech období z jednoho přijetí nesmí přesáhnout jeho částku; stornované přijetí čerpat nelze.
      *
-     * @param array<int,bool> $releases řádek přijetí => všechna čerpání titulem dar ho doložila
-     * @param array<int,string> $receipts řádek přijetí => titul jeho rozhodnutí
+     * @param list<array<string,mixed>> $releases
+     * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
      * @param array<int,int> $drawn řádek přijetí => čerpání všech období v haléřích
      */
     private function assertReceipts(int $supplierId, array $releases, array $receipts, array $drawn): void
@@ -132,10 +183,10 @@ final readonly class NonprofitGiftElectionGuard
                 NonprofitTaxRules::invalid($available === 0 ? 'Stornované přijetí na fond nelze čerpat.'
                     : 'Zúčtování z fondu přesahuje částku přijetí, na které odkazuje.');
             }
-            if (!isset($releases[$line])) continue;
-            $documented = $releases[$line];
-            if (isset($receipts[$line]) && $receipts[$line] !== 'gift') self::inconsistent();
-            if (!isset($receipts[$line]) && !$documented) {
+        }
+        if (array_diff_key($drawn, $receipts) === []) return;
+        foreach ($releases as $release) {
+            if ($release['current'] && $release['title'] === 'gift' && !isset($receipts[$release['origin']]) && !$release['documented']) {
                 NonprofitTaxRules::invalid('Přijetí daru nemá potvrzené posouzení svého období. Potvrďte nejdřív posouzení období přijetí, nebo doložte, jak se s darem v roce přijetí naložilo.');
             }
         }
@@ -161,17 +212,26 @@ final readonly class NonprofitGiftElectionGuard
                 $origin = $receiptLine ?? (int) ($row['origin']['line_id'] ?? 0);
                 if ($origin === 0) continue;
                 $isReceipt = ($row['kind'] ?? null) === 'receipt';
-                $method = $row['classification']['method'] ?? null;
+                $title = (string) ($row['decision']['title'] ?? '');
+                $claim = $row['decision']['facts']['claim_exemption'] ?? null;
+                $taxedGift = $title === 'gift' && $claim === false;
                 $asset = $row['decision']['facts']['asset_purpose'] ?? null;
+                // Účelové určení na hmotný majetek: u přijetí podle konečného zacházení (i ruční metody), u čerpání z fakt.
+                $asset = $isReceipt ? ($taxedGift ? ($row['classification']['method'] ?? null) === 'deferred' : null)
+                    : ($receiptLine !== null && is_bool($asset) ? $asset : null);
+                // Neosvobozený dar mimo majetek: přičtený v roce přijetí, nebo mimo předmět podle ročního testu činnosti (§ 18a).
+                $settled = !$taxedGift || $asset !== false ? null
+                    : ($isReceipt ? (($row['classification']['regime'] ?? null) === 'out_of_scope' ? 'out_of_scope' : 'subject')
+                        : (is_string($receipt['regime'] ?? null) ? $receipt['regime'] : 'subject'));
                 yield [
                     'origin' => $origin,
-                    'title' => (string) ($row['decision']['title'] ?? ''),
-                    'claim_exemption' => $row['decision']['facts']['claim_exemption'] ?? null,
+                    'own' => (int) ($row['origin']['line_id'] ?? 0),
+                    'title' => $title,
+                    'claim_exemption' => $claim,
                     'receipt' => $isReceipt,
                     'release' => $receiptLine !== null,
-                    // Účelové určení na hmotný majetek: u přijetí podle konečného zacházení (i ruční metody), u čerpání z fakt.
-                    'asset' => $isReceipt ? ($method === 'deferred' ? true : ($method === 'unbooked_addition' ? false : null))
-                        : ($receiptLine !== null && is_bool($asset) ? $asset : null),
+                    'asset' => $asset,
+                    'settled' => $settled,
                     'documented' => is_array($receipt) && is_string($receipt['treatment_evidence'] ?? null)
                         && trim($receipt['treatment_evidence']) !== '',
                     'amount' => (int) ($row['amount_cents'] ?? 0),
