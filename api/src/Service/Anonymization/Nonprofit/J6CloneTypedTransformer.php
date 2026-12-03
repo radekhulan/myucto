@@ -27,7 +27,7 @@ final readonly class J6CloneTypedTransformer
     private const HEADER_FIELDS = [
         'schema', 'scope', 'supplier_id', 'period_id', 'period', 'frameworks', 'ruleset', 'funding_history_mode',
         'source_fact_schemas', 'legal_profile', 'svj_module_proof', 'entity_header_receipt', 'legal_profile_receipt',
-        'source_manifest_id', 'source_root_hash',
+        'source_manifest_id', 'source_root_hash', 'source_rules',
     ];
 
     private const FREE_TEXT = [
@@ -36,7 +36,7 @@ final readonly class J6CloneTypedTransformer
     ];
 
     private const PRESERVED_STRINGS = [
-        'schema', 'scope', 'ruleset', 'status', 'kind', 'type', 'source_type', 'activity', 'tax_regime', 'semantic_key',
+        'schema', 'scope', 'ruleset', 'source_rules', 'status', 'kind', 'type', 'source_type', 'activity', 'tax_regime', 'semantic_key',
         'assignment_origin', 'assignment_origin_ref', 'account_code', 'currency_code', 'fx_rate', 'role', 'operation',
         'title', 'cohort', 'legal_basis', 'regime', 'method', 'entity_type', 'entity_kind', 'organisation_form',
         'relationship', 'tax_treatment', 'pool_kind', 'anchor', 'member_id', 'source_id', 'cost_id', 'id', 'date',

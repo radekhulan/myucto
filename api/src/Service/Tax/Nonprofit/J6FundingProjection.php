@@ -56,7 +56,7 @@ final readonly class J6FundingProjection
         $row = $this->pagedRow($revision);
         $graph = $row['graph_receipt'];
         if ($row['status'] !== 'confirmed' || $graph->ruleset !== NonprofitTaxRules::VERSION) return false;
-        $fingerprint = $this->current->fingerprint($row['supplier_id'], $row['period_id'], $lock);
+        $fingerprint = $this->current->revisionFingerprint($row, $lock);
         return $fingerprint->findingCount === 0 && hash_equals($fingerprint->inputHash, $graph->snapshotInputHash);
     }
 

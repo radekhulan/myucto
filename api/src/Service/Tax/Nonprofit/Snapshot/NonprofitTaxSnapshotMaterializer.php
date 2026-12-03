@@ -15,6 +15,8 @@ final class NonprofitTaxSnapshotMaterializer
         private readonly NonprofitTaxSnapshotBatchReader $reader,
         private readonly NonprofitTaxSnapshotHasher $hasher,
         private readonly NonprofitTaxSnapshotManifestRepository $manifests,
+        /** Pravidla čtečky pro nové podklady konceptu a potvrzení ({@see J6SourceRules}). */
+        public readonly string $rules = J6SourceRules::LATEST,
     ) {}
 
     public function materializeCurrent(int $supplierId, int $periodId): SnapshotManifestReference
@@ -23,11 +25,11 @@ final class NonprofitTaxSnapshotMaterializer
         $guard = new DimensionPeriodGuard($this->db);
         return $guard->transaction(function () use ($guard, $supplierId, $periodId): SnapshotManifestReference {
             $guard->lockPeriods($supplierId);
-            $header = $this->reader->header($supplierId, $periodId, true);
+            $header = $this->reader->header($supplierId, $periodId, true, $this->rules);
             $pages = (function () use ($supplierId, $periodId): iterable {
                 $cursor = null;
                 do {
-                    $page = $this->reader->page($supplierId, $periodId, $cursor, 500, true);
+                    $page = $this->reader->page($supplierId, $periodId, $cursor, 500, true, $this->rules);
                     yield $page;
                     $next = $page->nextCursor;
                     if ($next !== null && $cursor !== null && $next->toArray() === $cursor->toArray()) throw new \UnexpectedValueException('Snapshot page cursor did not advance.');

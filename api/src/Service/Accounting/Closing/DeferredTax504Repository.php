@@ -46,14 +46,19 @@ final class DeferredTax504Repository
             // Nad stránkovanou historií J6 doloží podklady období stránkovaný zdroj.
             $container = \MyInvoice\Bootstrap::buildContainer();
             $container->set(Connection::class, $db);
-            $fingerprint = $container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory::class)
-                ->fingerprint($supplierId, $periodId, $currentRead, $content->add(...));
+            $factory = $container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory::class);
+            // Podklady se sestaví podle pravidel čtečky aktuální revize J6 období (J6SourceRules).
+            $rules = $factory->rules((new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db))->latest($supplierId, $periodId, $currentRead), $currentRead);
+            $fingerprint = $factory->fingerprint($supplierId, $periodId, $currentRead, $content->add(...), $rules);
             return ['content' => $content->finish($fingerprint->header->data), 'legacy' => $fingerprint->inputHash];
         }
         $frameworks = new \MyInvoice\Service\Accounting\AccountingFrameworkService($db, new \MyInvoice\Repository\AccountingFrameworkRepository($db));
         $sources = new \MyInvoice\Repository\NonprofitTaxSourceRepository($db, $frameworks,
             new \MyInvoice\Repository\JointAllocationReadRepository($db), new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db));
-        $snapshot = $sources->snapshot($supplierId, $periodId, $currentRead);
+        $latest = (new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db))->latest($supplierId, $periodId, $currentRead);
+        $snapshot = $sources->snapshot($supplierId, $periodId, $currentRead,
+            $latest !== null && $latest['status'] === 'confirmed' ? \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::of($latest['snapshot'])
+                : \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::LATEST);
         $content->add($snapshot['sources'], $snapshot['findings']);
         return ['content' => $content->finish(DeferredTax504SourceContent::snapshotHeader($snapshot)), 'legacy' => $snapshot['input_hash']];
     }

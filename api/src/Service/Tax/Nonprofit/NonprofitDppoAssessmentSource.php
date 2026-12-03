@@ -70,7 +70,7 @@ final readonly class NonprofitDppoAssessmentSource
             return $assessment;
         }
         [$row, $receipt] = $this->pagedRow($supplierId, $assessment['id']);
-        $fingerprint = $this->current->fingerprint($supplierId, $periodId, true);
+        $fingerprint = $this->current->revisionFingerprint($assessment, true);
         if ($fingerprint->findingCount !== 0 || !hash_equals($fingerprint->inputHash, $receipt->snapshotInputHash)) self::stale();
         return $this->pagedView($row, $receipt);
     }
@@ -109,6 +109,12 @@ final readonly class NonprofitDppoAssessmentSource
             // Stránkovaný zdroj právní profil nenese; použije se potvrzený profil období jako v legacy snímku.
             'snapshot' => ['legal_profile' => (new NonprofitLegalProfileService($this->db))->assessmentContext($row['supplier_id'], $row['period_id'], true)['legal_profile'] ?? null],
             'result' => $this->result($providers, $receipt)];
+    }
+
+    /** Verze pravidel čtečky, ve které se ověřují podklady aktuální revize období ({@see J6SourceRules}). */
+    public function currentRules(int $supplierId, int $periodId): string
+    {
+        return $this->current->rules($this->legacy->latest($supplierId, $periodId, true), true);
     }
 
     /** Aktuální revize období vznikla stránkovanou cestou a nemá legacy snímek podkladů. */

@@ -34,7 +34,7 @@ final class NonprofitDppoDataProvider
                 $accountingResult=(int)$assessment['result']['accounting_result_cents'];$ledgerHash=$assessment['input_hash'];
                 if($passed!==null)$passed('sources');
             }else{
-                $snapshot=$this->sources->snapshot($supplier,(int)$period['id'],true);
+                $snapshot=$this->sources->snapshot($supplier,(int)$period['id'],true,$this->assessmentSource->currentRules($supplier,(int)$period['id']));
                 if($snapshot['findings']!==[])throw new TaxReturnException('nonprofit_dppo_sources_incomplete','Účetní podklady vyžadují úplné průkazné sémantické členění.',422);
                 $legal=$snapshot['legal_profile']??null;
                 $accountingResult=$snapshot['accounting_result_cents'];$ledgerHash=NonprofitTaxRules::hash($snapshot['ledger']);

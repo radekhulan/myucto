@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Return\JournalTaxOrigin;
 use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
 use PDO;
@@ -33,19 +34,21 @@ final class NonprofitTaxSourceRepository
         return $period;
     }
 
-    public function snapshot(int $supplierId, int $periodId, bool $currentRead = false): array
+    /** @param string $rules verze pravidel čtečky ({@see J6SourceRules}); potvrzená revize se ověřuje ve své verzi */
+    public function snapshot(int $supplierId, int $periodId, bool $currentRead = false, string $rules = J6SourceRules::LATEST): array
     {
         $guard = new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db);
-        return $guard->transaction(function () use ($guard, $supplierId, $periodId): array {
+        return $guard->transaction(function () use ($guard, $supplierId, $periodId, $rules): array {
             $guard->lockPeriods($supplierId);
             $memo = [];
-            return $this->buildSnapshot($supplierId, $periodId, true, $memo);
+            return $this->buildSnapshot($supplierId, $periodId, true, $memo, $rules);
         });
     }
 
-    private function buildSnapshot(int $supplierId, int $periodId, bool $currentRead, array &$memo): array
+    private function buildSnapshot(int $supplierId, int $periodId, bool $currentRead, array &$memo, string $rules): array
     {
-        if (isset($memo[$periodId])) return $memo[$periodId];
+        $memoKey = $periodId . '|' . $rules;
+        if (isset($memo[$memoKey])) return $memo[$memoKey];
         $period = $this->period($supplierId, $periodId, $currentRead);
         $frameworks = $this->frameworks->forInterval($supplierId, $period['starts_on'], $period['ends_on'], $currentRead);
         if (array_values(array_unique($frameworks)) !== [AccountingFrameworkService::CZ_504]) {
@@ -134,8 +137,9 @@ final class NonprofitTaxSourceRepository
                 'origin' => ['type' => $origin['origin_type'], 'id' => $origin['origin_id'], 'line_id' => (int) $origin['id']]];
         }
         // Přijetí na fond a čerpání modulu fondů posuzuje jen stránkovaná cesta (rozhodnutí v roce přijetí
-        // a jeho převzetí při čerpání); tato cesta je nezná, proto posouzení s nimi odmítne.
-        foreach ($this->fundLines($supplierId, $period, $currentRead) as $line) {
+        // a jeho převzetí při čerpání); tato cesta je nezná, proto posouzení s nimi odmítne. Pravidla BASE
+        // (posouzení potvrzená před nimi) je neznají vůbec.
+        foreach (J6SourceRules::fundGifts($rules) ? $this->fundLines($supplierId, $period, $currentRead) : [] as $line) {
             $findings[] = ['line_id' => (int) $line['id'], 'code' => (bool) $line['is_release'] ? 'fund_release_requires_paged' : 'fund_receipt_requires_paged'];
         }
         [$historical, $fundingReferences] = $this->fundingHistory($supplierId, $periodId, $period['starts_on'], $period['ends_on'], $currentRead, $memo);
@@ -149,8 +153,9 @@ final class NonprofitTaxSourceRepository
             'funding_history' => $historical, 'funding_reference_sources' => $fundingReferences];
         $snapshot += (new \MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService($this->db))->assessmentContext($supplierId, $periodId, $currentRead);
         $snapshot = (new \MyInvoice\Service\Tax\Nonprofit\NonprofitSvjSourceFacts($this->db))->attach($supplierId, $snapshot);
+        $snapshot = J6SourceRules::stamp($snapshot, $rules);
         $snapshot['input_hash'] = NonprofitTaxRules::hash($snapshot);
-        return $memo[$periodId] = $snapshot;
+        return $memo[$memoKey] = $snapshot;
     }
 
     private function fundingHistory(int $supplierId, int $periodId, string $startsOn, string $endsOn, bool $currentRead, array &$memo): array
@@ -168,7 +173,7 @@ final class NonprofitTaxSourceRepository
             }
             if ($revision['snapshot']['period']['ends_on'] >= $startsOn) continue;
             try {
-                $priorSnapshot = $this->buildSnapshot($supplierId, $revision['period_id'], $currentRead, $memo);
+                $priorSnapshot = $this->buildSnapshot($supplierId, $revision['period_id'], $currentRead, $memo, J6SourceRules::of($revision['snapshot']));
                 $current = hash_equals($revision['input_hash'], $priorSnapshot['input_hash']);
             } catch (NonprofitTaxAssessmentException) { $current = false; }
             $history[] = ['assessment_id' => $revision['id'], 'period_id' => $revision['period_id'], 'status' => $revision['status'],
