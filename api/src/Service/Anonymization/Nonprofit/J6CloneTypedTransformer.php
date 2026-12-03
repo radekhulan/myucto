@@ -18,6 +18,9 @@ final readonly class J6CloneTypedTransformer
         'origin', 'source_type', 'source_id', 'allocation', 'module_facts',
     ];
 
+    /** Klíče jen u některých řádků: vazba zúčtování daru z fondu (jen u čerpání, otisk ostatních řádků se nemění). */
+    private const OPTIONAL_SOURCE_FIELDS = ['fund_release'];
+
     private const HEADER_FIELDS = [
         'schema', 'scope', 'supplier_id', 'period_id', 'period', 'frameworks', 'ruleset', 'funding_history_mode',
         'source_fact_schemas', 'legal_profile', 'svj_module_proof', 'entity_header_receipt', 'legal_profile_receipt',
@@ -80,7 +83,7 @@ final readonly class J6CloneTypedTransformer
         $transformed = [];
         foreach ($rows as $row) {
             if (!is_array($row)) throw new \UnexpectedValueException('J6 clone legacy source row is not typed.');
-            $this->assertKnownFields($row, self::SOURCE_FIELDS, 'legacy source');
+            $this->assertKnownFields($row, [...self::SOURCE_FIELDS, ...self::OPTIONAL_SOURCE_FIELDS], 'legacy source');
             foreach (['id', 'line_id', 'kind', 'amount_cents', 'activity', 'activity_kind_id', 'tax_regime',
                 'mandatory_non_deductible', 'module_facts'] as $field) {
                 if (!array_key_exists($field, $row)) throw new \UnexpectedValueException('J6 clone legacy source row is incomplete.');
@@ -239,7 +242,7 @@ final readonly class J6CloneTypedTransformer
 
     private function sourceRow(array $row): array
     {
-        $this->assertKnownFields($row, self::SOURCE_FIELDS, 'source');
+        $this->assertKnownFields($row, [...self::SOURCE_FIELDS, ...self::OPTIONAL_SOURCE_FIELDS], 'source');
         foreach (self::SOURCE_FIELDS as $field) {
             if (!array_key_exists($field, $row)) throw new \UnexpectedValueException('J6 clone source row is incomplete.');
         }
@@ -265,6 +268,10 @@ final readonly class J6CloneTypedTransformer
         $row['provenance'] = $this->semantic($row['provenance'], 'source.provenance');
         $row['allocation'] = $this->semantic($row['allocation'], 'source.allocation');
         $row['origin'] = $this->semantic($row['origin'], 'source.origin');
+        if (array_key_exists('fund_release', $row)) {
+            if (!is_array($row['fund_release'])) throw new \UnexpectedValueException('J6 clone fund release is invalid.');
+            $row['fund_release'] = $this->semantic($row['fund_release'], 'source.fund_release');
+        }
         $facts = [];
         foreach ($row['module_facts'] as $schema => $fact) {
             if ($schema !== MembershipJ6SourceFacts::SCHEMA || !is_array($fact)) {

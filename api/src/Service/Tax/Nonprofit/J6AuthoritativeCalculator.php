@@ -180,6 +180,8 @@ final class J6AuthoritativeCalculator
             }
 
             $classified = $queues[] = new J6ExternalSortQueue();
+            $receipts = $queues[] = new J6ExternalSortQueue();
+            $exemptFunded = [];
             $sourceRows = $sourceQueue->records();
             $decisionRows = $decisionQueue->records();
             $sourceRows->rewind();
@@ -197,13 +199,28 @@ final class J6AuthoritativeCalculator
                     NonprofitTaxRules::invalid('Každý zdrojový řádek musí mít právě jedno vlastní posouzení.');
                 }
                 $decision = $decisionRecord['payload'];
-                $activityKind = (string) ($source['activity_kind_id'] ?? '');
-                $row = $this->classifySource($source, $decision,
-                    [$activityKind => $working->activity($activityKind)], $profile, $manual, $assertedProfile);
+                if (($source['kind'] ?? null) === 'receipt') {
+                    // Přijetí na fond je mimo výsledek hospodaření: nevstupuje do činností ani financování.
+                    $row = self::classifyReceipt($source, $decision, $profile, $manual);
+                } else {
+                    $activityKind = (string) ($source['activity_kind_id'] ?? '');
+                    $row = $this->classifySource($source, $decision,
+                        [$activityKind => $working->activity($activityKind)], $profile, $manual, $assertedProfile);
+                    $release = $source['fund_release'] ?? null;
+                    if (is_array($release) && ($release['mode'] ?? null) === 'capital' && $release['cost_line_id'] !== null
+                        && $row['classification']['legal_basis'] === 'zdp_19b_2b_1_3') {
+                        $cost = 'line:' . $release['cost_line_id'];
+                        $exemptFunded[$cost] = ($exemptFunded[$cost] ?? 0) + $row['amount_cents'];
+                    }
+                }
                 $row['_source_row_hash'] = NonprofitTaxRules::hash(['domain' => 'J6SOURCE2', 'row' => $source]);
                 $row['_decision_record_hash'] = (string) ($decisionRecord['record_hash'] ?? NonprofitTaxRules::hash($decisionRecord));
-                $working->appendSource($row, true);
-                $classified->append((string) $row['group'], $row);
+                if ($row['kind'] === 'receipt') {
+                    $receipts->append((string) $row['id'], $row);
+                } else {
+                    $working->appendSource($row, true);
+                    $classified->append((string) $row['group'], $row);
+                }
                 $decisionPage[] = ['record_kind' => 'source', 'source_id' => $sourceId,
                     'decision_record_hash' => $row['_decision_record_hash'], 'payload' => $decision];
                 if (count($decisionPage) === 500) {
@@ -217,6 +234,19 @@ final class J6AuthoritativeCalculator
                 $decisionRows->next();
             }
             if ($decisionPage !== []) $sink->appendDecisionPage($decisionPage);
+
+            // § 25 odst. 1 písm. i): náklad, ke kterému modul fondů čerpal osvobozený dar, je v rozsahu čerpání
+            // nedaňový. Čerpání patří vždy do období nákladu (CapitalService), náklad je tedy v tomto posouzení.
+            // Řízené storno čerpání (výnos se záporným znaménkem) je ve stejném období: stornované čerpání náklad nekryje.
+            foreach ($exemptFunded as $costId => $funded) {
+                if ($funded === 0) {
+                    unset($exemptFunded[$costId]);
+                    continue;
+                }
+                $cost = $working->currentSource($costId);
+                if ($cost === null || $cost['kind'] !== 'expense') NonprofitTaxRules::invalid('Náklad hrazený z osvobozeného daru z fondu není součástí posouzení.');
+                $working->replaceCurrentSource(self::exemptFundedCost($cost, $funded));
+            }
 
             if ($hasFunding) {
                 $fundingDecisionPage = [];
@@ -262,10 +292,7 @@ final class J6AuthoritativeCalculator
                         $resultPage = $coveragePage = [];
                     }
                 }
-                if ($resultPage !== []) {
-                    $sink->appendResultPage($resultPage);
-                    $sink->appendCoveragePage($coveragePage);
-                }
+                self::appendReceiptResults($receipts, $sink, $resultPage, $coveragePage);
                 $usagePage = [];
                 $usageCount = 0;
                 foreach ($resolver->usageRows() as $usage) {
@@ -286,6 +313,7 @@ final class J6AuthoritativeCalculator
             $group = null;
             $aggregate = null;
             foreach ($classified->records() as $row) {
+                if (isset($exemptFunded[$row['id']])) $row = self::exemptFundedCost($row, $exemptFunded[$row['id']]);
                 $rowsForResolution->append((string) $row['group'], $row);
                 if ($row['classification']['regime'] !== 'pending') continue;
                 if ($group !== $row['group']) {
@@ -383,10 +411,7 @@ final class J6AuthoritativeCalculator
                     $resultPage = $coveragePage = [];
                 }
             }
-            if ($resultPage !== []) {
-                $sink->appendResultPage($resultPage);
-                $sink->appendCoveragePage($coveragePage);
-            }
+            self::appendReceiptResults($receipts, $sink, $resultPage, $coveragePage);
             return $sink->complete(self::summary($profile, $manual, $count, $decisionRecordCount, $groupCount,
                 0, $accounting, $excluded, $addedBack));
         } catch (\Throwable $failure) {
@@ -405,13 +430,62 @@ final class J6AuthoritativeCalculator
         hash_update($context, pack('N', strlen($json)) . $json);
     }
 
+    /**
+     * Výsledky přijetí na fond (mimo výsledek hospodaření, souhrn J6 nemění) za ostatními řádky; přičtení
+     * podle § 23 odst. 3 písm. a) bod 14 promítne do ř. 30 NonprofitDppoClassificationBridge.
+     */
+    private static function appendReceiptResults(J6ExternalSortQueue $receipts, J6CalculationSink $sink, array $resultPage, array $coveragePage): void
+    {
+        foreach ($receipts->records() as $row) {
+            [$result, $coverage] = self::finishRow($row);
+            $resultPage[] = $result;
+            $coveragePage[] = $coverage;
+            if (count($resultPage) === 500) {
+                $sink->appendResultPage($resultPage);
+                $sink->appendCoveragePage($coveragePage);
+                $resultPage = $coveragePage = [];
+            }
+        }
+        if ($resultPage !== []) {
+            $sink->appendResultPage($resultPage);
+            $sink->appendCoveragePage($coveragePage);
+        }
+    }
+
+    /** @param array<string,mixed> $source zdrojový řádek druhu `receipt` */
+    private static function classifyReceipt(array $source, array $decision, string $profile, bool $manual): array
+    {
+        if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
+        NonprofitTaxRules::evidence($decision['evidence'] ?? null);
+        return $source + ['decision' => $decision, 'group' => 'receipt', 'deductible_cents' => 0,
+            'classification' => $manual ? NonprofitTaxRules::documentedReceipt($decision) : NonprofitTaxRules::receipt($profile, $decision)];
+    }
+
+    /**
+     * Uznatelná část nákladu hrazeného z osvobozeného daru čerpaného z fondu (§ 25 odst. 1 písm. i)):
+     * nejvýše částka nákladu bez čerpání, rozhodnutí účetního se jen zmenší.
+     */
+    private static function exemptFundedCost(array $row, int $funded): array
+    {
+        $amount = $row['amount_cents'];
+        $remaining = $amount - $funded;
+        if (($funded <=> 0) !== ($amount <=> 0) || ($remaining !== 0 && ($remaining <=> 0) !== ($amount <=> 0))) {
+            NonprofitTaxRules::invalid('Čerpání osvobozeného daru z fondu přesahuje náklad, ke kterému patří.');
+        }
+        if (abs($row['deductible_cents']) > abs($remaining)) $row['deductible_cents'] = $remaining;
+        $row['fund_exempt_cents'] = $funded;
+        return $row;
+    }
+
     private static function finishRow(array $row): array
     {
         $accounting = $excluded = $addedBack = 0;
-        if ($row['kind'] === 'revenue') {
+        if ($row['kind'] === 'receipt') {
+            $row['adjustment_cents'] = 0;
+        } elseif ($row['kind'] === 'revenue') {
             $accounting = $row['amount_cents'];
             $row['adjustment_cents'] = $row['classification']['regime'] !== 'subject'
-                || $row['classification']['method'] === 'final_withholding' ? -$row['amount_cents'] : 0;
+                || in_array($row['classification']['method'], ['final_withholding', 'already_taxed'], true) ? -$row['amount_cents'] : 0;
             $excluded = -$row['adjustment_cents'];
         } else {
             $accounting = -$row['amount_cents'];
@@ -495,7 +569,11 @@ final class J6AuthoritativeCalculator
         }
         $row = $source + ['decision' => $decision, 'group' => $kind . ':' . $cohort];
         if (($source['kind'] ?? null) === 'revenue') {
-            $row['classification'] = $manual ? NonprofitTaxRules::documentedClassification($decision, 'revenue') : NonprofitTaxRules::revenue($profile, $decision);
+            // Zúčtování daru z fondu přebírá rozhodnutí přijetí i při ruční metodě (nic dalšího se nedokládá).
+            $released = ($decision['title'] ?? null) === 'gift' && is_array($source['fund_release'] ?? null);
+            if (!$released && isset($decision['facts']['receipt'])) NonprofitTaxRules::invalid('Odkaz na přijetí daru patří jen k zúčtování daru z fondu.');
+            $row['classification'] = $released ? NonprofitTaxRules::releasedGift($decision, $source['fund_release'])
+                : ($manual ? NonprofitTaxRules::documentedClassification($decision, 'revenue') : NonprofitTaxRules::revenue($profile, $decision));
             if ($row['classification']['method'] === 'final_withholding') {
                 $facts = $decision['facts'] ?? [];
                 $gross = $facts['gross_interest_cents'] ?? null;

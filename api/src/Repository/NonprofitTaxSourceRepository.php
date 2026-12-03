@@ -6,6 +6,7 @@ namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
@@ -132,6 +133,11 @@ final class NonprofitTaxSourceRepository
                 'mandatory_non_deductible' => (bool) $line['mandatory_non_deductible'] || (bool) $origin['mandatory_non_deductible'], 'axes' => $axes, 'provenance' => $provenance,
                 'origin' => ['type' => $origin['origin_type'], 'id' => $origin['origin_id'], 'line_id' => (int) $origin['id']]];
         }
+        // Přijetí na fond a čerpání modulu fondů posuzuje jen stránkovaná cesta (rozhodnutí v roce přijetí
+        // a jeho převzetí při čerpání); tato cesta je nezná, proto posouzení s nimi odmítne.
+        foreach ($this->fundLines($supplierId, $period, $currentRead) as $line) {
+            $findings[] = ['line_id' => (int) $line['id'], 'code' => (bool) $line['is_release'] ? 'fund_release_requires_paged' : 'fund_receipt_requires_paged'];
+        }
         [$historical, $fundingReferences] = $this->fundingHistory($supplierId, $periodId, $period['starts_on'], $period['ends_on'], $currentRead, $memo);
         $snapshot = ['supplier_id' => $supplierId, 'period' => $period, 'frameworks' => $frameworks,
             'ruleset' => NonprofitTaxRules::VERSION,
@@ -225,6 +231,37 @@ final class NonprofitTaxSourceRepository
             || self::cents($actual['signed_amount']) !== (int) $projected['signed_amount_cents']) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Deník nesouhlasí s neměnnou společnou alokací.', 409);
         }
+    }
+
+    /**
+     * Řádky, které stránkovaná cesta čte jako přijetí na fond nebo zúčtování fondu (viz NonprofitTaxSnapshotBatchReader):
+     * výnos 648 v zápisu s řádkem fondu (modul fondů i ruční zápis) a kredit fondu mimo systémové zápisy a vrácení
+     * zúčtování (debet 648), případně debet fondu ve stornu takového přijetí.
+     *
+     * @return list<array{id:int|string,is_release:int|string}>
+     */
+    private function fundLines(int $supplierId, array $period, bool $currentRead): array
+    {
+        $fund = AccountRoleResolver::fromConnection($this->db)
+            ->forDate($supplierId, $period['starts_on'])->account('result.funds');
+        $stmt = $this->db->pdo()->prepare("SELECT l.id, a.account_code LIKE '648%' AS is_release FROM journal_entries e
+            JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
+            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE e.supplier_id=? AND e.entry_date>=? AND e.entry_date<=? AND e.posted_at IS NOT NULL
+              AND (a.account_code LIKE '648%' AND EXISTS (SELECT 1 FROM journal_entry_lines f
+                      JOIN chart_of_accounts fa ON fa.supplier_id=f.supplier_id AND fa.id=f.account_id
+                      WHERE f.supplier_id=e.supplier_id AND f.entry_id=e.id AND fa.account_code LIKE ?)
+                OR a.account_code LIKE ? AND e.source_type NOT IN ('closing','opening','profit_distribution','nonprofit_capital')
+                  AND NOT EXISTS (SELECT 1 FROM journal_entry_lines r
+                      JOIN chart_of_accounts ra ON ra.supplier_id=r.supplier_id AND ra.id=r.account_id
+                      WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit' AND ra.account_code LIKE '648%')
+                  AND (l.side='credit' OR EXISTS (SELECT 1 FROM journal_entries o
+                      JOIN journal_entry_lines ol ON ol.supplier_id=o.supplier_id AND ol.entry_id=o.id AND ol.side='credit'
+                      JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id
+                      WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id AND oa.account_code LIKE ?)))
+            ORDER BY l.id" . $this->lock($currentRead));
+        $stmt->execute([$supplierId, $period['starts_on'], $period['ends_on'], $fund . '%', $fund . '%', $fund . '%']);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     private function ledgerRows(int $supplierId, string $filter, array $params, bool $currentRead): array

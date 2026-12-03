@@ -29,6 +29,8 @@ U skutečného fondu zvolte **Čerpat fond**. Vyberte otevřené období, skute�
 
 Náhled ukáže skutečné řádky **911 / 648**. Součet čerpání fondů, investičních zdrojů, potvrzeného financování v daňovém posouzení a ostatního evidovaného krytí nesmí překročit skutečný náklad po opravách. Přímé krytí nákladu na účtech 648, 649 nebo 691 se započítává také. Výnos z čerpání se znovu nepoužije jako nový nezávislý zdroj financování.
 
+Daňové posouzení pozná čerpání fondu a u výnosu 648 předvyplní řádek přijetí daru na fond. Dar se posuzuje v roce přijetí a zacházení s čerpáním se řídí tímto rozhodnutím; volba osvobození u čerpání musí být stejná (viz kapitola [Daň z příjmů](43_Dan_z_prijmu.md)).
+
 Náklad z přijaté faktury s následným dobropisem vyžaduje průkazné vyřešení oprav. Samotná původní hrubá částka neposkytuje oprávnění k čerpání.
 
 ## 119.4 Opravy a kontrolní historie

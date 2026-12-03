@@ -45739,6 +45739,8 @@ components:
           enum:
           - revenue
           - expense
+          - receipt
+          description: '`receipt` = receipt on the fund account (911) assessed in the year of receipt outside the accounting result; only in paged assessments.'
         amount_cents:
           type: integer
         activity:
@@ -45755,6 +45757,36 @@ components:
           - type: 'null'
         mandatory_non_deductible:
           type: boolean
+        fund_release:
+          description: Present only on revenue released from the fund (911/648). Capital mode comes from the fund module, manual mode from a journal entry with a fund line on the opposite side (a negative amount is a reversal of the release).
+          oneOf:
+          - type: object
+            required: [mode, capital_source_id, event_id, operation, receipt_line_id, cost_line_id]
+            properties:
+              mode:
+                type: string
+                enum: [capital]
+              capital_source_id:
+                type: integer
+              event_id:
+                type: integer
+              operation:
+                type: string
+                enum: [release, reverse]
+              receipt_line_id:
+                type: integer
+              cost_line_id:
+                anyOf:
+                - type: integer
+                - type: 'null'
+          - type: object
+            required: [mode, fund_line_id]
+            properties:
+              mode:
+                type: string
+                enum: [manual]
+              fund_line_id:
+                type: integer
         axes:
           oneOf:
           - type: object
@@ -46453,7 +46485,9 @@ components:
           - return
           - none
           - final_withholding
-          description: Required for revenue in documented_manual mode.
+          - unbooked_addition
+          - deferred
+          description: Required for revenue and fund receipts in documented_manual mode. `unbooked_addition` and `deferred` apply only to a non-exempt gift received on the fund.
         facts:
           oneOf:
           - type: object

@@ -15,17 +15,26 @@ final class NonprofitDppoClassificationBridge
         foreach($result['rows'] as $row){
             if(!is_array($row))self::invalid();$id=$row['id']??null;if(!is_string($id)||$id===''||isset($seen[$id]))self::invalid();$seen[$id]=true;
             $amount=self::cents($row['amount_cents']??null);$adjustment=self::cents($row['adjustment_cents']??null);
+            // Přijetí na fond je mimo VH: neosvobozený dar se přičte na ř. 30 (§ 23 odst. 3 písm. a) bod 14).
+            // Řádky 30 a 140 vznikají jen u darů přes fond, aby se otisk mostu ostatních přiznání neměnil.
+            if(($row['kind']??null)==='receipt'){
+                if($adjustment!=='0')self::invalid();
+                $line=($row['classification']['regime']??null)==='subject'&&($row['classification']['method']??null)==='unbooked_addition'?30:null;if($line===30)$lines[30]=bcadd($lines[30]??'0',$amount,0);
+                $details[]=['source_id'=>$id,'line'=>$line,'amount_cents'=>(int)$amount];continue;
+            }
             if(($row['kind']??null)==='expense'){
                 $deductible=self::cents($row['deductible_cents']??null);if(bcsub($amount,$deductible,0)!==$adjustment)self::invalid();
                 $lines[10]=bcsub($lines[10],$amount,0);$lines[40]=bcadd($lines[40],$adjustment,0);$costs=bcadd($costs,$adjustment,0);$line=40;
             }elseif(($row['kind']??null)==='revenue'){
                 $lines[10]=bcadd($lines[10],$amount,0);$line=$this->revenueLine($row,$documentedLines[$id]??null);
                 $expected=$line===null?'0':bcsub('0',$amount,0);if($adjustment!==$expected)self::invalid();
-                if($line!==null){$lines[$line]=bcadd($lines[$line],$amount,0);$excluded=bcadd($excluded,$amount,0);}
+                if($line!==null){$lines[$line]=bcadd($lines[$line]??'0',$amount,0);$excluded=bcadd($excluded,$amount,0);}
             }else self::invalid();
             $details[]=['source_id'=>$id,'line'=>$line,'amount_cents'=>(int)($line===40?$adjustment:$amount)];
         }
         if(array_diff_key($documentedLines,$seen)!==[])self::invalid();
+        // Storno daru přičteného nebo vyloučeného v dřívějším roce (záporný ř. 30 nebo 140) most neumí zařadit: posuzuje se mimo něj.
+        foreach([30,140] as $fundLine)if(bccomp($lines[$fundLine]??'0','0',0)<0)throw new TaxReturnException('nonprofit_dppo_bridge_invalid','Storno daru přes fond z dřívějšího roku vede k záporné částce na řádku '.$fundLine.'. Takovou opravu aplikace do přiznání nezařadí; posuďte ji a přiznání sestavte mimo aplikaci.',422);
         foreach(['accounting_result_cents'=>$lines[10],'excluded_revenue_cents'=>$excluded,'cost_addbacks_cents'=>$costs,'assessed_result_cents'=>bcadd(bcsub($lines[10],$excluded,0),$costs,0)] as $key=>$value)if(self::cents($result[$key]??null)!==$value)self::invalid();
         foreach($lines as &$amount)$amount=(int)self::cents($this->integer($amount));unset($amount);
         return ['line_cents'=>$lines,'source_lines'=>$details,'external_adjustments'=>$result['external_adjustments']??[],'scope'=>'classification_only','general_adjustments_included'=>false];
@@ -36,6 +45,7 @@ final class NonprofitDppoClassificationBridge
         $classification=$row['classification']??[];$regime=$classification['regime']??null;$method=$classification['method']??null;$basis=$classification['legal_basis']??'';if(!is_string($basis))self::invalid();
         if($regime==='subject'&&$method==='return')$line=null;
         elseif($regime==='subject'&&$method==='final_withholding')$line=120;
+        elseif($regime==='subject'&&$method==='already_taxed')$line=140;
         elseif($regime==='exempt'&&$method==='none'&&str_starts_with($basis,'zdp_19b_'))$line=109;
         elseif($regime==='exempt'&&$method==='none'&&str_starts_with($basis,'zdp_19_'))$line=110;
         elseif($regime==='out_of_scope'&&$method==='none'&&str_starts_with($basis,'zdp_18a_'))$line=101;
