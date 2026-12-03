@@ -86,8 +86,11 @@ final class BankBrokerTest extends TestCase
     public function testKbPlusKeysComeFromBrokerAndSoftwareStatementIsMadeThere(): void
     {
         $brokerHistory = [];
-        $broker = $this->broker([new Response(200, [], json_encode(['ok' => true, 'environment' => 'production',
-            'oauth_api_key' => 'synthetic-oauth', 'adaa_api_key' => 'synthetic-adaa', 'batchda_api_key' => '']))], $brokerHistory);
+        $broker = $this->broker([
+            new Response(200, [], json_encode(['ok' => true, 'environment' => 'production',
+                'oauth_api_key' => 'synthetic-oauth', 'adaa_api_key' => 'synthetic-adaa', 'batchda_api_key' => ''])),
+            new Response(201, [], 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln'),
+        ], $brokerHistory);
 
         $history = [];
         $stack = HandlerStack::create(new MockHandler([
@@ -99,21 +102,24 @@ final class BankBrokerTest extends TestCase
             'redirect_uri' => 'https://example.invalid/cb']);
         self::assertSame('synthetic-oauth', $history[0]['request']->getHeaderLine('apiKey'));
 
-        $statementHistory = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(201, [], 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln')]));
-        $stack->push(Middleware::history($statementHistory));
-        $registration = new KbPlusRegistrationClient(new Client(['handler' => $stack]), $broker);
-        $registration->createSoftwareStatement(['broker' => true], ['softwareName' => 'MyÚčto.cz', 'softwareNameEn' => 'MyUcto.cz',
+        // Klient registrace KB je v aplikaci vázaný na certifikát (BankCertificateCurlFactory) a bez
+        // certifikátu požadavek odmítne; přes aplikaci MyÚčta se proto nesmí použít vůbec.
+        $certificateBound = new Client(['handler' => HandlerStack::create(static function (): never {
+            throw new \LogicException('Klient s certifikátem KB se přes aplikaci MyÚčta nepoužívá.');
+        })]);
+        $registration = new KbPlusRegistrationClient($certificateBound, $broker);
+        self::assertSame('eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln', $registration->createSoftwareStatement(['broker' => true], [
+            'softwareName' => 'MyÚčto.cz', 'softwareNameEn' => 'MyUcto.cz',
             'softwareId' => 'abc', 'softwareVersion' => '1.0', 'softwareUri' => 'https://example.invalid',
             'redirectUris' => ['https://example.invalid/cb'], 'registrationBackUri' => 'https://example.invalid/reg',
-            'contacts' => ['email: synthetic@example.invalid']]);
-        $request = $statementHistory[0]['request'];
+            'contacts' => ['email: synthetic@example.invalid']]));
+        $request = $brokerHistory[1]['request'];
         self::assertSame('https://licence.invalid/api/kb-plus/software-statement', (string) $request->getUri());
         self::assertSame('', $request->getHeaderLine('apiKey'), 'Klíč Client Registration instance nemá.');
         $sent = json_decode((string) $request->getBody(), true);
         self::assertSame(self::IDENTITY['instance_id'], $sent['instance_id']);
         self::assertSame(['https://example.invalid/cb'], $sent['metadata']['redirectUris']);
-        self::assertArrayNotHasKey(CURLOPT_SSLCERT_BLOB, $statementHistory[0]['options']['curl'] ?? [], 'Bez certifikátu poskytovatele.');
+        self::assertArrayNotHasKey(CURLOPT_SSLCERT_BLOB, $brokerHistory[1]['options']['curl'] ?? [], 'Bez certifikátu poskytovatele.');
     }
 
     public function testKbPlusVaultAcceptsBrokerAccessOnlyWithoutAppKeys(): void

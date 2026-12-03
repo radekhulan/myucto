@@ -76,6 +76,24 @@ final class BankBroker
     }
 
     /**
+     * Pošle metadata aplikace licenčnímu serveru, který software statement u KB vytvoří svým
+     * certifikátem. Odpověď KB vrací beze změny, zpracuje ji {@see KbPlusRegistrationClient}.
+     *
+     * @param array<string,mixed> $metadata
+     * @param mixed $sink cíl těla odpovědi (Guzzle `sink`)
+     */
+    public function postSoftwareStatement(#[\SensitiveParameter] array $metadata, mixed $sink): \Psr\Http\Message\ResponseInterface
+    {
+        return $this->http->request('POST', $this->softwareStatementUrl(), [
+            'headers' => ['Accept' => 'text/plain', 'Content-Type' => 'application/json'],
+            'body' => json_encode(['metadata' => $metadata] + $this->identity(),
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE, 32),
+            'allow_redirects' => false, 'connect_timeout' => 5.0, 'timeout' => 25.0, 'verify' => $this->verifyTls(),
+            'http_errors' => false, 'stream' => true, 'sink' => $sink, 'debug' => false,
+        ]);
+    }
+
+    /**
      * Identita instance pro licenční server; přidává se ke každému požadavku na něj.
      *
      * @return array{license_key:string,instance_id:string}

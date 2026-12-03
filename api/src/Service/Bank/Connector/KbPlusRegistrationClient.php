@@ -48,19 +48,10 @@ final class KbPlusRegistrationClient
         $responseTooLarge = false;
         $sink = $this->responseSink($responseTooLarge);
         try {
-            $response = $viaBroker ? $this->http->request('POST', $this->broker->softwareStatementUrl(), [
-                'headers' => ['Accept' => 'text/plain', 'Content-Type' => 'application/json'],
-                'body' => json_encode(['metadata' => $body] + $this->broker->identity(),
-                    JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE, 32),
-                'allow_redirects' => false,
-                'connect_timeout' => 5.0,
-                'timeout' => 25.0,
-                'verify' => $this->broker->verifyTls(),
-                'http_errors' => false,
-                'stream' => true,
-                'sink' => $sink,
-                'debug' => false,
-            ]) : $this->http->request('POST', self::SOFTWARE_STATEMENT_URL, [
+            // Přes aplikaci MyÚčta jde požadavek HTTP klientem brokera: klient registrace
+            // KB je vázaný na certifikát a bez něj by požadavek odmítl.
+            $response = $viaBroker ? $this->broker->postSoftwareStatement($body, $sink)
+                : $this->http->request('POST', self::SOFTWARE_STATEMENT_URL, [
                 'headers' => [
                     'Accept' => 'text/plain',
                     'Content-Type' => 'application/json',
