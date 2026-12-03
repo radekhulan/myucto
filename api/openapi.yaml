@@ -43851,6 +43851,7 @@ components:
               - none
               - annual_activity_test
               - final_withholding
+              - already_taxed
             legal_basis_status:
               type: string
               enum:
