@@ -1725,6 +1725,25 @@ final class LicenseService
     {
         return (bool) $this->config->get('app.managed', false);
     }
+
+    /**
+     * Licenční klíč a `instance_id` spravované instalace pro služby, které licenční
+     * server poskytuje jen instancím ze svého registru (Česká spořitelna přes MyÚčto).
+     * null = instalace není spravovaná nebo licenci ještě nemá. O oprávnění rozhoduje
+     * server podle registru, ne tahle kontrola.
+     *
+     * @return array{license_key:string,instance_id:string}|null
+     */
+    public function managedIdentity(): ?array
+    {
+        if (!$this->isManaged() || !$this->db->hasTable('license')) {
+            return null;
+        }
+        $row = $this->loadRow();
+        $key = $this->keyOf($row);
+        $instanceId = $this->instanceIdOf($row);
+        return $key !== null && $instanceId !== '' ? ['license_key' => $key, 'instance_id' => $instanceId] : null;
+    }
     /**
      * Identifikace TÉHLE instalace, kterou licenční server zná z aktivace.
      *

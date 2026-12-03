@@ -165,7 +165,12 @@ final class CsasCredentialVault
                 'access_token', 'refresh_token', 'access_expires_at', 'account_id', 'account_iban', 'account_currency', 'call_guard_key', 'environment'];
             // Přístupy z doby, kdy konektor jen četl, udělený scope ani vhodnost účtu pro platby nemají.
             // consent_supplier_id má jen kopie sdíleného souhlasu hlavní firmy ({@see CsasSharedConsent}).
-            $optional = ['scope', 'payment_account_suitable', 'consent_supplier_id'];
+            $optional = ['scope', 'payment_account_suitable', 'consent_supplier_id', 'broker'];
+            // Přístup přes aplikaci MyÚčta ({@see CsasBroker}) klíče aplikace nenese, drží je licenční server.
+            if (array_key_exists('broker', $data)) {
+                if ($data['broker'] !== true || array_key_exists('api_key', $data) || array_key_exists('client_secret', $data)) throw new \RuntimeException();
+                $required = array_values(array_diff($required, ['api_key', 'client_secret']));
+            }
             if (!is_array($data) || array_diff(array_keys($data), $required, $optional) || array_diff($required, array_keys($data))
                 || $data['version'] !== 1) throw new \RuntimeException();
             if (array_key_exists('scope', $data) && (!is_string($data['scope']) || strlen($data['scope']) > 1024

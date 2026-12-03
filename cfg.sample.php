@@ -728,6 +728,11 @@ return [
             //     'api_key' => '', 'client_id' => '', 'client_secret' => '',
             //     'redirect_uri' => 'https://myucto.cz/oauth/csas/callback',
             // ],
+            // Spravovaná instance (app.managed) bez klíčů platformy používá aplikaci MyÚčta
+            // přes licenční server: client_secret zůstává na myucto.cz, api_key si instance
+            // stáhne. Licenční server ho vydá jen instanci z registru spravovaných instancí.
+            // false = vypnout.
+            // 'broker' => false,
             // Souhlas sdílený mezi firmami: vrací-li banka v souhlasu jedné firmy i účty
             // ostatních firem instalace, napojí se přes něj (včetně plateb, pokud je souhlas obsahuje) a ta firma se
             // pro ně stává nosnou. Firma s vlastním souhlasem si ho ponechá. Propojení dělá

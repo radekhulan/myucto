@@ -1359,7 +1359,15 @@ final class Bootstrap
                 => new \MyInvoice\Service\Bank\Connector\CsasApiClient(
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('csas'),
                     filter_var($c->get(Config::class)->get('bank_connectors.csas.sandbox', false), FILTER_VALIDATE_BOOL),
-                    $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->diagnosticLogger()),
+                    $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->diagnosticLogger(),
+                    $c->get(\MyInvoice\Service\Bank\Connector\CsasBroker::class)),
+            // Česká spořitelna přes aplikaci MyÚčta: klíče drží licenční server, jen pro spravované instance.
+            \MyInvoice\Service\Bank\Connector\CsasBroker::class => fn (ContainerInterface $c)
+                => new \MyInvoice\Service\Bank\Connector\CsasBroker(
+                    $c->get(Config::class),
+                    $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('csas_broker'),
+                    $c->get(\MyInvoice\Service\Auth\SecretEncryption::class),
+                    static fn (): ?array => $c->get(\MyInvoice\Service\License\LicenseService::class)->managedIdentity()),
             \MyInvoice\Service\Bank\Connector\KbPlusRegistrationClient::class => fn (ContainerInterface $c)
                 => new \MyInvoice\Service\Bank\Connector\KbPlusRegistrationClient(
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('kb_plus_registration', new \GuzzleHttp\Handler\CurlHandler([
