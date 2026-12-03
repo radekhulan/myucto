@@ -123,7 +123,9 @@ final readonly class FundingAssessmentEvidence
     {
         if ($row['status'] !== 'confirmed' || $row['ruleset'] !== NonprofitTaxRules::VERSION) return false;
         try {
-            $snapshot = $this->sources->snapshot($supplier, $row['period_id'], $lock);
+            // Revize se ověřuje podle pravidel čtečky, se kterými vznikla (J6SourceRules).
+            $snapshot = $this->sources->snapshot($supplier, $row['period_id'], $lock,
+                \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::of((array) ($row['snapshot'] ?? [])));
         } catch (NonprofitTaxAssessmentException $failure) {
             // Legacy revize za stránkovaně posouzeným obdobím aktuální být nemůže
             // (stejně jako v uzávěrkové kontrole J6); legacy snímek ji doložit neumí.

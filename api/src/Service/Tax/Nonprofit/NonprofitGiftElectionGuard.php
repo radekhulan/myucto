@@ -45,17 +45,20 @@ final readonly class NonprofitGiftElectionGuard
         // Volba u čerpání bez posouzeného přijetí se dokládá u každého čerpání zvlášť a drží ji jeho vlastní řádek.
         $ownElections = [];
         // Čerpání podle období: platí poslední potvrzená revize, potvrzované období nahrazuje revize právě potvrzovaná.
+        // Odvolané období nečerpá: platná je jen poslední revize období, je-li potvrzená.
         $drawn = [];
+        $effective = $this->effectiveRevisions($supplierId);
         $currentPeriod = null;
         foreach ($this->assessments->confirmedHistory($supplierId, true) as $revision) {
             if ($currentId !== null && (int) $revision['id'] === $currentId) $currentPeriod = (int) $revision['period_id'];
             if ($revision['status'] !== 'confirmed' || ($currentId !== null && (int) $revision['id'] === $currentId)) continue;
             $period = (int) $revision['period_id'];
+            $isEffective = ($effective[$period] ?? null) === (int) $revision['id'];
             $drawn[$period] = [];
             foreach ($this->rowsOf($revision) as $row) {
                 if ($row['release']) {
-                    $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
-                    $releases[] = $row + ['period' => $period, 'current' => false];
+                    if ($isEffective) $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
+                    $releases[] = $row + ['period' => $period, 'current' => false, 'effective' => $isEffective];
                     if ($row['title'] !== 'gift') continue;
                     if (isset($ownElections[$row['own']]) && $ownElections[$row['own']] !== $row['claim_exemption']) self::locked();
                     $ownElections[$row['own']] = $row['claim_exemption'];
@@ -160,10 +163,23 @@ final readonly class NonprofitGiftElectionGuard
         foreach ($other as $origin => $amount) {
             if ($amount + ($currentDrawn[$origin] ?? 0) <= self::available($lines[$origin] ?? null)) continue;
             foreach ($releases as $release) {
-                if (!$release['current'] && $release['origin'] === $origin && $release['period'] !== $currentPeriod) $periods[$release['period']] = true;
+                if (!$release['current'] && ($release['effective'] ?? false) && $release['origin'] === $origin
+                    && $release['period'] !== $currentPeriod) $periods[$release['period']] = true;
             }
         }
         if ($periods !== []) $this->lockedByReleases($supplierId, array_keys($periods), 'cover');
+    }
+
+    /** @return array<int,int> období => id poslední revize, je-li potvrzená (odvolaná období chybí) */
+    private function effectiveRevisions(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT period_id, id FROM (SELECT period_id, id, status,
+                ROW_NUMBER() OVER (PARTITION BY period_id ORDER BY revision_no DESC) AS position
+            FROM nonprofit_tax_assessments WHERE supplier_id=?) ranked WHERE position=1 AND status='confirmed'");
+        $stmt->execute([$supplierId]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['period_id']] = (int) $row['id'];
+        return $out;
     }
 
     /**

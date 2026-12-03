@@ -83,6 +83,7 @@ final class NonprofitTaxAssessmentService
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_assessment_changed', 'Potvrzené posouzení se změnilo nebo již bylo odvoláno.', 409);
             }
             $this->laterFunding->assertRevisionsUnused($supplierId, $periodId, [$previous]);
+            $this->giftElections->assertWithdrawable($supplierId, $previous);
             return $this->assessments->append($supplierId, $periodId, $previous, 'withdrawn', $reason, $key, $requestHash,
                 $previous['snapshot'], $previous['assessment'], $previous['result'], $actor);
         });

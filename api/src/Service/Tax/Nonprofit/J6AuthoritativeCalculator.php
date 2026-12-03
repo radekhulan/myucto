@@ -518,7 +518,20 @@ final class J6AuthoritativeCalculator
         $lateFunded[$row['id']] = null;
         if ($funded === 0) return $row;
         if ($row['kind'] !== 'expense') NonprofitTaxRules::invalid('Náklad hrazený z daru z fondu není součástí posouzení.');
-        return self::exemptFundedCost($row, (int) ($row['fund_exempt_cents'] ?? 0) + $funded);
+        // Náklad mimo předmět daně je neuznatelný celý; krácení se jen zaznamená.
+        if (($row['classification']['regime'] ?? null) === 'out_of_scope') {
+            $row['fund_exempt_cents'] = (int) ($row['fund_exempt_cents'] ?? 0) + $funded;
+            return $row;
+        }
+        // Financování nákladů už uznatelnou část snížilo o překryv (J6FundingResolver::finalRows). Krácení podle čerpání
+        // se počítá ze stavu před financováním a financování se odečte znovu, stejně jako u krácení známého předem.
+        $sign = $row['amount_cents'] <=> 0;
+        $overlap = abs((int) ($row['funded_excluded_cents'] ?? 0));
+        $row['deductible_cents'] += $sign * $overlap;
+        $row = self::exemptFundedCost($row, (int) ($row['fund_exempt_cents'] ?? 0) + $funded);
+        if (abs($row['deductible_cents']) < $overlap) NonprofitTaxRules::invalid('Čerpání daru z fondu a financování nákladu přesahují náklad, ke kterému patří.');
+        $row['deductible_cents'] -= $sign * $overlap;
+        return $row;
     }
 
     /** @param array<string,int|null> $lateFunded */

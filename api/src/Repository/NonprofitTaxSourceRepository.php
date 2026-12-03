@@ -140,7 +140,8 @@ final class NonprofitTaxSourceRepository
         // a jeho převzetí při čerpání); tato cesta je nezná, proto posouzení s nimi odmítne. Pravidla BASE
         // (posouzení potvrzená před nimi) je neznají vůbec.
         foreach (J6SourceRules::fundGifts($rules) ? $this->fundLines($supplierId, $period, $currentRead) : [] as $line) {
-            $findings[] = ['line_id' => (int) $line['id'], 'code' => (bool) $line['is_release'] ? 'fund_release_requires_paged' : 'fund_receipt_requires_paged'];
+            $findings[] = ['line_id' => (int) $line['id'], 'code' => (bool) $line['is_release'] ? 'fund_release_requires_paged'
+                : ($line['side'] === 'debit' && !(bool) $line['is_reversal'] ? 'fund_debit_requires_paged' : 'fund_receipt_requires_paged')];
         }
         [$historical, $fundingReferences] = $this->fundingHistory($supplierId, $periodId, $period['starts_on'], $period['ends_on'], $currentRead, $memo);
         $snapshot = ['supplier_id' => $supplierId, 'period' => $period, 'frameworks' => $frameworks,
@@ -251,7 +252,10 @@ final class NonprofitTaxSourceRepository
     {
         $fund = AccountRoleResolver::fromConnection($this->db)
             ->forDate($supplierId, $period['starts_on'])->account('result.funds');
-        $stmt = $this->db->pdo()->prepare("SELECT l.id, a.account_code LIKE '648%' AS is_release FROM journal_entries e
+        $stmt = $this->db->pdo()->prepare("SELECT l.id, a.account_code LIKE '648%' AS is_release, l.side,
+                EXISTS (SELECT 1 FROM journal_entries ro WHERE ro.supplier_id=e.supplier_id AND ro.reversed_by=e.id)
+                    OR EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id=e.supplier_id AND rp.reversal_entry_id=e.id) AS is_reversal
+            FROM journal_entries e
             JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
             JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
             WHERE e.supplier_id=? AND e.entry_date>=? AND e.entry_date<=? AND e.posted_at IS NOT NULL
