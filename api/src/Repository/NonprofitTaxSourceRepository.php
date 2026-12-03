@@ -237,7 +237,7 @@ final class NonprofitTaxSourceRepository
      * Řádky, které stránkovaná cesta čte jako přijetí na fond nebo zúčtování fondu (viz NonprofitTaxSnapshotBatchReader):
      * výnos 648 v zápisu s řádkem fondu (modul fondů i ruční zápis) a kredit fondu mimo systémové zápisy, vrácení
      * zúčtování (debet 648) a převody z třídy 9 (příděl 931/932, převod mezi fondy), případně debet fondu ve stornu
-     * takového přijetí.
+     * takového přijetí (i storno dvojice). Řádek s dvojicí (`pair_no`) se posuzuje podle protistrany své dvojice.
      *
      * @return list<array{id:int|string,is_release:int|string}>
      */
@@ -251,11 +251,12 @@ final class NonprofitTaxSourceRepository
             WHERE e.supplier_id=? AND e.entry_date>=? AND e.entry_date<=? AND e.posted_at IS NOT NULL
               AND (a.account_code LIKE '648%' AND EXISTS (SELECT 1 FROM journal_entry_lines f
                       JOIN chart_of_accounts fa ON fa.supplier_id=f.supplier_id AND fa.id=f.account_id
-                      WHERE f.supplier_id=e.supplier_id AND f.entry_id=e.id AND fa.account_code LIKE ?)
+                      WHERE f.supplier_id=e.supplier_id AND f.entry_id=e.id AND fa.account_code LIKE ?
+                        AND (l.pair_no IS NULL OR f.pair_no=l.pair_no))
                 OR a.account_code LIKE ? AND e.source_type NOT IN ('closing','opening','profit_distribution','nonprofit_capital')
                   AND (l.side='credit' AND NOT EXISTS (SELECT 1 FROM journal_entry_lines r
                       JOIN chart_of_accounts ra ON ra.supplier_id=r.supplier_id AND ra.id=r.account_id
-                      WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit'
+                      WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit' AND (l.pair_no IS NULL OR r.pair_no=l.pair_no)
                         AND (ra.account_code LIKE '648%' OR ra.account_code LIKE '9%'))
                     OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_entries o
                       JOIN journal_entry_lines ol ON ol.supplier_id=o.supplier_id AND ol.entry_id=o.id AND ol.side='credit'
@@ -264,9 +265,14 @@ final class NonprofitTaxSourceRepository
                         AND NOT EXISTS (SELECT 1 FROM journal_entry_lines od
                           JOIN chart_of_accounts oda ON oda.supplier_id=od.supplier_id AND oda.id=od.account_id
                           WHERE od.supplier_id=o.supplier_id AND od.entry_id=o.id AND od.side='debit'
-                            AND (oda.account_code LIKE '648%' OR oda.account_code LIKE '9%')))))
+                            AND (ol.pair_no IS NULL OR od.pair_no=ol.pair_no)
+                            AND (oda.account_code LIKE '648%' OR oda.account_code LIKE '9%')))
+                    OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_pair_reversals pr
+                      JOIN journal_entry_lines pl ON pl.supplier_id=pr.supplier_id AND pl.entry_id=pr.entry_id AND pl.pair_no=pr.pair_no AND pl.side='credit'
+                      JOIN chart_of_accounts pa ON pa.supplier_id=pl.supplier_id AND pa.id=pl.account_id
+                      WHERE pr.supplier_id=e.supplier_id AND pr.reversal_entry_id=e.id AND pr.reversal_pair_no=l.pair_no AND pa.account_code LIKE ?)))
             ORDER BY l.id" . $this->lock($currentRead));
-        $stmt->execute([$supplierId, $period['starts_on'], $period['ends_on'], $fund . '%', $fund . '%', $fund . '%']);
+        $stmt->execute([$supplierId, $period['starts_on'], $period['ends_on'], $fund . '%', $fund . '%', $fund . '%', $fund . '%']);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 

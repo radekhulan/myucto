@@ -8,22 +8,26 @@ use MyInvoice\Service\Tax\Return\TaxReturnException;
 final class NonprofitDppoClassificationBridge
 {
     /**
-     * Upozornění na storna daru přes fond z dřívějšího roku: do ř. 30 a 140 posuzovaného roku se nepromítají,
-     * opravuje se posouzení a přiznání roku přijetí nebo zúčtování (dodatečné přiznání).
+     * Upozornění na storna daru přes fond z dřívějšího roku: do ř. 30 a 140 posuzovaného roku se nepromítají.
+     * Přičtený dar (ř. 30) opravuje rok přijetí; osvobozený dar, dar mimo předmět daně nebo dar, z něhož se už
+     * čerpalo, opravuje rok zúčtování (ř. 109, 101 a 140 tam pozbyly základ). Storno částky, která není příjmem, nic nemění.
      *
      * @return list<string>
      */
     public static function priorPeriodWarnings(array $result):array
     {
-        $receipts=$releases=[];
+        $added=$other=$releases=[];
         foreach($result['rows']??[] as $row){
             if(!is_array($row))continue;
-            if(($row['kind']??null)==='receipt'&&($row['prior_period_reversal']??false)===true)$receipts[]=(string)($row['line_id']??$row['id']??'');
-            elseif(($row['classification']['legal_basis']??null)==='fund_prior_period_reversal')$releases[]=(string)($row['line_id']??$row['id']??'');
+            $line=(string)($row['line_id']??$row['id']??'');
+            if(($row['kind']??null)==='receipt'&&($row['prior_period_reversal']??false)===true&&($row['decision']['title']??null)==='gift'){
+                if(($row['classification']['method']??null)==='unbooked_addition')$added[]=$line;else $other[]=$line;
+            }elseif(($row['classification']['legal_basis']??null)==='fund_prior_period_reversal'&&($row['kind']??null)==='revenue')$releases[]=$line;
         }
         $out=[];
-        if($receipts!==[])$out[]='Storno přijetí daru na fond z dřívějšího roku (řádky deníku '.implode(', ',$receipts).') se do řádku 30 nepromítá. Opravte posouzení J6 a přiznání roku přijetí (dodatečné přiznání).';
-        if($releases!==[])$out[]='Storno zúčtování fondu z dřívějšího roku (řádky deníku '.implode(', ',$releases).') se do řádku 140 nepromítá a zůstává ve výsledku hospodaření. Opravte posouzení J6 a přiznání roku zúčtování (dodatečné přiznání).';
+        if($added!==[])$out[]='Storno přijetí daru na fond z dřívějšího roku (řádky deníku '.implode(', ',$added).') se do řádku 30 nepromítá. Opravte posouzení J6 a přiznání roku přijetí (dodatečné přiznání), případně i let, ve kterých se z daru čerpalo.';
+        if($other!==[])$out[]='Storno přijetí osvobozeného daru nebo daru mimo předmět daně z dřívějšího roku (řádky deníku '.implode(', ',$other).') se do přiznání nepromítá. Čerpalo-li se z daru, opravte posouzení J6 a přiznání roku zúčtování (dodatečné přiznání).';
+        if($releases!==[])$out[]='Storno zúčtování fondu z dřívějšího roku (řádky deníku '.implode(', ',$releases).') se do řádku 140 ani do ročního testu činnosti nepromítá a zůstává ve výsledku hospodaření. Opravte posouzení J6 a přiznání roku zúčtování (dodatečné přiznání).';
         return $out;
     }
 
