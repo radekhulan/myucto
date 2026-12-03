@@ -105,6 +105,32 @@ final class KbPlusApiClientTest extends TestCase
         self::assertSame('synthetic-adaa-key-0001', $history[0]['request']->getHeaderLine('apiKey'));
     }
 
+    /**
+     * Souhlas s více účty vrací KB chunkovaně: mezi kusy přijde prázdné čtení ještě před koncem
+     * streamu. Dřív to klient bral jako nečitelnou odpověď a připojení účtu skončilo chybou.
+     */
+    public function testChunkedResponseWithEmptyReadsIsReadWhole(): void
+    {
+        $accounts = [];
+        foreach (['1000000005', '1000000013', '1000000021', '1000000048'] as $i => $number) {
+            $accounts[] = ['accountId' => self::ACCOUNT_ID . $i, 'iban' => 'CZ' . ['18', '93', '71', '21'][$i] . '0100000000' . $number,
+                'currency' => 'CZK', 'nameI18N' => 'Syntetický účet', 'productI18N' => 'Syntetický produkt'];
+        }
+        $parts = str_split($this->json($accounts), 64);
+        $reads = [];
+        foreach ($parts as $part) {
+            $reads[] = '';
+            $reads[] = $part;
+        }
+        $stream = \GuzzleHttp\Psr7\FnStream::decorate(\GuzzleHttp\Psr7\Utils::streamFor(''), [
+            'read' => static function () use (&$reads): string { return (string) array_shift($reads); },
+            'eof' => static function () use (&$reads): bool { return $reads === []; },
+        ]);
+        $client = $this->client([new Response(200, [], $stream)]);
+
+        self::assertSame($accounts, $client->accounts($this->credentials(), self::ACCESS_TOKEN));
+    }
+
     public function testDownloadsAllTransactionPagesImmediatelyFromPageZero(): void
     {
         $history = [];

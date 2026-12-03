@@ -602,15 +602,7 @@ final class KbPlusApiClient
     ): array
     {
         try {
-            $stream = $response->getBody();
-            $body = '';
-            while (!$stream->eof() && strlen($body) <= self::MAX_RESPONSE_BYTES) {
-                $chunk = $stream->read(min(8192, self::MAX_RESPONSE_BYTES + 1 - strlen($body)));
-                if ($chunk === '') {
-                    throw new \RuntimeException();
-                }
-                $body .= $chunk;
-            }
+            $body = BankResponseStream::read($response->getBody(), self::MAX_RESPONSE_BYTES);
             if ($body === '' || strlen($body) > self::MAX_RESPONSE_BYTES) {
                 throw new \RuntimeException();
             }
@@ -887,15 +879,7 @@ final class KbPlusApiClient
     private function rawBody(ResponseInterface $response): string
     {
         try {
-            $stream = $response->getBody();
-            $body = '';
-            while (!$stream->eof() && strlen($body) <= self::MAX_STATEMENT_BYTES) {
-                $chunk = $stream->read(min(65536, self::MAX_STATEMENT_BYTES + 1 - strlen($body)));
-                if ($chunk === '') {
-                    throw new \RuntimeException();
-                }
-                $body .= $chunk;
-            }
+            $body = BankResponseStream::read($response->getBody(), self::MAX_STATEMENT_BYTES, 65536);
         } catch (\Throwable) {
             throw $this->invalidResponse($response, 'KB+ vrátila nečitelný výpis.');
         }

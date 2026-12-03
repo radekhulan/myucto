@@ -193,14 +193,7 @@ final class KbPlusRegistrationClient
             if ($stream->isSeekable()) {
                 $stream->rewind();
             }
-            $body = '';
-            while (!$stream->eof() && strlen($body) <= self::MAX_RESPONSE_BYTES) {
-                $chunk = $stream->read(min(8192, self::MAX_RESPONSE_BYTES + 1 - strlen($body)));
-                if ($chunk === '') {
-                    throw new \RuntimeException();
-                }
-                $body .= $chunk;
-            }
+            $body = BankResponseStream::read($stream, self::MAX_RESPONSE_BYTES);
         } catch (\Throwable) {
             throw new BankConnectorException(
                 BankConnectorException::INVALID_RESPONSE,
