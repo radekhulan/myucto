@@ -77,7 +77,7 @@ async function start() {
       <p>{{ t('bank_connection.csas_read_only') }}</p>
       <p>{{ t('bank_connection.csas_siblings_hint') }}</p>
       <p>{{ t('bank_connection.csas_payments_hint') }}</p>
-      <p class="text-xs text-neutral-600">{{ t('bank_connection.csas_logging') }}</p>
+      <p v-if="!platform" class="text-xs text-neutral-600">{{ t('bank_connection.csas_logging') }}</p>
       <p class="text-xs text-neutral-600">{{ t('bank_connection.credentials_storage_hint') }}</p>
     </div>
     <p v-if="callback" class="text-sm break-all">{{ t('bank_connection.csas_callback') }}: <code>{{ callback }}</code></p>

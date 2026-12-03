@@ -199,9 +199,10 @@ onBeforeUnmount(() => { requestVersion++; clearCredentials() })
   <section class="space-y-3" :aria-label="t('kb_plus.title')">
     <div class="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm space-y-2">
       <p class="font-medium">{{ t('kb_plus.prerequisites_title') }}</p>
-      <p>{{ t('kb_plus.intro') }}</p>
+      <!-- Přes aplikaci MyÚčta jen to, co musí zařídit klient u banky; technika a server jsou naše věc. -->
+      <p v-if="!viaApp">{{ t('kb_plus.intro') }}</p>
       <p>{{ t('kb_plus.prerequisite_bank') }}</p>
-      <p>{{ t('kb_plus.prerequisite_plan') }}</p>
+      <p v-if="!viaApp">{{ t('kb_plus.prerequisite_plan') }}</p>
       <p>{{ t('kb_plus.prerequisite_activation') }}</p>
       <div class="flex flex-wrap gap-3">
         <a href="https://www.kb.cz/cs/kbapi/extra-sluzba-api-business" target="_blank" rel="noopener noreferrer" class="underline">{{ t('kb_plus.official_service') }}</a>
@@ -215,7 +216,7 @@ onBeforeUnmount(() => { requestVersion++; clearCredentials() })
       </template>
       <p class="text-xs text-neutral-600">{{ t('kb_plus.authorization_hint') }}</p>
     </div>
-    <p role="note" class="rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-sm text-warning-700">{{ t('kb_plus.logging_warning') }}</p>
+    <p v-if="!viaApp" role="note" class="rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-sm text-warning-700">{{ t('kb_plus.logging_warning') }}</p>
     <p v-if="loading" class="text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
     <div v-if="state" class="space-y-2">
       <p class="text-sm font-medium" :class="state.status === 'connected' ? 'text-success-600' : 'text-neutral-700'" role="status">{{ t(statusKey) }}</p>
