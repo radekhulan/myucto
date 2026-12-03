@@ -59,6 +59,8 @@ export interface J6SourceRow {
   allocation: Record<string, unknown> | null
   module_facts: Record<string, unknown> | unknown[]
   fund_release?: J6FundRelease
+  /** Storno přijetí na fond z dřívějšího období: do ř. 30 se nepromítá, opravuje se rok přijetí. */
+  prior_period_reversal?: true
 }
 export type J6FindingCode = 'missing_activity' | 'missing_activity_kind' | 'missing_tax_regime' | 'invalid_activity' | 'invalid_tax_regime' | 'unknown_activity_origin' | 'unknown_activity_kind_origin' | 'unknown_tax_regime_origin' | 'joint_allocation_required' | 'joint_dimensions_changed'
 export interface J6SourceFinding { line_id: number; code: J6FindingCode }
@@ -99,11 +101,11 @@ export interface J6TaxDecision {
   facts?: Record<string, string | number | boolean | J6GiftReceiptReference>
 }
 /** Odkaz zúčtování daru z fondu na jeho přijetí (řádek kreditu fondu), případně doložení roku přijetí bez posouzení. */
-export interface J6GiftReceiptReference { line_id?: number; treatment_evidence?: string }
+export interface J6GiftReceiptReference { line_id?: number; treatment_evidence?: string; regime?: 'subject' | 'out_of_scope' }
 /** Vazba výnosu na čerpání fondu: modul fondů (s řádkem přijetí a nákladem) nebo ruční zápis 911/648. */
 export type J6FundRelease =
-  | { mode: 'capital'; capital_source_id: number; event_id: number; operation: 'release' | 'reverse'; receipt_line_id: number; cost_line_id: number | null }
-  | { mode: 'manual'; fund_line_id: number }
+  | { mode: 'capital'; capital_source_id: number; event_id: number; operation: 'release' | 'reverse'; receipt_line_id: number; cost_line_id: number | null; capital_endowment?: true }
+  | { mode: 'manual'; fund_line_id: number; prior_period_reversal?: true }
 export interface J6TaxActivity { evidence: string; cohorts?: Record<string, string> }
 export interface J6TaxPool { evidence: string; prior_period_review?: { evidence: string; legal_basis: string; adjustment_cents: number } }
 export interface J6TaxFundingLink { amount_cents: number; evidence: string; deductible_funded_cents?: number }

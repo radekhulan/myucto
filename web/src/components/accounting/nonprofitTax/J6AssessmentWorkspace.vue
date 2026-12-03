@@ -67,6 +67,8 @@ const decisionFacts = ref<DecisionFact[]>([])
 /** Odkaz zúčtování daru z fondu na řádek přijetí (`facts.receipt`); vnořený objekt mimo obecná fakta. */
 const receiptLine = ref('')
 const receiptEvidence = ref('')
+/** Výsledek ročního testu činnosti v roce přijetí neosvobozeného daru (úzký VPP); prázdné = přičten (zdanitelný). */
+const receiptRegime = ref<'' | 'subject' | 'out_of_scope'>('')
 const decisionSource = ref<J6SourceRow | null>(null)
 const deductibleAmount = ref('')
 const deductibleError = ref('')
@@ -327,6 +329,7 @@ function editDecision(row: J6DecisionRow) {
   receiptLine.value = reference?.line_id !== undefined ? String(reference.line_id)
     : source?.fund_release?.mode === 'capital' ? String(source.fund_release.receipt_line_id) : ''
   receiptEvidence.value = reference?.treatment_evidence ?? ''
+  receiptRegime.value = reference?.regime ?? ''
   decisionFacts.value = Object.entries(facts).map(([key, value]) => ({
     key,
     type: typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'string',
@@ -339,6 +342,7 @@ function assessSource(row: J6SourceRow) {
   decisionFacts.value = []
   receiptLine.value = row.fund_release?.mode === 'capital' ? String(row.fund_release.receipt_line_id) : ''
   receiptEvidence.value = ''
+  receiptRegime.value = ''
   deductibleAmount.value = ''
   deductibleError.value = ''
   void selectTab('decisions')
@@ -382,13 +386,15 @@ function saveDecision() {
     fact.key.trim(),
     fact.type === 'boolean' ? fact.value === 'true' : fact.type === 'number' ? Number(fact.value) : fact.value,
   ]))
-  // Odkaz na přijetí patří jen k zúčtování daru; jiný titul (fond, který nevznikl z daru) ho neposílá.
-  if (payload.title.trim() === 'gift' && (receiptLine.value.trim() || receiptEvidence.value.trim())) {
+  // Odkaz na řádek fondu nese každé zúčtování fondu (i příděl ze zisku); doložení roku přijetí a test jen dar.
+  const gift = payload.title.trim() === 'gift'
+  if ((gift || decisionSourceRow.value?.fund_release) && (receiptLine.value.trim() || receiptEvidence.value.trim())) {
     const match = /^(?:line:)?(\d+)$/.exec(receiptLine.value.trim())
     const line = match ? Number(match[1]) : 0
     payload.facts.receipt = {
       ...(receiptLine.value.trim() ? { line_id: Number.isSafeInteger(line) ? line : 0 } : {}),
-      ...(receiptEvidence.value.trim() ? { treatment_evidence: receiptEvidence.value.trim() } : {}),
+      ...(gift && receiptEvidence.value.trim() ? { treatment_evidence: receiptEvidence.value.trim() } : {}),
+      ...(gift && receiptRegime.value ? { regime: receiptRegime.value } : {}),
     }
   }
   const body = { expected_revision: draft.value.revision_no,
@@ -731,6 +737,7 @@ onMounted(() => { void loadOverview() })
             <div class="flex flex-wrap items-center gap-2"><span class="font-mono">{{ (row.amount_cents / 100).toFixed(2) }}</span><button type="button" :class="btnOutline('primary')" :disabled="!editable" @click="assessSource(row)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.assess') }}</button></div>
           </div>
           <p v-if="row.kind === 'receipt'" class="mt-2 text-sm text-neutral-600">{{ t('nonprofitTaxJ6.fundReceiptRow') }}</p>
+          <p v-if="row.prior_period_reversal || (row.fund_release?.mode === 'manual' && row.fund_release.prior_period_reversal)" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxJ6.fundPriorPeriodReversal') }}</p>
           <p v-else-if="row.fund_release" class="mt-2 text-sm text-neutral-600">{{ row.fund_release.mode === 'capital' ? t('nonprofitTaxJ6.fundReleaseCapital', { line: row.fund_release.receipt_line_id }) : t('nonprofitTaxJ6.fundReleaseManual', { line: row.fund_release.fund_line_id }) }}</p>
           <p v-for="finding in sourceFindings.filter(item => item.line_id === row.line_id)" :key="finding.code" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxJ6.finding') }}: {{ t('nonprofitTax.findings.' + finding.code) }}</p>
         </article>
@@ -749,6 +756,7 @@ onMounted(() => { void loadOverview() })
             <label :class="formLabel">{{ t('nonprofitTaxJ6.legalBasis') }}<input v-model="decision.payload.legal_basis" maxlength="2000" :class="formInput" class="mt-1" /></label>
             <template v-if="decisionSourceRow?.fund_release || receiptLine || receiptEvidence">
               <label :class="formLabel">{{ t('nonprofitTaxJ6.receiptLine') }}<input v-model="receiptLine" inputmode="numeric" data-test="receipt-line" :readonly="decisionSourceRow?.fund_release?.mode === 'capital' && receiptLine !== ''" :class="formInput" class="mt-1" /></label>
+              <label :class="formLabel">{{ t('nonprofitTaxJ6.receiptRegime') }}<select v-model="receiptRegime" data-test="receipt-regime" :class="formInput" class="mt-1"><option value="">{{ t('nonprofitTaxJ6.receiptRegimeSubject') }}</option><option value="out_of_scope">{{ t('nonprofitTaxJ6.receiptRegimeOutOfScope') }}</option></select></label>
               <label :class="formLabel">{{ t('nonprofitTaxJ6.receiptTreatmentEvidence') }}<textarea v-model="receiptEvidence" rows="2" maxlength="2000" data-test="receipt-evidence" :class="formTextarea" class="mt-1" /></label>
               <p class="text-sm text-neutral-600 md:col-span-2">{{ t('nonprofitTaxJ6.receiptHint') }}</p>
             </template>

@@ -31,6 +31,8 @@ Náhled ukáže skutečné řádky **911 / 648**. Součet čerpání fondů, inv
 
 Daňové posouzení pozná čerpání fondu a u výnosu 648 předvyplní řádek přijetí daru na fond. Dar se posuzuje v roce přijetí a zacházení s čerpáním se řídí tímto rozhodnutím; volba osvobození u čerpání musí být stejná (viz kapitola [Daň z příjmů](43_Dan_z_prijmu.md)).
 
+U fondu zaškrtněte **Kapitálové dovybavení**, pokud jde o prostředky, kterými se veřejně prospěšný poplatník kapitálově dovybavuje. Náklad hrazený z osvobozeného daru z takového fondu pak zůstává daňově uznatelný (§ 25 odst. 1 písm. i) ZDP).
+
 Náklad z přijaté faktury s následným dobropisem vyžaduje průkazné vyřešení oprav. Samotná původní hrubá částka neposkytuje oprávnění k čerpání.
 
 ## 119.4 Opravy a kontrolní historie

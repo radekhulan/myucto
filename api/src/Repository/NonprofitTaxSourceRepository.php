@@ -235,8 +235,9 @@ final class NonprofitTaxSourceRepository
 
     /**
      * Řádky, které stránkovaná cesta čte jako přijetí na fond nebo zúčtování fondu (viz NonprofitTaxSnapshotBatchReader):
-     * výnos 648 v zápisu s řádkem fondu (modul fondů i ruční zápis) a kredit fondu mimo systémové zápisy a vrácení
-     * zúčtování (debet 648), případně debet fondu ve stornu takového přijetí.
+     * výnos 648 v zápisu s řádkem fondu (modul fondů i ruční zápis) a kredit fondu mimo systémové zápisy, vrácení
+     * zúčtování (debet 648) a převody z třídy 9 (příděl 931/932, převod mezi fondy), případně debet fondu ve stornu
+     * takového přijetí.
      *
      * @return list<array{id:int|string,is_release:int|string}>
      */
@@ -252,13 +253,18 @@ final class NonprofitTaxSourceRepository
                       JOIN chart_of_accounts fa ON fa.supplier_id=f.supplier_id AND fa.id=f.account_id
                       WHERE f.supplier_id=e.supplier_id AND f.entry_id=e.id AND fa.account_code LIKE ?)
                 OR a.account_code LIKE ? AND e.source_type NOT IN ('closing','opening','profit_distribution','nonprofit_capital')
-                  AND NOT EXISTS (SELECT 1 FROM journal_entry_lines r
+                  AND (l.side='credit' AND NOT EXISTS (SELECT 1 FROM journal_entry_lines r
                       JOIN chart_of_accounts ra ON ra.supplier_id=r.supplier_id AND ra.id=r.account_id
-                      WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit' AND ra.account_code LIKE '648%')
-                  AND (l.side='credit' OR EXISTS (SELECT 1 FROM journal_entries o
+                      WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit'
+                        AND (ra.account_code LIKE '648%' OR ra.account_code LIKE '9%'))
+                    OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_entries o
                       JOIN journal_entry_lines ol ON ol.supplier_id=o.supplier_id AND ol.entry_id=o.id AND ol.side='credit'
                       JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id
-                      WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id AND oa.account_code LIKE ?)))
+                      WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id AND oa.account_code LIKE ?
+                        AND NOT EXISTS (SELECT 1 FROM journal_entry_lines od
+                          JOIN chart_of_accounts oda ON oda.supplier_id=od.supplier_id AND oda.id=od.account_id
+                          WHERE od.supplier_id=o.supplier_id AND od.entry_id=o.id AND od.side='debit'
+                            AND (oda.account_code LIKE '648%' OR oda.account_code LIKE '9%')))))
             ORDER BY l.id" . $this->lock($currentRead));
         $stmt->execute([$supplierId, $period['starts_on'], $period['ends_on'], $fund . '%', $fund . '%', $fund . '%']);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
