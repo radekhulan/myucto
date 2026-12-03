@@ -63,6 +63,24 @@ final class KbPlusKmStatementParserTest extends TestCase
         self::assertSame([], $result['transactions']);
     }
 
+    /**
+     * Měsíční poplatek KB zaúčtuje na výpis k 30. 11. (zůstatek výpisu ho už obsahuje), ale řádek
+     * nese splatnost 1. 12. Pohyb výpisu nemůže být zaúčtovaný po jeho datu: dřív se přesunul
+     * do prosince a rozešel se s KB i se zůstatkem výpisu.
+     */
+    public function testMovementDatedAfterTheStatementBelongsToTheStatementDate(): void
+    {
+        $file = $this->statement(self::OWN_EDITION, '301126', 996277, 992377, 3900, 0, '004', [
+            $this->movement(self::OWN_EDITION, self::COUNTERPARTY_EDITION, 3900, '1', '011226'),
+            $this->movement(self::OWN_EDITION, self::COUNTERPARTY_EDITION, 0, '2', '281126'),
+        ]);
+
+        $result = (new KbPlusKmStatementParser())->parse([$file], self::IBAN, 'CZK', '2026-11-01', '2026-11-30');
+
+        self::assertSame('2026-11-30', $result['header']['statement_date']);
+        self::assertSame(['2026-11-30', '2026-11-28'], array_column($result['transactions'], 'posted_at'));
+    }
+
     public function testRejectsStatementOfAnotherAccount(): void
     {
         $file = $this->statement(self::COUNTERPARTY_EDITION, '140926', 0, 50000, 0, 50000, '001', [
