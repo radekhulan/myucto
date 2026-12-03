@@ -243,6 +243,11 @@ final readonly class NonprofitGiftElectionGuard
         $fundLines = [];
         foreach ($releases as $release) {
             if (!$release['current']) continue;
+            // Počáteční stav fondu, kterému předchází pohyb téhož účtu, jen převádí zůstatek z dřívějších období: čerpalo
+            // by se dvakrát (z přijetí i z jeho převodu) a původ zůstatku (dar, příděl ze zisku) je dohledatelný.
+            if ((bool) ($lines[$release['origin']]['carried'] ?? false)) {
+                NonprofitTaxRules::invalid('Počáteční stav fondu jen převádí zůstatek z dřívějšího období. Odkažte na řádek přijetí na fond, ze kterého se čerpá (u fondu ze zisku na jeho příděl).');
+            }
             if ($release['title'] === 'gift') {
                 // Fond vytvořený přídělem ze zisku (vyhl. 504 § 9 odst. 2) není bezúplatný příjem: zúčtování z něj nemůže být darem.
                 if ((bool) ($lines[$release['origin']]['from_profit'] ?? false)) {
@@ -264,7 +269,8 @@ final readonly class NonprofitGiftElectionGuard
     }
 
     /**
-     * Řádky deníku, na které odkazují zúčtování z fondu, se stavem storna a původem v přídělu ze zisku.
+     * Řádky deníku, na které odkazují zúčtování z fondu, se stavem storna, původem v přídělu ze zisku a příznakem
+     * počátečního stavu, kterému předchází pohyb téhož účtu (`carried`).
      *
      * @param list<int> $ids
      * @return array<int|string,array<string,mixed>>
@@ -276,7 +282,11 @@ final readonly class NonprofitGiftElectionGuard
                 e.source_type IN ('profit_distribution','closing') OR EXISTS (SELECT 1 FROM journal_entry_lines d
                     JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
                     WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.side='debit'
-                      AND (l.pair_no IS NULL OR d.pair_no=l.pair_no) AND da.account_code LIKE '93%') AS from_profit
+                      AND (l.pair_no IS NULL OR d.pair_no=l.pair_no) AND da.account_code LIKE '93%') AS from_profit,
+                e.source_type='opening' AND EXISTS (SELECT 1 FROM journal_entry_lines p
+                    JOIN journal_entries pe ON pe.supplier_id=p.supplier_id AND pe.id=p.entry_id
+                    WHERE p.supplier_id=l.supplier_id AND p.account_id=l.account_id AND pe.posted_at IS NOT NULL
+                      AND pe.entry_date<e.entry_date) AS carried
             FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
             LEFT JOIN journal_pair_reversals pr ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
