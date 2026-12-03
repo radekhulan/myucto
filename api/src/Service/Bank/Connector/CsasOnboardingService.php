@@ -34,7 +34,7 @@ final class CsasOnboardingService
     public function __construct(private readonly CsasOAuthRepository $oauth, private readonly BankConnectionRepository $connections,
         private readonly CsasApiClient $api, private readonly CsasCredentialVault $vault, private readonly BankConnectorCallGuard $calls,
         private readonly SecretEncryption $secrets, private readonly Config $config, private readonly OAuthClientFlow $flow,
-        private readonly CsasSiblingAccountLinker $siblings, private readonly CsasBroker $broker) {}
+        private readonly CsasSiblingAccountLinker $siblings, private readonly BankBroker $broker) {}
 
     /** Adresa, na kterou banka vrací přihlášení: společná adresa platformy, jinak callback instance. */
     public function callbackUrl(): string
@@ -44,7 +44,7 @@ final class CsasOnboardingService
 
     /**
      * Údaje aplikace, se kterými firma klíče nezadává: klíče platformy z cfg, jinak
-     * aplikace MyÚčta přes licenční server u spravované instance ({@see CsasBroker}).
+     * aplikace MyÚčta přes licenční server u spravované instance ({@see BankBroker}).
      * Ta do přístupu nedává api_key ani client_secret, jen příznak `broker`.
      *
      * @return array<string,mixed>|null
@@ -52,9 +52,9 @@ final class CsasOnboardingService
     private function appCredentials(): ?array
     {
         $platform = $this->platformCredentials();
-        if ($platform !== null || !$this->broker->enabled()) return $platform;
+        if ($platform !== null || !$this->broker->enabled(BankBroker::CSAS)) return $platform;
         try {
-            $broker = $this->broker->credentials($this->api->environment());
+            $broker = $this->broker->credentials(BankBroker::CSAS, $this->api->environment());
         } catch (BankConnectorException $e) {
             throw new BankConnectorOperationException($e->errorCode);
         }
@@ -120,7 +120,7 @@ final class CsasOnboardingService
     {
         $this->account($supplierId, $currencyId);
         $this->instanceCallbackUrl();
-        $platform = $this->platformCredentials() !== null || $this->broker->enabled();
+        $platform = $this->platformCredentials() !== null || $this->broker->enabled(BankBroker::CSAS);
         // S klíči platformy firma nic neregistruje, společnou adresu proto neukazujeme.
         return ['callback_url' => $platform ? null : $this->callbackUrl(), 'platform' => $platform,
             'server_ready' => $this->secrets->validateKey() === null,

@@ -95,6 +95,27 @@ describe('KB+ onboarding', () => {
     expect(wrapper.find('input').exists()).toBe(false)
     expect(m.start).not.toHaveBeenCalled()
   })
+  it('přes aplikaci MyÚčta nežádá klíče ani certifikát, jen dávky', async () => {
+    const wrapper = await open({ platform: true, required_fields: [], registration_fields: [] })
+    expect(wrapper.text()).toContain('kb_plus.app_registration')
+    expect(wrapper.text()).not.toContain('kb_plus.prerequisite_certificate')
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    expect(wrapper.find('input[name="oauth_api_key"]').exists()).toBe(false)
+    await wrapper.find('input[name="payment_batches"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(m.start).toHaveBeenCalledExactlyOnceWith(3, { payment_batches: true, api_plan: 'plus' })
+  })
+
+  it('přes aplikaci MyÚčta zaregistruje znovu jen na výslovnou žádost', async () => {
+    const wrapper = await open({ platform: true, status: 'registered', required_fields: [], registration_fields: [] })
+    expect(wrapper.text()).toContain('kb_plus.existing_app_client_hint')
+    await wrapper.findAll('button').find(button => button.text() === 'kb_plus.reregister_app')!.trigger('click')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(m.start).toHaveBeenCalledExactlyOnceWith(3, { payment_batches: false, register: true, api_plan: 'plus' })
+  })
+
   it('sends only the chosen plan for an already registered application', async () => {
     const wrapper = await open({ required_fields: [] })
     expect(wrapper.text()).toContain('kb_plus.existing_client_hint')

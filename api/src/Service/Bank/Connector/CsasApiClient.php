@@ -34,7 +34,7 @@ final class CsasApiClient
     ];
 
     public function __construct(private readonly ClientInterface $http, private readonly bool $sandbox = false,
-        private readonly \Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger(), private readonly ?CsasBroker $broker = null) {}
+        private readonly \Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger(), private readonly ?BankBroker $broker = null) {}
 
     public function environment(): string
     {
@@ -466,7 +466,7 @@ final class CsasApiClient
     {
         $this->assertEnvironment($credentials);
         $bytes = 0;
-        // Přes aplikaci MyÚčta doplní client_secret licenční server ({@see CsasBroker}).
+        // Přes aplikaci MyÚčta doplní client_secret licenční server ({@see BankBroker}).
         $data = self::viaBroker($credentials)
             ? $this->request('POST', $this->broker()->tokenUrl(), ['json' => $form + $this->broker()->identity()
                 + ['environment' => $this->environment()], 'verify' => $this->broker()->verifyTls()], $bytes)
@@ -538,10 +538,10 @@ final class CsasApiClient
 
     private function apiKey(#[\SensitiveParameter] array $credentials): string
     {
-        return self::viaBroker($credentials) ? $this->broker()->credentials($this->environment())['api_key'] : $this->value($credentials, 'api_key');
+        return self::viaBroker($credentials) ? $this->broker()->credentials(BankBroker::CSAS, $this->environment())['api_key'] : $this->value($credentials, 'api_key');
     }
 
-    private function broker(): CsasBroker
+    private function broker(): BankBroker
     {
         return $this->broker ?? throw $this->invalid();
     }

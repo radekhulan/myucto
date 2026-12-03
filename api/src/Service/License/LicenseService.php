@@ -1727,16 +1727,15 @@ final class LicenseService
     }
 
     /**
-     * Licenční klíč a `instance_id` spravované instalace pro služby, které licenční
-     * server poskytuje jen instancím ze svého registru (Česká spořitelna přes MyÚčto).
-     * null = instalace není spravovaná nebo licenci ještě nemá. O oprávnění rozhoduje
-     * server podle registru, ne tahle kontrola.
+     * Licenční klíč a `instance_id` instalace pro služby, které licenční server poskytuje
+     * jen instalacím, které vede jako spravované (banky přes aplikaci MyÚčta, {@see BankBroker}).
+     * null = instalace licenci ještě nemá. O oprávnění rozhoduje server, ne tahle metoda.
      *
      * @return array{license_key:string,instance_id:string}|null
      */
-    public function managedIdentity(): ?array
+    public function licenseIdentity(): ?array
     {
-        if (!$this->isManaged() || !$this->db->hasTable('license')) {
+        if (!$this->db->hasTable('license')) {
             return null;
         }
         $row = $this->loadRow();

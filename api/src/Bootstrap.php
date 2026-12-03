@@ -1337,7 +1337,9 @@ final class Bootstrap
                 => new \MyInvoice\Service\Bank\Connector\KbPlusApiClient(
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('kb_plus'),
                     $c->get(ClockInterface::class),
-                    $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->diagnosticLogger()),
+                    $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->diagnosticLogger(),
+                    null,
+                    $c->get(\MyInvoice\Service\Bank\Connector\BankBroker::class)),
             \MyInvoice\Service\Logbook\OdometerSource\Bmw\BmwCarDataClient::class => fn (ContainerInterface $c)
                 => new \MyInvoice\Service\Logbook\OdometerSource\Bmw\BmwCarDataClient(new \GuzzleHttp\Client()),
             \MyInvoice\Service\Auth\Oidc\OidcHttpClient::class => fn (ContainerInterface $c)
@@ -1360,19 +1362,20 @@ final class Bootstrap
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('csas'),
                     filter_var($c->get(Config::class)->get('bank_connectors.csas.sandbox', false), FILTER_VALIDATE_BOOL),
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->diagnosticLogger(),
-                    $c->get(\MyInvoice\Service\Bank\Connector\CsasBroker::class)),
-            // Česká spořitelna přes aplikaci MyÚčta: klíče drží licenční server, jen pro spravované instance.
-            \MyInvoice\Service\Bank\Connector\CsasBroker::class => fn (ContainerInterface $c)
-                => new \MyInvoice\Service\Bank\Connector\CsasBroker(
+                    $c->get(\MyInvoice\Service\Bank\Connector\BankBroker::class)),
+            // Banky přes aplikaci MyÚčta (ČS, KB+): klíče drží licenční server, jen pro spravované instalace.
+            \MyInvoice\Service\Bank\Connector\BankBroker::class => fn (ContainerInterface $c)
+                => new \MyInvoice\Service\Bank\Connector\BankBroker(
                     $c->get(Config::class),
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('csas_broker'),
                     $c->get(\MyInvoice\Service\Auth\SecretEncryption::class),
-                    static fn (): ?array => $c->get(\MyInvoice\Service\License\LicenseService::class)->managedIdentity()),
+                    static fn (): ?array => $c->get(\MyInvoice\Service\License\LicenseService::class)->licenseIdentity()),
             \MyInvoice\Service\Bank\Connector\KbPlusRegistrationClient::class => fn (ContainerInterface $c)
                 => new \MyInvoice\Service\Bank\Connector\KbPlusRegistrationClient(
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('kb_plus_registration', new \GuzzleHttp\Handler\CurlHandler([
                         'handle_factory' => new \MyInvoice\Service\Bank\Connector\BankCertificateCurlFactory(),
-                    ]))),
+                    ])),
+                    $c->get(\MyInvoice\Service\Bank\Connector\BankBroker::class)),
             \MyInvoice\Service\Bank\Connector\BankConnectorRegistry::class => fn (ContainerInterface $c)
                 => new \MyInvoice\Service\Bank\Connector\BankConnectorRegistry([
                     $c->get(\MyInvoice\Service\Bank\Connector\CsasBankConnector::class),

@@ -7,7 +7,7 @@ namespace MyInvoice\Tests\Unit\Service\Bank\Connector;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Repository\{BankConnectionRepository, CsasOAuthRepository};
 use MyInvoice\Service\Auth\SecretEncryption;
-use MyInvoice\Service\Bank\Connector\{CsasApiClient, CsasBroker, CsasCredentialVault, CsasOnboardingService, CsasSiblingAccountLinker, BankConnectorCallGuard, BankConnectorOperationException};
+use MyInvoice\Service\Bank\Connector\{CsasApiClient, BankBroker, CsasCredentialVault, CsasOnboardingService, CsasSiblingAccountLinker, BankConnectorCallGuard, BankConnectorOperationException};
 use MyInvoice\Service\OAuth\{OAuthAuthorization, OAuthCallback, OAuthClientFlow, OAuthSession, Pkce};
 use PHPUnit\Framework\TestCase;
 
@@ -37,7 +37,7 @@ final class CsasOnboardingServiceTest extends TestCase
         $this->flow = $this->createMock(OAuthClientFlow::class);
         $this->siblings = $this->createMock(CsasSiblingAccountLinker::class);
         return [new CsasOnboardingService($oauth, $connections, $api, $vault, $calls, $secrets, $config, $this->flow, $this->siblings,
-            new CsasBroker($config, new \GuzzleHttp\Client(), $secrets, static fn (): ?array => null)),
+            new BankBroker($config, new \GuzzleHttp\Client(), $secrets, static fn (): ?array => null)),
             $oauth, $connections, $api, $vault, $secrets];
     }
 

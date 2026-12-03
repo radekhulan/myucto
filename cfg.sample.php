@@ -719,6 +719,14 @@ return [
     // ],
 
     'bank_connectors' => [
+        // Banky přes aplikaci MyÚčta (ČS a KB+): klíče a certifikát aplikace drží licenční
+        // server, firma je nezadává. Výchozí jen pro hostované instance (app.managed).
+        // Velká spravovaná instalace mimo hosting ho zapne tady; licenční server ji musí mít
+        // zapsanou (BANK_BROKER_INSTALLATIONS), jinak odmítne. U banky jde přepsat zvlášť
+        // ('csas' => ['broker' => …], 'kb_plus' => ['broker' => …]); bez výslovného zapnutí
+        // u ČS mají přednost klíče provozovatele (csas.platform).
+        // 'broker' => true,
+        // 'kb_plus' => ['broker' => true],
         'csas' => [
             'sandbox' => false,
             // Klíče aplikace provozovatele registrované u ČS. Když jsou vyplněné, firmy
@@ -728,9 +736,8 @@ return [
             //     'api_key' => '', 'client_id' => '', 'client_secret' => '',
             //     'redirect_uri' => 'https://myucto.cz/oauth/csas/callback',
             // ],
-            // Spravovaná instance (app.managed) bez klíčů platformy používá aplikaci MyÚčta
-            // přes licenční server: client_secret zůstává na myucto.cz, api_key si instance
-            // stáhne. Licenční server ho vydá jen instanci z registru spravovaných instancí.
+            // Aplikace MyÚčta přes licenční server (viz bank_connectors.broker výše): client_secret
+            // zůstává na myucto.cz, api_key si instance stáhne. true = i při klíčích platformy,
             // false = vypnout.
             // 'broker' => false,
             // Souhlas sdílený mezi firmami: vrací-li banka v souhlasu jedné firmy i účty

@@ -166,7 +166,7 @@ final class CsasCredentialVault
             // Přístupy z doby, kdy konektor jen četl, udělený scope ani vhodnost účtu pro platby nemají.
             // consent_supplier_id má jen kopie sdíleného souhlasu hlavní firmy ({@see CsasSharedConsent}).
             $optional = ['scope', 'payment_account_suitable', 'consent_supplier_id', 'broker'];
-            // Přístup přes aplikaci MyÚčta ({@see CsasBroker}) klíče aplikace nenese, drží je licenční server.
+            // Přístup přes aplikaci MyÚčta ({@see BankBroker}) klíče aplikace nenese, drží je licenční server.
             if (array_key_exists('broker', $data)) {
                 if ($data['broker'] !== true || array_key_exists('api_key', $data) || array_key_exists('client_secret', $data)) throw new \RuntimeException();
                 $required = array_values(array_diff($required, ['api_key', 'client_secret']));
