@@ -287,7 +287,8 @@ final class CsobBbfAdviceParser
         $direction = substr($line, 18, 3);
         if (!$this->service($line) || substr($line, 9, 6) !== 'ADVMUZ' || $line[15] !== ' '
             || substr($line, 16, 2) !== '02' || !in_array($direction, ['CRE', 'DBE'], true)
-            || substr($line, 79, 3) !== '090' || trim(substr($line, 702, 175)) !== ''
+            || substr($line, 79, 3) !== '090'
+            || ($direction !== 'DBE' && trim(substr($line, 702, 175)) !== '')
             || trim(substr($line, 891, 3)) !== '' || trim(substr($line, 894, 34)) !== '') {
             throw $this->invalid();
         }

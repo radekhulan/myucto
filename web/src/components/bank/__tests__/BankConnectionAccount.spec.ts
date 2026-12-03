@@ -77,6 +77,25 @@ describe('Bank connection account', () => {
     expect(wrapper.text()).not.toContain('bank_connection.csob_no_files')
   })
 
+  it.each([
+    ['csob', 'invalid_response', 'last_failed_csob_response'],
+    ['csob', 'invalid_token', 'last_failed'],
+    ['fio', 'invalid_response', 'last_failed'],
+    ['kb_plus', 'invalid_response', 'last_failed_kb_plus'],
+    ['csob', 'statement_reconciliation_required', 'last_failed_reconciliation'],
+  ])('shows the last sync error for %s / %s', (code, error, expected) => {
+    const wrapper = mount(BankConnectionAccount, {
+      props: {
+        account,
+        connection: { ...connection, provider: code, last_sync_error_code: error },
+        providers: [{ ...provider, code }],
+        canWrite: false,
+      },
+    })
+
+    expect(wrapper.findAll('p').map(p => p.text())).toContain(`bank_connection.${expected}`)
+  })
+
   it('opens the account targeted by an action item without starting an import', () => {
     m.query = { currency_id: '3' }
     const wrapper = mount(BankConnectionAccount, {
