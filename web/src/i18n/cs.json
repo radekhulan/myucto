@@ -42003,8 +42003,10 @@
     },
     "finalRegime": "Posouzený režim",
     "findings": {
+      "fund_debit_unexplained": "Úbytek fondu mimo zúčtování na 648 a převody třídy 9 (např. vrácení daru): vrácení přijetí zaúčtujte stornem přijetí, použití fondu zúčtováním na 648.",
+      "fund_entry_ambiguous": "Složený zápis bez dvojic s přijetím na fond i převodem nebo zúčtováním: zápis stornujte a zaúčtujte přijetí zvlášť nebo s očíslovanými dvojicemi.",
       "fund_receipt_requires_paged": "Přijetí na fond: období posuďte stránkovaným daňovým posouzením.",
-      "fund_release_requires_paged": "Zúčtování z modulu fondů: období posuďte stránkovaným daňovým posouzením.",
+      "fund_release_requires_paged": "Zúčtování fondu (modul fondů i ruční zápis na 648): období posuďte stránkovaným daňovým posouzením.",
       "invalid_activity": "Členění činnosti nemá platný význam.",
       "invalid_tax_regime": "Daňové členění nemá platný význam.",
       "joint_allocation_required": "Rozdělený řádek vyžaduje společnou alokaci.",

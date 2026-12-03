@@ -167,6 +167,26 @@ final readonly class J6FundingResolver
         }
     }
 
+    /**
+     * Konečný režim vybraných zdrojových řádků po ročním testu činnosti (čerpání fondu, které krátí náklad až podle testu).
+     *
+     * @param list<string> $sourceIds
+     * @return array<string,string>
+     */
+    public function resolvedRegimes(array $sourceIds): array
+    {
+        if ($sourceIds === []) return [];
+        $marks = implode(',', array_fill(0, count($sourceIds), '?'));
+        $out = [];
+        foreach ($this->store->stream("SELECT s.source_id, CASE WHEN s.regime='pending' THEN g.regime ELSE s.regime END AS regime
+            FROM {sources} s LEFT JOIN {activity_group_results} g ON g.group_id=s.group_id
+            WHERE s.current_row=1 AND s.source_id IN ($marks)", array_values($sourceIds), 'source_id') as $row) {
+            if (!is_string($row['regime'])) throw new \UnexpectedValueException('J6 activity result is missing.');
+            $out[(string) $row['source_id']] = $row['regime'];
+        }
+        return $out;
+    }
+
     public function usageRows(): iterable
     {
         $id = self::ID;
@@ -354,7 +374,7 @@ final readonly class J6FundingResolver
         $this->store->exec("INSERT INTO {" . $table . "}(cost_id,excluded_cents)
             SELECT e.cost_id,SUM(e.overlap_cents)
             FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
-            WHERE src.regime IN ('exempt','out_of_scope') GROUP BY e.cost_id");
+            WHERE src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") GROUP BY e.cost_id");
     }
 
     private function resolveActivity(string $activity): int
@@ -528,15 +548,15 @@ final readonly class J6FundingResolver
     private function resolvedFunding(): void
     {
         $costs = $this->store->stream("SELECT s.source_id,s.amount_cents,s.deductible_cents,
-                COALESCE(SUM(CASE WHEN src.regime IN ('exempt','out_of_scope') THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
-                COALESCE(SUM(CASE WHEN src.regime IN ('exempt','out_of_scope') THEN e.overlap_cents ELSE 0 END),0) AS excluded_total
+                COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
+                COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.overlap_cents ELSE 0 END),0) AS excluded_total
             FROM {sources} s JOIN {funding_link_eval} e ON e.cost_id=s.source_id
             JOIN {sources} src ON src.source_id=e.source_anchor GROUP BY s.source_id,s.amount_cents,s.deductible_cents", [], 'source_id');
         foreach ($costs as $row) NonprofitTaxRules::cumulativeFundingOverlap(
             (int) $row['exempt_total'], (int) $row['excluded_total'], (int) $row['amount_cents'], (int) $row['deductible_cents']);
         $pools = $this->store->stream("SELECT p.anchor,p.amount_cents,p.deductible_cents,
-                COALESCE(SUM(CASE WHEN src.regime IN ('exempt','out_of_scope') THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
-                COALESCE(SUM(CASE WHEN src.regime IN ('exempt','out_of_scope') THEN e.overlap_cents ELSE 0 END),0) AS excluded_total
+                COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
+                COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.overlap_cents ELSE 0 END),0) AS excluded_total
             FROM {resolved_pools} p JOIN {funding_link_eval} e ON e.cost_anchor=p.anchor
             JOIN {sources} src ON src.source_id=e.source_anchor WHERE p.pool_kind='expense'
             GROUP BY p.anchor,p.amount_cents,p.deductible_cents", [], 'anchor');

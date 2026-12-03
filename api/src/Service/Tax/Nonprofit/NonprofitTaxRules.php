@@ -10,6 +10,11 @@ final class NonprofitTaxRules
     public const PROFILES = ['narrow_vpp', 'broad_vpp', 'non_vpp', 'svj'];
     public const AUTOMATIC_FROM = '2024-01-01';
     public const AUTOMATIC_TO = '2026-12-31';
+    /**
+     * Režimy zdroje, z něhož hrazený náklad není daňovým výdajem (§ 25 odst. 1 písm. i) ZDP: výdaje hrazené
+     * z příjmů osvobozených nebo nezahrnovaných do základu daně). Sdílí ho financování nákladů i čerpání fondu.
+     */
+    public const COST_RESTRICTING_REGIMES = ['exempt', 'out_of_scope'];
     public const REVENUE_TITLES = ['business', 'other_taxable', 'nonbusiness', 'rent', 'advertising', 'membership', 'gift', 'public_operating_grant', 'public_investment_grant', 'bank_interest', 'svj_service_payment', 'svj_management_payment'];
 
     public static function assessment(array $assessment): void
@@ -42,6 +47,18 @@ final class NonprofitTaxRules
             self::invalid('Pro zadané období zatím není ověřená metodika daňového posouzení.');
         }
         return $kind;
+    }
+
+    /** Zdroj v tomto konečném režimu omezuje uznatelnost nákladu, který hradí ({@see COST_RESTRICTING_REGIMES}). */
+    public static function restrictsFundedCost(?string $regime): bool
+    {
+        return in_array($regime, self::COST_RESTRICTING_REGIMES, true);
+    }
+
+    /** {@see COST_RESTRICTING_REGIMES} jako seznam SQL literálů pro pracovní dotazy výpočtu. */
+    public static function costRestrictingRegimesSql(): string
+    {
+        return implode(',', array_map(static fn (string $regime): string => "'" . $regime . "'", self::COST_RESTRICTING_REGIMES));
     }
 
     public static function supportsPeriod(array $period): bool

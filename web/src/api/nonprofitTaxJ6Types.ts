@@ -63,6 +63,7 @@ export interface J6SourceRow {
   prior_period_reversal?: true
 }
 export type J6FindingCode = 'missing_activity' | 'missing_activity_kind' | 'missing_tax_regime' | 'invalid_activity' | 'invalid_tax_regime' | 'unknown_activity_origin' | 'unknown_activity_kind_origin' | 'unknown_tax_regime_origin' | 'joint_allocation_required' | 'joint_dimensions_changed'
+  | 'fund_debit_unexplained' | 'fund_entry_ambiguous' | 'fund_receipt_requires_paged' | 'fund_release_requires_paged'
 export interface J6SourceFinding { line_id: number; code: J6FindingCode }
 export interface J6DraftSourcePage { draft: J6Draft; rows: J6SourceRow[]; findings: J6SourceFinding[]; after: string | null }
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */

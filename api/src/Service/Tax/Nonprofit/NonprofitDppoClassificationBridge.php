@@ -27,7 +27,7 @@ final class NonprofitDppoClassificationBridge
         $out=[];
         if($added!==[])$out[]='Storno přijetí daru na fond z dřívějšího roku (řádky deníku '.implode(', ',$added).') se do řádku 30 nepromítá. Opravte posouzení J6 a přiznání roku přijetí (dodatečné přiznání), případně i let, ve kterých se z daru čerpalo.';
         if($other!==[])$out[]='Storno přijetí osvobozeného daru nebo daru mimo předmět daně z dřívějšího roku (řádky deníku '.implode(', ',$other).') se do přiznání nepromítá. Čerpalo-li se z daru, opravte posouzení J6 a přiznání roku zúčtování (dodatečné přiznání).';
-        if($releases!==[])$out[]='Storno zúčtování fondu z dřívějšího roku (řádky deníku '.implode(', ',$releases).') se do řádku 140 ani do ročního testu činnosti nepromítá a zůstává ve výsledku hospodaření. Opravte posouzení J6 a přiznání roku zúčtování (dodatečné přiznání).';
+        if($releases!==[])$out[]='Storno zúčtování fondu z dřívějšího roku (řádky deníku '.implode(', ',$releases).') se do řádku 140 ani do ročního testu činnosti nepromítá a jako záporný výnos snižuje výsledek hospodaření tohoto roku. Bylo-li zúčtování už zdaněného daru vyloučené na řádku 140, částku v přiznání tohoto roku ručně přičtěte; jinak opravte posouzení J6 a přiznání roku zúčtování (dodatečné přiznání).';
         return $out;
     }
 

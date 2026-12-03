@@ -241,7 +241,8 @@ final class NonprofitTaxSourceRepository
     /**
      * Řádky, které stránkovaná cesta čte jako přijetí na fond nebo zúčtování fondu (viz NonprofitTaxSnapshotBatchReader):
      * výnos 648 v zápisu s řádkem fondu (modul fondů i ruční zápis) a kredit fondu mimo systémové zápisy, vrácení
-     * zúčtování (debet 648) a převody z třídy 9 (příděl 931/932, převod mezi fondy), případně debet fondu ve stornu
+     * zúčtování (debet 648) a převody z třídy 9 (příděl 931/932, převod mezi fondy; složený zápis bez dvojic s dalším
+     * debetem se za převod nepovažuje, stránkovaná cesta ho vrátí jako zjištění), případně debet fondu ve stornu
      * takového přijetí (i storno dvojice). Řádek s dvojicí (`pair_no`) se posuzuje podle protistrany své dvojice.
      *
      * @return list<array{id:int|string,is_release:int|string}>
@@ -259,10 +260,14 @@ final class NonprofitTaxSourceRepository
                       WHERE f.supplier_id=e.supplier_id AND f.entry_id=e.id AND fa.account_code LIKE ?
                         AND (l.pair_no IS NULL OR f.pair_no=l.pair_no))
                 OR a.account_code LIKE ? AND e.source_type NOT IN ('closing','opening','profit_distribution','nonprofit_capital')
-                  AND (l.side='credit' AND NOT EXISTS (SELECT 1 FROM journal_entry_lines r
+                  AND (l.side='credit' AND (NOT EXISTS (SELECT 1 FROM journal_entry_lines r
                       JOIN chart_of_accounts ra ON ra.supplier_id=r.supplier_id AND ra.id=r.account_id
                       WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit' AND (l.pair_no IS NULL OR r.pair_no=l.pair_no)
                         AND (ra.account_code LIKE '648%' OR ra.account_code LIKE '9%'))
+                    OR l.pair_no IS NULL AND EXISTS (SELECT 1 FROM journal_entry_lines r
+                      JOIN chart_of_accounts ra ON ra.supplier_id=r.supplier_id AND ra.id=r.account_id
+                      WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit'
+                        AND ra.account_code NOT LIKE '648%' AND ra.account_code NOT LIKE '9%'))
                     OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_entries o
                       JOIN journal_entry_lines ol ON ol.supplier_id=o.supplier_id AND ol.entry_id=o.id AND ol.side='credit'
                       JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id
@@ -272,6 +277,14 @@ final class NonprofitTaxSourceRepository
                           WHERE od.supplier_id=o.supplier_id AND od.entry_id=o.id AND od.side='debit'
                             AND (ol.pair_no IS NULL OR od.pair_no=ol.pair_no)
                             AND (oda.account_code LIKE '648%' OR oda.account_code LIKE '9%')))
+                    OR l.side='debit' AND e.reversed_by IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM journal_entries o WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id)
+                      AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr WHERE pr.supplier_id=e.supplier_id
+                          AND pr.reversal_entry_id=e.id AND pr.reversal_pair_no=l.pair_no)
+                      AND EXISTS (SELECT 1 FROM journal_entry_lines c
+                          JOIN chart_of_accounts ca ON ca.supplier_id=c.supplier_id AND ca.id=c.account_id
+                          WHERE c.supplier_id=e.supplier_id AND c.entry_id=e.id AND c.side='credit' AND (l.pair_no IS NULL OR c.pair_no=l.pair_no)
+                            AND ca.account_code NOT LIKE '648%' AND ca.account_code NOT LIKE '9%')
                     OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_pair_reversals pr
                       JOIN journal_entry_lines pl ON pl.supplier_id=pr.supplier_id AND pl.entry_id=pr.entry_id AND pl.pair_no=pr.pair_no AND pl.side='credit'
                       JOIN chart_of_accounts pa ON pa.supplier_id=pl.supplier_id AND pa.id=pl.account_id
