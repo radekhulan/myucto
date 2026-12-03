@@ -77,6 +77,23 @@ final class FundingCatalogEvidenceReadTest extends TestCase
         }
     }
 
+    /**
+     * Zúčtování daru z fondu zdaněného v roce přijetí (`already_taxed`) a storno zúčtování z dřívějšího roku
+     * (základ `fund_prior_period_reversal`) jsou platné zařazení potvrzeného J6, ne neplatný důkaz.
+     */
+    public function testPurposeAcceptsFundReleaseClassifications(): void
+    {
+        $source = $this->fundingSource(false);
+        foreach ([['regime' => 'subject', 'method' => 'already_taxed', 'legal_basis' => 'zdp_23_4d'],
+            ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'fund_prior_period_reversal']] as $classification) {
+            $assessment = $this->confirmedJ6(1, false, 0, $classification);
+            $read = $this->container->get(FundingCatalogEvidenceRead::class)
+                ->read($this->supplier, $source['id'], $this->period, $assessment['id'], 'purpose', null, 25);
+            self::assertSame([$classification['method'], $classification['legal_basis']],
+                [$read['items'][0]['classification']['method'], $read['items'][0]['classification']['legal_basis_code']]);
+        }
+    }
+
     public function testUsageIsAssessmentBoundAndUnknownMetadataRemainsSeparate(): void
     {
         $source = $this->fundingSource(false);
@@ -197,10 +214,11 @@ final class FundingCatalogEvidenceReadTest extends TestCase
         self::assertSame(['10000', '10000', '10000'], array_column($items, 'amount_cents'));
     }
 
-    private function confirmedJ6(int $rowCount = 1, bool $malformed = false, int $uses = 0): array
+    /** @param ?array{regime:string,method:string,legal_basis:string} $anchorClassification zařazení řádku zdroje */
+    private function confirmedJ6(int $rowCount = 1, bool $malformed = false, int $uses = 0, ?array $anchorClassification = null): array
     {
         $snapshotRepository = new NonprofitTaxSnapshotManifestRepository($this->db, new NonprofitTaxSnapshotHasher());
-        $inputHash = hash('sha256', "funding-b2-snapshot:{$this->supplier}:{$this->period}:{$rowCount}:{$uses}:" . (int) $malformed);
+        $inputHash = hash('sha256', "funding-b2-snapshot:{$this->supplier}:{$this->period}:{$rowCount}:{$uses}:" . (int) $malformed . ':' . json_encode($anchorClassification));
         $snapshot = $snapshotRepository->appendManifest([
             'supplier_id' => $this->supplier,
             'period_id' => $this->period,
@@ -253,7 +271,8 @@ final class FundingCatalogEvidenceReadTest extends TestCase
                     'decision_record_hash' => hash('sha256', 'funding-b2-decision-row:' . $id)];
                 $results[] = ['id' => $id, 'line_id' => (int) substr($id, 5), 'date' => '2026-01-01', 'kind' => 'revenue', 'amount_cents' => 100000,
                     'activity_kind_id' => $this->kind, 'decision' => $decision,
-                    'classification' => ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'],
+                    'classification' => $id === $anchor && $anchorClassification !== null ? $anchorClassification
+                        : ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'],
                     'deductible_cents' => 0, 'adjustment_cents' => -100000, 'funded_excluded_cents' => 0,
                     'result_row_hash' => hash('sha256', 'funding-b2-result:' . $id)];
                 $coverage[] = ['source_id' => $id, 'result_row_hash' => hash('sha256', 'funding-b2-result:' . $id)];
