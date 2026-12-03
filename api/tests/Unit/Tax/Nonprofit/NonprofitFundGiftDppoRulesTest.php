@@ -80,7 +80,7 @@ final class NonprofitFundGiftDppoRulesTest extends TestCase
 
     private static function receipt(string $id, int $amount): array
     {
-        return ['id' => $id, 'kind' => 'receipt', 'amount_cents' => $amount, 'adjustment_cents' => 0,
+        return ['id' => $id, 'kind' => 'receipt', 'amount_cents' => $amount, 'adjustment_cents' => 0, 'decision' => ['title' => 'gift'],
             'classification' => ['regime' => 'subject', 'method' => 'unbooked_addition', 'legal_basis' => 'zdp_23_3a_14']];
     }
 

@@ -466,8 +466,13 @@ final class J6AuthoritativeCalculator
         if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
         NonprofitTaxRules::evidence($decision['evidence'] ?? null);
         if (isset($decision['facts']['receipt'])) NonprofitTaxRules::invalid('Odkaz na přijetí daru patří jen k zúčtování fondu.');
-        return $source + ['decision' => $decision, 'group' => 'receipt', 'deductible_cents' => 0,
-            'classification' => $manual ? NonprofitTaxRules::documentedReceipt($decision) : NonprofitTaxRules::receipt($profile, $decision)];
+        $classification = $manual ? NonprofitTaxRules::documentedReceipt($decision) : NonprofitTaxRules::receipt($profile, $decision);
+        // Storno přijetí z dřívějšího roku nevstupuje do ročního testu činnosti tohoto roku (zkreslilo by ho); do ř. 30
+        // se nepromítá (most) a opravuje se posouzení roku přijetí.
+        if (($source['prior_period_reversal'] ?? false) === true && $classification['regime'] === 'pending') {
+            $classification = ['regime' => 'subject', 'method' => 'unbooked_addition', 'legal_basis' => 'fund_prior_period_reversal'];
+        }
+        return $source + ['decision' => $decision, 'group' => 'receipt', 'deductible_cents' => 0, 'classification' => $classification];
     }
 
     /**

@@ -186,10 +186,11 @@ final class NonprofitTaxRules
         if (!array_key_exists('claim_exemption', $facts) || !is_bool($facts['claim_exemption'])) self::invalid('U daru chybí výslovná volba osvobození.');
         if ($facts['claim_exemption']) return self::gift($profile, $facts, []);
         if (!is_bool($facts['asset_purpose'] ?? null)) self::invalid('U neosvobozeného daru přijatého na fond chybí, zda je účelově určen na pořízení hmotného majetku.');
+        // Dar na majetek se zdaní až výnosem při zúčtování; příslušnost k činnosti se proto určuje u každého zúčtování.
+        if ($facts['asset_purpose']) return ['regime' => 'subject', 'method' => 'deferred', 'legal_basis' => 'zdp_23_3a_14_asset'];
         $treatment = $facts['income_treatment'] ?? null;
         if (!in_array($treatment, ['separate_taxable_income', 'nonbusiness_activity'], true)) self::invalid('Neosvobozený dar vyžaduje doloženou příslušnost příjmu k činnosti.');
         self::evidence($facts['income_attribution_evidence'] ?? null);
-        if ($facts['asset_purpose']) return ['regime' => 'subject', 'method' => 'deferred', 'legal_basis' => 'zdp_23_3a_14_asset'];
         return $treatment === 'nonbusiness_activity' && $profile === 'narrow_vpp'
             ? ['regime' => 'pending', 'method' => 'annual_activity_test', 'legal_basis' => 'zdp_18a_1a_3_19b_3']
             : ['regime' => 'subject', 'method' => 'unbooked_addition', 'legal_basis' => 'zdp_23_3a_14'];
@@ -235,9 +236,9 @@ final class NonprofitTaxRules
                 default => self::invalid('Výsledek ročního testu činnosti v roce přijetí daru musí být zdanitelný, nebo mimo předmět daně.'),
             };
         }
-        // Storno zúčtování z dřívějšího roku se do ř. 140 nepromítá (výnos zůstává v základu); upozornění vede k opravě
-        // posouzení roku zúčtování (dodatečné přiznání).
-        if (($release['prior_period_reversal'] ?? false) === true && $result['method'] === 'already_taxed') {
+        // Storno zúčtování z dřívějšího roku se do ř. 140 ani do ročního testu činnosti tohoto roku nepromítá (výnos
+        // zůstává v základu); upozornění vede k opravě posouzení roku zúčtování (dodatečné přiznání).
+        if (($release['prior_period_reversal'] ?? false) === true && in_array($result['method'], ['already_taxed', 'annual_activity_test'], true)) {
             $result = ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'fund_prior_period_reversal'];
         }
         if ($manual && (array_key_exists('final_regime', $decision) || array_key_exists('final_method', $decision))

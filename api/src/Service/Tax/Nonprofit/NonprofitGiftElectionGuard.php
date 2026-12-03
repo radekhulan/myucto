@@ -61,7 +61,8 @@ final readonly class NonprofitGiftElectionGuard
                     $ownElections[$row['own']] = $row['claim_exemption'];
                     continue;
                 }
-                if ($row['receipt']) $receipts[$row['origin']] = $row + ['current' => false];
+                // Rozhodnutí přijetí nese řádek přijetí sám; jeho storno (stejný původ) ho nepřepisuje.
+                if ($row['receipt'] && $row['line'] === $row['origin']) $receipts[$row['origin']] = $row + ['current' => false];
                 if ($row['title'] !== 'gift') continue;
                 if (isset($elections[$row['origin']]) && $elections[$row['origin']] !== $row['claim_exemption']) self::locked();
                 $elections[$row['origin']] = $row['claim_exemption'];
@@ -80,7 +81,7 @@ final readonly class NonprofitGiftElectionGuard
                 if (isset($ownElections[$own]) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $ownElections[$own])) self::locked();
                 continue;
             }
-            if (($row['receipt'] ?? false) === true) $receipts[$origin] = $row + ['current' => true];
+            if (($row['receipt'] ?? false) === true && ($row['line'] ?? $origin) === $origin) $receipts[$origin] = $row + ['current' => true];
             if (isset($elections[$origin]) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $elections[$origin])) $conflicts[$origin] = true;
             if ($row['title'] !== 'gift') {
                 $others[$origin] = true;
@@ -90,11 +91,11 @@ final readonly class NonprofitGiftElectionGuard
             $gifts[$origin] = $row['claim_exemption'];
         }
         if ($conflicts !== []) {
-            // Dar, jehož rozhodnutí už převzala potvrzená zúčtování, vypíše jejich období (co je nutné přehodnotit).
+            // Volba je nevratná; u daru, jehož rozhodnutí už převzala potvrzená zúčtování, se vypíšou jejich období.
             $periods = [];
             foreach ($releases as $release) if (!$release['current'] && isset($conflicts[$release['origin']])) $periods[$release['period']] = true;
             if ($periods === []) self::locked();
-            $this->lockedByReleases($supplierId, array_keys($periods));
+            $this->lockedByReleases($supplierId, array_keys($periods), false);
         }
         if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
         $this->assertReleases($supplierId, $releases, $receipts);
@@ -130,23 +131,24 @@ final readonly class NonprofitGiftElectionGuard
             if ($release['current']) self::locked();
             $lockedPeriods[$release['period']] = true;
         }
-        if ($lockedPeriods !== []) $this->lockedByReleases($supplierId, array_keys($lockedPeriods));
+        if ($lockedPeriods !== []) $this->lockedByReleases($supplierId, array_keys($lockedPeriods), true);
     }
 
-    /** @param list<int> $periods období potvrzených zúčtování, která převzala měněné rozhodnutí přijetí */
-    private function lockedByReleases(int $supplierId, array $periods): never
+    /**
+     * @param list<int> $periods období potvrzených zúčtování, která převzala měněné rozhodnutí přijetí
+     * @param bool $revisable účelové určení a výsledek testu lze po přehodnocení zúčtování změnit, volbu osvobození a titul ne
+     */
+    private function lockedByReleases(int $supplierId, array $periods, bool $revisable): never
     {
-        $labels = [];
-        foreach ($periods as $period) {
-            $stmt = $this->db->pdo()->prepare('SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id=?');
-            $stmt->execute([$supplierId, $period]);
-            $bounds = $stmt->fetch(PDO::FETCH_ASSOC);
-            $labels[] = $bounds === false ? (string) $period : $bounds['starts_on'] . ' – ' . $bounds['ends_on'];
-        }
-        sort($labels, SORT_STRING);
-        throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked',
-            'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . implode(', ', $labels)
-            . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.', 409);
+        $marks = implode(',', array_fill(0, count($periods), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id IN ({$marks}) ORDER BY starts_on");
+        $stmt->execute([$supplierId, ...$periods]);
+        $labels = array_map(static fn (array $bounds): string => $bounds['starts_on'] . ' – ' . $bounds['ends_on'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked', $revisable
+            ? 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . implode(', ', $labels)
+                . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.'
+            : 'Potvrzenou volbu osvobození a právní titul daru nelze zpětně změnit; převzalo je i potvrzené zúčtování z fondu v obdobích '
+                . implode(', ', $labels) . '.', 409);
     }
 
     /**
@@ -163,7 +165,11 @@ final readonly class NonprofitGiftElectionGuard
     {
         $ids = array_keys($drawn);
         $marks = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id, e.entry_date, e.reversed_by IS NOT NULL OR pr.entry_id IS NOT NULL AS reversed, a.account_code, l.side, l.signed_amount
+        $stmt = $this->db->pdo()->prepare("SELECT l.id, e.entry_date, e.reversed_by IS NOT NULL OR pr.entry_id IS NOT NULL AS reversed, a.account_code, l.side, l.signed_amount,
+                e.source_type IN ('profit_distribution','closing') OR EXISTS (SELECT 1 FROM journal_entry_lines d
+                    JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
+                    WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.side='debit'
+                      AND (l.pair_no IS NULL OR d.pair_no=l.pair_no) AND da.account_code LIKE '93%') AS from_profit
             FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
             LEFT JOIN journal_pair_reversals pr ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
@@ -184,10 +190,46 @@ final readonly class NonprofitGiftElectionGuard
                     : 'Zúčtování z fondu přesahuje částku přijetí, na které odkazuje.');
             }
         }
-        if (array_diff_key($drawn, $receipts) === []) return;
+        $fundLines = [];
         foreach ($releases as $release) {
-            if ($release['current'] && $release['title'] === 'gift' && !isset($receipts[$release['origin']]) && !$release['documented']) {
-                NonprofitTaxRules::invalid('Přijetí daru nemá potvrzené posouzení svého období. Potvrďte nejdřív posouzení období přijetí, nebo doložte, jak se s darem v roce přijetí naložilo.');
+            if (!$release['current']) continue;
+            if ($release['title'] === 'gift') {
+                // Fond vytvořený přídělem ze zisku (vyhl. 504 § 9 odst. 2) není bezúplatný příjem: zúčtování z něj nemůže být darem.
+                if ((bool) ($lines[$release['origin']]['from_profit'] ?? false)) {
+                    NonprofitTaxRules::invalid('Řádek fondu vznikl přídělem ze zisku, jeho zúčtování nelze posoudit jako dar.');
+                }
+                if (!isset($receipts[$release['origin']]) && !$release['documented']) {
+                    NonprofitTaxRules::invalid('Přijetí daru nemá potvrzené posouzení svého období. Potvrďte nejdřív posouzení období přijetí, nebo doložte, jak se s darem v roce přijetí naložilo.');
+                }
+            }
+            if (($release['fund_line'] ?? null) !== null) $fundLines[$release['fund_line']] = $release['origin'];
+        }
+        $this->assertSameFundAccount($supplierId, $fundLines, $lines);
+    }
+
+    /**
+     * Ruční zúčtování čerpá z analytického účtu fondu, na který odkazuje: fond ze zisku (jiná analytika) si nesmí
+     * vypůjčit rozhodnutí o daru. Porovnává se se řádky fondu na straně čerpání v téže dvojici, u zápisu bez dvojic
+     * v celém zápisu (složený zápis smí čerpat z více fondů).
+     *
+     * @param array<int,int> $fundLines řádek fondu ručního zúčtování => odkazovaný řádek
+     * @param array<int|string,array<string,mixed>> $lines odkazované řádky podle id
+     */
+    private function assertSameFundAccount(int $supplierId, array $fundLines, array $lines): void
+    {
+        if ($fundLines === []) return;
+        $marks = implode(',', array_fill(0, count($fundLines), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT f.id, a.account_code FROM journal_entry_lines f
+            JOIN journal_entry_lines o ON o.supplier_id=f.supplier_id AND o.entry_id=f.entry_id AND o.side=f.side
+              AND (f.pair_no IS NULL OR o.pair_no=f.pair_no)
+            JOIN chart_of_accounts a ON a.supplier_id=o.supplier_id AND a.id=o.account_id AND a.account_code LIKE '9%'
+            WHERE f.supplier_id=? AND f.id IN ({$marks}) ORDER BY f.id");
+        $stmt->execute([$supplierId, ...array_keys($fundLines)]);
+        $codes = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $codes[(int) $row['id']][$row['account_code']] = true;
+        foreach ($fundLines as $fundLine => $receipt) {
+            if (!isset($codes[$fundLine][$lines[$receipt]['account_code'] ?? ''])) {
+                NonprofitTaxRules::invalid('Zúčtování fondu musí čerpat ze stejného analytického účtu fondu, na jehož řádek odkazuje.');
             }
         }
     }
@@ -226,6 +268,8 @@ final readonly class NonprofitGiftElectionGuard
                 yield [
                     'origin' => $origin,
                     'own' => (int) ($row['origin']['line_id'] ?? 0),
+                    'line' => (int) ($row['line_id'] ?? 0),
+                    'fund_line' => is_array($release) && ($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id'] : null,
                     'title' => $title,
                     'claim_exemption' => $claim,
                     'receipt' => $isReceipt,

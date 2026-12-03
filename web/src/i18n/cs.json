@@ -45620,6 +45620,7 @@
     "receiptRegimeSubject": "Dar byl přičten (zdanitelný)",
     "receiptRegimeOutOfScope": "Mimo předmět daně (úzký VPP, nepodnikatelská činnost)",
     "fundPriorPeriodReversal": "Storno z dřívějšího roku: do řádků 30 a 140 se nepromítá. Opravte posouzení a přiznání roku přijetí nebo zúčtování (dodatečné přiznání).",
+    "fundLine": "Řádek fondu, ze kterého se čerpá",
     "receiptLine": "Řádek přijetí daru na fond",
     "receiptTreatmentEvidence": "Doložení zacházení s darem v roce přijetí",
     "receiptHint": "U zúčtování daru z fondu zadejte titul „gift“ a stejná fakta claim_exemption a (u neosvobozeného daru) asset_purpose jako v roce přijetí; jiné hodnoty aplikace odmítne. Osvobozený dar zůstává osvobozený, dar zdaněný v roce přijetí se podruhé nezahrnuje a zúčtování neosvobozeného daru na majetek je zdanitelný výnos. Řádek přijetí (nebo počátečního stavu fondu) je povinný; bez potvrzeného posouzení roku přijetí navíc doložte, jak se s darem tehdy naložilo. Fond, který nevznikl z daru (příděl ze zisku), posuďte jiným titulem; u ručního zúčtování 911/648 i tehdy uveďte řádek fondu, ze kterého se čerpá. Vyšel-li dar úzkého VPP v roce přijetí podle ročního testu činnosti mimo předmět daně, zvolte to ve výsledku testu.",
