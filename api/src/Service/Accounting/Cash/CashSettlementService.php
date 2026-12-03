@@ -237,11 +237,9 @@ final class CashSettlementService
         // H-1: vyrovnává se ZBYTEK (brutto − uhrazená záloha − už zaúčtované úhrady),
         // ne brutto. Vlastní doklad vyrovnání se z výpočtu vynechá, jinak by si po
         // prvním zaúčtování odečetl sám sebe a chtěl se zrušit.
-        $total = $this->documents->purchaseRemaining(
-            $supplierId,
-            $purchaseInvoiceId,
-            $existing !== null ? (int) $existing['id'] : null,
-        );
+        $excludeId = $existing !== null ? (int) $existing['id'] : null;
+        $rounded = CashDocumentService::usesPurchaseCashRounding($pf);
+        $total = $this->documents->purchaseRemaining($supplierId, $purchaseInvoiceId, $excludeId, includingRounding: $rounded);
         // Cizoměnový doklad: pokladna platí korunami. Vyrovnání z editoru proběhne ke dni
         // dokladu, takže koruny jsou zbytek přepočtený kurzem dokladu (bez kurzového
         // rozdílu); pokladní doklad ho uhradí celý ({@see CashDocumentService}).
@@ -258,7 +256,10 @@ final class CashSettlementService
         }
 
         if ($existing !== null) {
-            if (self::matches($existing, $registerId, $total, $issueDate)) {
+            $legacyNominal = $rounded && $existing['settled_document_amount'] === null
+                && self::matches($existing, $registerId,
+                    $this->documents->purchaseRemaining($supplierId, $purchaseInvoiceId, $excludeId), $issueDate);
+            if ($legacyNominal || self::matches($existing, $registerId, $total, $issueDate)) {
                 return self::result(self::UNCHANGED, (int) $existing['id'], $existing['doc_number']);
             }
             $this->remove($supplierId, (int) $existing["id"], $existing);

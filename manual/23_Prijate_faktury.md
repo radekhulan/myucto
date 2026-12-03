@@ -1097,7 +1097,8 @@ Vznikne **výdajový pokladní doklad (VPD)** s účelem „Úhrada přijaté fa
 „Úhrada přijaté faktury {číslo} hotově" a **celou částkou včetně DPH**. Částečná hotovostní úhrada přijaté faktury
 podporovaná není. Doklad se rovnou zaúčtuje (**MD 321 / D analytika pokladny**, u zálohové přijaté faktury
 **MD 314 / D pokladna**) a faktura se překlopí na **Uhrazená**. Doklad **nemá vlastní rozpad DPH**, daň už nese sama faktura
-a úhrada ji neduplikuje.
+a úhrada ji neduplikuje. Pokud má korunová faktura nebo účtenka zaokrouhlení, z pokladny se vydá zaokrouhlený zbytek.
+Případný rozdíl proti zaúčtovanému závazku se vypořádá v účetním zápisu úhrady. Totéž platí pro ruční úhradu z detailu.
 
 Zrušení volby smaže pokladní doklad i jeho zápis a vrátí fakturu do předchozího stavu. Změna pokladny doklad přesune.
 Ručně vystaveného pokladního dokladu se vyrovnání nikdy nedotkne. Podrobnosti, včetně chování při selhání a při stornu,

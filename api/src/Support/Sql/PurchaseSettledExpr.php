@@ -317,10 +317,12 @@ final class PurchaseSettledExpr
      * {@see remainingAmount()}. Na rozdíl od něj doklad ve stavu `paid` bez úhrad za uhrazený
      * nebere: pro hledání dokladů uhrazených bez krytí.
      */
-    public static function unsettledAmount(string $alias = 'pi', bool $currentRead = false): string
+    public static function unsettledAmount(string $alias = 'pi', bool $currentRead = false, int $excludeCashDocumentId = 0): string
     {
         $a = $alias === '' ? '' : $alias . '.';
-        return self::roundedRemainder($a, "{$a}amount_to_pay - (" . self::settled($alias, currentRead: $currentRead) . ')');
+        return self::roundedRemainder($a, "{$a}amount_to_pay - (" . self::settled(
+            $alias, excludeCashDocumentId: $excludeCashDocumentId, currentRead: $currentRead,
+        ) . ')');
     }
 
     /**

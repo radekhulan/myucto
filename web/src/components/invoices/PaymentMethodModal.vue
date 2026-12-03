@@ -30,6 +30,7 @@ const props = defineProps<{
   docNumber: string
   /** Zbytek k úhradě (u přijaté faktury celková částka). */
   amount: number
+  roundedCashPayment?: boolean
   partnerName?: string | null
   /** Výchozí datum úhrady (doklad z importu: pozdější z vystavení a splatnosti); jinak dnes. */
   defaultDate?: string
@@ -88,6 +89,7 @@ const methods = computed<{ key: Method; label: string; hint: string }[]>(() => [
 
 const postingHint = computed(() => {
   if (method.value === 'cash') {
+    if (props.roundedCashPayment) return ''
     const reg = activeRegisters.value.find(r => r.id === registerId.value)
     if (!reg) return ''
     return props.docType === 'invoice' ? `${reg.account_code} MD / 311 D` : `321 MD / ${reg.account_code} D`

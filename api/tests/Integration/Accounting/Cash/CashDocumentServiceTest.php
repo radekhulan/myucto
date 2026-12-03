@@ -748,6 +748,81 @@ final class CashDocumentServiceTest extends TestCase
         self::assertSame('paid', $this->purchaseStatus($pfId));
     }
 
+    #[TestWith([0.50, 0.00, false, '548', 'debit'])]
+    #[TestWith([-0.50, 0.00, false, '648', 'credit'])]
+    #[TestWith([0.50, 20.00, false, '548', 'debit'])]
+    #[TestWith([0.50, 0.00, true, '548', 'debit'])]
+    #[TestWith([0.50, 0.00, false, '548', 'debit', true])]
+    #[TestWith([-0.50, 0.00, false, '648', 'credit', true])]
+    public function testRoundedPurchasePaymentClearsThePayableAndReverses(
+        float $rounding,
+        float $advance,
+        bool $roundingAlreadyPosted,
+        string $roundingAccount,
+        string $roundingSide,
+        bool $single = false,
+    ): void {
+        if ($single) {
+            Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\EntryForm\EntryFormService::class)
+                ->seedInstallationDefault($this->supplierId, \MyInvoice\Service\Accounting\EntryForm\EntryForm::Single);
+        }
+        $register = $this->makeRegister();
+        $vendor = $this->client('Syntetický dodavatel', false, true);
+        $invoiceId = $this->purchaseInvoice('SYN-KASA-491', $vendor, 100.50, $this->currencyId);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE purchase_invoices SET rounding = ?, advance_paid_amount = ?, status = 'booked' WHERE id = ?")
+            ->execute([$rounding, $advance, $invoiceId]);
+
+        $nominal = 100.50 - $advance;
+        $actual = $nominal + $rounding;
+        $booked = 100.50 + ($roundingAlreadyPosted ? $rounding : 0.00);
+        $lines = [
+            ['account_code' => '518', 'side' => 'debit', 'amount' => $booked],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => $booked],
+        ];
+        if ($advance > 0) {
+            $lines[] = ['account_code' => '321', 'side' => 'debit', 'amount' => $advance];
+            $lines[] = ['account_code' => '314', 'side' => 'credit', 'amount' => $advance];
+        }
+        $this->posting->postDocument($this->supplierId, 'purchase_invoice', $invoiceId, $lines, [
+            'entry_date' => self::YEAR . '-06-10', 'posted' => true,
+        ]);
+        $results = $this->service->searchUnpaid($this->supplierId, 'purchase_invoice', 'SYN-KASA-491');
+        self::assertCount(1, $results);
+        self::assertSame($actual, $results[0]['remaining']);
+        self::assertSame($advance, $results[0]['paid']);
+
+        $input = $this->doc(['purpose' => 'purchase_payment', 'doc_type' => 'out',
+            'total_amount' => $actual, 'purchase_invoice_id' => $invoiceId], $register);
+        try {
+            $this->service->create($this->supplierId, array_replace($input, ['total_amount' => $actual - 0.20]), $this->userId);
+            self::fail('Částka mimo doložené zaokrouhlení musí být odmítnutá.');
+        } catch (CashException $exception) {
+            self::assertSame('partial_purchase_payment', $exception->errorCode);
+        }
+        $payment = $this->service->create($this->supplierId, $input, $this->userId);
+        $byAccount = $this->linesByAccountCode($payment['journal_entry_id']);
+        self::assertSame($actual, $byAccount['211']['credit']);
+        self::assertSame($roundingAlreadyPosted ? $actual : $nominal, $byAccount['321']['debit']);
+        if ($roundingAlreadyPosted) {
+            self::assertArrayNotHasKey($roundingAccount, $byAccount);
+        } else {
+            self::assertSame(abs($rounding), $byAccount[$roundingAccount][$roundingSide]);
+        }
+        $paid = $pdo->prepare('SELECT total_amount, settled_document_amount FROM cash_documents WHERE id = ?');
+        $paid->execute([$payment['id']]);
+        self::assertSame([$actual, $nominal], array_map('floatval', $paid->fetch(PDO::FETCH_NUM)));
+        self::assertSame('paid', $this->purchaseStatus($invoiceId));
+        self::assertSame(0.0, $this->service->purchaseRemaining($this->supplierId, $invoiceId, includingRounding: true));
+
+        $reversal = $this->service->reverse($this->supplierId, $payment['id'], ['reason' => 'Zkouška storna'], $this->userId);
+        $reversed = $this->linesByAccountCode($reversal['reversal_entry_id']);
+        self::assertSame($actual, $reversed['211']['debit']);
+        self::assertSame($roundingAlreadyPosted ? $actual : $nominal, $reversed['321']['credit']);
+        self::assertSame('booked', $this->purchaseStatus($invoiceId));
+        self::assertSame($actual, $this->service->purchaseRemaining($this->supplierId, $invoiceId, includingRounding: true));
+    }
+
     /** H-1: faktura plně krytá zálohou (amount_to_pay = 0) se v našeptávači nesmí objevit. */
     public function testUnpaidSearchExcludesFullyAdvancedPurchaseInvoice(): void
     {
