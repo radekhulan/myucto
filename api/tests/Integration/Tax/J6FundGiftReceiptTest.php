@@ -21,6 +21,12 @@ use MyInvoice\Service\Tax\Nonprofit\J6FundingProjection;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
+use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentWithdrawalService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
@@ -583,10 +589,29 @@ final class J6FundGiftReceiptTest extends TestCase
         $first = $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
         $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
         $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, false)]);
-        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2025], $first['id'],
-            'Syntetické přehodnocení', 'withdraw-' . $this->supplier, $this->actor);
+        $this->expectLockedListing2026(fn () => $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)], 'changed'));
+        // N2: ani odvolání posouzení roku přijetí nesmí rozhodnutí převzaté čerpáním odstranit.
+        $this->expectLockedListing2026(fn () => $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier,
+            $this->periods[2025], $first['id'], 'Syntetické přehodnocení', 'withdraw-' . $this->supplier, $this->actor));
+    }
+
+    /** N2: storno přijetí v roce přijetí po potvrzeném čerpání pozdějšího roku nové posouzení roku přijetí odmítne. */
+    public function testReceiptReversedInReceiptYearAfterConfirmedReleaseBlocksReceiptYearReassessment(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, false)]);
+        $reversal = $this->post('2025-09-01', [['221', 'credit', '1000.00'], ['911', 'debit', '1000.00']]);
+        $this->reverse($receipt, $reversal);
+        $this->expectLockedListing2026(fn () => $this->confirm(2025, 'broad_vpp',
+            [$this->receiptDecision($receipt, false), $this->receiptDecision($reversal, false)], 'reversed'));
+    }
+
+    private function expectLockedListing2026(callable $action): void
+    {
         try {
-            $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)], 'changed');
+            $action();
             self::fail('Změna rozhodnutí přijetí po potvrzeném čerpání musí být odmítnuta.');
         } catch (NonprofitTaxAssessmentException $failure) {
             self::assertSame('nonprofit_tax_gift_election_locked', $failure->errorCode, $failure->getMessage());
@@ -627,11 +652,7 @@ final class J6FundGiftReceiptTest extends TestCase
 
     public function testFundGiftReachesDppoReturnLines(): void
     {
-        foreach ([2025, 2026] as $year) {
-            (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $this->periods[$year], ['expected_revision' => 0,
-                'idempotency_key' => 'legal-' . $year, 'reason' => 'Syntetická revize', 'profile' => ['kind' => 'narrow_vpp',
-                    'entity_type' => 'association', 'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => self::EVIDENCE]], $this->actor);
-        }
+        $this->legalProfiles('narrow_vpp');
         $receipt = $this->receive('2025-03-01', '50000.00');
         $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)]);
         $lines = $this->dppoLines(2025);
@@ -801,6 +822,79 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertNotSame(0, $investment);
     }
 
+    /**
+     * N1: posouzení potvrzené podle pravidel čtečky před přijetím na fond (BASE) se dál ověřuje v nich. Po nasazení
+     * nezastará ani v uzamčeném období, kde ho znovu potvrdit nejde, a DPPO z něj jde sestavit (bez ř. 30). Nový
+     * koncept už přijetí vidí a revize potvrzená podle nových pravidel na nové přijetí zastará.
+     */
+    public function testAssessmentConfirmedUnderEarlierReaderRulesStaysCurrentInLockedPeriod(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $cost = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $receipt = $this->receive('2025-03-01', '500.00');
+        $base = $this->confirm(2025, 'narrow_vpp', [$this->nonbusinessCost($cost, 40000)], 'base', via: $this->baseRulesContainer());
+        $manifest = $this->pdo->prepare('SELECT m.header_json FROM nonprofit_tax_assessments a
+            JOIN nonprofit_tax_snapshot_manifests m ON m.supplier_id=a.supplier_id AND m.id=a.source_manifest_id WHERE a.supplier_id=? AND a.id=?');
+        $manifest->execute([$this->supplier, $base['id']]);
+        self::assertArrayNotHasKey(J6SourceRules::KEY, json_decode((string) $manifest->fetchColumn(), true), 'Podklady podle dřívějších pravidel nesou hlavičku bez verze.');
+        self::assertArrayNotHasKey('line:' . $receipt, $this->rows($base));
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
+
+        $check = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
+        self::assertSame([], $check['findings'], 'Posouzení potvrzené před změnou čtečky nesmí zastarat.');
+        self::assertTrue($check['complete']);
+        self::assertSame($base['id'], (int) $this->view($base)['id']);
+        self::assertSame([-400.0, 0.0], [$this->dppoLines(2025)[10], $this->dppoLines(2025)[30] ?? 0.0], 'DPPO uzamčeného roku jde sestavit podle potvrzeného posouzení.');
+        self::assertSame('receipt', $this->readerRows(2025)['line:' . $receipt]['kind'], 'Nový koncept přijetí na fond vidí.');
+
+        $later = $this->lineOf($this->entryOf($this->post('2026-02-01', [['518', 'debit', '100.00'], ['221', 'credit', '100.00']])), '518');
+        $current = $this->confirm(2026, 'narrow_vpp', [$this->nonbusinessCost($later, 10000)], 'current');
+        self::assertTrue($this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2026], true)['complete']);
+        $this->receive('2026-03-01', '200.00');
+        $stale = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2026], true);
+        self::assertContains(['code' => 'assessment_stale'], $stale['findings'], 'Revize podle nových pravidel na nové přijetí zastará.');
+        self::assertNotSame(0, $current['id']);
+    }
+
+    /** N1 v legacy (JSON) cestě: snímek podle pravidel BASE nezná zjištění přijetí na fond a nemá klíč verze. */
+    public function testLegacyRevisionConfirmedUnderEarlierRulesStaysCurrent(): void
+    {
+        $cost = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $this->receive('2025-03-01', '500.00');
+        $sources = $this->container->get(NonprofitTaxSourceRepository::class);
+        $base = $sources->snapshot($this->supplier, $this->periods[2025], false, J6SourceRules::BASE);
+        $latest = $sources->snapshot($this->supplier, $this->periods[2025]);
+        self::assertArrayNotHasKey(J6SourceRules::KEY, $base);
+        self::assertSame([], array_filter($base['findings'], static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_')));
+        self::assertSame(J6SourceRules::LATEST, $latest[J6SourceRules::KEY]);
+        self::assertNotSame([], array_filter($latest['findings'], static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_')));
+        $this->container->get(NonprofitTaxAssessmentRepository::class)->append($this->supplier, $this->periods[2025], null, 'confirmed',
+            self::EVIDENCE, 'legacy-base-' . $this->supplier, str_repeat('a', 64), $base, ['decisions' => ['line:' . $cost => []]],
+            ['ruleset' => NonprofitTaxRules::VERSION, 'rows' => []], $this->actor);
+        $check = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
+        self::assertSame([], $check['findings'], 'Legacy revize potvrzená před změnou čtečky se ověřuje v pravidlech BASE.');
+    }
+
+    private function legalProfiles(string $kind): void
+    {
+        foreach ([2025, 2026] as $year) {
+            (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $this->periods[$year], ['expected_revision' => 0,
+                'idempotency_key' => 'legal-' . $year, 'reason' => 'Syntetická revize', 'profile' => ['kind' => $kind,
+                    'entity_type' => 'association', 'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => self::EVIDENCE]], $this->actor);
+        }
+    }
+
+    /** Kontejner, jehož nové podklady se sestavují podle pravidel čtečky před přijetím na fond (stav před nasazením). */
+    private function baseRulesContainer(): ContainerInterface
+    {
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $container->set(NonprofitTaxSnapshotMaterializer::class, new NonprofitTaxSnapshotMaterializer($this->db,
+            $container->get(NonprofitTaxSnapshotBatchReader::class), $container->get(NonprofitTaxSnapshotHasher::class),
+            $container->get(NonprofitTaxSnapshotManifestRepository::class), J6SourceRules::BASE));
+        return $container;
+    }
+
     private function receive(string $date, string $amount): int
     {
         return $this->post($date, [['221', 'debit', $amount], ['911', 'credit', $amount]]);
@@ -936,12 +1030,16 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /** @param list<array{source_id:string,payload:array}> $decisions @return array{supplier_id:int,id:int,period_id:int} */
-    private function confirm(int $year, string $profile, array $decisions, string $key = 'confirm', ?array $method = null, array $pools = []): array
+    private function confirm(int $year, string $profile, array $decisions, string $key = 'confirm', ?array $method = null, array $pools = [],
+        ?ContainerInterface $via = null): array
     {
-        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $via ??= $this->container;
+        $drafts = $via->get(J6AssessmentDraftService::class);
         $header = $method === null ? ['kind' => $profile, 'evidence' => self::EVIDENCE]
             : ['kind' => 'documented', 'entity_kind' => $profile, 'evidence' => self::EVIDENCE];
         $draft = $drafts->openCurrent($this->supplier, $this->periods[$year], $header, $method, $this->actor);
+        // Koncept z dřívějšího potvrzení nese starý podklad; obnoví se na aktuální deník.
+        $draft = $drafts->resetCurrent($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $header, $method, $this->actor);
         $draft = $drafts->patchDecisions($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $decisions, [], $this->actor);
         $draft = $drafts->patchActivities($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'],
             [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => self::EVIDENCE]]], [], $this->actor);
@@ -953,7 +1051,7 @@ final class J6FundGiftReceiptTest extends TestCase
             WHERE supplier_id=? AND period_id=? ORDER BY id DESC LIMIT 1");
         $head->execute([$this->supplier, $this->periods[$year]]);
         $previous = $head->fetchColumn();
-        $completion = $this->container->get(J6AssessmentConfirmationService::class)->confirm($context,
+        $completion = $via->get(J6AssessmentConfirmationService::class)->confirm($context,
             'fund-gift-' . $year . '-' . $key . '-' . $this->supplier, self::EVIDENCE, $previous === null || $previous === false ? null : (int) $previous);
         return ['supplier_id' => $this->supplier, 'id' => $completion->assessmentId, 'period_id' => $this->periods[$year]];
     }

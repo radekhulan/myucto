@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
+use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
@@ -16,12 +18,13 @@ final readonly class J6CurrentProviderFactory
         private NonprofitTaxSnapshotBatchReader $reader,
         private NonprofitTaxSnapshotHasher $hasher,
         private J6CurrentFundingEvidenceProvider $funding,
+        private NonprofitTaxSnapshotManifestRepository $manifests,
     ) {}
 
-    public function create(int $supplierId, int $periodId, bool $currentRead = false): CurrentJ6SourceProvider
+    public function create(int $supplierId, int $periodId, bool $currentRead = false, string $rules = J6SourceRules::LATEST): CurrentJ6SourceProvider
     {
         return new CurrentJ6SourceProvider($this->reader,
-            new J6ReadContext($supplierId, $periodId, J6ReadMode::CURRENT, currentRead: $currentRead), $this->funding);
+            new J6ReadContext($supplierId, $periodId, J6ReadMode::CURRENT, currentRead: $currentRead), $this->funding, $rules);
     }
 
     public function header(int $supplierId, int $periodId, bool $currentRead = false): SnapshotHeaderV2
@@ -30,18 +33,35 @@ final readonly class J6CurrentProviderFactory
     }
 
     public function page(int $supplierId, int $periodId, ?SnapshotCursor $after = null, int $limit = 500,
-        bool $currentRead = false): SnapshotPageV2
+        bool $currentRead = false, string $rules = J6SourceRules::LATEST): SnapshotPageV2
     {
-        return $this->reader->page($supplierId, $periodId, $after, $limit, $currentRead);
+        return $this->reader->page($supplierId, $periodId, $after, $limit, $currentRead, $rules);
+    }
+
+    /** Verze pravidel čtečky, ve které se ověřuje aktuálnost revize ({@see J6SourceRules::forRevision()}). */
+    public function rules(?array $revision, bool $currentRead = false): string
+    {
+        return J6SourceRules::forRevision($revision, $this->manifests, $currentRead);
+    }
+
+    /**
+     * Otisk dnešních podkladů období podle pravidel, se kterými vznikla revize (potvrzená revize se ověřuje
+     * ve své verzi čtečky, jinak platí nejnovější pravidla).
+     */
+    public function revisionFingerprint(array $revision, bool $currentRead = false, ?callable $onPage = null): J6CurrentSourceFingerprint
+    {
+        return $this->fingerprint((int) $revision['supplier_id'], (int) $revision['period_id'], $currentRead, $onPage,
+            $this->rules($revision, $currentRead));
     }
 
     /**
      * @param (callable(array $rows, array $findings): void)|null $onPage odběratel obsahu stránek
      *        (obsahový otisk podkladů odložené daně), aby se podklady nečetly dvakrát
      */
-    public function fingerprint(int $supplierId, int $periodId, bool $currentRead = false, ?callable $onPage = null): J6CurrentSourceFingerprint
+    public function fingerprint(int $supplierId, int $periodId, bool $currentRead = false, ?callable $onPage = null,
+        string $rules = J6SourceRules::LATEST): J6CurrentSourceFingerprint
     {
-        $provider = $this->create($supplierId, $periodId, $currentRead);
+        $provider = $this->create($supplierId, $periodId, $currentRead, $rules);
         $header = $provider->header();
         $root = $this->hasher->startRoot();
         $content = $this->hasher->startContent();

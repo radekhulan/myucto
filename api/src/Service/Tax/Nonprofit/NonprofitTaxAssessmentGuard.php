@@ -53,7 +53,9 @@ final class NonprofitTaxAssessmentGuard
         if (NonprofitDppoAssessmentSource::pagedHistory($this->db, $supplierId, $periodId, $currentRead)) {
             // Stránkovaná revize se ověří proti otisku podkladů; legacy snímek ji doložit neumí.
             // Legacy revize za stránkovaným obdobím aktuální být nemůže.
-            $fingerprint = $this->current->fingerprint($supplierId, $periodId, $currentRead);
+            // Potvrzená revize se ověřuje podle pravidel čtečky, se kterými vznikla (J6SourceRules).
+            $fingerprint = $this->current->fingerprint($supplierId, $periodId, $currentRead,
+                rules: $this->current->rules($latest, $currentRead));
             $findings = $fingerprint->findingCount === 0 ? [] : [['code' => 'sources_incomplete']];
             if ($latest === null) $findings[] = ['code' => 'assessment_missing'];
             elseif ($latest['status'] !== 'confirmed') $findings[] = ['code' => 'assessment_withdrawn'];
@@ -62,7 +64,7 @@ final class NonprofitTaxAssessmentGuard
             return ['applicable' => true, 'complete' => $findings === [], 'assessment_id' => $latest['id'] ?? null,
                 'input_hash' => $fingerprint->inputHash, 'findings' => $findings, 'dppo_supported' => false];
         }
-        $snapshot = $this->sources->snapshot($supplierId, $periodId, $currentRead);
+        $snapshot = $this->sources->snapshot($supplierId, $periodId, $currentRead, $this->current->rules($latest, $currentRead));
         $findings = $snapshot['findings'];
         if ($latest === null) $findings[] = ['code' => 'assessment_missing'];
         elseif ($latest['status'] !== 'confirmed') $findings[] = ['code' => 'assessment_withdrawn'];

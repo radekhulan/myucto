@@ -95,10 +95,11 @@ final readonly class NonprofitGiftElectionGuard
             $periods = [];
             foreach ($releases as $release) if (!$release['current'] && isset($conflicts[$release['origin']])) $periods[$release['period']] = true;
             if ($periods === []) self::locked();
-            $this->lockedByReleases($supplierId, array_keys($periods), false);
+            $this->lockedByReleases($supplierId, array_keys($periods), 'election');
         }
         if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
         $this->assertReleases($supplierId, $releases, $receipts);
+        $this->assertReceiptsCover($supplierId, $receipts, $drawn, $currentPeriod, $releases, $currentDrawn);
         if ($currentDrawn === []) return;
         unset($drawn[$currentPeriod]);
         foreach ($drawn as $origins) {
@@ -131,24 +132,86 @@ final readonly class NonprofitGiftElectionGuard
             if ($release['current']) self::locked();
             $lockedPeriods[$release['period']] = true;
         }
-        if ($lockedPeriods !== []) $this->lockedByReleases($supplierId, array_keys($lockedPeriods), true);
+        if ($lockedPeriods !== []) $this->lockedByReleases($supplierId, array_keys($lockedPeriods), 'revisable');
     }
 
     /**
-     * @param list<int> $periods období potvrzených zúčtování, která převzala měněné rozhodnutí přijetí
-     * @param bool $revisable účelové určení a výsledek testu lze po přehodnocení zúčtování změnit, volbu osvobození a titul ne
+     * Přijetí na fond v potvrzované revizi: potvrzená zúčtování ostatních období z něj nesmí přesáhnout dnešní
+     * částku přijetí (stornované přijetí má nulu). Nové posouzení roku přijetí po stornu přijetí, které už čerpají
+     * jiná období, se odmítne se seznamem těchto období: nejdřív se musí přehodnotit jejich zúčtování.
+     *
+     * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
+     * @param array<int,array<int,int>> $drawn období => řádek přijetí => čerpání poslední potvrzené revize
+     * @param list<array<string,mixed>> $releases
+     * @param array<int,int> $currentDrawn řádek přijetí => čerpání potvrzované revize
      */
-    private function lockedByReleases(int $supplierId, array $periods, bool $revisable): never
+    private function assertReceiptsCover(int $supplierId, array $receipts, array $drawn, ?int $currentPeriod, array $releases, array $currentDrawn): void
+    {
+        $own = array_filter($receipts, static fn (array $receipt): bool => $receipt['current']);
+        if ($own === []) return;
+        $other = [];
+        foreach ($drawn as $period => $origins) {
+            if ($period === $currentPeriod) continue;
+            foreach (array_intersect_key($origins, $own) as $origin => $amount) $other[$origin] = ($other[$origin] ?? 0) + $amount;
+        }
+        if ($other === []) return;
+        $lines = $this->fundLines($supplierId, array_keys($other));
+        $periods = [];
+        foreach ($other as $origin => $amount) {
+            if ($amount + ($currentDrawn[$origin] ?? 0) <= self::available($lines[$origin] ?? null)) continue;
+            foreach ($releases as $release) {
+                if (!$release['current'] && $release['origin'] === $origin && $release['period'] !== $currentPeriod) $periods[$release['period']] = true;
+            }
+        }
+        if ($periods !== []) $this->lockedByReleases($supplierId, array_keys($periods), 'cover');
+    }
+
+    /**
+     * Odvolání revize: rozhodnutí o přijetí na fond, které převzalo potvrzené zúčtování jiného období, nesmí zmizet
+     * (zúčtování by zůstalo vyloučené na ř. 140 bez přičtení na ř. 30). Odvolání se odmítne se seznamem období.
+     *
+     * @param array<string,mixed> $revision odvolávaná revize
+     * @throws NonprofitTaxAssessmentException nonprofit_tax_gift_election_locked
+     */
+    public function assertWithdrawable(int $supplierId, array $revision): void
+    {
+        $receipts = [];
+        foreach ($this->rowsOf($revision) as $row) {
+            if ($row['receipt'] && $row['line'] === $row['origin']) $receipts[$row['origin']] = true;
+        }
+        if ($receipts === []) return;
+        $own = (int) $revision['period_id'];
+        $periods = [];
+        foreach ($this->assessments->latestOfConfirmedPeriods($supplierId, true) as $latest) {
+            if ($latest['status'] !== 'confirmed' || (int) $latest['period_id'] === $own) continue;
+            foreach ($this->rowsOf($latest) as $row) {
+                if ($row['release'] && isset($receipts[$row['origin']])) $periods[(int) $latest['period_id']] = true;
+            }
+        }
+        if ($periods !== []) $this->lockedByReleases($supplierId, array_keys($periods), 'withdraw');
+    }
+
+    /**
+     * @param list<int> $periods období potvrzených zúčtování, která převzala rozhodnutí přijetí
+     * @param string $reason `election` volba osvobození a titul (nevratné), `revisable` účelové určení a výsledek
+     *        testu (lze po přehodnocení zúčtování), `cover` storno nebo snížení přijetí, `withdraw` odvolání posouzení přijetí
+     */
+    private function lockedByReleases(int $supplierId, array $periods, string $reason): never
     {
         $marks = implode(',', array_fill(0, count($periods), '?'));
         $stmt = $this->db->pdo()->prepare("SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id IN ({$marks}) ORDER BY starts_on");
         $stmt->execute([$supplierId, ...$periods]);
-        $labels = array_map(static fn (array $bounds): string => $bounds['starts_on'] . ' – ' . $bounds['ends_on'], $stmt->fetchAll(PDO::FETCH_ASSOC));
-        throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked', $revisable
-            ? 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . implode(', ', $labels)
-                . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.'
-            : 'Potvrzenou volbu osvobození a právní titul daru nelze zpětně změnit; převzalo je i potvrzené zúčtování z fondu v obdobích '
-                . implode(', ', $labels) . '.', 409);
+        $labels = implode(', ', array_map(static fn (array $bounds): string => $bounds['starts_on'] . ' – ' . $bounds['ends_on'], $stmt->fetchAll(PDO::FETCH_ASSOC)));
+        throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked', match ($reason) {
+            'revisable' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
+                . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.',
+            'cover' => 'Přijetí na fond je stornované nebo nižší, než kolik z něj čerpá potvrzené zúčtování v obdobích ' . $labels
+                . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.',
+            'withdraw' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
+                . '. Posouzení období přijetí nelze odvolat, dokud se posouzení těchto období nepřehodnotí.',
+            default => 'Potvrzenou volbu osvobození a právní titul daru nelze zpětně změnit; převzalo je i potvrzené zúčtování z fondu v obdobích '
+                . $labels . '.',
+        }, 409);
     }
 
     /**
@@ -163,20 +226,7 @@ final readonly class NonprofitGiftElectionGuard
      */
     private function assertReceipts(int $supplierId, array $releases, array $receipts, array $drawn): void
     {
-        $ids = array_keys($drawn);
-        $marks = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id, e.entry_date, e.reversed_by IS NOT NULL OR pr.entry_id IS NOT NULL AS reversed, a.account_code, l.side, l.signed_amount,
-                e.source_type IN ('profit_distribution','closing') OR EXISTS (SELECT 1 FROM journal_entry_lines d
-                    JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
-                    WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.side='debit'
-                      AND (l.pair_no IS NULL OR d.pair_no=l.pair_no) AND da.account_code LIKE '93%') AS from_profit
-            FROM journal_entry_lines l
-            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            LEFT JOIN journal_pair_reversals pr ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
-            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
-            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND e.posted_at IS NOT NULL ORDER BY l.id");
-        $stmt->execute([$supplierId, ...$ids]);
-        $lines = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+        $lines = $this->fundLines($supplierId, array_keys($drawn));
         $roles = AccountRoleResolver::fromConnection($this->db);
         foreach ($drawn as $line => $amount) {
             $receipt = $lines[$line] ?? null;
@@ -184,7 +234,7 @@ final readonly class NonprofitGiftElectionGuard
                 || !str_starts_with($receipt['account_code'], $roles->forDate($supplierId, $receipt['entry_date'])->account('result.funds'))) {
                 NonprofitTaxRules::invalid('Odkaz na přijetí daru musí být kreditní řádek fondu.');
             }
-            $available = !(bool) $receipt['reversed'] ? (int) bcmul(ltrim((string) $receipt['signed_amount'], '-'), '100', 0) : 0;
+            $available = self::available($receipt);
             if ($amount > $available) {
                 NonprofitTaxRules::invalid($available === 0 ? 'Stornované přijetí na fond nelze čerpat.'
                     : 'Zúčtování z fondu přesahuje částku přijetí, na které odkazuje.');
@@ -205,6 +255,35 @@ final readonly class NonprofitGiftElectionGuard
             if (($release['fund_line'] ?? null) !== null) $fundLines[$release['fund_line']] = $release['origin'];
         }
         $this->assertSameFundAccount($supplierId, $fundLines, $lines);
+    }
+
+    /** Částka přijetí, kterou lze čerpat: stornované přijetí (celý zápis i dvojice) nulu. */
+    private static function available(?array $line): int
+    {
+        return $line === null || (bool) $line['reversed'] ? 0 : (int) bcmul(ltrim((string) $line['signed_amount'], '-'), '100', 0);
+    }
+
+    /**
+     * Řádky deníku, na které odkazují zúčtování z fondu, se stavem storna a původem v přídělu ze zisku.
+     *
+     * @param list<int> $ids
+     * @return array<int|string,array<string,mixed>>
+     */
+    private function fundLines(int $supplierId, array $ids): array
+    {
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT l.id, e.entry_date, e.reversed_by IS NOT NULL OR pr.entry_id IS NOT NULL AS reversed, a.account_code, l.side, l.signed_amount,
+                e.source_type IN ('profit_distribution','closing') OR EXISTS (SELECT 1 FROM journal_entry_lines d
+                    JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
+                    WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.side='debit'
+                      AND (l.pair_no IS NULL OR d.pair_no=l.pair_no) AND da.account_code LIKE '93%') AS from_profit
+            FROM journal_entry_lines l
+            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            LEFT JOIN journal_pair_reversals pr ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
+            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND e.posted_at IS NOT NULL ORDER BY l.id");
+        $stmt->execute([$supplierId, ...$ids]);
+        return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
     }
 
     /**

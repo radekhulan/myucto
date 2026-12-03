@@ -8,6 +8,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\Funding\CostCoverage;
 use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 final class J6FundingCapacity
 {
     public function __construct(private readonly Connection $db,private readonly NonprofitTaxAssessmentRepository $assessments,private readonly NonprofitTaxSourceRepository $sources,private readonly J6FundingProjection $funding) {}
@@ -88,7 +89,7 @@ final class J6FundingCapacity
         $guard->transaction(function()use($guard,$supplier,$snapshot,$assessment,$result):void{
             $guard->lockPeriods($supplier);
             $period=(int)$snapshot['period']['id'];
-            $current=$this->sources->snapshot($supplier,$period,true);
+            $current=$this->sources->snapshot($supplier,$period,true,J6SourceRules::of($snapshot));
             if(!hash_equals($snapshot['input_hash'],$current['input_hash']))self::changed();
             $this->assertCoverage($supplier,$period,['snapshot'=>$snapshot,'assessment'=>$assessment,'result'=>$result]);
         });
@@ -153,7 +154,7 @@ final class J6FundingCapacity
         $guard->transaction(function()use($guard,$supplier,$row):void{
             $guard->lockPeriods($supplier);
             $this->assertHistoricalReceipt($supplier,$row);
-            $current=$this->sources->snapshot($supplier,$row['period_id'],true);if($current['findings']!==[]||!hash_equals($row['input_hash'],$current['input_hash']))self::changed();
+            $current=$this->sources->snapshot($supplier,$row['period_id'],true,J6SourceRules::of($row['snapshot']));if($current['findings']!==[]||!hash_equals($row['input_hash'],$current['input_hash']))self::changed();
         });
     }
     public function assertHistoricalReceipt(int $supplier,array $row):void

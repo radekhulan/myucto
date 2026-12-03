@@ -24,7 +24,8 @@ final class NonprofitTaxSnapshotBatchReader
         private readonly NonprofitTaxSourceFactRegistry $facts,
     ) {}
 
-    public function header(int $supplierId, int $periodId, bool $currentRead): SnapshotHeaderV2
+    /** @param string $rules verze pravidel čtečky ({@see J6SourceRules}); potvrzené posouzení se ověřuje ve své verzi */
+    public function header(int $supplierId, int $periodId, bool $currentRead, string $rules = J6SourceRules::LATEST): SnapshotHeaderV2
     {
         $period = $this->period($supplierId, $periodId, $currentRead);
         $frameworks = $this->frameworks->forInterval($supplierId, $period['starts_on'], $period['ends_on'], $currentRead);
@@ -32,7 +33,7 @@ final class NonprofitTaxSnapshotBatchReader
             throw new NonprofitTaxAssessmentException('nonprofit_tax_framework_unsupported', 'Podklad pro neziskové organizace vyžaduje rámec 504 v celém období.');
         }
         unset($period['status']);
-        return new SnapshotHeaderV2([
+        return new SnapshotHeaderV2(J6SourceRules::stamp([
             'schema' => SnapshotHeaderV2::SCHEMA,
             'scope' => 'current-period-source',
             'supplier_id' => $supplierId,
@@ -42,7 +43,7 @@ final class NonprofitTaxSnapshotBatchReader
             'ruleset' => NonprofitTaxRules::VERSION,
             'funding_history_mode' => 'paged_assessment_graph_v1',
             'source_fact_schemas' => $this->facts->schemas(),
-        ]);
+        ], $rules));
     }
 
     private const int HEAD_BATCH = 200;
@@ -103,8 +104,10 @@ final class NonprofitTaxSnapshotBatchReader
         return $scanned;
     }
 
-    public function page(int $supplierId, int $periodId, ?SnapshotCursor $after = null, int $limit = 500, bool $currentRead = false): SnapshotPageV2
+    public function page(int $supplierId, int $periodId, ?SnapshotCursor $after = null, int $limit = 500, bool $currentRead = false,
+        string $rules = J6SourceRules::LATEST): SnapshotPageV2
     {
+        $fundGifts = J6SourceRules::fundGifts($rules);
         if ($limit < 1 || $limit > 500) throw new \InvalidArgumentException('Snapshot page limit must be between 1 and 500.');
         $period = $this->period($supplierId, $periodId, $currentRead);
         if ($after !== null && ($after->entryDate < $period['starts_on'] || $after->entryDate > $period['ends_on'])) {
@@ -124,12 +127,13 @@ final class NonprofitTaxSnapshotBatchReader
             $row += $account;
         }
         unset($row);
-        $fundEntries = $this->fundEntries($supplierId, $scanned, $after, $hasMore, $currentRead);
+        // Pravidla BASE přijetí na fond ani vazbu zúčtování fondu neznají (podklady posouzení potvrzených před nimi).
+        $fundEntries = $fundGifts ? $this->fundEntries($supplierId, $scanned, $after, $hasMore, $currentRead) : [];
         $fundEntryIds = array_keys(array_filter($fundEntries, static fn (array $entry): bool => isset($entry['fund'])));
         $reversals = $this->reversals($supplierId, $fundEntryIds, $currentRead);
         $pairReversals = $fundEntryIds === [] ? [] : $this->pairReversedReceipts($supplierId, self::fundAccount(), $fundEntryIds, $currentRead);
         $fund = self::fundAccount();
-        $fundRows = array_values(array_filter($scanned, static fn (array $row): bool => str_starts_with($row['account_code'], $fund)
+        $fundRows = !$fundGifts ? [] : array_values(array_filter($scanned, static fn (array $row): bool => str_starts_with($row['account_code'], $fund)
             && !($row['side'] === 'credit' && self::creditIsTransfer($fundEntries[(int) $row['entry_id']] ?? [], $row['pair_no']))));
         $taxRows = array_values(array_filter($scanned, static fn (array $row): bool => (str_starts_with($row['account_code'], '5')
             || str_starts_with($row['account_code'], '6')) && !str_starts_with($row['account_code'], '59')));
@@ -157,7 +161,7 @@ final class NonprofitTaxSnapshotBatchReader
         $allTaxRows = $rows + $originLines;
         $purchaseDeductibility = $this->purchaseDeductibility($supplierId, $allTaxRows, $currentRead);
         $neutral = $this->neutralLines($supplierId, $period, $projections, $currentRead);
-        $releases = $this->fundReleases($supplierId, array_filter($rows,
+        $releases = !$fundGifts ? [] : $this->fundReleases($supplierId, array_filter($rows,
             static fn (array $row): bool => str_starts_with($row['account_code'], '6')), $fundEntries, $reversals, $pairReversals, $period['starts_on'], $currentRead);
         $out = [];
         $findings = [];

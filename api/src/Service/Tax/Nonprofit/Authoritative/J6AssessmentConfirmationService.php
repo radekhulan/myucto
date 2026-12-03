@@ -79,7 +79,7 @@ final readonly class J6AssessmentConfirmationService
             if ($currentConfirmedId !== $expectedAssessmentId) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_assessment_changed', 'Mezitím vzniklo jiné potvrzené posouzení.', 409);
             }
-            $fresh = $this->currentSources->fingerprint($context->supplierId, $context->periodId, true);
+            $fresh = $this->currentSources->fingerprint($context->supplierId, $context->periodId, true, rules: $this->materializer->rules);
             if (!hash_equals($fresh->inputHash, $context->sourceInputHash)) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Účetní podklad konceptu se změnil.', 409);
             }
