@@ -26,7 +26,7 @@ use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard;
-use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
+use MyInvoice\Service\Nonprofit\Funding\FundingAssessmentEvidence;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentWithdrawalService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
@@ -45,6 +45,7 @@ use Psr\Container\ContainerInterface;
 final class J6FundGiftReceiptTest extends TestCase
 {
     use IsolatedSupplierTrait;
+    use \MyInvoice\Tests\Support\LegacyBaseRevisionTrait;
 
     private const EVIDENCE = 'Syntetický doklad';
 
@@ -593,6 +594,23 @@ final class J6FundGiftReceiptTest extends TestCase
         // N2: ani odvolání posouzení roku přijetí nesmí rozhodnutí převzaté čerpáním odstranit.
         $this->expectLockedListing2026(fn () => $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier,
             $this->periods[2025], $first['id'], 'Syntetické přehodnocení', 'withdraw-' . $this->supplier, $this->actor));
+        $this->expectLockedListing2026(fn () => $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService::class)
+            ->withdraw($this->supplier, $this->periods[2025], $first['id'], 'Syntetické přehodnocení', 'legacy-withdraw-' . $this->supplier, $this->actor));
+    }
+
+    /** N2: odvolané období z přijetí nečerpá, nové posouzení roku přijetí po stornu ho nevypíše. */
+    public function testWithdrawnReleasePeriodDoesNotBlockReceiptYearAfterReversal(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $second = $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, false)]);
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2026], $second['id'],
+            'Syntetické přehodnocení', 'withdraw-2026-' . $this->supplier, $this->actor);
+        $reversal = $this->post('2025-09-01', [['221', 'credit', '1000.00'], ['911', 'debit', '1000.00']]);
+        $this->reverse($receipt, $reversal);
+        self::assertNotSame(0, $this->confirm(2025, 'broad_vpp',
+            [$this->receiptDecision($receipt, false), $this->receiptDecision($reversal, false)], 'reversed')['id']);
     }
 
     /** N2: storno přijetí v roce přijetí po potvrzeném čerpání pozdějšího roku nové posouzení roku přijetí odmítne. */
@@ -868,11 +886,14 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame([], array_filter($base['findings'], static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_')));
         self::assertSame(J6SourceRules::LATEST, $latest[J6SourceRules::KEY]);
         self::assertNotSame([], array_filter($latest['findings'], static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_')));
-        $this->container->get(NonprofitTaxAssessmentRepository::class)->append($this->supplier, $this->periods[2025], null, 'confirmed',
-            self::EVIDENCE, 'legacy-base-' . $this->supplier, str_repeat('a', 64), $base, ['decisions' => ['line:' . $cost => []]],
-            ['ruleset' => NonprofitTaxRules::VERSION, 'rows' => []], $this->actor);
+        $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2025], $this->actor, $this->kind,
+            fn (array $source): array => ['title' => 'cost', 'evidence' => self::EVIDENCE, 'legal_basis' => 'zdp_24_1',
+                'deductible_cents' => $source['amount_cents']], 'legacy-base-' . $this->supplier);
         $check = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
         self::assertSame([], $check['findings'], 'Legacy revize potvrzená před změnou čtečky se ověřuje v pravidlech BASE.');
+        self::assertTrue($this->container->get(FundingAssessmentEvidence::class)->periodReceipt($this->supplier, $this->periods[2025], true)['current'] ?? null,
+            'Financování nákladů bere legacy revizi podle jejích pravidel jako aktuální.');
+        self::assertSame(['line:' . $cost], array_column($base['sources'], 'id'), 'Podle pravidel BASE není přijetí na fond zdrojem.');
     }
 
     /**
@@ -888,11 +909,33 @@ final class J6FundGiftReceiptTest extends TestCase
         $reversed = $this->post('2025-05-01', [['221', 'debit', '400.00'], ['931', 'debit', '100.00'], ['911', 'credit', '500.00']]);
         $this->reverse($reversed, $this->post('2025-05-02', [['221', 'credit', '400.00'], ['931', 'credit', '100.00'], ['911', 'debit', '500.00']]));
         $this->post('2025-06-01', [['931', 'debit', '800.00'], ['911', 'credit', '800.00']], 'profit_distribution');
+        // Počáteční stav z průvodce je jeden zápis bez dvojic (fond proti rozvažnému účtu třídy 9 i aktiva): systémový zápis.
+        $this->post('2025-01-01', [['931', 'debit', '900.00'], ['911', 'credit', '900.00'], ['221', 'debit', '900.00'], ['931', 'credit', '900.00']], 'opening');
+        // Táž kombinace daru a převodu s očíslovanými dvojicemi je jednoznačná.
+        $paired = $this->entryOf($this->post('2025-07-01', [['221', 'debit', '300.00'], ['911', 'credit', '300.00'], ['931', 'debit', '100.00'], ['911', 'credit', '100.00']]));
+        $this->pairs($paired, [['221', 'debit', 1], ['911', 'credit', 1], ['931', 'debit', 2], ['911', 'credit', 2]]);
+        // Čerpání fondu spolu s úhradou nákladu v jednom zápisu bez dvojic: nejednoznačné, ne „vrácení daru“.
+        $mixed = $this->entryOf($this->post('2025-08-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00'], ['518', 'debit', '300.00'], ['221', 'credit', '300.00']]));
+        $mixedDebit = $this->fundLineOf($mixed, 'debit');
 
         $page = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2025], null, 500);
-        $ambiguous = array_values(array_filter($page->findings, static fn (array $finding): bool => $finding['code'] === 'fund_entry_ambiguous'));
-        self::assertSame([['line_id' => $giftLine, 'code' => 'fund_entry_ambiguous'], ['line_id' => $withTransfer, 'code' => 'fund_entry_ambiguous']], $ambiguous);
-        self::assertSame([], array_filter($page->rows, static fn (array $row): bool => $row['kind'] === 'receipt'), 'Nejednoznačný kredit fondu se přijetím nehádá.');
+        $ambiguous = array_values(array_filter($page->findings, static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_')));
+        usort($ambiguous, static fn (array $a, array $b): int => $a['line_id'] <=> $b['line_id']);
+        self::assertSame([['line_id' => $giftLine, 'code' => 'fund_entry_ambiguous'], ['line_id' => $withTransfer, 'code' => 'fund_entry_ambiguous'],
+            ['line_id' => $mixedDebit, 'code' => 'fund_entry_ambiguous']], $ambiguous);
+        $pagedFindings = [];
+        $after = null;
+        do {
+            $slice = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2025], $after, 1);
+            foreach ($slice->findings as $finding) if (str_starts_with($finding['code'], 'fund_')) $pagedFindings[] = $finding;
+            $after = $slice->nextCursor;
+        } while ($after !== null);
+        usort($pagedFindings, static fn (array $a, array $b): int => $a['line_id'] <=> $b['line_id']);
+        self::assertSame($ambiguous, $pagedFindings, 'Zápis rozdělený na hranici stránek se posoudí stejně.');
+        $giftPair = $this->pdo->prepare("SELECT id FROM journal_entry_lines WHERE supplier_id=? AND entry_id=? AND pair_no=1 AND side='credit'");
+        $giftPair->execute([$this->supplier, $paired]);
+        self::assertSame(['line:' . (int) $giftPair->fetchColumn()], array_values(array_map(static fn (array $row): string => $row['id'],
+            array_filter($page->rows, static fn (array $row): bool => $row['kind'] === 'receipt'))), 'Nejednoznačný kredit fondu se přijetím nehádá.');
         $base = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2025], null, 500, false, J6SourceRules::BASE);
         self::assertSame([], array_filter($base->findings, static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_')));
 
@@ -978,8 +1021,8 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame([['line_id' => $returned, 'code' => 'fund_debit_unexplained']],
             array_values(array_filter($findings, static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_'))));
         $legacy = array_column(array_filter($this->container->get(NonprofitTaxSourceRepository::class)->snapshot($this->supplier, $this->periods[2025])['findings'],
-            static fn (array $finding): bool => $finding['code'] === 'fund_receipt_requires_paged'), 'line_id');
-        self::assertContains($returned, $legacy);
+            static fn (array $finding): bool => $finding['code'] === 'fund_debit_requires_paged'), 'line_id');
+        self::assertSame([$returned], $legacy, 'Legacy cesta hlásí úbytek fondu vlastním kódem, storno přijetí ne.');
     }
 
     private function legalProfiles(string $kind): void

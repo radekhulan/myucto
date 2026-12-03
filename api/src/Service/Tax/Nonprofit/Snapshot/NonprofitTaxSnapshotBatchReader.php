@@ -139,6 +139,7 @@ final class NonprofitTaxSnapshotBatchReader
         $fundFindings = [];
         foreach ($fundGifts ? $scanned : [] as $row) {
             if ($row['side'] === 'credit' && $row['reversed_by'] === null && str_starts_with($row['account_code'], $fund)
+                && !in_array($row['source_type'], self::NON_RECEIPT_ORIGINS, true)
                 && self::ambiguousCredit($fundEntries[(int) $row['entry_id']] ?? [], $row['pair_no'])) {
                 $fundFindings[] = ['line_id' => (int) $row['id'], 'code' => 'fund_entry_ambiguous'];
             }
@@ -156,9 +157,13 @@ final class NonprofitTaxSnapshotBatchReader
             if ($row['side'] !== 'debit' || $row['reversed_by'] !== null || isset($reversals[$entryId])
                 || array_key_exists((int) $row['id'], $pairReversals)
                 || in_array($origins[$entryId]['source_type'], self::NON_RECEIPT_ORIGINS, true)) continue;
-            $scope = $row['pair_no'] !== null && isset($fundEntries[$entryId]['pairs'][(int) $row['pair_no']])
-                ? $fundEntries[$entryId]['pairs'][(int) $row['pair_no']] : ($fundEntries[$entryId] ?? []);
-            if ($scope['other_credit'] ?? false) $fundFindings[] = ['line_id' => (int) $row['id'], 'code' => 'fund_debit_unexplained'];
+            $paired = $row['pair_no'] !== null && isset($fundEntries[$entryId]['pairs'][(int) $row['pair_no']]);
+            $scope = $paired ? $fundEntries[$entryId]['pairs'][(int) $row['pair_no']] : ($fundEntries[$entryId] ?? []);
+            if (!($scope['other_credit'] ?? false)) continue;
+            // Zápis bez dvojic s debetem fondu proti 648 nebo třídě 9 i jinému kreditu (čerpání spolu s úhradou) nejde
+            // rozdělit: zjištění jako u složeného přijetí, ne „vrácení daru“.
+            $mixed = !$paired && (($scope['release']['credit'] ?? false) || isset($scope['fund']['credit']) || ($scope['equity_credit'] ?? false));
+            $fundFindings[] = ['line_id' => (int) $row['id'], 'code' => $mixed ? 'fund_entry_ambiguous' : 'fund_debit_unexplained'];
         }
         $receipts = $this->receiptRows($supplierId, $fundRows, $origins, $reversals, $pairReversals, $period['starts_on'], $currentRead);
         if ($taxRows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead, $fundFindings);
@@ -324,6 +329,7 @@ final class NonprofitTaxSnapshotBatchReader
             if ($role === 'fund') $scope['fund'][$side] = min($scope['fund'][$side] ?? PHP_INT_MAX, $lineId);
             elseif ($role === 'release') $scope['release'][$side] = true;
             if ($role === 'other') $scope[$side === 'debit' ? 'other_debit' : 'other_credit'] = true;
+            elseif ($role === 'equity' && $side === 'credit') $scope['equity_credit'] = true;
             elseif ($role !== 'release' && $side === 'debit') $scope['equity_debit'] = true;
             $scope ??= [];
         }

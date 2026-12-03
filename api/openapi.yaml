@@ -46500,7 +46500,8 @@ components:
           - final_withholding
           - unbooked_addition
           - deferred
-          description: Required for revenue and fund receipts in documented_manual mode. `unbooked_addition` and `deferred` apply only to a non-exempt gift received on the fund.
+          - already_taxed
+          description: Required for revenue and fund receipts in documented_manual mode. `already_taxed` applies only to a release of a gift taxed in the year of receipt. `unbooked_addition` and `deferred` apply only to a non-exempt gift received on the fund.
         facts:
           oneOf:
           - type: object

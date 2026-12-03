@@ -42003,6 +42003,7 @@
     },
     "finalRegime": "Posouzený režim",
     "findings": {
+      "fund_debit_requires_paged": "Úbytek fondu mimo zúčtování na 648 a převody třídy 9: období posuďte stránkovaným daňovým posouzením.",
       "fund_debit_unexplained": "Úbytek fondu mimo zúčtování na 648 a převody třídy 9 (např. vrácení daru): vrácení přijetí zaúčtujte stornem přijetí, použití fondu zúčtováním na 648.",
       "fund_entry_ambiguous": "Složený zápis bez dvojic s přijetím na fond i převodem nebo zúčtováním: zápis stornujte a zaúčtujte přijetí zvlášť nebo s očíslovanými dvojicemi.",
       "fund_receipt_requires_paged": "Přijetí na fond: období posuďte stránkovaným daňovým posouzením.",
