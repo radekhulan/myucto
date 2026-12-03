@@ -1,5 +1,6 @@
 import { api } from './client'
 import { requestSupplierId } from '@/workspace/supplierContext'
+import type { EntityTag } from './entityTags'
 
 export const quoteStatuses = ['draft', 'sent', 'accepted', 'declined', 'expired', 'withdrawn'] as const
 export type QuoteStatus = typeof quoteStatuses[number]
@@ -69,6 +70,8 @@ export interface QuotePayload {
   valid_until: string
   sections: QuoteSection[]
   row_version?: number
+  /** Názvy štítků; bez klíče backend štítky nemění. Po odeslání nabídky jen přes `/tags`. */
+  tags?: string[]
 }
 
 export interface QuoteListItem {
@@ -85,6 +88,8 @@ export interface QuoteListItem {
   valid_until: string
   totals: QuoteTotals
   billing?: QuoteBilling | null
+  /** Interní štítky; klientské roli se nevracejí. */
+  tags?: EntityTag[]
 }
 
 export interface SalesQuote extends QuoteListItem {
@@ -116,6 +121,8 @@ export interface QuoteListFilters {
   status?: QuoteStatus
   project_id?: number
   client_id?: number
+  /** Průnik štítků (ID oddělená čárkou), `none` = bez štítku. */
+  tag_ids?: string
 }
 
 export interface QuoteInvoiceSelection { id: string; quantity: Decimal }

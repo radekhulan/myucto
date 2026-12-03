@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch, nextTick, useId } from 'vue'
 import TagInput from '@/components/documents/TagInput.vue'
+import type { EntityTag } from '@/api/entityTags'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -61,6 +62,7 @@ const tplId = computed(() => (isEdit.value ? Number(route.params.id) : null))
 
 const loading = ref(false)
 const tagNames = ref<string[]>([])
+const knownTags = ref<EntityTag[]>([])
 const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
 const submitting = ref(false)
 const error = ref('')
@@ -796,6 +798,11 @@ onMounted(async () => {
         form.value.note_above_items = inv.note_above_items ?? ''
         form.value.note_below_items = inv.note_below_items ?? ''
         form.value.payment_variable_symbol = inv.payment_variable_symbol ?? ''
+        // Šablona přebírá štítky faktury; uloží se až s ní a uživatel je může upravit.
+        if (tagsEnabled.value) {
+          knownTags.value = inv.tags ?? []
+          tagNames.value = knownTags.value.map(tag => tag.name)
+        }
         // Slevová položka se do šablony nepřenáší — drží se jako discount_percent.
         form.value.items = inv.items.filter(it => it.item_kind !== 'discount').map((it, i) => ({
           item_kind: isTextItem(it) ? 'text' as const : 'standard' as const,
@@ -897,7 +904,8 @@ onMounted(async () => {
           revenue_account_code: it.revenue_account_code ?? null,
         })),
       })
-      tagNames.value = (tpl.tags ?? []).map(tag => tag.name)
+      knownTags.value = tpl.tags ?? []
+      tagNames.value = knownTags.value.map(tag => tag.name)
       loadedCategoryLabel.value = tpl.revenue_category_label ?? null
       openFilledItemDetails()
       await docDims.load(tpl.id, form.value.items)
@@ -1062,7 +1070,7 @@ async function submit() {
         </div>
         <div v-if="tagsEnabled">
           <label :for="`${pageId}-tags`" class="block text-sm font-medium mb-1">{{ t('entity_tags.label') }}</label>
-          <TagInput v-model="tagNames" resource="recurring" :input-id="`${pageId}-tags`" />
+          <TagInput v-model="tagNames" resource="recurring" :input-id="`${pageId}-tags`" :known="knownTags" />
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>

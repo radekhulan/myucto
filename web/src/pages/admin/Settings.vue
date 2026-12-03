@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EntityTagManager from '@/components/tags/EntityTagManager.vue'
 import PdfAppearanceSettings from '@/components/settings/PdfAppearanceSettings.vue'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -97,10 +98,10 @@ function updateAccountingFramework(state: Pick<Supplier, 'id' | 'accounting_fram
 const TAXPAYER_CODES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
 const ACCOUNTING_DECREES = ['500', '501', '502', '503', '504', '325', '410'] as const
 const ENTITY_STATUSES = ['normal', 'liquidation', 'insolvency', 'transformation'] as const
-type SettingsTab = 'company' | 'documents' | 'numbering' | 'number-series' | 'accounting' | 'email-templates'
+type SettingsTab = 'company' | 'documents' | 'numbering' | 'number-series' | 'tags' | 'accounting' | 'email-templates'
 const tabs = computed<SettingsTab[]>(() => auth.canWrite('settings.email_templates')
-  ? ['company', 'documents', 'numbering', 'number-series', 'accounting', 'email-templates']
-  : ['company', 'documents', 'numbering', 'number-series', 'accounting'])
+  ? ['company', 'documents', 'numbering', 'number-series', 'tags', 'accounting', 'email-templates']
+  : ['company', 'documents', 'numbering', 'number-series', 'tags', 'accounting'])
 // Na záložku se dá odkázat zvenčí (?tab=accounting) — odjinud v aplikaci sem
 // vedou rady typu „zapněte účetnictví v Nastavení", a ty musí skončit u toho
 // přepínače, ne na první záložce.
@@ -1092,6 +1093,19 @@ async function confirmTaxRepDelete() {
     <div v-else-if="supplier" class="space-y-6">
       <CompanyEmailTemplates v-if="tab === 'email-templates' && auth.canWrite('settings.email_templates')" />
       <NumberSeriesSettings v-if="tab === 'number-series'" />
+      <!-- Interní štítky: přepínač se ukládá s firmou, číselník štítků vlastními akcemi. -->
+      <section v-if="tab === 'tags'" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm space-y-4" data-test="settings-tags">
+        <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('settings.tab_tags') }}</h2>
+        <div>
+          <label class="flex items-center gap-2 text-sm">
+            <input v-model="supplier.tags_enabled" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="tags-enabled" />
+            <span class="font-medium">{{ t('settings.tags_enabled') }}</span>
+          </label>
+          <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.tags_enabled_hint') }}</p>
+        </div>
+        <EntityTagManager v-if="supplier.tags_enabled" class="border-t border-neutral-200 pt-4"
+          :can-write="auth.canWrite('settings.company.write')" />
+      </section>
       <!-- Supplier -->
       <section v-if="tab === 'company' || tab === 'documents'" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">
@@ -1198,13 +1212,6 @@ async function confirmTaxRepDelete() {
               <span class="font-medium">{{ t('settings.dashboard_work_reports') }}</span>
             </label>
             <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.dashboard_work_reports_hint') }}</p>
-          </div>
-          <div class="md:col-span-2">
-            <label class="flex items-center gap-2 text-sm">
-              <input v-model="supplier.tags_enabled" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="tags-enabled" />
-              <span class="font-medium">{{ t('settings.tags_enabled') }}</span>
-            </label>
-            <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.tags_enabled_hint') }}</p>
           </div>
           <PdfAppearanceSettings v-if="auth.canWrite('settings.branding')" class="md:col-span-2" :model-value="supplier" part="main"
             @change="Object.assign(supplier, $event)" />

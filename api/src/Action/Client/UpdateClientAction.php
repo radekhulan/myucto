@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Client;
 
+use MyInvoice\Http\EntityTagInput;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -11,6 +12,8 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ClientEmailContactRepository;
 use MyInvoice\Repository\ClientBankAccountRepository;
 use MyInvoice\Repository\ClientRepository;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\AdvancePaidAccount;
@@ -37,6 +40,7 @@ final class UpdateClientAction
         private readonly StockPriceLevelService $priceLevels,
         private readonly AdvancePaidAccount $advanceAccounts,
         private readonly PartnerSettlementAccount $settlementAccounts,
+        private readonly EntityTagRepository $tags,
     ) {}
 
     public const SETTLEMENT_FORBIDDEN = 'Účet závazku a pohledávky na kartě partnera mění jen účetní.';
@@ -56,6 +60,10 @@ final class UpdateClientAction
         $errors = Validation::client($merged);
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
+        }
+        // Štítky jen s klíčem tags; vynechaný klíč přiřazení zachová.
+        if ($error = EntityTagInput::rejectInvalid($request, $response, $body)) {
+            return $error;
         }
         // Cenová hladina (1833) se zapisuje jen když ji tělo obsahuje.
         $priceLevelId = null;
@@ -105,6 +113,13 @@ final class UpdateClientAction
         }
         $this->repo->setAdvancePaidAccounts($id, (int) $existing['supplier_id'], $advanceAccounts);
         $this->repo->setPartnerSettlementAccounts($id, (int) $existing['supplier_id'], $settlementAccounts);
+        $tagChange = null;
+        if (array_key_exists('tags', $body)) {
+            $before = array_column($this->tags->forEntities(TagTarget::Client, (int) $existing['supplier_id'], [$id])[$id] ?? [], 'name');
+            $this->tags->save(TagTarget::Client, (int) $existing['supplier_id'], $id, $body['tags']);
+            $after = array_column($this->tags->forEntities(TagTarget::Client, (int) $existing['supplier_id'], [$id])[$id] ?? [], 'name');
+            $tagChange = $before !== $after ? ['from' => $before, 'to' => $after] : null;
+        }
 
         $supplierId = (int) $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 0);
         // E-mailové kontakty dle účelu (#86) — replace-all, jen pokud klíč v payloadu je
@@ -127,8 +142,12 @@ final class UpdateClientAction
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
+        $payload = array_filter([
+            'email_contacts' => $contactsChanged ? $body['email_contacts'] : null,
+            'tags' => $tagChange,
+        ], static fn ($value) => $value !== null);
         $this->logger->log('client.updated', $user['id'] ?? null, 'client', $id,
-            $contactsChanged ? ['email_contacts' => $body['email_contacts']] : null,
+            $payload ?: null,
             $ip, $request->getHeaderLine('User-Agent'));
 
         // *_category_backfilled = počet faktur, do kterých byla doplněna nově nastavená
@@ -136,6 +155,9 @@ final class UpdateClientAction
         $client = $this->repo->find($id) ?? [];
         $client['email_contacts'] = $this->emailContacts->listForClient($id, $supplierId);
         $client['bank_accounts'] = $this->bankAccounts->listForClient($id, $supplierId);
+        if (!RequestAuthorization::isClientType($request)) {
+            $client['tags'] = $this->tags->forEntities(TagTarget::Client, (int) $existing['supplier_id'], [$id])[$id] ?? [];
+        }
         $client['expense_category_backfilled'] = $backfilled['expense'];
         $client['revenue_category_backfilled'] = $backfilled['revenue'];
 

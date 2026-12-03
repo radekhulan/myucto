@@ -49,6 +49,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import TagInput from '@/components/documents/TagInput.vue'
+import TagChip from '@/components/tags/TagChip.vue'
 import LockedBadge from '@/components/ui/LockedBadge.vue'
 import PostingBadge from '@/components/ui/PostingBadge.vue'
 import DocumentPostingPanel from '@/components/accounting/DocumentPostingPanel.vue'
@@ -2632,9 +2633,7 @@ useWindowRefresh(async () => {
           </div>
           <div v-if="tagsEnabled && (invoice.tags?.length || canEditTags)" class="pt-1" data-test="invoice-tags">
             <div v-if="!tagsEditing" class="flex flex-wrap items-center gap-1">
-              <span v-for="tag in invoice.tags" :key="tag.id" class="text-xs px-2 py-0.5 rounded-full bg-primary-50 text-primary-700">
-                {{ tag.name }}
-              </span>
+              <TagChip v-for="tag in invoice.tags" :key="tag.id" :name="tag.name" :color="tag.color" />
               <button v-if="canEditTags" type="button" class="cursor-pointer text-xs text-primary-700 hover:underline whitespace-nowrap"
                 data-test="invoice-tags-edit" @click="startTagsEdit">
                 {{ invoice.tags?.length ? t('entity_tags.edit') : t('entity_tags.add') }}
@@ -2642,7 +2641,7 @@ useWindowRefresh(async () => {
             </div>
             <div v-else class="flex flex-wrap items-start gap-2">
               <label :for="`invoice-tags-${invoice.id}`" class="sr-only">{{ t('entity_tags.label') }}</label>
-              <TagInput v-model="tagsDraft" resource="invoices" :input-id="`invoice-tags-${invoice.id}`" :autofocus="true" class="w-full sm:w-96" />
+              <TagInput v-model="tagsDraft" resource="invoices" :input-id="`invoice-tags-${invoice.id}`" :autofocus="true" :known="invoice.tags" class="w-full sm:w-96" />
               <div class="flex flex-wrap items-center gap-2">
                 <button type="button" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" :disabled="tagsSaving" @click="tagsEditing = false">
                   <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.x" /></svg>

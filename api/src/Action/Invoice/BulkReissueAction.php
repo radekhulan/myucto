@@ -365,6 +365,11 @@ final class BulkReissueAction
             // Dimenze dokladu i položek jdou s kopií — položky leží ve stejném pořadí.
             (new \MyInvoice\Repository\DimensionAssignmentRepository($this->db))
                 ->copyDocument((int) $source['supplier_id'], 'invoice', $sourceId, $newId);
+            // Interní štítky jdou s kopií faktury (detail i hromadná kopie v seznamu).
+            (new \MyInvoice\Repository\EntityTagRepository($this->db))->copy(
+                \MyInvoice\Repository\TagTarget::Invoice, $sourceId,
+                \MyInvoice\Repository\TagTarget::Invoice, $newId, (int) $source['supplier_id'],
+            );
 
             $pdo->commit();
         } catch (\Throwable $e) {

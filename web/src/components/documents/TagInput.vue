@@ -3,16 +3,25 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { documentsApi } from '@/api/documents'
 
-import { suggestTags, type TagResource } from '@/api/entityTags'
+import { suggestTags, type EntityTag, type TagResource } from '@/api/entityTags'
+import TagChip from '@/components/tags/TagChip.vue'
 
-const props = defineProps<{ modelValue: string[]; autofocus?: boolean; resource?: TagResource; inputId?: string }>()
+/** `known` = štítky záznamu s barvou; barvy dalších štítků doplní našeptávač. */
+const props = defineProps<{ modelValue: string[]; autofocus?: boolean; resource?: TagResource; inputId?: string; known?: EntityTag[] }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: string[]): void }>()
 
 const { t } = useI18n()
 
 const input = ref('')
 const inputEl = ref<HTMLInputElement | null>(null)
-const allTags = ref<{ id: number; name: string; usage_count?: number }[]>([])
+const allTags = ref<{ id: number; name: string; color?: string; usage_count?: number }[]>([])
+const colors = computed(() => {
+  const map = new Map<string, string>()
+  for (const tag of [...(props.known ?? []), ...allTags.value]) {
+    if (tag.color) map.set(tag.name.toLowerCase(), tag.color)
+  }
+  return map
+})
 const open = ref(false)
 const activeIndex = ref(-1)
 
@@ -79,7 +88,12 @@ function onKeydown(e: KeyboardEvent) {
 <template>
   <div class="relative">
     <div class="flex flex-wrap items-center gap-1 px-2 py-1.5 border border-neutral-300 rounded-md focus-within:ring-2 focus-within:ring-primary-500/20 focus-within:border-primary-500 min-h-9">
-      <span v-for="tg in modelValue" :key="tg" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-50 text-primary-700 text-xs">
+      <template v-if="resource">
+        <TagChip v-for="tg in modelValue" :key="tg" :name="tg" :color="colors.get(tg.toLowerCase())">
+          <button type="button" :aria-label="t('entity_tags.remove', { name: tg })" class="hover:text-danger-500" @click="remove(tg)">×</button>
+        </TagChip>
+      </template>
+      <span v-for="tg in (resource ? [] : modelValue)" :key="tg" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-50 text-primary-700 text-xs">
         {{ tg }}
         <button type="button" :aria-label="t('entity_tags.remove', { name: tg })" class="hover:text-danger-500" @click="remove(tg)">×</button>
       </span>
@@ -106,7 +120,10 @@ function onKeydown(e: KeyboardEvent) {
         @mousedown.prevent="add(s.name)"
         @mouseenter="activeIndex = i"
       >
-        <span class="text-neutral-700">{{ s.name }}</span>
+        <span class="inline-flex items-center gap-2 text-neutral-700">
+          <span v-if="s.color" class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: s.color }" aria-hidden="true" />
+          {{ s.name }}
+        </span>
         <span v-if="s.usage_count != null" class="text-xs text-neutral-400">{{ s.usage_count }}</span>
       </li>
     </ul>

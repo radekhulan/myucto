@@ -22,6 +22,10 @@ import { useSavedFilters, savedFilterTone, type SavedFilterTone } from '@/compos
 import type { SavedFilter } from '@/api/preferences'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 import { eshopApi, type PriceLevel } from '@/api/eshop'
+import EntityTagFilter from '@/components/tags/EntityTagFilter.vue'
+import TagChips from '@/components/tags/TagChips.vue'
+import TagChip from '@/components/tags/TagChip.vue'
+import { useEntityTagFilter } from '@/composables/useEntityTagFilter'
 
 type RoleFilter = 'all' | 'customers' | 'vendors'
 
@@ -45,6 +49,8 @@ const categoryFilter = ref<number | null>(null)
 const stockEnabled = computed(() => supplierStore.currentSupplier?.stock_enabled === true)
 const priceLevels = ref<PriceLevel[]>([])
 const priceLevelFilter = ref<number | null>(null)
+// Interní štítky (volba firmy, klientská role je nevidí).
+const tags = useEntityTagFilter('clients')
 function priceLevelLabel(c: Client): string {
   return c.price_level_id != null ? (c.price_level_name ?? `#${c.price_level_id}`) : t('client.price_level_default')
 }
@@ -67,13 +73,16 @@ let searchTimeout: ReturnType<typeof setTimeout> | null = null
 const filteredItems = computed(() => items.value)
 
 // Role (Klienti/Dodavatelé) se nepočítá — tu volí záložka, ne filtr.
-const hasActiveFilters = computed(() => !!search.value || showArchived.value || categoryFilter.value !== null || priceLevelFilter.value !== null)
+const hasActiveFilters = computed(() => !!search.value || showArchived.value || categoryFilter.value !== null || priceLevelFilter.value !== null || !!tags.active.value)
 function clearFiltersAndSearch() {
   search.value = ''
   showArchived.value = false
   categoryFilter.value = null
   priceLevelFilter.value = null
-  load()
+  // Vymazaný filtr štítků načte watcher na tags.active.
+  const hadTags = !!tags.active.value
+  tags.clear()
+  if (!hadTags) load()
 }
 
 const roleCounts = ref<{ all: number; customers: number; vendors: number }>({
@@ -116,6 +125,8 @@ async function load(reset = true) {
       // Kategorie filtruje jen u dodavatelů (jinde nemá smysl).
       expense_category_id: roleFilter.value === 'vendors' ? categoryFilter.value : null,
       price_level: stockEnabled.value ? priceLevelFilter.value : null,
+      tag_ids: tags.active.value,
+      include_tags: tags.enabled.value && tbl.isVisible('tags'),
       page: page.value,
     })
     if (reset) {
@@ -141,6 +152,7 @@ function buildQuery(): Record<string, string> {
   if (sort.value !== 'name') q.sort = sort.value
   if (roleFilter.value === 'vendors' && categoryFilter.value !== null) q.category_id = String(categoryFilter.value)
   if (stockEnabled.value && priceLevelFilter.value !== null) q.price_level = String(priceLevelFilter.value)
+  if (tags.active.value) q.tag_ids = tags.active.value
   return q
 }
 
@@ -150,7 +162,9 @@ function applyQueryToPage(q: Record<string, string>) {
   sort.value = q.sort === 'revenue' || q.sort === 'last_activity' ? q.sort : 'name'
   categoryFilter.value = q.category_id ? Number(q.category_id) : null
   priceLevelFilter.value = q.price_level !== undefined && q.price_level !== '' && Number.isInteger(Number(q.price_level)) ? Number(q.price_level) : null
-  load(true)
+  const tagsBefore = tags.active.value
+  tags.restore(q.tag_ids)
+  if (tags.active.value === tagsBefore) load(true)
 }
 
 const COLUMNS: ColumnDef[] = [
@@ -167,6 +181,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'payment_due', labelKey: 'client.payment_due_label', defaultHidden: true },
   // Cenová hladina existuje jen se zapnutým skladem — bez něj sloupec nejde ani zapnout.
   ...(supplierStore.currentSupplier?.stock_enabled === true ? [{ key: 'price_level', labelKey: 'client.price_level_col' }] : []),
+  { key: 'tags', labelKey: 'entity_tags.label', defaultHidden: true, available: () => tags.enabled.value },
 ]
 const tbl = useTablePrefs('clients', COLUMNS)
 const saved = useSavedFilters('clients', { getQuery: buildQuery, applyQuery: applyQueryToPage })
@@ -213,6 +228,8 @@ watch(sort, () => load(true))
 watch(roleFilter, () => load(true))
 watch(categoryFilter, () => load(true))
 watch(priceLevelFilter, () => load(true))
+watch(tags.active, () => load(true))
+watch(() => tbl.isVisible('tags'), (visible) => { if (visible && tags.enabled.value) load(true) })
 watch(search, () => {
   if (searchTimeout) clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => load(true), 300)
@@ -378,6 +395,7 @@ useWindowRefresh(() => load(), () => !showDuplicatesModal.value)
           <option :value="0">{{ t('client.price_level_default') }}</option>
           <option v-for="l in priceLevels.filter(pl => pl.is_active || pl.id === priceLevelFilter)" :key="l.id" :value="l.id">{{ l.name }}</option>
         </select>
+        <EntityTagFilter v-if="tags.enabled.value" v-model="tags.selection.value" resource="clients" data-test="client-tag-filter" />
         <select v-model="sort" class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface max-sm:flex-1 max-sm:min-w-0"
           :title="t('common.sort_by')">
           <option value="name">{{ t('common.sort_name') }}</option>
@@ -418,6 +436,7 @@ useWindowRefresh(() => load(), () => !showDuplicatesModal.value)
             <th v-if="tbl.isVisible('dic')" class="text-left px-4 py-2.5 font-medium">{{ t('common.dic') }}</th>
             <th v-if="tbl.isVisible('payment_due')" class="text-center px-4 py-2.5 font-medium">{{ t('client.payment_due_label') }}</th>
             <th v-if="stockEnabled && tbl.isVisible('price_level')" class="text-left px-4 py-2.5 font-medium">{{ t('client.price_level_col') }}</th>
+            <th v-if="tags.enabled.value && tbl.isVisible('tags')" class="text-left px-4 py-2.5 font-medium">{{ t('entity_tags.label') }}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-neutral-100">
@@ -489,6 +508,13 @@ useWindowRefresh(() => load(), () => !showDuplicatesModal.value)
             <td v-if="stockEnabled && tbl.isVisible('price_level')" class="px-4 py-3">
               <span class="inline-block px-2 py-0.5 text-xs rounded whitespace-nowrap" :class="c.price_level_id != null ? 'bg-primary-50 text-primary-700' : 'bg-neutral-100 text-neutral-600'">{{ priceLevelLabel(c) }}</span>
             </td>
+            <td v-if="tags.enabled.value && tbl.isVisible('tags')" class="px-4 py-3 text-xs">
+              <span v-if="c.tags?.length" class="inline-flex flex-wrap gap-1 max-w-64">
+                <button v-for="tag in c.tags" :key="tag.id" type="button" class="rounded-full" :title="t('entity_tags.filter_by', { name: tag.name })"
+                  @click.stop="tags.add(tag)" @auxclick.stop><TagChip :name="tag.name" :color="tag.color" /></button>
+              </span>
+              <span v-else class="text-neutral-300">—</span>
+            </td>
           </tr>
         </tbody>
       </table></div>
@@ -518,6 +544,7 @@ useWindowRefresh(() => load(), () => !showDuplicatesModal.value)
           <div v-if="c.archived_at" class="text-xs text-neutral-400 mt-0.5">{{ t('common.archived') }}</div>
           <span v-if="c.simplified_only === true"
                 class="inline-block mt-0.5 px-1.5 py-0 text-[10px] bg-neutral-100 text-neutral-600 rounded font-medium uppercase tracking-wide">{{ t('client.simplified_only_badge') }}</span>
+          <TagChips v-if="tags.enabled.value && tbl.isVisible('tags')" :tags="c.tags" class="mt-1" />
           <div class="flex items-baseline justify-between gap-2 mt-1 text-xs text-neutral-500">
             <div class="truncate">
               <span class="font-mono" :class="c.ic ? '' : 'max-md:hidden'">{{ c.ic || '—' }}</span>

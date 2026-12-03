@@ -516,9 +516,10 @@ zastaví, dokud ho zase nezapnete. Ruční tlačítko **Vygenerovat teď** fungu
 
 #### Interní štítky šablon
 
-Štítky se zobrazí jen se zapnutou volbou **Používat interní štítky** v `Firma → Nastavení`,
-na záložce **Fakturace** v sekci **Fakturace a e-maily** (výchozí stav je vypnuto, viz
+Štítky se zobrazí jen se zapnutou volbou **Používat interní štítky** v `Firma → Nastavení`
+na záložce **Štítky** (výchozí stav je vypnuto, viz
 [§ 14.11.4](14_Faktury.md#14114-filtry)). Bez ní editor ani seznam šablon štítky nenabízí.
+Pole hledání v seznamu šablon najde šablonu i podle části názvu štítku.
 
 V editoru pod názvem šablony začněte psát do pole **Štítky**. Vyberte nabízený
 štítek firmy nebo potvrďte nový název klávesou Enter a šablonu uložte.
@@ -526,7 +527,14 @@ V seznamu klikněte na štítek pod názvem nebo ho vyberte ve filtrech. Při v�
 více štítků zůstanou šablony se všemi vybranými štítky. Filtr **Bez štítku**
 najde dosud nezařazené šablony. Obě možnosti můžete kombinovat se stavem a hledáním.
 
-Nová faktura i nový koncept při vytvoření převezmou aktuální štítky šablony.
+V editoru se nabízejí štítky s kategorií **Pravidelné fakturace**. Šablona
+založená z existující faktury převezme štítky této faktury, před uložením je
+můžete upravit.
+
+Nová faktura i nový koncept při vytvoření převezmou ty štítky šablony, které mají
+i kategorii **Vydané faktury**. Štítek určený jen pro pravidelné fakturace na
+faktuře nebude. Kategorie štítků nastavíte v `Firma → Nastavení`
+(viz [§ 96.16.15](96_Nastaveni.md#961615-interni-stitky)).
 Změna štítků šablony se projeví až u další nové faktury. Štítky otevřeného
 konceptu můžete upravit samostatně a při jeho vystavení se zachovají.
 

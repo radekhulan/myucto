@@ -103,6 +103,7 @@ final class GlobalSeedTables
         'project_revenue_cache'   => 'přepočitatelná cache obratů projektů (per-tenant přes projekt)',
         'bank_counterparty_observations' => 'per-tenant data přes bank_counterparty_map',
         'signing_credentials'     => 'per-tenant klíče přes signing_profiles',
+        'entity_tag_categories'   => 'kategorie firemních štítků (per-tenant přes entity_tags), migrace 2376 je doplnila jednorázově',
     ];
 
     /**
@@ -393,7 +394,7 @@ final class GlobalSeedTables
         'catalog_job_items', 'catalog_job_lanes', 'catalog_jobs',
         'eet_attempts', 'eet_records', 'payment_event_allocations', 'payment_events',
         'quick_receipts', 'receipt_links',
-        'client_bank_accounts', 'client_email_contacts', 'client_revenue_cache',
+        'client_bank_accounts', 'client_email_contacts', 'client_revenue_cache', 'client_tags',
         'clients',
         'company_message_reads', 'company_message_topics', 'company_messages',
         'credit_note_offsets',
@@ -405,7 +406,7 @@ final class GlobalSeedTables
         'document_dimension_splits', 'document_dimensions', 'document_dms_messages', 'document_embeddings',
         'document_extractions', 'document_files', 'document_folders', 'document_links', 'document_requests',
         'document_tag_map', 'document_tags',
-        'documents', 'entity_tags',
+        'documents', 'entity_tag_categories', 'entity_tags',
         'external_entity_map',
         'fuelings',
         'fulfillment_return_items', 'fulfillment_returns', 'fulfillment_scan_operations',
@@ -556,7 +557,7 @@ final class GlobalSeedTables
         'product_assemblies', 'product_master_axes', 'product_master_i18n', 'product_masters',
         'product_set_revisions', 'product_sets', 'product_variant_i18n_inheritance',
         'product_variant_options', 'product_variants',
-        'project_billing_emails', 'project_revenue_cache',
+        'project_billing_emails', 'project_revenue_cache', 'project_tags',
         'projects',
         'purchase_invoice_approvals', 'purchase_invoice_inbox_dismissed',
         'purchase_invoice_cloud_items',
@@ -569,7 +570,7 @@ final class GlobalSeedTables
         'sales_order_fulfillment_links', 'sales_order_invoice_links', 'sales_order_lines',
         'sales_order_operation_keys', 'sales_order_reservations', 'sales_order_returns', 'sales_orders',
         'sales_quote_counters', 'sales_quote_documents', 'sales_quote_events', 'sales_quote_files',
-        'sales_quote_orders', 'sales_quote_version_files', 'sales_quote_versions', 'sales_quotes',
+        'sales_quote_orders', 'sales_quote_tags', 'sales_quote_version_files', 'sales_quote_versions', 'sales_quotes',
         'sample_data_entries',
         'scan_batch_items', 'scan_matches',
         'shoptet_import_batches', 'shoptet_orders',

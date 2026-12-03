@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
+import EntityTagsInline from '@/components/tags/EntityTagsInline.vue'
 import { ref, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -26,6 +27,7 @@ const route = useRoute()
 const router = useRouter()
 
 const project = ref<Project | null>(null)
+const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
 const loading = ref(true)
 const invoices = ref<InvoiceListItem[]>([])
 const invoicesLoading = ref(false)
@@ -199,6 +201,8 @@ const projectActions = computed<ActionItem[]>(() => {
             ✓ {{ t('project.requires_approval_badge') }}
           </span>
         </div>
+        <EntityTagsInline v-if="tagsEnabled" class="mt-2" resource="projects" :entity-id="project.id" :tags="project.tags"
+          :can-edit="auth.canWrite('projects')" @update:tags="project.tags = $event" />
       </div>
       <ActionBar :actions="projectActions" />
     </div>

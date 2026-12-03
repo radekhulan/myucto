@@ -71,6 +71,7 @@ vi.mock('@/components/settings/SupplierDomainsSettings.vue', () => ({ default: {
 vi.mock('@/components/ui/SearchableSelect.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/ui/EmptyState.vue', () => ({ default: { template: '<div />' } }))
 
+vi.mock('@/components/tags/EntityTagManager.vue', () => ({ default: { template: '<div data-test="entity-tag-manager" />' } }))
 vi.mock('@/components/settings/CompanyEmailTemplates.vue', () => ({ default: { template: '<div data-test="company-email-templates" />' } }))
 
 import Settings from '../Settings.vue'
@@ -187,17 +188,39 @@ describe('Nastavení — samostatný ISDOC', () => {
 
 describe('Nastavení — drobné volby fakturace', () => {
   // BEZ OPRAVY PADÁ: přepínač výkazů práce na úvodní stránce se do uložení vůbec neposílal.
-  it('uloží vypnutí výkazů práce na úvodní stránce i zapnutí štítků', async () => {
-    m.getSupplier.mockResolvedValue({ ...SUPPLIER, dashboard_work_reports: true, tags_enabled: false })
+  it('uloží vypnutí výkazů práce na úvodní stránce', async () => {
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, dashboard_work_reports: true })
     const wrapper = await mountSettings('documents')
     try {
       await wrapper.get('[data-test="dashboard-work-reports"]').setValue(false)
-      await wrapper.get('[data-test="tags-enabled"]').setValue(true)
       await wrapper.findAll('button').find(b => b.text() === 'settings.save_supplier')!.trigger('click')
       await flushPromises()
-      expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({
-        dashboard_work_reports: false, tags_enabled: true,
-      }))
+      expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({ dashboard_work_reports: false }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('Nastavení — záložka Štítky', () => {
+  it('má vlastní záložku s přepínačem a správou štítků, Fakturace je už nenese', async () => {
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, tags_enabled: false })
+    const documents = await mountSettings('documents')
+    try {
+      expect(documents.find('[data-test="tags-enabled"]').exists()).toBe(false)
+    } finally {
+      documents.unmount()
+    }
+
+    const wrapper = await mountSettings('tags')
+    try {
+      expect(wrapper.find('[data-test="settings-tags"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="entity-tag-manager"]').exists()).toBe(false)
+      await wrapper.get('[data-test="tags-enabled"]').setValue(true)
+      expect(wrapper.find('[data-test="entity-tag-manager"]').exists()).toBe(true)
+      await wrapper.findAll('button').find(b => b.text() === 'settings.save_supplier')!.trigger('click')
+      await flushPromises()
+      expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({ tags_enabled: true }))
     } finally {
       wrapper.unmount()
     }

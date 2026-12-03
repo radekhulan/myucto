@@ -1,5 +1,6 @@
 import { api } from './client'
 import type { ListResponse } from './clients'
+import type { EntityTag } from './entityTags'
 
 export type ProjectEmailUsage = 'documents' | 'reminders' | 'approvals'
 
@@ -39,6 +40,8 @@ export interface Project {
   client_company_name?: string
   client_main_email?: string
   billing_emails: BillingEmail[]
+  /** Interní štítky; klientské roli se nevracejí. */
+  tags?: EntityTag[]
   /** Kombinace e-mailů zakázky s kontakty klienta (#86): auto = dosavadní per-typ chování. */
   billing_emails_mode?: 'auto' | 'append' | 'replace'
   created_at?: string
@@ -71,6 +74,8 @@ export interface ProjectPayload {
   note?: string | null
   default_revenue_category_id?: number | null
   billing_emails: BillingEmail[]
+  /** Názvy štítků; bez klíče backend štítky nemění. */
+  tags?: string[]
   billing_emails_mode?: 'auto' | 'append' | 'replace'
 }
 
@@ -78,7 +83,7 @@ export const projectsApi = {
   listForClient: (clientId: number) =>
     api.get<{ data: Project[] }>(`/clients/${clientId}/projects`).then((r) => r.data.data),
 
-  list: (params?: { status?: string; client_id?: number; page?: number; per_page?: number; sort?: 'name' | 'revenue' | 'last_activity' | 'client' }) =>
+  list: (params?: { status?: string; client_id?: number; q?: string; tag_ids?: string; page?: number; per_page?: number; sort?: 'name' | 'revenue' | 'last_activity' | 'client' }) =>
     api
       .get<ListResponse<Project>>('/projects', {
         params: {
@@ -87,6 +92,8 @@ export const projectsApi = {
           sort: params?.sort,
           ...(params?.status ? { 'filter[status]': params.status } : {}),
           ...(params?.client_id ? { 'filter[client_id]': params.client_id } : {}),
+          ...(params?.tag_ids ? { 'filter[tag_ids]': params.tag_ids } : {}),
+          q: params?.q || undefined,
         },
       })
       .then((r) => r.data),

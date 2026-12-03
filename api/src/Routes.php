@@ -669,9 +669,18 @@ final class Routes
         $app->put   ('/api/vat-classifications/{id:[0-9]+}',     [\MyInvoice\Action\Codebook\VatClassificationsAction::class, 'update']);
         $app->delete('/api/vat-classifications/{id:[0-9]+}',     [\MyInvoice\Action\Codebook\VatClassificationsAction::class, 'delete']);
 
+        // Firemní štítky (Nastavení → Štítky): číselník s barvou a kategoriemi.
+        $app->get   ('/api/settings/tags',              [\MyInvoice\Action\Tag\EntityTagSettingsAction::class, 'list']);
+        $app->post  ('/api/settings/tags',              [\MyInvoice\Action\Tag\EntityTagSettingsAction::class, 'create']);
+        $app->get   ('/api/settings/tags/{id:[0-9]+}',  [\MyInvoice\Action\Tag\EntityTagSettingsAction::class, 'get']);
+        $app->put   ('/api/settings/tags/{id:[0-9]+}',  [\MyInvoice\Action\Tag\EntityTagSettingsAction::class, 'update']);
+        $app->delete('/api/settings/tags/{id:[0-9]+}',  [\MyInvoice\Action\Tag\EntityTagSettingsAction::class, 'delete']);
+
         // Clients
         $app->get   ('/api/clients',                 ListClientsAction::class);
         $app->get   ('/api/clients/duplicates',      ClientDuplicatesAction::class);  // FR 2 — report duplicitních karet (IČO/DIČ)
+        $app->get   ('/api/clients/tags',            \MyInvoice\Action\Tag\SuggestEntityTagsAction::class)->setArgument('tag_category', 'clients');
+        $app->post  ('/api/clients/{id:[0-9]+}/tags', \MyInvoice\Action\Tag\SetEntityTagsAction::class)->setArgument('tag_category', 'clients');
         $app->post  ('/api/clients',                 CreateClientAction::class);
         $app->get   ('/api/clients/{id:[0-9]+}',     GetClientAction::class);
         $app->get   ('/api/clients/{id:[0-9]+}/vat-status', ClientVatStatusAction::class);  // online ARES/VIES plátcovství
@@ -695,6 +704,8 @@ final class Routes
         // Projects
         $app->get   ('/api/clients/{client_id:[0-9]+}/projects', ListProjectsAction::class);
         $app->get   ('/api/projects/stats',          ProjectStatsAction::class);
+        $app->get   ('/api/projects/tags',           \MyInvoice\Action\Tag\SuggestEntityTagsAction::class)->setArgument('tag_category', 'projects');
+        $app->post  ('/api/projects/{id:[0-9]+}/tags', \MyInvoice\Action\Tag\SetEntityTagsAction::class)->setArgument('tag_category', 'projects');
         // Výsledovka po zakázkách (issue #29). Statická cesta MUSÍ být před /{id}.
         $app->get   ('/api/projects/profitability',  [ProjectProfitAction::class, 'overview']);
         $app->get   ('/api/projects',                ListProjectsAction::class);
@@ -715,6 +726,8 @@ final class Routes
 
         $quotes = \MyInvoice\Action\SalesQuote\QuoteAction::class;
         $app->get('/api/sales-quotes', [$quotes, 'list']);
+        $app->get('/api/sales-quotes/tags', \MyInvoice\Action\Tag\SuggestEntityTagsAction::class)->setArgument('tag_category', 'sales_quotes');
+        $app->post('/api/sales-quotes/{id:[0-9]+}/tags', \MyInvoice\Action\Tag\SetEntityTagsAction::class)->setArgument('tag_category', 'sales_quotes');
         $app->post('/api/sales-quotes', [$quotes, 'create']);
         $app->get('/api/sales-quotes/{id:[0-9]+}', [$quotes, 'get']);
         $app->put('/api/sales-quotes/{id:[0-9]+}', [$quotes, 'update']);
@@ -732,7 +745,7 @@ final class Routes
         $app->get('/api/sales-quotes/{id:[0-9]+}/history/{eventId:[0-9]+}/pdf', [$quotes, 'pdf']);
 
         // Invoices (M3 — draft + editor + sumace; vystavení/odeslání/PDF přijde v M4)
-        $app->get    ('/api/invoices/tags',         \MyInvoice\Action\Tag\SuggestEntityTagsAction::class);
+        $app->get    ('/api/invoices/tags',         \MyInvoice\Action\Tag\SuggestEntityTagsAction::class)->setArgument('tag_category', 'invoices');
         $app->get    ('/api/invoices',              ListInvoicesAction::class);
         $app->get    ('/api/invoices/export.pdf',   ExportSelectedPdfAction::class);
         // Kniha vystavených faktur (PDF/XLSX) nad filtrem seznamu.
@@ -964,7 +977,7 @@ final class Routes
 
         // Pravidelné fakturace (recurring templates)
         $app->get    ('/api/recurring',                       [RecurringTemplateAction::class, 'list']);
-        $app->get    ('/api/recurring/tags',                  \MyInvoice\Action\Tag\SuggestEntityTagsAction::class);
+        $app->get    ('/api/recurring/tags',                  \MyInvoice\Action\Tag\SuggestEntityTagsAction::class)->setArgument('tag_category', 'recurring');
         $app->post   ('/api/recurring',                       [RecurringTemplateAction::class, 'create']);
         $app->get    ('/api/recurring/{id:[0-9]+}',           [RecurringTemplateAction::class, 'get']);
         $app->get    ('/api/recurring/{id:[0-9]+}/invoices',  [RecurringTemplateAction::class, 'invoices']);

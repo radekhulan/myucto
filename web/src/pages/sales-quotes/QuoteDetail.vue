@@ -10,6 +10,8 @@ import { codebooksApi, type Currency, type VatRate } from '@/api/codebooks'
 import { stockApi, type Warehouse } from '@/api/stock'
 import { apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
+import TagInput from '@/components/documents/TagInput.vue'
+import EntityTagsInline from '@/components/tags/EntityTagsInline.vue'
 import { useSupplierStore } from '@/stores/supplier'
 import { addDaysIso, appIsoDate } from '@/utils/date'
 import { formatDate, formatMoney, typeLabel } from '@/composables/useFormat'
@@ -43,6 +45,9 @@ const isPhone = useIsPhone()
 const formId = useId()
 const editor = ref<HTMLFormElement | null>(null)
 const quote = ref<SalesQuote | null>(null)
+// Interní štítky: nová nabídka je ukládá s formulářem, uložená nabídka v libovolném
+// stavu samostatnou akcí v hlavičce (nejsou součástí obsahu nabídky).
+const tagNames = ref<string[]>([])
 const form = ref<QuotePayload>(initialForm())
 const signature = ref('')
 const loading = ref(true)
@@ -74,6 +79,7 @@ const canWrite = computed(() => auth.canWrite('sales_quotes.write'))
 const canSend = computed(() => auth.canWrite('sales_quotes.send'))
 const editable = computed(() => canWrite.value && !historical.value && (!id.value || quote.value?.status === 'draft') && !quote.value?.send_pending)
 const dirty = computed(() => editable.value && signature.value !== '' && signature.value !== JSON.stringify(payload()))
+const tagsEnabled = computed(() => !auth.isClientRole && suppliers.currentSupplier?.tags_enabled === true)
 const stockEnabled = computed(() => auth.hasCommercialFeatures && suppliers.currentSupplier?.stock_enabled === true)
 const stockReadable = computed(() => stockEnabled.value && auth.canRead('stock'))
 const isVatPayer = computed(() => suppliers.currentSupplier?.is_vat_payer === true)
@@ -174,6 +180,7 @@ function payload(): QuotePayload {
         warehouse_id: item.warehouse_id ?? null, duration_minutes: item.duration_minutes ?? null,
       })),
     })),
+    ...(!quote.value && tagsEnabled.value ? { tags: tagNames.value } : {}),
   }
 }
 
@@ -407,6 +414,8 @@ onActivated(() => { if (id.value && !loading.value && !busy.value && !dirty.valu
           </button>
         </div>
         <p v-if="quote" class="mt-1 text-sm text-neutral-600">{{ quote.number }} · {{ t('sales_quotes.revision_number', { number: quote.revision }) }}</p>
+        <EntityTagsInline v-if="quote && tagsEnabled && !historical" class="mt-2" resource="sales-quotes" :entity-id="quote.id" :tags="quote.tags"
+          :can-edit="canWrite" @update:tags="quote.tags = $event" />
       </div>
       <ActionBar :actions="actions" />
     </header>
@@ -461,6 +470,10 @@ onActivated(() => { if (id.value && !loading.value && !busy.value && !dirty.valu
               <input v-model="form.prices_include_vat" type="checkbox" :disabled="!isVatPayer" />
               {{ t('sales_quotes.prices_include_vat') }}
             </label>
+            <div v-if="!quote && tagsEnabled" class="text-sm sm:col-span-2 lg:col-span-4">
+              <label class="mb-1 block font-medium" :for="`${formId}-tags`">{{ t('entity_tags.label') }}</label>
+              <TagInput v-model="tagNames" resource="sales-quotes" :input-id="`${formId}-tags`" />
+            </div>
           </div>
           <dl v-else-if="quote" class="grid grid-cols-2 gap-3 rounded-lg border border-neutral-200 bg-surface p-3 text-sm wrap-anywhere sm:grid-cols-4 sm:p-4">
             <div>

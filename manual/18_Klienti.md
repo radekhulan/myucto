@@ -207,6 +207,7 @@ Sloupce jsou:
 | DIČ | Daňové identifikační číslo |
 | Splatnost | Výchozí splatnost klienta |
 | Hladina | Cenová hladina, jen se zapnutým skladem |
+| Štítky | Interní štítky klienta, jen se zapnutými štítky (viz [§ 18.7.10](#18710-interni-stitky-klientu)) |
 
 Se zapnutým skladem přibude filtr **Cenová hladina**: **Default** vybere
 odběratele bez hladiny, jinak odběratele s konkrétní aktivní hladinou.
@@ -385,6 +386,23 @@ Příklad pro fakturu vystavenou 6. 10. 2026 za září (DUZP 30. 9. 2026):
 
 Název souboru nesmí obsahovat znaky `\ / : * ? " < > |`. Pokud je obsahují
 dosazené hodnoty (třeba lomítko v názvu firmy), nahradí se podtržítkem.
+
+### 18.7.10 Interní štítky klientů
+
+Se zapnutou volbou **Používat interní štítky** (viz
+[§ 96.16.15](96_Nastaveni.md#961615-interni-stitky)) můžete klienty třídit
+vlastními barevnými štítky. Nabízejí se štítky s kategorií **Klienti**.
+
+1. Ve formuláři klienta začněte psát do pole **Štítky**. Vyberte nabízený štítek
+   nebo potvrďte nový název klávesou Enter a klienta uložte.
+2. V detailu klienta upravíte štítky odkazem **Upravit štítky** pod hlavičkou,
+   bez otevření formuláře.
+3. V seznamu vyberte štítky ve filtru vedle řazení. Zobrazí se klienti se všemi
+   vybranými štítky, volba **Bez štítku** najde nezařazené klienty.
+4. V nastavení sloupců zapněte **Štítky**. Klik na štítek v seznamu přidá štítek do filtru.
+
+Filtr štítků se ukládá i do uložených filtrů. Pole hledání najde klienta
+i podle části názvu štítku. Štítky klienta se nepřenášejí na jeho faktury.
 
 ## 18.8 Související kapitoly
 

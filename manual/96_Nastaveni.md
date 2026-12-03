@@ -1276,6 +1276,45 @@ Nastavení povolených cílů pro celou
 instalaci najdete v [§ 5.9.9](05_Po_instalaci.md#599-odchozi-webhooky-na-vlastnim-serveru).
 Smlouvu zpráv a ověření podpisu popisuje [§ 103.9.27](103_API.md#103927-odchozi-webhooky).
 
+### 96.16.15 Interní štítky
+
+Štítky třídí vydané faktury, šablony pravidelné fakturace, klienty, nabídky
+a zakázky. Patří vždy jedné firmě a zákazník ani klientský portál je nevidí.
+
+1. V `Firma → Nastavení` otevřete záložku **Štítky**, zapněte **Používat interní
+   štítky** a uložte tlačítkem **Uložit nastavení firmy**. Pod volbou se zobrazí **Štítky firmy**.
+2. Zvolte **Nový štítek**, zadejte název (nejvýše 64 znaků), vyberte barvu
+   z palety nebo vlastní barvu a zaškrtněte kategorie. Výchozí jsou všechny.
+3. Uložte tlačítkem **Vytvořit štítek**. Ikonou tužky štítek přejmenujete,
+   změníte barvu nebo kategorie, ikonou koše ho smažete.
+
+Kategorie určují, u kterých záznamů se štítek nabízí:
+
+| Kategorie | Kde se štítek nabízí |
+|---|---|
+| Vydané faktury | Editor, detail, filtr a sloupec seznamu vydaných faktur |
+| Pravidelné fakturace | Editor a seznam šablon pravidelné fakturace |
+| Klienti | Formulář, detail, filtr a sloupec seznamu klientů |
+| Nabídky | Nová nabídka, detail a seznam nabídek |
+| Zakázky | Formulář, detail a seznam zakázek |
+
+Pravidla:
+
+- Název je ve firmě jedinečný bez ohledu na velikost písmen. Druhý štítek se
+  stejným názvem aplikace odmítne.
+- Napíšete-li u záznamu nový název, štítek vznikne s výchozí šedou barvou
+  a s kategorií daného záznamu. Napíšete-li název štítku jiné kategorie,
+  štítek se přiřadí a jeho kategorie se rozšíří o kategorii záznamu.
+- Odeberete-li štítku kategorii, štítek zmizí i ze záznamů této kategorie.
+  Pokud je někde přiřazený, aplikace se před uložením zeptá a uvede počet záznamů.
+- Smazání štítku ho odebere ze všech záznamů. Doklady ani jejich částky se nemění.
+- Vypnutím volby **Používat interní štítky** se štítky jen skryjí. Přiřazení
+  zůstanou a po opětovném zapnutí se znovu zobrazí.
+
+Číselník čte každý, kdo smí do nastavení firmy. Změny vyžadují oprávnění
+k zápisu do nastavení firmy. Vytvoření, úprava i smazání štítku se zapisují
+do Activity logu. API popisuje [§ 103.9.28](103_API.md#103928-interni-stitky).
+
 ## 96.17 Související kapitoly
 
 - [Více dodavatelů z jedné instalace](95_Multi_supplier.md)

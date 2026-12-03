@@ -1278,7 +1278,8 @@
         "2372_company_message_archives.sql",
         "2373_other_item_euro_loan_plans.sql",
         "2374_bank_email_text_preview.sql",
-        "2375_other_item_euro_settlement.sql"
+        "2375_other_item_euro_settlement.sql",
+        "2376_entity_tag_colors_categories.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4658,6 +4659,24 @@
             },
             "checks": []
         },
+        "client_tags": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "entity_id": "bigint(20) unsigned NOT NULL",
+                "tag_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (entity_id, tag_id)",
+                "idx_client_tag_entity": "BTREE (tag_id, entity_id)"
+            },
+            "foreign_keys": {
+                "fk_client_tag_client": "(entity_id) -> clients (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_client_tag_tag": "(tag_id) -> entity_tags (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "clients": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -6323,11 +6342,28 @@
             },
             "checks": []
         },
+        "entity_tag_categories": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "category": "enum('invoices','recurring','clients','sales_quotes','projects') NOT NULL",
+                "tag_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (tag_id, category)"
+            },
+            "foreign_keys": {
+                "fk_entity_tag_category_tag": "(tag_id) -> entity_tags (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "entity_tags": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
+                "color": "char(7) NOT NULL DEFAULT '#64748b'",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "name": "varchar(64) NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL"
@@ -23217,6 +23253,24 @@
             },
             "checks": []
         },
+        "project_tags": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "entity_id": "bigint(20) unsigned NOT NULL",
+                "tag_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (entity_id, tag_id)",
+                "idx_project_tag_entity": "BTREE (tag_id, entity_id)"
+            },
+            "foreign_keys": {
+                "fk_project_tag_project": "(entity_id) -> projects (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_project_tag_tag": "(tag_id) -> entity_tags (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "projects": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -25842,6 +25896,24 @@
             "checks": {
                 "line_origins": "json_valid(`line_origins`)"
             }
+        },
+        "sales_quote_tags": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "entity_id": "bigint(20) unsigned NOT NULL",
+                "tag_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (entity_id, tag_id)",
+                "idx_sales_quote_tag_entity": "BTREE (tag_id, entity_id)"
+            },
+            "foreign_keys": {
+                "fk_sales_quote_tag_quote": "(entity_id) -> sales_quotes (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_sales_quote_tag_tag": "(tag_id) -> entity_tags (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
         },
         "sales_quote_version_files": {
             "type": "BASE TABLE",

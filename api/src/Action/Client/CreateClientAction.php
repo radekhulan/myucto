@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Client;
 
+use MyInvoice\Http\EntityTagInput;
 use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ClientEmailContactRepository;
 use MyInvoice\Repository\ClientBankAccountRepository;
 use MyInvoice\Repository\ClientRepository;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\AdvancePaidAccount;
@@ -36,6 +39,7 @@ final class CreateClientAction
         private readonly StockPriceLevelService $priceLevels,
         private readonly AdvancePaidAccount $advanceAccounts,
         private readonly PartnerSettlementAccount $settlementAccounts,
+        private readonly EntityTagRepository $tags,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -57,6 +61,9 @@ final class CreateClientAction
         $errors = Validation::client($body);
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
+        }
+        if ($error = EntityTagInput::rejectInvalid($request, $response, $body)) {
+            return $error;
         }
         // Cenová hladina (1833) jen když ji tělo obsahuje; ověřit PŘED založením karty.
         $priceLevelId = null;
@@ -103,6 +110,10 @@ final class CreateClientAction
         }
         $this->repo->setAdvancePaidAccounts($id, $supplierId, $advanceAccounts);
         $this->repo->setPartnerSettlementAccounts($id, $supplierId, $settlementAccounts);
+        // Interní štítky (volitelné; bez klíče tags klient štítky nedostane).
+        if (array_key_exists('tags', $body)) {
+            $this->tags->save(TagTarget::Client, $supplierId, $id, $body['tags']);
+        }
 
         // E-mailové kontakty dle účelu (#86) — replace-all, validuje repo.
         if (isset($body['email_contacts']) && is_array($body['email_contacts'])) {
@@ -121,6 +132,9 @@ final class CreateClientAction
         $client = $this->repo->find($id);
         $client['email_contacts'] = $this->emailContacts->listForClient($id, $supplierId);
         $client['bank_accounts'] = $this->bankAccounts->listForClient($id, $supplierId);
+        if (!RequestAuthorization::isClientType($request)) {
+            $client['tags'] = $this->tags->forEntities(TagTarget::Client, $supplierId, [$id])[$id] ?? [];
+        }
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());

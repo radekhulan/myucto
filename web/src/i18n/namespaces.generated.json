@@ -295,10 +295,13 @@
       "workReportDisplay"
     ],
     "clients": [
+      "entity_tags",
       "purchase_invoice"
     ],
     "client-new": [
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "number_template",
       "payment_method",
@@ -308,6 +311,7 @@
     "client-detail": [
       "dimensions",
       "documents",
+      "entity_tags",
       "linked_documents",
       "project",
       "purchase_invoice",
@@ -317,6 +321,8 @@
     ],
     "client-edit": [
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "number_template",
       "payment_method",
@@ -324,10 +330,13 @@
       "settings"
     ],
     "projects": [
+      "entity_tags",
       "project"
     ],
     "project-new": [
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "project",
       "work_report_billing"
@@ -335,6 +344,7 @@
     "project-detail": [
       "dimensions",
       "documents",
+      "entity_tags",
       "linked_documents",
       "project",
       "sales_quotes",
@@ -342,6 +352,8 @@
     ],
     "project-edit": [
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "project",
       "work_report_billing"
@@ -362,14 +374,19 @@
       "work_report_billing"
     ],
     "sales-quotes": [
+      "entity_tags",
       "sales_quotes"
     ],
     "sales-quote-new": [
+      "documents",
+      "entity_tags",
       "markdown_editor",
       "sales_quotes",
       "time_billing"
     ],
     "sales-quote-detail": [
+      "documents",
+      "entity_tags",
       "markdown_editor",
       "sales_quotes",
       "time_billing"
@@ -601,6 +618,8 @@
       "cash",
       "cash_settlement",
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "lock",
       "number_series",
@@ -640,6 +659,8 @@
       "cash",
       "cash_settlement",
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "lock",
       "number_series",
@@ -905,6 +926,8 @@
     ],
     "accounting-nonprofit-membership": [
       "dimensions",
+      "documents",
+      "entity_tags",
       "errors",
       "number_template",
       "payment_method",
@@ -1241,6 +1264,7 @@
       "dimensions",
       "document_requests",
       "documents",
+      "entity_tags",
       "errors",
       "kb_plus",
       "linked_documents",
@@ -1262,6 +1286,7 @@
       "dimensions",
       "document_requests",
       "documents",
+      "entity_tags",
       "errors",
       "linked_documents",
       "number_template",
@@ -1304,6 +1329,7 @@
       "company_profile",
       "dimensions",
       "domains",
+      "entity_tags",
       "invoice_default_note",
       "number_series",
       "number_template",

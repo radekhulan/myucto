@@ -140,10 +140,14 @@ final class ClientRepository
         if (!empty($filters['q'])) {
             // Escape % a _ wildcards aby uživatelský input nedělal slow-query DoS / nečekanou shodu
             $q = addcslashes((string) $filters['q'], '%_\\');
-            $where[] = '(c.company_name LIKE ? OR c.ic LIKE ? OR c.dic LIKE ?)';
             $params[] = '%' . $q . '%';
             $params[] = $q . '%';
             $params[] = $q . '%';
+            // Název štítku hledá jen interní role (ListClientsAction nastaví search_tags).
+            $tagSearch = !empty($filters['search_tags']) && !empty($filters['supplier_id'])
+                ? ' OR ' . EntityTagRepository::searchCondition(TagTarget::Client, 'c.id', (int) $filters['supplier_id'], '%' . $q . '%', $params)
+                : '';
+            $where[] = '(c.company_name LIKE ? OR c.ic LIKE ? OR c.dic LIKE ?' . $tagSearch . ')';
         }
         // Vendor-only filtr na výchozí kategorii nákladu. Aplikuje se na výpis + total,
         // NE na role_counts — tab badge má ukazovat plné součty rolí (jako u role filtru).
@@ -163,6 +167,8 @@ final class ClientRepository
                 $listParams[] = (int) $filters['price_level'];
             }
         }
+        // Štítky (tag_ids) stejně jako cenová hladina jen pro výpis + total.
+        EntityTagRepository::filter(TagTarget::Client, 'c.id', (string) ($filters['tag_ids'] ?? ''), $listWhere, $listParams);
         $whereSql = implode(' AND ', $listWhere);
 
         // Count

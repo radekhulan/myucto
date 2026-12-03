@@ -167,6 +167,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/settings/units(/|$)#',
         '#^/api/settings/countries(/|$)#',
         '#^/api/settings/nace-codes$#',
+        '#^/api/settings/tags(/|$)#',
     ];
 
     /**

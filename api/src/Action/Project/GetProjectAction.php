@@ -13,6 +13,8 @@ use MyInvoice\Service\Invoice\OverduePolicy;
 use MyInvoice\Support\Sql\CzkAmountExpr;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
 
 final class GetProjectAction
 {
@@ -20,6 +22,7 @@ final class GetProjectAction
         private readonly ProjectRepository $repo,
         private readonly Connection $db,
         private readonly OverduePolicy $overduePolicy,
+        private readonly EntityTagRepository $tags,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -30,6 +33,9 @@ final class GetProjectAction
         $project = $this->repo->find($id);
         if ($project === null || (int) ($project['supplier_id'] ?? 0) !== $sid) {
             return Json::error($response, 'not_found', 'Zakázka nenalezena.', 404);
+        }
+        if (!RequestAuthorization::isClientType($request)) {
+            $project['tags'] = $this->tags->forEntities(TagTarget::Project, $sid, [$id])[$id] ?? [];
         }
         if (!RequestAuthorization::allows($request, 'invoices')) {
             return Json::ok($response, $project);

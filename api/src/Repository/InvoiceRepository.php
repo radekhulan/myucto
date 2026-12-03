@@ -1261,6 +1261,9 @@ final class InvoiceRepository
                 $or[] = "(i.payment_variable_symbol IS NULL AND REGEXP_REPLACE(i.varsymbol, '[^0-9]', '') LIKE ?)";
                 $params[] = $rawQ . '%';
             }
+            if (!empty($filters['search_tags']) && !empty($filters['supplier_id'])) {
+                $or[] = EntityTagRepository::searchCondition(TagTarget::Invoice, 'i.id', (int) $filters['supplier_id'], '%' . $q . '%', $params);
+            }
             $where[] = '(' . implode(' OR ', $or) . ')';
         }
 

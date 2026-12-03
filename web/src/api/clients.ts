@@ -1,5 +1,6 @@
 import { api } from './client'
 import type { PaymentMethod } from './invoices'
+import type { EntityTag } from './entityTags'
 
 // E-mailové kontakty odběratele dle účelu (#86)
 export type EmailContactUsageCode = 'communication' | 'documents' | 'reminders' | 'approvals'
@@ -85,6 +86,8 @@ export interface Client {
   price_level_id?: number | null
   /** Název přiřazené hladiny (jen čtení). */
   price_level_name?: string | null
+  /** Interní štítky; seznam je vrací jen s `include_tags`, klientské roli nikdy. */
+  tags?: EntityTag[]
   note?: string | null
   default_expense_category_id?: number | null
   default_revenue_category_id?: number | null
@@ -291,6 +294,8 @@ export interface ClientPayload {
   hourly_rate?: number
   /** Posílá se JEN při zapnutém skladu; bez klíče backend hladinu nemění. */
   price_level_id?: number | null
+  /** Názvy štítků; bez klíče backend štítky nemění. */
+  tags?: string[]
   note?: string | null
   default_expense_category_id?: number | null
   default_revenue_category_id?: number | null
@@ -335,7 +340,7 @@ export type ClientRoleFilter = 'all' | 'customers' | 'vendors'
 
 export const clientsApi = {
   /** `price_level`: 0 = „Default" (bez hladiny), jinak id hladiny; null/undefined = bez filtru. */
-  list: (params?: { q?: string; page?: number; per_page?: number; archived?: boolean; role?: ClientRoleFilter; sort?: 'name' | 'revenue' | 'last_activity'; expense_category_id?: number | null; price_level?: number | null }) =>
+  list: (params?: { q?: string; page?: number; per_page?: number; archived?: boolean; role?: ClientRoleFilter; sort?: 'name' | 'revenue' | 'last_activity'; expense_category_id?: number | null; price_level?: number | null; tag_ids?: string; include_tags?: boolean }) =>
     api
       .get<ClientListResponse>('/clients', {
         params: {
@@ -346,6 +351,8 @@ export const clientsApi = {
           role: params?.role && params.role !== 'all' ? params.role : undefined,
           expense_category_id: params?.expense_category_id || undefined,
           price_level: params?.price_level ?? undefined,
+          tag_ids: params?.tag_ids || undefined,
+          include_tags: params?.include_tags ? 1 : undefined,
           ...(params?.archived ? { 'filter[archived]': 1 } : {}),
         },
       })

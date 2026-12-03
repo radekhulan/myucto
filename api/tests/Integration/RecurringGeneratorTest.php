@@ -1564,6 +1564,10 @@ final class RecurringGeneratorTest extends TestCase
         $pdo = $this->db->pdo();
         try {
             BulkTransaction::run($pdo, fn () => $tags->replace(TagTarget::RecurringTemplate, $this->supplierId, $templateId, [$tagName]));
+            // Na fakturu přechází jen štítek, který má i kategorii vydaných faktur.
+            $pdo->prepare("INSERT INTO entity_tag_categories (tag_id, category)
+                           SELECT id, 'invoices' FROM entity_tags WHERE supplier_id = ? AND name = ?")
+                ->execute([$this->supplierId, $tagName]);
             $draft = $this->generator->openDraft($templateId, $this->userId);
             $id = $this->createdInvoiceIds[] = $draft['invoice_id'];
             BulkTransaction::run($pdo, fn () => $tags->replace(TagTarget::RecurringTemplate, $this->supplierId, $templateId, []));
@@ -1576,6 +1580,30 @@ final class RecurringGeneratorTest extends TestCase
             self::assertSame([], $tags->forEntities(TagTarget::Invoice, $this->supplierId, [$next['invoice_id']]));
         } finally {
             $pdo->prepare('DELETE FROM entity_tags WHERE supplier_id = ? AND name = ?')->execute([$this->supplierId, $tagName]);
+        }
+    }
+
+    /**
+     * BEZ OPRAVY PADÁ: generátor dřív kopíroval na fakturu všechny štítky šablony bez
+     * ohledu na kategorii. Faktura smí dostat jen štítky s kategorií vydaných faktur.
+     */
+    public function testGeneratedInvoiceTakesOnlyTagsWithInvoiceCategory(): void
+    {
+        $templateId = $this->createPeriodTemplate('2096-09-30', ['end_of_month' => true]);
+        $shared = 'PHPUnit-S-' . bin2hex(random_bytes(6));
+        $templateOnly = 'PHPUnit-T-' . bin2hex(random_bytes(6));
+        $tags = new EntityTagRepository($this->db);
+        $pdo = $this->db->pdo();
+        try {
+            BulkTransaction::run($pdo, fn () => $tags->replace(TagTarget::RecurringTemplate, $this->supplierId, $templateId, [$shared, $templateOnly]));
+            $pdo->prepare("INSERT INTO entity_tag_categories (tag_id, category)
+                           SELECT id, 'invoices' FROM entity_tags WHERE supplier_id = ? AND name = ?")
+                ->execute([$this->supplierId, $shared]);
+            $draft = $this->generator->openDraft($templateId, $this->userId);
+            $id = $this->createdInvoiceIds[] = $draft['invoice_id'];
+            self::assertSame([$shared], array_column($tags->forEntities(TagTarget::Invoice, $this->supplierId, [$id])[$id] ?? [], 'name'));
+        } finally {
+            $pdo->prepare('DELETE FROM entity_tags WHERE supplier_id = ? AND name IN (?, ?)')->execute([$this->supplierId, $shared, $templateOnly]);
         }
     }
 

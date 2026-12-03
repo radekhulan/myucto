@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 import EntityTagFilter from '@/components/tags/EntityTagFilter.vue'
+import TagChip from '@/components/tags/TagChip.vue'
 import { tagFilter, type TagSelection, type EntityTag } from '@/api/entityTags'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
@@ -284,8 +285,8 @@ function gotoDetail(id: number, e?: MouseEvent) {
                   {{ tpl.name }}
                 </RouterLink>
                 <div v-if="tagsEnabled && tpl.tags?.length" class="flex flex-wrap gap-1 mt-1">
-                  <button v-for="tag in tpl.tags" :key="tag.id" type="button" class="rounded-full bg-primary-50 text-primary-700 px-2 py-0.5 text-xs"
-                    @click.stop="addTag(tag)" @auxclick.stop>{{ tag.name }}</button>
+                  <button v-for="tag in tpl.tags" :key="tag.id" type="button" class="rounded-full"
+                    @click.stop="addTag(tag)" @auxclick.stop><TagChip :name="tag.name" :color="tag.color" /></button>
                 </div>
                 <span v-if="tpl.last_error" :title="tpl.last_error"
                   class="mt-0.5 inline-block text-xs px-1.5 py-0.5 rounded bg-danger-50 text-danger-700 border border-danger-200 whitespace-nowrap">
@@ -372,8 +373,8 @@ function gotoDetail(id: number, e?: MouseEvent) {
             </span>
           </div>
           <div v-if="tagsEnabled && tpl.tags?.length" class="flex flex-wrap gap-1 mt-1">
-            <button v-for="tag in tpl.tags" :key="tag.id" type="button" class="rounded-full bg-primary-50 text-primary-700 px-2 py-0.5 text-xs"
-              @click.stop="addTag(tag)" @auxclick.stop>{{ tag.name }}</button>
+            <button v-for="tag in tpl.tags" :key="tag.id" type="button" class="rounded-full"
+              @click.stop="addTag(tag)" @auxclick.stop><TagChip :name="tag.name" :color="tag.color" /></button>
           </div>
           <div class="text-xs text-neutral-500 truncate mt-0.5">
             <RouterLink :to="{ name: 'client-detail', params: { id: tpl.client_id } }" @click.stop @auxclick.stop

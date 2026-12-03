@@ -5,6 +5,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { suggestTags, type EntityTag, type TagResource, type TagSelection } from '@/api/entityTags'
 import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
+import TagChip from './TagChip.vue'
 
 const props = defineProps<{ resource: TagResource }>()
 const selection = defineModel<TagSelection>({ required: true })
@@ -12,7 +13,7 @@ const { t } = useI18n()
 const toast = useToast()
 const results = ref<EntityTag[]>([])
 const query = ref('')
-const selected = computed(() => selection.value === 'none' ? [{ id: 0, name: t('entity_tags.none') }] : selection.value)
+const selected = computed<EntityTag[]>(() => selection.value === 'none' ? [{ id: 0, name: t('entity_tags.none') }] : selection.value)
 const options = computed(() => [
   ...results.value,
   ...(!query.value || t('entity_tags.none').toLowerCase().includes(query.value.toLowerCase())
@@ -44,8 +45,8 @@ function add(id: number | null) {
     <SearchableSelect :key="selected.map(tag => tag.id).join(',')" :model-value="null" :options="options" remote
       class="w-44" :disabled="selection !== 'none' && selection.length >= 64" :placeholder="t('entity_tags.label')" :aria-label="t('entity_tags.label')"
       @search="search" @update:model-value="add" />
-    <button v-for="tag in selected" :key="tag.id" type="button" class="rounded-full bg-primary-50 text-primary-700 px-2 py-1 text-xs whitespace-nowrap"
+    <button v-for="tag in selected" :key="tag.id" type="button" class="rounded-full"
       :aria-label="t('entity_tags.remove', { name: tag.name })"
-      @click="selection = selected.filter(item => item.id !== tag.id)">{{ tag.name }} ×</button>
+      @click="selection = selected.filter(item => item.id !== tag.id)"><TagChip :name="tag.name" :color="tag.color">×</TagChip></button>
   </div>
 </template>

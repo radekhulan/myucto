@@ -54,8 +54,10 @@ final class RecurringManualScheduleTest extends TestCase
         $pdo->exec('CREATE TABLE entity_tags (id INTEGER PRIMARY KEY, supplier_id INTEGER, name TEXT)');
         $pdo->exec('CREATE TABLE recurring_template_tags (entity_id INTEGER, tag_id INTEGER, PRIMARY KEY (entity_id, tag_id))');
         $pdo->exec('CREATE TABLE invoice_tags (entity_id INTEGER, tag_id INTEGER, PRIMARY KEY (entity_id, tag_id))');
+        $pdo->exec('CREATE TABLE entity_tag_categories (tag_id INTEGER, category TEXT, PRIMARY KEY (tag_id, category))');
         $pdo->exec("INSERT INTO entity_tags VALUES (21, 7, 'Servis'), (22, 7, 'Pronájem')");
         $pdo->exec('INSERT INTO recurring_template_tags VALUES (12, 21), (13, 22)');
+        $pdo->exec("INSERT INTO entity_tag_categories VALUES (21, 'recurring'), (21, 'invoices'), (22, 'recurring'), (22, 'invoices')");
         $pdo->exec('CREATE TABLE supplier (id INTEGER PRIMARY KEY, is_vat_payer INTEGER, default_payment_due_unit TEXT, default_rounding_mode TEXT)');
         $pdo->exec("INSERT INTO supplier VALUES (7, 1, NULL, 'auto')");
         $pdo->exec('CREATE TABLE supplier_vat_status_history (id INTEGER, supplier_id INTEGER, effective_from TEXT, is_vat_payer INTEGER)');

@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace MyInvoice\Action\SalesQuote;
 
 use MyInvoice\Action\Stock\GuardsStockEnabled;
+use MyInvoice\Http\EntityTagInput;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\License\CommercialFeatureAccess;
@@ -33,13 +36,26 @@ final class QuoteAction
         private readonly QuoteInvoiceService $invoices,
         private readonly QuoteOrderService $orders,
         private readonly CommercialFeatureAccess $commercial,
+        private readonly EntityTagRepository $tags,
     ) {}
 
     public function list(Request $request, Response $response): Response
     {
-        return Json::ok($response, $this->quotes->list(
-            SupplierGuard::currentId($request), $request->getQueryParams(), RequestAuthorization::allows($request, 'invoices')
-        ));
+        // Interní štítky: filtr `tag_ids` (průnik, `none` = bez štítku), `search` hledá
+        // u interních rolí i v názvu štítku. Řádky nesou `tags` jen pro interní role.
+        $filters = $request->getQueryParams();
+        $filters['tag_ids'] ??= '';
+        if ($error = EntityTagInput::rejectInvalidFilter($request, $response, $filters['tag_ids'])) {
+            return $error;
+        }
+        $internal = !RequestAuthorization::isClientType($request);
+        $filters['search_tags'] = $internal;
+        $supplierId = SupplierGuard::currentId($request);
+        $result = $this->quotes->list($supplierId, $filters, RequestAuthorization::allows($request, 'invoices'));
+        if ($internal) {
+            $result['items'] = $this->tags->attach(TagTarget::SalesQuote, $supplierId, $result['items']);
+        }
+        return Json::ok($response, $result);
     }
 
     public function get(Request $request, Response $response, array $args): Response
@@ -54,6 +70,9 @@ final class QuoteAction
         return $this->handle($response, function () use ($request, $response): Response {
             $body = (array) $request->getParsedBody();
             $this->guardReferences($request, $body);
+            if ($error = EntityTagInput::rejectInvalid($request, $response, $body)) {
+                return $error;
+            }
             $id = $this->quotes->create(SupplierGuard::currentId($request), $this->userId($request), $body);
             return Json::ok($response, $this->detail($request, $id), 201);
         });
@@ -61,6 +80,9 @@ final class QuoteAction
 
     public function update(Request $request, Response $response, array $args): Response
     {
+        if ($error = EntityTagInput::rejectInvalid($request, $response, (array) $request->getParsedBody())) {
+            return $error;
+        }
         return $this->mutation($request, $response, $args, function (int $supplier, int $id, int $user, array $body) use ($request): void {
             $this->guardReferences($request, $body);
             $this->quotes->update($supplier, $id, $body);
@@ -201,6 +223,9 @@ final class QuoteAction
         }
         if (RequestAuthorization::allows($request, 'stock')) {
             $quote['order_id'] = $this->orders->currentOrder($supplierId, $id);
+        }
+        if (!RequestAuthorization::isClientType($request)) {
+            $quote['tags'] = $this->tags->forEntities(TagTarget::SalesQuote, $supplierId, [$id])[$id] ?? [];
         }
         return $quote;
     }

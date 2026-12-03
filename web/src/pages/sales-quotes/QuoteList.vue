@@ -12,6 +12,9 @@ import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { useAuthStore } from '@/stores/auth'
 import { quoteStatusBadge } from './quotePresentation'
+import EntityTagFilter from '@/components/tags/EntityTagFilter.vue'
+import TagChip from '@/components/tags/TagChip.vue'
+import { useEntityTagFilter } from '@/composables/useEntityTagFilter'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -31,6 +34,8 @@ const total = ref(0)
 const loading = ref(true)
 const error = ref('')
 const perPage = 30
+// Interní štítky (volba firmy, klientská role je nevidí).
+const tags = useEntityTagFilter('sales-quotes')
 let request = 0
 let clientSearchRequest = 0
 
@@ -89,6 +94,7 @@ async function load(silent = false) {
     const result = await salesQuotesApi.list({
       page: page.value, per_page: perPage, search: appliedSearch.value || undefined,
       status: status.value || undefined, project_id: projectId.value, client_id: clientId.value,
+      tag_ids: tags.active.value,
     })
     if (current !== request) return
     rows.value = result.items
@@ -119,8 +125,13 @@ watch([clientId, canReadClients], async ([id, canRead], _, onCleanup) => {
   const client = await clientsApi.get(id).catch(() => null)
   if (current) clientLookup.value = client
 }, { immediate: true })
-watch([projectId, clientId], () => changePage(1))
-onMounted(() => { void load() })
+watch([projectId, clientId, tags.active], () => changePage(1))
+onMounted(() => {
+  // Obnovený filtr štítků načte watcher (changePage), jinak by šly dva stejné dotazy.
+  const before = tags.active.value
+  tags.restore(route.query.tag_ids)
+  if (tags.active.value === before) void load()
+})
 useWindowRefresh(() => load(true), () => !loading.value)
 onActivated(() => { if (!loading.value) void load() })
 </script>
@@ -154,6 +165,10 @@ onActivated(() => { if (!loading.value) void load() })
           <option v-for="value in quoteStatuses" :key="value" :value="value">{{ t(`sales_quotes.status.${value}`) }}</option>
         </select>
       </label>
+      <div v-if="tags.enabled.value" class="text-sm">
+        <span class="mb-1 block font-medium">{{ t('entity_tags.label') }}</span>
+        <EntityTagFilter v-model="tags.selection.value" resource="sales-quotes" />
+      </div>
       <button type="submit" :class="[btnOutline('neutral'), 'whitespace-nowrap']">
         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.search" /></svg>
         {{ t('sales_quotes.search') }}
@@ -188,7 +203,13 @@ onActivated(() => { if (!loading.value) void load() })
               <td class="whitespace-nowrap font-medium">
                 <RouterLink :to="{ name: 'sales-quote-detail', params: { id: row.id } }" class="text-primary-700 hover:underline">{{ row.number || '—' }}</RouterLink>
               </td>
-              <td><RouterLink :to="{ name: 'sales-quote-detail', params: { id: row.id } }" class="font-medium text-primary-700 hover:underline">{{ row.title }}</RouterLink></td>
+              <td>
+                <RouterLink :to="{ name: 'sales-quote-detail', params: { id: row.id } }" class="font-medium text-primary-700 hover:underline">{{ row.title }}</RouterLink>
+                <div v-if="tags.enabled.value && row.tags?.length" class="mt-1 flex flex-wrap gap-1">
+                  <button v-for="tag in row.tags" :key="tag.id" type="button" class="rounded-full" :title="t('entity_tags.filter_by', { name: tag.name })"
+                    @click="tags.add(tag)"><TagChip :name="tag.name" :color="tag.color" /></button>
+                </div>
+              </td>
               <td>{{ row.client_name }}<span v-if="row.project_name" class="block text-xs text-neutral-500">{{ row.project_name }}</span></td>
               <td><span :class="['whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium', quoteStatusBadge[row.status]]">{{ t(`sales_quotes.status.${row.status}`) }}</span></td>
               <td class="whitespace-nowrap">{{ formatDate(row.valid_until) }}</td>
@@ -207,6 +228,9 @@ onActivated(() => { if (!loading.value) void load() })
           </div>
           <div class="mt-1 text-sm wrap-anywhere text-neutral-600">{{ row.number }} · {{ row.client_name }}</div>
           <p v-if="row.project_name" class="text-xs wrap-anywhere text-neutral-500">{{ row.project_name }}</p>
+          <div v-if="tags.enabled.value && row.tags?.length" class="mt-1 flex flex-wrap gap-1">
+            <TagChip v-for="tag in row.tags" :key="tag.id" :name="tag.name" :color="tag.color" />
+          </div>
           <div class="mt-1 flex flex-wrap justify-between gap-2 text-sm">
             <span>{{ t('sales_quotes.valid_until') }} {{ formatDate(row.valid_until) }}</span>
             <span class="font-semibold tabular-nums">{{ formatMoney(row.totals?.with_vat, row.currency) }}</span>

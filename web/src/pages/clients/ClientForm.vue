@@ -18,6 +18,8 @@ import { settingsApi, type BrandingProfile } from '@/api/settings'
 import { eshopApi, type PriceLevel } from '@/api/eshop'
 import InvoiceCounterField from '@/components/settings/InvoiceCounterField.vue'
 import EntityDimensionDefaults from '@/components/dimensions/EntityDimensionDefaults.vue'
+import TagInput from '@/components/documents/TagInput.vue'
+import type { EntityTag } from '@/api/entityTags'
 import { formatDate } from '@/composables/useFormat'
 import { addDaysIso, appIsoDate } from '@/utils/date'
 import NumberTemplateInput from '@/components/ui/NumberTemplateInput.vue'
@@ -50,6 +52,10 @@ const { blockDemoMutation } = useDemoMode()
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
 const brandingProfiles = ref<BrandingProfile[]>([])
+// Interní štítky: volba firmy, klientská role je nevidí. Bez zapnutí se klíč neposílá.
+const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
+const tagNames = ref<string[]>([])
+const knownTags = ref<EntityTag[]>([])
 
 /** Volby předvolené formy úhrady (migrace 1128); null = „nemá názor". */
 const paymentMethodOptions = PAYMENT_METHODS
@@ -387,6 +393,8 @@ onMounted(async () => {
     emailFormatOpen.value = !!(c.email_subject_format || c.email_attachment_name_format) || c.email_attach_isdoc != null
     priceLevelId.value = c.price_level_id ?? null
     priceLevelName.value = c.price_level_name ?? null
+    knownTags.value = c.tags ?? []
+    tagNames.value = knownTags.value.map(tag => tag.name)
     advanceAccounts.value = {
       advance_paid_account_code: c.advance_paid_account_code ?? '',
       advance_paid_vat_account_code: c.advance_paid_vat_account_code ?? '',
@@ -591,6 +599,7 @@ async function submit() {
       })),
   }
   if (stockEnabled.value && priceLevelsLoaded.value) payload.price_level_id = priceLevelId.value
+  if (tagsEnabled.value) payload.tags = tagNames.value
   if (advanceAccountsEnabled.value && form.value.is_vendor) {
     payload.advance_paid_account_code = advanceAccounts.value.advance_paid_account_code.trim() || null
     payload.advance_paid_vat_account_code = advanceAccounts.value.advance_paid_vat_account_code.trim() || null
@@ -1198,6 +1207,12 @@ if (!props.embedded) {
         </div>
 
         <EntityDimensionDefaults ref="dimensionDefaults" entity="clients" :entity-id="clientId" />
+
+        <div v-if="tagsEnabled">
+          <label for="client-form-tags" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('entity_tags.label') }}</label>
+          <TagInput v-model="tagNames" resource="clients" input-id="client-form-tags" :known="knownTags" />
+          <p data-field-error v-if="errors.tags" class="text-xs text-danger-500 mt-1">{{ errors.tags[0] }}</p>
+        </div>
 
         <div>
           <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.note') }}</label>

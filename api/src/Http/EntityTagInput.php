@@ -24,4 +24,28 @@ final class EntityTagInput
         }
         return null;
     }
+
+    /**
+     * Filtr seznamu podle štítků (`''`, `none` nebo ID oddělená čárkou).
+     * Vrací chybovou odpověď, nebo null pro platný filtr.
+     */
+    public static function rejectInvalidFilter(Request $request, Response $response, mixed $filter): ?Response
+    {
+        if (!EntityTagRepository::validFilter($filter)) {
+            return Json::error($response, 'validation_failed', 'Neplatný filtr štítků.', 422);
+        }
+        if ($filter !== '' && RequestAuthorization::isClientType($request)) {
+            return Json::error($response, 'forbidden', 'Štítky jsou interní.', 403);
+        }
+        return null;
+    }
+
+    /** `include_tags=1` v seznamu; klientská role štítky nevidí. */
+    public static function rejectInvalidInclude(Request $request, Response $response, mixed $include): ?Response
+    {
+        if ($include === '1' && RequestAuthorization::isClientType($request)) {
+            return Json::error($response, 'forbidden', 'Štítky jsou interní.', 403);
+        }
+        return null;
+    }
 }

@@ -401,16 +401,25 @@ a sestava DPH podle dimenze ([§ 42.6](42_Kniha_DPH.md#426-krok-za-krokem-kniha-
 
 #### Interní štítky faktury
 
-Štítky jsou volitelné a ve výchozím stavu vypnuté. Zapnete je v `Firma → Nastavení`,
-na záložce **Fakturace** v sekci **Fakturace a e-maily**, volbou **Používat interní štítky**.
+Štítky jsou volitelné a ve výchozím stavu vypnuté. Zapnete je v `Firma → Nastavení`
+na záložce **Štítky** volbou **Používat interní štítky**.
 Dokud volba není zapnutá, editor, detail ani seznam faktur štítky neukazují a filtr
 podle štítků se neuplatní. Štítky uložené dříve zůstávají a po zapnutí se znovu zobrazí.
 
 V editoru v části **Klasifikace** zadejte štítky nebo vyberte existující název
-ze společného firemního seznamu. Nový název potvrďte klávesou Enter a fakturu uložte.
+ze společného firemního seznamu. Nabízejí se štítky s kategorií **Vydané faktury**.
+Nový název potvrďte klávesou Enter a fakturu uložte. Barvu, název a kategorie
+štítků spravujete v `Firma → Nastavení` na záložce **Štítky** (viz [§ 96.16.15](96_Nastaveni.md#961615-interni-stitky)).
+
 Ve filtrech vyberte jeden či více štítků. Zobrazí se doklady se všemi vybranými
-štítky. Volba **Bez štítku** vyhledá nezařazené doklady. V nastavení sloupců lze
-zapnout **Štítky**. Štítky slouží uvnitř firmy a zákazník je na dokladu neuvidí.
+štítky. Volba **Bez štítku** vyhledá nezařazené doklady. Pole hledání najde
+fakturu i podle části názvu štítku. V nastavení sloupců lze zapnout sloupec
+**Štítky**, který ukazuje barevné štítky dokladu. Štítky slouží uvnitř firmy
+a zákazník je na dokladu neuvidí.
+
+Akce **Klonovat** (kopie faktury) i hromadné vystavení kopií převezmou štítky původního dokladu.
+Faktura vytvořená z pravidelné fakturace převezme jen ty štítky šablony, které
+mají i kategorii **Vydané faktury** (viz [§ 17.8.12](17_Pravidelne_fakturace.md#interni-stitky-sablon)).
 
 U vystavené, zaúčtované i stornované faktury upravíte štítky přímo v detailu dokladu
 odkazem **Upravit štítky** pod odběratelem. Nejde o úpravu dokladu: částky, zaúčtování

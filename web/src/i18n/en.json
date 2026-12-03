@@ -21,7 +21,37 @@
     "edit": "Edit tags",
     "add": "Add tags",
     "save": "Save tags",
-    "saved": "Tags saved"
+    "saved": "Tags saved",
+    "filter_by": "Filter by tag {name}",
+    "categories": {
+      "invoices": "Issued invoices",
+      "recurring": "Recurring invoices",
+      "clients": "Clients",
+      "sales_quotes": "Quotes",
+      "projects": "Projects"
+    },
+    "manage": {
+      "title": "Company tags",
+      "hint": "Tag colour and categories. A tag is offered only on records of its categories; assigning a new name on a record creates the tag automatically.",
+      "new": "New tag",
+      "create": "Create tag",
+      "name": "Name",
+      "color": "Colour",
+      "custom_color": "Custom colour",
+      "categories": "Categories",
+      "preview": "Preview",
+      "search": "Search tags",
+      "empty": "The company has no tags yet.",
+      "edit": "Edit tag",
+      "delete": "Delete tag",
+      "created": "Tag created",
+      "updated": "Tag saved",
+      "deleted": "Tag deleted",
+      "delete_confirm": "Delete tag “{name}”?",
+      "delete_confirm_used": "Delete tag “{name}”? It will be removed from all records ({count}). This cannot be undone.",
+      "remove_categories_confirm": "Removing categories ({categories}) removes tag “{name}” from {count} records. Continue?",
+      "remove_categories_confirm_unknown": "Removing categories ({categories}) removes tag “{name}” from all records in these categories. Continue?"
+    }
   },
   "user_sessions": {
     "select_page": "Select all on this page",
@@ -27964,7 +27994,8 @@
     "default_revenue_category": "Default revenue category",
     "default_revenue_category_none": "no default category",
     "default_revenue_category_hint": "Pre-filled on new issued invoices for this project and takes PRECEDENCE over the customer category. On save it is also applied to all project invoices that have no category set.",
-    "default_revenue_category_backfilled": "Default revenue category applied to {count} project invoices without a category."
+    "default_revenue_category_backfilled": "Default revenue category applied to {count} project invoices without a category.",
+    "search_placeholder": "Search project, number, client or tag"
   },
   "bank": {
     "membership_retry": "Reload charges",
@@ -29564,13 +29595,14 @@
     "tab_documents": "Invoicing",
     "tab_numbering": "Invoice numbering",
     "tab_number-series": "Number series",
+    "tab_tags": "Tags",
     "tab_accounting": "Tax and accounting",
     "tab_email-templates": "Email templates",
     "documents_section": "Invoicing and emails",
     "dashboard_work_reports": "Show Work reports on the home page",
     "dashboard_work_reports_hint": "Draft issued invoices from the last two months that only need completing and issuing. Turning this off only hides the block; drafts stay in the issued invoice list.",
     "tags_enabled": "Use internal tags",
-    "tags_enabled_hint": "Internal tags on invoices and recurring invoice templates for sorting and filtering.",
+    "tags_enabled_hint": "Internal coloured tags on issued invoices, recurring invoices, clients, quotes and projects for sorting, filtering and search.",
     "supplier": "Supplier",
     "currencies_banks": "Currencies + bank accounts",
     "company_name": "Company name",

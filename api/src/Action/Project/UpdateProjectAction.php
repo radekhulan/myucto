@@ -14,6 +14,9 @@ use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Validation;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use MyInvoice\Http\EntityTagInput;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
 
 final class UpdateProjectAction
 {
@@ -21,6 +24,7 @@ final class UpdateProjectAction
         private readonly ProjectRepository $repo,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
+        private readonly EntityTagRepository $tags,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -46,6 +50,13 @@ final class UpdateProjectAction
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
         }
+        // Štítky jen s klíčem tags; vynechaný klíč přiřazení zachová.
+        if ($error = EntityTagInput::rejectInvalid($request, $response, $body)) {
+            return $error;
+        }
+        $tagsBefore = array_key_exists('tags', $body)
+            ? array_column($this->tags->forEntities(TagTarget::Project, (int) $existing['supplier_id'], [$id])[$id] ?? [], 'name')
+            : null;
 
         try {
             $backfilled = $this->repo->update($id, $body);
@@ -55,11 +66,16 @@ final class UpdateProjectAction
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
-        $this->logger->log('project.updated', $user['id'] ?? null, 'project', $id, null, $ip, $request->getHeaderLine('User-Agent'));
+        $tags = RequestAuthorization::isClientType($request)
+            ? null : $this->tags->forEntities(TagTarget::Project, (int) $existing['supplier_id'], [$id])[$id] ?? [];
+        $tagsAfter = $tags !== null ? array_column($tags, 'name') : null;
+        $payload = $tagsBefore !== null && $tagsBefore !== $tagsAfter ? ['tags' => ['from' => $tagsBefore, 'to' => $tagsAfter]] : null;
+        $this->logger->log('project.updated', $user['id'] ?? null, 'project', $id, $payload, $ip, $request->getHeaderLine('User-Agent'));
 
         // revenue_category_backfilled = počet vydaných faktur, do kterých byla doplněna
         // nově nastavená výchozí kategorie tržby zakázky (frontend ukáže toast).
         $project = $this->repo->find($id) ?? [];
+        if ($tags !== null) $project['tags'] = $tags;
         $project['revenue_category_backfilled'] = $backfilled;
         return Json::ok($response, $project);
     }

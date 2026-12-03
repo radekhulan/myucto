@@ -2,6 +2,7 @@
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
+import EntityTagsInline from '@/components/tags/EntityTagsInline.vue'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -36,6 +37,7 @@ const route = useRoute()
 const router = useRouter()
 
 const client = ref<Client | null>(null)
+const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
 const loading = ref(true)
 const invoices = ref<InvoiceListItem[]>([])
 const invoicesLoading = ref(false)
@@ -521,6 +523,8 @@ useWindowRefresh(async () => {
           <span v-if="client.dic">· <span>{{ dicIsSk ? t('common.ic_dph') : t('common.dic') }}</span> <span class="font-mono">{{ client.dic }}</span></span>
           <span v-if="client.archived_at" class="px-2 py-0.5 text-xs bg-neutral-100 text-neutral-600 rounded">{{ t('common.archived') }}</span>
         </div>
+        <EntityTagsInline v-if="tagsEnabled" class="mt-2" resource="clients" :entity-id="client.id" :tags="client.tags"
+          :can-edit="auth.canWrite('clients')" @update:tags="client.tags = $event" />
       </div>
       <ActionBar :actions="clientActions" />
     </div>

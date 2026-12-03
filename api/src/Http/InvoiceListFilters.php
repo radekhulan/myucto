@@ -52,6 +52,8 @@ final class InvoiceListFilters
 
         $filters = [
             'tag_ids'       => $tagIds,
+            // Fulltext hledá i v názvech štítků, jen u interních rolí (štítky jsou interní).
+            'search_tags'   => !RequestAuthorization::isClientType($request),
             'q'             => isset($q['q']) ? trim((string) $q['q']) : '',
             'status'        => $filter['status']      ?? null,
             'type'          => $filter['type']        ?? null,

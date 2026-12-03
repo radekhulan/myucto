@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import TagInput from '@/components/documents/TagInput.vue'
+import type { EntityTag } from '@/api/entityTags'
 import { billingSaveNeedsConfirmation } from '@/components/work-reports/billingSaveConfirmation'
 import BillingRecap from '@/components/work-reports/BillingRecap.vue'
 import ReportBillingEditor from '@/components/work-reports/ReportBillingEditor.vue'
@@ -24,6 +25,7 @@ const toast = useToast()
 const pageId = useId()
 const tagNames = ref<string[]>([])
 const storedTagNames = ref<string[]>([])
+const knownTags = ref<EntityTag[]>([])
 const editorForm = ref<HTMLFormElement | null>(null)
 const paneDom = usePaneDom()
 const { blockDemoMutation } = useDemoMode()
@@ -1679,7 +1681,8 @@ onMounted(async () => {
 
   if (isEdit.value && invoiceId.value) {
     const inv = await invoicesApi.get(invoiceId.value)
-    storedTagNames.value = (inv.tags ?? []).map(tag => tag.name)
+    knownTags.value = inv.tags ?? []
+    storedTagNames.value = knownTags.value.map(tag => tag.name)
     tagNames.value = [...storedTagNames.value]
     // Zamčený doklad (F6): klient editor vůbec neotevře — UX vrstva, BE by PUT stejně 403nul.
     if (auth.isClientRole && inv.locked?.is_locked) {
@@ -4392,7 +4395,7 @@ useWindowTitle(
           </div>
           <div v-if="tagsEnabled" class="sm:col-span-2">
             <label :for="`${pageId}-tags`" class="block text-xs text-neutral-500 mb-1">{{ t('entity_tags.label') }}</label>
-            <TagInput v-model="tagNames" resource="invoices" :input-id="`${pageId}-tags`" />
+            <TagInput v-model="tagNames" resource="invoices" :input-id="`${pageId}-tags`" :known="knownTags" />
           </div>
           <div v-if="docDims.enabled.value" class="sm:col-span-2" data-test="invoice-header-dimensions">
             <p class="text-xs text-neutral-500 mb-1">{{ t('dimensions.header_title') }}</p>

@@ -36,7 +36,8 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import BulkActionsDialog from '@/components/bulk/BulkActionsDialog.vue'
 import { useListBulkActions } from '@/components/bulk/useListBulkActions'
 import EntityTagFilter from '@/components/tags/EntityTagFilter.vue'
-import { tagFilter, tagsById, type TagSelection } from '@/api/entityTags'
+import { tagFilter, tagsById, type EntityTag, type TagSelection } from '@/api/entityTags'
+import TagChips from '@/components/tags/TagChips.vue'
 import { invoiceListFilterParams } from '@/api/listQueries'
 import { markRowsTouched, consumeFlashedRows } from '@/composables/useRowFlash'
 import { useListKeyboard } from '@/composables/useListKeyboard'
@@ -150,12 +151,12 @@ const tagIds = ref('')
 // Interní štítky jsou volba firmy; vypnuté = filtr z URL nebo uloženého filtru se ignoruje.
 const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
 const activeTagIds = computed(() => tagsEnabled.value ? tagIds.value : '')
-const tagNames = ref(new Map<number, string>())
+const tagNames = ref(new Map<number, EntityTag>())
 const selectedTags = computed<TagSelection>({
   get: () => tagIds.value === 'none' ? 'none' : tagIds.value.split(',').filter(Boolean)
-    .map(id => ({ id: Number(id), name: tagNames.value.get(Number(id)) ?? `#${id}` })),
+    .map(id => tagNames.value.get(Number(id)) ?? { id: Number(id), name: `#${id}` }),
   set: (selection) => {
-    if (selection !== 'none') for (const tag of selection) tagNames.value.set(tag.id, tag.name)
+    if (selection !== 'none') for (const tag of selection) tagNames.value.set(tag.id, tag)
     tagIds.value = tagFilter(selection) ?? ''
   },
 })
@@ -167,7 +168,7 @@ function restoreTags(raw: unknown) {
   const missing = value.split(',').filter(id => !tagNames.value.has(Number(id)))
   if (missing.length) {
     void tagsById('invoices', missing.join(',')).then(tags => {
-      for (const tag of tags) tagNames.value.set(tag.id, tag.name)
+      for (const tag of tags) tagNames.value.set(tag.id, tag)
     }).catch(() => { /* Filtr dál funguje podle ID. */ })
   }
 }
@@ -1899,7 +1900,7 @@ useWindowRefresh(refreshLoadedPages,
                 <td v-else-if="c.key === 'country'" :data-custom-color="!!colors.color('country')" :style="colors.cellStyle('country')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'country')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'country') }}</span></td>
                 <td v-else-if="c.key === 'vat_classification'" :data-custom-color="!!colors.color('vat_classification')" :style="colors.cellStyle('vat_classification')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'vat_classification')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'vat_classification') }}</span></td>
                 <td v-else-if="c.key === 'vat_return_lines'" :data-custom-color="!!colors.color('vat_return_lines')" :style="colors.cellStyle('vat_return_lines')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'vat_return_lines')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'vat_return_lines') }}</span></td>
-                <td v-else-if="c.key === 'tags'" :data-custom-color="!!colors.color('tags')" :style="colors.cellStyle('tags')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'tags')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'tags') }}</span></td>
+                <td v-else-if="c.key === 'tags'" :data-custom-color="!!colors.color('tags')" :style="colors.cellStyle('tags')" class="px-3 py-2.5 text-xs"><TagChips :tags="inv.tags" empty="—" class="max-w-64" /></td>
                 <td v-else-if="c.key === 'document_tags'" :data-custom-color="!!colors.color('document_tags')" :style="colors.cellStyle('document_tags')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'document_tags')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'document_tags') }}</span></td>
                 <td v-else-if="c.key === 'note'" :data-custom-color="!!colors.color('note')" :style="colors.cellStyle('note')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'note')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'note') }}</span></td>
                 <td v-else-if="c.key === 'journal_notes'" :data-custom-color="!!colors.color('journal_notes')" :style="colors.cellStyle('journal_notes')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'journal_notes')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'journal_notes') }}</span></td>

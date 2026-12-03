@@ -105,6 +105,7 @@ final class RecurringTemplateAction
             return Json::error($response, 'forbidden', 'Štítky jsou interní.', 403);
         }
         $filters['tag_ids'] = $value;
+        $filters['search_tags'] = !RequestAuthorization::isClientType($request);
         if (!empty($q['client_id'])) $filters['client_id'] = (int) $q['client_id'];
         if (!empty($q['status']))    $filters['status'] = (string) $q['status'];
         if (isset($q['q']) && is_string($q['q']) && trim($q['q']) !== '') $filters['q'] = mb_substr(trim($q['q']), 0, 100);

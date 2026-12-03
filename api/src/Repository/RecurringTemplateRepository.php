@@ -294,13 +294,17 @@ final class RecurringTemplateRepository
         $raw = trim((string) ($filters['q'] ?? ''));
         if ($raw === '') return;
         $like = '%' . addcslashes($raw, '%_\\') . '%';
+        array_push($params, $like, $like, $like, $like, $like);
+        // Název štítku hledá jen interní role (Action nastaví search_tags).
+        $tagSearch = !empty($filters['search_tags']) && !empty($filters['supplier_id'])
+            ? ' OR ' . EntityTagRepository::searchCondition(TagTarget::RecurringTemplate, 't.id', (int) $filters['supplier_id'], $like, $params)
+            : '';
         $where[] = '(t.name LIKE ?
                      OR c.company_name LIKE ?
                      OR c.main_email LIKE ?
                      OR t.payment_variable_symbol LIKE ?
                      OR EXISTS (SELECT 1 FROM recurring_invoice_template_items ri
-                                 WHERE ri.template_id = t.id AND ri.description LIKE ?))';
-        array_push($params, $like, $like, $like, $like, $like);
+                                 WHERE ri.template_id = t.id AND ri.description LIKE ?)' . $tagSearch . ')';
     }
 
     /**

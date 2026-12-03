@@ -12,6 +12,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import BillingTemplateSelect from '@/components/work-reports/BillingTemplateSelect.vue'
 import EntityDimensionDefaults from '@/components/dimensions/EntityDimensionDefaults.vue'
+import TagInput from '@/components/documents/TagInput.vue'
+import type { EntityTag } from '@/api/entityTags'
 
 /**
  * V `embedded` módu komponenta nečte route a vrací výsledek přes `@created`.
@@ -45,6 +47,10 @@ const currencies = ref<Currency[]>([])
 const revenueCategories = ref<RevenueCategory[]>([])
 const submitting = ref(false)
 const error = ref('')
+// Interní štítky: volba firmy, klientská role je nevidí. Bez zapnutí se klíč neposílá.
+const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
+const tagNames = ref<string[]>([])
+const knownTags = ref<EntityTag[]>([])
 
 const form = ref<ProjectPayload>({
   client_id: 0,
@@ -125,6 +131,8 @@ onMounted(async () => {
   if (isEdit.value && projectId.value) {
     const p = await projectsApi.get(projectId.value)
     Object.assign(form.value, sanitize(p))
+    knownTags.value = p.tags ?? []
+    tagNames.value = knownTags.value.map(tag => tag.name)
     if (auth.canRead('clients')) client.value = await clientsApi.get(p.client_id)
     // Naplň billing inputy (usages null/prázdné = všechny typy zpráv)
     for (let i = 0; i < 3; i++) {
@@ -197,6 +205,7 @@ async function submit() {
     if (isEdit.value && projectId.value) {
       const { client_id, ...rest } = form.value
       if (auth.isClientRole) delete rest.default_revenue_category_id
+      if (tagsEnabled.value) rest.tags = tagNames.value
       void client_id
       const updated = await projectsApi.update(projectId.value, rest)
       await dimensionDefaults.value?.save(projectId.value)
@@ -209,6 +218,7 @@ async function submit() {
     } else {
       const payload = { ...form.value }
       if (auth.isClientRole) delete payload.default_revenue_category_id
+      if (tagsEnabled.value) payload.tags = tagNames.value
       const created = await projectsApi.create(payload)
       await dimensionDefaults.value?.save(created.id)
       if (props.embedded) { emit('created', created); return }
@@ -389,6 +399,11 @@ async function submit() {
         </div>
 
         <EntityDimensionDefaults v-if="!auth.isClientRole" ref="dimensionDefaults" entity="projects" :entity-id="projectId" />
+
+        <div v-if="tagsEnabled">
+          <label for="project-form-tags" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('entity_tags.label') }}</label>
+          <TagInput v-model="tagNames" resource="projects" input-id="project-form-tags" :known="knownTags" />
+        </div>
 
         <div>
           <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('project.note') }}</label>

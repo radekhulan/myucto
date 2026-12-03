@@ -10,6 +10,9 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ClientEmailContactRepository;
 use MyInvoice\Repository\ClientBankAccountRepository;
 use MyInvoice\Repository\ClientRepository;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Security\ProjectAssignmentAccess;
 use MyInvoice\Service\Invoice\OverduePolicy;
 use MyInvoice\Support\Sql\CzkAmountExpr;
@@ -26,6 +29,7 @@ final class GetClientAction
         private readonly ClientEmailContactRepository $emailContacts,
         private readonly ClientBankAccountRepository $bankAccounts,
         private readonly OverduePolicy $overduePolicy,
+        private readonly EntityTagRepository $tags,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -44,6 +48,9 @@ final class GetClientAction
         $client['projects_count'] = $this->repo->projectsCountForClient($id);
         $client['email_contacts'] = $this->emailContacts->listForClient($id, $sid);
         $client['bank_accounts'] = $this->bankAccounts->listForClient($id, $sid);
+        if (!RequestAuthorization::isClientType($request)) {
+            $client['tags'] = $this->tags->forEntities(TagTarget::Client, $sid, [$id])[$id] ?? [];
+        }
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare('SELECT COUNT(*) FROM invoices WHERE client_id = ?');
         $stmt->execute([$id]);

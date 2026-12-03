@@ -9,6 +9,9 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatMoney, formatDate } from '@/composables/useFormat'
+import EntityTagFilter from '@/components/tags/EntityTagFilter.vue'
+import TagChip from '@/components/tags/TagChip.vue'
+import { useEntityTagFilter } from '@/composables/useEntityTagFilter'
 
 const { t } = useI18n()
 
@@ -25,13 +28,19 @@ const status = ref<'' | 'active' | 'paused' | 'closed'>('active')
 const clientId = ref<number | ''>('')
 const sort = ref<'name' | 'revenue' | 'last_activity' | 'client'>('name')
 const clients = ref<Client[]>([])
+const search = ref('')
+// Interní štítky (volba firmy, klientská role je nevidí).
+const tags = useEntityTagFilter('projects')
+let searchTimeout: ReturnType<typeof setTimeout> | null = null
 
 // `status` má výchozí hodnotu 'active' — filtrem je až odchylka od ní, jinak by
 // prázdný seznam u nové firmy hlásil „filtr nic nenašel".
-const hasActiveFilters = computed(() => status.value !== 'active' || clientId.value !== '')
+const hasActiveFilters = computed(() => status.value !== 'active' || clientId.value !== '' || !!search.value.trim() || !!tags.active.value)
 function clearFiltersAndSearch() {
   status.value = 'active'
   clientId.value = ''
+  search.value = ''
+  tags.clear()
   load()
 }
 
@@ -47,6 +56,8 @@ async function load(reset = true) {
     const r = await projectsApi.list({
       status: status.value || undefined,
       client_id: clientId.value === '' ? undefined : Number(clientId.value),
+      q: search.value.trim() || undefined,
+      tag_ids: tags.active.value,
       sort: sort.value,
       page: page.value,
     })
@@ -70,9 +81,12 @@ async function loadClients() {
 }
 
 onMounted(async () => {
-  // Pre-fill from query
+  // Pre-fill from query. Změněný filtr načte watcher, jinak by šly dva stejné dotazy.
+  const before = [clientId.value, tags.active.value]
   if (route.query.client_id) clientId.value = Number(route.query.client_id)
-  await Promise.all([loadClients(), load(true)])
+  tags.restore(route.query.tag_ids)
+  const changed = before[0] !== clientId.value || before[1] !== tags.active.value
+  await Promise.all([loadClients(), changed ? Promise.resolve() : load(true)])
 })
 
 function emailsFor(p: Project): string {
@@ -81,7 +95,11 @@ function emailsFor(p: Project): string {
   return Array.from(new Set(all)).join(', ')
 }
 
-watch([status, clientId, sort], () => load(true))
+watch([status, clientId, sort, tags.active], () => load(true))
+watch(search, () => {
+  if (searchTimeout) clearTimeout(searchTimeout)
+  searchTimeout = setTimeout(() => load(true), 300)
+})
 </script>
 
 <template>
@@ -99,6 +117,8 @@ watch([status, clientId, sort], () => load(true))
 
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm">
       <div class="px-4 py-3 border-b border-neutral-200 flex flex-wrap items-center gap-2 max-md:grid max-md:grid-cols-2">
+        <input v-model="search" type="search" :placeholder="t('project.search_placeholder')" data-test="project-search"
+          class="flex-1 min-w-48 h-9 px-3 border border-neutral-300 rounded-md text-sm max-md:col-span-2 max-md:text-base focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
         <select v-model="status"
           class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface max-md:w-full max-md:min-w-0">
           <option value="">{{ t('invoice.all_statuses') }}</option>
@@ -114,6 +134,7 @@ watch([status, clientId, sort], () => load(true))
             :placeholder="t('project.all_clients')"
           />
         </div>
+        <EntityTagFilter v-if="tags.enabled.value" v-model="tags.selection.value" resource="projects" class="max-md:col-span-2" />
         <select v-model="sort" class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface ml-auto max-md:ml-0 max-md:w-full max-md:min-w-0"
           :title="t('common.sort_by')">
           <option value="name">{{ t('common.sort_name') }}</option>
@@ -148,6 +169,10 @@ watch([status, clientId, sort], () => load(true))
               @click="router.push(`/projects/${p.id}`)">
             <td class="px-4 py-3 font-medium">
               <RouterLink class="row-link" :to="`/projects/${p.id}`" @click.stop @auxclick.stop>{{ p.name }}</RouterLink>
+              <div v-if="tags.enabled.value && p.tags?.length" class="flex flex-wrap gap-1 mt-1 font-normal">
+                <button v-for="tag in p.tags" :key="tag.id" type="button" class="rounded-full" :title="t('entity_tags.filter_by', { name: tag.name })"
+                  @click.stop="tags.add(tag)" @auxclick.stop><TagChip :name="tag.name" :color="tag.color" /></button>
+              </div>
             </td>
             <td class="px-4 py-3 text-neutral-600">
               <div>{{ p.client_company_name }}</div>
@@ -194,6 +219,10 @@ watch([status, clientId, sort], () => load(true))
             </div>
           </div>
           <div class="text-xs text-neutral-500 mt-0.5 truncate">{{ p.client_company_name }}</div>
+          <div v-if="tags.enabled.value && p.tags?.length" class="flex flex-wrap gap-1 mt-1">
+            <button v-for="tag in p.tags" :key="tag.id" type="button" class="rounded-full"
+              @click.stop="tags.add(tag)" @auxclick.stop><TagChip :name="tag.name" :color="tag.color" /></button>
+          </div>
           <div class="flex items-center justify-between gap-2 mt-2 text-xs">
             <span class="px-2 py-0.5 rounded"
               :class="{

@@ -15,6 +15,9 @@ use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Validation;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use MyInvoice\Http\EntityTagInput;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
 
 final class CreateProjectAction
 {
@@ -23,6 +26,7 @@ final class CreateProjectAction
         private readonly ClientRepository $clients,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
+        private readonly EntityTagRepository $tags,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -38,6 +42,9 @@ final class CreateProjectAction
         $errors = Validation::project($body);
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
+        }
+        if ($error = EntityTagInput::rejectInvalid($request, $response, $body)) {
+            return $error;
         }
 
         // Klient musí existovat A patřit aktuálnímu supplier
@@ -58,6 +65,10 @@ final class CreateProjectAction
             'name'      => $body['name'],
         ], $ip, $request->getHeaderLine('User-Agent'));
 
-        return Json::ok($response, $this->repo->find($id), 201);
+        $project = $this->repo->find($id) ?? [];
+        if (!RequestAuthorization::isClientType($request)) {
+            $project['tags'] = $this->tags->forEntities(TagTarget::Project, (int) $project['supplier_id'], [$id])[$id] ?? [];
+        }
+        return Json::ok($response, $project, 201);
     }
 }

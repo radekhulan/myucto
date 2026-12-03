@@ -21,7 +21,37 @@
     "edit": "Upravit štítky",
     "add": "Přidat štítky",
     "save": "Uložit štítky",
-    "saved": "Štítky uloženy"
+    "saved": "Štítky uloženy",
+    "filter_by": "Filtrovat podle štítku {name}",
+    "categories": {
+      "invoices": "Vydané faktury",
+      "recurring": "Pravidelné fakturace",
+      "clients": "Klienti",
+      "sales_quotes": "Nabídky",
+      "projects": "Zakázky"
+    },
+    "manage": {
+      "title": "Štítky firmy",
+      "hint": "Barva a kategorie štítku. Štítek se nabízí jen u záznamů svých kategorií; přiřazením nového názvu u záznamu vznikne štítek automaticky.",
+      "new": "Nový štítek",
+      "create": "Vytvořit štítek",
+      "name": "Název",
+      "color": "Barva",
+      "custom_color": "Vlastní barva",
+      "categories": "Kategorie",
+      "preview": "Náhled",
+      "search": "Hledat štítek",
+      "empty": "Firma zatím nemá žádné štítky.",
+      "edit": "Upravit štítek",
+      "delete": "Smazat štítek",
+      "created": "Štítek vytvořen",
+      "updated": "Štítek uložen",
+      "deleted": "Štítek smazán",
+      "delete_confirm": "Smazat štítek „{name}“?",
+      "delete_confirm_used": "Smazat štítek „{name}“? Odebere se ze všech záznamů ({count}). Akci nelze vrátit.",
+      "remove_categories_confirm": "Odebráním kategorií ({categories}) se štítek „{name}“ odebere z {count} záznamů. Pokračovat?",
+      "remove_categories_confirm_unknown": "Odebráním kategorií ({categories}) se štítek „{name}“ odebere ze všech záznamů těchto kategorií. Pokračovat?"
+    }
   },
   "user_sessions": {
     "select_page": "Vybrat všechny na stránce",
@@ -27964,7 +27994,8 @@
     "default_revenue_category": "Výchozí kategorie tržby",
     "default_revenue_category_none": "bez výchozí kategorie",
     "default_revenue_category_hint": "Předvyplní se u nových vydaných faktur této zakázky a má PŘEDNOST před kategorií zákazníka. Po uložení se navíc doplní do všech faktur zakázky, které kategorii nemají vyplněnou.",
-    "default_revenue_category_backfilled": "Výchozí kategorie tržby doplněna do {count} faktur zakázky bez kategorie."
+    "default_revenue_category_backfilled": "Výchozí kategorie tržby doplněna do {count} faktur zakázky bez kategorie.",
+    "search_placeholder": "Hledat zakázku, číslo, klienta nebo štítek"
   },
   "bank": {
     "membership_retry": "Načíst předpisy znovu",
@@ -29564,13 +29595,14 @@
     "tab_documents": "Fakturace",
     "tab_numbering": "Číslování faktur",
     "tab_number-series": "Číselník řad",
+    "tab_tags": "Štítky",
     "tab_accounting": "Daně a účetnictví",
     "tab_email-templates": "E-mailové šablony",
     "documents_section": "Fakturace a e-maily",
     "dashboard_work_reports": "Zobrazovat na úvodní stránce Výkazy práce",
     "dashboard_work_reports_hint": "Rozpracované koncepty vystavených faktur za poslední dva měsíce, které stačí doplnit a vystavit. Vypnutí blok jen skryje, koncepty zůstávají v seznamu vydaných faktur.",
     "tags_enabled": "Používat interní štítky",
-    "tags_enabled_hint": "Interní štítky na fakturách a šablonách pravidelné fakturace pro třídění a filtrování.",
+    "tags_enabled_hint": "Interní štítky s barvou na vydaných fakturách, pravidelných fakturacích, klientech, nabídkách a zakázkách pro třídění, filtrování a vyhledávání.",
     "supplier": "Dodavatel",
     "currencies_banks": "Měny + bankovní účty",
     "company_name": "Obchodní jméno",

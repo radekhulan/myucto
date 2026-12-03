@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\SalesQuote;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
 use PDO;
 use Psr\Http\Message\UploadedFileInterface;
 
@@ -67,7 +69,7 @@ final class QuoteWorkflow
     {
         $data = $this->content->normalize($supplierId, $body);
         $data['totals'] = QuoteContent::totals($data);
-        return $this->quotes->transaction(function () use ($supplierId, $userId, $data): int {
+        return $this->quotes->transaction(function () use ($supplierId, $userId, $data, $body): int {
             $pdo = $this->db->pdo();
             $year = (int) date('Y');
             $pdo->prepare(
@@ -88,6 +90,10 @@ final class QuoteWorkflow
             $version = $this->insertVersion($supplierId, $id, 1, $data);
             $pdo->prepare('UPDATE sales_quotes SET current_version_id = ? WHERE supplier_id = ? AND id = ?')->execute([$version, $supplierId, $id]);
             $this->quotes->event($supplierId, $id, $version, $userId, 'created');
+            // Štítky patří nabídce, ne verzi (data_json), proto mimo normalizovaný obsah.
+            if (!empty($body['tags'])) {
+                (new EntityTagRepository($this->db))->replace(TagTarget::SalesQuote, $supplierId, $id, $body['tags']);
+            }
             return $id;
         });
     }
@@ -113,6 +119,10 @@ final class QuoteWorkflow
                 $data['title'], $data['client_id'], $data['project_id'], $data['currency_id'], $data['valid_until'],
                 $data['totals']['without_vat'], $data['totals']['with_vat'], $supplierId, $id,
             ]);
+            // Vynechaný klíč tags přiřazení zachová.
+            if (array_key_exists('tags', $body)) {
+                (new EntityTagRepository($this->db))->replace(TagTarget::SalesQuote, $supplierId, $id, $body['tags']);
+            }
         });
     }
 

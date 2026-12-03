@@ -23,6 +23,7 @@ vi.mock('vue-i18n', async () => {
 
 import RecurringList from '../RecurringList.vue'
 import EntityTagFilter from '@/components/tags/EntityTagFilter.vue'
+import TagChip from '@/components/tags/TagChip.vue'
 
 it('stav a řazení se na telefonu otevřou tlačítkem Filtry', async () => {
   const wrapper = shallowMount(RecurringList)
@@ -43,7 +44,7 @@ it('bez zapnutých štítků nemá seznam filtr ani štítky u šablon', async (
   const wrapper = shallowMount(RecurringList)
   await flushPromises()
   expect(wrapper.findComponent(EntityTagFilter).exists()).toBe(false)
-  expect(wrapper.text()).not.toContain('Servis')
+  expect(wrapper.findAllComponents(TagChip)).toHaveLength(0)
   wrapper.unmount()
 })
 
@@ -52,6 +53,6 @@ it('se zapnutými štítky má seznam filtr i štítky u šablon', async () => {
   const wrapper = shallowMount(RecurringList)
   await flushPromises()
   expect(wrapper.findComponent(EntityTagFilter).exists()).toBe(true)
-  expect(wrapper.text()).toContain('Servis')
+  expect(wrapper.findAllComponents(TagChip).map(chip => chip.props('name'))).toContain('Servis')
   wrapper.unmount()
 })

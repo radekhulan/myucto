@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\SalesQuote;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\EntityTagRepository;
+use MyInvoice\Repository\TagTarget;
 use PDO;
 
 final class QuoteRepository
@@ -45,11 +47,17 @@ final class QuoteRepository
                 $params[] = (int) $filters[$name];
             }
         }
+        // Štítky ověřuje QuoteAction (formát i klientskou roli).
+        EntityTagRepository::filter(TagTarget::SalesQuote, 'q.id', (string) ($filters['tag_ids'] ?? ''), $where, $params);
         $search = trim(is_string($filters['search'] ?? null) ? $filters['search'] : '');
         if ($search !== '') {
-            $like = '%' . strtr(mb_substr($search, 0, 190), ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
-            $where[] = "(q.quote_number LIKE ? ESCAPE '!' OR q.title LIKE ? ESCAPE '!' OR c.company_name LIKE ? ESCAPE '!')";
+            $raw = mb_substr($search, 0, 190);
+            $like = '%' . strtr($raw, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
             array_push($params, $like, $like, $like);
+            $tagSearch = !empty($filters['search_tags'])
+                ? ' OR ' . EntityTagRepository::searchCondition(TagTarget::SalesQuote, 'q.id', $supplierId, '%' . addcslashes($raw, '%_\\') . '%', $params)
+                : '';
+            $where[] = "(q.quote_number LIKE ? ESCAPE '!' OR q.title LIKE ? ESCAPE '!' OR c.company_name LIKE ? ESCAPE '!'" . $tagSearch . ')';
         }
         $conditions = implode(' AND ', $where);
         $count = $pdo->prepare(

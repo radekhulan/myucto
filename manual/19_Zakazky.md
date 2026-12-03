@@ -186,6 +186,8 @@ Otevřete `Prodej → Zakázky`.
 Seznam ukazuje klienta, název, stav (**Aktivní** / **Pozastavené** /
 **Uzavřené**), hodinovou sazbu, měnu, splatnost a obrat. Filtr nad seznamem
 (**Všichni klienti**) zúží seznam na zakázky jednoho klienta a lze ho zrušit.
+Pole hledání najde zakázku podle názvu, čísla zakázky, čísla smlouvy, názvu
+klienta nebo části názvu štítku.
 Splatnost je předvolba **7 dnů / 14 dnů / Měsíc / Vlastní**, „Měsíc“ je
 kalendářní měsíc. Zakázka přebíjí klienta i dodavatele.
 
@@ -324,6 +326,15 @@ schvalovací cyklus je popsán v
 
 - Hodinová sazba je jen výchozí, v editoru ji vždy přepíšete na položce.
 - Zakázku lze archivovat, faktury i obrat zůstanou.
+
+### 19.9.10 Interní štítky zakázek
+
+Se zapnutou volbou **Používat interní štítky** (viz
+[§ 96.16.15](96_Nastaveni.md#961615-interni-stitky)) nabízí formulář zakázky
+pole **Štítky** se štítky kategorie **Zakázky**. V detailu zakázky je upravíte
+odkazem **Upravit štítky** pod hlavičkou. Seznam zakázek ukazuje štítky pod
+názvem a filtruje podle nich. Klik na štítek ho přidá do filtru, volba
+**Bez štítku** najde nezařazené zakázky. Klientská role štítky nevidí.
 
 ## 19.10 Související kapitoly
 

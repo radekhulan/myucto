@@ -84,6 +84,16 @@ final class ProjectRepository
             $where[] = 'p.client_id = ?';
             $params[] = (int) $filters['client_id'];
         }
+        EntityTagRepository::filter(TagTarget::Project, 'p.id', (string) ($filters['tag_ids'] ?? ''), $where, $params);
+        if (($filters['q'] ?? '') !== '') {
+            $like = '%' . addcslashes((string) $filters['q'], '%_\\') . '%';
+            array_push($params, $like, $like, $like, $like);
+            // Název štítku hledá jen interní role (ListProjectsAction nastaví search_tags).
+            $tagSearch = !empty($filters['search_tags']) && !empty($filters['supplier_id'])
+                ? ' OR ' . EntityTagRepository::searchCondition(TagTarget::Project, 'p.id', (int) $filters['supplier_id'], $like, $params)
+                : '';
+            $where[] = '(p.name LIKE ? OR p.project_number LIKE ? OR p.contract_number LIKE ? OR c.company_name LIKE ?' . $tagSearch . ')';
+        }
 
         $whereSql = implode(' AND ', $where);
 
@@ -185,6 +195,9 @@ final class ProjectRepository
 
             $this->saveBillingTemplate($id, $supplierId, $data);
             $this->saveBillingEmails($id, $data['billing_emails'] ?? []);
+            if (!empty($data['tags'])) {
+                (new EntityTagRepository($this->db))->replace(TagTarget::Project, $supplierId, $id, $data['tags']);
+            }
 
             $pdo->commit();
             return $id;
@@ -225,6 +238,8 @@ final class ProjectRepository
         $pdo = $this->db->pdo();
         $stored = $this->find($id);
         $writeBillingEmails = array_key_exists('billing_emails', $data);
+        // Štítky jen s klíčem tags; vynechaný klíč přiřazení zachová.
+        $tags = array_key_exists('tags', $data) ? $data['tags'] : null;
         if ($stored !== null) {
             $data = $this->mergeWithStored($stored, $data);
         }
@@ -273,6 +288,9 @@ final class ProjectRepository
             $this->saveBillingTemplate($id, $supplierId, $data);
             if ($writeBillingEmails) {
                 $this->saveBillingEmails($id, is_array($data['billing_emails']) ? $data['billing_emails'] : []);
+            }
+            if ($tags !== null) {
+                (new EntityTagRepository($this->db))->replace(TagTarget::Project, $supplierId, $id, $tags);
             }
 
             // Backfill: doplnit nově nastavenou kategorii do vydaných faktur zakázky,
