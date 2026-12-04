@@ -32,7 +32,7 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
                 foreach ($rows as $row) {
                     if (($row['kind'] ?? null) !== 'revenue'
                         || !in_array($row['decision']['title'] ?? null,
-                            ['gift', 'public_operating_grant', 'public_investment_grant'], true)) continue;
+                            \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)) continue;
                     $row['reference_assessment_id'] = $assessment['id'];
                     $row['reference_context_current'] = $current;
                     $row['reference_current'] = $current;

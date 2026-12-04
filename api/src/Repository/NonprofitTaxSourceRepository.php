@@ -190,7 +190,7 @@ final class NonprofitTaxSourceRepository
                 'input_hash' => $revision['input_hash'], 'current' => $current, 'usage' => $revision['result']['funding_usage'] ?? []];
             foreach (array_merge($revision['result']['rows'], array_values($revision['snapshot']['funding_reference_sources'] ?? [])) as $row) {
                 if ($row['kind'] !== 'revenue' || ($row['date'] ?? '') > $endsOn
-                    || !in_array($row['decision']['title'] ?? '', ['gift', 'public_operating_grant', 'public_investment_grant'], true)) continue;
+                    || !in_array($row['decision']['title'] ?? '', \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)) continue;
                 $references[$row['id']] = $row;
                 $references[$row['id']]['reference_assessment_id'] = $revision['id'];
                 $references[$row['id']]['reference_current'] = false;
