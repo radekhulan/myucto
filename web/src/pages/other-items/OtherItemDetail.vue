@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { otherItemsApi, type OtherItem, type OtherItemAllocation, type OtherItemPaymentCandidate, type OtherItemPostingLine } from '@/api/otherItems'
-import { isEuroOtherItemBalanceAccount, otherItemKindLabel } from '@/utils/otherItemKind'
+import { fitsOtherItemSide, isEuroOtherItemBalanceAccount, otherItemKindLabel } from '@/utils/otherItemKind'
 import { emptyPaymentComponents, parsePaymentComponents, paymentComponents } from '@/utils/otherItemPaymentSplit'
 import { isOtherItemOverdue, otherItemDisplayStatus, otherItemRemainingPayment, otherItemStatusClass } from '@/utils/otherItemStatus'
 import { OTHER_ITEM_DEFAULT_FOLDER, otherItemSettingsApi, resolveOtherItemFolder } from '@/api/otherItemSettings'
@@ -129,7 +129,7 @@ const documentFolderPath = computed(() => resolveOtherItemFolder(folderTemplate.
 if (auth.canRead('documents')) otherItemSettingsApi.get().then(s => { folderTemplate.value = s.document_folder }, () => {})
 const repostAccountChoices = computed(() => repostAccounts.value.filter(account => account.is_active).sort((a, b) => a.account_code.localeCompare(b.account_code)))
 const repostBalanceAccounts = computed(() => repostAccountChoices.value.filter(account =>
-  account.account_type === (item.value?.side === 'receivable' ? 'asset' : 'liability'),
+  !!item.value && fitsOtherItemSide(account, item.value.side),
 ))
 const paymentQuery = ref('')
 const paymentInput = ref<HTMLInputElement | null>(null)

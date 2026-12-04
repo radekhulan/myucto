@@ -481,6 +481,27 @@ describe('OtherItemEditor partner', () => {
     expect(pickers[1]!.props('accounts')).toHaveLength(3)
   })
 
+  it('oboustranný účet bez normální strany nabídne pohledávce i závazku', async () => {
+    m.supplier.accounting_mode = 'double_entry'
+    m.listAccounts.mockResolvedValue([
+      { id: 1, account_code: '346', name: 'Dotace', account_type: 'liability', normal_side: null, is_active: true },
+      { id: 2, account_code: '378', name: 'Jiné pohledávky', account_type: 'asset', normal_side: 'debit', is_active: true },
+      { id: 3, account_code: '379', name: 'Jiné závazky', account_type: 'liability', normal_side: 'credit', is_active: true },
+      { id: 4, account_code: '691', name: 'Dotace', account_type: 'revenue', normal_side: 'credit', is_active: true },
+    ])
+    const balanceCodes = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findAllComponents({ name: 'ChartAccountSelect' })[0]!
+      .props('accounts').map((account: { account_code: string }) => account.account_code)
+
+    const payable = shallowMount(OtherItemEditor)
+    await flushPromises()
+    expect(balanceCodes(payable)).toEqual(['346', '379'])
+
+    m.get.mockResolvedValue({ ...(await m.get()), side: 'receivable', kind: 'claim' })
+    const receivable = shallowMount(OtherItemEditor)
+    await flushPromises()
+    expect(balanceCodes(receivable)).toEqual(['346', '378'])
+  })
+
   it('načte účet protistrany jako číslo/kód banky a odešle ho bez samostatného kódu', async () => {
     m.get.mockResolvedValue({ ...(await m.get()), counterparty_account: '19-1000000005', counterparty_bank_code: '0100' })
     const wrapper = shallowMount(OtherItemEditor)

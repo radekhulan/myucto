@@ -1,3 +1,4 @@
+import type { ChartAccount } from '@/api/accounting'
 import type { OtherItem, OtherItemKind } from '@/api/otherItems'
 
 /**
@@ -16,4 +17,15 @@ export function kindSettingLabel(t: (key: string) => string, kind: Pick<OtherIte
 
 export function isEuroOtherItemBalanceAccount(code?: string | null): boolean {
   return ['315', '325', '461'].includes((code ?? '').slice(0, 3))
+}
+
+/**
+ * Účet, který smí nést ostatní pohledávku (aktiva) nebo závazek (pasiva). Oboustranný účet
+ * bez normální strany (336, 341–348, 373, 395 v osnově 504) nese obě strany.
+ * Zrcadlo backendového SSOT `OtherItemBalanceAccount::fitsSide`.
+ */
+export function fitsOtherItemSide(account: Pick<ChartAccount, 'account_type' | 'normal_side'>, side: 'receivable' | 'payable'): boolean {
+  if (account.account_type !== 'asset' && account.account_type !== 'liability') return false
+  if (account.normal_side === null) return true
+  return account.account_type === (side === 'receivable' ? 'asset' : 'liability')
 }

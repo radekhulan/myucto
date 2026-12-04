@@ -1803,8 +1803,7 @@ final class OtherItemService
         if ($account === null || !$account['is_active'] || $account['account_type'] !== 'asset' && $account['account_type'] !== 'liability') {
             throw new OtherItemException('invalid_account', 'Pohledávka nebo závazek musí být veden na aktivním rozvahovém účtu.');
         }
-        if ($side === 'receivable' && $account['account_type'] !== 'asset'
-            || $side === 'payable' && $account['account_type'] !== 'liability') {
+        if (!OtherItemBalanceAccount::fitsSide((string) $account['account_type'], $account['normal_side'], $side)) {
             throw new OtherItemException('invalid_account_side', 'Vybraný účet neodpovídá typu dokladu.');
         }
     }

@@ -142,7 +142,7 @@ final class AbraOtherItemWriter
     private function lines(int $supplierId, array $entryIds): array
     {
         if ($entryIds === []) return [];
-        $stmt = $this->db->pdo()->prepare('SELECT l.side, l.amount, a.account_code, a.account_type
+        $stmt = $this->db->pdo()->prepare('SELECT l.side, l.amount, a.account_code, a.account_type, a.normal_side
             FROM journal_entry_lines l
             JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
             JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Shared;
 
+use MyInvoice\Service\Accounting\OtherItemBalanceAccount;
+
 /**
  * Společná pravidla převodu ostatních pohledávek a závazků z cizích programů do agendy
  * Ostatní pohledávky a závazky (`other_items`).
@@ -51,7 +53,7 @@ final class MigratedOtherItemPolicy
      * jediný rozvahový účet v celé částce dokladu, na druhé straně protiúčty se stejným
      * součtem. Protiúčty se slučují podle účtu v pořadí řádků.
      *
-     * @param list<array{side:string,amount:string|float,account_code:string,account_type?:string}> $rows
+     * @param list<array{side:string,amount:string|float,account_code:string,account_type?:string,normal_side?:string|null}> $rows
      * @param 'receivable'|'payable' $side
      * @return array{account:string,lines:list<array{account_code:string,amount:float}>}|null
      */
@@ -59,7 +61,6 @@ final class MigratedOtherItemPolicy
     {
         if (!in_array($side, ['receivable', 'payable'], true) || $rows === []) return null;
         $balanceSide = $side === 'receivable' ? 'debit' : 'credit';
-        $balanceType = $side === 'receivable' ? 'asset' : 'liability';
         $balance = null;
         $balanceSum = 0;
         $counter = [];
@@ -69,7 +70,9 @@ final class MigratedOtherItemPolicy
             $cents = (int) round((float) $row['amount'] * 100);
             if ($row['side'] === $balanceSide) {
                 if ($balance !== null && $balance !== $code) return null;
-                if (($row['account_type'] ?? $balanceType) !== $balanceType) return null;
+                // Řádek bez normální strany v dotazu se posoudí jen podle typu účtu.
+                if (isset($row['account_type']) && !OtherItemBalanceAccount::fitsSide((string) $row['account_type'],
+                    array_key_exists('normal_side', $row) ? $row['normal_side'] : $balanceSide, $side)) return null;
                 $balance = $code;
                 $balanceSum += $cents;
             } else {

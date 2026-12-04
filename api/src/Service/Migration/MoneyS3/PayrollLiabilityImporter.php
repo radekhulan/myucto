@@ -234,7 +234,7 @@ final class PayrollLiabilityImporter
             }
             $in = implode(',', array_fill(0, count($head), '?'));
             $rows = $pdo->prepare(
-                "SELECT l.entry_id, l.side, l.amount, a.account_code, a.account_type FROM journal_entry_lines l
+                "SELECT l.entry_id, l.side, l.amount, a.account_code, a.account_type, a.normal_side FROM journal_entry_lines l
                    JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
                   WHERE l.supplier_id = ? AND l.entry_id IN ({$in}) ORDER BY l.entry_id, l.line_no, l.id"
             );

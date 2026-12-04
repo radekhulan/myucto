@@ -108,6 +108,27 @@ final class OtherItemImporterTest extends TestCase
         self::assertNull(OtherItemImporter::postingLines($receivable, 'receivable', 1200.0));
     }
 
+    /** Oboustranný účet (normal_side NULL) nese pohledávku i závazek, jednostranný jen svou stranu. */
+    public function testTwoSidedBalanceAccountCarriesEitherSide(): void
+    {
+        $claim = [
+            ['side' => 'debit', 'amount' => '500.00', 'account_code' => '346.000', 'account_type' => 'liability', 'normal_side' => null],
+            ['side' => 'credit', 'amount' => '500.00', 'account_code' => '691.000', 'account_type' => 'revenue', 'normal_side' => 'credit'],
+        ];
+        self::assertSame(['account' => '346.000', 'lines' => [['account_code' => '691.000', 'amount' => 500.0]]],
+            OtherItemImporter::postingLines($claim, 'receivable', 500.0));
+        $refund = [
+            ['side' => 'debit', 'amount' => '500.00', 'account_code' => '691.000', 'account_type' => 'revenue', 'normal_side' => 'credit'],
+            ['side' => 'credit', 'amount' => '500.00', 'account_code' => '395.000', 'account_type' => 'asset', 'normal_side' => null],
+        ];
+        self::assertSame('395.000', MigratedOtherItemPolicy::postingLines($refund, 'payable', 500.0)['account'] ?? null);
+
+        $claim[0]['normal_side'] = 'credit';
+        self::assertNull(OtherItemImporter::postingLines($claim, 'receivable', 500.0), 'Jednostranný závazkový účet pohledávku nenese.');
+        unset($claim[0]['normal_side']);
+        self::assertNull(OtherItemImporter::postingLines($claim, 'receivable', 500.0), 'Bez normální strany v dotazu rozhoduje typ.');
+    }
+
     /** Doplatek daně vede POHODA na stejném účtu i předkontaci jako zálohy; rozhoduje text. */
     public function testOnlyAdvanceTextOnIncomeTaxAccountIsATaxAdvance(): void
     {

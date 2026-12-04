@@ -884,6 +884,24 @@ describe('OtherItemDetail', () => {
     expect(wrapper.findComponent(DocumentPostingPanel).props('externalRepost')).toEqual({ disabled: true, reason: 'other_items.repost_paid' })
   })
 
+  it('přeúčtování pohledávky nabídne i oboustranný účet bez normální strany', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ id: 9, side: 'receivable', kind: 'claim', title: 'Syntetický nárok', partner_name: null,
+      issued_on: '2099-01-01', due_on: '2099-03-10', currency: 'CZK', amount: 3000, paid_amount: 0, remaining_amount: 3000,
+      status: 'posted', journal_entry_id: 55, document_no: 'OP-2099-0001', account_code: '378', counter_account_code: '691' })
+    m.listAccounts.mockResolvedValue([
+      { id: 1, account_code: '346', name: 'Dotace', account_type: 'liability', normal_side: null, is_active: true },
+      { id: 2, account_code: '378', name: 'Jiné pohledávky', account_type: 'asset', normal_side: 'debit', is_active: true },
+      { id: 3, account_code: '379', name: 'Jiné závazky', account_type: 'liability', normal_side: 'credit', is_active: true },
+    ])
+    const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+    await flushPromises()
+    wrapper.findComponent(DocumentPostingPanel).vm.$emit('repost')
+    await flushPromises()
+    const balance = wrapper.findAllComponents({ name: 'ChartAccountSelect' })[0]!
+    expect(balance.props('accounts').map((account: { account_code: string }) => account.account_code)).toEqual(['346', '378'])
+  })
+
   it('zaúčtování konceptu potvrdí dialog s náhledem kontace', async () => {
     m.mode = 'double_entry'
     m.get.mockResolvedValue({ id: 9, side: 'payable', kind: 'loan', title: 'Koncept', partner_name: null, issued_on: '2099-01-01',

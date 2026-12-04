@@ -13,7 +13,7 @@ import { useDemoMode } from '@/composables/useDemoMode'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import { formatMoney } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
-import { isEuroOtherItemBalanceAccount } from '@/utils/otherItemKind'
+import { fitsOtherItemSide, isEuroOtherItemBalanceAccount } from '@/utils/otherItemKind'
 import { isCounterpartyAccountFormat, joinAccountBankCode } from '@/utils/bankAccount'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { formDateInput, formInput, formTextarea } from '@/components/ui/formStyles'
@@ -123,7 +123,7 @@ const customKindChoices = computed(() => kinds.value.filter(kind =>
   !kind.builtin && kind.side === form.side && offered(kind, `${CUSTOM_PREFIX}${kind.id}`)))
 const accountChoices = computed(() => accounts.value.filter(a => a.is_active).sort((a, b) => a.account_code.localeCompare(b.account_code)))
 const balanceAccountChoices = computed(() => accountChoices.value.filter(a =>
-  a.account_type === (form.side === 'receivable' ? 'asset' : 'liability')
+  fitsOtherItemSide(a, form.side)
     && (form.currency !== 'EUR' || isEuroOtherItemBalanceAccount(a.account_code)),
 ))
 /** Druh vybraný ve formuláři (vestavěný má řádek až po první změně nastavení). */

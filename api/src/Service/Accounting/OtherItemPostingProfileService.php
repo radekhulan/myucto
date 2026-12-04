@@ -406,9 +406,10 @@ final class OtherItemPostingProfileService
     {
         $account = $this->accounts->findByCode($supplierId, $code);
         if ($account === null || !$account['is_active']
-            || $account['account_type'] !== ($side === 'receivable' ? 'asset' : 'liability')) {
+            || !OtherItemBalanceAccount::fitsSide((string) $account['account_type'], $account['normal_side'], $side)) {
             throw new OtherItemException('invalid_account_side',
-                'Účet položky musí být aktivní rozvahový účet ' . ($side === 'receivable' ? 'aktiv (pohledávka).' : 'pasiv (závazek).'));
+                'Účet položky musí být aktivní rozvahový účet ' . ($side === 'receivable' ? 'aktiv (pohledávka)' : 'pasiv (závazek)')
+                . ' nebo oboustranný účet.');
         }
         $this->assertPostingLevel($supplierId, $account);
     }
