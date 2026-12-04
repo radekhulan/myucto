@@ -998,6 +998,40 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
+     * B2: krácení nákladu podle čerpání, jehož režim určil až roční test činnosti, se sčítá s překryvem financování
+     * nákladu (dotace): uznatelná část = náklad − čerpání − financování, ne jen náklad − čerpání.
+     */
+    public function testLateCapitalReleaseReductionAddsToFundingOverlap(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $decision = $this->receiptDecision($receipt, false, true);
+        unset($decision['payload']['facts']['income_treatment'], $decision['payload']['facts']['income_attribution_evidence']);
+        $this->confirm(2025, 'broad_vpp', [$decision]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '1000.00', 60000);
+        $nonbusiness = $this->releaseDecision($release, $receipt, false, ['income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => self::EVIDENCE]);
+        $nonbusiness['payload']['facts']['asset_purpose'] = true;
+        $other = $this->lineOf($this->entryOf($this->post('2026-02-01', [['518', 'debit', '2000.00'], ['221', 'credit', '2000.00']])), '518');
+        $grant = $this->lineOf($this->entryOf($this->post('2026-03-01', [['221', 'debit', '300.00'], ['602', 'credit', '300.00']])), '602');
+        $decisions = [$nonbusiness, $this->costDecision($cost, 100000), $this->nonbusinessCost($other, 200000),
+            ['source_id' => 'line:' . $grant, 'payload' => ['title' => 'public_operating_grant', 'evidence' => self::EVIDENCE, 'facts' => ['public_budget' => true]]]];
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $header = ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE];
+        $draft = $drafts->openCurrent($this->supplier, $this->periods[2026], $header, null, $this->actor);
+        $draft = $drafts->patchDecisions($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], $decisions, [], $this->actor);
+        $draft = $drafts->patchActivities($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'],
+            [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => self::EVIDENCE]]], [], $this->actor);
+        $draft = $drafts->patchFundingLinks($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], [[
+            'source_id' => 'line:' . $grant, 'cost_id' => 'line:' . $cost, 'payload' => ['amount_cents' => 30000, 'evidence' => self::EVIDENCE]]], [], $this->actor);
+        $completion = $this->container->get(J6AssessmentConfirmationService::class)->confirm(
+            new J6DraftContext($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']),
+            'late-funded-' . $this->supplier, self::EVIDENCE, null);
+        $rows = $this->rows(['supplier_id' => $this->supplier, 'id' => $completion->assessmentId, 'period_id' => $this->periods[2026]]);
+        self::assertSame('out_of_scope', $rows['line:' . $release]['classification']['regime']);
+        self::assertSame([10000, 60000, 30000], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? null,
+            $rows['line:' . $cost]['funded_excluded_cents'] ?? null], 'Náklad 1000 − čerpání 600 − dotace 300.');
+    }
+
+    /**
      * Q3: § 25 odst. 1 písm. i) krátí náklad podle čerpaného zdroje. Fond ze zisku (zisk po zdanění) v nepodnikatelské
      * činnosti úzkého VPP mimo předmět daně náklad nekrátí: vylučuje ho už první část písm. i), krácení čerpáním by
      * ho vyloučilo podruhé. Platí v obou cestách výpočtu.
@@ -1180,7 +1214,7 @@ final class J6FundGiftReceiptTest extends TestCase
             'bez odkazu' => $decrease('gift_returned'),
             'odkaz mimo fond' => $decrease('gift_returned', ['facts' => ['receipt' => ['line_id' => $bank]]]),
             'dar s odkazem' => $decrease('gift_given', ['facts' => ['receipt' => ['line_id' => $receipt]]]),
-            'jiné použití bez základu' => $decrease('other_use'),
+            'jiné použití bez doložení' => ['source_id' => 'line:' . $returned, 'payload' => ['title' => 'other_use', 'evidence' => '']],
             'neznámý titul' => $decrease('gift'),
         ] as $case => $decision) {
             try {

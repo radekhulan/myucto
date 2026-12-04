@@ -19,6 +19,7 @@ final class CapitalNativeTest extends TestCase
 {
     use IsolatedSupplierTrait;
     use \MyInvoice\Tests\Support\PagedJ6AssessmentTrait;
+    use \MyInvoice\Tests\Support\LegacyBaseRevisionTrait;
     private Connection $db;
     private PDO $pdo;
     private PostingService $posting;
@@ -300,10 +301,20 @@ final class CapitalNativeTest extends TestCase
     {
         foreach(['accounting_securities_debt_lots','property_funding_operations']as$table)self::assertSame(0,(int)$this->pdo->query('SELECT COUNT(*) FROM '.$table)->fetchColumn());
         $policy=$this->policy('fund',$this->posted('911','1000.00'));$policy['title']='Synthetic capital donor private source';$policy['evidence']='Synthetic capital donor capital-private@example.test purpose proof';$policy['capital_endowment']=true;$p=$this->capital->previewSource($this->supplier,$policy);$fund=$this->capital->confirmSource($this->supplier,$policy,$p['input_hash'],'Synthetic capital donor capital-private@example.test decision','clone-source',$this->actor);$cost=$this->posted('518','800.00','debit');$first=$this->fundUse($fund,$cost,20000,'clone-first-use');$reverse=$this->capital->previewReverse($this->supplier,$first['id'],'2026-12-31');$this->capital->confirmReverse($this->supplier,$first['id'],'2026-12-31',$reverse['input_hash'],'Synthetic capital donor private correction','clone-reverse',$this->actor);$this->fundUse($fund,$cost,60000,'clone-second-use');
-        $this->enroll('investment',$this->posted('901','300000.00'),'clone-investment');$result=$this->depreciation->bookYear($this->supplier,2026,['posted_by'=>$this->actor]);self::assertSame([],$result['errors']);$before=$this->capital->read($this->supplier);$this->pdo->commit();
+        $this->enroll('investment',$this->posted('901','300000.00'),'clone-investment');$result=$this->depreciation->bookYear($this->supplier,2026,['posted_by'=>$this->actor]);self::assertSame([],$result['errors']);$before=$this->capital->read($this->supplier);
+        // A2: legacy revize J6 potvrzená podle pravidel čtečky BASE se v klonu ověří a přepíše podle svých pravidel, ne nejnovějších.
+        $j6=Bootstrap::buildContainer();$j6->set(Connection::class,$this->db);
+        $legacy=$this->appendLegacyBaseRevision($j6,$this->supplier,$this->period,$this->actor,$this->kind,
+            static fn(array $source):array=>$source['kind']==='expense'?['title'=>'cost','deductible_cents'=>$source['amount_cents'],'legal_basis'=>'zdp_24_1','evidence'=>'Synthetic legacy expense']
+                :['title'=>'other_taxable','evidence'=>'Synthetic legacy revenue'],'legacy-base-clone');
+        $this->pdo->commit();
         (new \MyInvoice\Service\Anonymization\AnonymizationService($this->cloneConfig))->run(new \MyInvoice\Service\Anonymization\AnonymizationOptions(source:$this->cloneSource,target:$this->cloneTarget,seed:'synthetic-capital-clone'),static function():void{});
         $data=$this->cloneConfig->all();$data['db']['name']=$this->cloneTarget;$target=Connection::withoutSharedTestConnection(fn()=>new Connection(new \MyInvoice\Infrastructure\Config\Config($data)));
         try{$c=Bootstrap::buildContainer();$c->set(Connection::class,$target);$service=new CapitalService($target,$c->get(PostingService::class));$after=$service->read($this->supplier);self::assertSame(array_column($before['sources'],'used_cents'),array_column($after['sources'],'used_cents'));self::assertSame(array_column($before['sources'],'available_cents'),array_column($after['sources'],'available_cents'));self::assertSame('60000',(new CapitalCapacity($target))->coveredCost($this->supplier,$cost));
+            $row=$target->pdo()->query('SELECT input_hash,snapshot_json FROM nonprofit_tax_assessments WHERE id='.(int)$legacy['id'])->fetch(PDO::FETCH_ASSOC);
+            self::assertArrayNotHasKey(\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::KEY,json_decode($row['snapshot_json'],true,flags:JSON_THROW_ON_ERROR));
+            self::assertSame($c->get(\MyInvoice\Repository\NonprofitTaxSourceRepository::class)->snapshot($this->supplier,$this->period,false,\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::BASE)['input_hash'],
+                $row['input_hash'],'Klon zachová aktuálnost legacy revize BASE.');
             self::assertTrue(json_decode((string)$target->pdo()->query('SELECT policy_json FROM nonprofit_capital_sources WHERE id='.(int)$fund['id'])->fetchColumn(),true,flags:JSON_THROW_ON_ERROR)['capital_endowment']??null,'Klon zachová fond kapitálového dovybavení.');
             $dump='';foreach(['nonprofit_capital_sources','nonprofit_capital_events','nonprofit_capital_commands']as$table)$dump.=json_encode($target->pdo()->query('SELECT * FROM '.$table)->fetchAll(PDO::FETCH_ASSOC),JSON_THROW_ON_ERROR);self::assertStringNotContainsString('capital-private@example.test',$dump);self::assertStringNotContainsString('Synthetic capital donor',$dump);
             try{$service->previewFund($this->supplier,$fund['id'],$cost,20001,'2026-12-31');self::fail('Clone retains actual cost capacity');}catch(CapitalException $e){self::assertSame('nonprofit_capital_cost_overcovered',$e->errorCode);}

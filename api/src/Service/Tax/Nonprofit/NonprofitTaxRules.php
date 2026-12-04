@@ -82,7 +82,7 @@ final class NonprofitTaxRules
     /**
      * Úbytek fondu mimo zúčtování na 648, převody třídy 9 a storno (řádek `fund_decrease`): rozhodnutí, co se s prostředky
      * fondu stalo. Dar poskytnutý z fondu (ČÚS 413 bod 4.2.5 písm. b)), vrácení přijatého daru s odkazem na přijetí,
-     * nebo jiné doložené použití. Úbytek je mimo výsledek hospodaření a do přiznání se nepromítá; vrácení daru snižuje
+     * nebo jiné použití popsané v doložení (`evidence`, klon ho anonymizuje; `legal_basis` klon zachovává). Úbytek je mimo výsledek hospodaření a do přiznání se nepromítá; vrácení daru snižuje
      * částku, kterou lze z přijetí ještě čerpat (NonprofitGiftElectionGuard). Ruční metoda smí uvést jen stejný výsledek.
      */
     public static function fundDecrease(array $decision): array
@@ -99,7 +99,6 @@ final class NonprofitTaxRules
         } elseif ($receipt !== null) {
             self::invalid('Odkaz na přijetí daru patří u úbytku fondu jen k vrácení přijatého daru.');
         }
-        if ($title === 'other_use') self::evidence($decision['legal_basis'] ?? null);
         $result = ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'fund_' . $title];
         if ((array_key_exists('final_regime', $decision) || array_key_exists('final_method', $decision))
             && (($decision['final_regime'] ?? null) !== $result['regime'] || ($decision['final_method'] ?? null) !== $result['method'])) {
