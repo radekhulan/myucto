@@ -18,11 +18,14 @@ import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PortfolioVolumeChips from './PortfolioVolumeChips.vue'
 import { unreadCompanyMessagesPath } from '@/api/companyMessages'
+import { companyMessageWorkloadPath, type CompanyMessageWorkloadFilter } from '@/api/companyMessageWorkload'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import SupplierUrgency from '@/components/supplier/SupplierUrgency.vue'
-import { applyListing, DEFAULT_DIR, listingFromQuery, queryFromListing, type PortfolioListing } from './portfolioListing'
+import { applyListing, COLLECTION_FILTERS, DEFAULT_DIR, listingFromQuery, messageCount, queryFromListing, type PortfolioListing } from './portfolioListing'
 
 const { t } = useI18n()
+const workloadFilters: CompanyMessageWorkloadFilter[] = ['action_required', 'waiting_client', 'mine', 'unassigned', 'overdue']
+const workloadChips: CompanyMessageWorkloadFilter[] = ['action_required', 'overdue', 'waiting_client']
 const route = useRoute()
 const router = useRouter()
 const supplierStore = useSupplierStore()
@@ -61,7 +64,7 @@ useWindowRefresh(async () => {
 const listing = reactive<PortfolioListing>(listingFromQuery(route.query))
 const search = ref(listing.q)
 const visible = computed(() => applyListing(companies.value, listing))
-const hasActiveFilters = computed(() => !!(listing.q || listing.vat || listing.mode || listing.urgency || listing.messages))
+const hasActiveFilters = computed(() => !!(listing.q || listing.vat || listing.mode || listing.urgency || listing.messages || listing.collection))
 
 function applyFilters() {
   void router.replace({ query: queryFromListing(listing) })
@@ -95,7 +98,7 @@ watch(() => route.query, (q) => {
 function clearFilters() {
   clearTimeout(searchTimer)
   search.value = ''
-  Object.assign(listing, { q: '', vat: undefined, mode: undefined, urgency: undefined, messages: undefined })
+  Object.assign(listing, { q: '', vat: undefined, mode: undefined, urgency: undefined, messages: undefined, collection: undefined })
   applyFilters()
 }
 
@@ -312,6 +315,14 @@ function periodBadgeClass(status: string): string {
           class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface" data-testid="portfolio-messages">
           <option :value="undefined">{{ t('company_messages.portfolio_all') }}</option>
           <option value="unread">{{ t('company_messages.portfolio_unread') }}</option>
+          <option v-for="filter in workloadFilters" :key="filter" :value="filter">
+            {{ t('company_messages.workload.' + filter) }}
+          </option>
+        </select>
+        <select v-if="listing.collection || companies.some(c => c.document_collection)" v-model="listing.collection" @change="applyFilters"
+          :aria-label="t('portfolio.collection_all')" class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+          <option :value="undefined">{{ t('portfolio.collection_all') }}</option>
+          <option v-for="filter in COLLECTION_FILTERS" :key="filter" :value="filter">{{ t('portfolio.collection_' + filter) }}</option>
         </select>
       </div>
       <p class="text-xs text-neutral-500 mb-2">{{ t('supplier.listing.count', { n: visible.length }) }}</p>
@@ -344,6 +355,22 @@ function periodBadgeClass(status: string): string {
                   @click="switchTo(c.supplier_id, unreadCompanyMessagesPath)">
                   {{ t('company_messages.unread_count', c.unread_message_topics) }}
                 </button>
+                <template v-for="filter in workloadChips" :key="filter">
+                  <button v-if="messageCount(c, filter)" type="button"
+                    class="cursor-pointer rounded-full px-2 py-0.5 font-semibold hover:underline"
+                    :class="filter === 'overdue' ? 'bg-danger-50 text-danger-700' : 'bg-neutral-100 text-neutral-700'"
+                    @click="switchTo(c.supplier_id, companyMessageWorkloadPath(filter))">
+                    {{ t('company_messages.workload.' + filter) }} · {{ messageCount(c, filter) }}
+                  </button>
+                </template>
+                <template v-for="filter in COLLECTION_FILTERS" :key="filter">
+                  <button v-if="c.document_collection?.[filter]" type="button"
+                    class="cursor-pointer rounded-full px-2 py-0.5 font-semibold hover:underline"
+                    :class="filter === 'overdue' ? 'bg-danger-50 text-danger-700' : 'bg-neutral-100 text-neutral-700'"
+                    @click="switchTo(c.supplier_id, '/documents/collection')">
+                    {{ t('portfolio.collection_' + filter) }}<template v-if="filter !== 'received'"> · {{ c.document_collection[filter] }}</template>
+                  </button>
+                </template>
                 <span v-if="checkState(c)?.status === 'loading'" class="text-neutral-400">{{ t('portfolio.check_loading') }}</span>
                 <span v-else-if="checkState(c)?.status === 'error'" class="text-neutral-400">{{ t('portfolio.check_failed') }}</span>
               </div>

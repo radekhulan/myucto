@@ -230,6 +230,9 @@ final class Bootstrap
                 ),
             \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalNotifier::class =>
                 \DI\get(\MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalMailer::class),
+            \MyInvoice\Action\PurchaseInvoice\PaymentQrAction::class => \DI\autowire()->constructorParameter(
+                'approvals', \DI\get(\MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService::class),
+            ),
             // PDF přijatého dokladu pro jeho schvalovatele (F6) — nepovinné kvůli
             // testům, které middleware staví ručně.
             SupplierScopeMiddleware::class => \DI\factory(static function (ContainerInterface $c): SupplierScopeMiddleware {

@@ -1970,6 +1970,37 @@ Pravidla rozpoznání jsou v [§ 30.11.10](30_Bankovni_ucty.md#301110-nacitani-p
 | Faktura nepřišla | V textu PDF chybí IČO, DIČ nebo název vaší firmy, nebo jde o sken bez textu. Výsledek každé přílohy vidí správce v tabulce **PDF doklady z příloh**. Doklad nahrajte ručně. |
 | Nenačítají se žádné nebo jen staré zprávy | Zkontrolujte vybranou složku a **Zpracovat od data**. |
 
+### 23.11.27 Schvalovací cesty
+
+V **Nastavení firmy → Schvalování dokladů** zapněte schvalovací cesty pro
+vybranou firmu. Schvalování podle odpovědných osob dimenzí lze používat i
+samostatně. Pokud cesta vyhoví dokladu jen pro některé dimenze, pro ostatní
+se vyhodnotí také stávající nastavení odpovědných osob a limitů.
+
+1. Přidejte pravidla podle hodnoty dimenze, druhu dokladu a částky bez DPH v Kč.
+   Pravidla se vyhodnocují v nastaveném pořadí. Pro každou hodnotu dimenze a
+   pro celý doklad se použije první odpovídající pravidlo v daném rozsahu.
+2. Do kroku vyberte uživatele, předem připravenou skupinu nebo odpovědnou osobu
+   dané hodnoty dimenze. Zvolte, jestli stačí souhlas jednoho člověka, nebo
+   musí souhlasit všichni. V **Zástupech** můžete na určené období předat rozhodování
+   jinému oprávněnému uživateli.
+3. Na konceptu přijaté faktury otevřete náhled schválení. Uvidíte použitá pravidla,
+   schvalovatele a kroky. Stejné pořadí kroku pro několik dimenzí běží souběžně.
+   Kroky pro celý doklad následují po dokončení jeho dimenzí.
+4. Použijte **Odeslat ke schválení** nebo požádejte o přijetí konceptu.
+   Aktivní schvalovatelé najdou doklad v **Nákup → Ke schválení** a dostanou
+   e-mail s odkazem.
+
+Schvalovatel může schválit, zamítnout nebo vrátit doklad k doplnění.
+Vrácení i zamítnutí vyžaduje důvod. V historii dokladu jsou jednotlivá kola,
+použité cesty a rozhodnutí. Doklad převzatý k doplnění odešle účetní po opravě znovu.
+Po posledním potřebném souhlasu aplikace přijme doklad běžným postupem.
+
+Po změně účtu, dodavatele, částky, originálu nebo rozdělení mezi dimenze se
+rozpracované kolo znovu vyhodnotí. Platné souhlasy k nedotčeným krokům se převezmou.
+Pokud chybí oprávněný schvalovatel nebo kurz potřebný pro limit, doklad zůstane
+konceptem a náhled ukáže příčinu. Po opravě nastavení lze schválení odeslat znovu.
+
 ## 23.12 Související kapitoly
 
 - [Export přijatých faktur](24_Export_prijatych.md) - naše PDF, ISDOC, Pohoda a CSV pro účetní.

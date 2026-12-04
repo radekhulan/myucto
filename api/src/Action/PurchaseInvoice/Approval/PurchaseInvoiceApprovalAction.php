@@ -70,8 +70,10 @@ final class PurchaseInvoiceApprovalAction
 
     public function count(Request $request, Response $response): Response
     {
+        $supplierId = SupplierGuard::currentId($request);
         return Json::ok($response, [
-            'pending' => $this->repo->pendingCountForApprover(SupplierGuard::currentId($request), $this->userId($request)),
+            'pending' => $this->repo->pendingCountForApprover($supplierId, $this->userId($request)),
+            'workflow_enabled' => $this->service->workflowEnabledFor($supplierId),
         ]);
     }
 
@@ -105,10 +107,10 @@ final class PurchaseInvoiceApprovalAction
         if ($deny = $this->sessionOnly($request, $response)) {
             return $deny;
         }
-        return $this->run($response, fn (): array => $this->service->overview(
+        return $this->run($response, fn (): array => $this->visibleOverview($request, $this->service->overview(
             SupplierGuard::currentId($request),
             $this->invoiceId($request, $args),
-        ));
+        )));
     }
 
     public function request(Request $request, Response $response, array $args): Response
@@ -116,13 +118,13 @@ final class PurchaseInvoiceApprovalAction
         if ($deny = $this->sessionOnly($request, $response)) {
             return $deny;
         }
-        return $this->run($response, fn (): array => $this->service->request(
+        return $this->run($response, fn (): array => $this->visibleOverview($request, $this->service->request(
             SupplierGuard::currentId($request),
             $this->invoiceId($request, $args),
             $this->userId($request),
             $this->ip($request),
             $request->getHeaderLine('User-Agent'),
-        ));
+        )));
     }
 
     public function cancel(Request $request, Response $response, array $args): Response
@@ -130,13 +132,23 @@ final class PurchaseInvoiceApprovalAction
         if ($deny = $this->sessionOnly($request, $response)) {
             return $deny;
         }
-        return $this->run($response, fn (): array => $this->service->cancel(
+        return $this->run($response, fn (): array => $this->visibleOverview($request, $this->service->cancel(
             SupplierGuard::currentId($request),
             $this->invoiceId($request, $args),
             $this->userId($request),
             $this->ip($request),
             $request->getHeaderLine('User-Agent'),
-        ));
+            !RequestAuthorization::isClientType($request),
+        )));
+    }
+
+    private function visibleOverview(Request $request, array $overview): array
+    {
+        if (RequestAuthorization::isClientType($request) && isset($overview['workflow'])) {
+            unset($overview['workflow']);
+            $overview['data'] = array_values(array_filter($overview['data'], static fn (array $row): bool => !isset($row['workflow_group_id'])));
+        }
+        return $overview;
     }
 
     /**

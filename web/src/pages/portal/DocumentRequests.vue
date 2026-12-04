@@ -7,6 +7,8 @@ import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { btnFilled } from '@/components/ui/buttonStyles'
+import CompanyMessageContextButton from '@/components/documents/CompanyMessageContextButton.vue'
+import { useDocumentRequestLink } from '@/composables/useDocumentRequestLink'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { appIsoDate } from '@/utils/date'
 
@@ -17,6 +19,7 @@ const auth = useAuthStore()
 
 const items = ref<DocumentRequest[]>([])
 const loading = ref(true)
+const linkedRequestId = useDocumentRequestLink(loading)
 const noCompany = ref(false)
 const error = ref('')
 const uploadingId = ref<number | null>(null)
@@ -91,9 +94,10 @@ function isOverdue(item: DocumentRequest): boolean {
       <EmptyState v-if="open.length === 0" boxed accent="success" icon="checkCircle" :title="t('portal.document_requests.empty')" />
 
       <div v-else class="space-y-3">
-        <div v-for="item in open" :key="item.id"
-          class="bg-surface border rounded-lg shadow-sm p-4"
-          :class="isOverdue(item) ? 'border-danger-500/50' : 'border-neutral-200'">
+        <div v-for="item in open" :key="item.id" :data-document-request-id="item.id"
+          class="border rounded-lg shadow-sm p-4"
+          :class="[isOverdue(item) ? 'border-danger-500/50' : 'border-neutral-200',
+            item.id === linkedRequestId ? 'bg-primary-50' : 'bg-surface']">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
@@ -123,6 +127,7 @@ function isOverdue(item: DocumentRequest): boolean {
             <span v-else-if="item.status === 'uploaded'" class="text-xs text-warning-600 shrink-0 pt-2">
               {{ t('portal.document_requests.awaiting_review') }}
             </span>
+            <CompanyMessageContextButton kind="document_request" :target-id="item.id" small />
           </div>
         </div>
       </div>
@@ -130,8 +135,11 @@ function isOverdue(item: DocumentRequest): boolean {
       <div v-if="resolved.length > 0">
         <h2 class="text-sm font-semibold text-neutral-500 uppercase tracking-wide mb-2">{{ t('portal.document_requests.resolved_title') }}</h2>
         <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm divide-y divide-neutral-100">
-          <div v-for="item in resolved" :key="item.id" class="p-3 flex items-center justify-between gap-3 text-sm text-neutral-500">
+          <div v-for="item in resolved" :key="item.id" :data-document-request-id="item.id"
+            class="p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-neutral-500"
+            :class="{ 'bg-primary-50': item.id === linkedRequestId }">
             <span class="line-through">{{ item.description }}</span>
+            <CompanyMessageContextButton kind="document_request" :target-id="item.id" small />
             <span class="text-xs px-2 py-0.5 rounded font-medium bg-success-50 text-success-600">{{ t('document_requests.status_resolved') }}</span>
           </div>
         </div>

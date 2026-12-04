@@ -183,6 +183,7 @@ final class TransitionPurchaseInvoiceStatusAction
             }
         }
 
+        $workflowReceived = false;
         // Schvalování manažerem střediska (F6): doklad, který schválení vyžaduje a ještě
         // ho nemá, se nepřijme — místo toho vznikne kolo schvalování a doklad zůstane
         // konceptem. Bez typu dimenze se schvalováním brána nic nedělá.
@@ -194,17 +195,35 @@ final class TransitionPurchaseInvoiceStatusAction
                     isset($user['id']) ? (int) $user['id'] : null,
                     $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
                     $request->getHeaderLine('User-Agent'),
+                    function () use ($request, $supplierId, $id): void {
+                        $current = $this->repo->find($id, $supplierId);
+                        if ($current === null || $current['status'] !== 'draft') {
+                            throw new PurchaseApprovalException('document_locked', 'Stav dokladu se mezitím změnil.', 409);
+                        }
+                        if (empty($current['varsymbol'])) {
+                            $this->repo->ensureVarsymbol($id, $supplierId);
+                        }
+                        if (!$this->repo->setStatus($id, 'received', $supplierId, requireUnbooked: RequestAuthorization::isClientType($request))) {
+                            throw new PurchaseApprovalException('document_locked', 'Doklad byl mezitím zaúčtován.', 409);
+                        }
+                    },
                 );
             } catch (PurchaseApprovalException $e) {
                 return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->details);
+            } catch (\PDOException $e) {
+                if ($dupMsg = self::varsymbolDuplicateMessage($e, null)) {
+                    return Json::error($response, 'varsymbol_duplicate', $dupMsg, 409);
+                }
+                throw $e;
             }
-            if ($gate !== null) {
+            $workflowReceived = ($gate['approval_received'] ?? false) === true;
+            if ($gate !== null && !$workflowReceived) {
                 return Json::ok($response, (array) $this->repo->find($id, $supplierId) + $gate);
             }
         }
 
         // Při přechodu draft→received vygenerujeme varsymbol pokud chybí
-        if ($currentStatus === 'draft' && $target === 'received' && empty($existing['varsymbol'])) {
+        if (!$workflowReceived && $currentStatus === 'draft' && $target === 'received' && empty($existing['varsymbol'])) {
             try {
                 $this->repo->ensureVarsymbol($id, $supplierId);
             } catch (\PDOException $e) {
@@ -298,7 +317,7 @@ final class TransitionPurchaseInvoiceStatusAction
                 }
                 throw $e;
             }
-        } elseif (!$offsetReverted && !$this->repo->setStatus($id, $target, $supplierId, $paidDate, $bookedBy, $requireUnbooked)) {
+        } elseif (!$workflowReceived && !$offsetReverted && !$this->repo->setStatus($id, $target, $supplierId, $paidDate, $bookedBy, $requireUnbooked)) {
             return Json::error(
                 $response,
                 'document_locked',

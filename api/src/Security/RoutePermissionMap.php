@@ -176,6 +176,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/purchase-invoices/[0-9]+/approvals/(request|cancel)$#', 'purchase_invoices.transition', AccessLevel::WRITE],
         ['POST', '#^/api/purchase-invoice-approvals/[0-9]+/remind$#', 'purchase_invoices.transition', AccessLevel::WRITE],
         ['*', '#^/api/purchase-invoice-approvals(/|$)#', 'purchase_invoices.approve', AccessLevel::READ],
+        ['*', '#^/api/purchase-approval-workflow/settings$#', 'settings.company.write', AccessLevel::WRITE],
         // Doklad převzatý z počátečních stavů: vazba na otevírací zápis je účetní úkon.
         ['GET', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'purchase_invoices', AccessLevel::READ],
         ['*', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'accounting.journal.post', AccessLevel::WRITE],
@@ -758,6 +759,11 @@ final class RoutePermissionMap
         ['GET', '#^/api/document-messages(/|$)#', 'documents.messages', AccessLevel::READ],
         ['POST', '#^/api/document-messages/[0-9]+/read$#', 'documents.messages', AccessLevel::READ],
         ['POST', '#^/api/document-messages(/|$)#', 'documents.messages', AccessLevel::WRITE],
+        ['PUT', '#^/api/document-collections/settings$#', 'documents.requests', AccessLevel::WRITE],
+        ['POST', '#^/api/document-collections/[0-9]+/review$#', 'documents.requests', AccessLevel::WRITE],
+        ['POST', '#^/api/document-collections/[0-9]+/(submit|items/[0-9]+/upload)$#', 'documents.submit', AccessLevel::WRITE],
+        ['PUT', '#^/api/document-collections/[0-9]+/items/[0-9]+$#', 'documents.submit', AccessLevel::WRITE],
+        ['DELETE', '#^/api/document-collections/[0-9]+/items/[0-9]+/uploads/[0-9]+$#', 'documents.submit', AccessLevel::WRITE],
         ['GET', '#^/api/document-requests(/|$)#', 'documents.requests', AccessLevel::READ],
         ['*', '#^/api/document-requests(/|$)#', 'documents.requests', AccessLevel::WRITE],
         // AI shrnutí a vytěžení mění jen metadata dokumentu (ne soubor) → obecné `documents` WRITE.
@@ -1241,6 +1247,9 @@ final class RoutePermissionMap
         if ((in_array($method, ['GET', 'HEAD'], true) && $path === '/api/dashboard-widgets/catalog')
             || ($method === 'POST' && $path === '/api/dashboard-widgets/query')) {
             return new RoutePermission(self::PERMISSION, 'profile', AccessLevel::READ, ['dashboard']);
+        }
+        if (in_array($method, ['GET', 'HEAD'], true) && preg_match('#^/api/document-collections(?:/[0-9]+)?$#D', $path) === 1) {
+            return new RoutePermission(self::PERMISSION, 'documents.requests', AccessLevel::READ, ['documents.submit']);
         }
         if (InstanceAdminRoutePolicy::isTechnicalEndpoint($method, $path)) {
             return new RoutePermission(self::INSTANCE_ADMIN);

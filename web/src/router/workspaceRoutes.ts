@@ -173,6 +173,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       // Dokumenty (sekce Dokumenty — plán source/11)
       { path: 'documents',              name: 'documents',        component: () => import('@/pages/documents/DocumentsBrowser.vue') },
       { path: 'documents/messages', name: 'documents-messages', component: () => import('@/pages/documents/CompanyMessages.vue') },
+      { path: 'documents/collection', name: 'documents-collection', component: () => import('@/pages/documents/ClientDocumentCollections.vue'), meta: { requiresSupplier: true } },
       // Připojení skenů k existujícím dokladům (dávky na pozadí).
       { path: 'documents/scan-attach',  name: 'scan-attach',      component: () => import('@/pages/documents/ScanAttach.vue'), meta: { requiresSupplier: true } },
       { path: 'documents/:id(\\d+)',    name: 'document-detail',  component: () => import('@/pages/documents/DocumentDetail.vue') },

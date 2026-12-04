@@ -12,6 +12,7 @@ import TagInput from '@/components/documents/TagInput.vue'
 import DocumentFilesPanel from '@/components/documents/DocumentFilesPanel.vue'
 import DocumentAiPanel from '@/components/documents/DocumentAiPanel.vue'
 import TextDocumentPreview from '@/components/documents/TextDocumentPreview.vue'
+import CompanyMessageContextButton from '@/components/documents/CompanyMessageContextButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PdfCanvasViewer from '@/components/documents/PdfCanvasViewer.vue'
 import { useIsPhone } from '@/composables/useIsPhone'
@@ -253,6 +254,7 @@ watch(id, () => {
         </p>
       </div>
       <div class="flex flex-wrap items-center justify-end gap-2 basis-full pl-8 sm:basis-auto sm:pl-0 sm:justify-start shrink-0" data-test="document-detail-actions">
+        <CompanyMessageContextButton v-if="doc.scope === 'company' && !doc.deleted_at" kind="document" :target-id="doc.id" />
         <a v-if="!isPhone" :href="documentsApi.downloadUrl(doc.id)" :class="btnOutline('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
           {{ t('documents.download') }}

@@ -55,6 +55,7 @@ final class PaymentQrAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly SupplierPaymentQrSettingsRepository $paymentQrSettings,
+        private readonly ?\MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $approvals = null,
     ) {}
 
     /** GET — QR z uloženého účtu, jinak needs_account / fallback obrázek. */
@@ -143,6 +144,7 @@ final class PaymentQrAction
                 $found['bic'] ??= $invoice['payment_bic'] ?? null;
             }
             $this->repo->updatePaymentAccount($id, $found, $supplierId);
+            $this->refreshApproval($request, $invoice, $supplierId, $id);
         } else {
             // Nenalezeno → jen označ checked, ať se lazy extrakce už nespouští; rozpracované
             // údaje účtu (číslo bez kódu banky, VS) se nemažou.
@@ -196,6 +198,7 @@ final class PaymentQrAction
                 'source'          => 'manual',
             ];
             $this->repo->updatePaymentAccount($id, $payment, $supplierId);
+            $this->refreshApproval($request, $invoice, $supplierId, $id);
         }
 
         $fresh = $this->repo->find($id, $supplierId);
@@ -208,6 +211,13 @@ final class PaymentQrAction
     }
 
     // ── interní ──────────────────────────────────────────────────────────────
+
+    private function refreshApproval(Request $request, array $invoice, int $supplierId, int $id): void
+    {
+        if (($invoice['status'] ?? null) !== 'draft') return;
+        $user = (array) $request->getAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, []);
+        $this->approvals?->onDraftChanged($supplierId, $id, isset($user['id']) ? (int) $user['id'] : null);
+    }
 
     /**
      * @return array{0:?Response,1:array<string,mixed>,2:int}

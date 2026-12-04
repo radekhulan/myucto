@@ -32,6 +32,7 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Repository\DocumentRequestRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Cron\CronRun;
+use MyInvoice\Service\Document\ClientDocumentCollectionSchedule;
 use MyInvoice\Service\Mail\Mailer;
 use MyInvoice\Service\Mail\SupplierEmailContext;
 
@@ -70,12 +71,21 @@ echo "[" . date('Y-m-d H:i:s') . "] cron-document-request-reminders --days={$day
     . ($dryRun ? ' --dry-run' : '') . " — found " . count($candidates) . " candidates\n";
 
 $report = ['days' => $days, 'cooldown' => $cooldown, 'dry_run' => $dryRun, 'candidates' => count($candidates), 'sent' => 0, 'no_recipients' => 0, 'errors' => 0];
+try {
+    $collectionSchedule = $container->get(ClientDocumentCollectionSchedule::class);
+    $report['collections'] = $collectionSchedule->run(new DateTimeImmutable('today'), $dryRun);
+    $report['errors'] += $report['collections']['errors'];
+} catch (\Throwable $e) {
+    $report['errors']++;
+    $logger->log('cron.client_document_collection_failed', null, null, null, ['error' => $e->getMessage()]);
+    fwrite(STDERR, "  Chyba pravidelného předávání podkladů: " . $e->getMessage() . "\n");
+}
 
 if (empty($candidates)) {
     $ms = (int) ((microtime(true) - $startedAt) * 1000);
     echo "  (nothing to do, {$ms} ms)\n";
     $logger->log('cron.document_request_reminders', null, null, null, $report);
-    $run->finish('ok', $report);
+    $run->finish($report['errors'] > 0 ? 'error' : 'ok', $report);
     exit(0);
 }
 

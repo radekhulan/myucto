@@ -72,6 +72,7 @@ vi.mock('@/components/ui/SearchableSelect.vue', () => ({ default: { template: '<
 vi.mock('@/components/ui/EmptyState.vue', () => ({ default: { template: '<div />' } }))
 
 vi.mock('@/components/settings/CompanyEmailTemplates.vue', () => ({ default: { template: '<div data-test="company-email-templates" />' } }))
+vi.mock('@/components/settings/PurchaseApprovalWorkflowSettings.vue', () => ({ default: { template: '<div data-test="purchase-approval-workflow-settings" />' } }))
 
 import Settings from '../Settings.vue'
 
@@ -136,6 +137,14 @@ describe('Nastavení — adresovatelné záložky', () => {
     expect(activeTabLabel(wrapper)).toBe('settings.tab_email-templates')
     expect(wrapper.find('[data-test="company-email-templates"]').exists()).toBe(true)
     expect(wrapper.findAll('button').some(button => button.text().includes('settings.save_supplier'))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('otevře schvalovací cesty odkazem a zobrazí samostatný editor nastavení', async () => {
+    const wrapper = await mountSettings('purchase-approval')
+    expect(activeTabLabel(wrapper)).toBe('settings.tab_purchase-approval')
+    expect(wrapper.find('[data-test="purchase-approval-workflow-settings"]').exists()).toBe(true)
+    expect(wrapper.findAll('button').some(button => button.text() === 'settings.save_supplier')).toBe(false)
     wrapper.unmount()
   })
 

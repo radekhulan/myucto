@@ -4,7 +4,15 @@
  * Urgence je táž jako ve správě firem (BE SupplierDirectory).
  */
 import type { LocationQuery } from 'vue-router'
-import type { PortfolioCompany } from '@/api/portfolio'
+import type { PortfolioCompany, PortfolioDocumentCollection } from '@/api/portfolio'
+import type { CompanyMessageWorkload, CompanyMessageWorkloadFilter } from '@/api/companyMessageWorkload'
+
+export const PORTFOLIO_MESSAGE_FILTERS = ['unread', 'action_required', 'waiting_client', 'mine', 'unassigned', 'overdue'] as const
+type PortfolioMessageFilter = typeof PORTFOLIO_MESSAGE_FILTERS[number]
+const WORKLOAD_FIELDS: Record<CompanyMessageWorkloadFilter, keyof CompanyMessageWorkload> = {
+  action_required: 'staff_action', waiting_client: 'waiting_client', mine: 'mine', unassigned: 'unassigned', overdue: 'overdue',
+}
+export const COLLECTION_FILTERS = ['pending', 'submitted', 'overdue', 'received'] as const satisfies readonly (keyof PortfolioDocumentCollection)[]
 
 export type PortfolioSort =
   | 'urgency' | 'name' | 'deadline' | 'unbooked' | 'bank' | 'inbox' | 'overdue' | 'last_invoice' | 'last_activity'
@@ -25,7 +33,8 @@ export interface PortfolioListing {
   vat?: 'payer' | 'non_payer'
   mode?: 'double_entry' | 'tax_evidence'
   urgency?: 'with' | 'without'
-  messages?: 'unread'
+  messages?: PortfolioMessageFilter
+  collection?: keyof PortfolioDocumentCollection
 }
 
 function pick<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
@@ -41,7 +50,8 @@ export function listingFromQuery(q: LocationQuery): PortfolioListing {
     vat: pick(q.vat, ['payer', 'non_payer'] as const),
     mode: pick(q.mode, ['double_entry', 'tax_evidence'] as const),
     urgency: pick(q.urgency, ['with', 'without'] as const),
-    messages: pick(q.messages, ['unread'] as const),
+    messages: pick(q.messages, PORTFOLIO_MESSAGE_FILTERS),
+    collection: pick(q.collection, COLLECTION_FILTERS),
   }
 }
 
@@ -55,6 +65,7 @@ export function queryFromListing(l: PortfolioListing): Record<string, string> {
   if (l.mode) out.mode = l.mode
   if (l.urgency) out.urgency = l.urgency
   if (l.messages) out.messages = l.messages
+  if (l.collection) out.collection = l.collection
   return out
 }
 
@@ -90,7 +101,8 @@ export function applyListing(companies: PortfolioCompany[], l: PortfolioListing)
     && (!l.vat || c.is_vat_payer === (l.vat === 'payer'))
     && (!l.mode || c.accounting_mode === l.mode)
     && (!l.urgency || (score(c) > 0) === (l.urgency === 'with'))
-    && (!l.messages || (c.unread_message_topics ?? 0) > 0))
+    && (!l.messages || messageCount(c, l.messages) > 0)
+    && (!l.collection || (c.document_collection?.[l.collection] ?? 0) > 0))
 
   const sign = l.dir === 'asc' ? 1 : -1
   return rows.sort((a, b) => {
@@ -104,4 +116,8 @@ export function applyListing(companies: PortfolioCompany[], l: PortfolioListing)
     }
     return byName(a, b)
   })
+}
+
+export function messageCount(company: PortfolioCompany, filter: PortfolioMessageFilter): number {
+  return filter === 'unread' ? (company.unread_message_topics ?? 0) : (company.message_workload?.[WORKLOAD_FIELDS[filter]] ?? 0)
 }

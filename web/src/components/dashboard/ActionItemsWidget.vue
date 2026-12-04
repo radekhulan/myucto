@@ -10,7 +10,8 @@ import { ensureInstanceStatus, instanceStatus } from '@/api/instanceStatus'
 import { resolveHostingActions, type HostingActionSeverity } from '@/api/hostingActions'
 import { PWA_INSTALL_ITEM_TYPE, usePwaInstall } from '@/composables/usePwaInstall'
 
-import { companyMessagesApi, unreadCompanyMessagesPath } from '@/api/companyMessages'
+import { unreadCompanyMessagesPath } from '@/api/companyMessages'
+import { companyMessageWorkloadPath, fetchCompanyMessageWorkload } from '@/api/companyMessageWorkload'
 import { useSupplierStore } from '@/stores/supplier'
 import { usePaneActivity } from '@/workspace/paneActivity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -21,43 +22,40 @@ const auth = useAuthStore()
 const toast = useToast()
 const supplier = useSupplierStore()
 const paneActive = usePaneActivity()
-const unreadTopics = ref(0)
-let unreadRevision = 0
+const messageWorkload = ref({ unread_topics: 0, action_required: 0 })
+let workloadRevision = 0
 
-async function loadUnread() {
-  const revision = ++unreadRevision
-  if (!auth.canRead('documents.messages')) {
-    unreadTopics.value = 0
-    return
-  }
+async function loadMessageWorkload() {
+  const revision = ++workloadRevision
+  if (!auth.canRead('documents.messages')) return
   try {
-    const count = await companyMessagesApi.unread()
-    if (revision === unreadRevision) unreadTopics.value = count
+    const result = await fetchCompanyMessageWorkload()
+    if (revision === workloadRevision) messageWorkload.value = result
   } catch {
     // Ostatní akce se načítají nezávisle.
   }
 }
 
-function refreshUnread() {
-  if (paneActive.value && !document.hidden) void loadUnread()
+function refreshMessageWorkload() {
+  if (paneActive.value && !document.hidden) void loadMessageWorkload()
 }
 
 watch([() => supplier.currentSupplierId, () => auth.canRead('documents.messages')], () => {
-  unreadTopics.value = 0
-  void loadUnread()
+  messageWorkload.value = { unread_topics: 0, action_required: 0 }
+  void loadMessageWorkload()
 }, { immediate: true })
-watch(paneActive, active => { if (active) refreshUnread() })
-useWindowRefresh(loadUnread, () => auth.canRead('documents.messages'), { partial: true })
+watch(paneActive, active => { if (active) refreshMessageWorkload() })
+useWindowRefresh(loadMessageWorkload, () => auth.canRead('documents.messages'), { partial: true })
 
-let unreadTimer: number | undefined
+let workloadTimer: number | undefined
 onMounted(() => {
-  unreadTimer = window.setInterval(refreshUnread, 15000)
-  document.addEventListener('visibilitychange', refreshUnread)
+  workloadTimer = window.setInterval(refreshMessageWorkload, 15000)
+  document.addEventListener('visibilitychange', refreshMessageWorkload)
 })
 onBeforeUnmount(() => {
-  ++unreadRevision
-  window.clearInterval(unreadTimer)
-  document.removeEventListener('visibilitychange', refreshUnread)
+  ++workloadRevision
+  window.clearInterval(workloadTimer)
+  document.removeEventListener('visibilitychange', refreshMessageWorkload)
 })
 
 const actionItems = ref<ActionItemsResult | null>(null)
@@ -111,16 +109,29 @@ const pwaItem = computed<ActionItem | null>(() => {
   if (actionItems.value.dismissed_types?.includes(PWA_INSTALL_ITEM_TYPE)) return null
   return { type: PWA_INSTALL_ITEM_TYPE, severity: 'low', title: '', hint: '', link: '', dismissible: true }
 })
-const messagesItem = computed<ActionItem | null>(() => unreadTopics.value > 0 ? {
-  type: 'company_messages',
-  severity: 'medium',
-  title: t('company_messages.unread_title'),
-  hint: t('company_messages.unread_count', unreadTopics.value),
-  link: unreadCompanyMessagesPath,
-  dismissible: false,
-} : null)
+const messageItems = computed<ActionItem[]>(() => {
+  const { unread_topics, action_required } = messageWorkload.value
+  const items: ActionItem[] = []
+  if (unread_topics > 0) items.push({
+    type: 'company_messages',
+    severity: 'medium',
+    title: t('company_messages.unread_title'),
+    hint: t('company_messages.unread_count', unread_topics),
+    link: unreadCompanyMessagesPath,
+    dismissible: false,
+  })
+  if (action_required > 0) items.push({
+    type: 'company_message_workload',
+    severity: 'medium',
+    title: t('company_messages.workload.action_required'),
+    hint: t('company_messages.workload.action_count', action_required),
+    link: companyMessageWorkloadPath('action_required'),
+    dismissible: false,
+  })
+  return items
+})
 const displayItems = computed<ActionItem[]>(() => [
-  ...(messagesItem.value ? [messagesItem.value] : []),
+  ...messageItems.value,
   ...(props.messagesOnly ? [] : (actionItems.value?.items ?? [])),
   ...(!props.messagesOnly && pwaItem.value ? [pwaItem.value] : []),
 ])
@@ -130,7 +141,7 @@ async function installPwa() {
 }
 
 /** Kolik toho celkem čeká — hostingové položky se počítají taky. */
-const totalCount = computed(() => (messagesItem.value ? 1 : 0)
+const totalCount = computed(() => messageItems.value.length
   + (props.messagesOnly ? 0 : (actionItems.value?.total ?? 0) + hostingItems.value.length + (pwaItem.value ? 1 : 0)))
 
 function toggleMenu(type: string) {

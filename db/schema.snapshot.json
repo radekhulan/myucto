@@ -1278,7 +1278,12 @@
         "2372_company_message_archives.sql",
         "2373_other_item_euro_loan_plans.sql",
         "2374_bank_email_text_preview.sql",
-        "2375_other_item_euro_settlement.sql"
+        "2375_other_item_euro_settlement.sql",
+        "2376_company_message_workflow.sql",
+        "2377_client_document_collections.sql",
+        "2378_company_message_contexts.sql",
+        "2379_purchase_approval_workflow_settings.sql",
+        "2380_purchase_approval_workflow_runs.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4607,6 +4612,98 @@
             },
             "checks": []
         },
+        "client_document_collection_items": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "collection_id": "bigint(20) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "label": "varchar(160) NOT NULL",
+                "state": "enum('missing','provided','not_applicable') NOT NULL DEFAULT 'missing'",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_collection_items": "BTREE (supplier_id, collection_id, state)",
+                "uq_collection_item_supplier_id": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_collection_item_period": "(supplier_id, collection_id) -> client_document_collections (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "client_document_collection_settings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "cadence_months": "tinyint(3) unsigned NOT NULL",
+                "checklist": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "due_day": "tinyint(3) unsigned NOT NULL",
+                "enabled": "tinyint(3) unsigned NOT NULL",
+                "next_period_end": "date NOT NULL",
+                "next_period_start": "date NOT NULL",
+                "reminders_enabled": "tinyint(3) unsigned NOT NULL DEFAULT 0",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id)",
+                "idx_collection_schedule_due": "BTREE (enabled, next_period_end, supplier_id)"
+            },
+            "foreign_keys": {
+                "fk_collection_settings_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "checklist": "json_valid(`checklist`)"
+            }
+        },
+        "client_document_collection_uploads": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "item_id": "bigint(20) unsigned NOT NULL",
+                "submission_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, item_id, submission_id)",
+                "fk_collection_upload_submission": "BTREE (submission_id)"
+            },
+            "foreign_keys": {
+                "fk_collection_upload_item": "(supplier_id, item_id) -> client_document_collection_items (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_collection_upload_submission": "(submission_id) -> purchase_invoice_submissions (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "client_document_collections": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "due_date": "date NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "last_reminded_at": "datetime NULL DEFAULT NULL",
+                "no_documents": "tinyint(3) unsigned NOT NULL DEFAULT 0",
+                "period_end": "date NOT NULL",
+                "period_start": "date NOT NULL",
+                "received_at": "datetime NULL DEFAULT NULL",
+                "state": "enum('pending','submitted','received') NOT NULL DEFAULT 'pending'",
+                "submitted_at": "datetime NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_collection_state": "BTREE (supplier_id, state, due_date)",
+                "uq_collection_period": "UNIQUE BTREE (supplier_id, period_start)",
+                "uq_collection_supplier_id": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_collection_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "client_email_contacts": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -4765,6 +4862,25 @@
             "foreign_keys": [],
             "checks": []
         },
+        "company_message_contexts": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "target_id": "bigint(20) unsigned NOT NULL",
+                "target_kind": "enum('document','purchase_invoice','incoming_document','document_request','bank_transaction') NOT NULL",
+                "topic_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, topic_id)",
+                "idx_message_context_target": "BTREE (supplier_id, target_kind, target_id, topic_id)"
+            },
+            "foreign_keys": {
+                "fk_message_context_topic": "(supplier_id, topic_id) -> company_message_topics (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "company_message_reads": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -4790,6 +4906,8 @@
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
+                "assignee_user_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "due_on": "date NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "is_archived": "tinyint(1) NOT NULL DEFAULT 0",
                 "last_activity_at": "datetime NOT NULL",
@@ -4797,14 +4915,21 @@
                 "last_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
                 "last_staff_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
-                "title": "varchar(180) NOT NULL"
+                "title": "varchar(180) NOT NULL",
+                "workflow_status": "enum('open','waiting_accountant','waiting_client','resolved') NOT NULL DEFAULT 'open'",
+                "workflow_version": "int(10) unsigned NOT NULL DEFAULT 1"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_message_topic_assignee": "BTREE (assignee_user_id)",
                 "idx_message_topic_archive_activity": "BTREE (supplier_id, is_archived, last_message_id)",
+                "idx_message_topic_assignee": "BTREE (supplier_id, is_archived, assignee_user_id, last_message_id)",
+                "idx_message_topic_due": "BTREE (supplier_id, is_archived, due_on, last_message_id)",
+                "idx_message_topic_workflow": "BTREE (supplier_id, is_archived, workflow_status, last_message_id)",
                 "uq_message_topic_supplier": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
+                "fk_message_topic_assignee": "(assignee_user_id) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_message_topic_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
@@ -4821,13 +4946,15 @@
                 "body": "text NOT NULL",
                 "created_at": "datetime NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "is_internal": "tinyint(1) NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "topic_id": "bigint(20) unsigned NOT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_company_message_author": "BTREE (author_id)",
-                "idx_company_message_topic": "BTREE (supplier_id, topic_id, id)"
+                "idx_company_message_topic": "BTREE (supplier_id, topic_id, id)",
+                "idx_company_message_visibility": "BTREE (supplier_id, topic_id, is_internal, id)"
             },
             "foreign_keys": {
                 "fk_company_message_author": "(author_id) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
@@ -24489,6 +24616,98 @@
                 "chk_pad_amount": "`amount` > 0 or `source` = 'document' and `amount` >= 0"
             }
         },
+        "purchase_approval_workflow_groups": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "amount_czk": "decimal(15,2) NULL DEFAULT NULL",
+                "decisions": "longtext NOT NULL DEFAULT '[]' COLLATE utf8mb4_bin",
+                "dimension_value_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "fingerprint": "char(64) NOT NULL COLLATE ascii_bin",
+                "group_key": "varchar(100) NOT NULL COLLATE ascii_bin",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "name": "varchar(160) NOT NULL",
+                "participants": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "quorum_mode": "enum('any','all') NOT NULL",
+                "reused_from_group_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "rule_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "rule_name": "varchar(160) NOT NULL",
+                "stage": "smallint(5) unsigned NOT NULL",
+                "status": "enum('queued','active','approved','rejected','returned','cancelled') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "workflow_run_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_purchase_approval_group_reuse": "BTREE (reused_from_group_id)",
+                "idx_purchase_approval_group_stage": "BTREE (supplier_id, workflow_run_id, status, stage)",
+                "uq_purchase_approval_group_key": "UNIQUE BTREE (supplier_id, workflow_run_id, group_key)",
+                "uq_purchase_approval_group_supplier": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_purchase_approval_group_reuse": "(reused_from_group_id) -> purchase_approval_workflow_groups (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_purchase_approval_group_run": "(supplier_id, workflow_run_id) -> purchase_approval_workflow_runs (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "decisions": "json_valid(`decisions`)",
+                "participants": "json_valid(`participants`)"
+            }
+        },
+        "purchase_approval_workflow_runs": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "document_fingerprint": "char(64) NOT NULL COLLATE ascii_bin",
+                "finished_at": "datetime NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "issues": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "purchase_invoice_id": "bigint(20) unsigned NOT NULL",
+                "requested_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "round": "int(10) unsigned NOT NULL",
+                "settings_revision": "int(10) unsigned NOT NULL",
+                "started_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "status": "enum('pending','approved','rejected','returned','superseded','cancelled','blocked') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_purchase_approval_run_invoice": "BTREE (purchase_invoice_id)",
+                "fk_purchase_approval_run_requester": "BTREE (requested_by)",
+                "uq_purchase_approval_run_invoice_round": "UNIQUE BTREE (supplier_id, purchase_invoice_id, round)",
+                "uq_purchase_approval_run_supplier": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_purchase_approval_run_invoice": "(purchase_invoice_id) -> purchase_invoices (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_purchase_approval_run_requester": "(requested_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_purchase_approval_run_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "issues": "json_valid(`issues`)"
+            }
+        },
+        "purchase_approval_workflow_settings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "configuration": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "revision": "int(10) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id)"
+            },
+            "foreign_keys": {
+                "fk_pa_workflow_settings_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "configuration": "json_valid(`configuration`)"
+            }
+        },
         "purchase_invoice_approvals": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -24500,7 +24719,7 @@
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "decided_at": "datetime NULL DEFAULT NULL",
                 "decided_via": "enum('app','email') NULL DEFAULT NULL",
-                "dimension_value_id": "bigint(20) unsigned NOT NULL",
+                "dimension_value_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "last_reminder_at": "datetime NULL DEFAULT NULL",
                 "purchase_invoice_id": "bigint(20) unsigned NOT NULL",
@@ -24508,27 +24727,31 @@
                 "requested_at": "datetime NOT NULL DEFAULT current_timestamp()",
                 "requested_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "round": "int(10) unsigned NOT NULL DEFAULT 1",
-                "status": "enum('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending'",
+                "status": "enum('pending','approved','rejected','cancelled','returned') NOT NULL DEFAULT 'pending'",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "token_expires_at": "datetime NULL DEFAULT NULL",
                 "token_hash": "char(64) NULL DEFAULT NULL",
-                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "workflow_group_id": "bigint(20) unsigned NULL DEFAULT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_pia_requested_by": "BTREE (requested_by)",
+                "fk_pia_workflow_group": "BTREE (supplier_id, workflow_group_id)",
                 "idx_pia_approver_status": "BTREE (approver_user_id, status)",
                 "idx_pia_invoice_round": "BTREE (purchase_invoice_id, round)",
                 "idx_pia_supplier_status": "BTREE (supplier_id, status)",
                 "idx_pia_value": "BTREE (dimension_value_id)",
-                "uq_pia_token_hash": "UNIQUE BTREE (token_hash)"
+                "uq_pia_token_hash": "UNIQUE BTREE (token_hash)",
+                "uq_pia_workflow_group_approver": "UNIQUE BTREE (workflow_group_id, approver_user_id)"
             },
             "foreign_keys": {
                 "fk_pia_approver": "(approver_user_id) -> users (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_pia_invoice": "(purchase_invoice_id) -> purchase_invoices (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_pia_requested_by": "(requested_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_pia_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
-                "fk_pia_value": "(dimension_value_id) -> dimension_values (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "fk_pia_value": "(dimension_value_id) -> dimension_values (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_pia_workflow_group": "(supplier_id, workflow_group_id) -> purchase_approval_workflow_groups (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },

@@ -1039,7 +1039,8 @@ final class InstanceExportService
         foreach ($this->scopes->resolveAll($supplierId) as $scope) {
             foreach ($scope->columns as $column) {
                 $messageAuthor = $scope->table === 'company_messages' && $column === 'author_id';
-                if ($column !== 'user_id' && !str_ends_with($column, '_by') && !$messageAuthor) {
+                $messageAssignee = $scope->table === 'company_message_topics' && $column === 'assignee_user_id';
+                if ($column !== 'user_id' && !str_ends_with($column, '_by') && !$messageAuthor && !$messageAssignee) {
                     continue;
                 }
                 $sql = 'SELECT DISTINCT `' . $column . '` FROM `' . $scope->table . '` WHERE ' . $scope->where

@@ -224,6 +224,8 @@ final class GlobalSeedTables
         'supplier_email_templates',
         'bank_email_notice_providers', 'bank_email_notice_provider_overrides',
         'purchase_invoice_cloud_settings', 'purchase_invoice_cloud_tokens',
+        'purchase_approval_workflow_settings',
+        'client_document_collection_settings',
         // Vlastní bankovní účty, karty a napojení bank. Bez účtů by
         // bank_email_account_mappings ukazovalo na neexistující účty a firma by neměla
         // kam účtovat banku (analytic_suffix, viz 1109). Hraniční: credit_card_accounts
@@ -395,7 +397,8 @@ final class GlobalSeedTables
         'quick_receipts', 'receipt_links',
         'client_bank_accounts', 'client_email_contacts', 'client_revenue_cache',
         'clients',
-        'company_message_reads', 'company_message_topics', 'company_messages',
+        'company_message_contexts', 'company_message_reads', 'company_message_topics', 'company_messages',
+        'client_document_collection_items', 'client_document_collection_uploads', 'client_document_collections',
         'credit_note_offsets',
         'crm_action_item_dismissals', 'crm_monthly_summary',
         'cron_dispatch_claims', 'cron_heartbeat', 'cron_runs',
@@ -558,6 +561,7 @@ final class GlobalSeedTables
         'product_variant_options', 'product_variants',
         'project_billing_emails', 'project_revenue_cache',
         'projects',
+        'purchase_approval_workflow_groups', 'purchase_approval_workflow_runs',
         'purchase_invoice_approvals', 'purchase_invoice_inbox_dismissed',
         'purchase_invoice_cloud_items',
         'purchase_invoice_items', 'purchase_invoice_submission_dimensions', 'purchase_invoice_submissions',

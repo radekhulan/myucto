@@ -1014,6 +1014,8 @@ final class Routes
         $app->get    ('/api/purchase-invoice-approvals/count',                   [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'count']);
         $app->post   ('/api/purchase-invoice-approvals/{id:[0-9]+}/decide',      [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'decide']);
         $app->post   ('/api/purchase-invoice-approvals/{id:[0-9]+}/remind',      [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'remind']);
+        $app->get('/api/purchase-approval-workflow/settings', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalWorkflowSettingsAction::class, 'get']);
+        $app->put('/api/purchase-approval-workflow/settings', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalWorkflowSettingsAction::class, 'save']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/approvals',            [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'forInvoice']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/approvals/request',    [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'request']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/approvals/cancel',     [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'cancel']);
@@ -3908,14 +3910,29 @@ final class Routes
         //   účetní pohled (accountant|admin CRUD, readonly GET) — PermissionMiddleware níže.
         $app->get('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'list']);
         $app->get('/api/document-messages/unread', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'unread']);
+        $app->get('/api/document-messages/workload', \MyInvoice\Action\Document\CompanyMessageWorkloadAction::class);
+        $app->get('/api/document-messages/assignees', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'assignees']);
+        $app->get('/api/document-messages/context/{kind:[a-z_]+}/{targetId:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageContextAction::class, 'find']);
         $app->post('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'create']);
         $app->get('/api/document-messages/{id:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'get']);
+        $app->get('/api/document-messages/{id:[0-9]+}/context', [\MyInvoice\Action\Document\CompanyMessageContextAction::class, 'get']);
         $app->post('/api/document-messages/{id:[0-9]+}/replies', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'reply']);
+        $app->post('/api/document-messages/{id:[0-9]+}/workflow', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'updateWorkflow']);
         $app->post('/api/document-messages/{id:[0-9]+}/archive', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'archive']);
         $app->post('/api/document-messages/{id:[0-9]+}/restore', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'restore']);
         $app->delete('/api/document-messages/{id:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'delete']);
         $app->post('/api/document-messages/{id:[0-9]+}/read', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'markRead']);
         $app->get('/api/document-messages/{id:[0-9]+}/attachments/{messageId:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'download']);
+        $app->post('/api/document-messages/{id:[0-9]+}/attachments/{messageId:[0-9]+}/intake', [\MyInvoice\Action\Document\CompanyMessageContextAction::class, 'intake']);
+
+        $app->get('/api/document-collections', [\MyInvoice\Action\Document\ClientDocumentCollectionAction::class, 'list']);
+        $app->get('/api/document-collections/{id:[0-9]+}', [\MyInvoice\Action\Document\ClientDocumentCollectionAction::class, 'get']);
+        $app->put('/api/document-collections/settings', [\MyInvoice\Action\Document\ClientDocumentCollectionAction::class, 'saveSettings']);
+        $app->put('/api/document-collections/{id:[0-9]+}/items/{itemId:[0-9]+}', [\MyInvoice\Action\Document\ClientDocumentCollectionAction::class, 'setItem']);
+        $app->post('/api/document-collections/{id:[0-9]+}/items/{itemId:[0-9]+}/upload', [\MyInvoice\Action\Document\ClientDocumentCollectionAction::class, 'upload']);
+        $app->delete('/api/document-collections/{id:[0-9]+}/items/{itemId:[0-9]+}/uploads/{submissionId:[0-9]+}', [\MyInvoice\Action\Document\ClientDocumentCollectionAction::class, 'unlink']);
+        $app->post('/api/document-collections/{id:[0-9]+}/submit', [\MyInvoice\Action\Document\ClientDocumentCollectionAction::class, 'submit']);
+        $app->post('/api/document-collections/{id:[0-9]+}/review', [\MyInvoice\Action\Document\ClientDocumentCollectionAction::class, 'review']);
 
         $app->get    ('/api/document-requests',                [\MyInvoice\Action\Document\DocumentRequestAction::class, 'list']);
         $app->post   ('/api/document-requests',                [\MyInvoice\Action\Document\DocumentRequestAction::class, 'create']);

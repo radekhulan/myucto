@@ -3,7 +3,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import type { PurchaseInvoiceSubmission } from '@/api/purchaseInvoiceSubmissions'
 
 const m = vi.hoisted(() => ({
-  list: vi.fn(), plan: vi.fn(), extractParts: vi.fn(), reject: vi.fn(), needsInformation: vi.fn(), remove: vi.fn(),
+  list: vi.fn(), get: vi.fn(), plan: vi.fn(), extractParts: vi.fn(), reject: vi.fn(), needsInformation: vi.fn(), remove: vi.fn(),
   success: vi.fn(), error: vi.fn(),
   supplier: { currentSupplierId: 1, availableSuppliers: [] as Array<{ id: number }> },
   route: { query: {} as Record<string, string> },
@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('@/api/purchaseInvoiceSubmissions', () => ({
   purchaseInvoiceSubmissionsApi: {
-    list: m.list, planPdfExtraction: m.plan, extractPdfParts: m.extractParts, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove,
+    list: m.list, get: m.get, planPdfExtraction: m.plan, extractPdfParts: m.extractParts, reject: m.reject, needsInformation: m.needsInformation, remove: m.remove,
     previewUrl: (id: number) => `/preview/${id}`, downloadUrl: (id: number) => `/download/${id}`,
   },
 }))
@@ -101,6 +101,15 @@ describe('Příchozí doklady na telefonu', () => {
       m.route.query = query
     })
     vi.stubGlobal('confirm', vi.fn(() => true))
+  })
+
+  it('z odkazu ve Zprávách dohledá doklad, který je už mimo výchozí frontu', async () => {
+    m.route.query = { focus_doc: '33' }
+    m.get.mockResolvedValueOnce(submission(33, 'processed'))
+    const w = await mountPage([])
+    expect(m.get).toHaveBeenCalledWith(33)
+    expect(title(w)).toBe('ukazka-33.pdf')
+    expect(m.route.query).toEqual({ doc: '33' })
   })
 
   it('ukáže jen seznam, klepnutí otevře detail přes celou plochu s pořadím a adresou dokladu', async () => {

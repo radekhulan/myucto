@@ -24,6 +24,7 @@ import { NEW_TAB_PATH } from '@/workspace/windowTabs'
 import { openTabsSummary, plainMenuItems, setOpenTabSelectHandler, workspaceMenuItems, workspaceOpenTabs, type WorkspaceMenuItem } from '@/workspace/newTabData'
 
 const props = defineProps<{ accentFor?: (fullPath: string) => string, agendaFor?: (fullPath: string) => string, menuItems?: WorkspaceMenuItem[] }>()
+const emit = defineEmits<{ dataMutation: [supplierId: number, path: string] }>()
 const workspace = useWorkspaceStore()
 const { t } = useI18n()
 const { locale } = useI18n()
@@ -89,6 +90,7 @@ const windows = createWindowManager({
     return result === true
   },
   onError: () => toast.error(t('workspace.load_error')),
+  onMutation: (supplierId, path) => emit('dataMutation', supplierId, path),
 })
 function sourcePaneForClick(event: MouseEvent): PaneId {
   const id = event.target instanceof Element

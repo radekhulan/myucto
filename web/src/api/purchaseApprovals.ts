@@ -2,11 +2,19 @@ import axios from 'axios'
 import { api } from './client'
 import { apiErrorCode, apiErrorMessage } from './errors'
 import { dimensionValuePlainLabel } from '@/utils/dimensionValuePlainLabel'
+import type { ApprovalStepMode, ApprovalWorkflowOverview } from './purchaseApprovalWorkflow'
 
 /** Souhrnný stav schvalování dokladu (sloupec `purchase_invoices.approval_status`). */
 export type PurchaseApprovalStatus = 'none' | 'pending' | 'approved' | 'rejected'
 /** Stav jednoho kola schvalování u jednoho schvalovatele. */
-export type PurchaseApprovalRoundStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
+export type PurchaseApprovalRoundStatus = 'pending' | 'approved' | 'rejected' | 'returned' | 'cancelled'
+export type PurchaseApprovalDecision = 'approve' | 'reject' | 'return'
+
+export interface PurchaseApprovalWorkflowStep {
+  name: string
+  stage: number
+  mode: ApprovalStepMode
+}
 
 export interface PurchaseApprovalDimensionValue {
   id: number
@@ -41,13 +49,16 @@ export interface PurchaseApprovalRow {
   round: number
   status: PurchaseApprovalRoundStatus
   amount_czk: number
-  dimension_value: PurchaseApprovalDimensionValue
+  dimension_value: PurchaseApprovalDimensionValue | null
   approver: PurchaseApprovalUser
   requested_at: string | null
   decided_at: string | null
   decided_via: 'app' | 'email' | null
   comment: string | null
   invoice: PurchaseApprovalInvoiceBrief
+  workflow_step?: PurchaseApprovalWorkflowStep | null
+  workflow_group_id?: number | null
+  workflow_run_id?: number | null
 }
 
 export interface PurchaseApprovalDecideResult extends PurchaseApprovalRow {
@@ -64,6 +75,7 @@ export interface PurchaseInvoiceApprovals {
   data: PurchaseApprovalRow[]
   required: boolean
   requirements: PurchaseApprovalRequirement[]
+  workflow?: ApprovalWorkflowOverview
 }
 
 export interface PurchaseApprovalListMeta {
@@ -84,7 +96,7 @@ export interface ApprovalRequestedFlag {
   approvals?: PurchaseApprovalRow[]
 }
 
-export type PublicPurchaseApprovalState = 'pending' | 'approved' | 'rejected' | 'cancelled'
+export type PublicPurchaseApprovalState = PurchaseApprovalRoundStatus
 
 export interface PublicPurchaseApprovalItem {
   description: string
@@ -117,10 +129,11 @@ export interface PublicPurchaseApproval {
   decided_at: string | null
   comment: string | null
   expired: boolean
+  workflow_step?: PurchaseApprovalWorkflowStep | null
 }
 
 export interface PurchaseApprovalDecidePayload {
-  decision: 'approve' | 'reject'
+  decision: PurchaseApprovalDecision
   comment?: string | null
 }
 
@@ -130,6 +143,8 @@ export const purchaseApprovalsApi = {
       .then(r => r.data),
   count: () =>
     api.get<{ pending: number }>('/purchase-invoice-approvals/count').then(r => r.data.pending ?? 0),
+  countSummary: () => api.get<{ pending?: number; workflow_enabled?: boolean }>('/purchase-invoice-approvals/count')
+    .then(({ data }) => ({ pending: data.pending ?? 0, workflow_enabled: data.workflow_enabled ?? false })),
   decide: (id: number, payload: PurchaseApprovalDecidePayload) =>
     api.post<PurchaseApprovalDecideResult>(`/purchase-invoice-approvals/${id}/decide`, payload).then(r => r.data),
   remind: (id: number) =>

@@ -89,4 +89,17 @@ describe('portfolioListing', () => {
       .toEqual({ sort: 'deadline', dir: 'desc', urgency: 'with' })
     expect(listingFromQuery({ sort: 'nonsense' }).sort).toBe('urgency')
   })
+
+  it('finds actionable companies even after all messages have been read', () => {
+    const listing = listingFromQuery({ messages: 'action_required' })
+    const waiting = company(1, 'Alfa', {
+      unread_message_topics: 0,
+      message_workload: { staff_action: 2, waiting_client: 0, mine: 1, unassigned: 1, overdue: 0 },
+    })
+    const readOnly = company(2, 'Beta', { unread_message_topics: 1 })
+
+    expect(names(applyListing([waiting, readOnly], listing))).toEqual(['Alfa'])
+    expect(names(applyListing([waiting, readOnly], listingFromQuery({ messages: 'unread' })))).toEqual(['Beta'])
+    expect(queryFromListing(listing)).toEqual({ messages: 'action_required' })
+  })
 })

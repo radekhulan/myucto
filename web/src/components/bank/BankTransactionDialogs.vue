@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import Modal from '@/components/ui/Modal.vue'
+import CompanyMessageContextButton from '@/components/documents/CompanyMessageContextButton.vue'
 import BankPayoutDialog from './BankPayoutDialog.vue'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { formatAccountNumber } from '@/utils/bankAccount'
@@ -117,6 +118,7 @@ const transactionDetailFields = computed(() => {
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2 w-full">
         <ActionBar :actions="detailActions" />
+        <CompanyMessageContextButton kind="bank_transaction" :target-id="textDetail.id" @opened="textDetail = null" />
         <button type="button" @click="textDetail = null"
           :class="[BTN_BASE, OUTLINE.neutral]">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>{{ t('common.close') }}</button>

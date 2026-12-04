@@ -241,6 +241,16 @@ final class RbacHttpRoleMatrixTest extends TestCase
             $counts = array_column($home['companies'], 'unread_message_topics', 'supplier_id');
             self::assertSame(1, $counts[$this->supplierId]);
             self::assertSame(0, $counts[$otherSupplier]);
+            $workload = array_column($home['companies'], 'message_workload', 'supplier_id');
+            self::assertSame(1, $workload[$this->supplierId]['staff_action']);
+            self::assertNull($workload[$otherSupplier]);
+            self::assertSame(204, $this->request('POST', $topic . '/read', $accountant, ['message_id' => $firstMessage])->getStatusCode());
+            self::assertSame(
+                ['unread_topics' => 0, 'action_required' => 1],
+                $this->json($this->request('GET', $base . '/workload', $accountant)),
+            );
+            self::assertSame(0, $this->json($this->request('GET', $base . '/workload', $client))['action_required']);
+            self::assertSame(403, $this->request('GET', $base . '/workload', $unapproved)->getStatusCode());
 
             $download = $this->request('GET', $attachment, $accountant);
             self::assertSame(200, $download->getStatusCode());
@@ -317,6 +327,95 @@ final class RbacHttpRoleMatrixTest extends TestCase
         } finally {
             unlink($tempPath);
         }
+    }
+
+    public function testCompanyMessageWorkflowSeparatesActionReadStateAndInternalNotes(): void
+    {
+        $pdo = $this->db->pdo();
+        $otherSupplier = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierId = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierIds = [$this->supplierId, $otherSupplier];
+        $clientId = $this->createUser('workflow_client', 'client', 2, true, ['documents.messages']);
+        $accountantId = $this->createUser('workflow_accountant', 'staff', 2, true, ['documents.messages']);
+        $readerId = $this->createUser('workflow_reader', 'staff', 1, true, ['documents.messages']);
+        $otherId = $this->createUser('workflow_other', 'staff', 2, true, ['documents.messages']);
+        $pdo->prepare('UPDATE user_suppliers SET supplier_id = ? WHERE user_id = ? AND supplier_id = ?')
+            ->execute([$otherSupplier, $otherId, $this->supplierId]);
+        $accountant = $this->createSession($accountantId);
+        $client = $this->createSession($clientId);
+        $reader = $this->createSession($readerId);
+
+        $base = '/api/document-messages';
+        $candidates = $this->request('GET', $base . '/assignees', $accountant);
+        self::assertSame(200, $candidates->getStatusCode(), (string) $candidates->getBody());
+        $candidateIds = array_column($this->json($candidates)['items'], 'id');
+        self::assertContains($accountantId, $candidateIds);
+        self::assertNotContains($clientId, $candidateIds);
+        self::assertNotContains($readerId, $candidateIds);
+        self::assertNotContains($otherId, $candidateIds);
+        self::assertSame(403, $this->request('GET', $base . '/assignees', $client)->getStatusCode());
+
+        $made = $this->request('POST', $base, $client, ['title' => 'Podklady 100%', 'body' => 'Potřebuji kontrolu.']);
+        self::assertSame(201, $made->getStatusCode(), (string) $made->getBody());
+        ['topic_id' => $topicId, 'message_id' => $messageId] = $this->json($made);
+        $topic = $base . '/' . $topicId;
+        $workflow = $topic . '/workflow';
+
+        $initial = $this->json($this->request('GET', $topic, $accountant));
+        self::assertSame('waiting_accountant', $initial['workflow_status']);
+        self::assertSame(204, $this->request('POST', $topic . '/read', $accountant, ['message_id' => $messageId])->getStatusCode());
+        $items = $this->json($this->request('GET', $base . '?workflow=action_required&search=%25', $accountant))['items'];
+        self::assertSame([$topicId], array_column($items, 'id'));
+        self::assertFalse($items[0]['unread']);
+
+        $version = $initial['workflow_version'];
+        self::assertSame(403, $this->request('POST', $workflow, $client, ['workflow_version' => $version, 'due_on' => '2025-01-03'])->getStatusCode());
+        self::assertSame(403, $this->request('POST', $workflow, $reader, ['workflow_version' => $version, 'due_on' => '2025-01-03'])->getStatusCode());
+        self::assertSame(400, $this->request('POST', $workflow, $accountant, ['workflow_version' => $version, 'due_on' => '2025-02-31'])->getStatusCode());
+        self::assertSame(400, $this->request('POST', $workflow, $accountant, ['workflow_version' => $version, 'assignee_user_id' => $otherId])->getStatusCode());
+        self::assertSame(204, $this->request('POST', $workflow, $accountant, [
+            'workflow_version' => $version, 'assignee_user_id' => $accountantId, 'due_on' => '2025-01-03',
+        ])->getStatusCode());
+        self::assertSame(409, $this->request('POST', $workflow, $accountant, ['workflow_version' => $version, 'workflow_status' => 'resolved'])->getStatusCode());
+        $items = $this->json($this->request('GET', $base . '?workflow=overdue', $accountant))['items'];
+        self::assertSame([$topicId], array_column($items, 'id'));
+        self::assertSame($accountantId, $items[0]['assignee_user_id']);
+        $clientView = $this->json($this->request('GET', $topic, $client));
+        self::assertArrayNotHasKey('assignee_user_id', $clientView);
+        self::assertArrayNotHasKey('assignee_name', $clientView);
+        self::assertNull($clientView['due_on']);
+
+        self::assertSame(403, $this->request('POST', $topic . '/replies', $client, ['body' => 'Podvržená poznámka', 'internal' => true])->getStatusCode());
+        $note = $this->request('POST', $topic . '/replies', $accountant, ['body' => 'Interní kontrola', 'internal' => true]);
+        self::assertSame(201, $note->getStatusCode(), (string) $note->getBody());
+        $noteId = $this->json($note)['message_id'];
+        $employeeView = $this->json($this->request('GET', $topic, $accountant));
+        self::assertTrue($employeeView['messages'][1]['is_internal']);
+        self::assertSame(['Potřebuji kontrolu.'], array_column($this->json($this->request('GET', $topic, $client))['messages'], 'body'));
+        self::assertSame(404, $this->request('POST', $topic . '/read', $client, ['message_id' => $noteId])->getStatusCode());
+        self::assertSame(0, $this->json($this->request('GET', $base . '/unread', $client))['unread_topics']);
+        self::assertSame('waiting_accountant', $employeeView['workflow_status']);
+
+        $nextReply = $this->request('POST', $topic . '/replies', $client, ['body' => 'Ještě jedna zpráva.']);
+        self::assertSame(201, $nextReply->getStatusCode(), (string) $nextReply->getBody());
+        self::assertSame(409, $this->request('POST', $workflow, $accountant, [
+            'workflow_version' => $employeeView['workflow_version'], 'workflow_status' => 'resolved',
+        ])->getStatusCode());
+        $requestReply = $this->request('POST', $topic . '/replies', $accountant, ['body' => 'Můžete to upřesnit?', 'expects_reply' => '1']);
+        self::assertSame(201, $requestReply->getStatusCode(), (string) $requestReply->getBody());
+        $clientView = $this->json($this->request('GET', $topic, $client));
+        self::assertSame('waiting_client', $clientView['workflow_status']);
+        self::assertSame('2025-01-03', $clientView['due_on']);
+        $items = $this->json($this->request('GET', $base . '?workflow=action_required', $client))['items'];
+        self::assertSame([$topicId], array_column($items, 'id'));
+
+        $employeeView = $this->json($this->request('GET', $topic, $accountant));
+        self::assertSame(204, $this->request('POST', $workflow, $accountant, [
+            'workflow_version' => $employeeView['workflow_version'], 'workflow_status' => 'resolved',
+        ])->getStatusCode());
+        self::assertSame([], $this->json($this->request('GET', $base . '?workflow=action_required', $client))['items']);
+        self::assertSame(201, $this->request('POST', $topic . '/replies', $client, ['body' => 'Doplnění po vyřešení.'])->getStatusCode());
+        self::assertSame('waiting_accountant', $this->json($this->request('GET', $topic, $client))['workflow_status']);
     }
 
     public function testClientOperationalGrantsAreIndependentAndRevocable(): void

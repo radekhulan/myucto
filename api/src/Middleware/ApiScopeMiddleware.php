@@ -342,6 +342,8 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         // Katalog i dávka jsou interním kontraktem přehledu podle efektivní role v relaci.
         '#^/api/dashboard-widgets/(catalog|query)$#',
         '#^/api/document-messages(/|$)#',
+        '#^/api/document-collections(/|$)#',
+        '#^/api/purchase-approval-workflow(/|$)#',
         '#^/api/settings/(domains|signing|pdf-signing|certificates|email-profiles|databox|isds-gateway|bank-connections|ai-assist)(/|$)#',
         '#^/api/settings/client/signing(/|$)#',
     ];

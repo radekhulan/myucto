@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Document;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\CompanyMessageRepository;
+use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Document\CompanyMessageContext;
 use MyInvoice\Service\Document\DocumentException;
 use MyInvoice\Service\Document\DocumentStorage;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -22,12 +25,19 @@ final class CompanyMessageAction
     public function __construct(
         private readonly CompanyMessageRepository $messages,
         private readonly DocumentStorage $documents,
+        private readonly CompanyMessageContext $context,
     ) {}
 
     public function list(Request $request, Response $response): Response
     {
         if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
         $query = $request->getQueryParams();
+        $workflow = is_string($query['workflow'] ?? null) ? $query['workflow'] : '';
+        if ($workflow !== '' && !in_array($workflow, CompanyMessageRepository::FILTERS, true)) {
+            return Json::error($response, 'invalid_workflow_filter', 'Neplatný filtr témat.');
+        }
+        $search = is_string($query['search'] ?? null) && mb_check_encoding($query['search'], 'UTF-8')
+            ? mb_substr(trim($query['search']), 0, 180) : '';
         return Json::ok($response, $this->messages->topics(
             SupplierGuard::currentId($request),
             $this->userId($request),
@@ -35,6 +45,8 @@ final class CompanyMessageAction
             ($query['unread'] ?? null) === '1',
             ($query['archived'] ?? null) === '1',
             $this->positiveId($query['before'] ?? null),
+            $workflow,
+            $search,
         ));
     }
 
@@ -53,6 +65,7 @@ final class CompanyMessageAction
             SupplierGuard::currentId($request),
             (int) $args['id'],
             $this->positiveId($request->getQueryParams()['before'] ?? null),
+            RequestAuthorization::isClientType($request),
         );
         return $topic === null ? $this->notFound($response) : Json::ok($response, $topic);
     }
@@ -65,6 +78,55 @@ final class CompanyMessageAction
     public function reply(Request $request, Response $response, array $args): Response
     {
         return $this->send($request, $response, (int) $args['id']);
+    }
+
+    public function assignees(Request $request, Response $response): Response
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+        if (!$this->canManageWorkflow($request)) return $this->workflowForbidden($response);
+
+        return Json::ok($response, ['items' => $this->messages->assignees(SupplierGuard::currentId($request))]);
+    }
+
+    public function updateWorkflow(Request $request, Response $response, array $args): Response
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+        if (!$this->canManageWorkflow($request)) return $this->workflowForbidden($response);
+
+        $input = (array) ($request->getParsedBody() ?? []);
+        $version = $this->positiveId($input['workflow_version'] ?? null);
+        if ($version === 0) return Json::error($response, 'invalid_workflow_version', 'Neplatná verze tématu.');
+
+        $patch = [];
+        if (array_key_exists('workflow_status', $input)) {
+            $state = $input['workflow_status'];
+            if (!in_array($state, CompanyMessageRepository::STATES, true)) {
+                return Json::error($response, 'invalid_workflow_status', 'Neplatný stav tématu.');
+            }
+            $patch['workflow_status'] = $state;
+        }
+        if (array_key_exists('assignee_user_id', $input)) {
+            $assignee = $input['assignee_user_id'] === null ? null : $this->positiveId($input['assignee_user_id']);
+            if ($assignee === 0) return Json::error($response, 'invalid_assignee', 'Vyberte platného řešitele.');
+            $patch['assignee_user_id'] = $assignee;
+        }
+        if (array_key_exists('due_on', $input)) {
+            $dueOn = $input['due_on'];
+            if ($dueOn !== null && (!is_string($dueOn) || !IsoDate::isValid($dueOn) || $dueOn < '1000-01-01')) {
+                return Json::error($response, 'invalid_due_on', 'Zadejte platný termín.');
+            }
+            $patch['due_on'] = $dueOn;
+        }
+        if ($patch === []) return Json::error($response, 'empty_workflow_update', 'Zadejte změnu tématu.');
+
+        $result = $this->messages->updateWorkflow(SupplierGuard::currentId($request), (int) $args['id'], $this->userId($request), $version, $patch);
+        return match ($result) {
+            'not_found' => $this->notFound($response),
+            'archived' => Json::error($response, 'topic_archived', 'Před úpravou obnovte téma z archivu.', 409),
+            'stale' => Json::error($response, 'topic_changed', 'Téma se mezitím změnilo. Zkontrolujte aktuální stav a zkuste akci znovu.', 409),
+            'invalid_assignee' => Json::error($response, 'invalid_assignee', 'Zvolený řešitel nemá právo zapisovat do zpráv této firmy.'),
+            default => $response->withStatus(204),
+        };
     }
 
     public function archive(Request $request, Response $response, array $args): Response
@@ -100,7 +162,9 @@ final class CompanyMessageAction
         $body = (array) ($request->getParsedBody() ?? []);
         $messageId = $this->positiveId($body['message_id'] ?? null);
         if ($messageId === 0) return Json::error($response, 'validation_failed', 'Neplatný požadavek.');
-        $marked = $this->messages->markRead(SupplierGuard::currentId($request), (int) $args['id'], $this->userId($request), $messageId);
+        $marked = $this->messages->markRead(
+            SupplierGuard::currentId($request), (int) $args['id'], $this->userId($request), $messageId, RequestAuthorization::isClientType($request),
+        );
         return $marked ? $response->withStatus(204) : $this->notFound($response);
     }
 
@@ -126,6 +190,9 @@ final class CompanyMessageAction
         $input = (array) ($request->getParsedBody() ?? []);
         $title = is_string($input['title'] ?? null) ? trim($input['title']) : '';
         $body = is_string($input['body'] ?? null) ? trim($input['body']) : '';
+        $isClient = RequestAuthorization::isClientType($request);
+        $expectsReply = in_array($input['expects_reply'] ?? null, [true, '1'], true);
+        $internal = in_array($input['internal'] ?? null, [true, '1'], true);
 
         if ($topicId === null && ($title === '' || !mb_check_encoding($title, 'UTF-8') || mb_strlen($title) > 180)) {
             return Json::error($response, 'invalid_title', 'Zadejte název tématu (nejvýše 180 znaků).');
@@ -135,30 +202,52 @@ final class CompanyMessageAction
         }
 
         $file = $request->getUploadedFiles()['file'] ?? null;
+        if (($internal || $expectsReply) && !$this->canManageWorkflow($request)) {
+            return $this->workflowForbidden($response);
+        }
+        if ($internal && ($topicId === null || $file !== null || $expectsReply)) {
+            return Json::error($response, 'invalid_internal_note', 'Interní poznámka se přidává k existujícímu tématu a nesmí mít přílohu ani vyžadovat odpověď.');
+        }
         if ($body === '' && ($topicId === null || $file === null)) {
             return Json::error($response, 'message_required', 'Zadejte text zprávy.');
         }
 
+        $supplierId = SupplierGuard::currentId($request);
         try {
+            $context = $topicId === null ? $this->context->fromInput($request, $supplierId, $input) : null;
             $attachment = $file === null ? null : $this->readAttachment($file);
         } catch (DocumentException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         }
 
         $result = $this->messages->send(
-            SupplierGuard::currentId($request),
+            $supplierId,
             $this->userId($request),
-            RequestAuthorization::isClientType($request),
+            $isClient,
             $topicId,
             $title,
             $body,
             $attachment,
+            $expectsReply,
+            $internal,
+            $context,
         );
         if ($result === null) return $this->notFound($response);
         if ($result['archived'] ?? false) {
             return Json::error($response, 'topic_archived', 'Před odpovědí obnovte téma z archivu.', 409);
         }
         return Json::ok($response, $result, 201);
+    }
+
+    private function canManageWorkflow(Request $request): bool
+    {
+        return !RequestAuthorization::isClientType($request)
+            && RequestAuthorization::allows($request, 'documents.messages', AccessLevel::WRITE);
+    }
+
+    private function workflowForbidden(Response $response): Response
+    {
+        return Json::error($response, 'forbidden_permission', 'Pro tuto akci nemáte oprávnění.', 403);
     }
 
     private function readAttachment(mixed $file): array

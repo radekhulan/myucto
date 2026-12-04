@@ -102,7 +102,10 @@ async function approve(row: PurchaseApprovalRow): Promise<void> {
   busyId.value = row.id
   try {
     const res = await purchaseApprovalsApi.decide(row.id, { decision: 'approve' })
-    toast.success(t(res.invoice_approval_status === 'approved' ? 'purchase_approval.toast.approved_all' : 'purchase_approval.toast.approved'))
+    const key = res.invoice_approval_status === 'approved'
+      ? (row.workflow_step ? 'purchase_approval.workflow.approved_complete' : 'purchase_approval.toast.approved_all')
+      : 'purchase_approval.toast.approved'
+    toast.success(t(key))
     await afterDecision()
   } catch (e) {
     toast.error(approvalErrorMessage(e, t))
@@ -128,8 +131,10 @@ async function remind(row: PurchaseApprovalRow): Promise<void> {
 const rejectTarget = ref<PurchaseApprovalRow | null>(null)
 const rejectReason = ref('')
 const rejectError = ref('')
+const reasonAction = ref<'reject' | 'return'>('reject')
 
-function openReject(row: PurchaseApprovalRow): void {
+function openReject(row: PurchaseApprovalRow, action: 'reject' | 'return' = 'reject'): void {
+  reasonAction.value = action
   rejectTarget.value = row
   rejectReason.value = ''
   rejectError.value = ''
@@ -140,13 +145,13 @@ async function confirmReject(): Promise<void> {
   if (!row || busyId.value !== null) return
   const reason = rejectReason.value.trim()
   if (!reason) {
-    rejectError.value = t('purchase_approval.reject_dialog.reason_required')
+    rejectError.value = t(reasonAction.value === 'return' ? 'purchase_approval.workflow.return_reason_required' : 'purchase_approval.reject_dialog.reason_required')
     return
   }
   busyId.value = row.id
   try {
-    await purchaseApprovalsApi.decide(row.id, { decision: 'reject', comment: reason })
-    toast.success(t('purchase_approval.toast.rejected'))
+    await purchaseApprovalsApi.decide(row.id, { decision: reasonAction.value, comment: reason })
+    toast.success(t(reasonAction.value === 'return' ? 'purchase_approval.workflow.returned_toast' : 'purchase_approval.toast.rejected'))
     rejectTarget.value = null
     await afterDecision()
   } catch (e) {
@@ -207,7 +212,7 @@ async function confirmReject(): Promise<void> {
             <tr>
               <th class="px-3 py-2 text-left font-medium">{{ t('purchase_approval.col.document') }}</th>
               <th class="px-3 py-2 text-left font-medium">{{ t('purchase_approval.col.supplier') }}</th>
-              <th class="px-3 py-2 text-left font-medium">{{ t('purchase_approval.col.center') }}</th>
+              <th class="px-3 py-2 text-left font-medium">{{ t(rows.some(row => row.workflow_step) ? 'purchase_approval.workflow.inbox_column' : 'purchase_approval.col.center') }}</th>
               <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('purchase_approval.col.amount') }}</th>
               <th v-if="scope === 'all' || tab === 'decided'" class="px-3 py-2 text-left font-medium">{{ t('purchase_approval.col.approver') }}</th>
               <th class="px-3 py-2 text-left font-medium whitespace-nowrap">{{ t(tab === 'pending' ? 'purchase_approval.col.requested' : 'purchase_approval.col.decided') }}</th>
@@ -227,8 +232,17 @@ async function confirmReject(): Promise<void> {
                 </td>
                 <td class="px-3 py-2.5">{{ row.invoice.supplier_name }}</td>
                 <td class="px-3 py-2.5">
-                  <div>{{ row.dimension_value.name }}</div>
-                  <div v-if="row.dimension_value.type_name" class="text-xs text-neutral-500">{{ row.dimension_value.type_name }}</div>
+                  <template v-if="row.workflow_step">
+                    <div class="font-medium">{{ row.workflow_step.name }}</div>
+                    <div class="text-xs text-neutral-500">
+                      {{ t('purchase_approval.workflow.step_number', { n: row.workflow_step.stage + 1 }) }}
+                      <template v-if="row.dimension_value?.name"> · {{ row.dimension_value.name }}</template>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <div>{{ row.dimension_value?.name }}</div>
+                    <div v-if="row.dimension_value?.type_name" class="text-xs text-neutral-500">{{ row.dimension_value.type_name }}</div>
+                  </template>
                 </td>
                 <td class="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                   {{ formatMoney(row.amount_czk, 'CZK') }}
@@ -255,6 +269,10 @@ async function confirmReject(): Promise<void> {
                     <button v-if="canDecide(row)" type="button" :disabled="busyId !== null" :class="btnOutlineSm('danger')" data-test="approval-reject" @click="openReject(row)">
                       <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
                       {{ t('purchase_approval.action.reject') }}
+                    </button>
+                    <button v-if="canDecide(row) && row.workflow_step" type="button" :disabled="busyId !== null" :class="btnOutlineSm('warning')" data-test="approval-return" @click="openReject(row, 'return')">
+                      <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.uturn" /></svg>
+                      {{ t('purchase_approval.workflow.return') }}
                     </button>
                     <button v-if="canDecide(row)" type="button" :disabled="busyId !== null" :class="btnFilledSm('success')" data-test="approval-approve" @click="approve(row)">
                       <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
@@ -286,7 +304,11 @@ async function confirmReject(): Promise<void> {
             </div>
             <ApprovalStatusBadge :status="row.status" />
           </div>
-          <div class="text-sm text-neutral-600">{{ row.dimension_value.name }}<span v-if="scope === 'all' || tab === 'decided'"> · {{ row.approver.name }}</span></div>
+          <div class="flex flex-wrap items-baseline gap-1 text-sm text-neutral-600">
+            <span v-if="row.workflow_step" class="font-medium">{{ row.workflow_step.name }} · {{ t('purchase_approval.workflow.step_number', { n: row.workflow_step.stage + 1 }) }}</span>
+            <span v-if="row.dimension_value?.name">{{ row.dimension_value.name }}</span>
+            <span v-if="scope === 'all' || tab === 'decided'">· {{ row.approver.name }}</span>
+          </div>
           <div class="flex items-baseline justify-between gap-2">
             <span class="font-mono font-semibold">{{ formatMoney(row.amount_czk, 'CZK') }}</span>
             <span class="text-xs text-neutral-500">{{ formatDate(tab === 'pending' ? row.requested_at : (row.decided_at ?? row.requested_at)) }}</span>
@@ -306,6 +328,11 @@ async function confirmReject(): Promise<void> {
               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
               {{ t('purchase_approval.action.reject') }}
             </button>
+            <button v-if="canDecide(row) && row.workflow_step" type="button" :disabled="busyId !== null"
+              :class="btnOutlineSm('warning')" class="max-md:order-2 max-md:col-span-2" data-test="approval-card-return" @click="openReject(row, 'return')">
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.uturn" /></svg>
+              {{ t('purchase_approval.workflow.return') }}
+            </button>
             <button v-if="canDecide(row)" type="button" :disabled="busyId !== null" :class="btnFilledSm('success')" class="max-md:order-1 max-md:text-sm" data-test="approval-card-approve" @click="approve(row)">
               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
               {{ t('purchase_approval.action.approve') }}
@@ -324,14 +351,14 @@ async function confirmReject(): Promise<void> {
     </template>
 
     <!-- Zamítnutí: důvod je povinný -->
-    <Modal v-if="rejectTarget" :title="t('purchase_approval.reject_dialog.title')" width-class="max-w-lg" @close="rejectTarget = null">
+    <Modal v-if="rejectTarget" :title="t(reasonAction === 'return' ? 'purchase_approval.workflow.return' : 'purchase_approval.reject_dialog.title')" width-class="max-w-lg" @close="rejectTarget = null">
       <div class="space-y-3" data-test="approval-reject-dialog">
         <p class="text-sm text-neutral-600">
           {{ t('purchase_approval.reject_dialog.intro', { number: rejectTarget.invoice.document_number || `#${rejectTarget.purchase_invoice_id}`, supplier: rejectTarget.invoice.supplier_name || '' }) }}
         </p>
         <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('purchase_approval.reject_dialog.reason') }} *</label>
-          <textarea v-model="rejectReason" rows="4" maxlength="500"
+          <label for="approval-reject-reason" class="block text-sm font-medium text-neutral-700 mb-1">{{ t(reasonAction === 'return' ? 'purchase_approval.workflow.return_reason' : 'purchase_approval.reject_dialog.reason') }} *</label>
+          <textarea id="approval-reject-reason" v-model="rejectReason" rows="4" maxlength="500"
             :placeholder="t('purchase_approval.reject_dialog.reason_placeholder')"
             class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm" data-test="approval-reject-reason"></textarea>
         </div>
@@ -343,9 +370,9 @@ async function confirmReject(): Promise<void> {
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
-          <button type="button" :disabled="busyId !== null" :class="btnFilled('danger')" data-test="approval-reject-confirm" @click="confirmReject">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
-            {{ t('purchase_approval.reject_dialog.confirm') }}
+          <button type="button" :disabled="busyId !== null" :class="btnFilled(reasonAction === 'return' ? 'warning' : 'danger')" data-test="approval-reject-confirm" @click="confirmReject">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="reasonAction === 'return' ? ICONS.uturn : ICONS.x" /></svg>
+            {{ t(reasonAction === 'return' ? 'purchase_approval.workflow.return' : 'purchase_approval.reject_dialog.confirm') }}
           </button>
         </div>
       </template>

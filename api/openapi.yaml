@@ -12398,12 +12398,11 @@ paths:
         má firma zapnuté, se pro token bez plného zápisu odloží: odpověď nese
         `posting: {action: deferred, reason: api_token}` a doklad zaúčtuje uživatel v aplikaci.
 
-        Schvalování manažerem střediska: vyžaduje-li koncept schválení (typ dimenze
-        se schvalováním a hodnota nad limitem), přechod na `received` doklad
-        nepřijme. Odpověď je 200 s dokladem ve stavu `draft`, `approval_status:
-        pending`, `approval_requested: true` a seznamem `approvals`; schvalovatelé
-        dostanou e-mail a doklad se přijme sám, až schválí všichni. Hodnota
-        dimenze bez odpovědné osoby se neschvaluje.
+        Vyžaduje-li koncept schválení podle dimenzí nebo schvalovací cesty firmy,
+        zůstane ve stavu `draft` a odpověď obsahuje `approval_requested: true`.
+        U schvalovací cesty dostanou e-mail schvalovatelé aktivního kroku.
+        Doklad se přijme po splnění všech kroků. Cesta bez oprávněného schvalovatele
+        nebo cesta, kterou nelze vyhodnotit, vrátí 422 `approval_workflow_blocked`.
       parameters:
         - in: path
           name: id
@@ -12438,10 +12437,11 @@ paths:
                         description: Jen když přechod místo přijetí odeslal doklad ke schválení.
                       approvals:
                         type: array
-                        description: Jen s `approval_requested`; aktuální schválení dokladu po hodnotách dimenze.
+                        description: Při schvalování přímo podle dimenzí obsahuje požadavky na schválení. U schvalovací cesty je seznam prázdný.
                         items: { $ref: '#/components/schemas/PurchaseInvoiceApproval' }
         '403': { description: 'Klientský účet (`forbidden_transition`), nebo `target=booked` přes API token bez plného zápisu (`token_write_forbidden`)' }
         '409': { description: Invalid transition }
+        '422': { description: Zablokovaná schvalovací cesta nebo nevyplněné DUZP při zaúčtování. }
 
   /api/v1/purchase-invoices/{id}/pdf:
     post:
@@ -51056,6 +51056,28 @@ components:
         inbox_pending:
           type: integer
           description: Doklady v příchozích dokladech, které čekají na vytěžení (včetně neúspěšného pokusu).
+        unread_message_topics:
+          type: integer
+          description: Počet nepřečtených témat. Pro token vždy nula.
+        message_workload:
+          type: [object, 'null']
+          description: Otevřené požadavky u firmy. Jen v přihlášené relaci a s přístupem ke Zprávám.
+          required: [staff_action, waiting_client, mine, unassigned, overdue]
+          properties:
+            staff_action: { type: integer, description: Čeká na účetní a je přiřazeno mně nebo nemá řešitele. }
+            waiting_client: { type: integer }
+            mine: { type: integer }
+            unassigned: { type: integer }
+            overdue: { type: integer }
+        document_collection:
+          type: [object, 'null']
+          description: Souhrn otevřených období předávání podkladů. Jen v přihlášené relaci s přístupem k požadavkům.
+          required: [pending, submitted, overdue, received]
+          properties:
+            pending: { type: integer }
+            submitted: { type: integer }
+            overdue: { type: integer }
+            received: { type: integer, enum: [0, 1], description: Poslední vygenerované období má potvrzené převzetí. }
         period_status:
           type: [object, 'null']
           properties:
@@ -59192,12 +59214,12 @@ components:
 
     PurchaseInvoiceApproval:
       type: object
-      description: Schválení přijatého dokladu jednou odpovědnou osobou za jednu hodnotu dimenze v jednom kole.
+      description: Rozhodnutí schvalovatele přijatého dokladu v jednom kole.
       properties:
         id: { type: integer }
         purchase_invoice_id: { type: integer }
         round: { type: integer }
-        status: { type: string, enum: [pending, approved, rejected, cancelled] }
+        status: { type: string, enum: [pending, approved, rejected, cancelled, returned] }
         amount_czk: { type: number, description: Základ v Kč bez DPH připadající na hodnotu dimenze }
         dimension_value:
           type: object
