@@ -37,17 +37,22 @@ final class NonprofitFundOpening
         return $sourceType === 'opening' || ($entryDate === $periodStart && $openingBalanceLine && !$profitLossLine);
     }
 
-    /** SQL podmínka „zápis `$e` je otevřením“ ({@see isOpening()}); parametry nepřidává. */
+    /**
+     * SQL podmínka „zápis `$e` je otevřením“ ({@see isOpening()}); parametry nepřidává.
+     *
+     * Řádky zápisu čte jediný korelovaný skalární poddotaz (po `ix_jel_closing_by_entry`), ne dvojice EXISTS / NOT EXISTS:
+     * ty MariaDB (`exists_to_in`) převádí na materializaci řádků tříd 5 a 6 všech firem a dotaz nad deníkem s miliony
+     * řádků trval sekundy místo milisekund.
+     */
     public static function entrySql(string $e): string
     {
         $account = self::openingBalanceAccount();
         if (!ctype_digit($account)) throw new \LogicException('Opening balance account must be numeric.');
         return "({$e}.source_type='opening' OR ({$e}.entry_date=(SELECT op.starts_on FROM accounting_periods op
                 WHERE op.supplier_id={$e}.supplier_id AND op.id={$e}.period_id)
-            AND EXISTS (SELECT 1 FROM journal_entry_lines ol JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id
-                WHERE ol.supplier_id={$e}.supplier_id AND ol.entry_id={$e}.id AND oa.account_code LIKE '{$account}%')
-            AND NOT EXISTS (SELECT 1 FROM journal_entry_lines xl JOIN chart_of_accounts xa ON xa.supplier_id=xl.supplier_id AND xa.id=xl.account_id
-                WHERE xl.supplier_id={$e}.supplier_id AND xl.entry_id={$e}.id AND (xa.account_code LIKE '5%' OR xa.account_code LIKE '6%'))))";
+            AND (SELECT MAX(oa.account_code LIKE '{$account}%') AND NOT MAX(oa.account_code LIKE '5%' OR oa.account_code LIKE '6%')
+                FROM journal_entry_lines ol JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id
+                WHERE ol.supplier_id={$e}.supplier_id AND ol.entry_id={$e}.id)=1))";
     }
 
     /**
@@ -63,8 +68,9 @@ final class NonprofitFundOpening
                   AND ce.reversed_by IS NULL
                   AND NOT EXISTS (SELECT 1 FROM journal_entries ro WHERE ro.supplier_id=ce.supplier_id AND ro.reversed_by=ce.id)
                   AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr WHERE pr.supplier_id=cp.supplier_id
-                      AND ((pr.entry_id=cp.entry_id AND pr.pair_no=cp.pair_no)
-                        OR (pr.reversal_entry_id=cp.entry_id AND pr.reversal_pair_no=cp.pair_no))))";
+                      AND pr.entry_id=cp.entry_id AND pr.pair_no=cp.pair_no)
+                  AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals rr WHERE rr.supplier_id=cp.supplier_id
+                      AND rr.reversal_entry_id=cp.entry_id AND rr.reversal_pair_no=cp.pair_no))";
     }
 
     /**
