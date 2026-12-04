@@ -52,6 +52,8 @@ final class OidcLoginFlowTest extends TestCase
     private ExternalIdentityRepository $identities;
     private SessionManager $sessions;
     private LoginPolicyService $policy;
+    private OidcProviderRegistry $registry;
+    private DatabaseSecurityClock $clock;
     private int $userId = 0;
     private string $email = '';
     private string $cacheDir = '';
@@ -93,27 +95,9 @@ final class OidcLoginFlowTest extends TestCase
         $this->identities = new ExternalIdentityRepository($this->db);
         $this->invites = new OidcInviteService($this->db);
         $this->policy = new LoginPolicyService($this->config, $registry);
-        $this->service = new OidcLoginService(
-            $this->db,
-            $registry,
-            $this->idp,
-            new IdTokenVerifier(new JwksCache($this->idp, $this->cacheDir)),
-            new OidcFlowStore($this->db),
-            $this->identities,
-            $this->invites,
-            $this->policy,
-            new MfaStepUpService(
-                new MfaStepUpProofStore($this->db, $clock),
-                new MfaPolicyService($this->config),
-                new PasskeyCredentialRepository($this->db),
-            ),
-            $this->sessions,
-            new ActivityLogger($this->db),
-            new \MyInvoice\Service\Auth\SessionLockService($this->db,
-                new \MyInvoice\Service\Auth\SessionLockPolicy($this->config), $clock,
-                new \MyInvoice\Service\Auth\WebAuthnCeremonyStore($this->db, $clock)),
-            $clock,
-        );
+        $this->registry = $registry;
+        $this->clock = $clock;
+        $this->service = $this->buildService($this->config);
         $this->createUser();
     }
 
@@ -233,6 +217,51 @@ final class OidcLoginFlowTest extends TestCase
             OidcException::NOT_LINKED,
             fn () => $this->loginRoundTrip(self::guid(), claims: ['preferred_username' => $email, 'email' => $email]),
         );
+    }
+
+    public function testVerifiedGoogleEmailLinksExistingAccountWhenEnabled(): void
+    {
+        $sub = (string) random_int(100000000, 999999999);
+
+        $result = $this->googleLogin($this->autolinkService(true), $sub, ['email' => strtoupper($this->email)]);
+
+        self::assertSame($this->userId, (int) $result->user['id']);
+        $row = $this->identities->findBySubject(new \MyInvoice\Service\Auth\Oidc\ExternalIdentity('google', 'https://accounts.google.com', null, $sub, null, null));
+        self::assertSame($this->userId, (int) ($row['user_id'] ?? 0));
+    }
+
+    public function testVerifiedEmailDoesNotLinkWhenSwitchIsOff(): void
+    {
+        $this->expectOidcError(OidcException::NOT_LINKED, fn () => $this->googleLogin(
+            $this->autolinkService(false), (string) random_int(100000000, 999999999), ['email' => $this->email],
+        ));
+    }
+
+    public function testUnverifiedEmailNeverLinks(): void
+    {
+        $this->expectOidcError(OidcException::NOT_LINKED, fn () => $this->googleLogin(
+            $this->autolinkService(true), (string) random_int(100000000, 999999999), ['email' => $this->email, 'email_verified' => false],
+        ));
+    }
+
+    public function testAutolinkSkipsAccountWithOtherIdentityOfSameProvider(): void
+    {
+        $service = $this->autolinkService(true);
+        $this->googleLogin($service, (string) random_int(100000000, 999999999), ['email' => $this->email]);
+
+        $this->expectOidcError(OidcException::NOT_LINKED, fn () => $this->googleLogin(
+            $service, (string) random_int(100000000, 999999999), ['email' => $this->email],
+        ));
+    }
+
+    public function testAutolinkNeverLinksSuperadmin(): void
+    {
+        $this->db->pdo()->prepare("UPDATE users SET role_id = (SELECT id FROM roles WHERE system_key = 'superadmin' LIMIT 1) WHERE id = ?")
+            ->execute([$this->userId]);
+
+        $this->expectOidcError(OidcException::NOT_LINKED, fn () => $this->googleLogin(
+            $this->autolinkService(true), (string) random_int(100000000, 999999999), ['email' => $this->email],
+        ));
     }
 
     public function testStateIsSingleUseAndBoundToBrowser(): void
@@ -740,6 +769,54 @@ final class OidcLoginFlowTest extends TestCase
             ['state' => $state, 'code' => 'code-' . bin2hex(random_bytes(8))],
             $binding,
             $sessionToken,
+            self::IP,
+            self::UA,
+        );
+    }
+
+    private function buildService(Config $config): OidcLoginService
+    {
+        return new OidcLoginService(
+            $this->db,
+            $this->registry,
+            $this->idp,
+            new IdTokenVerifier(new JwksCache($this->idp, $this->cacheDir)),
+            new OidcFlowStore($this->db),
+            $this->identities,
+            $this->invites,
+            $this->policy,
+            new MfaStepUpService(
+                new MfaStepUpProofStore($this->db, $this->clock),
+                new MfaPolicyService($config),
+                new PasskeyCredentialRepository($this->db),
+            ),
+            $this->sessions,
+            new ActivityLogger($this->db),
+            new \MyInvoice\Service\Auth\SessionLockService($this->db,
+                new \MyInvoice\Service\Auth\SessionLockPolicy($config), $this->clock,
+                new \MyInvoice\Service\Auth\WebAuthnCeremonyStore($this->db, $this->clock)),
+            $this->clock,
+            $config,
+        );
+    }
+
+    private function autolinkService(bool $enabled): OidcLoginService
+    {
+        $data = $this->config->all();
+        $data['auth']['oidc']['autolink_verified_email'] = $enabled;
+        return $this->buildService(new Config($data, $this->config->dataDir()));
+    }
+
+    private function googleLogin(OidcLoginService $service, string $sub, array $claims): \MyInvoice\Service\Auth\Oidc\OidcResult
+    {
+        $binding = OidcFlowStore::newBinding();
+        $url = $service->start(FakeOidcIdp::googleProvider(), OidcFlowStore::PURPOSE_LOGIN, $binding, '/invoices');
+        $this->idp->nextClaims = $this->idp->googleClaims($sub, (string) $this->idp->lastNonce, $claims);
+        return $service->complete(
+            FakeOidcIdp::googleProvider(),
+            ['state' => self::queryParam($url, 'state'), 'code' => 'c'],
+            $binding,
+            null,
             self::IP,
             self::UA,
         );

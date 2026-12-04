@@ -55181,7 +55181,7 @@ components:
 
     ApiMe:
       type: object
-      required: [user, supplier, auth_method, token]
+      required: [user, supplier, auth_method, token, myeet_license]
       properties:
         user:
           type: object
@@ -55252,6 +55252,21 @@ components:
                   pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'
                   example: "2027-02-01 09:00:00"
                   description: Datum a čas expirace v časové zóně instalace. Null značí token bez expirace.
+            - { type: "null" }
+        myeet_license:
+          description: |
+            Licence MyEET uživatele pro aktuální firmu na instalaci `eet.myucto.online`.
+            Jinde a pro firmu bez licence MyEET je hodnota `null`. `active` = plný
+            přístup, `readonly` = lhůta jen pro čtení a export (zápisy vrací
+            `402 myeet_license_readonly`), `expired` = po lhůtě (ostatní volání vrací
+            `402 myeet_license_expired`). Časy jsou Unix timestamp.
+          oneOf:
+            - type: object
+              required: [state, valid_until, readonly_until]
+              properties:
+                state: { type: string, enum: [active, readonly, expired] }
+                valid_until: { type: integer }
+                readonly_until: { type: integer, description: 'Konec lhůty jen pro čtení, 0 = bez lhůty.' }
             - { type: "null" }
 
     DomainContext:

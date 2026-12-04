@@ -308,6 +308,10 @@ return [
             // nejpozději po něm (ENV MYINVOICE_OIDC_TOKENS_FOLLOW_IDENTITY=1).
             // false = tokeny platí do své vlastní expirace, přístup ukončí deaktivace účtu.
             'tokens_follow_identity' => false,
+            // true = první přihlášení přes Google nebo Apple propojí existující interní účet
+            // se shodným ověřeným e-mailem (ne superadmina). Jen pro instalace, kde e-mail
+            // účtu patří jeho uživateli, například eet.myucto.online.
+            'autolink_verified_email' => false,
             'providers' => [
                 'entra' => [
                     'enabled'       => false,

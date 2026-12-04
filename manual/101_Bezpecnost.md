@@ -260,6 +260,13 @@ nebo TOTP, ověří ho po návratu od poskytovatele stejně jako po hesle, a př
 operace přes tyto poskytovatele potvrdit nejde a instalace je nemůže vynutit.
 Účty se nezakládají; uživatel se propojí pozvánkou nebo v profilu.
 
+S `auth.oidc.autolink_verified_email = true` se účet při prvním přihlášení
+přes Google nebo Apple propojí sám, když ověřený e-mail od poskytovatele přesně
+odpovídá e-mailu aktivního účtu. Propojí se jen interní účet bez jiné identity
+téhož poskytovatele, nikdy superadmin ani správce instance. Výchozí stav je
+vypnuto; zapínejte ho jen tam, kde e-mail účtu patří jeho uživateli (například
+instalace se samoobslužnou registrací).
+
 Návratová adresa je u všech `https://<adresa instalace>/api/auth/oidc/<poskytovatel>/callback`
 (`google`, `apple`, `seznam`) a musí odpovídat `app.url`.
 
@@ -278,7 +285,7 @@ V Dockeru: `MYINVOICE_OIDC_GOOGLE_ENABLED`, `MYINVOICE_OIDC_GOOGLE_CLIENT_ID`,
 
 | Pravidlo | Chování |
 |---|---|
-| Párování účtu | Google a Apple podle `sub`, Seznam podle `advert_user_id`; nikdy podle e-mailu |
+| Párování účtu | Google a Apple podle `sub`, Seznam podle `advert_user_id`; podle e-mailu jen jednou při zapnutém `autolink_verified_email` |
 | E-mail z Googlu | Použije se jen ověřený; neověřený pozvánku nepřijme |
 | Apple a skrytý e-mail | Adresa `…@privaterelay.appleid.com` pozvánku nepřijme, propojte účet z profilu |
 | Druhý faktor | Po návratu se ověří passkey, TOTP nebo e-mailový kód stejně jako po hesle |
