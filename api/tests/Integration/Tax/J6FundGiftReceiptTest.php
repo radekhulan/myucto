@@ -1191,6 +1191,39 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
+     * Otevření bez platného předchozího pohybu zůstatek nepřevádí a výběr zdroje modulu fondů ho nabízí: stornovaná
+     * dvojice přijetí ani stornovací dvojice předchozím pohybem nejsou. Otevření investičního zdroje (901) výběr nabízí
+     * vždy (registraci odmítá jen převedený stav fondu). Podmínka otevření je bez EXISTS (exists_to_in, výkon).
+     */
+    public function testOpeningAfterPairReversedReceiptIsNotCarriedAndStaysOffered(): void
+    {
+        self::assertStringNotContainsString('EXISTS', NonprofitFundOpening::entrySql('e'));
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')
+            ->execute([$this->supplier, '961', 'Syntetický počáteční účet rozvažný', 'equity']);
+        $choices = fn (): array => array_column((new \MyInvoice\Service\Nonprofit\Capital\CapitalChoices($this->db))
+            ->read($this->supplier, $this->periods[2026])['sources'], 'id');
+        $opening = $this->post('2026-01-01', [['961', 'debit', '500.00'], ['911', 'credit', '500.00'], ['221', 'debit', '500.00'], ['961', 'credit', '500.00']]);
+        self::assertSame([], NonprofitFundOpening::carriedLines($this->db, $this->supplier, [$opening]), 'Bez předchozího pohybu nic nepřevádí.');
+        self::assertContains($opening, $choices(), 'Počáteční stav převzaté firmy jde zaregistrovat jako zdroj.');
+        $gift = $this->receive('2025-03-01', '500.00');
+        $correction = $this->post('2025-03-05', [['911', 'debit', '500.00'], ['221', 'credit', '500.00']]);
+        $this->pdo->prepare('UPDATE journal_entry_lines SET pair_no=1 WHERE supplier_id=? AND entry_id IN (?,?)')
+            ->execute([$this->supplier, $this->entryOf($gift), $this->entryOf($correction)]);
+        $this->pdo->prepare('INSERT INTO journal_pair_reversals (supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?,?,1,?,1)')
+            ->execute([$this->supplier, $this->entryOf($gift), $this->entryOf($correction)]);
+        self::assertSame([], NonprofitFundOpening::carriedLines($this->db, $this->supplier, [$opening]),
+            'Stornovaná dvojice ani stornovací dvojice předchozím pohybem nejsou.');
+        self::assertContains($opening, $choices());
+        $this->receive('2025-06-01', '500.00');
+        self::assertSame([$opening => true], NonprofitFundOpening::carriedLines($this->db, $this->supplier, [$opening]));
+        self::assertNotContains($opening, $choices());
+        $this->post('2025-02-01', [['221', 'debit', '800.00'], ['901', 'credit', '800.00']]);
+        $investment = $this->lineOf($this->entryOf($this->post('2026-01-01', [['961', 'debit', '800.00'], ['901', 'credit', '800.00'],
+            ['221', 'debit', '800.00'], ['961', 'credit', '800.00']])), '901');
+        self::assertContains($investment, $choices(), 'Vyřazení platí jen pro převedený stav fondu.');
+    }
+
+    /**
      * Q2: modul fondů odmítne nový zdroj na počátečním stavu, který jen převádí zůstatek. Čerpání z dřívějšího zdroje
      * na takovém řádku (zdroj vznikl dřív, než se přijetí dohledalo) odkazuje na původní přijetí téže analytiky:
      * strop a volba se posuzují u něj; jiná analytika ani odkaz na samotný převod neprojde.

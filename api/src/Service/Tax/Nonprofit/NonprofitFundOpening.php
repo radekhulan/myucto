@@ -50,9 +50,9 @@ final class NonprofitFundOpening
         if (!ctype_digit($account)) throw new \LogicException('Opening balance account must be numeric.');
         return "({$e}.source_type='opening' OR ({$e}.entry_date=(SELECT op.starts_on FROM accounting_periods op
                 WHERE op.supplier_id={$e}.supplier_id AND op.id={$e}.period_id)
-            AND (SELECT MAX(oa.account_code LIKE '{$account}%') AND NOT MAX(oa.account_code LIKE '5%' OR oa.account_code LIKE '6%')
+            AND COALESCE((SELECT MAX(oa.account_code LIKE '{$account}%') AND NOT MAX(oa.account_code LIKE '5%' OR oa.account_code LIKE '6%')
                 FROM journal_entry_lines ol JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id
-                WHERE ol.supplier_id={$e}.supplier_id AND ol.entry_id={$e}.id)=1))";
+                WHERE ol.supplier_id={$e}.supplier_id AND ol.entry_id={$e}.id), 0)=1))";
     }
 
     /**
