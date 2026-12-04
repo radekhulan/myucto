@@ -1146,6 +1146,11 @@ final class BankPostingService
         ), $this->purchasePayable($supplierId, $purchaseId, $payable));
         $rate = $this->predpisFxRate($supplierId, $saldo, $purchase);
         $bankCzk = round(abs((float) $tx['amount']), 2);
+        if (strtoupper((string) ($tx['original_currency'] ?? '')) === strtoupper((string) $purchase['currency'])
+            && abs((float) ($tx['original_amount'] ?? 0)) >= 0.005
+        ) {
+            return $this->buildOutgoingCzkOriginalFx($supplierId, $tx, $purchase, $saldo, $rate, $bankAcc);
+        }
         // Odúčtovat se smí jen ZBYTEK dokladu (bez tohoto pohybu) a jen když ho korunová
         // platba v kurzové toleranci pokryje. Menší platba je částečná úhrada: ruční
         // párování doklad nechá otevřený ({@see FxPaymentSettlement::settlesRemaining()})
@@ -1186,6 +1191,91 @@ final class BankPostingService
                 $rate,
                 $foreign,
             ),
+            $this->line($bankAcc, 'credit', $bankCzk),
+        ];
+        $this->appendFxDifference($lines, $supplierId, (string) $tx['posted_at'], 0.0, false);
+        return ['lines' => $lines];
+    }
+
+    /** Nejvyšší odchylka korunové částky od původní částky přepočtené kurzem dokladu. */
+    private const ORIGINAL_FX_MAX_DEVIATION_PCT = 0.25;
+
+    /**
+     * Korunová platba cizoměnové přijaté faktury, u které banka uvádí původní částku
+     * v měně dokladu (karta 5,00 USD z korunového účtu). Ta je skutečná úhrada v měně
+     * dokladu, takže platba smí být i dílčí: 321 se odúčtuje původní částkou kurzem
+     * předpisu, 221 skutečně odepsanými korunami a rozdíl je kurzový zisk/ztráta 563/663.
+     *
+     * Koruny 321 se počítají postupně v pořadí plateb (datum, id pohybu): díl je rozdíl
+     * zaokrouhlených kumulativních částek, takže všechny dílčí úhrady dají dohromady
+     * přesně korunovou hodnotu předpisu a závazek se uzavře bez haléřového zbytku.
+     *
+     * Platbu nad zbytek dokladu a hrubý nesoulad korun s původní částkou nechává
+     * k ručnímu ověření (`cross_currency`).
+     *
+     * @param array<string,mixed> $tx
+     * @param array<string,mixed> $purchase
+     * @param array{code:string, entry_ids:list<int>, fx_rate:?float, opening?:bool} $saldo
+     * @return array{lines:list<array<string,mixed>>}
+     */
+    private function buildOutgoingCzkOriginalFx(
+        int $supplierId,
+        array $tx,
+        array $purchase,
+        array $saldo,
+        float $rate,
+        string $bankAcc,
+    ): array {
+        $purchaseId = (int) $purchase['id'];
+        $txId = (int) $tx['id'];
+        $currency = strtoupper((string) $purchase['currency']);
+        $bankCzk = round(abs((float) $tx['amount']), 2);
+        $paid = round(abs((float) $tx['original_amount']), 2);
+        $due = round((float) $purchase['amount_to_pay'], 2);
+
+        $settled = PurchaseSettledExpr::settled('pi', excludeBankTransactionId: $txId);
+        $later = PurchaseSettledExpr::bankAmountSql('lpm', 'lbt', 'lbs', 'pi', 'ldc');
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT ({$settled}) AS settled,
+                    COALESCE((SELECT SUM({$later})
+                                FROM payment_matches lpm
+                                JOIN bank_transactions lbt ON lbt.id = lpm.bank_transaction_id
+                                JOIN bank_statements lbs ON lbs.id = lbt.statement_id
+                                JOIN currencies ldc ON ldc.id = pi.currency_id
+                               WHERE lpm.supplier_id = pi.supplier_id AND lpm.purchase_invoice_id = pi.id
+                                 AND lpm.bank_transaction_id <> ?
+                                 AND (lbt.posted_at > ? OR (lbt.posted_at = ? AND lbt.id > ?))), 0) AS later
+               FROM purchase_invoices pi
+              WHERE pi.id = ? AND pi.supplier_id = ?"
+        );
+        $stmt->execute([$txId, (string) $tx['posted_at'], (string) $tx['posted_at'], $txId, $purchaseId, $supplierId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: ['settled' => 0, 'later' => 0];
+        $remaining = round($due - (float) $row['settled'], 2);
+        $before = max(0.0, round((float) $row['settled'] - (float) $row['later'], 2));
+
+        if ($remaining <= 0.005 || $paid > $remaining + 0.005) {
+            throw new PostingException(
+                'cross_currency',
+                'Platba ' . number_format($paid, 2, '.', '') . ' ' . $currency . ' převyšuje zbytek přijaté faktury #' . $purchaseId . ' - vyžaduje ruční ověření.',
+            );
+        }
+        $expected = FxPaymentSettlement::expectedLocalAmount($paid, $rate);
+        if ($expected <= 0.0 || abs($bankCzk - $expected) / $expected > self::ORIGINAL_FX_MAX_DEVIATION_PCT) {
+            throw new PostingException(
+                'cross_currency',
+                'Korunová částka platby neodpovídá původní částce v ' . $currency . ' - vyžaduje ruční ověření.',
+            );
+        }
+
+        $after = min($due, round($before + $paid, 2));
+        $czk = round(round($after * $rate, 2) - round($before * $rate, 2), 2);
+        $czk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'purchase_invoice', $purchaseId,
+            (string) $tx['posted_at'], $due, $before, $paid, $czk);
+
+        $texts = $this->paymentTexts($supplierId, (string) ($tx['posted_at'] ?? ''), [['purchase_invoice', $purchaseId]], []);
+        $lines = [
+            $this->withFxTrace($this->line($saldo['code'], 'debit', $czk), $currency, $rate, $paid)
+                + self::textOf($texts, 'purchase_invoice', $purchaseId),
             $this->line($bankAcc, 'credit', $bankCzk),
         ];
         $this->appendFxDifference($lines, $supplierId, (string) $tx['posted_at'], 0.0, false);

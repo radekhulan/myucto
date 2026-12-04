@@ -1516,7 +1516,11 @@ useWindowRefresh(async () => {
               <span class="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-success-500/15 text-success-700 dark:text-success-300 mr-1">{{ t('purchase_invoice.payment_provenance.source_bank') }}</span>
               <span class="font-mono">{{ formatDate(pay.posted_at) }}</span>
               <span class="font-mono ml-2">{{ formatMoney(pay.amount, pay.currency) }}</span>
+              <span v-if="pay.original_amount && pay.original_currency && pay.original_currency !== pay.currency"
+                class="font-mono text-success-700/70 ml-1">({{ formatMoney(pay.original_amount, pay.original_currency) }})</span>
               <span v-if="pay.counterparty" class="text-success-700/70 ml-2">{{ pay.counterparty }}</span>
+              <span v-if="pay.posted === false" data-testid="pi-bank-payment-unposted"
+                class="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-warning-500/15 text-warning-700 dark:text-warning-300 ml-2">{{ t('purchase_invoice.payment_provenance.bank_unposted') }}</span>
             </span>
             <span class="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap shrink-0">
               <RouterLink v-if="pay.journal_entry_id" :to="{ name: 'accounting-journal', query: { entry_id: String(pay.journal_entry_id) } }"
@@ -1587,6 +1591,20 @@ useWindowRefresh(async () => {
             </span>
           </li>
         </ul>
+      </div>
+
+      <!-- ═══ Spárovaná, ale nezaúčtovaná bankovní platba → 321 zůstává otevřený ═══ -->
+      <div v-if="invoice.bank_payments_unposted" data-testid="pi-bank-payments-unposted"
+        class="bg-warning-50 border border-warning-500/30 rounded-lg px-4 py-2.5 text-sm flex gap-3 items-start">
+        <svg class="w-5 h-5 shrink-0 text-warning-600 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+        </svg>
+        <div class="text-warning-700 min-w-0">
+          {{ t('purchase_invoice.payment_provenance.bank_unposted_warning') }}
+          <template v-if="(invoice.bank_payments || []).some(p => p.posted === false && p.posting_note === 'cross_currency')">
+            {{ t('purchase_invoice.payment_provenance.bank_unposted_cross_currency') }}
+          </template>
+        </div>
       </div>
 
       <!-- ═══ Ručně/legacy uhrazeno BEZ zaúčtované úhrady → 321 zůstává otevřený ═══ -->

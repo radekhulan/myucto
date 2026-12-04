@@ -59,6 +59,8 @@ final class MarkPaidUnpostedByAccountingModeTest extends TestCase
     private array $vendorIds = [];
     /** @var int[] */
     private array $piIds = [];
+    /** @var int[] */
+    private array $statementIds = [];
 
     protected function setUp(): void
     {
@@ -102,6 +104,11 @@ final class MarkPaidUnpostedByAccountingModeTest extends TestCase
     {
         if (!isset($this->db)) return;
         $pdo = $this->db->pdo();
+        foreach ($this->statementIds as $id) {
+            $pdo->prepare('DELETE pm FROM payment_matches pm JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id WHERE bt.statement_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM bank_transactions WHERE statement_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM bank_statements WHERE id = ?')->execute([$id]);
+        }
         foreach ($this->piIds as $id) {
             $pdo->prepare('DELETE FROM purchase_invoice_items WHERE purchase_invoice_id = ?')->execute([$id]);
             $pdo->prepare('DELETE FROM purchase_invoices WHERE id = ?')->execute([$id]);
@@ -134,6 +141,43 @@ final class MarkPaidUnpostedByAccountingModeTest extends TestCase
             $this->repo(true)->find($id, $this->supplierId)['mark_paid_unposted'],
             'V podvojném účetnictví ruční úhrada bez zápisu v deníku hlásí otevřený 321.',
         );
+    }
+
+    /**
+     * Faktura spárovaná s platbou z banky, kterou zatím nikdo nezaúčtoval (blokovaný
+     * návrh, třeba korunová platba cizoměnového dokladu): detail platbu ukáže a upozorní,
+     * že je nezaúčtovaná. Nehlásí ji jako ručně označenou úhradu.
+     */
+    public function testMatchedUnpostedBankPaymentIsShownWithWarning(): void
+    {
+        $this->modeForTestYear('double_entry');
+        $id = $this->paidPurchase('Dodavatel BU', 'CZ10970004', 'FAK-BU');
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO bank_statements (supplier_id, file_name, file_hash, account_number, bank_code, currency, statement_date, imported_by)
+             VALUES (?, "test.gpc", ?, "1000000005", "0100", "CZK", ?, ?)'
+        )->execute([$this->supplierId, hash('sha256', uniqid('mpu', true)), self::YEAR . '-06-15', $this->userId]);
+        $this->statementIds[] = $statementId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO bank_transactions (statement_id, source, posted_at, amount, currency, original_amount, original_currency,
+                                            counterparty_name, description, match_status)
+             VALUES (?, "statement", ?, -1000.00, "CZK", -40.00, "EUR", "Dodavatel BU", "Platba", "manual")'
+        )->execute([$statementId, self::YEAR . '-06-15']);
+        $txId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type)
+             VALUES (?, ?, ?, 1000.00, "manual")'
+        )->execute([$this->supplierId, $txId, $id]);
+
+        $row = $this->repo(true)->find($id, $this->supplierId);
+
+        self::assertCount(1, $row['bank_payments']);
+        self::assertFalse($row['bank_payments'][0]['posted']);
+        self::assertNull($row['bank_payments'][0]['journal_entry_id']);
+        self::assertSame('EUR', $row['bank_payments'][0]['original_currency']);
+        self::assertEqualsWithDelta(40.0, $row['bank_payments'][0]['original_amount'], 0.001);
+        self::assertTrue($row['bank_payments_unposted'], 'Spárovaná nezaúčtovaná platba nechává 321 otevřený.');
+        self::assertFalse($row['mark_paid_unposted'], 'Úhrada je doložená platbou z banky, nejde o ruční označení.');
     }
 
     public function testTaxEvidenceYearStaysSilent(): void

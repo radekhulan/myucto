@@ -336,6 +336,14 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection): voi
             'script'  => 'backfill-card-last4.php',
         ],
         [
+            // Původní částka platby v cizí měně, kterou banka uvedla jen v textu pohybu
+            // (karta ČS, Fio). Rozhoduje PHP (OriginalAmountText), viz OriginalAmountBackfill.
+            'name'    => 'original-amount',
+            'reason'  => 'bankovních pohybů s částkou v cizí měně jen v textu',
+            'count'   => static fn (): int => (new \MyInvoice\Service\Bank\OriginalAmountBackfill($db))->pending(),
+            'script'  => 'backfill-original-amount.php',
+        ],
+        [
             // Rodná čísla dětí a manžela/manželky v daňovém profilu uložená otevřeně
             // před migrací 2160 (H28). Šifruje PHP, viz TaxFamilyBirthNumberBackfill.
             'name'    => 'tax-family-birth-numbers',

@@ -101,6 +101,9 @@ final class PurchaseSettledExpr
      * Částka jednoho bankovního párování (`payment_matches`) převedená do MĚNY DOKLADU.
      *
      *   - Stejná měna transakce a dokladu → částka párování, jak je.
+     *   - Pohyb s původní částkou v měně dokladu (banka u karetní platby uvádí, kolik
+     *     dolarů z korunového účtu odešlo) → ta částka. Je to skutečná úhrada v měně
+     *     dokladu, přepočet kurzem dokladu by z ní dělal přeplatek nebo nedoplatek.
      *   - Korunový pohyb k cizoměnovému dokladu → úhrada CELÉHO nominálu, pokud se pohyb
      *     vejde do kurzové tolerance ({@see FxPaymentSettlement::matchTolerance()}, u platby
      *     kartou širší). Přesně
@@ -150,6 +153,7 @@ final class PurchaseSettledExpr
         // Bez GREATEST(): výraz běží i v jednotkových testech nad SQLite.
         return sprintf(
             "CASE WHEN %9\$s.id IS NULL OR %1\$s = UPPER(%2\$s.code) THEN %10\$s * %3\$s.amount
+                  WHEN %12\$s IS NOT NULL THEN %10\$s * %12\$s
                   WHEN %1\$s = '%4\$s' AND %5\$sexchange_rate > 0 THEN
                        CASE WHEN ABS(%3\$s.amount - ABS(%6\$s)) <= %7\$s
                               OR ABS(%3\$s.amount - ABS(%6\$s)) <= ABS(%6\$s) * %8\$s
@@ -173,7 +177,21 @@ final class PurchaseSettledExpr
             $bt,
             "(CASE WHEN {$bt}.amount > 0 THEN -1 ELSE 1 END)",
             $local,
+            self::originalAmountSql($pm, $bt, $docCurrency),
         );
+    }
+
+    /**
+     * Část párování v měně dokladu podle původní částky, kterou banka u pohybu uvádí
+     * (`original_amount`: karta za dolarovou službu z korunového účtu). Bez znaménka;
+     * párování jen části pohybu dostane poměrný díl. NULL, když pohyb původní částku
+     * v měně dokladu nenese.
+     */
+    public static function originalAmountSql(string $pm, string $bt, string $docCurrency): string
+    {
+        return "(CASE WHEN UPPER({$bt}.original_currency) = UPPER({$docCurrency}.code)
+                       AND {$bt}.original_amount <> 0 AND {$bt}.amount <> 0
+                      THEN ROUND(ABS({$bt}.original_amount) * {$pm}.amount / ABS({$bt}.amount), 2) END)";
     }
 
     /**

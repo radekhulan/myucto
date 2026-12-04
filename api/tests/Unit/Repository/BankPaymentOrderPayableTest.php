@@ -23,7 +23,7 @@ final class BankPaymentOrderPayableTest extends TestCase
         $pdo->exec('CREATE TABLE other_item_installments (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, position INTEGER, due_on TEXT, amount NUMERIC, principal_amount NUMERIC NULL, interest_amount NUMERIC NULL, fee_amount NUMERIC NULL)');
         $pdo->exec('CREATE TABLE invoices (id INTEGER, supplier_id INTEGER, currency_id INTEGER, invoice_type TEXT, status TEXT, payment_method TEXT, amount_to_pay NUMERIC, parent_invoice_id INTEGER)');
         $pdo->exec('CREATE TABLE payment_matches (supplier_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, bank_transaction_id INTEGER)');
-        $pdo->exec('CREATE TABLE bank_transactions (id INTEGER, statement_id INTEGER, currency TEXT, amount NUMERIC, card_last4 TEXT)');
+        $pdo->exec('CREATE TABLE bank_transactions (id INTEGER, statement_id INTEGER, currency TEXT, amount NUMERIC, card_last4 TEXT, original_amount NUMERIC, original_currency TEXT)');
         $pdo->exec('CREATE TABLE bank_statements (id INTEGER, supplier_id INTEGER, currency TEXT)');
         $pdo->exec('CREATE TABLE journal_entries (id INTEGER PRIMARY KEY, supplier_id INTEGER, source_type TEXT, source_id INTEGER, posted_at TEXT, reversed_by INTEGER); CREATE TABLE journal_entry_lines (id INTEGER PRIMARY KEY, entry_id INTEGER, supplier_id INTEGER, side TEXT, signed_amount REAL);');
         $pdo->exec('CREATE TABLE cash_documents (id INTEGER, supplier_id INTEGER, purchase_invoice_id INTEGER, doc_type TEXT, status TEXT, total_amount NUMERIC, currency_code TEXT, amount_foreign NUMERIC, settled_document_amount NUMERIC)');
@@ -70,7 +70,7 @@ final class BankPaymentOrderPayableTest extends TestCase
         $pdo->exec('CREATE TABLE other_item_installments (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, position INTEGER, due_on TEXT, amount NUMERIC, principal_amount NUMERIC NULL, interest_amount NUMERIC NULL, fee_amount NUMERIC NULL)');
         $pdo->exec('CREATE TABLE invoices (id INTEGER, supplier_id INTEGER, currency_id INTEGER, invoice_type TEXT, status TEXT, payment_method TEXT, amount_to_pay NUMERIC, parent_invoice_id INTEGER)');
         $pdo->exec('CREATE TABLE payment_matches (supplier_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, bank_transaction_id INTEGER)');
-        $pdo->exec('CREATE TABLE bank_transactions (id INTEGER, statement_id INTEGER, currency TEXT, amount NUMERIC, card_last4 TEXT)');
+        $pdo->exec('CREATE TABLE bank_transactions (id INTEGER, statement_id INTEGER, currency TEXT, amount NUMERIC, card_last4 TEXT, original_amount NUMERIC, original_currency TEXT)');
         $pdo->exec('CREATE TABLE bank_statements (id INTEGER, supplier_id INTEGER, currency TEXT)');
         $pdo->exec('CREATE TABLE journal_entries (id INTEGER PRIMARY KEY, supplier_id INTEGER, source_type TEXT, source_id INTEGER, posted_at TEXT, reversed_by INTEGER); CREATE TABLE journal_entry_lines (id INTEGER PRIMARY KEY, entry_id INTEGER, supplier_id INTEGER, side TEXT, signed_amount REAL);');
         $pdo->exec('CREATE TABLE cash_documents (id INTEGER, supplier_id INTEGER, purchase_invoice_id INTEGER, doc_type TEXT, status TEXT, total_amount NUMERIC, currency_code TEXT, amount_foreign NUMERIC, settled_document_amount NUMERIC)');
@@ -116,7 +116,7 @@ final class BankPaymentOrderPayableTest extends TestCase
             'other_item_installments (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, position INTEGER, due_on TEXT, amount NUMERIC, principal_amount NUMERIC NULL, interest_amount NUMERIC NULL, fee_amount NUMERIC NULL)',
             'invoices (id INTEGER, supplier_id INTEGER, currency_id INTEGER, invoice_type TEXT, status TEXT, payment_method TEXT, amount_to_pay NUMERIC, parent_invoice_id INTEGER)',
             'payment_matches (supplier_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, bank_transaction_id INTEGER)',
-            'bank_transactions (id INTEGER, statement_id INTEGER, currency TEXT, amount NUMERIC, card_last4 TEXT)',
+            'bank_transactions (id INTEGER, statement_id INTEGER, currency TEXT, amount NUMERIC, card_last4 TEXT, original_amount NUMERIC, original_currency TEXT)',
             'bank_statements (id INTEGER, supplier_id INTEGER, currency TEXT)',
             'journal_entries (id INTEGER PRIMARY KEY, supplier_id INTEGER, source_type TEXT, source_id INTEGER, posted_at TEXT, reversed_by INTEGER)',
             'journal_entry_lines (id INTEGER PRIMARY KEY, entry_id INTEGER, supplier_id INTEGER, side TEXT, signed_amount REAL)',

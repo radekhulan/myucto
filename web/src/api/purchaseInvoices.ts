@@ -324,8 +324,15 @@ export interface PurchaseInvoiceBankPayment {
   posted_at: string
   counterparty: string | null
   currency: string
-  /** Zaúčtování úhrady (deník) — proklik na řádek deníku. */
-  journal_entry_id: number
+  /** Zaúčtování úhrady (deník) — proklik na řádek deníku; null = spárováno, nezaúčtováno. */
+  journal_entry_id: number | null
+  /** Platba má živý bank zápis v deníku. */
+  posted?: boolean
+  /** Důvod čekajícího návrhu zaúčtování z fronty (např. cross_currency). */
+  posting_note?: string | null
+  /** Původní částka platby v jiné měně, kterou uvádí banka (karta 5,00 USD z korunového účtu). */
+  original_amount?: number | null
+  original_currency?: string | null
 }
 
 /** Hotovostní úhrada přijaté faktury — pokladní doklad (PPD/VPD) POSTED přes journal_entry_id. */
@@ -529,6 +536,8 @@ export interface PurchaseInvoice {
    * zápočet) → závazek 321 zůstává v deníku otevřený. FE zobrazí výrazné upozornění.
    */
   mark_paid_unposted?: boolean
+  /** Některá spárovaná bankovní platba není zaúčtovaná → závazek 321 zůstává otevřený. */
+  bank_payments_unposted?: boolean
   /**
    * Konečná faktura navázaná na zálohovou fakturu, jejíž úhrada není zaúčtovaná
    * (podvojné účetnictví) — zúčtování 321/314 v zápisu faktury proto chybí.

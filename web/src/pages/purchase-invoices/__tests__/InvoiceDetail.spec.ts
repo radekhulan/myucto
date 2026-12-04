@@ -406,6 +406,26 @@ describe('InvoiceDetail.vue — bankovní úhrady', () => {
     expect(journalLink).toBeTruthy()
   })
 
+  it('spárovaná nezaúčtovaná platba → platba se zobrazí s označením a upozorněním', async () => {
+    m.get.mockResolvedValue(
+      makeInvoice({
+        status: 'paid',
+        bank_payments: [
+          { bank_transaction_id: 21, statement_id: 52, amount: 133.03, posted_at: '2026-11-24', counterparty: 'Alfa', currency: 'CZK',
+            journal_entry_id: null, posted: false, posting_note: 'cross_currency', original_amount: 5.81, original_currency: 'USD' },
+        ],
+        bank_payments_unposted: true,
+      }),
+    )
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+
+    expect(bankLinks(wrapper)).toHaveLength(1)
+    expect(wrapper.find('[data-testid="pi-bank-payment-unposted"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="pi-bank-payments-unposted"]').text()).toContain('purchase_invoice.payment_provenance.bank_unposted_cross_currency')
+    expect(wrapper.text()).toContain('USD')
+  })
+
   it('mark_paid_unposted → výrazné upozornění, žádná úhrada k prokliku', async () => {
     m.get.mockResolvedValue(
       makeInvoice({ status: 'paid', paid_at: '2026-06-14', bank_payments: [], cash_payments: [], mark_paid_unposted: true }),

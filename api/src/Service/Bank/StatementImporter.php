@@ -351,6 +351,20 @@ final class StatementImporter
      * @param string $rawBytes Originální bajty souboru — hashují se pro dedup a ukládají
      *   se buď do file_content (source='gpc') nebo pdf_content (source='pdf').
      */
+    /**
+     * Pohyb, který už evidence má (opakované stažení, GPC a pak API téhož účtu), dostane
+     * původní částku v cizí měně z nového zdroje, pokud ji dosud nemá. Nic nepřepisuje.
+     *
+     * @param array<string,mixed> $tx
+     */
+    private function fillOriginal(\PDOStatement $fill, int $transactionId, array $tx): void
+    {
+        if (!isset($tx['original_amount'], $tx['original_currency'])) {
+            return;
+        }
+        $fill->execute([$tx['original_amount'], $tx['original_currency'], $transactionId]);
+    }
+
     private function persist(array $parsed, string $rawBytes, string $fileName, ?int $userId, ?int $currencyId, string $source, bool $deferProcessing = false, ?StatementImportTransactions $touched = null, array $reconciliationConfirmations = [], ?int $supplierId = null, ?array $ignoreDecision = null, bool $connectedFeed = false): array
     {
         $touched ??= new StatementImportTransactions();
@@ -537,7 +551,20 @@ final class StatementImporter
         $skipped = 0;
         $skippedMigrated = 0;
         $ignoredIds = [];
+        // Původní částku v cizí měně, kterou banka uvádí jen v textu (GPC, Fio), doplní
+        // jednotné rozpoznání; u pohybu, který už evidence má, ji jen doplní, nepřepíše.
+        $fillOriginal = $pdo->prepare(
+            'UPDATE bank_transactions SET original_amount = ?, original_currency = ?
+              WHERE id = ? AND original_amount IS NULL'
+        );
         foreach ($parsed['transactions'] as $index => $tx) {
+            if (!isset($tx['original_amount'])) {
+                $tx += OriginalAmountText::fromDescription(
+                    isset($tx['description']) ? (string) $tx['description'] : null,
+                    $identities[$index]['currency'] ?? null,
+                    (float) $tx['amount'],
+                ) ?? [];
+            }
             $postedOn = substr((string) $tx['posted_at'], 0, 10);
             if ($migrated !== null && $postedOn >= $migrated['since'] && $postedOn <= $migrated['until']) {
                 $skippedMigrated++;
@@ -557,6 +584,7 @@ final class StatementImporter
                 if ($aliasIds !== []) $duplicateId = (int) array_key_first($aliasIds);
             }
             if ($duplicateId !== false) {
+                $this->fillOriginal($fillOriginal, (int) $duplicateId, $tx);
                 $touched->linked((int) $duplicateId);
                 if (!$this->isRepeatedDownload($ownFingerprint, $aliasMap, (int) $duplicateId, $fingerprint)) {
                     $this->linkImport($linkImport, $aliasMap, $statementId, (int) $duplicateId, $fingerprint);
@@ -567,6 +595,7 @@ final class StatementImporter
             foreach ($candidates as $candidate) {
                 $duplicateId = $storedIds[$candidate] ?? false;
                 if ($duplicateId !== false) {
+                    $this->fillOriginal($fillOriginal, (int) $duplicateId, $tx);
                     $touched->linked((int) $duplicateId);
                     $alreadyStored = true;
                     break;
