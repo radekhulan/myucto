@@ -919,7 +919,7 @@ Aplikace nehádá, co zápis s fondem znamená. Složený zápis bez očíslovan
 
 - `gift_given`: dar poskytnutý z fondu,
 - `gift_returned`: vrácení přijatého daru dárci. Uveďte řádek přijetí na fond, ze kterého se vrací. Vrácená částka snižuje, co lze z přijetí ještě čerpat: zúčtování všech let a vrácení dohromady nesmí přesáhnout částku přijetí,
-- `other_use`: jiné použití fondu. Do pole **Právní základ** popište, k čemu fond posloužil.
+- `other_use`: jiné použití fondu. V poli **Důkaz** popište, k čemu fond posloužil.
 
 Úbytek je mimo výsledek hospodaření i roční test činnosti a do řádků přiznání se nepromítá. Případný dopad vrácení daru do základu daně roku vrácení aplikace nepočítá, posuďte ho v přiznání ručně. Použití fondu na náklady zaúčtujte zúčtováním na 648.
 
