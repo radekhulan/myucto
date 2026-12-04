@@ -1192,6 +1192,22 @@ components:
             type: string
             enum:
             - security_deposit
+        mobile_receipt_channels:
+          type: array
+          description: |
+            Kanály podporované endpointem rychlé účtenky
+            `POST /api/v1/mobile/receipts`. Mobil používá tento seznam pro
+            dostupnost QR u rychlé účtenky. Starší verze backendu pole nevrací.
+          items:
+            type: string
+            enum:
+            - cash
+            - card_terminal
+            - stored_value
+            - qr_in_person
+        mobile_receipt_recovery:
+          type: boolean
+          description: Server umí výslovně potvrzenou přijatou platbu uložit i při opravitelné chybě vystavení rychlé účtenky.
         permissions:
           type: object
           required:

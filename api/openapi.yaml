@@ -7227,10 +7227,10 @@ paths:
       - $ref: '#/components/parameters/SupplierIdHeader'
     post:
       tags: [Invoices]
-      summary: Rychlá účtenka — doklad, okamžitá úhrada a tržba EET v jedné transakci
+      summary: Rychlá účtenka včetně potvrzené platby nebo přípravy QR
       description: |
-        Prodej bez předchozí faktury (mobilní aplikace, pokladna). V jedné
-        transakci vznikne vystavený doklad s položkami, jeho úhrada a případná
+        Prodej v mobilní aplikaci nebo pokladně. U okamžité úhrady vznikne
+        v jedné transakci vystavený doklad s položkami, jeho úhrada a případná
         tržba EET:
 
         - při běžném tuzemském prodeji bez `client_id` vystaví plátce DPH
@@ -7243,6 +7243,26 @@ paths:
           příjmový pokladní doklad k dokladu; jedna úhrada a jedna tržba,
         - `card_terminal`, `stored_value` a hotovost bez pokladny: úhrada dokladu
           přes společný platební příkaz EET.
+
+        Při `qr_in_person` vznikne vystavený neuhrazený doklad a v odpovědi
+        `payment.intent` pro zobrazení platebního QR kódu. QR vyžaduje korunový
+        účet pro platbu. EET vznikne podle pravidel firmy až po potvrzení příkazu
+        zákazníka přes `POST /api/eet/payment-intents/{publicId}/confirm`.
+        Bankovní párování ověří inkaso a doplní účetní úhradu. Akce
+        `POST /api/eet/payment-intents/{publicId}/cancel` zruší nepotvrzený záměr
+        a doklad zůstane neuhrazený. Další způsob úhrady stejného dokladu použije
+        jeho `resume_receipt_id` se stejnými položkami.
+
+        Pokud obsluha již skutečně přijala platbu, může poslat
+        `payment_received: true`, `confirmed_amount` a původní čas `received_at`.
+        Když vystavení dokladu zablokuje účetní nebo daňová validace a server
+        platbu uloží, odpověď obsahuje `invoice: null`,
+        `states.document: action_required` a `document_issue`. Stav EET se dál
+        sleduje odděleně podle výsledku téže platební události. Doklad lze
+        doplnit týmž endpointem s novým klíčem, `resume_receipt_id` a původními
+        položkami bez potvrzení nové platby. Doklad a účetní úhrada se přiřadí
+        k původní platební události. Při opravě může obsluha doplnit odběratele
+        u prodeje, ke kterému dosud žádný doklad nevznikl.
 
         Firma bez aktivní EET dostane doklad a úhradu bez tržby (`eet.decision =
         inactive`). Tržba se odesílá až po uložení; odpověď nese oddělené stavy
@@ -7269,7 +7289,7 @@ paths:
             schema: { $ref: '#/components/schemas/QuickReceiptInput' }
       responses:
         '201':
-          description: Vystavená a zaplacená účtenka
+          description: Účtenka s úhradou, doklad s QR záměrem nebo uložená platba s dokladem k dořešení
           content:
             application/json:
               schema: { $ref: '#/components/schemas/QuickReceipt' }
@@ -7289,12 +7309,17 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
-          description: Odběratel (`client_not_found`), pokladní zařízení (`device_not_found`) nebo pokladna (`cash_register_not_found`) nepatří firmě
+          description: Odběratel (`client_not_found`), pokladní zařízení (`device_not_found`), pokladna (`cash_register_not_found`) nebo původní rychlá účtenka (`receipt_not_found`) ve firmě nebyly nalezeny
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: Stejný `Idempotency-Key` s jiným tělem (`idempotency_conflict`), uzavřené období (`period_closed`) nebo nedostatek zboží (`stock.error.*`)
+          description: |
+            Stejný `Idempotency-Key` s jiným tělem (`idempotency_conflict`),
+            uzavřené období (`period_closed`) nebo nedostatek zboží (`stock.error.*`).
+            Pokračování účtenky může odmítnout aktivní QR záměr (`receipt_qr_active`),
+            změnu položek (`receipt_content_changed`), změnu způsobu již přijaté
+            úhrady (`receipt_payment_changed`) nebo už zpracovanou platbu (`receipt_already_paid`).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -7305,7 +7330,8 @@ paths:
             (`not_vat_payer_at_date`, `simplified_document_not_allowed`), cizí měna
             (`currency_unsupported`), hotovost nešla do pokladny
             (`cash_settlement_failed`) nebo odmítnutí EET (`eet_validation`,
-            `eet_unsupported_scenario`, `eet_device_required`).
+            `eet_unsupported_scenario`, `eet_device_required`, `eet_not_configured`,
+            například pokud chybí vybrané i výchozí pokladní zařízení).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -10854,10 +10880,19 @@ paths:
       - $ref: '#/components/parameters/SupplierIdHeader'
     get:
       tags: [Settings]
-      summary: DPH sazby aktuálního dodavatele
+      summary: Úplný číselník sazeb DPH pro správu
+      description: |
+        Vrací sazby všech zemí včetně historických a budoucích, s počtem řádků
+        faktur, které sazbu používají. Pro výběr sazby na účtence použijte
+        `GET /api/v1/codebooks/vat-rates?country=CZ`.
       responses:
         '200':
-          description: OK
+          description: Sazby seřazené podle země a procent sestupně
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/VatRateSettingsEntry' }
 
   /api/v1/settings/units:
     parameters:
@@ -11853,10 +11888,28 @@ paths:
   /api/v1/codebooks/vat-rates:
     get:
       tags: [Codebooks]
-      summary: Seznam DPH sazeb
+      summary: Číselník sazeb DPH platných k určitému dni
+      description: |
+        Pro rychlou účtenku použijte platné české sazby z tohoto endpointu.
+        Výchozí sazbu firmy určuje `default_vat_rate_id` v jejím plném detailu.
+        `is_default` v tomto číselníku označuje výchozí sazbu číselníku.
+      parameters:
+        - in: query
+          name: country
+          schema: { type: string, default: CZ }
+          description: Kód země ISO 3166-1 alpha-2, případně `*`, `ALL` nebo prázdná hodnota pro všechny země.
+        - in: query
+          name: active_on
+          schema: { type: string, format: date }
+          description: Datum platnosti sazby. Výchozí je dnešní datum podle serveru.
       responses:
         '200':
-          description: OK
+          description: Platné sazby seřazené podle země, pořadí zobrazení a procent sestupně
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/VatRateCodebookEntry' }
 
   /api/v1/codebooks/units:
     get:
@@ -42548,13 +42601,23 @@ components:
         quantity: { type: [number, string], default: 1, description: "Kladné, nejvýš 3 desetinná místa" }
         unit: { type: string, maxLength: 20 }
         unit_price: { type: [number, string], description: "Jednotková cena, nejvýš 6 desetinných míst" }
-        vat_rate: { type: [number, string], default: 0, description: "Sazba DPH v procentech (21, 12, 0)" }
+        vat_rate: { type: [number, string], default: 0, description: "Sazba DPH v procentech. Platné české sazby vrací /api/v1/codebooks/vat-rates." }
         prices_include_vat: { type: boolean, default: true, description: "Ceny s DPH (DPH shora); musí být stejné u všech položek" }
     QuickReceiptInput:
       type: object
       required: [channel, items]
+      if:
+        required: [payment_received]
+        properties:
+          payment_received: { const: true }
+      then:
+        required: [confirmed_amount]
       properties:
-        channel: { type: string, enum: [cash, card_terminal, stored_value] }
+        channel: { type: string, enum: [cash, card_terminal, stored_value, qr_in_person] }
+        resume_receipt_id: { type: [integer, "null"], format: int64, description: "ID dříve rozpracované účtenky stejné firmy. Pokračování se stejnými položkami použije původní neuhrazený doklad." }
+        payment_received: { type: boolean, default: false, description: "Potvrzení skutečně přijaté platby při okamžité úhradě. Povolí uložení platby k pozdějšímu dořešení dokladu." }
+        confirmed_amount: { type: [number, string], description: "Potvrzená částka prodeje v Kč po odečtení vrácené hotovosti. Povinná při payment_received: true." }
+        received_at: { type: [string, "null"], format: date-time, description: "Původní čas přijetí platby včetně časového posunu. Při opakování požadavku se zachovává i u opožděné evidence." }
         contact_context: { type: string, enum: [in_person, on_premises, in_vehicle, remote, unknown], default: in_person }
         device_id: { type: [integer, "null"], format: int64, description: "Pokladní zařízení EET; výchozí zařízení firmy. Zařízení s pověřením eviduje tržbu v pověření jiného poplatníka." }
         cash_register_id: { type: [integer, "null"], format: int64, description: "Pokladna pro hotovost; výchozí pokladna zařízení" }
@@ -42574,7 +42637,8 @@ components:
         receipt_id: { type: integer, format: int64 }
         idempotent_replay: { type: boolean }
         invoice:
-          type: object
+          type: [object, "null"]
+          description: Null, pokud byla platba uložena a vystavení dokladu vyžaduje dořešení.
           properties:
             id: { type: integer, format: int64 }
             number: { type: string }
@@ -42587,6 +42651,13 @@ components:
             total_with_vat: { type: string }
             vat_breakdown: { type: array, items: { type: object, additionalProperties: true } }
             pdf_url: { type: string }
+        document_issue:
+          type: object
+          description: Důvod, proč vystavení dokladu k uložené platbě vyžaduje dořešení.
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
         payment:
           type: object
           properties:
@@ -42595,6 +42666,10 @@ components:
             amount: { type: string }
             received_amount: { type: [string, "null"] }
             change_amount: { type: [string, "null"], description: "Vráceno = přijato − k úhradě" }
+            intent:
+              oneOf:
+                - $ref: '#/components/schemas/QuickReceiptQrIntent'
+                - type: "null"
             event:
               oneOf:
                 - $ref: '#/components/schemas/InvoicePaymentEetResult'
@@ -42610,8 +42685,8 @@ components:
           type: object
           description: Oddělené stavy peněz, dokladu a EET
           properties:
-            money: { type: string, description: "payment_order_status platby (settled, operator_confirmed)" }
-            document: { type: string, description: "Stav dokladu (paid)" }
+            money: { type: string, description: "payment_order_status platby (např. initiated, settled, operator_confirmed)" }
+            document: { type: string, description: "Stav dokladu (např. issued, paid), nebo action_required u uložené platby s dokladem k dořešení" }
             eet: { type: string, description: "Stav záznamu EET (pending, confirmed…), bez záznamu rozhodnutí politiky (inactive, not_subject…)" }
         warnings:
           type: array
@@ -42624,6 +42699,25 @@ components:
             record: { type: [object, "null"], additionalProperties: true }
         public_receipt_url: { type: [string, "null"] }
         public_receipt_expires_at: { type: [string, "null"], format: date-time }
+    QuickReceiptQrIntent:
+      type: object
+      description: Platební záměr rychlé účtenky. Při opakování požadavku odpovídá aktuálnímu stavu záměru.
+      required: [public_id, status]
+      properties:
+        public_id: { type: string, format: uuid }
+        status: { type: string, enum: [initiated, operator_confirmed, settled, failed, cancelled] }
+        qr:
+          type: [object, "null"]
+          description: Platební údaje pro nepotvrzený záměr.
+          required: [spd, amount]
+          properties:
+            spd: { type: string, description: Řetězec SPAYD pro české bankovní aplikace }
+            amount: { type: string, description: Částka k úhradě v Kč s dvěma desetinnými místy }
+            account_number: { type: [string, "null"] }
+            bank_code: { type: [string, "null"] }
+            iban: { type: [string, "null"] }
+            variable_symbol: { type: [string, "null"] }
+            image_data_uri: { type: [string, "null"], description: QR kód v PNG jako data URI }
     EetDecision:
       type: object
       properties:
@@ -55472,6 +55566,35 @@ components:
             a ručních skladových dokladů (jednotka karty); importy a opakovaná fakturace
             se nekontrolují. PDF faktury tiskne množství s tímto počtem míst.
         items_count: { type: integer, description: "Jen v /settings/units: počet řádků faktur s jednotkou." }
+    VatRateBase:
+      type: object
+      required: [id, code, rate_percent, country, label_cs, label_en, is_default, is_reverse_charge, valid_from, valid_to]
+      properties:
+        id: { type: integer }
+        code: { type: string, maxLength: 20, description: Kód sazby v číselníku, example: CZ-21 }
+        rate_percent: { type: number, example: 21 }
+        country: { type: string, example: CZ }
+        label_cs: { type: string }
+        label_en: { type: string }
+        is_default: { type: boolean, description: Výchozí sazba číselníku }
+        is_reverse_charge: { type: boolean, description: Sazba označená pro přenesenou daňovou povinnost }
+        valid_from: { type: string, format: date }
+        valid_to: { type: [string, "null"], format: date, description: Poslední den platnosti nebo null bez časového omezení }
+    VatRateCodebookEntry:
+      allOf:
+        - $ref: '#/components/schemas/VatRateBase'
+        - type: object
+          required: [display_order]
+          properties:
+            display_order: { type: integer }
+    VatRateSettingsEntry:
+      allOf:
+        - $ref: '#/components/schemas/VatRateBase'
+        - type: object
+          required: [items_count]
+          properties:
+            items_count: { type: integer, description: Počet řádků faktur se sazbou }
+
     Currency:
       type: object
       properties:
@@ -58693,6 +58816,7 @@ components:
         tagline: { type: [string, "null"] }
         default_currency_id: { type: integer }
         default_currency: { type: string, description: "Odvozený kód výchozí měny" }
+        default_vat_rate_id: { type: integer, description: Výchozí sazba DPH nastavená pro firmu (ID z číselníku). }
         default_payment_due_days: { type: integer }
         default_payment_due_unit: { type: string, enum: [days, month] }
         default_hourly_rate: { type: number, format: double, multipleOf: 0.000001 }
