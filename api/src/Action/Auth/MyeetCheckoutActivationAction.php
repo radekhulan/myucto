@@ -9,6 +9,9 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Service\Auth\MyeetCustomerProvisioner;
 use MyInvoice\Service\Auth\Oidc\ExternalIdentity;
 use MyInvoice\Service\Auth\Oidc\OidcProviderRegistry;
+use MyInvoice\Service\License\LicenseCompanyLimitExceeded;
+use MyInvoice\Service\License\LicensePayrollLimitExceeded;
+use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -79,6 +82,8 @@ final class MyeetCheckoutActivationAction
             $activation = $this->provisioner->provision($order, $identity, $saleManaged);
         } catch (\InvalidArgumentException) {
             return $this->invalid($response);
+        } catch (LicenseSeatLimitExceeded|LicenseCompanyLimitExceeded|LicensePayrollLimitExceeded) {
+            return $this->conflict($response);
         }
         if ($activation === null) {
             return $this->conflict($response);
