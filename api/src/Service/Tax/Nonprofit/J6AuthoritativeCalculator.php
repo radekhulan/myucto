@@ -210,6 +210,12 @@ final class J6AuthoritativeCalculator
                         if ($activityKind === '') NonprofitTaxRules::invalid('Dar přijatý na fond v nepodnikatelské činnosti musí mít na řádku fondu druh činnosti.');
                         $row['group'] = self::activityGroup($source, $decision, [$activityKind => $working->activity($activityKind)]);
                     }
+                } elseif (($source['kind'] ?? null) === 'fund_decrease') {
+                    // Úbytek fondu je mimo výsledek hospodaření i činnost: výsledek jen nese rozhodnutí (vrácení daru
+                    // hlídá proti přijetí NonprofitGiftElectionGuard).
+                    if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
+                    $row = $source + ['decision' => $decision, 'group' => 'receipt', 'deductible_cents' => 0,
+                        'classification' => NonprofitTaxRules::fundDecrease($decision)];
                 } else {
                     $activityKind = (string) ($source['activity_kind_id'] ?? '');
                     $row = $this->classifySource($source, $decision,
@@ -231,7 +237,7 @@ final class J6AuthoritativeCalculator
                 }
                 $row['_source_row_hash'] = NonprofitTaxRules::hash(['domain' => 'J6SOURCE2', 'row' => $source]);
                 $row['_decision_record_hash'] = (string) ($decisionRecord['record_hash'] ?? NonprofitTaxRules::hash($decisionRecord));
-                if ($row['kind'] === 'receipt' && $row['classification']['regime'] !== 'pending') {
+                if (in_array($row['kind'], ['receipt', 'fund_decrease'], true) && $row['classification']['regime'] !== 'pending') {
                     $receipts->append((string) $row['id'], $row);
                 } else {
                     $working->appendSource($row, true);
@@ -558,7 +564,9 @@ final class J6AuthoritativeCalculator
     private static function finishRow(array $row): array
     {
         $accounting = $excluded = $addedBack = 0;
-        if ($row['kind'] === 'receipt') {
+        if ($row['kind'] === 'fund_decrease') {
+            $row['adjustment_cents'] = 0;
+        } elseif ($row['kind'] === 'receipt') {
             $row['adjustment_cents'] = 0;
             // Přijetí zahrnuté do ročního testu činnosti: zdanitelná činnost dar přičte (ř. 30).
             if ($row['classification']['method'] === 'return') $row['classification']['method'] = 'unbooked_addition';

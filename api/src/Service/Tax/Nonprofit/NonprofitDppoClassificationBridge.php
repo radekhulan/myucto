@@ -41,6 +41,11 @@ final class NonprofitDppoClassificationBridge
             $amount=self::cents($row['amount_cents']??null);$adjustment=self::cents($row['adjustment_cents']??null);
             // Přijetí na fond je mimo VH: neosvobozený dar se přičte na ř. 30 (§ 23 odst. 3 písm. a) bod 14).
             // Řádky 30 a 140 vznikají jen u darů přes fond, aby se otisk mostu ostatních přiznání neměnil.
+            // Úbytek fondu je mimo VH a do přiznání se nepromítá.
+            if(($row['kind']??null)==='fund_decrease'){
+                if($adjustment!=='0'||($row['classification']['regime']??null)!=='out_of_scope'||($row['classification']['method']??null)!=='none')self::invalid();
+                $details[]=['source_id'=>$id,'line'=>null,'amount_cents'=>(int)$amount];continue;
+            }
             if(($row['kind']??null)==='receipt'){
                 if($adjustment!=='0')self::invalid();
                 $line=($row['classification']['regime']??null)==='subject'&&($row['classification']['method']??null)==='unbooked_addition'&&($row['prior_period_reversal']??false)!==true?30:null;if($line===30)$lines[30]=bcadd($lines[30]??'0',$amount,0);

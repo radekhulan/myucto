@@ -34,7 +34,9 @@ final class NonprofitDppoLegalRules
         if(!in_array($kind,self::KINDS,true)||$unusedReductionAddbackKc<0)self::invalid();
         $taxable=[];
         foreach($rows as $row){
-            if(!is_array($row)||!in_array($row['kind']??null,['revenue','expense','receipt'],true)||!is_int($row['amount_cents']??null))self::invalid();
+            if(!is_array($row)||!in_array($row['kind']??null,['revenue','expense','receipt','fund_decrease'],true)||!is_int($row['amount_cents']??null))self::invalid();
+            // Úbytek fondu je mimo VH a povinnost podat přiznání nezakládá.
+            if($row['kind']==='fund_decrease'){if(($row['classification']['regime']??null)!=='out_of_scope'||($row['classification']['method']??null)!=='none')self::invalid();continue;}
             // Neosvobozený dar přijatý na fond se přičítá podle § 23 odst. 3 písm. a) bod 14, zakládá tedy povinnost podat přiznání.
             if($row['kind']==='receipt'){
                 $regime=$row['classification']['regime']??null;$method=$row['classification']['method']??null;

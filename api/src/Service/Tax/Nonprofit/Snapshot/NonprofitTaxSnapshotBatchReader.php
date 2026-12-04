@@ -157,7 +157,9 @@ final class NonprofitTaxSnapshotBatchReader
         // Původ zápisů výnosů, nákladů i řádků fondu jedním průchodem řetězcem storen.
         $origins = $taxRows === [] && $fundRows === [] ? [] : $this->journalOrigins($supplierId, array_merge($taxRows, $fundRows), $currentRead);
         // Úbytek fondu proti jinému účtu než 648 a třídě 9 mimo storno a systémové zápisy (např. vrácení daru D911/C221)
-        // se nehádá jako záporné přijetí: přijetí se opraví stornem, použití fondu zúčtováním přes 648.
+        // se nehádá jako záporné přijetí: je řádkem `fund_decrease`, o kterém se rozhoduje (dar poskytnutý z fondu,
+        // vrácení přijatého daru s odkazem na přijetí, jiné použití). Oprava chybného přijetí je jeho storno.
+        $decreases = [];
         foreach ($fundRows as $row) {
             $entryId = (int) $row['entry_id'];
             if ($row['side'] !== 'debit' || $row['reversed_by'] !== null || isset($reversals[$entryId])
@@ -169,9 +171,23 @@ final class NonprofitTaxSnapshotBatchReader
             // Zápis bez dvojic s debetem fondu proti 648 nebo třídě 9 i jinému kreditu (čerpání spolu s úhradou) nejde
             // rozdělit: zjištění jako u složeného přijetí, ne „vrácení daru“.
             $mixed = !$paired && (($scope['release']['credit'] ?? false) || isset($scope['fund']['credit']) || ($scope['equity_credit'] ?? false));
-            $fundFindings[] = ['line_id' => (int) $row['id'], 'code' => $mixed ? 'fund_entry_ambiguous' : 'fund_debit_unexplained'];
+            if ($mixed) $fundFindings[] = ['line_id' => (int) $row['id'], 'code' => 'fund_entry_ambiguous'];
+            else $decreases[(int) $row['id']] = true;
         }
-        $receipts = $this->receiptRows($supplierId, $fundRows, $origins, $reversals, $pairReversals, $period['starts_on'], $currentRead);
+        $receipts = $this->receiptRows($supplierId, array_values(array_filter($fundRows,
+            static fn (array $row): bool => !isset($decreases[(int) $row['id']]))), $origins, $reversals, $pairReversals, $period['starts_on'], $currentRead);
+        foreach ($fundRows as $row) {
+            if (!isset($decreases[(int) $row['id']])) continue;
+            $origin = $origins[(int) $row['entry_id']];
+            $receipts[] = ['id' => 'line:' . $row['id'], 'line_id' => (int) $row['id'], 'entry_id' => (int) $row['entry_id'], 'line_no' => (int) $row['line_no'],
+                'account_id' => (int) $row['account_id'], 'account_code' => $row['account_code'], 'date' => $row['entry_date'],
+                'kind' => 'fund_decrease', 'amount_cents' => self::cents($row['signed_amount']),
+                'activity' => null, 'activity_kind_id' => null, 'tax_regime' => null, 'mandatory_non_deductible' => false,
+                'neutral' => false, 'axes' => [], 'provenance' => [],
+                'origin' => ['type' => $origin['source_type'], 'id' => $origin['source_id'], 'line_id' => (int) $row['id']],
+                'source_type' => $row['source_type'], 'source_id' => $row['source_id'] === null ? null : (int) $row['source_id'],
+                'allocation' => null, 'module_facts' => []];
+        }
         if ($taxRows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead, $fundFindings);
         $rows = [];
         foreach ($taxRows as $raw) {

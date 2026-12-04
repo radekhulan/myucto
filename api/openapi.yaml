@@ -45741,7 +45741,8 @@ components:
           - revenue
           - expense
           - receipt
-          description: '`receipt` = receipt on the fund account (911) assessed in the year of receipt outside the accounting result; only in paged assessments.'
+          - fund_decrease
+          description: '`receipt` = receipt on the fund account (911) assessed in the year of receipt outside the accounting result; `fund_decrease` = decrease of the fund outside a release on 648, a class 9 transfer or a reversal (gift given from the fund, returned gift referencing its receipt, other documented use), outside the accounting result. Both only in paged assessments.'
         amount_cents:
           type: integer
         activity:

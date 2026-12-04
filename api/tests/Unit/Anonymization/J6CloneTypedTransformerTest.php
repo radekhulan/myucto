@@ -50,13 +50,15 @@ final class J6CloneTypedTransformerTest extends TestCase
             'source_type' => 'manual', 'source_id' => null, 'allocation' => null, 'module_facts' => []];
         $reversal = ['id' => 'line:43', 'line_id' => 43, 'prior_period_reversal' => true] + $receipt;
         $reversal['amount_cents'] = -100000;
-        $findings = [['line_id' => 44, 'code' => 'fund_entry_ambiguous'], ['line_id' => 45, 'code' => 'fund_debit_unexplained']];
-        $page = $this->transformer()->sourcePage(new SnapshotPageV2([$release, $manual, $receipt, $reversal], $findings, null, null, null, 4));
+        $decrease = ['id' => 'line:46', 'line_id' => 46, 'kind' => 'fund_decrease', 'amount_cents' => 20000] + $receipt;
+        $findings = [['line_id' => 44, 'code' => 'fund_entry_ambiguous'], ['line_id' => 45, 'code' => 'fund_release_requires_paged']];
+        $page = $this->transformer()->sourcePage(new SnapshotPageV2([$release, $manual, $receipt, $reversal, $decrease], $findings, null, null, null, 5));
 
         self::assertSame($release['fund_release'], $page->rows[0]['fund_release']);
         self::assertSame($manual['fund_release'], $page->rows[1]['fund_release']);
         self::assertSame($receipt, $page->rows[2]);
         self::assertSame($reversal, $page->rows[3]);
+        self::assertSame($decrease, $page->rows[4]);
         self::assertSame($findings, $page->findings);
     }
 

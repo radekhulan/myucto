@@ -20,6 +20,8 @@ final class NonprofitTaxRules
      * financování nákladů a jen jejich čerpání z fondu krátí náklad podle § 25 odst. 1 písm. i) ZDP.
      */
     public const FUNDING_SOURCE_TITLES = ['gift', 'public_operating_grant', 'public_investment_grant'];
+    /** Rozhodnutí o úbytku fondu (řádek `fund_decrease`), viz {@see fundDecrease()}. */
+    public const FUND_DECREASE_TITLES = ['gift_given', 'gift_returned', 'other_use'];
     public const REVENUE_TITLES = ['business', 'other_taxable', 'nonbusiness', 'rent', 'advertising', 'membership', 'gift', 'public_operating_grant', 'public_investment_grant', 'bank_interest', 'svj_service_payment', 'svj_management_payment'];
 
     public static function assessment(array $assessment): void
@@ -75,6 +77,35 @@ final class NonprofitTaxRules
     public static function costRestrictingRegimesSql(): string
     {
         return implode(',', array_map(static fn (string $regime): string => "'" . $regime . "'", self::COST_RESTRICTING_REGIMES));
+    }
+
+    /**
+     * Úbytek fondu mimo zúčtování na 648, převody třídy 9 a storno (řádek `fund_decrease`): rozhodnutí, co se s prostředky
+     * fondu stalo. Dar poskytnutý z fondu (ČÚS 413 bod 4.2.5 písm. b)), vrácení přijatého daru s odkazem na přijetí,
+     * nebo jiné doložené použití. Úbytek je mimo výsledek hospodaření a do přiznání se nepromítá; vrácení daru snižuje
+     * částku, kterou lze z přijetí ještě čerpat (NonprofitGiftElectionGuard). Ruční metoda smí uvést jen stejný výsledek.
+     */
+    public static function fundDecrease(array $decision): array
+    {
+        self::evidence($decision['evidence'] ?? null);
+        $title = $decision['title'] ?? null;
+        if (!in_array($title, self::FUND_DECREASE_TITLES, true)) {
+            self::invalid('Úbytek fondu posuďte jako dar poskytnutý z fondu, vrácení přijatého daru, nebo jiné použití fondu.');
+        }
+        $receipt = $decision['facts']['receipt'] ?? null;
+        if ($title === 'gift_returned') {
+            $line = is_array($receipt) ? ($receipt['line_id'] ?? null) : null;
+            if (!is_int($line) || $line <= 0) self::invalid('Vrácení přijatého daru musí odkazovat na řádek přijetí na fond.');
+        } elseif ($receipt !== null) {
+            self::invalid('Odkaz na přijetí daru patří u úbytku fondu jen k vrácení přijatého daru.');
+        }
+        if ($title === 'other_use') self::evidence($decision['legal_basis'] ?? null);
+        $result = ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'fund_' . $title];
+        if ((array_key_exists('final_regime', $decision) || array_key_exists('final_method', $decision))
+            && (($decision['final_regime'] ?? null) !== $result['regime'] || ($decision['final_method'] ?? null) !== $result['method'])) {
+            self::invalid('Úbytek fondu je mimo výsledek hospodaření a do přiznání se nepromítá.');
+        }
+        return $result;
     }
 
     public static function supportsPeriod(array $period): bool
