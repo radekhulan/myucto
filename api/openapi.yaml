@@ -65,6 +65,16 @@ info:
     (`invalid_grant`). Volání mimo klientský rozsah skončí
     `403 token_endpoint_forbidden`.
 
+    ## Účet mobilní ukázky
+
+    Má-li instalace zapnutou mobilní ukázku (`app_demo.enabled`), účet ukázky
+    pracuje jen přes bearer token z `POST /api/v1/auth/password-token`, vázaný
+    na firmu ukázky. Smí číst (`GET`, `HEAD`) a vystavit testovací rychlou
+    účtenku (`POST /api/v1/mobile/receipts`). Každý jiný požadavek tohoto účtu,
+    hlavně jakýkoli zápis, skončí `403 app_demo_read_only` bez ohledu na scope
+    tokenu. Ukázka mimo své prostředí (jiná adresa nebo databáze) token nevydá
+    (`403 app_demo_unavailable`).
+
     ## Účetnictví a daně jen ke čtení
 
     Nad rámec scopů platí, že **účetní a daňová vrstva je přes token jednosměrná**.
@@ -4642,6 +4652,9 @@ paths:
         z `demo.password_token_emails` (například účet pro review mobilní
         aplikace); ostatní dostanou `403 demo_read_only` ještě před ověřením
         hesla.
+
+        Účet mobilní ukázky (`app_demo.enabled`) dostane `403 app_demo_unavailable`,
+        pokud ukázka na této adrese nebo databázi teď neběží.
       security: []
       requestBody:
         required: true
@@ -4674,7 +4687,8 @@ paths:
             účet nebo technický správce instalace), `license_user_limit` (token se
             zápisem by překročil počet uživatelů licence), `origin_mismatch`
             (hlavička `Origin` z jiné adresy), `demo_read_only` (ukázková instalace,
-            účet není v `demo.password_token_emails`).
+            účet není v `demo.password_token_emails`), `app_demo_unavailable`
+            (účet mobilní ukázky, ukázka na této adrese nebo databázi neběží).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -7270,7 +7284,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
-          description: Chybí oprávnění (`forbidden`), licence, nebo token nemá scope `read_write` (`insufficient_scope`)
+          description: Chybí oprávnění (`forbidden`), licence, token nemá scope `read_write` (`insufficient_scope`), nebo účet mobilní ukázky mimo testovací prostředí ukázky (`app_demo_read_only`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -41424,7 +41438,9 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Forbidden:
-      description: Nedostatečné oprávnění (role)
+      description: >-
+        Nedostatečné oprávnění (role). U účtu mobilní ukázky také
+        `app_demo_read_only`: zápis účtu ukázky je zakázaný.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
