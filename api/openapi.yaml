@@ -20318,11 +20318,13 @@ paths:
       tags:
       - Accounting
       summary: Měsíční přehled klientovi — náhled dat (JSON)
-      description: "PDF balíček pro klienta sestavený NAD existujícími sestavami (výsledovka\nměsíc+YTD, rozvaha,\
-        \ top pohledávky/závazky po splatnosti ze saldokonta,\nDPH k úhradě a termín podání pro plátce DPH, nadcházející\
-        \ daňové termíny).\nTento endpoint jen vrací data pro náhled; PDF viz /download.\n Rámec 504 vrací hlavní/hospodářskou\
-        \ činnost/celkem a průběžný přehled zůstatků s nevypořádaným účtem 931. Měsíční částky jsou přesný rozdíl kumulativních výsledků od začátku účetního období,\
-        \ nikoli závěrkový formulář."
+      description: >-
+        Přehled pro klienta obsahuje výsledovku za měsíc i od začátku účetního období,
+        rozvahu, všechny otevřené pohledávky a závazky ze saldokonta k rozhodnému dni,
+        DPH k úhradě a termín podání pro plátce DPH a nadcházející daňové termíny.
+        PDF je dostupné přes /download. Rámec 504 vrací hlavní a hospodářskou činnost,
+        celkové částky a průběžný přehled zůstatků s nevypořádaným účtem 931.
+        Měsíční částky jsou rozdíl kumulativních výsledků od začátku účetního období.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - in: query
@@ -47563,6 +47565,48 @@ components:
               type: number
             reconciliation_difference:
               type: number
+    MonthlyReportBalanceItem:
+      type: object
+      properties:
+        partner_name:
+          type: string
+          nullable: true
+        doc_type:
+          type: string
+        doc_id:
+          type: integer
+        doc_no:
+          type: string
+          nullable: true
+        issue_date:
+          type: string
+          format: date
+          nullable: true
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        currency_code:
+          type: string
+        remaining_czk:
+          type: number
+          description: Zbývající saldo v CZK se znaménkem podle strany účtu.
+        days_overdue:
+          type: integer
+          minimum: 0
+    MonthlyReportOpenItem:
+      allOf:
+      - $ref: '#/components/schemas/MonthlyReportBalanceItem'
+      - type: object
+        required: [account_code]
+        properties:
+          account_code:
+            type: string
+          kind:
+            type: string
+          label:
+            type: string
+            nullable: true
     MonthlyReportCommon:
       type: object
       required:
@@ -47570,6 +47614,8 @@ components:
       - period
       - generated_at
       - comment
+      - receivables_open
+      - payables_open
       - receivables_overdue
       - payables_overdue
       - vat
@@ -47610,36 +47656,26 @@ components:
         comment:
           type: string
           nullable: true
+        receivables_open:
+          type: array
+          description: Všechny otevřené položky účtů 311, 315 a 314 k rozhodnému dni.
+          items:
+            $ref: '#/components/schemas/MonthlyReportOpenItem'
+        payables_open:
+          type: array
+          description: Všechny otevřené položky účtů 321, 325 a 324 k rozhodnému dni.
+          items:
+            $ref: '#/components/schemas/MonthlyReportOpenItem'
         receivables_overdue:
           type: array
-          items: &id001
-            type: object
-            properties:
-              partner_name:
-                type: string
-              doc_type:
-                type: string
-              doc_id:
-                type: integer
-              doc_no:
-                type: string
-                nullable: true
-              issue_date:
-                type: string
-                format: date
-                nullable: true
-              due_date:
-                type: string
-                format: date
-              currency_code:
-                type: string
-              remaining_czk:
-                type: number
-              days_overdue:
-                type: integer
+          description: Původní výběr nejvýše deseti položek účtu 311 s nejdelším prodlením.
+          items:
+            $ref: '#/components/schemas/MonthlyReportBalanceItem'
         payables_overdue:
           type: array
-          items: *id001
+          description: Původní výběr nejvýše deseti položek účtu 321 s nejdelším prodlením.
+          items:
+            $ref: '#/components/schemas/MonthlyReportBalanceItem'
         vat:
           type: object
           properties:

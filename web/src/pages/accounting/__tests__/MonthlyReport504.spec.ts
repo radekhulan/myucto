@@ -19,7 +19,7 @@ vi.mock('@/api/monthlyReport', () => ({ monthlyReportApi: {
       balance_sheet: { ...metadata, statement_type: 'account_view', view_kind: 'management',
         balances: [{ code: '931', name: 'Synthetic pending result', opening_debit_balance: -1000, closing_debit_balance: -1000 }],
         checks: { unresolved_pending_result: 1000, reconciliation_difference: 0 } },
-      receivables_overdue: [], payables_overdue: [], upcoming_deadlines: [], vat: null }
+      receivables_overdue: [], payables_overdue: [], receivables_open: [], payables_open: [], upcoming_deadlines: [], vat: null }
   },
 } }))
 

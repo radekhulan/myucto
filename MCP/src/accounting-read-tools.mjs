@@ -160,7 +160,7 @@ export const ACCOUNTING_READ_TOOLS = [
     {}, '/accounting/assets/purchase-candidates'),
   custom('monthly_report_preview', 'Měsíční přehled pro klienta',
     'Data měsíčního přehledu, který účetní posílá klientovi: výsledovka za měsíc a od začátku roku, rozvaha, '
-    + 'pohledávky a závazky po splatnosti ze saldokonta, DPH k úhradě a nadcházející daňové termíny. Jen náhled '
+    + 'všechny otevřené pohledávky a závazky ze saldokonta k rozhodnému dni, DPH k úhradě a nadcházející daňové termíny. Jen náhled '
     + 'dat, PDF nevytváří a nic neodesílá.', {
       year: YEAR, month: MONTH,
       accrual_spread: bool('Rozpustit roční náklady a výnosy do měsíců (časové rozlišení).'),

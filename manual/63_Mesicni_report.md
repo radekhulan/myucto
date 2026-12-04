@@ -6,7 +6,7 @@
 
 Kapitolu otevřete, když:
 
-- skončil měsíc a máte klientovi poslat přehled výsledku, DPH a pohledávek po splatnosti,
+- skončil měsíc a máte klientovi poslat přehled výsledku, DPH a otevřených pohledávek a závazků,
 - si chcete PDF přehledu jen stáhnout nebo prohlédnout,
 - hledáte, komu a kdy jste přehled za určitý měsíc poslali.
 
@@ -65,7 +65,6 @@ Kapitolu otevřete, když:
 | Odeslání e-mailu selhalo | Poštovní server zprávu nepřevzal | Zkontrolujte nastavení e-mailu a odešlete znovu. Historie se neuloží, chyba je v auditní stopě. |
 | Odkaz na dokument v historii chybí | E-mail se odeslal, ale archivace do Dokumentů selhala | Odeslání zůstává platné. PDF znovu stáhněte a uložte ručně. |
 | Sekce DPH v PDF chybí | U neplátce se sekce nezobrazuje jako daň k úhradě. U plátce se ji nepodařilo sestavit. | Zkontrolujte samostatné výkazy DPH, chybějící DPH v reportu není důkaz, že firma nemá daňovou povinnost. |
-| KPI po splatnosti ukazuje jen 10 položek | Report vybírá nejvýše 10 položek s nejdelším prodlením | Úplný seznam najdete v [Saldokontu](60_Saldokonto.md). |
 | Tlačítko **Odeslat klientovi** nejde použít | Máte právo jen pro čtení | Požádejte správce o právo zápisu do účetnictví. |
 
 ## 63.6 Podrobnosti a pravidla
@@ -123,17 +122,17 @@ samostatná Rozvaha. PDF obsahuje aktiva, pasiva a kontrolu, zda se čistá akti
 rovnají pasivům. Webový náhled zobrazuje hlavně KPI a měsíční výsledovku;
 plná rozvaha je součástí staženého nebo odeslaného PDF.
 
-#### 63.6.2.3 Pohledávky a závazky po splatnosti
+#### 63.6.2.3 Otevřené pohledávky a závazky
 
-Zdroj je historické saldokonto ke dni konce reportu:
+Zdroj je historické saldokonto k rozhodnému dni přehledu:
 
-- pohledávky z účtu 311,
-- závazky z účtu 321.
+- pohledávky z účtů 311, 315 a nezúčtované poskytnuté zálohy z účtu 314,
+- závazky z účtů 321, 325 a nezúčtované přijaté zálohy z účtu 324.
 
-Do reportu se za každou stranu vybere nejvýše **10 položek** s kladným počtem
-dní po splatnosti, seřazených od nejdelšího prodlení. Částka je zbývající
-zůstatek v CZK. KPI v náhledu ukazuje počet položek v tomto omezeném top
-seznamu, nikoli počet všech otevřených položek firmy.
+Náhled i PDF obsahují všechny otevřené položky těchto účtů, včetně dokladů
+před splatností. Položky po splatnosti mají přednost podle délky prodlení.
+Částka je zbývající zůstatek v CZK k rozhodnému dni. KPI po splatnosti
+počítá pouze skutečně po splatnosti otevřené položky z celého seznamu.
 
 #### 63.6.2.4 DPH
 
@@ -160,15 +159,14 @@ Webová stránka zobrazuje:
 
 - výsledek hospodaření YTD,
 - DPH k úhradě nebo nadměrný odpočet a termín,
-- počet top pohledávek a závazků po splatnosti,
+- počet pohledávek a závazků po splatnosti,
 - řádky výsledovky za samotný měsíc,
-- seznam top pohledávek a závazků.
+- úplné seznamy otevřených pohledávek a závazků.
 
 PDF navíc obsahuje:
 
 - kumulovanou výsledovku YTD a srovnání s minulým obdobím,
 - plnou rozvahu a kontrolu její vyrovnanosti,
-- podrobnější tabulky top salda,
 - DPH a nadcházející daňové termíny,
 - komentář účetní,
 - upozornění, že jde o informační přehled.

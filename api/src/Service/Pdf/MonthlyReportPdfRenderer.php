@@ -12,13 +12,12 @@ use Twig\Loader\FilesystemLoader;
 
 /**
  * Měsíční přehled klientovi — JEDEN PDF dokument sestavený z existujících sestav
- * (výsledovka měsíc+YTD, rozvaha, saldokonto top po splatnosti, DPH, termíny).
+ * (výsledovka měsíc+YTD, rozvaha, otevřené položky saldokonta, DPH, termíny).
  *
  * Na rozdíl od faktur/plateb tu nejde o sloučení už vyrenderovaných cizích PDF
  * (na to by byl potřeba setasign/fpdi, který stack nemá) — sekce se skládají jako
- * fragmenty JEDNÉ Twig šablony oddělené mPDF `<pagebreak>` tagem a celé se
- * vyrenderují jedním `WriteHTML()` voláním. Jednodušší, žádná nová závislost,
- * a house style (fonty/CSS) je tak jednotný napříč sekcemi.
+ * fragmenty JEDNÉ Twig šablony oddělené mPDF `<pagebreak>` tagem. Dlouhé
+ * seznamy otevřených položek zapisujeme po částech, stejně jako u saldokonta.
  */
 final class MonthlyReportPdfRenderer
 {
@@ -51,7 +50,7 @@ final class MonthlyReportPdfRenderer
         $period = (array) ($data['period'] ?? []);
         $mpdf->SetTitle('Měsíční přehled ' . (string) ($period['year'] ?? '') . '-' . (string) ($period['month'] ?? ''));
         $mpdf->SetCreator('MyÚčto.cz');
-        $mpdf->WriteHTML($body);
+        ChunkedHtmlWriter::write($mpdf, $body);
         return $mpdf->Output('', 'S');
     }
 

@@ -20,7 +20,7 @@ use PDO;
  *     (YTD = přímý výstup; „měsíc" je rozdíl dvou YTD snímků — konec měsíce
  *     minus den před jeho začátkem, viz monthOnlyRows()),
  *   - rozvaha k poslednímu dni měsíce → FinancialStatementService::balanceSheet(),
- *   - top pohledávky/závazky po splatnosti → SaldoService::build() (D6),
+ *   - otevřené pohledávky a závazky → SaldoService::build() (D6),
  *   - DPH k úhradě + termín podání → DphPriznaniBuilder::build() (jen plátci DPH,
  *     read-only náhled bez archivace do tax_submissions),
  *   - nadcházející daňové termíny → TaxAdvanceScheduleService::upcoming() (E9).
@@ -36,8 +36,7 @@ final class MonthlyReportService
         private readonly TaxAdvanceScheduleService $advances,
     ) {}
 
-    /** Kolik položek "top po splatnosti" zobrazit na účet (311/321). */
-    private const SALDO_TOP_N = 10;
+    private const LEGACY_OVERDUE_LIMIT = 10;
 
     /**
      * `$accrualSpread` = průběžné časové rozlišení mimo deník ve výsledovce i rozvaze. Měsíc je
@@ -77,8 +76,8 @@ final class MonthlyReportService
             : $this->statements->balanceSheet($supplierId, $periodId, $asOf, 'auto', null, $accrualSpread);
 
         $saldoData = $this->saldo->build($supplierId, $periodId, $asOf);
-        $receivables = $this->topOverdue($saldoData, ['311']);
-        $payables = $this->topOverdue($saldoData, ['321']);
+        [$receivables, $receivablesOverdue] = $this->openBalances($saldoData['accounts'], ['311', '315', '314'], '311');
+        [$payables, $payablesOverdue] = $this->openBalances($saldoData['accounts'], ['321', '325', '324'], '321');
 
         $vat = $this->buildVatSection($supplierId, $year, $month);
         $upcomingDeadlines = $this->advances->upcoming($supplierId, 8);
@@ -91,8 +90,10 @@ final class MonthlyReportService
             'income_statement_ytd'   => $incomeYtd,
             'income_statement_month' => $incomeMonth,
             'balance_sheet'          => $balanceSheet,
-            'receivables_overdue'    => $receivables,
-            'payables_overdue'       => $payables,
+            'receivables_open'       => $receivables,
+            'payables_open'          => $payables,
+            'receivables_overdue'    => $receivablesOverdue,
+            'payables_overdue'       => $payablesOverdue,
             'vat'                    => $vat,
             'upcoming_deadlines'     => $upcomingDeadlines,
         ];
@@ -132,30 +133,45 @@ final class MonthlyReportService
     }
 
     /**
-     * Top N položek po splatnosti (napříč partnery) pro dané saldokontní účty.
-     *
-     * @param array<string,mixed> $saldoData SaldoService::build() výstup
+     * @param list<array<string,mixed>> $accounts
      * @param list<string> $accountCodes
-     * @return list<array<string,mixed>>
+     * @return array{list<array<string,mixed>>,list<array<string,mixed>>} Otevřené položky a původní výběr pro API.
      */
-    private function topOverdue(array $saldoData, array $accountCodes): array
+    private function openBalances(array $accounts, array $accountCodes, string $legacyAccount): array
     {
         $items = [];
-        foreach ((array) $saldoData['accounts'] as $acc) {
-            if (!in_array((string) $acc['account']['code'], $accountCodes, true)) {
+        $overdue = [];
+        foreach ($accounts as $account) {
+            $code = (string) $account['account']['code'];
+            if (!in_array($code, $accountCodes, true)) {
                 continue;
             }
-            foreach ((array) $acc['partners'] as $partner) {
-                foreach ((array) $partner['items'] as $it) {
-                    if ((int) $it['days_overdue'] <= 0) {
-                        continue;
+            foreach ($account['partners'] as $partner) {
+                foreach ($partner['items'] as $item) {
+                    $items[] = [
+                        'account_code' => $code,
+                        'partner_name' => $partner['partner_name'],
+                        'doc_type' => $item['doc_type'],
+                        'doc_id' => $item['doc_id'],
+                        'doc_no' => $item['doc_no'],
+                        'issue_date' => $item['issue_date'],
+                        'due_date' => $item['due_date'] ?: null,
+                        'currency_code' => $item['currency_code'],
+                        'remaining_czk' => $item['remaining_czk'],
+                        'days_overdue' => $item['days_overdue'],
+                        'kind' => $item['kind'],
+                        'label' => $item['label'],
+                    ];
+                    if ($code === $legacyAccount && $item['days_overdue'] > 0) {
+                        $overdue[] = $item + ['partner_name' => $partner['partner_name']];
                     }
-                    $items[] = $it + ['partner_name' => $partner['partner_name']];
                 }
             }
         }
-        usort($items, static fn (array $a, array $b): int => $b['days_overdue'] <=> $a['days_overdue']);
-        return array_slice($items, 0, self::SALDO_TOP_N);
+        usort($items, static fn (array $a, array $b): int => ($b['days_overdue'] <=> $a['days_overdue'])
+            ?: (($a['due_date'] ?? '9999-12-31') <=> ($b['due_date'] ?? '9999-12-31')));
+        usort($overdue, static fn (array $a, array $b): int => $b['days_overdue'] <=> $a['days_overdue']);
+        return [$items, array_slice($overdue, 0, self::LEGACY_OVERDUE_LIMIT)];
     }
 
     /**

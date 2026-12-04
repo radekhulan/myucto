@@ -1,0 +1,27 @@
+<div class="section-title">{{ title }}</div>
+{% if items %}
+<table class="statement">
+    <thead>
+        <tr>
+            <th class="thl" style="width:9%;">Účet</th>
+            <th class="thl" style="width:29%;">Partner</th>
+            <th class="thl" style="width:22%;">Doklad</th>
+            <th style="width:13%;">Splatnost</th>
+            <th style="width:12%;">Dní po splatnosti</th>
+            <th style="width:15%;">Otevřený zůstatek</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for it in items %}
+            <tr>
+                <td style="width:9%;">{{ it.account_code }}</td>
+                <td style="width:29%;">{{ it.partner_name ?: '–' }}</td>
+                <td style="width:22%;">{{ it.doc_no ?: (it.label ?: '–') }}{% if it.doc_no and it.label %}<br>{{ it.label }}{% endif %}</td>
+                <td class="num" style="width:13%;">{{ it.due_date ? it.due_date|cz_date : '–' }}</td>
+                <td class="num" style="width:12%;">{{ it.days_overdue > 0 ? it.days_overdue : '–' }}</td>
+                <td class="num" style="width:15%;">{{ it.remaining_czk|cz_money }} Kč</td>
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}<div class="empty-hint">{{ empty }}</div>{% endif %}

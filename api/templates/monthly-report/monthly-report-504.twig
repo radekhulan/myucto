@@ -75,41 +75,9 @@
 <p>Rozdíl odsouhlasení rozvahových zůstatků a výsledku hospodaření: <strong>{{ balance_sheet.checks.reconciliation_difference|cz_money }} Kč</strong>.</p>
 <pagebreak>
 
-<div class="section-title">Top pohledávky po splatnosti (311)</div>
-{% if receivables_overdue|length %}
-<table class="statement">
-    <thead><tr><th class="thl">Partner</th><th class="thl">Doklad</th><th>Splatnost</th><th>Dní po splatnosti</th><th>Zbývá uhradit</th></tr></thead>
-    <tbody>
-        {% for it in receivables_overdue %}
-            <tr>
-                <td>{{ it.partner_name }}</td>
-                <td>{{ it.doc_no }}</td>
-                <td class="num">{{ it.due_date|cz_date }}</td>
-                <td class="num">{{ it.days_overdue }}</td>
-                <td class="num">{{ it.remaining_czk|cz_money }} Kč</td>
-            </tr>
-        {% endfor %}
-    </tbody>
-</table>
-{% else %}<div class="empty-hint">Žádné pohledávky po splatnosti.</div>{% endif %}
+{% include '_open-items.twig' with {title: 'Otevřené pohledávky', items: receivables_open, empty: 'Žádné otevřené pohledávky.'} only %}
 
-<div class="section-title">Top závazky po splatnosti (321)</div>
-{% if payables_overdue|length %}
-<table class="statement">
-    <thead><tr><th class="thl">Partner</th><th class="thl">Doklad</th><th>Splatnost</th><th>Dní po splatnosti</th><th>Zbývá uhradit</th></tr></thead>
-    <tbody>
-        {% for it in payables_overdue %}
-            <tr>
-                <td>{{ it.partner_name }}</td>
-                <td>{{ it.doc_no }}</td>
-                <td class="num">{{ it.due_date|cz_date }}</td>
-                <td class="num">{{ it.days_overdue }}</td>
-                <td class="num">{{ it.remaining_czk|cz_money }} Kč</td>
-            </tr>
-        {% endfor %}
-    </tbody>
-</table>
-{% else %}<div class="empty-hint">Žádné závazky po splatnosti.</div>{% endif %}
+{% include '_open-items.twig' with {title: 'Otevřené závazky', items: payables_open, empty: 'Žádné otevřené závazky.'} only %}
 
 <pagebreak>
 
