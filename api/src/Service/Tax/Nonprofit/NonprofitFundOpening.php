@@ -13,9 +13,10 @@ use PDO;
  * Otevření účtů fondu (počáteční stav) a převedený zůstatek fondu: jedno pravidlo pro obě čtečky J6, strážce
  * rozhodnutí o daru i modul fondů.
  *
- * Otevřením je systémový zápis počátečního stavu (`opening`) i ruční zápis k prvnímu dni období s pohybem na účtu
+ * Otevřením je systémový zápis počátečního stavu (`opening`) i jiný zápis k prvnímu dni období s pohybem na účtu
  * role `closing.opening_balance` (961 Počáteční účet rozvažný) bez účtů tříd 5 a 6: jen převádí zůstatky, kredit
- * fondu v něm není přijetím daru ani nejednoznačným složeným zápisem.
+ * fondu v něm není přijetím daru ani nejednoznačným složeným zápisem. Ruční zápis na účet 961 PostingService
+ * odmítá, takový zápis tedy pochází z dat převzatých z jiného programu.
  *
  * Řádek otevření, kterému předchází pohyb téhož účtu (`carried`), jen převádí zůstatek z dřívějšího období:
  * čerpat z něj by znamenalo čerpat podruhé (z přijetí i z jeho převodu) a původ zůstatku je dohledatelný.
