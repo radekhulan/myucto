@@ -20,7 +20,7 @@ use MyInvoice\Service\Accounting\OtherItemBalanceAccount;
 final class MigratedOtherItemPolicy
 {
     /** Saldokontní účty, jejichž předpisy vlastní DPH a daň z příjmů. */
-    private const MODULE_ACCOUNTS = ['341', '343'];
+    private const MODULE_ACCOUNTS = OtherItemBalanceAccount::TAX_MODULE_ACCOUNTS;
 
     /** Saldokontní účty mzdových závazků (zaměstnanci, pojistné, daň ze mzdy). */
     public const PAYROLL_ACCOUNTS = ['331', '336', '342'];
@@ -71,7 +71,7 @@ final class MigratedOtherItemPolicy
             if ($row['side'] === $balanceSide) {
                 if ($balance !== null && $balance !== $code) return null;
                 // Řádek bez normální strany v dotazu se posoudí jen podle typu účtu.
-                if (isset($row['account_type']) && !OtherItemBalanceAccount::fitsSide((string) $row['account_type'],
+                if (isset($row['account_type']) && !OtherItemBalanceAccount::fitsSide($code, (string) $row['account_type'],
                     array_key_exists('normal_side', $row) ? $row['normal_side'] : $balanceSide, $side)) return null;
                 $balance = $code;
                 $balanceSum += $cents;

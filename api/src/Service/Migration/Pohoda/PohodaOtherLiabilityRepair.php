@@ -684,7 +684,7 @@ final class PohodaOtherLiabilityRepair
             return [null, null];
         }
         $lines = $this->db->pdo()->prepare(
-            'SELECT l.side, l.amount, a.account_code, a.account_type, a.normal_side FROM journal_entry_lines l
+            'SELECT l.side, l.amount, a.account_code, a.account_type FROM journal_entry_lines l
                JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
               WHERE l.entry_id = ? AND l.supplier_id = ? ORDER BY l.line_no, l.id'
         );

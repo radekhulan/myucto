@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountDefinitionRepository;
 use MyInvoice\Repository\PayrollPostingImportRepository;
 use MyInvoice\Repository\PohodaImportRepository;
 use MyInvoice\Service\Import\PamicaPosting\PamicaPostingParser;
@@ -1116,7 +1117,8 @@ final class OtherItemImporter
         $lines = $this->db->pdo()->prepare(
             'SELECT l.side, l.amount, a.account_code, a.account_type, a.normal_side
                FROM journal_entry_lines l
-               JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+               JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
+               ' . AccountDefinitionRepository::journalJoin($supplierId) . '
               WHERE l.entry_id = ? AND l.supplier_id = ? ORDER BY l.line_no, l.id'
         );
         $lines->execute([$entryId, $supplierId]);

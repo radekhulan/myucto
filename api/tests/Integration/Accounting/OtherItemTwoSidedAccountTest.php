@@ -6,13 +6,19 @@ namespace MyInvoice\Tests\Integration\Accounting;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountDefinitionRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\OtherItemBankMatchService;
 use MyInvoice\Service\Accounting\OtherItemException;
 use MyInvoice\Service\Accounting\OtherItemPostingProfileService;
 use MyInvoice\Service\Accounting\OtherItemService;
+use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
+use MyInvoice\Service\Migration\Abra\AbraOtherItemWriter;
+use MyInvoice\Service\Migration\Pohoda\OtherItemImporter;
+use MyInvoice\Service\Migration\Shared\MigratedOtherItemPolicy;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -34,6 +40,8 @@ final class OtherItemTwoSidedAccountTest extends TestCase
     private OtherItemPostingProfileService $profiles;
     private OtherItemBankMatchService $bankMatch;
     private SaldoService $saldo;
+    private PostingService $posting;
+    private OtherItemImporter $pohoda;
     private int $supplierId;
     private int $periodId;
     private int $statementId;
@@ -46,6 +54,8 @@ final class OtherItemTwoSidedAccountTest extends TestCase
         $this->profiles = $container->get(OtherItemPostingProfileService::class);
         $this->bankMatch = $container->get(OtherItemBankMatchService::class);
         $this->saldo = $container->get(SaldoService::class);
+        $this->posting = $container->get(PostingService::class);
+        $this->pohoda = $container->get(OtherItemImporter::class);
         $this->pdo = $this->db->pdo();
         $this->pdo->beginTransaction();
         $source = (int) $this->pdo->query('SELECT MIN(id) FROM supplier')->fetchColumn();
@@ -121,7 +131,9 @@ final class OtherItemTwoSidedAccountTest extends TestCase
 
     public function testOneSidedAccountsStillRejectTheOppositeSide(): void
     {
-        foreach ([['receivable', '379', '691'], ['payable', '378', '518']] as [$side, $account, $counter]) {
+        // 343 vlastní daňový modul a 261 není saldokontní: oba bez normální strany, přesto jen podle typu.
+        foreach ([['receivable', '379', '691'], ['payable', '378', '518'], ['receivable', '343', '691'],
+            ['payable', '261', '518']] as [$side, $account, $counter]) {
             $draft = $this->items->create($this->supplierId, $this->input(['side' => $side, 'kind' => 'claim',
                 'account_code' => $account, 'counter_account_code' => $counter]), null);
             try {
@@ -131,6 +143,58 @@ final class OtherItemTwoSidedAccountTest extends TestCase
                 self::assertSame('invalid_account_side', $e->errorCode);
             }
         }
+    }
+
+    public function testDefinitionValidOnTheEntryDateDecides(): void
+    {
+        $this->oneSided346From('2099-07-01');
+
+        $january = $this->posted(['side' => 'receivable', 'kind' => 'claim', 'account_code' => '346', 'counter_account_code' => '691']);
+        self::assertSame(['346:debit:1200.00', '691:credit:1200.00'], $this->entryLines($january));
+
+        $draft = $this->items->create($this->supplierId, $this->input(['side' => 'receivable', 'kind' => 'claim',
+            'issued_on' => '2099-07-10', 'accounting_on' => '2099-07-10', 'due_on' => '2099-08-10',
+            'account_code' => '346', 'counter_account_code' => '691']), null);
+        try {
+            $this->items->post($this->supplierId, (int) $draft['id'], null);
+            self::fail('K 10. 7. je 346 jednostranný pasivní účet, pohledávku nenese.');
+        } catch (OtherItemException $e) {
+            self::assertSame('invalid_account_side', $e->errorCode);
+        }
+
+        $moved = $this->posted(['side' => 'receivable', 'kind' => 'claim', 'account_code' => '378', 'counter_account_code' => '691']);
+        try {
+            $this->items->repost($this->supplierId, $moved, ['account_code' => '346', 'counter_account_code' => '691',
+                'reason' => 'Přeúčtování po změně definice', 'entry_date' => '2099-07-15'], null);
+            self::fail('Přeúčtování k 15. 7. posuzuje definici 346 platnou k tomu dni.');
+        } catch (OtherItemException $e) {
+            self::assertSame('invalid_account_side', $e->errorCode);
+        }
+    }
+
+    public function testPohodaTakeoverReadsDefinitionValidOnTheEntryDate(): void
+    {
+        $this->oneSided346From('2099-07-01');
+        $importer = $this->pohoda;
+        $posting = new \ReflectionMethod($importer, 'posting');
+        $january = $this->manualEntry('2099-01-10');
+        $july = $this->manualEntry('2099-07-10');
+
+        self::assertSame('346', $posting->invoke($importer, $this->supplierId, $january, 'receivable', 500.0)['account'] ?? null);
+        self::assertNull($posting->invoke($importer, $this->supplierId, $july, 'receivable', 500.0),
+            'K 10. 7. je 346 jednostranný pasivní, převod ho jako pohledávku nepřevezme.');
+    }
+
+    public function testAbraTakeoverReadsDefinitionValidOnTheEntryDate(): void
+    {
+        $this->oneSided346From('2099-07-01');
+        $writer = new AbraOtherItemWriter($this->db);
+        $lines = new \ReflectionMethod($writer, 'lines');
+        $january = $lines->invoke($writer, $this->supplierId, [$this->manualEntry('2099-01-10')]);
+        $july = $lines->invoke($writer, $this->supplierId, [$this->manualEntry('2099-07-10')]);
+
+        self::assertSame('346', MigratedOtherItemPolicy::postingLines($january, 'receivable', 500.0)['account'] ?? null);
+        self::assertNull(MigratedOtherItemPolicy::postingLines($july, 'receivable', 500.0));
     }
 
     public function testRepostingMovesClaimToTwoSidedAccount(): void
@@ -159,6 +223,24 @@ final class OtherItemTwoSidedAccountTest extends TestCase
         } catch (OtherItemException $e) {
             self::assertSame('invalid_account_side', $e->errorCode);
         }
+    }
+
+    /** Historie definice: 346 od zadaného dne jednostranný pasivní (základní řádek osnovy zůstává NULL). */
+    private function oneSided346From(string $date): void
+    {
+        $definitions = new AccountDefinitionRepository($this->db);
+        $id = (int) (new ChartOfAccountsRepository($this->db))->findByCode($this->supplierId, '346')['id'];
+        $definitions->change($this->supplierId, $id, $date, ['normal_side' => 'credit'],
+            $definitions->stateHash($this->supplierId, $id), null, 'syntetický test');
+    }
+
+    /** Ruční zápis MD 346 / D 691 na 500 Kč, jak ho zanechá převzatý deník. */
+    private function manualEntry(string $date): int
+    {
+        return $this->posting->postDocument($this->supplierId, 'manual', null, [
+            ['account_code' => '346', 'side' => 'debit', 'amount' => 500.0],
+            ['account_code' => '691', 'side' => 'credit', 'amount' => 500.0],
+        ], ['entry_date' => $date, 'posted' => true, 'description' => 'Syntetický převzatý zápis']);
     }
 
     /** @return array{string,?string} */
