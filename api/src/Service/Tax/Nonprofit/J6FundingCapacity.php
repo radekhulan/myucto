@@ -154,7 +154,7 @@ final class J6FundingCapacity
         $guard->transaction(function()use($guard,$supplier,$row):void{
             $guard->lockPeriods($supplier);
             $this->assertHistoricalReceipt($supplier,$row);
-            $current=$this->sources->snapshot($supplier,$row['period_id'],true,J6SourceRules::of($row['snapshot']));if($current['findings']!==[]||!hash_equals($row['input_hash'],$current['input_hash']))self::changed();
+            $current=$this->sources->snapshot($supplier,$row['period_id'],true,$this->sources->revisionRules($row,true));if($current['findings']!==[]||!hash_equals($row['input_hash'],$current['input_hash']))self::changed();
         });
     }
     public function assertHistoricalReceipt(int $supplier,array $row):void

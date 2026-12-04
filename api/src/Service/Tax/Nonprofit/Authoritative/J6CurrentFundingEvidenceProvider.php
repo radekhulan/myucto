@@ -6,8 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
-use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
-use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use PDO;
@@ -20,7 +19,7 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
         private J6HistoricProviderFactory $historic,
         private NonprofitTaxSnapshotBatchReader $reader,
         private NonprofitTaxSnapshotHasher $hasher,
-        private NonprofitTaxSnapshotManifestRepository $manifests,
+        private J6RevisionRules $revisionRules,
     ) {}
 
     public function fundingReferencePages(J6ReadContext $context, int $limit = 500): iterable
@@ -87,7 +86,7 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
                 if (!$receipt instanceof J6AssessmentGraphReceipt) $this->assessments->binding($assessment);
                 $current = hash_equals($receipt->snapshotInputHash,
                     $this->snapshotInputHash($context->supplierId, $assessment['period_id'],
-                        J6SourceRules::forRevision($assessment, $this->manifests, true)));
+                        $this->revisionRules->forRevision($assessment, true)));
                 yield [$assessment, $current];
             }
         } while (count($rows) === 100);

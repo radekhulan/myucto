@@ -915,7 +915,10 @@ Období s přijetím na fond nebo se zúčtováním fondu se posuzuje jen strán
 
 Aplikace nehádá, co zápis s fondem znamená. Složený zápis bez očíslovaných dvojic, ve kterém je kredit fondu spolu s debetem 648 nebo účtu třídy 9 i s debetem jiného účtu (například dar i převod mezi fondy v jednom zápisu), je zjištěním v podkladech: zápis stornujte a zaúčtujte přijetí zvlášť nebo s očíslovanými dvojicemi. Zjištěním je také úbytek fondu proti jinému účtu než 648 a třídě 9, který není stornem (například vrácení daru zaúčtované 911/221): vrácení přijetí zaúčtujte stornem přijetí, použití fondu zúčtováním na 648.
 
-Potvrzené posouzení se ověřuje podle pravidel čtení podkladů, se kterými vzniklo (verze je uložená v podkladech posouzení). Posouzení potvrzené podle pravidel, která přijetí na fond nečtou, proto platí dál i v uzamčeném období a přiznání z něj vychází beze změny. Přijetí na fond se v takovém období projeví, až období posoudíte znovu; u podaného přiznání jde o rozhodnutí o dodatečném přiznání. Nové posouzení roku s darem přijatým na fond může změnit řádky přiznání (např. řádek 30); finalizované přiznání pak finalizujte znovu.
+Potvrzené posouzení se ověřuje podle pravidel čtení podkladů, se kterými vzniklo (verze je uložená v podkladech posouzení). Výjimkou je posouzení potvrzené podle pravidel, která dary přes fond nečtou, v roce, jehož podklady přijetí na fond, zúčtování fondu nebo zjištění k fondu obsahují:
+
+- **Otevřené období:** posouzení zastará a je potřeba ho potvrdit znovu. Nové posouzení může změnit řádky přiznání (např. řádek 30 nebo 140); finalizované přiznání pak finalizujte znovu. Rok bez řádků fondu (např. jen s přídělem ze zisku do fondu) nezastará.
+- **Uzamčené období:** posouzení znovu potvrdit nejde, proto platí dál a přiznání z něj vychází beze změny. Kontrola uzávěrky i přiznání ale zobrazí upozornění, že podklady obsahují řádky fondu; přiznání prověřte a případnou opravu řešte dodatečným přiznáním.
 
 Daňové posouzení sleduje dary přijaté na fond (účet 911). Dar zaúčtovaný přes výnosy příštích období (účet 384) nebo jiný rozvahový účet posouzení jako přijetí daru nerozpozná; jeho zacházení posuďte a zadejte samostatně.
 

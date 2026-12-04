@@ -34,6 +34,15 @@ final class NonprofitTaxSourceRepository
         return $period;
     }
 
+    private ?\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules $revisionRules = null;
+
+    /** Pravidla, ve kterých se ověřuje aktuálnost revize ({@see \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::forRevision()}). */
+    public function revisionRules(?array $revision, bool $currentRead = false): string
+    {
+        $this->revisionRules ??= \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::create($this->db, $this->frameworks, $this->joint);
+        return $this->revisionRules->forRevision($revision, $currentRead);
+    }
+
     /** @param string $rules verze pravidel čtečky ({@see J6SourceRules}); potvrzená revize se ověřuje ve své verzi */
     public function snapshot(int $supplierId, int $periodId, bool $currentRead = false, string $rules = J6SourceRules::LATEST): array
     {
@@ -174,7 +183,7 @@ final class NonprofitTaxSourceRepository
             }
             if ($revision['snapshot']['period']['ends_on'] >= $startsOn) continue;
             try {
-                $priorSnapshot = $this->buildSnapshot($supplierId, $revision['period_id'], $currentRead, $memo, J6SourceRules::of($revision['snapshot']));
+                $priorSnapshot = $this->buildSnapshot($supplierId, $revision['period_id'], $currentRead, $memo, $this->revisionRules($revision, $currentRead));
                 $current = hash_equals($revision['input_hash'], $priorSnapshot['input_hash']);
             } catch (NonprofitTaxAssessmentException) { $current = false; }
             $history[] = ['assessment_id' => $revision['id'], 'period_id' => $revision['period_id'], 'status' => $revision['status'],

@@ -56,9 +56,7 @@ final class DeferredTax504Repository
         $sources = new \MyInvoice\Repository\NonprofitTaxSourceRepository($db, $frameworks,
             new \MyInvoice\Repository\JointAllocationReadRepository($db), new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db));
         $latest = (new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db))->latest($supplierId, $periodId, $currentRead);
-        $snapshot = $sources->snapshot($supplierId, $periodId, $currentRead,
-            $latest !== null && $latest['status'] === 'confirmed' ? \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::of($latest['snapshot'])
-                : \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::LATEST);
+        $snapshot = $sources->snapshot($supplierId, $periodId, $currentRead, $sources->revisionRules($latest, $currentRead));
         $content->add($snapshot['sources'], $snapshot['findings']);
         return ['content' => $content->finish(DeferredTax504SourceContent::snapshotHeader($snapshot)), 'legacy' => $snapshot['input_hash']];
     }
