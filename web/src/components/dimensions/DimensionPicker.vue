@@ -7,6 +7,9 @@ import { useDimensions } from '@/composables/useDimensions'
 /**
  * Výběr jedné hodnoty dimenze daného typu. Hodnoty jdou ve stromovém pořadí,
  * druhý řádek volby nese cestu nadřízených — hledání „Morava" najde i Brno.
+ *
+ * Nabídka se ve výchozím stavu teleportuje mimo okolní obsah: výběr dimenzí žije
+ * v boxech, tabulkách a dialozích s `overflow`, které by ji jinak ořízly.
  */
 const props = withDefaults(defineProps<{
   typeId: number
@@ -20,7 +23,7 @@ const props = withDefaults(defineProps<{
   disabled: false,
   placeholder: undefined,
   ariaLabel: undefined,
-  teleport: false,
+  teleport: true,
   compact: false,
 })
 
