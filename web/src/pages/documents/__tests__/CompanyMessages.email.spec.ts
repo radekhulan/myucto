@@ -4,7 +4,7 @@ import CompanyMessages from '../CompanyMessages.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 
 const m = vi.hoisted(() => ({
-  query: {} as Record<string, string>,
+  query: {} as Record<string, string | undefined>,
   isClient: false,
   get: vi.fn(),
   post: vi.fn(),
@@ -64,7 +64,7 @@ describe('Dokumenty → Zprávy', () => {
 
   it.each([{ topic: '91' }, { list: '1' }, { unread: '1' }, { context_type: 'sales_invoice', context_id: '91' }])(
     'zachová výslovný odkaz %j', async query => {
-      m.query = query as Record<string, string>
+      m.query = query
       const wrapper = mountMessages()
       await flushPromises()
       expect(m.get).not.toHaveBeenCalledWith('/document-messages/latest-open')

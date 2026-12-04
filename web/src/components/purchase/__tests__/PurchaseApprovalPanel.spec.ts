@@ -34,7 +34,7 @@ describe('Schvalování na přijatém dokladu', () => {
     await flushPromises()
     expect(wrapper.emitted('workflow-blocked')).toEqual([[false], [true]])
     expect(wrapper.text()).toContain('purchase_approval.workflow.issues.workflow_approver_unavailable')
-    expect(wrapper.get('[data-approval-status="blocked"]').exists()).toBe(true)
+    expect(wrapper.find('[data-approval-status="blocked"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

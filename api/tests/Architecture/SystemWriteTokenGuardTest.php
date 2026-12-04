@@ -70,6 +70,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Submission/DataBoxSettingsAction.php' => 'přístup do datové schránky',
         'Action/Submission/IsdsAccessAction.php' => 'správa uložených přihlašovacích údajů k datovým schránkám',
         'Action/Submission/SubmissionInboxStorageSettingsAction.php' => 'nastavení datové schránky',
+        'Action/UserSettings/UserPreferenceAction.php' => 'změna doručování soukromých zpráv jen v přihlášené relaci',
         'Action/WorkReport/PublicWorkReportGetAction.php' => 'veřejný odkaz, náhled jen pro člověka v aplikaci',
         'Middleware/PermissionMiddleware.php' => 'technický účet instance',
         'Middleware/SessionLockMiddleware.php' => 'zámek relace',

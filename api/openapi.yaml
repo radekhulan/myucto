@@ -8625,6 +8625,55 @@ paths:
         '404': { description: "Výpis nenalezen" }
         '410': { description: "Soubor není k dispozici (importováno před v4.1.0)" }
 
+  /api/v1/bank-transactions/{id}/original-amount:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      tags: [Bank]
+      summary: Uloží původní částku bankovního pohybu v cizí měně
+      description: |
+        Vyžaduje oprávnění `bank.match` k zápisu. Zadejte kladnou částku a měnu
+        odlišnou od měny účtu. Znaménko uložené částky odpovídá pohybu. Prázdný
+        objekt původní částku a měnu odstraní. U spárovaného pohybu aplikace
+        znovu vyhodnotí automatické zaúčtování.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                currency:
+                  type: [string, 'null']
+                  description: Třípísmenný kód měny
+                  example: EUR
+                amount:
+                  type: [number, string, 'null']
+                  description: Kladná částka s přesností na dvě desetinná místa
+                  example: '21.78'
+      responses:
+        '200':
+          description: Uložená původní částka a výsledek přepočtu spárovaného pohybu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [original_amount, original_currency, posting]
+                properties:
+                  original_amount: { type: [number, 'null'] }
+                  original_currency: { type: [string, 'null'] }
+                  posting: { type: [object, 'null'] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422': { description: Neplatná částka nebo měna }
+
   /api/v1/bank-transactions/{id}/match:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
