@@ -284,6 +284,27 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     gift.unmount()
   })
 
+  it('assesses a fund decrease with its own hint, only the none method and an optional receipt reference', async () => {
+    const decrease = { ...sourcePage.rows[0], id: 'line:45', line_id: 45, account_code: '911', kind: 'fund_decrease', tax_regime: null }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [decrease] })
+    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    expect(wrapper.get('[data-test="fund-decrease-row"]').text()).toBe('nonprofitTaxJ6.fundDecreaseRow')
+    await assessFirstSource(wrapper, 'gift_returned')
+    expect(wrapper.find('[data-test="fund-decrease-hint"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="receipt-hint"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.receiptLine')
+    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value'))).toEqual(['', 'none'])
+    await wrapper.get('[data-test="receipt-line"]').setValue('40')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:45',
+      payload: expect.objectContaining({ title: 'gift_returned', facts: { receipt: { line_id: 40 } } }) })
+    wrapper.unmount()
+  })
+
   it('offers receipt treatment methods for a fund receipt row', async () => {
     const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
     mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [receipt] })
