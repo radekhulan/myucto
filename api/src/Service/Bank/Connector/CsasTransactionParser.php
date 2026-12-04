@@ -63,34 +63,11 @@ final class CsasTransactionParser
                 'counterparty_account' => $this->text($counterparty, 40), 'counterparty_bank' => $bank,
                 'counterparty_name' => $this->text($parties[$side]['name'] ?? null, 190),
                 'description' => $this->text($remittance['unstructured'] ?? $details['additionalTransactionInformation'] ?? null, 255),
-            ] + $this->original($details, $currency, $direction === 'DBIT');
+            ] + InstructedAmount::from($currency, $direction === 'DBIT', $details);
         }
         return ['header' => ['account_number' => $iban, 'currency' => $currency, 'statement_date' => $to,
             'statement_number' => null, 'prev_balance' => null, 'curr_balance' => null, 'debit_total' => null, 'credit_total' => null],
             'transactions' => $transactions];
-    }
-
-    /**
-     * Původní částka platby v jiné měně, než je měna účtu (karta za dolarovou službu
-     * z korunového účtu). ČS ji posílá v `amountDetails.instructedAmount`. Bez ní
-     * by se korunová platba cizoměnového dokladu dala jen odhadnout přepočtem kurzem
-     * dokladu. Shodnou měnu ani nečitelnou hodnotu neukládá, pohyb kvůli ní neodmítá.
-     *
-     * @param array<string,mixed> $details
-     * @return array{original_amount?: float, original_currency?: string}
-     */
-    private function original(array $details, string $currency, bool $debit): array
-    {
-        $instructed = $details['amountDetails']['instructedAmount']['amount'] ?? null;
-        if (!is_array($instructed)) return [];
-        $code = $instructed['currency'] ?? null;
-        $value = $instructed['value'] ?? null;
-        if (!is_string($code) || preg_match('/^[A-Z]{3}$/D', $code) !== 1 || $code === $currency) return [];
-        if (!is_int($value) && !is_float($value) && !is_string($value)) return [];
-        if (preg_match('/^(\d{1,11})(?:\.(\d{1,2}))?$/D', (string) $value, $match) !== 1) return [];
-        $cents = (int) $match[1] * 100 + (int) str_pad($match[2] ?? '', 2, '0');
-        if ($cents < 1) return [];
-        return ['original_amount' => ($debit ? -$cents : $cents) / 100, 'original_currency' => $code];
     }
 
     private function date(string $value): void

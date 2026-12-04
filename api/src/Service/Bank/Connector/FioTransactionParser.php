@@ -34,6 +34,7 @@ final class FioTransactionParser
         6 => 'ss',
         7 => 'ident',
         16 => 'message',
+        18 => 'detail',
         8 => 'type',
         25 => 'comment',
         26 => 'bic',
@@ -90,6 +91,26 @@ final class FioTransactionParser
     }
 
     /**
+     * Původní částka platby v cizí měně ze sloupce „Upřesnění" (id 18, např. `5.50 EUR`).
+     * Shodnou měnu ani nečitelnou hodnotu nevrací, pohyb kvůli ní neodmítá.
+     *
+     * @return array{original_amount?: float, original_currency?: string}
+     */
+    private function original(string $detail, string $accountCurrency, float $amount): array
+    {
+        if (preg_match('/^(\d{1,11})(?:[.,](\d{1,2}))?\s+([A-Z]{3})$/D', trim($detail), $match) !== 1
+            || $match[3] === $accountCurrency || $amount == 0.0
+        ) {
+            return [];
+        }
+        $cents = (int) $match[1] * 100 + (int) str_pad($match[2] ?? '', 2, '0');
+        if ($cents < 1) {
+            return [];
+        }
+        return ['original_amount' => ($amount < 0 ? -$cents : $cents) / 100, 'original_currency' => $match[3]];
+    }
+
+    /**
      * @param array{info:array<string,string>,transactions:list<array<string,string>>} $rows
      * @return array{header:array<string,mixed>,transactions:list<array<string,mixed>>}
      */
@@ -136,7 +157,7 @@ final class FioTransactionParser
                 'card_last4' => CardNumberMask::last4FromText($ident . ' ' . ($row['comment'] ?? '')),
                 'description' => $this->description($ident, $name, $message, (string) ($row['type'] ?? '')),
                 'bank_ref' => $id,
-            ];
+            ] + $this->original((string) ($row['detail'] ?? ''), $currency, (float) $amount);
         }
 
         return [

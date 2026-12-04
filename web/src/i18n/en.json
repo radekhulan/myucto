@@ -24488,7 +24488,7 @@
       "open_cash": "Cash register",
       "bank_unposted": "not posted",
       "bank_unposted_warning": "Bank payments are matched with this document but not posted yet: the 321 payable stays open in the journal. Post them on the bank statement (link next to the payment) or in the posting queue.",
-      "bank_unposted_cross_currency": "A CZK payment of a foreign-currency document could not be posted automatically because the bank did not state the amount in the document currency or the payment exceeds the document balance. Check the matching and post the payment manually.",
+      "bank_unposted_cross_currency": "The CZK payment of a foreign-currency document could not be posted automatically: the bank did not state the amount in the document currency, or the payment exceeds the document balance. On the bank statement, open \"…\" next to the payment and enter the Foreign currency amount from the statement; the payment is then posted automatically.",
       "mark_paid_unposted": "Marked as paid manually on {date} — the payment is NOT posted (the 321 payable stays open in the journal).",
       "mark_paid_unposted_advance": "The advance was marked as paid manually on {date}, but the payment is NOT posted: account 314 holds nothing and the final invoice will not settle the advance. Match the bank payment with this advance or pay it in cash.",
       "settlement_unposted": "not posted",
@@ -28274,6 +28274,18 @@
     "journal_documents": "Journal entry documents",
     "dimensions_action": "Dimensions",
     "dimensions_hide": "Hide dimensions",
+    "original_amount": {
+      "action": "Foreign currency amount",
+      "title": "Original amount in foreign currency",
+      "hint": "How much actually left or arrived in the foreign currency (e.g. a USD 5.00 card payment from a CZK account). You will find it on the statement or in the payment confirmation. MyÚčto uses it to work out how much of a foreign-currency invoice the payment settled and posts the exchange difference. A matched movement is posted again after saving.",
+      "amount": "Amount",
+      "currency": "Currency",
+      "rate": "Payment rate: {rate} {account}/{currency}",
+      "clear": "Remove",
+      "saved": "Foreign currency amount saved.",
+      "saved_posted": "Foreign currency amount saved and the payment posted.",
+      "failed": "The foreign currency amount could not be saved."
+    },
     "note": {
       "action": "Note",
       "title": "Transaction note",

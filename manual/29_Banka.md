@@ -404,6 +404,8 @@ U cizoměnové faktury placené na **CZK účet** se přepočet kurzem dokladu p
 
 Ve stejné měně se zaeviduje platba ve výši transakce. Plné pokrytí označí fakturu jako zaplacenou (datum úhrady = datum transakce).
 
+**Částka v cizí měně.** U platby kartou z korunového účtu za službu v cizí měně (např. 5,00 USD) banka často uvádí, kolik v cizí měně skutečně odešlo. MyÚčto ji přebírá z API České spořitelny, MONETY, Raiffeisenbank, KB+, Fio a Creditas a z textu výpisů ČS, ČSOB, Raiffeisenbank a KB. Pod korunovou částkou pohybu ji pak uvidíte šedě. Úhrada cizoměnové faktury se počítá touto částkou, ne přepočtem korun kurzem faktury, takže fakturu lze uhradit i několika menšími platbami. Každá se zaúčtuje svou částkou kurzem předpisu a rozdíl jde na 563/663. Pokud ji banka neuvedla, doplňte ji ručně: v řádku pohybu otevřete nabídku **…**, zvolte **Částka v cizí měně** a zadejte částku a měnu z výpisu. Spárovaný pohyb se po uložení znovu zaúčtuje. Spárovanou, ale nezaúčtovanou platbu ukazuje i detail přijaté faktury v boxu Úhrady dokladu se štítkem **nezaúčtováno**.
+
 ### 29.13.8 Ruční párování: pravidla a nespárované platby
 
 Pro transakce, které se nespárovaly automaticky (typicky chybí VS, nebo částka nesedí kvůli devizovému kurzu či bankovnímu poplatku):

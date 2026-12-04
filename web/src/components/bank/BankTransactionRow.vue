@@ -8,6 +8,7 @@ import { formatAccountNumber } from '@/utils/bankAccount'
 import type { BankTransaction, BankTransactionJournalNote } from '@/api/bank'
 import type { JournalNote } from '@/api/accounting'
 import BankTransactionNoteModal from './BankTransactionNoteModal.vue'
+import BankTransactionOriginalAmountModal from './BankTransactionOriginalAmountModal.vue'
 import type { AutomationProvenance } from '@/api/automation'
 import type { BankPostingRule, BankPostingRulePayload, PostResult, RuleCreateResult } from '@/api/bankPosting'
 import PostingRowActions from './PostingRowActions.vue'
@@ -210,6 +211,19 @@ function currency(): string {
   return props.tx.currency ?? props.fallbackCurrency ?? 'CZK'
 }
 
+// Původní částka v cizí měně (karta 5,00 USD z korunového účtu): banka ji uvádí jen
+// někdy, proto ji účetní může doplnit ručně. Určuje úhradu cizoměnového dokladu.
+const originalAmountOpen = ref(false)
+const originalAmount = computed(() => props.tx.original_amount != null && props.tx.original_currency
+  && props.tx.original_currency !== currency()
+  ? formatMoney(Math.abs(Number(props.tx.original_amount)), props.tx.original_currency)
+  : null)
+const canEditOriginalAmount = computed(() => !auth.isClientRole && auth.canWrite('bank.match') && props.tx.source !== 'email_notice')
+function onOriginalAmountSaved() {
+  originalAmountOpen.value = false
+  emit('changed')
+}
+
 function statusBadge(s: string): string {
   if (s === 'auto_exact') return 'bg-success-50 text-success-600'
   if (s === 'auto_partial') return 'bg-warning-50 text-warning-600'
@@ -362,6 +376,11 @@ function matchActions(tx: BankTransaction): RowAction[] {
      * podobách (tabulka a karta) a dvě instance dialogu by si přebíjely stav.
      */
     {
+      key: 'original-amount', label: t('bank.original_amount.action'), icon: 'coin', variant: 'neutral',
+      run: () => { originalAmountOpen.value = true },
+      show: canEditOriginalAmount.value,
+    },
+    {
       key: 'note', label: t('bank.note.action'), icon: 'doc', variant: 'primary',
       run: openNote,
       show: canWriteNote.value,
@@ -422,6 +441,7 @@ function candidateReject() {
       <td class="px-3 py-2 text-right font-mono"
         :class="tx.amount > 0 ? 'text-success-700 dark:text-success-600' : 'text-danger-500'">
         {{ tx.amount > 0 ? '+' : '' }}{{ formatMoney(tx.amount, currency()) }}
+        <div v-if="originalAmount" class="text-xs text-neutral-500" data-test="tx-original-amount">{{ originalAmount }}</div>
       </td>
       <td v-if="showAccount" class="px-3 py-2">
         <div class="font-mono text-neutral-700 whitespace-nowrap">{{ formatAccountNumber(tx.account_number, tx.bank_code) }}</div>
@@ -586,6 +606,7 @@ function candidateReject() {
         <div class="font-mono text-sm font-semibold whitespace-nowrap"
           :class="tx.amount > 0 ? 'text-success-700 dark:text-success-600' : 'text-danger-500'">
           {{ tx.amount > 0 ? '+' : '' }}{{ formatMoney(tx.amount, currency()) }}
+          <span v-if="originalAmount" class="ml-1 text-xs font-normal text-neutral-500" data-test="tx-original-amount">{{ originalAmount }}</span>
         </div>
       </div>
       <div class="flex flex-col items-end gap-1">
@@ -761,6 +782,8 @@ function candidateReject() {
       :proposed-accounts="repostProposal"
       @close="closeRepost" @reposted="closeRepost(); emit('changed')"
       @dimensions-saved="closeRepost(); emit('changed')" />
+    <BankTransactionOriginalAmountModal v-if="originalAmountOpen" :tx="tx" :account-currency="currency()"
+      @saved="onOriginalAmountSaved" @close="originalAmountOpen = false" />
     <BankTransactionNoteModal v-if="noteOpen && journalEntryId" :entry-id="journalEntryId"
       :document-no="tx.posting?.document_no" @changed="onNotesChanged" @close="noteOpen = false" />
     <RuleFormModal v-if="ruleTemplateOpen" :prefill="rulePrefill" :base-amount="Math.abs(tx.amount)"

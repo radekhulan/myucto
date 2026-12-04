@@ -37,6 +37,32 @@ final class OriginalAmountTextTest extends TestCase
             'Nákup: OBCHOD, Ulice 1, BRNO, 60200, CZE, dne 25.9.2026, částka 137.98 CZK',
             -137.98, null,
         ];
+        yield 'ČS karta z PDF' => [
+            "Platba kartou\nXXXXXXXXXXXX1234 d.tran.26.10.2026\nUSD 100.00 d.přep.26.10.2026\nUS EXAMPLE.COM EXAMPLE\n100.00 kurz USD 22.366",
+            -2236.60, ['original_amount' => -100.00, 'original_currency' => 'USD'],
+        ];
+        yield 'ČSOB karta' => [
+            "Transakce platební k\nMísto: EXAMPLE SUB       DUBLIN 4\nČástka: 21.78 EUR 10.10.2026",
+            -544.87, ['original_amount' => -21.78, 'original_currency' => 'EUR'],
+        ];
+        yield 'RB zahraniční platba GPC' => [
+            "Dodavatel s.r.o.\n3 150,00 EUR,KURZ: 25,186;1000000005;30.10.2026;25.186;EUR;-3 150,00;0",
+            -79335.90, ['original_amount' => -3150.00, 'original_currency' => 'EUR'],
+        ];
+        yield 'RB zahraniční platba PDF' => [
+            "Zahraniční platba\nSK0000000000000000000000\nPříchozí SEPA úhrada\n64EUR/SHA//SK0000000000000000000000",
+            1600.00, ['original_amount' => 64.00, 'original_currency' => 'EUR'],
+        ];
+        yield 'KB karta orig.' => [
+            "Opakovaná platba tokenem\nd.tran. 20.08.2026\norig. 120.62 USD\nzúčt. 104,46 EUR\nSAN FRANCISCO USA",
+            -2618.71, ['original_amount' => -120.62, 'original_currency' => 'USD'],
+        ];
+        yield 'KB původní částka s tisíci' => ['původní částka: 1.234,50 EUR', -30000.00, ['original_amount' => -1234.50, 'original_currency' => 'EUR']];
+        yield 'KB jen zúčtovací částka' => [
+            "TRANSAKCE PLATEBNÍ KARTOU\nNákup na internetu\nzúčt. částka: 44,56 EUR\nkurz: 1,0000",
+            -1089.00, null,
+        ];
+        yield 'poplatek s EUR v textu' => ["Za vedení účtu a výpisy: 290,00\nZ toho: 1 x Příchozí úhrada, SEPA a EUR v EU/EHP\t0,00", -290.00, null];
         yield 'bez původní částky' => ['Nákup: OBCHOD 85', -129.00, null];
     }
 
@@ -58,7 +84,7 @@ final class OriginalAmountTextTest extends TestCase
     {
         foreach (self::cases() as $name => [$text, , $expected]) {
             if ($expected !== null) {
-                self::assertMatchesRegularExpression('/' . str_replace('[[:space:]]', '\s', OriginalAmountText::SQL_PREFILTER) . '/u', $text, $name);
+                self::assertMatchesRegularExpression('#' . str_replace('[[:space:]]', '\s', OriginalAmountText::SQL_PREFILTER) . '#u', $text, $name);
             }
         }
     }

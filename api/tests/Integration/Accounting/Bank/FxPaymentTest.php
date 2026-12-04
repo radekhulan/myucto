@@ -613,6 +613,43 @@ final class FxPaymentTest extends BankPostingTestCase
         self::assertSame(0, $this->entryCountForTx($tx));
     }
 
+    /**
+     * Banka původní částku neuvedla: dílčí korunová platba eurové PF čeká zablokovaná.
+     * Účetní ji doplní ručně z výpisu a pohyb se hned zaúčtuje skutečnou částkou.
+     */
+    public function testManualOriginalAmountPostsBlockedPartialCardPayment(): void
+    {
+        $pf = $this->fxPurchaseInvoice('PF-EUR-CARD-MANUAL', $this->client('Karetní služba ručně'), 20.00, 25.00);
+        $tx = $this->transaction($this->statement(), -260.00, ['match_status' => 'manual', 'currency' => 'CZK']);
+        $this->db->pdo()->prepare("UPDATE bank_transactions SET card_last4 = '8107' WHERE id = ?")->execute([$tx]);
+        $this->paymentMatch($tx, $pf, 260.00);
+        self::assertSame('suggested', $this->service->handleTransaction($tx, $this->userId)['action']);
+
+        $action = $this->container->get(\MyInvoice\Action\Bank\BankTransactionOriginalAmountAction::class);
+        $request = fn (array $body) => (new \Slim\Psr7\Factory\ServerRequestFactory())
+            ->createServerRequest('PUT', '/api/bank-transactions/' . $tx . '/original-amount')
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => $this->userId])
+            ->withAttribute('auth.effective_role', new \MyInvoice\Security\EffectiveRole(0, 'Synthetic bank staff', 'staff', true, ['bank' => 2, 'bank.match' => 2]))
+            ->withParsedBody($body);
+
+        $rejected = $action($request(['amount' => '10', 'currency' => 'CZK']), new \Slim\Psr7\Response(), ['id' => $tx]);
+        self::assertSame(422, $rejected->getStatusCode(), 'Měna účtu není cizí měna.');
+
+        $response = $action($request(['amount' => '10,00', 'currency' => 'eur']), new \Slim\Psr7\Response(), ['id' => $tx]);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $payload = json_decode((string) $response->getBody(), true);
+        $data = $payload['data'] ?? $payload;
+        self::assertSame('EUR', $data['original_currency']);
+        self::assertEqualsWithDelta(-10.00, $data['original_amount'], 0.001);
+        self::assertSame('posted', $data['posting']['action'] ?? null, (string) $response->getBody());
+
+        $byAcc = $this->linesByAccountCode($this->entryIdForBankTx($tx));
+        self::assertEqualsWithDelta(250.00, $byAcc['321']['debit'], 0.001);
+        self::assertEqualsWithDelta(260.00, $byAcc['221']['credit'], 0.001);
+        self::assertEqualsWithDelta(10.00, $byAcc['563']['debit'], 0.001);
+    }
+
     private function analytic(string $code): void
     {
         $map = $this->accounts->codeToIdMap($this->supplierId);

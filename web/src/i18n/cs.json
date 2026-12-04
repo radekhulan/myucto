@@ -24488,7 +24488,7 @@
       "open_cash": "Pokladna",
       "bank_unposted": "nezaúčtováno",
       "bank_unposted_warning": "Platby z banky jsou s dokladem spárované, ale zatím nejsou zaúčtované: závazek 321 zůstává v deníku otevřený. Zaúčtujte je na bankovním výpisu (odkaz u platby) nebo ve frontě k zaúčtování.",
-      "bank_unposted_cross_currency": "Korunovou platbu cizoměnového dokladu nešlo zaúčtovat automaticky, protože banka u ní neuvedla částku v měně dokladu nebo platba přesahuje zbytek dokladu. Zkontrolujte spárování a platbu zaúčtujte ručně.",
+      "bank_unposted_cross_currency": "Korunovou platbu cizoměnového dokladu nešlo zaúčtovat automaticky: banka u ní neuvedla částku v měně dokladu, nebo platba přesahuje zbytek dokladu. Na bankovním výpisu u platby doplňte v nabídce „…\" Částku v cizí měně podle výpisu, platba se pak zaúčtuje sama.",
       "mark_paid_unposted": "Označeno jako uhrazeno ručně dne {date} - úhrada NENÍ zaúčtovaná (závazek 321 zůstává v deníku otevřený).",
       "mark_paid_unposted_advance": "Záloha je označená jako uhrazená ručně dne {date}, ale úhrada NENÍ zaúčtovaná: na účtu 314 nic není a konečná faktura zálohu nezúčtuje. Spárujte s touto zálohou platbu z banky, případně ji uhraďte pokladnou.",
       "settlement_unposted": "nezaúčtováno",
@@ -28274,6 +28274,18 @@
     "journal_documents": "Dokumenty zápisu v deníku",
     "dimensions_action": "Dimenze",
     "dimensions_hide": "Skrýt dimenze",
+    "original_amount": {
+      "action": "Částka v cizí měně",
+      "title": "Původní částka v cizí měně",
+      "hint": "Kolik v cizí měně skutečně odešlo nebo přišlo (např. platba kartou 5,00 USD z korunového účtu). Částku najdete ve výpisu nebo v potvrzení platby. Podle ní MyÚčto spočítá, kolik z cizoměnové faktury platba uhradila, a zaúčtuje kurzový rozdíl. Spárovaný pohyb se po uložení znovu zaúčtuje.",
+      "amount": "Částka",
+      "currency": "Měna",
+      "rate": "Kurz platby: {rate} {account}/{currency}",
+      "clear": "Odebrat",
+      "saved": "Částka v cizí měně uložena.",
+      "saved_posted": "Částka v cizí měně uložena a platba zaúčtována.",
+      "failed": "Částku v cizí měně se nepodařilo uložit."
+    },
     "note": {
       "action": "Poznámka",
       "title": "Poznámka k pohybu",
