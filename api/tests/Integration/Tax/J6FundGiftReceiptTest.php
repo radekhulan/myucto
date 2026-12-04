@@ -1586,6 +1586,78 @@ final class J6FundGiftReceiptTest extends TestCase
         return $lines;
     }
 
+    /**
+     * B4: otevření s 961 se rozpozná podle celého zápisu, ne podle stránky: při stránkování po jednom i dvou řádcích
+     * čtečka vrátí stejná zjištění fondu a stejné řádky jako bez stránkování (otevření není přijetím ani zjištěním).
+     */
+    public function testManualOpeningAcrossPageBoundaryIsATransfer(): void
+    {
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')
+            ->execute([$this->supplier, '961', 'Syntetický počáteční účet rozvažný', 'equity']);
+        $this->receive('2025-03-01', '500.00');
+        $opening = $this->post('2026-01-01', [['961', 'debit', '500.00'], ['221', 'debit', '500.00'], ['961', 'credit', '500.00'], ['911', 'credit', '500.00']]);
+        $late = $this->post('2026-01-02', [['961', 'debit', '70.00'], ['221', 'debit', '70.00'], ['961', 'credit', '70.00'], ['911', 'credit', '70.00']]);
+        $gift = $this->receive('2026-02-01', '40.00');
+        $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
+        foreach ([1, 2, 500] as $limit) {
+            $rows = $findings = [];
+            $after = null;
+            do {
+                $page = $reader->page($this->supplier, $this->periods[2026], $after, $limit);
+                foreach ($page->rows as $row) $rows[] = $row['id'];
+                foreach ($page->findings as $finding) if (str_starts_with($finding['code'], 'fund_')) $findings[] = $finding;
+                $after = $page->nextCursor;
+            } while ($after !== null);
+            self::assertSame([['line_id' => $late, 'code' => 'fund_entry_ambiguous']], $findings, 'Stránka po ' . $limit . ' řádcích.');
+            self::assertSame(['line:' . $gift], $rows, 'Otevření není přijetím ani při stránce po ' . $limit . ' řádcích.');
+        }
+        self::assertSame([$opening => true], NonprofitFundOpening::carriedLines($this->db, $this->supplier, [$opening]));
+    }
+
+    /**
+     * Otevření se váže na první den účetního období, ne na 1. ledna: v hospodářském roce od 1. 7. je otevřením zápis
+     * s 961 k 1. 7., zápis s 961 k 1. 1. uprostřed období je nejednoznačným zápisem fondu (obě čtečky).
+     */
+    public function testManualOpeningInFiscalYearStartingInJuly(): void
+    {
+        foreach ([2027, 2026, 2025] as $year) {
+            $this->pdo->prepare('UPDATE accounting_periods SET starts_on=?, ends_on=? WHERE supplier_id=? AND id=?')
+                ->execute([$year . '-07-01', ($year + 1) . '-06-30', $this->supplier, $this->periods[$year]]);
+        }
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')
+            ->execute([$this->supplier, '961', 'Syntetický počáteční účet rozvažný', 'equity']);
+        $gift = $this->receive('2026-03-01', '500.00');
+        $opening = $this->post('2026-07-01', [['961', 'debit', '500.00'], ['911', 'credit', '500.00'], ['221', 'debit', '500.00'], ['961', 'credit', '500.00']]);
+        $january = $this->post('2027-01-01', [['961', 'debit', '70.00'], ['911', 'credit', '70.00'], ['221', 'debit', '70.00'], ['961', 'credit', '70.00']]);
+        $page = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2026], null, 500);
+        self::assertSame([['line_id' => $january, 'code' => 'fund_entry_ambiguous']],
+            array_values(array_filter($page->findings, static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_'))));
+        self::assertArrayNotHasKey('line:' . $opening, array_column($page->rows, null, 'id'), 'Otevření k 1. 7. není přijetím.');
+        $legacy = array_column(array_filter($this->container->get(NonprofitTaxSourceRepository::class)->snapshot($this->supplier, $this->periods[2026])['findings'],
+            static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_')), 'line_id');
+        self::assertNotContains($opening, $legacy, 'Legacy cesta bere otevření k 1. 7. stejně.');
+        self::assertContains($january, $legacy);
+        self::assertSame([$opening => true], NonprofitFundOpening::carriedLines($this->db, $this->supplier, [$opening, $gift, $january]),
+            'Otevření k 1. 7. převádí zůstatek přijatého daru.');
+    }
+
+    /** C3: úbytek fondu se zápornou částkou (červený zápis) by zvětšil strop přijetí: posouzení ho odmítne. */
+    public function testNegativeFundDecreaseIsRefused(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        // Ruční zápis s příznakem červeného storna bez vazby na původní zápis: účetní účinek řádku 911 je záporný.
+        $entry = $this->container->get(PostingService::class)->postDocument($this->supplier, 'manual', null, [
+            ['account_code' => '911', 'side' => 'debit', 'amount' => '300.00', 'is_red_storno' => true],
+            ['account_code' => '221', 'side' => 'credit', 'amount' => '300.00', 'is_red_storno' => true]],
+            ['entry_date' => '2025-04-01', 'description' => 'Syntetický zápis', 'posted' => true, 'posted_by' => $this->actor]);
+        $negative = $this->lineOf($entry, '911');
+        $rows = array_values(array_filter($this->readerRows(2025), static fn (array $row): bool => $row['kind'] === 'fund_decrease'));
+        self::assertSame([['line:' . $negative, -30000]], array_map(static fn (array $row): array => [$row['id'], $row['amount_cents']], $rows));
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true),
+            ['source_id' => 'line:' . $negative, 'payload' => ['title' => 'gift_returned', 'evidence' => self::EVIDENCE,
+                'facts' => ['receipt' => ['line_id' => $receipt]]]]], 'negative'), 'zápornou částkou');
+    }
+
     private function expectFailure(string $code, callable $action, ?string $message = null): void
     {
         try {
