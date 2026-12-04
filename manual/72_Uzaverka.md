@@ -890,7 +890,17 @@ Spusťte náhled, zkontrolujte návaznost na účetní výsledek a potvrďte pos
 
 Historii a podklady konkrétní revize lze stáhnout jako PDF, XLSX nebo strukturovaná data. Export označuje, zda revize stále odpovídá aktuálním podkladům. Přehled tvoří klasifikační most před obecnými úpravami základu daně. Nepočítá konečné DPPO, odpočty ani daň k podání; doložené úpravy mimo tento most zůstávají samostatným podkladem pro daňové přiznání.
 
-Potvrzenou volbu osvobození daru nelze zpětně změnit ani jeho rozdělením do nových alokačních řádků. Části stejného původního daru musejí mít jednotný právní titul a volbu osvobození. Pokud z dřívějšího zdroje čerpá další potvrzené období, nejprve doloženě přehodnoťte navazující posouzení. Ochranu zachovává i nahrazení starého posouzení, při němž zdroj dostane jiný právní titul.
+Potvrzenou volbu osvobození daru veřejně prospěšného poplatníka nelze zpětně změnit ani rozdělením daru do nových alokačních řádků. Části stejného původního daru musejí mít jednotný právní titul a volbu osvobození. Doložené ruční posouzení volbu drží vždy.
+
+Pokud v tomtéž období opravíte potvrzený právní profil na poplatníka, který osvobození uplatnit nemůže (není veřejně prospěšný nebo je SVJ), potvrdíte posouzení s neosvobozeným darem. Postavení posouzení musí odpovídat právnímu profilu platnému v době potvrzení. Postavení jen uvedené v posouzení volbu neuvolní a pozdější oprava profilu ho zpětně nedoloží. Původní volba opravou nezaniká: po návratu k veřejně prospěšnému postavení platí znovu.
+
+Posouzení potvrzené na pracovní ploše, která načítá podklady po stránkách, u sebe právní profil neuchovává. Jeho volbu daru proto aplikace drží jako volbu veřejně prospěšného poplatníka i při postavení, které osvobození nepřipouští, pokud stejný dar nezavazuje jiné posouzení. Po návratu k veřejně prospěšnému postavení tak volbu z takového posouzení nezměníte. Období, jehož poslední potvrzené posouzení vzniklo na této ploše, se také nepomíjí: dar přenesený do jiného období dál váží jeho dřívější volby veřejně prospěšného poplatníka.
+
+Dar přenesený společnou alokací do jiného období (dřívějšího i pozdějšího) zůstává vázaný volbami veřejně prospěšného poplatníka v tom období. Neváže jen tehdy, když poslední potvrzené posouzení toho období volbu nenese a jeho postavení prokazatelně odpovídalo právnímu profilu platnému v době jeho potvrzení. Samotná pozdější změna profilu toho období na tom nic nemění, rozhoduje až jeho nové posouzení. Odmítne-li aplikace potvrzení kvůli volbě daru z jiného období, nejdřív posuďte znovu to období, nebo upravte společnou alokaci daru. Pokud se volby dvou období liší (jedno dar osvobodilo a druhé ne), návrat k veřejně prospěšnému postavení nesplní žádná volba. Období pak ponechte s postavením, které osvobození nepřipouští, nebo upravte společnou alokaci daru.
+
+U daru přijatého na fond rozhoduje postavení roku přijetí; zúčtování v dalších letech jeho volbu jen přebírají. Opravíte-li postavení roku přijetí, aplikace vypíše období, jejichž potvrzená zúčtování převzala původní volbu. Jejich posouzení nejdřív odvolejte, potom potvrďte rok přijetí a zúčtování posuďte znovu s novou volbou. Zúčtování daru, jehož přijetí nemá potvrzené posouzení, drží doloženou volbu roku přijetí bez ohledu na postavení roku čerpání.
+
+Pokud z dřívějšího zdroje čerpá další potvrzené období, nejprve doloženě přehodnoťte navazující posouzení. Ochranu zachovává i nahrazení starého posouzení, při němž zdroj dostane jiný právní titul.
 
 ### 72.13.1 Zákonné opravné položky a rezervy
 

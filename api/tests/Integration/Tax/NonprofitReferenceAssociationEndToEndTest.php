@@ -203,6 +203,85 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame(200, $status, json_encode($body));
     }
 
+    public function testPagedGiftElectionBindsOnlyPublicBenefitStatus(): void
+    {
+        // § 19b odst. 3 ZDP: nezměnitelné je rozhodnutí veřejně prospěšného poplatníka. Po opravě
+        // postavení na non_vpp jde stránkované posouzení potvrdit s neosvobozeným darem a při návratu
+        // k VPP platí původní rozhodnutí VPP.
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-status-vpp'), $this->actor);
+        $vpp = $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-status-1-' . $this->supplier);
+
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-status-non-vpp', 1, 'non_vpp'), $this->actor);
+        $nonVpp = $this->confirmPaged($this->period, $this->giftAssessment('non_vpp', false), 'tj-status-2-' . $this->supplier, (int) $vpp['assessment_id'], true);
+
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-status-vpp-again', 2), $this->actor);
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->giftAssessment('narrow_vpp', false), 'tj-status-3-' . $this->supplier, (int) $nonVpp['assessment_id'], true);
+        self::assertSame(409, $status, json_encode($body));
+        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+        $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-status-4-' . $this->supplier, (int) $nonVpp['assessment_id'], true);
+    }
+
+    public function testPagedNonPublicBenefitStatusMustMatchTheCurrentLegalProfile(): void
+    {
+        // Postavení potvrzovaného stránkovaného posouzení dokládá jen platný právní profil;
+        // dřívější, už opravená revize profilu non_vpp volbu VPP neuvolní.
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-vpp'), $this->actor);
+        $vpp = $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-stale-1-' . $this->supplier);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-non-vpp', 1, 'non_vpp'), $this->actor);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-vpp-again', 2), $this->actor);
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->giftAssessment('non_vpp', false), 'tj-stale-2-' . $this->supplier, (int) $vpp['assessment_id'], true);
+        self::assertSame(409, $status, json_encode($body));
+        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+    }
+
+    public function testStoredPagedNonPublicBenefitRevisionKeepsItsElectionWithoutPinnedProfile(): void
+    {
+        // Uložená stránkovaná revize nenese profil, pod kterým vznikla: i doložená revize non_vpp
+        // nese volbu konzervativně jako VPP, takže pozdější VPP dar osvobodit nemůže.
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-free-non-vpp', 0, 'non_vpp'), $this->actor);
+        $nonVpp = $this->confirmPaged($this->period, $this->giftAssessment('non_vpp', false), 'tj-free-1-' . $this->supplier);
+
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-free-vpp', 1), $this->actor);
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->referenceAssessment(), 'tj-free-2-' . $this->supplier, (int) $nonVpp['assessment_id'], true);
+        self::assertSame(409, $status, json_encode($body));
+        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+        // Stejná volba projde.
+        $this->confirmPaged($this->period, $this->giftAssessment('narrow_vpp', false), 'tj-free-3-' . $this->supplier, (int) $nonVpp['assessment_id'], true);
+    }
+
+    public function testPagedRevisionConfirmedAgainstPublicBenefitProfileKeepsElection(): void
+    {
+        // Revize non_vpp potvrzená při platném profilu VPP nic nedokládá, i když období dřív mělo
+        // profil non_vpp; pozdější VPP proto její volbu změnit nesmí. Dnes zamyká už konzervativní
+        // volba uložené stránkované revize; test je pojistkou pro doložení připnutým profilem.
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-old-non-vpp', 0, 'non_vpp'), $this->actor);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-old-vpp', 1), $this->actor);
+        $declared = $this->confirmPaged($this->period, $this->giftAssessment('non_vpp', false), 'tj-old-1-' . $this->supplier, null, true);
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->referenceAssessment(), 'tj-old-2-' . $this->supplier, (int) $declared['assessment_id'], true);
+        self::assertSame(409, $status, json_encode($body));
+        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+    }
+
+    /** Etalon s daným postavením a volbou daru O-05 (neosvobozený dar = samostatný zdanitelný příjem). */
+    private function giftAssessment(string $profile, bool $claim): array
+    {
+        $assessment = $this->referenceAssessment();
+        $assessment['profile']['kind'] = $profile;
+        if (!$claim) {
+            $assessment['decisions'][$this->lines['O-05']]['facts'] = ['claim_exemption' => false,
+                'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetický zdanitelný dar'];
+        }
+        return $assessment;
+    }
+
     public function testStockSlotsTakeRuleDefaultsAndDoNotFreezeDimensions(): void
     {
         // #398: zápis zásob (slot `closing`) dostane výchozí dimenze pravidel na 5xx a dimenze
@@ -700,15 +779,15 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame('2100000', $source['source']['saving_cents']);
     }
 
-    private function confirmPaged(int $period, array $assessment, string $key): array
+    private function confirmPaged(int $period, array $assessment, string $key, ?int $expectedAssessmentId = null, bool $resetProfile = false): array
     {
-        [$status, $confirmed] = $this->confirmPagedRaw($period, $assessment, $key, null);
+        [$status, $confirmed] = $this->confirmPagedRaw($period, $assessment, $key, $expectedAssessmentId, $resetProfile);
         self::assertSame(200, $status, json_encode($confirmed));
         return $confirmed;
     }
 
     /** @return array{0:int, 1:array<string,mixed>} */
-    private function confirmPagedRaw(int $period, array $assessment, string $key, ?int $expectedAssessmentId): array
+    private function confirmPagedRaw(int $period, array $assessment, string $key, ?int $expectedAssessmentId, bool $resetProfile = false): array
     {
         $base = '/periods/' . $period . '/nonprofit-tax';
         [$status, $opened] = $this->http('POST', $base . '/draft', ['profile' => $assessment['profile']]);
@@ -717,6 +796,12 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertTrue($opened['capabilities']['source_complete']);
         $path = $base . '/drafts/' . $draft['id'];
         $revision = $draft['revision_no'];
+        if ($resetProfile) {
+            // Otevřený koncept drží postavení, se kterým vznikl; změnu postavení nese reset konceptu.
+            [$status, $reset] = $this->http('POST', $path . '/reset', ['expected_revision' => $revision, 'profile' => $assessment['profile']]);
+            self::assertSame(200, $status, json_encode($reset));
+            $revision = $reset['draft']['revision_no'];
+        }
         $patches = [
             'activities' => array_map(static fn (string $id, array $payload): array => ['activity_kind_id' => $id, 'payload' => $payload],
                 array_map('strval', array_keys($assessment['activities'])), array_values($assessment['activities'])),
@@ -855,10 +940,10 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
             ]];
     }
 
-    private function legalRequest(string $key, int $revision = 0): array
+    private function legalRequest(string $key, int $revision = 0, string $kind = 'narrow_vpp'): array
     {
         return ['expected_revision' => $revision, 'idempotency_key' => $key, 'reason' => 'Syntetické právní posouzení spolku',
-            'profile' => ['kind' => 'narrow_vpp', 'entity_type' => 'association', 'main_activity_nonbusiness' => true,
+            'profile' => ['kind' => $kind, 'entity_type' => $kind === 'non_vpp' ? 'other_non_vpp' : 'association', 'main_activity_nonbusiness' => true,
                 'legal_basis' => 'zdp_17a', 'evidence' => 'Syntetické stanovy spolku TJ Příklad']];
     }
 
