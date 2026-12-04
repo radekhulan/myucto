@@ -50,13 +50,21 @@ final class NonprofitFundOpening
                 WHERE xl.supplier_id={$e}.supplier_id AND xl.entry_id={$e}.id AND (xa.account_code LIKE '5%' OR xa.account_code LIKE '6%'))))";
     }
 
-    /** SQL podmínka „řádek `$l` zápisu `$e` převádí zůstatek z dřívějšího období“ (`carried`); parametry nepřidává. */
+    /**
+     * SQL podmínka „řádek `$l` zápisu `$e` převádí zůstatek z dřívějšího období“ (`carried`): předchází mu platný pohyb
+     * téhož účtu (stornovaný zápis, storno ani stornovaná dvojice se nepočítají); parametry nepřidává.
+     */
     public static function carriedSql(string $l, string $e): string
     {
         return self::entrySql($e) . " AND EXISTS (SELECT 1 FROM journal_entry_lines cp
                 JOIN journal_entries ce ON ce.supplier_id=cp.supplier_id AND ce.id=cp.entry_id
                 WHERE cp.supplier_id={$l}.supplier_id AND cp.account_id={$l}.account_id AND ce.posted_at IS NOT NULL
-                  AND ce.entry_date<{$e}.entry_date)";
+                  AND ce.entry_date<{$e}.entry_date
+                  AND ce.reversed_by IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM journal_entries ro WHERE ro.supplier_id=ce.supplier_id AND ro.reversed_by=ce.id)
+                  AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr WHERE pr.supplier_id=cp.supplier_id
+                      AND ((pr.entry_id=cp.entry_id AND pr.pair_no=cp.pair_no)
+                        OR (pr.reversal_entry_id=cp.entry_id AND pr.reversal_pair_no=cp.pair_no))))";
     }
 
     /**

@@ -268,6 +268,20 @@ final readonly class NonprofitGiftElectionGuard
                 if (($lines[$release['origin']]['account_code'] ?? null) !== $lines[$source]['account_code']) {
                     NonprofitTaxRules::invalid('Zúčtování fondu musí čerpat ze stejného analytického účtu fondu, na jehož řádek odkazuje.');
                 }
+                // Převedený zůstatek pochází z přijetí před otevřením; pozdější přijetí téže analytiky jeho původem není.
+                if (($lines[$release['origin']]['entry_date'] ?? '') >= $lines[$source]['entry_date']) {
+                    NonprofitTaxRules::invalid('Zdroj modulu fondů je evidovaný na počátečním stavu fondu. Odkažte na přijetí téže analytiky zaúčtované před tímto počátečním stavem.');
+                }
+            }
+            if ($release['returned'] ?? false) {
+                // Úbytek fondu snižuje strop jen přijatého daru, který mu předchází (ne příděl ze zisku ani částku, která není příjmem).
+                $origin = $lines[$release['origin']] ?? null;
+                if ((bool) ($origin['from_profit'] ?? false) || ($receipts[$release['origin']]['title'] ?? 'gift') !== 'gift') {
+                    NonprofitTaxRules::invalid('Úbytek fondu může odkazovat jen na přijetí daru na fond, ne na příděl ze zisku nebo částku, která není příjmem.');
+                }
+                if ($release['date'] !== null && ($origin['entry_date'] ?? '') > $release['date']) {
+                    NonprofitTaxRules::invalid('Úbytek fondu může odkazovat jen na přijetí daru zaúčtované nejpozději v den úbytku.');
+                }
             }
             // Počáteční stav fondu, kterému předchází pohyb téhož účtu, jen převádí zůstatek z dřívějších období: čerpalo
             // by se dvakrát (z přijetí i z jeho převodu) a původ zůstatku (dar, příděl ze zisku) je dohledatelný.
@@ -368,8 +382,8 @@ final readonly class NonprofitGiftElectionGuard
                 $origin = $receiptLine ?? (int) ($row['origin']['line_id'] ?? 0);
                 if ($origin === 0) continue;
                 $isReceipt = ($row['kind'] ?? null) === 'receipt';
-                // Vrácení přijatého daru (úbytek fondu s odkazem na přijetí) snižuje, co lze z přijetí čerpat: počítá se
-                // do stropu přijetí jako čerpání, titul ani volbu daru ale nepřebírá.
+                // Úbytek fondu s odkazem na přijetí (vrácení daru, dar poskytnutý z fondu, jiné použití) snižuje, co lze
+                // z přijetí čerpat: počítá se do stropu přijetí jako čerpání, titul ani volbu daru ale nepřebírá.
                 $returned = ($row['kind'] ?? null) === 'fund_decrease' && $receiptLine !== null;
                 $title = (string) ($row['decision']['title'] ?? '');
                 $claim = $row['decision']['facts']['claim_exemption'] ?? null;
@@ -389,6 +403,7 @@ final readonly class NonprofitGiftElectionGuard
                     'fund_line' => is_array($release) && ($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id']
                         : ($returned ? (int) ($row['line_id'] ?? 0) : null),
                     'returned' => $returned,
+                    'date' => is_string($row['date'] ?? null) ? $row['date'] : null,
                     // Řádek zdroje modulu fondů (u zdroje na převedeném počátečním stavu se liší od odkazovaného přijetí).
                     'source_line' => is_array($release) && ($release['mode'] ?? null) === 'capital' ? (int) $release['receipt_line_id'] : null,
                     'title' => $title,

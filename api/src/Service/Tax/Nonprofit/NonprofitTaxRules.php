@@ -66,7 +66,9 @@ final class NonprofitTaxRules
      * Čerpání fondu krátí náklad, který hradí (§ 25 odst. 1 písm. i) ZDP), jen když čerpaný zdroj je darem nebo dotací
      * ({@see FUNDING_SOURCE_TITLES}) v režimu {@see COST_RESTRICTING_REGIMES} (u ročního testu činnosti podle výsledku).
      * Fond ze zisku (zisk po zdanění) ani jiný výnos náklad nekrátí; náklad činnosti mimo předmět daně vylučuje už první
-     * část písm. i) a krácení čerpáním by ho vyloučilo podruhé.
+     * část písm. i) a krácení čerpáním by ho vyloučilo podruhé. Titul čerpání stačí: přijetí na fond je dar, nebo částka,
+     * která není příjmem (`not_income`), a NonprofitGiftElectionGuard drží titul čerpání shodný s přijetím; čerpání jiným
+     * titulem tak pochází jen z `not_income` nebo z přídělu ze zisku, které náklad nekrátí.
      */
     public static function fundReleaseSourceRestrictsCost(?string $title): bool
     {
@@ -82,7 +84,8 @@ final class NonprofitTaxRules
     /**
      * Úbytek fondu mimo zúčtování na 648, převody třídy 9 a storno (řádek `fund_decrease`): rozhodnutí, co se s prostředky
      * fondu stalo. Dar poskytnutý z fondu (ČÚS 413 bod 4.2.5 písm. b)), vrácení přijatého daru s odkazem na přijetí,
-     * nebo jiné použití popsané v doložení (`evidence`, klon ho anonymizuje; `legal_basis` klon zachovává). Úbytek je mimo výsledek hospodaření a do přiznání se nepromítá; vrácení daru snižuje
+     * nebo jiné použití popsané v doložení (`evidence`, klon ho anonymizuje; `legal_basis` klon zachovává). Úbytek fondu
+     * z daru nese odkaz na přijetí (u vrácení povinně), pak se počítá do stropu přijetí. Úbytek je mimo výsledek hospodaření a do přiznání se nepromítá; úbytek s odkazem snižuje
      * částku, kterou lze z přijetí ještě čerpat (NonprofitGiftElectionGuard). Ruční metoda smí uvést jen stejný výsledek.
      */
     public static function fundDecrease(array $decision): array
@@ -92,12 +95,11 @@ final class NonprofitTaxRules
         if (!in_array($title, self::FUND_DECREASE_TITLES, true)) {
             self::invalid('Úbytek fondu posuďte jako dar poskytnutý z fondu, vrácení přijatého daru, nebo jiné použití fondu.');
         }
+        // Odkaz na přijetí daru je u vrácení povinný, u daru poskytnutého z fondu a jiného použití volitelný (fond z daru).
         $receipt = $decision['facts']['receipt'] ?? null;
-        if ($title === 'gift_returned') {
-            $line = is_array($receipt) ? ($receipt['line_id'] ?? null) : null;
-            if (!is_int($line) || $line <= 0) self::invalid('Vrácení přijatého daru musí odkazovat na řádek přijetí na fond.');
-        } elseif ($receipt !== null) {
-            self::invalid('Odkaz na přijetí daru patří u úbytku fondu jen k vrácení přijatého daru.');
+        $line = is_array($receipt) ? ($receipt['line_id'] ?? null) : null;
+        if (($receipt !== null || $title === 'gift_returned') && (!is_int($line) || $line <= 0)) {
+            self::invalid('Vrácení přijatého daru musí odkazovat na řádek přijetí na fond.');
         }
         $result = ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'fund_' . $title];
         if ((array_key_exists('final_regime', $decision) || array_key_exists('final_method', $decision))
