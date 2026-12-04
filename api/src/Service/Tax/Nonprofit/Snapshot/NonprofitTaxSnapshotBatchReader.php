@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\AccountingRoleProfile;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitFundOpening;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
@@ -133,18 +134,23 @@ final class NonprofitTaxSnapshotBatchReader
         $reversals = $this->reversals($supplierId, $fundEntryIds, $currentRead);
         $pairReversals = $fundEntryIds === [] ? [] : $this->pairReversedReceipts($supplierId, self::fundAccount(), $fundEntryIds, $currentRead);
         $fund = self::fundAccount();
+        // Otevření účtů (počáteční stav i ruční zápis s 961 k prvnímu dni období) jen převádí zůstatky: řádky fondu
+        // v něm nejsou přijetím, úbytkem ani nejednoznačným složeným zápisem (NonprofitFundOpening).
+        $opening = static fn (array $row): bool => NonprofitFundOpening::isOpening($row['source_type'], $row['entry_date'], $period['starts_on'],
+            $fundEntries[(int) $row['entry_id']]['opening_balance'] ?? false, $fundEntries[(int) $row['entry_id']]['profit_loss'] ?? false);
         // Složený zápis bez dvojic, kde kredit fondu stojí proti debetu 648 nebo třídy 9 i jinému debetu, nejde
         // jednoznačně rozdělit na přijetí a převod: nic se nehádá, zápis se musí stornovat a zaúčtovat znovu rozdělený
         // nebo s očíslovanými dvojicemi. Stornovaný zápis už nic nepřináší (storno přijetím také není).
         $fundFindings = [];
         foreach ($fundGifts ? $scanned : [] as $row) {
             if ($row['side'] === 'credit' && $row['reversed_by'] === null && str_starts_with($row['account_code'], $fund)
-                && !in_array($row['source_type'], self::NON_RECEIPT_ORIGINS, true)
+                && !in_array($row['source_type'], self::NON_RECEIPT_ORIGINS, true) && !$opening($row)
                 && self::ambiguousCredit($fundEntries[(int) $row['entry_id']] ?? [], $row['pair_no'])) {
                 $fundFindings[] = ['line_id' => (int) $row['id'], 'code' => 'fund_entry_ambiguous'];
             }
         }
         $fundRows = !$fundGifts ? [] : array_values(array_filter($scanned, static fn (array $row): bool => str_starts_with($row['account_code'], $fund)
+            && !$opening($row)
             && !($row['side'] === 'credit' && self::creditIsTransfer($fundEntries[(int) $row['entry_id']] ?? [], $row['pair_no']))));
         $taxRows = array_values(array_filter($scanned, static fn (array $row): bool => (str_starts_with($row['account_code'], '5')
             || str_starts_with($row['account_code'], '6')) && !str_starts_with($row['account_code'], '59')));
@@ -323,6 +329,14 @@ final class NonprofitTaxSnapshotBatchReader
     /** @param array<int,array<string,mixed>> $entries */
     private static function markFundLine(array &$entries, int $entryId, mixed $pairNo, string $role, string $side, int $lineId): void
     {
+        // Příznaky otevření (NonprofitFundOpening) jen za celý zápis; jinak 961 jako třída 9, třídy 5 a 6 jako jiný účet.
+        if ($role === 'opening') {
+            $entries[$entryId]['opening_balance'] = true;
+            $role = 'equity';
+        } elseif ($role === 'profit_loss') {
+            $entries[$entryId]['profit_loss'] = true;
+            $role = 'other';
+        }
         $scopes = [&$entries[$entryId]];
         if ($pairNo !== null) $scopes[] = &$entries[$entryId]['pairs'][(int) $pairNo];
         foreach ($scopes as &$scope) {
@@ -350,12 +364,14 @@ final class NonprofitTaxSnapshotBatchReader
     private function fundEntries(int $supplierId, array $scanned, ?SnapshotCursor $after, bool $hasMore, bool $currentRead): array
     {
         $fund = self::fundAccount();
+        $openingBalance = NonprofitFundOpening::openingBalanceAccount();
         $entries = [];
         $touched = [];
         foreach ($scanned as $line) {
             $code = $line['account_code'];
             $role = str_starts_with($code, $fund) ? 'fund' : (str_starts_with($code, self::FUND_RELEASE_ACCOUNT) ? 'release'
-                : (str_starts_with($code, '9') ? 'equity' : 'other'));
+                : (str_starts_with($code, $openingBalance) ? 'opening' : (str_starts_with($code, '9') ? 'equity'
+                : (str_starts_with($code, '5') || str_starts_with($code, '6') ? 'profit_loss' : 'other'))));
             if ($role === 'fund' || $role === 'release') $touched[(int) $line['entry_id']] = true;
             self::markFundLine($entries, (int) $line['entry_id'], $line['pair_no'], $role, $line['side'], (int) $line['id']);
         }
@@ -367,13 +383,14 @@ final class NonprofitTaxSnapshotBatchReader
             $marks = implode(',', array_fill(0, count($partial), '?'));
             $stmt = $this->db->pdo()->prepare("SELECT l.entry_id, l.pair_no, l.side,
                     CASE WHEN a.account_code LIKE ? THEN 'fund' WHEN a.account_code LIKE ? THEN 'release'
-                        WHEN a.account_code LIKE '9%' THEN 'equity' ELSE 'other' END AS role,
+                        WHEN a.account_code LIKE ? THEN 'opening' WHEN a.account_code LIKE '9%' THEN 'equity'
+                        WHEN a.account_code LIKE '5%' OR a.account_code LIKE '6%' THEN 'profit_loss' ELSE 'other' END AS role,
                     MIN(l.id) AS line_id
                 FROM journal_entry_lines l
                 JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
                 WHERE l.supplier_id=? AND l.entry_id IN ({$marks})
                 GROUP BY l.entry_id, l.pair_no, l.side, role ORDER BY l.entry_id" . $this->lock($currentRead));
-            $stmt->execute([$fund . '%', self::FUND_RELEASE_ACCOUNT . '%', $supplierId, ...$partial]);
+            $stmt->execute([$fund . '%', self::FUND_RELEASE_ACCOUNT . '%', $openingBalance . '%', $supplierId, ...$partial]);
             foreach ($partial as $entryId) unset($entries[$entryId]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $line) {
                 self::markFundLine($entries, (int) $line['entry_id'], $line['pair_no'], $line['role'], $line['side'], (int) $line['line_id']);
@@ -408,9 +425,12 @@ final class NonprofitTaxSnapshotBatchReader
             $marks = implode(',', array_fill(0, count($entries), '?'));
             $stmt = $this->db->pdo()->prepare("SELECT ev.entry_id, ev.id AS event_id, ev.operation,
                     COALESCE(ev.cost_line_id, orig.cost_line_id) AS cost_line_id, s.id AS capital_source_id, s.kind AS capital_kind,
-                    s.source_line_id, JSON_VALUE(s.policy_json, '$.capital_endowment') AS capital_endowment
+                    s.source_line_id, JSON_VALUE(s.policy_json, '$.capital_endowment') AS capital_endowment,
+                    (" . NonprofitFundOpening::carriedSql('sl', 'se') . ") AS receipt_carried
                 FROM nonprofit_capital_events ev
                 JOIN nonprofit_capital_sources s ON s.supplier_id=ev.supplier_id AND s.id=ev.source_id
+                JOIN journal_entry_lines sl ON sl.supplier_id=s.supplier_id AND sl.id=s.source_line_id
+                JOIN journal_entries se ON se.supplier_id=sl.supplier_id AND se.id=sl.entry_id
                 LEFT JOIN nonprofit_capital_events orig ON orig.supplier_id=ev.supplier_id AND orig.id=ev.original_id
                 WHERE ev.supplier_id=? AND ev.entry_id IN ({$marks}) ORDER BY ev.entry_id" . $lock);
             $stmt->execute([$supplierId, ...$entries]);
@@ -431,6 +451,8 @@ final class NonprofitTaxSnapshotBatchReader
                     'cost_line_id' => $event['cost_line_id'] === null ? null : (int) $event['cost_line_id']];
                 // Klíč jen u fondu kapitálového dovybavení: otisk ostatních čerpání se nemění.
                 if (in_array($event['capital_endowment'], ['true', '1'], true)) $out[$id]['capital_endowment'] = true;
+                // Zdroj evidovaný na počátečním stavu, který jen převádí zůstatek: čerpání odkáže na původní přijetí.
+                if ((bool) $event['receipt_carried']) $out[$id]['receipt_carried'] = true;
             } elseif (str_starts_with($row['account_code'], self::FUND_RELEASE_ACCOUNT)) {
                 $fundLine = self::fundLineOpposite($fundEntries[$entryId] ?? [], $row['pair_no'] ?? null, $row['side']);
                 if ($fundLine === null) continue;

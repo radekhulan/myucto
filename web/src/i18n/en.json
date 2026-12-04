@@ -42919,6 +42919,7 @@
     "fundReceiptHint": "A fund receipt is assessed in the year of receipt. Title “gift” requires the fact claim_exemption (yes/no). An exempt gift also needs qualifying_purpose and election_evidence. A non-exempt gift needs asset_purpose (yes/no). A gift earmarked for acquiring tangible assets is not added in the receipt year and is taxed when released to revenue. Another non-exempt gift also needs income_treatment and income_attribution_evidence: separate_taxable_income is added to the accounting result (line 30), nonbusiness_activity (narrow public-benefit taxpayer, gift in non-business activity) enters the annual activity test by the activity kind on the fund line. Title “not_income” = an amount that is not income (e.g. a transfer of another own source).",
     "fundReceiptRow": "Fund receipt – assessed in the year of receipt, does not change the accounting result.",
     "fundReleaseCapital": "Fund release from the fund module, receipt on line {line}.",
+    "fundReleaseCarried": "The fund module source is recorded on the fund opening balance, which only carries over a balance from an earlier period. Enter the original fund receipt of the same analytical account as the receipt line.",
     "fundReleaseManual": "Fund release by a manual entry, fund debit on line {line}.",
     "factKey": "Fact key",
     "addFact": "Add fact",

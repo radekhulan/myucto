@@ -242,7 +242,8 @@ final readonly class NonprofitGiftElectionGuard
      */
     private function assertReceipts(int $supplierId, array $releases, array $receipts, array $drawn): void
     {
-        $lines = $this->fundLines($supplierId, array_keys($drawn));
+        $sources = array_filter(array_map(static fn (array $release): ?int => $release['current'] ? ($release['source_line'] ?? null) : null, $releases));
+        $lines = $this->fundLines($supplierId, array_values(array_unique([...array_keys($drawn), ...$sources])));
         $roles = AccountRoleResolver::fromConnection($this->db);
         foreach ($drawn as $line => $amount) {
             $receipt = $lines[$line] ?? null;
@@ -259,10 +260,21 @@ final readonly class NonprofitGiftElectionGuard
         $fundLines = [];
         foreach ($releases as $release) {
             if (!$release['current']) continue;
+            $source = $release['source_line'] ?? null;
+            // Zdroj modulu fondů evidovaný na převedeném počátečním stavu: čerpání odkazuje na původní přijetí
+            // téže analytiky fondu (strop, volba i příděl ze zisku se posuzují u něj).
+            if ($source !== null && $source !== $release['origin']) {
+                if (!(bool) ($lines[$source]['carried'] ?? false)) NonprofitTaxRules::invalid('Čerpání fondu musí odkazovat na přijetí, ze kterého modul fondů čerpá.');
+                if (($lines[$release['origin']]['account_code'] ?? null) !== $lines[$source]['account_code']) {
+                    NonprofitTaxRules::invalid('Zúčtování fondu musí čerpat ze stejného analytického účtu fondu, na jehož řádek odkazuje.');
+                }
+            }
             // Počáteční stav fondu, kterému předchází pohyb téhož účtu, jen převádí zůstatek z dřívějších období: čerpalo
             // by se dvakrát (z přijetí i z jeho převodu) a původ zůstatku (dar, příděl ze zisku) je dohledatelný.
             if ((bool) ($lines[$release['origin']]['carried'] ?? false)) {
-                NonprofitTaxRules::invalid('Počáteční stav fondu jen převádí zůstatek z dřívějšího období. Odkažte na řádek přijetí na fond, ze kterého se čerpá (u fondu ze zisku na jeho příděl).');
+                NonprofitTaxRules::invalid($source !== null
+                    ? 'Zdroj modulu fondů je evidovaný na počátečním stavu fondu, který jen převádí zůstatek z dřívějšího období. V rozhodnutí čerpání odkažte na původní řádek přijetí na fond téže analytiky (u fondu ze zisku na jeho příděl).'
+                    : 'Počáteční stav fondu jen převádí zůstatek z dřívějšího období. Odkažte na řádek přijetí na fond, ze kterého se čerpá (u fondu ze zisku na jeho příděl).');
             }
             if ($release['title'] === 'gift') {
                 // Fond vytvořený přídělem ze zisku (vyhl. 504 § 9 odst. 2) není bezúplatný příjem: zúčtování z něj nemůže být darem.
@@ -299,10 +311,7 @@ final readonly class NonprofitGiftElectionGuard
                     JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
                     WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.side='debit'
                       AND (l.pair_no IS NULL OR d.pair_no=l.pair_no) AND da.account_code LIKE '93%') AS from_profit,
-                e.source_type='opening' AND EXISTS (SELECT 1 FROM journal_entry_lines p
-                    JOIN journal_entries pe ON pe.supplier_id=p.supplier_id AND pe.id=p.entry_id
-                    WHERE p.supplier_id=l.supplier_id AND p.account_id=l.account_id AND pe.posted_at IS NOT NULL
-                      AND pe.entry_date<e.entry_date) AS carried
+                (" . NonprofitFundOpening::carriedSql('l', 'e') . ") AS carried
             FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
             LEFT JOIN journal_pair_reversals pr ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
@@ -375,6 +384,8 @@ final readonly class NonprofitGiftElectionGuard
                     'own' => (int) ($row['origin']['line_id'] ?? 0),
                     'line' => (int) ($row['line_id'] ?? 0),
                     'fund_line' => is_array($release) && ($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id'] : null,
+                    // Řádek zdroje modulu fondů (u zdroje na převedeném počátečním stavu se liší od odkazovaného přijetí).
+                    'source_line' => is_array($release) && ($release['mode'] ?? null) === 'capital' ? (int) $release['receipt_line_id'] : null,
                     'title' => $title,
                     'claim_exemption' => $claim,
                     'receipt' => $isReceipt,

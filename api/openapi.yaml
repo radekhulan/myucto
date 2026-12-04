@@ -46045,6 +46045,10 @@ components:
                 type: boolean
                 enum: [true]
                 description: Present only for a fund of capital endowment; for a public benefit taxpayer the cost covered by it stays deductible (Section 25(1)(i)).
+              receipt_carried:
+                type: boolean
+                enum: [true]
+                description: Present only when the source is recorded on a fund opening balance that only carries over an earlier balance; the decision then references the original fund receipt of the same analytical account (facts.receipt.line_id).
           - type: object
             required: [mode, fund_line_id]
             properties:

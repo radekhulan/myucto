@@ -272,7 +272,8 @@ final class NonprofitTaxSourceRepository
                       JOIN chart_of_accounts fa ON fa.supplier_id=f.supplier_id AND fa.id=f.account_id
                       WHERE f.supplier_id=e.supplier_id AND f.entry_id=e.id AND fa.account_code LIKE ?
                         AND (l.pair_no IS NULL OR f.pair_no=l.pair_no))
-                OR a.account_code LIKE ? AND e.source_type NOT IN ('closing','opening','profit_distribution','nonprofit_capital')
+                OR a.account_code LIKE ? AND e.source_type NOT IN ('closing','profit_distribution','nonprofit_capital')
+                  AND NOT " . \MyInvoice\Service\Tax\Nonprofit\NonprofitFundOpening::entrySql('e') . "
                   AND (l.side='credit' AND (NOT EXISTS (SELECT 1 FROM journal_entry_lines r
                       JOIN chart_of_accounts ra ON ra.supplier_id=r.supplier_id AND ra.id=r.account_id
                       WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit' AND (l.pair_no IS NULL OR r.pair_no=l.pair_no)

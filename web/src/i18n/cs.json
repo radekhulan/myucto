@@ -45633,6 +45633,7 @@
     "fundReceiptHint": "Přijetí na fond se posuzuje v roce přijetí. Titul „gift“ (dar) vyžaduje fakt claim_exemption (ano/ne). Osvobozený dar navíc qualifying_purpose a election_evidence. Neosvobozený dar asset_purpose (ano/ne). Dar účelově na pořízení hmotného majetku se v roce přijetí nepřičítá a zdaní se až jeho zúčtováním do výnosů. Jiný neosvobozený dar navíc income_treatment a income_attribution_evidence: separate_taxable_income se přičte k výsledku hospodaření (ř. 30), nonbusiness_activity (úzký VPP, dar v nepodnikatelské činnosti) vstoupí do ročního testu činnosti podle druhu činnosti na řádku fondu. Titul „not_income“ = částka, která není příjmem (např. převod jiného vlastního zdroje).",
     "fundReceiptRow": "Přijetí na fond – posuzuje se v roce přijetí, výsledek hospodaření nemění.",
     "fundReleaseCapital": "Zúčtování fondu z modulu fondů, přijetí na řádku {line}.",
+    "fundReleaseCarried": "Zdroj modulu fondů je evidovaný na počátečním stavu fondu, který jen převádí zůstatek z dřívějšího období. Jako řádek přijetí uveďte původní přijetí na fond téže analytiky.",
     "fundReleaseManual": "Zúčtování fondu ručním zápisem, debet fondu na řádku {line}.",
     "factKey": "Klíč skutečnosti",
     "addFact": "Přidat skutečnost",
