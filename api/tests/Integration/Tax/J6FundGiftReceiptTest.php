@@ -925,6 +925,10 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame([[], []], [$guard()['findings'], $guard()['warnings']], 'Období bez účtu fondu: revize BASE zůstává aktuální.');
         $this->post('2025-06-01', [['931', 'debit', '800.00'], ['911', 'credit', '800.00']], 'profit_distribution');
         self::assertSame([[], []], [$guard()['findings'], $guard()['warnings']], 'Příděl ze zisku není řádkem fondu: revize BASE zůstává aktuální.');
+        $decrease = $this->post('2025-06-15', [['911', 'debit', '200.00'], ['221', 'credit', '200.00']]);
+        self::assertContains(['code' => 'assessment_stale'], $guard()['findings'], 'Úbytek fondu k rozhodnutí revizi BASE v otevřeném období zastará.');
+        $this->reverse($decrease, $this->post('2025-06-16', [['221', 'debit', '200.00'], ['911', 'credit', '200.00']]));
+        self::assertSame([[], []], [$guard()['findings'], $guard()['warnings']], 'Stornovaný úbytek řádkem fondu není.');
         $this->receive('2025-07-01', '300.00');
         self::assertContains(['code' => 'assessment_stale'], $guard()['findings'], 'Přijetí na fond revizi BASE v otevřeném období zastará.');
     }
@@ -1138,9 +1142,10 @@ final class J6FundGiftReceiptTest extends TestCase
 
     /**
      * E2: úbytek fondu proti jinému účtu než 648 a třídě 9 mimo storno (např. vrácení daru D911/C221) se nehádá
-     * jako záporné přijetí: obě čtečky vrátí zjištění. Systémové zápisy, storno přijetí a čerpání 911/648 zjištěním nejsou.
+     * jako záporné přijetí: stránkovaná čtečka z něj udělá řádek `fund_decrease` k rozhodnutí, legacy cesta zjištění.
+     * Systémové zápisy, storno přijetí a čerpání 911/648 úbytkem nejsou.
      */
-    public function testFundDecreaseOutsideReleaseAndReversalIsAFinding(): void
+    public function testFundDecreaseOutsideReleaseAndReversalIsADecision(): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
         $returned = $this->post('2025-04-01', [['911', 'debit', '200.00'], ['221', 'credit', '200.00']]);
@@ -1149,12 +1154,61 @@ final class J6FundGiftReceiptTest extends TestCase
         $this->post('2025-06-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']]);
         $this->post('2025-07-01', [['911', 'debit', '50.00'], ['931', 'credit', '50.00']]);
         $this->post('2025-12-31', [['911', 'debit', '300.00'], ['221', 'credit', '300.00']], 'closing');
-        $findings = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2025], null, 500)->findings;
-        self::assertSame([['line_id' => $returned, 'code' => 'fund_debit_unexplained']],
-            array_values(array_filter($findings, static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_'))));
+        $page = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2025], null, 500);
+        self::assertSame([], array_values(array_filter($page->findings, static fn (array $finding): bool => str_starts_with($finding['code'], 'fund_'))));
+        $decreases = array_values(array_filter($page->rows, static fn (array $row): bool => $row['kind'] === 'fund_decrease'));
+        self::assertSame([['line:' . $returned, 20000]], array_map(static fn (array $row): array => [$row['id'], $row['amount_cents']], $decreases));
         $legacy = array_column(array_filter($this->container->get(NonprofitTaxSourceRepository::class)->snapshot($this->supplier, $this->periods[2025])['findings'],
             static fn (array $finding): bool => $finding['code'] === 'fund_debit_requires_paged'), 'line_id');
         self::assertSame([$returned], $legacy, 'Legacy cesta hlásí úbytek fondu vlastním kódem, storno přijetí ne.');
+    }
+
+    /**
+     * Q5: rozhodnutí o úbytku fondu. Vrácení přijatého daru odkazuje na přijetí a snižuje, co z něj lze čerpat
+     * (zúčtování + vrácení ≤ přijetí); dar poskytnutý z fondu a jiné použití odkaz nenesou, jiné použití dokládá
+     * právní základ. Úbytek nemění výsledek ani řádky DPPO.
+     */
+    public function testFundDecreaseDecisionReturnCountsAgainstReceipt(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $before = $this->bridge($this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)], 'receipt-only'))['line_cents'];
+        $returned = $this->post('2025-04-01', [['911', 'debit', '300.00'], ['221', 'credit', '300.00']]);
+        $bank = $this->lineOf($this->entryOf($returned), '221');
+        $decrease = fn (string $title, array $extra = []): array => ['source_id' => 'line:' . $returned,
+            'payload' => ['title' => $title, 'evidence' => self::EVIDENCE] + $extra];
+        foreach ([
+            'bez odkazu' => $decrease('gift_returned'),
+            'odkaz mimo fond' => $decrease('gift_returned', ['facts' => ['receipt' => ['line_id' => $bank]]]),
+            'dar s odkazem' => $decrease('gift_given', ['facts' => ['receipt' => ['line_id' => $receipt]]]),
+            'jiné použití bez základu' => $decrease('other_use'),
+            'neznámý titul' => $decrease('gift'),
+        ] as $case => $decision) {
+            try {
+                $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true), $decision], 'bad-' . md5($case));
+                self::fail('Rozhodnutí o úbytku fondu „' . $case . '“ musí být odmítnuto.');
+            } catch (NonprofitTaxAssessmentException $failure) {
+                self::assertSame('nonprofit_tax_facts_incomplete', $failure->errorCode, $case . ': ' . $failure->getMessage());
+            }
+        }
+        $confirmed = $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true),
+            $decrease('gift_returned', ['facts' => ['receipt' => ['line_id' => $receipt]]])], 'returned');
+        $row = $this->rows($confirmed)['line:' . $returned];
+        self::assertSame(['out_of_scope', 'none', 'fund_gift_returned'],
+            [$row['classification']['regime'], $row['classification']['method'], $row['classification']['legal_basis']]);
+        self::assertSame($before, $this->bridge($confirmed)['line_cents'], 'Úbytek fondu se do řádků DPPO nepromítá.');
+
+        $release = $this->post('2026-06-01', [['911', 'debit', '800.00'], ['648', 'credit', '800.00']]);
+        $release = $this->lineOf($this->entryOf($release), '648');
+        $decisions = [$this->releaseDecision($release, $receipt, true)];
+        try {
+            $this->confirm(2026, 'broad_vpp', $decisions, 'over-cap');
+            self::fail('Zúčtování 800 a vrácení 300 přesahují přijetí 1000.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertStringContainsString('přesahují', $failure->getMessage());
+        }
+        // Úbytek posouzený jako dar poskytnutý z fondu přijetí nesnižuje: čerpání 800 se vejde.
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true), $decrease('gift_given')], 'given');
+        $this->confirm(2026, 'broad_vpp', $decisions, 'within-cap');
     }
 
     private function legalProfiles(string $kind): void

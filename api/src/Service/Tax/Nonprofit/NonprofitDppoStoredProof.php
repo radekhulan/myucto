@@ -180,7 +180,7 @@ final class NonprofitDppoStoredProof
         $byId=array_column($rows,null,'id');$mappedIds=[];foreach($mapped as$line){
             $id=is_array($line)?($line['source_id']??null):null;if(!is_string($id)||!isset($sourceIds[$id])||isset($mappedIds[$id])||!array_key_exists('line',$line)||!is_int($line['amount_cents']??null))self::invalid();
             $row=$byId[$id];$expected=($row['kind']??null)==='expense'?($row['adjustment_cents']??null):($row['amount_cents']??null);
-            if(!is_int($expected)||$line['amount_cents']!==$expected||(($row['kind']??null)==='expense'&&$line['line']!==40)||(($row['kind']??null)==='revenue'&&!in_array($line['line'],[null,100,101,109,110,120,140],true))||(($row['kind']??null)==='receipt'&&!in_array($line['line'],[null,30],true)))self::invalid();
+            if(!is_int($expected)||$line['amount_cents']!==$expected||(($row['kind']??null)==='expense'&&$line['line']!==40)||(($row['kind']??null)==='revenue'&&!in_array($line['line'],[null,100,101,109,110,120,140],true))||(($row['kind']??null)==='receipt'&&!in_array($line['line'],[null,30],true))||(($row['kind']??null)==='fund_decrease'&&$line['line']!==null))self::invalid();
             $mappedIds[$id]=true;
         }
         if(array_keys($sourceIds)!==array_keys($mappedIds))self::invalid();$ids=array_keys($sourceIds);sort($ids,SORT_STRING);

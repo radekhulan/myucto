@@ -85,7 +85,7 @@ final class J6RevisionRules
 
     private static function fundRow(array $row): bool
     {
-        return ($row['kind'] ?? null) === 'receipt' || isset($row['fund_release']);
+        return in_array($row['kind'] ?? null, ['receipt', 'fund_decrease'], true) || isset($row['fund_release']);
     }
 
     private function periodOpen(int $supplierId, int $periodId, bool $currentRead): bool

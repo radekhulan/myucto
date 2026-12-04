@@ -125,7 +125,7 @@ final readonly class NonprofitGiftElectionGuard
         $lockedPeriods = [];
         foreach ($releases as $release) {
             $receipt = $receipts[$release['origin']] ?? null;
-            if ($receipt === null) continue;
+            if ($receipt === null || ($release['returned'] ?? false)) continue;
             $gift = $receipt['title'] === 'gift';
             $same = $gift === ($release['title'] === 'gift') && (!$gift || ($release['claim_exemption'] === $receipt['claim_exemption']
                 && ($release['asset'] === null || $receipt['asset'] === null || $release['asset'] === $receipt['asset'])
@@ -254,7 +254,7 @@ final readonly class NonprofitGiftElectionGuard
             $available = self::available($receipt);
             if ($amount > $available) {
                 NonprofitTaxRules::invalid($available === 0 ? 'Stornované přijetí na fond nelze čerpat.'
-                    : 'Zúčtování z fondu přesahuje částku přijetí, na které odkazuje.');
+                    : 'Zúčtování a vrácení daru z fondu přesahují částku přijetí, na které odkazují.');
             }
         }
         $fundLines = [];
@@ -368,6 +368,9 @@ final readonly class NonprofitGiftElectionGuard
                 $origin = $receiptLine ?? (int) ($row['origin']['line_id'] ?? 0);
                 if ($origin === 0) continue;
                 $isReceipt = ($row['kind'] ?? null) === 'receipt';
+                // Vrácení přijatého daru (úbytek fondu s odkazem na přijetí) snižuje, co lze z přijetí čerpat: počítá se
+                // do stropu přijetí jako čerpání, titul ani volbu daru ale nepřebírá.
+                $returned = ($row['kind'] ?? null) === 'fund_decrease' && $receiptLine !== null;
                 $title = (string) ($row['decision']['title'] ?? '');
                 $claim = $row['decision']['facts']['claim_exemption'] ?? null;
                 $taxedGift = $title === 'gift' && $claim === false;
@@ -383,7 +386,9 @@ final readonly class NonprofitGiftElectionGuard
                     'origin' => $origin,
                     'own' => (int) ($row['origin']['line_id'] ?? 0),
                     'line' => (int) ($row['line_id'] ?? 0),
-                    'fund_line' => is_array($release) && ($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id'] : null,
+                    'fund_line' => is_array($release) && ($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id']
+                        : ($returned ? (int) ($row['line_id'] ?? 0) : null),
+                    'returned' => $returned,
                     // Řádek zdroje modulu fondů (u zdroje na převedeném počátečním stavu se liší od odkazovaného přijetí).
                     'source_line' => is_array($release) && ($release['mode'] ?? null) === 'capital' ? (int) $release['receipt_line_id'] : null,
                     'title' => $title,
