@@ -52,6 +52,8 @@ const settings = ref<PayrollEmployerSettings | null>(null)
 const chartAccounts = ref<PayrollAccountOption[]>([])
 type SettingsTab = 'employer' | 'institutions' | 'accounting' | 'policies' | 'dimensions' | 'submissions' | 'warnings'
 const tabs: SettingsTab[] = ['employer', 'institutions', 'accounting', 'policies', 'dimensions', 'submissions', 'warnings']
+const postingRequired = computed(() => settings.value?.posting_accounts_required !== false)
+const availableTabs = computed(() => tabs.filter(tab => tab !== 'accounting' || postingRequired.value))
 /* Skrývat a obnovovat varování smí ten, kdo schvaluje běhy — stejně jako server. */
 const canManageWarnings = computed(() => auth.canWrite('payroll.approve'))
 // `?tab=` musí platit pro KAŽDOU záložku, ne jen pro `submissions`. Dokud se
@@ -69,7 +71,7 @@ type FormOffice = PayrollEmployerSettings['offices'][number] & {
   /** true = uživatel do kódu sáhl ručně, přestaň ho odvozovat z názvu */
   code_manual?: boolean
 }
-type EmployerSettingsForm = Omit<PayrollEmployerSettingsPayload, 'offices'>
+type EmployerSettingsForm = Omit<PayrollEmployerSettingsPayload, 'offices' | 'accounts'> & { accounts: PayrollEmployerAccounts }
 
 const accountRows: Array<{
   key: string
@@ -228,7 +230,7 @@ const emailValid = computed(() => {
   return email === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 })
 const accountsValid = computed(() =>
-  (Object.keys(form.accounts) as AccountKey[])
+  !postingRequired.value || (Object.keys(form.accounts) as AccountKey[])
     .every(key => payrollAccountError(chartAccounts.value, key, form.accounts[key]) === null),
 )
 const officesValid = computed(() =>
@@ -282,13 +284,11 @@ async function load() {
   loading.value = true
   loadFailed.value = false
   try {
-    const [value, accounts] = await Promise.all([
-      payrollApi.employerSettings(),
-      payrollApi.accountOptions(),
-    ])
-    chartAccounts.value = accounts
+    const value = await payrollApi.employerSettings()
+    chartAccounts.value = value.posting_accounts_required === false ? [] : await payrollApi.accountOptions()
     settings.value = value
     fillForm(value)
+    if (!postingRequired.value && activeTab.value === 'accounting') activeTab.value = 'employer'
     conflict.value = false
   } catch {
     loadFailed.value = true
@@ -314,8 +314,7 @@ async function save() {
       payroll_contact_email: nullable(form.payroll_contact_email),
       payroll_contact_phone: nullable(form.payroll_contact_phone),
       wage_rounding: form.wage_rounding,
-      posting_granularity: form.posting_granularity,
-      accounts: normalizedAccounts(),
+      ...(postingRequired.value ? { posting_granularity: form.posting_granularity, accounts: normalizedAccounts() } : {}),
       offices: formOffices.value.map(office => ({
         code: office.code.trim().toUpperCase(),
         name: office.name.trim(),
@@ -662,7 +661,7 @@ onMounted(async () => {
       :aria-label="t('payroll.employer.tabs.label')"
     >
       <button
-        v-for="tab in tabs"
+        v-for="tab in availableTabs"
         :key="tab"
         type="button"
         role="tab"

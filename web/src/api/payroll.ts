@@ -3638,6 +3638,7 @@ export interface PayrollEmployerSettings {
   payroll_contact_phone: string | null
   wage_rounding: PayrollWageRounding
   posting_granularity?: PayrollPostingGranularity
+  posting_accounts_required?: boolean
   default_office_code: string | null
   accounts: PayrollEmployerAccounts
   offices: PayrollOffice[]
@@ -3668,7 +3669,7 @@ export interface PayrollEmployerSettingsPayload {
   payroll_contact_phone: string | null
   wage_rounding: PayrollWageRounding
   posting_granularity?: PayrollPostingGranularity
-  accounts: PayrollEmployerAccounts
+  accounts?: PayrollEmployerAccounts
   offices: PayrollOfficePayload[]
 }
 
