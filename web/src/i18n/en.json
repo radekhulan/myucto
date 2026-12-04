@@ -35724,7 +35724,10 @@
       "opcache_validate_timestamps": {
         "label": "OPcache refresh after an update",
         "impact": "With timestamp validation off the old code keeps running after an update until PHP is restarted.",
-        "fix": "Either enable opcache.validate_timestamps, or restart PHP-FPM or IIS after every update."
+        "fix": "Either enable opcache.validate_timestamps, or restart PHP-FPM or IIS after every update.",
+        "values": {
+          "container_recreated": "PHP starts again with the new container"
+        }
       },
       "app_url": {
         "label": "Canonical application address (app.url)",
@@ -35821,12 +35824,20 @@
         "expected_label": "Expected",
         "info_label": "Inactive jobs (not configured, turned off or with nothing to do)",
         "affected_label": "Stopped as a result",
+        "failing_label": "Jobs that finished with errors",
         "values": {
           "dispatcher_down": "the cron-dispatch scheduler is not running",
           "nothing_runs": "no scheduled job is running",
-          "scheduler_running": "the scheduler launches the jobs"
+          "scheduler_running": "the scheduler launches the jobs",
+          "jobs_successful": "the last run finished without errors"
         },
         "variants": {
+          "failing": {
+            "label": "Scheduled jobs that finished with errors",
+            "actual_label": "Jobs that finished with errors",
+            "impact": "The scheduler launches these jobs. Their last run had errors and some work may be incomplete.",
+            "fix": "Open the last run report on the Scheduled jobs page to review each error."
+          },
           "dispatcher_down": {
             "label": "The job scheduler is not running",
             "actual_label": "State",

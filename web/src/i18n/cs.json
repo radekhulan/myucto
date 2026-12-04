@@ -35724,7 +35724,10 @@
       "opcache_validate_timestamps": {
         "label": "Obnova OPcache po aktualizaci",
         "impact": "S vypnutou kontrolou časových značek běží po aktualizaci dál starý kód, dokud PHP nerestartujete.",
-        "fix": "Buď zapněte opcache.validate_timestamps, nebo po každé aktualizaci restartujte PHP-FPM či IIS."
+        "fix": "Buď zapněte opcache.validate_timestamps, nebo po každé aktualizaci restartujte PHP-FPM či IIS.",
+        "values": {
+          "container_recreated": "PHP se spustí znovu s novým kontejnerem"
+        }
       },
       "app_url": {
         "label": "Canonical adresa aplikace (app.url)",
@@ -35821,12 +35824,20 @@
         "expected_label": "Očekáváno",
         "info_label": "Neaktivní úlohy (nenastavené, vypnuté nebo bez práce)",
         "affected_label": "Stojí kvůli tomu",
+        "failing_label": "Úlohy končící chybou",
         "values": {
           "dispatcher_down": "plánovač cron-dispatch neběží",
           "nothing_runs": "žádná plánovaná úloha neběží",
-          "scheduler_running": "plánovač spouští úlohy"
+          "scheduler_running": "plánovač spouští úlohy",
+          "jobs_successful": "poslední běh skončil bez chyb"
         },
         "variants": {
+          "failing": {
+            "label": "Plánované úlohy končící chybou",
+            "actual_label": "Úlohy končící chybou",
+            "impact": "Plánovač úlohy spouští. Jejich poslední běh obsahuje chyby a část práce může zůstat nedokončená.",
+            "fix": "Na stránce Plánované úlohy otevřete report posledního běhu a zkontrolujte jednotlivé chyby."
+          },
           "dispatcher_down": {
             "label": "Plánovač úloh neběží",
             "actual_label": "Stav",

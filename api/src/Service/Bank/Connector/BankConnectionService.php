@@ -183,7 +183,7 @@ final class BankConnectionService
                         static fn (): string => $connector->downloadStatement($token, $periodFrom, $periodTo),
                     );
                 } catch (BankConnectorException $e) {
-                    throw new BankConnectorOperationException($e->errorCode);
+                    throw new BankConnectorOperationException($e->errorCode, previous: $e);
                 }
                 $parsed = $this->parseStatement($content, $connector);
                 $statementAccount = (string) ($parsed['header']['account_number'] ?? '');
@@ -323,10 +323,16 @@ final class BankConnectionService
                     continue;
                 }
                 $summary['errors']++;
-                $summary['details'][] = [
+                $detail = [
                     'connection_id' => (int) $connection['id'],
+                    'provider' => $provider,
                     'error_code' => $e->errorCode,
                 ];
+                $cause = $e->getPrevious();
+                if ($cause instanceof BankConnectorException && $cause->remoteHttpStatus !== null) {
+                    $detail['remote_http_status'] = $cause->remoteHttpStatus;
+                }
+                $summary['details'][] = $detail;
             }
         }
         return $summary;

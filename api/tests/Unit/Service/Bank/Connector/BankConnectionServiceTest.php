@@ -319,6 +319,19 @@ final class BankConnectionServiceTest extends TestCase
         self::assertSame(0, $summary['errors']);
     }
 
+    public function testCronRetainsBankHttpStatusWithoutLoggingTheResponse(): void
+    {
+        $connector = new SyncConnector(static function (): string {
+            throw new BankConnectorException(BankConnectorException::REMOTE_HTTP_ERROR, 'Obsah odpovědi banky.', remoteHttpStatus: 400);
+        });
+        $h = $this->harness($connector, new RecordingStatementImporter(static fn (): array => self::importResult()), $this->connection());
+        $h['connections']->method('enabledWithCredentials')->willReturn([$this->connection()]);
+
+        $report = $h['service']->syncAll();
+        self::assertSame(1, $report['errors']);
+        self::assertSame([['connection_id' => 101, 'provider' => 'fio', 'error_code' => 'remote_http_error', 'remote_http_status' => 400]], $report['details']);
+    }
+
     /**
      * Kvóta ČS platí pro celou aplikaci u banky: po 429 cron v tomtéž běhu další účty
      * ČS nevolá (jen by čerpaly vyčerpanou kvótu), banky s kvótou na účet volá dál.

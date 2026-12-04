@@ -174,6 +174,7 @@ final class CronJobsAction
             // korektně zjistil, že nemá co dělat. Proto se do last_ok_at počítá.
             $lastOkAt = $last['last_ok_at'] ?? null;
             $ageSec = $lastOkAt !== null ? $now - (int) strtotime((string) $lastOkAt) : null;
+            $lastTickAt = $last['last_tick_at'] ?? null;
 
             [$health, $healthSource] = CronHealth::evaluate(
                 $ageSec,
@@ -182,6 +183,7 @@ final class CronJobsAction
                 in_array($script, $gatedScripts, true),
                 $dispatcherAlive,
                 $installAgeSec,
+                $lastTickAt !== null ? $now - (int) strtotime((string) $lastTickAt) : null,
             );
 
             if (in_array($health, [CronHealth::OVERDUE, CronHealth::OVERDUE_AND_FAILING, CronHealth::NEVER_RAN], true)) {
