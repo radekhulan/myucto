@@ -9,9 +9,11 @@ use MyInvoice\Infrastructure\Cache\RedisFactory;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\EmailTemplateRepository;
 use MyInvoice\Repository\SigningProfileRepository;
 use MyInvoice\Service\Auth\DatabaseSecurityClock;
 use MyInvoice\Service\Auth\SessionManager;
+use MyInvoice\Service\Mail\CompanyMessageEmailNotifications;
 use MyInvoice\Service\Mail\Mailer;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use MyInvoice\Tests\Support\OpensslConfigTrait;
@@ -19,10 +21,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Log\NullLogger;
 use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Factory\StreamFactory;
 use Slim\Psr7\UploadedFile;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Mime\Email;
 
 #[Group('integration')]
 final class RbacHttpRoleMatrixTest extends TestCase
@@ -107,6 +113,8 @@ final class RbacHttpRoleMatrixTest extends TestCase
             $pdo->prepare('DELETE FROM signing_profiles WHERE id = ?')->execute([$id]);
         }
         foreach ($this->supplierIds as $id) {
+            $pdo->prepare("DELETE FROM mail_outbox WHERE template = ? AND JSON_VALUE(payload, '$.supplier_id') = ?")
+                ->execute([CompanyMessageEmailNotifications::TEMPLATE, $id]);
             $pdo->prepare('DELETE FROM supplier WHERE id = ?')->execute([$id]);
         }
         if ($this->clientIds !== []) {
@@ -246,7 +254,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
             self::assertNull($workload[$otherSupplier]);
             self::assertSame(204, $this->request('POST', $topic . '/read', $accountant, ['message_id' => $firstMessage])->getStatusCode());
             self::assertSame(
-                ['unread_topics' => 0, 'action_required' => 1],
+                ['unread_topics' => 0, 'action_required' => 1, 'overdue' => 0],
                 $this->json($this->request('GET', $base . '/workload', $accountant)),
             );
             self::assertSame(0, $this->json($this->request('GET', $base . '/workload', $client))['action_required']);
@@ -327,6 +335,246 @@ final class RbacHttpRoleMatrixTest extends TestCase
         } finally {
             unlink($tempPath);
         }
+    }
+
+    public function testCompanyMessageEmailsUseBothPreferencesAndRetryTheSameMail(): void
+    {
+        $pdo = $this->db->pdo();
+        $otherSupplier = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierId = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierIds = [$this->supplierId, $otherSupplier];
+        $staff = $this->createSession($this->createUser('mail_staff', 'staff', 2, true, ['documents.messages', 'profile']));
+        $clientId = $this->createUser('mail_client', 'client', 2, true, ['documents.messages']);
+        $client = $this->createSession($clientId);
+        $optedOut = $this->createSession($this->createUser('mail_optout', 'client', 1, true, ['documents.messages', 'profile']));
+        $withoutPermission = $this->createSession($this->createUser('mail_no_permission', 'client', 1, true, ['profile']));
+        $outsiderId = $this->createUser('mail_other_company', 'client', 1, false, ['documents.messages', 'profile']);
+        $outsider = $this->createSession($outsiderId);
+        $pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?), (?, ?)')
+            ->execute([$clientId, $otherSupplier, $outsiderId, $otherSupplier]);
+
+        $preferences = '/api/user/preferences/' . CompanyMessageEmailNotifications::PREFERENCE_KEY;
+        self::assertSame(['enabled' => true], $this->json($this->request('GET', $preferences, $client)));
+        self::assertSame(['enabled' => false], $this->json($this->request('PUT', $preferences, $optedOut, ['enabled' => false])));
+        self::assertSame(['enabled' => false], $this->json($this->request('GET', $preferences, $optedOut)));
+
+        $url = '/api/document-messages';
+        $newTopic = $this->request('POST', $url, $staff, ['title' => 'Podklady <prosinec>', 'body' => 'Soukromý obsah zprávy', 'expects_reply' => true]);
+        self::assertSame(201, $newTopic->getStatusCode(), (string) $newTopic->getBody());
+        ['topic_id' => $topicId, 'message_id' => $messageId] = $this->json($newTopic);
+        $topic = "$url/$topicId";
+        self::assertTrue($this->json($this->request('GET', $topic, $staff))['notify_by_email']);
+        self::assertArrayNotHasKey('notify_by_email', $this->json($this->request('GET', $topic, $client)));
+        self::assertSame(403, $this->request('POST', $url, $client, ['title' => 'Téma', 'body' => 'Tělo', 'notify_by_email' => false])->getStatusCode());
+        $locator = "/api/locate/company_message_topic/$topicId";
+        self::assertSame(['supplier_id' => $this->supplierId], $this->json($this->request('GET', $locator, $client, supplierId: $otherSupplier)));
+        self::assertSame(404, $this->request('GET', $locator, $outsider, supplierId: $otherSupplier)->getStatusCode());
+        self::assertSame(404, $this->request('GET', $locator, $withoutPermission)->getStatusCode());
+
+        $queue = $this->companyMessageMailRows($topicId);
+        self::assertCount(1, $queue);
+        $payload = json_decode($queue[0]['payload'], true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame($clientId, $payload['recipient_id']);
+        self::assertSame($messageId, $payload['message_id']);
+        self::assertSame(1, $payload['expects_reply']);
+        self::assertSame(201, $this->request('POST', "$topic/replies", $staff, ['body' => 'Interní obsah', 'internal' => true])->getStatusCode());
+        self::assertSame(201, $this->request('POST', "$topic/replies", $client, ['body' => 'Podklady pošlu.'])->getStatusCode());
+        self::assertCount(1, $this->companyMessageMailRows($topicId));
+
+        $deliveries = [];
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects($this->exactly(2))->method('send')->willReturnCallback(static function (Email $email) use (&$deliveries) {
+            $deliveries[] = $email;
+            if (count($deliveries) === 1) throw new TransportException('Synthetic SMTP failure');
+            return null;
+        });
+        $mailer = $this->companyMessageMailer($transport);
+        self::assertSame(1, $mailer->flushDeferred()['failed']);
+        $retry = $this->companyMessageMailRows($topicId);
+        self::assertSame($queue[0]['id'], $retry[0]['id']);
+        self::assertSame(1, (int) $retry[0]['attempts']);
+        $pdo->prepare('UPDATE mail_outbox SET not_before = NOW() WHERE id = ?')->execute([$retry[0]['id']]);
+        self::assertSame(1, $mailer->flushDeferred()['sent']);
+        self::assertSame(0, $mailer->flushDeferred()['sent']);
+        self::assertSame('sent', $this->companyMessageMailRows($topicId)[0]['status']);
+        self::assertSame('Čeká na vás odpověď v MyÚčtu', $deliveries[1]->getSubject());
+        self::assertStringContainsString('https://myucto.example.test/documents/messages?topic=' . $topicId, $deliveries[1]->getTextBody());
+        self::assertStringContainsString('Podklady &lt;prosinec&gt;', $deliveries[1]->getHtmlBody());
+        self::assertStringNotContainsString('Soukromý obsah zprávy', $deliveries[1]->getTextBody());
+        self::assertSame([], $deliveries[1]->getAttachments());
+
+        self::assertSame(201, $this->request('POST', "$topic/replies", $staff, ['body' => 'Další zpráva'])->getStatusCode());
+        self::assertCount(2, $this->companyMessageMailRows($topicId));
+        self::assertSame(200, $this->request('PUT', $preferences, $client, ['enabled' => false])->getStatusCode());
+        self::assertSame(0, $mailer->flushDeferred()['sent']);
+        self::assertCount(1, $this->companyMessageMailRows($topicId));
+
+        self::assertSame(200, $this->request('PUT', $preferences, $client, ['enabled' => true])->getStatusCode());
+        $version = $this->json($this->request('GET', $topic, $staff))['workflow_version'];
+        self::assertSame(204, $this->request('POST', "$topic/workflow", $staff, ['workflow_version' => $version, 'notify_by_email' => false])->getStatusCode());
+        self::assertSame(201, $this->request('POST', "$topic/replies", $staff, ['body' => 'Zpráva bez e-mailu'])->getStatusCode());
+        self::assertCount(1, $this->companyMessageMailRows($topicId));
+    }
+
+    public function testCompanyMessageDeadlineWarnsOnceAndStopsAfterReply(): void
+    {
+        $pdo = $this->db->pdo();
+        $this->supplierId = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierIds = [$this->supplierId];
+        $staff = $this->createSession($this->createUser('deadline_staff', 'staff', 2, true, ['documents.messages', 'dashboard.portfolio']));
+        $client = $this->createSession($this->createUser('deadline_client', 'client', 2, true, ['documents.messages']));
+        $url = '/api/document-messages';
+        $past = (string) $pdo->query('SELECT CURRENT_DATE() - INTERVAL 1 DAY')->fetchColumn();
+        $today = (string) $pdo->query('SELECT CURRENT_DATE()')->fetchColumn();
+        $body = ['title' => 'Termín odpovědi', 'body' => 'Prosím o odpověď', 'expects_reply' => true];
+        self::assertSame(400, $this->request('POST', $url, $staff, $body + ['due_on' => '2026-02-31'])->getStatusCode());
+        self::assertSame(403, $this->request('POST', $url, $client, ['title' => 'Téma', 'body' => 'Dotaz', 'due_on' => $past])->getStatusCode());
+        $create = $this->request('POST', $url, $staff, $body + ['due_on' => $past]);
+        self::assertSame(201, $create->getStatusCode(), (string) $create->getBody());
+        $topicId = $this->json($create)['topic_id'];
+        $topic = "$url/$topicId";
+        $this->request('POST', $url, $staff, $body + ['due_on' => $today, 'notify_by_email' => false]);
+        $this->request('POST', $url, $staff, ['title' => 'Interní termín', 'body' => 'Zpráva', 'due_on' => $past, 'notify_by_email' => false]);
+
+        $detail = $this->json($this->request('GET', $topic, $client));
+        self::assertSame($past, $detail['due_on']);
+        self::assertTrue($detail['is_overdue']);
+        self::assertSame(1, $this->json($this->request('GET', "$url/workload", $client))['overdue']);
+        self::assertSame(2, $this->json($this->request('GET', "$url/workload", $staff))['overdue']);
+        self::assertSame([$topicId], array_column($this->json($this->request('GET', "$url?workflow=overdue", $client))['items'], 'id'));
+
+        $notifications = new CompanyMessageEmailNotifications($this->db);
+        self::assertSame(1, $notifications->enqueueOverdue());
+        self::assertSame(0, $notifications->enqueueOverdue());
+        $queue = $this->companyMessageMailRows($topicId);
+        self::assertCount(2, $queue);
+        self::assertSame($past, json_decode($queue[1]['payload'], true, flags: JSON_THROW_ON_ERROR)['overdue_on']);
+
+        $deliveries = [];
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects($this->exactly(2))->method('send')->willReturnCallback(static function (Email $email) use (&$deliveries) {
+            $deliveries[] = $email;
+            return null;
+        });
+        $mailer = $this->companyMessageMailer($transport);
+        self::assertSame(2, $mailer->flushDeferred()['sent']);
+        self::assertSame('Odpověď po termínu v MyÚčtu', $deliveries[1]->getSubject());
+        self::assertStringContainsString('Termín byl', $deliveries[1]->getTextBody());
+        $older = (string) $pdo->query('SELECT CURRENT_DATE() - INTERVAL 2 DAY')->fetchColumn();
+        $version = $this->json($this->request('GET', $topic, $staff))['workflow_version'];
+        self::assertSame(204, $this->request('POST', "$topic/workflow", $staff, ['workflow_version' => $version, 'due_on' => $older])->getStatusCode());
+        self::assertSame(1, $notifications->enqueueOverdue());
+        self::assertSame(201, $this->request('POST', "$topic/replies", $client, ['body' => 'Hotovo'])->getStatusCode());
+        self::assertSame(0, $mailer->flushDeferred()['sent']);
+        self::assertSame(0, $this->json($this->request('GET', "$url/workload", $client))['overdue']);
+        self::assertFalse($this->json($this->request('GET', $topic, $client))['is_overdue']);
+        $version = $this->json($this->request('GET', $topic, $staff))['workflow_version'];
+        self::assertSame(204, $this->request('POST', "$topic/workflow", $staff, ['workflow_version' => $version, 'workflow_status' => 'resolved'])->getStatusCode());
+        self::assertSame(1, $this->json($this->request('GET', "$url/workload", $staff))['overdue']);
+    }
+
+    public function testCompanyMessageCalendarListsActiveDeadlinesForTheCurrentCompanyAndRole(): void
+    {
+        $pdo = $this->db->pdo();
+        $otherSupplier = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierId = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierIds = [$this->supplierId, $otherSupplier];
+        $staffId = $this->createUser('calendar_staff', 'staff', 2, true, ['documents.messages']);
+        $staff = $this->createSession($staffId);
+        $client = $this->createSession($this->createUser('calendar_client', 'client', 1, true, ['documents.messages']));
+        $withoutPermission = $this->createSession($this->createUser('calendar_no_permission', 'client', 1, true));
+        $pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$staffId, $otherSupplier]);
+
+        $past = (new \DateTimeImmutable('first day of -2 months'))->format('Y-m-10');
+        $future = (new \DateTimeImmutable('first day of +2 months'))->format('Y-m-20');
+        $pastMonth = substr($past, 0, 7);
+        $futureMonth = substr($future, 0, 7);
+        $url = '/api/document-messages/deadlines';
+        $insert = $pdo->prepare('INSERT INTO company_message_topics (supplier_id, title, due_on, workflow_status, is_archived, last_activity_at)
+            VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())');
+        $insert->execute([$this->supplierId, 'Po termínu', $past, 'waiting_client', 0]);
+        $pastId = (int) $pdo->lastInsertId();
+        $insert->execute([$this->supplierId, 'Čeká na klienta', $future, 'waiting_client', 0]);
+        $clientId = (int) $pdo->lastInsertId();
+        $insert->execute([$this->supplierId, 'Čeká na účetní', $future, 'waiting_accountant', 0]);
+        $staffId = (int) $pdo->lastInsertId();
+        $insert->execute([$this->supplierId, 'Vyřešeno', $future, 'resolved', 0]);
+        $insert->execute([$this->supplierId, 'Archiv', $future, 'waiting_client', 1]);
+        $insert->execute([$this->supplierId, 'Bez termínu', null, 'open', 0]);
+
+        $empty = $this->json($this->request('GET', $url, $staff, supplierId: $otherSupplier));
+        self::assertNull($empty['month']);
+        self::assertSame([], $empty['items']);
+        self::assertSame(403, $this->request('GET', $url, $withoutPermission)->getStatusCode());
+        self::assertSame(400, $this->request('GET', "$url?month=2026-13", $staff)->getStatusCode());
+
+        $default = $this->json($this->request('GET', $url, $staff));
+        self::assertSame($futureMonth, $default['month']);
+        self::assertSame($pastMonth, $default['previous_month']);
+        self::assertNull($default['next_month']);
+        self::assertSame([$clientId, $staffId], array_column($default['items'], 'id'));
+        $clientMonth = $this->json($this->request('GET', "$url?month=$futureMonth", $client));
+        self::assertSame([['id' => $clientId, 'title' => 'Čeká na klienta', 'due_on' => $future]], $clientMonth['items']);
+        $previous = $this->json($this->request('GET', "$url?month=$pastMonth", $client));
+        self::assertSame([$pastId], array_column($previous['items'], 'id'));
+        self::assertSame($futureMonth, $previous['next_month']);
+        self::assertNull($previous['previous_month']);
+    }
+
+    public function testLatestOpenCompanyMessageUsesPublicActivityAndExcludesClosedTopics(): void
+    {
+        $pdo = $this->db->pdo();
+        $otherSupplier = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierId = $this->createIsolatedSupplier($pdo, $this->supplierId);
+        $this->supplierIds = [$this->supplierId, $otherSupplier];
+        $staffId = $this->createUser('latest_message_staff', 'staff', 2, true, ['documents.messages']);
+        $staff = $this->createSession($staffId);
+        $client = $this->createSession($this->createUser('latest_message_client', 'client', 2, true, ['documents.messages']));
+        $pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$staffId, $otherSupplier]);
+        $url = '/api/document-messages';
+        $latest = "$url/latest-open";
+        self::assertSame(['topic_id' => null], $this->json($this->request('GET', $latest, $staff)));
+
+        $create = function (string $title) use ($url, $client): int {
+            $response = $this->request('POST', $url, $client, ['title' => $title, 'body' => 'Podklady']);
+            self::assertSame(201, $response->getStatusCode());
+            return $this->json($response)['topic_id'];
+        };
+        $older = $create('Starší téma');
+        $newer = $create('Novější téma');
+        $resolved = $create('Vyřešené téma');
+        $archived = $create('Archivované téma');
+
+        $version = $this->json($this->request('GET', "$url/$resolved", $staff))['workflow_version'];
+        self::assertSame(204, $this->request('POST', "$url/$resolved/workflow", $staff, [
+            'workflow_version' => $version, 'workflow_status' => 'resolved',
+        ])->getStatusCode());
+        self::assertSame(204, $this->request('POST', "$url/$archived/archive", $staff)->getStatusCode());
+        self::assertSame(201, $this->request('POST', "$url/$older/replies", $staff, ['body' => 'Poznámka', 'internal' => true])->getStatusCode());
+        self::assertSame(['topic_id' => $newer], $this->json($this->request('GET', $latest, $client)));
+        self::assertSame(['topic_id' => null], $this->json($this->request('GET', $latest, $staff, supplierId: $otherSupplier)));
+
+        self::assertSame(201, $this->request('POST', "$url/$older/replies", $client, ['body' => 'Doplnění podkladů'])->getStatusCode());
+        self::assertSame(['topic_id' => $older], $this->json($this->request('GET', $latest, $staff)));
+    }
+
+    private function companyMessageMailRows(int $topicId): array
+    {
+        $statement = $this->db->pdo()->prepare("SELECT id, payload, status, attempts FROM mail_outbox
+            WHERE template = ? AND JSON_VALUE(payload, '$.supplier_id') = ? AND JSON_VALUE(payload, '$.topic_id') = ? ORDER BY id");
+        $statement->execute([CompanyMessageEmailNotifications::TEMPLATE, $this->supplierId, $topicId]);
+        return $statement->fetchAll();
+    }
+
+    private function companyMessageMailer(TransportInterface $transport): Mailer
+    {
+        $config = new Config(array_replace_recursive($this->config->all(), [
+            'app' => ['url' => 'https://myucto.example.test'],
+            'smtp' => ['from_email' => 'sender@example.test', 'dkim' => ['enabled' => false], 'rate_limit' => ['enabled' => false, 'drain_on_cli' => false]],
+        ]));
+        $mailer = new Mailer($config, new NullLogger(), $this->db, Bootstrap::buildContainer()->get(EmailTemplateRepository::class));
+        (new \ReflectionProperty(Mailer::class, 'transport'))->setValue($mailer, $transport);
+        return $mailer;
     }
 
     public function testCompanyMessageWorkflowSeparatesActionReadStateAndInternalNotes(): void

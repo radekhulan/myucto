@@ -354,7 +354,8 @@ chráněno proti útokům přes XML entity (XXE).
 
 ### 34.10.10 Zprávy mezi klientem a účetní
 
-1. Přepněte se do správné firmy a otevřete **Dokumenty → Zprávy**.
+1. Přepněte se do správné firmy a otevřete **Dokumenty → Zprávy**. Zprávy otevřou
+   téma s nejnovější zprávou z dosud neuzavřených témat.
 2. Klikněte na **Nové téma**, vyplňte název a popis a téma založte. Pro další
    odpovědi otevřete stejné téma.
 3. K první zprávě i odpovědi můžete přiložit jeden soubor do 10 MiB. Příjemce
@@ -365,12 +366,23 @@ Otevřením tématu si uživatel označí zobrazené zprávy jako přečtené. V
 firem** se u jednotlivých firem ukazuje počet nepřečtených témat. Filtrem
 **Firmy s nepřečtenými zprávami** lze zobrazit jen firmy, které čekají na přečtení.
 
-Účetní může u tématu určit řešitele, zadat termín a označit téma jako vyřešené.
+Účetní může u tématu určit řešitele a označit téma jako vyřešené. Volitelný
+**Termín splnění** vybere z kalendáře při založení tématu nebo přes **Upravit požadavek**.
 Pokud potřebuje reakci klienta, u zprávy zvolí **Vyžádat odpověď od klienta**.
 Odpovědí klienta se téma vrátí účetní. **Akce pro tebe** připomínají i přečtená
 témata, u kterých je potřeba jednat. V **Přehledu firem** lze filtrovat požadavky
 čekající na klienta, moje požadavky, témata bez řešitele nebo témata po termínu.
-Interní poznámka se zobrazí jen účetnímu týmu.
+Nesplněná témata se po uplynutí termínu zvýrazní ve **Zprávách** a zobrazí se v
+**Akcích pro tebe**. Klient vidí termíny a připomínky u témat čekajících na jeho odpověď.
+Jakmile existuje aktivní termín, nad seznamem témat se zobrazí kalendář **Termíny témat**.
+Kliknutím na zvýrazněný den zobrazíte jeho témata a otevřete je přímo z kalendáře.
+Termíny po datu splnění jsou označené červeně. Šipky přecházejí mezi měsíci s termíny.
+
+Klient dostává e-mailem oznámení o zprávách účetní, žádostech o odpověď a jednu
+připomínku po uplynutí termínu, pokud se stále čeká na jeho odpověď. E-mail obsahuje
+odkaz na konverzaci. V **Profilu → Upozornění** si klient může příjem e-mailů vypnout.
+Účetní má při založení nebo úpravě tématu volbu **Notifikovat e-mailem**.
+Obě volby jsou ve výchozím nastavení zapnuté. Interní poznámka se zobrazí jen účetnímu týmu.
 
 V detailu dokumentu, příchozího dokladu, přijaté nebo vydané faktury a
 bankovního pohybu najdete v nabídce **…** položku **Konverzace**. Otevře související

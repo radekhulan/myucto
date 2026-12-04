@@ -1275,6 +1275,12 @@ final class RoutePermissionMap
         if (in_array($path, self::SELF_PATHS, true)) {
             return new RoutePermission(self::SELF_SERVICE);
         }
+        if (in_array($method, ['GET', 'HEAD', 'PUT'], true) && $path === '/api/user/preferences/notifications.company_messages_email') {
+            return new RoutePermission(self::SELF_SERVICE);
+        }
+        if (in_array($method, ['GET', 'HEAD'], true) && preg_match('#^/api/locate/company_message_topic/[0-9]+$#D', $path) === 1) {
+            return new RoutePermission(self::SELF_SERVICE);
+        }
         // Správa vlastních přístupových klíčů (přejmenování, smazání, zkušební ověření)
         // je self-service — vazba na přihlášeného uživatele se kontroluje až v akci
         // podle ID klíče.

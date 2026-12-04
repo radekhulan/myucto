@@ -41,6 +41,7 @@ final class LocateEntityAction
         'sales_order'      => 'sales_orders',
         'purchase_order'   => 'purchase_orders',
         'client_document_collection' => 'client_document_collections',
+        'company_message_topic' => 'company_message_topics',
     ];
 
     public function __construct(
@@ -56,6 +57,9 @@ final class LocateEntityAction
         if ($table === null || $id <= 0) {
             return Json::error($response, 'not_found', 'Doklad nenalezen.', 404);
         }
+        if ($table === 'company_message_topics' && !RequestAuthorization::isSessionAuth($request)) {
+            return Json::sessionRequired($response);
+        }
 
         $stmt = $this->db->pdo()->prepare("SELECT supplier_id FROM {$table} WHERE id = ?");
         $stmt->execute([$id]);
@@ -65,6 +69,12 @@ final class LocateEntityAction
         }
         if ($table === 'client_document_collections' && !$this->canReadCollection($request, $owner)) {
             return Json::error($response, 'not_found', 'Doklad nenalezen.', 404);
+        }
+        if ($table === 'company_message_topics') {
+            $scoped = $this->acrossSuppliers->scopedRequest($request, $owner);
+            if ($scoped === null || !RequestAuthorization::allows($scoped, 'documents.messages')) {
+                return Json::error($response, 'not_found', 'Doklad nenalezen.', 404);
+            }
         }
 
         return Json::ok($response, ['supplier_id' => $owner]);

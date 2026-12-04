@@ -58,6 +58,25 @@ final class CompanyMessageAction
         return Json::ok($response, ['unread_topics' => $counts[$supplierId] ?? 0]);
     }
 
+    public function latestOpen(Request $request, Response $response): Response
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+        return Json::ok($response, ['topic_id' => $this->messages->latestOpenTopic(SupplierGuard::currentId($request))]);
+    }
+
+    public function deadlines(Request $request, Response $response): Response
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+        $month = $request->getQueryParams()['month'] ?? null;
+        if ($month !== null && (!is_string($month) || !preg_match('/^[1-9][0-9]{3}-(?:0[1-9]|1[0-2])$/D', $month))) {
+            return Json::error($response, 'invalid_month', 'Zadejte platný měsíc.');
+        }
+
+        return Json::ok($response, $this->messages->deadlineCalendar(
+            SupplierGuard::currentId($request), RequestAuthorization::isClientType($request), $month,
+        ));
+    }
+
     public function get(Request $request, Response $response, array $args): Response
     {
         if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
@@ -112,10 +131,16 @@ final class CompanyMessageAction
         }
         if (array_key_exists('due_on', $input)) {
             $dueOn = $input['due_on'];
-            if ($dueOn !== null && (!is_string($dueOn) || !IsoDate::isValid($dueOn) || $dueOn < '1000-01-01')) {
+            if ($dueOn !== null && !$this->isValidDueOn($dueOn)) {
                 return Json::error($response, 'invalid_due_on', 'Zadejte platný termín.');
             }
             $patch['due_on'] = $dueOn;
+        }
+        if (array_key_exists('notify_by_email', $input)) {
+            if (!is_bool($input['notify_by_email'])) {
+                return Json::error($response, 'invalid_email_notification', 'Zvolte, zda se má k tématu upozorňovat e-mailem.');
+            }
+            $patch['notify_by_email'] = $input['notify_by_email'];
         }
         if ($patch === []) return Json::error($response, 'empty_workflow_update', 'Zadejte změnu tématu.');
 
@@ -193,6 +218,22 @@ final class CompanyMessageAction
         $isClient = RequestAuthorization::isClientType($request);
         $expectsReply = in_array($input['expects_reply'] ?? null, [true, '1'], true);
         $internal = in_array($input['internal'] ?? null, [true, '1'], true);
+        $notifyByEmail = true;
+        $dueOn = null;
+        if (array_key_exists('notify_by_email', $input)) {
+            if (!$this->canManageWorkflow($request)) return $this->workflowForbidden($response);
+            if ($topicId !== null || !in_array($input['notify_by_email'], [true, false, '0', '1'], true)) {
+                return Json::error($response, 'invalid_email_notification', 'Zvolte, zda se má k novému tématu upozorňovat e-mailem.');
+            }
+            $notifyByEmail = in_array($input['notify_by_email'], [true, '1'], true);
+        }
+        if (array_key_exists('due_on', $input)) {
+            if (!$this->canManageWorkflow($request)) return $this->workflowForbidden($response);
+            $dueOn = $input['due_on'];
+            if ($topicId !== null || ($dueOn !== null && !$this->isValidDueOn($dueOn))) {
+                return Json::error($response, 'invalid_due_on', 'Zadejte platný termín pro nové téma.');
+            }
+        }
 
         if ($topicId === null && ($title === '' || !mb_check_encoding($title, 'UTF-8') || mb_strlen($title) > 180)) {
             return Json::error($response, 'invalid_title', 'Zadejte název tématu (nejvýše 180 znaků).');
@@ -231,12 +272,19 @@ final class CompanyMessageAction
             $expectsReply,
             $internal,
             $context,
+            $notifyByEmail,
+            $dueOn,
         );
         if ($result === null) return $this->notFound($response);
         if ($result['archived'] ?? false) {
             return Json::error($response, 'topic_archived', 'Před odpovědí obnovte téma z archivu.', 409);
         }
         return Json::ok($response, $result, 201);
+    }
+
+    private function isValidDueOn(mixed $value): bool
+    {
+        return is_string($value) && IsoDate::isValid($value) && $value >= '1000-01-01';
     }
 
     private function canManageWorkflow(Request $request): bool

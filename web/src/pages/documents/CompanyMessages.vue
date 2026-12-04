@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { isAxiosError } from 'axios'
@@ -10,9 +10,11 @@ import {
 } from '@/api/companyMessages'
 import { messageContextFromQuery, type CompanyMessageContext as MessageContext } from '@/api/companyMessageContext'
 import CompanyMessageContext from '@/components/documents/CompanyMessageContext.vue'
+import CompanyMessageCalendar from '@/components/documents/CompanyMessageCalendar.vue'
 import CompanyMessageIntakeButton from '@/components/documents/CompanyMessageIntakeButton.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import DateInput from '@/components/ui/DateInput.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formatDate, formatDateTime } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
@@ -35,7 +37,7 @@ const staff = computed(() => !auth.isClientRole)
 const canManage = computed(() => staff.value && canWrite.value)
 const availableFilters = computed<readonly CompanyMessageFilter[]>(() => staff.value
   ? companyMessageFilters
-  : [...companyMessageStatuses, 'action_required'])
+  : [...companyMessageStatuses, 'overdue', 'action_required'])
 const view = computed<CompanyMessageList>(() => {
   if (route.query.archived === '1') return 'archived'
   return route.query.unread === '1' ? 'unread' : 'active'
@@ -50,10 +52,12 @@ const pendingContext = computed(() => selectedId.value === null
   ? messageContextFromQuery(route.query.context_type, route.query.context_id)
   : null)
 const requestReply = computed(() => canManage.value && route.query.request_reply === '1')
+const openLatestOnEntry = computed(() => Object.keys(route.query).length === 0)
 const creating = ref(false)
 const topics = ref<CompanyMessageTopic[]>([])
 const topicBefore = ref<number | null>(null)
 const loadingTopics = ref(false)
+const calendarRefresh = ref(0)
 const topicError = ref(false)
 const conversation = ref<Awaited<ReturnType<typeof companyMessagesApi.get>> | null>(null)
 const loadingConversation = ref(false)
@@ -64,8 +68,8 @@ const editingWorkflow = ref(false)
 const assignees = ref<CompanyMessageAssignee[]>([])
 const loadingAssignees = ref(false)
 const assigneesError = ref(false)
-const workflowFields = ref<{ state: CompanyMessageStatus; assignee: number | null; due: string }>({
-  state: 'open', assignee: null, due: '',
+const workflowFields = ref<{ state: CompanyMessageStatus; assignee: number | null; due: string; notifyByEmail: boolean }>({
+  state: 'open', assignee: null, due: '', notifyByEmail: true,
 })
 const originalWorkflow = ref<(typeof workflowFields.value & { version: number }) | null>(null)
 const scrollArea = ref<HTMLElement | null>(null)
@@ -74,6 +78,9 @@ const title = ref('')
 const publicBody = ref('')
 const internalBody = ref('')
 const expectsReply = ref(false)
+const notifyByEmail = ref(true)
+const dueOn = ref('')
+const dueInputId = useId()
 const internalNote = ref(false)
 const body = computed({
   get: () => internalNote.value ? internalBody.value : publicBody.value,
@@ -123,6 +130,7 @@ function topicRoute(id: number | null, list = view.value, filter: CompanyMessage
     query: {
       unread: list === 'unread' ? '1' : undefined, archived: list === 'archived' ? '1' : undefined,
       workflow: filter ?? undefined, search: text || undefined, topic: id ?? undefined,
+      list: id === null && list === 'active' && !filter && !text ? '1' : undefined,
     },
   }
 }
@@ -132,6 +140,8 @@ function clearDraft() {
   publicBody.value = ''
   internalBody.value = ''
   expectsReply.value = false
+  notifyByEmail.value = true
+  dueOn.value = ''
   internalNote.value = false
   removeFile()
 }
@@ -191,6 +201,7 @@ async function loadTopics(before?: number, silent = false) {
     } else {
       topics.value = result.items
       topicBefore.value = result.next_before
+      ++calendarRefresh.value
     }
     topicError.value = false
   } catch {
@@ -271,6 +282,7 @@ async function submit() {
   try {
     const result = await companyMessagesApi.send(id, title.value.trim(), body.value.trim(), isNote ? null : file.value, {
       expectsReply: !isNote && expectsReply.value, internal: isNote, context,
+      ...(newTopic && canManage.value ? { notifyByEmail: notifyByEmail.value, dueOn: dueOn.value } : {}),
     })
     if (supplier.currentSupplierId !== companyId || selectedId.value !== previousSelection || creating.value !== newTopic) return
     if (newTopic && pendingContext.value !== context) return
@@ -305,7 +317,10 @@ async function submit() {
 function startWorkflowEdit() {
   const topic = conversation.value
   if (!topic?.workflow_version || !canManage.value || topic.is_archived) return
-  const fields = { state: topic.workflow_status, assignee: topic.assignee_user_id ?? null, due: topic.due_on ?? '' }
+  const fields = {
+    state: topic.workflow_status, assignee: topic.assignee_user_id ?? null, due: topic.due_on ?? '',
+    notifyByEmail: topic.notify_by_email ?? true,
+  }
   originalWorkflow.value = { ...fields, version: topic.workflow_version }
   workflowFields.value = { ...fields }
   editingWorkflow.value = true
@@ -368,11 +383,12 @@ function toggleResolved() {
 function submitWorkflow() {
   const previous = originalWorkflow.value
   if (!previous) return
-  const { state, assignee, due } = workflowFields.value
+  const { state, assignee, due, notifyByEmail } = workflowFields.value
   const patch: CompanyMessageWorkflowUpdate = { workflow_version: previous.version }
   if (state !== previous.state) patch.workflow_status = state
   if (assignee !== previous.assignee) patch.assignee_user_id = assignee
   if (due !== previous.due) patch.due_on = due || null
+  if (notifyByEmail !== previous.notifyByEmail) patch.notify_by_email = notifyByEmail
   if (Object.keys(patch).length > 1) void updateWorkflow(patch)
   else closeWorkflowEdit()
 }
@@ -435,6 +451,7 @@ async function download(message: CompanyMessage) {
 function refreshVisible() {
   if (!paneActive.value || document.hidden || updatingTopic.value || !auth.canRead('documents.messages')) return
   if (!loadingTopics.value && topics.value.length <= 50) void loadTopics(undefined, true)
+  else if (!loadingTopics.value) ++calendarRefresh.value
   const area = scrollArea.value
   if (!creating.value && !loadingConversation.value && conversation.value
       && area && area.scrollHeight - area.clientHeight - area.scrollTop < 32) {
@@ -443,6 +460,20 @@ function refreshVisible() {
 }
 
 watch(search, value => { searchInput.value = value }, { immediate: true })
+
+watch([() => supplier.currentSupplierId, openLatestOnEntry, paneActive], async ([supplierId, autoOpen, active], _, onCleanup) => {
+  if (!supplierId || !autoOpen || !active) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  try {
+    const id = await companyMessagesApi.latestOpen()
+    if (id && !cancelled && openLatestOnEntry.value && !creating.value) {
+      await router.replace({ path: companyMessagesPath, query: { topic: id } })
+    }
+  } catch {
+    // Při nedostupnosti výchozího tématu zůstane otevřený seznam témat.
+  }
+}, { immediate: true })
 
 watch([view, workflowFilter, search, () => supplier.currentSupplierId], () => {
   topics.value = []
@@ -502,75 +533,80 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
-      <section
-        class="min-w-0 overflow-hidden rounded-lg border border-neutral-200 bg-surface"
-        :class="selectedId || creating ? 'hidden lg:block' : ''"
-        :aria-label="t('company_messages.topics')"
-      >
-        <div class="space-y-2 border-b border-neutral-200 p-3 text-sm text-neutral-700">
-          <label class="flex flex-wrap items-center gap-2">
-            {{ t('company_messages.show_topics') }}
-            <select :value="view" :disabled="sending || updatingTopic" class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1.5"
-              @change="router.push(topicRoute(null, ($event.target as HTMLSelectElement).value as CompanyMessageList))">
-              <option value="active">{{ t('company_messages.active_topics') }}</option>
-              <option value="unread">{{ t('company_messages.unread_only') }}</option>
-              <option value="archived">{{ t('company_messages.archived_topics') }}</option>
-            </select>
-          </label>
-          <label class="flex flex-wrap items-center gap-2">
-            {{ t('company_messages.workflow_filter') }}
-            <select :value="workflowFilter ?? ''" :disabled="sending || updatingTopic"
-              class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1.5"
-              @change="router.push(topicRoute(null, view, availableFilters.find(filter => filter === ($event.target as HTMLSelectElement).value) ?? null))">
-              <option value="">{{ t('company_messages.workflow_all') }}</option>
-              <option v-for="filter in availableFilters" :key="filter" :value="filter">{{ t('company_messages.workflow_' + filter) }}</option>
-            </select>
-          </label>
-          <form class="flex flex-wrap items-center gap-2" role="search" @submit.prevent="router.push(topicRoute(null, view, workflowFilter, searchInput.trim()))">
-            <input v-model="searchInput" type="search" maxlength="180" :disabled="sending || updatingTopic"
-              :aria-label="t('company_messages.search_topics')" :placeholder="t('company_messages.search_topics')"
-              class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1.5" />
-            <button type="submit" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="sending || updatingTopic"
-              :aria-label="t('company_messages.search_topics')" :title="t('company_messages.search_topics')">
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path :d="ICONS.search" /></svg>
-            </button>
-          </form>
-        </div>
-        <div v-if="topicError" class="p-3 text-sm text-danger-700" role="alert">
-          {{ t('common.error') }}
-          <button type="button" class="ml-2 underline" @click="loadTopics()">{{ t('company_messages.retry') }}</button>
-        </div>
-        <p v-else-if="loadingTopics && !topics.length" class="p-4 text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
-        <p v-else-if="!topics.length" class="p-4 text-sm text-neutral-500">
-          {{ t(workflowFilter || search ? 'company_messages.no_matching_topics'
-            : view === 'unread' ? 'company_messages.no_unread' : view === 'archived' ? 'company_messages.no_archived' : 'company_messages.no_topics') }}
-        </p>
-        <ul v-if="topics.length" class="divide-y divide-neutral-100">
-          <li v-for="topic in topics" :key="topic.id">
-            <RouterLink :to="topicRoute(topic.id)" class="block px-3 py-2.5 hover:bg-neutral-50"
-              :class="topic.id === selectedId && !creating ? 'bg-primary-50 text-primary-800' : 'text-neutral-800'"
-              :aria-current="topic.id === selectedId && !creating ? 'true' : undefined"
-              @click="openTopic">
-              <span class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-                <span class="min-w-0 break-words text-sm" :class="topic.unread ? 'font-semibold' : 'font-medium'">{{ topic.title }}</span>
-                <span v-if="topic.unread" class="rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-800">
-                  {{ t('company_messages.unread') }}
+      <div class="min-w-0 space-y-4" :class="selectedId || creating ? 'hidden lg:block' : ''">
+        <CompanyMessageCalendar :supplier-id="supplier.currentSupplierId" :refresh-key="calendarRefresh"
+          :disabled="sending || updatingTopic" @open-topic="openTopic" />
+        <section
+          class="min-w-0 overflow-hidden rounded-lg border border-neutral-200 bg-surface"
+          :aria-label="t('company_messages.topics')"
+        >
+          <div class="space-y-2 border-b border-neutral-200 p-3 text-sm text-neutral-700">
+            <label class="flex flex-wrap items-center gap-2">
+              {{ t('company_messages.show_topics') }}
+              <select :value="view" :disabled="sending || updatingTopic" class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1.5"
+                @change="router.push(topicRoute(null, ($event.target as HTMLSelectElement).value as CompanyMessageList))">
+                <option value="active">{{ t('company_messages.active_topics') }}</option>
+                <option value="unread">{{ t('company_messages.unread_only') }}</option>
+                <option value="archived">{{ t('company_messages.archived_topics') }}</option>
+              </select>
+            </label>
+            <label class="flex flex-wrap items-center gap-2">
+              {{ t('company_messages.workflow_filter') }}
+              <select :value="workflowFilter ?? ''" :disabled="sending || updatingTopic"
+                class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1.5"
+                @change="router.push(topicRoute(null, view, availableFilters.find(filter => filter === ($event.target as HTMLSelectElement).value) ?? null))">
+                <option value="">{{ t('company_messages.workflow_all') }}</option>
+                <option v-for="filter in availableFilters" :key="filter" :value="filter">{{ t('company_messages.workflow_' + filter) }}</option>
+              </select>
+            </label>
+            <form class="flex flex-wrap items-center gap-2" role="search" @submit.prevent="router.push(topicRoute(null, view, workflowFilter, searchInput.trim()))">
+              <input v-model="searchInput" type="search" maxlength="180" :disabled="sending || updatingTopic"
+                :aria-label="t('company_messages.search_topics')" :placeholder="t('company_messages.search_topics')"
+                class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1.5" />
+              <button type="submit" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="sending || updatingTopic"
+                :aria-label="t('company_messages.search_topics')" :title="t('company_messages.search_topics')">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path :d="ICONS.search" /></svg>
+              </button>
+            </form>
+          </div>
+          <div v-if="topicError" class="p-3 text-sm text-danger-700" role="alert">
+            {{ t('common.error') }}
+            <button type="button" class="ml-2 underline" @click="loadTopics()">{{ t('company_messages.retry') }}</button>
+          </div>
+          <p v-else-if="loadingTopics && !topics.length" class="p-4 text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
+          <p v-else-if="!topics.length" class="p-4 text-sm text-neutral-500">
+            {{ t(workflowFilter || search ? 'company_messages.no_matching_topics'
+              : view === 'unread' ? 'company_messages.no_unread' : view === 'archived' ? 'company_messages.no_archived' : 'company_messages.no_topics') }}
+          </p>
+          <ul v-if="topics.length" class="divide-y divide-neutral-100">
+            <li v-for="topic in topics" :key="topic.id">
+              <RouterLink :to="topicRoute(topic.id)" class="block px-3 py-2.5 hover:bg-neutral-50"
+                :class="topic.id === selectedId && !creating ? 'bg-primary-50 text-primary-800' : 'text-neutral-800'"
+                :aria-current="topic.id === selectedId && !creating ? 'true' : undefined"
+                @click="openTopic">
+                <span class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                  <span class="min-w-0 break-words text-sm" :class="topic.unread ? 'font-semibold' : 'font-medium'">{{ topic.title }}</span>
+                  <span v-if="topic.unread" class="rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-800">
+                    {{ t('company_messages.unread') }}
+                  </span>
                 </span>
-              </span>
-              <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-600">
-                <span class="rounded-full px-2 py-0.5 font-medium" :class="statusStyle(topic.workflow_status)">
-                  {{ t('company_messages.workflow_' + topic.workflow_status) }}
+                <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-600">
+                  <span class="rounded-full px-2 py-0.5 font-medium" :class="statusStyle(topic.workflow_status)">
+                    {{ t('company_messages.workflow_' + topic.workflow_status) }}
+                  </span>
+                  <span v-if="topic.assignee_name" class="break-words">{{ topic.assignee_name }}</span>
+                  <time v-if="topic.due_on" :datetime="topic.due_on" :class="topic.is_overdue ? 'font-medium text-danger-700' : ''">
+                    {{ t(topic.is_overdue ? 'company_messages.show_overdue_on' : 'company_messages.show_due_on', { date: formatDate(topic.due_on) }) }}
+                  </time>
+                  <time :datetime="topic.last_activity_at">{{ formatDateTime(topic.last_activity_at) }}</time>
                 </span>
-                <span v-if="topic.assignee_name" class="break-words">{{ topic.assignee_name }}</span>
-                <time v-if="topic.due_on" :datetime="topic.due_on">{{ t('company_messages.show_due_on', { date: formatDate(topic.due_on) }) }}</time>
-                <time :datetime="topic.last_activity_at">{{ formatDateTime(topic.last_activity_at) }}</time>
-              </span>
-            </RouterLink>
-          </li>
-        </ul>
-        <button v-if="topicBefore" type="button" :class="btnOutline('neutral')" class="m-3" :disabled="loadingTopics"
-          @click="loadTopics(topicBefore)">{{ t('company_messages.more_topics') }}</button>
-      </section>
+              </RouterLink>
+            </li>
+          </ul>
+          <button v-if="topicBefore" type="button" :class="btnOutline('neutral')" class="m-3" :disabled="loadingTopics"
+            @click="loadTopics(topicBefore)">{{ t('company_messages.more_topics') }}</button>
+        </section>
+      </div>
 
       <section v-if="selectedId || creating" class="min-w-0 overflow-hidden rounded-lg border border-neutral-200 bg-surface">
         <header class="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-4 py-3">
@@ -589,8 +625,8 @@ onBeforeUnmount(() => {
             {{ t('company_messages.workflow_' + conversation.workflow_status) }}
           </span>
           <span v-if="staff">{{ conversation.assignee_name || t('company_messages.workflow_unassigned') }}</span>
-          <time v-if="conversation.due_on" :datetime="conversation.due_on">
-            {{ t('company_messages.show_due_on', { date: formatDate(conversation.due_on) }) }}
+          <time v-if="conversation.due_on" :datetime="conversation.due_on" :class="conversation.is_overdue ? 'font-medium text-danger-700' : ''">
+            {{ t(conversation.is_overdue ? 'company_messages.show_overdue_on' : 'company_messages.show_due_on', { date: formatDate(conversation.due_on) }) }}
           </time>
         </div>
         <CompanyMessageContext v-if="!creating && conversation" :topic-id="conversation.id" class="mx-4 my-3" />
@@ -614,12 +650,17 @@ onBeforeUnmount(() => {
                 <option v-for="user in assignees" :key="user.id" :value="user.id">{{ user.name }}</option>
               </select>
             </label>
-            <label class="block min-w-0 text-sm font-medium">
-              {{ t('company_messages.workflow_due_on') }}
-              <input v-model="workflowFields.due" type="date" min="1000-01-01" max="9999-12-31" :disabled="updatingTopic"
-                class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-2 py-2" />
-            </label>
+            <div class="min-w-0 text-sm font-medium">
+              <label :for="dueInputId">{{ t('company_messages.optional_due_on') }}</label>
+              <DateInput v-model="workflowFields.due" :input-id="dueInputId" min="1000-01-01" max="9999-12-31"
+                :disabled="updatingTopic" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-2 py-2" />
+            </div>
           </div>
+          <label class="flex items-center gap-2 text-sm">
+            <input v-model="workflowFields.notifyByEmail" type="checkbox" :disabled="updatingTopic"
+              data-test="company-message-workflow-email" />
+            {{ t('company_messages.notify_by_email') }}
+          </label>
           <p v-if="assigneesError" class="text-sm text-danger-700" role="alert">
             {{ t('company_messages.assignees_error') }}
             <button type="button" class="ml-2 underline" @click="loadAssignees">{{ t('company_messages.retry') }}</button>
@@ -695,6 +736,16 @@ onBeforeUnmount(() => {
           <label v-if="canManage && !internalNote" class="flex items-center gap-2 text-sm">
             <input v-model="expectsReply" type="checkbox" :disabled="sending || updatingTopic" />
             {{ t('company_messages.expects_reply') }}
+          </label>
+          <div v-if="creating && canManage" class="w-full text-sm font-medium sm:max-w-56">
+            <label :for="dueInputId">{{ t('company_messages.optional_due_on') }}</label>
+            <DateInput v-model="dueOn" :input-id="dueInputId" min="1000-01-01" max="9999-12-31"
+              :disabled="sending || updatingTopic" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-2 py-2" />
+          </div>
+          <label v-if="creating && canManage" class="flex items-center gap-2 text-sm">
+            <input v-model="notifyByEmail" type="checkbox" :disabled="sending || updatingTopic"
+              data-test="company-message-create-email" />
+            {{ t('company_messages.notify_by_email') }}
           </label>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex min-w-0 flex-wrap items-center gap-2">

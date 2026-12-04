@@ -3910,6 +3910,8 @@ final class Routes
         //   účetní pohled (accountant|admin CRUD, readonly GET) — PermissionMiddleware níže.
         $app->get('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'list']);
         $app->get('/api/document-messages/unread', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'unread']);
+        $app->get('/api/document-messages/latest-open', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'latestOpen']);
+        $app->get('/api/document-messages/deadlines', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'deadlines']);
         $app->get('/api/document-messages/workload', \MyInvoice\Action\Document\CompanyMessageWorkloadAction::class);
         $app->get('/api/document-messages/assignees', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'assignees']);
         $app->get('/api/document-messages/context/{kind:[a-z_]+}/{targetId:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageContextAction::class, 'find']);
@@ -4723,6 +4725,7 @@ final class Routes
         $app->delete('/api/user/favorites/{id:[0-9]+}',       [\MyInvoice\Action\UserSettings\FavoriteAction::class, 'delete']);
 
         $app->get   ('/api/user/preferences',                 [\MyInvoice\Action\UserSettings\UserPreferenceAction::class, 'list']);
+        $app->get   ('/api/user/preferences/notifications.company_messages_email', [\MyInvoice\Action\UserSettings\UserPreferenceAction::class, 'companyMessageEmail']);
         $app->put   ('/api/user/preferences/{key:[a-z0-9_.-]+}', [\MyInvoice\Action\UserSettings\UserPreferenceAction::class, 'put']);
         $app->delete('/api/user/preferences/{key:[a-z0-9_.-]+}', [\MyInvoice\Action\UserSettings\UserPreferenceAction::class, 'delete']);
 

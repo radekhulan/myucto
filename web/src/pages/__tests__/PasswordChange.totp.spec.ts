@@ -19,8 +19,10 @@ const m = vi.hoisted(() => ({
   changePassword: vi.fn(),
   refresh: vi.fn(),
   replace: vi.fn(),
+  getPreference: vi.fn(),
+  putPreference: vi.fn(),
   routeQuery: { tab: 'totp' as string | undefined },
-  store: { user: { totp_enabled: false, mfa_methods: [], passkey_count: 0 } as any, setupStatus: undefined as any },
+  store: { user: { totp_enabled: false, mfa_methods: [], passkey_count: 0 } as any, setupStatus: undefined as any, isClientRole: false },
 }))
 
 vi.mock('@/api/auth', () => ({
@@ -39,6 +41,9 @@ vi.mock('@/stores/auth', () => ({
 }))
 vi.mock('@/stores/sessionSecurity', () => ({
   useSessionSecurityStore: () => ({ refresh: vi.fn(), clear: vi.fn() }),
+}))
+vi.mock('@/api/preferences', () => ({
+  preferencesApi: { getCompanyMessageEmail: m.getPreference, putPreferenceKey: m.putPreference },
 }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
@@ -105,12 +110,45 @@ beforeEach(() => {
   m.routeQuery.tab = 'totp'
   m.store.user = { totp_enabled: false, mfa_methods: [], passkey_count: 0 }
   m.store.setupStatus = undefined
+  m.store.isClientRole = false
   m.totpStatus.mockResolvedValue({ enabled: false })
   m.totpSetup.mockResolvedValue({ secret: 'S', uri: 'otpauth://x', qr_data_uri: 'data:,' })
   m.changePassword.mockResolvedValue(undefined)
   m.refresh.mockImplementation(async () => {
     m.store.user.totp_enabled = true
     return true
+  })
+})
+
+describe('PasswordChange — e-mailová upozornění klienta', () => {
+  it('nabídne výchozí zapnutou volbu a uloží vypnutí do profilu', async () => {
+    m.store.isClientRole = true
+    m.routeQuery.tab = 'notifications'
+    m.getPreference.mockResolvedValue({ enabled: true })
+    m.putPreference.mockResolvedValue({ enabled: false })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(m.getPreference).toHaveBeenCalledOnce()
+    const toggle = wrapper.get('[role="switch"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(m.putPreference).toHaveBeenCalledWith('notifications.company_messages_email', { enabled: false })
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('načte uložené vypnutí namísto výchozí hodnoty', async () => {
+    m.store.isClientRole = true
+    m.routeQuery.tab = 'notifications'
+    m.getPreference.mockResolvedValue({ enabled: false })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.get('button[type="submit"]').attributes()).toHaveProperty('disabled')
+    wrapper.unmount()
   })
 })
 

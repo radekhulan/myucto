@@ -1,0 +1,12 @@
+{% extends '_layout.html.twig' %}
+
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:600;">{{ subject }}</h1>
+{% if overdue_on %}
+<p style="margin:0 0 12px;">Ve firmě <strong>{{ company_name }}</strong> se stále čeká na Vaši odpověď v tématu <strong>{{ topic_title }}</strong>. Termín byl {{ overdue_on }}.</p>
+{% else %}
+<p style="margin:0 0 12px;">Ve firmě <strong>{{ company_name }}</strong> máte novou zprávu v tématu <strong>{{ topic_title }}</strong>.</p>
+{% if expects_reply %}<p style="margin:0 0 12px;">Účetní Vás požádala o odpověď.</p>{% endif %}
+{% endif %}
+<p style="margin:20px 0 0;"><a href="{{ topic_url }}" style="display:inline-block;padding:11px 20px;background:{{ accent }};color:#fff;text-decoration:none;border-radius:6px;">Otevřít konverzaci</a></p>
+{% endblock %}

@@ -11,7 +11,8 @@ import { useSupplierStore } from '@/stores/supplier'
 
 function route(name: string, params: Record<string, string> = {}, query: Record<string, string> = {}) {
   const path = `/${name}`
-  return { name, params, query, fullPath: path + (query.entry_id ? `?entry_id=${query.entry_id}` : '') } as never
+  const search = new URLSearchParams(query).toString()
+  return { name, params, query, fullPath: path + (search ? `?${search}` : '') } as never
 }
 
 describe('odkaz na doklad jiné firmy', () => {
@@ -38,6 +39,15 @@ describe('odkaz na doklad jiné firmy', () => {
     await switchSupplierForDeepLink(route('accounting-journal', {}, { entry_id: '35' }))
 
     expect(get).toHaveBeenCalledWith('/locate/journal_entry/35')
+  })
+
+  it('odkaz z e-mailu otevře téma v jeho firmě', async () => {
+    get.mockResolvedValue({ data: { supplier_id: 2 } })
+
+    await expect(switchSupplierForDeepLink(route('documents-messages', {}, { topic: '91' }))).resolves.toBe(true)
+
+    expect(get).toHaveBeenCalledWith('/locate/company_message_topic/91')
+    expect(switchTo).toHaveBeenCalledWith(2, '/documents-messages?topic=91')
   })
 
   it('nepřepíná, když doklad patří aktuální firmě', async () => {

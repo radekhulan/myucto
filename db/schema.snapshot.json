@@ -1284,7 +1284,9 @@
         "2378_company_message_contexts.sql",
         "2379_purchase_approval_workflow_settings.sql",
         "2380_purchase_approval_workflow_runs.sql",
-        "2381_company_message_sales_invoice_context.sql"
+        "2381_company_message_sales_invoice_context.sql",
+        "2382_company_message_email_notifications.sql",
+        "2383_company_message_deadline_reminders.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4914,7 +4916,9 @@
                 "last_activity_at": "datetime NOT NULL",
                 "last_client_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
                 "last_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "last_overdue_notice_on": "date NULL DEFAULT NULL",
                 "last_staff_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "notify_by_email": "tinyint(1) NOT NULL DEFAULT 1",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "title": "varchar(180) NOT NULL",
                 "workflow_status": "enum('open','waiting_accountant','waiting_client','resolved') NOT NULL DEFAULT 'open'",
@@ -4926,6 +4930,7 @@
                 "idx_message_topic_archive_activity": "BTREE (supplier_id, is_archived, last_message_id)",
                 "idx_message_topic_assignee": "BTREE (supplier_id, is_archived, assignee_user_id, last_message_id)",
                 "idx_message_topic_due": "BTREE (supplier_id, is_archived, due_on, last_message_id)",
+                "idx_message_topic_overdue_notice": "BTREE (is_archived, workflow_status, notify_by_email, due_on)",
                 "idx_message_topic_workflow": "BTREE (supplier_id, is_archived, workflow_status, last_message_id)",
                 "uq_message_topic_supplier": "UNIQUE BTREE (supplier_id, id)"
             },
