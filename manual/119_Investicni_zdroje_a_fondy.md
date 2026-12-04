@@ -8,6 +8,8 @@ Nejprve běžným účetním postupem zaúčtujte doložený investiční zdroj 
 
 Zvolte **Doložit zdroj** a vyberte otevřené období, konkrétní kreditní účetní řádek, druh zdroje a poskytovatele. Podklady lze vyhledávat podle názvu, čísla a účetního popisu. U investičního zdroje vyberte vlastní odpisovaný majetek. Zdroj se dokládá před prvním účetním odpisem; součet zdrojů nesmí překročit ocenění majetku.
 
+Fond dokládejte na řádku, kterým prostředky do fondu skutečně přišly (přijetí daru, příděl ze zisku). Počáteční stav fondu, kterému na stejném účtu předchází pohyb z dřívějšího období, jen převádí zůstatek: zdroj na něm aplikace nedoloží. U zdroje doloženého na takovém řádku dříve uveďte v daňovém posouzení čerpání původní přijetí téže analytiky fondu ([kapitola 43](43_Dan_z_prijmu.md)).
+
 Uveďte název, účel, smlouvu či stanovy, oprávněný orgán a rozhodnutí. Vyberte časové rozmezí způsobilých nákladů, druhy činností, nákladové účty a výslovné daňové zařazení vznikajícího výnosu. Potvrzené podklady jsou neměnné a zůstávají v historii. Samotné doložení zdroje neúčtuje nový příjem.
 
 Potvrzení vyžaduje oprávnění k účetní uzávěrce a přihlášenou relaci,

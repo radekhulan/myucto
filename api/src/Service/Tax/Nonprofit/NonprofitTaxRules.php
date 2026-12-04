@@ -283,7 +283,9 @@ final class NonprofitTaxRules
         if (!is_array($receipt)) self::invalid('Odkaz na přijetí daru musí být strukturovaný.');
         $line = $receipt['line_id'] ?? null;
         if (!is_int($line) || $line <= 0) self::invalid('Odkaz na přijetí daru musí být řádek deníku.');
-        if (($release['mode'] ?? null) === 'capital' && $line !== $release['receipt_line_id']) {
+        // Zdroj modulu evidovaný na počátečním stavu, který jen převádí zůstatek (`receipt_carried`), odkazuje na původní
+        // přijetí téže analytiky fondu; shodu účtu a strop přijetí hlídá NonprofitGiftElectionGuard.
+        if (($release['mode'] ?? null) === 'capital' && $line !== $release['receipt_line_id'] && ($release['receipt_carried'] ?? false) !== true) {
             self::invalid('Čerpání fondu musí odkazovat na přijetí, ze kterého modul fondů čerpá.');
         }
         return $receipt;
