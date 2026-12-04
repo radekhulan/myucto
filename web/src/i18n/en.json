@@ -45128,7 +45128,7 @@
     "finalRegime": "Assessed treatment",
     "findings": {
       "fund_debit_requires_paged": "Fund decrease outside a release on 648 or a class 9 transfer: assess the period with the paged tax assessment.",
-      "fund_entry_ambiguous": "Compound entry without pairs combining a fund receipt with a transfer or release: reverse it and post the receipt separately or with numbered pairs.",
+      "fund_entry_ambiguous": "Compound fund entry without pairs combining a fund receipt or decrease with a transfer, release or another account: reverse it and post each movement separately or with numbered pairs.",
       "fund_receipt_requires_paged": "Fund receipt: assess the period with the paged tax assessment.",
       "fund_release_requires_paged": "Fund release (fund module or manual entry on 648): assess the period with the paged tax assessment.",
       "invalid_activity": "Activity classification has no valid semantic meaning.",

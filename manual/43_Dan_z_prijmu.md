@@ -913,7 +913,7 @@ U fondu kapitálového dovybavení veřejně prospěšného poplatníka (přízn
 
 Období s přijetím na fond nebo se zúčtováním fondu se posuzuje jen stránkovaným daňovým posouzením.
 
-Aplikace nehádá, co zápis s fondem znamená. Složený zápis bez očíslovaných dvojic, ve kterém je kredit fondu spolu s debetem 648 nebo účtu třídy 9 i s debetem jiného účtu (například dar i převod mezi fondy v jednom zápisu), je zjištěním v podkladech: zápis stornujte a zaúčtujte přijetí zvlášť nebo s očíslovanými dvojicemi. Otevření účtů (počáteční stav nebo ruční zápis s účtem 961 k prvnímu dni období bez účtů tříd 5 a 6) zjištěním není, jen převádí zůstatky.
+Aplikace nehádá, co zápis s fondem znamená. Složený zápis bez očíslovaných dvojic, ve kterém je kredit fondu spolu s debetem 648 nebo účtu třídy 9 i s debetem jiného účtu (například dar i převod mezi fondy v jednom zápisu), je zjištěním v podkladech. Stejně se posoudí zápis bez dvojic, ve kterém je debet fondu spolu s kreditem 648 nebo účtu třídy 9 i s kreditem jiného účtu (čerpání spolu s úhradou). Zápis stornujte a zaúčtujte jednotlivé pohyby zvlášť nebo s očíslovanými dvojicemi. Otevření účtů (počáteční stav nebo ruční zápis s účtem 961 k prvnímu dni období bez účtů tříd 5 a 6) zjištěním není, jen převádí zůstatky.
 
 Úbytek fondu proti jinému účtu než 648 a třídě 9, který není stornem (například 911/221), je mezi podklady jako řádek **úbytek fondu**. Rozhodněte, co se s prostředky stalo:
 

@@ -46470,7 +46470,7 @@ components:
           items:
             $ref: '#/components/schemas/NonprofitTaxFinding'
         warnings:
-          description: Upozornění, která uzávěrku neblokují. `fund_rules_outdated` = posouzení uzamčeného období potvrzené podle pravidel bez darů přes fond (911), podklady roku řádky fondu obsahují.
+          description: Non-blocking warnings. `fund_rules_outdated` = the assessment of a locked period was confirmed under source rules without gifts received on the fund (911), but the period's sources now contain fund rows; review the return (supplementary return).
           type: array
           items:
             type: object
@@ -46555,6 +46555,11 @@ components:
                   format: date
             ruleset:
               type: string
+            source_rules:
+              type: string
+              enum:
+              - fund-gifts.v1
+              description: Version of the source reader rules. Missing = rules without gifts received on the fund (assessments confirmed before them keep being verified under those rules).
         row_count:
           type: integer
           minimum: 0
@@ -46754,6 +46759,10 @@ components:
       properties:
         title:
           type: string
+          description: >-
+            Title of the row. Fund receipt (credit of 911): `gift` or `not_income`. Release of a fund (911/648): the title of
+            the referenced receipt. Fund decrease (`fund_decrease` row): `gift_given`, `gift_returned` (requires
+            `facts.receipt.line_id`) or `other_use` (the use is described in `evidence`).
         evidence:
           type: string
         legal_basis:
@@ -46781,6 +46790,10 @@ components:
           - already_taxed
           description: Required for revenue and fund receipts in documented_manual mode. `already_taxed` applies only to a release of a gift taxed in the year of receipt. `unbooked_addition` and `deferred` apply only to a non-exempt gift received on the fund.
         facts:
+          description: >-
+            Row facts. `receipt` on a fund release or fund decrease references the fund receipt it draws from: `line_id`
+            (an earlier gift on the same fund account; optional for `gift_given` and `other_use`, counted against the
+            receipt when given), and for a manual release without an assessed receipt `treatment_evidence` and `regime`.
           oneOf:
           - type: object
             additionalProperties: true
