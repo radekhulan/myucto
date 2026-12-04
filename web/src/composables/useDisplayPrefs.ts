@@ -26,13 +26,13 @@ export function setLoadedDisplayPrefs(value: DisplayPrefs | null | undefined): v
 export const DISPLAY_DEFAULTS: ResolvedDisplayPrefs = {
   posting_open: false,
   dimensions_open: false,
-  preview_open: false,
+  preview_open: true,
   preview_placement: 'side',
   statement_hide_zero: true,
   statement_analytics: true,
   statement_unit: 'czk',
-  estimate_open: false,
-  statement_accrual_spread: false,
+  estimate_open: true,
+  statement_accrual_spread: true,
 }
 
 /** Uložené předvolby doplněné o výchozí hodnoty (neplatné hodnoty se ignorují). */

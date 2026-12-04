@@ -558,7 +558,7 @@ function addAdvanceDeductionLines(advance: PurchaseInvoiceBrief) {
 
 // PDF state
 const existingPdf = ref<{ path: string; hash: string; size: number; name: string; uploadedAt: string } | null>(null)
-// Výchozí stav: zavřeno, sdílená volba s detailem dokladu. FR5 (audit 2026-08) — u konceptu
+// Výchozí stav z Předvoleb zobrazení, sdílená volba s detailem dokladu. FR5 (audit 2026-08) — u konceptu
 // z AI extrakce (source_format mimo isdoc/isdocx) ho `populate()` otevře, ať má uživatel
 // originál rovnou na očích při kontrole vytěžených dat (viz komentář u `structuredSource`
 // v populate()). Stejně tak předaný doklad z fronty; uloženou volbu to nemění.
