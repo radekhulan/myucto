@@ -215,10 +215,11 @@ final class J6AuthoritativeCalculator
                     $row = $this->classifySource($source, $decision,
                         [$activityKind => $working->activity($activityKind)], $profile, $manual, $assertedProfile);
                     $release = $source['fund_release'] ?? null;
-                    // § 25 odst. 1 písm. i): náklad hrazený z daru osvobozeného nebo mimo předmět daně (stejné režimy jako
-                    // u financování nákladů) je v rozsahu čerpání nedaňový. U VPP se nepoužije na prostředky z kapitálového
-                    // dovybavení.
+                    // § 25 odst. 1 písm. i): náklad hrazený z daru nebo dotace osvobozené či mimo předmět daně (stejné
+                    // režimy i tituly jako u financování nákladů) je v rozsahu čerpání nedaňový; fond ze zisku ne. U VPP
+                    // se nepoužije na prostředky z kapitálového dovybavení.
                     if (is_array($release) && ($release['mode'] ?? null) === 'capital' && $release['cost_line_id'] !== null
+                        && NonprofitTaxRules::fundReleaseSourceRestrictsCost($decision['title'] ?? null)
                         && !(($release['capital_endowment'] ?? false) === true && in_array($manual ? $assertedProfile : $profile, ['narrow_vpp', 'broad_vpp'], true))) {
                         $cost = 'line:' . $release['cost_line_id'];
                         if (NonprofitTaxRules::restrictsFundedCost($row['classification']['regime'])) {
@@ -621,7 +622,7 @@ final class J6AuthoritativeCalculator
         foreach (array_merge((array) ($snapshot['sources'] ?? []), array_values((array) ($snapshot['funding_reference_sources'] ?? []))) as $source) {
             if (($source['kind'] ?? null) === 'revenue'
                 && in_array($source['decision']['title'] ?? (($assessment['decisions'] ?? [])[$source['id']]['title'] ?? null),
-                    ['gift', 'public_operating_grant', 'public_investment_grant'], true)) {
+                    NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)) {
                 $poolOrder[] = (string) ($source['id'] ?? '');
             }
         }
@@ -710,7 +711,7 @@ final class J6AuthoritativeCalculator
     private function pools(array $catalog, array $declared, string $kind, array $currentRows, bool $hasFunding): array
     {
         $eligible = static fn (array $row): bool => $row['kind'] === $kind && ($kind === 'expense'
-            || in_array($row['decision']['title'] ?? '', ['gift', 'public_operating_grant', 'public_investment_grant'], true));
+            || in_array($row['decision']['title'] ?? '', NonprofitTaxRules::FUNDING_SOURCE_TITLES, true));
         $pools = $claimed = [];
         foreach ($declared as $pool) {
             NonprofitTaxRules::evidence($pool['evidence'] ?? null);

@@ -15,6 +15,11 @@ final class NonprofitTaxRules
      * z příjmů osvobozených nebo nezahrnovaných do základu daně). Sdílí ho financování nákladů i čerpání fondu.
      */
     public const COST_RESTRICTING_REGIMES = ['exempt', 'out_of_scope'];
+    /**
+     * Tituly výnosů, které jsou příjmem poskytnutým na úhradu nákladů (dar, veřejná dotace): jen ony mohou být zdrojem
+     * financování nákladů a jen jejich čerpání z fondu krátí náklad podle § 25 odst. 1 písm. i) ZDP.
+     */
+    public const FUNDING_SOURCE_TITLES = ['gift', 'public_operating_grant', 'public_investment_grant'];
     public const REVENUE_TITLES = ['business', 'other_taxable', 'nonbusiness', 'rent', 'advertising', 'membership', 'gift', 'public_operating_grant', 'public_investment_grant', 'bank_interest', 'svj_service_payment', 'svj_management_payment'];
 
     public static function assessment(array $assessment): void
@@ -53,6 +58,17 @@ final class NonprofitTaxRules
     public static function restrictsFundedCost(?string $regime): bool
     {
         return in_array($regime, self::COST_RESTRICTING_REGIMES, true);
+    }
+
+    /**
+     * Čerpání fondu krátí náklad, který hradí (§ 25 odst. 1 písm. i) ZDP), jen když čerpaný zdroj je darem nebo dotací
+     * ({@see FUNDING_SOURCE_TITLES}) v režimu {@see COST_RESTRICTING_REGIMES} (u ročního testu činnosti podle výsledku).
+     * Fond ze zisku (zisk po zdanění) ani jiný výnos náklad nekrátí; náklad činnosti mimo předmět daně vylučuje už první
+     * část písm. i) a krácení čerpáním by ho vyloučilo podruhé.
+     */
+    public static function fundReleaseSourceRestrictsCost(?string $title): bool
+    {
+        return in_array($title, self::FUNDING_SOURCE_TITLES, true);
     }
 
     /** {@see COST_RESTRICTING_REGIMES} jako seznam SQL literálů pro pracovní dotazy výpočtu. */

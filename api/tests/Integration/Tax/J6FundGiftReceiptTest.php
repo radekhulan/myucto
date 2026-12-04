@@ -993,6 +993,31 @@ final class J6FundGiftReceiptTest extends TestCase
             'Náklad hrazený z daru mimo předmět daně je v rozsahu čerpání nedaňový.');
     }
 
+    /**
+     * Q3: § 25 odst. 1 písm. i) krátí náklad podle čerpaného zdroje. Fond ze zisku (zisk po zdanění) v nepodnikatelské
+     * činnosti úzkého VPP mimo předmět daně náklad nekrátí: vylučuje ho už první část písm. i), krácení čerpáním by
+     * ho vyloučilo podruhé. Platí v obou cestách výpočtu.
+     */
+    public function testProfitFundReleaseOutOfScopeDoesNotRestrictCostTwice(): void
+    {
+        $allocation = $this->post('2025-02-01', [['931', 'debit', '1000.00'], ['911', 'credit', '1000.00']], 'profit_distribution');
+        [$cost, $release] = $this->releaseThroughCapital($allocation, '2026-06-01', '800.00', 60000);
+        $decision = ['source_id' => 'line:' . $release, 'payload' => ['title' => 'nonbusiness', 'evidence' => self::EVIDENCE]];
+        $paths = ['memory' => [], 'funding' => [['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]]];
+        foreach ($paths as $key => $pools) {
+            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$decision, $this->nonbusinessCost($cost, 80000)], 'profit-' . $key, null, $pools));
+            self::assertSame('out_of_scope', $rows['line:' . $release]['classification']['regime'], $key);
+            self::assertSame('out_of_scope', $rows['line:' . $cost]['classification']['regime'], $key);
+            self::assertSame(0, $rows['line:' . $cost]['fund_exempt_cents'] ?? 0, $key . ': čerpání fondu ze zisku náklad nekrátí.');
+        }
+        // Výnos z fondu ze zisku osvobozený jiným titulem (zde členský příspěvek) není darem ani dotací: náklad nekrátí.
+        $exempt = ['source_id' => 'line:' . $release, 'payload' => ['title' => 'membership', 'evidence' => self::EVIDENCE,
+            'facts' => ['qualifying_membership' => true]]];
+        $rows = $this->rows($this->confirm(2026, 'broad_vpp', [$exempt, $this->costDecision($cost, 80000)], 'profit-exempt'));
+        self::assertSame('exempt', $rows['line:' . $release]['classification']['regime']);
+        self::assertSame([80000, 0], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? 0]);
+    }
+
     /** N4: čerpání daru na majetek v ročním testu činnosti krátí náklad až podle výsledku testu, v obou cestách výpočtu. */
     public function testPendingCapitalReleaseRestrictsFundedCostOnlyWhenActivityIsOutOfScope(): void
     {
