@@ -42,6 +42,20 @@ final class CsasTransactionParserTest extends TestCase
         self::assertSame([], $this->parse([])['transactions']);
     }
 
+    public function testBookedZeroRowDoesNotBlockImportOfRealMovements(): void
+    {
+        $zero = $this->row();
+        $zero['amount']['value'] = '0.00';
+        self::assertSame([], $this->parse([$zero])['transactions']);
+
+        $positive = $this->row();
+        $negative = $this->row();
+        $negative['entryReference'] = 'synthetic-debit';
+        $negative['creditDebitIndicator'] = 'DBIT';
+        $result = $this->parse([$zero, $positive, $negative]);
+        self::assertEquals([100, -100], array_column($result['transactions'], 'amount'));
+    }
+
     public function testRejectsWrongCurrency(): void
     {
         $row = $this->row();

@@ -10,6 +10,8 @@ use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\GpcParser;
 use MyInvoice\Service\Bank\StatementReconciliationException;
 use MyInvoice\Service\Bank\StatementImporter;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\NativeClock;
 
 final class BankConnectionService
 {
@@ -32,6 +34,7 @@ final class BankConnectionService
         private readonly SecretEncryption $secrets,
         private readonly GpcParser $parser,
         private readonly StatementImporter $importer,
+        private readonly ClockInterface $clock = new NativeClock(),
     ) {}
 
     public function overview(int $supplierId): array
@@ -96,7 +99,7 @@ final class BankConnectionService
                 throw new BankConnectorOperationException('token_required');
             }
 
-            $today = date('Y-m-d');
+            $today = $this->bankToday($provider)->format('Y-m-d');
             try {
                 $parsed = $this->calls->call(
                     $connector instanceof BankConnectorCredentialKeyProvider ? $connector->callGuardCredential($token) : $token,
@@ -168,12 +171,14 @@ final class BankConnectionService
             try {
                 $this->assertEncryptionKey();
                 $this->assertConnectionUsable($connection);
-                [$periodFrom, $periodTo] = $this->period($connection, $from, $to);
+                $today = $this->bankToday((string) $connection['provider']);
+                [$periodFrom, $periodTo] = $this->period($connection, $from, $to, $today);
                 $watermarkTo = $this->watermarkAfterSuccessfulPeriod(
                     $connection,
                     $periodFrom,
                     $periodTo,
                     $from === null,
+                    $today,
                 );
                 $token = $this->decryptToken($connection);
                 $connector = $this->connectors->get((string) $connection['provider']);
@@ -369,13 +374,22 @@ final class BankConnectionService
         return $elapsed < $interval;
     }
 
+    private function bankToday(string $provider): \DateTimeImmutable
+    {
+        $now = $this->clock->now();
+        $localDate = $now->format('Y-m-d');
+        if ($provider === 'csas') {
+            $localDate = min($localDate, $now->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d'));
+        }
+        return $this->date($localDate);
+    }
+
     /** @return array{0:string,1:string} */
-    private function period(array $connection, ?string $from, ?string $to): array
+    private function period(array $connection, ?string $from, ?string $to, \DateTimeImmutable $today): array
     {
         if (($from === null) !== ($to === null)) {
             throw new BankConnectorOperationException('period_incomplete');
         }
-        $today = new \DateTimeImmutable('today');
         if ($from !== null && $to !== null) {
             $start = $this->date($from);
             $end = $this->date($to);
@@ -406,6 +420,7 @@ final class BankConnectionService
         string $from,
         string $to,
         bool $automatic,
+        \DateTimeImmutable $today,
     ): ?string {
         if ($automatic) {
             return $to;
@@ -417,8 +432,8 @@ final class BankConnectionService
             $current = $this->date($watermark);
             return $start <= $current->modify('+1 day') && $end > $current ? $to : null;
         }
-        $requiredStart = $this->afterTakeover($connection, (new \DateTimeImmutable('today'))->modify('-' . (self::INITIAL_DAYS - 1) . ' days'));
-        return $start <= $requiredStart && $end >= new \DateTimeImmutable('today') ? $to : null;
+        $requiredStart = $this->afterTakeover($connection, $today->modify('-' . (self::INITIAL_DAYS - 1) . ' days'));
+        return $start <= $requiredStart && $end >= $today ? $to : null;
     }
 
     /**
