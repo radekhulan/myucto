@@ -13,7 +13,7 @@ use MyInvoice\Service\Tax\Return\TaxReturnException;
 final class NonprofitDppoDataProvider
 {
     /** Uzamčené období potvrzené podle pravidel bez fondu, podklady dnes řádky fondu obsahují (J6RevisionRules::outdated). */
-    private const string FUND_RULES_OUTDATED='Posouzení J6 tohoto uzamčeného období bylo potvrzeno podle pravidel, která neznala dary přes fond (účet 911). Účetní podklady roku takové řádky obsahují (přijetí na fond nebo jeho zúčtování), přiznání proto může přijetí daru (ř. 30) nebo vyloučení zúčtování (ř. 140) chybět. Posouzení uzamčeného období znovu potvrdit nelze; je-li to potřeba, opravu řešte dodatečným přiznáním.';
+    private const string FUND_RULES_OUTDATED='Posouzení J6 tohoto uzamčeného období bylo potvrzeno podle pravidel, která neznala dary přes fond (účet 911). Účetní podklady roku takové řádky obsahují (přijetí na fond, jeho zúčtování nebo úbytek fondu), přiznání proto může přijetí daru (ř. 30) nebo vyloučení zúčtování (ř. 140) chybět. Posouzení uzamčeného období znovu potvrdit nelze; je-li to potřeba, opravu řešte dodatečným přiznáním.';
 
     public function __construct(private readonly Connection $db,private readonly NonprofitTaxSourceRepository $sources,
         private readonly NonprofitTaxAssessmentRepository $assessments,private readonly J6FundingCapacity $fundingCapacity,private readonly \MyInvoice\Service\Accounting\Reports\FinancialStatementService $statements,private readonly \MyInvoice\Service\Accounting\Reports\Statement504Service $statements504,
@@ -38,6 +38,8 @@ final class NonprofitDppoDataProvider
                 if($passed!==null)$passed('sources');
             }else{
                 $snapshot=$this->sources->snapshot($supplier,(int)$period['id'],true,$this->assessmentSource->currentRules($supplier,(int)$period['id']));
+                // Řádky fondu (911) legacy posouzení neumí: potvrzení podle dřívějších pravidel v otevřeném období zastaralo.
+                foreach($snapshot['findings'] as $finding)if(str_starts_with((string)($finding['code']??''),'fund_'))throw new TaxReturnException('nonprofit_dppo_assessment_required','Účetní podklady obsahují řádky fondu (účet 911), které posouzení J6 tohoto období nezná. Potvrďte posouzení J6 období znovu.',422);
                 if($snapshot['findings']!==[])throw new TaxReturnException('nonprofit_dppo_sources_incomplete','Účetní podklady vyžadují úplné průkazné sémantické členění.',422);
                 $legal=$snapshot['legal_profile']??null;
                 $accountingResult=$snapshot['accounting_result_cents'];$ledgerHash=NonprofitTaxRules::hash($snapshot['ledger']);

@@ -46208,6 +46208,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NonprofitTaxFinding'
+        warnings:
+          description: Upozornění, která uzávěrku neblokují. `fund_rules_outdated` = posouzení uzamčeného období potvrzené podle pravidel bez darů přes fond (911), podklady roku řádky fondu obsahují.
+          type: array
+          items:
+            type: object
+            required:
+            - code
+            properties:
+              code:
+                type: string
+                enum:
+                - fund_rules_outdated
         input_hash:
           type: string
         dppo_supported:

@@ -214,6 +214,8 @@ final class J6AuthoritativeCalculator
                     // Úbytek fondu je mimo výsledek hospodaření i činnost: výsledek jen nese rozhodnutí (vrácení daru
                     // hlídá proti přijetí NonprofitGiftElectionGuard).
                     if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
+                    // Záporný úbytek by strop přijetí zvětšil; oprava zápisu fondu patří do storna.
+                    if ($source['amount_cents'] <= 0) NonprofitTaxRules::invalid('Úbytek fondu se zápornou částkou je opravou zápisu: zaúčtujte ji stornem původního zápisu.');
                     $row = $source + ['decision' => $decision, 'group' => 'receipt', 'deductible_cents' => 0,
                         'classification' => NonprofitTaxRules::fundDecrease($decision)];
                 } else {

@@ -12,9 +12,9 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource;
  * Verze pravidel, podle kterých čtečka sestavuje podklady posouzení J6 (stránkovaná hlavička i legacy snímek).
  *
  * Potvrzené posouzení se ověřuje proti podkladům sestaveným podle pravidel, se kterými vzniklo: nová pravidla
- * čtečky platí jen pro nová potvrzení. Dřívější posouzení tak změnou čtečky nezastará, i když jde o uzamčené
- * období, které už znovu potvrdit nelze; zahrnout nová pravidla do minulého období je rozhodnutí poplatníka
- * (dodatečné přiznání, § 141 daňového řádu), ne důsledek aktualizace.
+ * čtečky platí jen pro nová potvrzení. Výjimku pro posouzení podle {@see BASE} v otevřeném období s řádky fondu
+ * určuje {@see J6RevisionRules}: tam posouzení zastará, v uzamčeném období jen upozorní (zahrnout nová pravidla
+ * do minulého období je rozhodnutí poplatníka, dodatečné přiznání podle § 141 daňového řádu).
  *
  * - {@see BASE}: podklady bez přijetí na fond a bez vazby zúčtování fondu (hlavička i snímek bez klíče {@see KEY}).
  * - {@see FUND_GIFTS}: přijetí na fond (911) jako zdroj `receipt`, vazba zúčtování fondu `fund_release`

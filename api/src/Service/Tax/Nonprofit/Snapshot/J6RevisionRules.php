@@ -10,6 +10,8 @@ use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\AccountingRoleProfile;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitFundOpening;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
 
 /**
@@ -56,7 +58,14 @@ final class J6RevisionRules
     {
         if (J6SourceRules::forRevision($revision, $this->manifests, $currentRead) !== J6SourceRules::BASE) return false;
         [$supplierId, $periodId] = [(int) $revision['supplier_id'], (int) $revision['period_id']];
-        return !$this->periodOpen($supplierId, $periodId, $currentRead) && $this->hasFundSources($supplierId, $periodId, $currentRead);
+        if ($this->periodOpen($supplierId, $periodId, $currentRead)) return false;
+        try {
+            return $this->hasFundSources($supplierId, $periodId, $currentRead);
+        } catch (NonprofitTaxAssessmentException) {
+            // Podklady podle nejnovějších pravidel nejdou sestavit (např. zápis modulu fondů bez události): uzamčené
+            // období se tím neblokuje, revize platí dál a upozornění vede k prověření posouzení.
+            return true;
+        }
     }
 
     /**
@@ -66,12 +75,15 @@ final class J6RevisionRules
     public function hasFundSources(int $supplierId, int $periodId, bool $currentRead = false): bool
     {
         $fund = (new AccountingRoleProfile(AccountingFrameworkService::CZ_504))->account('result.funds');
-        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM chart_of_accounts a
-            JOIN journal_entry_lines l ON l.supplier_id=a.supplier_id AND l.account_id=a.id
-            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE a.supplier_id=? AND a.account_code LIKE ? AND e.period_id=? AND e.posted_at IS NOT NULL LIMIT 1'
+        // Sonda je nadmnožinou kritérií čtečky: systémové zápisy (uzávěrka, příděl ze zisku, otevření účtů) řádky
+        // fondu ani zjištění nedávají, zápisy modulu fondů ano (vazba zúčtování). Jde po zápisech období.
+        $stmt = $this->db->pdo()->prepare("SELECT 1 FROM journal_entries e
+            JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
+            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE e.supplier_id=? AND e.period_id=? AND e.posted_at IS NOT NULL AND a.account_code LIKE ?
+              AND e.source_type NOT IN ('closing','profit_distribution') AND NOT " . NonprofitFundOpening::entrySql('e') . ' LIMIT 1'
             . ($currentRead ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId, $fund . '%', $periodId]);
+        $stmt->execute([$supplierId, $periodId, $fund . '%']);
         if ($stmt->fetchColumn() === false) return false;
         $after = null;
         do {

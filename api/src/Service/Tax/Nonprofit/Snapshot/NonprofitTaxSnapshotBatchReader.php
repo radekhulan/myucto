@@ -352,6 +352,9 @@ final class NonprofitTaxSnapshotBatchReader
         } elseif ($role === 'profit_loss') {
             $entries[$entryId]['profit_loss'] = true;
             $role = 'other';
+        } elseif ($role === 'release') {
+            // 648 je účet třídy 6: zápis s ním otevřením není (stejně jako NonprofitFundOpening::entrySql).
+            $entries[$entryId]['profit_loss'] = true;
         }
         $scopes = [&$entries[$entryId]];
         if ($pairNo !== null) $scopes[] = &$entries[$entryId]['pairs'][(int) $pairNo];

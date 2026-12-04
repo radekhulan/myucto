@@ -387,10 +387,10 @@ function saveDecision() {
     fact.key.trim(),
     fact.type === 'boolean' ? fact.value === 'true' : fact.type === 'number' ? Number(fact.value) : fact.value,
   ]))
-  // Odkaz na řádek fondu nese každé zúčtování fondu (i příděl ze zisku) a vrácení přijatého daru; doložení roku přijetí a test jen dar.
+  // Odkaz na řádek fondu nese každé zúčtování fondu (i příděl ze zisku) a úbytek fondu z daru; doložení roku přijetí a test jen dar.
   const gift = payload.title.trim() === 'gift'
-  const returned = decisionSourceRow.value?.kind === 'fund_decrease' && payload.title.trim() === 'gift_returned'
-  if ((gift || returned || decisionSourceRow.value?.fund_release) && (receiptLine.value.trim() || receiptEvidence.value.trim())) {
+  const decrease = decisionSourceRow.value?.kind === 'fund_decrease'
+  if ((gift || decrease || decisionSourceRow.value?.fund_release) && (receiptLine.value.trim() || receiptEvidence.value.trim())) {
     const match = /^(?:line:)?(\d+)$/.exec(receiptLine.value.trim())
     const line = match ? Number(match[1]) : 0
     payload.facts.receipt = {
