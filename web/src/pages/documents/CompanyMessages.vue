@@ -8,7 +8,7 @@ import {
   type CompanyMessage, type CompanyMessageAssignee, type CompanyMessageFilter, type CompanyMessageList,
   type CompanyMessageStatus, type CompanyMessageTopic, type CompanyMessageWorkflowUpdate,
 } from '@/api/companyMessages'
-import { messageContextFromQuery } from '@/api/companyMessageContext'
+import { messageContextFromQuery, type CompanyMessageContext as MessageContext } from '@/api/companyMessageContext'
 import CompanyMessageContext from '@/components/documents/CompanyMessageContext.vue'
 import CompanyMessageIntakeButton from '@/components/documents/CompanyMessageIntakeButton.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -49,6 +49,7 @@ const selectedId = computed(() => {
 const pendingContext = computed(() => selectedId.value === null
   ? messageContextFromQuery(route.query.context_type, route.query.context_id)
   : null)
+const requestReply = computed(() => canManage.value && route.query.request_reply === '1')
 const creating = ref(false)
 const topics = ref<CompanyMessageTopic[]>([])
 const topicBefore = ref<number | null>(null)
@@ -133,6 +134,15 @@ function clearDraft() {
   expectsReply.value = false
   internalNote.value = false
   removeFile()
+}
+
+function nameInvoiceTopic(context: MessageContext) {
+  if (!creating.value || !context.invoice || pendingContext.value?.kind !== context.kind
+    || pendingContext.value.target_id !== context.target_id || sending.value) return
+  const key = `company_message_context.target.${context.kind}`
+  if (title.value !== t(key, { id: context.target_id })) return
+  const number = context.invoice.number || context.invoice.vendor_number
+  title.value = number ? t(key, { id: number }) : t(`company_message_context.${context.kind}`)
 }
 
 function startCreate() {
@@ -275,7 +285,10 @@ async function submit() {
     }
     creating.value = false
     if (id === null) await router.push({ path: companyMessagesPath, query: { topic: result.topic_id } })
-    else if (id === selectedId.value) await loadConversation()
+    else if (id === selectedId.value) {
+      if (!isNote && requestReply.value) await router.replace(topicRoute(id))
+      await loadConversation()
+    }
     await loadTopics()
   } catch (error) {
     if (companyId === supplier.currentSupplierId) {
@@ -392,7 +405,10 @@ async function changeTopic(remove: boolean) {
     const nextView = remove ? view.value : archived ? 'archived' : 'active'
     const sameView = nextView === view.value
     if (!remove && conversation.value) conversation.value.is_archived = archived
-    await router.replace(topicRoute(remove ? null : topic.id, nextView))
+    const destination = topicRoute(remove ? null : topic.id, nextView)
+    await router.replace(!remove && !archived && requestReply.value
+      ? { ...destination, query: { ...destination.query, request_reply: '1' } }
+      : destination)
     if (sameView) await loadTopics()
     if (!remove && !archived) await loadConversation()
   } catch (error) {
@@ -445,8 +461,20 @@ watch([selectedId, pendingContext, () => supplier.currentSupplierId, canWrite], 
   creating.value = canWrite.value && pendingContext.value !== null
   closeWorkflowEdit()
   clearDraft()
+  if (creating.value && pendingContext.value) {
+    const { kind, target_id } = pendingContext.value
+    title.value = t(`company_message_context.target.${kind}`, { id: target_id })
+  }
+  expectsReply.value = requestReply.value
   if (selectedId.value) void loadConversation()
 }, { immediate: true })
+
+watch(requestReply, value => {
+  if (value) {
+    internalNote.value = false
+    expectsReply.value = true
+  }
+})
 
 watch(paneActive, active => {
   if (active) refreshVisible()
@@ -564,8 +592,8 @@ onBeforeUnmount(() => {
           <time v-if="conversation.due_on" :datetime="conversation.due_on">
             {{ t('company_messages.show_due_on', { date: formatDate(conversation.due_on) }) }}
           </time>
-          <CompanyMessageContext :topic-id="conversation.id" />
         </div>
+        <CompanyMessageContext v-if="!creating && conversation" :topic-id="conversation.id" class="mx-4 my-3" />
         <form v-if="!creating && editingWorkflow && conversation && !conversation.is_archived" class="space-y-3 border-b border-neutral-200 p-4"
           @submit.prevent="submitWorkflow">
           <div class="grid gap-3 sm:grid-cols-3">
@@ -649,10 +677,7 @@ onBeforeUnmount(() => {
 
         <form v-if="canWrite && (creating || (conversation && !conversation.is_archived)) && !editingWorkflow"
           class="space-y-3 p-4" :class="creating ? '' : 'border-t border-neutral-200'" @submit.prevent="submit">
-          <p v-if="creating && pendingContext" class="text-sm text-neutral-600">
-            {{ t('company_message_context.create_for') }} ·
-            {{ t('company_message_context.target.' + pendingContext.kind, { id: pendingContext.target_id }) }}
-          </p>
+          <CompanyMessageContext v-if="creating && pendingContext" :context="pendingContext" @loaded="nameInvoiceTopic" />
           <label v-if="creating" class="block text-sm font-medium">
             {{ t('company_messages.subject') }}
             <input v-model="title" type="text" required maxlength="180" :disabled="sending"

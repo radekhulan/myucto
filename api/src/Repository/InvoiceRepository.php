@@ -766,6 +766,24 @@ final class InvoiceRepository
         ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
+    public function messageContextSummary(int $invoiceId, int $supplierId): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT i.varsymbol, i.payment_variable_symbol, i.issue_date, i.total_with_vat,
+                    i.supplier_snapshot, i.client_snapshot, cur.code AS currency,
+                    s.company_name AS supplier_name,
+                    COALESCE(NULLIF(c.company_name, ''), TRIM(CONCAT_WS(' ', c.first_name, c.last_name))) AS customer_name,
+                    c.is_walk_in, i.imported_pdf_path IS NOT NULL AND i.imported_pdf_path <> '' AS has_original_pdf
+               FROM invoices i
+               JOIN supplier s ON s.id = i.supplier_id
+               JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
+               JOIN currencies cur ON cur.id = i.currency_id
+              WHERE i.supplier_id = ? AND i.id = ?"
+        );
+        $stmt->execute([$supplierId, $invoiceId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
     public function itemsForSupplier(int $invoiceId, int $supplierId): ?array
     {
         $stmt = $this->db->pdo()->prepare('SELECT id FROM invoices WHERE id = ? AND supplier_id = ?');

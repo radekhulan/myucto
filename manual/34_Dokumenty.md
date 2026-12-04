@@ -372,7 +372,19 @@ témata, u kterých je potřeba jednat. V **Přehledu firem** lze filtrovat pož
 čekající na klienta, moje požadavky, témata bez řešitele nebo témata po termínu.
 Interní poznámka se zobrazí jen účetnímu týmu.
 
-Z detailu podporovaného dokladu nebo požadavku lze otevřít související téma.
+V detailu dokumentu, příchozího dokladu, přijaté nebo vydané faktury a
+bankovního pohybu najdete v nabídce **…** položku **Konverzace**. Otevře související
+téma nebo připraví nové s vazbou na daný doklad či platbu. Účetní může ve stejné
+nabídce zvolit **Vyžádat odpověď od klienta**, napsat dotaz a odeslat ho. Téma se poté
+zobrazí jako **Čeká na klienta**. U archivované konverzace je nejprve potřeba
+obnovit téma.
+
+V rozepsaném i odeslaném tématu k faktuře se zobrazí karta s číslem dokladu,
+variabilním symbolem, dodavatelem, odběratelem, datem vystavení a částkou.
+Z karty lze otevřít detail faktury nebo rozbalit **Náhled PDF** přímo ve zprávách.
+Pokud originální PDF není dostupné, náhled se vytvoří z údajů dokladu.
+Kartu i náhled vidí účetní nebo klient s oprávněním číst danou fakturu.
+
 Účetní s právem zápisu do Příchozích dokladů může klientovu přílohu přímo ze
 zprávy předat ke zpracování. Předaná příloha se objeví ve frontě příchozích
 dokladů a účetní ji tam zkontroluje stejným způsobem jako ostatní podání.

@@ -36,10 +36,11 @@ final class CompanyMessageContextAction
         $supplierId = SupplierGuard::currentId($request);
         $kind = (string) $args['kind'];
         $targetId = CompanyMessageContext::positiveId($args['targetId']);
-        if ($this->context->resolve($request, $supplierId, $kind, $targetId) === null) {
+        $reference = $this->context->resolve($request, $supplierId, $kind, $targetId);
+        if ($reference === null) {
             return Json::error($response, 'context_not_found', 'Odkazovaný doklad není dostupný.', 404);
         }
-        return Json::ok($response, $this->links->latestTopic($supplierId, $kind, $targetId) ?? ['topic_id' => null]);
+        return Json::ok($response, ($this->links->latestTopic($supplierId, $kind, $targetId) ?? ['topic_id' => null]) + ['context' => $reference]);
     }
 
     public function get(Request $request, Response $response, array $args): Response

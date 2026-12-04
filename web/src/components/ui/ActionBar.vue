@@ -67,7 +67,7 @@ export interface ActionItem {
 
 const props = defineProps<{
   actions: ActionItem[]
-  // Výjimka z desktopového stropu pro stránky s krátkými popisky (detail skladové karty).
+  // Počet akcí vedle nabídky na desktopu, pokud stránka potřebuje vlastní limit.
   desktopInline?: number
   // Popisek místo samotných teček, když jde o samostatný seznam funkcí stránky.
   moreLabel?: string
@@ -85,9 +85,9 @@ const DOTS = 'M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zM12.75 12a.75.75 0 
 
 const visible = computed(() => props.actions.filter(a => a.show === undefined || !!a.show))
 const allPrimary = computed(() => visible.value.filter(a => (a.tier ?? 'secondary') === 'primary'))
-// Na telefonu zůstane inline jen první hlavní akce, další hlavní jdou na začátek nabídky.
-const primary = computed(() => (isPhone.value ? allPrimary.value.slice(0, PHONE_INLINE) : allPrimary.value))
-const phonePrimaryOverflow = computed(() => (isPhone.value ? allPrimary.value.slice(PHONE_INLINE) : []))
+const primaryLimit = computed(() => isPhone.value ? PHONE_INLINE : (props.desktopInline ?? allPrimary.value.length))
+const primary = computed(() => allPrimary.value.slice(0, primaryLimit.value))
+const primaryOverflow = computed(() => allPrimary.value.slice(primaryLimit.value))
 const secondary = computed(() => visible.value.filter(a => (a.tier ?? 'secondary') === 'secondary'))
 const overflow = computed(() => visible.value.filter(a => a.tier === 'overflow'))
 const advanced = computed(() => visible.value.filter(a => a.tier === 'advanced'))
@@ -99,7 +99,7 @@ const PHONE_INLINE = 1
 const DESKTOP_INLINE = 3
 const inlineOrder = computed(() => [...primary.value, ...secondary.value])
 const mobileInlineKeys = computed(() => new Set(
-  inlineOrder.value.slice(0, isPhone.value ? PHONE_INLINE : MOBILE_INLINE).map(a => a.key),
+  inlineOrder.value.slice(0, isPhone.value ? PHONE_INLINE : Math.min(MOBILE_INLINE, props.desktopInline ?? DESKTOP_INLINE)).map(a => a.key),
 ))
 const desktopInlineKeys = computed(() => new Set(
   inlineOrder.value.slice(0, props.desktopInline ?? DESKTOP_INLINE).map(a => a.key),
@@ -117,9 +117,10 @@ const hasOverflow = computed(() => overflow.value.length > 0)
 const hasAdvanced = computed(() => advanced.value.length > 0)
 // „…" trigger: vždy když je overflow/advanced/secondaryOverflow; jinak (jen collapsnuté secondary) jen na mobilu
 const showTrigger = computed(() => hasOverflow.value || hasAdvanced.value || hasSecondaryOverflow.value || hasSecondaryDesktop.value
-  || phonePrimaryOverflow.value.length > 0)
+  || primaryOverflow.value.length > 0)
 // na desktopu má „…" smysl pro overflow/advanced/secondaryOverflow (secondaryDesktop jsou inline)
-const triggerDesktop = computed(() => hasOverflow.value || hasAdvanced.value || hasSecondaryOverflow.value)
+const triggerDesktop = computed(() => hasOverflow.value || hasAdvanced.value || hasSecondaryOverflow.value
+  || (!isPhone.value && primaryOverflow.value.length > 0))
 const advancedOpen = ref(false)
 
 /** Důvod se uplatní jen u skutečně zašedlé akce — u aktivní by mátl. */
@@ -285,9 +286,8 @@ onBeforeUnmount(() => {
             {{ moreLabel ?? t('common.more_actions') }}
           </div>
 
-          <!-- Telefon: další hlavní akce, které se nevešly vedle jediné inline akce. -->
-          <template v-if="isPhone">
-            <component :is="tagOf(a)" v-for="a in phonePrimaryOverflow" :key="a.key" v-bind="attrsOf(a)"
+          <template v-if="primaryOverflow.length">
+            <component :is="tagOf(a)" v-for="a in primaryOverflow" :key="a.key" v-bind="attrsOf(a)"
               :class="['w-full flex items-center gap-2.5 px-3 py-2 cursor-pointer text-left',
                        a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
                        a.disabled ? 'opacity-50 pointer-events-none' : '']"

@@ -1283,7 +1283,8 @@
         "2377_client_document_collections.sql",
         "2378_company_message_contexts.sql",
         "2379_purchase_approval_workflow_settings.sql",
-        "2380_purchase_approval_workflow_runs.sql"
+        "2380_purchase_approval_workflow_runs.sql",
+        "2381_company_message_sales_invoice_context.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4869,7 +4870,7 @@
             "columns": {
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "target_id": "bigint(20) unsigned NOT NULL",
-                "target_kind": "enum('document','purchase_invoice','incoming_document','document_request','bank_transaction') NOT NULL",
+                "target_kind": "enum('document','purchase_invoice','incoming_document','document_request','bank_transaction','sales_invoice') NOT NULL",
                 "topic_id": "bigint(20) unsigned NOT NULL"
             },
             "indexes": {

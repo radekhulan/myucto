@@ -127,7 +127,7 @@ function isOverdue(item: DocumentRequest): boolean {
             <span v-else-if="item.status === 'uploaded'" class="text-xs text-warning-600 shrink-0 pt-2">
               {{ t('portal.document_requests.awaiting_review') }}
             </span>
-            <CompanyMessageContextButton kind="document_request" :target-id="item.id" small />
+            <CompanyMessageContextButton kind="document_request" :target-id="item.id" />
           </div>
         </div>
       </div>
@@ -139,7 +139,7 @@ function isOverdue(item: DocumentRequest): boolean {
             class="p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-neutral-500"
             :class="{ 'bg-primary-50': item.id === linkedRequestId }">
             <span class="line-through">{{ item.description }}</span>
-            <CompanyMessageContextButton kind="document_request" :target-id="item.id" small />
+            <CompanyMessageContextButton kind="document_request" :target-id="item.id" />
             <span class="text-xs px-2 py-0.5 rounded font-medium bg-success-50 text-success-600">{{ t('document_requests.status_resolved') }}</span>
           </div>
         </div>

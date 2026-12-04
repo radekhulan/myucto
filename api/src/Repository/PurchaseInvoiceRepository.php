@@ -67,6 +67,24 @@ final class PurchaseInvoiceRepository
     /** @var array<int,bool> currency_id → je to CZK; viz isCzkCurrency() */
     private array $czkCurrencyCache = [];
 
+    public function messageContextSummary(int $invoiceId, int $supplierId): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT pi.varsymbol, pi.vendor_invoice_number, pi.payment_variable_symbol, pi.issue_date,
+                    pi.total_with_vat, pi.vendor_snapshot AS supplier_snapshot, pi.own_snapshot AS client_snapshot,
+                    COALESCE(NULLIF(c.company_name, ''), TRIM(CONCAT_WS(' ', c.first_name, c.last_name))) AS supplier_name,
+                    s.company_name AS customer_name, cur.code AS currency,
+                    pi.pdf_path IS NOT NULL AND pi.pdf_path <> '' AS has_original_pdf
+               FROM purchase_invoices pi
+               JOIN clients c ON c.id = pi.vendor_id AND c.supplier_id = pi.supplier_id
+               JOIN supplier s ON s.id = pi.supplier_id
+               JOIN currencies cur ON cur.id = pi.currency_id
+              WHERE pi.supplier_id = ? AND pi.id = ?"
+        );
+        $stmt->execute([$supplierId, $invoiceId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
     /**
      * Najde fakturu jen pokud patří danému tenantovi.
      * Vrací null jak pro neexistující, tak pro cizí (consistent — neprozrazuje cross-tenant existenci).

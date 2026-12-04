@@ -27,7 +27,7 @@ import { useSupplierStore } from '@/stores/supplier'
 import { canSaveToCompanyFolder, pdfFileName, savePdfToCompanyFolder } from '@/composables/useCompanyPdfSave'
 import { apiErrorMessage } from '@/api/errors'
 import { draftDeletionLockedForClient } from '@/api/locks'
-import CompanyMessageContextButton from '@/components/documents/CompanyMessageContextButton.vue'
+import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilledSm, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
@@ -101,6 +101,7 @@ const isDoubleEntry = computed(() => auth.hasCommercialFeatures && supplierStore
 const stockEnabled = computed(() => auth.hasCommercialFeatures && supplierStore.currentSupplier?.stock_enabled === true)
 
 const invoice = ref<PurchaseInvoice | null>(null)
+const messageActions = useCompanyMessageContextActions('purchase_invoice', () => invoice.value?.id)
 const postingPanelRef = ref<InstanceType<typeof DocumentPostingPanel> | null>(null)
 // Zámek dokladu (F6) — čte se VÝHRADNĚ z BE pole `locked`, FE ze status/booked_at
 // nic neodvozuje. Blokuje mutace jen roli client; staff UI zůstává (autorita je BE).
@@ -1026,7 +1027,6 @@ const purchaseActions = computed<ActionItem[]>(() => {
   items.push({ key: 'post', label: t('common.post_document'), icon: 'clipboardCheck', tier: 'secondary', variant: 'primary',
     show: canPostToJournal.value, disabled: acting.value, loading: acting.value, run: postToJournal })
 
-  // V liště jsou nejvýš 3 akce: platba, zaúčtování a dodavatel. Ostatní jdou do „…".
   items.push({ key: 'vendor', label: t('purchase_invoice.vendor_detail'), icon: 'user', tier: 'secondary', variant: 'neutral',
     show: !!inv.vendor_id, to: `/clients/${inv.vendor_id}` })
 
@@ -1082,7 +1082,7 @@ const purchaseActions = computed<ActionItem[]>(() => {
   items.push({ key: 'force-delete', label: t('purchase_invoice.force_delete'), icon: 'trash', tier: 'advanced', variant: 'danger',
     show: canForceDelete.value, title: t('purchase_invoice.confirm.force_delete_warning') as string, run: forceDelete })
 
-  return items
+  return [...items, ...messageActions.value]
 })
 useWindowTitle(
   () => invoice.value ? [t(`purchase_invoice.document_kind.${invoice.value.document_kind}`), invoice.value.varsymbol || invoice.value.vendor_invoice_number].filter(Boolean).join(' ') : null,
@@ -1254,10 +1254,7 @@ useWindowRefresh(async () => {
           <AttachmentCheckBadge entity-type="purchase_invoice" :entity-id="invoice.id"
             :can-acknowledge="auth.canWrite('purchase_invoices')" />
         </h1>
-        <div class="flex flex-wrap items-center gap-2">
-          <ActionBar :actions="purchaseActions" />
-          <CompanyMessageContextButton kind="purchase_invoice" :target-id="invoice.id" />
-        </div>
+        <ActionBar :actions="purchaseActions" :desktop-inline="2" />
         <button v-if="isPhone && invoice.pdf_path" type="button" data-test="phone-open-pdf"
           :class="btnOutline('primary')" class="h-11 w-full justify-center" @click="phonePdfOpen = true">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>

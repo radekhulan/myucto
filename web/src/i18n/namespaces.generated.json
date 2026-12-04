@@ -415,6 +415,7 @@
       "bank_connection",
       "cash",
       "cash_settlement",
+      "company_message_context",
       "credit_note_offset",
       "dimensions",
       "documents",

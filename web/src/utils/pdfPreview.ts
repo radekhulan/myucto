@@ -45,7 +45,7 @@ function loadPdfjs(): Promise<PdfjsModule> {
 
 export interface PdfDocumentLoad {
   promise: Promise<PDFDocumentProxy>
-  destroy: () => void
+  destroy: () => Promise<void>
 }
 
 export function openPdfDocument(src: string): PdfDocumentLoad {
@@ -70,9 +70,9 @@ export function openPdfDocument(src: string): PdfDocumentLoad {
   })
   return {
     promise,
-    destroy: () => {
+    destroy: async () => {
       destroyed = true
-      void task?.destroy()
+      await task?.destroy()
     },
   }
 }

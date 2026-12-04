@@ -2269,9 +2269,22 @@
     }
   },
   "company_message_context": {
-    "open_topic": "Otevřít téma",
+    "open_topic": "Konverzace",
     "no_topic": "K tomuto dokladu zatím není žádné téma.",
     "create_for": "Vazba tématu",
+    "sales_invoice": "Vydaná faktura",
+    "purchase_invoice": "Přijatá faktura",
+    "invoice_number_missing": "Doklad bez čísla",
+    "invoice_link": "Otevřít fakturu",
+    "pdf_preview": "Náhled PDF",
+    "hide_pdf_preview": "Skrýt náhled",
+    "generated_preview": "Náhled vytvořený z údajů faktury",
+    "payment_vs": "Variabilní symbol",
+    "vendor": "Dodavatel",
+    "customer": "Odběratel",
+    "vendor_number": "Číslo dokladu dodavatele",
+    "issued_on": "Vystaveno",
+    "invoice_total": "Celkem",
     "intake": "Předat jako doklad",
     "intake_open": "Otevřít příchozí doklad",
     "intake_done": "Příloha byla předána do příchozích dokladů.",
@@ -2279,6 +2292,7 @@
     "target": {
       "document": "Dokument č. {id}",
       "purchase_invoice": "Přijatá faktura č. {id}",
+      "sales_invoice": "Vydaná faktura č. {id}",
       "incoming_document": "Příchozí doklad č. {id}",
       "document_request": "Požadavek na doklad č. {id}",
       "bank_transaction": "Bankovní pohyb č. {id}"

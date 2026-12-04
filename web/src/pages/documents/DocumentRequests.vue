@@ -195,7 +195,7 @@ function isOverdue(item: DocumentRequest): boolean {
           </RouterLink>
           <span v-else></span>
           <div class="flex flex-wrap items-center gap-2 [&>button]:min-h-10">
-            <CompanyMessageContextButton kind="document_request" :target-id="item.id" small />
+            <CompanyMessageContextButton kind="document_request" :target-id="item.id" />
             <button v-if="item.status !== 'resolved'" :disabled="busy" @click="resolve(item)" :class="btnOutline('success')">
               {{ t('document_requests.resolve') }}
             </button>
@@ -244,7 +244,7 @@ function isOverdue(item: DocumentRequest): boolean {
             </td>
             <td class="px-3 py-2">
               <div class="flex flex-wrap items-center justify-end gap-1">
-                <CompanyMessageContextButton kind="document_request" :target-id="item.id" small />
+                <CompanyMessageContextButton kind="document_request" :target-id="item.id" />
                 <button v-if="item.status !== 'resolved'" :disabled="busy" @click="resolve(item)" :class="btnOutline('success')">
                   {{ t('document_requests.resolve') }}
                 </button>

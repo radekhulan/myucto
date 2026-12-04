@@ -99,6 +99,73 @@ final class CompanyMessageContextTest extends TestCase
         self::assertSame(404, $action->find($other, new Response(), $reverseArgs)->getStatusCode());
     }
 
+    public function testSalesInvoiceContextKeepsTheSourcePermission(): void
+    {
+        $clientId = $this->contact();
+        $this->pdo->prepare(
+            "INSERT INTO invoices (supplier_id, client_id, issue_date, due_date, currency_id, created_by, varsymbol,
+                                   payment_variable_symbol, supplier_snapshot, client_snapshot, total_with_vat)
+             SELECT id, ?, '2026-11-18', '2026-12-02', default_currency_id, ?, 'FV-2026-123', '00007123',
+                    JSON_OBJECT('company_name', 'Dodavatel při vystavení'), JSON_OBJECT('company_name', 'Původní odběratel'), 1200.00
+             FROM supplier WHERE id = ?"
+        )->execute([$clientId, $this->userId, $this->supplier]);
+        $invoiceId = (int) $this->pdo->lastInsertId();
+        $args = ['kind' => 'sales_invoice', 'targetId' => $invoiceId];
+        $context = $this->container->get(CompanyMessageContextAction::class);
+        $staff = $this->request($this->supplier, ['invoices' => 1]);
+        $other = $this->request($this->otherSupplier, ['invoices' => 1]);
+        $draft = $this->data($context->find($staff, new Response(), $args));
+        self::assertNull($draft['topic_id']);
+        self::assertSame([
+            'number' => 'FV-2026-123', 'vendor_number' => null, 'payment_vs' => '00007123',
+            'vendor_name' => 'Dodavatel při vystavení', 'customer_name' => 'Původní odběratel',
+            'issue_date' => '2026-11-18', 'total' => '1200.00', 'currency' => 'CZK', 'has_original_pdf' => false,
+        ], $draft['context']['invoice']);
+        self::assertSame(404, $context->find($other, new Response(), $args)->getStatusCode());
+        $reference = $this->container->get(CompanyMessageContext::class)->fromInput(
+            $staff, $this->supplier, ['context_type' => 'sales_invoice', 'context_id' => (string) $invoiceId],
+        );
+        self::assertSame(['kind' => 'sales_invoice', 'target_id' => $invoiceId], $reference);
+        $topicId = $this->topic();
+        CompanyMessageContextRepository::link($this->pdo, $this->supplier, $topicId, $reference['kind'], $reference['target_id']);
+        self::assertSame($topicId, $this->data($context->find($staff, new Response(), $args))['topic_id']);
+        self::assertSame(
+            $draft['context'],
+            $this->data($context->get($this->request($this->supplier, ['invoices' => 1], true), new Response(), ['id' => $topicId]))['context'],
+        );
+
+        $client = $this->request($this->supplier, [], true);
+        self::assertNull($this->data($context->get($client, new Response(), ['id' => $topicId]))['context']);
+        self::assertSame(404, $context->find($client, new Response(), $args)->getStatusCode());
+        self::assertNull($this->data($context->get($other, new Response(), ['id' => $topicId]))['context']);
+    }
+
+    public function testPurchaseInvoiceContextUsesThePaymentSymbolAndVendorSnapshot(): void
+    {
+        $vendorId = $this->contact();
+        $this->pdo->prepare(
+            "INSERT INTO purchase_invoices (supplier_id, vendor_id, varsymbol, vendor_invoice_number, payment_variable_symbol,
+                                            issue_date, due_date, received_at, currency_id, created_by, vendor_snapshot, pdf_path,
+                                            total_with_vat)
+             SELECT id, ?, 'PF-123', 'Z-2026-045', '0', '2026-11-18', '2026-12-02', '2026-11-19', default_currency_id,
+                    ?, JSON_OBJECT('company_name', 'Původní dodavatel'), 'test.pdf', 121.00
+             FROM supplier WHERE id = ?"
+        )->execute([$vendorId, $this->userId, $this->supplier]);
+        $id = (int) $this->pdo->lastInsertId();
+        $topicId = $this->topic();
+        CompanyMessageContextRepository::link($this->pdo, $this->supplier, $topicId, 'purchase_invoice', $id);
+        $action = $this->container->get(CompanyMessageContextAction::class);
+        $client = $this->request($this->supplier, ['purchase_invoices' => 1], true);
+        $reference = $this->data($action->get($client, new Response(), ['id' => $topicId]))['context'];
+        self::assertSame('purchase_invoice', $reference['kind']);
+        self::assertSame($id, $reference['target_id']);
+        self::assertSame([
+            'number' => 'PF-123', 'vendor_number' => 'Z-2026-045', 'payment_vs' => '0',
+            'vendor_name' => 'Původní dodavatel', 'customer_name' => 'Test zpráv A',
+            'issue_date' => '2026-11-18', 'total' => '121.00', 'currency' => 'CZK', 'has_original_pdf' => true,
+        ], $reference['invoice']);
+    }
+
     public function testClientAttachmentIntakeIsPermissionCheckedDeduplicatedAndCreatesOnlyStaging(): void
     {
         $requestId = $this->container->get(DocumentRequestRepository::class)->create(
@@ -142,6 +209,16 @@ final class CompanyMessageContextTest extends TestCase
         $request = $this->container->get(DocumentRequestRepository::class)->find($requestId, $this->supplier);
         self::assertSame('uploaded', $request['status']);
         self::assertSame($submissionId, (int) $request['submission_id']);
+    }
+
+    private function contact(): int
+    {
+        $this->pdo->prepare(
+            "INSERT INTO clients (supplier_id, company_name, street, city, zip, country_id, main_email, currency_default_id)
+             SELECT id, 'Protistrana', 'Testovací', 'Test', '11000', country_id, 'contact@example.test', default_currency_id
+             FROM supplier WHERE id = ?"
+        )->execute([$this->supplier]);
+        return (int) $this->pdo->lastInsertId();
     }
 
     private function topic(): int

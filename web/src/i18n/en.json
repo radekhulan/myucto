@@ -2269,9 +2269,22 @@
     }
   },
   "company_message_context": {
-    "open_topic": "Open topic",
+    "open_topic": "Conversation",
     "no_topic": "There is no topic for this document yet.",
     "create_for": "Related record",
+    "sales_invoice": "Sales invoice",
+    "purchase_invoice": "Purchase invoice",
+    "invoice_number_missing": "Unnumbered document",
+    "invoice_link": "Open invoice",
+    "pdf_preview": "PDF preview",
+    "hide_pdf_preview": "Hide preview",
+    "generated_preview": "Preview generated from invoice data",
+    "payment_vs": "Variable symbol",
+    "vendor": "Supplier",
+    "customer": "Customer",
+    "vendor_number": "Supplier invoice number",
+    "issued_on": "Issued on",
+    "invoice_total": "Total",
     "intake": "Send to incoming documents",
     "intake_open": "Open incoming document",
     "intake_done": "The attachment was sent to incoming documents.",
@@ -2279,6 +2292,7 @@
     "target": {
       "document": "Document #{id}",
       "purchase_invoice": "Purchase invoice #{id}",
+      "sales_invoice": "Sales invoice #{id}",
       "incoming_document": "Incoming document #{id}",
       "document_request": "Document request #{id}",
       "bank_transaction": "Bank transaction #{id}"

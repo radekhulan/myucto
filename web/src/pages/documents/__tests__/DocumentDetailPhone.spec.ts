@@ -14,7 +14,8 @@ vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }),
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => false }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => false, canWrite: () => false }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/api/documents', () => ({
   documentsApi: {

@@ -27,7 +27,8 @@ import PdfSplitResults from '@/components/purchase/PdfSplitResults.vue'
 import Modal from '@/components/ui/Modal.vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import DimensionChips from '@/components/dimensions/DimensionChips.vue'
-import CompanyMessageContextButton from '@/components/documents/CompanyMessageContextButton.vue'
+import ActionBar from '@/components/ui/ActionBar.vue'
+import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vue'
 import SubmissionPreview from '@/components/documents/SubmissionPreview.vue'
 import { useDimensions } from '@/composables/useDimensions'
@@ -46,6 +47,7 @@ const preview = useSidePreview('purchase_invoices', 'inbox_preview_open', { defa
 
 const items = ref<PurchaseInvoiceSubmission[]>([])
 const selected = ref<PurchaseInvoiceSubmission | null>(null)
+const messageActions = useCompanyMessageContextActions('incoming_document', () => selected.value?.id)
 const status = ref<PurchaseInvoiceSubmissionStatus | ''>('submitted')
 const SOURCES: PurchaseInvoiceSubmissionSource[] = ['portal', 'document_request', 'staff', 'email', 'cloud']
 const initialSource = String(route.query.source ?? '')
@@ -1139,11 +1141,13 @@ onBeforeUnmount(() => { context++; loadRequest++ })
                 · {{ new Date(selected.created_at).toLocaleString() }}
               </p>
             </div>
-            <span class="text-xs px-2 py-0.5 rounded font-medium" :class="badge(selected.status)">
-              {{ t(`purchase_submissions.status.${selected.status}`) }}
-            </span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs px-2 py-0.5 rounded font-medium" :class="badge(selected.status)">
+                {{ t(`purchase_submissions.status.${selected.status}`) }}
+              </span>
+              <ActionBar v-if="messageActions.length" :actions="messageActions" />
+            </div>
           </div>
-          <CompanyMessageContextButton kind="incoming_document" :target-id="selected.id" />
           <p v-if="selected.note" class="text-sm text-neutral-700">{{ selected.note }}</p>
           <DimensionChips v-if="selected.dimensions && Object.keys(selected.dimensions).length" :dimensions="selected.dimensions" />
           <p v-if="selected.document_kind_hint" class="text-xs text-neutral-500">

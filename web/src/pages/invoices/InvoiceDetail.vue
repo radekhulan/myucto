@@ -46,6 +46,7 @@ import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast
 import BillingRecap from '@/components/work-reports/BillingRecap.vue'
 import WorkReportModal from '@/components/modals/WorkReportModal.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import TagInput from '@/components/documents/TagInput.vue'
@@ -117,6 +118,7 @@ const listNav = useListNavigation({
 })
 
 const invoice = ref<Invoice | null>(null)
+const messageActions = useCompanyMessageContextActions('sales_invoice', () => invoice.value?.id)
 const showsSimplifiedTaxFlag = computed(() => invoice.value?.invoice_type !== 'invoice'
   || (invoiceVatStatusFromSnapshot(invoice.value.supplier_snapshot)?.is_vat_payer ?? supplierIsVatPayer.value))
 const fetchedTaxDocumentLinks = ref<Pick<Invoice, 'id' | 'parent_invoice_id' | 'advance_tax_documents' | 'can_unlink_tax_document_advance'> | null>(null)
@@ -2518,9 +2520,9 @@ const invoiceActions = computed<ActionItem[]>(() => {
       show: isAdmin.value && canDeletePermission && (inv.status === 'cancelled' || (inv.invoice_type === 'cancellation' && !!inv.parent_invoice_id)),
       disabled: b, loading: busy.value === 'delete', run: deleteInvoice },
   ]
-  if (isCalendar.value && !isDraft.value) return actions.filter(a => ISSUED_CALENDAR_ACTIONS.has(a.key))
-  if (inv.calendar_id) return actions.filter(a => !CALENDAR_DOCUMENT_HIDDEN_ACTIONS.has(a.key))
-  return actions
+  if (isCalendar.value && !isDraft.value) return [...actions.filter(a => ISSUED_CALENDAR_ACTIONS.has(a.key)), ...messageActions.value]
+  if (inv.calendar_id) return [...actions.filter(a => !CALENDAR_DOCUMENT_HIDDEN_ACTIONS.has(a.key)), ...messageActions.value]
+  return [...actions, ...messageActions.value]
 })
 useWindowTitle(
   () => invoice.value ? [typeLabel(invoice.value.invoice_type), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
@@ -2602,7 +2604,7 @@ useWindowRefresh(async () => {
             👁 {{ t('invoice.public_link.viewed_badge') }}
           </span>
         </h1>
-        <ActionBar :actions="invoiceActions" />
+        <ActionBar :actions="invoiceActions" :desktop-inline="2" />
       </div>
 
       <!-- Příznak zaúčtování bez zápisu v deníku (např. převzato z jiného programu nezaúčtované). -->
