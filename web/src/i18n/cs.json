@@ -26346,6 +26346,9 @@
     "account": "Účet",
     "name": "Název",
     "entry": "zápis",
+    "nonprofit_tax_warning": {
+      "fund_rules_outdated": "posouzení uzamčeného roku bylo potvrzeno podle pravidel bez darů přes fond (911), podklady je obsahují – prověřte přiznání (případně dodatečné přiznání)"
+    },
     "svj_precheck": {
       "label": "Přiznání SVJ (§ 38mb písm. b) ZDP)",
       "status": {

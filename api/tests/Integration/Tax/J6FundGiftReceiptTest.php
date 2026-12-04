@@ -841,9 +841,10 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * N1: posouzení potvrzené podle pravidel čtečky před přijetím na fond (BASE) se dál ověřuje v nich. Po nasazení
-     * nezastará ani v uzamčeném období, kde ho znovu potvrdit nejde, a DPPO z něj jde sestavit (bez ř. 30). Nový
-     * koncept už přijetí vidí a revize potvrzená podle nových pravidel na nové přijetí zastará.
+     * N1 + Q1: posouzení potvrzené podle pravidel čtečky před přijetím na fond (BASE) v otevřeném období, jehož
+     * podklady řádky fondu obsahují, zastará (ověřuje se nejnovějšími pravidly). V uzamčeném období, kde ho znovu
+     * potvrdit nejde, zůstane platné s upozorněním (J6 i DPPO) a DPPO z něj jde sestavit (bez ř. 30). Nový koncept
+     * přijetí vidí a revize potvrzená podle nových pravidel na nové přijetí zastará.
      */
     public function testAssessmentConfirmedUnderEarlierReaderRulesStaysCurrentInLockedPeriod(): void
     {
@@ -856,13 +857,19 @@ final class J6FundGiftReceiptTest extends TestCase
         $manifest->execute([$this->supplier, $base['id']]);
         self::assertArrayNotHasKey(J6SourceRules::KEY, json_decode((string) $manifest->fetchColumn(), true), 'Podklady podle dřívějších pravidel nesou hlavičku bez verze.');
         self::assertArrayNotHasKey('line:' . $receipt, $this->rows($base));
+        $open = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
+        self::assertContains(['code' => 'assessment_stale'], $open['findings'], 'V otevřeném období s přijetím na fond revize podle BASE zastará.');
+        self::assertSame([], $open['warnings']);
         $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
 
         $check = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
-        self::assertSame([], $check['findings'], 'Posouzení potvrzené před změnou čtečky nesmí zastarat.');
+        self::assertSame([], $check['findings'], 'Posouzení uzamčeného období potvrzené před změnou čtečky nesmí zastarat.');
+        self::assertSame([['code' => 'fund_rules_outdated']], $check['warnings'], 'Uzamčené období s řádky fondu: upozornění bez blokace.');
         self::assertTrue($check['complete']);
         self::assertSame($base['id'], (int) $this->view($base)['id']);
         self::assertSame([-400.0, 0.0], [$this->dppoLines(2025)[10], $this->dppoLines(2025)[30] ?? 0.0], 'DPPO uzamčeného roku jde sestavit podle potvrzeného posouzení.');
+        self::assertCount(1, array_filter($this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier, 2025, [])['warnings'],
+            static fn (string $warning): bool => str_contains($warning, 'neznala dary přes fond')), 'DPPO uzamčeného roku upozorní na pravidla bez fondu.');
         self::assertSame('receipt', $this->readerRows(2025)['line:' . $receipt]['kind'], 'Nový koncept přijetí na fond vidí.');
 
         $later = $this->lineOf($this->entryOf($this->post('2026-02-01', [['518', 'debit', '100.00'], ['221', 'credit', '100.00']])), '518');
@@ -874,7 +881,10 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertNotSame(0, $current['id']);
     }
 
-    /** N1 v legacy (JSON) cestě: snímek podle pravidel BASE nezná zjištění přijetí na fond a nemá klíč verze. */
+    /**
+     * N1 + Q1 v legacy (JSON) cestě: snímek podle pravidel BASE nezná zjištění přijetí na fond a nemá klíč verze.
+     * V otevřeném období s přijetím na fond revize zastará, v uzamčeném zůstane aktuální s upozorněním.
+     */
     public function testLegacyRevisionConfirmedUnderEarlierRulesStaysCurrent(): void
     {
         $cost = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
@@ -889,11 +899,33 @@ final class J6FundGiftReceiptTest extends TestCase
         $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2025], $this->actor, $this->kind,
             fn (array $source): array => ['title' => 'cost', 'evidence' => self::EVIDENCE, 'legal_basis' => 'zdp_24_1',
                 'deductible_cents' => $source['amount_cents']], 'legacy-base-' . $this->supplier);
+        $open = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
+        self::assertContains(['code' => 'assessment_stale'], $open['findings'], 'V otevřeném období s přijetím na fond legacy revize zastará.');
+        self::assertFalse($this->container->get(FundingAssessmentEvidence::class)->periodReceipt($this->supplier, $this->periods[2025], true)['current'] ?? null);
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
         $check = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
-        self::assertSame([], $check['findings'], 'Legacy revize potvrzená před změnou čtečky se ověřuje v pravidlech BASE.');
+        self::assertSame([], $check['findings'], 'Legacy revize uzamčeného období potvrzená před změnou čtečky se ověřuje v pravidlech BASE.');
+        self::assertSame([['code' => 'fund_rules_outdated']], $check['warnings']);
         self::assertTrue($this->container->get(FundingAssessmentEvidence::class)->periodReceipt($this->supplier, $this->periods[2025], true)['current'] ?? null,
-            'Financování nákladů bere legacy revizi podle jejích pravidel jako aktuální.');
+            'Financování nákladů bere legacy revizi uzamčeného období podle jejích pravidel jako aktuální.');
         self::assertSame(['line:' . $cost], array_column($base['sources'], 'id'), 'Podle pravidel BASE není přijetí na fond zdrojem.');
+    }
+
+    /**
+     * Q1: revize podle BASE v otevřeném období zastará jen tehdy, když podklady podle nejnovějších pravidel obsahují
+     * řádky fondu. Příděl ze zisku do fondu (řádek 911 bez přijetí a zúčtování) ani období bez fondu ji nezastará.
+     */
+    public function testBaseRevisionInOpenPeriodStaysCurrentWithoutFundRows(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $cost = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $this->confirm(2025, 'narrow_vpp', [$this->nonbusinessCost($cost, 40000)], 'base', via: $this->baseRulesContainer());
+        $guard = fn (): array => $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2025], true);
+        self::assertSame([[], []], [$guard()['findings'], $guard()['warnings']], 'Období bez účtu fondu: revize BASE zůstává aktuální.');
+        $this->post('2025-06-01', [['931', 'debit', '800.00'], ['911', 'credit', '800.00']], 'profit_distribution');
+        self::assertSame([[], []], [$guard()['findings'], $guard()['warnings']], 'Příděl ze zisku není řádkem fondu: revize BASE zůstává aktuální.');
+        $this->receive('2025-07-01', '300.00');
+        self::assertContains(['code' => 'assessment_stale'], $guard()['findings'], 'Přijetí na fond revizi BASE v otevřeném období zastará.');
     }
 
     /**

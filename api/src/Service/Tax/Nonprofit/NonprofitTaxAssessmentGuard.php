@@ -62,7 +62,8 @@ final class NonprofitTaxAssessmentGuard
             elseif (!NonprofitDppoAssessmentSource::pagedOnly($latest) || $latest['ruleset'] !== NonprofitTaxRules::VERSION
                 || !hash_equals($latest['input_hash'], $fingerprint->inputHash)) $findings[] = ['code' => 'assessment_stale'];
             return ['applicable' => true, 'complete' => $findings === [], 'assessment_id' => $latest['id'] ?? null,
-                'input_hash' => $fingerprint->inputHash, 'findings' => $findings, 'dppo_supported' => false];
+                'input_hash' => $fingerprint->inputHash, 'findings' => $findings, 'warnings' => $this->warnings($latest, $currentRead),
+                'dppo_supported' => false];
         }
         $snapshot = $this->sources->snapshot($supplierId, $periodId, $currentRead, $this->current->rules($latest, $currentRead));
         $findings = $snapshot['findings'];
@@ -70,6 +71,18 @@ final class NonprofitTaxAssessmentGuard
         elseif ($latest['status'] !== 'confirmed') $findings[] = ['code' => 'assessment_withdrawn'];
         elseif ($latest['ruleset'] !== NonprofitTaxRules::VERSION || !hash_equals($latest['input_hash'], $snapshot['input_hash'])) $findings[] = ['code' => 'assessment_stale'];
         return ['applicable' => true, 'complete' => $findings === [], 'assessment_id' => $latest['id'] ?? null,
-            'input_hash' => $snapshot['input_hash'], 'findings' => $findings, 'dppo_supported' => false];
+            'input_hash' => $snapshot['input_hash'], 'findings' => $findings, 'warnings' => $this->warnings($latest, $currentRead),
+            'dppo_supported' => false];
+    }
+
+    /**
+     * Upozornění bez blokace: potvrzená revize uzamčeného období vznikla podle pravidel bez fondu, ale podklady dnes
+     * řádky fondu obsahují (J6RevisionRules::outdated). Znovu potvrdit nejde; opravu řeší dodatečné přiznání.
+     *
+     * @return list<array{code:string}>
+     */
+    private function warnings(?array $latest, bool $currentRead): array
+    {
+        return $this->current->outdated($latest, $currentRead) ? [['code' => 'fund_rules_outdated']] : [];
     }
 }

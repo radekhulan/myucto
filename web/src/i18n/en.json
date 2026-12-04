@@ -26346,6 +26346,9 @@
     "account": "Account",
     "name": "Name",
     "entry": "entry",
+    "nonprofit_tax_warning": {
+      "fund_rules_outdated": "the assessment of this locked year was confirmed under rules without gifts via a fund (911), but the records contain them – review the return (an additional return if needed)"
+    },
     "svj_precheck": {
       "label": "Unit owners' association tax return (Section 38mb(b) of the Income Taxes Act)",
       "status": {

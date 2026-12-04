@@ -111,6 +111,15 @@ final readonly class NonprofitDppoAssessmentSource
             'result' => $this->result($providers, $receipt)];
     }
 
+    /**
+     * Potvrzená revize uzamčeného období nezná řádky fondu, které podklady dnes obsahují
+     * ({@see \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::outdated()}).
+     */
+    public function rulesOutdated(int $supplierId, int $periodId): bool
+    {
+        return $this->current->outdated($this->legacy->latest($supplierId, $periodId, true), true);
+    }
+
     /** Verze pravidel čtečky, ve které se ověřují podklady aktuální revize období ({@see J6SourceRules}). */
     public function currentRules(int $supplierId, int $periodId): string
     {

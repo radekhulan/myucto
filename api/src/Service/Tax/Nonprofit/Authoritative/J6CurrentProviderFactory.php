@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
-use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
@@ -18,7 +18,7 @@ final readonly class J6CurrentProviderFactory
         private NonprofitTaxSnapshotBatchReader $reader,
         private NonprofitTaxSnapshotHasher $hasher,
         private J6CurrentFundingEvidenceProvider $funding,
-        private NonprofitTaxSnapshotManifestRepository $manifests,
+        private J6RevisionRules $revisionRules,
     ) {}
 
     public function create(int $supplierId, int $periodId, bool $currentRead = false, string $rules = J6SourceRules::LATEST): CurrentJ6SourceProvider
@@ -38,10 +38,16 @@ final readonly class J6CurrentProviderFactory
         return $this->reader->page($supplierId, $periodId, $after, $limit, $currentRead, $rules);
     }
 
-    /** Verze pravidel čtečky, ve které se ověřuje aktuálnost revize ({@see J6SourceRules::forRevision()}). */
+    /** Verze pravidel čtečky, ve které se ověřuje aktuálnost revize ({@see J6RevisionRules::forRevision()}). */
     public function rules(?array $revision, bool $currentRead = false): string
     {
-        return J6SourceRules::forRevision($revision, $this->manifests, $currentRead);
+        return $this->revisionRules->forRevision($revision, $currentRead);
+    }
+
+    /** Potvrzená revize uzamčeného období nezná řádky fondu, které dnešní podklady obsahují ({@see J6RevisionRules::outdated()}). */
+    public function outdated(?array $revision, bool $currentRead = false): bool
+    {
+        return $this->revisionRules->outdated($revision, $currentRead);
     }
 
     /**
