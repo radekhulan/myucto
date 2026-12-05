@@ -43,7 +43,8 @@ export interface J6SourceRow {
   account_id: number
   account_code: string
   date: string
-  kind: 'revenue' | 'expense'
+  /** `receipt` = přijetí na fond (kredit 911), posuzuje se v roce přijetí mimo výsledek hospodaření. */
+  kind: 'revenue' | 'expense' | 'receipt' | 'fund_decrease'
   amount_cents: number
   activity: string | null
   activity_kind_id: number | null
@@ -57,8 +58,12 @@ export interface J6SourceRow {
   source_id: number | null
   allocation: Record<string, unknown> | null
   module_facts: Record<string, unknown> | unknown[]
+  fund_release?: J6FundRelease
+  /** Storno přijetí na fond z dřívějšího období: do ř. 30 se nepromítá, opravuje se rok přijetí. */
+  prior_period_reversal?: true
 }
 export type J6FindingCode = 'missing_activity' | 'missing_activity_kind' | 'missing_tax_regime' | 'invalid_activity' | 'invalid_tax_regime' | 'unknown_activity_origin' | 'unknown_activity_kind_origin' | 'unknown_tax_regime_origin' | 'joint_allocation_required' | 'joint_dimensions_changed'
+  | 'fund_debit_requires_paged' | 'fund_entry_ambiguous' | 'fund_receipt_requires_paged' | 'fund_release_requires_paged'
 export interface J6SourceFinding { line_id: number; code: J6FindingCode }
 export interface J6DraftSourcePage { draft: J6Draft; rows: J6SourceRow[]; findings: J6SourceFinding[]; after: string | null }
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */
@@ -88,14 +93,20 @@ export interface J6SourceFindingPage { rows: J6SourceFindingLine[]; after: strin
 
 export interface J6TaxDecision {
   final_regime?: 'subject' | 'exempt' | 'out_of_scope' | ''
-  final_method?: 'return' | 'none' | 'final_withholding' | ''
+  final_method?: 'return' | 'none' | 'final_withholding' | 'unbooked_addition' | 'deferred' | ''
   title: string
   evidence: string
   legal_basis?: string
   deductible_cents?: number
   cohort?: string
-  facts?: Record<string, string | number | boolean>
+  facts?: Record<string, string | number | boolean | J6GiftReceiptReference>
 }
+/** Odkaz zúčtování daru z fondu na jeho přijetí (řádek kreditu fondu), případně doložení roku přijetí bez posouzení. */
+export interface J6GiftReceiptReference { line_id?: number; treatment_evidence?: string; regime?: 'subject' | 'out_of_scope' }
+/** Vazba výnosu na čerpání fondu: modul fondů (s řádkem přijetí a nákladem) nebo ruční zápis 911/648. */
+export type J6FundRelease =
+  | { mode: 'capital'; capital_source_id: number; event_id: number; operation: 'release' | 'reverse'; receipt_line_id: number; cost_line_id: number | null; capital_endowment?: true; receipt_carried?: true }
+  | { mode: 'manual'; fund_line_id: number; prior_period_reversal?: true }
 export interface J6TaxActivity { evidence: string; cohorts?: Record<string, string> }
 export interface J6TaxPool { evidence: string; prior_period_review?: { evidence: string; legal_basis: string; adjustment_cents: number } }
 export interface J6TaxFundingLink { amount_cents: number; evidence: string; deductible_funded_cents?: number }

@@ -8,6 +8,8 @@ Nejprve běžným účetním postupem zaúčtujte doložený investiční zdroj 
 
 Zvolte **Doložit zdroj** a vyberte otevřené období, konkrétní kreditní účetní řádek, druh zdroje a poskytovatele. Podklady lze vyhledávat podle názvu, čísla a účetního popisu. U investičního zdroje vyberte vlastní odpisovaný majetek. Zdroj se dokládá před prvním účetním odpisem; součet zdrojů nesmí překročit ocenění majetku.
 
+Fond dokládejte na řádku, kterým prostředky do fondu skutečně přišly (přijetí daru, příděl ze zisku). Počáteční stav fondu, kterému na stejném účtu předchází pohyb z dřívějšího období, jen převádí zůstatek: zdroj na něm aplikace nedoloží. U zdroje doloženého na takovém řádku dříve uveďte v daňovém posouzení čerpání původní přijetí téže analytiky fondu ([kapitola 43](43_Dan_z_prijmu.md)).
+
 Uveďte název, účel, smlouvu či stanovy, oprávněný orgán a rozhodnutí. Vyberte časové rozmezí způsobilých nákladů, druhy činností, nákladové účty a výslovné daňové zařazení vznikajícího výnosu. Potvrzené podklady jsou neměnné a zůstávají v historii. Samotné doložení zdroje neúčtuje nový příjem.
 
 Potvrzení vyžaduje oprávnění k účetní uzávěrce a přihlášenou relaci,
@@ -28,6 +30,10 @@ Vyřazením majetku v modulu majetku (prodej, likvidace, dar, škoda) se dosud n
 U skutečného fondu zvolte **Čerpat fond**. Vyberte otevřené období, skutečný zaúčtovaný náklad, částku, účetní datum a důvod. Náklad musí splnit doložený účel, druh činnosti, účet i časovou způsobilost. Čerpání patří do stejného účetního období jako náklad a nesmí předcházet vzniku zdroje.
 
 Náhled ukáže skutečné řádky **911 / 648**. Součet čerpání fondů, investičních zdrojů, potvrzeného financování v daňovém posouzení a ostatního evidovaného krytí nesmí překročit skutečný náklad po opravách. Přímé krytí nákladu na účtech 648, 649 nebo 691 se započítává také. Výnos z čerpání se znovu nepoužije jako nový nezávislý zdroj financování.
+
+Daňové posouzení pozná čerpání fondu a u výnosu 648 předvyplní řádek přijetí daru na fond. Dar se posuzuje v roce přijetí a zacházení s čerpáním se řídí tímto rozhodnutím; volba osvobození u čerpání musí být stejná (viz kapitola [Daň z příjmů](43_Dan_z_prijmu.md)).
+
+U fondu zaškrtněte **Kapitálové dovybavení**, pokud jde o prostředky, kterými se veřejně prospěšný poplatník kapitálově dovybavuje. Náklad hrazený z osvobozeného daru z takového fondu pak zůstává daňově uznatelný (§ 25 odst. 1 písm. i) ZDP).
 
 Náklad z přijaté faktury s následným dobropisem vyžaduje průkazné vyřešení oprav. Samotná původní hrubá částka neposkytuje oprávnění k čerpání.
 

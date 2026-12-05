@@ -47,6 +47,10 @@ final class NonprofitTaxDocumentRenderer extends ReportPdfRendererBase
                 'assessment_stale' => 'Potvrzení neodpovídá současným podkladům', 'assessment_withdrawn' => 'Posouzení bylo odvoláno', 'assessment_missing' => 'Chybí potvrzené posouzení', 'mixed_framework' => 'Smíšené účetní rámce', default => $finding['code'],
             }, $payload['current_check']['findings']))],
         ];
+        // Upozornění uzamčeného období (J6RevisionRules::outdated): revize platí, dokument ho nesmí zamlčet.
+        if (in_array('fund_rules_outdated', array_column($payload['current_check']['warnings'] ?? [], 'code'), true)) {
+            $meta[] = ['Upozornění', 'Posouzení bylo potvrzeno podle pravidel, která neznala dary přes fond (účet 911); podklady roku takové řádky obsahují. Přiznání prověřte, případnou opravu řešte dodatečným přiznáním.'];
+        }
         if (($result['assessment_method'] ?? null) === 'documented_manual') {
             $method = $revision['assessment']['method'];
             $meta[] = ['Způsob posouzení', 'Uživatelem doložený podklad bez automatického ověření daňového režimu'];
