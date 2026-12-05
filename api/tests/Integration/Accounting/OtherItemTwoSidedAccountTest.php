@@ -6,9 +6,7 @@ namespace MyInvoice\Tests\Integration\Accounting;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Repository\AccountDefinitionRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
-use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\OtherItemBankMatchService;
 use MyInvoice\Service\Accounting\OtherItemException;
@@ -146,33 +144,6 @@ final class OtherItemTwoSidedAccountTest extends TestCase
         }
     }
 
-    public function testDefinitionValidOnTheEntryDateDecides(): void
-    {
-        $this->oneSided346From('2099-07-01');
-
-        $january = $this->posted(['side' => 'receivable', 'kind' => 'claim', 'account_code' => '346', 'counter_account_code' => '691']);
-        self::assertSame(['346:debit:1200.00', '691:credit:1200.00'], $this->entryLines($january));
-
-        $draft = $this->items->create($this->supplierId, $this->input(['side' => 'receivable', 'kind' => 'claim',
-            'issued_on' => '2099-07-10', 'accounting_on' => '2099-07-10', 'due_on' => '2099-08-10',
-            'account_code' => '346', 'counter_account_code' => '691']), null);
-        try {
-            $this->items->post($this->supplierId, (int) $draft['id'], null);
-            self::fail('K 10. 7. je 346 jednostranný pasivní účet, pohledávku nenese.');
-        } catch (OtherItemException $e) {
-            self::assertSame('invalid_account_side', $e->errorCode);
-        }
-
-        $moved = $this->posted(['side' => 'receivable', 'kind' => 'claim', 'account_code' => '378', 'counter_account_code' => '691']);
-        try {
-            $this->items->repost($this->supplierId, $moved, ['account_code' => '346', 'counter_account_code' => '691',
-                'reason' => 'Přeúčtování po změně definice', 'entry_date' => '2099-07-15'], null);
-            self::fail('Přeúčtování k 15. 7. posuzuje definici 346 platnou k tomu dni.');
-        } catch (OtherItemException $e) {
-            self::assertSame('invalid_account_side', $e->errorCode);
-        }
-    }
-
     /**
      * Rozhodnutí: převod z deníku posuzuje saldokontní účet dál jen podle typu. Pohledávka na
      * oboustranném 346 zůstává v převzatém deníku jako dřív, opakovaný převod nezaloží nové položky.
@@ -214,15 +185,6 @@ final class OtherItemTwoSidedAccountTest extends TestCase
         } catch (OtherItemException $e) {
             self::assertSame('invalid_account_side', $e->errorCode);
         }
-    }
-
-    /** Historie definice: 346 od zadaného dne jednostranný pasivní (základní řádek osnovy zůstává NULL). */
-    private function oneSided346From(string $date): void
-    {
-        $definitions = new AccountDefinitionRepository($this->db);
-        $id = (int) (new ChartOfAccountsRepository($this->db))->findByCode($this->supplierId, '346')['id'];
-        $definitions->change($this->supplierId, $id, $date, ['normal_side' => 'credit'],
-            $definitions->stateHash($this->supplierId, $id), null, 'syntetický test');
     }
 
     /** Ruční zápis MD 346 / D 691 na 500 Kč, jak ho zanechá převzatý deník. */

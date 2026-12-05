@@ -103,7 +103,7 @@ const ITEM_INPUT = {
     + 'U IBANu se nezadává.', { pattern: '^[0-9]{4}$' })),
   account_code: nullable(str('Rozvahový účet pohledávky nebo závazku (např. 378, 379, 461). '
     + 'Musí být aktivní a odpovídat straně (pohledávka aktiva, závazek pasiva; oboustranné 336, 342, 345, 346, 348, 373 '
-    + 'bez normální strany obě); ověří se při zaúčtování k datu zápisu. Prázdný doplní účetní profil druhu, '
+    + 'bez normální strany v osnově, typicky 504, obě); ověří se při zaúčtování k datu zápisu. Prázdný doplní účetní profil druhu, '
     + 'bez profilu 315 nebo 325.', { maxLength: 20 })),
   counter_account_code: nullable(str('Jediný protiúčet (jednořádková kontace). Nekombinuj s posting_lines.', {
     maxLength: 20,
