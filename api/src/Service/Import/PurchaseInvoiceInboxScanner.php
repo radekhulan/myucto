@@ -13,7 +13,7 @@ use PDO;
 use MyInvoice\Infrastructure\Database\Connection;
 
 /**
- * Scan adresáře s PDF / ISDOC pro automatické vytváření přijatých faktur.
+ * Scan adresáře s PDF / ISDOC / fotkami pro automatické vytváření přijatých faktur.
  *
  * Postup:
  *   1. Načti inbox_dir z config; pokud prázdné → vrať [skipped: 'inbox not configured'].
@@ -27,6 +27,9 @@ use MyInvoice\Infrastructure\Database\Connection;
  *      `.isdoc`/`.xml` → IsdocParser, `.isdocx` → rozbal a parsuj.
  *      Jen PDF → embedded ISDOC (PDF/A-3), jinak AI extrakce.
  *      Nečitelný ISDOC se sourozeneckým PDF → spadni na PDF větev (nikdy nebrickovat import).
+ *      Fotka dokladu (JPG/HEIC/…) se na vstupu normalizuje na PDF přes
+ *      {@see ImageToPdfConverter}, takže od rozhodování dál je všechno PDF —
+ *      stejně jako na nahrávací cestě (issue #75).
  *   6. Z parsovaných dat:
  *      - Najdi/vytvoř vendor (matchuj přes IČ; pokud chybí, vytvoř nový clients řádek s is_vendor=1).
  *      - Vytvoř purchase_invoice draft.
@@ -50,6 +53,19 @@ final class PurchaseInvoiceInboxScanner
     private const MAX_FILE_SIZE = 20 * 1024 * 1024;
     private const MAX_FILES_PER_RUN = 500;
 
+    /**
+     * Výchozí přípony, které scanner v inboxu vůbec vidí (`purchase_invoice.allowed_exts`).
+     *
+     * Fotky jsou mezi nimi záměrně: účtenky a doklady chodí do podatelny z telefonu
+     * jako JPG/HEIC a nahrávací cesta je umí (normalizace na PDF, issue #75), takže
+     * mlčky je přeskakovat znamenalo, že doklad nikam nedojde a nikdo se to nedozví.
+     * Co umí {@see ImageToPdfConverter}, to tu musí být povolené.
+     */
+    private const DEFAULT_ALLOWED_EXTS = [
+        'pdf', 'isdoc', 'isdocx', 'xml',
+        'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif', 'bmp',
+    ];
+
     /** Mapa `source_format` pro strojový originál podle přípony datového souboru. */
     private const SOURCE_FORMAT = ['isdoc' => 'isdoc', 'xml' => 'isdoc', 'isdocx' => 'isdocx'];
 
@@ -65,6 +81,7 @@ final class PurchaseInvoiceInboxScanner
         private readonly PurchaseInvoicePdfArchiver $pdfArchiver,
         private readonly InboxPairVerifier $pairVerifier,
         private readonly PurchaseInvoiceInboxDismissalRepository $dismissals,
+        private readonly ImageToPdfConverter $images,
     ) {}
 
     /**
@@ -135,7 +152,7 @@ final class PurchaseInvoiceInboxScanner
         }
 
         $recursive = (bool) $this->config->get('purchase_invoice.inbox_recursive', true);
-        $allowedExts = (array) $this->config->get('purchase_invoice.allowed_exts', ['pdf', 'isdoc', 'isdocx', 'xml']);
+        $allowedExts = (array) $this->config->get('purchase_invoice.allowed_exts', self::DEFAULT_ALLOWED_EXTS);
         $allowedExts = array_map('strtolower', $allowedExts);
 
         $details = [];
@@ -422,6 +439,27 @@ final class PurchaseInvoiceInboxScanner
             return;
         }
 
+        // Fotka dokladu → normalizuj na PDF ještě před rozhodováním, stejně jako to
+        // dělá nahrávací cesta (issue #75). Od téhle chvíle je v `$bytes` PDF, takže
+        // router, AI extrakce i archivace pracují s tím, co znají.
+        $isPhoto = false;
+        $imageMime = $this->images->detectImageMime($bytes);
+        if ($imageMime !== null) {
+            try {
+                $bytes = $this->images->convert($bytes, $imageMime);
+            } catch (\Throwable $e) {
+                // Typicky HEIC bez Imagicku. Hláška z převodníku říká, co udělat,
+                // tak ji nepřepisujeme — jen ať je vidět v reportu, a ne mlčky nic.
+                $emit([
+                    'file'   => $real,
+                    'status' => 'failed',
+                    'reason' => $reasonPrefix . 'Fotku nelze převést na PDF: ' . $e->getMessage(),
+                ]);
+                return;
+            }
+            $isPhoto = true;
+        }
+
         $decision = $this->router->decide($bytes, 'pdf');
 
         // LLM signalizován: buď žádný ISDOC (source=ai), nebo přítomný ISDOC selhal
@@ -429,8 +467,13 @@ final class PurchaseInvoiceInboxScanner
         // AI fallback jde jen pro nakonfigurovaného tenanta a mimo dry-run.
         if ($decision->useLlm) {
             if (!$dryRun && $this->isAiConfigured($supplierId)) {
+                // Fotka: soubor v inboxu zůstává ležet, takže identitou dokladu musí být
+                // hash TOHO souboru, ne převedeného PDF — jinak by dedup příštího běhu
+                // minul a tatáž fotka by se naimportovala každých deset minut znovu.
                 $aiResult = $this->aiExtractor->extractAndCreate(
-                    $supplierId, $userId, $bytes, null, basename($real),
+                    $supplierId, $userId, $bytes, null,
+                    $isPhoto ? self::asPdfName($real) : basename($real),
+                    pdfIdentityHash: $isPhoto ? $pdf['sha'] : null,
                 );
                 if (!empty($aiResult['ok']) && !empty($aiResult['purchase_invoice_id'])) {
                     $emit([
@@ -464,7 +507,9 @@ final class PurchaseInvoiceInboxScanner
                 $emit([
                     'file'   => $real,
                     'status' => 'skipped',
-                    'reason' => $reasonPrefix . 'PDF neobsahuje ISDOC. Pro AI extrakci nakonfiguruj Anthropic Claude v Externí integrace → AI.',
+                    'reason' => $reasonPrefix . ($isPhoto
+                        ? 'Fotka dokladu se dá přečíst jen AI extrakcí. Nakonfiguruj Anthropic Claude v Externí integrace → AI.'
+                        : 'PDF neobsahuje ISDOC. Pro AI extrakci nakonfiguruj Anthropic Claude v Externí integrace → AI.'),
                 ]);
             }
             return;
@@ -587,13 +632,39 @@ final class PurchaseInvoiceInboxScanner
     }
 
     /**
-     * Zkopíruje PDF z inboxu do archivu (mimo webroot) a uloží metadata na fakturu.
-     * Dedup: pokud už existuje soubor se stejným SHA-256 v archivu, jen reuse path.
-     * Sdílená archivace přes {@see PurchaseInvoicePdfArchiver}.
+     * Zkopíruje čitelný obraz dokladu z inboxu do archivu (mimo webroot) a uloží
+     * metadata na fakturu. Dedup: pokud už existuje soubor se stejným SHA-256
+     * v archivu, jen reuse path. Sdílená archivace přes {@see PurchaseInvoicePdfArchiver}.
+     *
+     * Fotka (dvojice `faktura.isdoc` + `faktura.jpg`) se nejdřív převede na PDF: do
+     * archivu má jít to, co umí ukázat náhled, a archiver by syrový JPEG stejně
+     * odmítl na `%PDF` kontrole — doklad by tak zůstal bez obrazu a nikde by to
+     * nebylo vidět. `pdf_hash` v obou případech zůstává hash SOUBORU z inboxu,
+     * protože ten je klíčem dedupu při příštím běhu.
      */
     private function archivePdf(int $purchaseInvoiceId, int $supplierId, string $sourcePath, string $sha256, int $size): void
     {
+        $bytes = @file_get_contents($sourcePath);
+        $mime  = $bytes === false ? null : $this->images->detectImageMime($bytes);
+        if ($bytes !== false && $mime !== null) {
+            try {
+                $this->pdfArchiver->archiveBytes(
+                    $purchaseInvoiceId, $supplierId, $this->images->convert($bytes, $mime),
+                    self::asPdfName($sourcePath), $sha256,
+                );
+            } catch (\Throwable) {
+                // Obraz se nepovedl převést. Doklad z ISDOC je přesný a důležitější
+                // než náhled, takže import nebrickujeme — faktura zůstane bez obrazu.
+            }
+            return;
+        }
         $this->pdfArchiver->archiveFile($purchaseInvoiceId, $supplierId, $sourcePath, basename($sourcePath), $sha256, $size);
+    }
+
+    /** `uctenka.jpg` → `uctenka.pdf`: po převodu obrazu nemá jméno lhát o obsahu. */
+    private static function asPdfName(string $path): string
+    {
+        return (string) preg_replace('/\.[^.\\/]+$/', '', basename($path)) . '.pdf';
     }
 
     /**
