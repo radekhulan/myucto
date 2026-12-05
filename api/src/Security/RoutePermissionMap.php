@@ -100,6 +100,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/eet/diagnostics$#', 'eet.settings', AccessLevel::WRITE],
         ['POST', '#^/api/eet/payments/preview$#', 'eet.accept_payment', AccessLevel::READ],
         ['POST', '#^/api/eet/payments$#', 'eet.accept_payment', AccessLevel::WRITE],
+        ['GET', '#^/api/eet/payments(/summary)?$#', 'eet', AccessLevel::READ],
         ['GET', '#^/api/eet/payments/[^/]+$#', 'eet', AccessLevel::READ],
         ['POST', '#^/api/eet/payment-intents(/[^/]+/(confirm|cancel))?$#', 'eet.accept_payment', AccessLevel::WRITE],
         ['POST', '#^/api/eet/records/[^/]+/retry$#', 'eet.correct', AccessLevel::WRITE],

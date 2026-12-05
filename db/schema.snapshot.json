@@ -1289,7 +1289,9 @@
         "2383_company_message_deadline_reminders.sql",
         "2384_quick_receipt_payment_recovery.sql",
         "2385_supplier_invoice_pdf_item_code.sql",
-        "2386_bank_end_to_end_reference.sql"
+        "2386_bank_end_to_end_reference.sql",
+        "2387_payment_event_sale_time.sql",
+        "2388_backfill_quick_receipt_cash_payment_events.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -12217,6 +12219,7 @@
                 "received_at": "datetime(6) NULL DEFAULT NULL",
                 "recorded_at": "datetime(6) NOT NULL",
                 "request_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
+                "sale_payment_at": "datetime(6) NULL DEFAULT NULL VIRTUAL GENERATED AS (coalesce(`received_at`,`ordered_at`,`recorded_at`))",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "unit_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "updated_at": "datetime(6) NOT NULL DEFAULT current_timestamp(6) ON UPDATE CURRENT_TIMESTAMP(6)"
@@ -12224,8 +12227,10 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "ix_payment_events_corrects": "BTREE (supplier_id, corrects_event_id)",
+                "ix_payment_events_device_sale_payment": "BTREE (supplier_id, device_id, sale_payment_at, id)",
                 "ix_payment_events_invoice": "BTREE (supplier_id, invoice_id)",
                 "ix_payment_events_recorded": "BTREE (supplier_id, recorded_at, id)",
+                "ix_payment_events_sale_payment": "BTREE (supplier_id, sale_payment_at, id)",
                 "uq_payment_events_confirm_idempotency": "UNIQUE BTREE (supplier_id, confirm_idempotency_key)",
                 "uq_payment_events_idempotency": "UNIQUE BTREE (supplier_id, idempotency_key)",
                 "uq_payment_events_public": "UNIQUE BTREE (public_id)"

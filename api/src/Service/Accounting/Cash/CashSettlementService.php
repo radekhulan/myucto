@@ -301,6 +301,7 @@ final class CashSettlementService
         ?int $eetDeviceId = null,
         ?string $receivedAt = null,
         ?int $existingEventId = null,
+        ?string $receiptContactContext = null,
     ): array
     {
         $invoice = $this->invoices->find($invoiceId, includeImportedCzk: true);
@@ -386,7 +387,7 @@ final class CashSettlementService
             'total_amount' => $remaining,
             'invoice_id'   => $invoiceId,
             'post'         => true,
-        ] + ($eetDeviceId !== null ? ['eet_device_id' => $eetDeviceId] : []), $userId, $receivedAt, $existingEventId);
+        ] + ($eetDeviceId !== null ? ['eet_device_id' => $eetDeviceId] : []), $userId, $receivedAt, $existingEventId, $receiptContactContext);
         $this->markAuto($supplierId, (int) $created['id']);
 
         return self::result(self::CREATED, (int) $created['id'], $created['doc_number'] ?? null);

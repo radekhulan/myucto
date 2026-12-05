@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Routes;
 
 use MyInvoice\Action\Eet\EetPaymentAction;
+use MyInvoice\Action\Eet\EetPaymentHistoryAction;
 use MyInvoice\Action\Eet\EetRecordAction;
 use Slim\Interfaces\RouteCollectorProxyInterface;
 
@@ -20,6 +21,8 @@ final class EetPaymentRoutes
     {
         $app->post('/api/eet/payments/preview', [EetPaymentAction::class, 'preview']);
         $app->post('/api/eet/payments', [EetPaymentAction::class, 'accept']);
+        $app->get('/api/eet/payments', [EetPaymentHistoryAction::class, 'list']);
+        $app->get('/api/eet/payments/summary', [EetPaymentHistoryAction::class, 'summary']);
         $app->get('/api/eet/payments/{publicId:' . self::UUID . '}', [EetPaymentAction::class, 'detail']);
         $app->post('/api/eet/payment-intents', [EetPaymentAction::class, 'createIntent']);
         $app->post('/api/eet/payment-intents/{publicId:' . self::UUID . '}/confirm', [EetPaymentAction::class, 'confirmIntent']);

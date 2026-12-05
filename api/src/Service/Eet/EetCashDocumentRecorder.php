@@ -71,6 +71,7 @@ final class EetCashDocumentRecorder
         ?int $userId,
         ?string $receivedAt = null,
         ?int $existingEventId = null,
+        ?string $receiptContactContext = null,
     ): ?int
     {
         if (($doc['doc_type'] ?? null) !== 'in' || !in_array((string) ($doc['purpose'] ?? ''), self::SUBJECT_PURPOSES, true)) {
@@ -94,7 +95,7 @@ final class EetCashDocumentRecorder
             ? EetValues::clientTime($receivedAt, $now, 'received_at', allowLate: true)
             : self::saleTime($doc, $now);
         $settings = $this->settings->get($supplierId);
-        if (!$this->policy->activeAt($settings, $saleAt)) {
+        if ($receiptContactContext === null && !$this->policy->activeAt($settings, $saleAt)) {
             return null;
         }
         // Tržbu dokladu pozná alokace na doklad, ne klíč: klíč by šel obsadit zvenčí.
@@ -124,13 +125,14 @@ final class EetCashDocumentRecorder
         if ($decision->decision === EetPolicyDecision::UNSUPPORTED) {
             throw EetCommandException::unsupported($decision->messageCs, $decision->reasonCode);
         }
-        if (!$decision->createsRecord()) {
+        $recordsSale = $decision->createsRecord();
+        if (!$recordsSale && $receiptContactContext === null) {
             return null;
         }
         $deviceId = $explicitDeviceId !== null && $explicitDeviceId > 0
             ? $this->ownedDevice($supplierId, $explicitDeviceId)
             : ($this->deviceForRegister($supplierId, (int) $doc['register_id']) ?? $this->defaultDevice($supplierId, $settings));
-        if ($deviceId === null) {
+        if ($recordsSale && $deviceId === null) {
             throw new EetCommandException('eet_device_required',
                 'Firma eviduje tržby (EET) a hotovostní příjem se musí evidovat, ale pokladna nemá přiřazené pokladní zařízení '
                 . 'a firma nemá výchozí aktivní zařízení. V Nastavení EET přiřaďte pokladně zařízení, nebo zvolte zařízení u dokladu.',
@@ -145,7 +147,7 @@ final class EetCashDocumentRecorder
             'origin' => 'cash_document',
             'payment_method' => 'cash',
             'channel' => 'cash',
-            'contact_context' => 'in_person',
+            'contact_context' => $receiptContactContext ?? 'in_person',
             'business_purpose' => $purpose,
             'amount' => $amount,
             'currency' => 'CZK',
@@ -171,6 +173,15 @@ final class EetCashDocumentRecorder
             'invoice_payment_id' => $invoicePaymentId,
             'cash_document_id' => $cashDocumentId,
         ]);
+        if (!$recordsSale) {
+            if ($deviceId !== null) {
+                $pdo = $this->db->pdo();
+                $pdo->prepare('UPDATE payment_events e JOIN eet_devices d ON d.id = ? AND d.supplier_id = e.supplier_id
+                    SET e.device_id = d.id, e.unit_id = d.unit_id WHERE e.id = ? AND e.supplier_id = ?')
+                    ->execute([$deviceId, $eventId, $supplierId]);
+            }
+            return null;
+        }
         // Úhrada faktury z PPD nese podíl položek hodnotového poukazu / kreditu faktury.
         $topUp = $this->storedValue->forCashDocument($supplierId, $doc, EetValues::toCents($amount));
         $record = $this->records->create($supplierId, $eventId, $settings, [
@@ -215,6 +226,12 @@ final class EetCashDocumentRecorder
         }
         $recordId = $this->saleRecordId($supplierId, $cashDocumentId);
         if ($recordId === null) {
+            $this->db->pdo()->prepare("UPDATE payment_event_allocations a
+                JOIN payment_events e ON e.id = a.payment_event_id AND e.supplier_id = a.supplier_id
+                 SET e.payment_order_status = 'cancelled', e.accounting_settlement_status = 'not_applicable'
+               WHERE a.supplier_id = ? AND a.cash_document_id = ? AND e.kind = 'payment'
+                 AND e.channel = 'cash' AND e.payment_order_status = 'settled'")
+                ->execute([$supplierId, $cashDocumentId]);
             return null;
         }
         $reason = $reason === null || $reason === '' ? 'refund' : $reason;
