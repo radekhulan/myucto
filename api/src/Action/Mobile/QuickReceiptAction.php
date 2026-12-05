@@ -24,6 +24,7 @@ use MyInvoice\Service\Stock\StockException;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use Slim\Psr7\Factory\StreamFactory;
 
 /**
  * POST /api/mobile/receipts — rychlá účtenka (prodej bez předchozí faktury).
@@ -52,21 +53,32 @@ final class QuickReceiptAction
             return Json::error($response, 'forbidden', 'K rychlé účtence je potřeba právo vystavit a uhradit fakturu.', 403);
         }
         $supplierId = SupplierGuard::currentId($request);
+        $body = $request->getParsedBody();
+        $body = is_array($body) ? $body : [];
+        $documentBlock = null;
         $lock = $this->locks->forDate($supplierId, EetValues::local($this->clock->now())->format('Y-m-d'));
         if ($deny = $this->denyIfLocked($request, $response, $lock, 'invoice', null)) {
-            return $deny;
+            if ($deny->getStatusCode() !== 409 || ($body['payment_received'] ?? null) !== true) {
+                return $deny;
+            }
+            $error = json_decode((string) $deny->getBody(), true)['error'] ?? null;
+            if (($error['code'] ?? null) !== 'period_closed' || !is_string($error['message'] ?? null)) {
+                return $deny;
+            }
+            $documentBlock = new QuickReceiptException('period_closed', $error['message'], 409);
+            $response = $response->withBody((new StreamFactory())->createStream());
         }
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
-        $body = $request->getParsedBody();
         try {
             $result = $this->receipts->create(
                 $supplierId,
                 (int) ($user['id'] ?? 0),
                 $request->getHeaderLine('Idempotency-Key'),
-                is_array($body) ? $body : [],
+                $body,
                 RequestAuthorization::allows($request, 'eet.accept_payment', AccessLevel::WRITE),
                 $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
                 $request->getHeaderLine('User-Agent'),
+                $documentBlock,
             );
         } catch (IdempotencyConflictException $e) {
             return Json::error($response, 'idempotency_conflict', $e->getMessage(), 409);

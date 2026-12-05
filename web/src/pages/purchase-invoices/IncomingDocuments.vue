@@ -27,6 +27,8 @@ import PdfSplitResults from '@/components/purchase/PdfSplitResults.vue'
 import Modal from '@/components/ui/Modal.vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import DimensionChips from '@/components/dimensions/DimensionChips.vue'
+import ActionBar from '@/components/ui/ActionBar.vue'
+import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vue'
 import SubmissionPreview from '@/components/documents/SubmissionPreview.vue'
 import { useDimensions } from '@/composables/useDimensions'
@@ -45,6 +47,7 @@ const preview = useSidePreview('purchase_invoices', 'inbox_preview_open', { defa
 
 const items = ref<PurchaseInvoiceSubmission[]>([])
 const selected = ref<PurchaseInvoiceSubmission | null>(null)
+const messageActions = useCompanyMessageContextActions('incoming_document', () => selected.value?.id)
 const status = ref<PurchaseInvoiceSubmissionStatus | ''>('submitted')
 const SOURCES: PurchaseInvoiceSubmissionSource[] = ['portal', 'document_request', 'staff', 'email', 'cloud']
 const initialSource = String(route.query.source ?? '')
@@ -351,11 +354,27 @@ async function load(keepSelection = true) {
   try {
     const page = await purchaseInvoiceSubmissionsApi.list(status.value || undefined, source.value || undefined)
     if (currentContext !== context || request !== loadRequest) return
-    items.value = page.items
+    const focus = route.query.focus_doc
+    const focusId = typeof focus === 'string' && /^[1-9]\d*$/.test(focus) ? Number(focus) : 0
+    const focused = Number.isSafeInteger(focusId) && focusId > 0
+      ? page.items.find(item => item.id === focusId) ?? await purchaseInvoiceSubmissionsApi.get(focusId)
+      : null
+    if (currentContext !== context || request !== loadRequest) return
+    items.value = focused && !page.items.some(item => item.id === focused.id) ? [focused, ...page.items] : page.items
     const present = new Set(items.value.map(i => i.id))
     checkedIds.value = new Set([...checkedIds.value].filter(id => present.has(id)))
     if (keepSelection && selected.value) {
       selected.value = items.value.find(i => i.id === selected.value?.id) ?? null
+    }
+    if (focused) {
+      selected.value = focused
+      const { focus_doc: _focus, ...query } = route.query
+      if (isPhone.value) {
+        showPhoneItem(focused)
+        phoneOpen.value = true
+        query.doc = String(focused.id)
+      }
+      void router.replace({ query })
     }
     if (!selected.value && items.value.length) selected.value = items.value[0]
   } catch (e) {
@@ -740,6 +759,7 @@ function syncPhoneFromRoute() {
 }
 
 watch(() => route.query.doc, syncPhoneFromRoute)
+watch(() => route.query.focus_doc, focus => { if (focus) void load(false) })
 // Jen první otevření z adresy; otevřený detail si adresu po akci přepisuje sám
 // a `route` se mění až po dokončení navigace.
 watch(loading, isLoading => { if (!isLoading && !phoneOpen.value) syncPhoneFromRoute() })
@@ -1121,9 +1141,12 @@ onBeforeUnmount(() => { context++; loadRequest++ })
                 · {{ new Date(selected.created_at).toLocaleString() }}
               </p>
             </div>
-            <span class="text-xs px-2 py-0.5 rounded font-medium" :class="badge(selected.status)">
-              {{ t(`purchase_submissions.status.${selected.status}`) }}
-            </span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs px-2 py-0.5 rounded font-medium" :class="badge(selected.status)">
+                {{ t(`purchase_submissions.status.${selected.status}`) }}
+              </span>
+              <ActionBar v-if="messageActions.length" :actions="messageActions" />
+            </div>
           </div>
           <p v-if="selected.note" class="text-sm text-neutral-700">{{ selected.note }}</p>
           <DimensionChips v-if="selected.dimensions && Object.keys(selected.dimensions).length" :dimensions="selected.dimensions" />

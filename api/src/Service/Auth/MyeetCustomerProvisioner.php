@@ -8,12 +8,15 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Auth\Oidc\ExternalIdentity;
 use MyInvoice\Service\Auth\Oidc\ExternalIdentityRepository;
 use MyInvoice\Service\License\LicenseCapacityGate;
+use MyInvoice\Service\License\LicenseService;
+use MyInvoice\Service\License\SeatPolicy;
 use MyInvoice\Service\Setup\PasswordSetupLinkIssuer;
 use MyInvoice\Service\Supplier\SupplierCreator;
 
 final class MyeetCustomerProvisioner
 {
     public const READ_ONLY_PERIOD_SECONDS = 30 * 86400;
+    public const PROVISIONAL_LICENSE_SECONDS = 3 * 86400;
 
     public function __construct(
         private readonly Connection $db,
@@ -22,13 +25,29 @@ final class MyeetCustomerProvisioner
         private readonly PasswordHasher $passwords,
         private readonly PasswordSetupLinkIssuer $passwordSetup,
         private readonly ExternalIdentityRepository $identities,
+        private readonly LicenseService $license,
+        private readonly SeatPolicy $seats,
     ) {}
 
     public function canRegister(string $email, string $ico, ?ExternalIdentity $identity, bool $saleManaged = false): bool
     {
+        return $this->registrationConflict($email, $ico, $identity, $saleManaged) === null;
+    }
+
+    /** @return 'company'|'account'|'subscription'|'capacity'|null */
+    public function registrationConflict(string $email, string $ico, ?ExternalIdentity $identity, bool $saleManaged = false): ?string
+    {
+        if ($this->companyExists($ico)) {
+            return 'company';
+        }
         $account = $this->account($email, $identity);
-        return $account !== false && !$this->companyExists($ico)
-            && (!$saleManaged || $account === null || !$this->hasSubscription($account));
+        if ($account === false) {
+            return 'account';
+        }
+        if ($saleManaged && $account !== null && $this->hasSubscription($account)) {
+            return 'subscription';
+        }
+        return $this->hasCapacity($account) ? null : 'capacity';
     }
 
     public function provision(array $order, ?ExternalIdentity $identity, bool $saleManaged = false): ?array
@@ -61,16 +80,12 @@ final class MyeetCustomerProvisioner
                 throw new \RuntimeException('Firemní administrátorská role není dostupná.');
             }
             if ($account === null) {
-                $defaultRole = $pdo->query("SELECT id FROM roles WHERE system_key = 'readonly' AND role_type = 'staff' AND is_active = 1")->fetchColumn();
-                if ($defaultRole === false) {
-                    throw new \RuntimeException('Výchozí uživatelská role není dostupná.');
-                }
                 $stmt = $pdo->prepare(
                     "INSERT INTO users (email, password_hash, name, role, role_id, locale, is_active)
-                     VALUES (?, ?, ?, 'readonly', ?, 'cs', 1)"
+                     VALUES (?, ?, ?, 'admin', ?, 'cs', 1)"
                 );
                 $name = trim((string) $identity?->name) ?: $company['name'];
-                $stmt->execute([$email, $this->passwords->hash($this->passwordSetup->randomPassword()), $name, (int) $defaultRole]);
+                $stmt->execute([$email, $this->passwords->hash($this->passwordSetup->randomPassword()), $name, (int) $role]);
                 $userId = (int) $pdo->lastInsertId();
                 if ($identity !== null) {
                     $this->identities->link($userId, $identity, 'invite');
@@ -79,7 +94,7 @@ final class MyeetCustomerProvisioner
                 $userId = $account;
             }
 
-            $supplierId = $this->suppliers->create([
+            $supplierId = $this->capacity->createCompany(fn (): int => $this->suppliers->create([
                 'company_name' => $company['name'],
                 'ic' => $company['ico'],
                 'dic' => $company['dic'],
@@ -88,12 +103,15 @@ final class MyeetCustomerProvisioner
                 'zip' => $company['zip'],
                 'country_iso2' => 'CZ',
                 'email' => $email,
-            ], $userId, false);
+            ], $userId, false));
 
             $pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id, role_id) VALUES (?, ?, ?)')
                 ->execute([$userId, $supplierId, (int) $role]);
-            $pdo->prepare('INSERT INTO myeet_checkouts (order_id, payment_id, payload_hash, user_id, supplier_id, sale_managed) VALUES (?, ?, ?, ?, ?, ?)')
-                ->execute([$id, $payment, $hash, $userId, $supplierId, (int) $saleManaged]);
+            $pdo->prepare(
+                'INSERT INTO myeet_checkouts (order_id, payment_id, payload_hash, user_id, supplier_id, sale_managed, license_valid_until)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$id, $payment, $hash, $userId, $supplierId, (int) $saleManaged,
+                $saleManaged ? time() + self::PROVISIONAL_LICENSE_SECONDS : 0]);
 
             return ['order_id' => $id, 'user_id' => $userId, 'supplier_id' => $supplierId, 'invoice_id' => null, 'sale_managed' => $saleManaged];
         });
@@ -161,6 +179,26 @@ final class MyeetCustomerProvisioner
             return false;
         }
         return (int) $account['id'];
+    }
+
+    private function hasCapacity(?int $account): bool
+    {
+        $state = $this->license->current();
+        $companies = $this->db->pdo()->query('SELECT COUNT(*) FROM supplier');
+        if ($companies === false || !$state->withActiveCompanies((int) $companies->fetchColumn())->allowsNewCompany()) {
+            return false;
+        }
+        if ($account !== null) {
+            $stmt = $this->db->pdo()->prepare('SELECT role_id FROM users WHERE id = ?');
+            $stmt->execute([$account]);
+            $memberships = $this->db->pdo()->prepare('SELECT role_id FROM user_suppliers WHERE user_id = ? AND role_id IS NOT NULL');
+            $memberships->execute([$account]);
+            if ($this->seats->occupiesSeat((int) $stmt->fetchColumn(), array_map('intval', $memberships->fetchAll(\PDO::FETCH_COLUMN)))) {
+                return true;
+            }
+        }
+        $seats = $this->seats->countActiveSeats();
+        return $state->withActiveUsers($seats)->seatCountBlockReason($seats + 1) === null;
     }
 
     private function hasSubscription(int $userId): bool

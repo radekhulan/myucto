@@ -448,7 +448,7 @@ multi-jurisdikční podpora**, přiznání k DPH pro každou zemi řešte s mís
 - Export pro účetní v šesti formátech: **PDF ZIP, ISDOC 6.0.2, Pohoda XML, Stereo XML, Money S3 XML, CSV**, plus hromadný měsíční ZIP.
 - **Podvojné účetnictví i daňovou evidenci**: účetní deník, hlavní knihu, předvahu, rozvahu, výsledovku, saldokonto, majetek a odpisy, uzávěrku, automat účtování.
 - **Sklad a e-shop**: skladové karty, příjemky/výdejky, inventury, oceňování klouzavým průměrem, katalog, cenotvorbu z nákupní ceny.
-- **Mzdy**: [úplný mzdový modul](75_Uplne_mzdy.md) (osobní karty, pracovní vztahy, docházka, absence a dovolená, mzdové složky, mzdový běh, srážky a exekuce, výplatní pásky, mzdový list, platby odvodů a účetní můstek) i jednodušší [Mzdovou rekapitulaci](64_Mzdy.md). Úplné mzdy zatím používejte ve zkušebním provozu podle upozornění níže.
+- **Mzdy**: [úplný mzdový modul](75_Uplne_mzdy.md) (osobní karty, pracovní vztahy, docházka, absence a dovolená, mzdové složky, mzdový běh, srážky a exekuce, výplatní pásky, mzdový list, platby odvodů a účetní můstek) i jednodušší [Mzdovou rekapitulaci](64_Mzdy.md).
 - XML pro EPO portál MFČR: **přiznání k DPH (DPHDP3), kontrolní hlášení (DPHKH1), souhrnné hlášení (DPHSHV), daň z příjmů (DPFO/DPPO, řádné, opravné i dodatečné, včetně hospodářského roku)** a **OSS přiznání (OSSEI1)**.
 - **Podání na EPO** ve dvou režimech: **přímé podání se ZAREP** (uznávaný elektronický podpis kvalifikovaným certifikátem, test oficiální podatelny a po samostatném potvrzení skutečné odeslání) a **asistované podání** (odeslání snapshotu na oficiální endpoint a otevření předvyplněného formuláře), viz [Archiv podání](49_Archiv_podani_a_rekonciliace.md).
 - Rozšířené opravy DPH: **§ 43, § 46, § 74b, § 79 a § 79a**.
@@ -458,7 +458,6 @@ multi-jurisdikční podpora**, přiznání k DPH pro každou zemi řešte s mís
 
 ### 40.9.18 Co MyÚčto nedělá
 
-- **Produkční mzdy jako jediný zdroj, zatím.** [Mzdový modul](75_Uplne_mzdy.md) běží ve zkušebním provozu: výsledek, odvody, dokumenty i podání je nutné ověřit proti jinému důvěryhodnému zdroji a modul nemá být jediným podkladem pro výplatu ani pro zákonné podání.
 - **IOSS ani režim mimo EU.** Vede se pouze **režim EU** OSS.
 - **Podání OSS přes EPO.** `OSSEI1` se podává v samostatné aplikaci **MOSS/OSS** Daňového portálu, přímý ani asistovaný kanál ho proto nenabízí (viz [OSS](45_OSS.md#451014-kde-se-oss-priznani-podava)).
 - **Jednotné automatické odeslání všech mzdových podání.** JMHZ lze po výslovném potvrzení řízeně odeslat přes VREP nebo ISDS a následně evidovat stav a protokol. Ostatní výstupy se podle druhu připraví ke stažení nebo se jejich splnění pouze zaeviduje. Kanály zdravotních pojišťoven nejsou jednotné a část postupu zůstává ruční.

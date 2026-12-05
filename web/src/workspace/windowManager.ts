@@ -38,6 +38,7 @@ interface WindowManagerOptions {
   createRouter: () => Router
   authorize: (router: Router, state?: WorkspaceWindowState) => Promise<boolean>
   onError: (error: unknown) => void
+  onMutation?: (supplierId: number, path: string) => void
   frames?: boolean
   currentSupplier?: () => { id: number, name: string }
   switchSupplier?: (id: number) => Promise<boolean>
@@ -576,6 +577,7 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
   }, { flush: 'sync' })
 
   function dataChanged(supplierId: number, resource: string, path: string, origin: WindowRuntime | null): void {
+    options.onMutation?.(supplierId, path)
     const areas = changedAreas(path)
     let visibleChange = false
     for (const runtime of runtimes.values()) {

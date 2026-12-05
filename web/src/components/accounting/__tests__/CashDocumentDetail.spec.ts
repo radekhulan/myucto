@@ -139,15 +139,16 @@ describe('CashDocumentDetail — náhled originálu', () => {
     expect(wrapper.find('[data-test="cash-preview-toggle"]').exists()).toBe(false)
   })
 
-  it('přepínač ukáže přílohu vedle detailu a volbu uloží do agendy pokladny', async () => {
+  it('otevře přílohu vedle detailu a ruční zavření uloží do agendy pokladny', async () => {
     stubSplitWidth(976)
     const { wrapper } = await mountWithDocs([{ id: 8, title: 'smlouva.docx', doc_type: 'docx' }, pdf])
 
-    await wrapper.get('[data-test="cash-preview-toggle"]').trigger('click')
-
     expect(wrapper.find('[data-test="document-preview-splitter"]').exists()).toBe(true)
     expect(wrapper.get('iframe').attributes('src')).toContain('/documents/7/preview')
-    expect(m.patchPagePrefs).toHaveBeenCalledWith('cash_documents', { flags: { preview_open: true } })
+
+    await wrapper.get('[data-test="cash-preview-toggle"]').trigger('click')
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(m.patchPagePrefs).toHaveBeenCalledWith('cash_documents', { flags: { preview_open: false } })
   })
 
   it('v úzké mobilní kartě je náhled pod detailem a klik v něm kartu nezavře', async () => {

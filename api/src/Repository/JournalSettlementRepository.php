@@ -82,7 +82,7 @@ final class JournalSettlementRepository
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare(
             "SELECT l.id AS line_id, l.entry_id, l.line_no, l.account_id, l.side, l.amount, l.is_red_storno,
-                    l.currency_code, ca.account_code, ca.name AS account_name,
+                    l.currency_code, l.amount_foreign, l.fx_rate, ca.account_code, ca.name AS account_name,
                     COALESCE(ca.parent_id, ca.id) AS synthetic_id,
                     COALESCE(pa.account_code, ca.account_code) AS synthetic_code,
                     e.entry_date, e.document_no, e.description, e.source_type, e.posted_at, e.reversed_by,
@@ -114,6 +114,8 @@ final class JournalSettlementRepository
                 'amount'         => round((float) $r['amount'], 2),
                 'is_red_storno'  => (int) $r['is_red_storno'] === 1,
                 'currency_code'  => $r['currency_code'] !== null ? (string) $r['currency_code'] : null,
+                'amount_foreign' => $r['amount_foreign'] !== null ? (float) $r['amount_foreign'] : null,
+                'fx_rate'        => $r['fx_rate'] !== null ? (float) $r['fx_rate'] : null,
                 'account_code'   => (string) $r['account_code'],
                 'account_name'   => (string) $r['account_name'],
                 'synthetic_id'   => (int) $r['synthetic_id'],

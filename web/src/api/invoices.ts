@@ -251,7 +251,7 @@ export interface InvoiceItem {
   posting_rule_key?: string | null
   /** Kód položky prodávajícího z importu (ISDOC SellersItemIdentification), páruje podle něj pravidla výnosů. */
   seller_item_code?: string | null
-  /** Snímek kódu skladové karty z uložení řádku (read-only, migrace 2371); PDF ho tiskne ve sloupci Kód, když chybí seller_item_code. */
+  /** Snímek kódu skladové karty z uložení řádku (read-only, migrace 2385); PDF ho tiskne ve sloupci Kód, když chybí seller_item_code. */
   readonly stock_item_code?: string | null
   /** Záloha, ze které odpočtový řádek § 37a čerpá. Round-trip, jinak replaceItems vazbu zahodí. */
   advance_invoice_id?: number | null

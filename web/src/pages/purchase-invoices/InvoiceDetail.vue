@@ -27,6 +27,7 @@ import { useSupplierStore } from '@/stores/supplier'
 import { canSaveToCompanyFolder, pdfFileName, savePdfToCompanyFolder } from '@/composables/useCompanyPdfSave'
 import { apiErrorMessage } from '@/api/errors'
 import { draftDeletionLockedForClient } from '@/api/locks'
+import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilledSm, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
@@ -45,7 +46,6 @@ import ApprovalStatusBadge from '@/components/purchase/ApprovalStatusBadge.vue'
 import PurchaseApprovalPanel from '@/components/purchase/PurchaseApprovalPanel.vue'
 import { purchaseApprovalsApi, approvalErrorMessage } from '@/api/purchaseApprovals'
 import { announceApprovalRequested } from '@/utils/purchaseApproval'
-import { useDimensions } from '@/composables/useDimensions'
 import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
 import ListNavArrows from '@/components/ui/ListNavArrows.vue'
 import { useListNavigation } from '@/composables/useListNavigation'
@@ -101,6 +101,7 @@ const isDoubleEntry = computed(() => auth.hasCommercialFeatures && supplierStore
 const stockEnabled = computed(() => auth.hasCommercialFeatures && supplierStore.currentSupplier?.stock_enabled === true)
 
 const invoice = ref<PurchaseInvoice | null>(null)
+const messageActions = useCompanyMessageContextActions('purchase_invoice', () => invoice.value?.id)
 const postingPanelRef = ref<InstanceType<typeof DocumentPostingPanel> | null>(null)
 // Zámek dokladu (F6) — čte se VÝHRADNĚ z BE pole `locked`, FE ze status/booked_at
 // nic neodvozuje. Blokuje mutace jen roli client; staff UI zůstává (autorita je BE).
@@ -527,15 +528,19 @@ async function onSettleRestDone() {
 
 // ── Schvalování manažerem střediska (F6) ──────────────────────────────────────
 const approvalRefreshKey = ref(0)
-const approvalDims = useDimensions()
 const approvalStatus = computed(() => invoice.value?.approval_status ?? 'none')
-// Panel se zkouší načíst u každého konceptu firmy s dimenzemi (doklad může schválení vyžadovat),
-// jinak jen tam, kde už nějaké schvalování běželo.
-const showApprovalPanel = computed(() => !!invoice.value
-  && (approvalStatus.value !== 'none' || (invoice.value.status === 'draft' && approvalDims.enabled.value)))
-const canRequestApproval = computed(() => !!invoice.value && invoice.value.status === 'draft'
-  && approvalStatus.value === 'rejected' && auth.canWrite('purchase_invoices') && !lockedForMe.value)
-const canCancelApproval = computed(() => !!invoice.value && invoice.value.status === 'draft'
+const approvalDisplayStatus = ref<string | null>(null)
+const approvalWorkflowBlocked = ref(false)
+watch(() => invoice.value?.id, () => {
+  approvalDisplayStatus.value = null
+  approvalWorkflowBlocked.value = false
+})
+const showApprovalPanel = computed(() => !!invoice.value && !auth.isClientRole
+  && (approvalStatus.value !== 'none' || invoice.value.status === 'draft'))
+const canRequestApproval = computed(() => showApprovalPanel.value && invoice.value?.status === 'draft'
+  && (approvalStatus.value === 'rejected' || approvalWorkflowBlocked.value)
+  && auth.canWrite('purchase_invoices') && !lockedForMe.value)
+const canCancelApproval = computed(() => showApprovalPanel.value && invoice.value?.status === 'draft'
   && (approvalStatus.value === 'pending' || approvalStatus.value === 'rejected')
   && auth.canWrite('purchase_invoices') && !lockedForMe.value)
 
@@ -549,13 +554,15 @@ async function refreshInvoiceAfterApproval() {
 
 async function requestApprovalAgain() {
   if (!invoice.value || !canRequestApproval.value) return
+  const recoveringWorkflow = approvalWorkflowBlocked.value
   acting.value = true
   try {
     await purchaseApprovalsApi.request(invoice.value.id)
-    toast.info(t('purchase_approval.toast.requested_again'))
+    toast.info(t(recoveringWorkflow ? 'purchase_approval.workflow.retry_done' : 'purchase_approval.toast.requested_again'))
     await refreshInvoiceAfterApproval()
   } catch (e) {
     toast.error(approvalErrorMessage(e, t))
+    if (recoveringWorkflow) await refreshInvoiceAfterApproval().catch(() => {})
   } finally {
     acting.value = false
   }
@@ -989,7 +996,8 @@ const purchaseActions = computed<ActionItem[]>(() => {
       // bez účetnictví) — z UI odstraněno v obou režimech. BE přechod + testy zůstávají.
       if (target === 'booked') continue
       // Doklad čeká na schválení / byl zamítnut: přijetí řídí schvalování (odeslat znovu), ne ruční přechod.
-      if (target === 'received' && inv.status === 'draft' && (approvalStatus.value === 'pending' || approvalStatus.value === 'rejected')) continue
+      if (target === 'received' && inv.status === 'draft'
+        && (approvalStatus.value === 'pending' || approvalStatus.value === 'rejected' || approvalWorkflowBlocked.value)) continue
       if (target === 'received' && (inv.status === 'paid' || inv.status === 'cancelled')) {
         items.push({ key: `t-${target}`, label: transitionLabel(target), icon: 'uturn', tier: 'secondary', variant: 'neutral',
           disabled: acting.value, run: () => transition('received') })
@@ -1006,7 +1014,9 @@ const purchaseActions = computed<ActionItem[]>(() => {
     }
   }
 
-  items.push({ key: 'approval-request', label: t('purchase_approval.action.request_again'), icon: 'send', tier: 'primary', variant: 'primary',
+  items.push({ key: 'approval-request',
+    label: t(approvalWorkflowBlocked.value ? 'purchase_approval.workflow.retry' : 'purchase_approval.action.request_again'),
+    icon: approvalWorkflowBlocked.value ? 'cycle' : 'send', tier: 'primary', variant: 'primary',
     show: canRequestApproval.value, disabled: acting.value, run: requestApprovalAgain })
   items.push({ key: 'approval-cancel', label: t('purchase_approval.action.cancel'), icon: 'x', tier: 'overflow', variant: 'danger',
     show: canCancelApproval.value, disabled: acting.value, run: cancelApproval })
@@ -1017,7 +1027,6 @@ const purchaseActions = computed<ActionItem[]>(() => {
   items.push({ key: 'post', label: t('common.post_document'), icon: 'clipboardCheck', tier: 'secondary', variant: 'primary',
     show: canPostToJournal.value, disabled: acting.value, loading: acting.value, run: postToJournal })
 
-  // V liště jsou nejvýš 3 akce: platba, zaúčtování a dodavatel. Ostatní jdou do „…".
   items.push({ key: 'vendor', label: t('purchase_invoice.vendor_detail'), icon: 'user', tier: 'secondary', variant: 'neutral',
     show: !!inv.vendor_id, to: `/clients/${inv.vendor_id}` })
 
@@ -1073,7 +1082,7 @@ const purchaseActions = computed<ActionItem[]>(() => {
   items.push({ key: 'force-delete', label: t('purchase_invoice.force_delete'), icon: 'trash', tier: 'advanced', variant: 'danger',
     show: canForceDelete.value, title: t('purchase_invoice.confirm.force_delete_warning') as string, run: forceDelete })
 
-  return items
+  return [...items, ...messageActions.value]
 })
 useWindowTitle(
   () => invoice.value ? [t(`purchase_invoice.document_kind.${invoice.value.document_kind}`), invoice.value.varsymbol || invoice.value.vendor_invoice_number].filter(Boolean).join(' ') : null,
@@ -1204,7 +1213,7 @@ useWindowRefresh(async () => {
           <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(invoice.status)">
             {{ t(`purchase_invoice.status.${invoice.status}`) }}
           </span>
-          <ApprovalStatusBadge :status="invoice.approval_status" />
+          <ApprovalStatusBadge :status="approvalDisplayStatus ?? invoice.approval_status" />
           <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600">
             {{ t(`purchase_invoice.document_kind.${invoice.document_kind}`) }}
           </span>
@@ -1245,7 +1254,7 @@ useWindowRefresh(async () => {
           <AttachmentCheckBadge entity-type="purchase_invoice" :entity-id="invoice.id"
             :can-acknowledge="auth.canWrite('purchase_invoices')" />
         </h1>
-        <ActionBar :actions="purchaseActions" />
+        <ActionBar :actions="purchaseActions" :desktop-inline="2" />
         <button v-if="isPhone && invoice.pdf_path" type="button" data-test="phone-open-pdf"
           :class="btnOutline('primary')" class="h-11 w-full justify-center" @click="phonePdfOpen = true">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
@@ -1507,7 +1516,11 @@ useWindowRefresh(async () => {
               <span class="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-success-500/15 text-success-700 dark:text-success-300 mr-1">{{ t('purchase_invoice.payment_provenance.source_bank') }}</span>
               <span class="font-mono">{{ formatDate(pay.posted_at) }}</span>
               <span class="font-mono ml-2">{{ formatMoney(pay.amount, pay.currency) }}</span>
+              <span v-if="pay.original_amount && pay.original_currency && pay.original_currency !== pay.currency"
+                class="font-mono text-success-700/70 ml-1">({{ formatMoney(pay.original_amount, pay.original_currency) }})</span>
               <span v-if="pay.counterparty" class="text-success-700/70 ml-2">{{ pay.counterparty }}</span>
+              <span v-if="pay.posted === false" data-testid="pi-bank-payment-unposted"
+                class="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-warning-500/15 text-warning-700 dark:text-warning-300 ml-2">{{ t('purchase_invoice.payment_provenance.bank_unposted') }}</span>
             </span>
             <span class="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap shrink-0">
               <RouterLink v-if="pay.journal_entry_id" :to="{ name: 'accounting-journal', query: { entry_id: String(pay.journal_entry_id) } }"
@@ -1578,6 +1591,20 @@ useWindowRefresh(async () => {
             </span>
           </li>
         </ul>
+      </div>
+
+      <!-- ═══ Spárovaná, ale nezaúčtovaná bankovní platba → 321 zůstává otevřený ═══ -->
+      <div v-if="invoice.bank_payments_unposted" data-testid="pi-bank-payments-unposted"
+        class="bg-warning-50 border border-warning-500/30 rounded-lg px-4 py-2.5 text-sm flex gap-3 items-start">
+        <svg class="w-5 h-5 shrink-0 text-warning-600 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+        </svg>
+        <div class="text-warning-700 min-w-0">
+          {{ t('purchase_invoice.payment_provenance.bank_unposted_warning') }}
+          <template v-if="(invoice.bank_payments || []).some(p => p.posted === false && p.posting_note === 'cross_currency')">
+            {{ t('purchase_invoice.payment_provenance.bank_unposted_cross_currency') }}
+          </template>
+        </div>
       </div>
 
       <!-- ═══ Ručně/legacy uhrazeno BEZ zaúčtované úhrady → 321 zůstává otevřený ═══ -->
@@ -1715,7 +1742,8 @@ useWindowRefresh(async () => {
 
       <!-- Schvalování manažerem střediska (F6): kola, stavy a komentáře schvalovatelů. -->
       <PurchaseApprovalPanel v-if="showApprovalPanel" :invoice-id="invoice.id"
-        :approval-status="invoice.approval_status ?? 'none'" :refresh-key="approvalRefreshKey" />
+        :approval-status="invoice.approval_status ?? 'none'" :refresh-key="approvalRefreshKey"
+        @display-status="approvalDisplayStatus = $event" @workflow-blocked="approvalWorkflowBlocked = $event" />
 
       <!-- Zaúčtování — účetní klasifikace je dostupná i před vznikem zápisu,
            samotná kontace se dál načítá na pozadí. -->
@@ -2200,6 +2228,7 @@ useWindowRefresh(async () => {
       <PaymentMethodModal v-if="markPaidOpen && invoice" doc-type="purchase_invoice"
         :doc-id="invoice.id" :doc-number="invoice.vendor_invoice_number || `#${invoice.id}`"
         :amount="Number(invoice.remaining_amount ?? invoice.amount_to_pay ?? invoice.total_with_vat ?? 0)"
+        :rounded-cash-payment="invoice.currency === 'CZK' && ['invoice', 'receipt'].includes(invoice.document_kind) && Math.abs(invoice.rounding || 0) >= 0.005"
         :currency="invoice.currency" :partner-name="invoice.vendor_snapshot?.company_name"
         :busy="acting"
         @close="markPaidOpen = false" @done="onAltPayDone"

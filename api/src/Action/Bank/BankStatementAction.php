@@ -4526,6 +4526,7 @@ final class BankStatementAction
         // Load transaction for amount + posted_at
         $tx = $pdo->prepare(
             'SELECT bt.posted_at, bt.amount, bt.statement_id, bt.card_last4,
+                    bt.original_amount, bt.original_currency,
                     COALESCE(NULLIF(bt.currency, ""), NULLIF(bs.currency, "")) AS currency
                FROM bank_transactions bt
                JOIN bank_statements bs ON bs.id = bt.statement_id
@@ -4588,6 +4589,7 @@ final class BankStatementAction
             $doc = $docStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
             $docCurrency = strtoupper((string) ($doc['currency'] ?? 'CZK'));
             $docRate = (float) ($doc['exchange_rate'] ?? 0);
+            $originalInDoc = null;
             if ($creditRefund) {
                 $remaining = CreditRefundAllocation::purchaseRemaining(
                     $pdo,
@@ -4649,14 +4651,24 @@ final class BankStatementAction
                 // i automatické párování). Menší platba nechá doklad částečně uhrazený a UI
                 // nabídne rozdíl vyrovnat zápočtem proti účtu. Sloučená úhrada
                 // (manualMatchPurchaseSplit) nesoulad odmítá celou, proto ji to netýká.
-                $settlesFully = FxPaymentSettlement::settlesRemaining(
-                    $absAmount,
-                    $remaining,
-                    $docCurrency,
-                    $docRate,
-                    $txCurrency,
-                    ($txRow['card_last4'] ?? null) !== null,
-                );
+                // Banka uvádí původní částku v měně dokladu (karta za dolarovou službu
+                // z korunového účtu): úhrada se posuzuje jí, ne přepočtem korun kurzem
+                // dokladu (stejně jako PurchaseSettledExpr). Je přesná, takže doklad uzavře
+                // jen platba, která zbytek pokryje na haléř; zaúčtování ji odúčtuje přesně.
+                $originalInDoc = strtoupper((string) ($txRow['original_currency'] ?? '')) === $docCurrency
+                    && abs((float) ($txRow['original_amount'] ?? 0)) >= 0.005
+                    ? round(abs((float) $txRow['original_amount']), 2)
+                    : null;
+                $settlesFully = $originalInDoc !== null
+                    ? $originalInDoc >= round($remaining - 0.005, 2)
+                    : FxPaymentSettlement::settlesRemaining(
+                        $absAmount,
+                        $remaining,
+                        $docCurrency,
+                        $docRate,
+                        $txCurrency,
+                        ($txRow['card_last4'] ?? null) !== null,
+                    );
             }
 
             // Mark purchase paid — jen pokud ještě není (ručně zaplacenou jen navážeme,
@@ -4668,7 +4680,8 @@ final class BankStatementAction
                 )->execute([$postedAt, $purchaseInvoiceId]);
             }
             if (!$creditRefund && !$settlesFully) {
-                $paidInDocCurrency = FxPaymentSettlement::amountInInvoiceCurrency($absAmount, $docCurrency, $docRate, $txCurrency, 0.0);
+                $paidInDocCurrency = $originalInDoc
+                    ?? FxPaymentSettlement::amountInInvoiceCurrency($absAmount, $docCurrency, $docRate, $txCurrency, 0.0);
                 $partial = [
                     'remaining' => round($remaining - $paidInDocCurrency, 2),
                     'currency'  => $docCurrency,

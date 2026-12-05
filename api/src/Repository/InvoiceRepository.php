@@ -766,6 +766,24 @@ final class InvoiceRepository
         ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
+    public function messageContextSummary(int $invoiceId, int $supplierId): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT i.varsymbol, i.payment_variable_symbol, i.issue_date, i.total_with_vat,
+                    i.supplier_snapshot, i.client_snapshot, cur.code AS currency,
+                    s.company_name AS supplier_name,
+                    COALESCE(NULLIF(c.company_name, ''), TRIM(CONCAT_WS(' ', c.first_name, c.last_name))) AS customer_name,
+                    c.is_walk_in, i.imported_pdf_path IS NOT NULL AND i.imported_pdf_path <> '' AS has_original_pdf
+               FROM invoices i
+               JOIN supplier s ON s.id = i.supplier_id
+               JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
+               JOIN currencies cur ON cur.id = i.currency_id
+              WHERE i.supplier_id = ? AND i.id = ?"
+        );
+        $stmt->execute([$supplierId, $invoiceId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
     public function itemsForSupplier(int $invoiceId, int $supplierId): ?array
     {
         $stmt = $this->db->pdo()->prepare('SELECT id FROM invoices WHERE id = ? AND supplier_id = ?');
@@ -1976,7 +1994,7 @@ final class InvoiceRepository
     }
 
     /**
-     * Snímek kódu skladové karty řádku (`stock_item_code`, migrace 2371) pro PDF. Plní se
+     * Snímek kódu skladové karty řádku (`stock_item_code`, migrace 2385) pro PDF. Plní se
      * kódem karty při prvním uložení řádku s kartou a drží se, dokud se karta řádku
      * nezmění: přejmenování karty uložený doklad nezmění, kopie a dobropis si nesou
      * snímek původního dokladu. Payload snímek nenastavuje, `seller_item_code` se nemění.
@@ -2006,10 +2024,6 @@ final class InvoiceRepository
      */
     private function stockItemCodes(int $supplierId, array $ids): array
     {
-        $ids = array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0)));
-        if ($ids === []) {
-            return [];
-        }
         $stmt = $this->db->pdo()->prepare(
             'SELECT id, sku FROM stock_items WHERE supplier_id = ? AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
         );
@@ -2362,10 +2376,12 @@ final class InvoiceRepository
         // Víceúčelový poukaz (§ 37c ZDPH) se při prodeji nedaní: nenulová sazba je chyba
         // vstupu, nic se tiše nepřepočítává. Ověří se PŘED smazáním starých řádků.
         $standardItems = array_filter($items, static fn (array $item): bool => InvoiceItemKind::of($item) === InvoiceItemKind::STANDARD);
+        $stockItemIds = array_map(static fn (array $item): int => (int) ($item['stock_item_id'] ?? 0), $standardItems);
+        $stockItemIds = array_values(array_unique(array_filter($stockItemIds, static fn (int $id): bool => $id > 0)));
         $voucherCards = \MyInvoice\Service\Invoice\MultiPurposeVoucher::stockItemIds(
             $pdo,
             $ownerId,
-            array_map(static fn (array $item): int => (int) ($item['stock_item_id'] ?? 0), $standardItems),
+            $stockItemIds,
         );
         $vatRates = $this->loadVatRates();
         foreach ($standardItems as $i => $item) {
@@ -2374,10 +2390,15 @@ final class InvoiceRepository
                 throw new \InvalidArgumentException('Položka ' . ($i + 1) . ': ' . \MyInvoice\Service\Invoice\MultiPurposeVoucher::TAXED_LINE_MESSAGE);
             }
         }
-        $cardCodes = $this->stockItemCodes($ownerId, array_map(static fn (array $item): int => (int) ($item['stock_item_id'] ?? 0), $standardItems));
-        $storedLinesStmt = $pdo->prepare('SELECT id, COALESCE(stock_item_id, 0) AS card, stock_item_code FROM invoice_items WHERE invoice_id = ?');
-        $storedLinesStmt->execute([$invoiceId]);
-        $storedLines = $storedLinesStmt->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+        $cardCodes = $storedLines = [];
+        if ($stockItemIds !== []) {
+            $cardCodes = $this->stockItemCodes($ownerId, $stockItemIds);
+            $storedLinesStmt = $pdo->prepare(
+                'SELECT id, stock_item_id AS card, stock_item_code FROM invoice_items WHERE invoice_id = ? AND stock_item_code IS NOT NULL'
+            );
+            $storedLinesStmt->execute([$invoiceId]);
+            $storedLines = $storedLinesStmt->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+        }
 
         // Řádky výdejek ukazují na řádky dokladu (FK ON DELETE SET NULL) a DELETE níž by
         // jejich vazbu vynuloval. Na ní stojí rezervace, prodeje karty i Intrastat.

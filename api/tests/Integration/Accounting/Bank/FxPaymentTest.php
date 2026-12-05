@@ -550,6 +550,106 @@ final class FxPaymentTest extends BankPostingTestCase
         self::assertSame(0, $this->entryCountForTx($tx));
     }
 
+    /**
+     * Cizoměnová PF zaplacená několika kartami z korunového účtu, banka u každé uvádí
+     * původní částku v měně dokladu. Každá dílčí platba se zaúčtuje svou původní částkou
+     * kurzem předpisu, rozdíl je kurzový a závazek se po poslední uzavře bez haléřového
+     * zbytku, i když se platby zaúčtují v jiném pořadí, než přišly.
+     */
+    public function testOutgoingCzkCardPartialPaymentsWithOriginalAmountSettleForeignPurchase(): void
+    {
+        $pf = $this->fxPurchaseInvoice('PF-EUR-CARD-PARTS', $this->client('Karetní služba po částech'), 20.81, 21.655);
+        $payments = [
+            ['2026-11-24', -133.03, -5.81],
+            ['2026-11-24', -114.48, -5.00],
+            ['2026-11-25', -115.23, -5.00],
+            ['2026-11-27', -115.01, -5.00],
+        ];
+        $txIds = [];
+        foreach ($payments as [$date, $czk, $original]) {
+            $tx = $this->transaction($this->statement(), $czk, ['match_status' => 'manual', 'currency' => 'CZK', 'posted_at' => $date]);
+            $this->db->pdo()->prepare("UPDATE bank_transactions SET card_last4 = '8107', original_amount = ?, original_currency = 'EUR' WHERE id = ?")
+                ->execute([$original, $tx]);
+            $this->paymentMatch($tx, $pf, abs($czk));
+            $txIds[] = $tx;
+        }
+
+        foreach (array_reverse($txIds) as $tx) {
+            $res = $this->service->handleTransaction($tx, $this->userId);
+            self::assertSame('posted', $res['action'], json_encode($res));
+        }
+
+        $expected = [[125.82, 7.21], [108.27, 6.21], [108.28, 6.95], [108.27, 6.74]];
+        foreach ($txIds as $i => $tx) {
+            $entryId = $this->entryIdForBankTx($tx);
+            $byAcc = $this->linesByAccountCode($entryId);
+            self::assertEqualsWithDelta($expected[$i][0], $byAcc['321']['debit'], 0.001, 'Platba #' . $i);
+            self::assertEqualsWithDelta(abs($payments[$i][1]), $byAcc['221']['credit'], 0.001);
+            self::assertEqualsWithDelta($expected[$i][1], $byAcc['563']['debit'], 0.001);
+            $line = $this->lineForAccount($entryId, '321');
+            self::assertEqualsWithDelta(abs($payments[$i][2]), (float) $line['amount_foreign'], 0.001);
+            $this->assertBalanced($entryId);
+        }
+
+        $settled = \MyInvoice\Support\Sql\PurchaseSettledExpr::settled('pi');
+        $stmt = $this->db->pdo()->prepare("SELECT pi.amount_to_pay - ({$settled}) FROM purchase_invoices pi WHERE pi.id = ?");
+        $stmt->execute([$pf]);
+        self::assertEqualsWithDelta(0.0, (float) $stmt->fetchColumn(), 0.001, 'Původní částky uhradí doklad přesně, bez zdánlivého přeplatku.');
+    }
+
+    /** Dílčí karetní platba s původní částkou nad zbytek dokladu zůstane k ručnímu ověření. */
+    public function testOutgoingCzkCardPaymentWithOriginalAmountOverRemainingRoutesToReview(): void
+    {
+        $pf = $this->fxPurchaseInvoice('PF-EUR-CARD-OVER', $this->client('Karetní služba přeplatek'), 10.00, 25.00);
+        $tx = $this->transaction($this->statement(), -300.00, ['match_status' => 'manual', 'currency' => 'CZK']);
+        $this->db->pdo()->prepare("UPDATE bank_transactions SET card_last4 = '8107', original_amount = -12.00, original_currency = 'EUR' WHERE id = ?")
+            ->execute([$tx]);
+        $this->paymentMatch($tx, $pf, 300.00);
+
+        $res = $this->service->handleTransaction($tx, $this->userId);
+
+        self::assertSame('suggested', $res['action'], json_encode($res));
+        self::assertSame('cross_currency', $res['reason'] ?? '');
+        self::assertSame(0, $this->entryCountForTx($tx));
+    }
+
+    /**
+     * Banka původní částku neuvedla: dílčí korunová platba eurové PF čeká zablokovaná.
+     * Účetní ji doplní ručně z výpisu a pohyb se hned zaúčtuje skutečnou částkou.
+     */
+    public function testManualOriginalAmountPostsBlockedPartialCardPayment(): void
+    {
+        $pf = $this->fxPurchaseInvoice('PF-EUR-CARD-MANUAL', $this->client('Karetní služba ručně'), 20.00, 25.00);
+        $tx = $this->transaction($this->statement(), -260.00, ['match_status' => 'manual', 'currency' => 'CZK']);
+        $this->db->pdo()->prepare("UPDATE bank_transactions SET card_last4 = '8107' WHERE id = ?")->execute([$tx]);
+        $this->paymentMatch($tx, $pf, 260.00);
+        self::assertSame('suggested', $this->service->handleTransaction($tx, $this->userId)['action']);
+
+        $action = $this->container->get(\MyInvoice\Action\Bank\BankTransactionOriginalAmountAction::class);
+        $request = fn (array $body) => (new \Slim\Psr7\Factory\ServerRequestFactory())
+            ->createServerRequest('PUT', '/api/bank-transactions/' . $tx . '/original-amount')
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => $this->userId])
+            ->withAttribute('auth.effective_role', new \MyInvoice\Security\EffectiveRole(0, 'Synthetic bank staff', 'staff', true, ['bank' => 2, 'bank.match' => 2]))
+            ->withParsedBody($body);
+
+        $rejected = $action($request(['amount' => '10', 'currency' => 'CZK']), new \Slim\Psr7\Response(), ['id' => $tx]);
+        self::assertSame(422, $rejected->getStatusCode(), 'Měna účtu není cizí měna.');
+
+        $response = $action($request(['amount' => '10,00', 'currency' => 'eur']), new \Slim\Psr7\Response(), ['id' => $tx]);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $payload = json_decode((string) $response->getBody(), true);
+        $data = $payload['data'] ?? $payload;
+        self::assertSame('EUR', $data['original_currency']);
+        self::assertEqualsWithDelta(-10.00, $data['original_amount'], 0.001);
+        self::assertSame('posted', $data['posting']['action'] ?? null, (string) $response->getBody());
+
+        $byAcc = $this->linesByAccountCode($this->entryIdForBankTx($tx));
+        self::assertEqualsWithDelta(250.00, $byAcc['321']['debit'], 0.001);
+        self::assertEqualsWithDelta(260.00, $byAcc['221']['credit'], 0.001);
+        self::assertEqualsWithDelta(10.00, $byAcc['563']['debit'], 0.001);
+    }
+
     private function analytic(string $code): void
     {
         $map = $this->accounts->codeToIdMap($this->supplierId);

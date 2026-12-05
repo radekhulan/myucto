@@ -38,6 +38,11 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Auth/Tokens/CreateTokenAction.php' => 'token nesmí zakládat tokeny',
         'Action/Auth/Tokens/DeleteTokenAction.php' => 'správa tokenů',
         'Action/Auth/TotpAction.php' => 'MFA',
+        'Action/Bank/BankEmailNoticeAction.php' => 'soukromý obsah zpráv z připojené IMAP schránky',
+        'Action/Document/ClientDocumentCollectionAction.php' => 'soukromý portál pro předávání podkladů mezi klientem a účetní',
+        'Action/Document/CompanyMessageAction.php' => 'soukromá komunikace klienta a účetní včetně příloh a osobního stavu přečtení',
+        'Action/Document/CompanyMessageContextAction.php' => 'vazby soukromých konverzací k dokladům a převod příloh do příjmu',
+        'Action/Document/CompanyMessageWorkloadAction.php' => 'osobní stav přečtení a přidělená práce v soukromé komunikaci',
         'Action/Eet/EetCertificatesAction.php' => 'certifikáty EET',
         'Action/InstanceAdmin/InstanceAdminAction.php' => 'správa instance',
         'Action/Invoice/UpdateInvoiceAction.php' => 'schopnost #355 rozlišuje kanál, ne bránu agendy',
@@ -51,7 +56,9 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Oss/OssThresholdItemsAction.php' => 'posouzení dokladů pro práh OSS potvrzuje účetní v přihlášené relaci',
         'Action/Payroll/PayrollJmhzSigningProfileAction.php' => 'podpisový profil',
         'Action/PurchaseInvoice/BankPaymentOrderSubmissionAction.php' => 'podpis plateb v bance (přesměrování prohlížeče)',
+        'Action/PurchaseInvoice/Approval/PurchaseApprovalWorkflowSettingsAction.php' => 'nastavení osob s právem schvalovat za firmu',
         'Action/PurchaseInvoice/PurchaseCloudSettingsAction.php' => 'OAuth přihlášení a správa uložených přihlašovacích údajů sdíleného disku',
+        'Action/Search/LocateEntityAction.php' => 'vyhledání firmy pro soukromé předání podkladů je dostupné jen v relaci',
         'Action/Settings/CertificateVaultAction.php' => 'trezor certifikátů',
         'Action/Settings/CsasOnboardingAction.php' => 'napojení banky',
         'Action/Settings/EmailProfilesAction.php' => 'SMTP přístupy',
@@ -63,6 +70,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Submission/DataBoxSettingsAction.php' => 'přístup do datové schránky',
         'Action/Submission/IsdsAccessAction.php' => 'správa uložených přihlašovacích údajů k datovým schránkám',
         'Action/Submission/SubmissionInboxStorageSettingsAction.php' => 'nastavení datové schránky',
+        'Action/UserSettings/UserPreferenceAction.php' => 'změna doručování soukromých zpráv jen v přihlášené relaci',
         'Action/WorkReport/PublicWorkReportGetAction.php' => 'veřejný odkaz, náhled jen pro člověka v aplikaci',
         'Middleware/PermissionMiddleware.php' => 'technický účet instance',
         'Middleware/SessionLockMiddleware.php' => 'zámek relace',
@@ -73,6 +81,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Service/Auth/SensitiveOperationReauth.php' => 'opětovné ověření',
         'Service/Bank/Connector/BankOAuthCallbackHandler.php' => 'napojení banky',
         'Service/Epo/EpoStepUpService.php' => 'MFA step-up podání',
+        'Service/Portfolio/PortfolioAggregationService.php' => 'počty nepřečtené soukromé komunikace jen v přihlášené relaci',
         'Service/Submission/IsdsAccessService.php' => 'použití osobních či sdílených údajů k datové schránce po potvrzení v relaci',
     ];
 
@@ -159,6 +168,9 @@ final class SystemWriteTokenGuardTest extends TestCase
             '/api/settings/email-profiles', '/api/settings/databox', '/api/settings/isds-gateway',
             '/api/settings/bank-connections', '/api/settings/domains', '/api/settings/ai-assist',
             '/api/settings/client/signing/profiles',
+            '/api/document-messages', '/api/document-messages/unread', '/api/document-messages/7/attachments/8',
+            '/api/document-messages/workload', '/api/document-collections', '/api/document-collections/7/submit',
+            '/api/purchase-approval-workflow/settings',
         ] as $path) {
             self::assertTrue(ApiScopeMiddleware::isSystemWriteForbidden($path), $path);
         }

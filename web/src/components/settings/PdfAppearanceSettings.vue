@@ -11,9 +11,8 @@ const { t } = useI18n()
 const options = [
   { key: 'invoice_pdf_show_line_discount', label: 'settings.invoice_pdf_line_discount', hint: 'settings.invoice_pdf_line_discount_hint', test: 'invoice-pdf-line-discount', fallback: false },
   { key: 'invoice_pdf_show_base_qty', label: 'stock.settings.pdf_base_qty_label', hint: 'stock.settings.pdf_base_qty_hint', test: 'invoice-pdf-base-qty', fallback: true },
-  { key: 'invoice_pdf_show_item_code', label: 'settings.invoice_pdf_show_item_code', hint: 'settings.invoice_pdf_show_item_code_hint', test: 'invoice-pdf-show-item-code', fallback: false },
 ] as const
-// Nestandardní vzhled (kdo fakturu vystavil, černobílá faktura, kompaktní řádky a hlavička, bankovní spojení jen v patičce, položky bez ceny s DPH) patří až na konec, za běžné volby.
+// Nestandardní vzhled patří až za běžné volby.
 const trailingOptions = [
   { key: 'invoice_pdf_show_issued_by', label: 'settings.invoice_pdf_show_issued_by', hint: 'settings.invoice_pdf_show_issued_by_hint', test: 'invoice-pdf-show-issued-by', fallback: false },
   { key: 'invoice_pdf_monochrome', label: 'settings.branding_pdf_monochrome', hint: 'settings.branding_pdf_monochrome_hint', test: 'branding-invoice-pdf-monochrome', fallback: false },
@@ -21,6 +20,7 @@ const trailingOptions = [
   { key: 'invoice_pdf_compact_header', label: 'settings.invoice_pdf_compact_header', hint: 'settings.invoice_pdf_compact_header_hint', test: 'invoice-pdf-compact-header', fallback: false },
   { key: 'invoice_pdf_bank_always', label: 'settings.invoice_pdf_bank_always', hint: 'settings.invoice_pdf_bank_always_hint', test: 'invoice-pdf-bank-always', fallback: false },
   { key: 'invoice_pdf_bank_in_footer', label: 'settings.invoice_pdf_bank_in_footer', hint: 'settings.invoice_pdf_bank_in_footer_hint', test: 'invoice-pdf-bank-in-footer', fallback: false },
+  { key: 'invoice_pdf_show_item_code', label: 'settings.invoice_pdf_show_item_code', hint: 'settings.invoice_pdf_show_item_code_hint', test: 'invoice-pdf-show-item-code', fallback: false },
   { key: 'invoice_pdf_hide_item_with_vat', label: 'settings.invoice_pdf_hide_item_with_vat', hint: 'settings.invoice_pdf_hide_item_with_vat_hint', test: 'invoice-pdf-hide-item-with-vat', fallback: false },
 ] as const
 </script>

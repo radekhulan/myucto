@@ -146,6 +146,8 @@ const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[]
   // Záložky agend (přijaté, pokladna, OP/OZ, interní doklady): stačí zápis kterékoli
   // z nich, stránka pak ukáže jen záložky s právem — stejným, jaké chce server.
   'purchase-invoices-renumber': [['purchase_invoices', 'cash.document.write', 'other_items', 'accounting.journal.write'], 'write'],
+  'documents-messages': ['documents.messages'],
+  'documents-collection': [['documents.requests', 'documents.submit']],
   documents: ['documents'], 'document-detail': ['documents'], 'document-requests': ['documents.requests'],
   'other-items': ['other_items'], 'other-item-new': ['other_items', 'write'], 'other-item-detail': ['other_items'], 'other-item-edit': ['other_items', 'write'],
   'scan-attach': ['documents.upload', 'write'],

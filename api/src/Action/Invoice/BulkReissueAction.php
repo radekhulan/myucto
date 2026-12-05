@@ -332,7 +332,7 @@ final class BulkReissueAction
                     // Protiúčet a předkontace řádku patří k zaúčtování plnění stejně jako účet.
                     $item['counter_account_code'] ?? null,
                     $item['posting_rule_key'] ?? null,
-                    // Snímek kódu karty pro PDF jde s řádkem (migrace 2371).
+                    // Snímek kódu karty pro PDF jde s řádkem (migrace 2385).
                     $item['stock_item_code'] ?? null,
                 ];
                 if ($supportsOss) {

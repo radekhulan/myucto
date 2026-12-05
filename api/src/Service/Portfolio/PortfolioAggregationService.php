@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Portfolio;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\ClientDocumentCollectionRepository;
+use MyInvoice\Repository\CompanyMessageRepository;
+use MyInvoice\Repository\CompanyMessageWorkloadRepository;
 use MyInvoice\Repository\UserSupplierRepository;
+use MyInvoice\Security\CrossSupplierAuthorization;
+use MyInvoice\Security\RequestAuthorization;
+use Psr\Http\Message\ServerRequestInterface;
 use MyInvoice\Service\Accounting\UnbookedDocumentsCounter;
 use MyInvoice\Service\Crm\CrmAggregationService;
 use MyInvoice\Service\Supplier\SupplierDirectory;
@@ -33,6 +39,10 @@ final class PortfolioAggregationService
         private readonly CrmAggregationService $crm,
         private readonly SupplierDirectory $directory,
         private readonly \MyInvoice\Service\Tenant\SupplierAccessResolver $supplierAccess,
+        private readonly CompanyMessageRepository $messages,
+        private readonly CompanyMessageWorkloadRepository $messageWorkload,
+        private readonly ClientDocumentCollectionRepository $documentCollection,
+        private readonly CrossSupplierAuthorization $supplierAuthorization,
     ) {}
 
     /**
@@ -42,6 +52,7 @@ final class PortfolioAggregationService
     {
         $supplierIds = $this->allowedSupplierIds($userId, $isSuperadmin, $boundSupplierId, $request);
         $volumes = (new PortfolioVolumeCounter($this->db))->countsFor($supplierIds);
+        $collaboration = $this->collaborationCounts($request, $supplierIds, $userId);
         // Urgenci počítá jediné místo, totéž co ve správě firem. Vlastní varianta by se
         // od ní rozešla v predikátech (schvalované koncepty, pohyby mimo faktury).
         $directory = [];
@@ -54,6 +65,9 @@ final class PortfolioAggregationService
         foreach ($supplierIds as $sid) {
             $row = $this->buildRow($sid, $now, $volumes[$sid] ?? array_fill_keys(PortfolioVolumeCounter::KEYS, 0));
             if ($row !== null) {
+                $row['unread_message_topics'] = $collaboration[$sid]['unread'] ?? 0;
+                $row['message_workload'] = $collaboration[$sid]['workload'] ?? null;
+                $row['document_collection'] = $collaboration[$sid]['collection'] ?? null;
                 $row['urgency'] = $directory[$sid]['urgency'] ?? null;
                 $row['last_invoice_date'] = $directory[$sid]['last_invoice_date'] ?? null;
                 $row['last_activity_at'] = $directory[$sid]['last_activity_at'] ?? null;
@@ -112,6 +126,35 @@ final class PortfolioAggregationService
         }
         if ($boundSupplierId !== null) $ids = in_array($boundSupplierId, $ids, true) ? [$boundSupplierId] : [];
         return $request !== null ? $this->supplierAccess->filterAllowedSupplierIds($request, $ids) : $ids;
+    }
+
+    /**
+     * @param list<int> $supplierIds
+     * @return array<int,array{unread:int,workload:?array<string,int>,collection:?array<string,int>}>
+     */
+    private function collaborationCounts(?ServerRequestInterface $request, array $supplierIds, int $userId): array
+    {
+        if ($request === null || !RequestAuthorization::isSessionAuth($request) || $userId < 1) return [];
+
+        $staff = $this->messages->unreadCounts($supplierIds, $userId, false);
+        $clients = $this->messages->unreadCounts($supplierIds, $userId, true);
+        $workload = $this->messageWorkload->counts($supplierIds, $userId);
+        $collection = $this->documentCollection->counts($supplierIds);
+        $counts = [];
+        foreach (array_keys($staff + $clients + $workload + $collection) as $supplierId) {
+            $scoped = $this->supplierAuthorization->scopedRequest($request, $supplierId);
+            if ($scoped === null) continue;
+
+            $isClient = RequestAuthorization::isClientType($scoped);
+            $hasMessages = RequestAuthorization::allows($scoped, 'documents.messages');
+            $hasCollection = !$isClient && RequestAuthorization::allows($scoped, 'documents.requests');
+            $counts[$supplierId] = [
+                'unread' => $hasMessages ? (($isClient ? $clients : $staff)[$supplierId] ?? 0) : 0,
+                'workload' => $hasMessages && !$isClient ? ($workload[$supplierId] ?? null) : null,
+                'collection' => $hasCollection ? ($collection[$supplierId] ?? null) : null,
+            ];
+        }
+        return $counts;
     }
 
     /** @return list<int> */

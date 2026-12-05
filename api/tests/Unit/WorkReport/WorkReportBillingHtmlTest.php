@@ -46,7 +46,6 @@ final class WorkReportBillingHtmlTest extends TestCase
     {
         $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 3) . '/templates/invoice'));
         $twig->addFunction(new TwigFunction('t', static fn (string $cs, string $en): string => $cs));
-        $twig->addFilter(new \Twig\TwigFilter('clamp_lines', [\MyInvoice\Service\Pdf\PdfTextClamp::class, 'lines']));
         $rows = [];
         foreach (['Paušál přejmenovaný', 'Pásmo přejmenované'] as $index => $name) {
             $rows[] = ['description' => $name, 'quantity' => 1, 'unit' => 'ks', 'unit_price_without_vat' => 100,

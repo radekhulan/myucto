@@ -565,14 +565,13 @@ nikdy nezaúčtuje položku sama. Pokus a jeho výsledek jsou uložené v auditn
 
 #### 999.5.6.8 Úplné mzdy zastavily výpočet v ruční kontrole
 
-Úplné mzdy jsou zkušební agenda. Stav **Ruční kontrola** je bezpečnostní výsledek, ne
-technická porucha: pro rozhodné datum může chybět účinný a odborně schválený ruleset,
-úplný personální podklad nebo podporovaný scénář. V `Mzdy → Legislativní pravidla mezd`
-ověřte období účinnosti a stav všech dotčených oblastí, v detailu revize potom projděte
-konkrétní blokery. Chybějící rok se nesmí nahradit nejbližší sadou pravidel. Výsledek
-neopravujte ručním přepsáním vypočtených částek a nepoužívejte jej jako jediný podklad
-pro výplatu nebo podání. Podrobný postup je v kapitolách
-[Mzdové běhy](80_Mzdove_behy.md) a
+Stav **Ruční kontrola** vyžaduje ověřit konkrétní překážku výpočtu. Pro rozhodné datum
+může chybět účinná a odborně schválená sada pravidel nebo potřebný personální podklad.
+Případně může jít o nepodporovaný scénář. V `Mzdy → Legislativní pravidla mezd` ověřte
+období účinnosti a stav dotčených oblastí. V detailu revize projděte konkrétní blokace.
+Chybějící rok se nesmí nahradit nejbližší sadou pravidel. Po odstranění příčiny výpočet
+zopakujte v nové revizi. Pro výplatu a podání použijte schválenou revizi.
+Podrobný postup je v kapitolách [Mzdové běhy](80_Mzdove_behy.md) a
 [Legislativní pravidla mezd](92_Legislativni_pravidla_mezd.md).
 
 #### 999.5.6.9 Odkaz do EPO po otevření zmizel

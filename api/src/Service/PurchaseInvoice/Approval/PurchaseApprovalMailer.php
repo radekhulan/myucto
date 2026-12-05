@@ -48,6 +48,11 @@ final class PurchaseApprovalMailer implements PurchaseApprovalNotifier
         if ($company !== '') {
             $subject .= ' (' . $company . ')';
         }
+        $dimension = DimensionValueLabel::full(['code' => $row['dimension_value_code'] ?? '', 'name' => $row['dimension_value_name'] ?? '', 'semantic_key' => $row['dimension_value_semantic_key'] ?? null]);
+        $step = (string) ($row['workflow_step_name'] ?? '');
+        if ($step !== '') {
+            $dimension = $dimension === '' ? $step : $dimension . ' · ' . $step;
+        }
 
         $this->mailer->sendTemplate(
             self::TEMPLATE_CODE,
@@ -69,7 +74,7 @@ final class PurchaseApprovalMailer implements PurchaseApprovalNotifier
                 'total_with_vat' => (float) ($row['invoice_total_with_vat'] ?? 0),
                 'amount_czk' => (float) ($row['amount_czk'] ?? 0),
                 'dimension_type' => (string) ($row['dimension_type_name'] ?? ''),
-                'dimension_value' => DimensionValueLabel::full(['code' => $row['dimension_value_code'] ?? '', 'name' => $row['dimension_value_name'] ?? '', 'semantic_key' => $row['dimension_value_semantic_key'] ?? null]),
+                'dimension_value' => $dimension,
                 'valid_until' => $row['token_expires_at'] ?? null,
                 'approval_url' => $this->tenantUrls->urlFor($supplierId, 'public_links', '/purchase-approval/' . $token),
                 'inbox_url' => rtrim($this->tenantUrls->canonicalBaseUrl(), '/') . '/purchase-approvals',

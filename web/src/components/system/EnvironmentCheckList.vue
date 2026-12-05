@@ -73,6 +73,11 @@ function affectedOf(check: DiagnosticCheck): string[] {
   return check.variant && Array.isArray(list) ? list.map(String) : []
 }
 
+function failingOf(check: DiagnosticCheck): string[] {
+  const list = check.meta?.failing
+  return check.variant !== 'failing' && Array.isArray(list) ? list.map(String) : []
+}
+
 /** Neaktivní plánované úlohy i s důvodem — jen u kontrol, které je v `meta.inactive` nesou. */
 function inactiveOf(check: DiagnosticCheck): CronInactiveJob[] {
   return cronInactiveEntries(check.meta?.inactive)
@@ -180,6 +185,10 @@ function statusPill(status: string): string {
         <div v-if="affectedOf(check).length" class="flex gap-1.5 sm:col-span-2">
           <dt class="text-neutral-500 shrink-0">{{ valueLabel(check, 'affected') }}:</dt>
           <dd class="font-mono break-all">{{ affectedOf(check).join(', ') }}</dd>
+        </div>
+        <div v-if="failingOf(check).length" class="flex gap-1.5 sm:col-span-2">
+          <dt class="text-neutral-500 shrink-0">{{ t('diagnostics.checks.cron_health.failing_label') }}:</dt>
+          <dd class="font-mono break-all text-danger-600 font-semibold">{{ failingOf(check).join(', ') }}</dd>
         </div>
         <!-- `info` je informace, ne nález — zůstává šedá i u kontroly ve stavu fail,
              ať se nepřičte k tomu, co má uživatel opravovat. -->

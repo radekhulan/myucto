@@ -89,6 +89,21 @@ final class EnvironmentCheckPreflightTest extends TestCase
         self::assertContains('03_Instalace_Docker', $manuals);
     }
 
+    public function testDockerRecreatesPhpWhileNativeInstallNeedsTimestampValidationOrRestart(): void
+    {
+        $service = $this->service($this->createMock(VersionService::class));
+        $evaluate = new \ReflectionMethod(EnvironmentCheckService::class, 'evaluate');
+        $id = 'opcache_validate_timestamps';
+        $facts = ['php' => ['ini' => ['opcache.enable' => '1', 'opcache.validate_timestamps' => '0']]];
+
+        $docker = $evaluate->invoke($service, $facts + ['system' => ['environment' => 'docker']], [$id])[0];
+        self::assertSame(EnvironmentCheckService::STATUS_OK, $docker['status']);
+        self::assertSame('container_recreated', $docker['actual']);
+
+        $native = $evaluate->invoke($service, $facts + ['system' => ['environment' => 'native']], [$id])[0];
+        self::assertSame(EnvironmentCheckService::STATUS_WARN, $native['status']);
+    }
+
     public function testUnreachableDatabaseIsReportedAsAProblem(): void
     {
         $version = $this->createMock(VersionService::class);

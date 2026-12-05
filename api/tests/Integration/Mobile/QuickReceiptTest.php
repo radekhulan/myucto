@@ -308,6 +308,221 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(0, $this->rows('invoices'));
     }
 
+    public function testQrReceiptCancelsAndChangesMethodOnSameInvoice(): void
+    {
+        $this->db->pdo()->prepare("UPDATE currencies SET account_number = '1000000005', bank_code = '0100' WHERE id = ?")
+            ->execute([$this->currencyId]);
+        $body = ['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false);
+        $prepared = $this->post($body, 'rcpt-qr-mobile');
+        self::assertSame(201, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $created = $this->json($prepared);
+        self::assertSame('issued', $created['states']['document']);
+        self::assertSame('initiated', $created['payment']['intent']['status']);
+        self::assertSame('298.00', $created['payment']['intent']['qr']['amount']);
+        self::assertStringStartsWith('SPD*1.0*', $created['payment']['intent']['qr']['spd']);
+        self::assertSame(0, $this->rows('invoice_payments'));
+        self::assertSame(0, $this->rows('eet_records'));
+
+        $replay = $this->post($body, 'rcpt-qr-mobile');
+        self::assertSame(200, $replay->getStatusCode(), (string) $replay->getBody());
+        self::assertSame($created['payment']['intent']['public_id'], $this->json($replay)['payment']['intent']['public_id']);
+
+        $cash = ['resume_receipt_id' => $created['receipt_id']] + $this->cashBody();
+        $blocked = $this->post($cash, 'rcpt-qr-switch');
+        self::assertSame(409, $blocked->getStatusCode(), (string) $blocked->getBody());
+        self::assertSame('receipt_qr_active', $this->json($blocked)['error']['code']);
+
+        $this->container->get(\MyInvoice\Service\Eet\EetPaymentCommand::class)
+            ->cancelIntent($this->supplierId, $this->userId, $created['payment']['intent']['public_id']);
+        self::assertSame('issued', $this->scalar('SELECT status FROM invoices WHERE supplier_id = ?', [$this->supplierId]));
+        $paid = $this->post($cash, 'rcpt-qr-switch');
+        self::assertSame(201, $paid->getStatusCode(), (string) $paid->getBody());
+        $out = $this->json($paid);
+        self::assertSame($created['receipt_id'], $out['receipt_id']);
+        self::assertSame($created['invoice']['id'], $out['invoice']['id']);
+        self::assertSame('paid', $out['states']['document']);
+        self::assertSame(1, $this->rows('invoices'));
+        self::assertSame(1, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(200, $this->post($cash, 'rcpt-qr-switch')->getStatusCode());
+        self::assertSame(409, $this->post($cash, 'rcpt-qr-switch-again')->getStatusCode());
+    }
+
+    public function testQrReceiptConfirmationKeepsBankSettlementPending(): void
+    {
+        $this->db->pdo()->prepare("UPDATE currencies SET account_number = '1000000005', bank_code = '0100' WHERE id = ?")
+            ->execute([$this->currencyId]);
+        $body = ['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false);
+        $prepared = $this->post($body, 'rcpt-qr-ordered');
+        self::assertSame(201, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $created = $this->json($prepared);
+        $command = $this->container->get(\MyInvoice\Service\Eet\EetPaymentCommand::class);
+        $publicId = $created['payment']['intent']['public_id'];
+        $confirmed = $command->confirmIntent($this->supplierId, $this->userId, $publicId, 'rcpt-qr-confirm', []);
+        self::assertSame('operator_confirmed', $confirmed['payment_order_status']);
+        self::assertSame('pending', $confirmed['bank_verification_status']);
+        self::assertSame(0, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('eet_records'));
+        $paid = $this->post(['resume_receipt_id' => $created['receipt_id']] + $this->cashBody(), 'rcpt-qr-can-not-switch');
+        self::assertSame(409, $paid->getStatusCode(), (string) $paid->getBody());
+        self::assertSame(1, $this->rows('eet_records'));
+    }
+
+    public function testActualCardPaymentSurvivesDocumentFailureAndCanBeAttachedOnce(): void
+    {
+        $body = ['channel' => 'card_terminal', 'payment_received' => true, 'confirmed_amount' => '12100',
+            'received_at' => '2026-11-02T09:55:00+01:00',
+            'items' => [['description' => 'Kolo', 'quantity' => 1, 'unit_price' => '12100', 'vat_rate' => 21]]];
+        $paid = $this->post($body, 'rcpt-confirmed-paid');
+        self::assertSame(201, $paid->getStatusCode(), (string) $paid->getBody());
+        $pending = $this->json($paid);
+        self::assertNull($pending['invoice']);
+        self::assertSame('action_required', $pending['states']['document']);
+        self::assertSame('client_required', $pending['document_issue']['code']);
+        self::assertSame('12100.00', $pending['payment']['amount']);
+        self::assertSame(1, $this->rows('payment_events'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(0, $this->rows('invoices'));
+        self::assertStringStartsWith('2026-11-02 09:55:00', (string) $this->scalar('SELECT sale_at FROM eet_records WHERE supplier_id = ?', [$this->supplierId]));
+
+        $replay = $this->post($body, 'rcpt-confirmed-paid');
+        self::assertSame(200, $replay->getStatusCode());
+        self::assertSame($pending['receipt_id'], $this->json($replay)['receipt_id']);
+        self::assertSame(409, $this->post(['confirmed_amount' => '12101'] + $body, 'rcpt-confirmed-paid')->getStatusCode());
+
+        $completion = ['resume_receipt_id' => $pending['receipt_id'], 'client_id' => $this->client(),
+            'channel' => $body['channel'], 'items' => $body['items']];
+        $completed = $this->post($completion, 'rcpt-confirmed-doc');
+        self::assertSame(201, $completed->getStatusCode(), (string) $completed->getBody());
+        self::assertSame('paid', $this->json($completed)['invoice']['status']);
+        self::assertSame(1, $this->rows('invoices'));
+        self::assertSame(1, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('payment_events'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(200, $this->post($completion, 'rcpt-confirmed-doc')->getStatusCode());
+        self::assertSame(409, $this->post($completion, 'rcpt-confirmed-doc-2')->getStatusCode());
+    }
+
+    public function testDocumentRollbackKeepsSearchableItemsOnExistingReceipts(): void
+    {
+        $prior = $this->post($this->cashBody(), 'rcpt-index-baseline');
+        self::assertSame(201, $prior->getStatusCode(), (string) $prior->getBody());
+        $original = $this->json($prior);
+        $paid = $this->post(['channel' => 'card_terminal', 'payment_received' => true, 'confirmed_amount' => '12100',
+            'received_at' => '2026-11-02T09:55:00+01:00',
+            'items' => [['description' => 'Rollbackmarker', 'quantity' => 1, 'unit_price' => '12100', 'vat_rate' => 21]]],
+            'rcpt-index-rollback');
+        self::assertSame(201, $paid->getStatusCode(), (string) $paid->getBody());
+        self::assertSame('action_required', $this->json($paid)['states']['document']);
+        $search = 'SELECT ii.invoice_id FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
+            WHERE i.supplier_id = ? AND MATCH(ii.description) AGAINST (? IN BOOLEAN MODE)';
+        self::assertSame($original['invoice']['id'], (int) $this->scalar($search, [$this->supplierId, '+Koláč']));
+        self::assertFalse($this->scalar($search, [$this->supplierId, '+Rollbackmarker']));
+    }
+
+    public function testKnownPaymentAfterQrCancellationCanBeRecoveredOnOriginalInvoice(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $pdo->prepare("UPDATE currencies SET account_number = '1000000005', bank_code = '0100' WHERE id = ?")
+            ->execute([$this->currencyId]);
+        $pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2026, '2026-01-01', '2026-12-31', 'open')")->execute([$this->supplierId]);
+        $first = $this->post(['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false), 'rcpt-qr-recovery');
+        self::assertSame(201, $first->getStatusCode(), (string) $first->getBody());
+        $original = $this->json($first);
+        $this->container->get(\MyInvoice\Service\Eet\EetPaymentCommand::class)
+            ->cancelIntent($this->supplierId, $this->userId, $original['payment']['intent']['public_id']);
+
+        $locks = $this->container->get(\MyInvoice\Service\Accounting\DocumentLockService::class);
+        $pdo->prepare("UPDATE accounting_periods SET status = 'closed' WHERE supplier_id = ?")->execute([$this->supplierId]);
+        $locks->reset();
+        $resume = ['resume_receipt_id' => $original['receipt_id']] + $this->cashBody();
+        $asserted = ['payment_received' => true, 'confirmed_amount' => '298.00', 'received_at' => '2026-11-02T09:50:00+01:00'] + $resume;
+        $payment = $this->post($asserted, 'rcpt-qr-cash-pending');
+        self::assertSame(201, $payment->getStatusCode(), (string) $payment->getBody());
+        $pending = $this->json($payment);
+        self::assertSame($original['receipt_id'], $pending['receipt_id']);
+        self::assertSame('period_closed', $pending['document_issue']['code']);
+        self::assertSame(1, $this->rows('invoices'));
+        self::assertSame(0, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('eet_records'));
+
+        $pdo->prepare("UPDATE accounting_periods SET status = 'open' WHERE supplier_id = ?")->execute([$this->supplierId]);
+        $locks->reset();
+        $completion = $this->post($resume, 'rcpt-qr-cash-complete');
+        self::assertSame(201, $completion->getStatusCode(), (string) $completion->getBody());
+        self::assertSame($original['invoice']['id'], $this->json($completion)['invoice']['id']);
+        self::assertSame(1, $this->rows('invoices'));
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(2, $this->rows('payment_events'), 'Zrušený QR záměr a jedna skutečná platba.');
+    }
+
+    public function testActualCashPaymentKeepsOriginalTimeAndSurvivesClosedPeriod(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $this->db->pdo()->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2026, '2026-01-01', '2026-12-31', 'closed')")->execute([$this->supplierId]);
+        $body = $this->cashBody();
+        $closed = $this->post($body, 'rcpt-legacy-closed');
+        self::assertSame(409, $closed->getStatusCode(), (string) $closed->getBody());
+        self::assertSame(0, $this->rows('eet_records'));
+        $confirmed = ['payment_received' => true, 'confirmed_amount' => '298.00', 'received_at' => '2026-11-02T09:50:00+01:00'] + $body;
+        $payment = $this->post($confirmed, 'rcpt-actual-closed');
+        self::assertSame(201, $payment->getStatusCode(), (string) $payment->getBody());
+        $pending = $this->json($payment);
+        self::assertSame('period_closed', $pending['document_issue']['code']);
+        self::assertSame(0, $this->rows('invoices'));
+        self::assertSame(0, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(200, $this->post($confirmed, 'rcpt-actual-closed')->getStatusCode());
+
+        $this->db->pdo()->prepare("UPDATE accounting_periods SET status = 'open' WHERE supplier_id = ?")->execute([$this->supplierId]);
+        $this->container->get(\MyInvoice\Service\Accounting\DocumentLockService::class)->reset();
+        $done = $this->post(['resume_receipt_id' => $pending['receipt_id']] + $body, 'rcpt-actual-closed-doc');
+        self::assertSame(201, $done->getStatusCode(), (string) $done->getBody());
+        self::assertSame('paid', $this->json($done)['states']['document']);
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('payment_events'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertStringStartsWith('2026-11-02 09:50:00', (string) $this->scalar('SELECT sale_at FROM eet_records WHERE supplier_id = ?', [$this->supplierId]));
+    }
+
+    public function testActualPaymentKeepsVoucherTopupWhileTheDocumentIsBlocked(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $this->db->pdo()->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2026, '2026-01-01', '2026-12-31', 'closed')")->execute([$this->supplierId]);
+        $this->db->pdo()->prepare("INSERT INTO stock_items (supplier_id, sku, name, unit, eet_item_kind)
+            VALUES (?, 'VOUCHER', 'Dárkový kredit', 'ks', 'stored_value')")->execute([$this->supplierId]);
+        $stockItemId = (int) $this->db->pdo()->lastInsertId();
+        $body = [
+            'channel' => 'card_terminal', 'payment_received' => true, 'confirmed_amount' => '621.00',
+            'received_at' => '2026-11-02T09:50:00+01:00',
+            'items' => [
+                ['stock_item_id' => $stockItemId, 'quantity' => 1, 'unit_price' => '500', 'vat_rate' => 0, 'prices_include_vat' => false],
+                ['description' => 'Káva', 'quantity' => 1, 'unit_price' => '100', 'vat_rate' => 21, 'prices_include_vat' => false],
+            ],
+        ];
+        $this->db->pdo()->prepare("INSERT INTO stock_items (supplier_id, sku, name, unit, eet_item_kind)
+            VALUES (?, 'OTHER-VOUCHER', 'Cizí kredit', 'ks', 'stored_value')")->execute([$this->otherSupplierId]);
+        $foreign = $body;
+        $foreign['items'][0]['stock_item_id'] = (int) $this->db->pdo()->lastInsertId();
+        $rejected = $this->post($foreign, 'rcpt-closed-foreign');
+        self::assertSame(422, $rejected->getStatusCode(), (string) $rejected->getBody());
+        self::assertSame(0, $this->rows('payment_events'));
+
+        $response = $this->post($body, 'rcpt-closed-topup');
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('period_closed', $this->json($response)['document_issue']['code']);
+        self::assertSame(0, $this->rows('invoices'));
+        $record = $this->row('SELECT total_amount, credit_topup_amount FROM eet_records WHERE supplier_id = ?', [$this->supplierId]);
+        self::assertSame(['621.00', '500.00'], [$record['total_amount'], $record['credit_topup_amount']]);
+    }
+
     public function testMissingIdempotencyKeyIsRejected(): void
     {
         $response = $this->post($this->cashBody(), null);

@@ -22,7 +22,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 
 /**
- * Kód položky na PDF faktury a skrytý sloupec „S DPH" (migrace 2371).
+ * Kód položky na PDF faktury a skrytý sloupec „S DPH" (migrace 2385).
  *
  * 1. Řádek se skladovou kartou nese kód karty jako snímek (`invoice_items.stock_item_code`),
  *    dokud se karta řádku nezmění. `seller_item_code` (kód z importu) zůstává beze změny
@@ -30,7 +30,7 @@ use Slim\Psr7\Response;
  *    z původního dokladu. Řádek bez snímku dostane v PDF dnešní kód karty.
  * 2. Volby `invoice_pdf_show_item_code` a `invoice_pdf_hide_item_with_vat` jsou výchozí
  *    vypnuté a bez nich je PDF beze změny. Kód přidá první sloupec, skrytý „S DPH"
- *    uvolní šířku popisu, s kompaktními řádky se dlouhý název zkrátí na dva řádky.
+ *    uvolní šířku popisu. Dlouhé názvy se tisknou celé i s kompaktními řádky.
  */
 #[Group('integration')]
 final class InvoicePdfItemCodeTest extends StockTestCase
@@ -205,7 +205,7 @@ final class InvoicePdfItemCodeTest extends StockTestCase
         self::assertStringContainsString('<th style="width:47%">Popis</th>', $html);
     }
 
-    public function testCompactRowsWithCodeClampLongDescriptionToTwoLines(): void
+    public function testCompactRowsWithCodeKeepFullDescriptionAndTrackingDetails(): void
     {
         $sid = $this->createSupplier();
         $long = 'Těsnění hlavy válce horizontálního válce, originální díl, nutná výměna při každém rozebrání motoru';
@@ -214,17 +214,13 @@ final class InvoicePdfItemCodeTest extends StockTestCase
         $this->enableOptions($sid, code: true, hideGross: true, compact: true);
         $html = $this->pdfHtml($id);
         self::assertStringContainsString('<table class="items items-compact">', $html);
-        self::assertSame(1, preg_match('~<td>(Těsnění hlavy[^<]*…)</td>~u', $html, $m), 'Dlouhý název je zkrácený.');
-        self::assertStringStartsWith(mb_substr($m[1], 0, -1), $long);
+        self::assertStringContainsString('<td>' . $long . '</td>', $html);
         self::assertEqualsWithDelta(100.0, self::headerWidthSum($html), 0.05);
 
-        // S výrobním číslem (VIN) za názvem se název zkrátí na jeden řádek.
         $invoice = $this->repo()->find($id);
         $invoice['items'][0]['tracking_allocations'] = [['serial_number' => 'ZDM1BBBW0RB012345']];
         $withVin = $this->container->get(InvoicePdfRenderer::class)->renderHtml($invoice, includeCss: false, includeWorkReport: false);
-        self::assertSame(1, preg_match('~<td>(Těsnění hlavy[^<]*…)<span~u', $withVin, $vin), 'Název před VIN je zkrácený.');
-        self::assertStringStartsWith(mb_substr($vin[1], 0, -1), $m[1]);
-        self::assertLessThan(mb_strlen($m[1]), mb_strlen($vin[1]));
+        self::assertStringContainsString('<td>' . $long . '<span', $withVin);
         self::assertStringContainsString('ZDM1BBBW0RB012345', $withVin);
 
         // Bez kódu kompaktní řádky název nezkracují (chování #253 beze změny).

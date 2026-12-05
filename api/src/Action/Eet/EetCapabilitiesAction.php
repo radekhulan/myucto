@@ -7,10 +7,13 @@ namespace MyInvoice\Action\Eet;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Security\AccessLevel;
+use MyInvoice\Service\Demo\AppDemoAccess;
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Eet\EetCertificateVault;
 use MyInvoice\Service\Eet\EetDeviceRepository;
 use MyInvoice\Service\Eet\EetSettingsService;
 use MyInvoice\Service\License\CommercialFeatureAccess;
+use MyInvoice\Service\Mobile\QuickReceiptService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -31,6 +34,7 @@ final class EetCapabilitiesAction
         private readonly EetCertificateVault $certificates,
         private readonly CommercialFeatureAccess $commercial,
         private readonly EetDeviceRepository $devices,
+        private readonly AppDemoAccess $appDemo,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -46,6 +50,12 @@ final class EetCapabilitiesAction
             is_string($settings['eic']) ? $settings['eic'] : null,
         );
 
+        $isAppDemo = EetActionSupport::userId($request) === $this->appDemo->accountId();
+        $receiptChannels = array_values(array_filter(QuickReceiptService::CHANNELS, static fn (string $channel): bool =>
+            $channel !== QuickReceiptService::QR_CHANNEL || (!$isAppDemo
+                && RequestAuthorization::allows($request, 'eet.accept_payment', AccessLevel::WRITE))
+        ));
+
         return Json::ok($response, [
             'contract_version' => self::CONTRACT_VERSION,
             'enabled' => $settings['enabled'],
@@ -54,6 +64,8 @@ final class EetCapabilitiesAction
             'eic' => $settings['eic'],
             'active_from' => $settings['active_from'],
             'supported_scenarios' => self::SUPPORTED_SCENARIOS,
+            'mobile_receipt_channels' => RequestAuthorization::canIssueQuickReceipt($request) ? $receiptChannels : [],
+            'mobile_receipt_recovery' => true,
             'unsupported_scenarios' => self::UNSUPPORTED_SCENARIOS,
             'permissions' => EetActionSupport::permissions($request),
             'default_device_id' => $settings['default_device_id'],

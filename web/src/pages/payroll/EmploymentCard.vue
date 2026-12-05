@@ -1845,7 +1845,8 @@ const actions = computed<ActionItem[]>(() => [
  * a lišily se výškou i odsazením — u vedle sebe stojících polí to bylo vidět.
  */
 const FIELD = 'block min-w-0 text-xs font-medium text-neutral-600'
-const INPUT = 'mt-1 h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900 focus:border-payroll-500 focus:outline-none focus:ring-2 focus:ring-payroll-500/20 disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-500'
+const INPUT_BASE = 'h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900 focus:border-payroll-500 focus:outline-none focus:ring-2 focus:ring-payroll-500/20 disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-500'
+const INPUT = `mt-1 ${INPUT_BASE}`
 const TEXTAREA = 'mt-1 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 focus:border-payroll-500 focus:outline-none focus:ring-2 focus:ring-payroll-500/20 disabled:cursor-not-allowed disabled:bg-neutral-100'
 const HINT = 'mt-1 block text-xs font-normal text-neutral-500'
 const READ_LABEL = 'text-xs font-medium text-neutral-500'
@@ -2423,15 +2424,15 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
                   <input v-model="termsForm.jmhz_workplace_postal_code" :disabled="!canEditJmhzTerms || busy" :class="[INPUT, fieldClass('jmhz_workplace_postal_code')]" :aria-invalid="fieldInvalid('jmhz_workplace_postal_code')" inputmode="numeric" maxlength="6" data-test="jmhz-postal-code">
                   <FieldNote :error="fieldError('jmhz_workplace_postal_code')" :warning="fieldWarning('jmhz_workplace_postal_code')" />
                 </label>
-                <label :class="FIELD">
-                  {{ t('payroll.people.jmhz_evidence.address_point_code') }}
-                  <input v-model="termsForm.jmhz_workplace_address_point_code" :disabled="!canEditJmhzTerms || busy" :class="[INPUT, fieldClass('jmhz_workplace_address_point_code')]" :aria-invalid="fieldInvalid('jmhz_workplace_address_point_code')" inputmode="numeric" maxlength="9" data-test="jmhz-address-point">
+                <div class="min-w-0" data-test="ruian-field">
+                  <WorkplaceAddressLookup
+                    :key="employment.id" :terms="termsForm" :disabled="!canEditJmhzTerms || busy"
+                    :input-class="[INPUT_BASE, fieldClass('jmhz_workplace_address_point_code')].join(' ')"
+                    :invalid="fieldInvalid('jmhz_workplace_address_point_code')"
+                    @select="termsForm.jmhz_workplace_address_point_code = $event"
+                  />
                   <FieldNote :error="fieldError('jmhz_workplace_address_point_code')" :warning="fieldWarning('jmhz_workplace_address_point_code')" />
-                </label>
-                <WorkplaceAddressLookup
-                  v-if="canEditJmhzTerms && !busy" :key="employment.id" :terms="termsForm"
-                  @select="termsForm.jmhz_workplace_address_point_code = $event"
-                />
+                </div>
               </template>
               <label v-if="stateProsecutorApplies" :class="FIELD">
                 {{ t('payroll.people.jmhz_evidence.state_prosecutor') }}

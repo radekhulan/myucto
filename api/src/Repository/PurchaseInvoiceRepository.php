@@ -67,6 +67,24 @@ final class PurchaseInvoiceRepository
     /** @var array<int,bool> currency_id → je to CZK; viz isCzkCurrency() */
     private array $czkCurrencyCache = [];
 
+    public function messageContextSummary(int $invoiceId, int $supplierId): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT pi.varsymbol, pi.vendor_invoice_number, pi.payment_variable_symbol, pi.issue_date,
+                    pi.total_with_vat, pi.vendor_snapshot AS supplier_snapshot, pi.own_snapshot AS client_snapshot,
+                    COALESCE(NULLIF(c.company_name, ''), TRIM(CONCAT_WS(' ', c.first_name, c.last_name))) AS supplier_name,
+                    s.company_name AS customer_name, cur.code AS currency,
+                    pi.pdf_path IS NOT NULL AND pi.pdf_path <> '' AS has_original_pdf
+               FROM purchase_invoices pi
+               JOIN clients c ON c.id = pi.vendor_id AND c.supplier_id = pi.supplier_id
+               JOIN supplier s ON s.id = pi.supplier_id
+               JOIN currencies cur ON cur.id = pi.currency_id
+              WHERE pi.supplier_id = ? AND pi.id = ?"
+        );
+        $stmt->execute([$supplierId, $invoiceId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
     /**
      * Najde fakturu jen pokud patří danému tenantovi.
      * Vrací null jak pro neexistující, tak pro cizí (consistent — neprozrazuje cross-tenant existenci).
@@ -348,6 +366,11 @@ final class PurchaseInvoiceRepository
             && $row['settlement_payments'] === []
             && !$coveredByAdvance
             && $isDoubleEntry;
+        // Spárovaná, ale nezaúčtovaná bankovní platba: doklad se tváří jako uhrazený,
+        // závazek 321 ale v deníku zůstává otevřený, dokud platbu někdo nezaúčtuje.
+        $row['bank_payments_unposted'] = $isDoubleEntry
+            && ($row['status'] ?? '') !== 'cancelled'
+            && array_any($row['bank_payments'], static fn (array $p): bool => !$p['posted']);
         return $row;
     }
 
@@ -368,23 +391,34 @@ final class PurchaseInvoiceRepository
 
     /**
      * Bankovní úhrady přijaté faktury pro proklik na výpis (statement_id). Zahrnuje
-     * jen matche s POSTED bank zápisem (journal_entries source_type='bank',
-     * source_id=bank_transaction_id, reversed_by IS NULL). Řazeno dle data zaúčtování.
+     * všechna spárování (`payment_matches`), i dosud nezaúčtovaná: faktura spárovaná
+     * s platbou se tváří jako uhrazená, takže detail musí ukázat, čím je uhrazená,
+     * a u nezaúčtované platby upozornit, že závazek 321 zůstává v deníku otevřený.
+     * Zaúčtovaná platba nese `journal_entry_id` živého bank zápisu (source_type='bank',
+     * source_id=bank_transaction_id, reversed_by IS NULL), nezaúčtovaná `posted=false`
+     * a důvod čekajícího návrhu z fronty (`posting_note`, např. cross_currency).
+     * Řazeno dle data pohybu.
      *
      * @return list<array{bank_transaction_id:int, statement_id:int, amount:float,
      *                     posted_at:string, counterparty:?string, currency:string,
-     *                     journal_entry_id:int}>
+     *                     journal_entry_id:?int, posted:bool, posting_note:?string,
+     *                     original_amount:?float, original_currency:?string}>
      */
     private function bankPaymentsFor(int $invoiceId, int $supplierId): array
     {
         $stmt = $this->db->pdo()->prepare(
             "SELECT pm.bank_transaction_id, bt.statement_id, pm.amount,
                     bt.posted_at, bt.counterparty_name, je.id AS journal_entry_id,
-                    UPPER(COALESCE(bt.currency, bs.currency, 'CZK')) AS currency
+                    bt.original_amount, bt.original_currency,
+                    UPPER(COALESCE(bt.currency, bs.currency, 'CZK')) AS currency,
+                    (SELECT bps.note FROM bank_posting_suggestions bps
+                      WHERE bps.supplier_id = pm.supplier_id AND bps.bank_transaction_id = pm.bank_transaction_id
+                        AND bps.status IN ('pending', 'needs_input', 'blocked')
+                      ORDER BY bps.id DESC LIMIT 1) AS posting_note
                FROM payment_matches pm
                JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
                JOIN bank_statements bs ON bs.id = bt.statement_id
-               JOIN journal_entries je
+          LEFT JOIN journal_entries je
                  ON je.supplier_id = pm.supplier_id AND je.source_type = 'bank'
                 AND je.source_id = pm.bank_transaction_id AND je.reversed_by IS NULL
               WHERE pm.supplier_id = ? AND pm.purchase_invoice_id = ?
@@ -393,6 +427,7 @@ final class PurchaseInvoiceRepository
         $stmt->execute([$supplierId, $invoiceId]);
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $posted = $r['journal_entry_id'] !== null;
             $out[] = [
                 'bank_transaction_id' => (int) $r['bank_transaction_id'],
                 'statement_id'        => (int) $r['statement_id'],
@@ -400,7 +435,11 @@ final class PurchaseInvoiceRepository
                 'posted_at'           => (string) $r['posted_at'],
                 'counterparty'        => $r['counterparty_name'] !== null ? (string) $r['counterparty_name'] : null,
                 'currency'            => (string) $r['currency'],
-                'journal_entry_id'    => (int) $r['journal_entry_id'],
+                'journal_entry_id'    => $posted ? (int) $r['journal_entry_id'] : null,
+                'posted'              => $posted,
+                'posting_note'        => !$posted && $r['posting_note'] !== null ? (string) $r['posting_note'] : null,
+                'original_amount'     => $r['original_amount'] !== null ? abs((float) $r['original_amount']) : null,
+                'original_currency'   => $r['original_currency'] !== null ? (string) $r['original_currency'] : null,
             ];
         }
         return $out;

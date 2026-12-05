@@ -38,6 +38,7 @@ final class SupplierScopeMiddleware implements MiddlewareInterface
 {
     public const ATTR_CURRENT_ID = 'supplier.current_id';
     public const ATTR_MYEET_READONLY_SUPPLIER_ID = 'myeet.readonly_supplier_id';
+    public const ATTR_MYEET_LICENSE = 'myeet.license';
     public const HEADER_NAME     = 'X-Supplier-Id';
 
     public function __construct(
@@ -112,6 +113,11 @@ final class SupplierScopeMiddleware implements MiddlewareInterface
             && !str_starts_with($path, '/api/public/')) {
             $license = $this->myeet?->licenseAccess((int) $user['id'], $access->supplierId);
             $now = time();
+            if ($license !== null) {
+                $request = $request->withAttribute(self::ATTR_MYEET_LICENSE, $license + [
+                    'state' => $license['valid_until'] > $now ? 'active' : ($license['readonly_until'] > $now ? 'readonly' : 'expired'),
+                ]);
+            }
             if ($license !== null && $license['valid_until'] <= $now) {
                 if ($license['readonly_until'] > $now) {
                     $request = $request->withAttribute(self::ATTR_MYEET_READONLY_SUPPLIER_ID, $access->supplierId);

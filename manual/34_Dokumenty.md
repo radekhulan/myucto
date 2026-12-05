@@ -352,6 +352,86 @@ obsahu (ne podle přípony), spustitelné soubory a HTML či SVG jsou odmítnuty
 ZIP má ochranu proti „zip bombě" i průniku cesty (Zip Slip) a parsování ZFO a XML je
 chráněno proti útokům přes XML entity (XXE).
 
+### 34.10.10 Zprávy mezi klientem a účetní
+
+1. Přepněte se do správné firmy a otevřete **Dokumenty → Zprávy**. Zprávy otevřou
+   téma s nejnovější zprávou z dosud neuzavřených témat.
+2. Klikněte na **Nové téma**, vyplňte název a popis a téma založte. Pro další
+   odpovědi otevřete stejné téma.
+3. K první zprávě i odpovědi můžete přiložit jeden soubor do 10 MiB. Příjemce
+   jej stáhne kliknutím na jeho název.
+
+Nové zprávy od druhé strany se zobrazí v **Akcích pro tebe** na Přehledu.
+Otevřením tématu si uživatel označí zobrazené zprávy jako přečtené. V **Přehledu
+firem** se u jednotlivých firem ukazuje počet nepřečtených témat. Filtrem
+**Firmy s nepřečtenými zprávami** lze zobrazit jen firmy, které čekají na přečtení.
+
+Účetní může u tématu určit řešitele a označit téma jako vyřešené. Volitelný
+**Termín splnění** vybere z kalendáře při založení tématu nebo přes **Upravit požadavek**.
+Pokud potřebuje reakci klienta, u zprávy zvolí **Vyžádat odpověď od klienta**.
+Odpovědí klienta se téma vrátí účetní. **Akce pro tebe** připomínají i přečtená
+témata, u kterých je potřeba jednat. V **Přehledu firem** lze filtrovat požadavky
+čekající na klienta, moje požadavky, témata bez řešitele nebo témata po termínu.
+Nesplněná témata se po uplynutí termínu zvýrazní ve **Zprávách** a zobrazí se v
+**Akcích pro tebe**. Klient vidí termíny a připomínky u témat čekajících na jeho odpověď.
+Jakmile existuje aktivní termín, nad seznamem témat se zobrazí kalendář **Termíny témat**.
+Kliknutím na zvýrazněný den zobrazíte jeho témata a otevřete je přímo z kalendáře.
+Termíny po datu splnění jsou označené červeně. Šipky přecházejí mezi měsíci s termíny.
+
+Klient dostává e-mailem oznámení o zprávách účetní, žádostech o odpověď a jednu
+připomínku po uplynutí termínu, pokud se stále čeká na jeho odpověď. E-mail obsahuje
+odkaz na konverzaci. V **Profilu → Upozornění** si klient může příjem e-mailů vypnout.
+Účetní má při založení nebo úpravě tématu volbu **Notifikovat e-mailem**.
+Obě volby jsou ve výchozím nastavení zapnuté. Interní poznámka se zobrazí jen účetnímu týmu.
+
+V detailu dokumentu, příchozího dokladu, přijaté nebo vydané faktury a
+bankovního pohybu najdete v nabídce **…** položku **Konverzace**. Otevře související
+téma nebo připraví nové s vazbou na daný doklad či platbu. Účetní může ve stejné
+nabídce zvolit **Vyžádat odpověď od klienta**, napsat dotaz a odeslat ho. Téma se poté
+zobrazí jako **Čeká na klienta**. U archivované konverzace je nejprve potřeba
+obnovit téma.
+
+V rozepsaném i odeslaném tématu k faktuře se zobrazí karta s číslem dokladu,
+variabilním symbolem, dodavatelem, odběratelem, datem vystavení a částkou.
+Z karty lze otevřít detail faktury nebo rozbalit **Náhled PDF** přímo ve zprávách.
+Pokud originální PDF není dostupné, náhled se vytvoří z údajů dokladu.
+Kartu i náhled vidí účetní nebo klient s oprávněním číst danou fakturu.
+
+Účetní s právem zápisu do Příchozích dokladů může klientovu přílohu přímo ze
+zprávy předat ke zpracování. Předaná příloha se objeví ve frontě příchozích
+dokladů a účetní ji tam zkontroluje stejným způsobem jako ostatní podání.
+
+Přístup řídí oprávnění **Zprávy klienta a účetní**. Čtení dovoluje procházet témata
+a stahovat přílohy. Zápis dovoluje také zakládat témata, odpovídat, archivovat a obnovovat.
+
+V detailu tématu použijte **Archivovat téma**, jakmile je konverzace hotová.
+Archivovaná témata najdete přes filtr **Archivovaná témata**. V archivu lze číst
+zprávy a stahovat přílohy. Téma se přestane počítat do upozornění a pro další
+odpovědi ho nejprve **Obnovte z archivu**.
+
+Akce **Trvale smazat** po potvrzení odstraní téma se všemi zprávami a přílohami.
+Vyžaduje samostatné oprávnění **Trvale smazat téma zpráv**, které mají ve výchozím
+nastavení správci.
+
+### 34.10.11 Pravidelné předávání podkladů
+
+1. V **Dokumenty → Předávání podkladů** otevřete **Nastavit pravidelné předávání**.
+   Vyberte měsíční nebo čtvrtletní četnost, den předání v následujícím měsíci
+   a napište, které podklady má klient dodat. První seznam vznikne za poslední
+   skončené období.
+2. Klient u položek nahraje soubory, připojí už předané doklady nebo označí
+   položky, které se za dané období nedodávají. Pokud předal podklad jinou
+   cestou, označí to v seznamu.
+3. Po doplnění seznamu použije **Předat ke kontrole**. Za období bez dokladů
+   může použít **Za období nemám doklady**.
+4. Účetní podklady zkontroluje a potvrdí jejich převzetí nebo je vrátí klientovi
+   k doplnění. Nahrané soubory najde také v **Nákup → Příchozí doklady**.
+
+Volitelné e-mailové připomínky se posílají po termínu, dokud v otevřeném
+období něco chybí. Další období a připomínky zajišťuje plánovaná úloha
+`cron-document-request-reminders`. Předání a potvrzení převzetí jsou kroky v přehledu podkladů.
+Doručené doklady zpracovává účetní samostatně.
+
 ## 34.11 Související kapitoly
 
 - [Připojení skenů k dokladům](35_Pripojeni_skenu.md) - hromadné připojení skenů ke stávajícím dokladům

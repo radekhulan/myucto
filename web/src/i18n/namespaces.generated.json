@@ -6,6 +6,7 @@
     "codebooks",
     "command",
     "common",
+    "company_messages",
     "crm",
     "demo",
     "display_prefs",
@@ -66,6 +67,7 @@
     "client_mcp",
     "codebookTransfer",
     "company_email_templates",
+    "company_message_context",
     "company_profile",
     "costs",
     "credit_cards",
@@ -78,6 +80,7 @@
     "diagnostics",
     "dimensions",
     "documentCompleteness",
+    "document_collections",
     "document_requests",
     "documents",
     "domain_login",
@@ -275,6 +278,7 @@
       "reports"
     ],
     "portal-document-requests": [
+      "company_message_context",
       "document_requests",
       "portal"
     ],
@@ -411,6 +415,7 @@
       "bank_connection",
       "cash",
       "cash_settlement",
+      "company_message_context",
       "credit_note_offset",
       "dimensions",
       "documents",
@@ -418,6 +423,7 @@
       "linked_documents",
       "list_nav",
       "lock",
+      "other_items",
       "payment_method",
       "payment_order",
       "purchase_invoice",
@@ -483,6 +489,7 @@
     ],
     "purchase-invoice-submissions": [
       "capture_photo",
+      "company_message_context",
       "dimensions",
       "integrations",
       "purchase_cloud",
@@ -619,12 +626,14 @@
       "capture_photo",
       "cash",
       "cash_settlement",
+      "company_message_context",
       "credit_note_offset",
       "dimensions",
       "documents",
       "linked_documents",
       "list_nav",
       "lock",
+      "other_items",
       "payment_method",
       "purchase_invoice",
       "stock",
@@ -653,11 +662,18 @@
       "documents",
       "entity_tags"
     ],
+    "documents-messages": [
+      "company_message_context"
+    ],
+    "documents-collection": [
+      "document_collections"
+    ],
     "scan-attach": [
       "attachment_check",
       "capture_photo"
     ],
     "document-detail": [
+      "company_message_context",
       "documents",
       "entity_tags",
       "other_items"
@@ -695,6 +711,7 @@
       "pending_documents"
     ],
     "document-requests": [
+      "company_message_context",
       "document_requests"
     ],
     "payroll-dashboard": [
@@ -921,6 +938,7 @@
     ],
     "accounting-saldo": [
       "cash",
+      "other_items",
       "purchase_invoice"
     ],
     "accounting-document-completeness": [
@@ -1233,6 +1251,7 @@
       "bank_connection",
       "bulk_actions",
       "cash",
+      "company_message_context",
       "creditas_bank",
       "dimensions",
       "document_requests",
@@ -1241,6 +1260,7 @@
       "kb_plus",
       "linked_documents",
       "number_template",
+      "other_items",
       "payment_method",
       "purchase_invoice",
       "settings",
@@ -1254,12 +1274,14 @@
       "automation",
       "bank",
       "cash",
+      "company_message_context",
       "dimensions",
       "document_requests",
       "documents",
       "errors",
       "linked_documents",
       "number_template",
+      "other_items",
       "payment_method",
       "purchase_invoice",
       "settings",
@@ -1301,6 +1323,7 @@
       "invoice_default_note",
       "number_series",
       "number_template",
+      "purchase_invoice",
       "refundInvoice",
       "settings",
       "stock",
@@ -1323,6 +1346,7 @@
       "automation",
       "bank",
       "cash",
+      "other_items",
       "purchase_invoice"
     ],
     "eet-settings": [
@@ -1336,6 +1360,7 @@
       "bank",
       "cash",
       "credit_cards",
+      "other_items",
       "purchase_invoice"
     ],
     "admin-codebooks": [

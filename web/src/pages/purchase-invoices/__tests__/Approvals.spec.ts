@@ -5,6 +5,7 @@ import type { PurchaseApprovalRow } from '@/api/purchaseApprovals'
 const m = vi.hoisted(() => ({
   list: vi.fn(),
   count: vi.fn(),
+  countSummary: vi.fn(),
   decide: vi.fn(),
   remind: vi.fn(),
   toastSuccess: vi.fn(),
@@ -14,7 +15,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/api/purchaseApprovals', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/purchaseApprovals')>()),
-  purchaseApprovalsApi: { list: m.list, count: m.count, decide: m.decide, remind: m.remind },
+  purchaseApprovalsApi: { list: m.list, count: m.count, countSummary: m.countSummary, decide: m.decide, remind: m.remind },
 }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
@@ -51,9 +52,10 @@ const stubs = { Modal: { template: '<div><slot /><slot name="footer" /></div>' }
 
 describe('Approvals.vue', () => {
   beforeEach(() => {
-    for (const fn of [m.list, m.count, m.decide, m.remind, m.toastSuccess, m.toastError]) fn.mockReset()
+    for (const fn of [m.list, m.count, m.countSummary, m.decide, m.remind, m.toastSuccess, m.toastError]) fn.mockReset()
     m.accountant = false
     m.count.mockResolvedValue(0)
+    m.countSummary.mockResolvedValue({ pending: 0, workflow_enabled: false })
     m.list.mockResolvedValue({ data: [row(1, 7), row(2, 99)], meta: { total: 2, page: 1, pages: 1 } })
   })
 
@@ -103,6 +105,32 @@ describe('Approvals.vue', () => {
     await flushPromises()
     expect(m.decide).toHaveBeenCalledWith(1, { decision: 'reject', comment: 'Špatné středisko' })
     expect(m.toastSuccess).toHaveBeenCalledWith('purchase_approval.toast.rejected')
+  })
+
+  it('vrátí doklad z aktivního kroku k doplnění pouze s důvodem', async () => {
+    const workflowRow: PurchaseApprovalRow = {
+      ...row(1, 7), dimension_value: null,
+      workflow_step: { name: 'Kontrola financí', stage: 1, mode: 'any' },
+    }
+    m.list.mockResolvedValue({
+      data: [workflowRow, row(2, 7)], meta: { total: 2, page: 1, pages: 1 },
+    })
+    m.decide.mockResolvedValue({ ...workflowRow, status: 'returned', invoice_approval_status: 'rejected' })
+    const wrapper = mount(Approvals, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="approval-row-1"]').text()).toContain('Kontrola financí')
+    expect(wrapper.get('[data-test="approval-row-2"]').find('[data-test="approval-return"]').exists()).toBe(false)
+    await wrapper.get('[data-test="approval-row-1"] [data-test="approval-return"]').trigger('click')
+    await wrapper.get('[data-test="approval-reject-confirm"]').trigger('click')
+    expect(m.decide).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('purchase_approval.workflow.return_reason_required')
+
+    await wrapper.get('[data-test="approval-reject-reason"]').setValue('Doplňte objednávku.')
+    await wrapper.get('[data-test="approval-reject-confirm"]').trigger('click')
+    await flushPromises()
+    expect(m.decide).toHaveBeenCalledWith(1, { decision: 'return', comment: 'Doplňte objednávku.' })
+    expect(m.toastSuccess).toHaveBeenCalledWith('purchase_approval.workflow.returned_toast')
   })
 
   it('karta na telefonu nabízí Schválit a Zamítnout jako první velká tlačítka', async () => {

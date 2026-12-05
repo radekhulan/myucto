@@ -16,6 +16,7 @@ use MyInvoice\Repository\BankPostingSuggestionRepository;
 use MyInvoice\Repository\BankStatementOwnershipResolver;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Repository\SupplierBankAccountRepository;
 use MyInvoice\Repository\TaxAdvanceScheduleRepository;
 use MyInvoice\Service\Accounting\AdvancePaidAccount;
 use MyInvoice\Service\Accounting\AdvanceSettlementSync;
@@ -1145,6 +1146,11 @@ final class BankPostingService
         ), $this->purchasePayable($supplierId, $purchaseId, $payable));
         $rate = $this->predpisFxRate($supplierId, $saldo, $purchase);
         $bankCzk = round(abs((float) $tx['amount']), 2);
+        if (strtoupper((string) ($tx['original_currency'] ?? '')) === strtoupper((string) $purchase['currency'])
+            && abs((float) ($tx['original_amount'] ?? 0)) >= 0.005
+        ) {
+            return $this->buildOutgoingCzkOriginalFx($supplierId, $tx, $purchase, $saldo, $rate, $bankAcc);
+        }
         // Odúčtovat se smí jen ZBYTEK dokladu (bez tohoto pohybu) a jen když ho korunová
         // platba v kurzové toleranci pokryje. Menší platba je částečná úhrada: ruční
         // párování doklad nechá otevřený ({@see FxPaymentSettlement::settlesRemaining()})
@@ -1185,6 +1191,91 @@ final class BankPostingService
                 $rate,
                 $foreign,
             ),
+            $this->line($bankAcc, 'credit', $bankCzk),
+        ];
+        $this->appendFxDifference($lines, $supplierId, (string) $tx['posted_at'], 0.0, false);
+        return ['lines' => $lines];
+    }
+
+    /** Nejvyšší odchylka korunové částky od původní částky přepočtené kurzem dokladu. */
+    private const ORIGINAL_FX_MAX_DEVIATION_PCT = 0.25;
+
+    /**
+     * Korunová platba cizoměnové přijaté faktury, u které banka uvádí původní částku
+     * v měně dokladu (karta 5,00 USD z korunového účtu). Ta je skutečná úhrada v měně
+     * dokladu, takže platba smí být i dílčí: 321 se odúčtuje původní částkou kurzem
+     * předpisu, 221 skutečně odepsanými korunami a rozdíl je kurzový zisk/ztráta 563/663.
+     *
+     * Koruny 321 se počítají postupně v pořadí plateb (datum, id pohybu): díl je rozdíl
+     * zaokrouhlených kumulativních částek, takže všechny dílčí úhrady dají dohromady
+     * přesně korunovou hodnotu předpisu a závazek se uzavře bez haléřového zbytku.
+     *
+     * Platbu nad zbytek dokladu a hrubý nesoulad korun s původní částkou nechává
+     * k ručnímu ověření (`cross_currency`).
+     *
+     * @param array<string,mixed> $tx
+     * @param array<string,mixed> $purchase
+     * @param array{code:string, entry_ids:list<int>, fx_rate:?float, opening?:bool} $saldo
+     * @return array{lines:list<array<string,mixed>>}
+     */
+    private function buildOutgoingCzkOriginalFx(
+        int $supplierId,
+        array $tx,
+        array $purchase,
+        array $saldo,
+        float $rate,
+        string $bankAcc,
+    ): array {
+        $purchaseId = (int) $purchase['id'];
+        $txId = (int) $tx['id'];
+        $currency = strtoupper((string) $purchase['currency']);
+        $bankCzk = round(abs((float) $tx['amount']), 2);
+        $paid = round(abs((float) $tx['original_amount']), 2);
+        $due = round((float) $purchase['amount_to_pay'], 2);
+
+        $settled = PurchaseSettledExpr::settled('pi', excludeBankTransactionId: $txId);
+        $later = PurchaseSettledExpr::bankAmountSql('lpm', 'lbt', 'lbs', 'pi', 'ldc');
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT ({$settled}) AS settled,
+                    COALESCE((SELECT SUM({$later})
+                                FROM payment_matches lpm
+                                JOIN bank_transactions lbt ON lbt.id = lpm.bank_transaction_id
+                                JOIN bank_statements lbs ON lbs.id = lbt.statement_id
+                                JOIN currencies ldc ON ldc.id = pi.currency_id
+                               WHERE lpm.supplier_id = pi.supplier_id AND lpm.purchase_invoice_id = pi.id
+                                 AND lpm.bank_transaction_id <> ?
+                                 AND (lbt.posted_at > ? OR (lbt.posted_at = ? AND lbt.id > ?))), 0) AS later
+               FROM purchase_invoices pi
+              WHERE pi.id = ? AND pi.supplier_id = ?"
+        );
+        $stmt->execute([$txId, (string) $tx['posted_at'], (string) $tx['posted_at'], $txId, $purchaseId, $supplierId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: ['settled' => 0, 'later' => 0];
+        $remaining = round($due - (float) $row['settled'], 2);
+        $before = max(0.0, round((float) $row['settled'] - (float) $row['later'], 2));
+
+        if ($remaining <= 0.005 || $paid > $remaining + 0.005) {
+            throw new PostingException(
+                'cross_currency',
+                'Platba ' . number_format($paid, 2, '.', '') . ' ' . $currency . ' převyšuje zbytek přijaté faktury #' . $purchaseId . ' - vyžaduje ruční ověření.',
+            );
+        }
+        $expected = FxPaymentSettlement::expectedLocalAmount($paid, $rate);
+        if ($expected <= 0.0 || abs($bankCzk - $expected) / $expected > self::ORIGINAL_FX_MAX_DEVIATION_PCT) {
+            throw new PostingException(
+                'cross_currency',
+                'Korunová částka platby neodpovídá původní částce v ' . $currency . ' - vyžaduje ruční ověření.',
+            );
+        }
+
+        $after = min($due, round($before + $paid, 2));
+        $czk = round(round($after * $rate, 2) - round($before * $rate, 2), 2);
+        $czk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'purchase_invoice', $purchaseId,
+            (string) $tx['posted_at'], $due, $before, $paid, $czk);
+
+        $texts = $this->paymentTexts($supplierId, (string) ($tx['posted_at'] ?? ''), [['purchase_invoice', $purchaseId]], []);
+        $lines = [
+            $this->withFxTrace($this->line($saldo['code'], 'debit', $czk), $currency, $rate, $paid)
+                + self::textOf($texts, 'purchase_invoice', $purchaseId),
             $this->line($bankAcc, 'credit', $bankCzk),
         ];
         $this->appendFxDifference($lines, $supplierId, (string) $tx['posted_at'], 0.0, false);
@@ -3527,6 +3618,100 @@ final class BankPostingService
         return $this->journal->insertPropertyClearing($intent);
     }
 
+    /** @param array<string,mixed> $tx */
+    public function supportsEuroOtherItemStatement(int $supplierId, array $tx, bool $currentRead = false): bool
+    {
+        if ($this->effectiveCurrency($tx) !== 'EUR' || ($tx['statement_currency'] ?? null) !== 'EUR'
+            || ($tx['source'] ?? null) !== 'statement' || !empty($tx['card_last4'])
+            || BankTransactionPostingScope::requiresMigrationReview($tx)) {
+            return false;
+        }
+        $accounts = new SupplierBankAccountRepository($this->db, new BankStatementOwnershipResolver($this->db));
+        $own = $accounts->matchCounterparty($supplierId, (string) $tx['recipient_account'], $tx['recipient_bank'], false, $currentRead);
+        return $own !== null && $own['currency'] === 'EUR' && $own['kind'] !== BankAnalyticAssigner::CREDIT_CARD_KIND;
+    }
+
+    /**
+     * @param list<array{account:string,amount:float}> $components
+     * @param array<string,mixed> $meta
+     */
+    public function postOtherItemEuro(int $supplierId, int $txId, string $moneyAccount, string $settlementAccount,
+        float $principal, float $carryingCzk, array $components, ?string $description, array $meta): int
+    {
+        if (!$this->db->pdo()->inTransaction()) {
+            throw new \LogicException('The EUR bank posting and its allocation require a shared transaction.');
+        }
+        $tx = $this->lockTransaction($supplierId, $txId);
+        if ($tx === null || !$this->supportsEuroOtherItemStatement($supplierId, $tx, true)) {
+            throw new PostingException('foreign_payment_currency', 'Pohyb musí pocházet z vlastního eurového účtu.', 409);
+        }
+        if ($this->supplierMode($supplierId) !== 'double_entry') {
+            throw new PostingException('not_double_entry', 'Firma nevede podvojné účetnictví.');
+        }
+        $this->assertPostableTx($tx, allowForeign: true);
+        if ($this->journal->findActiveBySourceForUpdate($supplierId, 'bank', $txId) !== null) {
+            throw new PostingException('already_posted', 'Transakce už je zaúčtovaná.', 409);
+        }
+
+        $amount = JournalLineAmount::cents($tx['amount']);
+        $gross = abs($amount);
+        $principalCents = JournalLineAmount::cents($principal);
+        $carrying = JournalLineAmount::cents($carryingCzk);
+        $componentCents = array_map(static fn (array $part): int => JournalLineAmount::cents($part['amount']), $components);
+        if ($gross <= 0 || $principalCents < 0 || $carrying < 0 || ($principalCents > 0) !== ($carrying > 0)
+            || in_array(true, array_map(static fn (int $cents): bool => $cents <= 0, $componentCents), true)
+            || $principalCents + array_sum($componentCents) !== $gross) {
+            throw new PostingException('allocation_mismatch', 'Složky eurové úhrady neodpovídají bankovnímu pohybu.', 409);
+        }
+        $bankAccount = $this->bankAnalytics?->analyticCodeFor($supplierId, $tx);
+        if ($bankAccount === null || !str_starts_with($bankAccount, '221') || $bankAccount === '221'
+            || !in_array($moneyAccount, ['221', $bankAccount], true)) {
+            throw new PostingException('foreign_payment_account', 'Pro úhradu použijte účetní analytiku eurového bankovního účtu.', 409);
+        }
+        foreach ([$settlementAccount, ...array_column($components, 'account')] as $counter) {
+            if (str_starts_with($counter, '221')) {
+                throw new PostingException('foreign_payment_account', 'Protiúčet eurové úhrady nesmí být bankovní účet.', 409);
+            }
+        }
+
+        $date = (string) $tx['posted_at'];
+        $rate = $this->paymentRateForDay($supplierId, 'EUR', $date);
+        $bankCzk = PaymentExchangeRate::toCzkCents($gross, $rate);
+        $bankSide = $amount > 0 ? 'debit' : 'credit';
+        $counterSide = $amount > 0 ? 'credit' : 'debit';
+        $lines = [$this->withFxTrace($this->line($bankAccount, $bankSide, $bankCzk / 100), 'EUR', $rate, $gross / 100)];
+        $foreignSoFar = 0;
+        $czkSoFar = 0;
+        foreach ($components as $i => $part) {
+            $foreignSoFar += $componentCents[$i];
+            $nextCzk = PaymentExchangeRate::toCzkCents($foreignSoFar, $rate);
+            if ($nextCzk <= $czkSoFar) {
+                throw new PostingException('foreign_payment_component_rounding', 'Přepočet složky úhrady vychází na nulu Kč.', 409);
+            }
+            $lines[] = $this->line($part['account'], $counterSide, ($nextCzk - $czkSoFar) / 100);
+            $czkSoFar = $nextCzk;
+        }
+        if ($principalCents > 0) {
+            if ($bankCzk <= $czkSoFar) {
+                throw new PostingException('foreign_payment_component_rounding', 'Přepočet jistiny úhrady vychází na nulu Kč.', 409);
+            }
+            $lines[] = $this->withFxTrace($this->line($settlementAccount, $counterSide, $carrying / 100),
+                'EUR', $carrying / $principalCents, $principalCents / 100);
+        }
+        $this->appendFxDifference($lines, $supplierId, $date);
+        (new BankRuleDimensions($this->db))->clearFromTransaction($supplierId, $txId);
+        $entryId = $this->posting->postDocument($supplierId, 'bank', $txId, $lines, [
+            'entry_date' => $date,
+            'document_date' => $date,
+            'description' => $description ?? $this->entryDescription($tx),
+            'posted' => true,
+            'user_id' => $meta['user_id'] ?? null,
+            'posted_by' => $meta['posted_by'] ?? $meta['user_id'] ?? null,
+        ]);
+        $this->suggestions->supersedeMatchedForTx($supplierId, $txId);
+        return $entryId;
+    }
+
     public function postManual(int $supplierId, int $txId, array $input, array $meta): array
     {
         $pdo = $this->db->pdo();
@@ -3710,6 +3895,12 @@ final class BankPostingService
 
         $signedAmount  = (float) $tx['amount'];
         $currency      = strtoupper($this->effectiveCurrency($tx));
+        if ($currency === 'EUR') {
+            $existing = $this->journal->findActiveBySource($supplierId, 'bank', $txId, $currentRead);
+            if ($existing !== null) {
+                $this->assertNotManagedEuroEntry($supplierId, (int) $existing['id'], $currentRead);
+            }
+        }
         $foreignAmount = round(abs($signedAmount), 2);
         $fxRate        = $currency === 'CZK'
             ? null
@@ -4024,6 +4215,7 @@ final class BankPostingService
         if ($existing === null || (int) $existing['id'] !== $entryId || ($existing['reversed_by'] ?? null) !== null) {
             throw new PostingException('not_found', 'K transakci není odpovídající aktivní účetní zápis.', 404);
         }
+        $this->assertNotManagedEuroEntry($supplierId, $entryId, true);
         if ($this->cardSettlement !== null
             && ($this->cardSettlement->hasLive($supplierId, $txId, CardSettlementService::SOURCE_SETTLEMENT)
                 || $this->cardSettlement->hasLive($supplierId, $txId, CardSettlementService::SOURCE_WRITEOFF))) {
@@ -4043,6 +4235,19 @@ final class BankPostingService
             $meta + ['reason' => 'delete'],
             'deleted_by_user',
         );
+    }
+
+    private function assertNotManagedEuroEntry(int $supplierId, int $entryId, bool $currentRead): void
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM other_item_allocations WHERE supplier_id = ? AND fx_entry_id = ? LIMIT 1'
+            . ($currentRead ? ' FOR UPDATE' : '')
+        );
+        $stmt->execute([$supplierId, $entryId]);
+        if ($stmt->fetchColumn() !== false) {
+            throw new PostingException('foreign_payment_managed',
+                'Zaúčtovanou eurovou úhradu lze opravit stornováním a novým spárováním.', 409);
+        }
     }
 
     /**
@@ -4974,6 +5179,7 @@ final class BankPostingService
         if ($live === null || ($live['reversed_by'] ?? null) !== null) {
             throw new PostingException('document_not_posted', 'Pohyb nemá živý zápis, který by se dal přepsat.');
         }
+        $this->assertNotManagedEuroEntry($supplierId, (int) $live['id'], true);
         if ($this->hasTakenOverBankEntry($supplierId, $txId)) {
             throw new PostingException('taken_over', 'Zápis převzatý z jiného účetního programu se automaticky nepřepisuje.');
         }

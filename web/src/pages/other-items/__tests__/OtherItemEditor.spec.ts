@@ -19,7 +19,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.listAccounts } }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: number) => String(value) }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: number | null) => value === null ? '—' : String(value) }))
 
 vi.mock('@/api/otherItems', () => ({
   otherItemsApi: { get: m.get, update: m.update, create: vi.fn() },
@@ -94,6 +94,55 @@ describe('OtherItemEditor partner', () => {
     m.update.mockResolvedValue({ id: 42 })
     m.routerPush.mockResolvedValue(undefined)
     m.listKinds.mockResolvedValue([])
+  })
+
+  it('uchová částku v EUR a připustí koncept bez známého kurzu', async () => {
+    const wrapper = shallowMount(OtherItemEditor)
+    await flushPromises()
+    const currency = wrapper.get<HTMLSelectElement>('[data-test="editor-currency"]')
+    expect(currency.element.value).toBe('CZK')
+    expect(wrapper.find('[data-test="editor-exchange-rate"]').exists()).toBe(false)
+
+    await currency.setValue('EUR')
+    expect(wrapper.get('[data-test="editor-amount-czk"]').text()).toBe('—')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(m.update).toHaveBeenLastCalledWith(42, expect.objectContaining({ currency: 'EUR', exchange_rate: null, amount: 1200 }))
+  })
+
+  it('načte uložený kurz a při rozdělení kontace používá přepočet v Kč', async () => {
+    m.supplier.accounting_mode = 'double_entry'
+    m.listAccounts.mockResolvedValue([])
+    m.get.mockResolvedValue({ ...(await m.get()), currency: 'EUR', exchange_rate: 24.7, counter_account_code: '501' })
+    const wrapper = shallowMount(OtherItemEditor)
+    await flushPromises()
+
+    const rate = wrapper.get<HTMLInputElement>('[data-test="editor-exchange-rate"]')
+    expect(rate.element.value).toBe('24.7')
+    expect(wrapper.get('[data-test="editor-amount-czk"]').text()).toBe('29640')
+    const split = wrapper.findAll('button').find(button => button.text() === 'other_items.split_posting')
+    await split!.trigger('click')
+    const lines = wrapper.getComponent({ name: 'OtherItemPostingLines' })
+    expect(lines.props('total')).toBe(29640)
+    lines.vm.$emit('update:modelValue', [
+      { account_code: '501', amount: 1200 },
+      { account_code: '502', amount: 28440 },
+    ])
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(m.update).toHaveBeenLastCalledWith(42, expect.objectContaining({ currency: 'EUR', exchange_rate: 24.7, amount: 1200,
+      posting_lines: [{ account_code: '501', amount: 1200 }, { account_code: '502', amount: 28440 }] }))
+  })
+
+  it('neplatný kurz ohlásí přímo u pole', async () => {
+    const wrapper = shallowMount(OtherItemEditor)
+    await flushPromises()
+    await wrapper.get('[data-test="editor-currency"]').setValue('EUR')
+    const rate = wrapper.get('[data-test="editor-exchange-rate"]')
+    await rate.setValue('-24')
+    await wrapper.get('form').trigger('submit')
+    expect(rate.attributes('aria-invalid')).toBe('true')
+    expect(m.update).not.toHaveBeenCalled()
   })
 
   it('odmítnuté uložení kvůli období ohlásí přeloženou hláškou nad formulářem i u pole', async () => {

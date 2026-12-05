@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\JournalSettlementRepository;
 use MyInvoice\Repository\SaldoRepository;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
 
 /**
@@ -322,10 +323,23 @@ final class JournalSettlementService
         if ($ownTx) $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         if ($ownTx) $pdo->beginTransaction();
         try {
+            $currency = $pdo->prepare('SELECT currency_code FROM journal_entry_lines WHERE supplier_id = ? AND id = ?');
+            $currency->execute([$supplierId, $lineId]);
+            if ($currency->fetchColumn() === 'EUR') (new DimensionPeriodGuard($this->db))->lockPeriods($supplierId);
             $this->repo->lockForAllocation($supplierId, [$lineId], []);
             $line = $this->repo->lines($supplierId, [$lineId])[$lineId]
                 ?? throw new JournalSettlementException('line_not_found', 'Řádek zápisu nenalezen.', 404);
-            if ($fromConversion) {
+            $euro = !$fromConversion && !$fromPayment && strtoupper((string) $line['currency_code']) === 'EUR';
+            if ($euro) {
+                $this->assertLine($supplierId, $line, null, OtherItemService::EUR_SETTLEMENT_ACCOUNTS,
+                    [...JournalSettlementRepository::ALLOCATABLE_SOURCES, 'opening'], true);
+                if ($line['amount_foreign'] === null || $line['amount_foreign'] <= 0
+                    || $line['fx_rate'] === null || $line['fx_rate'] <= 0 || $line['amount'] <= 0
+                    || JournalLineAmount::cents($amount) !== JournalLineAmount::cents($line['amount'])) {
+                    throw new JournalSettlementException('line_eur_balance',
+                        'Převezměte celý zůstatek řádku s doloženou částkou v EUR, kurzem a účetní hodnotou v Kč.', 422);
+                }
+            } elseif ($fromConversion) {
                 $this->assertConversionLine($supplierId, $line);
             } else {
                 $this->assertLine($supplierId, $line, null, SaldoService::DEFAULT_ACCOUNTS, $fromPayment
@@ -336,7 +350,7 @@ final class JournalSettlementService
                 throw new JournalSettlementException('entry_linked', 'Zápis už je navázaný na doklad, zůstatek bez dokladu z něj založit nelze.', 409);
             }
             $free = round($line['amount'] - $this->repo->usedOnLine($supplierId, $line), 2);
-            if ($amount > $free + self::TOLERANCE) {
+            if ($euro ? JournalLineAmount::cents($free) !== JournalLineAmount::cents($amount) : $amount > $free + self::TOLERANCE) {
                 throw new JournalSettlementException('line_overallocated', 'Řádek zápisu má volných jen ' . self::money($free) . ' Kč.', 409);
             }
             $docRef = $line['document_no'] ?? ('#' . $line['entry_id']);
@@ -345,19 +359,20 @@ final class JournalSettlementService
             try {
                 $item = $this->otherItems->createFromJournalLine($supplierId, [
                     'side'         => $line['side'] === 'debit' ? 'receivable' : 'payable',
-                    'kind'         => 'other',
+                    'kind'         => $euro && str_starts_with($line['synthetic_code'], '461') ? 'loan' : 'other',
                     'title'        => $title !== '' ? $title : mb_substr('Zůstatek ze zápisu ' . $docRef . ($line['description'] ? ' - ' . $line['description'] : ''), 0, 255),
                     'partner_id'   => $input['partner_id'] ?? null,
                     'partner_name' => $input['partner_name'] ?? null,
                     'issued_on'    => $line['entry_date'],
                     'accounting_on' => $line['entry_date'],
                     'due_on'       => $dueOn !== '' ? $dueOn : $line['entry_date'],
-                    'currency'     => 'CZK',
-                    'amount'       => $amount,
+                    'currency'     => $euro ? 'EUR' : 'CZK',
+                    'amount'       => $euro ? $line['amount_foreign'] : $amount,
+                    'exchange_rate' => $euro ? $line['fx_rate'] : null,
                     'variable_symbol' => $input['variable_symbol'] ?? null,
                     'account_code' => $line['account_code'],
                     'note'         => $input['note'] ?? ('Předpis je v zápisu ' . $docRef . ' (řádek ' . $line['line_no'] . ', účet ' . $line['account_code'] . '); položka se znovu neúčtuje.'),
-                ], $userId);
+                ], $userId, $euro ? $amount : null);
             } catch (OtherItemException $e) {
                 throw new JournalSettlementException($e->errorCode, $e->getMessage(), $e->httpStatus);
             }
@@ -618,7 +633,8 @@ final class JournalSettlementService
         }
     }
 
-    private function assertLine(int $supplierId, array $line, ?string $side, array $allowedCodes, array $sources = JournalSettlementRepository::ALLOCATABLE_SOURCES): array
+    private function assertLine(int $supplierId, array $line, ?string $side, array $allowedCodes,
+        array $sources = JournalSettlementRepository::ALLOCATABLE_SOURCES, bool $allowEuro = false): array
     {
         $ref = $line['document_no'] ?? ('#' . $line['entry_id']);
         if (!$line['posted'] || $line['reversed'] || $line['is_reversal']) {
@@ -637,7 +653,8 @@ final class JournalSettlementService
         if ($line['is_red_storno']) {
             throw new JournalSettlementException('line_red_storno', 'Řádek červeného storna nelze rozepsat na doklady.', 409);
         }
-        if ($line['currency_code'] !== null && strtoupper($line['currency_code']) !== 'CZK') {
+        if ($line['currency_code'] !== null
+            && !in_array(strtoupper($line['currency_code']), $allowEuro ? ['CZK', 'EUR'] : ['CZK'], true)) {
             throw new JournalSettlementException('line_currency', 'Řádek v cizí měně nelze rozepsat na doklady.', 409);
         }
         if ($side !== null && $line['side'] !== $side) {

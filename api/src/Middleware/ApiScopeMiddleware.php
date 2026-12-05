@@ -307,6 +307,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
      */
     private const BEARER_WRITE_EXCEPTIONS = [
         ['POST', '#^/api/accounting/other-items$#'],
+        ['POST', '#^/api/accounting/other-items/loan-plan-import$#'],
         ['PUT', '#^/api/accounting/other-items/[0-9]+$#'],
         ['DELETE', '#^/api/accounting/other-items/[0-9]+$#'],
         ['PUT', '#^/api/accounting/other-items/[0-9]+/installments$#'],
@@ -340,6 +341,9 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/oauth(/|$)#',
         // Katalog i dávka jsou interním kontraktem přehledu podle efektivní role v relaci.
         '#^/api/dashboard-widgets/(catalog|query)$#',
+        '#^/api/document-messages(/|$)#',
+        '#^/api/document-collections(/|$)#',
+        '#^/api/purchase-approval-workflow(/|$)#',
         '#^/api/settings/(domains|signing|pdf-signing|certificates|email-profiles|databox|isds-gateway|bank-connections|ai-assist)(/|$)#',
         '#^/api/settings/client/signing(/|$)#',
     ];

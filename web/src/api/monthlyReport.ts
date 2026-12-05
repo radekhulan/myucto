@@ -26,6 +26,13 @@ export interface OverdueItem {
   days_overdue: number
 }
 
+export interface OpenItem extends Omit<OverdueItem, 'partner_name' | 'due_date'> {
+  account_code: string
+  partner_name: string | null
+  due_date: string | null
+  label?: string | null
+}
+
 export interface UpcomingDeadline {
   advance_kind: string
   due_date: string
@@ -57,6 +64,8 @@ export interface MonthlyReport500Data {
   }
   receivables_overdue: OverdueItem[]
   payables_overdue: OverdueItem[]
+  receivables_open: OpenItem[]
+  payables_open: OpenItem[]
   vat: MonthlyReportVat | null
   upcoming_deadlines: UpcomingDeadline[]
 }

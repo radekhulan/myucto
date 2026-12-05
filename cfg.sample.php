@@ -308,6 +308,10 @@ return [
             // nejpozději po něm (ENV MYINVOICE_OIDC_TOKENS_FOLLOW_IDENTITY=1).
             // false = tokeny platí do své vlastní expirace, přístup ukončí deaktivace účtu.
             'tokens_follow_identity' => false,
+            // true = první přihlášení přes Google nebo Apple propojí existující interní účet
+            // se shodným ověřeným e-mailem (ne superadmina). Jen pro instalace, kde e-mail
+            // účtu patří jeho uživateli, například eet.myucto.online.
+            'autolink_verified_email' => false,
             'providers' => [
                 'entra' => [
                     'enabled'       => false,
@@ -719,6 +723,14 @@ return [
     // ],
 
     'bank_connectors' => [
+        // Banky přes aplikaci MyÚčta (ČS a KB+): klíče a certifikát aplikace drží licenční
+        // server, firma je nezadává. Výchozí jen pro hostované instance (app.managed).
+        // Velká spravovaná instalace mimo hosting ho zapne tady; licenční server ji musí mít
+        // zapsanou (BANK_BROKER_INSTALLATIONS), jinak odmítne. U banky jde přepsat zvlášť
+        // ('csas' => ['broker' => …], 'kb_plus' => ['broker' => …]); bez výslovného zapnutí
+        // u ČS mají přednost klíče provozovatele (csas.platform).
+        // 'broker' => true,
+        // 'kb_plus' => ['broker' => true],
         'csas' => [
             'sandbox' => false,
             // Klíče aplikace provozovatele registrované u ČS. Když jsou vyplněné, firmy
@@ -728,6 +740,10 @@ return [
             //     'api_key' => '', 'client_id' => '', 'client_secret' => '',
             //     'redirect_uri' => 'https://myucto.cz/oauth/csas/callback',
             // ],
+            // Aplikace MyÚčta přes licenční server (viz bank_connectors.broker výše): client_secret
+            // zůstává na myucto.cz, api_key si instance stáhne. true = i při klíčích platformy,
+            // false = vypnout.
+            // 'broker' => false,
             // Souhlas sdílený mezi firmami: vrací-li banka v souhlasu jedné firmy i účty
             // ostatních firem instalace, napojí se přes něj (včetně plateb, pokud je souhlas obsahuje) a ta firma se
             // pro ně stává nosnou. Firma s vlastním souhlasem si ho ponechá. Propojení dělá

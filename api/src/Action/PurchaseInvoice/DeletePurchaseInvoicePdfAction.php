@@ -39,6 +39,7 @@ final class DeletePurchaseInvoicePdfAction
         private readonly IpMatcher $ipMatcher,
         private readonly DocumentLockService $locks,
         private readonly PurchaseInvoiceInboxDismissalRepository $dismissals,
+        private readonly \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $approvals,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -74,6 +75,9 @@ final class DeletePurchaseInvoicePdfAction
         )->execute([$id, $supplierId]);
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        if ($invoice['status'] === 'draft') {
+            $this->approvals->onDraftChanged($supplierId, $id, isset($user['id']) ? (int) $user['id'] : null);
+        }
         // Bez pdf_hash by inbox scanner stejné PDF založil jako druhý doklad (issue #118).
         $this->dismissals->remember(
             $supplierId,

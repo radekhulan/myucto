@@ -46,6 +46,7 @@ final class UploadPurchaseInvoicePdfAction
         private readonly IpMatcher $ipMatcher,
         private readonly \MyInvoice\Service\Import\ImageToPdfConverter $imageToPdf,
         private readonly DocumentLockService $locks,
+        private readonly \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $approvals,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -214,6 +215,9 @@ final class UploadPurchaseInvoicePdfAction
         $this->repo->setPdfMetadata($id, $supplierId, $relativePath, $sha256, $size, $originalName);
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        if ($existing['status'] === 'draft') {
+            $this->approvals->onDraftChanged($supplierId, $id, isset($user['id']) ? (int) $user['id'] : null);
+        }
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
         $this->logger->log('purchase_invoice.pdf_uploaded', $user['id'] ?? null, 'purchase_invoice', $id, [
             'sha256'       => $sha256,

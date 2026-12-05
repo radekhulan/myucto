@@ -463,6 +463,7 @@ final class EnvironmentCheckService
             'oldest_ok_age_sec' => null,
             'jobs'              => 0,
             'stale'             => [],
+            'failing'           => [],
             'inactive'          => [],
             'idle'              => [],
             'scheduler_down'    => null,
@@ -524,7 +525,7 @@ final class EnvironmentCheckService
      * @param array<string,string> $inactive skript => důvod nečinnosti
      * @param list<string> $gatedScripts skripty, které dispatcher spouští jen když mají práci
      * @param string $mode {@see CronScheduleMode}
-     * @return array{oldest_ok_age_sec:?int,stale:list<string>,idle:list<string>,scheduler_down:?string}
+     * @return array{oldest_ok_age_sec:?int,stale:list<string>,failing:list<string>,idle:list<string>,scheduler_down:?string}
      */
     public static function classifyCronHeartbeats(
         array $rows,
@@ -541,6 +542,7 @@ final class EnvironmentCheckService
 
         $oldest  = null;
         $stale   = [];
+        $failing = [];
         $idle    = [];
         $running = 0;
 
@@ -550,7 +552,8 @@ final class EnvironmentCheckService
                 continue;
             }
 
-            $lastOk = $row['last_ok_at'] ?? $row['last_tick_at'] ?? null;
+            $lastTick = $row['last_tick_at'] ?? null;
+            $lastOk = $row['last_ok_at'] ?? $lastTick;
             if ($lastOk === null) {
                 continue;
             }
@@ -575,6 +578,7 @@ final class EnvironmentCheckService
                 (int) $job['max_age_hours'] * 3600,
                 in_array($script, $gatedScripts, true),
                 $dispatcherAlive,
+                ageSecSinceTick: $lastTick !== null ? $now - (int) strtotime((string) $lastTick) : null,
             );
 
             if ($health === CronHealth::IDLE) {
@@ -582,6 +586,8 @@ final class EnvironmentCheckService
             } elseif ($health === CronHealth::OVERDUE || $health === CronHealth::OVERDUE_AND_FAILING) {
                 $stale[] = $script;
                 continue;
+            } elseif ($health === CronHealth::FAILING) {
+                $failing[] = $script;
             }
             $running++;
         }
@@ -589,6 +595,7 @@ final class EnvironmentCheckService
         return [
             'oldest_ok_age_sec' => $oldest,
             'stale'             => $stale,
+            'failing'           => $failing,
             'idle'              => $idle,
             'scheduler_down'    => CronHealth::schedulerDown($mode, $dispatcherAlive, count($stale), $running),
         ];
@@ -607,10 +614,12 @@ final class EnvironmentCheckService
     public static function cronHealthCheck(array $cron): array
     {
         $stale     = array_values((array) ($cron['stale'] ?? []));
+        $failing   = array_values((array) ($cron['failing'] ?? []));
         $inactive  = (array) ($cron['inactive'] ?? []);
         $scheduler = is_string($cron['scheduler_down'] ?? null) ? $cron['scheduler_down'] : null;
         $meta = [
             'stale'          => $stale,
+            'failing'        => $failing,
             'inactive'       => $inactive,
             'idle'           => array_values((array) ($cron['idle'] ?? [])),
             'scheduler_down' => $scheduler,
@@ -634,16 +643,18 @@ final class EnvironmentCheckService
             );
         }
 
+        $onlyFailing = $stale === [] && $failing !== [];
         return self::check(
             'cron_health',
-            $stale === [] ? self::STATUS_OK : self::STATUS_FAIL,
-            implode(', ', array_slice($stale, 0, 8)),
+            $stale === [] && $failing === [] ? self::STATUS_OK : self::STATUS_FAIL,
+            implode(', ', array_slice($onlyFailing ? $failing : $stale, 0, 8)),
             // Ne plochých 26 hodin: měsíční úloha se za dvanáct dní nezasekla.
             // Interval si nese každá úloha v katalogu sama.
-            'každá aktivní úloha proběhla ve svém intervalu',
+            $onlyFailing ? 'jobs_successful' : 'každá aktivní úloha proběhla ve svém intervalu',
             '999_Reseni_problemu',
             $meta,
             $info,
+            $onlyFailing ? 'failing' : '',
         );
     }
 
@@ -762,11 +773,12 @@ final class EnvironmentCheckService
         );
 
         $validateTs = (string) ($ini['opcache.validate_timestamps'] ?? '1');
+        $dockerUpdate = ($system['environment'] ?? null) === 'docker';
         $checks[] = $this->check(
             'opcache_validate_timestamps',
-            !$opcacheOn || $validateTs === '1' ? self::STATUS_OK : self::STATUS_WARN,
-            $validateTs === '1' ? 'zapnuto' : 'vypnuto',
-            'zapnuto, nebo restart PHP po každé aktualizaci',
+            !$opcacheOn || $validateTs === '1' || $dockerUpdate ? self::STATUS_OK : self::STATUS_WARN,
+            $validateTs === '1' ? 'zapnuto' : ($dockerUpdate ? 'container_recreated' : 'vypnuto'),
+            $dockerUpdate ? 'container_recreated' : 'zapnuto, nebo restart PHP po každé aktualizaci',
             '102_Aktualizace'
         );
 

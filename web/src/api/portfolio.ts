@@ -1,5 +1,13 @@
 import { api } from './client'
 import type { SupplierUrgencyInfo } from './suppliers'
+import type { CompanyMessageWorkload } from './companyMessageWorkload'
+
+export interface PortfolioDocumentCollection {
+  pending: number
+  submitted: number
+  overdue: number
+  received: number
+}
 
 /** Nejbližší termín DPH/KH/SH napříč typy (CrmAggregationService::nextTaxDeadline). */
 export interface PortfolioDeadline {
@@ -44,6 +52,9 @@ export interface PortfolioCompany {
   purchase_drafts: number
   /** Doklady v příchozích dokladech čekající na vytěžení. */
   inbox_pending: number
+  unread_message_topics?: number
+  message_workload?: CompanyMessageWorkload | null
+  document_collection?: PortfolioDocumentCollection | null
   period_status: PortfolioPeriodStatus | null
   last_bank_import_at: string | null
   volume: PortfolioVolume

@@ -289,8 +289,8 @@ describe('sdílená klientská plocha vlastní domény', () => {
   it('obsahuje auditovanou klientskou plochu včetně nastavení firmy a legacy aliasů', () => {
     // Archiv podání a klientské MCP přidávají dvě samostatné auditované routy,
     // Předvolby zobrazení jednu osobní stránku profilu.
-    expect(clientDomainRoutes).toHaveLength(62)
-    expect(new Set(clientDomainRoutes.map(route => route.name)).size).toBe(62)
+    expect(clientDomainRoutes).toHaveLength(64)
+    expect(new Set(clientDomainRoutes.map(route => route.name)).size).toBe(64)
     expect(clientDomainRoutes.slice(-3).map(route => route.name))
       .toEqual(['data-exchange', 'admin-export', 'admin-import'])
   })
@@ -312,7 +312,7 @@ describe('sdílená klientská plocha vlastní domény', () => {
       if (route!.path.includes(':')) parameterized.push(definition.name)
     }
 
-    expect(rendered).toHaveLength(54)
+    expect(rendered).toHaveLength(56)
     expect(redirects).toEqual([
       'profile-totp',
       'profile-shortcuts',
@@ -343,7 +343,7 @@ describe('sdílená klientská plocha vlastní domény', () => {
     }
     expect(Object.fromEntries(kindCounts)).toEqual({
       client_redirect: 4,
-      permission: 46,
+      permission: 48,
       router_redirect: 8,
       self_service: 4,
     })
@@ -471,7 +471,7 @@ describe('sdílená klientská plocha vlastní domény', () => {
 
   it('pokrývá každý literální cíl klientské navigace manifestem a routerem', () => {
     const paths = [...new Set(clientNavigationPaths())]
-    expect(paths).toHaveLength(26)
+    expect(paths).toHaveLength(28)
 
     const routeNames = new Set(clientDomainRoutes.map(route => route.name))
     for (const path of paths) {
@@ -488,6 +488,8 @@ describe('sdílená klientská plocha vlastní domény', () => {
       'bank-statements',
       'client-new',
       'clients',
+      'documents-collection',
+      'documents-messages',
       'invoice-new',
       'invoices',
       'logbook',

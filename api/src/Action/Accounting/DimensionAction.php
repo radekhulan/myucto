@@ -80,6 +80,7 @@ final class DimensionAction
         private readonly OtherItemService $otherItemService,
         private readonly \MyInvoice\Service\Tenant\SupplierAccessResolver $supplierAccess,
         private readonly Connection $db,
+        private readonly \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $purchaseApprovals,
     ) {}
 
     // ── účtotvorná dimenze ──────────────────────────────────────────────────
@@ -333,6 +334,9 @@ final class DimensionAction
                 self::splitsFromBody($body),
             );
             $this->logDocument($request, $docId, $docType, $result, 'document');
+            if ($docType === 'purchase_invoice' && $result['changed']) {
+                $this->purchaseApprovals->onDraftChanged($supplierId, $docId, $this->userId($request));
+            }
             return self::withSplitObject($result);
         });
     }

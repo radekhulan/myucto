@@ -121,7 +121,7 @@ final class RaiffeisenbankTransactionParser
             'counterparty_name' => $this->truncate($name, 190),
             'description' => $this->truncate($description !== '' ? $description : null, 255),
             'bank_ref' => $this->bankRef($reference),
-        ];
+        ] + InstructedAmount::from($transactionCurrency, $cents < 0, $details, $transaction);
     }
 
     /** Reference delší než sloupec nebo s neobvyklými znaky se nahradí stabilním otiskem, aby párování duplicit zůstalo deterministické. */

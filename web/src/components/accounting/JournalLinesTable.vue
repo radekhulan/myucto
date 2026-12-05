@@ -44,6 +44,8 @@ const props = withDefaults(defineProps<{
   compactBelow?: number | null
 }>(), { dense: false, compactBelow: null })
 
+defineSlots<{ 'line-actions'?: (props: { line: JournalLine }) => void }>()
+
 const { t } = useI18n()
 const dims = useDimensions()
 
@@ -77,6 +79,16 @@ function spansOf(side: 'debit' | 'credit') {
 }
 const debitSpans = spansOf('debit')
 const creditSpans = spansOf('credit')
+
+const firstPairByLine = computed(() => {
+  const indexes = new Map<number, number>()
+  pairs.value.forEach((pair, index) => {
+    for (const line of [pair.debit, pair.credit]) {
+      if (line && !indexes.has(line.id)) indexes.set(line.id, index)
+    }
+  })
+  return indexes
+})
 
 /** Linka nad buňkou — první řádek ji nemá, hlavička si vede vlastní. */
 function rowBorder(i: number): string {
@@ -184,7 +196,7 @@ function movementLink(line: JournalLine) {
          ořízla. -->
     <div v-if="narrow" class="divide-y divide-neutral-100" :class="dense ? 'text-xs' : 'text-sm'" data-test="journal-lines-compact">
       <template v-if="paired">
-        <div v-for="p in pairs" :key="`c-${p.key}`" class="px-3 py-2 flex items-start gap-3" data-test="journal-compact-row">
+        <div v-for="(p, i) in pairs" :key="`c-${p.key}`" class="px-3 py-2 flex items-start gap-3" data-test="journal-compact-row">
           <div class="min-w-0 flex-1 space-y-1">
             <div v-for="leg in legsOf(p)" :key="leg.side" class="min-w-0">
               <RouterLink :to="movementLink(leg.line)"
@@ -198,6 +210,7 @@ function movementLink(line: JournalLine) {
               </RouterLink>
               <div class="pl-9 min-w-0">
                 <DimensionChips class="mt-0.5 flex" truncate :dimensions="leg.line.dimensions" :splits="leg.line.dimension_splits" />
+                <slot v-if="$slots['line-actions'] && firstPairByLine.get(leg.line.id) === i" name="line-actions" :line="leg.line" />
               </div>
             </div>
             <div v-if="p.costCenter && !hasCostCenterChip(p.debit, p.credit)" class="pl-9 text-xs text-neutral-500 truncate"
@@ -227,6 +240,7 @@ function movementLink(line: JournalLine) {
             </RouterLink>
             <div class="pl-9 min-w-0">
               <DimensionChips class="mt-0.5 flex" truncate :dimensions="l.dimensions" :splits="l.dimension_splits" />
+              <slot name="line-actions" :line="l" />
             </div>
             <div v-if="l.cost_center && !hasCostCenterChip(l)" class="pl-9 text-xs text-neutral-500 truncate"
               :title="l.cost_center" data-test="journal-compact-cost-center">
@@ -295,6 +309,11 @@ function movementLink(line: JournalLine) {
             <div v-if="p.amountForeign != null && p.currencyCode" class="text-xs font-normal text-neutral-400">
               {{ formatMoney(p.amountForeign, p.currencyCode) }}
             </div>
+            <template v-if="$slots['line-actions']">
+              <template v-for="leg in legsOf(p)" :key="leg.side">
+                <slot v-if="firstPairByLine.get(leg.line.id) === i" name="line-actions" :line="leg.line" />
+              </template>
+            </template>
           </td>
         </tr>
       </tbody>
@@ -332,6 +351,7 @@ function movementLink(line: JournalLine) {
               <span class="text-neutral-600">{{ l.account_name }}</span>
             </RouterLink>
             <DimensionChips class="ml-1.5" :dimensions="l.dimensions" :splits="l.dimension_splits" />
+            <slot name="line-actions" :line="l" />
           </td>
           <td v-if="showsCostCenter" class="text-neutral-500 text-xs whitespace-nowrap" :class="cell">{{ l.cost_center || '—' }}</td>
           <td class="text-right font-mono font-medium text-neutral-900" :class="cell">
@@ -366,7 +386,7 @@ function movementLink(line: JournalLine) {
 
     <!-- ── Mobil: souvztažnost = karta, částka jednou nahoře ── -->
     <div v-if="paired" class="md:hidden divide-y divide-neutral-100">
-      <div v-for="p in pairs" :key="`m-${p.key}`" class="px-3 py-2 space-y-1.5">
+      <div v-for="(p, i) in pairs" :key="`m-${p.key}`" class="px-3 py-2 space-y-1.5">
         <div class="flex items-baseline justify-between gap-2">
           <span class="text-[10px] uppercase tracking-wide font-medium text-neutral-400">{{ t('accounting.journal.col_amount') }}</span>
           <div class="text-right">
@@ -389,6 +409,7 @@ function movementLink(line: JournalLine) {
             </span>
           </RouterLink>
           <DimensionChips v-if="leg.line" class="mt-0.5 ml-9 flex" :dimensions="leg.line.dimensions" :splits="leg.line.dimension_splits" />
+          <slot v-if="$slots['line-actions'] && leg.line && firstPairByLine.get(leg.line.id) === i" name="line-actions" :line="leg.line" />
         </div>
         <div v-if="p.costCenter" class="text-xs text-neutral-500">
           {{ t('accounting.journal.cost_center') }}: {{ p.costCenter }}
@@ -431,6 +452,7 @@ function movementLink(line: JournalLine) {
           {{ t('accounting.journal.cost_center') }}: {{ l.cost_center }}
         </div>
         <DimensionChips class="flex" :dimensions="l.dimensions" :splits="l.dimension_splits" />
+        <slot name="line-actions" :line="l" />
       </div>
       <div v-if="showsTotal" class="px-3 py-2 bg-neutral-50 space-y-1">
         <div class="flex justify-between text-sm font-semibold">

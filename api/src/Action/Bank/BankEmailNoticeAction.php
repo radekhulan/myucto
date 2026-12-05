@@ -428,6 +428,17 @@ final class BankEmailNoticeAction
         return Json::ok($response, ['deleted' => true]);
     }
 
+    public function messagePreview(Request $request, Response $response, array $args): Response
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+        if (!$this->admin($request, $response, $err)) return $err;
+        $preview = $this->repo->processedMessagePreview($this->supplierId($request), (int) $args['id']);
+        $result = $preview === null
+            ? Json::error($response, 'not_found', 'Záznam zpracování nebyl nalezen.', 404)
+            : Json::ok($response, $preview);
+        return $result->withHeader('Cache-Control', 'private, no-store')->withHeader('X-Content-Type-Options', 'nosniff');
+    }
+
     private function supplierId(Request $request): int
     {
         return (int) $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 0);

@@ -76,19 +76,19 @@ describe('useAccrualSpread.restore', () => {
     setLoadedDisplayPrefs({})
   })
 
-  it('bez předvolby i bez zapamatovaného přepínače zůstane vypnuté', async () => {
-    const spreadPref = useAccrualSpread()
-    await spreadPref.restore()
-    expect(spreadPref.enabled.value).toBe(false)
-    expect(spreadPref.param()).toEqual({})
-  })
-
-  it('dokud uživatel přepínač nepřepnul, vezme výchozí stav z Předvoleb zobrazení', async () => {
-    setLoadedDisplayPrefs({ statement_accrual_spread: true })
+  it('bez předvolby i bez zapamatovaného přepínače zapne průběžné časové rozlišení a odpisy', async () => {
     const spreadPref = useAccrualSpread()
     await spreadPref.restore()
     expect(spreadPref.enabled.value).toBe(true)
     expect(spreadPref.param()).toEqual({ accrual_spread: 1 })
+  })
+
+  it('dokud uživatel přepínač nepřepnul, respektuje uložené vypnutí v Předvolbách zobrazení', async () => {
+    setLoadedDisplayPrefs({ statement_accrual_spread: false })
+    const spreadPref = useAccrualSpread()
+    await spreadPref.restore()
+    expect(spreadPref.enabled.value).toBe(false)
+    expect(spreadPref.param()).toEqual({})
   })
 
   it('zapamatovaný přepínač má přednost před předvolbou', async () => {

@@ -69,6 +69,39 @@ final class CsobBbfAdviceParserTest extends TestCase
         self::assertNull($records[0]['variable_symbol']);
     }
 
+    public function testForeignDebitsIgnoreCounterpartyAdviceAndRetainOriginalEvidence(): void
+    {
+        $euro = [
+            'payment_currency' => 'EUR',
+            'account_currency' => 'CZK',
+            'account_amount' => '0000000000333.42',
+        ];
+        $zloty = [
+            'payment_currency' => 'PLN',
+            'account_currency' => 'CZK',
+            'account_amount' => '0000000000123.45',
+            'bank_ref' => '0000000000000000000000054322',
+        ];
+        $domestic = $this->domestic();
+        $plain = $this->advice([$domestic, $this->foreign($euro), $this->foreign($zloty)]);
+        $withNotice = $this->advice([
+            $domestic,
+            $this->foreign($euro + ['counterparty_notice' => 'SYNTESTTEXT']),
+            $this->foreign($zloty + ['counterparty_notice' => 'TESTOVACÍBB']),
+        ]);
+
+        $parser = new CsobBbfAdviceParser();
+        $split = $parser->split($withNotice);
+
+        self::assertCount(1, $split);
+        self::assertSame($withNotice, $split[0]['content']);
+        self::assertSame($parser->split($plain)[0]['parsed'], $split[0]['parsed']);
+        self::assertSame(['1234.56', '-333.42', '-123.45'], array_column($split[0]['parsed']['transactions'], 'amount'));
+        self::assertSame(['CZK', 'CZK', 'CZK'], array_column($split[0]['parsed']['transactions'], 'currency'));
+        self::assertSame('456.87', $split[0]['parsed']['header']['debit_total']);
+        self::assertSame('9419.67', $split[0]['parsed']['header']['curr_balance']);
+    }
+
     public function testSupportsMultipleTransactionsAndConcatenatedAdvicesWithoutCrossAccountEvidence(): void
     {
         $first = $this->advice([$this->domestic(), $this->domestic([
@@ -220,6 +253,12 @@ final class CsobBbfAdviceParserTest extends TestCase
             'amount' => '1000000000000.00',
         ])])];
         yield 'signed foreign amount' => [$test->advice([$test->foreign(['account_amount' => '-000000000078.90'])])];
+        yield 'unused field on incoming foreign transfer' => [$test->advice([
+            substr_replace($test->foreign(['counterparty_notice' => 'SYNTESTTEXT']), 'CRE', 18, 3),
+        ])];
+        yield 'invalid fees code after foreign counterparty advice' => [$test->advice([
+            substr_replace($test->foreign(['counterparty_notice' => str_repeat('A', 175)]), 'BAD', 877, 3),
+        ])];
         yield 'nonzero foreign fee without currency' => [$test->advice([$test->foreign([
             'local_fee' => '0000000000001.00',
             'local_currency' => '',
@@ -281,8 +320,10 @@ final class CsobBbfAdviceParserTest extends TestCase
     {
         $values = array_replace([
             'own_account' => '0000001000000005',
+            'payment_currency' => 'USD',
             'account_amount' => '0000000000078.90',
             'account_currency' => 'EUR',
+            'counterparty_notice' => '',
             'bank_ref' => '0000000000000000000000054321',
             'counterparty_account' => 'CZ6108000000191000000005',
             'bic' => 'TESTCZPPXXX',
@@ -307,7 +348,7 @@ final class CsobBbfAdviceParserTest extends TestCase
         $line = $this->field($line, 292, 35, 'Synthetic Test Bank');
         $line = $this->field($line, 432, 35, 'Synthetic foreign payment');
         $line = $this->field($line, 572, 16, '0000000000100.00');
-        $line = $this->field($line, 588, 3, 'USD');
+        $line = $this->field($line, 588, 3, $values['payment_currency']);
         $line = $this->field($line, 591, 16, $values['account_amount']);
         $line = $this->field($line, 607, 3, $values['account_currency']);
         $line = $this->field($line, 610, 12, '001.2674271');
@@ -317,6 +358,7 @@ final class CsobBbfAdviceParserTest extends TestCase
         $line = $this->field($line, 657, 3, $values['foreign_currency']);
         $line = $this->field($line, 679, 8, '20260914');
         $line = $this->field($line, 687, 8, '20260914');
+        $line = $this->field($line, 703, 175, $values['counterparty_notice']);
         $line = $this->field($line, 878, 3, 'SHA');
         return $this->field($line, 881, 11, $values['bic']);
     }

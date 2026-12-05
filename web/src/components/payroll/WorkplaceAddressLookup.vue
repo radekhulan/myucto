@@ -1,16 +1,28 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { btnOutline } from '@/components/ui/buttonStyles'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import { ICONS } from '@/components/ui/buttonStyles'
 import type { PayrollEmploymentTermsPayload } from '@/api/payroll'
 import { searchRuianAddresses, type RuianAddress } from '@/api/ruian'
 
-const props = defineProps<{ terms: PayrollEmploymentTermsPayload }>()
+const props = defineProps<{
+  terms: PayrollEmploymentTermsPayload
+  disabled: boolean
+  inputClass: string
+  invalid: boolean
+}>()
+const inputId = useId()
+const input = ref<HTMLInputElement | null>(null)
 const emit = defineEmits<{ select: [code: string] }>()
 const { t } = useI18n()
 const options = ref<RuianAddress[]>([])
 const status = ref<'idle' | 'loading' | 'empty' | 'error'>('idle')
 let active: AbortController | undefined
+
+const addressOptions = computed(() => options.value.map(({ code, address }) => ({
+  value: code, label: address, secondary: code,
+})))
 
 const query = computed(() => {
   const terms = props.terms
@@ -28,11 +40,13 @@ function reset() {
   options.value = []
   status.value = 'idle'
 }
-watch([() => props.terms, query, () => props.terms.jmhz_workplace_address_point_code], reset)
+watch([() => props.terms, () => props.disabled, query, () => props.terms.jmhz_workplace_address_point_code], reset)
 onBeforeUnmount(reset)
 
-async function search() {
+async function search(setOpen: (open: boolean) => void) {
   reset()
+  input.value?.focus()
+  setOpen(true)
   const request = new AbortController()
   active = request
   status.value = 'loading'
@@ -49,26 +63,39 @@ async function search() {
   }
 }
 
-function choose(code: string) {
-  reset()
-  emit('select', code)
+function choose(code: string | null) {
+  emit('select', code ?? '')
+  input.value?.focus()
 }
 </script>
 
 <template>
-  <div class="self-end space-y-1">
-    <button type="button" :class="btnOutline('neutral')" :disabled="!query || status === 'loading'" data-test="ruian-search" @click="search">
-      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6" /><path d="m15 15 6 6" /></svg>
-      {{ t('payroll.people.jmhz_evidence.ruian_search') }}
-    </button>
-    <p v-if="!query" class="text-xs text-neutral-500">{{ t('payroll.people.jmhz_evidence.ruian_hint') }}</p>
-    <p v-if="status === 'loading'" role="status" class="text-xs text-neutral-500">{{ t('common.loading') }}</p>
-    <p v-if="status === 'empty'" role="status" class="text-xs text-neutral-500">{{ t('payroll.people.jmhz_evidence.ruian_empty') }}</p>
-    <p v-if="status === 'error'" role="status" class="text-xs text-danger-600">{{ t('payroll.people.jmhz_evidence.ruian_error') }}</p>
-    <ul v-if="options.length" class="rounded-md border border-neutral-200 divide-y divide-neutral-200">
-      <li v-for="option in options" :key="option.code">
-        <button type="button" class="w-full px-3 py-2 text-left text-sm hover:bg-primary-50" @click="choose(option.code)">{{ option.address }}</button>
-      </li>
-    </ul>
-  </div>
+  <label :for="inputId" class="block text-xs font-medium text-neutral-600">
+    {{ t('payroll.people.jmhz_evidence.address_point_code') }}
+  </label>
+  <SearchableSelect class="mt-1"
+    :key="disabled ? 'readonly' : query"
+    :model-value="terms.jmhz_workplace_address_point_code ?? null" :options="addressOptions"
+    :clearable="Boolean(terms.jmhz_workplace_address_point_code)" :clear-label="t('payroll.people.jmhz_evidence.ruian_clear')"
+    remote :disabled="disabled" accent="payroll"
+    :loading="status === 'loading'" :loading-label="t('common.loading')"
+    :no-results-label="status === 'error' ? t('payroll.people.jmhz_evidence.ruian_error') : t('payroll.people.jmhz_evidence.ruian_empty')"
+    @update:model-value="choose"
+  >
+    <template #trigger="{ expanded, setOpen, listboxId, activeOptionId, onKey }">
+      <input :id="inputId" ref="input" :value="terms.jmhz_workplace_address_point_code" :disabled="disabled"
+        :class="[inputClass, 'block', !disabled && 'pr-16']" :aria-invalid="invalid" role="combobox" aria-autocomplete="none"
+        :aria-expanded="expanded" :aria-controls="expanded ? listboxId : undefined" :aria-activedescendant="activeOptionId"
+        inputmode="numeric" maxlength="9" autocomplete="off" data-test="jmhz-address-point"
+        @input="setOpen(false); emit('select', ($event.target as HTMLInputElement).value)" @keydown="expanded && onKey($event)">
+      <button v-if="!disabled" type="button"
+        class="absolute right-0 top-1/2 inline-flex h-8 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-neutral-500 hover:text-payroll-700 focus-visible:outline-payroll-500 disabled:cursor-not-allowed disabled:opacity-50"
+        :title="t('payroll.people.jmhz_evidence.ruian_search')" :aria-label="t('payroll.people.jmhz_evidence.ruian_search')"
+        aria-haspopup="listbox" :aria-expanded="expanded" :aria-controls="expanded ? listboxId : undefined"
+        :disabled="!query" data-test="ruian-search" @click="expanded ? setOpen(false) : search(setOpen)">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.search" /></svg>
+      </button>
+    </template>
+  </SearchableSelect>
+  <p v-if="!disabled && !query" class="mt-1 text-xs text-neutral-500">{{ t('payroll.people.jmhz_evidence.ruian_hint') }}</p>
 </template>

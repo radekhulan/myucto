@@ -86,7 +86,7 @@ Přímé napojení stahuje pohyby z banky samo. Podrobnosti pro každou banku (c
 
 1. Otevřete `Peníze → Bankovní účty`, záložku **Měny a účty**. Pod seznamem účtů je sekce **Přímé napojení na banku**.
 2. U účtu klikněte na **Napojení banky** a vyberte banku.
-3. Vyplňte údaje podle banky (například **API token** u Fio a MONETA, **Číslo smlouvy ČSOB CEB** a certifikát u ČSOB, **Client ID aplikace** a certifikát u Raiffeisenbank). Účet musí mít zapnuté **Aktivní účet**.
+3. Vyplňte údaje podle banky (například **API token** u Fio a MONETA, **Číslo smlouvy ČSOB CEB** a certifikát u ČSOB, certifikát u Raiffeisenbank). Účet musí mít zapnuté **Aktivní účet**.
 4. Klikněte na **Ověřit a uložit**. U bank s OAuth (Česká spořitelna, KB+) pokračujte do banky tlačítkem a udělte souhlas, pak se aplikace sama vrátí na záložku **Měny a účty**.
 5. Klikněte na **Načíst pohyby**. Prázdné pole **Od data** navazuje na předchozí načítání. Pro ruční načtení vyplňte obě data, nejvýše 31 dní včetně krajních dnů.
 
@@ -272,11 +272,15 @@ Načítání pohybů podporuje Fio ČR (kód **2010**) i Fio SR (kód **8330**) 
 
 Datum při načítání určuje vytvoření souboru v bance. V CEB povolte vytváření a stahování výpisů ve formátu GPC a průběžných avíz ve formátu BBF. Oba formáty načítá tlačítko **Načíst výpisy a avíza** i pravidelná synchronizace. Avíza doplňují pohyby a průběžný zůstatek, denní výpis je následně potvrdí. Předané platební příkazy je nutné zkontrolovat a autorizovat v bankovnictví.
 
+Při neočekávaném formátu odpovědi ČSOB zkuste znovu načíst výpisy a avíza. Pokud se chyba opakuje, předejte správci čas pokusu.
+
 #### 30.11.5.2 Česká spořitelna (0800)
 
 Česká spořitelna používá Premium Accounts API v3 pro pohyby a Premium Payments API v1 pro odesílání platebních příkazů. Na [Erste Developer Portal](https://developers.erstegroup.com) vytvořte aplikaci, přidejte Premium Accounts API, pro odesílání příkazů také Premium Payments API, a OAuth2 Authorization Code. V jejím nastavení zaregistrujte přesnou návratovou adresu z formuláře MyÚčta (**Návratová adresa pro registraci aplikace**). Produkční přístup musí být schválený a služba aktivovaná u banky. Zadejte produkční **WEB-API-key**, **OAuth Client ID** a **OAuth Client Secret** a pokračujte do banky k udělení souhlasu (**Udělit nebo obnovit souhlas v bance**). MyÚčto připojí účet se shodným číslem a měnou. Banka si při každém připojení vyžádá nové přihlášení. Máte-li v George Business víc pracovních prostorů (firem), vyberte prostor firmy, jejíž účet právě připojujete. Souhlas udělený za jinou firmu MyÚčto odmítne a u účtu vysvětlí proč. Přístupové údaje jsou šifrované, přístup se automaticky obnovuje refresh tokenem. Po vypršení nebo odvolání souhlasu připojení zopakujte. Správce má vypnout logování citlivých parametrů návratu z banky; samotné upozornění připojení neblokuje.
 
 **Klíče provozovatele.** Má-li správce instalace u ČS registrovanou vlastní aplikaci, může její klíče nastavit pro celou instalaci v `bank_connectors.csas.platform` (`api_key`, `client_id`, `client_secret` a `redirect_uri`). Formulář pak klíče ani návratovou adresu nezobrazuje, firma jen zvolí, zda povolit odesílání příkazů, a udělí souhlas v George Business. Klíče se nikde v aplikaci nezobrazují. Banka vrací přihlášení na společnou adresu provozovatele, například `https://myucto.cz/oauth/csas/callback`. Ta podle adresy instance uvedené v parametru `state` předá návrat zpět do MyÚčta, a to jen instancím ze svého seznamu povolených adres. Neúplná konfigurace klíčů je chyba, aplikace se nevrací k zadávání vlastních klíčů. Účty připojené dříve vlastními klíči firmy fungují dál beze změny.
+
+**Hosting MyÚčto.cz a spravované instalace.** Na instalaci, kterou provozujeme (`*.myucto.online` a velké instalace, které spravujeme), je Česká spořitelna připravená bez jakéhokoli nastavení. Firma klíče nezadává, jen udělí souhlas v George Business. Výměnu a obnovu přístupu zajišťuje server MyÚčto.cz, pohyby i příkazy si instalace s bankou vyměňuje přímo. Vlastní instalace (Docker, vlastní server) tuto službu nemá a používá klíče firmy nebo klíče provozovatele.
 
 **Účty více firem jedním souhlasem.** Spravujete-li v George Business účty několika firem a banka v souhlasu jedné firmy vrací i účty ostatních firem z této instalace, MyÚčto je napojí přes tento souhlas samo. Firma, jejíž souhlas účet napojil jako první, se pro něj stává nosnou. Ostatní firmy tak nic nepřipojují a pohyby se jim načítají automaticky do jejich vlastních bankovních výpisů. Banka se volá jedním tokenem: přístup se obnovuje jednou a seznam účtů se načítá jednou za běh. Převzaté napojení má stejný rozsah jako souhlas nosné firmy. Zahrnuje-li souhlas odesílání plateb a banka účet pro platby označí, odesílá firma z účtu platební příkazy stejně jako s vlastním souhlasem. Podepisuje je v George ten, kdo souhlas udělil. Připojí-li firma účet vlastním souhlasem, ten převzaté napojení jejích účtů nahradí. Účet, který má firma připojený vlastním souhlasem nebo který uživatel odpojil, se nepřebírá. Odpojí-li nosná firma svůj účet, převzaté účty se přestanou načítat, dokud je nepokryje jiný připojený souhlas nebo dokud je firma nepřipojí sama. Propojení probíhá při připojení účtu a v pravidelném běhu bankovních spojení. Hned ho lze spustit příkazem `php api/bin/bank-link-sibling-accounts.php --apply` (bez `--apply` jen vypíše, co by propojil). Správce instalace může sdílení vypnout volbou `bank_connectors.csas.shared_consent` na `false`, nebo ho omezit na souhlas jedné firmy: `'shared_consent' => ['supplier_id' => ID firmy]`.
 
@@ -302,7 +306,7 @@ Odesílat lze jen tuzemské platby v CZK na český účet, nejvýše 400 polož
 
 #### 30.11.5.3 Raiffeisenbank (5500)
 
-Raiffeisenbank používá Premium API. Nejdříve kontaktujte bankéře, který ověří dostupnost pro daný účet a nastaví službu i oprávnění **import hromadných plateb a stažení výpisů**. Služba může být zpoplatněna. Viz [postup RB](https://www.rb.cz/podnikatele/ucty-a-platebni-styk/prime-bankovnictvi/premium-api) a [návod k certifikátu](https://www.rb.cz/attachments/podnikatele/vytvoreni-certifikatu-premium-api-rbcz.pdf). Pokud generování certifikátu v bankovnictví chybí, ověřte aktivaci a oprávnění s bankéřem. Samotná registrace aplikace nedává přístup k bankovnímu účtu. V portálu [developers.rb.cz](https://developers.rb.cz/premium/documentation/01rbczpremiumapi) zaregistrujte aplikaci a získejte Client ID. V nastavení internetového bankovnictví vytvořte certifikát pro Premium API, povolte přístup k účtu a stáhněte soubor `.p12`. V napojení zadejte **Client ID aplikace**, certifikát a jeho heslo. Ověření kontroluje číslo účtu včetně předčíslí a aktivní měnovou složku. Certifikát i heslo se ukládají šifrovaně; soukromý klíč se při komunikaci předává pouze v paměti.
+Raiffeisenbank používá Premium API. Nejdříve kontaktujte bankéře, který ověří dostupnost pro daný účet a nastaví službu i oprávnění **import hromadných plateb a stažení výpisů**. Služba může být zpoplatněna. Viz [postup RB](https://www.rb.cz/podnikatele/ucty-a-platebni-styk/prime-bankovnictvi/premium-api) a [návod k certifikátu](https://www.rb.cz/attachments/podnikatele/vytvoreni-certifikatu-premium-api-rbcz.pdf). Pokud generování certifikátu v bankovnictví chybí, ověřte aktivaci a oprávnění s bankéřem. V nastavení internetového bankovnictví vytvořte certifikát pro Premium API, povolte přístup k účtu a stáhněte soubor `.p12`. V napojení nahrajte certifikát a zadejte jeho heslo. Aplikaci u RB registrovat nemusíte: MyÚčto volá Premium API jako svou vlastní aplikaci a k vašim účtům se dostane jen s vaším certifikátem. Pole **Vlastní Client ID aplikace** vyplňte, jen pokud chcete volat přes aplikaci, kterou jste si zaregistrovali sami na [developers.rb.cz](https://developers.rb.cz/premium/documentation/01rbczpremiumapi). Její název musí být bez diakritiky, jinak RB odmítá platební dávky. Ověření kontroluje číslo účtu včetně předčíslí a aktivní měnovou složku. Certifikát i heslo se ukládají šifrovaně; soukromý klíč se při komunikaci předává pouze v paměti.
 
 RB poskytuje pohyby nejvýše 90 dní zpětně. Aplikace načte všechny stránky požadovaného období; původní odpověď lze stáhnout jako JSON (**Stáhnout původní API data (JSON)**). Tento přehled pohybů neobsahuje konečný zůstatek výpisu. Certifikát je potřeba pravidelně odblokovat v bankovnictví. Při zachování přístupu nechte všechna pole prázdná; při výměně zadejte znovu všechny přístupové údaje.
 
@@ -331,6 +335,10 @@ Správce musí předem nastavit veřejnou HTTPS adresu aplikace (`app.url`), ser
 Aplikace na riziko logování upozorňuje, ale připojení kvůli němu neblokuje. Žádný potvrzovací příznak pro logování není vyžadován. Upozornění samo nastavení logů nemění; doporučujeme citlivé parametry nelogovat nebo anonymizovat.
 
 U účtu otevřete napojení KB+, vyplňte požadované údaje a zvolte **Pokračovat do KB+**. Na stránkách banky dokončete registraci a udělte souhlas s přístupem ke správnému účtu. Bankovní návrat zpracuje server a vrátí vás do záložky **Měny a účty**; žádné kódy ani návratové URL ručně nekopírujte. Připojení je dokončené až po ověření účtu a měny bankou. Pokud už má firma aplikaci zaregistrovanou, znovu nezadáváte API klíče ani certifikát a pokračujete rovnou udělením přístupu k dalšímu účtu. Při přerušení použijte **Obnovit stav připojení**. Nové ověření zneplatní předchozí nedokončený odkaz; vypršelý postup je nutné zahájit znovu.
+
+**Všechny účty z jednoho souhlasu.** Souhlas v KB+ platí pro všechny účty, které v něm povolíte. Po připojení prvního účtu MyÚčto napojí i ostatní aktivní účty KB se stejným číslem a měnou, které souhlas pokrývá: další účty firmy a účty dalších firem, ve kterých smí uživatel, který souhlas udělil, spravovat bankovní účty. Firma se 40 účty tak potřebuje jednu registraci a jeden souhlas. Účet připojený vlastním souhlasem i účet, který jste odpojili, zůstávají beze změny. Obnovu přístupu sdílí všechny takto napojené účty.
+
+**Hosting MyÚčto.cz a spravované instalace.** Na instalaci, kterou provozujeme (`*.myucto.online` a velké instalace, které spravujeme), je KB+ připravená bez klíčů a certifikátu. MyÚčto se u KB registruje jako svá vlastní aplikace, vy jen zvolíte variantu, případně hromadné platby, v KB+ schválíte registraci a udělíte souhlas. Certifikát a registrační klíč aplikace zůstávají na serveru MyÚčto.cz, pohyby i příkazy si instalace s KB vyměňuje přímo.
 
 #### 30.11.5.5 Banka CREDITAS (2250)
 
@@ -655,6 +663,12 @@ Sekce **Zpracované e-maily** je debug přehled:
 - použitý provider,
 - vytěžené platební údaje,
 - navázanou transakci nebo fakturu.
+
+Tlačítko **Náhled** v řádku otevře odesílatele, předmět, datum a začátek těla
+zprávy jako prostý text. Formátování odstavců zůstane čitelné. Náhled nenačítá
+obrázky, přílohy ani vzdálený obsah a odkazy se zobrazují jako text. U starších
+záznamů bez uloženého těla a u schránek rozdělujících zprávy mezi firmy se
+otevřou pouze hlavičky.
 
 Hlavní stav se průběžně odvozuje z aktuálního párování transakce. Pokud byla platba úspěšně spárovaná, případná chyba následného přesunu nebo označení e-mailu v IMAP už nezobrazuje párování jako neúspěšné; původní post-processing chyba zůstane viditelná jako upozornění.
 

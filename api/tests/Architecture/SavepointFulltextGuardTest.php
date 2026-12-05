@@ -108,6 +108,8 @@ final class SavepointFulltextGuardTest extends TestCase
             => 'Vkládá nové položky dokladů a přílohy mezd. OCR pracuje na právě vloženém novém dokumentu.',
         'MyInvoice\Service\Migration\StereoNx\StereoNxImporter::run'
             => 'Vkládá položky nových faktur. Už mapované faktury přeskočí.',
+        'MyInvoice\\Service\\Mobile\\QuickReceiptService::create'
+            => 'Rollback dokladu vrací pouze nově založené položky. Opakování platby na původním dokladu jeho položky nepřepisuje.',
         'MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionDeletionService::delete'
             => 'Koš podání nastavuje deleted_at a deleted_by. Fyzické mazání dokumentů běží zvlášť.',
         'MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionTransferService::move'

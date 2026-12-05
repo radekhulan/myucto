@@ -39,8 +39,30 @@ test('shared manifest persists the audited client surface and legacy aliases', (
   // 61 → 62: profile-display (Předvolby zobrazení). Osobní předvolby vzhledu
   // přihlášeného uživatele pod oprávněním `profile`, které má i klient; data
   // firmy nezpřístupňuje.
-  assert.equal(manifest.routes.length, 62)
-  assert.equal(new Set(manifest.routes.map(route => route.name)).size, 62)
+  // 62 → 63: firemní komunikace klienta a účetní pod samostatným oprávněním.
+  // 63 → 64: pravidelné předávání podkladů pod oprávněním documents.submit.
+  assert.equal(manifest.routes.length, 64)
+  assert.equal(new Set(manifest.routes.map(route => route.name)).size, 64)
+  assert.deepEqual(
+    manifest.routes.find(route => route.name === 'documents-messages'),
+    {
+      name: 'documents-messages',
+      path_pattern: '^/documents/messages/?$',
+      kind: 'permission',
+      permission: 'documents.messages',
+      access: 'read',
+    },
+  )
+  assert.deepEqual(
+    manifest.routes.find(route => route.name === 'documents-collection'),
+    {
+      name: 'documents-collection',
+      path_pattern: '^/documents/collection/?$',
+      kind: 'permission',
+      permission: 'documents.submit',
+      access: 'read',
+    },
+  )
   assert.deepEqual(
     manifest.routes.find(route => route.name === 'reports-submissions'),
     {

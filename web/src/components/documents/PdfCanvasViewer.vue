@@ -5,6 +5,7 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { openPdfDocument, type PdfDocumentLoad } from '@/utils/pdfPreview'
 
 const props = defineProps<{ src: string; title?: string | null }>()
+const emit = defineEmits<{ error: [] }>()
 const { t } = useI18n()
 
 const MAX_PAGES = 50
@@ -19,6 +20,7 @@ const canvases = ref<HTMLCanvasElement[]>([])
 const doc = shallowRef<PDFDocumentProxy | null>(null)
 
 let load: PdfDocumentLoad | null = null
+let closing = Promise.resolve()
 let generation = 0
 let renderedWidth = 0
 let observer: IntersectionObserver | null = null
@@ -44,7 +46,7 @@ function teardown() {
   visible.clear()
   observer?.disconnect()
   observer = null
-  load?.destroy()
+  if (load) closing = load.destroy().catch(() => {})
   load = null
   doc.value = null
 }
@@ -72,8 +74,15 @@ async function renderPage(index: number) {
   }
 }
 
+function showError(ticket: number) {
+  if (ticket !== generation) return
+  state.value = 'error'
+  emit('error')
+}
+
 function renderVisible() {
-  for (const index of visible) void renderPage(index).catch(() => { state.value = 'error' })
+  const ticket = generation
+  for (const index of visible) void renderPage(index).catch(() => showError(ticket))
 }
 
 async function open() {
@@ -83,8 +92,10 @@ async function open() {
   pageCount.value = 0
   pageRatios.value = []
   canvases.value = []
-  load = openPdfDocument(props.src)
   try {
+    await closing
+    if (ticket !== generation) return
+    load = openPdfDocument(props.src)
     const pdf = await load.promise
     if (ticket !== generation) return
     const count = Math.min(pdf.numPages, MAX_PAGES)
@@ -110,7 +121,7 @@ async function open() {
     }, { root: host.value, rootMargin: '600px 0px' })
     canvases.value.forEach((canvas) => observer?.observe(canvas))
   } catch {
-    if (ticket === generation) state.value = 'error'
+    showError(ticket)
   }
 }
 

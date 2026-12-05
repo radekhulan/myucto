@@ -1038,7 +1038,9 @@ final class InstanceExportService
         // nezůstaly v nové databázi viset.
         foreach ($this->scopes->resolveAll($supplierId) as $scope) {
             foreach ($scope->columns as $column) {
-                if ($column !== 'user_id' && !str_ends_with($column, '_by')) {
+                $messageAuthor = $scope->table === 'company_messages' && $column === 'author_id';
+                $messageAssignee = $scope->table === 'company_message_topics' && $column === 'assignee_user_id';
+                if ($column !== 'user_id' && !str_ends_with($column, '_by') && !$messageAuthor && !$messageAssignee) {
                     continue;
                 }
                 $sql = 'SELECT DISTINCT `' . $column . '` FROM `' . $scope->table . '` WHERE ' . $scope->where
@@ -1180,6 +1182,9 @@ final class InstanceExportService
         $columns = implode(', ', array_map(static fn (string $c): string => '`' . $c . '`', $scope->columns));
         $fh = $this->openForWrite($filePath);
         $rows = 0;
+        $batchSize = in_array('attachment_content', $scope->columns, true) && $scope->table === 'company_messages'
+            ? 1
+            : self::BATCH;
         try {
             $lastKey = null;
             $offset = 0;
@@ -1189,11 +1194,11 @@ final class InstanceExportService
                     // s rostoucím offsetem (OFFSET 500000 znamená přeskákat 500k řádků).
                     $sql = 'SELECT ' . $columns . ' FROM `' . $scope->table . '` WHERE ' . $scope->where
                         . ($lastKey !== null ? ' AND `' . $scope->keysetPk . '` > ?' : '')
-                        . ' ORDER BY `' . $scope->keysetPk . '` LIMIT ' . self::BATCH;
+                        . ' ORDER BY `' . $scope->keysetPk . '` LIMIT ' . $batchSize;
                     $params = $lastKey !== null ? [...$scope->params, $lastKey] : $scope->params;
                 } else {
                     $sql = 'SELECT ' . $columns . ' FROM `' . $scope->table . '` WHERE ' . $scope->where
-                        . ' ORDER BY ' . $scope->orderBy . ' LIMIT ' . self::BATCH . ' OFFSET ' . $offset;
+                        . ' ORDER BY ' . $scope->orderBy . ' LIMIT ' . $batchSize . ' OFFSET ' . $offset;
                     $params = $scope->params;
                 }
                 $stmt = $pdo->prepare($sql);
@@ -1231,7 +1236,7 @@ final class InstanceExportService
                 } else {
                     $offset += $batchCount;
                 }
-                if ($batchCount < self::BATCH) {
+                if ($batchCount < $batchSize) {
                     break;
                 }
             }

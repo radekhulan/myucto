@@ -61,7 +61,7 @@ má vždy přednost před oběma.
 | `cron-bank-email-notices.{cmd,sh}` | IMAP polling bankovních e-mailových avíz, parsování plateb a matching na faktury (konfigurace v **Admin → Bankovní účty**) |
 | `cron-scan-purchase-inbox.{cmd,sh}` | Import nových přijatých dokladů z nastaveného inbox adresáře |
 | `cron-purchase-cloud-inbox.{cmd,sh}` | Příjem dokladů z cloudových složek podle firmy a volitelná archivace |
-| `cron-payment-thanks.{cmd,sh}` | Každou minutu zpracuje poděkování za potvrzené úhrady a odložené e-maily; během otevřené účetní transakce se nic neodesílá |
+| `cron-payment-thanks.{cmd,sh}` | Každou minutu zpracuje poděkování za potvrzené úhrady, odložené e-maily a připomínky konverzací po termínu. |
 | `cron-webhooks.{cmd,sh}` | Každou minutu doručuje čekající odchozí webhooky nastavené ve firmách |
 | `cron-send-reminders.{cmd,sh}` | Odeslání upomínkových e-mailů na faktury po splatnosti (`--days=N`, `--cooldown=N`, `--dry-run`) |
 | `cron-scheduled-pohoda-export.{cmd,sh}` | Plánovaný export vydaných dokladů do Pohody e-mailem účetní (nastavení: Export → Automatický export do Pohody; `--dry-run`). Jen se zapnutou volbou instalace `export.scheduled_pohoda`, jinak skončí bez práce |

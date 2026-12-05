@@ -36,6 +36,7 @@ final class SetPurchaseInvoiceDocumentKindAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly DocumentLockService $locks,
+        private readonly \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $approvals,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -68,6 +69,9 @@ final class SetPurchaseInvoiceDocumentKindAction
         }
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        if ($existing['status'] === 'draft') {
+            $this->approvals->onDraftChanged($supplierId, $id, isset($user['id']) ? (int) $user['id'] : null);
+        }
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
         $this->logger->log('purchase_invoice.document_kind_changed', $user['id'] ?? null, 'purchase_invoice', $id, [
             'from' => $before,

@@ -28,6 +28,10 @@ Superadmin má v nabídce **Dokumenty → Předat doklady účetní** také př�
 k předávání dokladů a odpovědím na požadavky účetní v právě vybrané firmě.
 Zároveň mu zůstávají dostupné účetní funkce.
 
+Klient i účetní si mohou psát v **Dokumenty → Zprávy**. V každém tématu lze
+odpovídat a přikládat soubory. Nové zprávy se objeví v **Akcích pro tebe**.
+Postup popisuje kapitola [Dokumenty](34_Dokumenty.md#341010-zpravy-mezi-klientem-a-ucetni).
+
 ## 9.1 Kdy to potřebujete
 
 Kapitolu otevřete, když:

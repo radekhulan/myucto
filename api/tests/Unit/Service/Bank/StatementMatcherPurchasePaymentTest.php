@@ -35,6 +35,7 @@ final class StatementMatcherPurchasePaymentTest extends TestCase
                 rounding REAL DEFAULT 0, exchange_rate REAL, status TEXT DEFAULT 'received',
                 document_kind TEXT DEFAULT 'invoice', paid_at TEXT);
             CREATE TABLE bank_transactions (id INTEGER PRIMARY KEY, statement_id INTEGER DEFAULT 1, currency TEXT, amount REAL, card_last4 TEXT,
+                original_amount REAL, original_currency TEXT,
                 match_status TEXT DEFAULT 'unmatched', matched_at TEXT);
             INSERT INTO bank_transactions (id) VALUES (1);
             CREATE TABLE bank_statements (id INTEGER PRIMARY KEY, supplier_id INTEGER, currency TEXT DEFAULT 'CZK');

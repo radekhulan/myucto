@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import BankPayoutDialog from './BankPayoutDialog.vue'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { formatAccountNumber } from '@/utils/bankAccount'
@@ -17,6 +18,9 @@ const auth = useAuthStore()
 const { textDetail, ignoreTarget, ignoreNote, ignoring, ignoreError, closeIgnore, confirmIgnore,
   unmatchTarget, unmatching, unmatchError, closeUnmatch, confirmUnmatch,
   payoutTarget, savingPayout, payoutError, closePayout, confirmPayout } = props.actions
+const messageActions = useCompanyMessageContextActions('bank_transaction', () => textDetail.value?.id, {
+  onOpened: () => { textDetail.value = null },
+})
 const detailActions = computed<ActionItem[]>(() => {
   const tx = textDetail.value
   if (!tx) return []
@@ -32,6 +36,7 @@ const detailActions = computed<ActionItem[]>(() => {
     action('ignore', 'bank.ignore', 'x', 'overflow', 'neutral'),
     action('unmatch', tx.match_status === 'ignored' ? 'bank.unignore' : 'bank.unmatch', 'uturn', 'overflow', 'neutral'),
     action('payout', 'bank.payout.action', 'link', 'overflow', 'neutral'),
+    ...messageActions.value,
   ]
 })
 
@@ -116,7 +121,7 @@ const transactionDetailFields = computed(() => {
       </dl>
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2 w-full">
-        <ActionBar :actions="detailActions" />
+        <ActionBar :actions="detailActions" :desktop-inline="1" />
         <button type="button" @click="textDetail = null"
           :class="[BTN_BASE, OUTLINE.neutral]">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>{{ t('common.close') }}</button>

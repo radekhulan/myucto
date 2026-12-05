@@ -18,6 +18,7 @@ use MyInvoice\Service\Auth\ApiTokenService;
 use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
 use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\MobileOidcAuthorizationStore;
+use MyInvoice\Service\Auth\MyeetCustomerProvisioner;
 use MyInvoice\Service\Auth\MfaStepUpService;
 use MyInvoice\Service\Auth\OneTimeTokenException;
 use MyInvoice\Service\Auth\ReauthException;
@@ -53,7 +54,15 @@ final class MobileOidcAction
         private readonly SecurityClock $clock,
         private readonly MfaPolicyService $mfaPolicy,
         private readonly SensitiveOperationReauth $reauth,
+        private readonly MyeetCustomerProvisioner $myeet,
     ) {}
+
+    private function licenseEnded(int $userId, int $supplierId): bool
+    {
+        $license = $this->myeet->licenseAccess($userId, $supplierId);
+        $now = time();
+        return $license !== null && $license['valid_until'] <= $now && $license['readonly_until'] <= $now;
+    }
 
     public function providers(Request $request, Response $response): Response
     {
@@ -101,6 +110,7 @@ final class MobileOidcAction
         }
 
         $choices = [];
+        $licenseEnded = false;
         foreach ($this->memberships->listForUser($userId) as $company) {
             $supplier = $company['supplier_id'];
             $scoped = $request->withoutHeader('X-Supplier-Id')->withQueryParams(['supplier_id' => $supplier]);
@@ -108,8 +118,15 @@ final class MobileOidcAction
             $role = $this->roles->resolve($scoped);
             if (!$access->denied && $access->supplierId === $supplier && !$role->isClientType()
                 && $this->permissions->allows($role, 'profile.tokens', AccessLevel::WRITE)) {
+                if ($this->licenseEnded($userId, $supplier)) {
+                    $licenseEnded = true;
+                    continue;
+                }
                 $choices[$supplier] = $company['name'];
             }
+        }
+        if ($choices === [] && $licenseEnded) {
+            return $this->authorizationError($response, $json, 'myeet_license_expired', 'Platnost licence MyEET pro firmu skončila. Obnovte ji podle odkazu z e-mailu o platbě nebo napište na info@myucto.cz.', 402);
         }
         if ($choices === []) {
             return $this->authorizationError($response, $json, 'mobile_company_unavailable', 'Účet nemá přístup k firmě, kterou lze připojit do mobilní aplikace.', 403);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -10,12 +10,56 @@ import { ensureInstanceStatus, instanceStatus } from '@/api/instanceStatus'
 import { resolveHostingActions, type HostingActionSeverity } from '@/api/hostingActions'
 import { PWA_INSTALL_ITEM_TYPE, usePwaInstall } from '@/composables/usePwaInstall'
 
+import { unreadCompanyMessagesPath } from '@/api/companyMessages'
+import { companyMessageWorkloadPath, fetchCompanyMessageWorkload } from '@/api/companyMessageWorkload'
+import { useSupplierStore } from '@/stores/supplier'
+import { usePaneActivity } from '@/workspace/paneActivity'
+import { useWindowRefresh } from '@/composables/useWindowRefresh'
+
+const props = defineProps<{ messagesOnly?: boolean }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
+const supplier = useSupplierStore()
+const paneActive = usePaneActivity()
+const messageWorkload = ref({ unread_topics: 0, action_required: 0, overdue: 0 })
+let workloadRevision = 0
+
+async function loadMessageWorkload() {
+  const revision = ++workloadRevision
+  if (!auth.canRead('documents.messages')) return
+  try {
+    const result = await fetchCompanyMessageWorkload()
+    if (revision === workloadRevision) messageWorkload.value = result
+  } catch {
+    // Ostatní akce se načítají nezávisle.
+  }
+}
+
+function refreshMessageWorkload() {
+  if (paneActive.value && !document.hidden) void loadMessageWorkload()
+}
+
+watch([() => supplier.currentSupplierId, () => auth.canRead('documents.messages')], () => {
+  messageWorkload.value = { unread_topics: 0, action_required: 0, overdue: 0 }
+  void loadMessageWorkload()
+}, { immediate: true })
+watch(paneActive, active => { if (active) refreshMessageWorkload() })
+useWindowRefresh(loadMessageWorkload, () => auth.canRead('documents.messages'), { partial: true })
+
+let workloadTimer: number | undefined
+onMounted(() => {
+  workloadTimer = window.setInterval(refreshMessageWorkload, 15000)
+  document.addEventListener('visibilitychange', refreshMessageWorkload)
+})
+onBeforeUnmount(() => {
+  ++workloadRevision
+  window.clearInterval(workloadTimer)
+  document.removeEventListener('visibilitychange', refreshMessageWorkload)
+})
 
 const actionItems = ref<ActionItemsResult | null>(null)
-const openMenuIdx = ref<number | null>(null)
+const openMenuType = ref<string | null>(null)
 
 /**
  * Provoz instalace — nahoře a barevně.
@@ -28,11 +72,11 @@ const openMenuIdx = ref<number | null>(null)
  * ⚠️ Na self-hosted instalaci je seznam prázdný a nevykreslí se ani řádek;
  * `instanceStatus` tam nic nenačte (viz `ensureInstanceStatus`).
  */
-const hostingItems = computed(() => resolveHostingActions(instanceStatus.status.value))
+const hostingItems = computed(() => props.messagesOnly ? [] : resolveHostingActions(instanceStatus.status.value))
 
 watch(
-  () => [auth.isManagedInstallation, auth.isSuperadmin] as const,
-  ([managed, superadmin]) => { void ensureInstanceStatus({ managed, superadmin }) },
+  () => [props.messagesOnly, auth.isManagedInstallation, auth.isSuperadmin] as const,
+  ([messagesOnly, managed, superadmin]) => { if (!messagesOnly) void ensureInstanceStatus({ managed, superadmin }) },
   { immediate: true },
 )
 
@@ -65,23 +109,57 @@ const pwaItem = computed<ActionItem | null>(() => {
   if (actionItems.value.dismissed_types?.includes(PWA_INSTALL_ITEM_TYPE)) return null
   return { type: PWA_INSTALL_ITEM_TYPE, severity: 'low', title: '', hint: '', link: '', dismissible: true }
 })
-const displayItems = computed<ActionItem[]>(() => [...(actionItems.value?.items ?? []), ...(pwaItem.value ? [pwaItem.value] : [])])
+const messageItems = computed<ActionItem[]>(() => {
+  const { unread_topics, action_required, overdue } = messageWorkload.value
+  const items: ActionItem[] = []
+  if (overdue > 0) items.push({
+    type: 'company_message_overdue',
+    severity: 'high',
+    title: t('company_messages.overdue_title'),
+    hint: t('company_messages.overdue_count', overdue),
+    link: companyMessageWorkloadPath('overdue'),
+    dismissible: false,
+  })
+  if (unread_topics > 0) items.push({
+    type: 'company_messages',
+    severity: 'medium',
+    title: t('company_messages.unread_title'),
+    hint: t('company_messages.unread_count', unread_topics),
+    link: unreadCompanyMessagesPath,
+    dismissible: false,
+  })
+  if (action_required > 0) items.push({
+    type: 'company_message_workload',
+    severity: 'medium',
+    title: t('company_messages.workload.action_required'),
+    hint: t('company_messages.workload.action_count', action_required),
+    link: companyMessageWorkloadPath('action_required'),
+    dismissible: false,
+  })
+  return items
+})
+const displayItems = computed<ActionItem[]>(() => [
+  ...messageItems.value,
+  ...(props.messagesOnly ? [] : (actionItems.value?.items ?? [])),
+  ...(!props.messagesOnly && pwaItem.value ? [pwaItem.value] : []),
+])
 
 async function installPwa() {
   if (await pwa.install()) toast.success(t('crm.action_items.pwa_install_done'))
 }
 
 /** Kolik toho celkem čeká — hostingové položky se počítají taky. */
-const totalCount = computed(() => (actionItems.value?.total ?? 0) + hostingItems.value.length + (pwaItem.value ? 1 : 0))
+const totalCount = computed(() => messageItems.value.length
+  + (props.messagesOnly ? 0 : (actionItems.value?.total ?? 0) + hostingItems.value.length + (pwaItem.value ? 1 : 0)))
 
-function toggleMenu(idx: number) {
-  openMenuIdx.value = openMenuIdx.value === idx ? null : idx
+function toggleMenu(type: string) {
+  openMenuType.value = openMenuType.value === type ? null : type
 }
 
 async function dismissItem(itemType: string, mode: 'day' | 'week' | 'forever' | 'historical') {
   try {
     await crmApi.dismissActionItem(itemType, mode)
-    openMenuIdx.value = null
+    openMenuType.value = null
     await reload()
     toast.success(t('crm.action_items.dismissed'))
   } catch (e) {
@@ -131,15 +209,17 @@ async function reload() {
   await loadTaxBalance()
 }
 
-onMounted(async () => {
+watch(() => props.messagesOnly, async (messagesOnly) => {
+  actionItems.value = null
+  if (messagesOnly) return
   try {
     actionItems.value = await crmApi.actionItems()
   } catch {
     // tichý fail — widget se prostě nezobrazí
     return
   }
-  void loadTaxBalance()
-})
+  if (!props.messagesOnly) void loadTaxBalance()
+}, { immediate: true })
 </script>
 
 <template>
@@ -158,7 +238,7 @@ onMounted(async () => {
         {{ t('crm.action_items.title') }}
         <span class="inline-flex items-center justify-center min-w-5 h-5 px-1.5 bg-primary-600 text-white rounded-full text-xs font-semibold tabular-nums">{{ totalCount }}</span>
       </h3>
-      <button v-if="actionItems && actionItems.dismissed_count > 0 && auth.canWrite('dashboard')" type="button" @click="restoreAllDismissed"
+      <button v-if="!messagesOnly && actionItems && actionItems.dismissed_count > 0 && auth.canWrite('dashboard')" type="button" @click="restoreAllDismissed"
         class="text-xs text-neutral-500 hover:text-primary-600 underline decoration-dotted">
         {{ t('crm.action_items.restore_n', { n: actionItems.dismissed_count }) }}
       </button>
@@ -182,7 +262,7 @@ onMounted(async () => {
         <svg class="w-4 h-4 shrink-0 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
       </RouterLink>
 
-      <div v-for="(item, idx) in displayItems" :key="item.type + idx"
+      <div v-for="item in displayItems" :key="item.type"
         class="relative px-5 py-3 last:rounded-b-xl"
         :class="item.type === PWA_INSTALL_ITEM_TYPE ? 'bg-primary-50/60 hover:bg-primary-50' : 'hover:bg-neutral-50'">
         <div class="flex items-center justify-between">
@@ -225,12 +305,12 @@ onMounted(async () => {
             :title="t('crm.action_items.pwa_install_hide')" :aria-label="t('crm.action_items.pwa_install_hide')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
-          <button v-else-if="item.dismissible !== false && auth.canWrite('dashboard')" type="button" @click.stop="toggleMenu(idx)"
+          <button v-else-if="item.dismissible !== false && auth.canWrite('dashboard')" type="button" @click.stop="toggleMenu(item.type)"
             class="text-neutral-400 hover:text-neutral-700 p-1 rounded hover:bg-neutral-100"
             :title="t('crm.action_items.dismiss')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm0 7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm0 7a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg>
           </button>
-          <div v-if="(openMenuIdx === idx) && auth.canWrite('dashboard')"
+          <div v-if="(openMenuType === item.type) && auth.canWrite('dashboard')"
             class="absolute right-3 top-12 z-20 bg-surface border border-neutral-200 rounded-md shadow-lg py-1 w-[280px]"
             @click.stop>
             <div class="px-3 py-1.5 text-xs uppercase tracking-wide text-neutral-500 font-semibold border-b border-neutral-100">

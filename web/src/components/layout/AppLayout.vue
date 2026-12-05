@@ -296,6 +296,7 @@ const ICONS = {
   diagnostics: 'M3 12h4l2-7 4 14 2-7h6',
   ai:         'M13 10V3L4 14h7v7l9-11h-7z',
   documents:  'M7 21h10a2 2 0 0 0 2-2V9.414a1 1 0 0 0-.293-.707l-5.414-5.414A1 1 0 0 0 12.586 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2zM9 13h6m-6 4h6',
+  messages:   'M7 8h10M7 12h6m-7 7 3-3h9a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3v3z',
   logbook:    'M5 13l1.4-4.2A2 2 0 0 1 8.3 7.5h7.4a2 2 0 0 1 1.9 1.3L19 13m-14 0h14m-14 0v4a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-4M7.5 16h.01M16.5 16h.01',
   fuel:       'M4 21h9M6 21V5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v16M6 11h7M15 7l2.5 2.5a2 2 0 0 1 .5 1.4V17a1.5 1.5 0 0 0 3 0V10l-2-2',
   // Daně sekce — různé ikony pro každý report
@@ -383,7 +384,6 @@ const navSections = computed<NavSection[]>(() => {
       },
       { key: 'bank_cash', title: t('nav.section_bank_cash'), accent: 'success', items: [
         { to: '/bank', label: t('nav.bank_accounts'), icon: ICONS.bank, permission: 'bank' as PermissionKey },
-        { to: '/logbook', label: t('nav.logbook'), icon: ICONS.logbook },
       ] },
       {
         key: 'contacts',
@@ -401,7 +401,10 @@ const navSections = computed<NavSection[]>(() => {
         items: [
           { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey, access: 'write' as const },
           { to: '/portal/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc, permission: 'documents.submit' as PermissionKey },
+          { to: '/documents/collection', label: t('nav.document_collections'), icon: ICONS.requestDoc, permission: 'documents.submit' as PermissionKey },
           { to: '/reports/submissions', label: t('nav.reports_submissions'), icon: ICONS.tax_archive, permission: 'reports.submissions' as PermissionKey },
+          { to: '/logbook', label: t('nav.logbook'), icon: ICONS.logbook, dividerBefore: true },
+          { to: '/documents/messages', label: t('company_messages.title'), icon: ICONS.messages, permission: 'documents.messages' as PermissionKey, dividerBefore: true },
         ],
       },
       ...(isStockEnabled ? [{
@@ -528,7 +531,8 @@ const navSections = computed<NavSection[]>(() => {
         { to: '/purchase-invoices/ai-import', label: t('nav.ai_import'),         icon: ICONS.ai, permission: 'purchase_invoices.extract', access: 'write' },
         { to: '/purchase-invoices/import', label: t('nav.import'), icon: ICONS.imports, permission: 'utilities.import' as PermissionKey, access: 'write' },
         // Schvalování dokladů manažerem střediska (F6); badge = čeká na moje rozhodnutí.
-        ...(dimensionsEnabled ? [{ to: '/purchase-approvals', label: t('nav.purchase_approvals'), icon: ICONS.approvals, badge: approvalCount.pending.value, permission: 'purchase_invoices.approve' as PermissionKey }] : []),
+        ...(dimensionsEnabled || approvalCount.workflowEnabled.value || approvalCount.pending.value > 0
+          ? [{ to: '/purchase-approvals', label: t('nav.purchase_approvals'), icon: ICONS.approvals, badge: approvalCount.pending.value, permission: 'purchase_invoices.approve' as PermissionKey }] : []),
         // 2) Dodavatelé a platby. Předěl nese položka bez zvláštního oprávnění, aby se nikomu neztratil.
         { to: '/clients?role=vendors',       label: t('nav.vendors'),            icon: ICONS.suppliers, newTo: '/clients/new?role=vendor', dividerBefore: true },
         { to: '/purchase-invoices/payment-orders', label: t('nav.payment_orders'), icon: ICONS.payment_orders },
@@ -578,13 +582,15 @@ const navSections = computed<NavSection[]>(() => {
       items: [
         { to: '/documents', label: t('nav.documents'), icon: ICONS.documents },
         { to: '/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc },
+        { to: '/documents/collection', label: t('nav.document_collections'), icon: ICONS.requestDoc, permission: (auth.canRead('documents.requests') ? 'documents.requests' : 'documents.submit') as PermissionKey },
         // Předání dokladů účetní řídí právo `documents.submit` (klient i interní role).
         { to: '/portal/purchase-invoice-submissions', label: t('nav.submit_documents'), icon: ICONS.documents, permission: 'documents.submit' as PermissionKey, access: 'write' as const },
         // Požadavky účetní na straně předávajícího. Kdo vidí interní Požadavky klientovi
         // (`documents.requests`), má je tam, druhá položka se stejným názvem by mátla.
         ...(!auth.canRead('documents.requests') ? [{ to: '/portal/document-requests', label: t('nav.document_requests'), icon: ICONS.requestDoc, permission: 'documents.submit' as PermissionKey }] : []),
         { to: '/documents/scan-attach', label: t('scan_attach.nav'), icon: ICONS.documents, permission: 'documents.upload' },
-        { to: '/logbook', label: t('nav.logbook'), icon: ICONS.logbook, newTo: '/logbook?tab=trips&new=trip' },
+        { to: '/logbook', label: t('nav.logbook'), icon: ICONS.logbook, newTo: '/logbook?tab=trips&new=trip', dividerBefore: true },
+        { to: '/documents/messages', label: t('company_messages.title'), icon: ICONS.messages, permission: 'documents.messages' as PermissionKey, dividerBefore: true },
         ...(svjScope && auth.hasCommercialFeatures ? [
           { to: '/property/registry', label: t('nav.property_registry'), icon: ICONS.property, permission: 'property' as PermissionKey, dividerBefore: true },
           { to: '/property/charges', label: t('nav.property_charges'), icon: ICONS.property, permission: 'property' as PermissionKey },
@@ -1816,6 +1822,7 @@ const mobileSheetLinks = computed<SheetLink[]>(() => {
     icon: item.icon,
     external: item.external,
     badge: item.badge,
+    dividerBefore: item.dividerBefore,
     active: !item.external && isActive(item),
   }))
 })
@@ -1829,6 +1836,7 @@ const mobileSheetMoreLinks = computed<SheetLink[]>(() => {
     icon: item.icon,
     external: item.external,
     badge: item.badge,
+    dividerBefore: item.dividerBefore,
     active: !item.external && isActive(item),
   }))
 })
@@ -1942,14 +1950,19 @@ onMounted(async () => {
       && auth.canRead('accounting')) {
     automationStore.startPolling()
   }
-  // Počet dokladů čekajících na schválení (badge v menu) jen schvalovateli firmy s dimenzemi.
-  if (!clientExperience.value
-      && supplierStore.currentSupplier?.dimensions_enabled === true
-      && auth.canRead('purchase_invoices.approve')) {
-    void approvalCount.refresh()
-  }
   try { versionInfo.value = await updateApi.publicVersion() } catch {}
 })
+watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRead('purchase_invoices.approve')], ([id, client, canApprove]) => {
+  approvalCount.reset()
+  if (id && !client && canApprove) void approvalCount.refresh()
+}, { immediate: true })
+
+function refreshPurchaseApprovalNav(supplierId: number, path: string) {
+  if (supplierId !== supplierStore.currentSupplierId || clientExperience.value || !auth.canRead('purchase_invoices.approve')) return
+  if (/^\/(?:purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
+    void approvalCount.refresh(true)
+  }
+}
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalShortcut)
   window.removeEventListener('myinvoice:demo-read-only', demoReadOnly)
@@ -2459,7 +2472,7 @@ onBeforeUnmount(() => {
               </WorkspaceNavLink>
             </span>
           </div>
-          <WorkspaceHost :accent-for="sectionAccent" :agenda-for="sectionAgenda" :menu-items="searchMenuItems" />
+          <WorkspaceHost :accent-for="sectionAccent" :agenda-for="sectionAgenda" :menu-items="searchMenuItems" @data-mutation="refreshPurchaseApprovalNav" />
         </main>
 
         <!-- Patička je stejné „chrome" jako topbar (globální hledání, jazyk, motiv),

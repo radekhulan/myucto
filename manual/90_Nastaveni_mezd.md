@@ -65,6 +65,10 @@ Záložky **Zaměstnavatel a účtárny** a **Automatické účtování** se ukl
 tlačítkem **Uložit** nahoře nebo dole (**Zahodit změny** vrátí uložený stav).
 Ostatní záložky mají vlastní tlačítka u každého záznamu.
 
+U firmy v daňové evidenci nastavte zaměstnavatele a mzdovou účtárnu na záložce
+**Zaměstnavatel a účtárny**. Nastavení uložíte bez účetních předkontací. Záložka
+**Automatické účtování** je dostupná firmám v podvojném účetnictví.
+
 ## 90.3 Krok za krokem: zaměstnavatel a mzdové účtárny
 
 1. Otevřete `Mzdy → Nastavení mezd`, záložku **Zaměstnavatel a účtárny**.
@@ -152,6 +156,8 @@ s celým číslem a variabilním symbolem v prvních sloupcích.
 platí od …".
 
 ## 90.7 Krok za krokem: automatické účtování
+
+Tento postup platí pro firmy v podvojném účetnictví.
 
 1. Otevřete záložku **Automatické účtování**.
 2. U každé mzdové položky vyberte účet **Má dáti** a **Dal**. Nabídka obsahuje

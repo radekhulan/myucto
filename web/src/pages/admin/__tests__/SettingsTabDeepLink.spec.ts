@@ -72,6 +72,7 @@ vi.mock('@/components/ui/SearchableSelect.vue', () => ({ default: { template: '<
 vi.mock('@/components/ui/EmptyState.vue', () => ({ default: { template: '<div />' } }))
 
 vi.mock('@/components/settings/CompanyEmailTemplates.vue', () => ({ default: { template: '<div data-test="company-email-templates" />' } }))
+vi.mock('@/components/settings/PurchaseApprovalWorkflowSettings.vue', () => ({ default: { template: '<div data-test="purchase-approval-workflow-settings" />' } }))
 
 import Settings from '../Settings.vue'
 
@@ -136,6 +137,14 @@ describe('Nastavení — adresovatelné záložky', () => {
     expect(activeTabLabel(wrapper)).toBe('settings.tab_email-templates')
     expect(wrapper.find('[data-test="company-email-templates"]').exists()).toBe(true)
     expect(wrapper.findAll('button').some(button => button.text().includes('settings.save_supplier'))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('otevře schvalovací cesty odkazem a zobrazí samostatný editor nastavení', async () => {
+    const wrapper = await mountSettings('purchase-approval')
+    expect(activeTabLabel(wrapper)).toBe('settings.tab_purchase-approval')
+    expect(wrapper.find('[data-test="purchase-approval-workflow-settings"]').exists()).toBe(true)
+    expect(wrapper.findAll('button').some(button => button.text() === 'settings.save_supplier')).toBe(false)
     wrapper.unmount()
   })
 
@@ -424,10 +433,17 @@ describe('Nastavení — sdílená podoba PDF', () => {
     wrapper.unmount()
   })
 
-  it('uloží kód položky a skrytý sloupec S DPH', async () => {
+  it('vypnuté volby kódu a ceny s DPH jsou ve specifických vzhledech a lze je uložit', async () => {
     const wrapper = await mountSettings('documents')
-    await wrapper.get('[data-test="invoice-pdf-show-item-code"]').setValue(true)
-    await wrapper.get('[data-test="invoice-pdf-hide-item-with-vat"]').setValue(true)
+    const heading = wrapper.findAll('h3').find(h => h.text() === 'settings.pdf_specific_title')!
+    const code = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-show-item-code"]')
+    const hideVat = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-hide-item-with-vat"]')
+    for (const option of [code, hideVat]) {
+      expect(heading.element.parentElement).toBe(option.element.parentElement?.parentElement?.parentElement)
+      expect(heading.element.compareDocumentPosition(option.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(option.element.checked).toBe(false)
+      await option.setValue(true)
+    }
     await wrapper.findAll('button').find(b => b.text() === 'settings.save_supplier')!.trigger('click')
     await flushPromises()
     expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({

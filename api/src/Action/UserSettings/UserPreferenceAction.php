@@ -7,6 +7,8 @@ namespace MyInvoice\Action\UserSettings;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Mail\CompanyMessageEmailNotifications;
 use PDO;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -93,6 +95,15 @@ final class UserPreferenceAction
         return Json::ok($response, (object) $map);
     }
 
+    public function companyMessageEmail(Request $request, Response $response): Response
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+        $stmt = $this->db->pdo()->prepare('SELECT payload FROM user_preferences WHERE user_id = ? AND pref_key = ?');
+        $stmt->execute([$this->userId($request), CompanyMessageEmailNotifications::PREFERENCE_KEY]);
+        $payload = json_decode((string) $stmt->fetchColumn(), true);
+        return Json::ok($response, ['enabled' => ($payload['enabled'] ?? true) !== false]);
+    }
+
     public function put(Request $request, Response $response, array $args): Response
     {
         $userId = $this->userId($request);
@@ -101,8 +112,17 @@ final class UserPreferenceAction
             return Json::error($response, 'invalid_pref_key', 'Neplatný klíč preference.', 422);
         }
 
+        $input = $request->getParsedBody();
+        if ($key === CompanyMessageEmailNotifications::PREFERENCE_KEY) {
+            if (!RequestAuthorization::isSessionAuth($request)) return Json::sessionRequired($response);
+            $enabled = ((array) $input)['enabled'] ?? null;
+            if (!is_bool($enabled)) {
+                return Json::error($response, 'validation_failed', 'Zadejte, zda mají být e-mailová upozornění zapnutá.');
+            }
+            $input = ['enabled' => $enabled];
+        }
         try {
-            $raw = json_encode($request->getParsedBody(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $raw = json_encode($input, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
             $raw = ''; // validate('') → validation_failed 422 místo TypeError/500
         }
@@ -147,6 +167,7 @@ final class UserPreferenceAction
             || $key === self::ONBOARDING_KEY
             || $key === self::PAYROLL_GUIDE_KEY
             || $key === self::DISPLAY_DEFAULTS_KEY
+            || $key === CompanyMessageEmailNotifications::PREFERENCE_KEY
         ) {
             return true;
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Eet;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Invoice\InvoiceMath;
 use PDO;
 
 /**
@@ -83,6 +84,41 @@ final class EetStoredValueCalculator
         $czk = $amountCzkCents === $amountCents ? $part : self::proportion($part, $amountCzkCents, $amountCents);
         $czk = min($czk, $amountCzkCents);
         return $czk > 0 ? $czk : null;
+    }
+
+    /** @param list<array{stock_item_id:?int, quantity:string, unit_price:string, vat_rate:float}> $items */
+    public function forReceiptItems(int $supplierId, array $items, bool $pricesIncludeVat, int $amountCents): int
+    {
+        $stockIds = array_values(array_unique(array_filter(array_column($items, 'stock_item_id'))));
+        if ($stockIds === []) {
+            return 0;
+        }
+        $placeholders = implode(', ', array_fill(0, count($stockIds), '?'));
+        $query = $this->db->pdo()->prepare("SELECT id FROM stock_items
+            WHERE supplier_id = ? AND eet_item_kind = ? AND id IN ({$placeholders})");
+        $query->execute([$supplierId, self::KIND_STORED_VALUE, ...$stockIds]);
+        $storedIds = array_fill_keys($query->fetchAll(PDO::FETCH_COLUMN), true);
+        if ($storedIds === []) {
+            return 0;
+        }
+        $lines = [];
+        foreach ($items as $item) {
+            $lines[] = [
+                'quantity' => (float) $item['quantity'],
+                'unit_price_without_vat' => (float) $item['unit_price'],
+                'vat_rate_snapshot' => $item['vat_rate'],
+            ];
+        }
+        $computed = InvoiceMath::compute($lines, pricesIncludeVat: $pricesIncludeVat);
+        $storedCents = 0;
+        foreach ($items as $index => $item) {
+            if ($item['stock_item_id'] !== null && isset($storedIds[$item['stock_item_id']])) {
+                $storedCents += (int) round($computed['items'][$index]['with'] * 100);
+            }
+        }
+
+        $grossCents = (int) round($computed['totals']['with_vat'] * 100);
+        return self::share($grossCents, $storedCents, 0, $amountCents);
     }
 
     /**

@@ -359,6 +359,10 @@ async function bookDepreciation() {
 
 // ── Kurzové rozdíly ────────────────────────────────────────────────────────
 const fxPreview = ref<FxPreview | null>(null)
+const fxLedgerSections = computed(() => [
+  { title: 'ledger_section', lines: fxPreview.value?.ledger?.lines ?? [] },
+  { title: 'other_items_section', lines: fxPreview.value?.other_items?.lines ?? [] },
+].filter(section => section.lines.length > 0))
 const fxLoading = ref(false)
 const fxError = ref<string | null>(null)
 interface BankRowForm { account_code: string; currency_code: string; foreign_balance: number | null }
@@ -1133,7 +1137,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
 
               <!-- Saldokonto -->
               <FxSaldoDetails v-if="fxPreview.saldo?.detail?.length" :rows="fxPreview.saldo.detail" />
-              <EmptyState v-else dense accent="neutral" icon="swap" :title="t('accounting.closing.fx.no_open_items')" />
+              <EmptyState v-else-if="!fxPreview.other_items?.lines?.length" dense accent="neutral" icon="swap" :title="t('accounting.closing.fx.no_open_items')" />
 
               <!-- Banka / valutová pokladna -->
               <div>
@@ -1165,9 +1169,8 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                 </div>
               </div>
 
-              <!-- Jiné pohledávky a závazky 378/379 — automaticky z deníku -->
-              <div v-if="fxPreview.ledger?.lines?.length">
-                <h3 class="text-sm font-medium text-neutral-700">{{ t('accounting.closing.fx.ledger_section') }}</h3>
+              <div v-for="section in fxLedgerSections" :key="section.title">
+                <h3 class="text-sm font-medium text-neutral-700">{{ t(`accounting.closing.fx.${section.title}`) }}</h3>
                 <p class="text-xs text-neutral-500 mb-2">{{ t('accounting.closing.fx.ledger_hint') }}</p>
                 <div class="overflow-x-auto">
                   <table class="w-full text-sm">
@@ -1179,18 +1182,22 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                         <th class="px-3 py-2 text-right font-medium w-28">{{ t('accounting.closing.fx.col_cnb_rate') }}</th>
                         <th class="px-3 py-2 text-right font-medium w-32">{{ t('accounting.closing.fx.col_ledger_czk') }}</th>
                         <th class="px-3 py-2 text-right font-medium w-32">{{ t('accounting.closing.fx.col_new_czk') }}</th>
-                        <th class="px-3 py-2 text-right font-medium w-32">{{ t('accounting.closing.fx.col_diff') }}</th>
+                        <th class="px-3 py-2 text-right font-medium w-32">{{ t(section.title === 'other_items_section' ? 'accounting.closing.fx.col_increment' : 'accounting.closing.fx.col_diff') }}</th>
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-neutral-100">
-                      <tr v-for="(l, i) in fxPreview.ledger.lines" :key="i">
-                        <td class="px-3 py-1.5"><span class="font-mono">{{ l.account_code }}</span> {{ l.label }}</td>
+                      <tr v-for="(l, i) in section.lines" :key="i">
+                        <td class="px-3 py-1.5">
+                          <span class="font-mono">{{ l.account_code }}</span>
+                          <RouterLink v-if="'doc_id' in l" :to="`/other-items/${l.doc_id}`" class="ml-1 text-primary-700 hover:underline">{{ l.document_no || `#${l.doc_id}` }}</RouterLink>
+                          <template v-else> {{ l.label }}</template>
+                        </td>
                         <td class="px-3 py-1.5">{{ l.currency_code }}</td>
                         <td class="px-3 py-1.5 text-right font-mono">{{ formatMoney(l.foreign_balance, l.currency_code) }}</td>
                         <td class="px-3 py-1.5 text-right font-mono">{{ l.rate_cnb }}</td>
                         <td class="px-3 py-1.5 text-right font-mono">{{ formatMoney(l.ledger_czk) }}</td>
                         <td class="px-3 py-1.5 text-right font-mono">{{ formatMoney(l.new_czk) }}</td>
-                        <td class="px-3 py-1.5 text-right font-mono" :class="l.direction === 'gain' ? 'text-success-600' : 'text-danger-500'">
+                        <td class="px-3 py-1.5 text-right font-mono" :class="{ 'text-success-600': l.direction === 'gain', 'text-danger-500': l.direction === 'loss' }">
                           {{ formatMoney(l.diff) }}
                         </td>
                       </tr>

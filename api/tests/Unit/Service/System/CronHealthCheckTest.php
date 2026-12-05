@@ -36,6 +36,27 @@ final class CronHealthCheckTest extends TestCase
         self::assertSame([], $result['idle']);
     }
 
+    public function testRecentFailedBankSyncIsReportedAsAnErrorRatherThanStale(): void
+    {
+        $heartbeat = $this->heartbeat('cron-bank-connections', 48 * self::HOUR, 'error');
+        $heartbeat['last_tick_at'] = date('Y-m-d H:i:s', self::NOW - 60);
+        $result = $this->classify([$heartbeat], [], CronDispatcher::gatedScripts(), true, CronScheduleMode::DISPATCHER);
+
+        self::assertSame([], $result['stale']);
+        self::assertSame(['cron-bank-connections'], $result['failing']);
+        self::assertNull($result['scheduler_down']);
+        $check = EnvironmentCheckService::cronHealthCheck(['available' => true] + $result);
+        self::assertSame(EnvironmentCheckService::STATUS_FAIL, $check['status']);
+        self::assertSame('failing', $check['variant']);
+        self::assertSame('cron-bank-connections', $check['actual']);
+
+        $heartbeat['last_tick_at'] = date('Y-m-d H:i:s', self::NOW - 5 * self::HOUR);
+        $heartbeat['last_ok_at'] = null;
+        $stopped = $this->classify([$heartbeat]);
+        self::assertSame(['cron-bank-connections'], $stopped['stale']);
+        self::assertSame([], $stopped['failing']);
+    }
+
     public function testUnconfiguredJobThatStoppedRunningIsNotStale(): void
     {
         $result = $this->classify(

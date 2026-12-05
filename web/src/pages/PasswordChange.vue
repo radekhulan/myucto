@@ -19,6 +19,7 @@ import { useSessionSecurityStore } from '@/stores/sessionSecurity'
 import Passkeys from '@/pages/Passkeys.vue'
 import ExternalIdentities from '@/components/security/ExternalIdentities.vue'
 import KeyboardShortcuts from '@/pages/KeyboardShortcuts.vue'
+import CompanyMessageEmailPreferences from '@/components/settings/CompanyMessageEmailPreferences.vue'
 import { getCredential, webAuthnErrorKey } from '@/security/webauthn'
 import RecoveryCodesOnce from '@/components/security/RecoveryCodesOnce.vue'
 import TotpAppRecommendation from '@/components/security/TotpAppRecommendation.vue'
@@ -65,8 +66,9 @@ async function returnToClientDomain() {
   }
 }
 
-type Tab = 'password' | 'totp' | 'passkeys' | 'sso' | 'session-lock' | 'shortcuts'
+type Tab = 'password' | 'totp' | 'passkeys' | 'sso' | 'session-lock' | 'shortcuts' | 'notifications'
 const ssoEnabled = computed(() => (auth.setupStatus?.sso_providers ?? []).length > 0)
+const notificationsAvailable = computed(() => auth.isClientRole && !auth.isInstanceAdmin)
 // Vynucené přihlášení přes organizaci: heslo se nemění vůbec, místní faktory
 // (TOTP, passkey a s nimi záložní kódy) jen tam, kde poskytovatel není silný.
 const { passwordAllowed, localFactorsAllowed } = useSsoEnforcement()
@@ -77,6 +79,7 @@ function defaultTab(): Tab {
 function tabFromQuery(value: unknown): Tab {
   if (!localFactorsAllowed.value && (value === 'totp' || value === 'passkeys')) return defaultTab()
   return value === 'totp' || value === 'passkeys' || value === 'session-lock' || (value === 'shortcuts' && !auth.isInstanceAdmin)
+    || (value === 'notifications' && notificationsAvailable.value)
     || (value === 'sso' && ssoEnabled.value)
     ? value
     : defaultTab()
@@ -88,7 +91,7 @@ function setTab(next: Tab) {
 function setTabFromSelect(event: Event) {
   setTab((event.target as HTMLSelectElement).value as Tab)
 }
-watch([() => route.query.tab, passwordAllowed, localFactorsAllowed], ([value]) => {
+watch([() => route.query.tab, passwordAllowed, localFactorsAllowed, notificationsAvailable], ([value]) => {
   tab.value = tabFromQuery(value)
 })
 
@@ -387,6 +390,7 @@ onMounted(() => {
       <option v-if="localFactorsAllowed" value="totp">{{ t('auth.totp_tab') }}</option>
       <option v-if="localFactorsAllowed" value="passkeys">{{ t('passkeys.title') }}</option>
       <option v-if="ssoEnabled" value="sso">{{ t('sso.profile_tab') }}</option>
+      <option v-if="notificationsAvailable" value="notifications">{{ t('auth.notifications.tab') }}</option>
       <option value="session-lock">{{ t('session_lock.preference_tab') }}</option>
       <option v-if="!auth.isInstanceAdmin" value="shortcuts">{{ t('keyboard_shortcuts.title') }}</option>
     </select>
@@ -423,6 +427,13 @@ onMounted(() => {
           ? 'border-primary-600 text-primary-700 font-medium'
           : 'border-transparent text-neutral-600 hover:text-neutral-900'">
         {{ t('sso.profile_tab') }}
+      </button>
+      <button v-if="notificationsAvailable" type="button" @click="setTab('notifications')"
+        class="cursor-pointer px-3 py-2 text-sm border-b-2 transition"
+        :class="tab === 'notifications'
+          ? 'border-primary-600 text-primary-700 font-medium'
+          : 'border-transparent text-neutral-600 hover:text-neutral-900'">
+        {{ t('auth.notifications.tab') }}
       </button>
       <button type="button" @click="setTab('session-lock')"
         class="cursor-pointer px-3 py-2 text-sm border-b-2 transition"
@@ -605,6 +616,8 @@ onMounted(() => {
 
     <!-- ── Přihlášení přes účet organizace ── -->
     <ExternalIdentities v-else-if="tab === 'sso'" />
+
+    <CompanyMessageEmailPreferences v-else-if="tab === 'notifications' && notificationsAvailable" />
 
     <!-- ── Automatický zámek ── -->
     <form v-else-if="tab === 'session-lock'" @submit.prevent="saveLockPreference"

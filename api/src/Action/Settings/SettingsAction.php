@@ -744,7 +744,7 @@ final class SettingsAction
             'invoice_pdf_bank_in_footer',
             // Bankovní spojení na všech dokladech bez ohledu na formu úhrady (migrace 2367), výchozí vypnuto.
             'invoice_pdf_bank_always',
-            // Kód položky a skrytý sloupec „S DPH" u položek PDF faktury (migrace 2371), výchozí vypnuto.
+            // Kód položky a skrytý sloupec „S DPH" u položek PDF faktury (migrace 2385), výchozí vypnuto.
             'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
             // Auto-post hook (A2, migrace 1035) — auto-zaúčtování FV po vystavení / PF po
             // přijetí; admin-only (jako ostatní účetní nastavení firmy), účinek jen v double_entry.

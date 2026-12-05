@@ -32,16 +32,16 @@ describe('useSidePreview a Předvolby zobrazení', () => {
     setLoadedDisplayPrefs({})
   })
 
-  it('bez předvolby i bez zapamatované volby je náhled zavřený a vedle formuláře', async () => {
+  it('bez předvolby i bez zapamatované volby je náhled otevřený vedle formuláře', async () => {
     const ctrl = await mountPreview()
-    expect(ctrl.open.value).toBe(false)
+    expect(ctrl.open.value).toBe(true)
     expect(ctrl.placement.value).toBe('side')
   })
 
-  it('bez zapamatované volby agendy platí předvolba: otevřít a pod formulářem', async () => {
-    setLoadedDisplayPrefs({ preview_open: true, preview_placement: 'below' })
+  it('bez zapamatované volby agendy platí uložené vypnutí náhledu i jeho umístění', async () => {
+    setLoadedDisplayPrefs({ preview_open: false, preview_placement: 'below' })
     const ctrl = await mountPreview()
-    expect(ctrl.open.value).toBe(true)
+    expect(ctrl.open.value).toBe(false)
     expect(ctrl.placement.value).toBe('below')
   })
 

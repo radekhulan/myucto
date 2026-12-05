@@ -319,6 +319,7 @@ final class SaldoService
                 'due_date'      => $it['due_date'],
                 'currency_code' => $it['currency_code'],
                 'amount_foreign' => $it['currency_code'] !== 'CZK' ? $foreignNative : 0.0,
+                ...isset($it['remaining_foreign_signed']) ? ['remaining_foreign' => $orientation * $it['remaining_foreign_signed']] : [],
                 'booked_czk'    => round($bookedNative + $fxBooked, 2),
                 'paid_czk'      => $paidNative,
                 'remaining_czk' => $remaining,

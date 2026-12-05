@@ -66,6 +66,9 @@ Položka se v menu zobrazí jen tehdy, když máte k dispozici více firem. Str�
 | **Nespárováno (banka)** | Nespárované příchozí pohyby za posledních 90 dní. Vlastnictví se ověřuje podle bankovního účtu firmy, nikoli jen podle hlavičky výpisu. | Přepne firmu a otevře Banku. |
 | **Koncepty PF** | Přijaté faktury ve stavu koncept. | Přepne firmu a otevře filtrovaný seznam přijatých faktur. |
 | **Čeká na vytěžení** | Doklady v příchozích dokladech, které čekají na vytěžení, včetně těch, jejichž vytěžení se nepovedlo. Nepočítají se doklady čekající na doplnění od klienta. | Přepne firmu a otevře příchozí doklady. |
+| **Nepřečtená témata** | Počet témat s novou zprávou od druhé strany. Stav se počítá pro každého uživatele zvlášť. | Přepne firmu a otevře [Zprávy](34_Dokumenty.md#341010-zpravy-mezi-klientem-a-ucetni) s filtrem nepřečtených. |
+| **Požadavky ve Zprávách** | Témata čekající na moji akci, reakci klienta nebo po termínu. Počítají se i přečtená témata. | Přepne firmu a otevře Zprávy s příslušným filtrem. |
+| **Předávání podkladů** | Otevřená období, kdy se čeká na klienta nebo na potvrzení účetní. Ukazuje také prodlení a převzetí posledního období. | Otevře předávání podkladů vybrané firmy. |
 | **Účetní období** | Nejnovější založené účetní období a jeho stav **otevřené**, **uzavírá se** nebo **uzavřené**. Firma bez období má pomlčku. | Jen informace. |
 | **Poslední import banky** | Nejnovější čas importu výpisu, který podle bankovních účtů náleží dané firmě. | Jen informace. |
 | **Objem dat** | Počty vydaných a přijatých faktur, bankovních výpisů a pohybů, pokladních dokladů a zápisů v deníku (jen u podvojného účetnictví). | Kliknutí otevře příslušnou agendu. |
@@ -85,7 +88,7 @@ Naléhavost nejbližšího daňového termínu ukazuje barevný pruh u karty: te
 
 ### 51.7.2 Řazení, filtry a urgence
 
-Nad kartami je hledání podle názvu nebo IČO, volba řazení s přepínačem směru a filtry **Plátci / Neplátci DPH**, **Podvojné účetnictví / Daňová evidence** a **Jen s urgencí / Jen bez urgence**. Nastavení se ukládá do adresy stránky, takže odkaz na konkrétní pohled lze poslat kolegovi.
+Nad kartami je hledání podle názvu nebo IČO, volba řazení s přepínačem směru a filtry **Plátci / Neplátci DPH**, **Podvojné účetnictví / Daňová evidence**, **Jen s urgencí / Jen bez urgence** a **Firmy s nepřečtenými zprávami**. Nastavení se ukládá do adresy stránky, takže odkaz na konkrétní pohled lze poslat kolegovi.
 
 <!-- cols: 34 66 -->
 | Řazení | Pořadí |

@@ -5,13 +5,19 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Bank;
 
 use MyInvoice\Bootstrap;
+use MyInvoice\Action\Bank\BankEmailNoticeAction;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\BankEmailNoticeRepository;
+use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Bank\EmailNotice\ParsedBankEmailNotice;
 use MyInvoice\Service\Bank\StatementMatcher;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 
 #[Group('integration')]
 final class BankEmailNoticeRepositoryTenantTest extends TestCase
@@ -187,6 +193,54 @@ final class BankEmailNoticeRepositoryTenantTest extends TestCase
         self::assertSame('processed_success', $row['effective_status']);
         self::assertTrue($row['matched']);
         self::assertSame('no headers found', $row['error_message']);
+    }
+
+    public function testPreviewIsEncryptedScopedAndNeverIncludedInTheList(): void
+    {
+        $body = "První odstavec\n\nDruhý odstavec s <b>textem</b>.";
+        $messageId = $this->repository->recordMessage([
+            'supplier_id' => $this->supplierId,
+            'fallback_hash' => hash('sha256', random_bytes(32)),
+            'status' => 'parse_failed', 'sender' => 'test@example.invalid',
+            'subject' => 'Zkušební avízo', 'preview_text' => $body,
+        ]);
+        $this->createdProcessedMessages[] = $messageId;
+        $stored = $this->db->pdo()->prepare('SELECT preview_ciphertext FROM bank_email_processed_messages WHERE id = ?');
+        $stored->execute([$messageId]);
+        $ciphertext = $stored->fetchColumn();
+        self::assertIsString($ciphertext);
+        self::assertStringStartsWith('enc:v2:', $ciphertext);
+        self::assertStringNotContainsString('odstavec', $ciphertext);
+        $row = array_column($this->repository->processedMessages($this->supplierId, 500), null, 'id')[$messageId];
+        self::assertArrayNotHasKey('preview_ciphertext', $row);
+        self::assertArrayNotHasKey('preview_text', $row);
+
+        $action = Bootstrap::buildContainer()->get(BankEmailNoticeAction::class);
+        $request = static fn ($supplier, $method, $level) => (new ServerRequestFactory())->createServerRequest('GET', '/preview')
+            ->withAttribute('auth.effective_role', new EffectiveRole(1, 'Synthetic staff', 'staff', true, ['bank.import' => $level]))
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $supplier)
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, $method);
+        $args = ['id' => $messageId];
+        self::assertSame(403, $action->messagePreview($request($this->supplierId, 'bearer', 2), new Response(), $args)->getStatusCode());
+        self::assertSame(403, $action->messagePreview($request($this->supplierId, 'session', 1), new Response(), $args)->getStatusCode());
+        self::assertSame(404, $action->messagePreview($request($this->otherSupplierId, 'session', 2), new Response(), $args)->getStatusCode());
+        $allowed = $action->messagePreview($request($this->supplierId, 'session', 2), new Response(), $args);
+        self::assertSame(200, $allowed->getStatusCode());
+        self::assertSame('private, no-store', $allowed->getHeaderLine('Cache-Control'));
+        self::assertSame('nosniff', $allowed->getHeaderLine('X-Content-Type-Options'));
+        self::assertSame($body, json_decode((string) $allowed->getBody(), true, 512, JSON_THROW_ON_ERROR)['text']);
+
+        $legacy = $this->repository->recordMessage([
+            'supplier_id' => $this->supplierId, 'fallback_hash' => hash('sha256', random_bytes(32)),
+            'status' => 'parse_failed', 'subject' => 'Starší avízo',
+        ]);
+        $distributed = $this->repository->recordMessage([
+            'supplier_id' => $this->supplierId, 'target_supplier_id' => $this->otherSupplierId,
+            'fallback_hash' => hash('sha256', random_bytes(32)), 'status' => 'parse_failed', 'preview_text' => $body,
+        ]);
+        array_push($this->createdProcessedMessages, $legacy, $distributed);
+        self::assertNull($this->repository->processedMessagePreview($this->supplierId, $legacy)['text']);
+        self::assertNull($this->repository->processedMessagePreview($this->supplierId, $distributed)['text']);
     }
 
     private function cloneSupplier(): int

@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { purchaseApprovalsApi, type PurchaseApprovalRow, type PurchaseInvoiceApprovals } from '@/api/purchaseApprovals'
 import ApprovalStatusBadge from '@/components/purchase/ApprovalStatusBadge.vue'
+import PurchaseApprovalWorkflowPreview from '@/components/purchase/PurchaseApprovalWorkflowPreview.vue'
+import PurchaseApprovalWorkflowHistory from '@/components/purchase/PurchaseApprovalWorkflowHistory.vue'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 
 /**
@@ -19,6 +21,10 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const emit = defineEmits<{
+  'display-status': [status: string | null]
+  'workflow-blocked': [blocked: boolean]
+}>()
 
 const data = ref<PurchaseInvoiceApprovals | null>(null)
 const loading = ref(false)
@@ -42,27 +48,41 @@ async function reload(): Promise<void> {
   }
 }
 
+watch(() => props.invoiceId, () => { data.value = null })
 watch(() => [props.invoiceId, props.approvalStatus, props.refreshKey], () => { void reload() }, { immediate: true })
 
 const rounds = computed(() => {
   const byRound = new Map<number, PurchaseApprovalRow[]>()
   for (const row of data.value?.data ?? []) {
+    if (row.workflow_run_id || row.workflow_step) continue
     byRound.set(row.round, [...(byRound.get(row.round) ?? []), row])
   }
   return [...byRound.entries()].sort((a, b) => b[0] - a[0]).map(([round, rows]) => ({ round, rows }))
 })
 const currentRound = computed(() => rounds.value[0] ?? null)
 const earlierRounds = computed(() => rounds.value.slice(1))
+const workflow = computed(() => data.value?.workflow)
+const workflowPreview = computed(() => workflow.value?.preview ?? null)
+const latestRun = computed(() => workflow.value?.runs[0])
+const hasWorkflowPreview = computed(() => !!workflowPreview.value
+  && (workflowPreview.value.groups.length > 0 || workflowPreview.value.errors.length > 0))
+const workflowBlocked = computed(() => latestRun.value?.status === 'blocked' || !!workflowPreview.value?.errors.length)
+const workflowStatus = computed(() => {
+  if (latestRun.value?.status === 'blocked') return 'blocked'
+  return props.approvalStatus === 'rejected' && latestRun.value?.status === 'returned' ? 'returned' : null
+})
+watch(workflowStatus, value => { emit('display-status', value) }, { immediate: true })
+watch(workflowBlocked, value => { emit('workflow-blocked', value) }, { immediate: true })
 
 const missingApprovers = computed(() =>
-  (data.value?.requirements ?? []).filter(r => r.approver === null))
+  hasWorkflowPreview.value ? [] : (data.value?.requirements ?? []).filter(r => r.approver === null))
 const waitingRequirements = computed(() =>
   (data.value?.requirements ?? []).filter(r => r.approver !== null))
 
-const hasRounds = computed(() => rounds.value.length > 0)
+const hasRounds = computed(() => rounds.value.length > 0 || !!workflow.value?.runs.length)
 const visible = computed(() => {
   if (!data.value) return false
-  return hasRounds.value || data.value.required || missingApprovers.value.length > 0
+  return hasRounds.value || data.value.required || missingApprovers.value.length > 0 || hasWorkflowPreview.value
 })
 
 function viaLabel(row: PurchaseApprovalRow): string {
@@ -77,20 +97,26 @@ defineExpose({ reload })
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-sm font-medium text-neutral-700 flex items-center gap-2">
         {{ t('purchase_approval.panel.title') }}
-        <ApprovalStatusBadge :status="approvalStatus" />
+        <ApprovalStatusBadge :status="workflowStatus ?? approvalStatus" />
       </h3>
     </div>
 
-    <p v-if="approvalStatus === 'pending'" class="text-sm text-warning-700">{{ t('purchase_approval.panel.pending_hint') }}</p>
+    <p v-if="approvalStatus === 'pending' && !workflowBlocked" class="text-sm text-warning-700">
+      {{ t(workflow?.runs.length ? 'purchase_approval.workflow.pending_hint' : 'purchase_approval.panel.pending_hint') }}
+    </p>
+    <p v-else-if="workflowStatus === 'returned'" class="text-sm text-warning-700">{{ t('purchase_approval.workflow.returned_hint') }}</p>
     <p v-else-if="approvalStatus === 'rejected'" class="text-sm text-danger-600">{{ t('purchase_approval.panel.rejected_hint') }}</p>
-    <p v-else-if="!hasRounds && data.required" class="text-sm text-neutral-600">{{ t('purchase_approval.panel.required_hint') }}</p>
+    <p v-else-if="!hasRounds && data.required && !hasWorkflowPreview" class="text-sm text-neutral-600">{{ t('purchase_approval.panel.required_hint') }}</p>
+
+    <PurchaseApprovalWorkflowPreview v-if="workflowPreview && hasWorkflowPreview" :plan="workflowPreview" />
+    <PurchaseApprovalWorkflowHistory v-if="workflow?.runs.length" :runs="workflow.runs" :rows="data.data" />
 
     <p v-for="req in missingApprovers" :key="`miss-${req.dimension_value.id}`"
        class="text-sm rounded-md bg-warning-50 border border-warning-500/40 text-warning-700 px-3 py-2" data-test="purchase-approval-missing-approver">
       {{ t('purchase_approval.panel.approver_missing', { name: req.dimension_value.name }) }}
     </p>
 
-    <div v-if="!hasRounds && waitingRequirements.length" class="text-sm text-neutral-600">
+    <div v-if="!hasRounds && waitingRequirements.length && !hasWorkflowPreview" class="text-sm text-neutral-600">
       <div class="text-xs uppercase tracking-wide text-neutral-500 mb-1">{{ t('purchase_approval.panel.requirements') }}</div>
       <ul class="space-y-0.5">
         <li v-for="req in waitingRequirements" :key="`req-${req.dimension_value.id}`">
@@ -120,7 +146,7 @@ defineExpose({ reload })
           <tbody class="divide-y divide-neutral-100">
             <tr v-for="row in group.rows" :key="row.id" class="align-top" :class="{ 'opacity-70': gi > 0 }">
               <td class="py-1.5 pr-3">{{ row.approver.name }}</td>
-              <td class="py-1.5 pr-3">{{ row.dimension_value.name }}</td>
+              <td class="py-1.5 pr-3">{{ row.dimension_value?.name }}</td>
               <td class="py-1.5 pr-3 text-right font-mono whitespace-nowrap">{{ formatMoney(row.amount_czk, 'CZK') }}</td>
               <td class="py-1.5 pr-3"><ApprovalStatusBadge :status="row.status" /></td>
               <td class="py-1.5 pr-3 whitespace-nowrap text-neutral-600">

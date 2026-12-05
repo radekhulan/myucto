@@ -6,6 +6,8 @@ import { documentRequestsApi, type DocumentRequest, type DocumentRequestStatus }
 import { useToast } from '@/composables/useToast'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import CompanyMessageContextButton from '@/components/documents/CompanyMessageContextButton.vue'
+import { useDocumentRequestLink } from '@/composables/useDocumentRequestLink'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -17,6 +19,7 @@ const isPhone = useIsPhone()
 
 const items = ref<DocumentRequest[]>([])
 const loading = ref(false)
+const linkedRequestId = useDocumentRequestLink(loading)
 const busy = ref(false)
 const statusFilter = ref<DocumentRequestStatus | ''>('')
 
@@ -171,7 +174,8 @@ function isOverdue(item: DocumentRequest): boolean {
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
     <EmptyState v-else-if="items.length === 0" boxed icon="doc" :title="t('document_requests.empty')" />
     <ul v-else-if="isPhone" class="bg-surface border border-neutral-200 rounded-lg shadow-sm divide-y divide-neutral-100" data-test="document-requests-cards">
-      <li v-for="item in items" :key="item.id" class="p-3 space-y-2" data-test="document-request-card">
+      <li v-for="item in items" :key="item.id" :data-document-request-id="item.id"
+        class="p-3 space-y-2" :class="{ 'bg-primary-50': item.id === linkedRequestId }" data-test="document-request-card">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0 text-sm text-neutral-800 break-words">{{ item.description }}</div>
           <span class="shrink-0 text-xs px-2 py-0.5 rounded font-medium whitespace-nowrap" :class="statusBadge(item.status)">
@@ -190,7 +194,8 @@ function isOverdue(item: DocumentRequest): boolean {
             {{ item.pi_vendor_invoice_number || `#${item.purchase_invoice_id}` }}
           </RouterLink>
           <span v-else></span>
-          <div class="flex items-center gap-2 [&>button]:min-h-10">
+          <div class="flex flex-wrap items-center gap-2 [&>button]:min-h-10">
+            <CompanyMessageContextButton kind="document_request" :target-id="item.id" />
             <button v-if="item.status !== 'resolved'" :disabled="busy" @click="resolve(item)" :class="btnOutline('success')">
               {{ t('document_requests.resolve') }}
             </button>
@@ -218,7 +223,8 @@ function isOverdue(item: DocumentRequest): boolean {
           </tr>
         </thead>
         <tbody class="divide-y divide-neutral-100">
-          <tr v-for="item in items" :key="item.id" class="hover:bg-neutral-50">
+          <tr v-for="item in items" :key="item.id" :data-document-request-id="item.id"
+            :class="item.id === linkedRequestId ? 'bg-primary-50' : 'hover:bg-neutral-50'">
             <td class="px-3 py-2">{{ item.description }}</td>
             <td class="px-3 py-2 text-right font-mono">{{ item.amount !== null ? formatMoney(item.amount, 'CZK') : '—' }}</td>
             <td class="px-3 py-2 whitespace-nowrap" :class="isOverdue(item) ? 'text-danger-500 font-medium' : ''">
@@ -238,6 +244,7 @@ function isOverdue(item: DocumentRequest): boolean {
             </td>
             <td class="px-3 py-2">
               <div class="flex flex-wrap items-center justify-end gap-1">
+                <CompanyMessageContextButton kind="document_request" :target-id="item.id" />
                 <button v-if="item.status !== 'resolved'" :disabled="busy" @click="resolve(item)" :class="btnOutline('success')">
                   {{ t('document_requests.resolve') }}
                 </button>

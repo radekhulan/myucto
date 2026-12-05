@@ -34,7 +34,7 @@ final class CsasApiClient
     ];
 
     public function __construct(private readonly ClientInterface $http, private readonly bool $sandbox = false,
-        private readonly \Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger()) {}
+        private readonly \Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger(), private readonly ?BankBroker $broker = null) {}
 
     public function environment(): string
     {
@@ -279,7 +279,7 @@ final class CsasApiClient
     {
         $options['headers'] = ($options['headers'] ?? []) + [
             'Authorization' => 'Bearer ' . $this->value($credentials, 'access_token'),
-            'WEB-API-key' => $this->value($credentials, 'api_key'),
+            'WEB-API-key' => $this->apiKey($credentials),
             'Accept' => 'application/json',
         ];
         $options += ['allow_redirects' => false, 'verify' => true, 'debug' => false, 'http_errors' => false,
@@ -431,7 +431,7 @@ final class CsasApiClient
             if (microtime(true) > $deadline) throw $this->invalid();
             $data = $this->request('GET', $url, ['headers' => [
                 'Authorization' => 'Bearer ' . $this->value($credentials, 'access_token'),
-                'WEB-API-key' => $this->value($credentials, 'api_key'),
+                'WEB-API-key' => $this->apiKey($credentials),
             ], 'query' => $query + ['page' => $page, 'size' => 200]], $bytes);
             $count = $data['pageCount'] ?? null;
             $metadata = [];
@@ -466,9 +466,13 @@ final class CsasApiClient
     {
         $this->assertEnvironment($credentials);
         $bytes = 0;
-        $data = $this->request('POST', $this->identityBaseUrl() . '/token', ['form_params' => $form + [
-            'client_id' => $this->value($credentials, 'client_id'), 'client_secret' => $this->value($credentials, 'client_secret'),
-        ]], $bytes);
+        // Přes aplikaci MyÚčta doplní client_secret licenční server ({@see BankBroker}).
+        $data = self::viaBroker($credentials)
+            ? $this->request('POST', $this->broker()->tokenUrl(), ['json' => $form + $this->broker()->identity()
+                + ['environment' => $this->environment()], 'verify' => $this->broker()->verifyTls()], $bytes)
+            : $this->request('POST', $this->identityBaseUrl() . '/token', ['form_params' => $form + [
+                'client_id' => $this->value($credentials, 'client_id'), 'client_secret' => $this->value($credentials, 'client_secret'),
+            ]], $bytes);
         if (strcasecmp((string) ($data['token_type'] ?? ''), 'Bearer') !== 0 || !is_int($data['expires_in'] ?? null)
             || $data['expires_in'] < 1 || $data['expires_in'] > 86400) throw $this->invalid();
         if (isset($data['scope']) && (!is_string($data['scope']) || strlen($data['scope']) > 1024
@@ -524,6 +528,22 @@ final class CsasApiClient
         } catch (\Throwable) {
             throw $this->invalid();
         }
+    }
+
+    /** Přístup připojený přes aplikaci MyÚčta: klíče v něm nejsou, drží je licenční server. */
+    public static function viaBroker(#[\SensitiveParameter] array $credentials): bool
+    {
+        return ($credentials['broker'] ?? false) === true;
+    }
+
+    private function apiKey(#[\SensitiveParameter] array $credentials): string
+    {
+        return self::viaBroker($credentials) ? $this->broker()->credentials(BankBroker::CSAS, $this->environment())['api_key'] : $this->value($credentials, 'api_key');
+    }
+
+    private function broker(): BankBroker
+    {
+        return $this->broker ?? throw $this->invalid();
     }
 
     private function value(#[\SensitiveParameter] array $data, string $key): string

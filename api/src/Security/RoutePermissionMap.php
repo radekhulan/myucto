@@ -176,6 +176,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/purchase-invoices/[0-9]+/approvals/(request|cancel)$#', 'purchase_invoices.transition', AccessLevel::WRITE],
         ['POST', '#^/api/purchase-invoice-approvals/[0-9]+/remind$#', 'purchase_invoices.transition', AccessLevel::WRITE],
         ['*', '#^/api/purchase-invoice-approvals(/|$)#', 'purchase_invoices.approve', AccessLevel::READ],
+        ['*', '#^/api/purchase-approval-workflow/settings$#', 'settings.company.write', AccessLevel::WRITE],
         // Doklad převzatý z počátečních stavů: vazba na otevírací zápis je účetní úkon.
         ['GET', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'purchase_invoices', AccessLevel::READ],
         ['*', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'accounting.journal.post', AccessLevel::WRITE],
@@ -219,6 +220,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/bank-transactions/match-document-batch$#D', 'bank.match', AccessLevel::WRITE],
         ['POST', '#^/api/bank-transactions/[0-9]+/unmatch$#', 'bank', AccessLevel::WRITE],
         ['POST', '#^/api/bank-transactions/[0-9]+/(ignore|unignore)$#', 'bank.ignore', AccessLevel::WRITE],
+        ['PUT', '#^/api/bank-transactions/[0-9]+/original-amount$#D', 'bank.match', AccessLevel::WRITE],
         ['*', '#^/api/bank-match-suggestions/[0-9]+/(accept|reject)$#', 'bank.match', AccessLevel::WRITE],
         ['POST', '#^/api/bank-transactions/[0-9]+/post$#', 'bank.post', AccessLevel::WRITE],
         ['GET', '#^/api/bank-transactions/[0-9]+/posting-preview$#', 'bank.post', AccessLevel::WRITE],
@@ -754,6 +756,15 @@ final class RoutePermissionMap
         // Odznak a potvrzení jednoho dokladu visí pod cestou dokladu a řídí se jeho oprávněním.
         ['GET', '#^/api/attachment-checks(/|$)#', 'documents', AccessLevel::READ],
         ['*', '#^/api/attachment-checks(/|$)#', 'documents.upload', AccessLevel::WRITE],
+        ['DELETE', '#^/api/document-messages/[0-9]+$#', 'documents.messages.delete', AccessLevel::WRITE],
+        ['GET', '#^/api/document-messages(/|$)#', 'documents.messages', AccessLevel::READ],
+        ['POST', '#^/api/document-messages/[0-9]+/read$#', 'documents.messages', AccessLevel::READ],
+        ['POST', '#^/api/document-messages(/|$)#', 'documents.messages', AccessLevel::WRITE],
+        ['PUT', '#^/api/document-collections/settings$#', 'documents.requests', AccessLevel::WRITE],
+        ['POST', '#^/api/document-collections/[0-9]+/review$#', 'documents.requests', AccessLevel::WRITE],
+        ['POST', '#^/api/document-collections/[0-9]+/(submit|items/[0-9]+/upload)$#', 'documents.submit', AccessLevel::WRITE],
+        ['PUT', '#^/api/document-collections/[0-9]+/items/[0-9]+$#', 'documents.submit', AccessLevel::WRITE],
+        ['DELETE', '#^/api/document-collections/[0-9]+/items/[0-9]+/uploads/[0-9]+$#', 'documents.submit', AccessLevel::WRITE],
         ['GET', '#^/api/document-requests(/|$)#', 'documents.requests', AccessLevel::READ],
         ['*', '#^/api/document-requests(/|$)#', 'documents.requests', AccessLevel::WRITE],
         // AI shrnutí a vytěžení mění jen metadata dokumentu (ne soubor) → obecné `documents` WRITE.
@@ -1238,6 +1249,9 @@ final class RoutePermissionMap
             || ($method === 'POST' && $path === '/api/dashboard-widgets/query')) {
             return new RoutePermission(self::PERMISSION, 'profile', AccessLevel::READ, ['dashboard']);
         }
+        if (in_array($method, ['GET', 'HEAD'], true) && preg_match('#^/api/document-collections(?:/[0-9]+)?$#D', $path) === 1) {
+            return new RoutePermission(self::PERMISSION, 'documents.requests', AccessLevel::READ, ['documents.submit']);
+        }
         if (InstanceAdminRoutePolicy::isTechnicalEndpoint($method, $path)) {
             return new RoutePermission(self::INSTANCE_ADMIN);
         }
@@ -1259,6 +1273,12 @@ final class RoutePermissionMap
             return new RoutePermission(self::PUBLIC);
         }
         if (in_array($path, self::SELF_PATHS, true)) {
+            return new RoutePermission(self::SELF_SERVICE);
+        }
+        if (in_array($method, ['GET', 'HEAD', 'PUT'], true) && $path === '/api/user/preferences/notifications.company_messages_email') {
+            return new RoutePermission(self::SELF_SERVICE);
+        }
+        if (in_array($method, ['GET', 'HEAD'], true) && preg_match('#^/api/locate/company_message_topic/[0-9]+$#D', $path) === 1) {
             return new RoutePermission(self::SELF_SERVICE);
         }
         // Správa vlastních přístupových klíčů (přejmenování, smazání, zkušební ověření)

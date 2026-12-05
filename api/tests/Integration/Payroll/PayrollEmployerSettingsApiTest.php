@@ -174,6 +174,42 @@ final class PayrollEmployerSettingsApiTest extends TestCase
         self::assertSame('', $this->json($response)['settings']['accounts']['enforcement_fee_revenue_credit']);
     }
 
+    public function testTaxEvidenceSavesEmployerWithoutChartAndSkipsPostingChanges(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'tax_evidence' WHERE id = ?")
+            ->execute([$this->supplierId]);
+        $pdo->prepare('DELETE FROM chart_of_accounts WHERE supplier_id = ?')->execute([$this->supplierId]);
+
+        $settings = $this->json($this->action->get($this->request('GET', $this->supplierId), new Response()))['settings'];
+        self::assertFalse($settings['posting_accounts_required']);
+        $payload = $this->payload('MAIN', 'Mzdová účtárna');
+        unset($payload['accounts']);
+        $saved = $this->put($this->supplierId, $payload);
+        self::assertSame(200, $saved->getStatusCode(), (string) $saved->getBody());
+        $first = $this->json($saved)['settings'];
+        self::assertFalse($first['posting_accounts_required']);
+        self::assertSame('MAIN', $first['default_office_code']);
+        self::assertSame(1, $first['row_version']);
+
+        $payload['row_version'] = 1;
+        $payload['payroll_contact_name'] = 'Nový kontakt';
+        $payload['accounts'] = ['employment_gross_debit' => 'neplatný účet'];
+        $payload['posting_granularity'] = 'employee';
+        $saved = $this->put($this->supplierId, $payload);
+        self::assertSame(200, $saved->getStatusCode(), (string) $saved->getBody());
+        $second = $this->json($saved)['settings'];
+        self::assertSame('Nový kontakt', $second['payroll_contact_name']);
+        self::assertSame($first['accounts'], $second['accounts']);
+        self::assertSame($first['posting_granularity'], $second['posting_granularity']);
+        self::assertSame(2, $second['row_version']);
+
+        $payload = $this->payload('MAIN', 'Mzdová účtárna');
+        unset($payload['accounts']);
+        $rejected = $this->put($this->otherSupplierId, $payload + ['posting_accounts_required' => false]);
+        self::assertSame(422, $rejected->getStatusCode());
+    }
+
     public function testSettingsAreSavedAndTenantIsolated(): void
     {
         $first = $this->put($this->supplierId, $this->payload('VZOROV', 'Vzorová účtárna'));

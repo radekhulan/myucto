@@ -3,14 +3,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { otherItemsApi, type OtherItem, type OtherItemAllocation, type OtherItemPaymentCandidate, type OtherItemPostingLine } from '@/api/otherItems'
-import { otherItemKindLabel } from '@/utils/otherItemKind'
+import { isEuroOtherItemBalanceAccount, otherItemKindLabel } from '@/utils/otherItemKind'
+import { emptyPaymentComponents, parsePaymentComponents, paymentComponents } from '@/utils/otherItemPaymentSplit'
 import { isOtherItemOverdue, otherItemDisplayStatus, otherItemRemainingPayment, otherItemStatusClass } from '@/utils/otherItemStatus'
 import { OTHER_ITEM_DEFAULT_FOLDER, otherItemSettingsApi, resolveOtherItemFolder } from '@/api/otherItemSettings'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
-import { formatDate, formatMoney } from '@/composables/useFormat'
+import { formatDate, formatMoney, formatNumber } from '@/composables/useFormat'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -19,6 +20,7 @@ import PostingBadge from '@/components/ui/PostingBadge.vue'
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
 import AccrualSourcePanel from '@/components/accounting/AccrualSourcePanel.vue'
 import OtherItemPlans, { type OtherItemPlansState } from '@/components/accounting/OtherItemPlans.vue'
+import LoanPlanCalendar from './LoanPlanCalendar.vue'
 import DocumentPostingPanel from '@/components/accounting/DocumentPostingPanel.vue'
 import Modal from '@/components/ui/Modal.vue'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -78,9 +80,27 @@ const plansState = ref<OtherItemPlansState>({ canSchedule: false, canSplit: fals
 const phoneDetailsOpen = ref(false)
 const isDoubleEntry = computed(() => supplier.currentSupplier?.accounting_mode === 'double_entry')
 const isTaxEvidence = computed(() => supplier.currentSupplier?.accounting_mode === 'tax_evidence')
-const canEdit = computed(() => item.value?.status === 'draft' && auth.canWrite('other_items'))
+const postingAmountCzk = computed(() => item.value ? item.value.amount_czk ?? (item.value.currency === 'CZK' ? item.value.amount : null) : null)
+const euroItem = computed(() => item.value?.currency === 'EUR')
+const canSplitEuroPayment = computed(() => euroItem.value && item.value?.has_installments === false)
+const euroLoanWithoutSchedule = computed(() => canSplitEuroPayment.value && item.value?.kind === 'loan')
+const postingBlocked = computed(() => {
+  if (!item.value || item.value.currency === 'CZK') return undefined
+  if (!euroItem.value) return t('other_items.posting_currency_unsupported')
+  if (!isDoubleEntry.value) return t('other_items.foreign_draft_only')
+  if (!(Number(item.value.exchange_rate) > 0) || !(Number(postingAmountCzk.value) > 0)) {
+    return t('other_items.exchange_rate_required')
+  }
+  const account = originPreview.value?.account_code ?? item.value.account_code
+  if (account && !isEuroOtherItemBalanceAccount(account)) return t('other_items.euro_account_required')
+  return undefined
+})
+const loanPlan = computed(() => !!item.value?.loan_plan_reference)
+const canEdit = computed(() => item.value?.status === 'draft' && !loanPlan.value && auth.canWrite('other_items'))
 const canPost = computed(() => auth.canWrite('other_items') && (!isDoubleEntry.value || auth.canWrite('accounting.journal.post')))
 const canManageBankPayment = computed(() => auth.canRead('bank') && auth.canWrite('bank.match'))
+const canManageEuroPayment = computed(() => canManageBankPayment.value && !auth.isClientRole
+  && auth.canWrite('bank.post') && auth.canWrite('accounting'))
 const canManageCashPayment = computed(() => auth.canRead('cash') && auth.canWrite('cash.document.write'))
 /** Zápočet: zaúčtování interního dokladu chce právo zaúčtování, přiřazení zápisu právo zápisu do deníku. */
 const canOffsetPost = computed(() => isDoubleEntry.value && auth.canWrite('other_items') && auth.canWrite('accounting.journal.post'))
@@ -89,12 +109,15 @@ const offsetOpen = ref(false)
 const offsetCancel = ref<OtherItemAllocation | null>(null)
 const offsetCancelReason = ref('')
 const offsetCancelDate = ref(appIsoDate())
-const canAllocate = computed(() => auth.canWrite('other_items') && (canManageBankPayment.value || canManageCashPayment.value) && item.value?.currency === 'CZK'
-  && (item.value?.status === 'posted' || item.value?.status === 'confirmed') && payableAmount.value > 0)
+const canAllocate = computed(() => auth.canWrite('other_items') && item.value
+  && (euroItem.value ? isDoubleEntry.value && canManageEuroPayment.value
+    : item.value.currency === 'CZK' && (canManageBankPayment.value || canManageCashPayment.value))
+  && (item.value.status === 'posted' || item.value.status === 'confirmed')
+  && (payableAmount.value > 0 || euroLoanWithoutSchedule.value))
 /** Sekce Zaúčtování čte deník (právo accounting); bez něj ukazuje vznik a přeúčtování část Účtování. */
 const canReadJournal = computed(() => auth.canRead('accounting'))
-const canRepost = computed(() => isDoubleEntry.value && item.value?.status === 'posted' && !!item.value?.journal_entry_id
-  && auth.canWrite('other_items') && auth.canWrite('accounting.journal.post'))
+const canRepost = computed(() => !euroItem.value && isDoubleEntry.value && item.value?.status === 'posted' && !!item.value?.journal_entry_id
+  && postingAmountCzk.value != null && auth.canWrite('other_items') && auth.canWrite('accounting.journal.post'))
 /** Přeúčtování nabízí sekce Zaúčtování u živého zápisu; uhrazenou položku nejdřív odpárovat. */
 const externalRepost = computed(() => {
   if (!canRepost.value) return null
@@ -118,6 +141,14 @@ const selectedPayment = ref<OtherItemPaymentCandidate | null>(null)
 /** Kolik zbývá zaplatit: u rozdělených splátek úvěru i úrok a poplatek, jinak saldo. */
 const payableAmount = computed(() => item.value ? otherItemRemainingPayment(item.value) : 0)
 const allocationAmount = ref<number | null>(null)
+const manualEuroSplit = ref(false)
+const euroSplit = ref(emptyPaymentComponents())
+const selectedAmount = computed(() => Math.abs(Number(selectedPayment.value?.amount ?? 0)))
+const euroPaymentSplit = computed(() => manualEuroSplit.value && canSplitEuroPayment.value
+  ? parsePaymentComponents(euroSplit.value, selectedAmount.value, Number(item.value?.remaining_amount))
+  : null)
+const euroSplitRequired = computed(() => euroLoanWithoutSchedule.value
+  || (canSplitEuroPayment.value && selectedAmount.value > payableAmount.value))
 let paymentTimer: ReturnType<typeof setTimeout> | null = null
 let paymentRequest = 0
 
@@ -228,12 +259,15 @@ async function refresh() {
 }
 
 async function searchPayments(query: string) {
+  if (!canAllocate.value) return
   const request = ++paymentRequest
   candidatesLoading.value = true
   try {
     const rows = await otherItemsApi.paymentCandidates(id.value, query.trim())
     if (request === paymentRequest) {
-      paymentCandidates.value = rows
+      paymentCandidates.value = euroItem.value
+        ? rows.filter(row => row.source === 'bank' && row.currency === 'EUR')
+        : rows
       searchedQuery.value = query.trim()
     }
   } catch (error: any) {
@@ -260,20 +294,32 @@ onBeforeUnmount(() => { loadSeq++; if (paymentTimer) clearTimeout(paymentTimer) 
 
 function selectPayment(candidate: OtherItemPaymentCandidate) {
   selectedPayment.value = candidate
-  allocationAmount.value = Math.min(Math.abs(Number(candidate.amount)), payableAmount.value)
+  allocationAmount.value = Math.min(selectedAmount.value, payableAmount.value)
+  manualEuroSplit.value = euroSplitRequired.value
+  euroSplit.value = emptyPaymentComponents()
   paymentCandidates.value = []
   searchedQuery.value = null
 }
 
 async function allocate() {
   const candidate = selectedPayment.value
-  if (!candidate || !allocationAmount.value || allocationAmount.value <= 0 || busy.value) return
+  if (!candidate || !canAllocate.value || busy.value) return
+  const amount = euroItem.value ? selectedAmount.value : Number(allocationAmount.value)
+  if (!(amount > 0)) return
+  const split = euroPaymentSplit.value
+  if (euroItem.value && (candidate.source !== 'bank' || candidate.currency !== 'EUR'
+    || ((manualEuroSplit.value || euroSplitRequired.value) && !split))) return
   busy.value = true
   try {
-    await otherItemsApi.allocate(id.value, {
-      ...(candidate.source === 'bank' ? { bank_transaction_id: candidate.id } : { cash_document_id: candidate.id }),
-      amount: Number(allocationAmount.value),
-    })
+    if (euroItem.value) {
+      if (split) await otherItemsApi.matchBankTransaction(id.value, candidate.id, split)
+      else await otherItemsApi.matchBankTransaction(id.value, candidate.id)
+    } else {
+      await otherItemsApi.allocate(id.value, {
+        ...(candidate.source === 'bank' ? { bank_transaction_id: candidate.id } : { cash_document_id: candidate.id }),
+        amount,
+      })
+    }
     toast.success(t('other_items.payment_linked'))
     selectedPayment.value = null
     allocationAmount.value = null
@@ -426,12 +472,20 @@ async function removePosted() {
   }
 }
 
+function canUnallocate(allocation: OtherItemAllocation) {
+  if (allocation.journal_allocation_id || !auth.canWrite('other_items')) return false
+  if (euroItem.value) return !!allocation.bank_transaction_id && !allocation.reversed_on && canManageEuroPayment.value
+  return allocation.bank_transaction_id ? canManageBankPayment.value : canManageCashPayment.value
+}
+
 async function unallocate(allocation: OtherItemAllocation) {
-  if (busy.value || !window.confirm(t('other_items.confirm_unlink_payment'))) return
+  const euro = euroItem.value
+  if (busy.value || !canUnallocate(allocation)
+    || !window.confirm(t(euro ? 'other_items.confirm_reverse_eur_payment' : 'other_items.confirm_unlink_payment'))) return
   busy.value = true
   try {
     await otherItemsApi.unallocate(id.value, allocation.id)
-    toast.success(t('other_items.payment_unlinked'))
+    toast.success(t(euro ? 'other_items.eur_payment_reversed' : 'other_items.payment_unlinked'))
     await load()
   } catch (error: any) {
     toast.error(error?.response?.data?.error?.message || t('common.error'))
@@ -484,7 +538,7 @@ async function cancelOffset() {
 }
 
 async function post() {
-  if (!item.value || busy.value) return
+  if (!item.value || busy.value || postingBlocked.value || loanPlan.value || !canPost.value || postMissingCounter.value) return
   busy.value = true
   try {
     await otherItemsApi.post(id.value)
@@ -540,7 +594,7 @@ async function openRepost() {
 
 function startRepostSplit() {
   repostLines.value = [
-    { account_code: repostCounterAccountCode.value, amount: Number(item.value?.amount || 0) },
+    { account_code: repostCounterAccountCode.value, amount: Number(postingAmountCzk.value ?? 0) },
     { account_code: '', amount: 0 },
   ]
   repostSplit.value = true
@@ -553,20 +607,20 @@ function stopRepostSplit() {
 }
 
 async function repost() {
-  if (!canRepost.value || !item.value || busy.value) return
+  if (!canRepost.value || !item.value || postingAmountCzk.value == null || busy.value) return
   if (!repostAccountCode.value || (!repostSplit.value && !repostCounterAccountCode.value)
     || !repostDate.value || repostReason.value.trim().length < 3) {
     toast.error(t('other_items.repost_required'))
     return
   }
   if (repostSplit.value && (repostLines.value.some(line => !line.account_code || !Number.isFinite(line.amount) || line.amount <= 0)
-    || repostLines.value.reduce((sum, line) => sum + Math.round(line.amount * 100), 0) !== Math.round(Number(item.value.amount) * 100))) {
+    || repostLines.value.reduce((sum, line) => sum + Math.round(line.amount * 100), 0) !== Math.round(Number(postingAmountCzk.value) * 100))) {
     toast.error(t('other_items.posting_lines_invalid'))
     return
   }
   const currentLines = item.value.posting_lines || (item.value.counter_account_code
-    ? [{ account_code: item.value.counter_account_code, amount: Number(item.value.amount) }] : [])
-  const nextLines = repostSplit.value ? repostLines.value : [{ account_code: repostCounterAccountCode.value, amount: Number(item.value.amount) }]
+    ? [{ account_code: item.value.counter_account_code, amount: Number(postingAmountCzk.value) }] : [])
+  const nextLines = repostSplit.value ? repostLines.value : [{ account_code: repostCounterAccountCode.value, amount: Number(postingAmountCzk.value) }]
   if (repostAccountCode.value === (item.value.account_code || (item.value.side === 'receivable' ? '315' : '325'))
     && JSON.stringify(nextLines.map(line => [line.account_code, Math.round(line.amount * 100)]))
       === JSON.stringify(currentLines.map(line => [line.account_code, Math.round(Number(line.amount) * 100)]))) {
@@ -620,18 +674,19 @@ const actions = computed<ActionItem[]>(() => {
   if (!current) return []
   return [
     { key: 'post', label: t(isDoubleEntry.value ? 'other_items.post' : 'other_items.confirm'), icon: 'check', tier: 'primary', variant: 'success',
-      show: current.status === 'draft' && canPost.value, disabled: busy.value, run: () => { postOpen.value = true } },
+      show: current.status === 'draft' && canPost.value && !loanPlan.value, disabled: busy.value || !!postingBlocked.value,
+      disabledReason: postingBlocked.value, run: () => { postOpen.value = true } },
     // Upravit je u nekonceptu vidět zamčené v „…“ s důvodem, stejně jako zamčené Stornovat u uhrazené
     // položky. Zamčená akce je tlačítko bez cíle: odkaz by navigoval i zašedlý.
     canEdit.value
       ? { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'neutral', to: { name: 'other-item-edit', params: { id: id.value } } }
-      : { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'overflow', variant: 'neutral', show: auth.canWrite('other_items'),
+      : { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'overflow', variant: 'neutral', show: auth.canWrite('other_items') && !loanPlan.value,
           disabled: true, disabledReason: t(`other_items.edit_locked.${current.status}`) },
     // Plány jsou vždy pohromadě v „…“ pod jedním nadpisem, nerozdělí je šířka okna.
     { key: 'schedule', label: t('other_items.plans.create_schedule'), icon: 'cycle', tier: 'overflow', group: t('other_items.plans.group'), variant: 'neutral',
-      show: plansState.value.canSchedule, disabled: busy.value, run: () => plans.value?.openSchedule() },
+      show: !loanPlan.value && plansState.value.canSchedule, disabled: busy.value, run: () => plans.value?.openSchedule() },
     { key: 'installments', label: t('other_items.plans.split_action'), icon: 'calendar', tier: 'overflow', group: t('other_items.plans.group'), variant: 'neutral',
-      show: plansState.value.canSplit, disabled: busy.value, run: () => plans.value?.openInstallments() },
+      show: !loanPlan.value && plansState.value.canSplit, disabled: busy.value, run: () => plans.value?.openInstallments() },
     { key: 'offset', label: t('other_items.offset.action'), icon: 'swap', tier: 'secondary', variant: 'success',
       // Zápočet snižuje jen jistinu: řídí se zbývající jistinou, ne platbou s úrokem a poplatkem.
       show: (current.status === 'posted' || current.status === 'confirmed') && current.currency === 'CZK' && Number(current.remaining_amount) > 0
@@ -661,6 +716,7 @@ watch(id, () => {
   allocations.value = []
   paymentQuery.value = ''
   selectedPayment.value = null
+  manualEuroSplit.value = false
   paymentCandidates.value = []
   searchedQuery.value = null
   candidatesLoading.value = false
@@ -745,9 +801,9 @@ onMounted(load)
         <div class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4 shadow-sm" data-test="phone-summary">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <div class="text-xs text-neutral-500">{{ t(item.has_split_installments ? 'other_items.remaining_payment' : 'other_items.remaining') }}</div>
+              <div class="text-xs text-neutral-500">{{ t(loanPlan ? 'other_items.loan_plan.known_amount' : item.has_split_installments ? 'other_items.remaining_payment' : 'other_items.remaining') }}</div>
               <div class="break-words font-mono text-2xl font-semibold text-neutral-900">{{ formatMoney(item.has_split_installments ? payableAmount : item.remaining_amount, item.currency) }}</div>
-              <div class="mt-0.5 text-xs text-neutral-500">{{ t('other_items.amount') }}: <span class="font-mono">{{ formatMoney(item.amount, item.currency) }}</span></div>
+              <div v-if="!loanPlan" class="mt-0.5 text-xs text-neutral-500">{{ t('other_items.amount') }}: <span class="font-mono">{{ formatMoney(item.amount, item.currency) }}</span></div>
             </div>
             <span v-if="paymentState" class="shrink-0 rounded px-2 py-0.5 text-xs" :class="otherItemStatusClass(paymentState)">{{ statusLabel(paymentState) }}</span>
           </div>
@@ -774,7 +830,7 @@ onMounted(load)
             <div class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('other_items.due_on') }}</dt><dd class="font-mono" :class="overdue ? 'font-medium text-danger-500' : ''">{{ item.due_on ? formatDate(item.due_on) : '—' }}</dd></div>
           </dl>
         </div>
-        <div class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm">
+        <div v-if="!loanPlan" class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-medium text-neutral-700">{{ t('other_items.payment') }}</h3>
             <span v-if="paymentState" class="rounded px-2 py-0.5 text-xs" :class="otherItemStatusClass(paymentState)" data-test="payment-state">{{ statusLabel(paymentState) }}</span>
@@ -791,7 +847,10 @@ onMounted(load)
           <h3 class="mb-3 text-sm font-medium text-neutral-700">{{ t('other_items.details') }}</h3>
           <dl class="space-y-2 text-sm">
             <div class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('other_items.variable_symbol') }}</dt><dd class="font-mono">{{ item.variable_symbol || '—' }}</dd></div>
-            <div v-if="item.currency !== 'CZK'" class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('other_items.exchange_rate') }}</dt><dd class="font-mono">{{ item.exchange_rate || '—' }}</dd></div>
+            <template v-if="item.currency !== 'CZK'">
+              <div class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('other_items.exchange_rate') }}</dt><dd class="font-mono" data-test="item-exchange-rate">{{ formatNumber(item.exchange_rate == null ? null : Number(item.exchange_rate), { maximumFractionDigits: 8 }) }}</dd></div>
+              <div class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('other_items.amount_czk') }}</dt><dd class="font-mono" data-test="item-amount-czk">{{ formatMoney(item.amount_czk, 'CZK') }}</dd></div>
+            </template>
             <div v-if="item.linked_invoice" class="flex justify-between gap-3" data-test="linked-invoice">
               <dt class="text-neutral-500">{{ t('other_items.linked_invoice') }}</dt>
               <dd><RouterLink :to="`/invoices/${item.linked_invoice.id}`" class="font-mono text-primary-700 hover:underline">{{ item.linked_invoice.varsymbol || `#${item.linked_invoice.id}` }}</RouterLink></dd>
@@ -869,7 +928,7 @@ onMounted(load)
         </div>
       </div>
 
-      <DocumentPostingPanel v-if="isDoubleEntry && canReadJournal" v-show="!isPhone || phoneDetailsOpen" ref="postingPanel" source="other-items" :doc-id="id" :doc-label="item.document_no"
+      <DocumentPostingPanel v-if="!loanPlan && isDoubleEntry && canReadJournal" v-show="!isPhone || phoneDetailsOpen" ref="postingPanel" source="other-items" :doc-id="id" :doc-label="item.document_no"
                             :external-repost="externalRepost" @repost="openRepost">
         <LinkedDocumentsPanel v-if="auth.canRead('documents') && item.journal_entry_id" :key="Number(item.journal_entry_id)"
           entity-type="journal_entry" :entity-id="Number(item.journal_entry_id)" readonly collapsible
@@ -879,10 +938,10 @@ onMounted(load)
            dimenzi (u faktury otevírá panel) detail položky nezná. -->
       <DocumentDimensionsPanel v-show="!isPhone || phoneDetailsOpen" doc-type="other-items" :doc-id="id" :readonly="item.status === 'cancelled'"
                                :prefill="{ client_id: item.partner_id ?? null }" @saved="postingPanel?.reload()" />
-      <OtherItemPostingRules v-show="!isPhone || phoneDetailsOpen" v-if="isDoubleEntry && item.posting_rules?.payment_bank" :item="item" :accounts="postingAccounts"
+      <OtherItemPostingRules v-show="!isPhone || phoneDetailsOpen" v-if="!loanPlan && isDoubleEntry && item.posting_rules?.payment_bank" :item="item" :accounts="postingAccounts"
                              :can-write="auth.canWrite('other_items')" :show-posted-origin="!canReadJournal"
                              :can-repost="canRepost && !canReadJournal" @changed="item = $event" @repost="openRepost" />
-      <section class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm" data-test="payments-card">
+      <section v-if="!loanPlan" class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm" data-test="payments-card">
         <h3 class="mb-3 text-sm font-medium text-neutral-700">{{ t('other_items.payments') }}</h3>
         <p v-if="isTaxEvidence && allocations.some(allocation => !allocation.reversed_on)" class="mb-3 text-sm text-warning-700">
           {{ t('other_items.tax_classification_hint') }}
@@ -910,10 +969,10 @@ onMounted(load)
                 {{ t('other_items.allocation_split', { principal: formatMoney(allocation.amount, item.currency), interest: formatMoney(allocation.interest_amount ?? 0, item.currency), fee: formatMoney(allocation.fee_amount ?? 0, item.currency) }) }}
               </span>
               <strong class="tabular-nums" :class="allocation.reversed_on ? 'line-through text-neutral-500' : ''">{{ formatMoney(allocation.total_amount ?? allocation.amount, item.currency) }}</strong>
-              <button v-if="!allocation.journal_allocation_id && auth.canWrite('other_items') && (allocation.bank_transaction_id ? canManageBankPayment : canManageCashPayment)" type="button" :disabled="busy"
+              <button v-if="canUnallocate(allocation)" type="button" :disabled="busy"
                 :class="[btnOutlineSm('warning'), 'whitespace-nowrap']" data-test="allocation-unlink" @click="unallocate(allocation)">
                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
-                {{ t('other_items.unlink_payment') }}
+                {{ t(euroItem ? 'other_items.reverse_eur_payment' : 'other_items.unlink_payment') }}
               </button>
               <button v-else-if="allocation.journal_allocation_id && allocation.internal_document_id && !allocation.reversed_on && canOffsetPost" type="button" :disabled="busy"
                 :class="[btnOutlineSm('warning'), 'whitespace-nowrap']" data-test="offset-cancel" @click="openOffsetCancel(allocation)">
@@ -929,7 +988,7 @@ onMounted(load)
           </div>
         </div>
         <p v-else class="text-sm text-neutral-500">{{ t('other_items.no_payments') }}</p>
-        <form v-if="canAllocate" class="mt-4 border-t border-neutral-200 pt-4" @submit.prevent="allocate">
+        <form v-if="canAllocate" class="mt-4 border-t border-neutral-200 pt-4" data-test="payment-allocation-form" @submit.prevent="allocate">
           <h3 class="mb-2 text-sm font-semibold">{{ t('other_items.link_payment') }}</h3>
           <div v-if="!selectedPayment" class="relative max-w-xl">
             <label class="block text-sm font-medium">{{ t('other_items.search_payment') }}
@@ -940,7 +999,7 @@ onMounted(load)
               {{ t(searchedQuery ? 'other_items.no_payment_candidates_search' : 'other_items.no_payment_candidates') }}
             </p>
             <div v-if="paymentCandidates.length" class="mt-2 max-h-52 overflow-y-auto rounded-md border border-neutral-200">
-              <button v-for="candidate in paymentCandidates" :key="`${candidate.source}:${candidate.id}`" type="button" class="flex w-full flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-3 py-2 text-left text-sm hover:bg-neutral-50" @click="selectPayment(candidate)">
+              <button v-for="candidate in paymentCandidates" :key="`${candidate.source}:${candidate.id}`" type="button" class="flex w-full flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-3 py-2 text-left text-sm hover:bg-neutral-50" data-test="payment-candidate" @click="selectPayment(candidate)">
                 <span>
                   <span class="font-medium">{{ t(candidate.source === 'bank' ? 'other_items.bank_payment' : 'other_items.cash_payment') }} #{{ candidate.id }}</span><span class="ml-2 text-neutral-500">{{ formatDate(candidate.payment_on) }} · {{ candidate.description }}</span>
                   <span v-if="matchLabels(candidate).length" class="mt-1 flex flex-wrap gap-1" data-test="match-reasons">
@@ -953,10 +1012,14 @@ onMounted(load)
           </div>
           <div v-else class="flex flex-wrap items-end gap-3">
             <div class="text-sm"><span class="font-medium">{{ t(selectedPayment.source === 'bank' ? 'other_items.bank_payment' : 'other_items.cash_payment') }} #{{ selectedPayment.id }}</span><div class="text-neutral-500">{{ formatDate(selectedPayment.payment_on) }} · {{ selectedPayment.description }}</div></div>
-            <label class="text-sm font-medium">{{ t('other_items.allocation_amount') }}
+            <div v-if="euroItem" class="text-sm">
+              <div class="font-medium">{{ t('other_items.bank_amount_eur') }}</div>
+              <strong class="tabular-nums">{{ formatMoney(selectedAmount, 'EUR') }}</strong>
+            </div>
+            <label v-else class="text-sm font-medium">{{ t('other_items.allocation_amount') }}
               <input v-model.number="allocationAmount" required type="number" min="0.01" step="0.01" :max="Math.min(Math.abs(selectedPayment.amount), payableAmount)" class="mt-1 block h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-right" />
             </label>
-            <button type="submit" :disabled="busy" :class="btnFilled('success')">
+            <button type="submit" :disabled="busy || ((manualEuroSplit || euroSplitRequired) && euroItem && !euroPaymentSplit)" :class="btnFilled('success')">
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
               {{ t('other_items.link_payment') }}
             </button>
@@ -964,12 +1027,30 @@ onMounted(load)
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
               {{ t('common.cancel') }}
             </button>
+            <p v-if="euroItem" class="w-full text-xs text-neutral-500">{{ t('other_items.eur_payment_hint') }}</p>
+            <label v-if="canSplitEuroPayment" class="flex w-full items-center gap-2 text-sm">
+              <input v-model="manualEuroSplit" type="checkbox" :disabled="euroSplitRequired" data-test="manual-eur-split" />
+              {{ t('other_items.eur_manual_split') }}
+            </label>
+            <div v-if="canSplitEuroPayment && manualEuroSplit" class="flex w-full flex-wrap gap-3">
+              <label v-for="field in paymentComponents" :key="field.key" class="text-sm font-medium">
+                {{ t(`other_items.loan_plan.${field.label}`) }}
+                <input v-model.number="euroSplit[field.key]" type="number" step="0.01" min="0" required
+                  :data-test="field.key" class="mt-1 block h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-right" />
+              </label>
+              <p class="w-full text-xs text-neutral-500">{{ t('other_items.eur_split_hint') }}</p>
+            </div>
             <p v-if="item.has_split_installments" class="w-full text-xs text-neutral-500">{{ t('other_items.allocation_split_hint') }}</p>
           </div>
         </form>
-        <p v-else-if="item.currency !== 'CZK'" class="mt-3 text-sm text-neutral-500">{{ t('other_items.foreign_payment_hint') }}</p>
+        <p v-else-if="euroItem && paymentState && (payableAmount > 0 || euroLoanWithoutSchedule)" class="mt-3 text-sm text-neutral-500">{{ t('other_items.eur_payment_permissions') }}</p>
+        <p v-else-if="!euroItem && item.currency !== 'CZK'" class="mt-3 text-sm text-neutral-500">{{ t('other_items.foreign_payment_hint') }}</p>
       </section>
-      <OtherItemPlans ref="plans" :item="item" @state="plansState = $event" />
+      <template v-if="loanPlan">
+        <LoanPlanCalendar v-if="auth.canRead('documents')" :item-id="id" />
+        <p v-else class="rounded-md border border-neutral-200 p-4 text-sm">{{ t('other_items.loan_plan.calendar_hint') }}</p>
+      </template>
+      <OtherItemPlans v-else ref="plans" :item="item" @state="plansState = $event" @installments-updated="euroItem && load()" />
       <div class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm" data-test="note-card">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-medium text-neutral-700">{{ t('other_items.note') }}</h3>
@@ -1021,7 +1102,7 @@ onMounted(load)
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
-          <button type="button" :disabled="busy || postMissingCounter" :class="btnFilled('success')" class="whitespace-nowrap" data-test="post-confirm-submit"
+          <button type="button" :disabled="busy || postMissingCounter || !!postingBlocked || loanPlan" :class="btnFilled('success')" class="whitespace-nowrap" data-test="post-confirm-submit"
             :title="postMissingCounter ? t('other_items.posting.missing_counter') : undefined"
             :aria-describedby="postMissingCounter ? 'other-item-post-missing-counter' : undefined" @click="post">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
@@ -1103,9 +1184,9 @@ onMounted(load)
         <p class="text-sm text-neutral-600">{{ t('other_items.repost_hint') }}</p>
         <div class="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm">
           <div class="text-xs font-medium text-neutral-500">{{ t('other_items.repost_current') }}</div>
-          <div class="mt-1 font-medium">{{ item?.account_code || '–' }} / {{ item?.posting_lines?.length && item.posting_lines.length > 1 ? t('other_items.posting_line_count', { count: item.posting_lines.length }) : item?.counter_account_code || item?.posting_lines?.[0]?.account_code || '–' }} · {{ item ? formatMoney(item.amount, item.currency) : '' }}</div>
+          <div class="mt-1 font-medium">{{ item?.account_code || '–' }} / {{ item?.posting_lines?.length && item.posting_lines.length > 1 ? t('other_items.posting_line_count', { count: item.posting_lines.length }) : item?.counter_account_code || item?.posting_lines?.[0]?.account_code || '–' }} · {{ formatMoney(postingAmountCzk, 'CZK') }}</div>
           <ul v-if="item?.posting_lines && item.posting_lines.length > 1" class="mt-2 space-y-1">
-            <li v-for="(line, index) in item.posting_lines" :key="index" class="flex justify-between gap-3"><span>{{ line.account_code }}</span><span class="tabular-nums">{{ formatMoney(line.amount, item.currency) }}</span></li>
+            <li v-for="(line, index) in item.posting_lines" :key="index" class="flex justify-between gap-3"><span>{{ line.account_code }}</span><span class="tabular-nums">{{ formatMoney(line.amount, 'CZK') }}</span></li>
           </ul>
         </div>
         <label class="block text-sm font-medium">{{ t('other_items.account_code') }}
@@ -1114,7 +1195,7 @@ onMounted(load)
         <label v-if="!repostSplit" class="block text-sm font-medium">{{ t('other_items.counter_account_code') }}
           <ChartAccountSelect v-model="repostCounterAccountCode" :accounts="repostAccountChoices" :placeholder="t('other_items.choose_account')" class="mt-1 block" />
         </label>
-        <OtherItemPostingLines v-else v-model="repostLines" :accounts="repostAccountChoices" :total="Number(item?.amount || 0)" />
+        <OtherItemPostingLines v-else v-model="repostLines" :accounts="repostAccountChoices" :total="Number(postingAmountCzk ?? 0)" />
         <button v-if="!repostSplit" type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" @click="startRepostSplit">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('other_items.split_posting') }}

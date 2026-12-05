@@ -124,6 +124,7 @@ final class PublicPurchaseApprovalAction
                 null,
                 $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
                 $request->getHeaderLine('User-Agent'),
+                hash('sha256', $token),
             );
         } catch (PurchaseApprovalException $e) {
             return $this->noStore(Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus));
@@ -210,9 +211,9 @@ final class PublicPurchaseApprovalAction
                 'has_pdf' => (string) ($row['invoice_pdf_path'] ?? '') !== '',
             ],
             'decided_at' => $row['decided_at'] ?? null,
-            'comment' => $status === 'approved' || $status === 'rejected' ? ($row['comment'] ?? null) : null,
+            'comment' => in_array($status, ['approved', 'rejected', 'returned'], true) ? ($row['comment'] ?? null) : null,
             'expired' => $status === 'pending' && PurchaseInvoiceApprovalService::isExpired($row),
-        ];
+        ] + array_intersect_key(PurchaseInvoiceApprovalService::serializeWorkflowStep($row), ['workflow_step' => true]);
     }
 
     private function logoPath(int $supplierId): ?string

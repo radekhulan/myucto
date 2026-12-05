@@ -13,6 +13,8 @@ export interface KbPlusOnboardingStatus {
   status: 'not_registered' | 'registered' | 'registration_pending' | 'authorization_pending' | 'connected' | 'expired'
   server_ready: boolean
   blockers: string[]
+  /** Přes aplikaci MyÚčta: klíče ani certifikát firma nezadává. */
+  platform?: boolean
   required_fields: KbPlusCredentialField[]
   registration_fields?: KbPlusCredentialField[]
   optional_fields?: KbPlusCredentialField[]
@@ -27,7 +29,7 @@ export interface KbPlusOnboardingStatus {
 }
 export type KbPlusPaymentBatchStatus = 'available' | 'not_registered' | 'plan_basic' | 'registration_scope_missing' | 'authorization_scope_missing' | 'unknown'
 export type KbPlusStatementImportStatus = 'available' | 'registration_scope_missing' | 'authorization_scope_missing' | 'unknown'
-export type KbPlusStartRequest = Partial<KbPlusCredentials> & { payment_batches?: boolean; api_plan?: KbPlusApiPlan }
+export type KbPlusStartRequest = Partial<KbPlusCredentials> & { payment_batches?: boolean; api_plan?: KbPlusApiPlan; register?: boolean }
 
 export const kbPlusOnboardingApi = {
   status: (currencyId: number) => api.get<KbPlusOnboardingStatus>(`/settings/bank-connections/${currencyId}/kb-plus/onboarding`).then(r => r.data),

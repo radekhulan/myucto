@@ -45,7 +45,32 @@ final class KbPlusOnboardingService
         private readonly SecretEncryption $secrets,
         private readonly Config $config,
         private readonly OAuthClientFlow $flow,
+        private readonly BankBroker $broker,
+        private readonly KbPlusAccountLinker $linker,
     ) {}
+
+    /**
+     * Firma klíče ani certifikát nezadává: software statement vytvoří licenční server
+     * certifikátem MyÚčta a klíče OAuth a ADAA instance stáhne ({@see BankBroker}).
+     */
+    private function viaBroker(): bool
+    {
+        return $this->broker->enabled(BankBroker::KB_PLUS);
+    }
+
+    /**
+     * Klíče aplikace, které nese registrace, rozpracované přihlášení i přístup k účtu:
+     * přes aplikaci MyÚčta jen příznak, jinak klíče zadané firmou.
+     *
+     * @param array<string,mixed> $source
+     * @return array<string,mixed>
+     */
+    private static function appKeys(#[\SensitiveParameter] array $source): array
+    {
+        if (($source['broker'] ?? false) === true) return ['broker' => true];
+        return ['oauth_api_key' => $source['oauth_api_key'], 'adaa_api_key' => $source['adaa_api_key'],
+            'batchda_api_key' => $source['batchda_api_key']];
+    }
 
     public function status(int $supplierId, int $currencyId): array
     {
@@ -64,13 +89,16 @@ final class KbPlusOnboardingService
                     ? ($flow['stage'] === 'registration' ? 'registration_pending' : 'authorization_pending')
                     : ($flow['status'] === 'expired' ? 'expired' : ($client === null ? 'not_registered' : 'registered'))));
 
+        $broker = $this->viaBroker();
         return [
             'provider' => 'kb_plus',
             'status' => $status,
             'server_ready' => $blockers === [],
             'blockers' => $blockers,
-            'required_fields' => $client === null ? self::REGISTRATION_FIELDS : [],
-            'registration_fields' => self::REGISTRATION_FIELDS,
+            // Přes aplikaci MyÚčta firma nic nezadává, klíče i certifikát drží licenční server.
+            'platform' => $broker,
+            'required_fields' => $client === null && !$broker ? self::REGISTRATION_FIELDS : [],
+            'registration_fields' => $broker ? [] : self::REGISTRATION_FIELDS,
             'optional_fields' => self::OPTIONAL_FIELDS,
             'api_plan' => $token === null ? null : KbPlusCredentialVault::plan($token),
             'capabilities' => [
@@ -100,18 +128,25 @@ final class KbPlusOnboardingService
             $supplierId, $currencyId, $userId, $input, $account, $plan,
         ): array {
             $clientRow = $this->oauth->client($supplierId);
-            if ($clientRow !== null && $input === []) {
+            $broker = $this->viaBroker();
+            // Přes aplikaci MyÚčta se registrace opakuje jen na výslovnou žádost (rozšíření o dávky).
+            $register = $broker && ($input['register'] ?? false) === true;
+            if ($broker) unset($input['register']);
+            if ($clientRow !== null && ($broker ? !$register : $input === [])) {
                 $client = $this->decryptClient($supplierId, (string) $clientRow['credentials_ciphertext']);
                 return $this->startOAuth($supplierId, $currencyId, $userId, $client, $plan);
             }
             $batches = $this->paymentBatchesRequested($input);
             unset($input['payment_batches']);
-            $credentials = $this->registrationInput($input);
+            if ($broker && $input !== []) {
+                throw new BankConnectorOperationException('kb_plus_registration_input_invalid');
+            }
+            $credentials = $broker ? ['broker' => true] : $this->registrationInput($input);
             try {
                 $authorization = $this->flow->authorize(false, OAuthClientFlow::STATE_BASE64URL);
                 $state = $authorization->state;
                 $statement = $this->calls->call(
-                    $credentials['client_registration_api_key'],
+                    $broker ? 'kb-plus-broker:' . $supplierId : $credentials['client_registration_api_key'],
                     fn (): string => $this->registrationClient->createSoftwareStatement(
                         $credentials,
                         $this->softwareMetadata($supplierId, $state),
@@ -128,11 +163,8 @@ final class KbPlusOnboardingService
                     'encryption_key' => $begin['encryption_key'],
                     'payment_batches' => $batches,
                     'api_plan' => $plan,
-                    'oauth_api_key' => $credentials['oauth_api_key'],
-                    'adaa_api_key' => $credentials['adaa_api_key'],
-                    'batchda_api_key' => $credentials['batchda_api_key'],
                     'redirect_uri' => $this->oauthCallback($supplierId),
-                ];
+                ] + self::appKeys($credentials);
                 $this->storeSession($authorization, $supplierId, $currencyId, $userId, 'registration', $secret, self::REGISTRATION_TTL);
                 return $this->started('registration_pending', $begin['url'], self::REGISTRATION_TTL);
             } catch (BankConnectorException $e) {
@@ -168,11 +200,8 @@ final class KbPlusOnboardingService
                     $this->scopes($secret),
                     $callback + ['state' => $state],
                 ) + [
-                    'oauth_api_key' => $secret['oauth_api_key'],
-                    'adaa_api_key' => $secret['adaa_api_key'],
-                    'batchda_api_key' => $secret['batchda_api_key'],
                     'redirect_uri' => $secret['redirect_uri'],
-                ];
+                ] + self::appKeys($secret);
                 $this->saveClient($supplierId, $userId, $client);
                 $finish(true, null);
                 return $this->startOAuth($supplierId, $currencyId, $userId, $client, KbPlusCredentialVault::plan($secret));
@@ -244,9 +273,7 @@ final class KbPlusOnboardingService
                     'version' => 1,
                     'supplier_id' => $supplierId,
                     'connection_id' => $connectionId,
-                    'oauth_api_key' => $secret['oauth_api_key'],
-                    'adaa_api_key' => $secret['adaa_api_key'],
-                    'batchda_api_key' => $secret['batchda_api_key'],
+                    ...self::appKeys($secret),
                     'client_id' => $secret['client_id'],
                     'client_secret' => $secret['client_secret'],
                     'redirect_uri' => $secret['redirect_uri'],
@@ -270,7 +297,6 @@ final class KbPlusOnboardingService
                     strtoupper((string) $remote['iban']), '0100', $remoteCurrency,
                 );
                 $finish(true, null);
-                return $currencyId;
             } catch (BankConnectorOperationException $e) {
                 $finish(false, $e->errorCode);
                 throw $e;
@@ -278,6 +304,13 @@ final class KbPlusOnboardingService
                 $finish(false, 'kb_plus_oauth_failed');
                 throw new BankConnectorOperationException('kb_plus_oauth_failed');
             }
+            // Ostatní účty, které souhlas pokrývá (další účty firmy i účty dalších firem instalace).
+            // Připojení účtu je uložené; chyba propojení dalších účtů ho nezruší.
+            try {
+                $this->linker->link($credentials, $accounts, $userId);
+            } catch (\Throwable) {
+            }
+            return $currencyId;
         });
     }
 

@@ -285,7 +285,7 @@
 {# ─── POLOŽKY ─── #}
 {# Kompaktní řádky (volba firmy, migrace 2196): menší odsazení a písmo, víc řádků na stranu. #}
 {% set compact_items = supplier.invoice_pdf_compact_items|default(false) %}
-{# Kód položky jako první sloupec a skrytý sloupec „S DPH" u plátce (volby firmy, migrace 2371).
+{# Kód položky jako první sloupec a skrytý sloupec „S DPH" u plátce (volby firmy, migrace 2385).
    Uvolněnou šířku „S DPH" dostane popis. Sloupec Kód bere šířku nejdřív popisu, dokud mu
    zbývá aspoň 24 % (kompaktní řádky 20 %), zbytek poměrně ostatním sloupcům (col_f), aby se
    do cenových sloupců vešly i šesticiferné částky. Bez obou voleb je col_f = 1 a šířky
@@ -304,10 +304,6 @@
 {% set code_from_desc = min(code_w, max(0, desc_full - (compact_items ? 20 : 24))) %}
 {% set col_f = (100 - desc_full - (code_w - code_from_desc)) / (100 - desc_full) %}
 {% set desc_w = (desc_full - code_from_desc)|round(2) %}
-{# Kompaktní řádky s kódem: dlouhý název nejvýš na dva řádky se třemi tečkami. mPDF neumí
-   line-clamp ani overflow v buňce tabulky, proto text zkrátí filtr clamp_lines odhadem
-   šířky písma. Šířka popisu = A4 bez okrajů (186 mm) minus odsazení buňky (2 × 1,5 mm). #}
-{% set clamp_mm = compact_items and show_item_code ? 186 * desc_w / 100 - 3 : 0 %}
 <table class="items{% if line_discount_columns|default(false) %} items-ld{% endif %}{% if compact_items %} items-compact{% endif %}">
   <thead>
     <tr>
@@ -403,8 +399,6 @@
           <a href="#work-report" class="wr-link">{{ item.description|nl2br }}</a>
         {%- elseif _is_mat_item -%}
           <a href="#work-report-material" class="wr-link">{{ item.description|nl2br }}</a>
-        {%- elseif clamp_mm > 0 -%}
-          {{ item.description|clamp_lines(clamp_mm, 8, item.tracking_lines|default([]) is not empty or _base_qty is not null ? 1 : 2)|nl2br }}
         {%- else -%}
           {{ item.description|nl2br }}
         {%- endif -%}

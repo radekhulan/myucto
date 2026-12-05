@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\PurchaseInvoice;
 
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\Card\CardPaymentAutomation;
 use MyInvoice\Service\Accounting\Cash\CashSettlementService;
@@ -44,6 +45,15 @@ final class PurchaseInvoiceReceiver
      */
     public function receiveDraft(int $supplierId, int $id, ?int $userId, ?string $ip = null, ?string $userAgent = null, array $auditExtra = []): bool
     {
+        if (!$this->markDraftReceived($supplierId, $id, $userId, $ip, $userAgent, $auditExtra)) {
+            return false;
+        }
+        $this->afterReceived($supplierId, $id, $userId, $ip, $userAgent);
+        return true;
+    }
+
+    public function markDraftReceived(int $supplierId, int $id, ?int $userId, ?string $ip = null, ?string $userAgent = null, array $auditExtra = []): bool
+    {
         $existing = $this->repo->find($id, $supplierId);
         if ($existing === null || (string) $existing['status'] !== 'draft') {
             return false;
@@ -57,7 +67,8 @@ final class PurchaseInvoiceReceiver
         if (!empty($existing['extraction_warning'])) {
             try {
                 $this->repo->setExtractionWarning($id, $supplierId, null);
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                if (TransactionFailure::aborted($e)) throw $e;
                 // Stejně jako v akci přechodu: vyčištění varování je jen doplněk.
             }
         }
@@ -65,7 +76,6 @@ final class PurchaseInvoiceReceiver
             'from' => 'draft',
             'to'   => 'received',
         ] + $auditExtra, $ip, $userAgent);
-        $this->afterReceived($supplierId, $id, $userId, $ip, $userAgent);
         return true;
     }
 

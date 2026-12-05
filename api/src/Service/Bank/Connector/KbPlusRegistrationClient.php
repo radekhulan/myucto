@@ -14,9 +14,13 @@ final class KbPlusRegistrationClient
     private const SOFTWARE_STATEMENT_URL = 'https://client-registration.api-gateway.kb.cz/v3/software-statements';
     private const MAX_RESPONSE_BYTES = 64 * 1024;
 
-    public function __construct(private readonly ClientInterface $http) {}
+    public function __construct(private readonly ClientInterface $http, private readonly ?BankBroker $broker = null) {}
 
     /**
+     * Software statement aplikace. S `broker = true` ho vytvoří licenční server MyÚčta
+     * ({@see BankBroker}) svým certifikátem a klíčem Client Registration; instance je nemá.
+     * Odpověď zpracuje stejně, server vrací stav i tělo KB beze změny.
+     *
      * @param array<string,mixed> $credentials
      * @param array<string,mixed> $metadata
      */
@@ -25,19 +29,29 @@ final class KbPlusRegistrationClient
         #[\SensitiveParameter] array $metadata,
     ): string {
         $body = $this->metadata($metadata);
-        try {
-            $curl = BankClientCertificate::curlOptions(
-                $this->credential($credentials, 'certificate_p12', 32768),
-                $this->credential($credentials, 'certificate_password', 1024, true),
-            );
-        } catch (BankConnectorOperationException $e) {
-            throw new BankConnectorException($e->errorCode, 'Certifikát pro registraci KB+ není platný.');
+        $viaBroker = ($credentials['broker'] ?? false) === true;
+        if ($viaBroker && $this->broker === null) {
+            throw new BankConnectorException(BankConnectorException::INVALID_RESPONSE, 'Aplikace MyÚčta pro KB+ není dostupná.');
+        }
+        $curl = [];
+        if (!$viaBroker) {
+            try {
+                $curl = BankClientCertificate::curlOptions(
+                    $this->credential($credentials, 'certificate_p12', 32768),
+                    $this->credential($credentials, 'certificate_password', 1024, true),
+                );
+            } catch (BankConnectorOperationException $e) {
+                throw new BankConnectorException($e->errorCode, 'Certifikát pro registraci KB+ není platný.');
+            }
         }
 
         $responseTooLarge = false;
         $sink = $this->responseSink($responseTooLarge);
         try {
-            $response = $this->http->request('POST', self::SOFTWARE_STATEMENT_URL, [
+            // Přes aplikaci MyÚčta jde požadavek HTTP klientem brokera: klient registrace
+            // KB je vázaný na certifikát a bez něj by požadavek odmítl.
+            $response = $viaBroker ? $this->broker->postSoftwareStatement($body, $sink)
+                : $this->http->request('POST', self::SOFTWARE_STATEMENT_URL, [
                 'headers' => [
                     'Accept' => 'text/plain',
                     'Content-Type' => 'application/json',
@@ -170,14 +184,7 @@ final class KbPlusRegistrationClient
             if ($stream->isSeekable()) {
                 $stream->rewind();
             }
-            $body = '';
-            while (!$stream->eof() && strlen($body) <= self::MAX_RESPONSE_BYTES) {
-                $chunk = $stream->read(min(8192, self::MAX_RESPONSE_BYTES + 1 - strlen($body)));
-                if ($chunk === '') {
-                    throw new \RuntimeException();
-                }
-                $body .= $chunk;
-            }
+            $body = BankResponseStream::read($stream, self::MAX_RESPONSE_BYTES);
         } catch (\Throwable) {
             throw new BankConnectorException(
                 BankConnectorException::INVALID_RESPONSE,

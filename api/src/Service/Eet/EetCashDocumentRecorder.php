@@ -63,7 +63,15 @@ final class EetCashDocumentRecorder
      * @param array<string,mixed> $doc řádek cash_documents (stav před označením posted)
      * @throws EetCommandException
      */
-    public function afterPost(int $supplierId, array $doc, ?int $invoicePaymentId, ?int $explicitDeviceId, ?int $userId): ?int
+    public function afterPost(
+        int $supplierId,
+        array $doc,
+        ?int $invoicePaymentId,
+        ?int $explicitDeviceId,
+        ?int $userId,
+        ?string $receivedAt = null,
+        ?int $existingEventId = null,
+    ): ?int
     {
         if (($doc['doc_type'] ?? null) !== 'in' || !in_array((string) ($doc['purpose'] ?? ''), self::SUBJECT_PURPOSES, true)) {
             return null;
@@ -73,8 +81,18 @@ final class EetCashDocumentRecorder
         if ($invoiceId !== null) {
             $this->assertNoQrOverlap($supplierId, $invoiceId, $doc);
         }
+        if ($existingEventId !== null) {
+            if ($invoiceId === null || $invoicePaymentId === null) {
+                throw new \LogicException('Pokladní doklad musí mít vytvořenou úhradu rychlé účtenky.');
+            }
+            $this->events->attachQuickReceiptPayment($supplierId, $existingEventId, 'cash', EetValues::amount((string) $doc['total_amount']),
+                $invoiceId, $invoicePaymentId, $cashDocumentId);
+            return null;
+        }
         $now = EetValues::local($this->clock->now());
-        $saleAt = self::saleTime($doc, $now);
+        $saleAt = $receivedAt !== null
+            ? EetValues::clientTime($receivedAt, $now, 'received_at', allowLate: true)
+            : self::saleTime($doc, $now);
         $settings = $this->settings->get($supplierId);
         if (!$this->policy->activeAt($settings, $saleAt)) {
             return null;
@@ -137,7 +155,7 @@ final class EetCashDocumentRecorder
             'exchange_rate_source' => $fx['exchange_rate_source'],
             'received_at' => EetValues::dbTime($saleAt),
             'recorded_at' => EetValues::dbTime($now),
-            'paid_on' => (string) $doc['issue_date'],
+            'paid_on' => $receivedAt !== null ? $saleAt->format('Y-m-d') : (string) $doc['issue_date'],
             'payment_order_status' => 'settled',
             'bank_verification_status' => 'not_applicable',
             'accounting_settlement_status' => 'settled',
@@ -170,6 +188,15 @@ final class EetCashDocumentRecorder
             ->execute([$record['device_id'], $record['unit_id'], $eventId, $supplierId]);
         $this->dispatch->dispatchAfterCommit($record['id']);
         return $record['id'];
+    }
+
+    /** @param array<string,mixed> $doc */
+    public function lockQuickReceiptPayment(int $supplierId, int $eventId, array $doc): void
+    {
+        if ($doc['doc_type'] !== 'in' || $doc['purpose'] !== 'invoice_payment' || $doc['invoice_id'] === null || $doc['currency_code'] !== 'CZK') {
+            throw new \LogicException('Původní platbu lze přiřadit pouze ke korunovému příjmu na doklad účtenky.');
+        }
+        $this->events->lockQuickReceiptPayment($supplierId, $eventId, 'cash', EetValues::amount((string) $doc['total_amount']));
     }
 
     /**

@@ -12,6 +12,8 @@
     { "name": "admin-approvals", "path_pattern": "^/admin/approvals/?$", "kind": "permission", "permission": "invoices.approval", "access": "read" },
     { "name": "admin-support", "path_pattern": "^/admin/support/?$", "kind": "permission", "permission": "profile", "access": "read" },
 
+    { "name": "documents-messages", "path_pattern": "^/documents/messages/?$", "kind": "permission", "permission": "documents.messages", "access": "read" },
+    { "name": "documents-collection", "path_pattern": "^/documents/collection/?$", "kind": "permission", "permission": "documents.submit", "access": "read" },
     { "name": "reports-submissions", "path_pattern": "^/reports/submissions/?$", "kind": "permission", "permission": "reports.submissions", "access": "read" },
 
     { "name": "bank-statements", "path_pattern": "^/bank/?$", "kind": "permission", "permission": "bank", "access": "read" },

@@ -387,7 +387,7 @@ final class InvoicePdfRenderer
             $this->withTrackingLines($this->withBaseQuantity($invoice), (int) ($invoice['supplier_id'] ?? 0), (string) $locale, $unitLabels),
             !empty($invoice['prices_include_vat']),
         )), $unitLabels);
-        if (!empty($this->resolveSupplier($invoice)['invoice_pdf_show_item_code'])) {
+        if (!empty($supplierData['invoice_pdf_show_item_code'])) {
             $invoice['items'] = $this->withCardCodeFallback($invoice['items'], (int) ($invoice['supplier_id'] ?? 0));
         }
         $lineDiscountColumns = false;
@@ -707,8 +707,6 @@ final class InvoicePdfRenderer
         $this->twig->addFunction(new \Twig\TwigFunction('t', function (string $cs, string $en) {
             return $this->locale === 'en' ? $en : $cs;
         }));
-        // Dlouhý popis položky nejvýš na dva řádky (kompaktní řádky s kódem položky).
-        $this->twig->addFilter(new \Twig\TwigFilter('clamp_lines', [PdfTextClamp::class, 'lines']));
 
         return $this->twig;
     }
@@ -912,7 +910,7 @@ final class InvoicePdfRenderer
     }
 
     /**
-     * Sloupec Kód (migrace 2371) tiskne kód z importu, jinak snímek kódu karty. Řádek
+     * Sloupec Kód (migrace 2385) tiskne kód z importu, jinak snímek kódu karty. Řádek
      * s kartou, který snímek nemá (uložený před zavedením snímku nebo vložený jinou cestou),
      * dostane dnešní kód karty.
      *

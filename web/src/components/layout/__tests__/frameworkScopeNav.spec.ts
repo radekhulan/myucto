@@ -54,7 +54,7 @@ function navigationPaths(supplier: Supplier): string[] {
   const sections = evaluate(computed, auth,
     { currentSupplier: { accounting_mode: 'double_entry', accounting_enabled: true, ...supplier }, hasMultiple: false },
     ref(false), (key: string) => key, new Proxy({}, { get: (_, key) => String(key) }),
-    { pending: ref(0) }, ref(false), ref(null), { actionable: 0 }, canUsePurchaseAiExtraction, OPERATIONAL_SETTINGS_KEYS, hasFrameworkScope) as ComputedRef<NavSection[]>
+    { pending: ref(0), workflowEnabled: ref(false) }, ref(false), ref(null), { actionable: 0 }, canUsePurchaseAiExtraction, OPERATIONAL_SETTINGS_KEYS, hasFrameworkScope) as ComputedRef<NavSection[]>
   return sections.value.flatMap(section => section.items.map(item => item.to))
 }
 

@@ -12,6 +12,8 @@ import TagInput from '@/components/documents/TagInput.vue'
 import DocumentFilesPanel from '@/components/documents/DocumentFilesPanel.vue'
 import DocumentAiPanel from '@/components/documents/DocumentAiPanel.vue'
 import TextDocumentPreview from '@/components/documents/TextDocumentPreview.vue'
+import ActionBar from '@/components/ui/ActionBar.vue'
+import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PdfCanvasViewer from '@/components/documents/PdfCanvasViewer.vue'
 import { useIsPhone } from '@/composables/useIsPhone'
@@ -26,6 +28,10 @@ const toast = useToast()
 
 const id = computed(() => Number(route.params.id))
 const doc = ref<DocItem | null>(null)
+const messageActions = useCompanyMessageContextActions('document', () => {
+  const document = doc.value
+  return document?.scope === 'company' && !document.deleted_at ? document.id : undefined
+})
 const loading = ref(true)
 const previewOpen = ref(true)
 const previewOverrideId = ref<number | null>(null)
@@ -261,6 +267,7 @@ watch(id, () => {
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
           {{ t('documents.delete') }}
         </button>
+        <ActionBar v-if="messageActions.length" :actions="messageActions" />
       </div>
     </div>
 

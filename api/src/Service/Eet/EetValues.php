@@ -112,7 +112,7 @@ final class EetValues
      *
      * @throws EetCommandException
      */
-    public static function clientTime(mixed $value, \DateTimeImmutable $now, string $field): \DateTimeImmutable
+    public static function clientTime(mixed $value, \DateTimeImmutable $now, string $field, bool $allowLate = false): \DateTimeImmutable
     {
         if ($value === null || $value === '') {
             return self::local($now);
@@ -125,8 +125,10 @@ final class EetValues
         } catch (\Exception) {
             throw EetCommandException::validation('Neplatný čas.', $field);
         }
-        if ($at < $now->modify('-48 hours') || $at > $now->modify('+5 minutes')) {
-            throw EetCommandException::validation('Čas platby musí ležet nejvýše 48 hodin v minulosti a nejvýše 5 minut v budoucnosti.', $field);
+        if ((!$allowLate && $at < $now->modify('-48 hours')) || $at > $now->modify('+5 minutes')) {
+            throw EetCommandException::validation($allowLate
+                ? 'Čas platby nesmí ležet více než 5 minut v budoucnosti.'
+                : 'Čas platby musí ležet nejvýše 48 hodin v minulosti a nejvýše 5 minut v budoucnosti.', $field);
         }
         return self::local($at);
     }

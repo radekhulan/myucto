@@ -9,7 +9,7 @@
 export type DataArea =
   | 'sales' | 'quotes' | 'purchases' | 'recurring' | 'clients' | 'projects' | 'crm'
   | 'bank' | 'cash' | 'eet' | 'ledger' | 'assets' | 'other-items' | 'tax'
-  | 'stock' | 'eshop' | 'documents' | 'payroll' | 'property' | 'logbook' | 'settings'
+  | 'stock' | 'eshop' | 'documents' | 'messages' | 'payroll' | 'property' | 'logbook' | 'settings'
 
 export type AreaSet = readonly DataArea[] | 'all'
 
@@ -44,6 +44,7 @@ const EFFECTS: Record<DataArea, readonly DataArea[]> = {
   stock: ['sales', 'purchases', 'ledger', 'eshop'],
   eshop: ['stock', 'sales'],
   documents: ['sales', 'purchases', 'other-items'],
+  messages: [],
   payroll: ['ledger', 'bank', 'tax'],
   property: ['ledger', 'bank', 'sales', 'tax'],
   logbook: ['tax'],
@@ -67,6 +68,7 @@ const MUTATION_RULES: readonly (readonly [RegExp, AreaSet])[] = [
   [/^\/sales-quotes\/\d+\/order$/, ['quotes', 'stock']],
   [/^\/sales-quotes(?:\/|$)/, ['quotes']],
   [/^\/recurring(?:\/|$)/, ['recurring']],
+  [/^\/purchase-approval-workflow\/settings$/, ['settings', 'purchases']],
   [/^\/(?:portal\/)?purchase-invoice(?:s|-submissions|-approvals)(?:\/|$)/, ['purchases']],
   [/^\/clients(?:\/|$)/, ['clients']],
   [/^\/projects(?:\/|$)/, ['projects']],
@@ -78,7 +80,9 @@ const MUTATION_RULES: readonly (readonly [RegExp, AreaSet])[] = [
   [/^\/stock\/reports\//, []],
   [/^\/(?:stock|price-list-items)(?:\/|$)/, ['stock']],
   [/^\/(?:eshop|catalog)(?:\/|$)/, ['eshop']],
-  [/^\/(?:portal\/)?(?:documents|document-folders|document-requests|scan-attach|attachment-checks)(?:\/|$)/, ['documents']],
+  [/^\/document-messages\/\d+\/attachments\/\d+\/intake$/, ['documents']],
+  [/^\/document-messages(?:\/|$)/, ['messages']],
+  [/^\/(?:portal\/)?(?:documents|document-folders|document-requests|document-collections|scan-attach|attachment-checks)(?:\/|$)/, ['documents']],
   [/^\/payroll(?:\/|$)/, ['payroll']],
   [/^\/property(?:\/|$)/, ['property']],
   [/^\/logbook(?:\/|$)/, ['logbook']],
@@ -114,6 +118,8 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^projects(?:\/\d+)?$/, ['projects']],
   [/^other-items\/\d+\/edit$/, ['other-items'], 'manual'],
   [/^other-items(?:\/\d+)?$/, ['other-items']],
+  [/^documents\/messages$/, ['messages'], 'manual'],
+  [/^documents\/collection$/, ['documents', 'purchases'], 'manual'],
   [/^documents\/scan-attach$/, ['documents'], 'manual'],
   [/^(?:documents(?:\/\d+)?|document-requests)$/, ['documents']],
   [/^crm$/, ['crm', 'clients']],

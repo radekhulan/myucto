@@ -1725,6 +1725,24 @@ final class LicenseService
     {
         return (bool) $this->config->get('app.managed', false);
     }
+
+    /**
+     * Licenční klíč a `instance_id` instalace pro služby, které licenční server poskytuje
+     * jen instalacím, které vede jako spravované (banky přes aplikaci MyÚčta, {@see BankBroker}).
+     * null = instalace licenci ještě nemá. O oprávnění rozhoduje server, ne tahle metoda.
+     *
+     * @return array{license_key:string,instance_id:string}|null
+     */
+    public function licenseIdentity(): ?array
+    {
+        if (!$this->db->hasTable('license')) {
+            return null;
+        }
+        $row = $this->loadRow();
+        $key = $this->keyOf($row);
+        $instanceId = $this->instanceIdOf($row);
+        return $key !== null && $instanceId !== '' ? ['license_key' => $key, 'instance_id' => $instanceId] : null;
+    }
     /**
      * Identifikace TÉHLE instalace, kterou licenční server zná z aktivace.
      *

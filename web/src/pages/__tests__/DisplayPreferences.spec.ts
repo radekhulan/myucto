@@ -38,12 +38,15 @@ describe('Předvolby zobrazení', () => {
     m.resetDisplayPrefs.mockClear()
   })
 
-  it('ukáže výchozí stav: Zaúčtování i Dimenze sbalené, náhled vedle formuláře, výkaz v Kč', async () => {
+  it('ukáže výchozí nastavení všech předvoleb', async () => {
     const wrapper = await mountPage()
     expect(wrapper.get('[data-test="display-prefs-posting_open"]').attributes('aria-checked')).toBe('false')
     expect(wrapper.get('[data-test="display-prefs-dimensions_open"]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.get('[data-test="display-prefs-preview_open"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-test="display-prefs-statement_hide_zero"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-test="display-prefs-statement_analytics"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-test="display-prefs-statement_accrual_spread"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-test="display-prefs-estimate_open"]').attributes('aria-checked')).toBe('true')
     const placement = wrapper.get('[data-test="display-prefs-preview_placement"]')
     expect(placement.find('[aria-checked="true"]').text()).toBe('display_prefs.preview_placement_side')
     const unit = wrapper.get('[data-test="display-prefs-statement_unit"]')
@@ -75,7 +78,7 @@ describe('Předvolby zobrazení', () => {
     }
     const wrapper = await mountPage()
     await wrapper.get('[data-test="display-prefs-preview_open"]').trigger('click')
-    expect(m.patchDisplayPrefs).toHaveBeenCalledWith({ preview_open: true })
+    expect(m.patchDisplayPrefs).toHaveBeenCalledWith({ preview_open: false })
     expect(m.patchPagePrefs).toHaveBeenCalledWith('purchase_invoices', { flags: { inbox_preview_open: true } })
     expect(m.patchPagePrefs).toHaveBeenCalledWith('invoices', { flags: {} })
     expect(m.patchPagePrefs).toHaveBeenCalledTimes(2)

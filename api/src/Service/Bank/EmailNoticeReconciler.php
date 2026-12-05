@@ -305,8 +305,29 @@ final class EmailNoticeReconciler
         $pdo->prepare(
             "UPDATE bank_transactions SET match_status = 'ignored', ignore_origin = ?, ignore_note = ? WHERE id = ?"
         )->execute([BankNoticeLifecycle::SUPERSEDED, self::SUPERSEDED_NOTE, $matches[0]]);
+        self::carryOriginalAmount($pdo, $matches[0], $authoritativeTxId);
 
         return $matches[0];
+    }
+
+    /**
+     * Původní částku v cizí měně, kterou avízo zachytilo (5,00 USD kartou z korunového
+     * účtu), převezme pohyb z výpisu, pokud ji sám nenese. Bez ní by korunová platba
+     * cizoměnového dokladu šla po nahrazení avíza jen odhadnout kurzem dokladu.
+     */
+    private static function carryOriginalAmount(PDO $pdo, int $noticeTxId, int $statementTxId): void
+    {
+        $read = $pdo->prepare('SELECT original_amount, original_currency FROM bank_transactions WHERE id = ?');
+        $read->execute([$noticeTxId]);
+        $notice = $read->fetch(PDO::FETCH_ASSOC) ?: [];
+        if (($notice['original_amount'] ?? null) === null || ($notice['original_currency'] ?? null) === null) {
+            return;
+        }
+        $original = (float) $notice['original_amount'];
+        $pdo->prepare(
+            'UPDATE bank_transactions SET original_amount = ?, original_currency = ?
+              WHERE id = ? AND original_amount IS NULL AND amount ' . ($original < 0 ? '<' : '>') . ' 0'
+        )->execute([$original, (string) $notice['original_currency'], $statementTxId]);
     }
 
     /**
@@ -597,6 +618,7 @@ final class EmailNoticeReconciler
                 ->execute([$gpcTxId, $emailTxId, $supplierId]);
             $pdo->prepare('UPDATE payment_matches SET bank_transaction_id = ? WHERE bank_transaction_id = ? AND supplier_id = ?')
                 ->execute([$gpcTxId, $emailTxId, $supplierId]);
+            self::carryOriginalAmount($pdo, $emailTxId, $gpcTxId);
             $pdo->prepare(
                 'UPDATE gopay_clearings
                     SET payout_match_transaction_id = ?

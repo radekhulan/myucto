@@ -130,7 +130,7 @@ final class KbPlusTransactionParser
             ),
             'description' => $description,
             'bank_ref' => 'kbplus:' . $reference,
-        ];
+        ] + InstructedAmount::from($currency, $signedAmount < 0, $transaction);
     }
 
     private function validatePending(array $transaction, string $currency, int|string $index): void

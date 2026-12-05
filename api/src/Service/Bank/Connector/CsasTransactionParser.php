@@ -19,8 +19,6 @@ final class CsasTransactionParser
             if (($row['status'] ?? null) !== 'BOOK') throw $this->invalid();
             $reference = $row['entryReference'] ?? null;
             if (!is_string($reference) || $reference === '' || strlen($reference) > 512) throw $this->invalid();
-            if (isset($seen[$reference])) throw $this->invalid();
-            $seen[$reference] = true;
             $date = $row['bookingDate']['date'] ?? '';
             if (!is_string($date)) throw $this->invalid();
             if (preg_match('/^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?Z$/D', $date)) $date = substr($date, 0, 10);
@@ -32,7 +30,10 @@ final class CsasTransactionParser
             if (!preg_match('/^(\d{1,11})(?:\.(\d{1,2}))?$/D', $decimal, $match)) throw $this->invalid();
             $cents = (int) $match[1] * 100 + (int) str_pad($match[2] ?? '', 2, '0');
             $direction = $row['creditDebitIndicator'] ?? null;
-            if ($cents < 1 || !in_array($direction, ['CRDT', 'DBIT'], true)) throw $this->invalid();
+            if (!in_array($direction, ['CRDT', 'DBIT'], true)) throw $this->invalid();
+            if ($cents === 0) continue;
+            if (isset($seen[$reference])) throw $this->invalid();
+            $seen[$reference] = true;
             $details = $row['entryDetails']['transactionDetails'] ?? [];
             if (!is_array($details)) throw $this->invalid();
             $side = $direction === 'CRDT' ? 'debtor' : 'creditor';
@@ -63,7 +64,7 @@ final class CsasTransactionParser
                 'counterparty_account' => $this->text($counterparty, 40), 'counterparty_bank' => $bank,
                 'counterparty_name' => $this->text($parties[$side]['name'] ?? null, 190),
                 'description' => $this->text($remittance['unstructured'] ?? $details['additionalTransactionInformation'] ?? null, 255),
-            ];
+            ] + InstructedAmount::from($currency, $direction === 'DBIT', $details);
         }
         return ['header' => ['account_number' => $iban, 'currency' => $currency, 'statement_date' => $to,
             'statement_number' => null, 'prev_balance' => null, 'curr_balance' => null, 'debit_total' => null, 'credit_total' => null],

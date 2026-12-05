@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({ list: vi.fn() }))
 const phoneRef = ref(false)
 
 vi.mock('@/composables/useIsPhone', () => ({ useIsPhone: () => phoneRef, installPhoneViewport: () => {} }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ hash: '' }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({ formatMoney: (v: number) => `${v} Kč`, formatDate: (v: string) => v }))
@@ -20,7 +21,7 @@ const items = [
 
 async function mountPage() {
   m.list.mockResolvedValue(items)
-  const wrapper = mount(DocumentRequests, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, DateInput: true, EmptyState: true } } })
+  const wrapper = mount(DocumentRequests, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, DateInput: true, EmptyState: true, CompanyMessageContextButton: true } } })
   await flushPromises()
   return wrapper
 }

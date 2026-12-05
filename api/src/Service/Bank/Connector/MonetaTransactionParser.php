@@ -82,7 +82,7 @@ final class MonetaTransactionParser
                     255,
                 ),
                 'bank_ref' => 'moneta:' . substr(hash('sha256', $reference), 0, 33),
-            ];
+            ] + InstructedAmount::from($currency, $direction === 'DBIT', $details);
         }
 
         return [

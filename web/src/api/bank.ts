@@ -129,6 +129,9 @@ export interface BankTransaction {
   counterparty_name: string | null
   /** Poslední čtyři číslice platební karty (celé číslo aplikace nezná). */
   card_last4?: string | null
+  /** Původní částka platby v cizí měně (karta 5,00 USD z korunového účtu), se znaménkem pohybu. */
+  original_amount?: number | string | null
+  original_currency?: string | null
   /** Karta firmy podle koncovky a data pohybu — jen v detailu výpisu. */
   card?: import('./paymentCards').PaymentCardSummary | null
   description: string | null
@@ -238,6 +241,7 @@ export interface MatchCandidate {
   /** Jen u `other_item`: strana položky. */
   side?: 'receivable' | 'payable'
   /** Jen u `other_item`: síla shody 0 až 100, důvody a splátka, jejíž zbytek odpovídá platbě. */
+  requires_payment_components?: boolean
   match_score?: number
   match_reasons?: Array<'variable_symbol' | 'counterparty_account' | 'installment_amount' | 'installment_due' | 'remaining_amount'>
   installment?: { id: number; position: number; due_on: string; remaining_amount: number } | null
@@ -655,6 +659,11 @@ export const bankApi = {
       `/bank-match-suggestions/${id}/reject`, reason ? { reason } : {},
     ).then(r => r.data),
   unignore: (txId: number) => api.post<{ unmatched: true }>(`/bank-transactions/${txId}/unignore`).then(r => r.data),
+  /** Ruční zadání (nebo smazání: obě hodnoty null) původní částky pohybu v cizí měně. */
+  setOriginalAmount: (txId: number, amount: string | null, currency: string | null) =>
+    api.put<{ original_amount: number | null; original_currency: string | null; posting: MatchPostingResult | { action: string; reason?: string; message?: string } | null }>(
+      `/bank-transactions/${txId}/original-amount`, { amount, currency },
+    ).then(r => r.data),
   ignore: (txId: number, note: string | null = null) =>
     api.post<{ ignored: true; ignore_note: string | null }>(`/bank-transactions/${txId}/ignore`, { note }).then(r => r.data),
   unmatch: (txId: number) =>

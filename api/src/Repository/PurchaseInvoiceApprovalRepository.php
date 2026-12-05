@@ -22,6 +22,9 @@ final class PurchaseInvoiceApprovalRepository
     private const ROW_SELECT = "SELECT a.id, a.supplier_id, a.purchase_invoice_id, a.dimension_value_id, a.approver_user_id,
                 a.round, a.status, a.amount_czk, a.token_expires_at, a.requested_at, a.requested_by,
                 a.decided_at, a.decided_via, a.comment, a.reminders_sent, a.last_reminder_at,
+                a.workflow_group_id, wg.workflow_run_id, wg.stage AS workflow_stage,
+                wg.name AS workflow_step_name, wg.quorum_mode AS workflow_mode, wg.participants AS workflow_participants,
+                wr.document_fingerprint AS workflow_fingerprint, wr.status AS workflow_run_status,
                 v.code AS dimension_value_code, v.name AS dimension_value_name, v.semantic_key AS dimension_value_semantic_key,
                 t.id AS dimension_type_id, t.name AS dimension_type_name,
                 u.name AS approver_name, u.email AS approver_email,
@@ -37,9 +40,12 @@ final class PurchaseInvoiceApprovalRepository
            JOIN purchase_invoices pi ON pi.id = a.purchase_invoice_id AND pi.supplier_id = a.supplier_id
            JOIN currencies cur ON cur.id = pi.currency_id
            JOIN clients c ON c.id = pi.vendor_id
-           JOIN dimension_values v ON v.id = a.dimension_value_id
-           JOIN dimension_types t ON t.id = v.type_id
-           JOIN users u ON u.id = a.approver_user_id";
+           LEFT JOIN dimension_values v ON v.id = a.dimension_value_id
+           LEFT JOIN dimension_types t ON t.id = v.type_id
+           JOIN users u ON u.id = a.approver_user_id
+           LEFT JOIN purchase_approval_workflow_groups wg ON wg.id = a.workflow_group_id AND wg.supplier_id = a.supplier_id
+           LEFT JOIN purchase_approval_workflow_runs wr ON wr.id = wg.workflow_run_id
+                AND wr.supplier_id = a.supplier_id AND wr.purchase_invoice_id = a.purchase_invoice_id";
 
     public function __construct(private readonly Connection $db) {}
 
@@ -92,7 +98,7 @@ final class PurchaseInvoiceApprovalRepository
             $where[] = 'a.approver_user_id = ?';
             $params[] = $approverUserId;
         }
-        $where[] = $status === 'pending' ? "a.status = 'pending'" : "a.status IN ('approved','rejected')";
+        $where[] = $status === 'pending' ? "a.status = 'pending'" : "a.status IN ('approved','rejected','returned')";
         $order = $status === 'pending' ? 'a.requested_at ASC, a.id ASC' : 'a.decided_at DESC, a.id DESC';
         $sql = str_replace('SELECT a.id,', 'SELECT COUNT(*) OVER() AS total_rows, a.id,', self::ROW_SELECT)
             . ' WHERE a.supplier_id = ? AND ' . implode(' AND ', $where) . " ORDER BY {$order} LIMIT ? OFFSET ?";
@@ -169,6 +175,53 @@ final class PurchaseInvoiceApprovalRepository
         return $stmt->fetchColumn() !== false;
     }
 
+    public function hasUnfinishedLegacyApproval(int $supplierId, int $invoiceId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT 1 FROM purchase_invoice_approvals a
+              JOIN purchase_invoices pi ON pi.id = a.purchase_invoice_id AND pi.supplier_id = a.supplier_id
+             WHERE a.supplier_id = ? AND a.purchase_invoice_id = ? AND a.workflow_group_id IS NULL
+               AND (a.status = 'pending' OR (a.status = 'approved' AND pi.approval_status = 'approved'))
+             LIMIT 1",
+        );
+        $stmt->execute([$supplierId, $invoiceId]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public function lockInvoice(int $supplierId, int $invoiceId): ?string
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT status FROM purchase_invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
+        $stmt->execute([$supplierId, $invoiceId]);
+        $status = $stmt->fetchColumn();
+        return $status === false ? null : (string) $status;
+    }
+
+    public function lockDecisionRow(int $supplierId, int $id): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT approval.purchase_invoice_id, approval.workflow_group_id, approval.approver_user_id,
+                    approval.status, approval.token_hash, approval.token_expires_at
+               FROM purchase_invoice_approvals approval
+              WHERE approval.supplier_id = ? AND approval.id = ? FOR UPDATE',
+        );
+        $stmt->execute([$supplierId, $id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
+    /** @param list<int> $approvalIds @return list<array<string,mixed>> */
+    public function pendingWorkflowRows(int $supplierId, array $approvalIds): array
+    {
+        if ($approvalIds === []) return [];
+
+        $ids = implode(', ', array_fill(0, count($approvalIds), '?'));
+        $select = str_replace('SELECT a.id,', 'SELECT a.id, a.token_hash,', self::ROW_SELECT);
+        $stmt = $this->db->pdo()->prepare($select
+            . " WHERE a.supplier_id = ? AND a.status = 'pending' AND a.workflow_group_id IS NOT NULL AND a.id IN ({$ids})");
+        $stmt->execute([$supplierId, ...$approvalIds]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function maxRound(int $supplierId, int $invoiceId): int
     {
         $stmt = $this->db->pdo()->prepare(
@@ -181,39 +234,89 @@ final class PurchaseInvoiceApprovalRepository
     public function create(
         int $supplierId,
         int $invoiceId,
-        int $valueId,
+        ?int $valueId,
         int $approverUserId,
         int $round,
         float $amountCzk,
         string $tokenHash,
         string $tokenExpiresAt,
         ?int $requestedBy,
+        ?int $workflowGroupId = null,
     ): int {
         $pdo = $this->db->pdo();
         $pdo->prepare(
             'INSERT INTO purchase_invoice_approvals
                 (supplier_id, purchase_invoice_id, dimension_value_id, approver_user_id, round, status,
-                 amount_czk, token_hash, token_expires_at, requested_at, requested_by)
-             VALUES (?, ?, ?, ?, ?, \'pending\', ?, ?, ?, NOW(), ?)'
+                 amount_czk, token_hash, token_expires_at, requested_at, requested_by, workflow_group_id)
+             VALUES (?, ?, ?, ?, ?, \'pending\', ?, ?, ?, NOW(), ?, ?)'
         )->execute([
             $supplierId, $invoiceId, $valueId, $approverUserId, $round,
-            round($amountCzk, 2), $tokenHash, $tokenExpiresAt, $requestedBy,
+            round($amountCzk, 2), $tokenHash, $tokenExpiresAt, $requestedBy, $workflowGroupId,
         ]);
         return (int) $pdo->lastInsertId();
+    }
+
+    /**
+     * @param list<array{group_id:int,dimension_value_id:?int,user_id:int,amount_czk:?float,token:string,hash:string,expires:string}> $tasks
+     * @return list<array{id:int,token:string}>
+     */
+    public function createWorkflowApprovals(int $supplierId, int $invoiceId, int $round, ?int $requesterId, array $tasks): array
+    {
+        if ($tasks === []) return [];
+
+        $pdo = $this->db->pdo();
+        $values = implode(', ', array_fill(0, count($tasks), "(?, ?, ?, ?, ?, 'pending', ?, ?, ?, NOW(), ?, ?)"));
+        $parameters = [];
+        $tokensByHash = [];
+        foreach ($tasks as $task) {
+            array_push(
+                $parameters, $supplierId, $invoiceId, $task['dimension_value_id'], $task['user_id'], $round,
+                $task['amount_czk'] ?? 0, $task['hash'], $task['expires'], $requesterId, $task['group_id'],
+            );
+            $tokensByHash[$task['hash']] = $task['token'];
+        }
+        $pdo->prepare(
+            'INSERT INTO purchase_invoice_approvals
+                (supplier_id, purchase_invoice_id, dimension_value_id, approver_user_id, round, status,
+                 amount_czk, token_hash, token_expires_at, requested_at, requested_by, workflow_group_id)
+              VALUES ' . $values,
+        )->execute($parameters);
+
+        $hashes = implode(', ', array_fill(0, count($tasks), '?'));
+        $stmt = $pdo->prepare(
+            "SELECT id, token_hash FROM purchase_invoice_approvals
+              WHERE supplier_id = ? AND purchase_invoice_id = ? AND token_hash IN ({$hashes}) ORDER BY id",
+        );
+        $stmt->execute([$supplierId, $invoiceId, ...array_keys($tokensByHash)]);
+        return array_map(
+            static fn (array $row): array => ['id' => (int) $row['id'], 'token' => $tokensByHash[$row['token_hash']]],
+            $stmt->fetchAll(PDO::FETCH_ASSOC),
+        );
     }
 
     /**
      * Rozhodnutí — atomicky jen nad čekajícím řádkem. Souběžné kliknutí v aplikaci
      * a v e-mailu tak rozhodne právě jednou; druhý dostane false.
      */
-    public function decideIfPending(int $supplierId, int $id, string $status, string $via, ?string $comment): bool
-    {
+    public function decideIfPending(
+        int $supplierId,
+        int $id,
+        string $status,
+        string $via,
+        ?string $comment,
+        ?string $expectedTokenHash = null,
+    ): bool {
+        $tokenCondition = $expectedTokenHash === null ? '' : ' AND token_hash = ? AND token_expires_at >= NOW()';
         $stmt = $this->db->pdo()->prepare(
             "UPDATE purchase_invoice_approvals
                 SET status = ?, decided_at = NOW(), decided_via = ?, comment = ?
-              WHERE id = ? AND supplier_id = ? AND status = 'pending'"
+              WHERE id = ? AND supplier_id = ? AND status = 'pending'" . $tokenCondition
         );
-        $stmt->execute([$status, $via, $comment, $id, $supplierId]);
+        $params = [$status, $via, $comment, $id, $supplierId];
+        if ($expectedTokenHash !== null) {
+            $params[] = $expectedTokenHash;
+        }
+        $stmt->execute($params);
         return $stmt->rowCount() === 1;
     }
 

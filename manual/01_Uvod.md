@@ -480,9 +480,8 @@ Agendy, kvůli kterým účetní v jednodušších systémech vede paralelní ta
 - **Mzdy**: plnohodnotný mzdový modul s osobními kartami a pracovními vztahy,
   docházkou, absencemi a dovolenou, mzdovými složkami, řízeným mzdovým během,
   srážkami a exekucemi, výplatními páskami a mzdovým listem, platbami odvodů,
-  účetním můstkem a přípravou zákonných hlášení; JMHZ umí po výslovném
-  potvrzení také řízeně odeslat přes ISDS nebo VREP. Modul běží ve zkušebním
-  provozu a jeho výstupy je potřeba ověřovat proti jinému důvěryhodnému zdroji.
+  účetním můstkem a přípravou zákonných hlášení. JMHZ umí po výslovném
+  potvrzení také řízeně odeslat přes ISDS nebo VREP.
 - **Mzdová rekapitulace**: jednodušší cesta pro zaúčtování mezd z cizí
   mzdovky, i importem CSV
 - **Kniha jízd**: vozidla, cesty, tankování a daňové souhrny

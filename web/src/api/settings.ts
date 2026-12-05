@@ -368,9 +368,9 @@ export interface Supplier {
   invoice_pdf_bank_in_footer?: boolean
   /** Bankovní spojení na všech dokladech bez ohledu na formu úhrady (migrace 2367). Výchozí vypnuto. */
   invoice_pdf_bank_always?: boolean
-  /** Sloupec „Kód" s kódem položky v tabulce položek PDF faktury (migrace 2371). Výchozí vypnuto. */
+  /** Sloupec „Kód" s kódem položky v tabulce položek PDF faktury (migrace 2385). Výchozí vypnuto. */
   invoice_pdf_show_item_code?: boolean
-  /** Plátce DPH netiskne u položek PDF faktury sloupec „S DPH" (migrace 2371). Výchozí vypnuto. */
+  /** Plátce DPH netiskne u položek PDF faktury sloupec „S DPH" (migrace 2385). Výchozí vypnuto. */
   invoice_pdf_hide_item_with_vat?: boolean
   // Auto-post hook (A2, migrace 1035) — auto-zaúčtování FV po vystavení / PF po přijetí;
   // účinek jen v režimu double_entry.
@@ -690,6 +690,14 @@ export interface BankEmailProcessedMessage {
   target_hidden?: boolean
   error_message: string | null
   processed_at: string
+}
+
+export interface BankEmailMessagePreview {
+  sender: string | null
+  subject: string | null
+  message_date: string | null
+  text: string | null
+  truncated: boolean
 }
 
 /** Posouzená PDF příloha z e-mailu (i zamítnutá — drží se kvůli dohledatelnosti). */
@@ -1301,6 +1309,8 @@ export const settingsApi = {
     api.post<Record<string, any>>('/settings/bank-email-notices/scan', limit ? { limit } : {}).then(r => r.data),
   listBankEmailMessages: (page = 1) =>
     api.get<BankEmailMessagePage>('/settings/bank-email-notices/messages', { params: { page } }).then(r => r.data),
+  getBankEmailMessagePreview: (id: number, signal?: AbortSignal) =>
+    api.get<BankEmailMessagePreview>(`/settings/bank-email-notices/messages/${id}/preview`, { signal }).then(r => r.data),
   deleteBankEmailMessage: (id: number) =>
     api.delete<{ deleted: boolean }>(`/settings/bank-email-notices/messages/${id}`).then(r => r.data),
 

@@ -179,4 +179,53 @@ final class KbPlusOAuthRepository
         $stmt->execute([$ciphertext, $supplierId, $connectionId]);
         return $stmt->rowCount() === 1;
     }
+
+    /**
+     * Aktivní účty KB (0100) uvedených firem s jejich napojením; kandidáti propojení
+     * dalších účtů ze souhlasu ({@see \MyInvoice\Service\Bank\Connector\KbPlusAccountLinker}).
+     *
+     * @param list<int> $supplierIds
+     * @return list<array{supplier_id:int,currency_id:int,code:string,account_number:string,connection_id:?int,provider:?string,token_ciphertext:?string,disconnected:bool}>
+     */
+    public function linkableAccounts(array $supplierIds): array
+    {
+        $supplierIds = array_values(array_unique(array_filter(array_map('intval', $supplierIds), static fn (int $id): bool => $id > 0)));
+        if ($supplierIds === []) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare("SELECT c.supplier_id, c.id, c.code,
+                COALESCE(NULLIF(c.account_number, ''), c.iban, '') AS account_number,
+                bc.id AS connection_id, bc.provider, bc.token_ciphertext, bc.disconnected_at
+            FROM currencies c
+            LEFT JOIN bank_connections bc ON bc.currency_id = c.id AND bc.supplier_id = c.supplier_id
+            WHERE c.supplier_id IN (" . implode(',', array_fill(0, count($supplierIds), '?')) . ")
+              AND c.is_active = 1 AND c.bank_code = '0100'
+            ORDER BY c.supplier_id, c.id");
+        $stmt->execute($supplierIds);
+        return array_map(static fn (array $row): array => [
+            'supplier_id' => (int) $row['supplier_id'],
+            'currency_id' => (int) $row['id'],
+            'code' => strtoupper((string) $row['code']),
+            'account_number' => (string) $row['account_number'],
+            'connection_id' => $row['connection_id'] === null ? null : (int) $row['connection_id'],
+            'provider' => $row['provider'] === null ? null : (string) $row['provider'],
+            'token_ciphertext' => $row['token_ciphertext'] === null ? null : (string) $row['token_ciphertext'],
+            'disconnected' => $row['disconnected_at'] !== null,
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: []);
+    }
+
+    /**
+     * Napojení KB+ všech firem s uloženým přístupem; pro rozeslání obnoveného tokenu
+     * kopiím téhož souhlasu ({@see \MyInvoice\Service\Bank\Connector\KbPlusCredentialVault}).
+     *
+     * @return list<array{id:int,supplier_id:int,token_ciphertext:string}>
+     */
+    public function allConnectedCredentials(): array
+    {
+        $stmt = $this->db->pdo()->query("SELECT id, supplier_id, token_ciphertext FROM bank_connections
+            WHERE provider = 'kb_plus' AND token_ciphertext IS NOT NULL ORDER BY id");
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'], 'supplier_id' => (int) $row['supplier_id'], 'token_ciphertext' => (string) $row['token_ciphertext'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: []);
+    }
 }

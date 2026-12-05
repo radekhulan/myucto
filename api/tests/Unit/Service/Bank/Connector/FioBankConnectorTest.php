@@ -98,6 +98,19 @@ final class FioBankConnectorTest extends TestCase
         self::assertSame('EUR', $tx['currency']);
     }
 
+    public function testCardPaymentInForeignCurrencyKeepsOriginalAmountFromDetailColumn(): void
+    {
+        $connector = $this->connectorWith(new Response(200, [], $this->xml($this->xmlTransaction('10000000003', [
+            1 => '-137.98', 14 => 'CZK', 7 => 'Nákup: OBCHOD, Ulice 1, WIEN, 1010, AUT, dne 25.9.2026, částka 5.50 EUR',
+            18 => '5.50 EUR', 8 => 'Platba kartou',
+        ]))));
+
+        $tx = $connector->parseStatement($connector->downloadStatement(self::TOKEN, '2026-08-01', '2026-08-31'))['transactions'][0];
+
+        self::assertEqualsWithDelta(-5.50, $tx['original_amount'], 0.001);
+        self::assertSame('EUR', $tx['original_currency']);
+    }
+
     public function testCzechIbanCounterpartyIsStoredInDomesticForm(): void
     {
         $connector = $this->connectorWith(new Response(200, [], $this->xml($this->xmlTransaction('10000000003', [

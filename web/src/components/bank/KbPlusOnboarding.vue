@@ -33,6 +33,9 @@ let certificateVersion = 0
 const required = computed(() => (reenter.value ? state.value?.registration_fields : state.value?.required_fields) ?? [])
 const optional = computed(() => state.value?.optional_fields ?? ['certificate_password'])
 const needsCertificate = computed(() => required.value.includes('certificate_p12'))
+// Přes aplikaci MyÚčta firma klíče ani certifikát nezadává, jen zvolí dávky a pokračuje do KB.
+const viaApp = computed(() => state.value?.platform === true)
+const appRegistration = computed(() => viaApp.value && (state.value?.status === 'not_registered' || reenter.value))
 const pending = computed(() => ['registration_pending', 'authorization_pending'].includes(state.value?.status ?? ''))
 const connected = computed(() => state.value?.status === 'connected' && !!state.value.api_plan)
 const knownRequirements = computed(() => required.value.every(field => kbPlusCredentialFields.includes(field)))
@@ -159,7 +162,8 @@ async function start() {
   const version = requestVersion
   const credentials: KbPlusStartRequest = {}
   for (const field of required.value) credentials[field] = field === 'certificate_password' ? fields.value[field] : fields.value[field].trim()
-  if (required.value.length) credentials.payment_batches = plan.value !== 'basic' && paymentBatches.value
+  if (required.value.length || appRegistration.value) credentials.payment_batches = plan.value !== 'basic' && paymentBatches.value
+  if (viaApp.value && reenter.value) credentials.register = true
   credentials.api_plan = plan.value
   try {
     const result = await kbPlusOnboardingApi.start(props.currencyId, credentials)
@@ -195,20 +199,24 @@ onBeforeUnmount(() => { requestVersion++; clearCredentials() })
   <section class="space-y-3" :aria-label="t('kb_plus.title')">
     <div class="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm space-y-2">
       <p class="font-medium">{{ t('kb_plus.prerequisites_title') }}</p>
-      <p>{{ t('kb_plus.intro') }}</p>
+      <!-- Přes aplikaci MyÚčta jen to, co musí zařídit klient u banky; technika a server jsou naše věc. -->
+      <p v-if="!viaApp">{{ t('kb_plus.intro') }}</p>
       <p>{{ t('kb_plus.prerequisite_bank') }}</p>
-      <p>{{ t('kb_plus.prerequisite_plan') }}</p>
+      <p v-if="!viaApp">{{ t('kb_plus.prerequisite_plan') }}</p>
       <p>{{ t('kb_plus.prerequisite_activation') }}</p>
       <div class="flex flex-wrap gap-3">
         <a href="https://www.kb.cz/cs/kbapi/extra-sluzba-api-business" target="_blank" rel="noopener noreferrer" class="underline">{{ t('kb_plus.official_service') }}</a>
         <a href="https://www.kb.cz/cs/kbapi/caste-dotazy-rozcestnik/caste-dotazy-extra-sluzba-api-business" target="_blank" rel="noopener noreferrer" class="underline">{{ t('kb_plus.official_faq') }}</a>
       </div>
-      <p>{{ t('kb_plus.prerequisite_subscriptions') }}</p>
-      <p>{{ t('kb_plus.prerequisite_certificate') }}</p>
-      <p class="text-xs text-neutral-600">{{ t('kb_plus.prerequisite_server') }}</p>
+      <p v-if="viaApp">{{ t('kb_plus.app_registration') }}</p>
+      <template v-else>
+        <p>{{ t('kb_plus.prerequisite_subscriptions') }}</p>
+        <p>{{ t('kb_plus.prerequisite_certificate') }}</p>
+        <p class="text-xs text-neutral-600">{{ t('kb_plus.prerequisite_server') }}</p>
+      </template>
       <p class="text-xs text-neutral-600">{{ t('kb_plus.authorization_hint') }}</p>
     </div>
-    <p role="note" class="rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-sm text-warning-700">{{ t('kb_plus.logging_warning') }}</p>
+    <p v-if="!viaApp" role="note" class="rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-sm text-warning-700">{{ t('kb_plus.logging_warning') }}</p>
     <p v-if="loading" class="text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
     <div v-if="state" class="space-y-2">
       <p class="text-sm font-medium" :class="state.status === 'connected' ? 'text-success-600' : 'text-neutral-700'" role="status">{{ t(statusKey) }}</p>
@@ -274,11 +282,21 @@ onBeforeUnmount(() => { requestVersion++; clearCredentials() })
           </label>
           <p class="text-xs text-neutral-500 sm:col-span-2">{{ t('kb_plus.credentials_hint') }}</p>
         </div>
-        <p v-else class="text-sm text-neutral-600">{{ t('kb_plus.existing_client_hint') }}</p>
+        <div v-else-if="appRegistration" class="space-y-2">
+          <p class="text-sm text-neutral-600">{{ t('kb_plus.app_registration_hint') }}</p>
+          <label v-if="plan !== 'basic'" class="text-sm flex items-start gap-2">
+            <input v-model="paymentBatches" name="payment_batches" type="checkbox" class="mt-0.5" :disabled="busy" />
+            <span>
+              <span class="font-medium">{{ t('kb_plus.payment_batches') }}</span>
+              <span class="block text-xs text-neutral-500">{{ t('kb_plus.payment_batches_hint') }}</span>
+            </span>
+          </label>
+        </div>
+        <p v-else class="text-sm text-neutral-600">{{ t(viaApp ? 'kb_plus.existing_app_client_hint' : 'kb_plus.existing_client_hint') }}</p>
         <div class="flex flex-wrap gap-2">
-          <button v-if="!required.length && state.registration_fields?.length" type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="busy" @click="startReentry">
+          <button v-if="!required.length && (state.registration_fields?.length || (viaApp && !appRegistration))" type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="busy" @click="startReentry">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.edit" /></svg>
-            {{ t('kb_plus.reenter_keys') }}
+            {{ t(viaApp ? 'kb_plus.reregister_app' : 'kb_plus.reenter_keys') }}
           </button>
           <button type="submit" :class="btnFilled('primary')" class="whitespace-nowrap" :disabled="!canStart">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.link" /></svg>

@@ -2201,6 +2201,7 @@ export interface SaldoItem {
   due_date: string
   currency_code: string
   amount_foreign: number
+  remaining_foreign?: number | null
   booked_czk: number
   paid_czk: number
   remaining_czk: number
@@ -2292,6 +2293,9 @@ export interface SaldoSettlementLine {
   description: string | null
   line_amount: number
   free_amount: number
+  currency_code?: string | null
+  amount_foreign?: number | null
+  fx_rate?: number | null
   links: { doc_type: SaldoSettleDocType; doc_id: number }[]
   amount_match: boolean
   doc_match: boolean

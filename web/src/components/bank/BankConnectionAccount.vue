@@ -48,9 +48,18 @@ const syncSeconds = ref(0)
 let syncTimer: number | null = null
 const available = computed(() => props.providers.filter(p => p.implemented && p.capabilities.statement_import && p.bank_codes.includes(props.account.bank_code || '')))
 const providerLabel = computed(() => props.providers.find(p => p.code === provider.value)?.label ?? t('bank_connection.unavailable'))
+const lastSyncErrorKey = computed(() => {
+  const connection = props.connection
+  if (!connection?.last_sync_error_code) return null
+  if (connection.last_sync_error_code === 'statement_reconciliation_required') return 'bank_connection.last_failed_reconciliation'
+  if (connection.provider === 'csob' && connection.last_sync_error_code === 'invalid_response') return 'bank_connection.last_failed_csob_response'
+  return connection.provider === 'kb_plus' ? 'bank_connection.last_failed_kb_plus' : 'bank_connection.last_failed'
+})
+// RB: bez vlastního Client ID volá aplikace MyÚčto, firma nahrává jen certifikát.
+const clientIdRequired = computed(() => provider.value !== 'raiffeisenbank')
 const newCertificate = computed(() => !!clientId.value || !!certificate.value || !!certificatePassword.value)
 const canSave = computed(() => props.canWrite && !busy.value && !!provider.value && (certificateProvider.value
-  ? (newCertificate.value ? !!clientId.value.trim() && !!certificate.value : !!props.connection?.has_token)
+  ? (newCertificate.value ? (!clientIdRequired.value || !!clientId.value.trim()) && !!certificate.value : !!props.connection?.has_token)
   : (!!props.connection?.has_token || !!token.value.trim())))
 const invalidPeriod = computed(() => {
   if (!from.value) return false
@@ -227,7 +236,7 @@ async function confirmReconciliation() {
         <p v-if="!account.is_active" class="text-xs text-warning-700 mt-1">{{ t('bank_connection.account_inactive') }}</p>
         <p class="text-xs text-neutral-500 mt-1">{{ connection?.has_token ? (connection.enabled ? t('bank_connection.enabled') : t('bank_connection.paused')) : t('bank_connection.disconnected') }}</p>
         <p v-if="connection?.last_sync_at" class="text-xs text-neutral-500">{{ t('bank_connection.last_sync', { date: formatDateTime(connection.last_sync_at) }) }}</p>
-        <p v-if="connection?.last_sync_error_code" class="text-xs text-warning-700">{{ t(connection.last_sync_error_code === 'statement_reconciliation_required' ? 'bank_connection.last_failed_reconciliation' : connection.provider === 'kb_plus' ? 'bank_connection.last_failed_kb_plus' : 'bank_connection.last_failed') }}</p>
+        <p v-if="lastSyncErrorKey" class="text-xs text-warning-700">{{ t(lastSyncErrorKey) }}</p>
       </div>
       <button v-if="available.length || connection" type="button" :class="btnOutline('neutral')" :aria-expanded="opened" @click="opened = !opened">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.link" /></svg>
@@ -260,8 +269,8 @@ async function confirmReconciliation() {
             <input v-model="token" type="password" autocomplete="new-password" spellcheck="false" class="w-full h-9 px-3 mt-1 border border-neutral-300 rounded-md bg-surface" :disabled="busy" :placeholder="connection?.has_token ? t('bank_connection.token_unchanged') : t('bank_connection.token_required')" />
           </label>
           <template v-else>
-            <label class="text-sm">{{ t(provider === 'csob' ? 'bank_connection.contract_number' : 'bank_connection.client_id') }}
-              <input v-model="clientId" autocomplete="off" class="w-full h-9 px-3 mt-1 border border-neutral-300 rounded-md bg-surface" :disabled="busy" />
+            <label class="text-sm">{{ t(provider === 'csob' ? 'bank_connection.contract_number' : clientIdRequired ? 'bank_connection.client_id' : 'bank_connection.client_id_optional') }}
+              <input v-model="clientId" autocomplete="off" class="w-full h-9 px-3 mt-1 border border-neutral-300 rounded-md bg-surface" :disabled="busy" :placeholder="clientIdRequired ? undefined : t('bank_connection.client_id_default')" data-testid="client-id" />
             </label>
             <div class="text-sm min-w-0">
               <p>{{ t('bank_connection.certificate') }}</p>

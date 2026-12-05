@@ -77,6 +77,25 @@ describe('Bank connection account', () => {
     expect(wrapper.text()).not.toContain('bank_connection.csob_no_files')
   })
 
+  it.each([
+    ['csob', 'invalid_response', 'last_failed_csob_response'],
+    ['csob', 'invalid_token', 'last_failed'],
+    ['fio', 'invalid_response', 'last_failed'],
+    ['kb_plus', 'invalid_response', 'last_failed_kb_plus'],
+    ['csob', 'statement_reconciliation_required', 'last_failed_reconciliation'],
+  ])('shows the last sync error for %s / %s', (code, error, expected) => {
+    const wrapper = mount(BankConnectionAccount, {
+      props: {
+        account,
+        connection: { ...connection, provider: code, last_sync_error_code: error },
+        providers: [{ ...provider, code }],
+        canWrite: false,
+      },
+    })
+
+    expect(wrapper.findAll('p').map(p => p.text())).toContain(`bank_connection.${expected}`)
+  })
+
   it('opens the account targeted by an action item without starting an import', () => {
     m.query = { currency_id: '3' }
     const wrapper = mount(BankConnectionAccount, {
@@ -125,6 +144,24 @@ describe('Bank connection account', () => {
     expect(m.save).toHaveBeenCalledExactlyOnceWith(3, { provider: 'csob', enabled: true,
       credentials: { contract_number: '10000001', certificate: 'AQID', password: '' } })
     expect(wrapper.text()).not.toContain('synthetic.pfx')
+  })
+
+  it('připojí Raiffeisenbank jen certifikátem, Client ID aplikace je nepovinné', async () => {
+    const wrapper = mount(BankConnectionAccount, {
+      props: { account: { ...account, bank_code: '5500' }, connection: null, canWrite: true,
+        providers: [{ ...provider, code: 'raiffeisenbank', bank_codes: ['5500'] }] },
+      global: { stubs: { DateInput: true, RouterLink: true } },
+    })
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.text()).toContain('bank_connection.client_id_optional')
+    const input = wrapper.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [{ name: 'synthetic.p12', size: 3, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }] })
+    await input.trigger('change')
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(m.save).toHaveBeenCalledExactlyOnceWith(3, { provider: 'raiffeisenbank', enabled: true,
+      credentials: { client_id: '', certificate: 'AQID', password: '' } })
   })
   it('shows a retained connection row without its token as disconnected', async () => {
     const wrapper = await open({ connection: { ...connection, enabled: false, has_token: false } })

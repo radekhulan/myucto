@@ -50,6 +50,7 @@ final class PurchasePaymentCalendarService
         private readonly PurchaseInvoiceRepository $repo,
         private readonly PurchaseInvoiceCalculator $calc,
         private readonly PurchaseInvoiceReceiver $receiver,
+        private readonly \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $approvals,
     ) {}
 
     /**
@@ -109,6 +110,8 @@ final class PurchasePaymentCalendarService
         }
 
         $pdo = $this->db->pdo();
+        $usesWorkflow = $this->approvals->workflowEnabledFor($supplierId);
+        $dimensions = $usesWorkflow ? new \MyInvoice\Repository\DimensionAssignmentRepository($this->db) : null;
         $ids = [];
         $own = !$pdo->inTransaction();
         if ($own) {
@@ -116,7 +119,9 @@ final class PurchasePaymentCalendarService
         }
         try {
             foreach ($installments as $installment) {
-                $ids[] = $this->cloneInstallment($pdo, $supplierId, $template, $installment, $templateTotal, $userId);
+                $id = $this->cloneInstallment($pdo, $supplierId, $template, $installment, $templateTotal, $userId);
+                $ids[] = $id;
+                $dimensions?->copyDocument($supplierId, 'purchase_invoice', $templateId, $id);
             }
             if ($own) {
                 $pdo->commit();
@@ -132,7 +137,9 @@ final class PurchasePaymentCalendarService
         // drží vlastní transakce a jsou měkké. Koncept zůstává konceptem jako vzor.
         if ((string) $template['status'] !== 'draft') {
             foreach ($ids as $id) {
-                $this->receiver->receiveDraft($supplierId, $id, $userId, null, null, ['trigger' => 'payment_calendar']);
+                if (!$usesWorkflow || !$this->approvals->receiveWorkflowInstallment($supplierId, $id, $userId)) {
+                    $this->receiver->receiveDraft($supplierId, $id, $userId, null, null, ['trigger' => 'payment_calendar']);
+                }
             }
         }
         return $ids;

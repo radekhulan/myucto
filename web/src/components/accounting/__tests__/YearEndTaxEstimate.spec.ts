@@ -64,11 +64,11 @@ async function expand(w: ReturnType<typeof mountBlock>) {
 describe('YearEndTaxEstimate', () => {
   beforeEach(() => {
     getYearEndTaxEstimate.mockReset()
-    setLoadedDisplayPrefs({})
+    setLoadedDisplayPrefs({ estimate_open: false })
   })
 
-  it('s Předvolbou zobrazení ukáže rozpad rovnou, ruční sbalení ji nemění', async () => {
-    setLoadedDisplayPrefs({ estimate_open: true })
+  it('ve výchozím stavu ukáže rozpad rovnou, ruční sbalení předvolbu nemění', async () => {
+    setLoadedDisplayPrefs({})
     getYearEndTaxEstimate.mockResolvedValue(estimate())
     const w = mountBlock({ asOf: '2099-11-27' })
     await flushPromises()

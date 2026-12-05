@@ -9,6 +9,9 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Service\Auth\MyeetCustomerProvisioner;
 use MyInvoice\Service\Auth\Oidc\ExternalIdentity;
 use MyInvoice\Service\Auth\Oidc\OidcProviderRegistry;
+use MyInvoice\Service\License\LicenseCompanyLimitExceeded;
+use MyInvoice\Service\License\LicensePayrollLimitExceeded;
+use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -35,8 +38,9 @@ final class MyeetCheckoutActivationAction
             return $this->invalid($response);
         }
 
-        if (!$this->provisioner->canRegister($email, $ico, $identity, ($body['sale_managed'] ?? false) === true)) {
-            return $this->conflict($response);
+        $reason = $this->provisioner->registrationConflict($email, $ico, $identity, ($body['sale_managed'] ?? false) === true);
+        if ($reason !== null) {
+            return $this->conflict($response, $reason);
         }
         return Json::ok($response, ['data' => ['ready' => true]]);
     }
@@ -79,6 +83,8 @@ final class MyeetCheckoutActivationAction
             $activation = $this->provisioner->provision($order, $identity, $saleManaged);
         } catch (\InvalidArgumentException) {
             return $this->invalid($response);
+        } catch (LicenseSeatLimitExceeded|LicenseCompanyLimitExceeded|LicensePayrollLimitExceeded) {
+            return $this->conflict($response);
         }
         if ($activation === null) {
             return $this->conflict($response);
@@ -213,8 +219,9 @@ final class MyeetCheckoutActivationAction
         return Json::error($response, 'myeet_invalid', 'Údaje objednávky nejsou platné.', 422);
     }
 
-    private function conflict(Response $response): Response
+    private function conflict(Response $response, ?string $reason = null): Response
     {
-        return Json::error($response, 'myeet_ownership_conflict', 'Oprávnění k účtu nebo firmě vyžaduje ověření.', 409);
+        return Json::error($response, 'myeet_ownership_conflict', 'Oprávnění k účtu nebo firmě vyžaduje ověření.', 409,
+            $reason !== null ? ['reason' => $reason] : []);
     }
 }

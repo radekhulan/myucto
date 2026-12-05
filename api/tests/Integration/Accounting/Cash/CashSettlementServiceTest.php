@@ -126,6 +126,42 @@ final class CashSettlementServiceTest extends TestCase
         self::assertSame(1, $this->cashDocCount('purchase_invoice_id', $pfId));
     }
 
+    public function testRoundedPurchaseFromEditorPaysRoundedAmountOnlyOnce(): void
+    {
+        $register = $this->makeRegister('211.100');
+        $invoiceId = $this->purchaseInvoice('SYN-KASA-EDITOR', $this->client('Syntetický dodavatel', false, true), 100.50);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET rounding = 0.50 WHERE id = ?')->execute([$invoiceId]);
+        $this->chooseRegister('purchase_invoices', $invoiceId, $register);
+
+        $first = $this->settlement->syncPurchase($this->supplierId, $invoiceId, $this->userId);
+        self::assertSame(CashSettlementService::CREATED, $first['status']);
+        $lines = $this->linesByAccountCode($this->entryOf((int) $first['cash_document_id']));
+        self::assertSame(101.00, $lines['211.100']['credit']);
+        self::assertSame(100.50, $lines['321']['debit']);
+        self::assertSame(0.50, $lines['548']['debit']);
+
+        $second = $this->settlement->syncPurchase($this->supplierId, $invoiceId, $this->userId);
+        self::assertSame(CashSettlementService::UNCHANGED, $second['status']);
+        self::assertSame($first['cash_document_id'], $second['cash_document_id']);
+    }
+
+    public function testSavingExistingNominalCashPaymentDoesNotRewriteIt(): void
+    {
+        $register = $this->makeRegister('211.100');
+        $invoiceId = $this->purchaseInvoice('SYN-KASA-LEGACY', $this->client('Syntetický dodavatel', false, true), 100.50);
+        $this->chooseRegister('purchase_invoices', $invoiceId, $register);
+        $first = $this->settlement->syncPurchase($this->supplierId, $invoiceId, $this->userId);
+        self::assertSame(CashSettlementService::CREATED, $first['status']);
+
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET rounding = 0.50 WHERE id = ?')->execute([$invoiceId]);
+        $second = $this->settlement->syncPurchase($this->supplierId, $invoiceId, $this->userId);
+        self::assertSame(CashSettlementService::UNCHANGED, $second['status']);
+        self::assertSame($first['cash_document_id'], $second['cash_document_id']);
+        $lines = $this->linesByAccountCode($this->entryOf((int) $second['cash_document_id']));
+        self::assertSame(100.50, $lines['211.100']['credit']);
+        self::assertArrayNotHasKey('548', $lines);
+    }
+
     public function testPurchaseWithoutRegisterPostsNothing(): void
     {
         $this->makeRegister('211.100');

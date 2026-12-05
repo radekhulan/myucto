@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ImapOAuthFields from '@/components/settings/ImapOAuthFields.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -9,6 +9,7 @@ import {
   type BankEmailAccountMapping,
   type BankEmailImapSettings,
   type BankEmailImapPayload,
+  type BankEmailMessagePreview,
   type BankEmailProcessedMessage,
   type BankEmailAttachmentIngest,
   type BankEmailProvider,
@@ -25,6 +26,7 @@ import BalanceTrendChart from '@/components/charts/BalanceTrendChart.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import RequiredMark from '@/components/ui/RequiredMark.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -42,6 +44,7 @@ const props = withDefaults(defineProps<{ embedded?: boolean; canManageAccounts?:
 const { t } = useI18n()
 const toast = useToast()
 const auth = useAuthStore()
+const suppliers = useSupplierStore()
 const { blockDemoMutation } = useDemoMode()
 
 /** Důvod, proč automat pohyb z avíza nespároval (#46); neznámý kód se nezobrazí. */
@@ -156,6 +159,11 @@ const mappings = ref<BankEmailAccountMapping[]>([])
 const providers = ref<BankEmailProvider[]>([])
 const imapAccounts = ref<BankEmailImapSettings[]>([])
 const messages = ref<BankEmailProcessedMessage[]>([])
+type MessagePreviewState = { status: 'loading' | 'error' } | { status: 'ready'; data: BankEmailMessagePreview }
+const messagePreview = ref<MessagePreviewState | null>(null)
+const messagePreviewClose = ref<HTMLButtonElement | null>(null)
+let messagePreviewRequest: AbortController | null = null
+let messagePreviewOpener: HTMLButtonElement | null = null
 const attachmentIngests = ref<BankEmailAttachmentIngest[]>([])
 /**
  * Rozdělování do firem nabízíme jen tomu, kdo zapisuje aspoň do dvou firem.
@@ -403,6 +411,35 @@ async function loadMessagesPage(p: number) {
   messagesPerPage.value = r.limit
   messagesPage.value = r.page
 }
+
+function closeMessagePreview(restoreFocus = false) {
+  messagePreviewRequest?.abort()
+  messagePreviewRequest = null
+  messagePreview.value = null
+  const opener = messagePreviewOpener
+  messagePreviewOpener = null
+  if (restoreFocus && opener) void nextTick(() => { if (opener.isConnected) opener.focus() })
+}
+
+async function openMessagePreview(id: number, event: MouseEvent) {
+  closeMessagePreview()
+  messagePreviewOpener = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null
+  const request = new AbortController()
+  messagePreviewRequest = request
+  messagePreview.value = { status: 'loading' }
+  void nextTick(() => messagePreviewClose.value?.focus())
+  try {
+    const data = await settingsApi.getBankEmailMessagePreview(id, request.signal)
+    if (!request.signal.aborted) messagePreview.value = { status: 'ready', data }
+  } catch {
+    if (!request.signal.aborted) messagePreview.value = { status: 'error' }
+  } finally {
+    if (messagePreviewRequest === request) messagePreviewRequest = null
+  }
+}
+
+watch([() => suppliers.currentSupplierId, tab], () => closeMessagePreview(), { flush: 'sync' })
+onBeforeUnmount(() => closeMessagePreview())
 
 function startEditCurrency(c: CurrencyAccount) {
   if (!props.canManageAccounts) return
@@ -1694,7 +1731,16 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
                   <div v-if="m.target_supplier_name || m.target_hidden" class="text-xs text-primary-700">→ {{ m.target_supplier_name || t('bank_accounts.target_other_company') }}</div>
                 </td>
                 <td class="px-3 py-2 text-right">
-                  <button type="button" @click="deleteMessage(m)" class="cursor-pointer text-danger-600 hover:text-danger-700 text-xs">{{ t('bank_accounts.delete_message') }}</button>
+                  <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                    <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" aria-haspopup="dialog"
+                      data-test="bank-email-preview" @click="openMessagePreview(m.id, $event)">
+                      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" />
+                      </svg>
+                      {{ t('bank_accounts.message_preview') }}
+                    </button>
+                    <button type="button" @click="deleteMessage(m)" class="cursor-pointer whitespace-nowrap text-danger-600 hover:text-danger-700 text-xs">{{ t('bank_accounts.delete_message') }}</button>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -1759,6 +1805,39 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
       </section>
       </div>
     </div>
+
+    <Modal v-if="messagePreview" :title="t('bank_accounts.message_preview_title')" @close="closeMessagePreview(true)">
+      <p v-if="messagePreview.status === 'loading'" class="text-sm text-neutral-600" role="status">{{ t('common.loading') }}</p>
+      <p v-else-if="messagePreview.status === 'error'" class="text-sm text-danger-700" role="alert">{{ t('bank_accounts.message_preview_failed') }}</p>
+      <div v-else-if="messagePreview.status === 'ready'" class="space-y-4">
+        <dl class="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+          <dt class="font-medium text-neutral-600">{{ t('bank_accounts.sender') }}</dt>
+          <dd class="[overflow-wrap:anywhere]" dir="auto">{{ messagePreview.data.sender || '–' }}</dd>
+          <dt class="font-medium text-neutral-600">{{ t('bank_accounts.subject') }}</dt>
+          <dd class="[overflow-wrap:anywhere]" dir="auto">{{ messagePreview.data.subject || '–' }}</dd>
+          <template v-if="messagePreview.data.message_date">
+            <dt class="font-medium text-neutral-600">{{ t('bank_accounts.message_preview_date') }}</dt>
+            <dd>{{ formatDateTime(messagePreview.data.message_date) }}</dd>
+          </template>
+        </dl>
+        <div v-if="messagePreview.data.text" data-test="bank-email-preview-text" dir="auto"
+          class="whitespace-pre-wrap rounded-md border border-neutral-200 bg-neutral-50 p-4 text-sm leading-6 [overflow-wrap:anywhere]">{{ messagePreview.data.text }}</div>
+        <p v-else class="rounded-md border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-600">
+          {{ t('bank_accounts.message_preview_unavailable') }}
+        </p>
+        <p v-if="messagePreview.data.truncated" class="text-sm text-neutral-600">{{ t('bank_accounts.message_preview_truncated') }}</p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end">
+          <button ref="messagePreviewClose" type="button" :class="btnOutline('neutral')" @click="closeMessagePreview(true)">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" />
+            </svg>
+            {{ t('common.close') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
 
     <Modal v-if="canManageAccounts && currencyFormOpen" width-class="max-w-md"
       :title="editingCurrency === null ? t('bank_accounts.new_account') : t('bank_accounts.edit_account_title', { label: editingCurrencyLabel })"

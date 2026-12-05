@@ -238,6 +238,23 @@ describe('EmployerSettings — účtová osnova', () => {
     document.body.innerHTML = ''
   })
 
+  it('v daňové evidenci uloží zaměstnavatele bez účtové osnovy i po příchodu na účetní záložku', async () => {
+    m.routeQuery = { tab: 'accounting' }
+    const wrapper = await mountPage({ ...settings(), posting_accounts_required: false })
+
+    expect(m.accountOptions).not.toHaveBeenCalled()
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).not.toContain('payroll.employer.tabs.accounting')
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('payroll.employer.tabs.employer')
+
+    const save = wrapper.findAll('button').find(button => button.text() === 'common.save')
+    await save!.trigger('click')
+    await flushPromises()
+    expect(m.saveEmployerSettings).toHaveBeenCalledOnce()
+    expect(m.saveEmployerSettings.mock.calls[0][0]).not.toHaveProperty('accounts')
+    expect(m.saveEmployerSettings.mock.calls[0][0]).not.toHaveProperty('posting_granularity')
+    wrapper.unmount()
+  })
+
   it('uloží VS pouze přes dialog účinné registrace, ne přes bulk nastavení', async () => {
     const wrapper = await mountPage()
     const open = wrapper.findAll('button').find(button => button.text().includes('manage_registration'))

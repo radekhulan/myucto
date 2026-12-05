@@ -89,6 +89,27 @@ describe('ActionBar — počet akcí v hlavičce', () => {
     const wrapper = mount(ActionBar, { props: { actions: four, desktopInline: 4 }, global: { plugins: [i18n] } })
     expect(desktopOnly(wrapper)).toEqual(['C', 'D'])
   })
+
+  it('při limitu dvou akcí přesune do nabídky i další primární akce', async () => {
+    const openConversation = vi.fn()
+    const wrapper = mount(ActionBar, {
+      props: { desktopInline: 2, actions: [
+        ...four.map(action => ({ ...action, tier: 'primary' as const })),
+        { key: 'conversation', label: 'Konverzace', tier: 'overflow', run: openConversation },
+      ] },
+      attachTo: document.body,
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.findAll('button').map(button => button.text())).toEqual(['A', 'B', ''])
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    await nextTick()
+    const menu = document.querySelector('[data-test="action-bar-menu"]')
+    const items = Array.from(menu?.querySelectorAll('button') ?? [])
+    expect(items.map(button => button.textContent?.trim())).toEqual(['C', 'D', 'Konverzace'])
+    items[2]!.click()
+    expect(openConversation).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
 })
 
 /*

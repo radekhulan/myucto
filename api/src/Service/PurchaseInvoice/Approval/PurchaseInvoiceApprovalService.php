@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\PurchaseInvoice\Approval;
 
+use MyInvoice\Infrastructure\Database\AfterCommit;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\PurchaseInvoiceApprovalRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceReceiver;
@@ -38,6 +40,8 @@ final class PurchaseInvoiceApprovalService
         private readonly PurchaseInvoiceReceiver $receiver,
         private readonly PurchaseApprovalNotifier $mailer,
         private readonly ActivityLogger $logger,
+        private readonly PurchaseApprovalWorkflow $workflow,
+        private readonly PurchaseApprovalWorkflowPlanner $workflowPlanner,
     ) {}
 
     public function enabledFor(int $supplierId): bool
@@ -45,14 +49,37 @@ final class PurchaseInvoiceApprovalService
         return $this->requirements->approvalTypes($supplierId) !== [];
     }
 
+    public function workflowEnabledFor(int $supplierId): bool
+    {
+        return $this->workflowPlanner->enabled($supplierId);
+    }
+
     /**
      * Brána přechodu koncept → přijato.
      *
-     * @return array{approval_requested:true, approval_status:string, approvals:list<array<string,mixed>>}|null
+     * @return array{approval_requested:true, approval_status:string, approvals:list<array<string,mixed>>}|array{approval_received:true}|null
      *         null = doklad smí být přijat (schválení nevyžaduje nebo ho už má)
      */
-    public function gateReceive(int $supplierId, int $invoiceId, ?int $userId, ?string $ip = null, ?string $userAgent = null): ?array
+    public function gateReceive(
+        int $supplierId,
+        int $invoiceId,
+        ?int $userId,
+        ?string $ip = null,
+        ?string $userAgent = null,
+        ?\Closure $receiveApproved = null,
+    ): ?array
     {
+        $workflow = $this->evaluateWorkflow($supplierId, $invoiceId, $userId, $ip, $userAgent, false, $receiveApproved);
+        if ($workflow !== null) {
+            $this->requireActionableWorkflow($workflow);
+            return $workflow['state'] === 'clear'
+                ? ($receiveApproved !== null ? ['approval_received' => true] : null)
+                : [
+                    'approval_requested' => true,
+                    'approval_status' => $workflow['approval_status'] ?? 'pending',
+                    'approvals' => [],
+                ];
+        }
         $result = $this->evaluate($supplierId, $invoiceId, $userId, $ip, $userAgent);
         if ($result['state'] === 'clear') {
             return null;
@@ -72,6 +99,11 @@ final class PurchaseInvoiceApprovalService
     public function request(int $supplierId, int $invoiceId, ?int $userId, ?string $ip = null, ?string $userAgent = null): array
     {
         $this->requireDraft($supplierId, $invoiceId);
+        $workflow = $this->evaluateWorkflow($supplierId, $invoiceId, $userId, $ip, $userAgent, true);
+        if ($workflow !== null) {
+            $this->requireActionableWorkflow($workflow);
+            return $this->overview($supplierId, $invoiceId);
+        }
         $result = $this->evaluate($supplierId, $invoiceId, $userId, $ip, $userAgent);
         if ($result['state'] === 'clear' && $result['required'] === []) {
             throw new PurchaseApprovalException('approval_not_required', 'Doklad schválení nevyžaduje.', 422);
@@ -84,9 +116,27 @@ final class PurchaseInvoiceApprovalService
      *
      * @return array<string,mixed> tvar {@see overview()}
      */
-    public function cancel(int $supplierId, int $invoiceId, ?int $userId, ?string $ip = null, ?string $userAgent = null): array
+    public function cancel(
+        int $supplierId, int $invoiceId, ?int $userId, ?string $ip = null, ?string $userAgent = null, bool $canManageWorkflow = true,
+    ): array
     {
         $this->requireDraft($supplierId, $invoiceId);
+        if ($this->workflowEnabledFor($supplierId) || $this->workflow->hasRun($supplierId, $invoiceId)) {
+            $handled = $this->withInvoiceLock($supplierId, $invoiceId, function (string $status) use (
+                $supplierId, $invoiceId, $userId, $canManageWorkflow,
+            ): bool {
+                if ($status !== 'draft') {
+                    throw new PurchaseApprovalException('invalid_state', 'Schvalovat lze jen koncept dokladu.', 409);
+                }
+                if (!$this->workflow->hasRun($supplierId, $invoiceId)) return false;
+                if (!$canManageWorkflow) {
+                    throw new PurchaseApprovalException('forbidden_permission', 'Schvalovací cestu může zrušit účetní.', 403);
+                }
+                $this->workflow->cancelLocked($supplierId, $invoiceId, $userId);
+                return true;
+            });
+            if ($handled) return $this->overview($supplierId, $invoiceId);
+        }
         $cancelled = $this->approvals->cancelPending($supplierId, $invoiceId);
         $this->approvals->setInvoiceStatus($supplierId, $invoiceId, 'none');
         if ($cancelled > 0) {
@@ -102,6 +152,10 @@ final class PurchaseInvoiceApprovalService
      */
     public function onInvoiceLeftDraft(int $supplierId, int $invoiceId, ?int $userId, string $reason): void
     {
+        if ($this->workflow->hasRun($supplierId, $invoiceId)) {
+            $this->withInvoiceLock($supplierId, $invoiceId, fn () => $this->workflow->cancelLocked($supplierId, $invoiceId, $userId, false));
+            return;
+        }
         $cancelled = $this->approvals->cancelPending($supplierId, $invoiceId);
         if ($cancelled > 0) {
             $this->approvals->setInvoiceStatus($supplierId, $invoiceId, 'none');
@@ -113,7 +167,7 @@ final class PurchaseInvoiceApprovalService
     /**
      * Rozhodnutí schvalovatele (v aplikaci i z e-mailu).
      *
-     * @param 'approve'|'reject' $decision
+     * @param 'approve'|'reject'|'return' $decision
      * @param 'app'|'email' $via
      * @param int|null $actorUserId u `app` přihlášený uživatel — musí být schvalovatelem řádku
      * @return array<string,mixed> ApprovalRow + invoice_approval_status
@@ -127,13 +181,14 @@ final class PurchaseInvoiceApprovalService
         ?int $actorUserId,
         ?string $ip = null,
         ?string $userAgent = null,
+        ?string $expectedTokenHash = null,
     ): array {
-        if (!in_array($decision, ['approve', 'reject'], true)) {
-            throw new PurchaseApprovalException('invalid_decision', 'Rozhodnutí musí být approve nebo reject.', 422);
+        if (!in_array($decision, ['approve', 'reject', 'return'], true)) {
+            throw new PurchaseApprovalException('invalid_decision', 'Zvolte schválení, zamítnutí nebo vrácení k doplnění.', 422);
         }
         $comment = $comment !== null ? trim($comment) : '';
-        if ($decision === 'reject' && $comment === '') {
-            throw new PurchaseApprovalException('reason_required', 'Důvod zamítnutí je povinný.', 422);
+        if ($decision !== 'approve' && $comment === '') {
+            throw new PurchaseApprovalException('reason_required', 'Zadejte důvod zamítnutí nebo vrácení.', 422);
         }
         if (mb_strlen($comment) > self::COMMENT_MAX) {
             $comment = mb_substr($comment, 0, self::COMMENT_MAX);
@@ -142,6 +197,12 @@ final class PurchaseInvoiceApprovalService
         $row = $this->approvals->find($supplierId, $approvalId);
         if ($row === null) {
             throw new PurchaseApprovalException('not_found', 'Schválení nenalezeno.', 404);
+        }
+        if (!empty($row['workflow_group_id'])) {
+            return $this->decideWorkflow($row, $decision, $comment !== '' ? $comment : null, $via, $actorUserId, $ip, $userAgent, $expectedTokenHash);
+        }
+        if ($decision === 'return') {
+            throw new PurchaseApprovalException('invalid_decision', 'Vrácení k doplnění je dostupné u schvalovací cesty.', 422);
         }
         if ($via === 'app' && (int) $row['approver_user_id'] !== (int) $actorUserId) {
             // Cizí schválení — vědomě 404, ať se z odpovědi nedá poznat, že existuje.
@@ -156,7 +217,7 @@ final class PurchaseInvoiceApprovalService
 
         $status = $decision === 'approve' ? 'approved' : 'rejected';
         $invoiceId = (int) $row['purchase_invoice_id'];
-        if (!$this->approvals->decideIfPending($supplierId, $approvalId, $status, $via, $comment !== '' ? $comment : null)) {
+        if (!$this->approvals->decideIfPending($supplierId, $approvalId, $status, $via, $comment !== '' ? $comment : null, $expectedTokenHash)) {
             throw new PurchaseApprovalException('approval_already_decided', 'O tomto schválení už bylo rozhodnuto.', 409);
         }
         $logUser = $actorUserId ?? (int) $row['approver_user_id'];
@@ -194,6 +255,9 @@ final class PurchaseInvoiceApprovalService
         if ((string) $row['status'] !== 'pending' || (string) $row['invoice_status'] !== 'draft') {
             throw new PurchaseApprovalException('approval_already_decided', 'Schválení už nečeká na rozhodnutí.', 409);
         }
+        if (!empty($row['workflow_group_id']) && !$this->isWorkflowTokenCurrent($row)) {
+            throw new PurchaseApprovalException('approval_document_changed', 'Schvalovací krok už neodpovídá aktuálnímu dokladu nebo přístupům.', 409);
+        }
         [$token, $hash, $expires] = self::newToken();
         if (!$this->approvals->rotateToken($supplierId, $approvalId, $hash, $expires, true)) {
             throw new PurchaseApprovalException('approval_already_decided', 'Schválení už nečeká na rozhodnutí.', 409);
@@ -217,9 +281,10 @@ final class PurchaseInvoiceApprovalService
     public function overview(int $supplierId, int $invoiceId): array
     {
         $required = $this->requirements->forInvoice($supplierId, $invoiceId);
+        $workflow = $this->workflow->overview($supplierId, $invoiceId);
         return [
             'data' => array_map([self::class, 'serialize'], $this->approvals->forInvoice($supplierId, $invoiceId)),
-            'required' => $required !== [],
+            'required' => $required !== [] || ($workflow['preview'] ?? null) !== null,
             'requirements' => array_map(static fn (array $r): array => [
                 'dimension_value' => [
                     'id' => $r['value_id'],
@@ -233,7 +298,7 @@ final class PurchaseInvoiceApprovalService
                     : null,
                 'amount_czk' => $r['amount_czk'],
             ], $required),
-        ];
+        ] + ($workflow !== null ? ['workflow' => $workflow] : []);
     }
 
     /**
@@ -251,7 +316,19 @@ final class PurchaseInvoiceApprovalService
         if ($row === null || !hash_equals((string) $row['token_hash'], $hash)) {
             return null;
         }
+        if (!empty($row['workflow_group_id']) && !$this->isWorkflowTokenCurrent($row)) return null;
         return $row;
+    }
+
+    private function isWorkflowTokenCurrent(array $row): bool
+    {
+        if ($row['status'] === 'cancelled'
+            || !PurchaseApprovalWorkflow::actorWithinDelegation($row)
+            || !$this->workflowPlanner->canApprove((int) $row['supplier_id'], (int) $row['approver_user_id'])) {
+            return false;
+        }
+        $facts = $this->workflowPlanner->snapshotFacts((int) $row['supplier_id'], (int) $row['purchase_invoice_id']);
+        return $facts !== null && hash_equals((string) $row['workflow_fingerprint'], $facts['fingerprint']);
     }
 
     public static function isExpired(array $row): bool
@@ -304,6 +381,19 @@ final class PurchaseInvoiceApprovalService
                 'status' => (string) ($row['invoice_status'] ?? ''),
                 'approval_status' => (string) ($row['invoice_approval_status'] ?? 'none'),
             ],
+        ] + self::serializeWorkflowStep($row);
+    }
+
+    public static function serializeWorkflowStep(array $row): array
+    {
+        return empty($row['workflow_group_id']) ? [] : [
+            'workflow_step' => [
+                'name' => (string) $row['workflow_step_name'],
+                'stage' => (int) $row['workflow_stage'],
+                'mode' => (string) $row['workflow_mode'],
+            ],
+            'workflow_group_id' => (int) $row['workflow_group_id'],
+            'workflow_run_id' => (int) $row['workflow_run_id'],
         ];
     }
 
@@ -316,6 +406,192 @@ final class PurchaseInvoiceApprovalService
             hash('sha256', $token),
             (new \DateTimeImmutable('+' . self::TOKEN_TTL_DAYS . ' days'))->format('Y-m-d H:i:s'),
         ];
+    }
+
+    public function onDraftChanged(int $supplierId, int $invoiceId, ?int $userId): void
+    {
+        if (!$this->workflow->hasRun($supplierId, $invoiceId)) return;
+        AfterCommit::run($this->db->pdo(), 'purchase_approval.refresh.' . $invoiceId, function () use (
+            $supplierId, $invoiceId, $userId,
+        ): void {
+            $this->withInvoiceLock($supplierId, $invoiceId, function (string $status) use ($supplierId, $invoiceId, $userId): void {
+                if ($status !== 'draft') return;
+                $result = $this->workflow->refreshAfterEditLocked($supplierId, $invoiceId, $userId);
+                if ($result !== null) {
+                    $this->notifyWorkflowAfterCommit($supplierId, $invoiceId, $userId, null, null, $result['notifications']);
+                }
+            });
+        });
+    }
+
+    public function receiveWorkflowInstallment(int $supplierId, int $invoiceId, ?int $userId): bool
+    {
+        return $this->evaluateWorkflow($supplierId, $invoiceId, $userId, null, null, false,
+            function () use ($supplierId, $invoiceId, $userId): void {
+                if ($this->receiver->markDraftReceived($supplierId, $invoiceId, $userId, auditExtra: ['trigger' => 'payment_calendar'])) {
+                    AfterCommit::run($this->db->pdo(), 'purchase_approval.received.' . $invoiceId,
+                        fn () => $this->receiver->afterReceived($supplierId, $invoiceId, $userId));
+                }
+            },
+        ) !== null;
+    }
+
+    private function evaluateWorkflow(
+        int $supplierId,
+        int $invoiceId,
+        ?int $userId,
+        ?string $ip,
+        ?string $userAgent,
+        bool $restart,
+        ?\Closure $receiveApproved = null,
+    ): ?array {
+        if (!$this->workflowEnabledFor($supplierId) && !$this->workflow->hasRun($supplierId, $invoiceId)) {
+            return null;
+        }
+        return $this->withInvoiceLock($supplierId, $invoiceId, function (string $status) use (
+            $supplierId, $invoiceId, $userId, $ip, $userAgent, $restart, $receiveApproved,
+        ): ?array {
+            if ($status !== 'draft') {
+                throw new PurchaseApprovalException('invalid_state', 'Doklad už není koncept.', 409);
+            }
+            if (!$this->workflow->hasRun($supplierId, $invoiceId)
+                && $this->approvals->hasUnfinishedLegacyApproval($supplierId, $invoiceId)) {
+                return null;
+            }
+            $result = $this->workflow->evaluateLocked($supplierId, $invoiceId, $userId, $restart);
+            if ($result === null) return null;
+            if ($result['state'] === 'clear' && $receiveApproved !== null) {
+                $receiveApproved();
+            }
+            $this->notifyWorkflowAfterCommit($supplierId, $invoiceId, $userId, $ip, $userAgent, $result['notifications']);
+            return $result;
+        });
+    }
+
+    private function requireActionableWorkflow(array $workflow): void
+    {
+        if ($workflow['state'] === 'blocked') {
+            throw new PurchaseApprovalException(
+                'approval_workflow_blocked',
+                'Schvalovací cestu nelze spustit. Zkontrolujte důvod v náhledu schvalování na dokladu.',
+                422,
+            );
+        }
+    }
+
+    private function decideWorkflow(
+        array $row,
+        string $decision,
+        ?string $comment,
+        string $via,
+        ?int $actorUserId,
+        ?string $ip,
+        ?string $userAgent,
+        ?string $expectedTokenHash,
+    ): array {
+        $supplierId = (int) $row['supplier_id'];
+        $invoiceId = (int) $row['purchase_invoice_id'];
+        $approvalId = (int) $row['id'];
+        $result = $this->withInvoiceLock($supplierId, $invoiceId, function (string $status) use (
+            $supplierId, $invoiceId, $approvalId, $decision, $comment, $via, $actorUserId, $ip, $userAgent, $expectedTokenHash, $row,
+        ): array {
+            if ($status !== 'draft') {
+                throw new PurchaseApprovalException('approval_closed', 'Doklad už není koncept, schválení není potřeba.', 409);
+            }
+            $result = $this->workflow->decideLocked(
+                $supplierId, $invoiceId, $approvalId, $decision, $comment, $via, $actorUserId, $expectedTokenHash,
+            );
+            $logUser = $actorUserId ?? (int) $row['approver_user_id'];
+            if ($result['state'] !== 'changed') {
+                $this->logger->log('purchase_invoice.approval_' . match ($decision) {
+                    'approve' => 'approved',
+                    'reject' => 'rejected',
+                    'return' => 'returned',
+                }, $logUser, 'purchase_invoice', $invoiceId, [
+                    'approval_id' => $approvalId,
+                    'workflow_group_id' => (int) $row['workflow_group_id'],
+                    'round' => (int) $row['round'],
+                    'via' => $via,
+                    'comment' => $comment,
+                ], $ip, $userAgent);
+            }
+            if ($result['state'] === 'approved'
+                && $this->receiver->markDraftReceived($supplierId, $invoiceId, $logUser, $ip, $userAgent, ['via' => 'approval'])) {
+                AfterCommit::run($this->db->pdo(), 'purchase_approval.received.' . $invoiceId,
+                    fn () => $this->receiver->afterReceived($supplierId, $invoiceId, $logUser, $ip, $userAgent));
+            }
+            $this->notifyWorkflowAfterCommit($supplierId, $invoiceId, $logUser, $ip, $userAgent, $result['notifications']);
+            return $result;
+        });
+        if ($result['state'] === 'changed') {
+            throw new PurchaseApprovalException('approval_document_changed', 'Doklad se mezitím změnil. Obnovte schvalování.', 409);
+        }
+        $fresh = (array) $this->approvals->find($supplierId, $approvalId);
+        return self::serialize($fresh) + ['invoice_approval_status' => (string) $fresh['invoice_approval_status']];
+    }
+
+    private function notifyWorkflowAfterCommit(
+        int $supplierId,
+        int $invoiceId,
+        ?int $userId,
+        ?string $ip,
+        ?string $userAgent,
+        array $notifications,
+    ): void {
+        if ($notifications === []) return;
+        $tokens = array_column($notifications, 'token', 'id');
+        AfterCommit::run($this->db->pdo(), 'purchase_approval.requested.' . array_key_first($tokens), function () use (
+            $supplierId, $invoiceId, $userId, $ip, $userAgent, $tokens,
+        ): void {
+            $rows = $this->approvals->pendingWorkflowRows($supplierId, array_keys($tokens));
+            if ($rows === []) return;
+            $facts = $this->workflowPlanner->snapshotFacts($supplierId, $invoiceId);
+            if ($facts === null) return;
+            $actors = array_map('intval', array_column($rows, 'approver_user_id'));
+            $eligible = array_fill_keys($this->workflowPlanner->eligibleApproverIds($supplierId, $actors), true);
+            foreach ($rows as $row) {
+                $id = (int) $row['id'];
+                $token = $tokens[$id];
+                if (!isset($eligible[(int) $row['approver_user_id']])
+                    || !PurchaseApprovalWorkflow::actorWithinDelegation($row)
+                    || !hash_equals((string) $row['token_hash'], hash('sha256', $token))
+                    || !hash_equals((string) $row['workflow_fingerprint'], $facts['fingerprint'])) continue;
+                $this->logger->log('purchase_invoice.approval_requested', $userId, 'purchase_invoice', $invoiceId, [
+                    'approval_id' => $id,
+                    'workflow_group_id' => (int) $row['workflow_group_id'],
+                    'round' => (int) $row['round'],
+                    'approver_user_id' => (int) $row['approver_user_id'],
+                ], $ip, $userAgent);
+                try {
+                    $this->mailer->send($row, $token, false);
+                } catch (\Throwable $e) {
+                    $this->logger->log('purchase_invoice.approval_mail_failed', $userId, 'purchase_invoice', $invoiceId, [
+                        'approval_id' => $id,
+                        'error' => mb_substr($e->getMessage(), 0, 500),
+                    ], $ip, $userAgent);
+                }
+            }
+        });
+    }
+
+    private function withInvoiceLock(int $supplierId, int $invoiceId, callable $work): mixed
+    {
+        $pdo = $this->db->pdo();
+        return TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $invoiceId, $work): mixed {
+            $own = !$pdo->inTransaction();
+            if ($own) $pdo->beginTransaction();
+            try {
+                $status = $this->approvals->lockInvoice($supplierId, $invoiceId);
+                if ($status === null) {
+                    throw new PurchaseApprovalException('not_found', 'Přijatá faktura nenalezena.', 404);
+                }
+                $result = $work($status);
+                if ($own) $pdo->commit();
+                return $result;
+            } finally {
+                if ($own && $pdo->inTransaction()) $pdo->rollBack();
+            }
+        });
     }
 
     // ── interní ──────────────────────────────────────────────────────────────
@@ -333,7 +609,7 @@ final class PurchaseInvoiceApprovalService
         // Nejnovější platný (nezrušený) řádek pro každou hodnotu.
         $latest = [];
         foreach ($rows as $r) {
-            if ((string) $r['status'] === 'cancelled') {
+            if ($r['workflow_group_id'] !== null || (string) $r['status'] === 'cancelled') {
                 continue;
             }
             $valueId = (int) $r['dimension_value_id'];
@@ -474,7 +750,7 @@ final class PurchaseInvoiceApprovalService
     {
         $out = [];
         foreach ($this->approvals->forInvoice($supplierId, $invoiceId) as $r) {
-            if ((string) $r['status'] !== 'cancelled') {
+            if ($r['workflow_group_id'] === null && (string) $r['status'] !== 'cancelled') {
                 $out[(int) $r['dimension_value_id']] ??= $r;
             }
         }

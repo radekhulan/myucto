@@ -23,8 +23,9 @@ vi.mock('vue-i18n', async () => ({
 }))
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canWrite: () => false }),
+  useAuthStore: () => ({ canRead: () => false, canWrite: () => false }),
 }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: vi.fn(), error: m.toastError }),

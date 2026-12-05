@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Payroll;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerSettingsConflictException;
 use MyInvoice\Repository\Payroll\PayrollEmployerSettingsRepository;
 use MyInvoice\Security\AccessLevel;
@@ -32,6 +33,7 @@ final class PayrollEmployerSettingsAction
         private readonly IpMatcher $ipMatcher,
         private readonly PayrollEmployerLegacyIdentifierCarryOver $legacyIdentifiers,
         private readonly SicknessCaseFromAbsenceService $sicknessCases,
+        private readonly AccountingModeRepository $accountingModes,
     ) {}
 
     public function get(Request $request, Response $response): Response
@@ -47,9 +49,10 @@ final class PayrollEmployerSettingsAction
             return $this->errorResponse($error);
         }
 
-        return Json::ok($response, [
-            'settings' => $this->settings->get($this->currentSupplierId($request)),
-        ]);
+        $supplierId = $this->currentSupplierId($request);
+        return Json::ok($response, ['settings' => $this->settings->get($supplierId) + [
+            'posting_accounts_required' => $this->requiresPostingAccounts($supplierId),
+        ]]);
     }
 
     public function put(Request $request, Response $response): Response
@@ -79,8 +82,9 @@ final class PayrollEmployerSettingsAction
         }
 
         $supplierId = $this->currentSupplierId($request);
+        $postingRequired = $this->requiresPostingAccounts($supplierId);
         try {
-            $normalized = $this->validator->validate($supplierId, $body);
+            $normalized = $this->validator->validate($supplierId, $body, $postingRequired);
             $this->validator->assertChangedTestVariableSymbols(
                 $normalized['offices'],
                 $this->settings->get($supplierId)['offices'],
@@ -123,7 +127,12 @@ final class PayrollEmployerSettingsAction
             $supplierId,
         );
 
-        return Json::ok($response, ['settings' => $settings]);
+        return Json::ok($response, ['settings' => $settings + ['posting_accounts_required' => $postingRequired]]);
+    }
+
+    private function requiresPostingAccounts(int $supplierId): bool
+    {
+        return $this->accountingModes->forDate($supplierId, date('Y-m-d')) === 'double_entry';
     }
 
     private function requireSession(
