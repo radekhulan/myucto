@@ -285,56 +285,82 @@
 {# ─── POLOŽKY ─── #}
 {# Kompaktní řádky (volba firmy, migrace 2196): menší odsazení a písmo, víc řádků na stranu. #}
 {% set compact_items = supplier.invoice_pdf_compact_items|default(false) %}
+{# Kód položky jako první sloupec a skrytý sloupec „S DPH" u plátce (volby firmy, migrace 2385).
+   Uvolněnou šířku „S DPH" dostane popis. Sloupec Kód bere šířku nejdřív popisu, dokud mu
+   zbývá aspoň 24 % (kompaktní řádky 20 %), zbytek poměrně ostatním sloupcům (col_f), aby se
+   do cenových sloupců vešly i šesticiferné částky. Bez obou voleb je col_f = 1 a šířky
+   zůstávají beze změny. #}
+{% set show_item_code = supplier.invoice_pdf_show_item_code|default(false) %}
+{% set hide_gross = supplier.is_vat_payer and supplier.invoice_pdf_hide_item_with_vat|default(false) %}
+{% set code_w = show_item_code ? (compact_items ? 14 : 13) : 0 %}
+{% if line_discount_columns|default(false) %}
+{% set desc_base = supplier.is_vat_payer ? (compact_items ? 25 : 20) : (compact_items ? 40 : 27) %}
+{% set gross_base = supplier.is_vat_payer ? (compact_items ? 13.5 : 14.5) : 0 %}
+{% else %}
+{% set desc_base = supplier.is_vat_payer ? (compact_items ? 42 : 30) : (compact_items ? 58 : 42) %}
+{% set gross_base = supplier.is_vat_payer ? (compact_items ? 14 : 17) : 0 %}
+{% endif %}
+{% set desc_full = desc_base + (hide_gross ? gross_base : 0) %}
+{% set code_from_desc = min(code_w, max(0, desc_full - (compact_items ? 20 : 24))) %}
+{% set col_f = (100 - desc_full - (code_w - code_from_desc)) / (100 - desc_full) %}
+{% set desc_w = (desc_full - code_from_desc)|round(2) %}
 <table class="items{% if line_discount_columns|default(false) %} items-ld{% endif %}{% if compact_items %} items-compact{% endif %}">
   <thead>
     <tr>
+{% if show_item_code %}
+      <th class="nowrap" style="width:{{ code_w }}%">{{ t('Kód', 'Code') }}</th>
+{% endif %}
       {# Sleva z ceníkové ceny (migrace 2035, volba firmy): tři cenové sloupce místo
          jednoho. Jen když ji má aspoň jeden řádek, jinak tabulka beze změny.
          Kompaktní řádky dávají popisu víc šířky na úkor rezervy číselných sloupců:
          užší popis se lámal na víc řádků a ty určovaly výšku řádku. #}
       {% if line_discount_columns|default(false) %}
       {% if supplier.is_vat_payer %}
-      <th style="width:{{ compact_items ? '25%' : '20%' }}">{{ t('Popis', 'Description') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '5.5%' : '5.5%' }}">{{ t('Mn.', 'Qty') }}</th>
-      <th class="nowrap" style="width:{{ compact_items ? '5.5%' : '5.5%' }}">{{ t('Jed.', 'Unit') }}</th>
-      <th class="num" style="width:{{ compact_items ? '12%' : '13%' }}">{{ t('Cena/j před slevou', 'Unit price before discount') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '8%' : '8%' }}">{{ t('Sleva', 'Discount') }}</th>
-      <th class="num" style="width:{{ compact_items ? '12%' : '13%' }}">{{ t('Cena/j po slevě', 'Unit price after discount') }}</th>
-      <th class="center nowrap vat" style="width:{{ compact_items ? '5%' : '6%' }}">{{ t('DPH', 'VAT') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '13.5%' : '14.5%' }}">{{ t('Bez DPH', 'Without VAT') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '13.5%' : '14.5%' }}">{{ t('S DPH', 'With VAT') }}</th>
+      <th style="width:{{ desc_w }}%">{{ t('Popis', 'Description') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 5.5 : 5.5) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
+      <th class="nowrap" style="width:{{ ((compact_items ? 5.5 : 5.5) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
+      <th class="num" style="width:{{ ((compact_items ? 12 : 13) * col_f)|round(2) }}%">{{ t('Cena/j před slevou', 'Unit price before discount') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 8 : 8) * col_f)|round(2) }}%">{{ t('Sleva', 'Discount') }}</th>
+      <th class="num" style="width:{{ ((compact_items ? 12 : 13) * col_f)|round(2) }}%">{{ t('Cena/j po slevě', 'Unit price after discount') }}</th>
+      <th class="center nowrap vat" style="width:{{ ((compact_items ? 5 : 6) * col_f)|round(2) }}%">{{ t('DPH', 'VAT') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 13.5 : 14.5) * col_f)|round(2) }}%">{{ t('Bez DPH', 'Without VAT') }}</th>
+{% if not hide_gross %}
+      <th class="num nowrap" style="width:{{ ((compact_items ? 13.5 : 14.5) * col_f)|round(2) }}%">{{ t('S DPH', 'With VAT') }}</th>
+{% endif %}
       {% else %}
-      <th style="width:{{ compact_items ? '40%' : '27%' }}">{{ t('Popis', 'Description') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '6%' : '7%' }}">{{ t('Mn.', 'Qty') }}</th>
-      <th class="nowrap" style="width:{{ compact_items ? '6%' : '6%' }}">{{ t('Jed.', 'Unit') }}</th>
-      <th class="num" style="width:{{ compact_items ? '12.5%' : '15%' }}">{{ t('Cena/j před slevou', 'Unit price before discount') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '8%' : '9%' }}">{{ t('Sleva', 'Discount') }}</th>
-      <th class="num" style="width:{{ compact_items ? '12.5%' : '15%' }}">{{ t('Cena/j po slevě', 'Unit price after discount') }}</th>
+      <th style="width:{{ desc_w }}%">{{ t('Popis', 'Description') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 6 : 7) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
+      <th class="nowrap" style="width:{{ ((compact_items ? 6 : 6) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
+      <th class="num" style="width:{{ ((compact_items ? 12.5 : 15) * col_f)|round(2) }}%">{{ t('Cena/j před slevou', 'Unit price before discount') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 8 : 9) * col_f)|round(2) }}%">{{ t('Sleva', 'Discount') }}</th>
+      <th class="num" style="width:{{ ((compact_items ? 12.5 : 15) * col_f)|round(2) }}%">{{ t('Cena/j po slevě', 'Unit price after discount') }}</th>
       {% if invoice.reverse_charge %}
-      <th class="num nowrap" style="width:{{ compact_items ? '15%' : '21%' }}">{{ t('Celkem bez DPH', 'Total excl. VAT') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 15 : 21) * col_f)|round(2) }}%">{{ t('Celkem bez DPH', 'Total excl. VAT') }}</th>
       {% else %}
-      <th class="num nowrap" style="width:{{ compact_items ? '15%' : '21%' }}">{{ t('Celkem', 'Total') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 15 : 21) * col_f)|round(2) }}%">{{ t('Celkem', 'Total') }}</th>
       {% endif %}
       {% endif %}
       {% elseif supplier.is_vat_payer %}
-      <th style="width:{{ compact_items ? '42%' : '30%' }}">{{ t('Popis', 'Description') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '6.5%' : '7%' }}">{{ t('Mn.', 'Qty') }}</th>
-      <th class="nowrap" style="width:{{ compact_items ? '6%' : '7%' }}">{{ t('Jed.', 'Unit') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '12%' : '15%' }}">{{ t('Cena/j', 'Price/unit') }}</th>
-      <th class="center nowrap vat" style="width:{{ compact_items ? '6%' : '8%' }}">{{ t('DPH', 'VAT') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '13.5%' : '16%' }}">{{ t('Bez DPH', 'Without VAT') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '14%' : '17%' }}">{{ t('S DPH', 'With VAT') }}</th>
+      <th style="width:{{ desc_w }}%">{{ t('Popis', 'Description') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 6.5 : 7) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
+      <th class="nowrap" style="width:{{ ((compact_items ? 6 : 7) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 12 : 15) * col_f)|round(2) }}%">{{ t('Cena/j', 'Price/unit') }}</th>
+      <th class="center nowrap vat" style="width:{{ ((compact_items ? 6 : 8) * col_f)|round(2) }}%">{{ t('DPH', 'VAT') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 13.5 : 16) * col_f)|round(2) }}%">{{ t('Bez DPH', 'Without VAT') }}</th>
+{% if not hide_gross %}
+      <th class="num nowrap" style="width:{{ ((compact_items ? 14 : 17) * col_f)|round(2) }}%">{{ t('S DPH', 'With VAT') }}</th>
+{% endif %}
       {% else %}
-      <th style="width:{{ compact_items ? '58%' : '42%' }}">{{ t('Popis', 'Description') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '7%' : '9%' }}">{{ t('Mn.', 'Qty') }}</th>
-      <th class="nowrap" style="width:{{ compact_items ? '7%' : '8%' }}">{{ t('Jed.', 'Unit') }}</th>
-      <th class="num nowrap" style="width:{{ compact_items ? '13%' : '18%' }}">{{ t('Cena/j', 'Price/unit') }}</th>
+      <th style="width:{{ desc_w }}%">{{ t('Popis', 'Description') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 7 : 9) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
+      <th class="nowrap" style="width:{{ ((compact_items ? 7 : 8) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 13 : 18) * col_f)|round(2) }}%">{{ t('Cena/j', 'Price/unit') }}</th>
       {# RC doklad neplátce/IO: částky jsou základ daně (samovyměří odběratel) —
          sloupec to musí říct, neutrální „Celkem" by byl nejednoznačný. #}
       {% if invoice.reverse_charge %}
-      <th class="num nowrap" style="width:{{ compact_items ? '15%' : '23%' }}">{{ t('Celkem bez DPH', 'Total excl. VAT') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 15 : 23) * col_f)|round(2) }}%">{{ t('Celkem bez DPH', 'Total excl. VAT') }}</th>
       {% else %}
-      <th class="num nowrap" style="width:{{ compact_items ? '15%' : '23%' }}">{{ t('Celkem', 'Total') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 15 : 23) * col_f)|round(2) }}%">{{ t('Celkem', 'Total') }}</th>
       {% endif %}
       {% endif %}
     </tr>
@@ -344,10 +370,14 @@
     {# Textový řádek (item_kind 'text'): jen popis přes celou šířku tabulky, bez částek. #}
     {% if item.item_kind == 'text' %}
     <tr class="text-row">
-      <td colspan="{{ (supplier.is_vat_payer ? 7 : 5) + (line_discount_columns|default(false) ? 2 : 0) }}">{{ item.description|nl2br }}</td>
+      <td colspan="{{ (supplier.is_vat_payer ? 7 : 5) + (line_discount_columns|default(false) ? 2 : 0) + (show_item_code ? 1 : 0) - (hide_gross ? 1 : 0) }}">{{ item.description|nl2br }}</td>
     </tr>
     {% else %}
     <tr{% if item.item_kind == 'discount' %} class="discount-row"{% endif %}>
+{# Kód položky: snímek kódu karty nebo kód z importu (invoice_items.seller_item_code). #}
+{% if show_item_code %}
+      <td class="item-code">{{ item.seller_item_code|default(item.stock_item_code|default('')) }}</td>
+{% endif %}
       {# Když má faktura výkaz víceprací, je proklikávací (podtržený) odkaz na stránku
          s výkazem JEN položka výkazu — tj. ta, jejíž popis odpovídá názvu výkazu
          (work_report.title), s pojistkou na klíčové slovo „výkaz" / „work report".
@@ -407,7 +437,9 @@
       {% if supplier.is_vat_payer %}
       <td class="center nowrap vat">{{ item.vat_rate_snapshot|number_format(item.vat_rate_snapshot == item.vat_rate_snapshot|round(0) ? 0 : 2, decimal_sep, thousand_sep) }}&nbsp;%</td>
       <td class="num nowrap">{{ item.total_without_vat|number_format(2, decimal_sep, thousand_sep) }}</td>
+{% if not hide_gross %}
       <td class="num nowrap">{{ item.total_with_vat|number_format(2, decimal_sep, thousand_sep) }}</td>
+{% endif %}
       {% else %}
       <td class="num nowrap">{{ item.total_without_vat|number_format(2, decimal_sep, thousand_sep) }}</td>
       {% endif %}

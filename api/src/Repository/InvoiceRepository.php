@@ -835,7 +835,7 @@ final class InvoiceRepository
                     ii.vat_classification_code, ii.stock_item_id, ii.warehouse_id,
                     ii.small_asset_id, ii.asset_id, ii.accrual_from, ii.accrual_to, ii.revenue_account_code,
                     ii.counter_account_code, ii.posting_rule_key,
-                    ii.seller_item_code,
+                    ii.seller_item_code, ii.stock_item_code,
                     sa.name AS small_asset_name, a.name AS asset_name' . $ossSelect . ',
                     vr.code AS vat_code, vr.label_cs AS vat_label_cs, vr.label_en AS vat_label_en
                FROM invoice_items ii
@@ -1993,6 +1993,44 @@ final class InvoiceRepository
         return $code === '' ? null : mb_substr($code, 0, 64);
     }
 
+    /**
+     * Snímek kódu skladové karty řádku (`stock_item_code`, migrace 2385) pro PDF. Plní se
+     * kódem karty při prvním uložení řádku s kartou a drží se, dokud se karta řádku
+     * nezmění: přejmenování karty uložený doklad nezmění, kopie a dobropis si nesou
+     * snímek původního dokladu. Payload snímek nenastavuje, `seller_item_code` se nemění.
+     *
+     * @param array<string,mixed> $item
+     * @param array<int,string> $cardCodes id karty => kód (sku)
+     * @param array<int,array{card:int|string,stock_item_code:?string}> $storedLines id uloženého řádku => karta a snímek
+     */
+    private static function stockItemCodeSnapshot(array $item, array $cardCodes, array $storedLines): ?string
+    {
+        $cardId = (int) ($item['stock_item_id'] ?? 0);
+        if ($cardId <= 0) {
+            return null;
+        }
+        $stored = $storedLines[(int) ($item['id'] ?? 0)] ?? null;
+        if ($stored !== null && (int) $stored['card'] === $cardId && $stored['stock_item_code'] !== null) {
+            return $stored['stock_item_code'];
+        }
+        return self::sellerItemCode($cardCodes[$cardId] ?? null);
+    }
+
+    /**
+     * Kódy skladových karet firmy jedním dotazem.
+     *
+     * @param list<int> $ids
+     * @return array<int,string>
+     */
+    private function stockItemCodes(int $supplierId, array $ids): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id, sku FROM stock_items WHERE supplier_id = ? AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $stmt->execute([$supplierId, ...$ids]);
+        return array_map('strval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
     /** Kladné id z payloadu, jinak NULL (0, '', null i nesmysly padnou na NULL). */
     private static function positiveIdOrNull(mixed $value): ?int
     {
@@ -2338,10 +2376,12 @@ final class InvoiceRepository
         // Víceúčelový poukaz (§ 37c ZDPH) se při prodeji nedaní: nenulová sazba je chyba
         // vstupu, nic se tiše nepřepočítává. Ověří se PŘED smazáním starých řádků.
         $standardItems = array_filter($items, static fn (array $item): bool => InvoiceItemKind::of($item) === InvoiceItemKind::STANDARD);
+        $stockItemIds = array_map(static fn (array $item): int => (int) ($item['stock_item_id'] ?? 0), $standardItems);
+        $stockItemIds = array_values(array_unique(array_filter($stockItemIds, static fn (int $id): bool => $id > 0)));
         $voucherCards = \MyInvoice\Service\Invoice\MultiPurposeVoucher::stockItemIds(
             $pdo,
             $ownerId,
-            array_map(static fn (array $item): int => (int) ($item['stock_item_id'] ?? 0), $standardItems),
+            $stockItemIds,
         );
         $vatRates = $this->loadVatRates();
         foreach ($standardItems as $i => $item) {
@@ -2349,6 +2389,15 @@ final class InvoiceRepository
                 && (int) round(abs((float) ($vatRates[(int) ($item['vat_rate_id'] ?? 0)] ?? 0)) * 100) !== 0) {
                 throw new \InvalidArgumentException('Položka ' . ($i + 1) . ': ' . \MyInvoice\Service\Invoice\MultiPurposeVoucher::TAXED_LINE_MESSAGE);
             }
+        }
+        $cardCodes = $storedLines = [];
+        if ($stockItemIds !== []) {
+            $cardCodes = $this->stockItemCodes($ownerId, $stockItemIds);
+            $storedLinesStmt = $pdo->prepare(
+                'SELECT id, stock_item_id AS card, stock_item_code FROM invoice_items WHERE invoice_id = ? AND stock_item_code IS NOT NULL'
+            );
+            $storedLinesStmt->execute([$invoiceId]);
+            $storedLines = $storedLinesStmt->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
         }
 
         // Řádky výdejek ukazují na řádky dokladu (FK ON DELETE SET NULL) a DELETE níž by
@@ -2401,9 +2450,9 @@ final class InvoiceRepository
                  vat_rate_id, vat_rate_snapshot,
                  total_without_vat, total_vat, total_with_vat, order_index, item_kind, vat_classification_code,
                  stock_item_id, warehouse_id, small_asset_id, asset_id, accrual_from, accrual_to, revenue_account_code, seller_item_code,
-                 counter_account_code, posting_rule_key'
+                 counter_account_code, posting_rule_key, stock_item_code'
             . ($ossColumns !== [] ? ', ' . implode(', ', $ossColumns) : '')
-            . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
+            . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
             . str_repeat(', ?', count($ossColumns))
             . ')'
         );
@@ -2454,7 +2503,7 @@ final class InvoiceRepository
                 $params = [
                     $invoiceId, (string) $item['description'], 0.0, null, '', 0.0,
                     $vatRateId, $vatRates[$vatRateId] ?? 0.0, $orderIndex, InvoiceItemKind::TEXT,
-                    null, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null, null, null,
                 ];
                 if ($supportsOss) {
                     $params = array_merge($params, self::ossItemParams($item, $supportsManualReview));
@@ -2540,6 +2589,7 @@ final class InvoiceRepository
                 // účtů vůči osnově ověřuje PostingService při zaúčtování.
                 $postingFields[$i]['counter_account_code'],
                 $postingFields[$i]['posting_rule_key'],
+                self::stockItemCodeSnapshot($item, $cardCodes, $storedLines),
             ];
             $accrualPeriods[implode('|', self::accrualPeriod($item))] = self::accrualPeriod($item);
             if ($supportsOss) {
@@ -2713,6 +2763,7 @@ final class InvoiceRepository
                 // Protiúčet ani předkontaci sleva nemá, dědí je doklad.
                 null,
                 null,
+                null,   // snímek kódu karty: sleva kartu nemá
             ];
             if ($supportsOss && isset($g['oss']) && is_array($g['oss'])) {
                 $oss = $g['oss'];

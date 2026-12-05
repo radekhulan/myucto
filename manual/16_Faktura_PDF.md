@@ -446,6 +446,19 @@ Vygenerované PDF obsahuje:
    Volba mění jen vzhled tabulky, částky ani ostatní části dokladu ne. Projeví se na
    konceptech a na PDF vytvořených po zapnutí. Již uložená PDF vystavených dokladů
    zůstávají zachována. PDF může také zobrazit rozpis základního množství a počtu balení.
+   Volba **Kód položky na PDF faktury** v sekci **Specifické vzhledy PDF dokladů**
+   (interně `Firma → Nastavení → Doklady`, klientsky `Firma → Nastavení firmy → Branding`,
+   výchozí vypnuto) přidá tabulce první sloupec **Kód**. U převzatých faktur (import ISDOC
+   a POHODA XML) je to kód položky z importu. U položky se skladovou kartou je to kód karty,
+   který se uloží s řádkem při prvním uložení s kartou a drží se, dokud se karta na řádku
+   nezmění: pozdější přejmenování karty doklad nezmění, po výměně karty platí kód nové
+   karty. Dobropis, kopie faktury a konečná faktura ze zálohy přebírají kód z původního
+   dokladu. Řádek s kartou, u kterého kód uložený není, dostane dnešní kód karty. Položka bez
+   karty a bez kódu má sloupec prázdný. Dlouhý kód se v buňce zalomí na další řádek.
+   I v kompaktních řádcích se název položky tiskne celý, včetně ručních zalomení.
+   Volba **Bez ceny s DPH u položek PDF faktury (nestandardní vzhled)** (výchozí vypnuto) u plátce DPH
+   netiskne u jednotlivých položek sloupec **S DPH**, jeho šířku dostane popis. Součty
+   a rekapitulace DPH zůstávají. U neplátce se nic nemění.
 7. **Sumář** - mezisoučet, sleva, rozpis DPH, **CELKEM**.
 8. **Přepočet do CZK** (EUR a cizí měna) - u českého odběratele kurz ČNB a tabulka
    základů a DPH v CZK; u zahraničního odběratele pouze česká DPH v CZK, pokud na

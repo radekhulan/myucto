@@ -387,6 +387,9 @@ final class InvoicePdfRenderer
             $this->withTrackingLines($this->withBaseQuantity($invoice), (int) ($invoice['supplier_id'] ?? 0), (string) $locale, $unitLabels),
             !empty($invoice['prices_include_vat']),
         )), $unitLabels);
+        if (!empty($supplierData['invoice_pdf_show_item_code'])) {
+            $invoice['items'] = $this->withCardCodeFallback($invoice['items'], (int) ($invoice['supplier_id'] ?? 0));
+        }
         $lineDiscountColumns = false;
         if (self::hasLineDiscount($invoice['items']) && $this->showsLineDiscount((int) ($invoice['supplier_id'] ?? 0))) {
             $invoice['items'] = self::withLineDiscount(
@@ -904,6 +907,38 @@ final class InvoicePdfRenderer
         }
         unset($row);
         return $rows;
+    }
+
+    /**
+     * Sloupec Kód (migrace 2385) tiskne kód z importu, jinak snímek kódu karty. Řádek
+     * s kartou, který snímek nemá (uložený před zavedením snímku nebo vložený jinou cestou),
+     * dostane dnešní kód karty.
+     *
+     * @param array<int|string,mixed> $items
+     * @return array<int|string,mixed>
+     */
+    private function withCardCodeFallback(array $items, int $supplierId): array
+    {
+        $missing = [];
+        foreach ($items as $i => $item) {
+            if (is_array($item) && !empty($item['stock_item_id'])
+                && trim((string) ($item['seller_item_code'] ?? '')) === '' && trim((string) ($item['stock_item_code'] ?? '')) === '') {
+                $missing[$i] = (int) $item['stock_item_id'];
+            }
+        }
+        if ($missing === [] || $supplierId <= 0) {
+            return $items;
+        }
+        $ids = array_values(array_unique($missing));
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id, sku FROM stock_items WHERE supplier_id = ? AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $stmt->execute([$supplierId, ...$ids]);
+        $codes = $stmt->fetchAll(\PDO::FETCH_KEY_PAIR);
+        foreach ($missing as $i => $cardId) {
+            $items[$i]['stock_item_code'] = isset($codes[$cardId]) ? (string) $codes[$cardId] : null;
+        }
+        return $items;
     }
 
     /**
