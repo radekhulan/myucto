@@ -17,6 +17,8 @@ final class EetRecordQuery
     public const MAX_LIMIT = 100;
     public const EXPORT_BATCH = 500;
     private const STATUSES = ['pending', 'sending', 'retry_wait', 'confirmed', 'confirmed_warning', 'action_required', 'verification_ok', 'external'];
+    private const EVENT_COLUMNS = 'e.channel AS event_channel, e.payment_method AS event_payment_method';
+    private const EVENT_JOIN = 'LEFT JOIN payment_events e ON e.id = r.payment_event_id AND e.supplier_id = r.supplier_id';
 
     public function __construct(private readonly Connection $db) {}
 
@@ -27,15 +29,17 @@ final class EetRecordQuery
     public function list(int $supplierId, array $filters, ?string $cursor, int $limit): array
     {
         $limit = max(1, min(self::MAX_LIMIT, $limit));
-        [$where, $params] = $this->where($supplierId, $filters);
+        [$where, $params] = $this->where($supplierId, $filters, 'r.');
         if ($cursor !== null && $cursor !== '') {
             [$saleAt, $id] = self::decodeCursor($cursor);
-            $where[] = '(sale_at < ? OR (sale_at = ? AND id < ?))';
+            $where[] = '(r.sale_at < ? OR (r.sale_at = ? AND r.id < ?))';
             array_push($params, $saleAt, $saleAt, $id);
         }
+        // Způsob platby z navázané události jedním JOINem po primárním klíči (bez N+1).
         $stmt = $this->db->pdo()->prepare(
-            'SELECT * FROM eet_records WHERE ' . implode(' AND ', $where)
-            . ' ORDER BY sale_at DESC, id DESC LIMIT ' . ($limit + 1)
+            'SELECT r.*, ' . self::EVENT_COLUMNS . ' FROM eet_records r ' . self::EVENT_JOIN
+            . ' WHERE ' . implode(' AND ', $where)
+            . ' ORDER BY r.sale_at DESC, r.id DESC LIMIT ' . ($limit + 1)
         );
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
@@ -75,7 +79,10 @@ final class EetRecordQuery
             . ($includeXml ? ', request_xml, response_xml' : '');
         $attempts = $pdo->prepare("SELECT {$columns} FROM eet_attempts WHERE supplier_id = ? AND record_id = ? ORDER BY attempt_no");
         $attempts->execute([$supplierId, $recordId]);
-        $corrections = $pdo->prepare("SELECT * FROM eet_records WHERE supplier_id = ? AND corrects_record_id = ? AND kind = 'correction' ORDER BY id");
+        $corrections = $pdo->prepare(
+            'SELECT r.*, ' . self::EVENT_COLUMNS . ' FROM eet_records r ' . self::EVENT_JOIN
+            . " WHERE r.supplier_id = ? AND r.corrects_record_id = ? AND r.kind = 'correction' ORDER BY r.id"
+        );
         $corrections->execute([$supplierId, $recordId]);
         $event = null;
         if ($row['payment_event_id'] !== null) {
@@ -84,7 +91,7 @@ final class EetRecordQuery
             $event = $e->fetch(PDO::FETCH_ASSOC) ?: null;
         }
 
-        return EetRecordPresenter::record($row) + [
+        return EetRecordPresenter::record($row, $event) + [
             'source_invoices' => $this->sourceInvoices($supplierId, $event),
             'payment_event' => $event !== null ? EetRecordPresenter::event($event, null) : null,
             'corrections' => array_map([EetRecordPresenter::class, 'record'], $corrections->fetchAll(PDO::FETCH_ASSOC) ?: []),
@@ -198,7 +205,7 @@ final class EetRecordQuery
         return array_map(static function (array $event) use ($byEvent, $allocByEvent): array {
             $record = $byEvent[(int) $event['id']] ?? null;
             $out = EetRecordPresenter::event($event, $record, $allocByEvent[(int) $event['id']] ?? []);
-            $out['eet_record'] = $record !== null ? EetRecordPresenter::record($record) : null;
+            $out['eet_record'] = $record !== null ? EetRecordPresenter::record($record, $event) : null;
             return $out;
         }, $rows);
     }
@@ -267,16 +274,16 @@ final class EetRecordQuery
      * @param array<string,mixed> $filters
      * @return array{0: list<string>, 1: list<mixed>}
      */
-    private function where(int $supplierId, array $filters): array
+    private function where(int $supplierId, array $filters, string $alias = ''): array
     {
-        $where = ['supplier_id = ?'];
+        $where = [$alias . 'supplier_id = ?'];
         $params = [$supplierId];
         $status = $filters['status'] ?? null;
         if ($status !== null && $status !== '') {
             if (!in_array($status, self::STATUSES, true)) {
                 throw EetCommandException::validation('Neplatný stav.', 'status');
             }
-            $where[] = 'status = ?';
+            $where[] = $alias . 'status = ?';
             $params[] = $status;
         }
         foreach (['unit_id', 'device_id'] as $column) {
@@ -285,7 +292,7 @@ final class EetRecordQuery
                 if (!ctype_digit((string) $value)) {
                     throw EetCommandException::validation('Neplatné pole ' . $column . '.', $column);
                 }
-                $where[] = $column . ' = ?';
+                $where[] = $alias . $column . ' = ?';
                 $params[] = (int) $value;
             }
         }
@@ -296,7 +303,7 @@ final class EetRecordQuery
             if (!ctype_digit((string) $cashDocumentId) || (int) $cashDocumentId <= 0) {
                 throw EetCommandException::validation('Neplatné pole cash_document_id.', 'cash_document_id');
             }
-            $where[] = 'payment_event_id IN (SELECT a.payment_event_id FROM payment_event_allocations a WHERE a.cash_document_id = ? AND a.supplier_id = ?)';
+            $where[] = $alias . 'payment_event_id IN (SELECT a.payment_event_id FROM payment_event_allocations a WHERE a.cash_document_id = ? AND a.supplier_id = ?)';
             array_push($params, (int) $cashDocumentId, $supplierId);
         }
         $kind = $filters['kind'] ?? null;
@@ -304,7 +311,7 @@ final class EetRecordQuery
             if (!in_array($kind, ['sale', 'correction'], true)) {
                 throw EetCommandException::validation('Neplatný druh záznamu.', 'kind');
             }
-            $where[] = 'kind = ?';
+            $where[] = $alias . 'kind = ?';
             $params[] = $kind;
         }
         foreach (['from' => '>=', 'to' => '<'] as $key => $op) {
@@ -316,7 +323,7 @@ final class EetRecordQuery
                 throw EetCommandException::validation('Datum musí být ve formátu RRRR-MM-DD.', $key);
             }
             $bound = $key === 'to' ? (new \DateTimeImmutable($value))->modify('+1 day')->format('Y-m-d') : $value;
-            $where[] = 'sale_at ' . $op . ' ?';
+            $where[] = $alias . 'sale_at ' . $op . ' ?';
             $params[] = $bound . ' 00:00:00';
         }
         return [$where, $params];

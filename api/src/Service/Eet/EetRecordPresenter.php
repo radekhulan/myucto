@@ -30,12 +30,22 @@ final class EetRecordPresenter
         ];
     }
 
-    /** @param array<string,mixed> $row celý řádek eet_records */
-    public static function record(array $row): array
+    /**
+     * Způsob platby (`channel`, `payment_method`) bere z navázané platební události:
+     * z `$event`, nebo ze sloupců `event_channel` a `event_payment_method`, které
+     * připojí dotaz s JOINem na payment_events. Oprava má vlastní událost s kanálem
+     * opravované platby. Bez události null.
+     *
+     * @param array<string,mixed> $row celý řádek eet_records
+     * @param array<string,mixed>|null $event navázaná platební událost
+     */
+    public static function record(array $row, ?array $event = null): array
     {
         return self::summary($row) + [
             'kind' => (string) $row['kind'],
             'payment_event_id' => $row['payment_event_id'] !== null ? (int) $row['payment_event_id'] : null,
+            'channel' => $event !== null ? $event['channel'] : ($row['event_channel'] ?? null),
+            'payment_method' => $event !== null ? $event['payment_method'] : ($row['event_payment_method'] ?? null),
             'corrects_record_id' => $row['corrects_record_id'] !== null ? (int) $row['corrects_record_id'] : null,
             'correction_reason' => $row['correction_reason'],
             'eic' => (string) $row['eic'],
