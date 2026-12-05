@@ -762,10 +762,10 @@ final class J6FundGiftReceiptTest extends TestCase
         $first = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
         $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($first, $receipt, true, [], self::EVIDENCE)], 'first');
         $second = $this->lineOf($this->entryOf($this->post('2026-08-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
-        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'narrow_vpp', [
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [
             $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
             $this->releaseDecision($second, $receipt, false, [], self::EVIDENCE),
-        ], 'second-different'), 'jako dřívější doložené zúčtování téhož přijetí');
+        ], 'second-different'), 'téhož přijetí na fond musí uvést stejnou volbu');
         $this->confirm(2026, 'narrow_vpp', [
             $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
             $this->releaseDecision($second, $receipt, true, [], self::EVIDENCE),

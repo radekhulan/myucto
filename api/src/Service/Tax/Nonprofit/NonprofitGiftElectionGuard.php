@@ -186,7 +186,7 @@ final readonly class NonprofitGiftElectionGuard
         $declared = [];
         // Počáteční stavy se zjišťují jedním dotazem pro všechna doložená čerpání, až když nastane rozpor.
         $opening = null;
-        $candidates = array_keys($byReceipt);
+        $candidates = [];
         foreach ($releases as $release) if ($release['current'] && ($release['documented'] ?? false)) $candidates[] = $release['origin'];
         $candidates = array_values(array_unique($candidates));
         foreach ($releases as $release) {
@@ -197,11 +197,9 @@ final readonly class NonprofitGiftElectionGuard
             // Prohlášení o témž přijetí si nesmí odporovat: posouzení roku přijetí jako VPP by nesplnilo žádné. Počáteční
             // stav fondu nese více dřívějších darů a posouzením přijetí neprojde: jeho čerpání se dokládá každé zvlášť.
             if (isset($assessed[$origin]) || $release['title'] !== 'gift' || !($release['documented'] ?? false)) continue;
-            $earlier = in_array(!$release['claim_exemption'], $byReceipt[$origin] ?? [], true);
-            $same = in_array(!$release['claim_exemption'], $declared[$origin] ?? [], true);
-            if (($earlier || $same) && !isset(($opening ??= $this->openingLines($supplierId, $candidates))[$origin])) {
-                if ($earlier) throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked',
-                    'Doložené zúčtování musí uvést stejnou volbu osvobození jako dřívější doložené zúčtování téhož přijetí na fond.', 409);
+            $differs = static fn (array $claims): bool => array_filter($claims, static fn ($claim): bool => $claim !== $release['claim_exemption']) !== [];
+            if (($differs($byReceipt[$origin] ?? []) || $differs($declared[$origin] ?? []))
+                && !isset(($opening ??= $this->openingLines($supplierId, $candidates))[$origin])) {
                 NonprofitTaxRules::invalid('Doložená zúčtování téhož přijetí na fond musí uvést stejnou volbu osvobození.');
             }
             $declared[$origin][] = $release['claim_exemption'];
