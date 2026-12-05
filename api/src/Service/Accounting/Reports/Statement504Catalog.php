@@ -20,6 +20,15 @@ final class Statement504Catalog
 
     private const BANK_ACCOUNTS = ['220', '221'];
 
+    /**
+     * Oboustranné zúčtovací účty: zůstatek podle znaménka do aktiv (UR) nebo pasiv (US).
+     * Sdílí je ostatní pohledávky a závazky ({@see \MyInvoice\Service\Accounting\OtherItemBalanceAccount}).
+     */
+    public const DUAL_BALANCE_ROWS = [
+        '336' => [59, 28], '341' => [60, 29], '342' => [61, 30], '343' => [62, 31],
+        '345' => [63, 32], '346' => [64, 33], '348' => [65, 34], '373' => [67, 37],
+    ];
+
     /** @return list<array<string,mixed>> */
     public static function rows(string $sentence): array
     {
@@ -96,10 +105,7 @@ final class Statement504Catalog
 
     public static function balanceRow(string $code, int $balance): ?string
     {
-        $dual = [
-            '336' => [59, 28], '341' => [60, 29], '342' => [61, 30], '343' => [62, 31],
-            '345' => [63, 32], '346' => [64, 33], '348' => [65, 34], '373' => [67, 37],
-        ];
+        $dual = self::DUAL_BALANCE_ROWS;
         $synthetic = substr($code, 0, 3);
         if (isset($dual[$synthetic])) {
             return $balance >= 0 ? 'UR.' . $dual[$synthetic][0] : 'US.' . $dual[$synthetic][1];
@@ -128,7 +134,8 @@ final class Statement504Catalog
                     $add((string) $code, self::balanceRow((string) $code, -1), 'credit');
                 }
             }
-            foreach (['336', '341', '342', '343', '345', '346', '348', '373'] as $code) {
+            foreach (array_keys(self::DUAL_BALANCE_ROWS) as $code) {
+                $code = (string) $code;
                 $add($code, self::balanceRow($code, 1), 'debit');
                 $add($code, self::balanceRow($code, -1), 'credit');
             }

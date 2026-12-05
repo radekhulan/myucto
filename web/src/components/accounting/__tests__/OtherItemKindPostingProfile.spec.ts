@@ -64,6 +64,19 @@ describe('OtherItemKindPostingProfile', () => {
     expect(payload.payment_bank).toMatchObject({ debit_account_code: '221', credit_account_code: null })
   })
 
+  it('offers a two-sided account without normal side for the item side of both receivable and payable kinds', () => {
+    const accounts = [
+      { id: 1, account_code: '346', name: 'Dotace', account_type: 'liability', normal_side: null, is_active: true },
+      { id: 2, account_code: '378', name: 'Jiné pohledávky', account_type: 'asset', normal_side: 'debit', is_active: true },
+      { id: 3, account_code: '379', name: 'Jiné závazky', account_type: 'liability', normal_side: 'credit', is_active: true },
+    ]
+    const itemAccounts = (side: string) => factory({ accounts, kind: kind({ side, posting_suggestion: null }) })
+      .find('[data-test="kind-posting-origin"]').findAllComponents(ChartAccountSelect)[0]!
+      .props('accounts').map((account: { account_code: string }) => account.account_code)
+    expect(itemAccounts('receivable')).toEqual(['346', '378'])
+    expect(itemAccounts('payable')).toEqual(['346', '379'])
+  })
+
   it('shows an unavailable suggestion without the apply button and disables editing without rights', () => {
     const wrapper = factory({
       kind: kind({ posting_suggestion: { debit_account_code: '548', credit_account_code: '379', available: false } }),

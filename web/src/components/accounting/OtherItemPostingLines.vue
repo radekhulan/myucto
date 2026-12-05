@@ -7,7 +7,7 @@ import { formatMoney } from '@/composables/useFormat'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 
-const props = defineProps<{ modelValue: OtherItemPostingLine[]; accounts: ChartAccount[]; total: number }>()
+const props = defineProps<{ modelValue: OtherItemPostingLine[]; accounts: ChartAccount[]; total: number; accountsUnavailable?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [OtherItemPostingLine[]] }>()
 const { t } = useI18n()
 const sumCents = computed(() => props.modelValue.reduce((sum, line) => sum + Math.round(Number(line.amount || 0) * 100), 0))
@@ -33,7 +33,7 @@ function addLine() {
     <p class="text-sm text-neutral-500">{{ t('other_items.posting_lines_hint') }}</p>
     <div v-for="(line, index) in modelValue" :key="index" class="flex flex-wrap items-start gap-2">
       <label class="min-w-48 flex-1 text-sm font-medium">{{ t('other_items.posting_line_account', { number: index + 1 }) }}
-        <ChartAccountSelect :model-value="line.account_code" :accounts="accounts" :placeholder="t('other_items.choose_account')" class="mt-1 block" @update:model-value="updateLine(index, { account_code: $event })" />
+        <ChartAccountSelect :model-value="line.account_code" :accounts="accounts" :placeholder="t('other_items.choose_account')" :disabled="accountsUnavailable" class="mt-1 block" @update:model-value="updateLine(index, { account_code: $event })" />
       </label>
       <label class="w-36 text-sm font-medium">{{ t('other_items.posting_line_amount') }}
         <input :value="line.amount" type="number" min="0.01" step="0.01" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2 text-right" @input="updateLine(index, { amount: Number(($event.target as HTMLInputElement).value) })" />

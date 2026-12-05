@@ -325,7 +325,7 @@ Agenda slouží pro nároky a dluhy, které nepatří do faktur, mezd ani daní:
 
 1. V podvojném účetnictví otevřete `Účetnictví → Ostatní pohledávky a závazky`. V daňové evidenci `Daňová evidence → Ostatní pohledávky a závazky`.
 2. Klikněte na **Nová ostatní položka**. Vyplňte směr, druh, položku, protistranu, datum vzniku, splatnost a částku v Kč.
-3. V podvojném účetnictví zvolte v části **Účtování** účet pohledávky nebo závazku a protiúčet. Chybí-li volba, použije se 315 nebo 325.
+3. V podvojném účetnictví zvolte v části **Účtování** účet pohledávky nebo závazku a protiúčet. Chybí-li volba, použije se 315 nebo 325. Pohledávka jde na účet aktiv a závazek na účet pasiv. Zúčtovací účty 336, 342, 345, 346, 348 a 373 lze použít pro pohledávku i závazek, pokud v účtové osnově nemají určenou stranu zůstatku (tak je má osnova pro neziskové organizace): ve výkazech se podle zůstatku ukazují v aktivech nebo v pasivech. Hodí se například 346 a 348 pro nárok na dotaci nebo její vratku. Saldokonto takového účtu ukazuje zůstatky ze strany pasiv, pohledávka v něm proto má záporné znaménko. Na 341 a 343 vede předpisy daně z příjmů a DPH daňový modul.
 4. Klikněte na **Zaúčtovat** (v daňové evidenci **Potvrdit**) a akci potvrďte; v podvojném účetnictví dialog ukáže, na které účty se položka zaúčtuje. Položka dostane číslo z řady OP (pohledávky) nebo OZ (závazky), u druhu s vlastní řadou z řady druhu, a vznikne zápis. V daňové evidenci se položka potvrdí a žádný zápis nevzniká.
 5. Po uhrazení klikněte na **Hledat volnou platbu**, vyberte bankovní pohyb nebo pokladní doklad a přiřaďte úhradu.
 6. Opakuje-li se položka, zvolte v nabídce **…** detailu pod nadpisem **Plány** **Nastavit opakování** a četnost. Rozkládá-li se úhrada, zvolte tamtéž **Rozložit na splátky**.

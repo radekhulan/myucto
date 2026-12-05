@@ -16789,6 +16789,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: tree, description: "1 = vrátí strom (children)", schema: { type: boolean } }
         - { in: query, name: include_inactive, description: "1 = i neaktivní účty", schema: { type: boolean } }
+        - { in: query, name: as_of, description: Datum účinnosti účtové osnovy. Bez parametru se použije dnešní datum., schema: { type: string, format: date } }
       responses:
         '200':
           description: OK
@@ -16798,6 +16799,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/ChartAccount' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
     post:
       tags: [Accounting]
       summary: Vytvoří analytický účet (dítě syntetiky)
@@ -48723,7 +48725,7 @@ components:
           maxLength: 60
           description: Účet protistrany pro párování úhrad. Český účet `předčíslí-číslo/kód banky` (ověří se modulo 11; kód banky lze poslat i zvlášť v counterparty_bank_code) nebo IBAN. Uloží se kanonicky - český účet i český IBAN jako `předčíslí-číslo` bez vodicích nul s kódem banky, zahraniční IBAN beze změny a bez kódu banky. Prázdná hodnota účet smaže. Při úpravě nový účet bez counterparty_bank_code smaže uložený kód banky.
         counterparty_bank_code: { type: [string, 'null'], pattern: '^[0-9]{4}$', description: Kód banky českého účtu protistrany; u IBANu se nezadává. }
-        account_code: { type: [string, 'null'], description: Rozvahový účet pohledávky nebo závazku }
+        account_code: { type: [string, 'null'], description: 'Rozvahový účet pohledávky (aktiva) nebo závazku (pasiva); oboustranné zúčtovací účty 336, 342, 345, 346, 348 a 373 nesou obě strany, pokud v osnově nemají normální stranu (osnova 504)' }
         counter_account_code: { type: [string, 'null'], description: Původní jednořádková kontace; při více protiřádcích je null }
         posting_lines:
           type: array

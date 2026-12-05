@@ -2773,10 +2773,11 @@ export interface PostedDeletion {
 
 export const accountingApi = {
   // Účtová osnova
-  listAccounts: (opts?: { tree?: boolean; includeInactive?: boolean; supplierId?: number }) => {
+  listAccounts: (opts?: { tree?: boolean; includeInactive?: boolean; supplierId?: number; asOf?: string }) => {
     const params: Record<string, string> = {}
     if (opts?.tree) params.tree = '1'
     if (opts?.includeInactive) params.include_inactive = '1'
+    if (opts?.asOf) params.as_of = opts.asOf
     return api.get<ChartAccount[]>('/accounting/accounts', { params, ...(opts?.supplierId ? { headers: { 'X-Supplier-Id': String(opts.supplierId) } } : {}) }).then(r => r.data)
   },
   /** Karta účtu: kmen + analytiky se zůstatky + PS/obraty/KS za rozsah. */

@@ -53,11 +53,15 @@ final class ChartOfAccountsAction
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
         $q = $request->getQueryParams();
         $includeInactive = !empty($q['include_inactive']);
+        $date = $q['as_of'] ?? null;
+        if ($date !== null && (!is_string($date) || !$this->isDate($date))) {
+            return Json::error($response, 'validation_failed', 'as_of musí být datum (YYYY-MM-DD).', 422);
+        }
 
         if (!empty($q['tree'])) {
-            return Json::ok($response, $this->accounts->tree($supplierId, $includeInactive));
+            return Json::ok($response, $this->accounts->tree($supplierId, $includeInactive, $date));
         }
-        return Json::ok($response, $this->accounts->listForTenant($supplierId, $includeInactive));
+        return Json::ok($response, $this->accounts->listForTenant($supplierId, $includeInactive, $date));
     }
 
     /**
@@ -107,6 +111,7 @@ final class ChartOfAccountsAction
 
     private function isDate(string $v): bool
     {
+        if (!preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/', $v)) return false;
         $d = \DateTimeImmutable::createFromFormat('Y-m-d', $v);
         return $d !== false && $d->format('Y-m-d') === $v;
     }
