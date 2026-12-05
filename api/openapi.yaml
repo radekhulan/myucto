@@ -58421,6 +58421,7 @@ components:
         card_last4: { type: [string, "null"], pattern: '^[0-9]{4}$', description: "Poslední čtyři číslice platební karty z maskovaného čísla ve výpisu. Celé číslo karty se neukládá." }
         description: { type: [string, "null"] }
         bank_ref: { type: [string, "null"], description: "Bankovní referenční ID transakce" }
+        end_to_end_reference: { type: [string, "null"], maxLength: 35, description: "Reference EndToEnd platby převzatá z PDF výpisu KB. Slouží jako párovací údaj." }
         ignore_note: { type: [string, "null"], maxLength: 1000, description: "Uživatelská poznámka k ignorování transakce." }
         match_status:
           type: string

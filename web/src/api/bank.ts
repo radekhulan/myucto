@@ -136,6 +136,7 @@ export interface BankTransaction {
   card?: import('./paymentCards').PaymentCardSummary | null
   description: string | null
   bank_ref: string | null
+  end_to_end_reference?: string | null
   matched_invoice_id: number | null
   matched_purchase_invoice_id?: number | null
   matched_varsymbol?: string | null

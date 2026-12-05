@@ -1288,7 +1288,8 @@
         "2382_company_message_email_notifications.sql",
         "2383_company_message_deadline_reminders.sql",
         "2384_quick_receipt_payment_recovery.sql",
-        "2385_supplier_invoice_pdf_item_code.sql"
+        "2385_supplier_invoice_pdf_item_code.sql",
+        "2386_bank_end_to_end_reference.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4055,6 +4056,7 @@
                 "counterparty_name": "varchar(190) NULL DEFAULT NULL",
                 "currency": "char(3) NULL DEFAULT NULL",
                 "description": "varchar(255) NULL DEFAULT NULL",
+                "end_to_end_reference": "varchar(35) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "ignore_note": "varchar(1000) NULL DEFAULT NULL",
                 "ignore_origin": "varchar(20) NULL DEFAULT NULL",

@@ -520,8 +520,8 @@ final class StatementImporter
             'INSERT INTO bank_transactions
                  (statement_id, posted_at, amount, currency, original_amount, original_currency, variable_symbol, constant_symbol, specific_symbol,
                   counterparty_account, counterparty_bank, counterparty_name, card_last4, description, bank_ref, import_fingerprint, portable_fingerprint,
-                  processing_pending_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                  processing_pending_at, end_to_end_reference)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         );
         $pendingSince = StatementProcessingState::pendingSince();
         $findDuplicateTx = $pdo->prepare(
@@ -616,7 +616,7 @@ final class StatementImporter
                     $tx['counterparty_account'], $tx['counterparty_bank'], $tx['counterparty_name'],
                     \MyInvoice\Service\Bank\Card\CardNumberMask::forParsedTransaction($tx),
                     $tx['description'], $tx['bank_ref'], $fingerprint, $portableFingerprint,
-                    $pendingSince,
+                    $pendingSince, $tx['end_to_end_reference'] ?? null,
                 ]);
             } catch (\PDOException $e) {
                 if (($e->errorInfo[0] ?? null) === '23000'
