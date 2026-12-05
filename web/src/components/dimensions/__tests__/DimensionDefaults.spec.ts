@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { defineComponent, h, reactive } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 import type { DimensionOverview } from '@/api/dimensions'
 
 const m = vi.hoisted(() => ({
@@ -148,7 +148,8 @@ describe('EntityDimensionDefaults', () => {
 
     const inputs = wrapper.findAll('input[role="combobox"]')
     await inputs[1].trigger('focus')
-    await wrapper.findAll('[role="option"]')[0].trigger('click')
+    // Nabídka výběru dimenze je teleportovaná na <body>, proto se hledá v celém dokumentu.
+    await new DOMWrapper(document.body.querySelector<HTMLElement>('[role="option"]')!).trigger('click')
     await vm.save(5)
     expect(m.saveDefaults).toHaveBeenCalledWith('clients', 5, { [PROJECT]: 1, [CENTER]: 3 })
     wrapper.unmount()
