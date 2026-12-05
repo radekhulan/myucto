@@ -2,7 +2,6 @@
 import { computed, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { accountingApi, type ChartAccount } from '@/api/accounting'
 import type { Client } from '@/api/clients'
 import { otherItemKindsApi, otherItemsApi, type OtherItemKind, type OtherItemPayload, type OtherItemPostingLine, type OtherItemSide } from '@/api/otherItems'
 import { useSupplierStore } from '@/stores/supplier'
@@ -10,10 +9,11 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { useHotkey } from '@/composables/useHotkey'
 import { useDemoMode } from '@/composables/useDemoMode'
+import { useChartAccountsForDate } from '@/composables/useChartAccountsForDate'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import { formatMoney } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
-import { isEuroOtherItemBalanceAccount } from '@/utils/otherItemKind'
+import { fitsOtherItemSide, isEuroOtherItemBalanceAccount } from '@/utils/otherItemKind'
 import { isCounterpartyAccountFormat, joinAccountBankCode } from '@/utils/bankAccount'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { formDateInput, formInput, formTextarea } from '@/components/ui/formStyles'
@@ -49,7 +49,6 @@ const loading = ref(false)
 const saving = ref(false)
 const splitPosting = ref(false)
 const postingLines = ref<OtherItemPostingLine[]>([])
-const accounts = ref<ChartAccount[]>([])
 const kinds = ref<OtherItemKind[]>([])
 /** Druh, který koncept nese z uložení — zůstává ve výběru, i když ho mezitím skryli. */
 const storedKind = ref<string | null>(null)
@@ -80,6 +79,12 @@ const form = reactive({
   counter_account_code: '',
   note: '',
 })
+
+const { accounts, loading: accountsLoading, failed: accountsFailed, retry: retryAccounts } = useChartAccountsForDate(
+  () => isDoubleEntry.value && dimsReady.value && !loading.value ? (form.accounting_on || form.issued_on || null) : null,
+  () => supplier.currentSupplierId,
+)
+const accountsUnavailable = computed(() => accountsLoading.value || accountsFailed.value)
 
 const isForeign = computed(() => form.currency !== 'CZK')
 const exchangeRate = computed(() => isForeign.value && form.exchange_rate !== '' ? form.exchange_rate : null)
@@ -123,7 +128,7 @@ const customKindChoices = computed(() => kinds.value.filter(kind =>
   !kind.builtin && kind.side === form.side && offered(kind, `${CUSTOM_PREFIX}${kind.id}`)))
 const accountChoices = computed(() => accounts.value.filter(a => a.is_active).sort((a, b) => a.account_code.localeCompare(b.account_code)))
 const balanceAccountChoices = computed(() => accountChoices.value.filter(a =>
-  a.account_type === (form.side === 'receivable' ? 'asset' : 'liability')
+  fitsOtherItemSide(a, form.side)
     && (form.currency !== 'EUR' || isEuroOtherItemBalanceAccount(a.account_code)),
 ))
 /** Druh vybraný ve formuláři (vestavěný má řádek až po první změně nastavení). */
@@ -266,7 +271,6 @@ async function load() {
   loading.value = true
   try {
     const requests: Promise<unknown>[] = []
-    if (isDoubleEntry.value) requests.push(accountingApi.listAccounts().then(value => { accounts.value = value }))
     requests.push(otherItemKindsApi.list().then(value => { kinds.value = value }))
     if (canReadDocuments.value) requests.push(otherItemSettingsApi.get().then(value => { folderTemplate.value = value.document_folder }, () => {}))
     if (isEdit.value) requests.push(otherItemsApi.get(editId.value).then(item => {
@@ -528,14 +532,19 @@ onMounted(load)
         <p class="mb-4 text-sm text-neutral-500">{{ t('other_items.accounting_hint') }}</p>
         <div class="grid items-start gap-4 sm:grid-cols-2">
           <label class="text-sm font-medium sm:col-span-2 sm:max-w-[calc(50%-0.5rem)]">{{ t('other_items.accounting_on') }}
-            <DateInput v-model="form.accounting_on" :class="['mt-1 block', formDateInput]" />
+            <DateInput v-model="form.accounting_on" :class="['mt-1 block', formDateInput]" data-test="editor-accounting-on" />
           </label>
+          <p v-if="accountsLoading" class="text-sm text-neutral-500 sm:col-span-2" role="status">{{ t('common.loading') }}</p>
+          <div v-if="accountsFailed" class="flex items-center gap-2 sm:col-span-2" role="alert">
+            <FieldNote :error="t('common.error')" />
+            <button type="button" class="text-sm text-primary-700 hover:underline" @click="retryAccounts">{{ t('common.retry') }}</button>
+          </div>
           <label class="text-sm font-medium">{{ t('other_items.account_code') }}
-            <ChartAccountSelect v-model="form.account_code" :accounts="balanceAccountChoices" :placeholder="accountPlaceholder" class="mt-1 block" />
+            <ChartAccountSelect v-model="form.account_code" :accounts="balanceAccountChoices" :placeholder="accountPlaceholder" :disabled="accountsUnavailable" class="mt-1 block" />
             <FieldNote v-if="form.currency === 'EUR'" :hint="t('other_items.euro_account_required')" />
           </label>
           <label v-if="!splitPosting" class="text-sm font-medium">{{ t('other_items.counter_account_code') }}
-            <ChartAccountSelect v-model="form.counter_account_code" :accounts="accountChoices" :placeholder="counterPlaceholder" class="mt-1 block" />
+            <ChartAccountSelect v-model="form.counter_account_code" :accounts="accountChoices" :placeholder="counterPlaceholder" :disabled="accountsUnavailable" class="mt-1 block" />
           </label>
         </div>
         <div v-if="originSuggestion" class="mt-2 flex flex-wrap items-center gap-2 text-xs" data-test="origin-suggestion">
@@ -551,7 +560,7 @@ onMounted(load)
         </div>
         <p v-if="originProfile" class="mt-2 text-xs text-neutral-500" data-test="origin-inherited">{{ t('other_items.posting.inherited_note') }}</p>
         <div v-if="splitPosting" class="mt-4">
-          <OtherItemPostingLines v-model="postingLines" :accounts="accountChoices" :total="postingAmountCzk ?? 0" />
+          <OtherItemPostingLines v-model="postingLines" :accounts="accountChoices" :total="postingAmountCzk ?? 0" :accounts-unavailable="accountsUnavailable" />
           <FieldNote :error="fieldErrors.posting_lines" />
         </div>
         <button v-if="!splitPosting" type="button" :class="[btnOutline('neutral'), 'mt-4 whitespace-nowrap']" :disabled="splitRequiresRate"
