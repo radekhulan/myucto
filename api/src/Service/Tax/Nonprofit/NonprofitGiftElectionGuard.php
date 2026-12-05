@@ -40,7 +40,8 @@ use PDO;
  * Uložená stránkovaná revize profil, pod kterým vznikla, nenese, takže její doložení nejde
  * zjistit. Volbu nese jako VPP, ale jen u darů, které žádná jiná revize nezavazuje, a rozpor
  * nevyvolá: nedoložená by při potvrzení musela dodržet všechny tehdy závazné volby, doložená
- * volbu nenese. Tak nejistá revize nevytvoří slepou uličku VPP → non_vpp → VPP. Rozpor dvou doložených
+ * volbu nenese. Tak nejistá revize sama nevytvoří slepou uličku VPP → non_vpp → VPP (s doloženou volbou čerpání
+ * z roku přijetí ano, viz `assertOwnElections`, do připnutí profilu k revizi). Rozpor dvou doložených
  * období (jedno dar ve společné alokaci osvobodilo, druhé ne) návrat k VPP nesplní žádnou volbou: období
  * pak zůstane s postavením, které osvobození nepřipouští, nebo se upraví společná alokace.
  *
@@ -136,7 +137,7 @@ final readonly class NonprofitGiftElectionGuard
             $this->lockedByReleases($supplierId, array_keys($periods), 'election');
         }
         if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
-        $this->assertOwnElections($releases, $receipts, $assessedReceipts, $binds);
+        $this->assertOwnElections($supplierId, $releases, $receipts, $assessedReceipts, $binds);
         $this->assertReleases($supplierId, $releases, $receipts);
         $this->assertReceiptsCover($supplierId, $receipts, $drawn, $currentPeriod, $releases, $currentDrawn);
         if ($currentDrawn === []) return;
@@ -151,8 +152,11 @@ final readonly class NonprofitGiftElectionGuard
      * Doložená volba u čerpání (`treatment_evidence`, typicky přijetí mimo J6 nebo počáteční stav) je prohlášení
      * o roce přijetí, jehož postavení J6 nezná, a zamyká jako u VPP (přes všechny potvrzené revize, odvolání ho
      * neruší). Samostatným prohlášením je jen čerpání potvrzené dřív než první posouzení přijetí (`$assessed`,
-     * id revizí rostou napříč obdobími); pozdější doložená čerpání už rozhodnutí přijetí jen následují.
-     * - Dokud přijetí posouzené není, drží prohlášení vlastní řádek čerpání (`own`).
+     * i později odvolané); pozdější doložená čerpání už rozhodnutí přijetí jen následují. Pořadí určuje id revize:
+     * revize i odvolání vznikají vložením (autoinkrement napříč obdobími), klon id zachovává (UPDATE na místě).
+     * - Dokud přijetí posouzené není, drží prohlášení vlastní řádek čerpání (`own`) a další doložená čerpání téhož
+     *   přijetí musí uvést stejnou volbu (jde o jeden dar a jeden rok přijetí). Výjimkou je počáteční stav fondu:
+     *   nese více dřívějších darů, posouzením přijetí neprojde, a jeho čerpání se proto dokládá každé zvlášť.
      * - Posouzení roku přijetí musí prohlášení dodržet, pokud jeho postavení volbu nese (`$binds`); postavení,
      *   které osvobození nepřipouští, doložené platným právním profilem, ho nahradí. Po návratu k VPP platí znovu
      *   (dnes ho doplní nejistá volba uložené stránkované revize non_vpp, viz výše, takže návrat nesplní nic).
@@ -166,7 +170,7 @@ final readonly class NonprofitGiftElectionGuard
      * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
      * @param array<int,int> $assessed řádek přijetí => id první potvrzené revize, která ho posoudila
      */
-    private function assertOwnElections(array $releases, array $receipts, array $assessed, bool $binds): void
+    private function assertOwnElections(int $supplierId, array $releases, array $receipts, array $assessed, bool $binds): void
     {
         $own = [];
         $byReceipt = [];
@@ -179,10 +183,22 @@ final readonly class NonprofitGiftElectionGuard
             if (array_key_exists($release['own'], $own) && $own[$release['own']] !== $release['claim_exemption']) self::locked();
             $own[$release['own']] = $release['claim_exemption'];
         }
+        $declared = [];
+        $opening = null;
         foreach ($releases as $release) {
-            if (!$release['current'] || ($receipts[$release['origin']]['current'] ?? false)) continue;
-            $key = $release['own'] ?? $release['origin'];
+            $origin = $release['origin'];
+            if (!$release['current'] || ($receipts[$origin]['current'] ?? false)) continue;
+            $key = $release['own'] ?? $origin;
             if (array_key_exists($key, $own) && ($release['title'] !== 'gift' || $release['claim_exemption'] !== $own[$key])) self::locked();
+            // Prohlášení o témž přijetí si nesmí odporovat: posouzení roku přijetí jako VPP by nesplnilo žádné. Počáteční
+            // stav fondu nese více dřívějších darů a posouzením přijetí neprojde: jeho čerpání se dokládá každé zvlášť.
+            if (isset($assessed[$origin]) || $release['title'] !== 'gift' || !($release['documented'] ?? false)) continue;
+            foreach ([...($byReceipt[$origin] ?? []), ...($declared[$origin] ?? [])] as $claim) {
+                if ($claim === $release['claim_exemption']) continue;
+                $opening ??= $this->openingLines($supplierId, array_keys($byReceipt + $declared + [$origin => true]));
+                if (!isset($opening[$origin])) self::locked();
+            }
+            $declared[$origin][] = $release['claim_exemption'];
         }
         if (!$binds) return;
         foreach ($receipts as $origin => $receipt) {
@@ -385,6 +401,22 @@ final readonly class NonprofitGiftElectionGuard
             if (($release['fund_line'] ?? null) !== null) $fundLines[$release['fund_line']] = $release['origin'];
         }
         $this->assertSameFundAccount($supplierId, $fundLines, $lines);
+    }
+
+    /**
+     * Řádky zápisu otevření účtů (počáteční stav fondu, {@see NonprofitFundOpening::entrySql()}) z daných řádků.
+     *
+     * @param list<int> $ids
+     * @return array<int,true>
+     */
+    private function openingLines(int $supplierId, array $ids): array
+    {
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
+            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND " . NonprofitFundOpening::entrySql('e'));
+        $stmt->execute([$supplierId, ...$ids]);
+        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
     }
 
     /** Částka přijetí, kterou lze čerpat: stornované přijetí (celý zápis i dvojice) nulu. */

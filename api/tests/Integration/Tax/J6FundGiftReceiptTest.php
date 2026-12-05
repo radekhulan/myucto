@@ -743,7 +743,43 @@ final class J6FundGiftReceiptTest extends TestCase
             fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'receipt-after-withdrawal'));
         $this->expectFailure('nonprofit_tax_gift_election_locked',
             fn () => $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, false)], 'undocumented-after-withdrawal'));
+        // Ani rok přijetí s potvrzeným profilem VPP, ani s postavením non_vpp bez doloženého profilu.
+        $this->legalProfile(2025, 'narrow_vpp');
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'receipt-documented-vpp'));
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'receipt-undocumented-non-vpp'));
         self::assertNotSame(0, $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)], 'receipt-same')['id']);
+    }
+
+    /**
+     * Doložená čerpání téhož neposouzeného přijetí uvádějí stejnou volbu roku přijetí (v jiné revizi i v téže revizi);
+     * čerpání počátečního stavu fondu se dokládají každé zvlášť (testReleasesWithoutAssessedReceiptAreDocumentedEachSeparately).
+     */
+    public function testDocumentedReleasesOfOneReceiptCannotDeclareDifferentElections(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $first = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($first, $receipt, true, [], self::EVIDENCE)], 'first');
+        $second = $this->lineOf($this->entryOf($this->post('2026-08-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'narrow_vpp', [
+            $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
+            $this->releaseDecision($second, $receipt, false, [], self::EVIDENCE),
+        ], 'second-different'));
+        $this->confirm(2026, 'narrow_vpp', [
+            $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
+            $this->releaseDecision($second, $receipt, true, [], self::EVIDENCE),
+        ], 'second-same');
+
+        $other = $this->receive('2025-04-01', '1000.00');
+        $a = $this->lineOf($this->entryOf($this->post('2026-09-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        $b = $this->lineOf($this->entryOf($this->post('2026-10-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'narrow_vpp', [
+            $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
+            $this->releaseDecision($second, $receipt, true, [], self::EVIDENCE),
+            $this->releaseDecision($a, $other, true, [], self::EVIDENCE),
+            $this->releaseDecision($b, $other, false, [], self::EVIDENCE),
+        ], 'same-revision'));
     }
 
     /**
