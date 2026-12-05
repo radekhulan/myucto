@@ -48628,7 +48628,7 @@ components:
           maxLength: 60
           description: Účet protistrany pro párování úhrad. Český účet `předčíslí-číslo/kód banky` (ověří se modulo 11; kód banky lze poslat i zvlášť v counterparty_bank_code) nebo IBAN. Uloží se kanonicky - český účet i český IBAN jako `předčíslí-číslo` bez vodicích nul s kódem banky, zahraniční IBAN beze změny a bez kódu banky. Prázdná hodnota účet smaže. Při úpravě nový účet bez counterparty_bank_code smaže uložený kód banky.
         counterparty_bank_code: { type: [string, 'null'], pattern: '^[0-9]{4}$', description: Kód banky českého účtu protistrany; u IBANu se nezadává. }
-        account_code: { type: [string, 'null'], description: Rozvahový účet pohledávky nebo závazku }
+        account_code: { type: [string, 'null'], description: 'Rozvahový účet pohledávky (aktiva) nebo závazku (pasiva); oboustranné zúčtovací účty 336, 342, 345, 346, 348 a 373 bez normální strany nesou obě strany' }
         counter_account_code: { type: [string, 'null'], description: Původní jednořádková kontace; při více protiřádcích je null }
         posting_lines:
           type: array

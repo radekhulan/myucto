@@ -402,6 +402,7 @@ final class OtherItemPostingProfileService
         return $out;
     }
 
+    /** Definice účtu k dnešku; k datu zápisu ji znovu posoudí zaúčtování položky. */
     private function assertItemAccount(int $supplierId, string $code, string $side): void
     {
         $account = $this->accounts->findByCode($supplierId, $code);

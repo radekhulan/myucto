@@ -4,16 +4,18 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting;
 
+use MyInvoice\Service\Accounting\Reports\Statement504Catalog;
+
 /**
  * Který rozvahový účet smí nést ostatní pohledávku nebo závazek.
  *
- * Pohledávka jde na účet aktiv, závazek na účet pasiv. Oboustranný saldokontní účet třídy 3
- * bez normální strany (`normal_side` NULL, např. 336, 342–348, 373, 395, 398 v osnově 504)
- * vykazuje zůstatek podle jeho strany v aktivech i v pasivech, takže nese pohledávku
+ * Pohledávka jde na účet aktiv, závazek na účet pasiv. Oboustranný zúčtovací účet bez normální
+ * strany (`normal_side` NULL), jehož zůstatek výkaz rozděluje podle znaménka do aktiv i pasiv
+ * ({@see Statement504Catalog::DUAL_BALANCE_ROWS}: 336, 342, 345, 346, 348, 373), nese pohledávku
  * i závazek bez ohledu na `account_type` (nárok na dotaci MD 346 / D 691, vratka dotace
- * MD 691 / D 346). Výjimkou jsou 341 a 343: předpisy daně z příjmů a DPH vlastní daňový
- * modul, ostatní položka na nich zůstává jen na straně podle typu účtu. Účty mimo třídu 3
- * bez normální strany (261, 015, 481 …) nejsou saldokontní a posuzují se také jen podle typu.
+ * MD 691 / D 346). Výjimkou jsou 341 a 343: předpisy daně z příjmů a DPH vlastní daňový modul.
+ * Ostatní účty bez normální strany (261, 395, 398, 015, 481 …) se posuzují podle typu, protože
+ * výkaz jejich zůstatek na opačnou stranu nepřevádí.
  *
  * Zrcadlo ve frontendu: `web/src/utils/otherItemKind.ts` `fitsOtherItemSide`.
  */
@@ -27,19 +29,20 @@ final class OtherItemBalanceAccount
     {
         if ($accountType !== 'asset' && $accountType !== 'liability') return false;
         if ($side !== 'receivable' && $side !== 'payable') return false;
-        if ($normalSide === null && self::twoSidedSettlement($code)) return true;
+        if ($normalSide === null && self::twoSided($code)) return true;
         return $accountType === ($side === 'receivable' ? 'asset' : 'liability');
     }
 
-    public static function synthetic(string $code): string
+    /** @return list<string> syntetické účty, které nesou obě strany (je-li jejich normální strana prázdná) */
+    public static function twoSidedAccounts(): array
     {
-        return substr(preg_replace('/\D+/', '', $code) ?? '', 0, 3);
+        return array_values(array_diff(array_map('strval', array_keys(Statement504Catalog::DUAL_BALANCE_ROWS)),
+            self::TAX_MODULE_ACCOUNTS));
     }
 
-    private static function twoSidedSettlement(string $code): bool
+    private static function twoSided(string $code): bool
     {
-        $synthetic = self::synthetic($code);
-        return strlen($synthetic) === 3 && $synthetic[0] === '3'
-            && !in_array($synthetic, self::TAX_MODULE_ACCOUNTS, true);
+        $synthetic = substr(preg_replace('/\D+/', '', $code) ?? '', 0, 3);
+        return in_array($synthetic, self::twoSidedAccounts(), true);
     }
 }

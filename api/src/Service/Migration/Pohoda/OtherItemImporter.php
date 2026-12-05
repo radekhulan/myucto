@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Repository\AccountDefinitionRepository;
 use MyInvoice\Repository\PayrollPostingImportRepository;
 use MyInvoice\Repository\PohodaImportRepository;
 use MyInvoice\Service\Import\PamicaPosting\PamicaPostingParser;
@@ -1115,10 +1114,9 @@ final class OtherItemImporter
         $head = $entry->fetch(PDO::FETCH_ASSOC);
         if ($head === false) return null;
         $lines = $this->db->pdo()->prepare(
-            'SELECT l.side, l.amount, a.account_code, a.account_type, a.normal_side
+            'SELECT l.side, l.amount, a.account_code, a.account_type
                FROM journal_entry_lines l
-               JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
-               ' . AccountDefinitionRepository::journalJoin($supplierId) . '
+               JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
               WHERE l.entry_id = ? AND l.supplier_id = ? ORDER BY l.line_no, l.id'
         );
         $lines->execute([$entryId, $supplierId]);
@@ -1129,7 +1127,7 @@ final class OtherItemImporter
     }
 
     /**
-     * @param list<array{side:string,amount:string|float,account_code:string,account_type?:string,normal_side?:string|null}> $rows
+     * @param list<array{side:string,amount:string|float,account_code:string,account_type?:string}> $rows
      * @return array{account:string,lines:list<array{account_code:string,amount:float}>}|null
      */
     public static function postingLines(array $rows, string $agenda, float $amount): ?array

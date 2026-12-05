@@ -87,6 +87,7 @@ final class OtherItemTwoSidedAccountTest extends TestCase
         foreach (['346', '348'] as $code) {
             self::assertSame(['liability', null], $this->definition($code), 'Předpoklad testu: ' . $code . ' je oboustranný.');
         }
+        self::assertSame(['asset', null], $this->definition('373'));
         self::assertSame(['asset', null], $this->definition('395'));
         self::assertSame(['asset', 'debit'], $this->definition('378'));
         self::assertSame(['liability', 'credit'], $this->definition('379'));
@@ -124,16 +125,16 @@ final class OtherItemTwoSidedAccountTest extends TestCase
 
     public function testTwoSidedAssetAccountCarriesPayable(): void
     {
-        $id = $this->posted(['side' => 'payable', 'kind' => 'claim', 'title' => 'Syntetické vnitřní zúčtování',
-            'account_code' => '395', 'counter_account_code' => '518']);
-        self::assertSame(['395:credit:1200.00', '518:debit:1200.00'], $this->entryLines($id));
+        $id = $this->posted(['side' => 'payable', 'kind' => 'claim', 'title' => 'Syntetický závazek z termínové operace',
+            'account_code' => '373', 'counter_account_code' => '518']);
+        self::assertSame(['373:credit:1200.00', '518:debit:1200.00'], $this->entryLines($id));
     }
 
     public function testOneSidedAccountsStillRejectTheOppositeSide(): void
     {
-        // 343 vlastní daňový modul a 261 není saldokontní: oba bez normální strany, přesto jen podle typu.
+        // 343 vlastní daňový modul, 261 a 395 výkaz nedělí podle znaménka: bez normální strany, přesto podle typu.
         foreach ([['receivable', '379', '691'], ['payable', '378', '518'], ['receivable', '343', '691'],
-            ['payable', '261', '518']] as [$side, $account, $counter]) {
+            ['payable', '261', '518'], ['payable', '395', '518']] as [$side, $account, $counter]) {
             $draft = $this->items->create($this->supplierId, $this->input(['side' => $side, 'kind' => 'claim',
                 'account_code' => $account, 'counter_account_code' => $counter]), null);
             try {
@@ -172,29 +173,19 @@ final class OtherItemTwoSidedAccountTest extends TestCase
         }
     }
 
-    public function testPohodaTakeoverReadsDefinitionValidOnTheEntryDate(): void
+    /**
+     * Rozhodnutí: převod z deníku posuzuje saldokontní účet dál jen podle typu. Pohledávka na
+     * oboustranném 346 zůstává v převzatém deníku jako dřív, opakovaný převod nezaloží nové položky.
+     */
+    public function testTakeoverFromJournalKeepsTwoSidedClaimInJournal(): void
     {
-        $this->oneSided346From('2099-07-01');
-        $importer = $this->pohoda;
-        $posting = new \ReflectionMethod($importer, 'posting');
-        $january = $this->manualEntry('2099-01-10');
-        $july = $this->manualEntry('2099-07-10');
+        $entry = $this->manualEntry('2099-01-10');
+        $posting = new \ReflectionMethod($this->pohoda, 'posting');
+        self::assertNull($posting->invoke($this->pohoda, $this->supplierId, $entry, 'receivable', 500.0));
 
-        self::assertSame('346', $posting->invoke($importer, $this->supplierId, $january, 'receivable', 500.0)['account'] ?? null);
-        self::assertNull($posting->invoke($importer, $this->supplierId, $july, 'receivable', 500.0),
-            'K 10. 7. je 346 jednostranný pasivní, převod ho jako pohledávku nepřevezme.');
-    }
-
-    public function testAbraTakeoverReadsDefinitionValidOnTheEntryDate(): void
-    {
-        $this->oneSided346From('2099-07-01');
         $writer = new AbraOtherItemWriter($this->db);
         $lines = new \ReflectionMethod($writer, 'lines');
-        $january = $lines->invoke($writer, $this->supplierId, [$this->manualEntry('2099-01-10')]);
-        $july = $lines->invoke($writer, $this->supplierId, [$this->manualEntry('2099-07-10')]);
-
-        self::assertSame('346', MigratedOtherItemPolicy::postingLines($january, 'receivable', 500.0)['account'] ?? null);
-        self::assertNull(MigratedOtherItemPolicy::postingLines($july, 'receivable', 500.0));
+        self::assertNull(MigratedOtherItemPolicy::postingLines($lines->invoke($writer, $this->supplierId, [$entry]), 'receivable', 500.0));
     }
 
     public function testRepostingMovesClaimToTwoSidedAccount(): void

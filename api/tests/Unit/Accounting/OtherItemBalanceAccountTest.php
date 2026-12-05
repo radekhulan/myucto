@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Účet ostatní položky podle strany: aktiva pro pohledávku, pasiva pro závazek, oboustranný
- * saldokontní účet třídy 3 (normal_side NULL) kromě 341 a 343 pro obě. Stejnou matici
+ * zúčtovací účet výkazu (normal_side NULL) kromě 341 a 343 pro obě. Stejnou matici
  * ověřuje frontend (`web/src/utils/__tests__/otherItemKind.spec.ts`).
  */
 final class OtherItemBalanceAccountTest extends TestCase
@@ -27,8 +27,11 @@ final class OtherItemBalanceAccountTest extends TestCase
             'analytika nároku na dotaci' => ['346.100', 'liability', null, 'receivable', true],
             'vratka dotace 346' => ['346', 'liability', null, 'payable', true],
             'přeplatek pojistného 336' => ['336', 'liability', null, 'receivable', true],
-            'závazek na oboustranném 395' => ['395', 'asset', null, 'payable', true],
-            'pohledávka na oboustranném 395' => ['395', 'asset', null, 'receivable', true],
+            'závazek na 373' => ['373', 'asset', null, 'payable', true],
+            'pohledávka na 345' => ['345', 'liability', null, 'receivable', true],
+            'závazek na vnitřním zúčtování 395 výkaz nedělí' => ['395', 'asset', null, 'payable', false],
+            'pohledávka na 395 podle typu' => ['395', 'asset', null, 'receivable', true],
+            'závazek na spojovacím účtu 398' => ['398', 'asset', null, 'payable', false],
             'pohledávka na DPH 343 patří daňovému modulu' => ['343.100', 'liability', null, 'receivable', false],
             'závazek na DPH 343 dál podle typu' => ['343', 'liability', null, 'payable', true],
             'pohledávka na dani z příjmů 341' => ['341', 'liability', null, 'receivable', false],
@@ -46,5 +49,11 @@ final class OtherItemBalanceAccountTest extends TestCase
     public function testFitsSide(string $code, string $type, ?string $normalSide, string $side, bool $expected): void
     {
         self::assertSame($expected, OtherItemBalanceAccount::fitsSide($code, $type, $normalSide, $side));
+    }
+
+    /** Seznam zrcadlí frontend (`TWO_SIDED_ACCOUNTS` v `web/src/utils/otherItemKind.ts`). */
+    public function testTwoSidedAccountsAreDualBalanceRowsWithoutTaxModule(): void
+    {
+        self::assertSame(['336', '342', '345', '346', '348', '373'], OtherItemBalanceAccount::twoSidedAccounts());
     }
 }

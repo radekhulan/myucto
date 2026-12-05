@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Abra;
 
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Repository\AccountDefinitionRepository;
 use MyInvoice\Service\Migration\Shared\MigratedOtherItemPolicy;
 use PDO;
 
@@ -143,10 +142,10 @@ final class AbraOtherItemWriter
     private function lines(int $supplierId, array $entryIds): array
     {
         if ($entryIds === []) return [];
-        $stmt = $this->db->pdo()->prepare('SELECT l.side, l.amount, a.account_code, a.account_type, a.normal_side
+        $stmt = $this->db->pdo()->prepare('SELECT l.side, l.amount, a.account_code, a.account_type
             FROM journal_entry_lines l
             JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
-            ' . AccountDefinitionRepository::journalJoin($supplierId) . '
+            JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
             WHERE l.supplier_id = ? AND e.reversed_by IS NULL AND l.entry_id IN ('
                 . implode(',', array_fill(0, count($entryIds), '?')) . ')
             ORDER BY l.entry_id, l.line_no, l.id');
