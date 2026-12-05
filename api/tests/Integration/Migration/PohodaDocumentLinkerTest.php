@@ -161,6 +161,12 @@ final class PohodaDocumentLinkerTest extends TestCase
         $payments = $this->fetchAll($sql);
         self::assertSame([['bank', 605.0, $first], ['cash', 363.0, $second]],
             array_map(static fn (array $r): array => [$r['source'], (float) $r['amount'], $r['varsymbol']], $payments));
+        foreach ([$first => 605.0, $second => 363.0] as $number => $amount) {
+            self::assertSame($amount, (float) $this->column('invoices', 'advance_paid_amount', $number));
+            self::assertSame(0.0, (float) $this->column('invoices', 'amount_to_pay', $number));
+            self::assertSame(0.0, (float) $this->column('invoices', 'paid_total', $number));
+            self::assertSame('paid', $this->column('invoices', 'status', $number));
+        }
         self::assertSame($this->purchase(Mdb::TEXT_ADVANCE),
             $this->column('purchase_invoices', 'parent_purchase_invoice_id', Mdb::TEXT_FALLBACK_TAX_DOCUMENT));
         self::assertSame(4, self::stepCounts($this->protocol, 'link')['tax_document_advance_linked'] ?? 0, $this->explain());

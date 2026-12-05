@@ -17,9 +17,11 @@ use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Migration\MoneyS3\AccountingUnitSwitch;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Shared\FiscalYearMismatchException;
+use MyInvoice\Service\Migration\Shared\ImportedTaxDocumentSettlement;
 use MyInvoice\Service\Migration\Shared\PayrollMigrationNotice;
 use MyInvoice\Service\Migration\Shared\VatCoefficientSeeder;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
+use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use PDO;
 
 /**
@@ -72,6 +74,8 @@ final class PohodaImporter
         private readonly OrderImporter $orders,
         private readonly PohodaForeignBank $foreignBank,
         private readonly PohodaForeignIssuedRepair $foreignIssued,
+        private readonly ImportedTaxDocumentSettlement $taxDocumentSettlement,
+        private readonly InvoicePdfRenderer $pdf,
     ) {}
 
     /**
@@ -450,8 +454,13 @@ final class PohodaImporter
                         $this->assertPeriodsWritable($supplierId, $frameworkPeriods);
                         $fn();
                     });
-                    if ($key === DocumentLinker::STEP_PAYMENTS && $ctx->foreignIssuedPaymentIds !== []) {
-                        $this->convertPaidIssued($ctx, $key);
+                    if ($key === DocumentLinker::STEP_PAYMENTS) {
+                        if ($ctx->foreignIssuedPaymentIds !== []) {
+                            $this->convertPaidIssued($ctx, $key);
+                        }
+                        if (!$ctx->relinkOnly && $ctx->internalSales !== []) {
+                            $this->settleTaxDocuments($ctx, $frameworkGuard, $frameworkPeriods);
+                        }
                     }
                     $protocol->finish($key);
                 } catch (\Throwable $e) {
@@ -533,6 +542,34 @@ final class PohodaImporter
                 ? sprintf('Doklad %s převzat v %s, převedeno úhrad: %d.', $row['document_no'], $row['currency'], $row['payments_converted'])
                 : sprintf('Doklad %s ponechán v Kč. %s', $row['document_no'], $row['reason']),
                 ['document_no' => $row['document_no'], 'currency' => $row['currency']]);
+        }
+    }
+
+    private function settleTaxDocuments(PohodaContext $ctx, AccountingFrameworkImportGuard $frameworkGuard, array $frameworkPeriods): void
+    {
+        $settled = [];
+        $this->transactional(function () use ($ctx, $frameworkGuard, $frameworkPeriods, &$settled): void {
+            $frameworkGuard->assertCz500Periods($ctx->supplierId, $frameworkPeriods, !$ctx->dryRun);
+            $this->assertPeriodsWritable($ctx->supplierId, $frameworkPeriods);
+            $settled = $this->taxDocumentSettlement->settle($ctx->supplierId, array_values($ctx->internalSales), skipPendingForeignCurrency: true);
+        });
+        if ($settled === []) {
+            return;
+        }
+        $ctx->protocol->count(DocumentLinker::STEP_PAYMENTS, 'tax_documents_settled_by_advance', count($settled));
+        if ($ctx->dryRun) {
+            return;
+        }
+        $ctx->statsClients = array_merge($ctx->statsClients, array_values($settled));
+        foreach (array_keys($settled) as $id) {
+            try {
+                $this->pdf->invalidate($id, 'invalidate_pohoda_tax_document_settlement');
+            } catch (\Throwable $e) {
+                if (TransactionFailure::aborted($e)) {
+                    throw $e;
+                }
+                error_log(sprintf('POHODA: PDF dokladu %d se po převodu zálohy nezahodilo: %s', $id, $e->getMessage()));
+            }
         }
     }
 
