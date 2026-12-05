@@ -105,11 +105,11 @@ final readonly class NonprofitGiftElectionGuard
         // Nejistou volbu (uložená revize bez připnutého profilu) přebije dřívější doložené prohlášení čerpání téhož
         // přijetí: revize posoudila přijetí až po něm, takže jinou volbu mohla nést jen jako doloženě nevázající.
         // Shodu s prohlášením pak vynucuje assertOwnElections; bez toho by návrat k VPP nesplnila žádná volba.
-        // Čerpání před prvním posouzením přijetí je vždy doložené (assertReceipts); pozdější čerpání
-        // volbu přijetí jen převzalo a nejistotu neruší.
+        // Rozsah je stejný jako u prohlášení v assertOwnElections (čerpání před posouzením přijetí doložení
+        // vyžaduje assertReceipts, podmínka chrání starší data). Pozdější čerpání volbu přijetí jen převzalo.
         foreach ($releases as $release) {
             $origin = $release['origin'];
-            if (isset($uncertain[$origin]) && $release['title'] === 'gift'
+            if (isset($uncertain[$origin]) && $release['title'] === 'gift' && ($release['documented'] ?? false)
                 && $release['revision'] < ($assessedReceipts[$origin] ?? PHP_INT_MAX)) {
                 unset($elections[$origin]);
             }
@@ -172,7 +172,7 @@ final readonly class NonprofitGiftElectionGuard
      *   nese více dřívějších darů, posouzením přijetí neprojde, a jeho čerpání se proto dokládá každé zvlášť.
      * - Posouzení roku přijetí musí prohlášení dodržet, pokud jeho postavení volbu nese (`$binds`); postavení,
      *   které osvobození nepřipouští, doložené platným právním profilem, ho nahradí. Po návratu k VPP platí znovu
-     *   (dnes ho doplní nejistá volba uložené stránkované revize non_vpp, viz výše, takže návrat nesplní nic).
+     *   a přebije nejistou volbu uložené stránkované revize non_vpp (viz `assert`).
      * - Od prvního potvrzeného posouzení přijetí rozhoduje o daru přijetí a čerpání se mu přizpůsobí (shodu hlídá
      *   `assertReleases`). Tím zámkem posouzení při svém potvrzení prošlo, proto platí i u uložené stránkované
      *   revize a i po odvolání.
