@@ -8,8 +8,10 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\BankEmailNoticeRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
+use MyInvoice\Service\Bank\EmailNotice\BankEmailNoticeMessage;
 use MyInvoice\Service\Bank\EmailNotice\BankEmailNoticeScanner;
 use MyInvoice\Service\Bank\EmailNotice\ImapMailboxClientInterface;
+use MyInvoice\Service\Bank\EmailNotice\ImapMessageReadFailure;
 use MyInvoice\Service\Bank\EmailNotice\Parser\BankEmailNoticeParserRepository;
 use MyInvoice\Service\Bank\EmailNotice\Parser\FioBankEmailNoticeParser;
 use MyInvoice\Service\Bank\StatementMatcher;
@@ -105,10 +107,32 @@ final class BankEmailNoticeScanStatusTest extends TestCase
         self::assertSame(1, $summary['errors'], 'Cron rozhoduje o výsledku podle součtu errors.');
     }
 
+    public function testUnreadableMessageIsReportedAndTheRestOfTheMailboxIsScanned(): void
+    {
+        $this->pdo->exec("ALTER TABLE bank_email_imap_settings ADD COLUMN process_from_date TEXT DEFAULT '2026-10-21'");
+        $notice = new BankEmailNoticeMessage(
+            41, '<older@example.test>', new \DateTimeImmutable('2026-10-20'), 'bank@example.test', 'Avízo', '', '',
+        );
+        $imap = $this->createMock(ImapMailboxClientInterface::class);
+        $imap->expects(self::once())->method('latest')->willReturnCallback(static function () use ($notice): iterable {
+            yield new ImapMessageReadFailure(42, 'Zpráva UID 42 překračuje limit.');
+            yield $notice;
+        });
+
+        $summary = $this->scanner($imap)->scanSupplier(2);
+
+        self::assertSame(1, $summary['errors']);
+        self::assertSame(1, $summary['fetched']);
+        self::assertSame(1, $summary['old_skipped']);
+        self::assertSame('read_failed', $summary['accounts'][0]['details'][0]['status']);
+        self::assertSame('error', $this->scanStatus(20)['last_scan_status']);
+        self::assertSame('Zpráva UID 42 překračuje limit.', $this->scanStatus(20)['last_scan_message']);
+    }
+
     /** @return array<string,mixed> */
     private function scanStatus(int $id): array
     {
-        $stmt = $this->pdo->prepare('SELECT last_scan_at, last_scan_status FROM bank_email_imap_settings WHERE id = ?');
+        $stmt = $this->pdo->prepare('SELECT last_scan_at, last_scan_status, last_scan_message FROM bank_email_imap_settings WHERE id = ?');
         $stmt->execute([$id]);
         return $stmt->fetch(PDO::FETCH_ASSOC);
     }
