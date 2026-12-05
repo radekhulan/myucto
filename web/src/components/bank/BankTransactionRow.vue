@@ -460,6 +460,7 @@ function candidateReject() {
         </div>
         <div v-if="tx.match_status === 'ignored' && tx.ignore_note" class="text-xs text-neutral-600 whitespace-pre-wrap break-words max-w-xs">{{ t('bank.ignore_note_label') }}: {{ tx.ignore_note }}</div>
         <div v-if="tx.description" class="text-xs text-neutral-500 truncate max-w-xs">{{ tx.description }}</div>
+        <div v-if="tx.end_to_end_reference" class="text-xs text-neutral-600 break-words">{{ t('bank.end_to_end_reference', { reference: tx.end_to_end_reference }) }}</div>
         <button v-for="n in journalNotes" :key="n.id" type="button" data-test="tx-journal-note"
           class="mt-1 flex max-w-xs items-start gap-1 text-left text-xs cursor-pointer disabled:cursor-default"
           :class="n.pinned ? 'text-warning-600' : 'text-neutral-700'"
@@ -677,6 +678,7 @@ function candidateReject() {
       </div>
       <div v-if="tx.match_status === 'ignored' && tx.ignore_note" class="text-neutral-600 whitespace-pre-wrap break-words max-w-xs">{{ t('bank.ignore_note_label') }}: {{ tx.ignore_note }}</div>
         <div v-if="tx.description" class="text-neutral-500 truncate">{{ tx.description }}</div>
+      <div v-if="tx.end_to_end_reference" class="text-neutral-600 break-words">{{ t('bank.end_to_end_reference', { reference: tx.end_to_end_reference }) }}</div>
       <button v-for="n in journalNotes" :key="n.id" type="button"
         class="mt-1 flex items-start gap-1 text-left cursor-pointer disabled:cursor-default"
         :class="n.pinned ? 'text-warning-600' : 'text-neutral-700'"

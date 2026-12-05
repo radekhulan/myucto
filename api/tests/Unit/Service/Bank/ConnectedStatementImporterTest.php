@@ -37,7 +37,7 @@ final class ConnectedStatementImporterTest extends TestCase
         $this->pdo->exec("CREATE TABLE bank_transactions (
             id INTEGER PRIMARY KEY AUTOINCREMENT, statement_id INTEGER, posted_at TEXT, amount NUMERIC, currency TEXT, original_amount NUMERIC, original_currency TEXT,
             variable_symbol TEXT, constant_symbol TEXT, specific_symbol TEXT, counterparty_account TEXT,
-            counterparty_bank TEXT, counterparty_name TEXT, card_last4 TEXT, description TEXT, bank_ref TEXT,
+            counterparty_bank TEXT, counterparty_name TEXT, card_last4 TEXT, description TEXT, bank_ref TEXT, end_to_end_reference TEXT,
             import_fingerprint TEXT UNIQUE, portable_fingerprint TEXT, match_status TEXT DEFAULT 'unmatched',
             processing_pending_at TEXT, processing_error TEXT
         )");
@@ -403,6 +403,26 @@ final class ConnectedStatementImporterTest extends TestCase
         self::assertSame(0, $result['transactions']);
         self::assertSame(1, $result['skipped_duplicates']);
         self::assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM bank_transactions')->fetchColumn());
+    }
+
+    public function testPdfReferenceIsStoredWithoutChangingMovementIdentity(): void
+    {
+        $parsed = (new GpcParser())->parse($this->transferGpc());
+        $parsed['transactions'] = [$parsed['transactions'][0]];
+        $parsed['transactions'][0]['bank_ref'] = null;
+        $parsed['transactions'][0]['end_to_end_reference'] = '0012345';
+        $this->matcher->expects(self::once())->method('matchBatch')->willReturn([]);
+
+        $this->importer->importConnectedParsed($parsed, 'synthetic-first-pdf', 'first.pdf', null, 1, 10, 'pdf');
+        $stored = $this->pdo->query('SELECT id, end_to_end_reference, import_fingerprint FROM bank_transactions')->fetchAll(PDO::FETCH_ASSOC);
+        self::assertCount(1, $stored);
+        self::assertSame('0012345', $stored[0]['end_to_end_reference']);
+
+        $parsed['transactions'][0]['end_to_end_reference'] = 'OTHER-12345';
+        $result = $this->importer->importConnectedParsed($parsed, 'synthetic-second-pdf', 'second.pdf', null, 1, 10, 'pdf');
+        self::assertSame(0, $result['transactions']);
+        self::assertSame(1, $result['skipped_duplicates']);
+        self::assertSame($stored, $this->pdo->query('SELECT id, end_to_end_reference, import_fingerprint FROM bank_transactions')->fetchAll(PDO::FETCH_ASSOC));
     }
 
     public function testChangedIncomingIdentityCannotReuseConfirmation(): void

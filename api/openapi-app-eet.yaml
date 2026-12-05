@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MyÚčto – aplikační API EET 2.0
-  version: 2026-10.4
+  version: 2026-10.5
   description: 'Aplikační API evidence tržeb EET 2.0 pro webové rozhraní a budoucí mobilní
 
     aplikaci. Není součástí veřejného read-only subsetu `/api/v1` (viz `openapi.yaml`).
@@ -19,6 +19,10 @@ info:
     se scope `read_write` i přijmout platbu, QR záměr, opakování a opravu. Nastavení,
     jednotky, zařízení, certifikáty, diagnostika a export jsou jen pro webovou relaci
     (`security` u každé operace).
+
+
+    Změny kontraktu 2026-10.5: kanál a způsob úhrady u záznamů a rozpad potvrzených
+    tržeb podle kanálu v denním a měsíčním souhrnu. Nová pole jsou nepovinná.
 
 
     Změny kontraktu 2026-10.4: evidence v pověření (scénář `delegation` přešel

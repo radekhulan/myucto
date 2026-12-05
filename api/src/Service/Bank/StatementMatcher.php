@@ -117,6 +117,7 @@ final class StatementMatcher
         string $vs,
         int $transactionId,
         bool $alreadyPaid = false,
+        ?string $endToEndReference = null,
     ): void {
         if ($this->activityLogger === null) {
             return;
@@ -134,7 +135,7 @@ final class StatementMatcher
                     'bank_transaction_id' => $transactionId,
                     'source'              => 'bank',
                     'already_paid'        => $alreadyPaid ?: null,
-                ],
+                ] + ($endToEndReference === null ? [] : ['end_to_end_reference' => $endToEndReference]),
                 null,
                 null,
                 // purchase_invoice ActivityLogger sám neresolvuje → předáváme supplier
@@ -767,6 +768,12 @@ final class StatementMatcher
 
         // ── Outgoing → purchase_invoice (přijaté faktury) ────────────────
         if ($isOutgoing) {
+            $endToEndReference = (string) ($row['end_to_end_reference'] ?? '');
+            if (!$vs && $endToEndReference !== '' && ($row['card_last4'] ?? null) === null) {
+                return $this->matchPurchaseByEndToEnd(
+                    $pdo, $supplierId, $endToEndReference, abs($amount), (string) $row['posted_at'], $transactionId, $txCurrency,
+                );
+            }
             // Vrácení peněz odběrateli k dokladu k vyplacení (dobropis, záporná faktura): 311/221.
             if ($vs) {
                 $refund = $this->matchIssuedCreditRefund(
@@ -1396,34 +1403,9 @@ final class StatementMatcher
                     'purchase_invoice_id' => (int) $pi['id'],
                 ];
             }
-            $this->begin($pdo);
-            try {
-                if (!$this->claimTransaction($pdo, $transactionId)) {
-                    $this->rollBack($pdo);
-                    return ['status' => 'unmatched', 'reason' => 'transaction_not_free'];
-                }
-                if (!$alreadyPaid) {
-                    $pdo->prepare(
-                        "UPDATE purchase_invoices SET status = 'paid', paid_at = ? WHERE id = ?"
-                    )->execute([$postedAt, $pi['id']]);
-                }
-                // Pohyb z auto_partial už řádek pro tuto dvojici má — přesná shoda ho povýší.
-                PurchasePaymentMatchWriter::record($pdo, $supplierId, $transactionId, (int) $pi['id'], $absAmount, 'auto', 95);
-                $pdo->prepare(
-                    "UPDATE bank_transactions
-                        SET match_status = 'auto_exact', matched_at = NOW()
-                      WHERE id = ?"
-                )->execute([$transactionId]);
-                $this->commit($pdo);
-            } catch (\Throwable $e) {
-                $this->rollBackIfOpen($pdo, $e);
-                throw $e;
-            }
-            $this->clientBankAccounts?->captureForPurchaseInvoiceTransaction((int) $pi['id'], $transactionId);
-            $this->logPaymentMatch('purchase_invoice', (int) $pi['id'], $supplierId, 'auto_exact', $absAmount, (string) $vs, $transactionId, $alreadyPaid);
-
-            $result = ['status' => 'auto_exact', 'purchase_invoice_id' => (int) $pi['id'], 'varsymbol' => $vs];
-            return $result;
+            return $this->recordExactPurchaseMatch(
+                $pdo, $supplierId, (int) $pi['id'], $transactionId, $postedAt, $absAmount, $alreadyPaid, $vs,
+            );
         }
         if ($diff <= $m['partial']) {
             // Partial: zaznam do payment_matches + status na tx, ať UI vidí link
@@ -1466,6 +1448,65 @@ final class StatementMatcher
             ];
         }
         return ['status' => 'unmatched', 'reason' => 'amount_mismatch_purchase', 'expected' => $m['expected'], 'got' => $absAmount];
+    }
+
+    private function matchPurchaseByEndToEnd(
+        PDO $pdo, int $supplierId, string $reference, float $amount, string $postedAt, int $transactionId, ?string $currency,
+    ): array {
+        $matches = $currency === null ? [] : PurchaseEndToEndCandidates::find($pdo, $supplierId, $reference, $currency, $amount, lock: true);
+        if (count($matches) !== 1) {
+            return ['status' => 'unmatched', 'reason' => $matches === [] ? 'no_purchase_with_end_to_end' : 'ambiguous_end_to_end'];
+        }
+        $invoice = $matches[0];
+        $invoiceId = (int) $invoice['id'];
+        if (!PurchaseEndToEndCandidates::canAllocate($invoice, $postedAt)) {
+            return ['status' => 'unmatched', 'reason' => 'already_paid_verify', 'requires_review' => true, 'purchase_invoice_id' => $invoiceId];
+        }
+        $previous = $pdo->prepare('SELECT 1 FROM payment_matches WHERE bank_transaction_id = ? LIMIT 1');
+        $previous->execute([$transactionId]);
+        if ($previous->fetchColumn() !== false) {
+            return ['status' => 'unmatched', 'reason' => 'transaction_not_free'];
+        }
+        $advance = $this->advanceGuard()->purchaseViolation($supplierId, $invoiceId, $amount);
+        if ($advance !== null) {
+            return [
+                'status' => 'unmatched', 'reason' => 'advance_payment_for_final', 'requires_review' => true,
+                'purchase_invoice_id' => $invoiceId, 'advance_purchase_invoice_id' => $advance['advance_id'],
+            ];
+        }
+        return $this->recordExactPurchaseMatch(
+            $pdo, $supplierId, $invoiceId, $transactionId, $postedAt, $amount, $invoice['status'] === 'paid', '', $reference,
+        );
+    }
+
+    private function recordExactPurchaseMatch(
+        PDO $pdo, int $supplierId, int $invoiceId, int $transactionId, string $postedAt, float $amount, bool $alreadyPaid,
+        string $vs, ?string $endToEndReference = null,
+    ): array {
+        $this->begin($pdo);
+        try {
+            if (!$this->claimTransaction($pdo, $transactionId)) {
+                $this->rollBack($pdo);
+                return ['status' => 'unmatched', 'reason' => 'transaction_not_free'];
+            }
+            if (!$alreadyPaid) {
+                $pdo->prepare(
+                    "UPDATE purchase_invoices SET status = 'paid', paid_at = ? WHERE id = ?"
+                )->execute([$postedAt, $invoiceId]);
+            }
+            PurchasePaymentMatchWriter::record($pdo, $supplierId, $transactionId, $invoiceId, $amount, 'auto', 95);
+            $pdo->prepare(
+                "UPDATE bank_transactions SET match_status = 'auto_exact', matched_at = NOW() WHERE id = ?"
+            )->execute([$transactionId]);
+            $this->commit($pdo);
+        } catch (\Throwable $e) {
+            $this->rollBackIfOpen($pdo, $e);
+            throw $e;
+        }
+        $this->clientBankAccounts?->captureForPurchaseInvoiceTransaction($invoiceId, $transactionId);
+        $this->logPaymentMatch('purchase_invoice', $invoiceId, $supplierId, 'auto_exact', $amount, $vs, $transactionId, $alreadyPaid, $endToEndReference);
+        return ['status' => 'auto_exact', 'purchase_invoice_id' => $invoiceId]
+            + ($endToEndReference === null ? ['varsymbol' => $vs] : ['end_to_end_reference' => $endToEndReference]);
     }
 
     /**

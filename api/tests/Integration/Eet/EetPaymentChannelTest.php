@@ -7,14 +7,21 @@ namespace MyInvoice\Tests\Integration\Eet;
 use DI\Container;
 use MyInvoice\Action\Eet\EetRecordAction;
 use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Service\Eet\EetCorrectionService;
 use MyInvoice\Service\Eet\EetCredentialProvider;
 use MyInvoice\Service\Eet\EetPaymentCommand;
+use MyInvoice\Service\Eet\EetQueueService;
+use MyInvoice\Service\Eet\EetRecordingPolicy;
+use MyInvoice\Service\Eet\EetSalesSummaryService;
+use MyInvoice\Service\Eet\EetSettingsService;
 use MyInvoice\Service\Eet\Transport\EetTransportInterface;
 use MyInvoice\Tests\Support\ScriptedEetTransport;
+use PDO;
+use PDOStatement;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
@@ -200,6 +207,72 @@ final class EetPaymentChannelTest extends TestCase
         self::assertSame([], $this->json($empty)['month']['by_channel']);
     }
 
+    public function testSummaryRemainsConsistentWhenAnotherConnectionConfirmsAfterThePeriodSelect(): void
+    {
+        $ids = $this->seedSales();
+        $writer = $this->db->pdo();
+        $reader = Connection::withoutSharedTestConnection(
+            static fn (): Connection => new Connection(Config::load(dirname(__DIR__, 4))),
+        );
+        $updated = false;
+        $reader->pdo()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [EetSummaryObservedStatement::class, [
+            function (string $sql) use ($writer, $ids, &$updated): void {
+                if ($updated || !str_contains($sql, 'AS confirmed_total') || !str_contains($sql, 'FROM eet_records')) {
+                    return;
+                }
+                $confirm = $writer->prepare("UPDATE eet_records SET status = 'confirmed' WHERE supplier_id = ? AND id = ? AND status = 'pending'");
+                $confirm->execute([$this->supplierId, $ids['waiting']]);
+                $updated = $confirm->rowCount() === 1;
+            },
+        ]]);
+        try {
+            $summary = (new EetSalesSummaryService(
+                $reader,
+                $this->container->get(EetSettingsService::class),
+                $this->container->get(EetRecordingPolicy::class),
+                $this->container->get(EetQueueService::class),
+                $this->clock,
+            ))->summary($this->supplierId, '2026-11-02');
+
+            self::assertTrue($updated);
+            self::assertSame('1800.00', $summary['today']['confirmed_total']);
+            self::assertSame($summary['today']['confirmed_total'], self::sum($summary['today']['by_channel']));
+            self::assertSame($summary['today']['confirmed_count'], array_sum(array_column($summary['today']['by_channel'], 'count')));
+            self::assertSame('1900.00', $summary['month']['confirmed_total']);
+            self::assertSame($summary['month']['confirmed_total'], self::sum($summary['month']['by_channel']));
+        } finally {
+            $reader->close();
+        }
+    }
+
+    public function testCorrectionAppearsAsNegativeCashOnItsOwnDay(): void
+    {
+        $ids = $this->seedSales();
+        $this->db->pdo()->prepare('UPDATE eet_records SET sale_at = ? WHERE supplier_id = ? AND id = ?')
+            ->execute(['2026-11-03 11:00:00', $this->supplierId, $ids['correction']]);
+
+        $response = $this->container->get(EetRecordAction::class)->summary($this->request(['date' => '2026-11-03']), new Psr7Response());
+        self::assertSame(200, $response->getStatusCode());
+        $summary = $this->json($response);
+        self::assertSame('-210.00', $summary['today']['confirmed_total']);
+        self::assertSame([['channel' => 'cash', 'count' => 1, 'total' => '-210.00']], $summary['today']['by_channel']);
+        self::assertSame('1800.00', $summary['month']['confirmed_total']);
+    }
+
+    public function testChannelAggregateKeepsCentsAboveTheAmountLimitOfASingleRecord(): void
+    {
+        $ids = $this->seedSales();
+        $pdo = $this->db->pdo();
+        $update = $pdo->prepare("UPDATE eet_records SET total_amount = ?, status = 'confirmed' WHERE supplier_id = ? AND id = ?");
+        $update->execute(['99999999.91', $this->supplierId, $ids['cash']]);
+        $update->execute(['99999999.99', $this->supplierId, $ids['waiting']]);
+
+        $today = $this->summary()['today'];
+        self::assertSame('200000589.90', $today['confirmed_total']);
+        self::assertSame(['channel' => 'cash', 'count' => 3, 'total' => '199999789.90'], $today['by_channel'][0]);
+        self::assertSame($today['confirmed_total'], self::sum($today['by_channel']));
+    }
+
     // ── pomocníci ───────────────────────────────────────────────────────────
 
     /**
@@ -248,8 +321,7 @@ final class EetPaymentChannelTest extends TestCase
     /** @param list<array{total:string}> $items */
     private static function sum(array $items): string
     {
-        $cents = array_sum(array_map(static fn (array $i): int => (int) round((float) $i['total'] * 100), $items));
-        return number_format($cents / 100, 2, '.', '');
+        return array_reduce($items, static fn (string $sum, array $item): string => bcadd($sum, $item['total'], 2), '0.00');
     }
 
     private function command(): EetPaymentCommand
@@ -304,5 +376,19 @@ final class EetPaymentChannelTest extends TestCase
     {
         $response->getBody()->rewind();
         return (array) json_decode((string) $response->getBody(), true);
+    }
+}
+
+final class EetSummaryObservedStatement extends PDOStatement
+{
+    protected function __construct(private readonly \Closure $afterExecute) {}
+
+    public function execute(?array $params = null): bool
+    {
+        $executed = parent::execute($params);
+        if ($executed) {
+            ($this->afterExecute)($this->queryString);
+        }
+        return $executed;
     }
 }

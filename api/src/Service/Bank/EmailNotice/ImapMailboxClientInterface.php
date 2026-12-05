@@ -8,9 +8,9 @@ interface ImapMailboxClientInterface
 {
     /**
      * @param array<string,mixed> $settings Settings including decrypted password.
-     * @return list<BankEmailNoticeMessage>
+     * @return iterable<BankEmailNoticeMessage|ImapMessageReadFailure>
      */
-    public function latest(array $settings, int $limit): array;
+    public function latest(array $settings, int $limit): iterable;
 
     /**
      * @param array<string,mixed> $settings Settings including decrypted password.

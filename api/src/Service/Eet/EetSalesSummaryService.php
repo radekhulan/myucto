@@ -83,63 +83,54 @@ final class EetSalesSummaryService
         $confirmed = implode(',', array_fill(0, count(self::CONFIRMED), '?'));
         $waiting = implode(',', array_fill(0, count(self::WAITING), '?'));
         $stmt = $this->db->pdo()->prepare(
-            "SELECT COUNT(*) AS cnt,
-                    COALESCE(SUM(CASE WHEN status IN ({$confirmed}) THEN total_amount END), 0) AS confirmed_total,
-                    SUM(status IN ({$confirmed})) AS confirmed_count,
-                    SUM(status IN ({$waiting})) AS waiting,
-                    SUM(status = 'action_required') AS action_required,
-                    SUM(overdue = 1) AS overdue
-               FROM eet_records
-              WHERE supplier_id = ? AND sale_at >= ? AND sale_at < ?
-                AND environment = ? AND kind IN ('sale', 'correction')"
-        );
-        $stmt->execute([...self::CONFIRMED, ...self::CONFIRMED, ...self::WAITING,
-            $supplierId, $from->format('Y-m-d H:i:s'), $to->format('Y-m-d H:i:s'), $environment]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
-        return [
-            'from' => $from->format('Y-m-d'),
-            'to' => $to->modify('-1 day')->format('Y-m-d'),
-            'count' => (int) ($row['cnt'] ?? 0),
-            'confirmed_count' => (int) ($row['confirmed_count'] ?? 0),
-            'confirmed_total' => EetValues::amount((string) ($row['confirmed_total'] ?? '0')),
-            'waiting' => (int) ($row['waiting'] ?? 0),
-            'action_required' => (int) ($row['action_required'] ?? 0),
-            'overdue' => (int) ($row['overdue'] ?? 0),
-            'by_channel' => $this->byChannel($supplierId, $environment, $from, $to),
-            'currency' => 'CZK',
-        ];
-    }
-
-    /**
-     * Rozpad potvrzených tržeb podle způsobu platby, se stejným výběrem jako
-     * `confirmed_total`: oprava (záporná tržba) má vlastní událost s kanálem opravované
-     * platby, takže se odečte od stejného kanálu, a součet položek dá `confirmed_total`.
-     * Záznam bez události nebo s platbou bez kanálu je pod `channel: null`.
-     * Pořadí podle číselníku kanálů, null na konci.
-     *
-     * @return list<array{channel:?string, count:int, total:string}>
-     */
-    private function byChannel(int $supplierId, string $environment, \DateTimeImmutable $from, \DateTimeImmutable $to): array
-    {
-        $confirmed = implode(',', array_fill(0, count(self::CONFIRMED), '?'));
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT e.channel, COUNT(*) AS cnt, SUM(r.total_amount) AS total
+            "SELECT e.channel, COUNT(*) AS cnt,
+                    COALESCE(SUM(CASE WHEN r.status IN ({$confirmed}) THEN r.total_amount END), 0) AS confirmed_total,
+                    SUM(r.status IN ({$confirmed})) AS confirmed_count,
+                    SUM(r.status IN ({$waiting})) AS waiting,
+                    SUM(r.status = 'action_required') AS action_required,
+                    SUM(r.overdue = 1) AS overdue
                FROM eet_records r
                LEFT JOIN payment_events e ON e.id = r.payment_event_id AND e.supplier_id = r.supplier_id
+                    AND r.status IN ({$confirmed})
               WHERE r.supplier_id = ? AND r.sale_at >= ? AND r.sale_at < ?
-                AND r.environment = ? AND r.kind IN ('sale', 'correction') AND r.status IN ({$confirmed})
+                AND r.environment = ? AND r.kind IN ('sale', 'correction')
               GROUP BY e.channel"
         );
-        $stmt->execute([$supplierId, $from->format('Y-m-d H:i:s'), $to->format('Y-m-d H:i:s'), $environment, ...self::CONFIRMED]);
+        $stmt->execute([...self::CONFIRMED, ...self::CONFIRMED, ...self::WAITING, ...self::CONFIRMED,
+            $supplierId, $from->format('Y-m-d H:i:s'), $to->format('Y-m-d H:i:s'), $environment]);
+
+        $period = [
+            'from' => $from->format('Y-m-d'),
+            'to' => $to->modify('-1 day')->format('Y-m-d'),
+            'count' => 0,
+            'confirmed_count' => 0,
+            'confirmed_total' => '0.00',
+            'waiting' => 0,
+            'action_required' => 0,
+            'overdue' => 0,
+            'by_channel' => [],
+            'currency' => 'CZK',
+        ];
+
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $period['count'] += (int) $row['cnt'];
+            $period['waiting'] += (int) $row['waiting'];
+            $period['action_required'] += (int) $row['action_required'];
+            $period['overdue'] += (int) $row['overdue'];
+            $confirmedCount = (int) $row['confirmed_count'];
+            if ($confirmedCount === 0) {
+                continue;
+            }
+            $total = bcadd((string) $row['confirmed_total'], '0', 2);
+            $period['confirmed_count'] += $confirmedCount;
+            $period['confirmed_total'] = bcadd($period['confirmed_total'], $total, 2);
+            $period['by_channel'][] = ['channel' => $row['channel'], 'count' => $confirmedCount, 'total' => $total];
+        }
         $order = array_flip(EetPolicyInput::CHANNELS);
-        $items = array_map(static fn (array $r): array => [
-            'channel' => $r['channel'] !== null ? (string) $r['channel'] : null,
-            'count' => (int) $r['cnt'],
-            'total' => EetValues::amount((string) $r['total']),
-        ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
-        usort($items, static fn (array $a, array $b): int
+        usort($period['by_channel'], static fn (array $a, array $b): int
             => ($order[$a['channel'] ?? ''] ?? PHP_INT_MAX) <=> ($order[$b['channel'] ?? ''] ?? PHP_INT_MAX));
-        return $items;
+        $period['confirmed_total'] = EetValues::amount($period['confirmed_total']);
+        return $period;
     }
 
     /** @return array{valid_until:?string, days_left:?int, expired:bool}|null */

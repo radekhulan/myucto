@@ -35,6 +35,10 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
 {
     /** Peněžní hodnota: volitelné znaménko, tisíce oddělené mezerou/NBSP, čárka desetinná. */
     private const MONEY = '-?\d{1,3}(?:[\x{00A0} ]\d{3})*,\d{2}';
+    private const END_TO_END_LABEL = '/^EndToEnd\h+Reference\h*:\h*(.*)$/iD';
+    private const END_TO_END_COLUMN_X = 268.44;
+    private const END_TO_END_LINE_HEIGHT = 9.2;
+    private const END_TO_END_POSITION_TOLERANCE = 1.0;
 
     /**
      * Řádky, ze kterých se částky NEodstraňují při skládání popisu: nesou původní
@@ -107,7 +111,7 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
     public function parse(string $pdfBytes, string $text): array
     {
         $header = $this->parseHeaderFromText($text);
-        $transactions = $this->parseTransactionsFromText($text);
+        $transactions = $this->parseTransactions($text, $pdfBytes);
 
         // Self-check: součet transakcí musí souhlasit s pohybem zůstatku na haléř přesně.
         $sum = 0.0;
@@ -215,6 +219,12 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
      */
     public function parseTransactionsFromText(string $text): array
     {
+        return $this->parseTransactions($text);
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function parseTransactions(string $text, ?string $pdfBytes = null): array
+    {
         $lines = preg_split('/\r\n|\n|\r/', $text) ?: [];
 
         // Rozsekat na slice = řádky jedné transakce. Nový slice začíná řádkem s celým
@@ -239,13 +249,91 @@ final class KbStatementPdfParser implements BankStatementPdfParserInterface
         if ($current !== []) $slices[] = $current;
 
         $slices = $this->mergePostingDateSlices($slices);
+        $references = $pdfBytes !== null ? $this->endToEndReferences($pdfBytes, $slices) : [];
 
         $rows = [];
-        foreach ($slices as $slice) {
+        foreach ($slices as $index => $slice) {
             $row = $this->parseSlice($slice);
-            if ($row !== null) $rows[] = $row;
+            if ($row === null) continue;
+            if (isset($references[$index])) $row['end_to_end_reference'] = $references[$index];
+            $rows[] = $row;
         }
         return $rows;
+    }
+
+    /**
+     * @param list<list<string>> $slices
+     * @return array<int,string>
+     */
+    private function endToEndReferences(string $pdfBytes, array $slices): array
+    {
+        $sliceOrder = [];
+        $fieldsBySlice = [];
+        foreach ($slices as $index => $slice) {
+            $fields = array_map('trim', explode("\t", implode("\t", $slice)));
+            foreach ($fields as $fieldIndex => $field) {
+                if (preg_match(self::END_TO_END_LABEL, $field, $match) !== 1) continue;
+                $sliceOrder[] = $index;
+                $fields[$fieldIndex] = trim($match[1]);
+                $fieldsBySlice[$index] = array_slice($fields, $fieldIndex);
+            }
+        }
+        if ($sliceOrder === []) return [];
+
+        try {
+            $positioned = $this->positionedEndToEndReferences(PdfPositionedText::fromBytes($pdfBytes));
+        } catch (\RuntimeException) {
+            return [];
+        }
+        if (count($positioned) !== count($sliceOrder)) return [];
+
+        $counts = array_count_values($sliceOrder);
+        $references = [];
+        foreach ($sliceOrder as $i => $index) {
+            $reference = $positioned[$i];
+            if ($counts[$index] === 1 && $reference !== null && in_array($reference, $fieldsBySlice[$index], true)) {
+                $references[$index] = $reference;
+            }
+        }
+        return $references;
+    }
+
+    /**
+     * @param list<array{page:int,x:float,y:float,text:string}> $chunks
+     * @return list<?string>
+     */
+    private function positionedEndToEndReferences(array $chunks): array
+    {
+        usort($chunks, static fn (array $a, array $b): int => [$a['page'], -$a['y'], $a['x']] <=> [$b['page'], -$b['y'], $b['x']]);
+        $references = [];
+        $size = count($chunks);
+        foreach ($chunks as $i => $chunk) {
+            if (abs($chunk['x'] - self::END_TO_END_COLUMN_X) > self::END_TO_END_POSITION_TOLERANCE
+                || preg_match(self::END_TO_END_LABEL, trim($chunk['text']), $match) !== 1) {
+                continue;
+            }
+            $reference = trim($match[1]);
+            if ($reference === '') {
+                $cells = [];
+                for ($j = $i + 1; $j < $size; $j++) {
+                    $candidate = $chunks[$j];
+                    $deltaY = $chunk['y'] - $candidate['y'];
+                    if ($candidate['page'] !== $chunk['page'] || $deltaY > self::END_TO_END_LINE_HEIGHT + self::END_TO_END_POSITION_TOLERANCE) break;
+                    if (abs($deltaY - self::END_TO_END_LINE_HEIGHT) <= self::END_TO_END_POSITION_TOLERANCE
+                        && abs($candidate['x'] - $chunk['x']) <= self::END_TO_END_POSITION_TOLERANCE
+                        && trim($candidate['text']) !== '') {
+                        $cells[] = trim($candidate['text']);
+                    }
+                }
+                $reference = count($cells) === 1 ? $cells[0] : '';
+            }
+            $reference = trim(str_replace("\u{00A0}", ' ', $reference));
+            $references[] = preg_match("~^[A-Za-z0-9/? :().,'+\\-]{1,35}$~D", $reference) === 1
+                && preg_match('/[A-Za-z0-9]/', $reference) === 1
+                && !in_array(strtoupper($reference), ['NOTPROVIDED', 'NOT PROVIDED', 'NONREF', 'N/A'], true)
+                ? $reference : null;
+        }
+        return $references;
     }
 
     /**
