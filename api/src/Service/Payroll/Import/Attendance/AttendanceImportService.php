@@ -39,6 +39,7 @@ use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use MyInvoice\Service\Payroll\Time\PayrollAgreementAnnualHours;
 use MyInvoice\Service\Payroll\Time\PayrollTimeImportApprovalService;
+use MyInvoice\Service\Payroll\Time\PayrollTimeImportHourlyAgreementService;
 use MyInvoice\Service\Payroll\Time\PayrollTimeImportSummaryWriter;
 
 /**
@@ -120,6 +121,7 @@ final class AttendanceImportService
         private readonly PayrollEmploymentValidator $employmentValidator,
         private readonly PayrollTimeImportSummaryWriter $timeSummaries,
         private readonly PayrollTimeImportApprovalService $timeApprovals,
+        private readonly PayrollTimeImportHourlyAgreementService $hourlyAgreementHours,
         private readonly PayrollImportAbsenceCompensationMaterializer $absenceCompensations,
         private readonly PayrollDeductionAgreementRepository $deductions,
         private readonly PayrollPersonProfileValidator $profileValidator,
@@ -271,6 +273,8 @@ final class AttendanceImportService
          * skripty), dostane částky beze změny; obrazovka ji u měsíců JMHZ zapíná.
          */
         bool $roundWholeCrowns = false,
+        bool $adoptHourlyAgreementHours = false,
+        bool $confirmOrdinaryAgreementMonths = false,
     ): array {
         if ($approveCleanTimeMonths && !$writeTimeSummary) {
             throw new \InvalidArgumentException(
@@ -281,6 +285,12 @@ final class AttendanceImportService
             throw new \InvalidArgumentException(
                 'Výpočet náhrad mzdy z hodin nepřítomnosti vyžaduje zápis souhrnu docházky do pracovních měsíců.',
             );
+        }
+        if ($adoptHourlyAgreementHours && !$writeTimeSummary) {
+            throw new \InvalidArgumentException('Převzetí hodin dohod vyžaduje zápis souhrnu docházky do pracovních měsíců.');
+        }
+        if ($confirmOrdinaryAgreementMonths && !$adoptHourlyAgreementHours) {
+            throw new \InvalidArgumentException('Schválení běžných dohod vyžaduje převzetí jejich hodin.');
         }
         $periodStart = $this->period($period);
         $read = $this->readFiles($files);
@@ -395,18 +405,29 @@ final class AttendanceImportService
          * téže dávky. Zápis je idempotentní a volba není v otisku dávky, takže
          * zapnutí nad už použitými podklady souhrn jen doplní.
          */
-        $timeSteps = function (int $importId) use ($supplierId, $userId, $writeTimeSummary, $approveCleanTimeMonths, $materializeAbsenceCompensations, $computed): array {
+        $timeSteps = function (int $importId) use ($supplierId, $userId, $writeTimeSummary, $approveCleanTimeMonths, $materializeAbsenceCompensations, $computed, $adoptHourlyAgreementHours, $confirmOrdinaryAgreementMonths): array {
             if (!$writeTimeSummary) {
                 return ['time_summary' => null, 'time_approval' => null, 'absence_compensation' => null];
             }
             $summary = $this->timeSummaries->writeFromBatch($supplierId, $importId, $userId);
+            $hourly = $adoptHourlyAgreementHours
+                ? $this->hourlyAgreementHours->adopt($supplierId, $importId, $userId, $confirmOrdinaryAgreementMonths) : null;
+            $hourlyIds = $hourly['employment_ids'] ?? [];
+            if ($hourly !== null) {
+                $already = array_fill_keys($hourly['already_adopted_ids'], true);
+                $summary['exceptions'] = array_values(array_filter(
+                    $summary['exceptions'],
+                    static fn (array $issue): bool => !isset($already[$issue['employment_id']]),
+                ));
+                unset($hourly['employment_ids'], $hourly['already_adopted_ids']);
+            }
 
             return [
                 'time_summary' => $summary,
                 // Hromadné schválení čistých měsíců stojí na právě zapsaných
                 // souhrnech; výjimky se vracejí seznamem, nic nezastaví import.
                 'time_approval' => $approveCleanTimeMonths
-                    ? $this->timeApprovals->approveWritten($supplierId, $importId, $summary, true, $userId)
+                    ? $this->timeApprovals->approveWritten($supplierId, $importId, $summary, true, $userId, $hourlyIds)
                     : null,
                 'absence_compensation' => $materializeAbsenceCompensations
                     ? $this->absenceCompensations->materializeFromBatch(
@@ -416,7 +437,7 @@ final class AttendanceImportService
                         self::compensationRates($computed['rules']),
                     )
                     : null,
-            ];
+            ] + ($hourly === null ? [] : ['hourly_agreement_hours' => $hourly]);
         };
 
         $assignedEmployments = array_fill_keys(

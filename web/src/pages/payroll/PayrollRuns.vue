@@ -191,6 +191,8 @@ const readiness = ref<PayrollRunReadiness | null>(null)
 const pendingStart = ref<{ run: PayrollRun, command: PayrollRunCommand } | null>(null)
 
 const readinessFindings = computed(() => readiness.value?.findings ?? [])
+const requiresStartConfirmation = computed(() => readinessFindings.value.some(finding =>
+  finding.requires_override || (finding.impact !== 'anytime' && finding.code !== 'tax_declaration_not_signed_summary')))
 
 /*
  * Chybějící průměrný výdělek hodinového vztahu (příplatek za noc a víkend,
@@ -1394,7 +1396,7 @@ async function runCommand(run: PayrollRun, command: PayrollRunCommand) {
    * protože nálezy jsou často věci, o kterých se ví a přesto se počítá.
    * Prázdný nález = žádný dialog, klik projde rovnou.
    */
-  if (startsTheRun(command) && readinessFindings.value.length > 0) {
+  if (startsTheRun(command) && requiresStartConfirmation.value) {
     pendingStart.value = { run, command }
     return
   }
@@ -1457,7 +1459,7 @@ async function recheckReadiness() {
   const pending = pendingStart.value
   await load()
   if (pending === null) return
-  if (readinessFindings.value.length === 0) {
+  if (!requiresStartConfirmation.value) {
     pendingStart.value = null
     toast.success(t('payroll.runs.readiness.all_clear'))
     return
@@ -1579,7 +1581,7 @@ const readinessGroups = computed(() => ([
 const readinessSourceSteps = computed<SourceStep[]>(() => {
   const steps = new Set<SourceStep>()
   for (const finding of readinessFindings.value) {
-    if (finding.impact !== 'approval') continue
+    if (finding.impact !== 'approval' && !['time_month_missing', 'time_month_not_approved'].includes(finding.code)) continue
     const paths = finding.entities.length > 0
       ? finding.entities.map(entity => entity.remediation_path)
       : [finding.remediation_path]

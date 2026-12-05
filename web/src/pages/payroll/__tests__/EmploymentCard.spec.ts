@@ -80,11 +80,10 @@ vi.mock('@/api/payroll', () => ({
     searchJmhzMunicipalities: vi.fn().mockResolvedValue([
       { code: '554782', label: 'Hlavní město Praha' },
     ]),
-    // Nabídku mzdových účtáren bere karta z nastavení zaměstnavatele.
-    employerSettings: vi.fn().mockResolvedValue({
+    // Personální formulář dostane pouze údaje aktivních mzdových účtáren.
+    onboardingDefaults: vi.fn().mockResolvedValue({
       offices: [
         { id: 7, code: 'PHA', name: 'Praha', social_security_variable_symbol: null, is_active: true, row_version: 1 },
-        { id: 8, code: 'OLD', name: 'Zrušená', social_security_variable_symbol: null, is_active: false, row_version: 1 },
       ],
     }),
   },

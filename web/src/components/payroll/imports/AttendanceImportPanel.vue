@@ -52,6 +52,7 @@ const props = defineProps<{
   canCreatePersons: boolean
   /** Schválení pracovních měsíců (`payroll.approve`). */
   canApproveTime?: boolean
+  canWriteTime?: boolean
 }>()
 
 const { t, te } = useI18n()
@@ -84,6 +85,15 @@ watch(carriesTime, (value, previous) => {
   else if (!previous) writeTimeSummary.value = true
 })
 const approveCleanTimeMonths = ref(false)
+const adoptHourlyAgreementHours = ref(false)
+const confirmOrdinaryAgreementMonths = ref(false)
+const hasAgreementOptions = computed(() => (preview.value?.employment_options ?? [])
+  .some(option => option.relation_type === 'dpp' || option.relation_type === 'dpc'))
+watch([preview, manualLinks], () => { confirmOrdinaryAgreementMonths.value = false })
+watch([writeTimeSummary, hasAgreementOptions], ([summary, agreements]) => {
+  if (!summary || !agreements) adoptHourlyAgreementHours.value = false
+})
+watch(adoptHourlyAgreementHours, enabled => { if (!enabled) confirmOrdinaryAgreementMonths.value = false })
 const materializeAbsenceCompensations = ref(false)
 watch(writeTimeSummary, value => { if (!value) materializeAbsenceCompensations.value = false })
 watch(writeTimeSummary, value => { if (!value) approveCleanTimeMonths.value = false })
@@ -202,6 +212,8 @@ const applyButtonLabel = computed(() => {
 watch(fingerprint, value => {
   result.value = null
   autoCreateResult.value = null
+  adoptHourlyAgreementHours.value = false
+  confirmOrdinaryAgreementMonths.value = false
   if (preview.value && value !== previewFingerprint.value) {
     preview.value = null
     manualLinks.value = {}
@@ -343,6 +355,8 @@ async function createPersons(payload: AttendancePersonCreate[]) {
 async function apply() {
   if (!preview.value || applyBlockedReason.value !== '' || busy.value !== null) return
   busy.value = 'apply'
+  const adoptHourly = writeTimeSummary.value && props.canWriteTime === true && adoptHourlyAgreementHours.value
+  const confirmOrdinary = adoptHourly && props.canApproveTime === true && confirmOrdinaryAgreementMonths.value
   error.value = ''
   autoCreateResult.value = null
   try {
@@ -379,6 +393,8 @@ async function apply() {
       adopt_monthly_wage: adoptMonthlyWage.value && adoptableWages.value.length > 0,
       create_deductions: createDeductions.value && deductionCount.value > 0,
       write_time_summary: writeTimeSummary.value,
+      ...(adoptHourly ? { adopt_hourly_agreement_hours: true } : {}),
+      ...(confirmOrdinary ? { confirm_ordinary_agreement_months: true } : {}),
       approve_clean_time_months: writeTimeSummary.value && approveCleanTimeMonths.value && props.canApproveTime === true,
       materialize_absence_compensations: writeTimeSummary.value && materializeAbsenceCompensations.value,
       confirm_source_checks: confirmSourceChecks.value,
@@ -654,6 +670,22 @@ async function approveTimeMonths() {
               <input v-model="writeTimeSummary" type="checkbox" data-testid="attendance-write-time-summary" class="mt-0.5 rounded border-neutral-300 text-payroll-600" :disabled="!canWrite || busy !== null">
               <span><span class="font-medium">{{ t('payroll_imports.attendance_time.options.write_summary') }}</span><span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.options.write_summary_hint') }}</span><span v-if="carriesTime && !writeTimeSummary" class="mt-0.5 block text-xs font-medium text-warning-700" data-testid="attendance-write-time-summary-off">{{ t('payroll_imports.attendance_time.options.write_summary_off') }}</span></span>
             </label>
+            <label v-if="canWriteTime && hasAgreementOptions" class="ml-6 flex items-start gap-2 text-sm text-neutral-800">
+              <input v-model="adoptHourlyAgreementHours" type="checkbox" data-testid="attendance-adopt-hourly-agreement-hours" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
+                :disabled="!canWrite || busy !== null || !writeTimeSummary">
+              <span>
+                <span class="font-medium">{{ t('payroll_imports.attendance_time.hourly.adopt') }}</span>
+                <span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.hourly.adopt_hint') }}</span>
+              </span>
+            </label>
+            <label v-if="adoptHourlyAgreementHours && canApproveTime" class="ml-12 flex items-start gap-2 text-sm text-neutral-800">
+              <input v-model="confirmOrdinaryAgreementMonths" type="checkbox" data-testid="attendance-confirm-ordinary-agreement-months" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
+                :disabled="!canWrite || busy !== null">
+              <span>
+                <span class="font-medium">{{ t('payroll_imports.attendance_time.hourly.confirm') }}</span>
+                <span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.hourly.confirm_hint') }}</span>
+              </span>
+            </label>
             <label class="ml-6 flex items-start gap-2 text-sm text-neutral-800">
               <input v-model="approveCleanTimeMonths" type="checkbox" data-testid="attendance-approve-clean-time-months" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
                 :disabled="!canWrite || busy !== null || approveTimeBlockedReason !== ''"
@@ -776,6 +808,7 @@ async function approveTimeMonths() {
             :period="result.batch.period"
             :labels="employmentLabels"
           />
+          <AttendanceTimeApprovalResult v-if="result.hourly_agreement_hours" :approval="null" :hourly="result.hourly_agreement_hours" :period="result.batch.period" />
           <div v-if="result.absence_compensation" class="mt-3 rounded-lg border border-neutral-200 bg-surface p-3" data-testid="attendance-absence-compensation">
             <p class="font-medium text-neutral-900">{{ t('payroll_imports.attendance_time.result.compensations_title') }}</p>
             <p class="mt-0.5 text-neutral-700" data-testid="attendance-absence-compensation-counts">{{ t('payroll_imports.attendance_time.result.compensations_counts', { created: result.absence_compensation.created, updated: result.absence_compensation.updated, unchanged: result.absence_compensation.unchanged, cancelled: result.absence_compensation.cancelled }) }}</p>
@@ -818,6 +851,6 @@ async function approveTimeMonths() {
       </section>
     </template>
 
-    <AttendanceBatchHistory ref="history" :period="period" :can-approve="canApproveTime === true" />
+    <AttendanceBatchHistory ref="history" :period="period" :can-approve="canApproveTime === true" :can-adopt-hourly="canWriteTime === true" />
   </section>
 </template>

@@ -1419,9 +1419,9 @@ async function load(): Promise<void> {
   }
 }
 
-function payload(batch: UiRow[]): PayrollQuickInputSavePayload {
+function payload(batch: UiRow[], requestedPeriod = period.value): PayrollQuickInputSavePayload {
   return {
-    period: period.value,
+    period: requestedPeriod,
     rows: batch.map(row => ({
       employment_id: row.employment_id,
       employment_row_version: row.employment_row_version,
@@ -1560,7 +1560,7 @@ async function openZeroIncome(): Promise<void> {
   try {
     const all = [...rows.value, ...await otherPageRows(period.value)]
     zeroIncomeRows.value = all.filter(zeroIncomeEligible)
-    zeroIncomeSelected.value = zeroIncomeRows.value.map(row => row.employment_id)
+    zeroIncomeSelected.value = []
   } catch (error) {
     zeroIncomeOpen.value = false
     toast.error(apiErrorMessage(error, t('payroll.quick_inputs.load_failed')))
@@ -1588,7 +1588,7 @@ async function saveZeroIncome(): Promise<void> {
     let last: Awaited<ReturnType<typeof payrollApi.saveQuickInputs>> | null = null
     for (let from = 0; from < batch.length; from += SAVE_CHUNK) {
       last = await payrollApi.saveQuickInputs(
-        payload(batch.slice(from, from + SAVE_CHUNK)),
+        payload(batch.slice(from, from + SAVE_CHUNK), requestedPeriod),
         { limit: pageSize, offset: offset.value },
         focusEmploymentId.value ?? undefined,
         appliedSearch.value || undefined,
@@ -1615,12 +1615,15 @@ async function saveZeroIncome(): Promise<void> {
   }
 }
 
-async function save(): Promise<void> {
+async function save(showSuccess = true): Promise<void> {
   if (loadedPeriod.value !== period.value || rows.value.length === 0) {
     return
   }
   const requestedPeriod = period.value
   const generation = loadGeneration
+  const search = appliedSearch.value || undefined
+  const employmentId = focusEmploymentId.value ?? undefined
+  const pagination = { limit: pageSize, offset: offset.value }
   saving.value = true
   saveError.value = null
   saveConflict.value = false
@@ -1643,7 +1646,8 @@ async function save(): Promise<void> {
   }
   if (batch.length === 0) {
     saving.value = false
-    toast.error(t('payroll.quick_inputs.validation_failed'))
+    saveError.value = t('payroll.quick_inputs.validation_failed')
+    toast.error(saveError.value)
     return
   }
   try {
@@ -1653,12 +1657,10 @@ async function save(): Promise<void> {
     const failures: PayrollQuickInputFailure[] = []
     let last: Awaited<ReturnType<typeof payrollApi.saveQuickInputs>> | null = null
     for (let from = 0; from < batch.length; from += SAVE_CHUNK) {
+      if (generation !== loadGeneration || period.value !== requestedPeriod) return
       const chunk = batch.slice(from, from + SAVE_CHUNK)
       last = await payrollApi.saveQuickInputs(
-        payload(chunk),
-        { limit: pageSize, offset: offset.value },
-        focusEmploymentId.value ?? undefined,
-        appliedSearch.value || undefined,
+        payload(chunk, requestedPeriod), pagination, employmentId, search,
       )
       failures.push(...last.failures)
     }
@@ -1681,7 +1683,7 @@ async function save(): Promise<void> {
     rows.value = last.month.items.map(applyPending)
     total.value = last.month.total
     if (failures.length === 0) {
-      toast.success(t('payroll.quick_inputs.saved'))
+      if (showSuccess) toast.success(t('payroll.quick_inputs.saved'))
       return
     }
     // Částečný výsledek se nesmí tvářit ani jako úspěch, ani jako selhání:
@@ -1732,31 +1734,57 @@ function errorCode(error: unknown): string {
  * je rovnou schválí — tatáž práce, kterou jinak dělají dvě jiné obrazovky.
  */
 const recurringPending = ref<{ employments: number; assignments: number }>({ employments: 0, assignments: 0 })
+const recurringPreviewFiltered = computed(() => focusEmploymentId.value !== null || appliedSearch.value !== '')
 const materializingRecurring = ref(false)
+const prepareMonthTogether = computed(() => !recurringPreviewFiltered.value
+  && unsavedSuggestions.value.employments > 0 && recurringPending.value.employments > 0)
 const RECURRING_APPROVE_CHUNK = 200
 const recurringManualReview = ref<PayrollRecurringMaterialization['manual_review']>([])
+const recurringApprovalErrors = ref<string[]>([])
+watch(period, () => {
+  recurringManualReview.value = []
+  recurringApprovalErrors.value = []
+})
+
+async function prepareMonthlyInputs(): Promise<void> {
+  if (!prepareMonthTogether.value) return save()
+  const requestedPeriod = period.value
+  const generation = loadGeneration
+  await save(false)
+  if (!saveError.value && period.value === requestedPeriod && generation === loadGeneration) {
+    await materializeRecurring()
+  }
+}
 
 async function materializeRecurring(): Promise<void> {
   if (materializingRecurring.value || !canWrite.value) return
+  const requestedPeriod = period.value
   materializingRecurring.value = true
   recurringManualReview.value = []
+  recurringApprovalErrors.value = []
   try {
-    const result = await payrollApi.materializeRecurringComponents(period.value)
-    recurringManualReview.value = result.manual_review
+    const result = await payrollApi.materializeRecurringComponents(requestedPeriod)
+    if (period.value === requestedPeriod) recurringManualReview.value = result.manual_review
     const ids = [...result.created, ...result.replayed].map(item => item.input_id)
     let approved = 0
+    const approvalErrors = new Set<string>()
     if (canApprove.value) {
       for (let from = 0; from < ids.length; from += RECURRING_APPROVE_CHUNK) {
         const batch = await payrollApi.approveInputsBatch({ ids: ids.slice(from, from + RECURRING_APPROVE_CHUNK) })
-        approved += batch.approved.length
+        const alreadyApproved = batch.skipped.filter(item => item.code === 'already_approved')
+        approved += batch.approved.length + alreadyApproved.length
+        for (const item of [...batch.failed, ...batch.skipped]) {
+          if (item.code !== 'already_approved') approvalErrors.add(item.message)
+        }
       }
     }
+    if (period.value === requestedPeriod) recurringApprovalErrors.value = [...approvalErrors]
     toast.success(t('payroll.quick_inputs.recurring_pending.done', {
       created: result.created_count + result.replayed_count,
       approved,
       manual: result.manual_review_count,
     }))
-    await load()
+    if (period.value === requestedPeriod) await load()
   } catch (error) {
     toast.error(apiErrorMessage(error, t('payroll.quick_inputs.recurring_pending.failed')))
   } finally {
@@ -1874,12 +1902,14 @@ onMounted(() => {
         <button
           type="button"
           :class="[btnFilled('success'), 'whitespace-nowrap']"
-          :disabled="loading || saving || rows.length === 0"
+          :disabled="loading || saving || materializingRecurring || rows.length === 0"
           data-testid="quick-unsaved-save"
-          @click="save"
+          @click="prepareMonthlyInputs"
         >
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>
-          {{ t(canApprove ? 'payroll.quick_inputs.unsaved.action_approve' : 'payroll.quick_inputs.unsaved.action_draft', { count: unsavedSuggestions.employments }) }}
+          {{ prepareMonthTogether
+            ? t(canApprove ? 'payroll.quick_inputs.unsaved.action_prepare_approve' : 'payroll.quick_inputs.unsaved.action_prepare_draft')
+            : t(canApprove ? 'payroll.quick_inputs.unsaved.action_approve' : 'payroll.quick_inputs.unsaved.action_draft', { count: unsavedSuggestions.employments }) }}
         </button>
       </div>
     </div>
@@ -1947,14 +1977,14 @@ onMounted(() => {
       role="status"
     >
       <p class="font-medium text-warning-900">
-        {{ t('payroll.quick_inputs.recurring_pending.title', { count: recurringPending.employments }) }}
+        {{ t(recurringPreviewFiltered ? 'payroll.quick_inputs.recurring_pending.filtered_title' : 'payroll.quick_inputs.recurring_pending.title', { count: recurringPending.employments }) }}
       </p>
       <p class="mt-1">
         {{ t(canApprove ? 'payroll.quick_inputs.recurring_pending.hint_approve' : 'payroll.quick_inputs.recurring_pending.hint_draft') }}
       </p>
       <div class="mt-3 flex flex-wrap items-center gap-2">
         <button
-          v-if="canWrite"
+          v-if="canWrite && !prepareMonthTogether"
           type="button"
           :class="[btnFilled('success'), 'whitespace-nowrap']"
           :disabled="loading || saving || materializingRecurring"
@@ -1962,8 +1992,7 @@ onMounted(() => {
           @click="materializeRecurring"
         >
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>
-          <!-- Akce jde vždy přes celý měsíc; u zúžení na jednoho člověka by počet za něj klamal. -->
-          {{ focusEmploymentId !== null
+          {{ recurringPreviewFiltered
             ? t(canApprove ? 'payroll.quick_inputs.recurring_pending.action_approve_month' : 'payroll.quick_inputs.recurring_pending.action_draft_month')
             : t(canApprove ? 'payroll.quick_inputs.recurring_pending.action_approve' : 'payroll.quick_inputs.recurring_pending.action_draft', { count: recurringPending.assignments }) }}
         </button>
@@ -1996,6 +2025,14 @@ onMounted(() => {
           {{ item.reason }}
         </li>
       </ul>
+    </div>
+
+    <div v-if="recurringApprovalErrors.length > 0" class="rounded-xl border border-danger-200 bg-danger-50 p-4 text-sm text-danger-800" role="alert" data-testid="quick-recurring-approval-errors">
+      <p class="font-medium">{{ t('payroll.quick_inputs.recurring_pending.approval_failed') }}</p>
+      <ul class="mt-1 list-disc pl-5"><li v-for="message in recurringApprovalErrors" :key="message">{{ message }}</li></ul>
+      <RouterLink :to="{ name: 'payroll-components', query: { tab: 'inputs', status: 'draft', period } }" class="mt-2 inline-block font-medium underline">
+        {{ t('payroll.runs.continue_steps.inputs_action') }}
+      </RouterLink>
     </div>
 
     <div
@@ -3261,7 +3298,7 @@ onMounted(() => {
       <p v-else-if="canWrite && savePartialNote" :class="[BTN_DISABLED_NOTE, 'order-first basis-full sm:text-right']" data-testid="quick-payroll-save-partial">
         {{ savePartialNote }}
       </p>
-      <button v-if="canWrite" data-testid="quick-payroll-save" :class="[btnFilled('primary'), 'w-full sm:w-auto']" :disabled="saving || loading || loadedPeriod !== period || rows.length === 0 || savableRows.length === 0 || saveBlockedReason !== null" :title="disabledTitle(saveBlockedReason !== null, saveBlockedReason)" @click="save">
+      <button v-if="canWrite" data-testid="quick-payroll-save" :class="[btnFilled('primary'), 'w-full sm:w-auto']" :disabled="saving || loading || materializingRecurring || loadedPeriod !== period || rows.length === 0 || savableRows.length === 0 || saveBlockedReason !== null" :title="disabledTitle(saveBlockedReason !== null, saveBlockedReason)" @click="save()">
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>
         {{ t('payroll.quick_inputs.save_all') }}
       </button>

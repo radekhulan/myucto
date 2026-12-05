@@ -697,6 +697,44 @@ final class SubmissionInboxRepository
     }
 
     /**
+     * @param list<int> $submissionIds
+     * @return list<array{submission_id:int,message_id:int,external_message_id:string,received_at:string}>
+     */
+    public function jmhzProtocolMessages(int $supplierId, string $environment, array $submissionIds): array
+    {
+        if ($submissionIds === [] || !$this->supportsPayrollLink()) {
+            return [];
+        }
+        $ids = implode(', ', array_fill(0, count($submissionIds), '?'));
+        $statement = $this->db->pdo()->prepare(
+            'SELECT m.matched_payroll_submission_id AS submission_id, m.id AS message_id,
+                    m.external_message_id, COALESCE(m.delivered_at, m.fetched_at) AS received_at
+               FROM ' . self::TABLE . ' m
+              WHERE m.supplier_id = ? AND m.environment = ?
+                AND m.matched_payroll_submission_id IN (' . $ids . ')
+            UNION DISTINCT
+             SELECT r.submission_id, m.id, m.external_message_id, COALESCE(m.delivered_at, m.fetched_at)
+               FROM payroll_submission_receipts r
+               JOIN payroll_submissions s ON s.id = r.submission_id
+                AND s.supplier_id = r.supplier_id AND s.environment = r.environment AND s.channel = "isds"
+               JOIN ' . self::TABLE . ' m ON m.supplier_id = r.supplier_id AND m.environment = r.environment
+                AND m.channel = "isds" AND m.external_message_id = r.receipt_reference
+              WHERE r.supplier_id = ? AND r.environment = ? AND r.verification_status = "trusted"
+                AND r.submission_id IN (' . $ids . ') AND m.classification = "cssz_protocol"
+                AND (m.direction IS NULL OR m.direction = "received")
+              ORDER BY received_at DESC, message_id DESC',
+        );
+        $statement->execute([$supplierId, $environment, ...$submissionIds, $supplierId, $environment, ...$submissionIds]);
+
+        return array_map(static fn (array $row): array => [
+            'submission_id' => (int) $row['submission_id'],
+            'message_id' => (int) $row['message_id'],
+            'external_message_id' => (string) $row['external_message_id'],
+            'received_at' => (string) $row['received_at'],
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
      * Uložený originál zprávy (kontejner ZFO) v DMS.
      *
      * Slouží k opakovanému zpracování už stažené zprávy — automat běží jen při

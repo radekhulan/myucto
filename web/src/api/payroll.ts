@@ -586,7 +586,7 @@ export interface PayrollEmploymentCreatePayload {
   relation_type: PayrollRelationType
   meal_entitlement_basis?: PayrollMealEntitlementBasis
   monthly_gross_minor: number | null
-  terms: PayrollEmploymentTermsPayload
+  terms: Omit<PayrollEmploymentTermsPayload, 'workload_basis_points'> & { workload_basis_points?: number }
   /** U DPP: použít otevřenou dohodu osoby místo nové (server případně prodlouží konec). */
   use_open_agreement?: number
   /** U DPP: založit novou dohodu i vedle otevřené. */
@@ -672,6 +672,7 @@ export interface PayrollPersonCreatePayload {
   birth_number: string | null
   relation_type: PayrollRelationType
   planned_start_on: string
+  fixed_term_end_on?: string | null
   monthly_gross: number | null
   monthly_gross_minor?: number | null
   remuneration_type?: 'monthly' | 'hourly'
@@ -683,7 +684,7 @@ export interface PayrollPersonCreatePayload {
   /** Osobní číslo (kód prvního vztahu); `null` = server ho přidělí sám. */
   employment_code?: string | null
   office_id?: number | null
-  /** Týdenní pracovní doba; bez ní dosadí server plný úvazek 40.00. */
+  /** Výslovné null u dohody ponechá týdenní dobu neurčenou. */
   weekly_hours?: string | null
   /**
    * Zdravotní pojišťovna osoby. Server ji zapíše jako zákonnou evidenci
@@ -3539,6 +3540,14 @@ export interface PayrollOffice {
   test_social_security_variable_symbol: string | null
   is_active: boolean
   row_version: number
+}
+
+export type PayrollOfficeOption = Pick<PayrollOffice, 'id' | 'code' | 'name'>
+
+export interface PayrollOnboardingDefaults {
+  default_office_id: number | null
+  default_health_insurer_code: string | null
+  offices: PayrollOfficeOption[]
 }
 
 export interface PayrollOfficeRegistration {
@@ -8926,11 +8935,19 @@ export interface PayrollJmhzTransportHistory {
   dispatched_submissions: PayrollJmhzDispatchedSubmission[]
   /** Poslední ruční potvrzení přijetí k zobrazeným podáním. */
   manual_acceptances?: PayrollSubmissionManualAcceptance[]
+  inbox_protocols?: PayrollJmhzInboxProtocol[]
   total: number
   /** Roky, za které firma nějaké hlášení odesílala — nabídka rychlého filtru. */
   years?: number[]
   limit: number
   offset: number
+}
+
+export interface PayrollJmhzInboxProtocol {
+  submission_id: number
+  message_id: number
+  external_message_id: string
+  received_at: string
 }
 
 export interface PayrollJmhzReadySubmission {
@@ -9814,6 +9831,8 @@ export const payrollApi = {
       .then(response => response.data.accounts),
   employerSettings: () =>
     api.get<PayrollEmployerSettingsResponse>('/payroll/settings/employer').then(response => response.data.settings),
+  onboardingDefaults: () =>
+    api.get<PayrollOnboardingDefaults>('/payroll/onboarding-defaults').then(response => response.data),
   saveEmployerSettings: (payload: PayrollEmployerSettingsPayload) =>
     api.put<PayrollEmployerSettingsResponse>('/payroll/settings/employer', payload).then(response => response.data.settings),
   officeRegistrations: (officeId: number) =>

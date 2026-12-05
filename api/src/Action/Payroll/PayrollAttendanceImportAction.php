@@ -20,6 +20,7 @@ use MyInvoice\Service\Payroll\Import\Attendance\AttendanceSourceConfirmationRequ
 use MyInvoice\Service\Payroll\Import\ImportFiles;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use MyInvoice\Service\Payroll\Time\PayrollTimeImportApprovalService;
+use MyInvoice\Service\Payroll\Time\PayrollTimeImportHourlyAgreementService;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -42,6 +43,7 @@ final class PayrollAttendanceImportAction
         private readonly IpMatcher $ipMatcher,
         private readonly SupplierAccessResolver $supplierAccess,
         private readonly PayrollTimeImportApprovalService $timeApprovals,
+        private readonly PayrollTimeImportHourlyAgreementService $hourlyAgreementHours,
         private readonly AttendanceMyUctoTemplate $template,
         private readonly AttendancePamicaTemplate $pamicaTemplate,
     ) {
@@ -77,9 +79,16 @@ final class PayrollAttendanceImportAction
         }
         try {
             $body = $this->input($request);
+            $adoptHourlyAgreementHours = ($body['adopt_hourly_agreement_hours'] ?? false) === true;
+            $confirmOrdinaryAgreementMonths = ($body['confirm_ordinary_agreement_months'] ?? false) === true;
+            if ($adoptHourlyAgreementHours
+                && ($error = $this->authorize($request, $response, 'payroll.time.write')) !== null
+            ) {
+                return $error;
+            }
             // Hromadné schválení měsíců při použití dávky je totéž jako
             // dodatečné schválení (approveTimeMonths) — stejné právo.
-            if (($body['approve_clean_time_months'] ?? false) === true
+            if ((($body['approve_clean_time_months'] ?? false) === true || $confirmOrdinaryAgreementMonths)
                 && ($error = $this->authorize($request, $response, 'payroll.approve')) !== null
             ) {
                 return $error;
@@ -112,6 +121,8 @@ final class PayrollAttendanceImportAction
                 ($body['fill_registration_data'] ?? false) === true,
                 ($body['adopt_probable_earnings'] ?? false) === true,
                 $this->roundWholeCrowns($body),
+                $adoptHourlyAgreementHours,
+                $confirmOrdinaryAgreementMonths,
             );
         } catch (AttendanceSourceConfirmationRequired $e) {
             return Json::error($response, 'source_confirmation_required', $e->getMessage(), 409, ['source_checks' => $e->checks]);
@@ -141,6 +152,9 @@ final class PayrollAttendanceImportAction
                 'time_summary_exceptions' => count(is_array($timeSummary['exceptions'] ?? null) ? $timeSummary['exceptions'] : []),
                 'time_months_approved' => $timeApproval['approved'] ?? 0,
                 'time_approval_exceptions' => self::exceptionCodes($timeApproval),
+                'hourly_agreement_hours_adopted' => $result['hourly_agreement_hours']['adopted'] ?? 0,
+                'hourly_agreement_months_approved' => $result['hourly_agreement_hours']['approved'] ?? 0,
+                'hourly_agreement_exceptions' => self::exceptionCodes($result['hourly_agreement_hours'] ?? null),
                 'absence_compensations_created' => is_array($result['absence_compensation'] ?? null)
                     ? ($result['absence_compensation']['created'] ?? 0)
                     : null,
@@ -154,6 +168,47 @@ final class PayrollAttendanceImportAction
         );
 
         return Json::ok($response, $result, 201);
+    }
+
+    /** @param array{id:string} $args */
+    public function adoptHourlyAgreementHours(Request $request, Response $response, array $args): Response
+    {
+        if (($error = $this->authorize($request, $response, 'payroll.time.write')) !== null) {
+            return $error;
+        }
+        $supplierId = $this->currentSupplierId($request);
+        $importId = (int) $args['id'];
+        try {
+            $body = $this->input($request);
+            $confirmOrdinaryMonths = ($body['confirm_ordinary_agreement_months'] ?? false) === true;
+            if ($confirmOrdinaryMonths && ($error = $this->authorize($request, $response, 'payroll.approve')) !== null) {
+                return $error;
+            }
+            $result = $this->hourlyAgreementHours->adopt($supplierId, $importId, $this->userId($request), $confirmOrdinaryMonths);
+        } catch (\OutOfBoundsException $e) {
+            return Json::error($response, 'not_found', $e->getMessage(), 404);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        }
+        unset($result['employment_ids'], $result['already_adopted_ids']);
+        $this->logger->log(
+            'payroll.attendance_import.hourly_agreement_hours_adopted',
+            $this->userId($request),
+            'payroll_attendance_import',
+            $importId,
+            [
+                'adopted' => $result['adopted'],
+                'already_adopted' => $result['already_adopted'],
+                'approved' => $result['approved'],
+                'already_approved' => $result['already_approved'],
+                'exceptions' => self::exceptionCodes($result),
+            ],
+            $this->ipMatcher->clientIpFromRequest($this->serverParams($request)),
+            $request->getHeaderLine('User-Agent'),
+            $supplierId,
+        );
+
+        return Json::ok($response, ['hourly_agreement_hours' => $result]);
     }
 
     /**

@@ -13,7 +13,11 @@ use MyInvoice\Repository\Payroll\PayrollTimeRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Payroll\Import\Attendance\AttendanceImportService;
+use MyInvoice\Service\Payroll\Import\Attendance\AttendanceMyUctoSampleProfile;
 use MyInvoice\Service\Payroll\Time\PayrollTimeImportApprovalService;
+use MyInvoice\Service\Payroll\Time\PayrollTimeImportHourlyAgreementService;
+use MyInvoice\Service\Payroll\Time\PayrollTimeImportSummaryWriter;
+use MyInvoice\Service\Payroll\Time\PayrollTimeService;
 use MyInvoice\Service\Payroll\Time\Surcharge\PayrollSurchargeInputMaterializer;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use MyInvoice\Tests\Unit\Payroll\Import\Attendance\AttendanceFixture;
@@ -349,6 +353,159 @@ final class AttendanceTimeApprovalTest extends TestCase
         self::assertSame(404, $missing->getStatusCode());
     }
 
+    public function testOrdinaryHourlyAgreementsAreAdoptedAndApprovedWithExplicitConfirmationAndWithoutReplays(): void
+    {
+        $dpp = $this->hourlyAgreement('DPP-1', 'dpp');
+        $dpc = $this->hourlyAgreement('DPC-1', 'dpc');
+        $unrelated = $this->employment('HPP-1', '40.00');
+        $premium = $this->hourlyAgreement('DPP-2', 'dpp');
+        $absent = $this->hourlyAgreement('DPP-3', 'dpp');
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_absences (supplier_id, employment_id, absence_type, date_from, date_to, status)
+             VALUES (?, ?, 'vacation', '2026-07-07', '2026-07-07', 'approved')",
+        )->execute([$this->supplierId, $absent]);
+        $importId = $this->batch([
+            $this->agreementHoursRows($dpp, ['worked_days' => 6_000]),
+            $this->agreementHoursRows($dpc, ['overtime_hours' => 0]),
+            $this->hoursRows($unrelated),
+            $this->agreementHoursRows($premium, ['night_hours' => 2_000]),
+            $this->agreementHoursRows($absent),
+        ]);
+        $writer = $this->service(PayrollTimeImportSummaryWriter::class);
+        self::assertSame(5, $writer->writeFromBatch($this->supplierId, $importId, $this->userId)['written']);
+        $action = $this->service(PayrollAttendanceImportAction::class);
+        $request = $this->request("/api/payroll/time/imports/attendance/{$importId}/adopt-hourly-agreement-hours")
+            ->withParsedBody(['confirm_ordinary_agreement_months' => true]);
+
+        $response = $action->adoptHourlyAgreementHours($request, new Response(), ['id' => (string) $importId]);
+        self::assertSame(200, $response->getStatusCode());
+        $result = $this->json($response)['hourly_agreement_hours'];
+        self::assertSame(2, $result['adopted'], (string) json_encode($result, JSON_UNESCAPED_UNICODE));
+        self::assertSame(2, $result['approved']);
+        self::assertSame([$premium => 'hourly_separate_evidence', $absent => 'hourly_approval_refused'], array_column($result['exceptions'], 'code', 'employment_id'));
+        foreach ([$dpp, $dpc] as $employmentId) {
+            $month = $this->time->monthState($this->supplierId, $employmentId, self::JULY);
+            self::assertSame('manual_summary', $month['work_source'] ?? null);
+            self::assertSame('approved', $month['status'] ?? null);
+            $segment = $this->time->manualSummary($this->supplierId, $employmentId, self::JULY)['segments'][0];
+            self::assertSame(37_500, $segment['worked_duration_units']);
+            self::assertSame(0, $segment['overtime_duration_units']);
+            self::assertSame($employmentId === $dpp ? 6 : null, $segment['worked_days']);
+            $summary = $this->time->jmhzWorkSummaryRevision($this->supplierId, $employmentId, self::JULY);
+            self::assertSame(12_500, $summary['worked_millihours']);
+            self::assertSame(0, $summary['unworked_hours_occurred']);
+        }
+        foreach ([$unrelated, $premium, $absent] as $employmentId) {
+            $month = $this->time->monthState($this->supplierId, $employmentId, self::JULY);
+            self::assertSame('import_summary', $month['work_source'] ?? null);
+            self::assertSame('open', $month['status'] ?? null);
+        }
+        self::assertSame(2, $this->countRows('SELECT COUNT(*) FROM payroll_hourly_evidence_revisions WHERE supplier_id = ?', [$this->supplierId]));
+        self::assertSame(0, $this->countRows('SELECT COUNT(*) FROM payroll_inputs WHERE supplier_id = ?', [$this->supplierId]));
+        $replay = $action->adoptHourlyAgreementHours($request, new Response(), ['id' => (string) $importId]);
+        $again = $this->json($replay)['hourly_agreement_hours'];
+        self::assertSame(0, $again['adopted']);
+        self::assertSame(2, $again['already_adopted']);
+        self::assertSame(0, $again['approved']);
+        self::assertSame(2, $again['already_approved']);
+        self::assertSame(2, $this->countRows('SELECT COUNT(*) FROM payroll_hourly_evidence_revisions WHERE supplier_id = ?', [$this->supplierId]));
+    }
+
+    public function testAdoptionWithoutApprovalDoesNotAssumeMissingOvertimeOrTakeHoursFromOlderBatch(): void
+    {
+        $ready = $this->hourlyAgreement('DPP-4', 'dpp');
+        $changed = $this->hourlyAgreement('DPP-5', 'dpp');
+        $older = $this->batch([$this->agreementHoursRows($changed)]);
+        $newer = $this->batch([$this->agreementHoursRows($ready), $this->agreementHoursRows($changed)]);
+        $writer = $this->service(PayrollTimeImportSummaryWriter::class);
+        $writer->writeFromBatch($this->supplierId, $newer, $this->userId);
+        $service = $this->service(PayrollTimeImportHourlyAgreementService::class);
+        $stale = $service->adopt($this->supplierId, $older, $this->userId);
+        self::assertSame(['hourly_other_source'], array_column($stale['exceptions'], 'code'));
+        $result = $service->adopt($this->supplierId, $newer, $this->userId);
+        self::assertSame(2, $result['adopted']);
+        self::assertSame(0, $result['approved']);
+        foreach ([$ready, $changed] as $employmentId) {
+            self::assertNull($this->time->manualSummary($this->supplierId, $employmentId, self::JULY)['segments'][0]['overtime_duration_units']);
+            self::assertSame('open', $this->time->monthState($this->supplierId, $employmentId, self::JULY)['status'] ?? null);
+        }
+        self::assertSame(0, $this->countRows('SELECT COUNT(*) FROM payroll_hourly_evidence_revisions WHERE supplier_id = ?', [$this->supplierId]));
+
+        $changedMonth = $this->time->monthState($this->supplierId, $changed, self::JULY);
+        $changedSummary = $this->time->manualSummary($this->supplierId, $changed, self::JULY);
+        $segments = $changedSummary['segments'];
+        $segments[0]['worked_duration_units'] += 3_000;
+        $this->service(PayrollTimeService::class)->saveManualSummary($this->supplierId, '2026-07', [
+            'employment_id' => $changed,
+            'row_version' => $changedMonth['row_version'],
+            'segments' => $segments,
+            'reason' => $changedSummary['reason'],
+        ], $this->userId);
+
+        $confirmed = $service->adopt($this->supplierId, $newer, $this->userId, true);
+        self::assertSame(0, $confirmed['adopted']);
+        self::assertSame(1, $confirmed['already_adopted']);
+        self::assertSame(1, $confirmed['approved'], (string) json_encode($confirmed, JSON_UNESCAPED_UNICODE));
+        self::assertSame([$changed => 'hourly_other_source'], array_column($confirmed['exceptions'], 'code', 'employment_id'));
+        self::assertSame('approved', $this->time->monthState($this->supplierId, $ready, self::JULY)['status'] ?? null);
+        self::assertSame(0, $this->time->manualSummary($this->supplierId, $ready, self::JULY)['segments'][0]['overtime_duration_units']);
+        self::assertSame(40_500, $this->time->manualSummary($this->supplierId, $changed, self::JULY)['segments'][0]['worked_duration_units']);
+        $replay = $service->adopt($this->supplierId, $newer, $this->userId, true);
+        self::assertSame(1, $replay['already_approved']);
+        self::assertSame(0, $replay['approved']);
+    }
+
+    public function testAdoptionAndAgreementApprovalUseTheSamePermissionsAsIndividualActions(): void
+    {
+        $action = $this->service(PayrollAttendanceImportAction::class);
+        $body = ['period' => '2026-07', 'adopt_hourly_agreement_hours' => true, 'confirm_ordinary_agreement_months' => true];
+        $inputPermission = ['payroll.inputs.write' => AccessLevel::WRITE->value];
+        $timePermission = ['payroll.time.write' => AccessLevel::WRITE->value];
+        foreach ([$inputPermission, $inputPermission + $timePermission] as $permissions) {
+            $role = new EffectiveRole(45, 'Import', 'staff', true, $permissions);
+            $request = $this->request('/api/payroll/imports/attendance/apply')
+                ->withAttribute('auth.effective_role', $role)->withParsedBody($body);
+            self::assertSame(403, $action->apply($request, new Response())->getStatusCode());
+        }
+        $timeWriter = new EffectiveRole(45, 'Docházka', 'staff', true, $timePermission);
+        $request = $this->request('/api/payroll/time/imports/attendance/999999999/adopt-hourly-agreement-hours')
+            ->withAttribute('auth.effective_role', $timeWriter);
+        self::assertSame(403, $action->adoptHourlyAgreementHours($request->withParsedBody($body), new Response(), ['id' => '999999999'])->getStatusCode());
+        self::assertSame(404, $action->adoptHourlyAgreementHours($request, new Response(), ['id' => '999999999'])->getStatusCode());
+    }
+
+    public function testMonthlyWorkbookProcessesOneHundredContractualHourlyAgreementsInOneApply(): void
+    {
+        $rows = [1 => ['A' => 'Příjmení a jméno', 'B' => 'Druh vztahu', 'C' => 'Odpracováno (hod)', 'D' => 'Odpracované dny']];
+        for ($index = 1; $index <= 100; ++$index) {
+            $code = sprintf('DAVKA-%03d', $index);
+            $relation = $index % 2 === 0 ? 'dpp' : 'dpc';
+            $this->hourlyAgreement($code, $relation);
+            $rows[$index + 1] = ['A' => "Syntetická osoba {$code}", 'B' => $relation === 'dpp' ? 'DPP' : 'DPČ', 'C' => 12 + $index % 4, 'D' => 3];
+        }
+        $files = [AttendanceFixture::file(self::FILE, AttendanceFixture::xlsx([AttendanceMyUctoSampleProfile::SHEET => ['rows' => $rows]]))];
+        $service = $this->service(AttendanceImportService::class);
+        $profileId = (int) $service->restoreSampleProfile($this->supplierId, $this->userId, 'myucto')['profile']['id'];
+        $preview = $service->preview($this->supplierId, '2026-07', $files, null, $profileId);
+        self::assertCount(100, $preview['persons']);
+        $links = array_map(static fn (array $row): array => ['person_key' => $row['key'], 'employment_id' => $row['match']['employment_id']], $preview['persons']);
+        self::assertCount(100, array_filter(array_column($links, 'employment_id')));
+
+        $result = $service->apply($this->supplierId, '2026-07', $files, null, $links, false, true, $this->userId,
+            profileId: $profileId, writeTimeSummary: true, approveCleanTimeMonths: true,
+            adoptHourlyAgreementHours: true, confirmOrdinaryAgreementMonths: true);
+
+        self::assertSame(100, $result['hourly_agreement_hours']['adopted']);
+        self::assertSame(100, $result['hourly_agreement_hours']['approved']);
+        self::assertSame([], $result['hourly_agreement_hours']['exceptions']);
+        self::assertSame(100, $result['time_approval']['excluded_hourly']);
+        self::assertSame(0, $result['time_approval']['approved']);
+        self::assertSame([], $result['skipped_persons']);
+        self::assertSame(100, $this->countRows("SELECT COUNT(*) FROM payroll_time_months WHERE supplier_id = ? AND work_source = 'manual_summary' AND status = 'approved'", [$this->supplierId]));
+        self::assertSame(100, $this->countRows('SELECT COUNT(*) FROM payroll_hourly_evidence_revisions WHERE supplier_id = ?', [$this->supplierId]));
+        self::assertSame(0, $this->countRows('SELECT COUNT(*) FROM payroll_inputs WHERE supplier_id = ?', [$this->supplierId]));
+    }
+
     /**
      * Schválení měsíců při použití dávky je totéž co dodatečné schválení,
      * takže samotné právo na vstupy nestačí.
@@ -613,6 +770,33 @@ final class AttendanceTimeApprovalTest extends TestCase
         }
 
         return $employmentId;
+    }
+
+    private function hourlyAgreement(string $code, string $relation): int
+    {
+        $id = $this->employment($code, '10.00');
+        $this->db->pdo()->prepare('UPDATE payroll_employments SET relation_type = ?, monthly_gross_minor = 0 WHERE supplier_id = ? AND id = ?')
+            ->execute([$relation, $this->supplierId, $id]);
+        $this->db->pdo()->prepare("UPDATE payroll_employment_terms SET remuneration_type = 'hourly', hourly_rate_minor = 35000,
+            monthly_gross_minor = NULL, remuneration_basis_kind = 'agreement', remuneration_basis = 'Syntetická dohoda'
+            WHERE supplier_id = ? AND employment_id = ?")
+            ->execute([$this->supplierId, $id]);
+
+        return $id;
+    }
+
+    /** @param array<string,int> $hours @return list<array<string,mixed>> */
+    private function agreementHoursRows(int $employmentId, array $hours = []): array
+    {
+        $rows = [];
+        foreach (['worked_hours' => 12_500] + $hours as $meaning => $value) {
+            $rows[] = [
+                'employment_id' => $employmentId, 'meaning' => $meaning, 'component_code' => '',
+                'quantity_millihours' => $value, 'amount_minor' => null, 'source_ref' => self::FILE . '!List1!C3',
+            ];
+        }
+
+        return $rows;
     }
 
     /**

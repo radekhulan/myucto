@@ -245,13 +245,23 @@ const awaitingCount = computed(() => items.value.filter(item => !item.done && it
 const canStartSend = computed(() => !flowBusy.value && databoxOutboxIds.value.length === 0)
 
 function actionPath(item: PayrollMonthlyChecklistItem): string {
-  const path = item.action.path ?? ''
+  const path = awaitsJmhzResult(item) ? '/payroll/submissions/transport' : item.action.path ?? ''
   if (item.submission_id === null || item.submission_id === undefined) return path
   const target = new URL(path, window.location.origin)
   target.searchParams.set('submission', String(item.submission_id))
   target.searchParams.set('period', item.period ?? period.value)
   target.searchParams.set('environment', props.environment)
   return `${target.pathname}${target.search}${target.hash}`
+}
+
+function awaitsJmhzResult(item: PayrollMonthlyChecklistItem): boolean {
+  return item.action.kind === 'await' && item.submission_id !== null
+    && ['JMHZ', 'JMHZ25', 'JMHZ27'].includes(item.agenda_code ?? '')
+}
+
+function actionLabel(item: PayrollMonthlyChecklistItem): string {
+  if (isDispatchable(item)) return t('payroll.submissions.monthly_checklist.send.open')
+  return awaitsJmhzResult(item) ? t('payroll.submissions.transport.open_result') : item.action.label
 }
 
 /** Nepřipravené podání případu dávky; připraví se stejně jako v Nemocenských případech. */
@@ -1175,7 +1185,7 @@ useSessionAwarePolling(async signal => {
                         {{ t('payroll.submissions.monthly_checklist.send.send') }}
                       </button>
                       <RouterLink
-                        v-if="!isPreparable(item) && item.action.path"
+                        v-if="!isPreparable(item) && (item.action.path || awaitsJmhzResult(item))"
                         :to="actionPath(item)"
                         :class="[isDispatchable(item) ? btnOutlineSm('neutral') : actionClass(item), 'whitespace-nowrap']"
                         data-test="monthly-checklist-action"
@@ -1183,7 +1193,7 @@ useSessionAwarePolling(async signal => {
                         <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                           <path :d="isDispatchable(item) ? ICONS.eye : actionIcon(item)" />
                         </svg>
-                        {{ isDispatchable(item) ? t('payroll.submissions.monthly_checklist.send.open') : item.action.label }}
+                        {{ actionLabel(item) }}
                       </RouterLink>
                       <span v-else-if="!isPreparable(item)" class="text-xs text-neutral-500" data-test="monthly-checklist-action">
                         {{ item.action.label }}
@@ -1362,11 +1372,11 @@ useSessionAwarePolling(async signal => {
                     {{ t('payroll.submissions.monthly_checklist.send.send') }}
                   </button>
                   <RouterLink
-                    v-if="!isPreparable(item) && item.action.path"
+                    v-if="!isPreparable(item) && (item.action.path || awaitsJmhzResult(item))"
                     :to="actionPath(item)"
                     :class="[isDispatchable(item) ? btnOutlineSm('neutral') : actionClass(item), 'whitespace-nowrap']"
                   >
-                    {{ isDispatchable(item) ? t('payroll.submissions.monthly_checklist.send.open') : item.action.label }}
+                    {{ actionLabel(item) }}
                   </RouterLink>
                   <span v-else-if="!isPreparable(item)" class="text-xs text-neutral-500">{{ item.action.label }}</span>
                   <button

@@ -131,6 +131,33 @@ final class PayrollEmployerSettingsApiTest extends TestCase
         ],$settings['accounts']);
     }
 
+    public function testAccountantCanReadOnlyOnboardingDefaultsForCurrentFirm(): void
+    {
+        $saved = $this->put($this->supplierId, $this->payload('VZOR', 'Vzorová účtárna'));
+        self::assertSame(200, $saved->getStatusCode());
+        $office = $this->json($saved)['settings']['offices'][0];
+
+        $request = $this->request('GET', $this->supplierId, 'accountant');
+        self::assertSame(403, $this->action->get($request, new Response())->getStatusCode());
+        $defaults = $this->action->onboardingDefaults($request, new Response());
+        self::assertSame(200, $defaults->getStatusCode());
+        self::assertSame([
+            'default_office_id' => $office['id'],
+            'default_health_insurer_code' => '111',
+            'offices' => [['id' => $office['id'], 'code' => 'VZOR', 'name' => 'Vzorová účtárna']],
+        ], $this->json($defaults));
+
+        $otherFirm = $this->action->onboardingDefaults(
+            $this->request('GET', $this->otherSupplierId, 'accountant'), new Response(),
+        );
+        self::assertSame(200, $otherFirm->getStatusCode());
+        self::assertSame([
+            'default_office_id' => null,
+            'default_health_insurer_code' => null,
+            'offices' => [],
+        ], $this->json($otherFirm));
+    }
+
     /**
      * Odměna jednatele bez podílu (523/331) se zapíná jen výslovně: klient, který
      * předkontaci neposlal (import, převod, starší klient), ji stávající firmě

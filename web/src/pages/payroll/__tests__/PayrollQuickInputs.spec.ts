@@ -255,7 +255,9 @@ describe('PayrollQuickInputs', () => {
 
     expect(wrapper.find('[data-testid="quick-zero-income-row-12"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="quick-zero-income-row-23"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="quick-zero-income-row-22"]').setValue(false)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="quick-zero-income-row-22"]').element.checked).toBe(false)
+    expect(wrapper.get('[data-testid="quick-zero-income-save"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="quick-zero-income-row-21"]').setValue(true)
     await wrapper.get('[data-testid="quick-zero-income-save"]').trigger('click')
     await flushPromises()
 
@@ -370,6 +372,45 @@ describe('PayrollQuickInputs', () => {
     const manual = wrapper.get('[data-testid="quick-recurring-manual-review"]')
     expect(manual.text()).toContain('Syntetická osoba B')
     expect(manual.text()).toContain('Chybí kalendář.')
+  })
+
+  it('při hledání jasně označí, že vytvoření pravidelných vstupů zasáhne celý měsíc', async () => {
+    m.routeQuery = { q: 'Syntetická' }
+    m.load.mockImplementation(async period => ({
+      period, items: [fixture()], total: 1, recurring_pending: { employments: 1, assignments: 1 },
+    }))
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="quick-recurring-pending"]').text()).toContain('recurring_pending.filtered_title')
+    expect(wrapper.get('[data-testid="quick-recurring-materialize"]').text()).toContain('recurring_pending.action_approve_month')
+  })
+
+  it('připraví sjednané mzdy i pravidelné složky celého měsíce z jednoho tlačítka', async () => {
+    m.load.mockImplementation(async period => ({
+      period, items: [fixture()], total: 1,
+      unsaved_suggestions: { employments: 1, amount_minor: 4200000 },
+      recurring_pending: { employments: 1, assignments: 1 },
+    }))
+    m.materialize.mockResolvedValue({ created: [{ input_id: 501 }, { input_id: 502 }], replayed: [{ input_id: 503 }], manual_review: [] })
+    m.approveBatch.mockResolvedValue({ approved: [501], skipped: [{ id: 503, code: 'already_approved', message: 'Dříve schváleno' }],
+      failed: [{ id: 502, code: 'input_state_conflict', message: 'Zamčené období' }] })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="quick-recurring-materialize"]').exists()).toBe(false)
+    const prepare = wrapper.get('[data-testid="quick-unsaved-save"]')
+    expect(prepare.text()).toContain('unsaved.action_prepare_approve')
+    await prepare.trigger('click')
+    await flushPromises()
+
+    expect(m.save).toHaveBeenCalledOnce()
+    expect(m.materialize).toHaveBeenCalledOnce()
+    expect(m.approveBatch).toHaveBeenCalledWith({ ids: [501, 502, 503] })
+    const errors = wrapper.get('[data-testid="quick-recurring-approval-errors"]')
+    expect(errors.text()).toContain('Zamčené období')
+    expect(errors.text()).not.toContain('Dříve schváleno')
   })
 
   it('uloží měsíční podklady celého měsíce, ne jen zobrazenou stránku', async () => {

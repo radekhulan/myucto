@@ -27,12 +27,12 @@
  * aplikace nezná datovou větu, nemůže se doptat na stav ani uzavřít transakci,
  * a tvářit se, že ano, by bylo horší než ho neukázat.
  */
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
 import { windowContextKey } from '@/workspace/windowContext'
 import { useI18n } from 'vue-i18n'
 import { navigateFullPage } from '@/workspace/fullPageNavigation'
-import { apiErrorMessage } from '@/api/errors'
+import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { dataBoxApi, type GatewayStart } from '@/api/dataBox'
 import {
   payrollApi,
@@ -42,6 +42,7 @@ import {
   type PayrollJmhzXmlDryRunBlocker,
   type PayrollJmhzContentCorrectionPreparation,
   type PayrollJmhzImportedProtocol,
+  type PayrollJmhzInboxProtocol,
   type PayrollJmhzIsdsEnqueueResult,
   type PayrollJmhzProtocolError,
   type PayrollJmhzProtocolReverification,
@@ -74,6 +75,7 @@ import JmhzProtocolErrorRemediation from './JmhzProtocolErrorRemediation.vue'
 import IsdsSendMethods from '@/components/submission/IsdsSendMethods.vue'
 
 const { t, te } = useI18n()
+const props = defineProps<{ targetPeriod?: string | null, targetSubmission?: number | null }>()
 const auth = useAuthStore()
 const {
   request: sendConfirmRequest,
@@ -99,6 +101,17 @@ const loading = ref(false)
 const attempts = ref<PayrollJmhzTransportAttempt[]>([])
 const readySubmissions = ref<PayrollJmhzReadySubmission[]>([])
 const dispatchedSubmissions = ref<PayrollJmhzDispatchedSubmission[]>([])
+const inboxProtocols = ref<PayrollJmhzInboxProtocol[]>([])
+const protocolsBySubmission = computed(() => {
+  const grouped = new Map<number, PayrollJmhzInboxProtocol[]>()
+  for (const protocol of inboxProtocols.value) {
+    const list = grouped.get(protocol.submission_id) ?? []
+    list.push(protocol)
+    grouped.set(protocol.submission_id, list)
+  }
+  return grouped
+})
+const canOpenDataBox = computed(() => auth.canWrite('settings.signing'))
 const imported = ref<PayrollJmhzImportedProtocol[]>([])
 /** Poslední ruční potvrzení přijetí podle podání — štítek „Přijato ručně". */
 const manualAcceptances = ref<Record<number, ManualAcceptanceSummary>>({})
@@ -161,12 +174,17 @@ const protocolErrorsFailed = ref<Record<number, boolean>>({})
 const protocolDetailAvailable = ref<Record<number, boolean>>({})
 
 // Rychlý filtr podle OBDOBÍ hlášení — podle toho, čím je karta nadepsaná.
-const filterYear = ref<number | null>(null)
-const filterMonth = ref<number | null>(null)
+function parseTargetPeriod(period?: string | null) {
+  const parsed = period?.match(/^(\d{4})-(0[1-9]|1[0-2])$/)
+  return parsed ? { year: Number(parsed[1]), month: Number(parsed[2]) } : null
+}
+const initialPeriod = parseTargetPeriod(props.targetPeriod)
+const filterYear = ref<number | null>(initialPeriod?.year ?? null)
+const filterMonth = ref<number | null>(initialPeriod?.month ?? null)
 const filterYears = ref<number[]>([])
 
 /** Aby se předvolení roku stalo právě jednou, ne po každém načtení. */
-const defaultYearApplied = ref(false)
+const defaultYearApplied = ref(initialPeriod !== null)
 
 /**
  * Předvolí rok, jakmile je z čeho vybírat, a vrátí, jestli se něco změnilo.
@@ -290,6 +308,16 @@ const busy = computed(() =>
   || correctionPreparationLoadingId.value !== null
   || readyDispatchPending.value !== null,
 )
+
+function inboxProtocolLink(protocol?: PayrollJmhzInboxProtocol) {
+  return {
+    name: 'admin-databox',
+    query: {
+      tab: 'inbox', type: 'cssz_protocol', direction: 'received', environment: requestEnvironment.value,
+      ...(protocol ? { q: protocol.external_message_id } : {}),
+    },
+  }
+}
 
 const variableSymbolValid = computed(() =>
   /^[0-9]{1,10}$/.test(variableSymbol.value.trim()),
@@ -1019,6 +1047,7 @@ async function load(silent = false, signal?: AbortSignal) {
     attempts.value = history.attempts ?? []
     readySubmissions.value = history.ready_submissions ?? []
     dispatchedSubmissions.value = history.dispatched_submissions ?? []
+    inboxProtocols.value = history.inbox_protocols ?? []
     manualAcceptances.value = Object.fromEntries(
       (history.manual_acceptances ?? []).map(entry => [entry.submission_id, entry]),
     )
@@ -1153,6 +1182,15 @@ async function poll(attempt: PayrollJmhzTransportAttempt) {
     if (result.attempt) replaceAttempt(result.attempt)
     await load(true).catch(() => undefined)
   } catch (exception: unknown) {
+    if (apiErrorCode(exception) === 'jmhz_dispatch_attempt_closed') {
+      try {
+        await load(true)
+        success.value = t('payroll.submissions.transport.result_refreshed')
+        return
+      } catch {
+        // Zachováme původní informaci o pokusu, pokud čtení historie selhalo.
+      }
+    }
     actionError.value = apiErrorMessage(
       exception,
       t('payroll.submissions.transport.poll_failed'),
@@ -1677,6 +1715,27 @@ watch(environment, () => {
   void loadVariableSymbols()
 })
 
+watch(() => props.targetPeriod, period => {
+  const target = parseTargetPeriod(period)
+  if (target && (target.year !== filterYear.value || target.month !== filterMonth.value)) {
+    importedOffset.value = 0
+    void applyPeriodFilter(target)
+  }
+})
+
+const transportRoot = ref<HTMLElement | null>(null)
+let lastFocusedId: number | null = null
+watch([() => props.targetSubmission, visibleTimeline], async ([id]) => {
+  if (id !== lastFocusedId) lastFocusedId = null
+  if (!id || id === lastFocusedId) return
+  const entry = timeline.value.find(row => row.source === 'app' && row.group.submissionId === id)
+  if (!entry || entry.source !== 'app') return
+  lastFocusedId = id
+  if (entry.zone === 'history') historyOpen.value = { ...historyOpen.value, [entry.periodKey]: true }
+  await nextTick()
+  transportRoot.value?.querySelector(`[data-test="transport-group-${id}"]`)?.scrollIntoView?.({ block: 'center' })
+})
+
 onMounted(() => load())
 onMounted(loadVariableSymbols)
 // Podání odeslané v jiném okně (měsíční přehled, fronta, datová schránka)
@@ -1688,11 +1747,17 @@ const transportWindow = inject(windowContextKey, null)
 const visibleTransportWindow = transportWindow?.visible ?? transportWindow?.active
 useSessionAwarePolling(async signal => {
   if (canRefreshHistory()) await load(true, signal)
-}, 60_000, () => (visibleTransportWindow?.value ?? true) && attempts.value.some(canPoll))
+}, 60_000, () => (visibleTransportWindow?.value ?? true) && (attempts.value.some(canPoll)
+  || dispatchedSubmissions.value.some(awaitsInboxProtocol)))
+
+function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boolean {
+  return ['submitted', 'processing', 'waiting_for_identity'].includes(submission.submission_status)
+    && !protocolsBySubmission.value.has(submission.submission_id)
+}
 </script>
 
 <template>
-  <section class="space-y-4" data-test="payroll-transport-history">
+  <section ref="transportRoot" class="space-y-4" data-test="payroll-transport-history">
     <div class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="max-w-3xl">
@@ -2182,6 +2247,35 @@ useSessionAwarePolling(async signal => {
                 {{ t('payroll.submissions.transport.storno.action') }}
               </button>
             </div>
+          </div>
+
+          <div
+            v-if="protocolsBySubmission.has(entry.group.submissionId)"
+            class="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-neutral-50 p-4 sm:px-6"
+            :data-test="`transport-inbox-protocols-${entry.group.submissionId}`"
+          >
+            <p class="mr-2 text-sm text-neutral-700">
+              {{ t(entry.group.attempts.length > 0
+                ? 'payroll.submissions.transport.inbox_vrep_copy'
+                : 'payroll.submissions.transport.inbox_verified') }}
+            </p>
+            <template v-for="protocol in protocolsBySubmission.get(entry.group.submissionId)" :key="protocol.message_id">
+              <RouterLink v-if="canOpenDataBox" :to="inboxProtocolLink(protocol)" :class="btnOutlineSm('neutral')">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>
+                {{ t('payroll.submissions.transport.inbox_open_protocol', { at: formatUtcDateTime(protocol.received_at) }) }}
+              </RouterLink>
+            </template>
+          </div>
+          <div
+            v-else-if="entry.group.dispatched && entry.group.attempts.length === 0 && awaitsInboxProtocol(entry.group.dispatched)"
+            class="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-neutral-50 p-4 sm:px-6"
+            :data-test="`transport-awaiting-inbox-${entry.group.submissionId}`"
+          >
+            <p class="mr-2 text-sm text-neutral-700">{{ t('payroll.submissions.transport.inbox_waiting') }}</p>
+            <RouterLink v-if="canOpenDataBox" :to="inboxProtocolLink()" :class="btnOutlineSm('primary')">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.inbox" /></svg>
+              {{ t('payroll.submissions.transport.inbox_open') }}
+            </RouterLink>
           </div>
 
           <div

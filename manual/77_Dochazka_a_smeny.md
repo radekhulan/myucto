@@ -52,10 +52,14 @@ v importu docházky znamená pravděpodobný výdělek, nikoli sjednanou sazbu.
 Nemá-li řádek podkladů žádnou částku mzdy, jen odpracované hodiny a sazbu,
 import z nich mzdu dopočte (sazba × odpracované hodiny, na haléře) a vytvoří
 mzdový vstup složky **Hodinová mzda podle docházky**. Souhrn importu ukáže,
-komu a za kolik mzda vznikne a komu ne: bez hodin v podkladech mzda nevznikne
-a u vztahu se sjednanou hodinovou odměnou zadejte skutečně odpracovanou dobu
-jako ruční souhrn v `Mzdy → Rychlý měsíční vstup` a schvalte ji v docházce.
-Mzdový běh použije sjednanou hodinovou sazbu z karty vztahu.
+komu a za kolik mzda vznikne. Bez hodin v podkladech mzda nevznikne.
+Pro DPP a DPČ se sjednanou hodinovou odměnou zaškrtněte **Převzít hodiny
+DPP a DPČ pro výpočet ze sjednané sazby**. Pokud jste ověřili, že vykázané
+hodiny celé dávky jsou bez příplatků a nepřítomností, můžete v souhrnu importu
+potvrdit i jejich schválení. MyÚčto schválí pouze jednoznačné řádky a ostatní
+vypíše s důvodem. Stejná akce je dostupná u dříve uložené dávky v historii.
+Mzdový běh použije účinnou sazbu z karty. U výjimek rozdělte nebo doplňte
+skutečné hodiny a související podklady v **Rychlém měsíčním vstupu**.
 Karta i hromadná úprava podmínek nedovolí
 přepnout vztah s hodinami z importu na hodinové odměňování bez výslovného
 potvrzení.

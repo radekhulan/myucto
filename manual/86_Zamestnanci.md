@@ -65,12 +65,15 @@ dolů:
 
 1. Otevřete `Mzdy → Zaměstnanci` a klikněte na **Přidat zaměstnance**
    (rychle také přes nabídku **Nový zaměstnanec**).
-2. Vyplňte jméno a příjmení, druh vztahu a plánovaný nástup. Jen tato pole
-   mají hvězdičku. **Osobní číslo** je nepovinné, bez něj ho aplikace přidělí
-   sama.
-3. Rozbalte **Další údaje** a vyplňte, co máte: rodné číslo, datum narození,
-   základní mzdu, týdenní pracovní dobu, mzdovou účtárnu a zdravotní
-   pojišťovnu.
+2. Vyplňte jméno, příjmení, druh vztahu a plánovaný nástup. **Osobní číslo**
+   je nepovinné, bez něj ho aplikace přidělí sama. Pokud je vztah sjednaný
+   na dobu určitou, zadejte sjednaný konec. U pracovního poměru zkontrolujte
+   výchozí týdenní dobu 40 hodin a doplňte mzdu, pokud ji znáte. U DPP nebo
+   DPČ můžete odměnu zadat přímo nebo převzít ze šablony. Při hodinové odměně
+   doplňte sjednanou sazbu a označení skutečného smluvního podkladu. Pokud
+   týdenní doba dohody není sjednaná, ponechte pole prázdné.
+3. V **Dalších údajích** můžete doplnit rodné číslo, datum narození, mzdovou
+   účtárnu a zdravotní pojišťovnu.
 4. Odpovězte na tři otázky pro ČSSZ (příspěvek od úřadu práce, funkční
    požitky, dočasné přidělení). Předvybrané **Ne** platí pro většinu firem.
 5. Klikněte na **Uložit**. Vznikne karta osoby i první pracovní vztah a karta se

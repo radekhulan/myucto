@@ -1248,6 +1248,7 @@ final class Routes
             $g->get('/imports/agreements/template', [\MyInvoice\Action\Payroll\PayrollAgreementImportAction::class, 'template']);
             // Dodatečné hromadné schválení pracovních měsíců z použité dávky docházky.
             $g->post('/time/imports/attendance/{id:[0-9]+}/apply', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'approveTimeMonths']);
+            $g->post('/time/imports/attendance/{id:[0-9]+}/adopt-hourly-agreement-hours', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'adoptHourlyAgreementHours']);
             $g->get('/payments/liabilities', [PayrollPaymentAction::class, 'listLiabilities']);
             $g->get('/payments/payer-options', [PayrollPaymentAction::class, 'listPayerOptions']);
             $g->get('/payments/batches', [PayrollPaymentAction::class, 'listBatches']);
@@ -2636,6 +2637,7 @@ final class Routes
             $g->post('/settings/activation/advance-start', [PayrollActivationAction::class, 'advanceStart']);
             $g->get('/settings/account-options', PayrollAccountOptionsAction::class);
             $g->get('/settings/employer', [PayrollEmployerSettingsAction::class, 'get']);
+            $g->get('/onboarding-defaults', [PayrollEmployerSettingsAction::class, 'onboardingDefaults']);
             $g->put('/settings/employer', [PayrollEmployerSettingsAction::class, 'put']);
             // Návrh předkontací z převzatého zaúčtování (PAM-16). Potvrzení jde
             // dovnitř přes tutéž cestu jako `/settings/employer`, jen s účty,

@@ -11,8 +11,10 @@ import type {
 const m = vi.hoisted(() => ({
   apply: vi.fn(),
   approve: vi.fn(),
+  adoptHourly: vi.fn(),
   preview: vi.fn(),
   batches: vi.fn(),
+  batchDetail: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
@@ -41,13 +43,13 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 vi.mock('@/api/client', () => ({ api: {} }))
 vi.mock('@/api/payrollAttendanceApproval', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/payrollAttendanceApproval')>()),
-  payrollAttendanceApprovalApi: { applyAttendance: m.apply, approveCleanTimeMonths: m.approve },
+  payrollAttendanceApprovalApi: { applyAttendance: m.apply, approveCleanTimeMonths: m.approve, adoptHourlyAgreementHours: m.adoptHourly },
 }))
 vi.mock('@/api/payrollImports', () => ({
   payrollImportsApi: {
     previewAttendance: m.preview,
     attendanceBatches: m.batches,
-    attendanceBatch: vi.fn(),
+    attendanceBatch: m.batchDetail,
     attendanceProfiles: vi.fn().mockResolvedValue([]),
     createAttendancePersons: vi.fn(),
   },
@@ -65,6 +67,7 @@ import {
 import AttendanceTimeApprovalResult from '../AttendanceTimeApprovalResult.vue'
 import AttendanceBatchHistory from '../AttendanceBatchHistory.vue'
 import AttendanceImportPanel from '../AttendanceImportPanel.vue'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { createAttendanceWorkspace, provideAttendanceWorkspace } from '../attendanceWorkspace'
 
 const ABSENCE_MESSAGE = 'Podklady uvádějí nemoc jen jako součet hodin, bez dat od–do.'
@@ -231,6 +234,30 @@ describe('AttendanceBatchHistory — dodatečné schválení', () => {
     expect(wrapper.get('[data-testid="attendance-history-approval"] [role="alert"]').text())
       .toBe('payroll_imports.attendance_time.approve_failed')
   })
+
+  it('běžné hodinové dohody schválí až po výslovném potvrzení dávky', async () => {
+    m.batchDetail.mockResolvedValue({ rows: [{ employment_id: 501, employee_name: 'Alfa', employment_code: 'SYN-1', meaning: 'worked_hours', hours: '12.5', source: 'Test' }] })
+    m.adoptHourly.mockResolvedValue({ adopted: 1, already_adopted: 0, approved: 1, already_approved: 0, exceptions: [] })
+    const wrapper = mount(AttendanceBatchHistory, {
+      props: { period: '2026-08', canApprove: true, canAdoptHourly: true },
+      global: { stubs: { ConfirmDialog: true } },
+    })
+    await flushPromises()
+    await wrapper.get('button[aria-expanded="false"]').trigger('click')
+    await flushPromises()
+    const approve = wrapper.get('[data-testid="attendance-history-approve-ordinary-hourly"]')
+    await approve.trigger('click')
+    expect(m.adoptHourly).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(ConfirmDialog).props('message')).toContain('confirm_dialog')
+    wrapper.findComponent(ConfirmDialog).vm.$emit('cancel')
+    await flushPromises()
+    expect(wrapper.findComponent(ConfirmDialog).exists()).toBe(false)
+    await approve.trigger('click')
+    wrapper.findComponent(ConfirmDialog).vm.$emit('confirm')
+    await flushPromises()
+    expect(m.adoptHourly).toHaveBeenCalledExactlyOnceWith(77, true)
+    expect(wrapper.get('[data-testid="attendance-hourly-approved"]').text()).toContain('1')
+  })
 })
 
 const preview = {
@@ -297,14 +324,14 @@ const HistoryStub = defineComponent({
   },
 })
 
-function mountPanel(canApproveTime: boolean) {
+function mountPanel(canApproveTime: boolean, canWriteTime = false) {
   const Host = defineComponent({
     setup() {
       const workspace = createAttendanceWorkspace({ onOpenMapping: () => {}, errorMessage: () => 'x' })
       workspace.files.value = [new File(['syntetická docházka'], 'dochazka.csv')]
       workspace.payloadFiles = async () => []
       provideAttendanceWorkspace(workspace)
-      return () => h(AttendanceImportPanel, { canWrite: true, canCreatePersons: false, canApproveTime })
+      return () => h(AttendanceImportPanel, { canWrite: true, canCreatePersons: false, canApproveTime, canWriteTime })
     },
   })
   return mount(Host, {
@@ -414,6 +441,45 @@ describe('AttendanceImportPanel — souhrn a schválení pracovních měsíců',
 
     expect(m.apply).toHaveBeenCalledWith(expect.objectContaining({ write_time_summary: true, approve_clean_time_months: false }))
     expect(wrapper.find('[data-testid="attendance-result-approve-time"]').exists()).toBe(false)
+  })
+
+  it('u hodinových dohod vyžádá volbu, při změně zdroje obě potvrzení resetuje a po potvrzení zobrazí výjimky', async () => {
+    const options = preview.employment_options.map(option => ({ ...option, relation_type: 'dpp' }))
+    const hourlyPreview = { ...preview, employment_options: options, summary: { ...preview.summary, metrics: 1 } }
+    m.preview.mockResolvedValue(hourlyPreview)
+    m.apply.mockResolvedValue(applyResult({
+      hourly_agreement_hours: {
+        adopted: 1, already_adopted: 0, approved: 1, already_approved: 0,
+        exceptions: [issue(501, 'hourly_multiple_terms', 'V měsíci platí více verzí podmínek.')],
+      },
+    }))
+    const wrapper = mountPanel(true, true)
+    await loadToSummary(wrapper)
+    const adoptField = '[data-testid="attendance-adopt-hourly-agreement-hours"]'
+    const confirmField = '[data-testid="attendance-confirm-ordinary-agreement-months"]'
+    expect((wrapper.get(adoptField).element as HTMLInputElement).checked).toBe(false)
+    expect(wrapper.find(confirmField).exists()).toBe(false)
+    await wrapper.get(adoptField).setValue(true)
+    expect((wrapper.get(confirmField).element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get(confirmField).setValue(true)
+
+    await wrapper.get('[data-testid="attendance-period"]').setValue('2026-09')
+    m.preview.mockResolvedValue({ ...hourlyPreview, period: '2026-09' })
+    await loadToSummary(wrapper)
+    expect((wrapper.get(adoptField).element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get(adoptField).setValue(true)
+    expect((wrapper.get(confirmField).element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get(confirmField).setValue(true)
+    await wrapper.get('[data-testid="attendance-apply"]').trigger('click')
+    await flushPromises()
+
+    expect(m.apply).toHaveBeenCalledWith(expect.objectContaining({
+      adopt_hourly_agreement_hours: true, confirm_ordinary_agreement_months: true,
+    }))
+    expect(wrapper.get('[data-testid="attendance-hourly-approved"]').text()).toContain('1')
+    expect(JSON.parse(wrapper.get('[data-testid="attendance-time-fix-quick_inputs"]').attributes('data-to') ?? '')).toEqual({
+      name: 'payroll-quick-inputs', query: { employment: '501', period: batch.period },
+    })
   })
 
   it('z výsledku jde dávku dodatečně schválit a výsledek se nahradí', async () => {

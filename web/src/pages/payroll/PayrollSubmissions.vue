@@ -609,6 +609,8 @@ function rememberDetails(tab: string, event: Event) {
     <PayrollTransportHistoryPanel
       v-else-if="activeTab === 'transport'"
       v-model:environment="environment"
+      :target-period="typeof route.query.period === 'string' ? route.query.period : null"
+      :target-submission="requestedSubmissionId"
     />
 
     <PayrollRegistrationA1BatchPanel

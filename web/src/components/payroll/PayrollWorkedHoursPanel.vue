@@ -80,6 +80,10 @@ const approvalAvailable = computed(() => props.canApprove && !props.closed && cu
 const reopenAvailable = computed(() => props.canReopen && !props.closed && current.value.month?.status === 'approved')
 const dirty = computed(() => JSON.stringify([segments.value, reason.value, replaceSource.value]) !== baseline.value)
 const simpleApproval = computed(() => props.agreement && props.canReadEvidence && approvalAvailable.value)
+const quickApprovalAvailable = computed(() => editable.value && props.canApprove && props.agreement
+  && props.hourlyEnabled && props.canReadEvidence && !replacementRequired.value && !segmentationChanged.value
+  && segments.value.length === 1 && parsePayrollDuration(segments.value[0].overtime) === 0)
+const finishingQuickApproval = ref(false)
 const approvalItem = ref<PayrollTimeOverviewItem | null>(null)
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -92,11 +96,11 @@ const approvalFields = [
 ] as const
 const approvalHours = ref({ standard_fund_hours: '', agreed_fund_hours: '', weekly_work_hours: '', worked_hours: '' })
 const approvalPreview = computed(() => approvalItem.value?.jmhz_work_summary.preview ?? null)
-const approvalWithoutAbsences = computed(() => {
-  const preview = approvalPreview.value
-  return preview !== null && preview.issues.length === 0 && preview.absence_types.length === 0
+function hasNoAbsenceExceptions(preview: typeof approvalPreview.value): boolean {
+  return preview != null && preview.issues.length === 0 && preview.absence_types.length === 0
     && preview.suggestions.unworked_hours_occurred !== true && preview.suggestions.work_obstacles_occurred !== true
-})
+}
+const approvalWithoutAbsences = computed(() => hasNoAbsenceExceptions(approvalPreview.value))
 const inlineApprovalReady = computed(() => approvalWithoutAbsences.value && absenceFreeConfirmed.value
   && approvalFields.every(({ key }) => approvalHours.value[key].trim() !== '')
   && !dirty.value && !busy.value)
@@ -152,28 +156,30 @@ watch(() => simpleApproval.value ? current.value.month?.row_version : null, (ver
   approvalItem.value = null
   approvalError.value = ''
   absenceFreeConfirmed.value = false
-  if (version != null) void loadApproval()
+  if (version != null && !finishingQuickApproval.value) void loadApproval()
 }, { immediate: true })
 
-async function loadApproval(): Promise<void> {
+async function loadApproval(): Promise<PayrollTimeOverviewItem | null> {
   const version = current.value.month?.row_version
-  if (!simpleApproval.value || version == null) return
+  if (!simpleApproval.value || version == null) return null
   approvalLoading.value = true
   approvalError.value = ''
   approvalItem.value = null
   absenceFreeConfirmed.value = false
   try {
     const result = await payrollApi.timeMonth(props.period, false, { limit: 1 }, props.employmentId)
-    if (version !== current.value.month?.row_version) return
+    if (version !== current.value.month?.row_version) return null
     const item = result.items.find(row => row.employment.id === props.employmentId)
     if (!item || item.month.row_version !== version || item.month.status !== 'open' || item.month.work_source !== 'manual_summary') {
       approvalError.value = t('payroll.worked_hours.inline.changed')
-      return
+      return null
     }
     approvalItem.value = item
     for (const { key } of approvalFields) approvalHours.value[key] = item.jmhz_work_summary.preview?.suggestions[key] ?? ''
+    return item
   } catch (failure) {
     if (version === current.value.month?.row_version) approvalError.value = apiErrorMessage(failure, t('payroll.time.load_failed'))
+    return null
   } finally {
     if (version === current.value.month?.row_version) approvalLoading.value = false
   }
@@ -186,7 +192,17 @@ async function approveInline(): Promise<void> {
   busy.value = true
   approvalError.value = ''
   try {
-    const month = await payrollApi.approveTimeMonth(props.period, {
+    await approveMonth(item, preview)
+    emit('updated')
+  } catch (failure) {
+    approvalError.value = apiErrorMessage(failure, t('payroll.time.approve_failed'))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function approveMonth(item: PayrollTimeOverviewItem, preview: NonNullable<typeof approvalPreview.value>): Promise<void> {
+  const month = await payrollApi.approveTimeMonth(props.period, {
       employment_id: props.employmentId,
       row_version: item.month.row_version,
       jmhz_work_summary: {
@@ -213,14 +229,8 @@ async function approveInline(): Promise<void> {
         compensatory_time_off_hours: null,
       },
     })
-    hydrate({ ...current.value, month: { ...month, work_source: 'manual_summary' }, jmhz_confirmed: true })
-    toast.success(t('payroll.time.approved'))
-    emit('updated')
-  } catch (failure) {
-    approvalError.value = apiErrorMessage(failure, t('payroll.time.approve_failed'))
-  } finally {
-    busy.value = false
-  }
+  hydrate({ ...current.value, month: { ...month, work_source: 'manual_summary' }, jmhz_confirmed: true })
+  toast.success(t('payroll.time.approved'))
 }
 
 function adoptImportedHours(): void {
@@ -261,25 +271,23 @@ function segmentInputClass(index: number, field: 'worked' | 'overtime' | 'days')
   return [inputClass, segmentError.value?.index === index && segmentError.value.field === field ? 'border-danger-500' : '']
 }
 
-async function save(): Promise<void> {
-  if (!editable.value || busy.value) return
+async function saveHours(): Promise<boolean> {
   error.value = ''
   segmentError.value = null
-  if (reasonRequired.value && reason.value.trim() === '') { error.value = t('payroll.worked_hours.reason_required'); return }
-  if (replacementRequired.value && !replaceSource.value) { error.value = t('payroll.worked_hours.replace_required'); return }
+  if (reasonRequired.value && reason.value.trim() === '') { error.value = t('payroll.worked_hours.reason_required'); return false }
+  if (replacementRequired.value && !replaceSource.value) { error.value = t('payroll.worked_hours.replace_required'); return false }
   const payload: PayrollManualTimeSegment[] = []
   for (const [index, segment] of segments.value.entries()) {
     const worked = parsePayrollDurationDraft(segment.worked, segment.original?.worked_duration_units)
     const overtime = segment.overtime.trim() === '' ? null : parsePayrollDurationDraft(segment.overtime, segment.original?.overtime_duration_units)
     const days = segment.days.trim() === '' ? null : Number(segment.days)
     const span = (Date.parse(`${segment.date_to}T00:00:00Z`) - Date.parse(`${segment.date_from}T00:00:00Z`)) / 86400000 + 1
-    if (worked === null || worked > span * 24 * 3000) { rejectSegment(index, 'worked', t('payroll.worked_hours.duration_invalid')); return }
-    if ((segment.overtime.trim() !== '' && overtime === null) || (overtime !== null && overtime > worked)) { rejectSegment(index, 'overtime', t('payroll.worked_hours.duration_invalid')); return }
-    if (days !== null && (!/^\d+$/.test(segment.days.trim()) || !Number.isSafeInteger(days) || days > span || ((worked === 0) !== (days === 0)))) { rejectSegment(index, 'days', t('payroll.worked_hours.days_invalid')); return }
+    if (worked === null || worked > span * 24 * 3000) { rejectSegment(index, 'worked', t('payroll.worked_hours.duration_invalid')); return false }
+    if ((segment.overtime.trim() !== '' && overtime === null) || (overtime !== null && overtime > worked)) { rejectSegment(index, 'overtime', t('payroll.worked_hours.duration_invalid')); return false }
+    if (days !== null && (!/^\d+$/.test(segment.days.trim()) || !Number.isSafeInteger(days) || days > span || ((worked === 0) !== (days === 0)))) { rejectSegment(index, 'days', t('payroll.worked_hours.days_invalid')); return false }
     payload.push({ date_from: segment.date_from, date_to: segment.date_to, worked_duration_units: worked, overtime_duration_units: overtime, worked_days: days })
   }
-  if (payload.length === 0) { error.value = t('payroll.worked_hours.segments_missing'); return }
-  busy.value = true
+  if (payload.length === 0) { error.value = t('payroll.worked_hours.segments_missing'); return false }
   try {
     const result = await payrollApi.saveManualTimeSummary(props.period, {
       employment_id: props.employmentId, row_version: current.value.month?.row_version ?? 0,
@@ -291,9 +299,66 @@ async function save(): Promise<void> {
       overtime_duration_units: payload.some(segment => segment.overtime_duration_units === null) ? null : payload.reduce((sum, segment) => sum + (segment.overtime_duration_units ?? 0), 0),
       worked_days: payload.some(segment => segment.worked_days === null) ? null : payload.reduce((sum, segment) => sum + (segment.worked_days ?? 0), 0),
     })
+    return true
+  } catch (failure) {
+    error.value = apiErrorMessage(failure, t('payroll.worked_hours.save_failed'))
+    return false
+  }
+}
+
+async function save(approveOrdinary = false): Promise<void> {
+  if (!editable.value || busy.value || (approveOrdinary && !quickApprovalAvailable.value)) return
+  busy.value = true
+  finishingQuickApproval.value = approveOrdinary
+  try {
+    if (!approveOrdinary || dirty.value || current.value.manual_summary === null) {
+      if (!await saveHours()) return
+    }
+    if (approveOrdinary) await approveOrdinaryMonth()
     emit('updated')
-  } catch (failure) { error.value = apiErrorMessage(failure, t('payroll.worked_hours.save_failed')) }
-  finally { busy.value = false }
+  } catch (failure) {
+    approvalError.value = apiErrorMessage(failure, t('payroll.worked_hours.inline.quick_failed'))
+  } finally {
+    finishingQuickApproval.value = false
+    busy.value = false
+  }
+}
+
+async function approveOrdinaryMonth(): Promise<void> {
+  const item = await loadApproval()
+  const preview = item?.jmhz_work_summary.preview
+  if (!item || !preview || !hasNoAbsenceExceptions(preview)
+    || approvalFields.some(({ key }) => approvalHours.value[key].trim() === '')) {
+    throw new Error(t('payroll.worked_hours.inline.quick_needs_detail'))
+  }
+  const state = await payrollApi.hourlyEvidence(props.employmentId, props.period)
+  const segment = state.segments_suggested[0]
+  const stored = state.evidence?.premium_segments[0]
+  if (state.work_source !== 'manual_summary' || !state.can_write || !state.work_source_hash
+    || state.segments_suggested.length !== 1 || segment.overtime_duration_units !== 0
+    || state.options.time_off_absences.length > 0) {
+    throw new Error(t('payroll.worked_hours.inline.quick_needs_detail'))
+  }
+  if (state.row_version === 0) {
+    await payrollApi.saveHourlyEvidence(props.employmentId, {
+      period: props.period,
+      row_version: 0,
+      work_source_hash: state.work_source_hash,
+      premium_segments: [{ date_from: segment.date_from, date_to: segment.date_to, night_duration_units: 0,
+        weekend_duration_units: 0, holiday_work_duration_units: 0, holiday_work_days: [], overtime_work_days: [], difficult_exposures: [] }],
+      nonworked_holidays: null,
+      holiday_time_off_grants: null,
+      overtime_time_off_allocations: null,
+    })
+  } else if (state.evidence?.premium_segments.length !== 1 || !stored
+    || stored.date_from !== segment.date_from || stored.date_to !== segment.date_to
+    || stored.night_duration_units !== 0 || stored.weekend_duration_units !== 0 || stored.holiday_work_duration_units !== 0
+    || stored.difficult_exposures?.length !== 0 || stored.holiday_work_days.length > 0 || stored.overtime_work_days.length > 0
+    || state.evidence.nonworked_holidays?.length || state.evidence.holiday_time_off_grants?.length
+    || state.evidence.overtime_time_off_allocations?.length) {
+    throw new Error(t('payroll.worked_hours.inline.quick_needs_detail'))
+  }
+  await approveMonth(item, preview)
 }
 
 async function restore(): Promise<void> {
@@ -390,7 +455,11 @@ async function reopen(): Promise<void> {
         <input v-model="reason" :maxlength="REASON_MAX_LENGTH" :class="inputClass" :disabled="busy" data-test="worked-hours-reason">
         <span v-if="!reasonRequired" class="mt-1 block text-neutral-500" data-test="worked-hours-reason-optional">{{ t('payroll.worked_hours.reason_optional_first') }}</span>
       </label>
-      <button type="button" :class="[btnFilledSm('primary'), 'whitespace-nowrap']" :disabled="busy" data-test="worked-hours-save" @click="save"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('payroll.worked_hours.save') }}</button>
+      <div class="flex flex-wrap gap-2">
+        <button v-if="quickApprovalAvailable" type="button" :class="btnFilledSm('success')" :disabled="busy" data-test="worked-hours-save-and-approve" @click="save(true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('payroll.worked_hours.inline.quick_approve') }}</button>
+        <button type="button" :class="quickApprovalAvailable ? btnOutlineSm('primary') : btnFilledSm('primary')" :disabled="busy" data-test="worked-hours-save" @click="save()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('payroll.worked_hours.save') }}</button>
+      </div>
+      <p v-if="quickApprovalAvailable" class="text-xs text-neutral-600">{{ t('payroll.worked_hours.inline.quick_hint') }}</p>
     </div>
     </template>
     <PayrollHourlyEvidencePanel v-if="hourlyEnabled && canReadEvidence" :key="evidenceKey" :employment-id="employmentId" :period="period" :can-write="canWrite && !closed" :quick-no-premiums="agreement && current.month?.status === 'open' && current.month.work_source === 'manual_summary'" @updated="emit('updated')" />

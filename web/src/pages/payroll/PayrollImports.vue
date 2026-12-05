@@ -45,6 +45,7 @@ const canWriteInputs = computed(() => auth.canWrite('payroll.inputs.write'))
 const canWritePersons = computed(() => auth.canWrite('payroll.person.write'))
 const canManageProfiles = computed(() => auth.canWrite('payroll.settings'))
 const canApproveTime = computed(() => auth.canWrite('payroll.approve'))
+const canWriteTime = computed(() => auth.canWrite('payroll.time.write'))
 // OIČ zapisuje stejná cesta jako karta vztahu, proto obě práva jako tam.
 const canWriteIdentity = computed(() => auth.canWrite('payroll.person.write') && auth.canWrite('payroll.employment.write'))
 // Měsíční import otevře ten, kdo smí na mzdové vstupy — tak to bylo, než sem
@@ -172,6 +173,7 @@ onMounted(() => {
         :can-write="canWriteInputs"
         :can-create-persons="canWritePersons"
         :can-approve-time="canApproveTime"
+        :can-write-time="canWriteTime"
       />
       <AttendanceMappingPanel
         v-show="renderedTab === 'mapping'"

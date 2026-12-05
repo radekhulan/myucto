@@ -363,6 +363,7 @@ final class RoutePermissionMap
         // Hromadné schválení měsíců z dávky importu docházky — totéž právo jako
         // schválení měsíce po jednom. Musí stát před obecným `/payroll/time(/|$)`.
         ['POST', '#^/api/payroll/time/imports/attendance/[0-9]+/apply$#', 'payroll.approve', AccessLevel::WRITE],
+        ['POST', '#^/api/payroll/time/imports/attendance/[0-9]+/adopt-hourly-agreement-hours$#', 'payroll.time.write', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/reopen$#', 'payroll.reopen', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/year-close/[0-9]{4}$#', 'payroll', AccessLevel::READ],
         ['POST', '#^/api/payroll/year-close/[0-9]{4}/close$#', 'payroll.approve', AccessLevel::WRITE],
@@ -695,6 +696,7 @@ final class RoutePermissionMap
         ['*', '#^/api/payroll/settings/activation$#', 'payroll.settings', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/settings/account-options$#', 'payroll.settings', AccessLevel::READ],
         ['GET', '#^/api/payroll/settings/employer$#', 'payroll.settings', AccessLevel::READ],
+        ['GET', '#^/api/payroll/onboarding-defaults$#', 'payroll', AccessLevel::READ],
         ['*', '#^/api/payroll/settings/employer$#', 'payroll.settings', AccessLevel::WRITE],
         // Jen příznaky „je co převzatého": rozhodnout o viditelnosti záložky musí
         // i ten, kdo nesmí otevřít sestavu za ní, proto základní právo modulu.

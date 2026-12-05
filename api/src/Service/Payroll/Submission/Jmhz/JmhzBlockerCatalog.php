@@ -395,6 +395,7 @@ final class JmhzBlockerCatalog
         'jmhz_isds_protocol_attachment_missing' => 'submission',
         'jmhz_isds_protocol_untrusted' => 'submission',
         'jmhz_isds_response_ambiguous' => 'submission',
+        'jmhz_isds_cross_channel_ambiguous' => 'submission',
         'jmhz_isds_response_unmatched' => 'submission',
         'jmhz_mapping_not_allowed' => 'components',
         'jmhz_negative_or_deferred_income_unsupported' => 'components',

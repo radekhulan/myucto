@@ -409,8 +409,10 @@ Volby v kroku **Souhrn a použití**:
 |---|---|
 | **Chybějící osoby založit automaticky (N)** | Vždy, když soubor nese rodná nebo osobní čísla. Osoby bez čísel import sám nezaloží. |
 | **Zapsat souhrn docházky do pracovních měsíců** | Vždy, když podklady nesou hodiny nebo dny (je výchozí). Bez ní chybí hodiny a dny pro průměr i pro JMHZ. |
+| **Převzít hodiny DPP a DPČ pro výpočet ze sjednané sazby** | U dohod se sjednanou hodinovou odměnou na kartě vztahu. Jednoznačně přiřazené hodiny se uloží jako podklad pro mzdový běh. |
+| **U dohod v této dávce potvrzuji řádně odpracované hodiny bez příplatků a nepřítomností** | Po kontrole celé dávky. Aplikace rovnou schválí převzaté hodiny dohod, u kterých další evidence potvrzení nebrání. |
 | **Bezchybné měsíce rovnou schválit** | Když nechcete pracovní měsíce schvalovat zvlášť. Schválí se jen měsíce bez výjimky, ostatní se vypíšou s důvodem. |
-| **Vytvořit mzdové vstupy (návrhy ke schválení)** | Vždy, když soubor nese částky nebo sazbu a hodiny. |
+| **Vytvořit mzdové vstupy (návrhy ke schválení)** | Když chcete použít částky z docházkového systému nebo jeho sazbu a hodiny u vztahů bez sjednané hodinové odměny. |
 | **Doplnit pravděpodobný výdělek z podkladů (N vztahů)** | U nových lidí bez průměru. |
 | **Doplnit chybějící údaje pro registraci ČSSZ (N osob)** | Když soubor nese adresy a údaje A1; přepisuje jen prázdné. |
 | **Zaokrouhlit částky s haléři nahoru na celé koruny (N)** | Vždy, když se nabídne ([§ 122.5.4](#12254-zaokrouhleni-na-koruny)). |
@@ -418,12 +420,19 @@ Volby v kroku **Souhrn a použití**:
 | **Založit srážky ze mzdy (N)** | Když soubor nese srážky a máte uzavřené dohody o srážkách. |
 
 **Co import udělá sám:** spáruje osoby, založí nové osoby a vztahy, zapíše
-souhrn hodin a odpracovaných dnů do pracovních měsíců, dopočte mzdu sazba ×
-hodiny, založí návrhy vstupů (hodinová mzda, odměna, mimořádná odměna),
-doplní pravděpodobný výdělek, údaje pro registraci a dohody o srážkách.
+souhrn hodin a odpracovaných dnů do pracovních měsíců, založí návrhy vstupů
+(hodinová mzda, odměna, mimořádná odměna), doplní pravděpodobný výdělek,
+údaje pro registraci a dohody o srážkách. U vztahů bez sjednané hodinové
+odměny může návrh vstupu spočítat ze sazby a hodin v souboru.
 Opakované použití týchž souborů nic nezdvojí (**Tytéž soubory už byly za
 toto období použity**). U DPP sečte hodiny za kalendářní rok včetně jiných
 DPP osoby a od 240 h upozorní na blížící se limit 300 h.
+
+U převzatých hodin DPP a DPČ se sjednanou sazbou spočítá odměnu mzdový běh ze
+sazby na kartě vztahu. Ve výsledku **Hodinové dohody DPP a DPČ** uvidíte převzaté,
+schválené a nedořešené dohody s odkazy k nápravě. Změnu sazby uprostřed měsíce,
+příplatky, nepřítomnost nebo rozpor se stávající evidencí řešte u jednotlivých
+dohod. U už uložené dávky se stejná akce nabízí v jejím detailu v historii importů.
 
 **Co zůstává na vás:** kontrola náhledu, vyřešení nejasných osob a rozporů,
 schválení vstupů a mzdového běhu.

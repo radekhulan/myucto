@@ -5,7 +5,7 @@ import type { PayrollStatutoryEvidence, PayrollStatutoryEvidenceRow } from '@/ap
 const mocks = vi.hoisted(() => ({
   statutoryEvidence: vi.fn(),
   saveStatutoryEvidence: vi.fn(),
-  employerSettings: vi.fn(),
+  onboardingDefaults: vi.fn(),
   commandRun: vi.fn(),
   taxDeclarationStart: vi.fn(),
   canWrite: vi.fn(() => true),
@@ -17,7 +17,7 @@ vi.mock('@/api/payroll', () => ({
   payrollApi: {
     statutoryEvidence: mocks.statutoryEvidence,
     saveStatutoryEvidence: mocks.saveStatutoryEvidence,
-    employerSettings: mocks.employerSettings,
+    onboardingDefaults: mocks.onboardingDefaults,
     commandRun: mocks.commandRun,
     taxDeclarationStart: mocks.taxDeclarationStart,
   },
@@ -316,7 +316,7 @@ describe('PayrollPersonStatutoryEvidencePanel', () => {
     resetDefaultHealthInsurerCode()
     mocks.statutoryEvidence.mockResolvedValue(emptyEvidence())
     mocks.saveStatutoryEvidence.mockResolvedValue(filledEvidence())
-    mocks.employerSettings.mockResolvedValue({ default_health_insurer_code: '205' })
+    mocks.onboardingDefaults.mockResolvedValue({ default_health_insurer_code: '205' })
   })
 
   it('u prázdné evidence pojmenuje chybějící údaje a odliší neuplatněné slevy a výjimky', async () => {
@@ -1125,7 +1125,7 @@ describe('PayrollPersonStatutoryEvidencePanel', () => {
     await flushPromises()
     await mounted()
 
-    expect(mocks.employerSettings).toHaveBeenCalledTimes(1)
+    expect(mocks.onboardingDefaults).toHaveBeenCalledTimes(1)
   })
 
   /**
@@ -1278,7 +1278,7 @@ describe('PayrollPersonStatutoryEvidencePanel — přidání a uložení v sekci
     resetDefaultHealthInsurerCode()
     mocks.statutoryEvidence.mockResolvedValue(emptyEvidence())
     mocks.saveStatutoryEvidence.mockResolvedValue(filledEvidence())
-    mocks.employerSettings.mockResolvedValue({ default_health_insurer_code: '205' })
+    mocks.onboardingDefaults.mockResolvedValue({ default_health_insurer_code: '205' })
     // happy-dom scroll neumí; doskok ho volá a v prohlížeči ho má.
     Element.prototype.scrollIntoView = vi.fn()
   })
@@ -1464,7 +1464,7 @@ describe('PayrollPersonStatutoryEvidencePanel — výchozí záznamy jedním pot
     mocks.canWrite.mockReturnValue(true)
     resetDefaultHealthInsurerCode()
     mocks.statutoryEvidence.mockResolvedValue(emptyEvidence())
-    mocks.employerSettings.mockResolvedValue({ default_health_insurer_code: '205' })
+    mocks.onboardingDefaults.mockResolvedValue({ default_health_insurer_code: '205' })
   })
 
   it('u chybějící evidence nabídne doplnění pro tuto osobu od měsíce nástupu', async () => {
@@ -1509,7 +1509,7 @@ describe('PayrollPersonStatutoryEvidencePanel — důchodové údaje', () => {
     mocks.canWrite.mockReturnValue(true)
     resetDefaultHealthInsurerCode()
     mocks.saveStatutoryEvidence.mockResolvedValue(filledEvidence())
-    mocks.employerSettings.mockResolvedValue({ default_health_insurer_code: '205' })
+    mocks.onboardingDefaults.mockResolvedValue({ default_health_insurer_code: '205' })
     Element.prototype.scrollIntoView = vi.fn()
   })
 

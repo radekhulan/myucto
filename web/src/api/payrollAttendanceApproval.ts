@@ -24,8 +24,17 @@ export interface AttendanceTimeApproval {
   already_approved: number
   written: number
   replayed: number
+  excluded_hourly?: number
   exceptions: AttendanceTimeIssue[]
   warnings: AttendanceTimeIssue[]
+}
+
+export interface AttendanceHourlyAgreementResult {
+  adopted: number
+  already_adopted: number
+  approved: number
+  already_approved: number
+  exceptions: AttendanceTimeIssue[]
 }
 
 /** Výsledek samotného zápisu souhrnů (`PayrollTimeImportSummaryWriter::writeFromBatch`), bez jmen. */
@@ -52,6 +61,8 @@ export interface AttendanceApplyWithTimePayload extends AttendanceApplyPayload {
   write_time_summary: boolean
   approve_clean_time_months: boolean
   materialize_absence_compensations: boolean
+  adopt_hourly_agreement_hours?: boolean
+  confirm_ordinary_agreement_months?: boolean
 }
 
 export type AttendanceApplyWithTimeResult = Omit<AttendanceApplyResult, 'inputs'> & {
@@ -63,6 +74,7 @@ export type AttendanceApplyWithTimeResult = Omit<AttendanceApplyResult, 'inputs'
   }
   time_summary?: AttendanceTimeSummaryResult | null
   time_approval?: AttendanceTimeApproval | null
+  hourly_agreement_hours?: AttendanceHourlyAgreementResult | null
   absence_compensation?: AttendanceAbsenceCompensationResult | null
 }
 
@@ -74,6 +86,10 @@ export const payrollAttendanceApprovalApi = {
   approveCleanTimeMonths: (batchId: number) =>
     api.post<{ time_approval: AttendanceTimeApproval }>(`/payroll/time/imports/attendance/${batchId}/apply`)
       .then(response => response.data.time_approval),
+  adoptHourlyAgreementHours: (batchId: number, confirmOrdinaryAgreementMonths = false) =>
+    api.post<{ hourly_agreement_hours: AttendanceHourlyAgreementResult }>(`/payroll/time/imports/attendance/${batchId}/adopt-hourly-agreement-hours`, {
+      confirm_ordinary_agreement_months: confirmOrdinaryAgreementMonths,
+    }).then(response => response.data.hourly_agreement_hours),
 }
 
 export interface AttendanceTimeIssueGroup {
@@ -119,7 +135,7 @@ export function summaryTimeIssues(
 
 export interface AttendanceTimeFixLink {
   /** Klíč popisku v `payroll_imports.attendance_time.fix`. */
-  label: 'terms' | 'absences' | 'time'
+  label: 'terms' | 'absences' | 'time' | 'quick_inputs'
   icon: ActionIcon
   to: RouteLocationRaw
 }
@@ -148,6 +164,13 @@ export function timeIssueFixLinks(code: string, employmentId: number, period: st
       icon: 'calendar',
       to: { name: 'payroll-absences', query: { employment: String(employmentId) } },
     }, time]
+  }
+  if (code.startsWith('hourly_') && code !== 'hourly_month_approved') {
+    return [{
+      label: 'quick_inputs',
+      icon: 'clipboardCheck',
+      to: { name: 'payroll-quick-inputs', query: { employment: String(employmentId), period } },
+    }]
   }
   return [time]
 }

@@ -57,9 +57,9 @@ se zpracovávají jako dosud.
 5. Pokud složka v měsíci není, zadejte **0**. Prázdné pole neznamená nulu.
    Trvající vztah bez příjmu zadejte s 0 Kč u základní mzdy; podá se za něj
    nulové hlášení JMHZ. U agentury s mnoha dohodami použijte **Dohody bez
-   příjmu v měsíci**: aplikace vypíše dohody bez vstupů, odpracované doby
-   a příplatků za měsíc (ze všech stránek), odškrtněte ty, které příjem
-   mají, a **Uložit a schválit 0 Kč (N)** uloží nulu všem vybraným najednou.
+   příjmu v měsíci**. Aplikace vypíše možné dohody ze všech stránek.
+   Zaškrtněte ty, u kterých jste ověřili, že v měsíci skutečně nebyla práce
+   ani nárok na odměnu. **Uložit a schválit 0 Kč (N)** uloží nulu vybraným.
 6. Porovnejte **Součet za období** pod tabulkou se zdrojovým podkladem.
 7. Klikněte na **Uložit měsíční podklady** (nebo v pruhu nahoře na **Uložit
    a schválit vše (N)**, bez práva schvalovat **Uložit vše (N)**). Uloží se
@@ -78,6 +78,14 @@ schválit).
 > tento měsíc**. Klikněte na **Vytvořit a schválit vstupy z pravidelných
 > složek (N)** (bez práva schvalovat **Vytvořit vstupy z pravidelných
 > složek (N)**). Mzda se při tom krátí o schválené nepřítomnosti.
+> Pokud jsou v celofiremním přehledu zároveň navržené mzdy z karet vztahů,
+> **Připravit a schválit podklady za měsíc** zpracuje obojí jednou akcí.
+
+U hodinové DPP nebo DPČ s jednou účinnou sazbou použijte v panelu hodin
+**Uložit a schválit měsíc bez výjimek**, pokud jste ověřili, že nevznikly
+příplatky, nepřítomnosti ani překážky v práci. Akce uloží hodiny a schválí
+souhrn pro JMHZ. Pokud podklady ukazují výjimku, hodiny zůstanou uložené a
+podrobný postup otevře příslušnou docházku.
 
 ## 79.4 Krok za krokem: přesčas
 

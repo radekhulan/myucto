@@ -14,6 +14,7 @@ import {
 } from '@/api/payroll'
 import { useAuthStore } from '@/stores/auth'
 import { formatDate } from '@/composables/useFormat'
+import { resetPayrollOffices } from '@/composables/usePayrollOffices'
 import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
 import { btnFilled, btnIconSm, btnOutline, btnOutlineSm, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
@@ -335,6 +336,7 @@ async function save() {
     settings.value = value
     fillForm(value)
     testVsServerErrors.value = {}
+    resetPayrollOffices()
     toast.success(t('payroll.employer.saved'))
   } catch (error: unknown) {
     const vsError = csszVariableSymbolError(error)

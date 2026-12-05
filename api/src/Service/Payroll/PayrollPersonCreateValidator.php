@@ -145,7 +145,7 @@ final class PayrollPersonCreateValidator
         if ($weeklyHours === '') {
             $weeklyHours = null;
         }
-        if (!$agreement || $remuneration === null) {
+        if (!$agreement || ($remuneration === null && !array_key_exists('weekly_hours', $input))) {
             $weeklyHours ??= '40.00';
         }
         /*

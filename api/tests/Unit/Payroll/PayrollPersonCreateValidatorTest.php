@@ -154,6 +154,16 @@ final class PayrollPersonCreateValidatorTest extends TestCase
         self::assertSame('40.00', $result['employment']['terms']['weekly_hours']);
     }
 
+    public function testAgreementSupportsExplicitlyUnspecifiedWeeklyHoursWithoutChangingLegacyOmission(): void
+    {
+        $input = ['relation_type' => 'dpp', 'fixed_term_end_on' => '2026-12-31'] + self::baseInput();
+        $validator = self::validator();
+        $terms = $validator->validate(['weekly_hours' => null] + $input)['employment']['terms'];
+        self::assertNull($terms['weekly_hours']);
+        self::assertSame('2026-12-31', $terms['fixed_term_end_on']);
+        self::assertSame('40.00', $validator->validate($input)['employment']['terms']['weekly_hours']);
+    }
+
     /**
      * Pojišťovna je nepovinná — bez ní musí zakládání fungovat dál (zpětná
      * kompatibilita s klienty, které o poli nevědí).

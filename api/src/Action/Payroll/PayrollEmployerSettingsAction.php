@@ -55,6 +55,35 @@ final class PayrollEmployerSettingsAction
         ]]);
     }
 
+    public function onboardingDefaults(Request $request, Response $response): Response
+    {
+        $error = null;
+        if (!$this->requireSession($request, $response, $error)
+            || !$this->requirePermission($request, $response, 'payroll', AccessLevel::READ, $error)
+            || !$this->requirePayrollEnabled($request, $response, $this->access, $error)) {
+            return $this->errorResponse($error);
+        }
+
+        $settings = $this->settings->get($this->currentSupplierId($request));
+        $offices = [];
+        $defaultOfficeId = null;
+        foreach ($settings['offices'] as $office) {
+            if (!$office['is_active']) {
+                continue;
+            }
+            $offices[] = ['id' => $office['id'], 'code' => $office['code'], 'name' => $office['name']];
+            if ($office['code'] === $settings['default_office_code']) {
+                $defaultOfficeId = $office['id'];
+            }
+        }
+
+        return Json::ok($response, [
+            'default_office_id' => $defaultOfficeId,
+            'default_health_insurer_code' => $settings['default_health_insurer_code'],
+            'offices' => $offices,
+        ]);
+    }
+
     public function put(Request $request, Response $response): Response
     {
         $error = null;

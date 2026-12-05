@@ -149,6 +149,7 @@ const outboxYears = ref<number[]>([])
  */
 const route = useRoute()
 const router = useRouter()
+if (route.query.environment === 'test' && auth.submissionTestEnvironmentAllowed) environment.value = 'test'
 const inboxFromUrl = route.query.tab === 'inbox'
 const inboxFilters = ref<InboxFilters>(inboxFromUrl ? parseInboxFilters(route.query) : emptyInboxFilters())
 const inboxSearchDraft = ref(inboxFilters.value.q)
@@ -819,7 +820,7 @@ function matchedJmhzLink(message: InboxMessage) {
       || !auth.canRead('payroll.submissions')) return null
   return {
     name: 'payroll-submissions-tab',
-    params: { tab: 'jmhz' },
+    params: { tab: 'transport' },
     query: {
       submission: String(message.matched_payroll_submission_id),
       period: message.matched_payroll_period_start.slice(0, 7),
@@ -848,11 +849,26 @@ async function reprocessInboxMessage(message: InboxMessage) {
       // Není to chyba k řešení: doklad je v evidenci a přepsat se nesmí.
       toast.info(t('databox.inbox.reprocessAlreadyDone'))
     } else if (result.status === 'manual_review') {
-      toast.error(t('databox.inbox.reprocessManual', { code: result.code ?? '' }))
+      switch (result.code) {
+        case 'jmhz_isds_response_unmatched':
+          toast.info(t('databox.inbox.reprocessJmhzUnmatched'))
+          break
+        case 'jmhz_isds_response_ambiguous':
+        case 'jmhz_isds_cross_channel_ambiguous':
+          toast.info(t('databox.inbox.reprocessJmhzAmbiguous'))
+          break
+        case 'jmhz_isds_protocol_attachment_missing':
+        case 'jmhz_isds_protocol_ambiguous':
+        case 'jmhz_isds_protocol_untrusted':
+          toast.info(t('databox.inbox.reprocessJmhzAttachment'))
+          break
+        default:
+          toast.error(t('databox.inbox.reprocessManual', { code: result.code ?? '' }))
+      }
     } else {
       toast.info(t('databox.inbox.reprocessNotApplicable'))
     }
-    await loadAll()
+    await reloadInbox()
   } catch (e) {
     toast.error(apiErrorMessage(e))
   } finally {

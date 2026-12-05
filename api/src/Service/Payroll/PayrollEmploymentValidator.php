@@ -182,7 +182,11 @@ final class PayrollEmploymentValidator
             throw new \InvalidArgumentException('Chybí počáteční smluvní podmínky.');
         }
 
-        $terms = $this->terms($this->stringKeyed($input['terms']), relationType: $relationType, warnings: $warnings);
+        $termsInput = $this->stringKeyed($input['terms']);
+        $terms = $this->terms($termsInput, relationType: $relationType, warnings: $warnings);
+        if (!array_key_exists('workload_basis_points', $termsInput)) {
+            $terms['workload_basis_points'] = PayrollPersonCreateValidator::workloadBasisPoints($terms['weekly_hours']);
+        }
         if ($terms['remuneration_type'] === 'hourly' && $gross !== null) {
             throw new \InvalidArgumentException('Hodinové odměňování nesmí mít sjednanou měsíční mzdu.');
         }

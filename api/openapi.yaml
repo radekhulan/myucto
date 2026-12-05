@@ -51457,6 +51457,7 @@ components:
         birth_number: { type: string, nullable: true, description: 'Rodné číslo; ukládá se šifrovaně mezi identifikátory osoby, ne na kartu.' }
         relation_type: { type: string, enum: [employment, small_scale_employment, dpp, dpc, partner_dependent, statutory_body] }
         planned_start_on: { type: string, format: date }
+        fixed_term_end_on: { type: [string, "null"], format: date, description: 'Sjednaný konec doby určité. Nesmí předcházet plánovanému nástupu.' }
         monthly_gross: { type: integer, minimum: 0, maximum: 10000000, nullable: true, description: 'Sjednaná měsíční hrubá mzda v korunách. Uveďte nanejvýš jedno z monthly_gross a monthly_gross_minor.' }
         monthly_gross_minor: { type: [integer, "null"], minimum: 0, maximum: 1000000000, description: 'Sjednaná měsíční odměna DPP nebo DPČ v haléřích. Hodinová dohoda měsíční odměnu neuvádí.' }
         remuneration_type: { type: [string, "null"], enum: [hourly, monthly, null], description: 'Způsob odměňování při založení DPP nebo DPČ.' }
@@ -51466,7 +51467,7 @@ components:
         work_place: { type: [string, "null"], maxLength: 255 }
         regular_workplace: { type: [string, "null"], maxLength: 255 }
         office_id: { type: integer, format: int64, nullable: true }
-        weekly_hours: { type: string, nullable: true, description: 'Sjednaná týdenní doba, např. `20.00`. U DPP a DPČ s uvedeným způsobem odměňování lze nechat neurčenou, jinak se dosadí 40.00.' }
+        weekly_hours: { type: string, nullable: true, description: 'Sjednaná týdenní doba, např. `20.00`. U DPP a DPČ ji lze nechat neurčenou hodnotou `null`. Při vynechání pole bez způsobu odměňování zůstává dřívější výchozí hodnota 40.00.' }
         health_insurer_code: { type: string, nullable: true, description: Kód zdravotní pojišťovny — zapíše se jako zákonná evidence v téže transakci. }
 
     PayrollPeoplePage:

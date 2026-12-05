@@ -216,6 +216,29 @@ final class SubmissionOutboxRepository
         return array_map(self::normalize(...), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
+    /** @param non-empty-list<string> $agendaCodes @return list<array<string,mixed>> */
+    public function sentPayrollIsdsCandidates(int $supplierId, string $environment, string $periodStart, array $agendaCodes): array
+    {
+        $codes = implode(', ', array_fill(0, count($agendaCodes), '?'));
+        $statement = $this->db->pdo()->prepare(
+            'SELECT x.id, x.artifact_id, x.recipient_box_id, x.external_message_id, x.sent_at
+               FROM payroll_obligations o
+               JOIN payroll_submissions s ON s.supplier_id = o.supplier_id
+                AND s.environment = o.environment AND s.obligation_id = o.id
+               JOIN payroll_submission_artifacts a ON a.supplier_id = s.supplier_id
+                AND a.environment = s.environment AND a.submission_id = s.id AND a.direction = "outbound"
+               JOIN ' . self::TABLE . ' x ON x.supplier_id = a.supplier_id AND x.environment = a.environment
+                AND x.artifact_kind = "payroll_submission" AND x.artifact_id = a.id
+              WHERE o.supplier_id = ? AND o.environment = ? AND o.period_start = ?
+                AND o.agenda_code IN (' . $codes . ') AND x.agenda_code IN (' . $codes . ')
+                AND x.channel = "isds" AND x.dispatch_state IN ("sent", "delivered")
+                AND x.sent_at IS NOT NULL AND x.external_message_id IS NOT NULL',
+        );
+        $statement->execute([$supplierId, $environment, $periodStart, ...$agendaCodes, ...$agendaCodes]);
+
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     /**
      * Stránka odchozí fronty i s celkovým počtem.
      *

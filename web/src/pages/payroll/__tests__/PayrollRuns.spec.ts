@@ -2516,6 +2516,25 @@ describe('PayrollRuns', () => {
     wrapper.unmount()
   })
 
+  it('evidované nepodepsané prohlášení zůstane v přehledu a nevyžaduje potvrzení před výpočtem', async () => {
+    m.readiness.mockReturnValue({
+      period_start: '2026-08-01', payment_date: '2026-09-15', office_id: null, ready: true, has_findings: true,
+      findings: [{ code: 'tax_declaration_not_signed_summary', severity: 'warning', impact: 'revision', scope: 'monthly',
+        message: 'Prohlášení není podepsáno.', remediation_path: null, count: 3, entities: [] }],
+    } satisfies PayrollRunReadiness)
+    m.runs.mockResolvedValue([run({ status: 'draft', available_commands: ['lock_and_calculate'] })])
+    m.commandRun.mockResolvedValue({ outcome: null })
+
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="run-readiness-tax_declaration_not_signed_summary"]').text()).toContain('Prohlášení není podepsáno.')
+    await wrapper.get('[data-testid="payroll-run-15-lock_and_calculate"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-test="run-readiness-dialog"]')).toBeNull()
+    expect(m.commandRun).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
   it('bez běhu za období tlačítko nabídne', async () => {
     m.runs.mockResolvedValue([])
 

@@ -1278,11 +1278,12 @@ final class PayrollSubmissionRepository
                 AND s.id IN (
                     SELECT id FROM payroll_submissions
                      WHERE supplier_id = ? AND environment = ?
-                       AND channel = "vrep_apep" AND correlation_reference = ?
+                       AND channel = "vrep_apep" AND correlation_reference = ? AND BINARY correlation_reference = ?
                     UNION
                     SELECT submission_id FROM payroll_submission_transport_attempts
                      WHERE supplier_id = ? AND environment = ?
                        AND channel = "vrep_apep" AND correlation_reference = ?
+                       AND BINARY correlation_reference = ?
                        AND sent_at IS NOT NULL
                 )';
         $statement = $this->db->pdo()->prepare(
@@ -1299,7 +1300,8 @@ final class PayrollSubmissionRepository
         );
         $parameters = [$supplierId, $environment, $periodStart, ...$agendaCodes];
         if ($correlation !== null) {
-            array_push($parameters, $supplierId, $environment, $correlation, $supplierId, $environment, $correlation);
+            array_push($parameters, $supplierId, $environment, $correlation, $correlation,
+                $supplierId, $environment, $correlation, $correlation);
         }
         $statement->execute($parameters);
 

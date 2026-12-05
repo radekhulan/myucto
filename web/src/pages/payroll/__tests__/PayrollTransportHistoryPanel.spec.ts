@@ -938,6 +938,44 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(wrapper.find('[data-test="transport-empty"]').exists()).toBe(false)
   })
 
+  it('po souběhu s cronem načte dokončený výsledek bez chybové hlášky', async () => {
+    m.pollJmhzTransportAttempt.mockRejectedValueOnce({
+      response: { data: { error: { code: 'jmhz_dispatch_attempt_closed', message: 'Uzavřený pokus.' } } },
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+    m.jmhzTransportHistory.mockResolvedValueOnce({ attempts: [attempt({ status: 'completed', submission_status: 'accepted' })] })
+    await wrapper.get('[data-test="transport-poll-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="transport-error"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="transport-success"]').text()).toContain('result_refreshed')
+    expect(wrapper.find('[data-test="transport-poll-1"]').exists()).toBe(false)
+  })
+
+  it('odkaz nastaví období a rozliší čekání na datovku a archivní protokol VREP', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'test',
+      attempts: [attempt()],
+      dispatched_submissions: [dispatched({ submission_id: 71, submission_status: 'submitted' })],
+      inbox_protocols: [{ submission_id: 70, message_id: 88, external_message_id: '1234567890', received_at: '2026-08-15 09:00:00' }],
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel, {
+      props: { environment: 'test', targetPeriod: '2026-07', targetSubmission: 70 },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-target="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    expect(m.jmhzTransportHistory).toHaveBeenCalledWith('test', expect.any(Object), { year: 2026, month: 7 }, undefined)
+    const archive = wrapper.get('[data-test="transport-inbox-protocols-70"]')
+    expect(archive.text()).toContain('inbox_vrep_copy')
+    expect(JSON.parse(archive.get('a').attributes('data-target')!).query).toMatchObject({ environment: 'test', q: '1234567890' })
+    const waiting = wrapper.get('[data-test="transport-awaiting-inbox-71"]')
+    expect(waiting.text()).toContain('inbox_waiting')
+    expect(JSON.parse(waiting.get('a').attributes('data-target')!).query).toMatchObject({ environment: 'test', tab: 'inbox' })
+    expect(m.pollJmhzTransportAttempt).not.toHaveBeenCalled()
+  })
+
   it('nedohledané období nezabrání zobrazení stavů', async () => {
     m.jmhzTransportHistory.mockResolvedValue({
       environment: 'production',

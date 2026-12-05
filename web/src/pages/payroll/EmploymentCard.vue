@@ -18,7 +18,7 @@ import {
   type PayrollEmploymentTermsPayload,
   type PayrollTerminationOverview,
 } from '@/api/payroll'
-import type { PayrollOffice } from '@/api/payroll'
+import type { PayrollOfficeOption } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import WorkplaceAddressLookup from '@/components/payroll/WorkplaceAddressLookup.vue'
 import CzIscoPicker from '@/components/payroll/CzIscoPicker.vue'
@@ -105,7 +105,7 @@ const jmhzOptions = ref<PayrollEmploymentJmhzEvidenceOptions | null>(null)
 const jmhzOptionsFailed = ref(false)
 const municipalityOptions = ref<PayrollJmhzMunicipalityOption[]>([])
 const municipalitiesLoading = ref(false)
-const offices = ref<PayrollOffice[]>([])
+const offices = ref<PayrollOfficeOption[]>([])
 const ordinaryProfileFields = [
   { key: 'jmhz_orchard_discount_eligible', label: 'orchard_discount_eligible' },
   { key: 'jmhz_specific_legal_fact_applies', label: 'specific_legal_fact_applies' },

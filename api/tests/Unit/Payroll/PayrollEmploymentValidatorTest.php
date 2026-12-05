@@ -237,6 +237,21 @@ final class PayrollEmploymentValidatorTest extends TestCase
         $this->validator()->terms($terms);
     }
 
+    public function testInitialTermsDeriveWorkloadFromAgreedHoursOnlyWithoutAnExplicitOverride(): void
+    {
+        $terms = $this->terms();
+        unset($terms['workload_basis_points']);
+        $terms['weekly_hours'] = '12.50';
+        $terms['activity_code'] = null;
+        $terms['jmhz_relationship_detail_code'] = null;
+        $payload = ['code' => 'DPC-1', 'relation_type' => 'dpc'];
+        $validator = $this->validator();
+        $result = $validator->create($payload + ['terms' => $terms]);
+        self::assertSame(3125, $result['terms']['workload_basis_points']);
+        $terms['workload_basis_points'] = 2500;
+        self::assertSame(2500, $validator->create($payload + ['terms' => $terms])['terms']['workload_basis_points']);
+    }
+
     public function testInitialCreateCannotBypassActualStartTransition(): void
     {
         $terms = $this->terms();

@@ -105,6 +105,9 @@ final readonly class SubmissionInboxService
                 404,
             );
         }
+        if (($message['matched_payroll_submission_id'] ?? null) !== null) {
+            return self::alreadyLinkedJmhz($messageId, (int) $message['matched_payroll_submission_id']);
+        }
         if ((string) $message['local_content_state'] !== 'available'
             || $message['document_id'] === null
         ) {
@@ -167,6 +170,17 @@ final readonly class SubmissionInboxService
                 (int) $verdict['matched_outbox_id'],
                 (int) $message['lifecycle_row_version'],
             );
+            if (!$linked) {
+                $current = $this->inbox->findById($supplierId, $messageId);
+                if (($current['matched_payroll_submission_id'] ?? null) !== null) {
+                    return self::alreadyLinkedJmhz($messageId, (int) $current['matched_payroll_submission_id']);
+                }
+                throw new SubmissionChannelException(
+                    'isds_inbox_message_changed',
+                    'Zpráva se mezitím změnila. Obnovte seznam a ověřte její aktuální přiřazení.',
+                    409,
+                );
+            }
         } else {
             // Existující vazba má přednost: přepsat ji automatem by znamenalo
             // tiše přehodit výsledek na jiné podání.
@@ -237,6 +251,22 @@ final readonly class SubmissionInboxService
             'matched_outbox_id' => $verdict['matched_outbox_id'],
             'linked' => $linked,
             ...$processed,
+        ];
+    }
+
+    /** @return array{message_id:int,classification:string,matched_outbox_id:null,linked:false,status:string,code:string,submission_id:int,receipt_id:null,remote_status:null} */
+    private static function alreadyLinkedJmhz(int $messageId, int $submissionId): array
+    {
+        return [
+            'message_id' => $messageId,
+            'classification' => InboxMessageClassifier::CSSZ_PROTOCOL,
+            'matched_outbox_id' => null,
+            'linked' => false,
+            'status' => 'processed',
+            'code' => 'inbox_payroll_vrep_linked',
+            'submission_id' => $submissionId,
+            'receipt_id' => null,
+            'remote_status' => null,
         ];
     }
 

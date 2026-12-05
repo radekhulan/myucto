@@ -1587,8 +1587,12 @@ uložené datové věty.
 Samostatný protokol o kompletnosti celého měsíce může dorazit do datové
 schránky. Jakmile MyÚčto ověří jeho původ a jednoznačnou vazbu, v příchozí
 zprávě nabídne odkaz na příslušné JMHZ. U dříve stažené zprávy použijte
-**Zpracovat znovu**. Aplikace použije uložený originál. Výsledek VREP lze
-sledovat bez opakovaného vyzvedávání schránky.
+**Zpracovat znovu**. Aplikace použije uložený originál a případnou existující
+vazbu ukáže rovnou. Z měsíčního přehledu otevřete **Sledovat výsledek JMHZ**
+přímo u daného podání. Načtený protokol můžete otevřít i z karty podání.
+Výsledek VREP se aktualizuje na pozadí. Originál z datové schránky se připojí
+po jejím potvrzeném vyzvednutí. Pokud protokolu odpovídá více odeslání a
+zpráva jednoznačně neodkazuje na jedno z nich, vyžaduje ruční kontrolu.
 
 Stav podání převezme aplikace jen z protokolu, jehož podpis ČSSZ ověřila.
 Protokol, který ověřením neprošel, zůstane u podání uložený jako neověřený

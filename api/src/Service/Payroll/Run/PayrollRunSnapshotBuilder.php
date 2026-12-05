@@ -460,12 +460,11 @@ final class PayrollRunSnapshotBuilder
                     'employment',
                     $employmentId,
                     // Jméno vpředu (Q15-11): 187 stejných vět bez osoby nešlo
-                    // v kontrolách běhu přiřadit. Varování schválení nezastaví,
-                    // text proto neříká „nejdřív", jen co to znamená pro JMHZ.
+                    // v kontrolách běhu přiřadit.
                     sprintf(
                         '%s: pracovní vztah nemá za období založenou a schválenou pracovní dobu. '
-                        . 'Běh jde schválit i tak, ale zamknutím vstupů se stav zmrazí '
-                        . 'a měsíční hlášení ČSSZ ji neuvidí — schvalte ji před přípravou hlášení.',
+                        . 'Doplňte a schvalte docházku před výpočtem mezd, aby se uložila do podkladů pro JMHZ. '
+                        . 'Po výpočtu můžete před schválením běhu použít Obnovit podklady a přepočítat.',
                         (string) $row['full_name'],
                     ),
                     "/payroll/time?employment={$employmentId}&period=" . substr($periodStart, 0, 7),
