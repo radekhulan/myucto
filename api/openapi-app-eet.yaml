@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MyÚčto – aplikační API EET 2.0
-  version: 2026-10.5
+  version: 2026-10.6
   description: 'Aplikační API evidence tržeb EET 2.0 pro webové rozhraní a budoucí mobilní
 
     aplikaci. Není součástí veřejného read-only subsetu `/api/v1` (viz `openapi.yaml`).
@@ -19,6 +19,10 @@ info:
     se scope `read_write` i přijmout platbu, QR záměr, opakování a opravu. Nastavení,
     jednotky, zařízení, certifikáty, diagnostika a export jsou jen pro webovou relaci
     (`security` u každé operace).
+
+
+    Změny kontraktu 2026-10.6: poslední přidělené číslo a čas téže tržby u zařízení
+    ve schopnostech. Obě pole jsou nepovinná a mohou být null.
 
 
     Změny kontraktu 2026-10.5: kanál a způsob úhrady u záznamů a rozpad potvrzených
@@ -1155,7 +1159,7 @@ components:
         contract_version:
           type: string
           examples:
-          - 2026-10.5
+          - 2026-10.6
         enabled:
           type: boolean
         environment:
@@ -1240,7 +1244,9 @@ components:
           - 'null'
         devices:
           type: array
-          description: Aktivní pokladní zařízení pro výběr při přijetí platby (bez čítače řady).
+          description: Aktivní pokladní zařízení pro výběr při přijetí platby. Bez čítače řady
+            (příští číslo); s posledním přiděleným číslem a časem té tržby, které uživatel s
+            právem `eet` ke čtení vidí i v seznamu tržeb.
           items:
             type: object
             required: [id, code, name, unit_id, unit_number, unit_name, cash_register_id, delegation, delegating_eic]
@@ -1268,6 +1274,22 @@ components:
                 type:
                 - string
                 - 'null'
+              last_sequence_number:
+                type:
+                - string
+                - 'null'
+                example: 2026/000123
+                description: Pořadové číslo poslední tržby zařízení (nejvyšší přidělené z řady
+                  zařízení, prodej i oprava), stejný tvar jako `sequence_number` v `EetRecord`.
+                  Null, když zařízení ještě žádnou tržbu nemá.
+              last_sale_at:
+                type:
+                - string
+                - 'null'
+                format: date-time
+                example: '2026-11-02T10:00:00+01:00'
+                description: Čas téže tržby jako `last_sequence_number`, stejný formát jako `sale_at`
+                  v `EetRecord`. Null bez tržby.
         has_active_certificate:
           type: boolean
         certificate_expires_at:
