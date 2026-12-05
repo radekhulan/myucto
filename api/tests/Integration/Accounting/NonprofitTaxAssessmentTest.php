@@ -335,7 +335,8 @@ final class NonprofitTaxAssessmentTest extends TestCase
     public function testLaterLegalProfileDoesNotDocumentEarlierDeclaredStatus(): void
     {
         // Revize non_vpp bez právního profilu nese volbu jako VPP; pozdější profil non_vpp,
-        // opravený zpět na VPP, ji zpětně nedoloží (doložení se čte ze snímku revize).
+        // opravený zpět na VPP, ji zpětně nedoloží. Že se doložení čte ze snímku revize, a ne z dnešního
+        // profilu, rozlišuje testLaterLegalProfileDoesNotDocumentAnotherPeriod.
         $this->post('682', '250.00');
         $declared = $this->confirmGift('non_vpp', false, 'gift-declared-non-vpp', null, false);
         $this->legal('non_vpp');
@@ -516,6 +517,8 @@ final class NonprofitTaxAssessmentTest extends TestCase
         $this->period = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2023, '2023-01-01', '2023-12-31');
         $this->pdo->prepare("UPDATE supplier_accounting_frameworks SET effective_from = '2023-01-01' WHERE supplier_id = ?")->execute([$this->supplier]);
         $this->post('682', '250.00', date: '2023-06-01');
+        // Právní profil non_vpp souhlasí s druhem organizace: zamyká ruční metoda, ne chybějící doložení.
+        $this->legal('non_vpp');
         $manual = function (bool $claim): array {
             $snapshot = $this->service->read($this->supplier, $this->period)['snapshot'];
             $assessment = $this->assessment($snapshot);

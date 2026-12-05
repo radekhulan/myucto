@@ -40,7 +40,9 @@ use PDO;
  * Uložená stránkovaná revize profil, pod kterým vznikla, nenese, takže její doložení nejde
  * zjistit. Volbu nese jako VPP, ale jen u darů, které žádná jiná revize nezavazuje, a rozpor
  * nevyvolá: nedoložená by při potvrzení musela dodržet všechny tehdy závazné volby, doložená
- * volbu nenese. Tak nevznikne slepá ulička VPP → non_vpp → VPP.
+ * volbu nenese. Tak nejistá revize nevytvoří slepou uličku VPP → non_vpp → VPP. Rozpor dvou doložených
+ * období (jedno dar ve společné alokaci osvobodilo, druhé ne) návrat k VPP nesplní žádnou volbou: období
+ * pak zůstane s postavením, které osvobození nepřipouští, nebo se upraví společná alokace.
  *
  * Změna volby mění i režim zdroje financování, a tím vyloučení nákladů hrazených z daru
  * (§ 25 odst. 1 písm. i) ZDP; `J6FundingResolver` počítá podle režimu zdroje v revizi).
@@ -115,9 +117,11 @@ final readonly class NonprofitGiftElectionGuard
             $gifts[$origin] = $row['claim_exemption'];
         }
         if ($conflicts !== []) {
-            // Volba je nevratná; u daru, jehož rozhodnutí už převzala potvrzená zúčtování, se vypíšou jejich období.
+            // Volba je nevratná; u daru, jehož rozhodnutí už převzala platná potvrzená zúčtování, se vypíšou jejich období.
             $periods = [];
-            foreach ($releases as $release) if (!$release['current'] && isset($conflicts[$release['origin']])) $periods[$release['period']] = true;
+            foreach ($releases as $release) {
+                if (!$release['current'] && $release['effective'] && isset($conflicts[$release['origin']])) $periods[$release['period']] = true;
+            }
             if ($periods === []) self::locked();
             $this->lockedByReleases($supplierId, array_keys($periods), 'election');
         }
@@ -134,10 +138,11 @@ final readonly class NonprofitGiftElectionGuard
     }
 
     /**
-     * Volba u čerpání bez posouzeného přijetí (přijetí mimo J6 nebo počáteční stav) se dokládá u čerpání a drží ji
-     * jeho vlastní řádek (`own`): rozhodnutí roku přijetí je doložený fakt, jehož postavení J6 nezná, proto zamyká
-     * jako u VPP. Čerpání posouzeného přijetí rozhodnutí jen přebírá a s přijetím ho porovná `assertReleases`;
-     * vlastní zámek by po doložené opravě postavení roku přijetí nedovolil zúčtování přehodnotit.
+     * Doložená volba u čerpání (`treatment_evidence`, typicky přijetí mimo J6 nebo počáteční stav) je fakt o roce
+     * přijetí, jehož postavení J6 nezná: zamyká jako u VPP, na vlastním řádku čerpání (`own`) i proti pozdějšímu
+     * posouzení roku přijetí, a to přes všechny potvrzené revize (odvolání ji neruší). Čerpání bez doložení
+     * rozhodnutí posouzeného přijetí jen přebírá a s přijetím ho porovná `assertReleases`; vlastní zámek by po
+     * doložené opravě postavení roku přijetí nedovolil zúčtování přehodnotit.
      *
      * @param list<array<string,mixed>> $releases
      * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
@@ -145,15 +150,21 @@ final readonly class NonprofitGiftElectionGuard
     private function assertOwnElections(array $releases, array $receipts): void
     {
         $own = [];
+        $byReceipt = [];
         foreach ($releases as $release) {
-            if ($release['current'] || $release['title'] !== 'gift' || isset($receipts[$release['origin']])) continue;
+            if ($release['current'] || $release['title'] !== 'gift' || !($release['documented'] ?? false)) continue;
             if (array_key_exists($release['own'], $own) && $own[$release['own']] !== $release['claim_exemption']) self::locked();
             $own[$release['own']] = $release['claim_exemption'];
+            $byReceipt[$release['origin']][] = $release['claim_exemption'];
         }
         foreach ($releases as $release) {
-            if (!$release['current'] || isset($receipts[$release['origin']])) continue;
+            if (!$release['current']) continue;
             $key = $release['own'] ?? $release['origin'];
             if (array_key_exists($key, $own) && ($release['title'] !== 'gift' || $release['claim_exemption'] !== $own[$key])) self::locked();
+        }
+        foreach ($receipts as $origin => $receipt) {
+            if (!$receipt['current'] || !isset($byReceipt[$origin])) continue;
+            foreach ($byReceipt[$origin] as $claim) if ($receipt['title'] !== 'gift' || $receipt['claim_exemption'] !== $claim) self::locked();
         }
     }
 
@@ -269,9 +280,9 @@ final readonly class NonprofitGiftElectionGuard
         $labels = implode(', ', array_map(static fn (array $bounds): string => $bounds['starts_on'] . ' – ' . $bounds['ends_on'], $stmt->fetchAll(PDO::FETCH_ASSOC)));
         throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked', match ($reason) {
             'revisable' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
-                . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.',
+                . '. Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.',
             'cover' => 'Přijetí na fond je stornované nebo nižší, než kolik z něj čerpá potvrzené zúčtování v obdobích ' . $labels
-                . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.',
+                . '. Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.',
             'withdraw' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
                 . '. Posouzení období přijetí nelze odvolat, dokud se posouzení těchto období nepřehodnotí.',
             default => 'Potvrzenou volbu osvobození a právní titul daru nelze zpětně změnit; převzalo je i potvrzené zúčtování z fondu v obdobích '
