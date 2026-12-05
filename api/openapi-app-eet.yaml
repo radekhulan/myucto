@@ -1155,7 +1155,7 @@ components:
         contract_version:
           type: string
           examples:
-          - 2026-10.4
+          - 2026-10.5
         enabled:
           type: boolean
         environment:
