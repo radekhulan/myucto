@@ -876,8 +876,8 @@ paths:
       operationId: eetSalesSummary
       summary: Souhrn tržeb dne a měsíce pro obrazovku Domů
       description: 'Vyžaduje `eet` (čtení). Den a měsíc zvoleného data (výchozí dnes): počet
-        tržeb, součet potvrzených, čekající, vyžadující zásah a po lhůtě 48 h. K tomu poslední
-        potvrzení, platnost certifikátu aktuálního prostředí, stav fronty a prostředí. Počítá
+        tržeb, součet potvrzených s rozpadem podle způsobu platby, čekající, vyžadující zásah
+        a po lhůtě 48 h. K tomu poslední potvrzení, platnost certifikátu aktuálního prostředí, stav fronty a prostředí. Počítá
         se jen aktuální prostředí. Bez XML a tajemství. Dostupné i přes API token (čtení).'
       parameters:
       - name: date
@@ -2280,6 +2280,30 @@ components:
           payment_event_id:
             type: integer
             nullable: true
+          channel:
+            type:
+            - string
+            - 'null'
+            enum:
+            - cash
+            - card_terminal
+            - qr_in_person
+            - bank_transfer
+            - card_online
+            - cash_on_delivery
+            - other
+            - stored_value
+            - null
+            description: Způsob platby (kanál) navázané platební události, stejný číselník jako
+              `channel` u plateb. Oprava nese kanál opravované platby. Null, když záznam platbu
+              nemá nebo platba kanál neuvádí.
+          payment_method:
+            type:
+            - string
+            - 'null'
+            description: Způsob úhrady navázané platební události, jak ho platba uložila (např.
+              `cash`, `card`, `bank_transfer`). Oprava nese způsob úhrady opravované platby.
+              Null, když záznam platbu nemá nebo ho platba neuvádí.
           corrects_record_id:
             type: integer
             nullable: true
@@ -2579,8 +2603,44 @@ components:
         overdue:
           type: integer
           description: Evidováno po lhůtě 48 h
+        by_channel:
+          type: array
+          description: Rozpad potvrzených tržeb období podle způsobu platby, se stejným výběrem
+            jako `confirmed_count` a `confirmed_total` (součet `count` dá `confirmed_count`, součet
+            `total` dá `confirmed_total`). Oprava (záporná tržba) se odečte od kanálu opravované
+            platby; čekající tržby ani tržby vyžadující zásah se nezapočítávají. Jen kanály s
+            alespoň jedním záznamem, v pořadí číselníku `channel`, záznamy bez kanálu na konci.
+          items:
+            $ref: '#/components/schemas/EetSalesChannelTotal'
         currency:
           type: string
+    EetSalesChannelTotal:
+      type: object
+      required:
+      - channel
+      - count
+      - total
+      properties:
+        channel:
+          type:
+          - string
+          - 'null'
+          enum:
+          - cash
+          - card_terminal
+          - qr_in_person
+          - bank_transfer
+          - card_online
+          - cash_on_delivery
+          - other
+          - stored_value
+          - null
+          description: Kanál platby; null u záznamu bez platební události nebo kanálu
+        count:
+          type: integer
+          description: Počet potvrzených záznamů (prodeje i opravy)
+        total:
+          $ref: '#/components/schemas/EetMoney'
     EetSalesSummary:
       type: object
       properties:
