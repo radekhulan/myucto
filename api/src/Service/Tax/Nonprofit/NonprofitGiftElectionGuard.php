@@ -73,7 +73,7 @@ final readonly class NonprofitGiftElectionGuard
         ['elections' => $elections, 'conflicts' => $bound, 'binds' => $binds] = $this->bindingElections($supplierId, $periodId, $profile, $currentId);
         // Rozhodnutí přijetí na fond podle řádku přijetí a zúčtování z fondu (porovnají se s přijetím až na konci).
         $receipts = [];
-        // Přijetí s platným potvrzeným posouzením jiného období: o daru rozhoduje ono, čerpání ho jen přebírají.
+        // Přijetí => id první potvrzené revize, která ho posoudila (mimo potvrzovanou): od ní o daru rozhoduje přijetí.
         $assessedReceipts = [];
         $releases = [];
         // Čerpání podle období: platí poslední potvrzená revize, potvrzované období nahrazuje revize právě potvrzovaná.
@@ -90,13 +90,13 @@ final readonly class NonprofitGiftElectionGuard
             foreach ($this->rowsOf($revision) as $row) {
                 if ($row['release']) {
                     if ($isEffective) $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
-                    $releases[] = $row + ['period' => $period, 'current' => false, 'effective' => $isEffective];
+                    $releases[] = $row + ['period' => $period, 'current' => false, 'effective' => $isEffective, 'revision' => (int) $revision['id']];
                     continue;
                 }
                 // Rozhodnutí přijetí nese řádek přijetí sám; jeho storno (stejný původ) ho nepřepisuje.
                 if ($row['receipt'] && $row['line'] === $row['origin']) {
                     $receipts[$row['origin']] = $row + ['current' => false];
-                    if ($isEffective) $assessedReceipts[$row['origin']] = true;
+                    $assessedReceipts[$row['origin']] = min($assessedReceipts[$row['origin']] ?? PHP_INT_MAX, (int) $revision['id']);
                 }
             }
         }
@@ -149,17 +149,22 @@ final readonly class NonprofitGiftElectionGuard
 
     /**
      * Doložená volba u čerpání (`treatment_evidence`, typicky přijetí mimo J6 nebo počáteční stav) je prohlášení
-     * o roce přijetí, jehož postavení J6 nezná: zamyká jako u VPP, na vlastním řádku čerpání (`own`) přes všechny
-     * potvrzené revize (odvolání ji neruší) i proti pozdějšímu posouzení roku přijetí. Posouzení roku přijetí
-     * s doloženým postavením, které osvobození nepřipouští (`$binds` = false), ho ale nahradí: od jeho potvrzení
-     * o daru rozhoduje přijetí (`$assessed`) a čerpání se mu přizpůsobí (shodu hlídá `assertReleases`). Tímto
-     * zámkem posouzení přijetí při svém potvrzení prošlo, takže dál platí i u uložené stránkované revize.
+     * o roce přijetí, jehož postavení J6 nezná, a zamyká jako u VPP (přes všechny potvrzené revize, odvolání ho
+     * neruší). Samostatným prohlášením je jen čerpání potvrzené dřív než první posouzení přijetí (`$assessed`,
+     * id revizí rostou napříč obdobími); pozdější doložená čerpání už rozhodnutí přijetí jen následují.
+     * - Dokud přijetí posouzené není, drží prohlášení vlastní řádek čerpání (`own`).
+     * - Posouzení roku přijetí musí prohlášení dodržet, pokud jeho postavení volbu nese (`$binds`); postavení,
+     *   které osvobození nepřipouští, doložené platným právním profilem, ho nahradí. Po návratu k VPP platí znovu
+     *   (dnes ho doplní nejistá volba uložené stránkované revize non_vpp, viz výše, takže návrat nesplní nic).
+     * - Od prvního potvrzeného posouzení přijetí rozhoduje o daru přijetí a čerpání se mu přizpůsobí (shodu hlídá
+     *   `assertReleases`). Tím zámkem posouzení při svém potvrzení prošlo, proto platí i u uložené stránkované
+     *   revize a i po odvolání.
      * Čerpání bez doložení volbu posouzeného přijetí jen přebírá; vlastní zámek by po doložené opravě postavení
      * roku přijetí nedovolil zúčtování přehodnotit.
      *
      * @param list<array<string,mixed>> $releases
      * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
-     * @param array<int,true> $assessed přijetí s platným potvrzeným posouzením jiného období
+     * @param array<int,int> $assessed řádek přijetí => id první potvrzené revize, která ho posoudila
      */
     private function assertOwnElections(array $releases, array $receipts, array $assessed, bool $binds): void
     {
@@ -167,10 +172,12 @@ final readonly class NonprofitGiftElectionGuard
         $byReceipt = [];
         foreach ($releases as $release) {
             if ($release['current'] || $release['title'] !== 'gift' || !($release['documented'] ?? false)) continue;
-            if (isset($assessed[$release['origin']])) continue;
+            $origin = $release['origin'];
+            if ($release['revision'] > ($assessed[$origin] ?? PHP_INT_MAX)) continue;
+            $byReceipt[$origin][] = $release['claim_exemption'];
+            if (isset($assessed[$origin])) continue;
             if (array_key_exists($release['own'], $own) && $own[$release['own']] !== $release['claim_exemption']) self::locked();
             $own[$release['own']] = $release['claim_exemption'];
-            $byReceipt[$release['origin']][] = $release['claim_exemption'];
         }
         foreach ($releases as $release) {
             if (!$release['current'] || ($receipts[$release['origin']]['current'] ?? false)) continue;
