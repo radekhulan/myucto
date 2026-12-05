@@ -5,11 +5,17 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Action\Payroll\PayrollEmploymentBulkClosureAction;
+use MyInvoice\Action\Payroll\PayrollInputsAction;
 use MyInvoice\Action\Payroll\PayrollPayoutRulesAction;
+use MyInvoice\Action\Payroll\PayrollRecurringComponentsAction;
 use MyInvoice\Action\Payroll\PayrollRunsAction;
 use MyInvoice\Action\Payroll\PayrollStatutoryEvidenceBulkDefaultsAction;
+use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\Payroll\PayrollComponentJmhzMappingRepository;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Payroll\Absence\ProbableEarningBulkService;
+use MyInvoice\Service\Payroll\Run\PayrollMonthGuideService;
+use MyInvoice\Service\Payroll\Run\PayrollRunCommandService;
 use MyInvoice\Service\Payroll\Run\PayrollRunReadinessService;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
 use PDO;
@@ -19,7 +25,8 @@ use Slim\Psr7\Response;
 
 /**
  * Měření agentury s N brigádníky na DPP: kontrola před během, zamknutí,
- * výpočet, schválení, příprava a test JMHZ. Mimo běžnou sadu, pouští se ručně:
+ * výpočet, schválení, příprava a test JMHZ, uzavření a další měsíc.
+ * Mimo běžnou sadu, pouští se ručně:
  *
  *   MYINVOICE_PAYROLL_AGENCY_BENCHMARK=150 php api/vendor/bin/phpunit -c api/phpunit.xml --filter PayrollE2eNavAgencyBenchmarkTest
  *
@@ -43,6 +50,9 @@ final class PayrollE2eNavAgencyBenchmarkTest extends TestCase
     private const PERIOD_START = '2026-04-01';
     private const PAYDAY = '2026-05-15';
     private const WORKED = ['2026-04-04', '2026-04-11', '2026-04-18'];
+    private const NEXT_PERIOD = '2026-05';
+    private const NEXT_PERIOD_START = '2026-05-01';
+    private const NEXT_WORKED = ['2026-05-09', '2026-05-23'];
 
     protected function setUp(): void
     {
@@ -64,14 +74,31 @@ final class PayrollE2eNavAgencyBenchmarkTest extends TestCase
         $this->configureSocialInsuranceOutput($officeId);
         $this->configureHealthInsuranceOutput();
         $this->configureIncomeTaxOutput();
+        $this->activateAccounting();
         $componentId = $this->createComponent('ODMENA_DPP_BEN', 'base_wage', 'regular');
         $this->container->get(PayrollComponentJmhzMappingRepository::class)
             ->put($this->supplierId, $componentId, '10329', null, $this->actors[0]);
-        $employmentIds = [];
-        for ($seq = 1; $seq <= $size; $seq++) {
-            $employmentIds[] = $this->hire($officeId, $componentId, $seq);
-        }
         $metrics = [];
+        $people = [];
+        $metrics['prepare_people'] = $this->measure(function () use (&$people, $size, $officeId, $componentId): void {
+            for ($seq = 1; $seq <= $size; $seq++) {
+                $people[] = $this->hirePerson($officeId, $componentId, $seq);
+            }
+            $this->db->pdo()->prepare(
+                'INSERT INTO payroll_payout_rules
+                    (supplier_id, employee_id, allocation_reference, destination_kind, allocation_kind, priority_no, is_active)
+                 SELECT supplier_id, id, CONCAT("bench-cash-", id), "cash", "remainder", 90, 1
+                   FROM payroll_employees WHERE supplier_id = ?',
+            )->execute([$this->supplierId]);
+            $this->db->pdo()->prepare(
+                'INSERT INTO payroll_recurring_components
+                    (supplier_id, employment_id, component_id, calculation_kind, amount_minor,
+                     valid_from, allocation_rule, is_active, created_by, updated_by)
+                 SELECT supplier_id, id, ?, "fixed_amount", 240000, ?, "full_month", 1, ?, ?
+                   FROM payroll_employments WHERE supplier_id = ?',
+            )->execute([$componentId, self::NEXT_PERIOD_START, $this->actors[0], $this->actors[0], $this->supplierId]);
+        });
+        $employmentIds = array_column($people, 'employment_id');
         if (getenv('MYINVOICE_PAYROLL_AGENCY_BENCHMARK_MARK') === '1') {
             fwrite(STDERR, 'CONNECTION ' . $this->db->pdo()->query('SELECT CONNECTION_ID()')->fetchColumn() . "\n");
         }
@@ -100,6 +127,9 @@ final class PayrollE2eNavAgencyBenchmarkTest extends TestCase
         $metrics['approve'] = $this->measure(function () use (&$approved, $run, $reviewed): void {
             $approved = $this->runs->approve($this->supplierId, (int) $run['id'], (int) $reviewed->run['row_version'], 'bench-approve', $this->actors[0]);
         });
+        self::assertSame('approved', $approved->run['status']);
+        self::assertCount($size, $approved->revision['result_snapshot']['statutory']['people']);
+        self::assertSame($size * 360_000, $approved->revision['result_snapshot']['totals']['source_amount_minor']);
         $preparation = null;
         $metrics['jmhz_prepare'] = $this->measure(function () use (&$preparation, $approved): void {
             $preparation = $this->prepareJmhz((int) $approved->revision['id'], 'bench-prepare');
@@ -110,6 +140,26 @@ final class PayrollE2eNavAgencyBenchmarkTest extends TestCase
             $tested = $this->dryRunJmhz((int) $preparation['body']['id'], $officeId);
         });
         self::assertSame('dry_run_valid', $tested['body']['status'] ?? null);
+        $metrics['posting_payments_close'] = $this->measure(function () use ($approved, $run): void {
+            $runId = (int) $run['id'];
+            $posted = $this->runs->post($this->supplierId, $runId, (int) $approved->run['row_version'], 'bench-post', $this->actors[0]);
+            self::assertSame('posted', $posted->run['status'], json_encode($posted->outcome?->details));
+            $payments = $this->runs->preparePayments($this->supplierId, $runId, (int) $posted->run['row_version'], 'bench-prepare-payments', $this->actors[0]);
+            self::assertSame('payment_ready', $payments->run['status'], json_encode($payments->outcome?->details));
+            $closed = $this->runs->close($this->supplierId, $runId, (int) $payments->run['row_version'], 'bench-close', $this->actors[0]);
+            self::assertSame('closed', $closed->run['status']);
+            $guide = $this->container->get(PayrollMonthGuideService::class)->guide(
+                $this->supplierId, self::PERIOD, 'test', $this->actors[0],
+                ['submissions' => true, 'imports' => true, 'documents' => true],
+            );
+            $steps = array_column($guide['steps'], null, 'key');
+            self::assertSame('done', $steps['closure']['state']);
+            self::assertSame('todo', $steps['payments']['state']);
+            self::assertGreaterThan(0, $steps['payments']['remaining']);
+        });
+        $metrics['next_month'] = $this->measure(fn () => $this->processNextMonth($officeId, $people));
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM submission_outbox WHERE supplier_id = ?', [$this->supplierId]));
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM payroll_submission_transport_attempts WHERE supplier_id = ?', [$this->supplierId]));
 
         $lines = [sprintf('Agentura %d DPP, období %s:', $size, self::PERIOD)];
         foreach ($metrics as $step => [$seconds, $queries, $peakBytes]) {
@@ -365,9 +415,59 @@ final class PayrollE2eNavAgencyBenchmarkTest extends TestCase
         return (int) ($this->db->pdo()->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(PDO::FETCH_ASSOC)['Value'] ?? 0);
     }
 
-    private function hire(int $officeId, int $componentId, int $seq): int
+    private function activateAccounting(): void
     {
-        return $this->hirePerson($officeId, $componentId, $seq)['employment_id'];
+        $this->container->get(AccountingModeRepository::class)->record($this->supplierId, '2026-01-01', 'double_entry');
+        $this->db->pdo()->prepare(
+            'INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+             VALUES (?, 2026, "2026-01-01", "2026-12-31", "open")',
+        )->execute([$this->supplierId]);
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId);
+        $this->runs = $this->container->get(PayrollRunCommandService::class);
+        $this->db->pdo()->prepare('UPDATE payroll_module_state SET status = "active" WHERE supplier_id = ?')
+            ->execute([$this->supplierId]);
+    }
+
+    /** @param list<array{employee_id:int,employment_id:int,name:string}> $people */
+    private function processNextMonth(int $officeId, array $people): void
+    {
+        foreach (['payroll_inputs', 'payroll_time_months', 'payroll_runs'] as $table) {
+            self::assertSame(0, (int) $this->scalar(
+                "SELECT COUNT(*) FROM {$table} WHERE supplier_id = ? AND period_start = ?",
+                [$this->supplierId, self::NEXT_PERIOD_START],
+            ), $table);
+        }
+        foreach ($people as $person) {
+            $this->publishShifts($person['employment_id'], self::NEXT_WORKED);
+            $time = $this->approveTimeMonth($person['employment_id'], self::NEXT_PERIOD, self::NEXT_WORKED, dailyMinutes: 240);
+            self::assertSame(200, $time->getStatusCode(), (string) $time->getBody());
+        }
+        $recurring = $this->container->get(PayrollRecurringComponentsAction::class);
+        $request = $this->request('POST', '/api/payroll/recurring-components/materialize')->withParsedBody(['period' => self::NEXT_PERIOD]);
+        $response = $recurring->materialize($request, new Response());
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $materialization = $this->json($response)['materialization'];
+        self::assertSame(count($people), $materialization['created_count']);
+        self::assertSame(0, $materialization['manual_review_count']);
+        $replay = $this->json($recurring->materialize($request, new Response()))['materialization'];
+        self::assertSame(0, $replay['created_count']);
+        self::assertSame(count($people), $replay['replayed_count']);
+
+        $inputs = $this->container->get(PayrollInputsAction::class);
+        foreach (array_chunk(array_column($materialization['created'], 'input_id'), 200) as $ids) {
+            $approval = $inputs->approveBatch(
+                $this->request('POST', '/api/payroll/inputs/approve-batch')->withParsedBody(['ids' => $ids]),
+                new Response(),
+            );
+            self::assertSame(200, $approval->getStatusCode(), (string) $approval->getBody());
+            self::assertCount(count($ids), $this->json($approval)['approved']);
+        }
+        $next = $this->runPayrollMonth(self::NEXT_PERIOD_START, '2026-06-15', $officeId, 'bench-next');
+        self::assertSame([], $next['blockers'], json_encode($next['blockers']));
+        self::assertNotNull($next['approved']);
+        $result = $next['approved']->revision['result_snapshot'];
+        self::assertCount(count($people), $result['statutory']['people']);
+        self::assertSame(count($people) * 240_000, $result['totals']['source_amount_minor']);
     }
 
     /** @return array{employee_id:int,employment_id:int,name:string} */

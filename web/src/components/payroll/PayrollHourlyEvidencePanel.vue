@@ -7,7 +7,7 @@ import { formatPayrollDuration, parsePayrollDurationDraft } from '@/pages/payrol
 import { formatDate, formatDateTime } from '@/composables/useFormat'
 import { btnFilledSm, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
-const props = defineProps<{ employmentId: number; period: string; canWrite: boolean }>()
+const props = defineProps<{ employmentId: number; period: string; canWrite: boolean; quickNoPremiums?: boolean }>()
 const emit = defineEmits<{ updated: [] }>()
 const { t } = useI18n()
 interface SegmentDraft {
@@ -101,7 +101,11 @@ function optionalDuration(raw: string, original?: number | null): number | null 
  * formulář — uloží až účetní, aby viděla, co se potvrzuje.
  */
 const premiumSegmentsEditable = computed(() => state.value?.work_source === 'manual_summary' && segments.value.length > 0)
+const canSaveNoPremiums = computed(() => props.quickNoPremiums && state.value?.row_version === 0 && Boolean(state.value.work_source_hash)
+  && segments.value.every(segment => segment.night === '' && segment.weekend === '' && segment.holiday === '' && !segment.difficultyConfirmed)
+  && !holidaysConfirmed.value && !grantsConfirmed.value && !overtimeConfirmed.value)
 function fillNoPremiums(): void {
+  const saveImmediately = canSaveNoPremiums.value
   for (const segment of segments.value) {
     segment.night = '0'
     segment.weekend = '0'
@@ -111,6 +115,7 @@ function fillNoPremiums(): void {
     segment.exposures = []
   }
   error.value = ''
+  if (saveImmediately) void save()
 }
 
 async function save() {
@@ -190,9 +195,9 @@ async function save() {
         <div v-if="editable && premiumSegmentsEditable" class="flex flex-wrap items-center gap-2" data-test="hourly-evidence-no-premiums-bar">
           <button type="button" :class="[btnOutlineSm('success'), 'whitespace-nowrap']" data-test="hourly-evidence-no-premiums" @click="fillNoPremiums">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
-            {{ t('payroll.hourly_evidence.no_premiums') }}
+            {{ t(canSaveNoPremiums ? 'payroll.hourly_evidence.save_no_premiums' : 'payroll.hourly_evidence.no_premiums') }}
           </button>
-          <span class="min-w-0 flex-1 text-neutral-500">{{ t('payroll.hourly_evidence.no_premiums_hint') }}</span>
+          <span class="min-w-0 flex-1 text-neutral-500">{{ t(canSaveNoPremiums ? 'payroll.hourly_evidence.save_no_premiums_hint' : 'payroll.hourly_evidence.no_premiums_hint') }}</span>
         </div>
         <div v-for="(segment, index) in state.work_source === 'manual_summary' ? segments : []" :key="index" class="rounded-md border border-neutral-200 p-3" data-test="hourly-evidence-segment">
           <p class="font-medium">{{ formatDate(segment.from) }} – {{ formatDate(segment.to) }}</p>

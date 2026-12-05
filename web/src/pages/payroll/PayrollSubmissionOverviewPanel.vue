@@ -59,6 +59,7 @@ import { healthPaymentStatus, localToday } from './healthPaymentStatus'
 const props = defineProps<{
   mode: PayrollSubmissionAgendaGroup
   submissionId?: number | null
+  focusOrdinaryEvidence?: boolean
 }>()
 const emit = defineEmits<{ 'close-submission': [] }>()
 
@@ -1772,6 +1773,7 @@ useWindowRefresh(load, () => !loading.value && expandedId.value === null && sett
       <PayrollJmhzOrdinaryEvidencePanel
         v-if="mode === 'jmhz'"
         :runs="jmhzApprovedRuns"
+        :focus-requested="focusOrdinaryEvidence"
       />
 
       <PayrollJmhzXmlDryRunPanel

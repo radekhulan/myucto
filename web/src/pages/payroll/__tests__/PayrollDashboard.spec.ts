@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   payrollSetupCheck: vi.fn(),
   setActivation: vi.fn(),
   isSuperadmin: { value: false },
+  canConfigure: { value: true },
+  query: {} as Record<string, string>,
 }))
 
 vi.mock('@/api/payroll', () => ({
@@ -20,10 +22,15 @@ vi.mock('@/api/payroll', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    canWrite: () => true,
+    canWrite: (permission: string) => permission !== 'payroll.settings' || m.canConfigure.value,
     canRead: () => true,
     get isSuperadmin() { return m.isSuperadmin.value },
   }),
+}))
+
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  useRoute: () => ({ name: 'payroll-dashboard', query: m.query }),
 }))
 
 vi.mock('@/composables/useToast', () => ({
@@ -85,7 +92,10 @@ function mountDashboard() {
 
 describe('PayrollDashboard monthly workspace', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     m.isSuperadmin.value = false
+    m.canConfigure.value = true
+    m.query = {}
     m.capabilities.mockResolvedValue({
       state: {
         supplier_id: 1,
@@ -244,7 +254,7 @@ describe('PayrollDashboard monthly workspace', () => {
     expect(fresh.find('[data-test="guide-stub"]').exists()).toBe(true)
   })
 
-  it('během nastavení dovolí změnit první mzdové období, aktivní mzdy ne', async () => {
+  it('během nastavení dovolí změnit první mzdové období i bez signálu z nového API', async () => {
     const base = await m.capabilities()
     const active = mountDashboard()
     await flushPromises()
@@ -263,6 +273,66 @@ describe('PayrollDashboard monthly workspace', () => {
 
     expect(m.setActivation).toHaveBeenCalledWith({ enabled: true, start_period: '2026-10', row_version: 1 })
     expect(setup.find('[data-test="change-start"]').exists()).toBe(false)
+  })
+
+  it('u aktivních mezd s povoleným posunem přijme jen dřívější měsíc', async () => {
+    const base = await m.capabilities()
+    const state = { ...base.state, start_period: '2026-12' }
+    m.capabilities.mockResolvedValue({
+      ...base, state, onboarding: { has_settled_payroll: false, can_move_start_earlier: true },
+    })
+    m.setActivation.mockResolvedValue({ ...state, start_period: '2026-11', row_version: 2 })
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    const action = wrapper.get<HTMLElement>('[data-action="change-start"]')
+    expect(action.element.style.display).not.toBe('none')
+    expect(wrapper.get<HTMLElement>('[data-action="disable-setup"]').element.style.display).toBe('none')
+    await action.trigger('click')
+
+    const period = wrapper.get<HTMLInputElement>('[data-test="change-start-period"]')
+    const save = wrapper.get<HTMLButtonElement>('[data-test="change-start-save"]')
+    expect(period.attributes('max')).toBe('2026-11')
+    expect(period.element.value).toBe('2026-11')
+    await period.setValue('2027-01')
+    expect(save.element.disabled).toBe(true)
+    await save.trigger('click')
+    expect(m.setActivation).not.toHaveBeenCalled()
+
+    await period.setValue('2026-11')
+    await save.trigger('click')
+    await flushPromises()
+    expect(m.setActivation).toHaveBeenCalledExactlyOnceWith({ enabled: true, start_period: '2026-11', row_version: 1 })
+    expect(wrapper.find('[data-test="change-start"]').exists()).toBe(false)
+  })
+
+  it('z odkazu z průvodce předvyplní měsíc jen pokud lze období měnit', async () => {
+    const base = await m.capabilities()
+    const state = { ...base.state, start_period: '2026-12' }
+    m.query = { change_start: '2026-10' }
+    m.capabilities.mockResolvedValue({
+      ...base, state, onboarding: { has_settled_payroll: false, can_move_start_earlier: true },
+    })
+    const allowed = mountDashboard()
+    await flushPromises()
+    expect(allowed.get<HTMLInputElement>('[data-test="change-start-period"]').element.value).toBe('2026-10')
+
+    m.capabilities.mockResolvedValue({
+      ...base, state, onboarding: { has_settled_payroll: false, can_move_start_earlier: false },
+    })
+    const blocked = mountDashboard()
+    await flushPromises()
+    expect(blocked.get<HTMLElement>('[data-action="change-start"]').element.style.display).toBe('none')
+    expect(blocked.find('[data-test="change-start"]').exists()).toBe(false)
+
+    m.capabilities.mockResolvedValue({
+      ...base, state, onboarding: { has_settled_payroll: false, can_move_start_earlier: true },
+    })
+    m.canConfigure.value = false
+    const withoutPermission = mountDashboard()
+    await flushPromises()
+    expect(withoutPermission.get<HTMLElement>('[data-action="change-start"]').element.style.display).toBe('none')
+    expect(withoutPermission.find('[data-test="change-start"]').exists()).toBe(false)
   })
 
   it('reports the payroll run state of the current month', async () => {

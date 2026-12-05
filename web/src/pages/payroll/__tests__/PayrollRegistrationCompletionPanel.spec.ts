@@ -133,6 +133,26 @@ describe('PayrollRegistrationCompletionPanel', () => {
       .toContain('Profil registrace (A1) není úplný.')
     expect(wrapper.get('[data-test="registration-completion-success"]').text())
       .toContain('"failed":1')
+    expect(wrapper.get('[data-test="registration-completion-success"]').attributes('role')).toBe('alert')
+    expect(wrapper.find('[data-test="registration-completion-queue-link"]').exists()).toBe(false)
+  })
+
+  it('neukryje připravené dohlášení a navede do fronty ve stejném prostředí', async () => {
+    m.candidates.mockResolvedValue({
+      today: '2026-09-26',
+      items: [
+        candidate({ completion_submission_id: 61, completion_submission_status: 'ready' }),
+        candidate({ employment_id: 6, completion_submission_id: 62, completion_submission_status: 'submitted' }),
+      ],
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect((wrapper.get('[data-test="registration-completion-select-5"]').element as HTMLInputElement).disabled)
+      .toBe(true)
+    expect(JSON.parse(wrapper.get('[data-test="registration-completion-ready-queue-5"]').attributes('data-to')!))
+      .toEqual({ name: 'payroll-submissions-tab', params: { tab: 'queue' }, query: { environment: 'test' } })
+    expect(wrapper.find('[data-test="registration-completion-select-6"]').exists()).toBe(false)
   })
 
   it('převzatá firma: dohlášení vyřízená předchozím programem skryje, na přepnutí je ukáže s odkazem na podání', async () => {

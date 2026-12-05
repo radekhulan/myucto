@@ -264,6 +264,7 @@ final class JmhzBlockerCatalog
         'jmhz_dispatch_class_unsupported' => 'submission',
         'jmhz_dispatch_close_premature' => 'submission',
         'jmhz_dispatch_correlation_missing' => 'submission',
+        'jmhz_dispatch_frozen_symbol_unavailable' => 'submission',
         'jmhz_dispatch_payload_missing' => 'submission',
         'jmhz_dispatch_payload_not_frozen' => 'submission',
         'jmhz_dispatch_rejected' => 'submission',

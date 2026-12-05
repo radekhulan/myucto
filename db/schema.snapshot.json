@@ -1291,7 +1291,9 @@
         "2385_supplier_invoice_pdf_item_code.sql",
         "2386_bank_end_to_end_reference.sql",
         "2387_payment_event_sale_time.sql",
-        "2388_backfill_quick_receipt_cash_payment_events.sql"
+        "2388_backfill_quick_receipt_cash_payment_events.sql",
+        "2389_jmhz_vrep_inbox_link.sql",
+        "2390_payroll_agreement_templates.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -12478,6 +12480,38 @@
                 "chk_payroll_agenda_matrix_version": "`row_version` > 0"
             }
         },
+        "payroll_agreement_templates": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "active": "tinyint(1) NOT NULL DEFAULT 1",
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "hourly_rate_minor": "int(10) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "monthly_gross_minor": "int(10) unsigned NULL DEFAULT NULL",
+                "name": "varchar(120) NOT NULL",
+                "regular_workplace": "varchar(255) NULL DEFAULT NULL",
+                "relation_type": "enum('dpp','dpc') NOT NULL",
+                "remuneration_type": "enum('hourly','monthly') NOT NULL",
+                "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "weekly_hours": "decimal(5,2) NULL DEFAULT NULL",
+                "work_place": "varchar(255) NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "uq_payroll_agreement_template_name": "UNIQUE BTREE (supplier_id, relation_type, name)"
+            },
+            "foreign_keys": {
+                "fk_payroll_agreement_template_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_payroll_agreement_template_hours": "`weekly_hours` is null or `weekly_hours` between 0.01 and 168.00",
+                "chk_payroll_agreement_template_pay": "`remuneration_type` = 'hourly' and `hourly_rate_minor` is not null and `hourly_rate_minor` between 1 and 1000000000 and `monthly_gross_minor` is null or `remuneration_type` = 'monthly' and `hourly_rate_minor` is null and `monthly_gross_minor` is not null and `monthly_gross_minor` <= 1000000000"
+            }
+        },
         "payroll_annual_document_batch_attempts": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -18002,6 +18036,7 @@
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_payroll_obligations_creator": "BTREE (created_by)",
                 "fk_payroll_obligations_responsible": "BTREE (responsible_user_id)",
+                "idx_payroll_obligations_agenda_period": "BTREE (supplier_id, environment, agenda_code, period_start)",
                 "idx_payroll_obligations_queue": "BTREE (supplier_id, status, period_end, agenda_code)",
                 "idx_payroll_obligations_subject": "BTREE (supplier_id, subject_type, subject_reference, period_end)",
                 "uq_payroll_obligations_environment_id": "UNIQUE BTREE (supplier_id, environment, id)",
@@ -28509,6 +28544,7 @@
                 "delivery_resolved_at": "datetime NULL DEFAULT NULL",
                 "direction": "enum('received','sent') NULL DEFAULT NULL",
                 "document_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "downloaded_via_isds": "tinyint(1) NOT NULL DEFAULT 0",
                 "environment": "enum('production','test') NOT NULL",
                 "external_message_id": "varchar(64) NOT NULL COLLATE ascii_bin",
                 "fetched_at": "timestamp NOT NULL DEFAULT current_timestamp()",
@@ -28524,6 +28560,7 @@
                 "local_content_purged_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "local_content_state": "enum('available','purging','purged') NOT NULL DEFAULT 'available'",
                 "matched_outbox_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "matched_payroll_submission_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "processed_at": "datetime NULL DEFAULT NULL",
                 "raw_sha256": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
                 "read_at": "datetime NULL DEFAULT NULL",
@@ -28548,6 +28585,7 @@
                 "idx_submission_inbox_delivery": "BTREE (supplier_id, environment, delivery_basis, fiction_due_on)",
                 "idx_submission_inbox_list": "BTREE (supplier_id, environment, delivered_at)",
                 "idx_submission_inbox_match": "BTREE (matched_outbox_id)",
+                "idx_submission_inbox_payroll_match": "BTREE (matched_payroll_submission_id)",
                 "idx_submission_inbox_sender": "BTREE (supplier_id, environment, sender_box_id)",
                 "idx_submission_inbox_visibility": "BTREE (supplier_id, environment, hidden_at, fetched_at)",
                 "uq_submission_inbox_message": "UNIQUE BTREE (supplier_id, channel, environment, external_message_id)",
@@ -28558,6 +28596,7 @@
                 "fk_submission_inbox_document": "(document_id) -> documents (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_hidden_by": "(hidden_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_outbox": "(matched_outbox_id) -> submission_outbox (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_submission_inbox_payroll_match": "(matched_payroll_submission_id) -> payroll_submissions (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_purged_by": "(local_content_purged_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_read_by": "(read_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"

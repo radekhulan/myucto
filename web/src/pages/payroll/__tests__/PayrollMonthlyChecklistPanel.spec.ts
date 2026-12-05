@@ -7,7 +7,9 @@ const m = vi.hoisted(() => ({
   dispatchBatch: vi.fn(),
   prepareSickness: vi.fn(),
   push: vi.fn(),
+  poll: vi.fn(),
 }))
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: m.poll }))
 
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('@/api/isdsAccess', () => ({ isdsAccessApi: { choices: vi.fn().mockResolvedValue([]) } }))
@@ -46,6 +48,7 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 }))
 
 import PayrollMonthlyChecklistPanel from '@/pages/payroll/PayrollMonthlyChecklistPanel.vue'
+import IsdsBatchSendMethods from '@/components/submission/IsdsBatchSendMethods.vue'
 
 function baseResponse(overrides: Partial<Record<string, unknown>> = {}) {
   return {
@@ -740,7 +743,74 @@ describe('PayrollMonthlyChecklistPanel', () => {
     expect(wrapper.find('[data-test="monthly-checklist-preparing-progress"]').exists()).toBe(false)
   })
 
-  it('„Připravit a odeslat vše" pokryje nepřipravené i připravené řádky jedním potvrzením', async () => {
+  it('po zrušení potvrzení uvidíte připravené podání a nic se neodešle', async () => {
+    const ready = {
+      ...agendaDutyItem(), key: 'submission:9', source: 'submission', status: 'ready',
+      submission_id: 42, dispatchable: true, dispatch_mode: 'vrep_jmhz',
+      action: { kind: 'send', label: 'Odeslat', path: null, reason: null, prepare: null },
+    }
+    m.monthlyChecklist
+      .mockResolvedValueOnce(baseResponse({ items: [agendaDutyItem()] }))
+      .mockResolvedValue(baseResponse({ items: [ready] }))
+    m.prepareItem.mockResolvedValue({ submission_ids: [42], prepared: 1, path: null })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="monthly-checklist-send-all"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="production-send-confirm-no"]').trigger('click')
+    await flushPromises()
+
+    expect(m.dispatchBatch).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="monthly-checklist-send-summary"]').text()).toContain('not_sent 1 0')
+  })
+
+  it('ukazuje položky mimo dávku i čekání a obnovuje pouze uložený přehled', async () => {
+    const pending = {
+      ...agendaDutyItem(), key: 'pending', phase: 'awaiting_result',
+      action: { kind: 'await', label: 'Čeká na výsledek', path: null, reason: null, prepare: null },
+    }
+    const manual = {
+      ...agendaDutyItem(), key: 'manual',
+      action: { kind: 'manual', label: 'Dokončit ručně', path: null, reason: null, prepare: null },
+    }
+    m.monthlyChecklist.mockResolvedValue(baseResponse({ items: [pending, manual] }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="monthly-checklist-outside-batch"]').text()).toContain('outside_batch 1')
+    expect(wrapper.get('[data-test="monthly-checklist-awaiting"]').text()).toContain('awaiting 1')
+    expect(wrapper.find('[data-test="monthly-checklist-send-all"]').exists()).toBe(false)
+    const [poll, interval, enabled] = m.poll.mock.calls[0]!
+    const signal = new AbortController().signal
+    expect(interval).toBe(60_000)
+    expect(enabled()).toBe(true)
+    const selectedPeriod = m.monthlyChecklist.mock.calls[0]![1]
+    await poll(signal)
+    expect(m.monthlyChecklist).toHaveBeenLastCalledWith('production', selectedPeriod, signal)
+    expect(m.dispatchBatch).not.toHaveBeenCalled()
+  })
+
+  it('změna prostředí zavře potvrzení a neodešle původní dávku jako test', async () => {
+    const ready = {
+      ...agendaDutyItem(), key: 'submission:9', source: 'submission', status: 'ready',
+      submission_id: 42, dispatchable: true, dispatch_mode: 'vrep_jmhz',
+      action: { kind: 'send', label: 'Odeslat', path: null, reason: null, prepare: null },
+    }
+    m.monthlyChecklist.mockResolvedValue(baseResponse({ items: [ready] }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="monthly-checklist-send-all"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="production-send-confirm-yes"]').exists()).toBe(true)
+
+    await wrapper.setProps({ environment: 'test' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="production-send-confirm-yes"]').exists()).toBe(false)
+    expect(m.dispatchBatch).not.toHaveBeenCalled()
+  })
+
+  it('„Připravit a odeslat podání" pokryje nepřipravené i připravené řádky jedním potvrzením', async () => {
     const ready = {
       ...agendaDutyItem(),
       key: 'submission:3',
@@ -771,8 +841,42 @@ describe('PayrollMonthlyChecklistPanel', () => {
     expect(wrapper.get('[data-test="monthly-checklist-send-summary"]').text()).toContain('1')
   })
 
+  it('po odeslání datovkou zachová výsledek VREP a chybu další položky ze smíšené dávky', async () => {
+    const ready = (id: number, mode: string) => ({
+      ...agendaDutyItem(), key: `submission:${id}`, source: 'submission', status: 'ready',
+      submission_id: id, dispatchable: true, dispatch_mode: mode,
+      action: { kind: 'send', label: 'Odeslat', path: null, reason: null, prepare: null },
+    })
+    m.monthlyChecklist.mockResolvedValue(baseResponse({ items: [
+      ready(30, 'vrep_jmhz'), ready(31, 'isds_health'), ready(32, 'isds_health'),
+    ] }))
+    m.dispatchBatch.mockResolvedValue({ results: [
+      { ok: true, submission_id: 30, dispatched: true, mode: 'vrep_jmhz', outbox: null },
+      { ok: true, submission_id: 31, dispatched: true, mode: 'isds_health', outbox: {
+        id: 401, transport: { automatic: false, channel: 'mobile_key', reason: null },
+      } },
+      { ok: false, submission_id: 32, dispatched: false, message: 'Chybí příjemce' },
+    ] })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="monthly-checklist-send-all"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="production-send-confirm-yes"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="monthly-checklist-send-summary"]').text()).toContain('summary 1 0 1 1')
+    expect(wrapper.get('[data-test="monthly-checklist-send-error"]').text()).toBe('Chybí příjemce')
+    const methods = wrapper.getComponent(IsdsBatchSendMethods)
+    methods.vm.$emit('sent', [{ id: 401, dispatched: true, row: null, error_code: null, error_message: null }], null)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="monthly-checklist-send-summary"]').text()).toContain('summary 1 1 1 0')
+    expect(wrapper.get('[data-test="monthly-checklist-send-error"]').text()).toBe('Chybí příjemce')
+    expect(wrapper.find('[data-test="monthly-checklist-databox"]').exists()).toBe(false)
+  })
+
   /**
-   * Řádek JMHZ i „Připravit a odeslat vše" posílaly vždy přes VREP. Se zvoleným
+   * Řádek JMHZ i „Připravit a odeslat podání" posílaly vždy přes VREP. Se zvoleným
    * certifikátem jsou připravené oba kanály a účetní si vybere.
    */
   it('u JMHZ s oběma kanály pošle frontou zvolenou datovou schránku', async () => {

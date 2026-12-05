@@ -293,6 +293,7 @@ final class GlobalSeedTables
         'payroll_offices', 'payroll_office_registration_versions', 'payroll_regzel_employer_profiles',
         'payroll_institutions', 'payroll_institution_accounts', 'payroll_accident_insurance_rates',
         'payroll_component_definitions', 'payroll_component_jmhz_mappings',
+        'payroll_agreement_templates',
         'payroll_posting_map_proposals', 'payroll_dimensions', 'payroll_agenda_matrix',
         'payroll_retention_policies', 'payroll_import_profiles', 'payroll_submission_signing_profiles',
         // Trvale skrytá varování mzdových běhů — rozhodnutí účetní o tom, co je

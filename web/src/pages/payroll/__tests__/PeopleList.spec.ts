@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   person: vi.fn(),
   createPerson: vi.fn(),
   createEmployment: vi.fn(),
+  agreementTemplates: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   toastWarning: vi.fn(),
@@ -59,6 +60,10 @@ vi.mock('@/stores/auth', () => ({
     canRead: () => true,
     canWrite: () => true,
   }),
+}))
+
+vi.mock('@/api/payrollAgreementTemplates', () => ({
+  payrollAgreementTemplatesApi: { list: m.agreementTemplates },
 }))
 
 vi.mock('@/composables/useToast', () => ({
@@ -242,6 +247,7 @@ describe('PeopleList toolbar and shared employee creation', () => {
       },
       warnings: [],
     })
+    m.agreementTemplates.mockResolvedValue([])
     m.capabilities.mockResolvedValue({ state: { start_period: '2026-01-01' } })
     m.employerSettings.mockResolvedValue({ offices: [], default_health_insurer_code: null })
     m.saveStatutoryEvidence.mockResolvedValue({})
@@ -666,6 +672,31 @@ describe('PeopleList toolbar and shared employee creation', () => {
     await wrapper.get('[data-test="new-employment-remuneration-basis-kind"]').setValue('agreement')
     await wrapper.get('[data-test="new-employment-form"]').trigger('submit')
     expect(m.createEmployment).toHaveBeenCalledWith(1, expect.objectContaining({ monthly_gross_minor: null, terms: expect.objectContaining({ remuneration_type: 'hourly', hourly_rate_minor: 18050, remuneration_basis: 'Syntetická dohoda' }) }))
+  })
+
+  it('uchová výslovně nulovou měsíční odměnu ze šablony další dohody', async () => {
+    m.agreementTemplates.mockResolvedValue([{
+      id: 8, row_version: 1, name: 'Syntetická DPČ', active: true, relation_type: 'dpc',
+      remuneration_type: 'monthly', hourly_rate_minor: null, monthly_gross_minor: 0,
+      weekly_hours: '4.00', work_place: null, regular_workplace: null,
+    }])
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[data-test="edit-employee-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="action-add-employment"]').trigger('click')
+    const relation = wrapper.get('[data-test="new-employment-relation"]')
+    await relation.get('input').trigger('focus')
+    await relation.findAll('[role="option"]').find(option => option.text() === 'payroll.people.relations.dpc')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="agreement-template-select"]').setValue('8')
+    await wrapper.get('[data-test="agreement-template-apply"]').trigger('click')
+    await wrapper.get('[data-test="new-employment-form"]').trigger('submit')
+
+    expect(m.createEmployment).toHaveBeenCalledWith(1, expect.objectContaining({
+      relation_type: 'dpc', monthly_gross_minor: 0,
+      terms: expect.objectContaining({ remuneration_type: 'monthly', weekly_hours: '4.00' }),
+    }))
   })
 
   it('u nového hodinového pracovního poměru předvyplní mzdový výměr od nástupu', async () => {

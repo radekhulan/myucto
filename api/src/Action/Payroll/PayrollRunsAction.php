@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Payroll;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\Payroll\PayrollRunConflictException;
 use MyInvoice\Repository\Payroll\PayrollRunDeletionException;
 use MyInvoice\Repository\Payroll\PayrollRunIdempotencyException;
@@ -75,6 +76,7 @@ final class PayrollRunsAction
         // nejsou (zaměstnanec založený až po schválení měsíce).
         private readonly \MyInvoice\Repository\Payroll\PayrollRunMissingEmploymentRepository $missingEmployments,
         private readonly \MyInvoice\Service\Payroll\Run\PayrollRunAverageChangeService $averageChanges,
+        private readonly AccountingModeRepository $accountingModes,
     ) {}
 
     /**
@@ -422,6 +424,10 @@ final class PayrollRunsAction
             $offset,
         );
         $items = $page['items'];
+        $postingRequired = $period === null || $items === [] ? null : $this->accountingModes->forYear(
+            $this->currentSupplierId($request),
+            (int) substr($period, 0, 4),
+        ) === 'double_entry';
         $suppressions = $this->warningSuppressions->activeSet($this->currentSupplierId($request));
         // Součet exekučních srážek běhu je u malého zaměstnavatele srážka
         // jednoho člověka; bez práva na agendu se nevrací.
@@ -437,6 +443,9 @@ final class PayrollRunsAction
             $averageChanges = [];
         }
         foreach ($items as &$item) {
+            if ($postingRequired !== null) {
+                $item['posting_required'] = $postingRequired;
+            }
             $status = PayrollTimeValue::string(
                 $item['status'] ?? null,
                 'run.status',

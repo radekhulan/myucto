@@ -747,7 +747,7 @@ readonly class JmhzDispatchService
         int $supplierId,
         string $environment,
         int $attemptId,
-        string $variableSymbol,
+        ?string $variableSymbol,
         int $packageCount = 1,
         string $submissionClass = self::SUBMISSION_CLASS,
         ?string $form = null,
@@ -772,6 +772,7 @@ readonly class JmhzDispatchService
                     . ' nelze zeptat.',
             );
         }
+        $variableSymbol ??= $this->frozenAttemptVariableSymbol($supplierId, $environment, $attempt);
 
         // Každý dotaz se zapíše, ať dopadne jakkoli. Kdyby se počítaly jen ty
         // úspěšné, mlčící protistrana by automatiku nechala běžet donekonečna
@@ -1327,7 +1328,7 @@ readonly class JmhzDispatchService
         int $supplierId,
         string $environment,
         int $attemptId,
-        string $variableSymbol,
+        ?string $variableSymbol,
         string $submissionClass = self::SUBMISSION_CLASS,
         ?string $form = null,
     ): array {
@@ -1343,6 +1344,7 @@ readonly class JmhzDispatchService
                     . ' zeptejte ČSSZ na výsledek zpracování.',
             );
         }
+        $variableSymbol ??= $this->frozenAttemptVariableSymbol($supplierId, $environment, $attempt);
 
         try {
             $this->pollOnce(
@@ -1563,6 +1565,22 @@ readonly class JmhzDispatchService
         }
 
         return $attempt;
+    }
+
+    /** @param array<string,mixed> $attempt */
+    private function frozenAttemptVariableSymbol(int $supplierId, string $environment, array $attempt): string
+    {
+        try {
+            if ($attempt['channel'] === self::CHANNEL && $this->frozen !== null) {
+                return $this->frozen->identity($supplierId, $environment, (int) $attempt['submission_id'])->variableSymbol;
+            }
+        } catch (\DomainException | \UnexpectedValueException) {
+        }
+        throw new JmhzTransportException(
+            'jmhz_dispatch_frozen_symbol_unavailable',
+            'Ze zmrazeného hlášení nelze zjistit variabilní symbol. Protokol ověřte na ePortálu ČSSZ.',
+            409,
+        );
     }
 
     private function client(string $environment): JmhzVrepClient

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -24,6 +24,7 @@ import { healthInsurerOptions, isHealthInsurerCode } from '@/utils/healthInsurer
 import HealthInsurerAccounts from './HealthInsurerAccounts.vue'
 import AccidentInsuranceRateSettings from './AccidentInsuranceRateSettings.vue'
 import EmployerPolicies from './EmployerPolicies.vue'
+import PayrollAgreementTemplateSettings from './PayrollAgreementTemplateSettings.vue'
 import PayrollDimensions from './PayrollDimensions.vue'
 import RegzelProfileSettings from './RegzelProfileSettings.vue'
 import JmhzEmployerAnnualEvidenceSettings from './JmhzEmployerAnnualEvidenceSettings.vue'
@@ -50,8 +51,8 @@ const loadFailed = ref(false)
 const conflict = ref(false)
 const settings = ref<PayrollEmployerSettings | null>(null)
 const chartAccounts = ref<PayrollAccountOption[]>([])
-type SettingsTab = 'employer' | 'institutions' | 'accounting' | 'policies' | 'dimensions' | 'submissions' | 'warnings'
-const tabs: SettingsTab[] = ['employer', 'institutions', 'accounting', 'policies', 'dimensions', 'submissions', 'warnings']
+type SettingsTab = 'employer' | 'institutions' | 'accounting' | 'policies' | 'agreement_templates' | 'dimensions' | 'submissions' | 'warnings'
+const tabs: SettingsTab[] = ['employer', 'institutions', 'accounting', 'policies', 'dimensions', 'submissions', 'warnings', 'agreement_templates']
 const postingRequired = computed(() => settings.value?.posting_accounts_required !== false)
 const availableTabs = computed(() => tabs.filter(tab => tab !== 'accounting' || postingRequired.value))
 /* Skrývat a obnovovat varování smí ten, kdo schvaluje běhy — stejně jako server. */
@@ -64,6 +65,9 @@ const initialTab = String(route.query.tab ?? '')
 const activeTab = ref<SettingsTab>(
   (tabs as string[]).includes(initialTab) ? initialTab as SettingsTab : 'employer',
 )
+watch(() => route.query.tab, value => {
+  if (typeof value === 'string' && availableTabs.value.some(tab => tab === value)) activeTab.value = value as SettingsTab
+})
 
 type AccountKey = PayrollAccountKey
 type FormOffice = PayrollEmployerSettings['offices'][number] & {
@@ -191,6 +195,7 @@ function clearTestVsServerError(office: FormOffice): void {
 }
 
 const canWrite = computed(() => auth.canWrite('payroll.settings'))
+const canWriteAgreementTemplates = computed(() => auth.canWrite('payroll.employment.write'))
 const canWriteSubmissions = computed(() => auth.canWrite('payroll.submissions'))
 const activeOffices = computed(() => formOffices.value.filter(office => office.is_active))
 const officeOptions = computed(() => activeOffices.value
@@ -1115,6 +1120,8 @@ onMounted(async () => {
       </section>
 
       <EmployerPolicies v-if="activeTab === 'policies'" :can-write="canWrite" />
+
+      <PayrollAgreementTemplateSettings v-if="activeTab === 'agreement_templates'" :can-write="canWriteAgreementTemplates" />
 
       <PayrollDimensions v-if="activeTab === 'dimensions'" :can-write="canWrite" />
 

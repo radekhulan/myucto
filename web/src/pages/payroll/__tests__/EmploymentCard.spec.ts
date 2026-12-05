@@ -4,6 +4,10 @@ import { payrollApi, type PayrollEmployment } from '@/api/payroll'
 import DateInput from '@/components/ui/DateInput.vue'
 import { revealField } from '@/utils/revealField'
 
+vi.mock('@/api/payrollAgreementTemplates', () => ({
+  payrollAgreementTemplatesApi: { list: vi.fn().mockResolvedValue([]) },
+}))
+
 vi.mock('@/utils/revealField', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/revealField')>()
   return { ...actual, revealField: vi.fn(actual.revealField) }
@@ -393,6 +397,40 @@ describe('EmploymentCard', () => {
     // `clearAllMocks` maže jen historii volání, ne návratové hodnoty z továrny.
     vi.clearAllMocks()
     vi.mocked(payrollApi.remunerationOptions).mockResolvedValue({ minimum_hourly_40h_minor: null, ruleset_id: null })
+  })
+
+  it('použije šablonu dohody až v nové účinné verzi a nepřenese starý podklad sazby', async () => {
+    const stored = { ...employment(), relation_type: 'dpp' as const, status: 'active' as const }
+    Object.assign(stored.terms[0]!, { remuneration_type: 'hourly', hourly_rate_minor: 18050, remuneration_basis: 'Stará dohoda', remuneration_basis_kind: 'agreement' })
+    vi.mocked(payrollApi.addEmploymentTerms).mockResolvedValue({ employment: stored, warnings: [] })
+    const wrapper = await mountCard(stored, {
+      global: { stubs: { PayrollAgreementTemplatePicker: { name: 'PayrollAgreementTemplatePicker', template: '<div />' } } },
+    })
+    const picker = wrapper.getComponent({ name: 'PayrollAgreementTemplatePicker' })
+    picker.vm.$emit('apply', {
+      id: 21, row_version: 1, name: 'Sklad DPP', active: true, relation_type: 'dpp',
+      remuneration_type: 'hourly', hourly_rate_minor: 35025, monthly_gross_minor: null,
+      weekly_hours: '12.50', work_place: null, regular_workplace: null,
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-test="terms-hourly-rate"]').element).toHaveProperty('value', '350.25')
+    expect(wrapper.get('[data-test="terms-remuneration-basis"]').element).toHaveProperty('value', '')
+    expect(wrapper.find('[data-test="save-mode-correct"]').exists()).toBe(false)
+    expect(payrollApi.addEmploymentTerms).not.toHaveBeenCalled()
+    const date = wrapper.get('[data-test="agreement-template-effective-from"]').element.closest('label')
+    expect(date).not.toBeNull()
+    const dateInput = wrapper.findAllComponents(DateInput).find(component =>
+      component.element.contains(date?.querySelector('input') ?? null))
+    expect(dateInput).toBeDefined()
+    dateInput!.vm.$emit('update:modelValue', '2099-01-19')
+    await wrapper.get('[data-test="terms-remuneration-basis"]').setValue('Dodatek k dohodě č. 2')
+    await wrapper.get('form[data-test="employment-terms"]').trigger('submit')
+
+    expect(payrollApi.addEmploymentTerms).toHaveBeenCalledWith(10, 1, expect.objectContaining({
+      effective_from: '2099-01-19', remuneration_type: 'hourly', hourly_rate_minor: 35025,
+      remuneration_basis: 'Dodatek k dohodě č. 2', weekly_hours: '12.50',
+    }))
+    expect(payrollApi.correctEmploymentTerms).not.toHaveBeenCalled()
   })
 
   /**

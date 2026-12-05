@@ -43,6 +43,8 @@ import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/butt
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
 import EmploymentCard from './EmploymentCard.vue'
+import PayrollAgreementTemplatePicker from './PayrollAgreementTemplatePicker.vue'
+import type { PayrollAgreementTemplate } from '@/api/payrollAgreementTemplates'
 import JmhzRelationQuestions from './JmhzRelationQuestions.vue'
 import PayrollPersonQuickEdit from './PayrollPersonQuickEdit.vue'
 import PayrollPersonProfilePanel from './PayrollPersonProfilePanel.vue'
@@ -141,7 +143,22 @@ const savingNew = ref(false)
 const newEmployment = ref<PayrollEmploymentCreatePayload | null>(null)
 const newEmploymentMonthlyGross = ref<number | null>(null)
 const newEmploymentHourlyRate = ref('')
+type AgreementDraftTerms = Pick<PayrollEmploymentCreatePayload['terms'],
+  'remuneration_type' | 'remuneration_basis_kind' | 'remuneration_basis' | 'weekly_hours' | 'work_place' | 'regular_workplace'>
+const newEmploymentBeforeTemplate = ref<{
+  terms: AgreementDraftTerms
+  monthlyGross: number | null
+  hourlyRate: string
+} | null>(null)
+
 watch(() => newEmployment.value?.relation_type, (relationType) => {
+  const baseline = newEmploymentBeforeTemplate.value
+  if (newEmployment.value && baseline) {
+    Object.assign(newEmployment.value.terms, baseline.terms)
+    newEmploymentMonthlyGross.value = baseline.monthlyGross
+    newEmploymentHourlyRate.value = baseline.hourlyRate
+    newEmploymentBeforeTemplate.value = null
+  }
   if (newEmployment.value?.terms.remuneration_type === 'hourly' && !['employment', 'small_scale_employment', 'dpp', 'dpc'].includes(relationType ?? '')) {
     newEmployment.value.terms.remuneration_type = null
     newEmployment.value.terms.hourly_rate_minor = null
@@ -155,7 +172,8 @@ watch(() => newEmployment.value?.relation_type, (relationType) => {
 let newEmploymentPrefilledBasis: string | null = null
 watch(() => [newEmployment.value?.terms.remuneration_type, newEmployment.value?.relation_type, newEmployment.value?.terms.planned_start_on] as const, ([type, relation, start], previous) => {
   const draft = newEmployment.value
-  if (!draft || type !== 'hourly' || !['employment', 'small_scale_employment', 'dpp', 'dpc'].includes(relation ?? '')) return
+  if (!draft || type !== 'hourly' || newEmploymentBeforeTemplate.value !== null
+    || !['employment', 'small_scale_employment', 'dpp', 'dpc'].includes(relation ?? '')) return
   const agreement = relation === 'dpp' || relation === 'dpc'
   const relationChanged = previous !== undefined && previous[1] !== relation
   if (!draft.terms.remuneration_basis_kind || (relationChanged && draft.terms.remuneration_basis_kind === (agreement ? 'wage_statement' : 'agreement'))) {
@@ -434,6 +452,32 @@ const employeeForm = reactive({
   jmhz_temporary_assignment_status: 'no' as PayrollVerifiedTriState,
 })
 const insurerOptions = healthInsurerOptions()
+const employeeAgreement = ref<{
+  remunerationType: 'hourly' | 'monthly'
+  amount: string
+  basis: string
+  weeklyHours: string
+  workPlace: string
+  regularWorkplace: string
+} | null>(null)
+watch(() => employeeForm.relation_type, () => { employeeAgreement.value = null })
+
+function templateAmount(template: PayrollAgreementTemplate): string {
+  const minor = template.remuneration_type === 'hourly' ? template.hourly_rate_minor : template.monthly_gross_minor
+  return minor === null ? '' : (minor / 100).toFixed(2)
+}
+
+function applyEmployeeAgreement(template: PayrollAgreementTemplate) {
+  if (employeeForm.relation_type !== template.relation_type || savingEmployee.value) return
+  employeeAgreement.value = {
+    remunerationType: template.remuneration_type,
+    amount: templateAmount(template),
+    basis: '',
+    weeklyHours: template.weekly_hours ?? '',
+    workPlace: template.work_place ?? '',
+    regularWorkplace: template.regular_workplace ?? '',
+  }
+}
 
 /**
  * Rodné příjmení jde s příjmením, dokud do něj uživatel nesáhne — registrace
@@ -961,6 +1005,7 @@ function resetEmployeeForm() {
   employeeForm.planned_start_on = todayIso()
   employeeForm.employment_code = ''
   employeeForm.monthly_gross = null
+  employeeAgreement.value = null
   employeeForm.weekly_hours = '40.00'
   employeeForm.office_id = null
   employeeForm.health_insurer_code = ''
@@ -1191,6 +1236,7 @@ function startCreate(personId: number) {
   newEmploymentError.value = ''
   newEmploymentInvalidField.value = null
   newEmploymentOpenAgreements.value = []
+  newEmploymentBeforeTemplate.value = null
   newEmploymentPrefilledBasis = null
   newEmployment.value = employmentDraft(
     '',
@@ -1255,6 +1301,33 @@ function employmentDraft(
   }
 }
 
+function applyNewEmploymentAgreement(template: PayrollAgreementTemplate) {
+  const draft = newEmployment.value
+  if (!draft || draft.relation_type !== template.relation_type || savingNew.value) return
+  const terms = draft.terms
+  newEmploymentBeforeTemplate.value ??= {
+    terms: {
+      remuneration_type: terms.remuneration_type,
+      remuneration_basis_kind: terms.remuneration_basis_kind,
+      remuneration_basis: terms.remuneration_basis,
+      weekly_hours: terms.weekly_hours,
+      work_place: terms.work_place,
+      regular_workplace: terms.regular_workplace,
+    },
+    monthlyGross: newEmploymentMonthlyGross.value,
+    hourlyRate: newEmploymentHourlyRate.value,
+  }
+  const hourly = template.remuneration_type === 'hourly'
+  terms.remuneration_type = template.remuneration_type
+  terms.remuneration_basis_kind = hourly ? 'agreement' : null
+  terms.remuneration_basis = null
+  newEmploymentMonthlyGross.value = template.monthly_gross_minor === null ? null : template.monthly_gross_minor / 100
+  newEmploymentHourlyRate.value = hourly ? templateAmount(template) : ''
+  if (template.weekly_hours !== null) terms.weekly_hours = template.weekly_hours
+  if (template.work_place !== null) terms.work_place = template.work_place
+  if (template.regular_workplace !== null) terms.regular_workplace = template.regular_workplace
+}
+
 /** Odpověď 409 na další DPP vedle otevřené dohody, viz PayrollOpenAgreements na serveru. */
 function openAgreementsFromError(error: unknown): PayrollOpenAgreement[] | null {
   const response = (error as { response?: { status?: number; data?: { error?: { code?: string; open_agreements?: PayrollOpenAgreement[] } } } }).response
@@ -1266,6 +1339,9 @@ async function saveNew(personId: number, choice: { use_open_agreement?: number; 
   if (!newEmployment.value || savingNew.value) return
   const hourly = newEmployment.value.terms.remuneration_type === 'hourly'
   const hourlyRate = parsePayrollAmountToMinor(newEmploymentHourlyRate.value)
+  const monthlyGross = newEmploymentMonthlyGross.value
+  const hasMonthlyGross = typeof monthlyGross === 'number'
+    && (monthlyGross > 0 || (monthlyGross === 0 && newEmploymentBeforeTemplate.value !== null))
   if (hourly && (hourlyRate === null || hourlyRate <= 0 || hourlyRate > 1_000_000_000)) {
     rejectNewEmploymentField('hourly_rate_minor', t('payroll.people.remuneration.hourly_invalid'))
     return
@@ -1285,8 +1361,8 @@ async function saveNew(personId: number, choice: { use_open_agreement?: number; 
     const { employment, warnings, reused, extended_to: extendedTo } = await payrollApi.createEmployment(personId, {
       ...newEmployment.value,
       ...choice,
-      monthly_gross_minor: !hourly && Number(newEmploymentMonthlyGross.value) > 0
-        ? Math.round(Number(newEmploymentMonthlyGross.value) * 100)
+      monthly_gross_minor: !hourly && hasMonthlyGross
+        ? Math.round(monthlyGross * 100)
         : null,
       terms: {
         ...newEmployment.value.terms,
@@ -1372,6 +1448,17 @@ async function createEmployee() {
     toast.error(t('payroll.common.personal_number_invalid'))
     return
   }
+  const agreement = employeeAgreement.value
+  const agreementAmount = agreement === null ? null : parsePayrollAmountToMinor(agreement.amount)
+  if (agreement !== null && (agreementAmount === null || agreementAmount <= 0)) {
+    employeeError.value = t('payroll.agreement_templates.amount_invalid')
+    return
+  }
+  const hourlyAgreement = agreement?.remunerationType === 'hourly'
+  if (hourlyAgreement && !agreement.basis.trim()) {
+    employeeError.value = t('payroll.people.remuneration.basis_required')
+    return
+  }
   savingEmployee.value = true
   employeeError.value = ''
   const payload: PayrollPersonCreatePayload = {
@@ -1384,11 +1471,19 @@ async function createEmployee() {
     relation_type: employeeForm.relation_type,
     planned_start_on: employeeForm.planned_start_on,
     employment_code: employeeForm.employment_code.trim() || null,
-    monthly_gross: Number(employeeForm.monthly_gross) > 0
+    monthly_gross: agreement === null && Number(employeeForm.monthly_gross) > 0
       ? Number(employeeForm.monthly_gross)
       : null,
     office_id: employeeForm.office_id,
-    weekly_hours: employeeForm.weekly_hours.trim() || null,
+    weekly_hours: (agreement?.weeklyHours ?? employeeForm.weekly_hours).trim().replace(',', '.') || null,
+    ...(agreement === null ? {} : {
+      remuneration_type: agreement.remunerationType,
+      monthly_gross_minor: hourlyAgreement ? null : agreementAmount,
+      hourly_rate_minor: hourlyAgreement ? agreementAmount : null,
+      ...(hourlyAgreement ? { remuneration_basis_kind: 'agreement', remuneration_basis: agreement.basis.trim() } as const : {}),
+      work_place: agreement.workPlace.trim() || null,
+      regular_workplace: agreement.regularWorkplace.trim() || null,
+    }),
     /*
      * Pojišťovna je zákonná evidence osoby, ne sloupec karty — zapisuje ji ale
      * TENTÝŽ požadavek, a to v jedné transakci se zaměstnancem. Druhé volání by
@@ -1974,13 +2069,39 @@ onMounted(async () => {
         </label>
       </div>
 
-      <!--
-        Detaily, které se dřív doplňovaly až po založení na kartě zaměstnance:
-        rodné číslo, datum narození, mzda, úvazek, účtárna a pojišťovna.
-        Sekce je otevřená — kdo zakládá zaměstnance, obvykle je po ruce má —
-        ale sbalitelná, aby formulář nevypadal jako dotazník.
-      -->
-      <details class="group mt-4 rounded-lg border border-neutral-200" open data-test="new-employee-advanced">
+      <PayrollAgreementTemplatePicker
+        v-if="employeeForm.relation_type === 'dpp' || employeeForm.relation_type === 'dpc'"
+        class="mt-4"
+        :relation-type="employeeForm.relation_type"
+        :disabled="savingEmployee"
+        :can-open-catalog="auth.canRead('payroll.settings')"
+        @apply="applyEmployeeAgreement"
+      />
+      <div v-if="employeeAgreement" class="mt-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label class="text-xs text-neutral-600">
+          {{ t(employeeAgreement.remunerationType === 'hourly' ? 'payroll.people.remuneration.hourly_rate' : 'payroll.people.remuneration.monthly_reward') }} <RequiredMark />
+          <input v-model="employeeAgreement.amount" inputmode="decimal" required class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employee-agreement-amount">
+        </label>
+        <label v-if="employeeAgreement.remunerationType === 'hourly'" class="text-xs text-neutral-600">
+          {{ t('payroll.people.remuneration.basis') }} <RequiredMark />
+          <input v-model="employeeAgreement.basis" maxlength="255" required class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employee-agreement-basis">
+          <span class="mt-1 block">{{ t('payroll.people.remuneration.basis_hint') }}</span>
+        </label>
+        <label class="text-xs text-neutral-600">
+          {{ t('payroll.people.weekly_hours') }}
+          <input v-model="employeeAgreement.weeklyHours" inputmode="decimal" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employee-agreement-hours">
+        </label>
+        <label class="text-xs text-neutral-600">
+          {{ t('payroll.agreement_templates.work_place') }}
+          <input v-model="employeeAgreement.workPlace" maxlength="255" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employee-agreement-work-place">
+        </label>
+        <label class="text-xs text-neutral-600">
+          {{ t('payroll.people.regular_workplace') }}
+          <input v-model="employeeAgreement.regularWorkplace" maxlength="255" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm">
+        </label>
+      </div>
+
+      <details class="group mt-4 rounded-lg border border-neutral-200" data-test="new-employee-advanced">
         <summary class="flex cursor-pointer list-none items-center gap-2 px-3 py-2">
           <svg class="h-4 w-4 shrink-0 text-neutral-500 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           <span class="min-w-0">
@@ -2010,7 +2131,7 @@ onMounted(async () => {
               {{ t('payroll.people.create.birth_surname_hint') }}
             </span>
           </label>
-          <label class="min-w-0 text-xs text-neutral-600">
+          <label v-if="!employeeAgreement" class="min-w-0 text-xs text-neutral-600">
             {{ t('payroll.people.create.monthly_gross') }}
             <input v-model.number="employeeForm.monthly_gross" type="number" min="0" step="1" class="mt-1 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm">
             <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll.people.remuneration.edit_on_card') }}</span>
@@ -2020,7 +2141,7 @@ onMounted(async () => {
             úvazek se musel hned po založení přepsat novou verzí podmínek —
             a do historie vztahu tím spadl interval, který nikdy neplatil.
           -->
-          <label class="min-w-0 text-xs text-neutral-600">
+          <label v-if="!employeeAgreement" class="min-w-0 text-xs text-neutral-600">
             {{ t('payroll.people.weekly_hours') }}
             <input v-model="employeeForm.weekly_hours" inputmode="decimal" class="mt-1 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employee-weekly-hours">
           </label>
@@ -2388,8 +2509,16 @@ onMounted(async () => {
           -->
           <label class="text-xs text-neutral-600">
             {{ t('payroll.people.relation_type') }} <RequiredMark />
-            <SearchableSelect v-model="newEmployment.relation_type" class="mt-1" :options="relationOptions" :clearable="false" accent="payroll" />
+            <SearchableSelect v-model="newEmployment.relation_type" class="mt-1" :options="relationOptions" :clearable="false" accent="payroll" data-test="new-employment-relation" />
           </label>
+          <PayrollAgreementTemplatePicker
+            v-if="newEmployment.relation_type === 'dpp' || newEmployment.relation_type === 'dpc'"
+            class="sm:col-span-2 lg:col-span-4"
+            :relation-type="newEmployment.relation_type"
+            :disabled="savingNew"
+            :can-open-catalog="auth.canRead('payroll.settings')"
+            @apply="applyNewEmploymentAgreement"
+          />
           <label class="text-xs text-neutral-600">{{ t('payroll.people.planned_start') }} <RequiredMark /><DateInput v-model="newEmployment.terms.planned_start_on" required :class="['mt-1 w-full rounded-md border bg-surface px-3 py-2 text-sm', newEmploymentFieldClass('planned_start_on')]" data-test="new-employment-planned-start" /><FieldNote :error="newEmploymentFieldError('planned_start_on')" /></label>
           <label v-if="officeOptions.length > 0" class="text-xs text-neutral-600">
             {{ t('payroll.people.office_label') }} <RequiredMark />
@@ -2438,6 +2567,14 @@ onMounted(async () => {
             <span class="mt-1 block">{{ t('payroll.people.remuneration.basis_hint') }}</span>
           </label>
           <p v-if="newEmployment.terms.remuneration_type === 'hourly'" class="sm:col-span-2 text-xs text-warning-800" data-test="new-employment-hourly-warning">{{ t('payroll.people.remuneration.calculation_evidence') }}</p>
+          <label v-if="newEmploymentBeforeTemplate" class="text-xs text-neutral-600">
+            {{ t('payroll.agreement_templates.work_place') }}
+            <input v-model="newEmployment.terms.work_place" maxlength="255" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employment-template-work-place">
+          </label>
+          <label v-if="newEmploymentBeforeTemplate" class="text-xs text-neutral-600">
+            {{ t('payroll.people.regular_workplace') }}
+            <input v-model="newEmployment.terms.regular_workplace" maxlength="255" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employment-template-regular-workplace">
+          </label>
           <label class="flex items-center gap-2 text-sm text-neutral-700"><input v-model="newEmployment.terms.is_primary" type="checkbox" class="rounded border-neutral-300 text-payroll-600">{{ t('payroll.people.primary') }}</label>
           <!-- Tytéž tři otázky pro ČSSZ jako u zakládání zaměstnance. -->
           <div class="sm:col-span-2 lg:col-span-4">
@@ -2488,6 +2625,7 @@ onMounted(async () => {
           :key="employment.id"
           ref="employmentCards"
           :employment="employment"
+          :can-open-agreement-templates="auth.canRead('payroll.settings')"
           :can-write="auth.canWrite('payroll.employment.write')"
           :can-write-person="auth.canWrite('payroll.person.write')"
           :can-read-sensitive="auth.canRead('payroll.person.read_sensitive')"

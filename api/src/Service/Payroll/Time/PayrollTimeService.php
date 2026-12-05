@@ -42,6 +42,10 @@ final class PayrollTimeService
         if (!is_bool($replace)) {
             throw new \InvalidArgumentException('Potvrzení nahrazení zdroje musí být boolean.');
         }
+        $importHash = $input['import_source_sha256'] ?? null;
+        if ($importHash !== null && (!is_string($importHash) || preg_match('/^[a-f0-9]{64}$/D', $importHash) !== 1 || !$replace)) {
+            throw new \InvalidArgumentException('Převzetí importu vyžaduje platný otisk a potvrzení nahrazení zdroje.');
+        }
         $segments = $input['segments'] ?? null;
         if (!is_array($segments) || !array_is_list($segments) || $segments === [] || count($segments) > 31) {
             throw new \InvalidArgumentException('Zadejte jeden až 31 úseků odpracované doby.');
@@ -78,7 +82,7 @@ final class PayrollTimeService
         }
         return $this->repository->saveManualSummary(
             $supplierId, $this->positiveInt($input, 'employment_id'), $periodStart,
-            $this->nonNegativeInt($input, 'row_version'), $reason, $replace, $normalized, $userId,
+            $this->nonNegativeInt($input, 'row_version'), $reason, $replace, $normalized, $userId, $importHash,
         );
     }
 

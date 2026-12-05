@@ -33,7 +33,7 @@ final class PayrollModuleAvailabilityMessage
             'Období %s předchází prvnímu mzdovému období, které vedete v MyÚčtu (%s), mzdový běh '
                 . 'za něj proto nejde založit. Měsíce zpracované v předchozím programu patří do '
                 . 'počátečních stavů kumulací u zaměstnanců. Pokud má tenhle měsíc spočítat MyÚčto, '
-                . 'změňte první mzdové období v Mzdy → Přehled mezd.',
+                . 'v Mzdy → Přehled mezd ověřte dostupnost volby Změnit první mzdové období.',
             PayrollPeriodLabel::monthYear($periodStart),
             PayrollPeriodLabel::monthYear($startPeriod),
         );

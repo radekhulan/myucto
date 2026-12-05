@@ -33,6 +33,7 @@ use MyInvoice\Service\Payroll\Run\PayrollRunGarnishmentProcessor;
 use MyInvoice\Service\Payroll\Run\PayrollRunPaymentPreparationService;
 use MyInvoice\Service\Payroll\Run\PayrollRunPaymentSettlementService;
 use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotBuilder;
+use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotFixableException;
 use MyInvoice\Service\Payroll\Run\PayrollRunWorkflow;
 use MyInvoice\Service\Payroll\Settings\PayrollSetupCheckService;
 use MyInvoice\Service\Payroll\Settings\PayrollSetupFeatures;
@@ -433,6 +434,11 @@ final class PayrollRunPaymentCommandsTest extends TestCase
             );
             self::fail('Chybějící výplatní pravidlo musí přípravu zastavit.');
         } catch (\DomainException $exception) {
+            self::assertInstanceOf(PayrollRunSnapshotFixableException::class, $exception);
+            self::assertSame(
+                "/payroll/people?person={$this->employeeId}&panel=accounts",
+                $exception->remediationPath,
+            );
             self::assertStringContainsString(
                 'Syntetická mzdová osoba',
                 $exception->getMessage(),

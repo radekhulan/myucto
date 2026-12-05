@@ -180,7 +180,7 @@ final class PayrollOvertimeLimitTest extends TestCase
         self::assertFalse($weekly[0]->requiresOverride);
         self::assertSame('employment', $weekly[0]->entityType);
         self::assertSame($this->employmentId, $weekly[0]->entityId);
-        self::assertSame('/payroll/time', $weekly[0]->remediationPath);
+        self::assertSame('/payroll/time?period=2026-05&employment=' . $this->employmentId, $weekly[0]->remediationPath);
         self::assertStringContainsString('§ 93 odst. 2', $weekly[0]->message);
     }
 

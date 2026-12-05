@@ -266,7 +266,10 @@ final class PayrollHourlyHolidayFullFlowTest extends TestCase
         self::assertNotNull($run['approved']);
         $result = $run['approved']->revision['result_snapshot'];
         self::assertSame($expectedGross, $result['totals']['source_amount_minor']);
-        $social = $result['statutory']['people'][0]['social_insurance']['relationships'];
+        $person = $result['statutory']['people'][0];
+        self::assertSame($insured ? $expectedGross : 0, $person['health_insurance']['assessment_base_minor_units']);
+        self::assertSame(0, $person['income_tax']['advance_tax']['tax_after_credits_minor_units']);
+        $social = $person['social_insurance']['relationships'];
         self::assertCount(count($relations), $social);
         foreach ($social as $row) {
             $id = (int) substr((string) $row['relationship_id'], strlen('employment:'));
@@ -289,6 +292,10 @@ final class PayrollHourlyHolidayFullFlowTest extends TestCase
             'E2 DPP 250 × 52 h nad limitem' => ['dpp', [['rate' => 25000, 'units' => 156000, 'base' => 1300000]], 1300000, true, false],
             'E3 dvě DPP 6000 + 6600 Kč' => ['dpp', [['rate' => 20000, 'units' => 90000, 'base' => 600000], ['rate' => 30000, 'units' => 66000, 'base' => 660000]], 1260000, true, false],
             'E4 DPČ 220 × 60 h a sobotní příplatek' => ['dpc', [['rate' => 22000, 'units' => 180000, 'base' => 1320000]], 1338400, true, true],
+            'DPP 11 999 Kč' => ['dpp', [['rate' => 47996, 'units' => 75000, 'base' => 1199900]], 1199900, false, false],
+            'DPP 12 000 Kč' => ['dpp', [['rate' => 48000, 'units' => 75000, 'base' => 1200000]], 1200000, true, false],
+            'DPČ 4 499 Kč' => ['dpc', [['rate' => 44990, 'units' => 30000, 'base' => 449900]], 449900, false, false],
+            'DPČ 4 500 Kč' => ['dpc', [['rate' => 45000, 'units' => 30000, 'base' => 450000]], 450000, true, false],
         ];
     }
 

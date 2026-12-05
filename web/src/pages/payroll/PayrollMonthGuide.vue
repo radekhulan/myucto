@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
@@ -9,9 +9,13 @@ import {
   type PayrollRunReadinessBulkKind,
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
+import PayrollMonthRollover from '@/components/payroll/PayrollMonthRollover.vue'
 import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formatDate, formatPeriodNumeric } from '@/composables/useFormat'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
+import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
+import { useAuthStore } from '@/stores/auth'
+import { windowContextKey } from '@/workspace/windowContext'
 import { payrollQueryPeriod } from './payrollComponentsUi'
 import { annualSettlementRequestTarget } from './jmhzBlockerRemediation'
 
@@ -24,6 +28,9 @@ interface GuideLink {
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
+const windowContext = inject(windowContextKey, null)
+const visibleWindow = windowContext?.visible ?? windowContext?.active
 
 const period = ref(payrollQueryPeriod(route.query))
 const environment = computed(() => (route.query.environment === 'test' ? 'test' : 'production'))
@@ -35,7 +42,12 @@ let sequence = 0
 const steps = computed(() => guide.value?.steps ?? [])
 const countable = computed(() => steps.value.filter(step => step.state !== 'unavailable'))
 const doneCount = computed(() => countable.value.filter(step => step.state === 'done').length)
-const allDone = computed(() => countable.value.length > 0 && doneCount.value === countable.value.length)
+const allDone = computed(() => steps.value.length > 0 && doneCount.value === steps.value.length)
+const currentStep = computed(() => steps.value.find(step => step.key === guide.value?.current_step))
+const currentTarget = computed(() => currentStep.value ? primaryTarget(currentStep.value) : null)
+const waitingForResult = computed(() => steps.value.some(step => step.state === 'awaiting'
+  || (step.facts?.summary?.await ?? 0) > 0 || (step.facts?.hoz_waiting ?? 0) > 0))
+const refreshing = ref(false)
 
 const STEP_ICONS: Record<PayrollMonthGuideStep['key'], string> = {
   inputs: ICONS.calendar,
@@ -45,19 +57,29 @@ const STEP_ICONS: Record<PayrollMonthGuideStep['key'], string> = {
   run: ICONS.play,
   submissions: ICONS.send,
   payments: ICONS.coin,
+  closure: ICONS.lock,
 }
 
-async function load(options: { silent?: boolean } = {}): Promise<void> {
+async function load(options: { silent?: boolean, signal?: AbortSignal } = {}): Promise<void> {
   const current = ++sequence
   if (!options.silent) loading.value = true
-  error.value = ''
+  if (!options.silent) error.value = ''
+  refreshing.value = true
   try {
-    const data = await payrollApi.monthGuide(period.value, environment.value)
-    if (current === sequence) guide.value = data
+    const data = await (options.signal
+      ? payrollApi.monthGuide(period.value, environment.value, options.signal)
+      : payrollApi.monthGuide(period.value, environment.value))
+    if (current === sequence && !options.signal?.aborted) {
+      guide.value = data
+      error.value = ''
+    }
   } catch (exception) {
-    if (current === sequence) error.value = apiErrorMessage(exception, t('payroll.month_guide.load_failed'))
+    if (current === sequence && !options.silent) error.value = apiErrorMessage(exception, t('payroll.month_guide.load_failed'))
   } finally {
-    if (current === sequence) loading.value = false
+    if (current === sequence) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
@@ -77,21 +99,29 @@ function periodQuery() {
   return { period: period.value }
 }
 
+function submissionQuery() {
+  return { ...periodQuery(), environment: environment.value }
+}
+
 function primaryTarget(step: PayrollMonthGuideStep): RouteLocationRaw | null {
   switch (step.action) {
     case 'time': return { name: 'payroll-time', query: periodQuery() }
-    case 'attendance_import': return { name: 'payroll-imports', query: { tab: 'attendance' } }
+    case 'attendance_import': return { name: 'payroll-imports', query: { tab: 'attendance', ...periodQuery() } }
     case 'absences': return { name: 'payroll-absences', query: periodQuery() }
     case 'quick_inputs': return { name: 'payroll-quick-inputs', query: periodQuery() }
     case 'round_inputs': return { name: 'payroll-components', query: { tab: 'inputs', ...periodQuery() } }
-    case 'people_gaps': return { name: 'payroll-people', query: { filter: 'blocking_data' } }
-    case 'people': return { name: 'payroll-people' }
-    case 'registration_a1': return { name: 'payroll-submissions-tab', params: { tab: 'registration_a1' }, query: { ...periodQuery(), environment: environment.value } }
-    case 'health': return { name: 'payroll-submissions-tab', params: { tab: 'health' }, query: { environment: environment.value } }
+    case 'people_gaps': return { name: 'payroll-people', query: { filter: 'blocking_data', ...periodQuery() } }
+    case 'people': return { name: 'payroll-people', query: periodQuery() }
+    case 'registration_a1': return { name: 'payroll-submissions-tab', params: { tab: 'registration_a1' }, query: submissionQuery() }
+    case 'health': return { name: 'payroll-submissions-tab', params: { tab: 'health' }, query: submissionQuery() }
     case 'runs':
+    case 'close_runs':
     case 'create_run': return { name: 'payroll-runs', query: periodQuery() }
-    case 'monthly_checklist': return { name: 'payroll-submissions-tab', params: { tab: 'monthly' }, query: { ...periodQuery(), environment: environment.value } }
-    case 'payments': return { name: 'payroll-payments', query: periodQuery() }
+    case 'monthly_checklist': return { name: 'payroll-submissions-tab', params: { tab: 'monthly' }, query: submissionQuery() }
+    case 'payments': {
+      const runs = guide.value?.runs
+      return { name: 'payroll-payments', query: { ...periodQuery(), ...(runs?.length === 1 ? { run: String(runs[0].id) } : {}) } }
+    }
     default: return null
   }
 }
@@ -115,13 +145,13 @@ function secondaryLinks(step: PayrollMonthGuideStep): GuideLink[] {
     case 'inputs':
       return [
         { key: 'quick_inputs', label: t('payroll.month_guide.secondary.quick_inputs'), to: { name: 'payroll-quick-inputs', query: periodQuery() } },
-        { key: 'attendance_import', label: t('payroll.month_guide.secondary.attendance_import'), to: { name: 'payroll-imports', query: { tab: 'attendance' } } },
+        { key: 'attendance_import', label: t('payroll.month_guide.secondary.attendance_import'), to: { name: 'payroll-imports', query: { tab: 'attendance', ...periodQuery() } } },
       ].filter(link => link.key !== step.action)
     case 'people':
-      return [{ key: 'people_import', label: t('payroll.month_guide.secondary.people_import'), to: { name: 'payroll-imports', query: { tab: 'attendance' } } }]
+      return [{ key: 'people_import', label: t('payroll.month_guide.secondary.people_import'), to: { name: 'payroll-imports', query: { tab: 'attendance', ...periodQuery() } } }]
     case 'registrations': {
       const links: GuideLink[] = [
-        { key: 'queue', label: t('payroll.month_guide.secondary.queue'), to: { name: 'payroll-submissions-tab', params: { tab: 'queue' }, query: { environment: environment.value } } },
+        { key: 'queue', label: t('payroll.month_guide.secondary.queue'), to: { name: 'payroll-submissions-tab', params: { tab: 'queue' }, query: submissionQuery() } },
       ]
       const external = facts?.unprepared_overdue ?? 0
       if (external > 0) {
@@ -136,7 +166,7 @@ function secondaryLinks(step: PayrollMonthGuideStep): GuideLink[] {
         to: bulkTarget(action.kind, action.employee_ids),
       }))
     case 'submissions':
-      return [{ key: 'jmhz', label: t('payroll.month_guide.secondary.jmhz'), to: { name: 'payroll-submissions-tab', params: { tab: 'jmhz' }, query: { ...periodQuery(), environment: environment.value } } }]
+      return [{ key: 'jmhz', label: t('payroll.month_guide.secondary.jmhz'), to: { name: 'payroll-submissions-tab', params: { tab: 'jmhz' }, query: submissionQuery() } }]
     case 'payments':
       return [{ key: 'documents', label: t('payroll.month_guide.secondary.documents'), to: { name: 'payroll-documents', query: periodQuery() } }]
     default:
@@ -174,6 +204,7 @@ function factLines(step: PayrollMonthGuideStep): string[] {
       if (facts.hoz_open !== null && facts.hoz_open !== undefined) {
         lines.push(t('payroll.month_guide.facts.hoz', { count: facts.hoz_open }))
       }
+      if ((facts.hoz_waiting ?? 0) > 0) lines.push(t('payroll.month_guide.facts.hoz_waiting', { count: facts.hoz_waiting }))
       break
     case 'check':
       if (facts.source === 'run') {
@@ -205,6 +236,7 @@ function factLines(step: PayrollMonthGuideStep): string[] {
         }))
       }
       if (facts.jmhz && facts.jmhz.total > 0) lines.push(t('payroll.month_guide.facts.jmhz', facts.jmhz))
+      if ((facts.not_open ?? 0) > 0) lines.push(t('payroll.month_guide.facts.not_open', { count: facts.not_open }))
       break
     case 'payments':
       if (facts.coverage) {
@@ -213,6 +245,7 @@ function factLines(step: PayrollMonthGuideStep): string[] {
           total: facts.coverage.liability_count,
         }))
       }
+      if (facts.coverage_unknown) lines.push(t('payroll.month_guide.facts.coverage_unknown'))
       if (facts.documents_total !== null && facts.documents_total !== undefined) {
         lines.push(t('payroll.month_guide.facts.documents', { count: facts.documents_total }))
       }
@@ -233,7 +266,13 @@ function stateLabel(step: PayrollMonthGuideStep): string {
 function stepHint(step: PayrollMonthGuideStep): string {
   if (step.state === 'unavailable') return t('payroll.month_guide.unavailable_hint')
   const waitingKey = `payroll.month_guide.steps.${step.key}.waiting`
-  if (step.state === 'waiting' && te(waitingKey)) return t(waitingKey)
+  if (step.state === 'waiting' && step.key === 'submissions' && (step.facts?.not_open ?? 0) > 0
+    && steps.value.some(step => step.key === 'run' && step.state === 'done')) {
+    return t('payroll.month_guide.steps.submissions.not_open')
+  }
+  if (step.state === 'waiting' && !step.facts?.coverage_unknown && te(waitingKey)) return t(waitingKey)
+  const awaitingKey = `payroll.month_guide.steps.${step.key}.awaiting`
+  if (step.state === 'awaiting' && te(awaitingKey)) return t(awaitingKey)
   return t(`payroll.month_guide.steps.${step.key}.hint`)
 }
 
@@ -241,10 +280,21 @@ const STATE_BADGE: Record<PayrollMonthGuideStep['state'], string> = {
   done: 'bg-success-50 text-success-700 ring-success-500/30',
   todo: 'bg-warning-50 text-warning-800 ring-warning-500/30',
   waiting: 'bg-neutral-100 text-neutral-600 ring-neutral-300',
+  awaiting: 'bg-primary-50 text-primary-700 ring-primary-500/30',
   unavailable: 'bg-neutral-100 text-neutral-500 ring-neutral-300',
 }
 
-useWindowRefresh(() => load({ silent: true }), () => !loading.value)
+useWindowRefresh(() => load({ silent: true }), () => !refreshing.value)
+useSessionAwarePolling(async signal => {
+  if (!refreshing.value) await load({ silent: true, signal })
+}, 60_000, () => (visibleWindow?.value ?? true) && waitingForResult.value)
+
+watch([() => route.query.period, environment], ([, nextEnvironment], [, previousEnvironment]) => {
+  const requested = payrollQueryPeriod(route.query, period.value)
+  if (requested === period.value && nextEnvironment === previousEnvironment) return
+  period.value = requested
+  void load()
+})
 
 onMounted(() => { void load() })
 </script>
@@ -279,24 +329,53 @@ onMounted(() => { void load() })
       <button type="button" :class="btnOutlineSm('danger')" @click="load()">{{ t('payroll.month_guide.retry') }}</button>
     </div>
 
-    <p v-if="loading && guide === null" class="text-sm text-neutral-500" data-test="month-guide-loading">{{ t('payroll.month_guide.loading') }}</p>
+    <p v-if="loading && guide?.period !== period" class="text-sm text-neutral-500" data-test="month-guide-loading">{{ t('payroll.month_guide.loading') }}</p>
 
     <div
-      v-if="guide?.before_start"
+      v-if="guide?.period === period && guide.before_start"
       class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning-500/30 bg-warning-50 p-4 text-sm text-warning-800"
       data-test="month-guide-before-start"
     >
       <p class="min-w-0 flex-1">{{ t('payroll.month_guide.before_start', { period: formatPeriodNumeric(guide.period), start: formatPeriodNumeric(guide.before_start) }) }}</p>
-      <button type="button" :class="[btnFilled('primary'), 'whitespace-nowrap']" data-test="month-guide-open-start" @click="openStartPeriod">
-        {{ t('payroll.month_guide.open_start', { start: formatPeriodNumeric(guide.before_start) }) }}
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <RouterLink
+          v-if="guide.can_move_start_earlier === true && auth.canWrite('payroll.settings')"
+          :to="{ name: 'payroll-dashboard', query: { change_start: guide.period } }"
+          :class="btnOutline('primary')"
+          data-test="month-guide-change-start"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+          {{ t('payroll.activation.change_start') }}
+        </RouterLink>
+        <button type="button" :class="btnFilled('primary')" data-test="month-guide-open-start" @click="openStartPeriod">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
+          {{ t('payroll.month_guide.open_start', { start: formatPeriodNumeric(guide.before_start) }) }}
+        </button>
+      </div>
     </div>
 
-    <template v-else-if="guide">
+    <template v-else-if="guide?.period === period">
       <div class="flex flex-wrap items-center gap-3 rounded-xl border border-payroll-500/30 bg-payroll-50 p-4 text-sm" data-test="month-guide-progress">
         <span class="font-medium text-neutral-900">{{ t('payroll.month_guide.progress', { done: doneCount, total: countable.length }) }}</span>
         <span v-if="allDone" class="text-success-700" data-test="month-guide-all-done">{{ t('payroll.month_guide.all_done') }}</span>
+        <span v-else-if="!currentStep && waitingForResult" class="text-primary-700" data-test="month-guide-awaiting">{{ t('payroll.month_guide.awaiting_only') }}</span>
+        <RouterLink
+          v-if="currentStep && currentTarget && !loading && !error"
+          :to="currentTarget"
+          :class="[btnFilled('primary'), 'sm:ml-auto']"
+          data-test="month-guide-primary"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="STEP_ICONS[currentStep.key]" /></svg>
+          {{ primaryLabel(currentStep) }}
+        </RouterLink>
       </div>
+
+      <PayrollMonthRollover
+        v-if="!loading && !error && steps.some(step => step.key === 'closure' && step.state === 'done')"
+        :period="period"
+        :environment="environment"
+        :primary="!currentStep"
+      />
 
       <ol class="space-y-3">
         <li
@@ -344,9 +423,10 @@ onMounted(() => { void load() })
                 <RouterLink
                   v-if="primaryTarget(step)"
                   :to="primaryTarget(step)!"
-                  :class="[step.state === 'todo' ? btnFilled('primary') : btnOutline('primary'), 'max-w-full']"
+                  :class="[btnOutline('primary'), 'max-w-full']"
                   :data-test="`month-guide-action-${step.key}`"
                 >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="STEP_ICONS[step.key]" /></svg>
                   {{ primaryLabel(step) }}
                 </RouterLink>
                 <RouterLink

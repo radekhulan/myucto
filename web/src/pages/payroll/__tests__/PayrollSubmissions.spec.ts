@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   employerSettings: vi.fn(),
   profile: vi.fn(),
@@ -30,6 +32,7 @@ const m = vi.hoisted(() => ({
   jmhzExternalSubmissions: vi.fn(() => Promise.resolve({ environment: 'production', items: [] })),
   routeParams: {} as Record<string, string>,
   routeQuery: {} as Record<string, string>,
+  routeHash: '',
   testAllowed: true,
   routerReplace: vi.fn(),
 }))
@@ -39,7 +42,7 @@ const m = vi.hoisted(() => ({
 // exporty (RouterLink).
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRoute: () => ({ name: 'payroll-submissions', params: m.routeParams, query: m.routeQuery }),
+  useRoute: () => ({ name: 'payroll-submissions', params: m.routeParams, query: m.routeQuery, hash: m.routeHash }),
   useRouter: () => ({ replace: m.routerReplace }),
 }))
 
@@ -514,6 +517,7 @@ describe('PayrollSubmissions', () => {
     sessionStorage.clear()
     m.routeParams = {}
     m.routeQuery = {}
+    m.routeHash = ''
     m.testAllowed = true
     setup()
   })
@@ -642,6 +646,27 @@ describe('PayrollSubmissions', () => {
     expect(panel.props('submissionId')).toBe(15)
     expect(panel.props('period')).toBe('2026-04')
     expect(panel.props('environment')).toBe('test')
+  })
+
+  it('odkaz na podklady JMHZ otevře i u staré adresy správnou záložku a vybraný měsíc', async () => {
+    m.routeQuery = { period: '2026-04' }
+    m.routeHash = '#jmhz-ordinary-evidence'
+    const wrapper = mount(PayrollSubmissions, {
+      global: {
+        stubs: { PayrollSubmissionOverviewPanel: {
+          name: 'PayrollSubmissionOverviewPanel',
+          props: ['period', 'focusOrdinaryEvidence'],
+          template: '<div />',
+        } },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text())
+      .toContain('payroll.submissions.tabs.jmhz')
+    expect(wrapper.get('[data-test="submissions-details-jmhz"]').attributes('open')).toBeDefined()
+    expect(wrapper.getComponent({ name: 'PayrollSubmissionOverviewPanel' }).props())
+      .toMatchObject({ period: '2026-04', focusOrdinaryEvidence: true })
   })
 
   it('oddělí test a produkci, používá standardní záložky a SearchableSelect', async () => {

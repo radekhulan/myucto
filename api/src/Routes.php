@@ -113,6 +113,7 @@ use MyInvoice\Action\Payroll\PayrollAccidentInsuranceRateAction;
 use MyInvoice\Action\Payroll\PayrollOperationalHealthAction;
 use MyInvoice\Action\Payroll\PayrollOperationalReconciliationAction;
 use MyInvoice\Action\Payroll\PayrollJmhzEmployerAnnualEvidenceAction;
+use MyInvoice\Action\Payroll\PayrollAgreementTemplateAction;
 use MyInvoice\Action\Payroll\PayrollEmploymentAction;
 use MyInvoice\Action\Payroll\PayrollDeferredIncomeAction;
 use MyInvoice\Action\Payroll\PayrollDependantAction;
@@ -1697,6 +1698,10 @@ final class Routes
             $g->post('/people/{id:[0-9]+}/employments', [PayrollEmploymentAction::class, 'create']);
             $g->delete('/employments/{id:[0-9]+}', [PayrollEmploymentAction::class, 'delete']);
             $g->get('/employments/remuneration-options', [PayrollEmploymentAction::class, 'remunerationOptions']);
+            $g->get('/agreement-templates', [PayrollAgreementTemplateAction::class, 'list']);
+            $g->post('/agreement-templates', [PayrollAgreementTemplateAction::class, 'create']);
+            $g->put('/agreement-templates/{id:[0-9]+}', [PayrollAgreementTemplateAction::class, 'update']);
+            $g->delete('/agreement-templates/{id:[0-9]+}', [PayrollAgreementTemplateAction::class, 'delete']);
             $g->get(
                 '/jmhz/employment-evidence-options',
                 [PayrollEmploymentAction::class, 'jmhzEvidenceOptions'],

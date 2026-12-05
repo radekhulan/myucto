@@ -161,26 +161,29 @@ final class PayrollRunPaymentPreparationService
      */
     private function assertPayoutRules(array $inputSnapshot, array $withoutPayout = []): void
     {
-        $missing = array_column(self::missingPayoutRules($inputSnapshot, $withoutPayout), 'label');
-        if ($missing === []) {
+        $people = self::missingPayoutRules($inputSnapshot, $withoutPayout);
+        if ($people === []) {
             return;
         }
+        $missing = array_column($people, 'label');
         sort($missing, SORT_STRING);
 
-        throw new \DomainException(sprintf(
+        $message = sprintf(
             count($missing) === 1
                 ? 'Platby nelze připravit: %s nemá nastavené výplatní pravidlo, '
-                    . 'takže není kam poslat čistou mzdu. Doplňte mu výplatní '
-                    . 'pravidlo v kartě zaměstnance, pak u mzdového běhu '
-                    . 'vyžádejte opravu a znovu ho spočítejte - do zmrazených '
-                    . 'podkladů se nové pravidlo dostane až novou revizí.'
+                    . 'takže není kam poslat čistou mzdu. Na kartě zaměstnance '
+                    . 'doplňte výplatní pravidlo. Pak u běhu zvolte Vyžádat opravu '
+                    . 'a mzdy přepočítejte, aby se pravidlo použilo v nové revizi.'
                 : 'Platby nelze připravit: výplatní pravidlo chybí těmto lidem: %s. '
                     . 'Není kam poslat jejich čistou mzdu. Doplňte jim výplatní '
                     . 'pravidlo v kartě zaměstnance, pak u mzdového běhu '
                     . 'vyžádejte opravu a znovu ho spočítejte - do zmrazených '
                     . 'podkladů se nová pravidla dostanou až novou revizí.',
             implode(', ', $missing),
-        ));
+        );
+        $code = 'payout_rule_missing';
+        $guidance = PayrollRunIssueGuidance::describe($code, count($people) === 1 ? $people[0]['entity_id'] : null);
+        throw new PayrollRunSnapshotFixableException($code, $message, $guidance['remediation_path']);
     }
 
     public static function missingPayoutRules(array $inputSnapshot, array $withoutPayout = []): array

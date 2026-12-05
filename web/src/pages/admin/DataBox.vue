@@ -54,6 +54,7 @@ import { useAutoSlug } from '@/composables/useAutoSlug'
 import { useToast } from '@/composables/useToast'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useSupplierStore } from '@/stores/supplier'
+import { useAuthStore } from '@/stores/auth'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import EnvironmentSwitch from '@/components/ui/EnvironmentSwitch.vue'
@@ -86,6 +87,7 @@ import {
 const { t } = useI18n()
 const toast = useToast()
 const supplierStore = useSupplierStore()
+const auth = useAuthStore()
 
 type Tab = 'access' | 'outbox' | 'inbox' | 'notices' | 'recipients'
 const tab = ref<Tab>('access')
@@ -791,6 +793,7 @@ function canManageInboxPrivacy(message: InboxMessage): boolean {
  */
 function canReprocess(message: InboxMessage): boolean {
   return message.local_content_state === 'available'
+    && !message.matched_payroll_submission_id
     && message.document_id !== null
     && message.classification !== 'unclassified'
     && message.classification !== 'delivery_receipt'
@@ -811,6 +814,20 @@ function matchedTaxSubmissionLink(message: InboxMessage) {
   return { name: 'reports-submissions', query: { submission_id: String(message.matched_outbox_artifact_id) } }
 }
 
+function matchedJmhzLink(message: InboxMessage) {
+  if (!message.matched_payroll_submission_id || !message.matched_payroll_period_start
+      || !auth.canRead('payroll.submissions')) return null
+  return {
+    name: 'payroll-submissions-tab',
+    params: { tab: 'jmhz' },
+    query: {
+      submission: String(message.matched_payroll_submission_id),
+      period: message.matched_payroll_period_start.slice(0, 7),
+      environment: environment.value,
+    },
+  }
+}
+
 async function showMatchedOutbox(message: InboxMessage) {
   if (message.matched_outbox_id === null) return
   focusOutboxId.value = message.matched_outbox_id
@@ -823,7 +840,9 @@ async function reprocessInboxMessage(message: InboxMessage) {
   reprocessBusyId.value = message.id
   try {
     const { result } = await dataBoxApi.reprocessInboxMessage(message.id, environment.value)
-    if (result.status === 'processed') {
+    if (result.code === 'inbox_payroll_vrep_linked') {
+      toast.success(t('databox.inbox.matchedJmhz'))
+    } else if (result.status === 'processed') {
       toast.success(t('databox.inbox.reprocessed'))
     } else if (result.code === 'jmhz_isds_protocol_already_processed') {
       // Není to chyba k řešení: doklad je v evidenci a přepsat se nesmí.
@@ -3245,7 +3264,13 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
                 <span v-if="m.sender_ident" class="break-all text-neutral-500">{{ t('databox.inboxBrowse.fileMark', { mark: m.sender_ident }) }}</span>
               </div>
 
-              <div v-if="m.matched_outbox_id !== null" class="mt-2 text-xs" data-test="inbox-matched-outbox">
+              <div v-if="m.matched_payroll_submission_id" class="mt-2 text-xs text-success-700" data-test="inbox-matched-jmhz">
+                <RouterLink v-if="matchedJmhzLink(m)" :to="matchedJmhzLink(m)!" class="text-primary-700 hover:underline">
+                  {{ t('databox.inbox.matchedJmhz') }}
+                </RouterLink>
+                <span v-else>{{ t('databox.inbox.matchedJmhz') }}</span>
+              </div>
+              <div v-else-if="m.matched_outbox_id !== null" class="mt-2 text-xs" data-test="inbox-matched-outbox">
                 <span class="text-success-700">{{ t('databox.inbox.matchedTo') }}</span>
                 <RouterLink
                   v-if="matchedTaxSubmissionLink(m)"
@@ -3479,7 +3504,13 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
                     >
                       {{ t(`databox.classification.${m.classification}`) }}
                     </span>
-                    <div v-if="m.matched_outbox_id !== null" class="mt-1 max-w-[14rem] text-xs" data-test="inbox-matched-outbox">
+                    <div v-if="m.matched_payroll_submission_id" class="mt-1 text-xs text-success-700" data-test="inbox-matched-jmhz">
+                      <RouterLink v-if="matchedJmhzLink(m)" :to="matchedJmhzLink(m)!" class="text-primary-700 hover:underline">
+                        {{ t('databox.inbox.matchedJmhz') }}
+                      </RouterLink>
+                      <span v-else>{{ t('databox.inbox.matchedJmhz') }}</span>
+                    </div>
+                    <div v-else-if="m.matched_outbox_id !== null" class="mt-1 max-w-[14rem] text-xs" data-test="inbox-matched-outbox">
                       <span class="text-success-700">{{ t('databox.inbox.matchedTo') }}</span>
                       <RouterLink
                         v-if="matchedTaxSubmissionLink(m)"

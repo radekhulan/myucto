@@ -25,6 +25,7 @@ import type { PermissionKey } from '@/security/permissions'
 import { payrollAbsenceApi } from '@/api/payrollAbsences'
 import { usePayrollYearClosedToast } from '@/composables/usePayrollYearClosedToast'
 import PayrollRunPeopleTable from '@/components/payroll/PayrollRunPeopleTable.vue'
+import PayrollMonthRollover from '@/components/payroll/PayrollMonthRollover.vue'
 import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatDate, formatDateTime, formatMoneyMinor as money, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
@@ -79,7 +80,8 @@ const COMMANDS_WITH_PROGRESS_TEXT = new Set<PayrollRunCommand>([
   'lock_and_calculate', 'calculate', 'refresh_inputs', 'approve', 'reopen', 'post', 'prepare_payments',
 ])
 
-function commandProgressLabel(command: PayrollRunCommand): string {
+function commandProgressLabel(command: PayrollRunCommand, run: PayrollRun): string {
+  if (command === 'post' && run.posting_required === false) return t('payroll.runs.command_progress.post_tax_evidence')
   return t(`payroll.runs.command_progress.${COMMANDS_WITH_PROGRESS_TEXT.has(command) ? command : 'other'}`)
 }
 /*
@@ -155,6 +157,10 @@ const total = ref(0)
 const pageSize = 12
 const offset = ref(0)
 const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
+const monthClosed = computed(() => !loading.value && !loadFailed.value && total.value === runs.value.length
+  && runs.value.some(run => run.status === 'closed')
+  && runs.value.every(run => run.period_start.startsWith(`${period.value}-`)
+    && (run.status === 'closed' || run.status === 'cancelled')))
 type CommandTarget = { employee_id?: number, employment_id?: number, label: string }
 const pendingCommand = ref<{ run: PayrollRun, command: PayrollRunCommand, target?: CommandTarget } | null>(null)
 const commandPaymentDate = ref('')
@@ -740,6 +746,7 @@ const KNOWN_COMMANDS: PayrollRunCommand[] = [
 ]
 
 function commandLabel(command: PayrollRunCommand, run?: PayrollRun): string {
+  if (command === 'post' && run?.posting_required === false) return t('payroll.runs.commands.post_tax_evidence')
   if (command === 'reopen' && run?.status === 'cancelled') {
     return t('payroll.runs.commands.reopen_cancelled')
   }
@@ -910,6 +917,7 @@ function commandHint(run: PayrollRun): string {
   const primary = primaryCommand(run)
   if (!primary || !COMMAND_HINTS.includes(primary)) return ''
   if (!visibleCommands(run).includes(primary)) return ''
+  if (primary === 'post' && run.posting_required === false) return t('payroll.runs.command_hint.post_tax_evidence')
   return t(`payroll.runs.command_hint.${primary}`)
 }
 
@@ -2138,6 +2146,13 @@ onMounted(() => { void load() })
       </div>
     </header>
 
+    <PayrollMonthRollover
+      v-if="monthClosed"
+      :period="period"
+      :environment="route.query.environment === 'test' ? 'test' : undefined"
+      primary
+    />
+
     <!--
       Příprava vstupů. Stojí NAD seznamem běhů schválně: je to práce, která
       musí být hotová dřív, než se zamkne, a účetní ji nemá hledat v menu.
@@ -2554,7 +2569,7 @@ onMounted(() => { void load() })
                 {{ t('payroll.runs.run_label', { period: formatPeriod(run.period_start.slice(0, 7)) }) }}
               </h2>
               <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="statusClass(run.status)">
-                {{ t(`payroll.runs.status.${run.status}`) }}
+                {{ t(run.status === 'posted' && run.posting_required === false ? 'payroll.runs.status.posted_tax_evidence' : `payroll.runs.status.${run.status}`) }}
               </span>
               <!--
                 Převzatý běh musí jít odlišit na první pohled. Je to zrcadlo
@@ -2842,7 +2857,7 @@ onMounted(() => { void load() })
             <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
           </svg>
           <span>
-            <span class="font-medium">{{ commandProgressLabel(runningCommand.command) }}</span>
+            <span class="font-medium">{{ commandProgressLabel(runningCommand.command, run) }}</span>
             {{ t('payroll.runs.command_progress.hint') }}
           </span>
         </p>
@@ -2977,7 +2992,7 @@ onMounted(() => { void load() })
             {{ t('payroll.runs.after_approval.title') }}
           </h4>
           <p class="mb-3 max-w-3xl text-sm text-neutral-600">
-            {{ t(run.status === 'approved' ? 'payroll.runs.after_approval.subtitle_approved' : 'payroll.runs.after_approval.subtitle') }}
+            {{ t(run.status === 'approved' && run.posting_required !== false ? 'payroll.runs.after_approval.subtitle_approved' : 'payroll.runs.after_approval.subtitle') }}
           </p>
           <div class="flex flex-wrap gap-2">
             <RouterLink

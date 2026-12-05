@@ -157,7 +157,9 @@ final readonly class SubmissionInboxService
             ? null
             : (int) $message['matched_outbox_id'];
         $linked = false;
-        if ($existingLink === null && $verdict['matched_outbox_id'] !== null) {
+        if ($existingLink === null && $verdict['matched_outbox_id'] !== null
+            && ($message['matched_payroll_submission_id'] ?? null) === null
+        ) {
             $linked = $this->inbox->reclassify(
                 $supplierId,
                 $messageId,
@@ -189,6 +191,8 @@ final readonly class SubmissionInboxService
                     $bytes,
                     $actorUserId,
                 );
+                $linked = $linked || ($processed['code'] === 'inbox_payroll_vrep_linked'
+                    && ($message['matched_payroll_submission_id'] ?? null) === null);
             } catch (\Throwable $exception) {
                 // Selhání automatu je stav zprávy, ne pád obrazovky. Stejně to
                 // dělá i cesta při stahování ({@see ingest()}): zpráva zůstane
@@ -532,6 +536,15 @@ final readonly class SubmissionInboxService
         if ($current === null) {
             return false;
         }
+        if (($current['matched_payroll_submission_id'] ?? null) !== null
+            && ($classification !== InboxMessageClassifier::CSSZ_PROTOCOL || $outboxId !== null)
+        ) {
+            throw new SubmissionChannelException(
+                'isds_inbox_business_link_immutable',
+                'Zpráva už je navázaná na mzdové podání a tuto evidenční vazbu nelze ručním zařazením změnit.',
+                409,
+            );
+        }
         if ($current['matched_outbox_id'] !== null
             && (int) $current['matched_outbox_id'] !== $outboxId
         ) {
@@ -655,6 +668,7 @@ final readonly class SubmissionInboxService
             'delivered_at' => $header->deliveredAt?->format('Y-m-d H:i:s'),
             'accepted_at' => $header->acceptedAt?->format('Y-m-d H:i:s'),
             'raw_sha256' => hash('sha256', $bytes),
+            'downloaded_via_isds' => true,
         ]);
         if ($message === null) {
             // Zprávu mezitím založilo souběžné stažení a zpracuje ji samo.

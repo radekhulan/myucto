@@ -3414,6 +3414,8 @@
       "history": "Premium evidence history",
       "allocation_invalid": "Select available documented entitlement and absence evidence; enter a positive duration within the available scope and the required reference.",
       "confirm_holidays": "Explicitly confirm non-worked public holiday and both compensatory time off evidence groups, including zero entitlements.",
+      "save_no_premiums": "Save with no premiums",
+      "save_no_premiums_hint": "Confirms that there was no night, weekend, public holiday or difficult-environment work for this employment.",
       "no_premiums": "No premiums this month",
       "no_premiums_hint": "Fills in zero for night, weekend and public holiday work and confirms no difficult environment for all segments. Then save.",
       "unconfirmed_automatic": "Not confirmed: the server assesses this group automatically on every calculation.",
@@ -3498,7 +3500,7 @@
         "hourly_segment_crosses_terms": "Split the documented working time by the effective rates and remuneration method.",
         "hourly_terms_missing": "No hourly terms are documented for the period.",
         "hourly_rate_missing": "The effective hourly rate is missing or not positive.",
-        "hourly_import_source_unsupported": "The payroll run does not calculate hourly pay from an imported hours summary. On the employment card switch the remuneration to monthly (0 CZK is enough for an agreement) and import the attendance again: the import calculates the wage from rate and hours. Otherwise enter it in the quick monthly input.",
+        "hourly_import_source_unsupported": "In Payroll → Quick Monthly Input, replace the imported summary with a manual summary of the actual hours worked and approve it in Attendance. The payroll run will use the agreed hourly rate from the employment record.",
         "hourly_overtime_not_provided": "Enter the overtime part of the working time or explicitly confirm zero.",
         "hourly_premium_partition_missing": "Provide premium layers for every segment of the working time.",
         "hourly_premium_evidence_missing": "Provide the premium hours and the settlement of other entitlements, including explicit zeros.",
@@ -3542,6 +3544,17 @@
       "rounding_half_up": "Ordinary claims are rounded half up to whole crowns per month and component. The minimum wage top-up is separately rounded up."
     },
     "worked_hours": {
+      "import_prefill": "Copy hours from import",
+      "import_prefill_hint": "Prefills only actual time and any available workdays. Check the hours and confirm the source change before saving. Pay uses the rate on the employment record.",
+      "import_reason": "Actual hours copied from an attendance import",
+      "inline": {
+        "title": "Approve monthly evidence",
+        "no_absences": "I confirm these hours. There were no unworked hours or work obstacles this month.",
+        "approve": "Confirm JMHZ and approve attendance",
+        "needs_detail": "Review the summary in Attendance and shifts, for example when there are absences or missing evidence.",
+        "open_details": "Open full approval in Attendance",
+        "changed": "Attendance changed. Refresh the list and review the evidence again."
+      },
       "selected_source_hint": "Current hours come from the selected monthly summary. Daily records are not added to it.",
       "daily_source_locked": "A monthly summary is selected. Explicitly restore the daily-record source in Hours evidence before editing daily records.",
       "inactive_entries_hint": "The shift schedule remains a plan. Daily records below are not the selected worked-hours source and are excluded from the current summary.",
@@ -5234,6 +5247,7 @@
         "approve": "Approving the run and writing annual totals…",
         "reopen": "Creating a correction revision…",
         "post": "Posting payroll…",
+        "post_tax_evidence": "Moving on to payouts…",
         "prepare_payments": "Preparing payments…",
         "other": "Running the step…",
         "hint": "For a larger company the step can take tens of seconds. Keep the page open; clicking again or reloading the page will not run the step twice."
@@ -5754,6 +5768,7 @@
         "review": "Review",
         "approve": "Approve",
         "post": "Post to accounting",
+        "post_tax_evidence": "Continue to payouts",
         "prepare_payments": "Prepare payments",
         "mark_paid": "Mark as paid",
         "request_correction": "Request correction",
@@ -5791,6 +5806,7 @@
         "reviewed": "Reviewed",
         "approved": "Approved",
         "posted": "Posted",
+        "posted_tax_evidence": "Ready to prepare payments",
         "payment_ready": "Payments ready",
         "paid": "Paid",
         "closed": "Closed",
@@ -5826,6 +5842,7 @@
         "calculate": "Recalculates payroll from the frozen input snapshot. The snapshot does not change, so you can recalculate as often as you need.",
         "approve": "Approves the calculated payroll: stores the result as binding, creates payslips and records both the review and the approval in the run history. After approval the figures change only through a correction revision.",
         "post": "Posts the approved payroll to the general ledger. A company on tax evidence gets no journal entry and the run simply moves on.",
+        "post_tax_evidence": "Continue to prepare wages and contributions for this month.",
         "prepare_payments": "Prepares the payment liabilities (net pay, contributions, tax) and opens payments. This is where a missing verified institution account shows up.",
         "mark_paid": "Marks contributions and net pay as settled. Only possible once every liability is covered by a matched payment.",
         "close": "Closes the run for the period. A closed run can only be reopened by requesting a correction.",
@@ -8133,6 +8150,12 @@
         },
         "identity_title": "Name history",
         "save_card": "Save card",
+        "save_incomplete": "Save as a draft",
+        "ready_check_title": "Complete the following details to mark the profile as ready.",
+        "ready_check_identity": "Enter first and last name",
+        "ready_check_address": "Enter home address",
+        "ready_check_contact": "Enter primary contact",
+        "ready_check_identifier": "Enter a personal identifier",
         "save_scope": "Saves every section of this card at once.",
         "addresses_title": "Address history",
         "contacts_title": "Contacts",
@@ -10394,23 +10417,31 @@
           "prepare_and_send": "Prepare and send",
           "prepare_only": "Prepare only",
           "prepare_only_hint": "Builds the XML from the approved payroll, validates it and freezes it as a submission ready to send. Nothing is sent.",
-          "prepare_and_send_hint": "Prepares and freezes the submission and, after your confirmation, sends it to the authority. Sending cannot be undone.",
+          "prepare_and_send_hint": "Prepares and freezes the submission. If using a data box, confirm sending in the next step.",
           "prepared_one": "The submission is prepared and frozen. Nothing has been sent; send it with the Send button.",
-          "steps_hint": "\"Prepare only\" builds the XML from the approved payroll, validates it and freezes it as a submission to send; nothing goes to the authority. \"Prepare and send\" does the same and sends the submission after your confirmation. Sending cannot be undone; afterwards it can only be fixed by a corrective submission.",
+          "steps_hint": "Prepare only builds and validates the XML from approved payroll. When you send, you can review recipients and channels. Sending cannot be undone.",
           "send": "Send",
           "open": "Open",
-          "all": "Prepare and send all ({count})",
-          "send_all": "Send all ({count})",
+          "all": "Prepare and send submissions ({count})",
+          "send_all": "Send prepared submissions ({count})",
           "prepare_all": "Prepare all only ({count})",
           "prepare_all_summary": "Submissions prepared: {prepared}. Failed: {failed}. Nothing was sent.",
           "working": "Preparing and sending…",
-          "bar_hint": "{count} submissions are waiting to be sent for this month. Unprepared ones are prepared from the approved payroll run revision, then sent with one confirmation: JMHZ via the CSSA VREP if a signing certificate is selected, otherwise via the data box; insurer overviews to data boxes. You choose how to sign in to the data box when sending.",
-          "bar_nothing": "Everything prepared has been sent.",
-          "confirm": "Send {count} submissions to the authorities' production environment?",
+          "bar_hint": "This batch can include {count} submissions. Confirm delivery via data box in the following step.",
+          "bar_nothing": "No further submissions are available for bulk sending right now.",
+          "outside_batch": "Other open items outside this batch: {count}. See individual rows for the next step.",
+          "awaiting": "Sent items awaiting a result or delivery receipt: {count}. Do not resend these items.",
+          "confirm": "Confirm the batch of {count} submissions to the production environment? Data box messages ({databox}) will await send confirmation.",
+          "not_sent": "Nothing was sent. Prepared for later sending: {prepared}. Preparation still needs attention for {failed} items.",
+          "preparation_needs_attention": "Preparation still needs attention for {count} items. See the relevant rows for details.",
           "channel_vrep": "CSSA VREP (certificate)",
           "channel_isds": "data box",
-          "summary": "Handed over to authorities: {sent}. Queued for data boxes: {databox}. Failed: {failed}.",
-          "databox_sent": "Sent to data boxes: {sent}. Failed: {failed}.",
+          "summary": "Handed over via VREP: {sent}. Data box messages awaiting send confirmation: {databox}. Sent by data box: {databoxSent}. Errors: {failed}.",
+          "progress": {
+            "forwarded": "Handed over via VREP. The result will appear on the submission.",
+            "databox_ready": "Prepared for the data box. Waiting for send confirmation.",
+            "databox_sent": "Sent from the data box. The delivery receipt confirms delivery."
+          },
           "receipts_following": "Delivery receipts are being fetched in the same Mobile Key session (a few minutes). An insurer overview is filed by delivery to the insurer's data box.",
           "load_receipts_count": "Load delivery receipts ({count})",
           "receipts_intro": "Fetch delivery receipts for sent messages with Mobile Key or saved access.",
@@ -10542,10 +10573,10 @@
         },
         "vs": {
           "label": "Employer variable symbol",
-          "hint": "The VREP gateway identifies the submission by the employer's variable symbol — without it the status cannot be fetched and the transaction cannot be closed. You will find it on the ČSSZ registration decision.",
+          "hint": "The variable symbol is used for new submissions. MyÚčto uses the symbol from the submitted report when checking its status.",
           "pick": "Take from workplace:",
           "missing": "No active workplace in the employer settings has a social-security variable symbol filled in. Add it in the settings, or type it here manually.",
-          "required": "Enter the variable symbol (at most ten digits) so the status can be fetched or the transaction closed.",
+          "required": "To send a new submission, enter a variable symbol of up to ten digits.",
           "test_mismatch_warning": "In the test environment, the ČSSZ accepts only its assigned test variable symbol. A submission under a different symbol (e.g. the live one) will be rejected."
         },
         "empty": {
@@ -11875,6 +11906,7 @@
         "institutions": "Institution accounts",
         "accounting": "Automatic posting",
         "policies": "Policies and readiness",
+        "agreement_templates": "Agreement templates",
         "submissions": "Submissions",
         "dimensions": "Dimensions",
         "warnings": "Hidden warnings"
@@ -12312,7 +12344,8 @@
       "no_permission": "Only a user with payroll settings permission can turn payroll on. Please ask your company administrator.",
       "change_start": "Change first payroll period",
       "change_start_title": "Change first payroll period",
-      "change_start_description": "The month from which MyÚčto calculates payroll. It can be changed only during payroll setup. Months before it belong to the employees’ opening cumulative balances.",
+      "change_start_description": "Choose the first month MyÚčto should calculate payroll for. Figures from earlier months belong in the employees’ opening cumulative balances.",
+      "change_start_description_earlier": "Choose an earlier month for MyÚčto to start calculating payroll.",
       "change_start_openings": "If you move the first period back, carried-over opening balances may also cover the month MyÚčto will now calculate. Repeating the transfer from the previous program aligns them automatically; adjust manually entered balances on the employment record. Otherwise the run calculation stops with an error so the month is not counted twice.",
       "change_start_save": "Save first period",
       "change_start_saved": "The first payroll period has been changed."
@@ -14523,6 +14556,35 @@
       "no_file": "Nothing you dropped could be read as a file. Folders and content from other pages will not work; please pick a file from disk.",
       "pick_another": "Pick another file"
     },
+    "agreement_templates": {
+      "title": "Company agreement templates",
+      "description": "Save commonly used DPP and DPČ rates and terms. Copy them into an agreement draft on the employee card and edit them as needed. Template changes do not affect saved agreements.",
+      "new": "New template",
+      "choose": "Company agreement template",
+      "choose_placeholder": "Select a template",
+      "apply": "Copy into draft",
+      "applied": "The draft contains data from “{name}”.",
+      "apply_hint": "Review the copied details. They are saved when you save the agreement.",
+      "version_hint": "After copying, choose when the new agreement version takes effect.",
+      "no_active": "There are no active templates for this agreement type.",
+      "open_catalog": "Open the template list",
+      "empty": "The company has no agreement templates yet.",
+      "name": "Template name",
+      "name_required": "Enter a template name.",
+      "amount_invalid": "Enter an amount above zero with up to two decimal places.",
+      "hours_invalid": "Enter more than 0 and up to 168 hours a week, or leave this blank.",
+      "work_place": "Place of work",
+      "hourly_preview": "{amount} per hour",
+      "verify_workplace": "Template workplace: {place}. Check the municipality for JMHZ under Workplace.",
+      "monthly_preview": "{amount} per month",
+      "weekly_preview": "{hours} hours a week",
+      "load_failed": "Could not load the company agreement templates.",
+      "save_failed": "Could not save the agreement template.",
+      "saved": "Template saved.",
+      "reload": "Reload",
+      "version_required": "Save the copied details as a new agreement version.",
+      "effective_invalid": "Choose an effective date after the latest saved terms."
+    },
     "jmhz_protocol_help": {
       "title": "How to fix it",
       "empty_attributes": "These attributes must carry no value at all, not even zero:",
@@ -14952,6 +15014,7 @@
         "jmhz_dispatch_class_unsupported": "The transport does not support this kind of submission to the social security administration.",
         "jmhz_dispatch_close_premature": "The transaction can only be closed after the protocol has been retrieved; the processing result from the social security administration must be obtained first.",
         "jmhz_dispatch_correlation_missing": "The submission attempt has no assigned CorrelationID, so its result cannot be queried.",
+        "jmhz_dispatch_frozen_symbol_unavailable": "The frozen report has no readable variable symbol. Check the protocol in the ČSSZ ePortal.",
         "jmhz_dispatch_payload_missing": "The data payload of the frozen submission needed to send it is missing.",
         "jmhz_dispatch_payload_not_frozen": "The supplied data payload does not match the frozen submission artefact.",
         "jmhz_dispatch_rejected": "The social security administration rejected the submission already on receipt.",
@@ -16086,8 +16149,8 @@
     },
     "month_guide": {
       "title": "Payroll month guide",
-      "subtitle": "The monthly payroll close in seven steps. Each step shows what is done and what is left, and its main button takes you to the screen where the work is done. The guide itself neither calculates nor sends anything.",
-      "before_start": "The period {period} precedes the first payroll period you keep in MyÚčto ({start}). Months processed in the previous program are not handled here, they belong to the employees’ opening cumulative balances. If MyÚčto should calculate this month, change the first payroll period on the Payroll overview (menu … → Change first payroll period). This is possible only during payroll setup.",
+      "subtitle": "Track payroll inputs, submissions, payments and closing for the selected month.",
+      "before_start": "The period {period} precedes the first payroll period you keep in MyÚčto ({start}). Figures from months processed in your previous program belong in the employees’ opening cumulative balances.",
       "open_start": "Open {start}",
       "period": "Period",
       "load_failed": "The month guide could not be loaded.",
@@ -16095,7 +16158,15 @@
       "refresh": "Refresh status",
       "loading": "Loading the month status…",
       "progress": "{done} of {total} steps done",
-      "all_done": "The month is complete: payroll is approved, submissions are fulfilled and payments are settled.",
+      "all_done": "Payroll runs are closed, submissions are fulfilled and payments are documented.",
+      "awaiting_only": "Sent submissions are awaiting a result or delivery receipt.",
+      "rollover": {
+        "title": "Payroll runs for {period} are closed",
+        "retained": "Active agreements, contracts, rates and payout details carry forward. Generate recurring components in bulk in quick monthly input.",
+        "monthly": "Enter actual hours, absences, premiums and one-off components for the new month. Prepare payments and submissions from the new run.",
+        "next": "Open month {period}",
+        "inputs": "Monthly inputs {period}"
+      },
       "current": "Next up",
       "open_guide": "Month guide",
       "remaining": "{count} left | {count} left",
@@ -16104,6 +16175,7 @@
         "todo": "{count} missing | {count} missing",
         "todo_plain": "To do",
         "waiting": "Not yet",
+        "awaiting": "Awaiting result or delivery receipt",
         "unavailable": "No access"
       },
       "unavailable_hint": "You have no permission for the data of this step. Ask the company administrator for access to payroll submissions.",
@@ -16118,7 +16190,8 @@
         },
         "registrations": {
           "title": "CSSA registrations and insurer notices",
-          "hint": "Employee registrations (A1) are prepared in bulk and leave from the To send queue. Mark what you filed elsewhere as filed outside the app."
+          "hint": "Employee registrations (A1) are prepared in bulk and leave from the To send queue. Mark what you filed elsewhere as filed outside the app.",
+          "awaiting": "Notices have been sent. The submission overview shows delivery or processing status."
         },
         "check": {
           "title": "Pre-run check",
@@ -16132,12 +16205,19 @@
         "submissions": {
           "title": "JMHZ and other monthly submissions",
           "hint": "The employer's monthly report, insurer statements and other duties of the month. You can test the JMHZ report or defer it before sending.",
-          "waiting": "Reports are prepared from the approved run. Approve the payroll first."
+          "waiting": "Reports are prepared from the approved run. Approve the payroll first.",
+          "awaiting": "The reports have been sent. The CSSA result or delivery receipt will appear in the monthly submission overview.",
+          "not_open": "It is too early to prepare or send these items. See the monthly overview for dates."
         },
         "payments": {
           "title": "Payments and payslips",
           "hint": "Payment orders, matching payments with the bank statement and issuing payslips.",
           "waiting": "Payments and payslips come from the approved run."
+        },
+        "closure": {
+          "title": "Close payroll runs",
+          "hint": "Close completed runs in Payroll runs. Submission and payment statuses are tracked separately.",
+          "waiting": "Runs can be closed after their payments have been prepared."
         }
       },
       "action": {
@@ -16154,7 +16234,8 @@
         "create_run": "Create and calculate the run",
         "run": "Open the payroll run",
         "monthly_checklist": "Open the monthly submissions overview",
-        "payments": "Open payroll payments"
+        "payments": "Open payroll payments",
+        "close_runs": "Go to payroll run closing"
       },
       "secondary": {
         "quick_inputs": "Quick monthly input",
@@ -16171,6 +16252,7 @@
         "stopping": "Of which stop approval: {count}",
         "a1": "A1 registrations for {from} - {to}: {total} (ready {preparable}, incomplete {incomplete}, too early {too_early}, overdue {overdue})",
         "hoz": "Open notices to health insurers: {count}",
+        "hoz_waiting": "Sent notices awaiting delivery or processing: {count}",
         "by_impact": "Stops: {stop} · costs a correction revision: {revision} · can be filled any time: {anytime}",
         "run_blockers": "Run checks blocking approval: {count}",
         "readiness_unknown": "The pre-run check could not finish. Open Payroll runs, it runs again there.",
@@ -16178,7 +16260,9 @@
         "no_run": "There is no payroll run for the month yet.",
         "checklist": "Fulfilled {done} of {total} (to send {send}, to prepare {generate}, manual {manual}, awaiting result {waiting})",
         "jmhz": "JMHZ: fulfilled {done} of {total}",
+        "not_open": "Items that can only be handled later: {count}",
         "coverage": "Settled payments: {settled} of {total}",
+        "coverage_unknown": "Some payment coverage could not be verified. Check Payroll payments.",
         "documents": "Documents for the month: {count}"
       },
       "code": {
@@ -36681,6 +36765,7 @@
       "reprocessNotApplicable": "There is no automatic processing for this message.",
       "matchedTo": "Attached to submission:",
       "matchedSubmission": "open submission",
+      "matchedJmhz": "Linked to JMHZ submitted through VREP",
       "lastOkAt": "Last successful collection: {at}",
       "unreachable": "The data box cannot be reached (failed attempts: {count}). We therefore do not know whether new messages are waiting — the empty list below does not mean there are none."
     },

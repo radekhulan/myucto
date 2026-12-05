@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { personalNumberLabel } from './employmentLifecycleUi'
 import type { RouteLocationRaw } from 'vue-router'
@@ -38,7 +38,7 @@ const workplaceBulkDialogRun = ref<PayrollRun | null>(null)
 
 const props = withDefaults(defineProps<{
   runs: PayrollRun[]
-  /** Prostředí, ve kterém se odložené vztahy doplňují opravným hlášením. */
+  /** Prostředí přípravy a případného odložení vztahů. */
   environment?: 'test' | 'production'
 }>(), { environment: 'production' })
 
@@ -144,19 +144,21 @@ function state(run: PayrollRun): DryRunState | null {
 async function run(payrollRun: PayrollRun) {
   const id = revisionId(payrollRun)
   if (id === null || !canWrite.value) return
-  const current: DryRunState = {
+  const environment = props.environment
+  const current = reactive<DryRunState>({
     running: true,
     error: '',
     result: null,
     showXml: false,
-  }
+  })
   states.value = { ...states.value, [id]: current }
   try {
     // Registrace se mohou ještě načítat — spustit test dřív, než je známý
     // seznam účtáren, by u víceúčtárenské revize znamenalo nacvičit naslepo.
     await ensureOffices(id)
+    if (states.value[id] !== current) return
     if (submittableOffices(id).length > 1 && selectedOffice.value[id] == null) {
-      states.value[id].error = t(
+      current.error = t(
         'payroll.submissions.overview.jmhz_social_multiple_offices',
       )
       return
@@ -164,14 +166,16 @@ async function run(payrollRun: PayrollRun) {
     const preparation = await payrollApi.freezeJmhzPreparation(
       id,
       crypto.randomUUID(),
-      'test',
+      environment,
     )
+    if (states.value[id] !== current) return
     const result = await payrollApi.jmhzXmlDryRun(
       preparation.id,
-      'test',
+      environment,
       selectedOffice.value[id] ?? null,
     )
-    states.value[id].result = result
+    if (states.value[id] !== current) return
+    current.result = result
     if ((result.status === 'blocked'
       && result.blockers.some(blocker => blocker.entity_id !== null))
       || (result.deferred?.employment_ids.length ?? 0) > 0
@@ -179,12 +183,12 @@ async function run(payrollRun: PayrollRun) {
       await ensureRemediationContext()
     }
   } catch (exception) {
-    states.value[id].error = apiErrorMessage(
+    current.error = apiErrorMessage(
       exception,
       t('payroll.submissions.overview.jmhz_dry_run_failed'),
     )
   } finally {
-    states.value[id].running = false
+    current.running = false
   }
 }
 
@@ -325,7 +329,11 @@ function blockerTarget(
     'jmhz_interaction_in30_unresolved',
     'jmhz_ordinary_evidence_missing',
   ].includes(blocker.code)) {
-    return { name: 'payroll-submissions', query: periodQuery, hash: '#jmhz-ordinary-evidence' }
+    return jmhzRemediationTarget(
+      { ...blocker, remediation: { kind: 'ordinary_evidence', field: null } },
+      entityId,
+      { period: periodQuery.period },
+    )
   }
   if (blocker.code === 'jmhz_average_hourly_earning_missing') {
     if (entityId !== null && payrollRun) return averageEarningsTarget(entityId, Number(payrollRun.period_start.slice(0, 4)), Math.ceil(Number(payrollRun.period_start.slice(5, 7)) / 3))
@@ -588,6 +596,11 @@ interface DeferralDraft {
 const deferralDraft = ref<DeferralDraft | null>(null)
 const deferralRefresh = ref<Record<number, number>>({})
 
+watch(() => props.environment, () => {
+  states.value = {}
+  deferralDraft.value = null
+})
+
 /** Vztah, za který se odkládá: u nálezu na osobě její vztah v běhu. */
 function deferralEmploymentId(blocker: PayrollJmhzXmlDryRunBlocker, entityId: number): number | null {
   if (blocker.entity_type === 'employment') return entityId
@@ -621,7 +634,7 @@ function bulkDeferral(payrollRun: PayrollRun): PayrollJmhzDeferralContext | null
   if (people.size === 0) return null
   return {
     preparation_id: result.preparation_id,
-    environment: 'test',
+    environment: props.environment,
     office_id: selectedOffice.value[revision] ?? null,
     employment_ids: null,
     count: people.size,
@@ -678,12 +691,13 @@ async function confirmDefer() {
   draft.error = ''
   try {
     await payrollApi.deferJmhzEmployment({
-      environment: 'test',
+      environment: props.environment,
       preparationId: result.preparation_id,
       employmentId: draft.employmentId,
       officeId: selectedOffice.value[draft.revision] ?? null,
       reason: draft.reason.trim(),
     })
+    if (deferralDraft.value !== draft) return
     deferralDraft.value = null
     deferralRefresh.value = {
       ...deferralRefresh.value,

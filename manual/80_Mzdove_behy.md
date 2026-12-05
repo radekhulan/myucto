@@ -82,10 +82,9 @@ a již uzavřenou revizi nepřepíše.
 Průvodce v `Mzdy → Průvodce měsícem` (odkaz je i v hlavičce Mzdových
 běhů) vede celou měsíční uzávěrku jedním postupem. Hodí se malé firmě
 s několika zaměstnanci na HPP stejně jako agentuře s desítkami až stovkami
-dohod. Nahoře zvolíte období, pod ním je sedm kroků. U každého uvidíte
-stav, počet věcí, které zbývají, a jedno hlavní tlačítko. To vás pošle na
-obrazovku nebo do hromadného dialogu, kde se věc udělá. Průvodce sám nic
-nepočítá, neukládá ani neodesílá.
+dohod. Nahoře zvolíte období a hlavním tlačítkem přejdete k nejbližšímu
+kroku, který od vás potřebuje akci. Pod ním je stav každého kroku a odkaz
+na podrobnosti. Průvodce sám nic nepočítá, neukládá ani neodesílá.
 
 Zvolíte-li měsíc **před začátkem vedení mezd**, průvodce místo kroků
 vysvětlí hranici a nabídne **Otevřít MM/RRRR** pro první vedené období.
@@ -102,6 +101,7 @@ hranici vedení měňte v aktivaci mzdové agendy.
 | 5. Výpočet a schválení | Stav běhu a počet kontrol, které brání schválení | Mzdové běhy |
 | 6. JMHZ a další měsíční podání | Splněné a zbývající povinnosti měsíčního přehledu podání, z toho JMHZ | Měsíční přehled podání, záložka JMHZ (test XML, odložení) |
 | 7. Platby a výplatní pásky | Doložené úhrady a počet dokumentů za měsíc | Platby mezd, Dokumenty a výstupy |
+| 8. Uzavření mzdových běhů | Jestli jsou běhy uzavřené | Mzdové běhy |
 
 U haléřových částek vede akce **Zaokrouhlit vstupy na celé koruny**
 na `Mzdy → Mzdové složky a vstupy`, záložku **Měsíční vstupy** ve stejném měsíci.
@@ -114,7 +114,20 @@ Stavy kroků:
   Krok, na který je řada, je zvýrazněný jako **Teď na řadě**.
 - **Zatím nelze**: krok navazuje na dřívější. Podání, platby a pásky
   vznikají ze schváleného běhu, běh nejde založit při blokujícím nálezu.
+- **Čeká na výsledek nebo doručenku**: odeslané podání se ještě zpracovává
+  nebo zatím chybí doklad o doručení. Přehled se během čekání obnovuje sám.
 - **Bez oprávnění**: k údajům kroku nemáte přístup (například k podáním).
+
+Uzavření běhu je samostatný krok. Podání a doklady o úhradách můžete
+sledovat i po uzavření; nesplněné položky zůstanou v přehledu otevřené.
+
+Po uzavření všech běhů za měsíc použijte **Otevřít měsíc MM/RRRR** nebo
+**Měsíční vstupy MM/RRRR**. Přejdete přímo do následujícího období, kde
+platí účinné smlouvy, dohody, sazby, výplatní pravidla a přiřazené
+pravidelné složky. Pravidelné složky založíte hromadně v rychlém měsíčním
+vstupu. Kumulace a zůstatky se opírají o dosavadní schválenou evidenci.
+Hodiny, nepřítomnosti, příplatky a jednorázové odměny patří vždy do svého
+měsíce. Platby i podání se připraví ze schváleného běhu za nové období.
 
 Počty jsou tytéž, jaké ukazují cílové obrazovky. Kroky 1, 2 a 4 čtou
 kontrolu před během z [§ 80.3](#803-krok-za-krokem-spocitat-a-schvalit-mzdy);

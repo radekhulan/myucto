@@ -103,6 +103,7 @@ final class AnonymizationPolicy
         'oidc_link_invites' => 'pozvánky k propojení s poskytovatelem identity',
         'oidc_login_flows' => 'rozpracovaná přihlášení přes poskytovatele identity',
         'password_resets' => 'tokeny pro obnovu hesla',
+        'payroll_agreement_templates' => 'firemní sazby a soukromé popisy a adresy pracovišť',
         'payroll_document_access_codes' => 'přístupové kódy zaměstnanců k dokumentům',
         'payroll_personnel_notes' => 'poznámky personálního spisu, šifrované klíčem osoby',
         'payroll_takeover_invariant_checks' => 'výsledek kontroly převzetí s osobními čísly zdroje; vznikne znovu dalším převodem',

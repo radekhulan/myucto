@@ -33,6 +33,8 @@ import { loadPayrollOffices } from '@/composables/usePayrollOffices'
 import { loadPayrollJmhzOptions } from '@/composables/usePayrollJmhzOptions'
 import { useToast } from '@/composables/useToast'
 import EmploymentAgendaPanel from './EmploymentAgendaPanel.vue'
+import PayrollAgreementTemplatePicker from './PayrollAgreementTemplatePicker.vue'
+import type { PayrollAgreementTemplate } from '@/api/payrollAgreementTemplates'
 import EmploymentDimensionsPanel from './EmploymentDimensionsPanel.vue'
 import EmploymentDeferredIncomePanel from './EmploymentDeferredIncomePanel.vue'
 import EmploymentSurchargePolicyPanel from './EmploymentSurchargePolicyPanel.vue'
@@ -63,6 +65,7 @@ import { apiErrorDetailCode, apiErrorDetails, apiErrorField, previousCalendarDay
 const props = defineProps<{
   employment: PayrollEmployment
   canWrite: boolean
+  canOpenAgreementTemplates?: boolean
   canWritePerson?: boolean
   canReadSensitive?: boolean
   canReadDocuments?: boolean
@@ -420,6 +423,8 @@ const probableEarningOpen = ref(false)
 const mealBasis = ref<PayrollMealEntitlementBasis>('shift')
 const statutoryPartner = ref(false)
 const saveMode = ref<TermsSaveMode>('correct')
+const agreementTemplateApplied = ref(false)
+const agreementTemplatePickerKey = ref(0)
 const versionEffectiveFrom = ref(todayIso())
 /**
  * Oprava účinnosti PLATNÉ verze (ne nová verze). Ručně založená dohoda
@@ -503,7 +508,7 @@ watch(() => [termsForm.value?.remuneration_type, hourlyRateInput.value, termsFor
 
 // Oprava účinnosti platné verze dává smysl jen jako oprava.
 watch(correctedEffectiveFrom, () => {
-  if (effectiveFromCorrected.value) saveMode.value = 'correct'
+  if (effectiveFromCorrected.value && !agreementTemplateApplied.value) saveMode.value = 'correct'
 })
 
 /**
@@ -538,7 +543,7 @@ function defaultBasisText(): string | null {
 }
 watch(() => [termsForm.value?.remuneration_type, minimumEffectiveFrom.value] as const, ([type]) => {
   const form = termsForm.value
-  if (!form || type !== 'hourly' || !supportsHourly.value || !dirty.value) return
+  if (!form || type !== 'hourly' || !supportsHourly.value || !dirty.value || agreementTemplateApplied.value) return
   if (!form.remuneration_basis_kind) {
     form.remuneration_basis_kind = ['dpp', 'dpc'].includes(props.employment.relation_type) ? 'agreement' : 'wage_statement'
   }
@@ -718,6 +723,10 @@ const workloadPercent = computed<string>({
 })
 
 function hydrate(employment: PayrollEmployment) {
+  if (agreementTemplateApplied.value) {
+    agreementTemplateApplied.value = false
+    agreementTemplatePickerKey.value++
+  }
   const terms = employment.terms[0]
   if (!terms) {
     termsForm.value = null
@@ -960,6 +969,30 @@ function discardChanges() {
   hydrate(props.employment)
 }
 
+function applyAgreementTemplate(template: PayrollAgreementTemplate) {
+  const form = termsForm.value
+  if (!form || !canEditTerms.value || busy.value || template.relation_type !== props.employment.relation_type) return
+  const hourly = template.remuneration_type === 'hourly'
+  form.remuneration_type = template.remuneration_type
+  form.remuneration_basis_kind = hourly ? 'agreement' : null
+  form.remuneration_basis = null
+  hourlyRateInput.value = minorToInput(template.hourly_rate_minor)
+  grossInput.value = minorToInput(template.monthly_gross_minor)
+  if (template.weekly_hours !== null) form.weekly_hours = template.weekly_hours
+  if (template.work_place !== null && template.work_place !== form.work_place) {
+    selectMunicipality(null)
+    form.work_place = template.work_place
+  }
+  if (template.regular_workplace !== null) form.regular_workplace = template.regular_workplace
+  if (!dirty.value) return
+  if (!agreementTemplateApplied.value) versionEffectiveFrom.value = ''
+  agreementTemplateApplied.value = true
+  correctedEffectiveFrom.value = currentTerms.value?.effective_from ?? ''
+  saveMode.value = 'version'
+  saveError.value = ''
+  invalidField.value = null
+}
+
 /**
  * Jedno společné Uložit pro celou kartu.
  *
@@ -995,6 +1028,10 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
   }
   if (saveMode.value === 'version' && versionEffectiveFrom.value === '') {
     saveError.value = t('payroll.people.new_terms_date_required')
+    return false
+  }
+  if (agreementTemplateApplied.value && (saveMode.value !== 'version' || versionEffectiveFrom.value < minimumNewTermsDate.value)) {
+    saveError.value = t('payroll.agreement_templates.effective_invalid')
     return false
   }
   if (saveMode.value === 'version' && effectiveFromCorrected.value) {
@@ -2022,6 +2059,31 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
           <p class="text-xs text-neutral-500">{{ t('payroll.people.essentials_hint') }}</p>
         </div>
 
+        <PayrollAgreementTemplatePicker
+          v-if="canEditTerms && (employment.relation_type === 'dpp' || employment.relation_type === 'dpc')"
+          :key="agreementTemplatePickerKey"
+          class="mt-3"
+          :relation-type="employment.relation_type"
+          :disabled="busy"
+          :can-open-catalog="canOpenAgreementTemplates"
+          existing
+          @apply="applyAgreementTemplate"
+        />
+        <label v-if="agreementTemplateApplied" :class="[FIELD, 'mt-3 inline-block']">
+          {{ t('payroll.people.effective_from') }} <RequiredMark />
+          <DateInput
+            v-model="versionEffectiveFrom"
+            :min="minimumNewTermsDate"
+            required
+            :class="[INPUT, 'w-44']"
+            data-test="agreement-template-effective-from"
+          />
+        </label>
+        <p v-if="agreementTemplateApplied && termsForm.work_place && !termsForm.jmhz_workplace_municipality_code"
+           class="mt-2 text-xs text-neutral-600">
+          {{ t('payroll.agreement_templates.verify_workplace', { place: termsForm.work_place }) }}
+        </p>
+
         <div :class="GRID">
           <label :class="FIELD">
             {{ t('payroll.people.remuneration.type') }}
@@ -2750,7 +2812,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
           <fieldset v-if="!endedJmhzOnly" class="min-w-0">
             <legend class="text-xs font-medium text-neutral-600">{{ t('payroll.people.save_mode.title') }}</legend>
             <div class="mt-1 flex flex-wrap items-start gap-x-4 gap-y-2">
-              <label class="flex max-w-xs items-start gap-2 text-xs text-neutral-700">
+              <label v-if="!agreementTemplateApplied" class="flex max-w-xs items-start gap-2 text-xs text-neutral-700">
                 <input v-model="saveMode" type="radio" value="correct" class="mt-0.5 border-neutral-300 text-payroll-600" data-test="save-mode-correct">
                 <span class="min-w-0">
                   <span class="block font-medium text-neutral-900">{{ t('payroll.people.save_mode.correct') }}</span>
@@ -2770,7 +2832,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
 
           <div class="flex flex-wrap items-end justify-end gap-2">
             <!-- Datum účinnosti se ptá jen ta cesta, které na něm záleží. -->
-            <label v-if="saveMode === 'version'" :class="FIELD" data-test="terms-effective-from-field">
+            <label v-if="saveMode === 'version' && !agreementTemplateApplied" :class="FIELD" data-test="terms-effective-from-field">
               {{ t('payroll.people.effective_from') }} <RequiredMark />
               <DateInput
                 v-model="versionEffectiveFrom"

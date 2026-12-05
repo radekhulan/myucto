@@ -51457,9 +51457,16 @@ components:
         birth_number: { type: string, nullable: true, description: 'Rodné číslo; ukládá se šifrovaně mezi identifikátory osoby, ne na kartu.' }
         relation_type: { type: string, enum: [employment, small_scale_employment, dpp, dpc, partner_dependent, statutory_body] }
         planned_start_on: { type: string, format: date }
-        monthly_gross: { type: integer, minimum: 0, maximum: 10000000, nullable: true, description: Sjednaná měsíční hrubá mzda v korunách. }
+        monthly_gross: { type: integer, minimum: 0, maximum: 10000000, nullable: true, description: 'Sjednaná měsíční hrubá mzda v korunách. Uveďte nanejvýš jedno z monthly_gross a monthly_gross_minor.' }
+        monthly_gross_minor: { type: [integer, "null"], minimum: 0, maximum: 1000000000, description: 'Sjednaná měsíční odměna DPP nebo DPČ v haléřích. Hodinová dohoda měsíční odměnu neuvádí.' }
+        remuneration_type: { type: [string, "null"], enum: [hourly, monthly, null], description: 'Způsob odměňování při založení DPP nebo DPČ.' }
+        hourly_rate_minor: { type: [integer, "null"], minimum: 1, maximum: 1000000000, description: 'Kladná sazba v haléřích. Povinná při hodinovém odměňování.' }
+        remuneration_basis_kind: { type: [string, "null"], enum: [wage_statement, contract, agreement, internal_regulation, collective_agreement, null], description: 'Druh podkladu odměňování. Povinný při hodinovém odměňování.' }
+        remuneration_basis: { type: [string, "null"], maxLength: 255, description: 'Označení skutečného podkladu. Povinné při hodinovém odměňování.' }
+        work_place: { type: [string, "null"], maxLength: 255 }
+        regular_workplace: { type: [string, "null"], maxLength: 255 }
         office_id: { type: integer, format: int64, nullable: true }
-        weekly_hours: { type: string, nullable: true, description: 'Sjednaná týdenní doba, např. `20.00`; bez ní se dosadí 40.00.' }
+        weekly_hours: { type: string, nullable: true, description: 'Sjednaná týdenní doba, např. `20.00`. U DPP a DPČ s uvedeným způsobem odměňování lze nechat neurčenou, jinak se dosadí 40.00.' }
         health_insurer_code: { type: string, nullable: true, description: Kód zdravotní pojišťovny — zapíše se jako zákonná evidence v téže transakci. }
 
     PayrollPeoplePage:
@@ -51741,6 +51748,7 @@ components:
         period_start: { type: string, format: date }
         payment_date: { type: string, format: date }
         status: { type: string }
+        posting_required: { type: boolean, description: Jen v seznamu filtrovaném podle období. Zda účetní režim daného mzdového roku vyžaduje zaúčtování. }
         current_revision_no: { type: integer }
         revision_id: { type: [integer, "null"], format: int64 }
         revision_no: { type: [integer, "null"] }
@@ -52086,10 +52094,13 @@ components:
           type: [string, "null"]
           pattern: '^[0-9]{4}-[0-9]{2}$'
           description: První mzdové období firmy, když zvolený měsíc předchází začátku vedení mezd v aplikaci (kroky jsou pak prázdné); jinak `null`.
+        can_move_start_earlier:
+          type: boolean
+          description: U měsíce před začátkem vedení mezd říká, zda lze první mzdové období posunout na tento měsíc. Uložení vyžaduje oprávnění k nastavení mezd.
         current_step:
           type: [string, "null"]
           description: První krok ve stavu `todo`; `null`, když není co dělat.
-          enum: [inputs, people, registrations, check, run, submissions, payments, null]
+          enum: [inputs, people, registrations, check, run, submissions, payments, closure, null]
         runs:
           type: array
           items:
@@ -52106,11 +52117,11 @@ components:
             type: object
             required: [key, state, remaining, action, facts]
             properties:
-              key: { type: string, enum: [inputs, people, registrations, check, run, submissions, payments] }
+              key: { type: string, enum: [inputs, people, registrations, check, run, submissions, payments, closure] }
               state:
                 type: string
-                enum: [done, todo, waiting, unavailable]
-                description: "`waiting` = krok zatím nejde udělat (např. podání před schválením běhu)."
+                enum: [done, todo, waiting, awaiting, unavailable]
+                description: "`waiting` = krok zatím nejde udělat, `awaiting` = čeká se na výsledek nebo doručenku."
               remaining: { type: integer, minimum: 0, description: Kolik věcí v kroku zbývá }
               action: { type: [string, "null"], description: Kam vede hlavní tlačítko (klíč obrazovky) }
               facts: { type: [object, "null"], additionalProperties: true, description: Počty ze zdrojů kroku }

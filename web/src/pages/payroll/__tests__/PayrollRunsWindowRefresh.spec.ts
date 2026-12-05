@@ -10,6 +10,8 @@ import { windowContextKey } from '@/workspace/windowContext'
  * musí obnovit sama, ne až po F5. A pomalá odpověď za dříve zvolené období
  * nesmí přepsat zvolený měsíc.
  */
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   runs: vi.fn(),
   readiness: vi.fn(),

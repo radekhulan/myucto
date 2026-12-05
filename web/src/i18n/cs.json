@@ -3414,6 +3414,8 @@
       "history": "Historie podkladů příplatků",
       "allocation_invalid": "Vyberte dostupný doložený nárok a nepřítomnost; zadejte kladnou dobu nejvýše do dostupného rozsahu a požadovaný doklad.",
       "confirm_holidays": "Výslovně potvrďte podklady neodpracovaných svátků a obou druhů náhradního volna, včetně nulových nároků.",
+      "save_no_premiums": "Uložit bez příplatků",
+      "save_no_premiums_hint": "Potvrdíte, že nikdo v tomto vztahu nepracoval v noci, o víkendu, ve svátek ani ve ztíženém prostředí.",
       "no_premiums": "V měsíci žádné příplatky",
       "no_premiums_hint": "Vyplní nulu u noci, víkendu a práce ve svátku a u všech úseků potvrdí práci bez ztíženého prostředí. Pak uložte.",
       "unconfirmed_automatic": "Nepotvrzeno: server skupinu posoudí automaticky při každém výpočtu.",
@@ -3498,7 +3500,7 @@
         "hourly_segment_crosses_terms": "Rozdělte doloženou pracovní dobu podle účinných sazeb a způsobu odměňování.",
         "hourly_terms_missing": "V období nejsou doložené hodinové podmínky.",
         "hourly_rate_missing": "Účinná hodinová sazba chybí nebo není kladná.",
-        "hourly_import_source_unsupported": "Hodinovou mzdu z importovaného souhrnu hodin mzdový běh nepočítá. Na kartě vztahu přepněte způsob odměňování na měsíční (u dohody stačí 0 Kč) a docházku importujte znovu: mzdu ze sazby a hodin dopočte import. Jinak ji zadejte v rychlém měsíčním vstupu.",
+        "hourly_import_source_unsupported": "V Mzdy → Rychlý měsíční vstup nahraďte importovaný souhrn ručním souhrnem skutečně odpracované doby a schvalte ji v docházce. Mzdový běh použije sjednanou hodinovou sazbu z karty vztahu.",
         "hourly_overtime_not_provided": "Doplňte přesčasovou část pracovní doby nebo výslovně potvrďte nulu.",
         "hourly_premium_partition_missing": "Doložte příplatkové vrstvy ke každému úseku pracovní doby.",
         "hourly_premium_evidence_missing": "Doložte příplatkové hodiny a vypořádání dalších nároků, včetně výslovných nul.",
@@ -3542,6 +3544,17 @@
       "rounding_half_up": "Běžné nároky se zaokrouhlují za měsíc a složku matematicky na celé koruny. Doplatek do minimální mzdy má samostatné zaokrouhlení nahoru."
     },
     "worked_hours": {
+      "import_prefill": "Převzít hodiny z importu",
+      "import_prefill_hint": "Předvyplní pouze skutečnou dobu a dostupné dny. Před uložením zkontrolujte hodiny a potvrďte změnu zdroje. Odměna použije sazbu z karty vztahu.",
+      "import_reason": "Převzetí skutečně odpracovaných hodin z importu docházky",
+      "inline": {
+        "title": "Schválit podklady měsíce",
+        "no_absences": "Potvrzuji uvedené hodiny. V měsíci nebyly neodpracované hodiny ani překážky v práci.",
+        "approve": "Potvrdit JMHZ a schválit docházku",
+        "needs_detail": "Souhrn vyžaduje kontrolu v Docházce a směnách, například kvůli nepřítomnosti nebo chybějícím podkladům.",
+        "open_details": "Otevřít celé schválení v docházce",
+        "changed": "Docházka se mezitím změnila. Obnovte seznam a znovu zkontrolujte podklady."
+      },
       "selected_source_hint": "Aktuální hodiny vycházejí z vybraného měsíčního souhrnu. Denní záznamy se k němu nepřičítají.",
       "daily_source_locked": "Je vybrán měsíční souhrn. Pro denní zápisy nejdřív výslovně obnovte zdroj denních záznamů v Podkladech hodin.",
       "inactive_entries_hint": "Rozvrh směn zůstává plánem. Denní záznamy níže nejsou vybraným zdrojem odpracovaných hodin a nejsou započítané do aktuálního souhrnu.",
@@ -5234,6 +5247,7 @@
         "approve": "Schvaluji běh a zapisuji roční kumulace…",
         "reopen": "Zakládám opravnou revizi…",
         "post": "Účtuji mzdy…",
+        "post_tax_evidence": "Přecházím k výplatám…",
         "prepare_payments": "Připravuji platby…",
         "other": "Provádím krok…",
         "hint": "U větší firmy může krok trvat desítky sekund. Stránku nechte otevřenou; opakované kliknutí ani obnovení stránky krok nespustí podruhé."
@@ -5754,6 +5768,7 @@
         "review": "Zkontrolovat",
         "approve": "Schválit",
         "post": "Zaúčtovat",
+        "post_tax_evidence": "Pokračovat k výplatám",
         "prepare_payments": "Připravit platby",
         "mark_paid": "Označit za uhrazené",
         "request_correction": "Vyžádat opravu",
@@ -5791,6 +5806,7 @@
         "reviewed": "Zkontrolováno",
         "approved": "Schváleno",
         "posted": "Zaúčtováno",
+        "posted_tax_evidence": "Připraveno k vytvoření plateb",
         "payment_ready": "Platby připraveny",
         "paid": "Uhrazeno",
         "closed": "Uzavřeno",
@@ -5826,6 +5842,7 @@
         "calculate": "Přepočítá mzdy ze zmrazeného snímku vstupů. Snímek se tím nemění, takže přepočítat můžete kolikrát chcete.",
         "approve": "Schválí spočítané mzdy: uloží výsledek jako závazný, založí výplatní pásky a zapíše kontrolu i schválení do historie běhu. Po schválení už se čísla mění jen opravnou revizí.",
         "post": "Zaúčtuje schválené mzdy do hlavní knihy. U firmy v daňové evidenci se účetní zápis nedělá a běh jen postoupí dál.",
+        "post_tax_evidence": "Přejdete k přípravě výplat a odvodů za tento měsíc.",
         "prepare_payments": "Připraví platební závazky (výplaty, odvody, daň) a otevře platby. Tady se pozná, jestli má každá instituce ověřený účet.",
         "mark_paid": "Označí odvody i výplaty za uhrazené. Jde to až tehdy, když jsou všechny závazky pokryté spárovanou platbou.",
         "close": "Uzavře běh za období. Uzavřený běh jde otevřít jen vyžádáním opravy.",
@@ -8133,6 +8150,12 @@
         },
         "identity_title": "Historie jména",
         "save_card": "Uložit kartu",
+        "save_incomplete": "Uložit jako rozpracované",
+        "ready_check_title": "Pro dokončení karty doplňte tyto údaje.",
+        "ready_check_identity": "Doplnit jméno a příjmení",
+        "ready_check_address": "Doplnit adresu bydliště",
+        "ready_check_contact": "Doplnit hlavní kontakt",
+        "ready_check_identifier": "Doplnit osobní identifikátor",
         "save_scope": "Uloží všechny sekce této karty najednou.",
         "addresses_title": "Historie adres",
         "contacts_title": "Kontakty",
@@ -10394,23 +10417,31 @@
           "prepare_and_send": "Připravit a odeslat",
           "prepare_only": "Jen připravit",
           "prepare_only_hint": "Sestaví XML ze schválené mzdy, ověří ho a zmrazí jako podání připravené k odeslání. Nic se neodešle.",
-          "prepare_and_send_hint": "Připraví a zmrazí podání a po Vašem potvrzení ho odešle úřadu. Odeslání se nedá vzít zpět.",
+          "prepare_and_send_hint": "Sestaví a zmrazí podání. U datové schránky ještě potvrďte samotné odeslání.",
           "prepared_one": "Podání je připravené a zmrazené. Nic se neodeslalo; odešlete ho tlačítkem Odeslat.",
-          "steps_hint": "„Jen připravit\" sestaví XML ze schválené mzdy, ověří ho a zmrazí jako podání k odeslání; úřadu se nic nepošle. „Připravit a odeslat\" udělá totéž a po Vašem potvrzení podání odešle. Odeslání se nedá vzít zpět, opravit ho pak jde jen opravným podáním.",
+          "steps_hint": "Volba Jen připravit sestaví a ověří XML ze schválené mzdy. Při odesílání uvidíte seznam příjemců a kanálů. Odeslání je nevratné.",
           "send": "Odeslat",
           "open": "Otevřít",
-          "all": "Připravit a odeslat vše ({count})",
-          "send_all": "Odeslat vše ({count})",
+          "all": "Připravit a odeslat podání ({count})",
+          "send_all": "Odeslat připravená podání ({count})",
           "prepare_all": "Jen připravit vše ({count})",
           "prepare_all_summary": "Připraveno podání: {prepared}. Nepovedlo se: {failed}. Nic se neodeslalo.",
           "working": "Připravuji a odesílám…",
-          "bar_hint": "Za tento měsíc čeká na odeslání {count} podání. Nepřipravená se připraví ze schválené revize mzdového běhu, pak jedním potvrzením odejdou: JMHZ přes VREP ČSSZ, je-li zvolený podpisový certifikát, jinak datovou schránkou; přehledy pojišťovnám do datových schránek. Způsob přihlášení k datové schránce zvolíte při odeslání.",
-          "bar_nothing": "Všechno připravené už odešlo.",
-          "confirm": "Odeslat {count} podání do ostrého prostředí úřadů?",
+          "bar_hint": "Do této dávky lze zařadit {count} podání. U datových schránek potom potvrďte samotné odeslání.",
+          "bar_nothing": "Teď nelze odeslat žádné další podání hromadně.",
+          "outside_batch": "Další otevřené položky mimo dávku: {count}. Potřebný postup je u jednotlivých řádků.",
+          "awaiting": "Odeslané položky čekající na výsledek nebo doručenku: {count}. Znovu je neposílejte.",
+          "confirm": "Potvrdit dávku {count} podání do ostrého prostředí? Zprávy pro datové schránky ({databox}) budou čekat na potvrzení odeslání.",
+          "not_sent": "Nic se neodeslalo. Připraveno k pozdějšímu odeslání: {prepared}. Přípravu je potřeba dokončit u {failed} položek.",
+          "preparation_needs_attention": "Přípravu je potřeba dokončit u {count} položek. Podrobnosti jsou v příslušných řádcích.",
           "channel_vrep": "VREP ČSSZ (certifikát)",
           "channel_isds": "datová schránka",
-          "summary": "Předáno úřadům: {sent}. Do datových schránek připraveno: {databox}. Nepovedlo se: {failed}.",
-          "databox_sent": "Odesláno do datových schránek: {sent}. Nepovedlo se: {failed}.",
+          "summary": "Předáno přes VREP: {sent}. Datové schránky čekají na potvrzení odeslání: {databox}. Datovkou odesláno: {databoxSent}. Chyby: {failed}.",
+          "progress": {
+            "forwarded": "Předáno přes VREP. Výsledek se doplní u podání.",
+            "databox_ready": "Připraveno pro datovou schránku. Čeká na potvrzení odeslání.",
+            "databox_sent": "Odesláno datovou schránkou. Doručení ověří doručenka."
+          },
           "receipts_following": "Doručenky se v téže relaci Mobilního klíče dotahují samy (několik minut). Přehled pojišťovně je podaný doručením do její schránky.",
           "load_receipts_count": "Načíst doručenky ({count})",
           "receipts_intro": "Doručenky k odeslaným zprávám můžete načíst Mobilním klíčem nebo uloženým přístupem.",
@@ -10542,10 +10573,10 @@
         },
         "vs": {
           "label": "Variabilní symbol zaměstnavatele",
-          "hint": "Brána VREP se na výsledek podání ptá pod variabilním symbolem zaměstnavatele - bez něj nelze zjistit stav ani uzavřít transakci. Najdete ho na rozhodnutí o registraci u ČSSZ.",
+          "hint": "Variabilní symbol slouží pro nové odeslání. Při kontrole výsledku MyÚčto použije symbol z odeslaného hlášení.",
           "pick": "Převzít z pracoviště:",
           "missing": "V nastavení zaměstnavatele nemá variabilní symbol pro sociální zabezpečení vyplněný žádné aktivní pracoviště. Doplňte ho v nastavení, nebo ho zadejte tady ručně.",
-          "required": "Zadejte variabilní symbol (nejvýše deset číslic), aby šlo zjistit stav nebo uzavřít transakci.",
+          "required": "Pro nové odeslání zadejte variabilní symbol o nejvýše deseti číslicích.",
           "test_mismatch_warning": "ČSSZ v testovacím prostředí přijímá jen svůj přidělený testovací variabilní symbol. Podání pod jiným symbolem (třeba ostrým) zamítne."
         },
         "empty": {
@@ -11875,6 +11906,7 @@
         "institutions": "Účty institucí",
         "accounting": "Automatické účtování",
         "policies": "Politiky a připravenost",
+        "agreement_templates": "Šablony dohod",
         "submissions": "Podání",
         "dimensions": "Dimenze",
         "warnings": "Skrytá varování"
@@ -12312,7 +12344,8 @@
       "no_permission": "Mzdy může zapnout jen uživatel s právem na nastavení mezd. Požádejte prosím správce firmy.",
       "change_start": "Změnit první mzdové období",
       "change_start_title": "Změnit první mzdové období",
-      "change_start_description": "Měsíc, od kterého mzdy počítá MyÚčto. Měnit ho jde jen během nastavení mezd. Měsíce před ním patří do počátečních stavů kumulací u zaměstnanců.",
+      "change_start_description": "Vyberte měsíc, od kterého bude mzdy počítat MyÚčto. Údaje z předchozích měsíců patří do počátečních stavů kumulací u zaměstnanců.",
+      "change_start_description_earlier": "Vyberte dřívější měsíc, od kterého bude mzdy počítat MyÚčto.",
       "change_start_openings": "Posouváte-li první období zpět, převzaté počáteční stavy mohou pokrývat i měsíc, který teď spočítá MyÚčto. Převod z předchozího programu je po zopakování srovná sám, ručně zadané stavy upravte na kartě pracovního vztahu. Výpočet běhu jinak skončí chybou, aby se měsíc nezapočetl dvakrát.",
       "change_start_save": "Uložit první období",
       "change_start_saved": "První mzdové období je změněné."
@@ -14523,6 +14556,35 @@
       "no_file": "Z toho, co jste přetáhli, nešel přečíst žádný soubor. Složky ani obsah z jiné stránky bohužel nejdou; vyberte prosím soubor z disku.",
       "pick_another": "Vybrat jiný soubor"
     },
+    "agreement_templates": {
+      "title": "Firemní šablony dohod",
+      "description": "Uložte obvyklé sazby a podmínky DPP a DPČ. Na kartě zaměstnance je můžete převzít do návrhu dohody a upravit. Změny šablon neovlivní uložené dohody.",
+      "new": "Nová šablona",
+      "choose": "Firemní šablona dohody",
+      "choose_placeholder": "Vyberte šablonu",
+      "apply": "Převzít do návrhu",
+      "applied": "V návrhu jsou údaje ze šablony „{name}“.",
+      "apply_hint": "Údaje po převzetí zkontrolujte. Uloží se až s dohodou.",
+      "version_hint": "Po převzetí vyberte datum účinnosti nové verze dohody.",
+      "no_active": "Pro tento druh dohody nejsou žádné aktivní šablony.",
+      "open_catalog": "Otevřít katalog šablon",
+      "empty": "Firma zatím nemá žádné šablony dohod.",
+      "name": "Název šablony",
+      "name_required": "Zadejte název šablony.",
+      "amount_invalid": "Zadejte částku vyšší než nula, nejvýše na dvě desetinná místa.",
+      "hours_invalid": "Zadejte týdně více než 0 a nejvýše 168 hodin, nebo pole ponechte prázdné.",
+      "work_place": "Místo výkonu práce",
+      "hourly_preview": "{amount} za hodinu",
+      "verify_workplace": "Místo ze šablony: {place}. V části Pracoviště ověřte obec pro JMHZ.",
+      "monthly_preview": "{amount} za měsíc",
+      "weekly_preview": "{hours} h týdně",
+      "load_failed": "Firemní šablony dohod se nepodařilo načíst.",
+      "save_failed": "Šablonu dohody se nepodařilo uložit.",
+      "saved": "Šablona byla uložena.",
+      "reload": "Načíst znovu",
+      "version_required": "Údaje ze šablony uložte do nové verze dohody.",
+      "effective_invalid": "Zvolte datum nové verze pozdější než účinnost posledních uložených podmínek."
+    },
     "jmhz_protocol_help": {
       "title": "Jak chybu opravit",
       "empty_attributes": "Tyto atributy nesmí mít žádnou hodnotu, ani nulu:",
@@ -14952,6 +15014,7 @@
         "jmhz_dispatch_class_unsupported": "Transport nepodporuje tento druh podání ČSSZ.",
         "jmhz_dispatch_close_premature": "Transakci lze uzavřít až po dotažení protokolu; nejdřív se musí zjistit výsledek zpracování u ČSSZ.",
         "jmhz_dispatch_correlation_missing": "Pokus o odeslání nemá přidělené CorrelationID, takže se na jeho výsledek nelze zeptat.",
+        "jmhz_dispatch_frozen_symbol_unavailable": "Ze zmrazeného hlášení nelze zjistit variabilní symbol. Protokol ověřte na ePortálu ČSSZ.",
         "jmhz_dispatch_payload_missing": "Chybí datová věta zmrazeného podání potřebná k odeslání.",
         "jmhz_dispatch_payload_not_frozen": "Předaná datová věta neodpovídá zmrazenému artefaktu podání.",
         "jmhz_dispatch_rejected": "ČSSZ podání odmítla už při jeho převzetí.",
@@ -16086,8 +16149,8 @@
     },
     "month_guide": {
       "title": "Průvodce měsícem mezd",
-      "subtitle": "Měsíční uzávěrka mezd v sedmi krocích. U každého kroku vidíte, co je hotové a co zbývá, a hlavní tlačítko vás pošle na obrazovku, kde se to udělá. Průvodce sám nic nepočítá ani neodesílá.",
-      "before_start": "Období {period} předchází prvnímu mzdovému období, které vedete v MyÚčtu ({start}). Měsíce zpracované v předchozím programu se tu nezpracovávají, patří do počátečních stavů kumulací u zaměstnanců. Pokud má tenhle měsíc spočítat MyÚčto, změňte první mzdové období na přehledu Mezd (nabídka … → Změnit první mzdové období). Jde to jen během nastavení mezd.",
+      "subtitle": "Přehled přípravy, podání, plateb a uzavření mezd za vybraný měsíc.",
+      "before_start": "Období {period} předchází prvnímu mzdovému období, které vedete v MyÚčtu ({start}). Údaje za měsíce zpracované v předchozím programu patří do počátečních stavů kumulací u zaměstnanců.",
       "open_start": "Otevřít {start}",
       "period": "Období",
       "load_failed": "Průvodce měsícem se nepodařilo načíst.",
@@ -16095,7 +16158,15 @@
       "refresh": "Obnovit stav",
       "loading": "Načítám stav měsíce…",
       "progress": "Hotovo {done} z {total} kroků",
-      "all_done": "Měsíc je kompletní: mzdy jsou schválené, podání splněná a platby doložené.",
+      "all_done": "Mzdové běhy jsou uzavřené, podání splněná a úhrady doložené.",
+      "awaiting_only": "Odeslaná podání čekají na výsledek nebo doručenku.",
+      "rollover": {
+        "title": "Mzdové běhy za {period} jsou uzavřené",
+        "retained": "Platné dohody, smlouvy, sazby a výplatní údaje zůstávají. Platné pravidelné složky můžete hromadně vytvořit v rychlém měsíčním vstupu.",
+        "monthly": "Pro další měsíc zadejte skutečné hodiny, absence, příplatky a jednorázové složky. Platby a podání připravíte z nového běhu.",
+        "next": "Otevřít měsíc {period}",
+        "inputs": "Měsíční vstupy {period}"
+      },
       "current": "Teď na řadě",
       "open_guide": "Průvodce měsícem",
       "remaining": "zbývá {count} | zbývá {count} | zbývají {count} | zbývá {count}",
@@ -16104,6 +16175,7 @@
         "todo": "Chybí {count} | Chybí {count} | Chybí {count} | Chybí {count}",
         "todo_plain": "K udělání",
         "waiting": "Zatím nelze",
+        "awaiting": "Čeká na výsledek nebo doručenku",
         "unavailable": "Bez oprávnění"
       },
       "unavailable_hint": "K údajům tohoto kroku nemáte oprávnění. Požádejte správce firmy o přístup k podáním mezd.",
@@ -16118,7 +16190,8 @@
         },
         "registrations": {
           "title": "Registrace ČSSZ a oznámení ZP",
-          "hint": "Přihlášky zaměstnanců (A1) připravíte hromadně, odejdou ve frontě K odeslání. Co jste podali jinde, označte jako podané mimo aplikaci."
+          "hint": "Přihlášky zaměstnanců (A1) připravíte hromadně, odejdou ve frontě K odeslání. Co jste podali jinde, označte jako podané mimo aplikaci.",
+          "awaiting": "Oznámení už odešla. V přehledu podání uvidíte stav jejich doručení nebo zpracování."
         },
         "check": {
           "title": "Kontrola před během",
@@ -16132,12 +16205,19 @@
         "submissions": {
           "title": "JMHZ a další měsíční podání",
           "hint": "Měsíční hlášení zaměstnavatele, přehledy pojišťovnám a další povinnosti měsíce. Hlášení JMHZ si před odesláním můžete otestovat nebo ho odložit.",
-          "waiting": "Hlášení se připravují ze schváleného běhu. Nejdřív schvalte mzdy."
+          "waiting": "Hlášení se připravují ze schváleného běhu. Nejdřív schvalte mzdy.",
+          "awaiting": "Podání už odešla. Výsledek ČSSZ nebo doručenka se zobrazí v měsíčním přehledu podání.",
+          "not_open": "Na přípravu nebo podání je zatím brzy. Termín uvidíte v měsíčním přehledu."
         },
         "payments": {
           "title": "Platby a výplatní pásky",
           "hint": "Platební příkazy, spárování úhrad s výpisem a vydání výplatních pásek.",
           "waiting": "Platby a pásky vzniknou ze schváleného běhu."
+        },
+        "closure": {
+          "title": "Uzavření mzdových běhů",
+          "hint": "Hotový běh uzavřete v Mzdových bězích. Stav podání a úhrad zde sledujete samostatně.",
+          "waiting": "Uzavření je dostupné, až mají mzdové běhy připravené platby."
         }
       },
       "action": {
@@ -16154,7 +16234,8 @@
         "create_run": "Založit a spočítat běh",
         "run": "Otevřít mzdový běh",
         "monthly_checklist": "Otevřít měsíční přehled podání",
-        "payments": "Otevřít platby mezd"
+        "payments": "Otevřít platby mezd",
+        "close_runs": "Přejít k uzavření běhu"
       },
       "secondary": {
         "quick_inputs": "Rychlý měsíční vstup",
@@ -16171,6 +16252,7 @@
         "stopping": "Z toho zastaví schválení: {count}",
         "a1": "Přihlášky A1 za {from} - {to}: {total} (připravit lze {preparable}, neúplné {incomplete}, zatím brzy {too_early}, po termínu {overdue})",
         "hoz": "Otevřená oznámení zdravotním pojišťovnám: {count}",
+        "hoz_waiting": "Odeslaná oznámení čekající na doručení nebo zpracování: {count}",
         "by_impact": "Zastaví: {stop} · stojí opravnou revizi: {revision} · doplní se kdykoli: {anytime}",
         "run_blockers": "Kontroly běhu, které brání schválení: {count}",
         "readiness_unknown": "Kontrolu před během se nepodařilo dokončit. Otevřete Mzdové běhy, tam se spustí znovu.",
@@ -16178,7 +16260,9 @@
         "no_run": "Za měsíc zatím není mzdový běh.",
         "checklist": "Splněno {done} z {total} (k odeslání {send}, k přípravě {generate}, ručně {manual}, čeká na výsledek {waiting})",
         "jmhz": "JMHZ: splněno {done} z {total}",
+        "not_open": "Položky, které lze vyřídit až později: {count}",
         "coverage": "Doložené úhrady: {settled} z {total}",
+        "coverage_unknown": "Stav všech úhrad se nepodařilo ověřit. Podívejte se do Plateb mezd.",
         "documents": "Dokumentů za měsíc: {count}"
       },
       "code": {
@@ -36681,6 +36765,7 @@
       "reprocessNotApplicable": "K téhle zprávě aplikace žádné automatické zpracování nemá.",
       "matchedTo": "Připojeno k podání:",
       "matchedSubmission": "otevřít podání",
+      "matchedJmhz": "Přiřazeno k JMHZ odeslanému přes VREP",
       "lastOkAt": "Naposledy úspěšně vybráno: {at}",
       "unreachable": "Na datovou schránku se nedaří dovolat (neúspěšných pokusů: {count}). Nevíme tedy, jestli tam nové zprávy jsou - prázdný seznam níž to neznamená."
     },

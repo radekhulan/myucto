@@ -205,10 +205,13 @@ pracovní vztah a schválené ani uzamčené vstupy nikdy nepřepisuje.
 ### 79.8.1.1 Doložené odpracované hodiny
 
 U vztahu s hodinovým odměňováním v daném měsíci otevřete podklad odpracované
-doby přímo z jeho řádku. Panel ukazuje vybraný zdroj a stav měsíce. Můžete použít
-docházku, souhrn importu nebo doložený ruční souhrn; vždy platí jediný zdroj
-pro celý pracovní vztah a měsíc. Měsíčně odměňovaný vztah panel nemá a jeho
-importovaný měsíc zůstává beze změny.
+doby přímo z jeho řádku. Panel ukazuje stav měsíce a vybraný zdroj. Hodinová
+odměna se počítá z denních záznamů docházky nebo z doloženého ručního souhrnu.
+V měsíci s jednou účinnou verzí podmínek můžete do ručního souhrnu **Převzít
+hodiny z importu**. Zkontrolujte je podle podkladu a potvrďte změnu zdroje.
+Prázdné dny a přesčasy zůstanou prázdné. Z importu se nepřebírá hodinová sazba.
+Pro celý pracovní vztah a měsíc se používá jediný zdroj. Měsíčně odměňovaný
+vztah panel nemá.
 
 1. Zadejte dobu jako **H:MM** nebo desetinné hodiny, například `7:30`,
    `7,5` či `7.5`. Desetinný zápis má nejvýše tři místa a pod polem se
@@ -231,11 +234,15 @@ importovaný měsíc zůstává beze změny.
    a vadné pole orámuje.
    Původní evidence zůstane zachovaná, ale její hodiny se k ručnímu
    souhrnu nepřičtou.
-5. Souhrn uložte a klikněte na **Schválit v docházce**. V **Docházce
-   a směnách** se otevře schválení měsíce spolu s pracovním souhrnem JMHZ.
-   Zápis vyžaduje právo zapisovat docházku, schválení právo schvalovat
-   docházku. Schválený měsíc před opravou znovu otevřete s důvodem;
-   potřebujete právo znovuotevření. Každá změna uchová původní revizi.
+5. Souhrn uložte a doplňte podklady příplatků ve stejném panelu. U DPP
+   a DPČ v běžném měsíci zkontrolujte souhrn JMHZ a klikněte na **Potvrdit
+   JMHZ a schválit docházku**. Jestliže byla nepřítomnost nebo překážka
+   v práci, otevřete **celé schválení v docházce** a doplňte údaje tam.
+   U pracovního poměru použijte **Schválit v docházce**. Zápis vyžaduje
+   právo zapisovat docházku, schválení právo schvalovat docházku.
+   Schválený měsíc před opravou znovu otevřete s důvodem. Každá změna uchová
+   původní revizi. Schválení docházky připravuje podklady k výpočtu mezd
+   a hlášení JMHZ; samotné hlášení odesíláte až z podání.
 
 Schválení samotných hodin nevytváří příplatky. Pokud existují vypočtené
 příplatky nebo pohotovost z původního zdroje, změnu zdroje nejprve vyřešte
@@ -285,7 +292,9 @@ mzdy / odměny** skutečnou dobu noci, víkendu, práce ve svátek a expozice
 ztíženému prostředí včetně počtu vlivů. Prázdné pole znamená neznámé,
 `0` potvrzenou nulovou dobu. Tlačítko **V měsíci žádné příplatky** vyplní
 u všech úseků nulu u noci, víkendu a práce ve svátku a potvrdí práci bez
-ztíženého prostředí; podklad pak uložte. Doložené nulové nároky náhled
+ztíženého prostředí; podklad pak uložte. Při prvním zadání u DPP nebo DPČ
+můžete stejné údaje rovnou potvrdit tlačítkem **Uložit bez příplatků**.
+Doložené nulové nároky náhled
 schová pod odkaz **Zobrazit i nulové nároky**. U kladné práce ve svátek uveďte skutečné
 sváteční dny a jejich hodiny. U přesčasu nahrazeného volnem obdobně
 doložte skutečné dny přesčasové práce; systém je nerozdělí podle

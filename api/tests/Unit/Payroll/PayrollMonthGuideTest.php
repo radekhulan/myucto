@@ -25,7 +25,7 @@ final class PayrollMonthGuideTest extends TestCase
         self::assertSame('todo', $steps['inputs']['state']);
         self::assertSame(44, $steps['inputs']['remaining']);
         self::assertSame(44, $steps['inputs']['facts']['stopping']);
-        self::assertSame('attendance_import', $steps['inputs']['action']);
+        self::assertSame('time', $steps['inputs']['action']);
         self::assertSame(11, $steps['people']['remaining']);
         self::assertSame(4, $steps['people']['facts']['stopping']);
         self::assertSame('people_gaps', $steps['people']['action']);
@@ -127,13 +127,58 @@ final class PayrollMonthGuideTest extends TestCase
 
     public function testClosedRunIsDoneAndMissingAccessIsUnavailable(): void
     {
-        $guide = PayrollMonthGuide::build(self::facts(locked: true, runs: [self::runRow('closed')]));
+        $guide = PayrollMonthGuide::build(self::facts(locked: true, runs: [
+            self::runRow('closed', [], ['liability_count' => 0, 'uncovered_count' => 0]),
+        ]));
         $steps = array_column($guide['steps'], null, 'key');
 
         self::assertSame('unavailable', $steps['registrations']['state']);
         self::assertSame('unavailable', $steps['submissions']['state']);
         self::assertSame('done', $steps['payments']['state']);
+        self::assertSame('done', $steps['closure']['state']);
         self::assertNull($guide['current_step']);
+    }
+
+    public function testClosedRunStillShowsAnUnpaidLiabilityAndAnExternalWait(): void
+    {
+        $guide = PayrollMonthGuide::build(self::facts(
+            locked: true,
+            runs: [self::runRow('closed', [], ['liability_count' => 2, 'uncovered_count' => 1])],
+            checklist: ['summary' => ['total' => 2, 'done' => 1, 'await' => 1], 'hoz_open' => 1, 'hoz_waiting' => 1],
+        ));
+        $steps = array_column($guide['steps'], null, 'key');
+
+        self::assertSame('awaiting', $steps['registrations']['state']);
+        self::assertSame('awaiting', $steps['submissions']['state']);
+        self::assertSame('todo', $steps['payments']['state']);
+        self::assertSame(1, $steps['payments']['remaining']);
+        self::assertSame('done', $steps['closure']['state']);
+        self::assertSame('payments', $guide['current_step']);
+    }
+
+    public function testPaidRunStillNeedsClosingAndSubmissionsOnlyCountActionableRows(): void
+    {
+        $guide = PayrollMonthGuide::build(self::facts(
+            locked: true,
+            runs: [self::runRow('paid', [], ['liability_count' => 2, 'uncovered_count' => 0])],
+            checklist: ['summary' => ['total' => 4, 'done' => 1, 'send' => 1, 'await' => 1], 'not_open' => 1],
+        ));
+        $steps = array_column($guide['steps'], null, 'key');
+
+        self::assertSame('todo', $steps['submissions']['state']);
+        self::assertSame(1, $steps['submissions']['remaining']);
+        self::assertSame('done', $steps['payments']['state']);
+        self::assertSame('todo', $steps['closure']['state']);
+        self::assertSame(1, $steps['closure']['remaining']);
+    }
+
+    public function testMissingAttendanceWithoutAnImportLeadsToQuickInput(): void
+    {
+        $guide = PayrollMonthGuide::build(self::facts(readiness: ['findings' => [
+            self::finding('time_month_missing', 'revision', 'monthly', 1),
+        ]]));
+
+        self::assertSame('quick_inputs', $guide['steps'][0]['action']);
     }
 
     /**

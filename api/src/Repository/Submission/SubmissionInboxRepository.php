@@ -31,6 +31,7 @@ final class SubmissionInboxRepository
 
     private const PRIVACY_COLUMNS = 'hidden_at, hidden_by, local_content_state,
         local_content_purged_at, local_content_purged_by, lifecycle_row_version';
+    private const PAYROLL_LINK_COLUMN = 'matched_payroll_submission_id';
 
     public function __construct(private readonly Connection $db) {}
 
@@ -54,9 +55,15 @@ final class SubmissionInboxRepository
         $columns = $this->supportsDeliveryResolution()
             ? self::COLUMNS . ', ' . self::DELIVERY_COLUMNS
             : self::COLUMNS;
-        return $this->supportsPrivacyLifecycle()
+        $columns = $this->supportsPrivacyLifecycle()
             ? $columns . ', ' . self::PRIVACY_COLUMNS
             : $columns;
+        return $this->supportsPayrollLink() ? $columns . ', ' . self::PAYROLL_LINK_COLUMN : $columns;
+    }
+
+    private function supportsPayrollLink(): bool
+    {
+        return $this->db->hasColumn(self::TABLE, self::PAYROLL_LINK_COLUMN);
     }
 
     public function supportsPrivacyLifecycle(): bool
@@ -81,7 +88,7 @@ final class SubmissionInboxRepository
      *   supplier_id:int, environment:string, channel:string, external_message_id:string,
      *   sender_box_id:?string, sender_name:?string, subject:?string, sender_ident:?string,
      *   classification:string, matched_outbox_id:?int, document_id:?int,
-     *   delivered_at:?string, accepted_at:?string, raw_sha256:?string
+     *   delivered_at:?string, accepted_at:?string, raw_sha256:?string, downloaded_via_isds?:bool
      * } $data
      * @return array<string,mixed> Uložený řádek (nebo existující při opakovaném stažení).
      */
@@ -105,20 +112,23 @@ final class SubmissionInboxRepository
      *   supplier_id:int, environment:string, channel:string, external_message_id:string,
      *   sender_box_id:?string, sender_name:?string, subject:?string, sender_ident:?string,
      *   classification:string, matched_outbox_id:?int, document_id:?int,
-     *   delivered_at:?string, accepted_at:?string, raw_sha256:?string
+     *   delivered_at:?string, accepted_at:?string, raw_sha256:?string, downloaded_via_isds?:bool
      * } $data
      * @return array<string,mixed>|null
      */
     public function claim(array $data): ?array
     {
         $this->assertAvailable();
+        $canRecordSource = $this->supportsPayrollLink();
         try {
             $stmt = $this->db->pdo()->prepare(
                 'INSERT INTO ' . self::TABLE . '
                     (supplier_id, environment, channel, external_message_id, sender_box_id,
                      sender_name, subject, sender_ident, classification, matched_outbox_id,
-                     document_id, delivered_at, accepted_at, raw_sha256, processed_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())'
+                     document_id, delivered_at, accepted_at, raw_sha256, processed_at'
+                    . ($canRecordSource ? ', downloaded_via_isds' : '') . ')
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP()'
+                    . ($canRecordSource ? ', ?' : '') . ')'
             );
             $stmt->execute([
                 $data['supplier_id'],
@@ -135,6 +145,7 @@ final class SubmissionInboxRepository
                 $data['delivered_at'],
                 $data['accepted_at'],
                 $data['raw_sha256'],
+                ...($canRecordSource ? [(int) ($data['downloaded_via_isds'] ?? false)] : []),
             ]);
         } catch (PDOException $e) {
             if ((string) $e->getCode() !== '23000') {
@@ -380,6 +391,14 @@ final class SubmissionInboxRepository
             static fn (string $column): string => 'm.' . trim($column),
             explode(',', $this->columns()),
         ));
+        $payrollLinkColumns = $this->supportsPayrollLink()
+            ? ', po.period_start AS matched_payroll_period_start'
+            : '';
+        $payrollLinkJoin = $this->supportsPayrollLink() ? '
+             LEFT JOIN payroll_submissions ps ON ps.id = m.matched_payroll_submission_id
+                  AND ps.supplier_id = m.supplier_id AND ps.environment = m.environment
+             LEFT JOIN payroll_obligations po ON po.id = ps.obligation_id
+                  AND po.supplier_id = ps.supplier_id AND po.environment = ps.environment' : '';
         $stmt = $this->db->pdo()->prepare(
             'SELECT ' . $columns . ',
                     m.category_id, m.category_source, m.direction, m.read_at, m.read_by,
@@ -391,11 +410,12 @@ final class SubmissionInboxRepository
                     (SELECT COUNT(*) FROM documents attachment
                       WHERE attachment.parent_document_id = m.document_id
                         AND attachment.supplier_id = m.supplier_id
-                        AND attachment.deleted_at IS NULL) AS attachment_count'
+                        AND attachment.deleted_at IS NULL) AS attachment_count' . $payrollLinkColumns
             . $from
             // Ke spárované zprávě (doručenka, protokol úřadu) se ukazuje podání,
             // ke kterému patří. Bez toho vypadala doručenka jako nezpracovaná.
             . ' LEFT JOIN submission_outbox mo ON mo.id = m.matched_outbox_id AND mo.supplier_id = m.supplier_id'
+            . $payrollLinkJoin
             . $where
             . ' ORDER BY ' . $orderBy
             . ' LIMIT ' . $query->limit . ' OFFSET ' . $query->offset,
@@ -634,6 +654,48 @@ final class SubmissionInboxRepository
         return $row !== false ? self::normalize($row) : null;
     }
 
+    public function linkJmhzVrepProtocol(
+        int $supplierId,
+        string $environment,
+        int $messageId,
+        string $externalMessageId,
+        string $senderBoxId,
+        string $originalHash,
+        int $submissionId,
+    ): bool {
+        if (!$this->supportsPayrollLink()) {
+            return false;
+        }
+        $statement = $this->db->pdo()->prepare(
+            'UPDATE ' . self::TABLE . ' m
+               JOIN payroll_submissions s
+                 ON s.supplier_id = m.supplier_id AND s.environment = m.environment AND s.id = ?
+                SET m.matched_payroll_submission_id = ?,
+                    m.lifecycle_row_version = m.lifecycle_row_version + 1
+              WHERE m.supplier_id = ? AND m.environment = ? AND m.id = ?
+                AND m.external_message_id = ? AND m.sender_box_id = ? AND m.raw_sha256 = ?
+                AND m.channel = "isds" AND (m.direction IS NULL OR m.direction = "received")
+                AND m.local_content_state = "available"
+                AND m.classification = "cssz_protocol"
+                AND m.matched_outbox_id IS NULL AND m.matched_payroll_submission_id IS NULL
+                AND (m.downloaded_via_isds = 1 OR EXISTS (
+                    SELECT 1 FROM activity_log a
+                     WHERE a.entity_type = "submission_inbox_message" AND a.entity_id = m.id
+                       AND a.supplier_id = m.supplier_id AND a.action = "submission_inbox_message_processed"
+                ))',
+        );
+        $statement->execute([
+            $submissionId, $submissionId, $supplierId, $environment, $messageId,
+            $externalMessageId, $senderBoxId, $originalHash,
+        ]);
+        if ($statement->rowCount() > 0) {
+            return true;
+        }
+        $stored = $this->findById($supplierId, $messageId);
+        return ($stored['environment'] ?? null) === $environment
+            && ($stored['matched_payroll_submission_id'] ?? null) === $submissionId;
+    }
+
     /**
      * Uložený originál zprávy (kontejner ZFO) v DMS.
      *
@@ -719,6 +781,9 @@ final class SubmissionInboxRepository
         $guard = $this->supportsPrivacyLifecycle()
             ? ' AND hidden_at IS NULL AND local_content_state = \'available\''
             : '';
+        if ($this->supportsPayrollLink()) {
+            $guard .= ' AND matched_payroll_submission_id IS NULL';
+        }
         $stmt = $this->db->pdo()->prepare(
             'UPDATE ' . self::TABLE . ' SET matched_outbox_id = ?, processed_at = UTC_TIMESTAMP()'
             . $privacy
@@ -770,6 +835,11 @@ final class SubmissionInboxRepository
         $guard = $this->supportsPrivacyLifecycle()
             ? ' AND hidden_at IS NULL AND local_content_state = \'available\''
             : '';
+        if ($this->supportsPayrollLink()
+            && ($classification !== 'cssz_protocol' || $matchedOutboxId !== null)
+        ) {
+            $guard .= ' AND matched_payroll_submission_id IS NULL';
+        }
         $params = [$classification, $matchedOutboxId, $id, $supplierId];
         if ($expectedVersion !== null) {
             $guard .= ' AND lifecycle_row_version = ?';
@@ -1130,7 +1200,7 @@ final class SubmissionInboxRepository
     {
         $row['id'] = (int) $row['id'];
         $row['supplier_id'] = (int) $row['supplier_id'];
-        foreach (['matched_outbox_id', 'document_id', 'fiction_days'] as $key) {
+        foreach (['matched_outbox_id', self::PAYROLL_LINK_COLUMN, 'document_id', 'fiction_days'] as $key) {
             if (array_key_exists($key, $row)) {
                 $row[$key] = $row[$key] !== null ? (int) $row[$key] : null;
             }

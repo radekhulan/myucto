@@ -98,16 +98,40 @@ final class PayrollStartPeriodChangeTest extends TestCase
         self::assertNull($this->setup->startChangeProblem($this->supplierId, '2026-10'));
     }
 
-    public function testActiveModuleKeepsItsStart(): void
+    public function testActiveModuleCanMoveEarlierWithOnlyDrafts(): void
     {
         $this->db->pdo()->prepare('UPDATE payroll_module_state SET status = "active" WHERE supplier_id = ?')
             ->execute([$this->supplierId]);
+        $this->insertRun('2026-11-01', 'calculated', 'draft');
 
         self::assertNull($this->setup->startChangeProblem($this->supplierId, '2026-11'));
+        self::assertNull($this->setup->startChangeProblem($this->supplierId, '2026-10'));
         self::assertStringContainsString(
-            'jen během nastavení',
-            (string) $this->setup->startChangeProblem($this->supplierId, '2026-10'),
+            'jen dozadu',
+            (string) $this->setup->startChangeProblem($this->supplierId, '2026-12'),
         );
+    }
+
+    public function testActiveModuleWithCalculationCannotMoveEarlier(): void
+    {
+        $this->db->pdo()->prepare('UPDATE payroll_module_state SET status = "active" WHERE supplier_id = ?')
+            ->execute([$this->supplierId]);
+        $this->insertRun('2026-11-01', 'calculated', 'calculated');
+
+        self::assertStringContainsString('zpracování mezd', (string) $this->setup->startChangeProblem($this->supplierId, '2026-10'));
+        self::assertFalse($this->setup->canMoveStartEarlier($this->supplierId));
+    }
+
+    public function testActiveModuleCannotMoveAcrossLegacyPayroll(): void
+    {
+        $this->db->pdo()->prepare('UPDATE payroll_module_state SET status = "active" WHERE supplier_id = ?')
+            ->execute([$this->supplierId]);
+        $this->db->pdo()->prepare('INSERT INTO payroll_period_ownership (supplier_id, period_start, processor, source_type)
+            VALUES (?, "2026-10-01", "legacy", "accounting_payroll")')->execute([$this->supplierId]);
+
+        self::assertStringContainsString('původní mzdová rekapitulace',
+            (string) $this->setup->startChangeProblem($this->supplierId, '2026-10'));
+        self::assertFalse($this->setup->canMoveStartEarlier($this->supplierId));
     }
 
     private function insertRun(string $periodStart, string $kind, string $status): void

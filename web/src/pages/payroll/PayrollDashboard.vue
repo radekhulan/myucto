@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { RouteLocationRaw } from 'vue-router'
+import { useRoute, type RouteLocationRaw } from 'vue-router'
 import {
   payrollApi,
   type PayrollCapabilitiesResponse,
@@ -14,7 +14,8 @@ import { useToast } from '@/composables/useToast'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formatPeriod } from '@/composables/useFormat'
-import { localPayrollPeriod, payrollWorkingPeriod } from '@/pages/payroll/payrollComponentsUi'
+import { localPayrollPeriod, payrollQueryPeriod, payrollWorkingPeriod } from '@/pages/payroll/payrollComponentsUi'
+import { addMonthsIso } from '@/utils/date'
 import PayrollEmployeeCards from '@/pages/payroll/PayrollEmployeeCards.vue'
 import PayrollGuide from '@/pages/payroll/PayrollGuide.vue'
 import PayrollSetupGuide from '@/pages/payroll/PayrollSetupGuide.vue'
@@ -27,6 +28,7 @@ import PayrollOperationalHealthPanel from '@/pages/payroll/PayrollOperationalHea
 import PayrollYearClosePanel from '@/pages/payroll/PayrollYearClosePanel.vue'
 
 const { t } = useI18n()
+const route = useRoute()
 const auth = useAuthStore()
 const toast = useToast()
 const loading = ref(true)
@@ -48,9 +50,22 @@ const currentRun = ref<PayrollRun | null>(null)
 const setupCheck = ref<PayrollSetupCheck | null>(null)
 const guide = ref<InstanceType<typeof PayrollGuide> | null>(null)
 
+const MIN_START_PERIOD = '2024-01'
 const state = computed(() => capabilities.value?.state ?? null)
 const canConfigure = computed(() => auth.canWrite('payroll.settings'))
 const isEnabled = computed(() => state.value?.status !== 'disabled')
+const latestEarlierStart = computed(() => {
+  const module = state.value
+  return module?.status === 'active' && module.start_period
+    ? addMonthsIso(`${module.start_period}-01`, -1).slice(0, 7)
+    : undefined
+})
+const canEditStart = computed(() => canConfigure.value && (
+  state.value?.status === 'setup'
+  || (capabilities.value?.onboarding?.can_move_start_earlier === true
+    && latestEarlierStart.value !== undefined && latestEarlierStart.value >= MIN_START_PERIOD)
+))
+const canSaveStart = computed(() => !saving.value && canEditStart.value && isValidStartChange(newStartPeriod.value))
 const availableFeatures = computed(() =>
   capabilities.value?.support_matrix.features.filter(feature => feature.available) ?? [],
 )
@@ -144,15 +159,13 @@ const actions = computed<ActionItem[]>(() => [
     show: canConfigure.value,
     to: { name: 'payroll-settings' },
   },
-  // První období jde měnit jen během nastavení; pak už jen posun dopředu
-  // za převzaté měsíce na stránce běhů. Pravidla hlídá server.
   {
     key: 'change-start',
     label: t('payroll.activation.change_start'),
     icon: 'calendar',
     tier: 'overflow',
     variant: 'neutral',
-    show: canConfigure.value && state.value?.status === 'setup',
+    show: canEditStart.value,
     disabled: saving.value,
     run: openStartChange,
   },
@@ -278,13 +291,20 @@ async function disableSetup() {
   }
 }
 
-function openStartChange() {
-  newStartPeriod.value = state.value?.start_period ?? startPeriod.value
+function isValidStartChange(period: string): boolean {
+  return payrollQueryPeriod({ period }, '') !== ''
+    && period >= MIN_START_PERIOD && period !== state.value?.start_period
+    && (latestEarlierStart.value === undefined || period <= latestEarlierStart.value)
+}
+
+function openStartChange(period = latestEarlierStart.value ?? state.value?.start_period ?? startPeriod.value) {
+  if (!canEditStart.value || saving.value) return
+  newStartPeriod.value = period
   editingStart.value = true
 }
 
 async function saveStartChange() {
-  if (!state.value || !newStartPeriod.value) return
+  if (!state.value || !canSaveStart.value) return
   saving.value = true
   try {
     const updated = await payrollApi.setActivation({
@@ -333,6 +353,11 @@ async function restoreSetup(period: string) {
     saving.value = false
   }
 }
+
+watch([() => route.query.change_start, canEditStart], ([target, allowed]) => {
+  if (!allowed || route.name !== 'payroll-dashboard' || typeof target !== 'string' || !isValidStartChange(target)) return
+  openStartChange(target)
+})
 
 onMounted(load)
 </script>
@@ -421,7 +446,7 @@ onMounted(load)
               <input
                 v-model="startPeriod"
                 type="month"
-                min="2024-01"
+                :min="MIN_START_PERIOD"
                 class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900"
               >
             </label>
@@ -445,14 +470,16 @@ onMounted(load)
 
       <div v-else class="space-y-6">
         <section
-          v-if="editingStart && state.status === 'setup'"
+          v-if="editingStart && canEditStart"
           class="rounded-xl border border-payroll-500/30 bg-payroll-50 p-4 sm:p-6"
           data-test="change-start"
         >
           <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div class="max-w-2xl">
               <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll.activation.change_start_title') }}</h2>
-              <p class="mt-1 text-sm text-neutral-600">{{ t('payroll.activation.change_start_description') }}</p>
+              <p class="mt-1 text-sm text-neutral-600">
+                {{ t(latestEarlierStart ? 'payroll.activation.change_start_description_earlier' : 'payroll.activation.change_start_description') }}
+              </p>
               <p class="mt-2 text-sm text-warning-700">{{ t('payroll.activation.change_start_openings') }}</p>
             </div>
             <div class="flex flex-wrap items-end gap-3">
@@ -463,7 +490,8 @@ onMounted(load)
                 <input
                   v-model="newStartPeriod"
                   type="month"
-                  min="2024-01"
+                  :min="MIN_START_PERIOD"
+                  :max="latestEarlierStart"
                   class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900"
                   data-test="change-start-period"
                 >
@@ -471,7 +499,7 @@ onMounted(load)
               <button
                 :class="btnFilled('primary')"
                 class="whitespace-nowrap"
-                :disabled="saving || !newStartPeriod || newStartPeriod === state.start_period"
+                :disabled="!canSaveStart"
                 data-test="change-start-save"
                 @click="saveStartChange"
               >

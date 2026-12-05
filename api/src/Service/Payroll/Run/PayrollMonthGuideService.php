@@ -8,8 +8,10 @@ use MyInvoice\Repository\Payroll\PayrollDocumentRepository;
 use MyInvoice\Repository\Payroll\PayrollRunRepository;
 use MyInvoice\Service\Payroll\PayrollHistoricalPeriodService;
 use MyInvoice\Service\Payroll\Import\Attendance\AttendanceImportService;
+use MyInvoice\Service\Payroll\Migration\PayrollMigrationModuleSetup;
 use MyInvoice\Service\Payroll\Payment\PayrollPaydayResolver;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationGate;
 use MyInvoice\Service\Payroll\Submission\PayrollDispatchCapabilityCatalog;
 use MyInvoice\Service\Payroll\Submission\PayrollMonthlyChecklistService;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationA1BatchService;
@@ -27,6 +29,7 @@ final class PayrollMonthGuideService
         private readonly AttendanceImportService $attendanceImports,
         private readonly PayrollDocumentRepository $documents,
         private readonly PayrollHistoricalPeriodService $historicalPeriods,
+        private readonly PayrollMigrationModuleSetup $migrationSetup,
     ) {}
 
     /**
@@ -51,7 +54,8 @@ final class PayrollMonthGuideService
 
         $startPeriod = $this->historicalPeriods->startPeriod($supplierId);
         if (PayrollHistoricalPeriodService::precedesStart($startPeriod, $periodStart)) {
-            return PayrollMonthGuide::beforeStart($period, substr((string) $startPeriod, 0, 7));
+            return PayrollMonthGuide::beforeStart($period, substr((string) $startPeriod, 0, 7))
+                + ['can_move_start_earlier' => $this->migrationSetup->canMoveStartEarlier($supplierId, $period)];
         }
 
         $items = $this->runs->list(
@@ -66,6 +70,9 @@ final class PayrollMonthGuideService
         $paymentDate = null;
         foreach ($items as $item) {
             $status = (string) $item['status'];
+            if ($status === PayrollRunStatus::CANCELLED->value) {
+                continue;
+            }
             $revisionId = ($item['revision_id'] ?? null) === null ? null : (int) $item['revision_id'];
             $validations = $revisionId === null
                 ? []
@@ -79,7 +86,7 @@ final class PayrollMonthGuideService
                     static fn (array $validation): bool => PayrollMonthGuide::validationStops($validation),
                 )),
                 'validations' => $validations,
-                'payment_coverage' => $this->autoSettlement->coverageSummary($supplierId, $revisionId),
+                'payment_coverage' => $this->autoSettlement->coverageSummary($supplierId, $revisionId, includeEmpty: true),
             ];
             if ($status !== PayrollRunStatus::DRAFT->value) {
                 $locked = true;
@@ -172,13 +179,21 @@ final class PayrollMonthGuideService
             return null;
         }
         $hozOpen = 0;
+        $hozWaiting = 0;
+        $notOpen = 0;
         $unpreparedOverdue = 0;
         $jmhz = ['total' => 0, 'done' => 0];
         foreach ($result['items'] as $item) {
             $agenda = PayrollDispatchCapabilityCatalog::canonical((string) ($item['agenda_code'] ?? ''));
             $done = ($item['done'] ?? false) === true;
+            if (!$done && ($item['action']['kind'] ?? null) !== 'await'
+                && (($item['phase'] ?? null) === 'not_open'
+                    || ($item['action']['prepare_blocked']['code'] ?? null) === JmhzPreparationGate::PERIOD_NOT_FINISHED_CODE)) {
+                ++$notOpen;
+            }
             if ($agenda === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION && !$done) {
                 ++$hozOpen;
+                $hozWaiting += ($item['action']['kind'] ?? null) === 'await' ? 1 : 0;
             }
             if (str_starts_with($agenda, 'JMHZ')) {
                 ++$jmhz['total'];
@@ -194,6 +209,8 @@ final class PayrollMonthGuideService
         return [
             'summary' => $result['summary'],
             'hoz_open' => $hozOpen,
+            'hoz_waiting' => $hozWaiting,
+            'not_open' => $notOpen,
             'unprepared_overdue' => $unpreparedOverdue,
             'jmhz' => $jmhz,
         ];

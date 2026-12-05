@@ -6,10 +6,16 @@ const m = vi.hoisted(() => ({
   monthGuide: vi.fn(),
   replace: vi.fn(),
   query: { period: '2026-10' } as Record<string, string>,
+  canConfigure: { value: true },
+  poll: vi.fn(),
 }))
 
 vi.mock('@/api/payroll', () => ({
   payrollApi: { monthGuide: m.monthGuide },
+}))
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({ canWrite: () => m.canConfigure.value }),
 }))
 
 vi.mock('vue-router', async (importOriginal) => ({
@@ -21,6 +27,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 vi.mock('@/composables/useWindowRefresh', () => ({
   useWindowRefresh: () => undefined,
 }))
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: m.poll }))
 
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
@@ -111,6 +118,7 @@ describe('PayrollMonthGuide', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     m.query = { period: '2026-10' }
+    m.canConfigure.value = true
     m.monthGuide.mockResolvedValue(response())
   })
 
@@ -133,7 +141,8 @@ describe('PayrollMonthGuide', () => {
     const wrapper = mountGuide()
     await flushPromises()
 
-    expect(to(wrapper, '[data-test="month-guide-action-inputs"]')).toEqual({ name: 'payroll-imports', query: { tab: 'attendance' } })
+    expect(to(wrapper, '[data-test="month-guide-action-inputs"]')).toEqual({ name: 'payroll-imports', query: { tab: 'attendance', period: '2026-10' } })
+    expect(to(wrapper, '[data-test="month-guide-primary"]')).toEqual(to(wrapper, '[data-test="month-guide-action-inputs"]'))
     expect(to(wrapper, '[data-test="month-guide-action-registrations"]')).toEqual({
       name: 'payroll-submissions-tab',
       params: { tab: 'registration_a1' },
@@ -185,11 +194,70 @@ describe('PayrollMonthGuide', () => {
     expect(wrapper.find('[data-test="month-guide-progress"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-test^="month-guide-step-"]')).toHaveLength(0)
     expect(wrapper.get('[data-test="month-guide-before-start"]').text()).toContain('payroll.month_guide.before_start')
+    expect(wrapper.find('[data-test="month-guide-change-start"]').exists()).toBe(false)
     await wrapper.get('[data-test="month-guide-open-start"]').trigger('click')
     await flushPromises()
 
     expect(m.replace).toHaveBeenCalledWith({ query: { period: '2026-10' } })
     expect(m.monthGuide).toHaveBeenLastCalledWith('2026-10', 'production')
+  })
+
+  it('waiting for the authority has no action and silently uses the selected test month', async () => {
+    m.query = { period: '2026-10', environment: 'test' }
+    m.monthGuide.mockResolvedValue(response({ current_step: null, steps: [
+      step('submissions', { state: 'awaiting', action: 'monthly_checklist' }),
+      step('payments', { state: 'done' }),
+      step('closure', { state: 'done' }),
+    ] }))
+    const wrapper = mountGuide()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="month-guide-primary"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="month-guide-awaiting"]').exists()).toBe(true)
+    expect(to(wrapper, '[data-test="month-guide-action-submissions"]')).toMatchObject({ query: { period: '2026-10', environment: 'test' } })
+    const [poll, interval, enabled] = m.poll.mock.calls[0]!
+    const signal = new AbortController().signal
+    expect(interval).toBe(60_000)
+    expect(enabled()).toBe(true)
+    await poll(signal)
+    expect(m.monthGuide).toHaveBeenLastCalledWith('2026-10', 'test', signal)
+  })
+
+  it('lets closed December move to January while its submission still waits', async () => {
+    m.query = { period: '2026-12', environment: 'test' }
+    m.monthGuide.mockResolvedValue(response({ period: '2026-12', current_step: null, steps: [
+      step('submissions', { state: 'awaiting', action: 'monthly_checklist' }),
+      step('closure', { state: 'done' }),
+    ] }))
+    const wrapper = mountGuide()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="month-guide-all-done"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="month-guide-awaiting"]').exists()).toBe(true)
+    expect(to(wrapper, '[data-test="payroll-month-rollover-next"]')).toEqual({
+      name: 'payroll-month-guide', query: { period: '2027-01', environment: 'test' },
+    })
+    expect(to(wrapper, '[data-test="payroll-month-rollover-inputs"]')).toEqual({
+      name: 'payroll-quick-inputs', query: { period: '2027-01' },
+    })
+  })
+
+  it('opens the first-period editor for the selected month only when the change is available', async () => {
+    m.query = { period: '2026-09' }
+    m.monthGuide.mockResolvedValue(response({
+      period: '2026-09', before_start: '2026-10', can_move_start_earlier: true, current_step: null, steps: [],
+    }))
+    const wrapper = mountGuide()
+    await flushPromises()
+    expect(to(wrapper, '[data-test="month-guide-change-start"]')).toEqual({
+      name: 'payroll-dashboard', query: { change_start: '2026-09' },
+    })
+
+    m.canConfigure.value = false
+    const readOnly = mountGuide()
+    await flushPromises()
+    expect(readOnly.find('[data-test="month-guide-change-start"]').exists()).toBe(false)
+    expect(readOnly.find('[data-test="month-guide-open-start"]').exists()).toBe(true)
   })
 
   it('shows the error with a retry button when loading fails', async () => {

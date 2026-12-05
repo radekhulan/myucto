@@ -16,7 +16,7 @@ import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/butt
 import { formatPeriod } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{ runs: PayrollRun[] }>()
+const props = defineProps<{ runs: PayrollRun[], focusRequested?: boolean }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 // Potvrzení výdělku OZP zapisuje (POST jmhz-ordinary-evidence vyžaduje zápis podání).
@@ -54,6 +54,14 @@ interface EvidenceView {
 }
 
 const states = ref<Record<number, EvidenceState>>({})
+const evidenceSection = ref<HTMLElement | null>(null)
+
+watch([evidenceSection, () => props.focusRequested], ([section, requested]) => {
+  if (section !== null && requested === true) {
+    section.focus({ preventScroll: true })
+    section.scrollIntoView({ block: 'start' })
+  }
+}, { flush: 'post' })
 
 function revisionId(run: PayrollRun): number | null {
   return run.revision_id && run.revision_id > 0 ? run.revision_id : null
@@ -319,7 +327,9 @@ watch(
 <template>
   <section
     id="jmhz-ordinary-evidence"
-    class="overflow-hidden rounded-xl border border-neutral-200 bg-surface shadow-sm"
+    ref="evidenceSection"
+    tabindex="-1"
+    class="scroll-mt-4 overflow-hidden rounded-xl border border-neutral-200 bg-surface shadow-sm"
     data-test="jmhz-ordinary-evidence"
   >
     <div class="border-b border-neutral-200 p-4 sm:p-6">

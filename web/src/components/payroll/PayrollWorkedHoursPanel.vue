@@ -2,9 +2,10 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
-import { payrollApi, type PayrollManualTimeSegment, type PayrollManualTimeSummaryRevision, type PayrollWorkedTime, type PayrollHourlyWagePreview } from '@/api/payroll'
+import { payrollApi, type PayrollManualTimeSegment, type PayrollManualTimeSummaryRevision, type PayrollWorkedTime, type PayrollHourlyWagePreview, type PayrollTimeOverviewItem } from '@/api/payroll'
 import PayrollHourlyEvidencePanel from './PayrollHourlyEvidencePanel.vue'
 import PayrollHourlyWagePreviewView from './PayrollHourlyWagePreview.vue'
+import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
 import { formatPayrollDuration, parsePayrollDuration, parsePayrollDurationDraft } from '@/pages/payroll/payrollDuration'
 import { formatDate, formatDateTime } from '@/composables/useFormat'
@@ -18,6 +19,7 @@ const props = defineProps<{
   period: string
   hourlyPreview?: PayrollHourlyWagePreview | null
   hourlyEnabled?: boolean
+  agreement?: boolean
   settlementOnly?: boolean
   canReadEvidence?: boolean
   value: PayrollWorkedTime
@@ -30,6 +32,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ updated: []; close: [] }>()
 const { t } = useI18n()
+const toast = useToast()
 interface SegmentDraft {
   date_from: string
   date_to: string
@@ -55,6 +58,7 @@ const restoreConfirmed = ref(false)
 const busy = ref(false)
 const error = ref('')
 const baseline = ref('')
+const adoptedImportHash = ref<string | null>(null)
 const historyOpen = ref(false)
 const historyLoading = ref(false)
 const history = ref<PayrollManualTimeSummaryRevision[] | null>(null)
@@ -75,6 +79,29 @@ const segmentError = ref<{ index: number; field: 'worked' | 'overtime' | 'days';
 const approvalAvailable = computed(() => props.canApprove && !props.closed && current.value.month?.status === 'open' && current.value.month.work_source === 'manual_summary' && current.value.manual_summary !== null)
 const reopenAvailable = computed(() => props.canReopen && !props.closed && current.value.month?.status === 'approved')
 const dirty = computed(() => JSON.stringify([segments.value, reason.value, replaceSource.value]) !== baseline.value)
+const simpleApproval = computed(() => props.agreement && props.canReadEvidence && approvalAvailable.value)
+const approvalItem = ref<PayrollTimeOverviewItem | null>(null)
+const approvalLoading = ref(false)
+const approvalError = ref('')
+const absenceFreeConfirmed = ref(false)
+const approvalFields = [
+  { key: 'standard_fund_hours', label: 'standard_fund' },
+  { key: 'agreed_fund_hours', label: 'agreed_fund' },
+  { key: 'weekly_work_hours', label: 'weekly_work' },
+  { key: 'worked_hours', label: 'worked' },
+] as const
+const approvalHours = ref({ standard_fund_hours: '', agreed_fund_hours: '', weekly_work_hours: '', worked_hours: '' })
+const approvalPreview = computed(() => approvalItem.value?.jmhz_work_summary.preview ?? null)
+const approvalWithoutAbsences = computed(() => {
+  const preview = approvalPreview.value
+  return preview !== null && preview.issues.length === 0 && preview.absence_types.length === 0
+    && preview.suggestions.unworked_hours_occurred !== true && preview.suggestions.work_obstacles_occurred !== true
+})
+const inlineApprovalReady = computed(() => approvalWithoutAbsences.value && absenceFreeConfirmed.value
+  && approvalFields.every(({ key }) => approvalHours.value[key].trim() !== '')
+  && !dirty.value && !busy.value)
+const importSuggestion = computed(() => editable.value && current.value.month?.work_source === 'import_summary'
+  && segments.value.length === 1 ? current.value.import_suggestion ?? null : null)
 const attendanceLink = computed(() => ({ name: 'payroll-time', query: { period: props.period, employment: String(props.employmentId), confirm_jmhz: '1' } }))
 // Evidence příplatků se váže na otisk zdroje hodin; po změně hodin se musí načíst znovu.
 const evidenceKey = computed(() => `${current.value.month?.revision_no ?? 0}:${current.value.month?.row_version ?? 0}:${current.value.manual_summary?.content_sha256 ?? ''}`)
@@ -100,12 +127,14 @@ function hydrate(value: PayrollWorkedTime): void {
   // vyprázdnit. Změněné hranice podmínek vyžadují nové lidské rozdělení.
   segmentationChanged.value = savedSegments.length > 0 && !savedRangesValid && value.suggested_segments.length > 0
   const ranges = savedRangesValid || value.suggested_segments.length === 0 ? savedSegments : value.suggested_segments
+  const defaultOvertime = props.agreement && value.month?.id == null && value.manual_summary === null ? 0 : null
   segments.value = ranges.map(range => {
     const saved = value.manual_summary?.segments.find(segment => segment.date_from === range.date_from && segment.date_to === range.date_to) ?? null
-    return { ...range, worked: formatPayrollDuration(saved?.worked_duration_units ?? null), overtime: formatPayrollDuration(saved?.overtime_duration_units ?? null), days: saved?.worked_days == null ? '' : String(saved.worked_days), original: saved }
+    return { ...range, worked: formatPayrollDuration(saved?.worked_duration_units ?? null), overtime: formatPayrollDuration(saved ? saved.overtime_duration_units : defaultOvertime), days: saved?.worked_days == null ? '' : String(saved.worked_days), original: saved }
   })
   reason.value = ''
   replaceSource.value = false
+  adoptedImportHash.value = null
   reopenReason.value = ''
   restoreReason.value = ''
   restoreConfirmed.value = false
@@ -119,6 +148,92 @@ function hydrate(value: PayrollWorkedTime): void {
 hydrate(props.value)
 watch(() => props.value, value => { if (!dirty.value && !busy.value) hydrate(value) })
 watch(segments, () => { segmentError.value = null }, { deep: true })
+watch(() => simpleApproval.value ? current.value.month?.row_version : null, (version) => {
+  approvalItem.value = null
+  approvalError.value = ''
+  absenceFreeConfirmed.value = false
+  if (version != null) void loadApproval()
+}, { immediate: true })
+
+async function loadApproval(): Promise<void> {
+  const version = current.value.month?.row_version
+  if (!simpleApproval.value || version == null) return
+  approvalLoading.value = true
+  approvalError.value = ''
+  approvalItem.value = null
+  absenceFreeConfirmed.value = false
+  try {
+    const result = await payrollApi.timeMonth(props.period, false, { limit: 1 }, props.employmentId)
+    if (version !== current.value.month?.row_version) return
+    const item = result.items.find(row => row.employment.id === props.employmentId)
+    if (!item || item.month.row_version !== version || item.month.status !== 'open' || item.month.work_source !== 'manual_summary') {
+      approvalError.value = t('payroll.worked_hours.inline.changed')
+      return
+    }
+    approvalItem.value = item
+    for (const { key } of approvalFields) approvalHours.value[key] = item.jmhz_work_summary.preview?.suggestions[key] ?? ''
+  } catch (failure) {
+    if (version === current.value.month?.row_version) approvalError.value = apiErrorMessage(failure, t('payroll.time.load_failed'))
+  } finally {
+    if (version === current.value.month?.row_version) approvalLoading.value = false
+  }
+}
+
+async function approveInline(): Promise<void> {
+  const item = approvalItem.value
+  const preview = approvalPreview.value
+  if (!simpleApproval.value || !item || !preview || !inlineApprovalReady.value) return
+  busy.value = true
+  approvalError.value = ''
+  try {
+    const month = await payrollApi.approveTimeMonth(props.period, {
+      employment_id: props.employmentId,
+      row_version: item.month.row_version,
+      jmhz_work_summary: {
+        source_snapshot_sha256: preview.source_snapshot_sha256,
+        standard_fund_hours: approvalHours.value.standard_fund_hours.trim(),
+        agreed_fund_hours: approvalHours.value.agreed_fund_hours.trim(),
+        weekly_work_hours: approvalHours.value.weekly_work_hours.trim(),
+        worked_hours: approvalHours.value.worked_hours.trim(),
+        unworked_hours_occurred: false,
+        work_obstacles_occurred: false,
+        unworked_total_hours: null,
+        unworked_paid_hours: null,
+        dpn_without_employer_compensation_hours: null,
+        dpn_with_employer_compensation_hours: null,
+        vacation_hours: null,
+        care_hours: null,
+        employee_obstacle_paid_hours: null,
+        employer_obstacle_hours: null,
+        maternity_hours: null,
+        paternity_hours: null,
+        parental_hours: null,
+        unpaid_leave_hours: null,
+        unexcused_hours: null,
+        compensatory_time_off_hours: null,
+      },
+    })
+    hydrate({ ...current.value, month: { ...month, work_source: 'manual_summary' }, jmhz_confirmed: true })
+    toast.success(t('payroll.time.approved'))
+    emit('updated')
+  } catch (failure) {
+    approvalError.value = apiErrorMessage(failure, t('payroll.time.approve_failed'))
+  } finally {
+    busy.value = false
+  }
+}
+
+function adoptImportedHours(): void {
+  const suggestion = importSuggestion.value
+  const segment = segments.value[0]
+  if (!suggestion || !segment || dirty.value || busy.value) return
+  segment.worked = formatPayrollDuration(suggestion.worked_duration_units)
+  segment.overtime = formatPayrollDuration(suggestion.overtime_duration_units)
+  segment.days = suggestion.worked_days === null ? '' : String(suggestion.worked_days)
+  adoptedImportHash.value = suggestion.content_sha256
+  reason.value = t('payroll.worked_hours.import_reason')
+}
+
 
 async function loadHistory(offset = 0): Promise<void> {
   if (historyLoading.value) return
@@ -169,6 +284,7 @@ async function save(): Promise<void> {
     const result = await payrollApi.saveManualTimeSummary(props.period, {
       employment_id: props.employmentId, row_version: current.value.month?.row_version ?? 0,
       reason: reason.value.trim() === '' ? null : reason.value.trim(), replace_source: replacementRequired.value && replaceSource.value, segments: payload,
+      ...(adoptedImportHash.value === null ? {} : { import_source_sha256: adoptedImportHash.value }),
     })
     hydrate({ ...current.value, month: { ...result.month, work_source: 'manual_summary' }, manual_summary: result.manual_summary, jmhz_confirmed: false,
       worked_duration_units: payload.reduce((sum, segment) => sum + segment.worked_duration_units, 0),
@@ -218,7 +334,6 @@ async function reopen(): Promise<void> {
       <button type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" :disabled="busy" @click="emit('close')"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('common.close') }}</button>
     </div>
     <PayrollHourlyWagePreviewView v-if="hourlyPreview" :value="hourlyPreview" />
-    <PayrollHourlyEvidencePanel v-if="hourlyEnabled && canReadEvidence" :key="evidenceKey" :employment-id="employmentId" :period="period" :can-write="canWrite && !closed" @updated="emit('updated')" />
     <template v-if="!settlementOnly">
     <p class="mt-2 text-xs text-neutral-600">{{ t('payroll.worked_hours.scope_hint') }}</p>
     <p class="mt-2 text-xs font-medium text-neutral-700" data-test="worked-hours-current">
@@ -227,8 +342,8 @@ async function reopen(): Promise<void> {
       {{ t('payroll.worked_hours.worked') }}: {{ displayedWorked === null ? t('payroll.worked_hours.unknown') : formatPayrollDuration(displayedWorked) }}
       <span v-if="current.month"> · {{ t('payroll.worked_hours.revision', { number: current.month.revision_no }) }}</span>
     </p>
-    <p v-if="!current.jmhz_confirmed" class="mt-2 text-xs text-warning-800" data-test="worked-hours-jmhz-pending">{{ t('payroll.worked_hours.jmhz_pending_hint') }}</p>
-    <RouterLink :to="attendanceLink" class="mt-1 inline-block text-xs font-medium text-payroll-700 underline" data-test="worked-hours-jmhz-link">{{ t('payroll.worked_hours.jmhz_link') }}</RouterLink>
+    <p v-if="!current.jmhz_confirmed && !simpleApproval" class="mt-2 text-xs text-warning-800" data-test="worked-hours-jmhz-pending">{{ t('payroll.worked_hours.jmhz_pending_hint') }}</p>
+    <RouterLink v-if="!simpleApproval" :to="attendanceLink" class="mt-1 inline-block text-xs font-medium text-payroll-700 underline" data-test="worked-hours-jmhz-link">{{ t('payroll.worked_hours.jmhz_link') }}</RouterLink>
     <p v-if="closed" class="mt-2 text-xs text-warning-800">{{ t('payroll.worked_hours.closed') }}</p>
     <p v-else-if="current.month?.status === 'approved'" class="mt-2 text-xs text-neutral-600">{{ t('payroll.worked_hours.reopen_hint') }}</p>
     <div v-if="!editable && current.manual_summary" class="mt-3 space-y-2" data-test="worked-hours-saved-segments">
@@ -242,6 +357,10 @@ async function reopen(): Promise<void> {
     </div>
     <div v-if="editable" class="mt-3 space-y-3">
       <p class="text-xs text-neutral-600">{{ t('payroll.worked_hours.input_hint') }}</p>
+      <div v-if="importSuggestion" class="flex flex-wrap items-center gap-2">
+        <button type="button" :class="btnOutlineSm('primary')" data-test="worked-hours-prefill-import" :disabled="dirty || busy" @click="adoptImportedHours">{{ t('payroll.worked_hours.import_prefill') }}</button>
+        <p class="text-xs text-neutral-600">{{ t('payroll.worked_hours.import_prefill_hint') }}</p>
+      </div>
       <div v-if="segmentationChanged" class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-xs text-warning-800" data-test="worked-hours-segmentation-warning">
         <p>{{ t('payroll.worked_hours.segmentation_changed') }}</p>
         <ul class="mt-2 space-y-1">
@@ -273,6 +392,9 @@ async function reopen(): Promise<void> {
       </label>
       <button type="button" :class="[btnFilledSm('primary'), 'whitespace-nowrap']" :disabled="busy" data-test="worked-hours-save" @click="save"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('payroll.worked_hours.save') }}</button>
     </div>
+    </template>
+    <PayrollHourlyEvidencePanel v-if="hourlyEnabled && canReadEvidence" :key="evidenceKey" :employment-id="employmentId" :period="period" :can-write="canWrite && !closed" :quick-no-premiums="agreement && current.month?.status === 'open' && current.month.work_source === 'manual_summary'" @updated="emit('updated')" />
+    <template v-if="!settlementOnly">
     <!--
       Import → směny jedním krokem: zruší neschválené vstupy z importu a přepne
       zdroj. Obecná změna zdroje níž by na těch vstupech spadla. Vztah bez
@@ -315,7 +437,29 @@ async function reopen(): Promise<void> {
       <label class="mt-2 flex items-start gap-2 text-xs text-warning-800"><input v-model="restoreConfirmed" type="checkbox" :disabled="busy" class="mt-0.5 rounded border-neutral-300 text-warning-600" data-test="worked-hours-restore-confirm">{{ t('payroll.worked_hours.restore_hint') }}</label>
       <button type="button" :class="[btnOutlineSm('warning'), 'mt-2 whitespace-nowrap']" :disabled="busy" data-test="worked-hours-restore" @click="restore"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.uturn" /></svg>{{ t('payroll.worked_hours.restore') }}</button>
     </details>
-    <div v-if="approvalAvailable" class="mt-3 flex flex-wrap items-center gap-2">
+    <form v-if="simpleApproval" class="mt-3 space-y-3 rounded-lg border border-neutral-200 bg-surface p-3" data-test="worked-hours-inline-approval" @submit.prevent="approveInline">
+      <h4 class="text-sm font-semibold text-neutral-900">{{ t('payroll.worked_hours.inline.title') }}</h4>
+      <p v-if="approvalLoading" class="text-xs text-neutral-600" role="status">{{ t('common.loading') }}</p>
+      <template v-else-if="approvalWithoutAbsences">
+        <p class="text-xs text-neutral-600">{{ t('payroll.time.jmhz.hint') }}</p>
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label v-for="field in approvalFields" :key="field.key" class="text-xs text-neutral-700">
+            {{ t(`payroll.time.jmhz.${field.label}`) }}
+            <span v-if="field.key === 'weekly_work_hours' && approvalHours[field.key] === '99'" class="mt-1 block">{{ t('payroll.time.jmhz.weekly_work_not_stated') }}</span>
+            <input v-else v-model="approvalHours[field.key]" :class="inputClass" inputmode="decimal" :disabled="busy || dirty" :data-test="`worked-hours-approval-${field.key}`">
+          </label>
+        </div>
+        <label class="flex items-start gap-2 text-xs text-neutral-700">
+          <input v-model="absenceFreeConfirmed" type="checkbox" class="mt-0.5 rounded border-neutral-300" :disabled="busy || dirty" data-test="worked-hours-no-absences">
+          {{ t('payroll.worked_hours.inline.no_absences') }}
+        </label>
+        <button type="submit" :class="btnFilledSm('success')" :disabled="!inlineApprovalReady" data-test="worked-hours-approve-inline"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('payroll.worked_hours.inline.approve') }}</button>
+      </template>
+      <p v-else-if="!approvalError" class="text-xs text-neutral-600">{{ t('payroll.worked_hours.inline.needs_detail') }}</p>
+      <p v-if="approvalError" class="text-xs text-danger-700" role="alert" data-test="worked-hours-approval-error">{{ approvalError }} <button type="button" class="font-medium underline" :disabled="busy || approvalLoading" @click="loadApproval">{{ t('payroll.worked_hours.history_retry') }}</button></p>
+      <RouterLink :to="attendanceLink" class="inline-block text-xs font-medium text-payroll-700 underline">{{ t('payroll.worked_hours.inline.open_details') }}</RouterLink>
+    </form>
+    <div v-else-if="approvalAvailable" class="mt-3 flex flex-wrap items-center gap-2">
       <RouterLink :to="attendanceLink" :class="[btnFilledSm('success'), 'whitespace-nowrap', busy || dirty ? 'pointer-events-none opacity-50' : '']" :aria-disabled="busy || dirty" data-test="worked-hours-approve"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('payroll.worked_hours.approve') }}</RouterLink>
       <p class="text-xs text-neutral-500">{{ t('payroll.worked_hours.approve_hint') }}</p>
     </div>

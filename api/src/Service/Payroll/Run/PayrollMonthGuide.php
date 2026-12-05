@@ -9,9 +9,10 @@ final class PayrollMonthGuide
     public const STATE_DONE = 'done';
     public const STATE_TODO = 'todo';
     public const STATE_WAITING = 'waiting';
+    public const STATE_AWAITING = 'awaiting';
     public const STATE_UNAVAILABLE = 'unavailable';
-    public const STATES = [self::STATE_DONE, self::STATE_TODO, self::STATE_WAITING, self::STATE_UNAVAILABLE];
-    public const STEP_KEYS = ['inputs', 'people', 'registrations', 'check', 'run', 'submissions', 'payments'];
+    public const STATES = [self::STATE_DONE, self::STATE_TODO, self::STATE_WAITING, self::STATE_AWAITING, self::STATE_UNAVAILABLE];
+    public const STEP_KEYS = ['inputs', 'people', 'registrations', 'check', 'run', 'submissions', 'payments', 'closure'];
 
     private const INPUT_CODES = [
         'time_month_not_approved',
@@ -45,7 +46,7 @@ final class PayrollMonthGuide
     private const TOP_FINDINGS = 3;
 
     private const APPROVED_STATUSES = ['approved', 'posted', 'payment_ready', 'paid', 'closed'];
-    private const SETTLED_STATUSES = ['paid', 'closed'];
+    private const CLOSABLE_STATUSES = ['payment_ready', 'paid', 'closed'];
 
     /**
      * @param array{
@@ -76,6 +77,7 @@ final class PayrollMonthGuide
             self::runStep($runs, $findings),
             self::submissionStep($facts['checklist'], $approved),
             self::paymentStep($runs, $approved, $facts['documents_total']),
+            self::closureStep($runs),
         ];
         $current = null;
         foreach ($steps as $step) {
@@ -190,8 +192,11 @@ final class PayrollMonthGuide
         if ($locked && $codes !== []) {
             return 'runs';
         }
-        if (isset($codes['time_month_not_approved']) || isset($codes['time_month_missing'])) {
-            return $batches !== null && $batches['count'] === 0 ? 'attendance_import' : 'time';
+        if (isset($codes['time_month_not_approved'])) {
+            return 'time';
+        }
+        if (isset($codes['time_month_missing'])) {
+            return ($batches['count'] ?? 0) > 0 ? 'time' : 'quick_inputs';
         }
         if (isset($codes['absence_pending_decision'])) {
             return 'absences';
@@ -215,16 +220,26 @@ final class PayrollMonthGuide
         }
         $a1Total = (int) ($a1['total'] ?? 0);
         $hoz = (int) ($checklist['hoz_open'] ?? 0);
-        $remaining = $a1Total + $hoz;
+        $hozWaiting = (int) ($checklist['hoz_waiting'] ?? 0);
+        $a1Upcoming = (int) ($a1['too_early'] ?? 0);
+        $a1Actionable = max(0, $a1Total - $a1Upcoming);
+        $remaining = $a1Actionable + max(0, $hoz - $hozWaiting);
+        $state = match (true) {
+            $remaining > 0 => self::STATE_TODO,
+            $hozWaiting > 0 => self::STATE_AWAITING,
+            $a1Upcoming > 0 => self::STATE_WAITING,
+            default => self::STATE_DONE,
+        };
 
         return [
             'key' => 'registrations',
-            'state' => $remaining === 0 ? self::STATE_DONE : self::STATE_TODO,
+            'state' => $state,
             'remaining' => $remaining,
-            'action' => $a1Total > 0 || $hoz === 0 ? 'registration_a1' : 'health',
+            'action' => $a1Actionable > 0 || $hoz === 0 ? 'registration_a1' : 'health',
             'facts' => [
                 'registration_a1' => $a1,
                 'hoz_open' => $checklist === null ? null : $hoz,
+                'hoz_waiting' => $hozWaiting,
                 'unprepared_overdue' => $checklist === null ? null : (int) ($checklist['unprepared_overdue'] ?? 0),
             ],
         ];
@@ -351,11 +366,16 @@ final class PayrollMonthGuide
         $summary = is_array($checklist['summary'] ?? null) ? $checklist['summary'] : [];
         $total = (int) ($summary['total'] ?? 0);
         $done = (int) ($summary['done'] ?? 0);
-        $remaining = max(0, $total - $done);
+        $pending = max(0, $total - $done);
+        $await = (int) ($summary['await'] ?? 0);
+        $notOpen = (int) ($checklist['not_open'] ?? 0);
+        $remaining = max(0, $pending - $await - $notOpen);
         $state = match (true) {
             !$approved => self::STATE_WAITING,
-            $remaining === 0 => self::STATE_DONE,
-            default => self::STATE_TODO,
+            $pending === 0 => self::STATE_DONE,
+            $remaining > 0 => self::STATE_TODO,
+            $await > 0 => self::STATE_AWAITING,
+            default => self::STATE_WAITING,
         };
 
         return [
@@ -366,6 +386,7 @@ final class PayrollMonthGuide
             'facts' => [
                 'summary' => $summary,
                 'jmhz' => $checklist['jmhz'] ?? null,
+                'not_open' => $notOpen,
             ],
         ];
     }
@@ -387,29 +408,58 @@ final class PayrollMonthGuide
         }
         $uncovered = 0;
         $liabilities = 0;
-        $coverageKnown = false;
+        $coverageKnown = true;
+        $coverageAvailable = false;
         foreach ($runs as $run) {
             $coverage = $run['payment_coverage'];
             if (!is_array($coverage)) {
+                $coverageKnown = $coverageKnown && $run['status'] === 'paid';
                 continue;
             }
-            $coverageKnown = true;
+            $coverageAvailable = true;
             $uncovered += (int) ($coverage['uncovered_count'] ?? 0);
             $liabilities += (int) ($coverage['liability_count'] ?? 0);
         }
-        $settled = self::allIn($runs, self::SETTLED_STATUSES);
+        $state = match (true) {
+            !self::allIn($runs, self::CLOSABLE_STATUSES), $uncovered > 0 => self::STATE_TODO,
+            !$coverageKnown => self::STATE_WAITING,
+            default => self::STATE_DONE,
+        };
 
         return [
             'key' => 'payments',
-            'state' => $settled ? self::STATE_DONE : self::STATE_TODO,
-            'remaining' => $settled ? 0 : $uncovered,
+            'state' => $state,
+            'remaining' => $uncovered,
             'action' => 'payments',
             'facts' => [
-                'coverage' => $coverageKnown
+                'coverage' => $coverageKnown && $coverageAvailable
                     ? ['liability_count' => $liabilities, 'uncovered_count' => $uncovered]
                     : null,
+                'coverage_unknown' => !$coverageKnown,
                 'documents_total' => $documents,
             ],
+        ];
+    }
+
+    /**
+     * @param list<array<string,mixed>> $runs
+     * @return array<string,mixed>
+     */
+    private static function closureStep(array $runs): array
+    {
+        $open = count(array_filter($runs, static fn (array $run): bool => $run['status'] !== 'closed'));
+        $state = match (true) {
+            $runs === [] || !self::allIn($runs, self::CLOSABLE_STATUSES) => self::STATE_WAITING,
+            $open > 0 => self::STATE_TODO,
+            default => self::STATE_DONE,
+        };
+
+        return [
+            'key' => 'closure',
+            'state' => $state,
+            'remaining' => $open,
+            'action' => 'close_runs',
+            'facts' => null,
         ];
     }
 

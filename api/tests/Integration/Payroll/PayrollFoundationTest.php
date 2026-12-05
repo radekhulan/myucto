@@ -521,6 +521,28 @@ final class PayrollFoundationTest extends TestCase
         self::assertSame('disabled', $this->states->get($this->supplierId)['status']);
     }
 
+    public function testActiveModuleStartCanBeMovedEarlierByPayrollSettingsAdmin(): void
+    {
+        $this->states->setActivation($this->supplierId, true, '2026-12-01', 0, $this->userId);
+        $this->states->promoteToActive($this->supplierId, $this->userId);
+        $previous = $this->states->get($this->supplierId);
+        $body = ['enabled' => true, 'start_period' => '2026-11', 'row_version' => $previous['row_version']];
+
+        $request = $this->request('PUT', 'accountant')->withParsedBody($body);
+        self::assertSame(403, $this->activationAction->put($request, new Response())->getStatusCode());
+
+        $caps = ($this->capabilitiesAction)($this->request('GET', 'admin'), new Response());
+        self::assertTrue($this->json($caps)['onboarding']['can_move_start_earlier']);
+        $request = $this->request('PUT', 'admin')->withParsedBody($body);
+        $response = $this->activationAction->put($request, new Response());
+        self::assertSame(200, $response->getStatusCode());
+        $saved = $this->json($response)['state'];
+        self::assertSame('active', $saved['status']);
+        self::assertSame('2026-11', $saved['start_period']);
+        self::assertSame($previous['activated_at'], $saved['activated_at']);
+        self::assertSame($previous['row_version'] + 1, $saved['row_version']);
+    }
+
     public function testProductionQualificationRequiresCurrentSupportMatrix(): void
     {
         $this->states->setActivation(

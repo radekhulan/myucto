@@ -53,10 +53,10 @@ Nemá-li řádek podkladů žádnou částku mzdy, jen odpracované hodiny a saz
 import z nich mzdu dopočte (sazba × odpracované hodiny, na haléře) a vytvoří
 mzdový vstup složky **Hodinová mzda podle docházky**. Souhrn importu ukáže,
 komu a za kolik mzda vznikne a komu ne: bez hodin v podkladech mzda nevznikne
-a vztahu s hodinovým odměňováním na kartě ji import nevytvoří, protože
-z importovaného souhrnu hodin ho mzdový běh nespočítá. Takovému vztahu
-přepněte na kartě způsob odměňování na měsíční (u dohody stačí 0 Kč)
-a načtěte náhled znovu. Proto karta i hromadná úprava podmínek nedovolí
+a u vztahu se sjednanou hodinovou odměnou zadejte skutečně odpracovanou dobu
+jako ruční souhrn v `Mzdy → Rychlý měsíční vstup` a schvalte ji v docházce.
+Mzdový běh použije sjednanou hodinovou sazbu z karty vztahu.
+Karta i hromadná úprava podmínek nedovolí
 přepnout vztah s hodinami z importu na hodinové odměňování bez výslovného
 potvrzení.
 Podrobnosti jsou v [Zaměstnancích](86_Zamestnanci.md#866-krok-za-krokem-zmena-mzdy-uvazku-nebo-podminek-vztahu).

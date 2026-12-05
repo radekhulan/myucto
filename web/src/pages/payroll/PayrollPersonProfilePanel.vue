@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
 import {
   payrollApi,
@@ -295,6 +296,23 @@ const SECTION_TABS: Record<ProfileSection, Tab> = {
   contacts: 'contacts',
   identifiers: 'contacts',
   accounts: 'payout',
+}
+const readyChecklistLabels = {
+  registration_identity: 'ready_check_identity',
+  addresses: 'ready_check_address',
+  contacts: 'ready_check_contact',
+  identifiers: 'ready_check_identifier',
+} as const
+type ReadyChecklistSection = keyof typeof readyChecklistLabels
+const missingReadySections = ref<ReadyChecklistSection[]>([])
+
+function showProfileError(error: unknown) {
+  const sections: unknown = isAxiosError(error) ? error.response?.data?.error?.profile_missing_sections : null
+  missingReadySections.value = Array.isArray(sections)
+    ? sections.filter((section): section is ReadyChecklistSection =>
+      typeof section === 'string' && Object.hasOwn(readyChecklistLabels, section))
+    : []
+  if (missingReadySections.value.length === 0) toast.error(apiErrorMessage(error, t('payroll.people.profile.save_failed')))
 }
 
 /**
@@ -920,7 +938,7 @@ function hydrate(value: PayrollPersonProfile) {
   form.payout_method = value.payout_method
   form.partner_settlement_account_code = value.partner_settlement_account_code ?? ''
   form.cash_allocation_basis_points = value.cash_allocation_basis_points
-  form.payout_effective_on = value.payout_effective_on ?? todayIso()
+  form.payout_effective_on = value.payout_effective_on ?? value.payout_default_effective_on ?? todayIso()
   form.secure_delivery_channel = value.secure_delivery_channel
   form.row_version = value.row_version
   form.identity_history = value.identity_history.map(row => ({
@@ -1175,12 +1193,13 @@ function payload(): PayrollPersonProfilePayload {
 async function check() {
   if (checking.value || saving.value) return
   checking.value = true
+  missingReadySections.value = []
   try {
     const rehearsal = await payrollApi.checkPersonProfile(props.personId, payload())
     payoutWarnings.value = rehearsal.payout_warnings ?? []
     if (payoutWarnings.value.length === 0) toast.success(t('common.success'))
   } catch (error) {
-    toast.error(apiErrorMessage(error, t('payroll.people.profile.save_failed')))
+    showProfileError(error)
   } finally {
     checking.value = false
   }
@@ -1189,6 +1208,7 @@ async function check() {
 async function save(): Promise<boolean> {
   if (saving.value) return false
   saving.value = true
+  missingReadySections.value = []
   let succeeded = false
   try {
     const previousAccountIds = new Set(
@@ -1224,13 +1244,20 @@ async function save(): Promise<boolean> {
     await syncPayoutRules()
     succeeded = true
   } catch (error) {
-    toast.error(apiErrorMessage(error, t('payroll.people.profile.save_failed')))
+    showProfileError(error)
   } finally {
-    clearPlaintextInputs()
-    if (succeeded) formBaseline.value = formFingerprint()
+    if (succeeded) {
+      clearPlaintextInputs()
+      formBaseline.value = formFingerprint()
+    }
     saving.value = false
   }
   return succeeded
+}
+
+async function saveIncompleteProfile() {
+  form.profile_status = 'setup'
+  await save()
 }
 
 /** Ověření nového účtu zadané rovnou ve formuláři; chyba nezahazuje uloženou kartu. */
@@ -1384,11 +1411,12 @@ function addAddress() {
 }
 
 function addContact() {
+  const hasPrimaryContact = form.contacts.some(row => row.is_active && row.is_primary && !row.deleted)
   form.contacts.unshift({
     contact_type: 'email',
     value_masked: '',
     value: '',
-    is_primary: false,
+    is_primary: !hasPrimaryContact,
     is_active: true,
   })
 }
@@ -1495,6 +1523,19 @@ onMounted(load)
         <p v-if="!managed" class="mt-1 text-xs text-neutral-500">{{ t('payroll.people.profile.save_scope') }}</p>
       </div>
     </header>
+    <div v-if="missingReadySections.length > 0" role="alert" class="mx-4 mt-4 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-900" data-test="profile-missing-sections">
+      <p class="font-medium">{{ t('payroll.people.profile.ready_check_title') }}</p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <button v-for="section in missingReadySections" :key="section" type="button" :class="btnOutlineSm('warning')" @click="focusSection(section)">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+          {{ t(`payroll.people.profile.${readyChecklistLabels[section]}`) }}
+        </button>
+        <button type="button" :class="btnOutlineSm('primary')" :disabled="saving" data-test="save-profile-incomplete" @click="saveIncompleteProfile">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+          {{ t('payroll.people.profile.save_incomplete') }}
+        </button>
+      </div>
+    </div>
 
     <!--
       Nesrovnané rozdělení výplaty se dřív hlásilo tak, že se NEULOŽILA celá

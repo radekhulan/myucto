@@ -148,7 +148,8 @@ final class AttendanceRateWageTest extends TestCase
         $person = $preview['persons'][0];
         self::assertSame('hourly_terms', $person['rate_wage']['status'] ?? null);
         self::assertSame([], $person['components']);
-        self::assertStringContainsString('přepněte způsob odměňování na měsíční', implode(' ', $person['warnings']));
+        self::assertStringContainsString('Rychlý měsíční vstup', implode(' ', $person['warnings']));
+        self::assertStringNotContainsString('0 Kč', implode(' ', $person['warnings']));
         self::assertSame(1, $preview['summary']['rate_wages']['hourly_terms']);
     }
 

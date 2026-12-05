@@ -27,7 +27,9 @@
  * aplikace nezná datovou větu, nemůže se doptat na stav ani uzavřít transakci,
  * a tvářit se, že ano, by bylo horší než ho neukázat.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
+import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
+import { windowContextKey } from '@/workspace/windowContext'
 import { useI18n } from 'vue-i18n'
 import { navigateFullPage } from '@/workspace/fullPageNavigation'
 import { apiErrorMessage } from '@/api/errors'
@@ -982,7 +984,7 @@ let loadSequence = 0
  * hlášky poslední akce zůstanou a chyba se jen předá dál, ať se obnova zkusí
  * při dalším návratu do okna.
  */
-async function load(silent = false) {
+async function load(silent = false, signal?: AbortSignal) {
   const sequence = ++loadSequence
   const requestedEnvironment = requestEnvironment.value
   if (!silent) {
@@ -1004,14 +1006,16 @@ async function load(silent = false) {
         requestedEnvironment,
         { limit: attemptsPageSize, offset: attemptsOffset.value },
         { year: filterYear.value, month: filterMonth.value },
+        signal,
       ),
       payrollApi.jmhzImportedProtocols(
         requestedEnvironment,
         { limit: importedPageSize, offset: importedOffset.value },
         { year: filterYear.value, month: filterMonth.value },
+        signal,
       ),
     ])
-    if (sequence !== loadSequence) return
+    if (signal?.aborted || sequence !== loadSequence) return
     attempts.value = history.attempts ?? []
     readySubmissions.value = history.ready_submissions ?? []
     dispatchedSubmissions.value = history.dispatched_submissions ?? []
@@ -1024,7 +1028,7 @@ async function load(silent = false) {
     importedTotal.value = protocols.total ?? 0
     loadError.value = ''
   } catch (exception: unknown) {
-    if (sequence !== loadSequence) return
+    if (signal?.aborted || sequence !== loadSequence) return
     // Odmítnutý test (server je mimo vývoj, i když klient měl starý stav) není
     // selhání načtení, jen dotaz do prostředí, které tu neexistuje. Platí
     // produkce, takže se načte ta.
@@ -1135,18 +1139,19 @@ function replaceAttempt(updated: PayrollJmhzTransportAttempt) {
 }
 
 async function poll(attempt: PayrollJmhzTransportAttempt) {
-  if (!variableSymbolValid.value || busy.value) return
+  if (busy.value) return
   pollingId.value = attempt.id
   actionError.value = ''
   success.value = ''
   try {
     const result = await payrollApi.pollJmhzTransportAttempt(
       attempt.id,
-      variableSymbol.value.trim(),
+      undefined,
       requestEnvironment.value,
     )
     polls.value = { ...polls.value, [attempt.id]: result }
     if (result.attempt) replaceAttempt(result.attempt)
+    await load(true).catch(() => undefined)
   } catch (exception: unknown) {
     actionError.value = apiErrorMessage(
       exception,
@@ -1605,14 +1610,14 @@ function continueReadyGateway(submissionId: number) {
 }
 
 async function close(attempt: PayrollJmhzTransportAttempt) {
-  if (!canWrite.value || !variableSymbolValid.value || busy.value) return
+  if (!canWrite.value || busy.value) return
   closingId.value = attempt.id
   actionError.value = ''
   success.value = ''
   try {
     const result = await payrollApi.closeJmhzTransportAttempt(
       attempt.id,
-      variableSymbol.value.trim(),
+      undefined,
       requestEnvironment.value,
     )
     // Potvrzení až po znovunačtení: `load()` hlášky čistí, takže nastavené
@@ -1676,8 +1681,14 @@ onMounted(() => load())
 onMounted(loadVariableSymbols)
 // Podání odeslané v jiném okně (měsíční přehled, fronta, datová schránka)
 // patří do Odesláno; rozepsané storno, oprava ani výmaz se nepřepisují.
-useWindowRefresh(() => load(true), () => !busy.value && cancellingId.value === null
-  && correctingId.value === null && correctionPreparationId.value === null && deletingId.value === null, { partial: true })
+const canRefreshHistory = () => !busy.value && cancellingId.value === null
+  && correctingId.value === null && correctionPreparationId.value === null && deletingId.value === null
+useWindowRefresh(() => load(true), canRefreshHistory, { partial: true })
+const transportWindow = inject(windowContextKey, null)
+const visibleTransportWindow = transportWindow?.visible ?? transportWindow?.active
+useSessionAwarePolling(async signal => {
+  if (canRefreshHistory()) await load(true, signal)
+}, 60_000, () => (visibleTransportWindow?.value ?? true) && attempts.value.some(canPoll))
 </script>
 
 <template>
@@ -2750,7 +2761,7 @@ useWindowRefresh(() => load(true), () => !busy.value && cancellingId.value === n
                     type="button"
                     :data-test="`transport-poll-${attempt.id}`"
                     :class="btnOutlineSm('primary')"
-                    :disabled="busy || !variableSymbolValid"
+                    :disabled="busy"
                     @click="poll(attempt)"
                   >
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -2797,7 +2808,7 @@ useWindowRefresh(() => load(true), () => !busy.value && cancellingId.value === n
                     type="button"
                     :data-test="`transport-close-${attempt.id}`"
                     :class="btnOutlineSm('neutral')"
-                    :disabled="busy || !variableSymbolValid"
+                    :disabled="busy"
                     @click="close(attempt)"
                   >
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

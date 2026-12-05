@@ -110,6 +110,17 @@ má stav **Aktivní** a v checklistu nástupu jsou registrace splněné.
 > Jak hromadné akce použít v měsíci se stovkami lidí, popisuje kapitola
 > [Mzdy pro stovky zaměstnanců a brigádníků](122_Mzdy_pro_stovky_zamestnancu.md).
 
+### Šablony dohod DPP a DPČ
+
+Opakující se podmínky si připravte v **Mzdy → Nastavení mezd → Šablony dohod**.
+Pro každou šablonu zvolte DPP nebo DPČ, hodinovou či měsíční odměnu a její
+výši. Podle potřeby doplňte týdenní rozsah a místo výkonu práce.
+
+Při založení zaměstnance nebo dalšího pracovního vztahu vyberte šablonu,
+zkontrolujte náhled a převzaté hodnoty podle potřeby upravte. U existující
+dohody se převzaté hodnoty uloží jako nová verze podmínek od zvoleného data.
+Pozdější úprava nebo deaktivace šablony se projeví při jejím dalším použití.
+
 ### 86.3.1 Další DPP osoby, která má otevřenou dohodu
 
 Brigádníkovi se vyplatí sjednat jednu dlouhodobou DPP (třeba do konce roku)

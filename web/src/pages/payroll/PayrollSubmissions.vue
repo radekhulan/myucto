@@ -325,11 +325,17 @@ function tabFromRoute(value: unknown): SubmissionTab | null {
 }
 
 const routedTab = tabFromRoute(route.params.tab)
+  ?? (route.hash === '#jmhz-ordinary-evidence' ? 'jmhz' : null)
 if (routedTab !== null) activeTab.value = routedTab
 
 watch(activeTab, (tab) => {
   if (tabFromRoute(route.params.tab) === tab) return
-  void router.replace({ name: 'payroll-submissions-tab', params: { tab }, query: route.query })
+  void router.replace({
+    name: 'payroll-submissions-tab',
+    params: { tab },
+    query: route.query,
+    ...(tab === 'jmhz' && route.hash === '#jmhz-ordinary-evidence' ? { hash: route.hash } : {}),
+  })
 })
 
 watch(overviewPeriod, (period) => {
@@ -348,8 +354,8 @@ async function applySuggestedPeriod() {
 }
 onMounted(applySuggestedPeriod)
 
-watch(() => route.params.tab, (value) => {
-  const tab = tabFromRoute(value)
+watch([() => route.params.tab, () => route.hash], ([value, hash]) => {
+  const tab = tabFromRoute(value) ?? (hash === '#jmhz-ordinary-evidence' ? 'jmhz' : null)
   if (tab !== null && tab !== activeTab.value) activeTab.value = tab
 })
 
@@ -430,8 +436,12 @@ async function openExternalRoot(payload: { submissionId: number; period: string 
   void router.replace({ query: { ...route.query, period: payload.period, submission: String(payload.submissionId) } })
 }
 
-watch([requestedSubmissionId, activeTab], ([id, tab]) => {
-  if (id !== null) detailsOpen.value = { ...detailsOpen.value, [tab]: true }
+const focusOrdinaryEvidence = computed(() => route.hash === '#jmhz-ordinary-evidence')
+
+watch([requestedSubmissionId, activeTab, () => route.hash], ([id, tab, hash]) => {
+  if (id !== null || (tab === 'jmhz' && (focusOrdinaryEvidence.value || hash === '#external-submissions'))) {
+    detailsOpen.value = { ...detailsOpen.value, [tab]: true }
+  }
 }, { immediate: true })
 
 watch(() => route.query.period, value => {
@@ -1012,6 +1022,7 @@ function rememberDetails(tab: string, event: Event) {
             v-model:period="overviewPeriod"
             mode="jmhz"
             :submission-id="requestedSubmissionId"
+            :focus-ordinary-evidence="focusOrdinaryEvidence"
             @close-submission="clearRequestedSubmission"
           />
         </div>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission\Jmhz\Transport;
 
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
+use MyInvoice\Repository\Submission\SubmissionInboxRepository;
 use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
 use MyInvoice\Service\Document\ZfoExtractor;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
@@ -54,6 +55,7 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
         private JmhzMonthCompletionService $months,
         private ZfoExtractor $zfo,
         private JmhzProtocolSignatureVerifierInterface $signatures,
+        private SubmissionInboxRepository $inbox,
         private JmhzProtocolParser $parser = new JmhzProtocolParser(),
     ) {}
 
@@ -84,6 +86,18 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
             return self::result('manual_review', 'jmhz_isds_protocol_ambiguous');
         }
         [$report, $bytes] = $candidates[0];
+
+        if ($verdict['matched_outbox_id'] === null
+            && ($report->kind === JmhzProtocolKind::Completeness)
+            && ($report->correlationReference !== null || $report->submissionGuid !== null)
+        ) {
+            $vrepSubmissionId = $this->linkVrepProtocol(
+                $supplierId, $environment, $inboxMessageId, $header, $report, $zfoBytes,
+            );
+            if ($vrepSubmissionId !== null) {
+                return self::result('processed', 'inbox_payroll_vrep_linked', $vrepSubmissionId);
+            }
+        }
 
         $binding = $this->bind($supplierId, $environment, $header, $verdict, $report);
         if (is_string($binding)) {
@@ -194,6 +208,45 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
             (int) $receipt['id'],
             $declaredStatus,
         );
+    }
+
+    private function linkVrepProtocol(
+        int $supplierId,
+        string $environment,
+        int $messageId,
+        InboxMessageHeader $header,
+        JmhzProtocolReport $report,
+        string $original,
+    ): ?int {
+        $sender = JmhzIsdsRecipientCatalog::forEnvironment($environment)->boxId;
+        if (strtolower(trim((string) $header->senderBoxId)) !== $sender
+            || $report->periodYear === null || $report->periodMonth === null || $report->variableSymbol === null
+        ) {
+            return null;
+        }
+        $roots = $this->payrollRepository->vrepJmhzInboxChainRoots(
+            $supplierId,
+            $environment,
+            sprintf('%04d-%02d-01', $report->periodYear, $report->periodMonth),
+            self::AGENDA_CODES,
+            $report->correlationReference,
+        );
+        if (count($roots) !== 1) {
+            return null;
+        }
+        [$submissionId] = $roots;
+        $identity = $this->frozen->identity($supplierId, $environment, $submissionId);
+        if ($report->variableSymbol !== $identity->variableSymbol
+            || $report->periodMonth !== $identity->month || $report->periodYear !== $identity->year
+            || ($report->submissionGuid !== null && strtoupper($report->submissionGuid) !== $identity->submissionGuid)
+        ) {
+            return null;
+        }
+
+        return $this->inbox->linkJmhzVrepProtocol(
+            $supplierId, $environment, $messageId, $header->externalMessageId,
+            $sender, hash('sha256', $original), $submissionId,
+        ) ? $submissionId : null;
     }
 
     /**

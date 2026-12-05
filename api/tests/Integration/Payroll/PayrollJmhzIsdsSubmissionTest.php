@@ -10,9 +10,11 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
 use MyInvoice\Repository\Submission\SubmissionChannelCredentialRepository;
+use MyInvoice\Repository\Submission\SubmissionInboxRepository;
 use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
 use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
 use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Payroll\Submission\Isds\PayrollIsdsAgendaCatalog;
 use MyInvoice\Service\Payroll\Submission\Isds\PayrollIsdsMessageBuilder;
@@ -470,6 +472,84 @@ final class PayrollJmhzIsdsSubmissionTest extends TestCase
         self::assertSame('jmhz_isds_response_unmatched', $processed['code']);
     }
 
+    public function testVrepCompletenessProtocolLinksTheArchivedMessageWithoutChangingSubmission(): void
+    {
+        $submissionId = $this->frozenSubmission('vrep-inbox');
+        $correlation = 'CID0000000001';
+        $this->db->pdo()->prepare(
+            "UPDATE payroll_submissions SET channel = 'vrep_apep', correlation_reference = ?,
+                    status = 'submitted', submitted_at = '2026-08-15 08:00:00'
+              WHERE supplier_id = ? AND id = ?",
+        )->execute([$correlation, $this->supplierId, $submissionId]);
+        $inbox = new SubmissionInboxRepository($this->db);
+        $processor = $this->inboxProcessor();
+
+        foreach ([
+            ['matched', '9tsaf6s', self::VARIABLE_SYMBOL, self::GUID, $correlation, 7, true, true],
+            ['guid-only', '9tsaf6s', self::VARIABLE_SYMBOL, self::GUID, '', 7, true, true],
+            ['archived', '9tsaf6s', self::VARIABLE_SYMBOL, self::GUID, $correlation, 7, false, true],
+            ['wrong-sender', 'iie254d', self::VARIABLE_SYMBOL, self::GUID, $correlation, 7, true, false],
+            ['wrong-symbol', '9tsaf6s', '9990000001', self::GUID, $correlation, 7, true, false],
+            ['wrong-guid', '9tsaf6s', self::VARIABLE_SYMBOL, self::FORM_GUID, $correlation, 7, true, false],
+            ['wrong-month', '9tsaf6s', self::VARIABLE_SYMBOL, self::GUID, $correlation, 6, true, false],
+            ['manual-upload', '9tsaf6s', self::VARIABLE_SYMBOL, self::GUID, $correlation, 7, false, false],
+        ] as [$key, $sender, $symbol, $guid, $reference, $month, $downloaded, $expected]) {
+            $externalId = 'DM-JMHZ-VREP-' . $key;
+            $subject = 'Protokol o kompletnosti podání JMH';
+            $protocol = JmhzTransportSample::processingProtocol(
+                $guid, '1', 'Hlášení je zpracováno a je úplné', $symbol, $month,
+                correlationId: $reference,
+            );
+            $zfo = SyntheticZfoBuilder::receivedMessage([[
+                'name' => 'Protokol-o-kompletnosti-JMH.xml',
+                'mime' => 'application/xml',
+                'bytes' => $protocol,
+                'meta_type' => 'main',
+            ]], ['message_id' => $externalId]);
+            $message = $inbox->record([
+                'supplier_id' => $this->supplierId,
+                'environment' => 'test',
+                'channel' => 'isds',
+                'external_message_id' => $externalId,
+                'sender_box_id' => $sender,
+                'sender_name' => 'Česká správa sociálního zabezpečení',
+                'subject' => $subject,
+                'sender_ident' => null,
+                'classification' => 'cssz_protocol',
+                'matched_outbox_id' => null,
+                'document_id' => null,
+                'delivered_at' => '2026-08-15 09:30:00',
+                'accepted_at' => null,
+                'raw_sha256' => hash('sha256', $zfo),
+                'downloaded_via_isds' => $downloaded,
+            ]);
+            if ($key === 'archived') {
+                (new ActivityLogger($this->db))->log(
+                    'submission_inbox_message_processed', null, 'submission_inbox_message',
+                    (int) $message['id'], supplierId: $this->supplierId,
+                );
+            }
+            $header = new InboxMessageHeader(
+                $externalId, $sender, 'Česká správa sociálního zabezpečení', $subject,
+                null, new \DateTimeImmutable('2026-08-15 09:30:00'), null,
+            );
+            $verdict = ['classification' => 'cssz_protocol', 'matched_outbox_id' => null];
+            $result = $processor->process($this->supplierId, 'test', (int) $message['id'], $header, $verdict, $zfo, null);
+            self::assertSame($expected ? 'processed' : 'manual_review', $result['status'], $key);
+            self::assertSame($expected ? $submissionId : null, $result['submission_id'], $key);
+            $replayed = $processor->process($this->supplierId, 'test', (int) $message['id'], $header, $verdict, $zfo, null);
+            self::assertSame($result, $replayed, $key);
+            $stored = $inbox->findById($this->supplierId, (int) $message['id']);
+            self::assertNull($stored['matched_outbox_id']);
+            self::assertSame($expected ? $submissionId : null, $stored['matched_payroll_submission_id'] ?? null, $key);
+        }
+
+        $submission = $this->submissions->get($this->supplierId, $submissionId);
+        self::assertSame('vrep_apep', $submission['channel']);
+        self::assertSame('submitted', $submission['status']);
+        self::assertSame($correlation, $submission['correlation_reference']);
+    }
+
     public function testDownloadedSignedProtocolUpdatesTheExactJmhzSubmission(): void
     {
         $submissionId = $this->frozenSubmission('inbox-protocol', false);
@@ -550,6 +630,7 @@ final class PayrollJmhzIsdsSubmissionTest extends TestCase
             new JmhzMonthCompletionService(new PayrollSubmissionRepository($this->db)),
             $container->get(ZfoExtractor::class),
             $signatures,
+            new SubmissionInboxRepository($this->db),
         );
 
         $processed = $processor->process(
@@ -729,6 +810,7 @@ final class PayrollJmhzIsdsSubmissionTest extends TestCase
             new JmhzMonthCompletionService(new PayrollSubmissionRepository($this->db)),
             $container->get(ZfoExtractor::class),
             $signatures,
+            new SubmissionInboxRepository($this->db),
         );
     }
 

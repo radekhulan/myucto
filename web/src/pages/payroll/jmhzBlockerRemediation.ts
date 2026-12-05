@@ -146,7 +146,7 @@ export function jmhzRemediationTarget(
         query: jmhzComponentQuery(blocker.code, blocker.entity_type === 'component' ? entityId : null),
       }
     case 'ordinary_evidence':
-      return { name: 'payroll-submissions', query: periodQuery, hash: '#jmhz-ordinary-evidence' }
+      return { name: 'payroll-submissions-tab', params: { tab: 'jmhz' }, query: periodQuery, hash: '#jmhz-ordinary-evidence' }
     case 'employer_annual':
       // Stejně jako server: rok hlášeného období, ne výchozí rok formuláře.
       return {

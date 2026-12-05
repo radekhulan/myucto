@@ -329,7 +329,7 @@ final class PayrollTakeoverRunService
 
     private function assertHistorical(int $supplierId, string $period): void
     {
-        $startPeriod = $this->historical->startPeriod($supplierId);
+        $startPeriod = $this->historical->startPeriodForUpdate($supplierId);
         if ($startPeriod === null) {
             throw new \DomainException(
                 'Firma nemá nastavený první mzdový měsíc, takže není podle čeho '

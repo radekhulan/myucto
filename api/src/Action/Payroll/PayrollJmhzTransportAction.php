@@ -247,7 +247,7 @@ final class PayrollJmhzTransportAction
             return $denied;
         }
         $variableSymbol = $this->queryVariableSymbol($request);
-        if ($variableSymbol === null) {
+        if ($variableSymbol === null && array_key_exists('variable_symbol', $request->getQueryParams())) {
             return $this->invalid(
                 $response,
                 'Variabilní symbol zaměstnavatele musí mít nejvýše deset číslic.',
@@ -275,7 +275,7 @@ final class PayrollJmhzTransportAction
             return $denied;
         }
         $variableSymbol = $this->queryVariableSymbol($request);
-        if ($variableSymbol === null) {
+        if ($variableSymbol === null && array_key_exists('variable_symbol', $request->getQueryParams())) {
             return $this->invalid(
                 $response,
                 'Variabilní symbol zaměstnavatele musí mít nejvýše deset číslic.',

@@ -1262,6 +1262,50 @@ final class PayrollSubmissionRepository
         return $rows;
     }
 
+    /**
+     * @param list<string> $agendaCodes
+     * @return list<int> At most two roots are needed to distinguish a match from ambiguity.
+     */
+    public function vrepJmhzInboxChainRoots(
+        int $supplierId,
+        string $environment,
+        string $periodStart,
+        array $agendaCodes,
+        ?string $correlation,
+    ): array {
+        $placeholders = implode(', ', array_fill(0, count($agendaCodes), '?'));
+        $correlationFilter = $correlation === null ? '' : '
+                AND s.id IN (
+                    SELECT id FROM payroll_submissions
+                     WHERE supplier_id = ? AND environment = ?
+                       AND channel = "vrep_apep" AND correlation_reference = ?
+                    UNION
+                    SELECT submission_id FROM payroll_submission_transport_attempts
+                     WHERE supplier_id = ? AND environment = ?
+                       AND channel = "vrep_apep" AND correlation_reference = ?
+                       AND sent_at IS NOT NULL
+                )';
+        $statement = $this->db->pdo()->prepare(
+            'SELECT DISTINCT COALESCE(s.corrects_submission_id, s.id) AS root_id
+               FROM payroll_obligations o
+               JOIN payroll_submissions s
+                 ON s.supplier_id = o.supplier_id AND s.environment = o.environment
+                AND s.obligation_id = o.id
+              WHERE o.supplier_id = ? AND o.environment = ? AND o.period_start = ?
+                AND o.agenda_code IN (' . $placeholders . ')
+                AND s.channel = "vrep_apep" AND s.submitted_at IS NOT NULL
+                ' . $correlationFilter . '
+              LIMIT 2',
+        );
+        $parameters = [$supplierId, $environment, $periodStart, ...$agendaCodes];
+        if ($correlation !== null) {
+            array_push($parameters, $supplierId, $environment, $correlation, $supplierId, $environment, $correlation);
+        }
+        $statement->execute($parameters);
+
+        return array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     public function insertSubmission(
         int $supplierId,
         string $environment,

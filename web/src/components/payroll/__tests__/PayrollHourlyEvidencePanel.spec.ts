@@ -7,7 +7,7 @@ vi.mock('@/api/payroll', () => ({ payrollApi: { hourlyEvidence: m.get, saveHourl
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value, formatDate: (value: string) => `D(${value})` }))
 const response = (): PayrollHourlyEvidenceResponse => ({ period: '2026-11', employment_id: 12, work_source: 'manual_summary', options: { nonworked_holidays: [], holiday_time_off_entitlements: [], overtime_time_off_entitlements: [], time_off_absences: [] }, can_write: true, row_version: 3, work_source_hash: 'b'.repeat(64), segments_suggested: [{ date_from: '2026-11-01', date_to: '2026-11-30', overtime_duration_units: 0, overtime_mode: 'surcharge' }], evidence: null, history: [], history_offset: 0, history_has_more: false })
-function panel(canWrite = true) { return mount(PayrollHourlyEvidencePanel, { props: { employmentId: 12, period: '2026-11', canWrite } }) }
+function panel(canWrite = true, quickNoPremiums = false) { return mount(PayrollHourlyEvidencePanel, { props: { employmentId: 12, period: '2026-11', canWrite, quickNoPremiums } }) }
 async function confirmAll(wrapper: ReturnType<typeof panel>) {
   for (const kind of ['holidays', 'grants', 'overtime']) await wrapper.get(`[data-test="hourly-evidence-confirm-${kind}"]`).setValue(true)
 }
@@ -112,6 +112,16 @@ describe('PayrollHourlyEvidencePanel', () => {
       { date_from: '2026-11-01', date_to: '2026-11-15', night_duration_units: 0, weekend_duration_units: 0, holiday_work_duration_units: 0, holiday_work_days: [], overtime_work_days: [], difficult_exposures: [] },
       { date_from: '2026-11-16', date_to: '2026-11-30', night_duration_units: 0, weekend_duration_units: 0, holiday_work_duration_units: 0, holiday_work_days: [], overtime_work_days: [], difficult_exposures: [] },
     ])
+  })
+  it('čerstvý podklad dohody uloží výslovné nuly přímo potvrzením tlačítka', async () => {
+    m.get.mockResolvedValue({ ...response(), row_version: 0 })
+    const wrapper = panel(true, true)
+    await flushPromises()
+    expect(wrapper.get('[data-test="hourly-evidence-no-premiums"]').text()).toContain('save_no_premiums')
+    await wrapper.get('[data-test="hourly-evidence-no-premiums"]').trigger('click')
+    await flushPromises()
+    expect(m.save).toHaveBeenCalledOnce()
+    expect(m.save.mock.calls[0][1].premium_segments[0]).toMatchObject({ night_duration_units: 0, weekend_duration_units: 0, holiday_work_duration_units: 0, difficult_exposures: [] })
   })
   it('saves a first revision without reason and without confirming automatically assessed zeros', async () => {
     m.get.mockResolvedValue({ ...response(), row_version: 0, automatic_assessment: { nonworked_holidays: 'no_holiday_on_hourly_day', holiday_time_off_grants: 'no_holiday_time_off_entitlement', overtime_time_off_allocations: 'no_overtime_time_off_entitlement' } })

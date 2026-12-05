@@ -2282,6 +2282,7 @@ onMounted(() => {
             :value="activeWorkedRow.worked_time"
             :hourly-preview="activeWorkedRow.hourly_wage_preview"
             :hourly-enabled="hasHourlyEvidence(activeWorkedRow)"
+            :agreement="activeWorkedRow.relation_type === 'dpp' || activeWorkedRow.relation_type === 'dpc'"
             :settlement-only="activeWorkedRow.hourly_wage_preview?.settlement_only === true"
             :can-read-evidence="auth.canRead('payroll')"
             :closed="rowClosed(activeWorkedRow) || historicalMonth"

@@ -40,6 +40,7 @@ vi.mock('@/composables/useToast', () => ({
 vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { company_name: 'Testovací firma' } }),
 }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true }) }))
 
 import DataBox from '../DataBox.vue'
 

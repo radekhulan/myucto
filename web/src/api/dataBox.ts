@@ -246,6 +246,8 @@ export interface InboxMessage {
   matched_outbox_subject?: string | null
   matched_outbox_artifact_kind?: string | null
   matched_outbox_artifact_id?: number | null
+  matched_payroll_submission_id?: number | null
+  matched_payroll_period_start?: string | null
   document_id: number | null
   signature_status: 'unverified' | 'trusted'
   delivered_at: string | null

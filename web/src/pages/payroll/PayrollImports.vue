@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { payrollQueryValue } from '@/pages/payroll/payrollAgendaLinks'
+import { payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
 import RegistrationImportPanel from '@/components/payroll/imports/RegistrationImportPanel.vue'
 import AttendanceImportPanel from '@/components/payroll/imports/AttendanceImportPanel.vue'
 import AgreementImportPanel from '@/components/payroll/imports/AgreementImportPanel.vue'
@@ -55,6 +56,7 @@ const canSeeSettings = computed(() => auth.canRead('payroll.settings'))
 // Mapování se nastavuje jednou, import běží měsíčně — obě záložky ale pracují
 // se stejnými soubory a profily, proto sdílený stav místo dvojího nahrávání.
 const workspace = createAttendanceWorkspace({
+  initialPeriod: payrollQueryPeriod(route.query, ''),
   onOpenMapping: () => {
     activeTab.value = 'mapping'
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -112,6 +114,10 @@ watch(activeTab, tab => {
 watch(() => route.query.tab, () => {
   const tab = tabFromQuery()
   if (tab !== activeTab.value) activeTab.value = tab
+})
+watch(() => route.query.period, () => {
+  const period = payrollQueryPeriod(route.query, '')
+  if (period) workspace.period.value = period
 })
 
 onMounted(() => {

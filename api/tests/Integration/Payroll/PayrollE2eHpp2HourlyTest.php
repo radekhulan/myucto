@@ -10,6 +10,7 @@ use MyInvoice\Service\Payroll\Component\PayrollComponentJmhzMappingDefaults;
 use MyInvoice\Service\Payroll\PayrollHourlyEvidenceService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollRunCommandService;
+use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotBuilder;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -67,6 +68,21 @@ final class PayrollE2eHpp2HourlyTest extends TestCase
     protected function tearDown(): void
     {
         $this->tearDownPayrollFullFlow();
+    }
+
+    public function testMissingHourlyEvidenceLeadsToWorkedHoursWithoutSuggestingZeroWage(): void
+    {
+        $person = $this->hire('Syntetický Hodinový', 'male', '1984-03-12', '2026-04', 20_000, 2, 10_080_000);
+        $snapshot = $this->container->get(PayrollRunSnapshotBuilder::class)
+            ->build($this->supplierId, '2026-04-01', '2026-05-10', $this->officeId);
+        $validations = [];
+        foreach ($snapshot->validations as $validation) {
+            if ($validation->entityId === $person['employment_id']) {
+                $validations[$validation->code] = $validation->remediationPath;
+            }
+        }
+        self::assertContains('/payroll/quick-inputs?period=2026-04&employment=' . $person['employment_id'] . '&hours=1', $validations);
+        self::assertArrayNotHasKey('employment_without_inputs', $validations);
     }
 
     /**

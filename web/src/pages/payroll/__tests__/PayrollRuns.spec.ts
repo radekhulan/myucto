@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import type { PayrollRun, PayrollRunReadiness, PayrollRunValidation } from '@/api/payroll'
 
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   runs: vi.fn(),
   runDetail: vi.fn(),
@@ -177,6 +179,27 @@ describe('PayrollRuns', () => {
    * Prázdný seznam běhů a nenačtený seznam běhů vedou uživatele k opačnému
    * jednání (založ běh vs. zkus to znovu), takže je nesmí kreslit stejně.
    */
+  it('nabídne další období až po uzavření všech běhů vybraného měsíce', async () => {
+    m.runs.mockResolvedValue([
+      run({ id: 15, period_start: '2026-08-01', status: 'closed', available_commands: [] }),
+      run({ id: 16, period_start: '2026-08-01', status: 'cancelled', available_commands: [] }),
+    ])
+    const closed = mount(PayrollRuns, {
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await flushPromises()
+    expect(JSON.parse(closed.get('[data-test="payroll-month-rollover-next"]').attributes('data-to')!)).toEqual({
+      name: 'payroll-month-guide', query: { period: '2026-09' },
+    })
+
+    m.runs.mockResolvedValue([
+      run({ id: 15, period_start: '2026-08-01', status: 'closed', available_commands: [] }),
+      run({ id: 16, period_start: '2026-08-01', status: 'paid', available_commands: [] }),
+    ])
+    const active = mount(PayrollRuns)
+    await flushPromises()
+    expect(active.find('[data-test="payroll-month-rollover"]').exists()).toBe(false)
+  })
   it('offers a retry instead of an empty state when the runs fail to load', async () => {
     m.runs.mockRejectedValue(new Error('network'))
 
@@ -246,6 +269,21 @@ describe('PayrollRuns', () => {
       expect(secondary.classes().join(' ')).not.toContain('bg-primary-600')
     },
   )
+
+  it.each([false, true])('použije účetní režim daného mzdového roku (%s)', async (postingRequired) => {
+    m.runs.mockResolvedValue([run({
+      status: 'approved',
+      posting_required: postingRequired,
+      available_commands: ['post'],
+    })])
+
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+
+    const label = postingRequired ? 'post' : 'post_tax_evidence'
+    expect(wrapper.get('[data-testid="payroll-run-15-post"]').text()).toBe(`payroll.runs.commands.${label}`)
+    expect(wrapper.get('[data-testid="payroll-run-15-hint"]').text()).toBe(`payroll.runs.command_hint.${label}`)
+  })
 
   it('drží blokující důvod plateb u běhu místo mizejícího toastu', async () => {
     m.runs.mockResolvedValue([run({

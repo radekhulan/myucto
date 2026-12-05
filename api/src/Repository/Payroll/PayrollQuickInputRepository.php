@@ -1202,6 +1202,19 @@ final class PayrollQuickInputRepository
             $value = $source !== null && $source['status'] === 'approved' && $hasExplicitSource
                 ? PayrollWorkedTimeSource::fromSnapshot($source, $periodStart) : null;
             if ($value !== null && $value['issues'] !== []) $value = null;
+            $importSuggestion = null;
+            $import = ($source['status'] ?? null) === 'open' && count($ranges) === 1 ? ($source['import_summary'] ?? null) : null;
+            if ($import !== null) {
+                $importedTime = PayrollWorkedTimeSource::fromImportSummary($import);
+                if ($importedTime['issues'] === []) {
+                    $importSuggestion = [
+                        'content_sha256' => $import['content_sha256'],
+                        'worked_duration_units' => $importedTime['worked_duration_units'],
+                        'overtime_duration_units' => $importedTime['overtime_duration_units'],
+                        'worked_days' => $importedTime['worked_days'],
+                    ];
+                }
+            }
             $result[$id] = [
                 'month' => $source === null ? null : [
                     'id' => $source['time_month_id'], 'status' => $source['status'],
@@ -1209,6 +1222,7 @@ final class PayrollQuickInputRepository
                     'work_source' => $source['work_source'],
                 ],
                 'manual_summary' => $source['manual_summary'] ?? null,
+                'import_suggestion' => $importSuggestion,
                 'suggested_segments' => $ranges,
                 'worked_duration_units' => $value['worked_duration_units'] ?? null,
                 'overtime_duration_units' => $value['overtime_duration_units'] ?? null,

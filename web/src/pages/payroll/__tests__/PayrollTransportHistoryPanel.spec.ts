@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   jmhzTransportHistory: vi.fn(),
   pollJmhzTransportAttempt: vi.fn(),
@@ -251,6 +253,7 @@ describe('PayrollTransportHistoryPanel', () => {
       { limit: 25, offset: 0 },
       // Rychlý filtr období; nevyplněný znamená „bez omezení".
       { year: null, month: null },
+      undefined,
     )
     const group = wrapper.get('[data-test="transport-group-70"]')
     expect(group.text()).toContain('payroll.submissions.transport.group.attempts 2')
@@ -558,8 +561,9 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(empty.find('[data-test="transport-load-error"]').exists()).toBe(false)
   })
 
-  it('bez variabilního symbolu se nedoptá a řekne proč', async () => {
+  it('dotáže se na výsledek i bez variabilního symbolu v současném nastavení', async () => {
     m.employerSettings.mockResolvedValue({ offices: [] })
+    m.pollJmhzTransportAttempt.mockResolvedValue({ attempt: attempt(), report: null, settled: false })
 
     const wrapper = mount(PayrollTransportHistoryPanel)
     await flushPromises()
@@ -570,10 +574,10 @@ describe('PayrollTransportHistoryPanel', () => {
       .toContain('payroll.submissions.transport.vs.required')
     await wrapper.get('[data-test="transport-poll-1"]').trigger('click')
     await flushPromises()
-    expect(m.pollJmhzTransportAttempt).not.toHaveBeenCalled()
+    expect(m.pollJmhzTransportAttempt).toHaveBeenCalledWith(1, undefined, 'production')
   })
 
-  it('jednoznačný variabilní symbol převezme z nastavení a pošle ho při doptání', async () => {
+  it('pro dotaz na stav použije identitu zmrazeného hlášení a obnoví stavy podání', async () => {
     m.pollJmhzTransportAttempt.mockResolvedValue({
       attempt: attempt(),
       acknowledgement: {
@@ -595,7 +599,8 @@ describe('PayrollTransportHistoryPanel', () => {
     await wrapper.get('[data-test="transport-poll-1"]').trigger('click')
     await flushPromises()
 
-    expect(m.pollJmhzTransportAttempt).toHaveBeenCalledWith(1, '1234567890', 'production')
+    expect(m.pollJmhzTransportAttempt).toHaveBeenCalledWith(1, undefined, 'production')
+    expect(m.jmhzTransportHistory.mock.calls.length).toBeGreaterThan(1)
     // Potvrzení o převzetí není výsledek — text o běžícím zpracování, ne o přijetí.
     expect(wrapper.get('[data-test="transport-acknowledgement-1"]').text())
       .toContain('payroll.submissions.transport.acknowledged 60')
@@ -711,7 +716,7 @@ describe('PayrollTransportHistoryPanel', () => {
     await wrapper.get('[data-test="transport-close-8"]').trigger('click')
     await flushPromises()
 
-    expect(m.closeJmhzTransportAttempt).toHaveBeenCalledWith(8, '1234567890', 'production')
+    expect(m.closeJmhzTransportAttempt).toHaveBeenCalledWith(8, undefined, 'production')
     expect(wrapper.get('[data-test="transport-success"]').text())
       .toContain('payroll.submissions.transport.closed 8')
   })
@@ -799,6 +804,7 @@ describe('PayrollTransportHistoryPanel', () => {
       'test',
       { limit: 25, offset: 0 },
       { year: null, month: null },
+      undefined,
     )
     expect(wrapper.get('[data-test="transport-environment-note"]').text())
       .toContain('payroll.submissions.transport.environment.test_note')
@@ -857,6 +863,7 @@ describe('PayrollTransportHistoryPanel', () => {
       'production',
       { limit: 25, offset: 0 },
       { year: null, month: null },
+      undefined,
     )
     expect(wrapper.find('[data-test="transport-load-error"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('ABC-123-XYZ')

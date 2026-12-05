@@ -39,6 +39,7 @@ Kapitolu otevřete, když:
 | po kontrole | Spočítat a schválit běh, případně vyřadit osobu | [§ 122.8](#1228-krok-za-krokem-vypocet-a-schvaleni) |
 | do 20. dne následujícího měsíce | JMHZ, přehledy pojišťovnám, odložení a doplnění | [§ 122.9](#1229-krok-za-krokem-jmhz-a-dalsi-podani) |
 | k datu výplaty | Platby a výplatní pásky | [§ 122.10](#12210-krok-za-krokem-platby-a-vyplatni-pasky) |
+| po přípravě plateb | Uzavřít běhy a otevřít další měsíc | [§ 80.2a](80_Mzdove_behy.md#802a-pruvodce-mesicem-mezd) |
 
 ### 122.1.1 Mapa celého měsíce
 
@@ -54,7 +55,8 @@ flowchart TB
   H --> I[Zaúčtovat a připravit platby]
   I --> J[JMHZ: test XML, odložení, připravit a odeslat]
   J --> K[Přehledy pojišťovnám, výplatní pásky]
-  K --> L[Spárovat úhrady a uzavřít běh]
+  K --> L[Spárovat úhrady]
+  K --> M[Uzavřít běh a otevřít další měsíc]
 ```
 
 Vlevo nahoře jsou kroky, které se dělají průběžně během měsíce (dohody
@@ -113,8 +115,10 @@ Tohle uděláte jednou. Každý krok ušetří práci se stovkami lidí každý 
    nebo pravděpodobný výdělek, nastavte je najednou v **Další funkce →
    Upravit podmínky vybraných vztahů**
    ([§ 86.6.1](86_Zamestnanci.md#8661-hromadna-uprava-podminek-vybranych-vztahu)).
-   Vztahům se mzdou z importu nenastavujte sjednanou hodinovou sazbu; mzdu
-   ze sazby a hodin dopočte import docházky.
+   U sjednané hodinové odměny ponechte hodinovou sazbu na kartě. Verzi
+   podmínek účinnou v měsíci ověřte v rychlém měsíčním vstupu. Platí-li
+   jediná verze po celý měsíc, lze do něj převzít samotné hodiny ze souhrnu
+   importu a potvrdit podklady pro výpočet ze sjednané sazby.
 6. **Šablona importu.** V `Mzdy → Importy` si stáhněte šablonu
    ([§ 122.3.1](#12231-sablona-importu-vzor-myucto)) a domluvte s tím, kdo
    podklady připravuje, které sloupce bude vyplňovat.
@@ -481,12 +485,13 @@ Vstupy uzamčené během uvolní až zrušení běhu nebo obnova podkladů.
 
 ## 122.6 Krok za krokem: Průvodce měsícem a kontrola před během
 
-### 122.6.1 Sedm kroků průvodce
+### 122.6.1 Kroky průvodce
 
 `Mzdy → Průvodce měsícem` (odkaz **Průvodce měsícem** je i v hlavičce
-Mzdových běhů) ukáže celý měsíc na jedné obrazovce. Nahoře zvolte **Období**,
-pod ním je sedm kroků se stavem, počtem a jedním hlavním tlačítkem. Průvodce
-nic nepočítá ani neukládá, jen posílá na místo práce
+Mzdových běhů) ukáže celý měsíc na jedné obrazovce. Nahoře zvolte **Období**
+a hlavním tlačítkem přejděte k práci, která je právě na řadě. U osmi
+kroků uvidíte stav, počet položek a odkazy na podrobnosti. Průvodce
+nic nepočítá ani neukládá
 ([§ 80.2a](80_Mzdove_behy.md#802a-pruvodce-mesicem-mezd)).
 
 Měsíc před začátkem vedení mezd ukáže vysvětlení a tlačítko
@@ -505,10 +510,11 @@ zkontrolujete a upravíte.
 | 5. Výpočet a schválení | Stav běhu, počet kontrol, které brání schválení | **Založit a spočítat běh**, **Otevřít mzdový běh** |
 | 6. JMHZ a další měsíční podání | **Splněno X z Y**, z toho JMHZ | **Otevřít měsíční přehled podání** |
 | 7. Platby a výplatní pásky | **Doložené úhrady: X z Y**, počet dokumentů | **Otevřít platby mezd** |
+| 8. Uzavření mzdových běhů | Jestli jsou všechny běhy uzavřené | **Přejít k uzavření běhu** |
 
-Krok, na který je řada, je označený **Teď na řadě**. Nahoře je průběh
-**Hotovo X z 7 kroků**; po dokončení všeho **Měsíc je kompletní**.
-Tlačítko **Obnovit stav** načte počty znovu po práci v jiném okně.
+Krok, na který je řada, je označený **Teď na řadě**. Odeslaná podání,
+u kterých čekáte na výsledek nebo doručenku, mají vlastní stav. Tlačítko
+**Obnovit stav** znovu načte přehled.
 
 ### 122.6.2 Jak číst kontrolu před během
 
@@ -797,8 +803,14 @@ a [§ 83.4](83_Dokumenty_a_vystupy.md#834-krok-za-krokem-rozeslat-vyplatni-pasky
    jinak.
 
 **Jak poznáte, že je hotovo:** Na kartě běhu je **Úhrady doložené výpisem:
-všech N závazků**, souhrn rozeslání ukazuje počet pásek a běh můžete
-**Uzavřít**.
+všech N závazků** a souhrn rozeslání ukazuje počet pásek.
+
+**Uzavření a další měsíc:** Běh můžete uzavřít už po přípravě plateb.
+Čekající podání a nedoložené úhrady zůstávají dohledatelné u původního
+období. Jakmile jsou všechny běhy uzavřené, otevřete si příští měsíc
+z Průvodce nebo z Mzdových běhů. Platné pracovní vztahy, sazby a výplatní
+pravidla už máte nastavené. Pro nový měsíc doplňte jeho skutečné podklady
+a v rychlém vstupu hromadně založte pravidelné složky, které tam mají být.
 
 ## 122.11 Automatizace přes API a MCP
 

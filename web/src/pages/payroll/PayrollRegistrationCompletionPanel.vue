@@ -41,6 +41,12 @@ const error = ref('')
 const success = ref('')
 
 const canWrite = computed(() => auth.canWrite('payroll.submissions'))
+const queuedInBatch = computed(() => Object.values(results.value).some(result => result.status === 'prepared'))
+const queueTarget = computed(() => ({
+  name: 'payroll-submissions-tab',
+  params: { tab: 'queue' },
+  query: { environment: environment.value },
+}))
 
 /** Podání, které už běží nebo prošlo — znovu se nenabízí. */
 const IN_FLIGHT = ['ready', 'submitted', 'processing', 'accepted', 'partially_accepted']
@@ -64,7 +70,8 @@ function handledByPredecessor(item: PayrollRegistrationCompletionCandidate): boo
 }
 
 function needsAction(item: PayrollRegistrationCompletionCandidate): boolean {
-  return !isDone(item) && !item.predecessor_reason
+  return item.completion_submission_status === 'ready'
+    || (!isDone(item) && !item.predecessor_reason)
 }
 
 const showAll = ref(false)
@@ -140,34 +147,40 @@ function toggleAll(): void {
 }
 
 async function load(): Promise<void> {
+  const requestedEnvironment = environment.value
   loading.value = true
   error.value = ''
   try {
-    const data = await payrollApi.registrationCompletionCandidates(environment.value)
+    const data = await payrollApi.registrationCompletionCandidates(requestedEnvironment)
+    if (requestedEnvironment !== environment.value) return
     items.value = data.items
     today.value = data.today
     if (effectiveOn.value === '') effectiveOn.value = data.today
     selected.value = selected.value.filter(id =>
       data.items.some(item => item.employment_id === id && isSelectable(item)))
   } catch (exception) {
-    error.value = apiErrorMessage(exception, t('payroll.registrationCompletion.load_failed'))
+    if (requestedEnvironment === environment.value) {
+      error.value = apiErrorMessage(exception, t('payroll.registrationCompletion.load_failed'))
+    }
   } finally {
-    loading.value = false
+    if (requestedEnvironment === environment.value) loading.value = false
   }
 }
 
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
+  const submittedEnvironment = environment.value
   busy.value = true
   error.value = ''
   success.value = ''
   try {
     const response = await payrollApi.completeRegistrationProfiles({
-      environment: environment.value,
+      environment: submittedEnvironment,
       employment_ids: [...selected.value],
       completion: mode.value,
       effective_on: effectiveOn.value,
     })
+    if (submittedEnvironment !== environment.value) return
     const byEmployment: typeof results.value = {}
     for (const result of response.results) byEmployment[result.employment_id] = result
     results.value = byEmployment
@@ -177,7 +190,9 @@ async function submit(): Promise<void> {
     selected.value = []
     await load()
   } catch (exception) {
-    error.value = apiErrorMessage(exception, t('payroll.registrationCompletion.submit_failed'))
+    if (submittedEnvironment === environment.value) {
+      error.value = apiErrorMessage(exception, t('payroll.registrationCompletion.submit_failed'))
+    }
   } finally {
     busy.value = false
   }
@@ -185,6 +200,7 @@ async function submit(): Promise<void> {
 
 watch(environment, () => {
   results.value = {}
+  success.value = ''
   selected.value = []
   void load()
 })
@@ -218,13 +234,17 @@ onMounted(() => {
     </div>
     <div
       v-if="success"
-      class="rounded-xl border border-success-500/30 bg-success-50 p-4 text-sm text-success-700"
-      role="status"
+      class="rounded-xl border p-4 text-sm"
+      :class="queuedInBatch
+        ? 'border-success-500/30 bg-success-50 text-success-700'
+        : 'border-warning-500/30 bg-warning-50 text-warning-800'"
+      :role="queuedInBatch ? 'status' : 'alert'"
       data-test="registration-completion-success"
     >
       {{ success }}
       <RouterLink
-        :to="{ name: 'payroll-submissions-tab', params: { tab: 'queue' } }"
+        v-if="queuedInBatch"
+        :to="queueTarget"
         class="ml-1 font-medium underline underline-offset-2"
         data-test="registration-completion-queue-link"
       >
@@ -423,6 +443,18 @@ onMounted(() => {
                   · {{ formatDate(item.completion_effective_on) }}
                 </template>
               </p>
+              <RouterLink
+                v-if="item.completion_submission_status === 'ready'"
+                :to="queueTarget"
+                :class="btnOutline('primary')"
+                class="mt-1 whitespace-nowrap"
+                :data-test="`registration-completion-ready-queue-${item.employment_id}`"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path :d="ICONS.send" />
+                </svg>
+                {{ t('payroll.registrationCompletion.open_queue') }}
+              </RouterLink>
               <p
                 v-if="results[item.employment_id]?.status === 'failed'"
                 class="mt-1 max-w-md text-danger-700"

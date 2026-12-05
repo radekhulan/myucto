@@ -2907,9 +2907,8 @@ final class AttendanceImportService
      *
      * Vztah s hodinovým odměňováním na kartě mzdu z importu nedostane: tu
      * počítá mzdový běh ze schválené docházky a hotová částka by se s ním
-     * srazila. Z importovaného souhrnu hodin ji ale běh nespočítá, proto
-     * osoba dostane vysvětlení, jak se vrátit k mzdě z importu (návrat do
-     * neurčeného režimu karta záměrně nedovolí, cesta vede přes měsíční).
+     * srazila. Z importovaného souhrnu hodin ji běh přímo nespočítá. Osoba
+     * dostane pokyn, jak skutečnou dobu převést do ručního souhrnu.
      *
      * Každá osoba se sazbou nese `rate_wage` se stavem, aby náhled i výsledek
      * importu řekly, jaká mzda vznikne, nebo proč nevznikne.
@@ -2949,9 +2948,9 @@ final class AttendanceImportService
             $employmentId = $person['match']['employment_id'] ?? null;
             if (in_array($person['match']['status'] ?? null, ['linked', 'matched'], true) && isset($hourly[$employmentId])) {
                 $person['rate_wage'] = ['status' => 'hourly_terms'];
-                $person['warnings'][] = 'Vztah má na kartě hodinové odměňování, mzdu z importovaného souhrnu hodin proto import nevytvoří '
-                    . 'a mzdový běh ji z něj nespočítá. Na kartě vztahu přepněte způsob odměňování na měsíční '
-                    . '(u dohody stačí 0 Kč) a načtěte náhled znovu; import pak mzdu dopočte ze sazby a hodin.';
+                $person['warnings'][] = 'U vztahu se sjednanou hodinovou odměnou použijte Mzdy → Rychlý měsíční vstup. '
+                    . 'Skutečné hodiny lze zapsat ručně nebo převzít ze souhrnu importu, je-li v měsíci jedna verze podmínek. '
+                    . 'Po uložení a schválení podkladů mzdový běh použije sjednanou sazbu z karty vztahu.';
                 continue;
             }
             $amount = intdiv(2 * $rate * $millihours + 1000, 2000);

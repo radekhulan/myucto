@@ -218,8 +218,8 @@ Lhůta: 20. den následujícího měsíce (na pracovní den se posouvá).
    dotčené (N)** (viz [§ 85.14.10](#851410-odlozeni-vztahu-z-radneho-hlaseni)).
 7. Přepněte na záložku **Měsíc**. U řádku JMHZ klikněte na **Připravit
    a odeslat**. Chcete-li hlášení jen zmrazit a odeslat později, klikněte na
-   **Jen připravit** a později na **Odeslat**. Všechna podání měsíce najednou
-   odešle **Připravit a odeslat vše**. **Jen připravit** sestaví XML ze
+   **Jen připravit** a později na **Odeslat**. Hromadně dostupná podání
+   zahrne **Připravit a odeslat podání**. **Jen připravit** sestaví XML ze
    schválené mzdy, ověří ho a zmrazí jako podání k odeslání; úřadu se nic
    nepošle. Odeslání se nedá vzít zpět.
 8. Potvrďte odeslání do ostrého prostředí. JMHZ odejde přes VREP ČSSZ hned,
@@ -286,8 +286,8 @@ pojištěný aspoň jeden zaměstnanec.
 1. Otevřete `Mzdy → Podání a hlášení`, zvolte měsíc a záložku
    **Zdravotní pojišťovny**.
 2. Nahoře vidíte akční kartu s řádkem za každou pojišťovnu. Klikněte na
-   **Připravit a odeslat** (nebo vše najednou na záložce **Měsíc**
-   tlačítkem **Připravit a odeslat vše**).
+   **Připravit a odeslat** (nebo použijte **Připravit a odeslat podání**
+   na záložce **Měsíc**).
 3. Zprávy se zařadí do odchozí fronty datové schránky a pod tlačítkem se
    ukáže výběr, jak se k datové schránce přihlásíte. Všechny zprávy odejdou
    jedním přihlášením, každá do schránky své pojišťovny:
@@ -808,10 +808,12 @@ neodškrtne.
 
 **Připravit a odeslat.** Příprava zmrazí podání ze schválené revize mzdového
 běhu a přehled zůstane na místě; připravený řádek pak nabídne **Odeslat**.
-Tlačítko **Připravit a odeslat vše** nad seznamem pokryje všechny řádky
-měsíce, které jde připravit nebo odeslat. Nepřipravené se nejdřív připraví,
-pak se v ostrém prostředí ukáže jedno potvrzení se seznamem *co → komu →
-jakou cestou*. Po potvrzení:
+Tlačítko **Připravit a odeslat podání** nad seznamem zahrne položky, které
+lze hromadně připravit nebo odeslat. U ostatních přehled ukáže, co ještě
+vyžaduje vaši akci nebo čeká na výsledek. Nepřipravené položky se nejprve
+připraví. V ostrém prostředí pak uvidíte, co se chystáte odeslat, komu
+a jakou cestou. Při zrušení potvrzení zůstanou nově připravená podání
+k pozdějšímu odeslání. Po potvrzení:
 
 - **JMHZ** odejde přes VREP ČSSZ (podepsané certifikátem) hned, pokud je pro
   firmu a prostředí zvolený podpisový certifikát. Bez něj odejde datovou
@@ -829,6 +831,11 @@ jakou cestou*. Po potvrzení:
   jedna zpráva selže, ostatní odejdou a chyba se ukáže u jejího řádku.
 - **Odesílací brána** schvaluje v datové schránce každý koncept zvlášť, proto
   se nabízí, jen když odchází jediná zpráva.
+
+V souhrnu se samostatně počítá předání přes VREP, zprávy připravené
+k odeslání datovou schránkou, odeslané datové zprávy a chyby. Během čekání
+se přehled průběžně obnovuje. JMHZ poslané certifikátem získá výsledek
+přes VREP i bez načítání příchozí pošty z datové schránky.
 
 Kontrola slevy po lhůtě (kontrola 290) se při přípravě ptá u konkrétního
 řádku a čeká na vědomé potvrzení. Druhé řádné JMHZ za týž měsíc aplikace
@@ -1573,6 +1580,15 @@ protokol, který k žádnému podání jednoznačně přiřadit nejde. **Opravit
 hodnoty hlášení** a **Stornovat podání** nabízí jen platná karta období.
 Aplikace se ČSSZ na výsledek doptává sama a po dotažení protokolu sama uzavře
 transakci; tlačítka **Zjistit stav** a **Uzavřít** jsou pro ruční zásah.
+Při kontrole už odeslaného hlášení se variabilní symbol převezme z jeho
+uložené datové věty.
+
+ČSSZ vrací výsledek jednotlivého podání odeslaného certifikátem přes VREP.
+Samostatný protokol o kompletnosti celého měsíce může dorazit do datové
+schránky. Jakmile MyÚčto ověří jeho původ a jednoznačnou vazbu, v příchozí
+zprávě nabídne odkaz na příslušné JMHZ. U dříve stažené zprávy použijte
+**Zpracovat znovu**. Aplikace použije uložený originál. Výsledek VREP lze
+sledovat bez opakovaného vyzvedávání schránky.
 
 Stav podání převezme aplikace jen z protokolu, jehož podpis ČSSZ ověřila.
 Protokol, který ověřením neprošel, zůstane u podání uložený jako neověřený

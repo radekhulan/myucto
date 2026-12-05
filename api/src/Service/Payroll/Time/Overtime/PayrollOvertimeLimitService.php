@@ -121,7 +121,7 @@ final class PayrollOvertimeLimitService
     }
 
     /** @return list<PayrollRunValidation> */
-    public function validations(OvertimeLimitAssessment $assessment): array
+    public function validations(OvertimeLimitAssessment $assessment, string $periodStart): array
     {
         $validations = [];
         foreach ($assessment->findings as $finding) {
@@ -131,7 +131,7 @@ final class PayrollOvertimeLimitService
                 'employment',
                 $assessment->employmentId,
                 $finding->message,
-                '/payroll/time',
+                '/payroll/time?period=' . substr($periodStart, 0, 7) . '&employment=' . $assessment->employmentId,
                 $finding->requiresOverride,
             );
         }

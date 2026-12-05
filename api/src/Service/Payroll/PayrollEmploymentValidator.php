@@ -9,6 +9,17 @@ use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationCodeboo
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationRelationshipDetailPolicy;
 
 /**
+ * @phpstan-type AgreementTemplateInput array{
+ *   name:string,
+ *   active:bool,
+ *   relation_type:'dpp'|'dpc',
+ *   remuneration_type:'hourly'|'monthly',
+ *   hourly_rate_minor:?int,
+ *   monthly_gross_minor:?int,
+ *   weekly_hours:?string,
+ *   work_place:?string,
+ *   regular_workplace:?string
+ * }
  * @phpstan-type TermsInput array{
  *   office_id:?int,
  *   effective_from:string,
@@ -93,6 +104,7 @@ final class PayrollEmploymentValidator
     private const MEAL_ENTITLEMENT_BASES = ['shift', 'calendar_day'];
     public const REMUNERATION_BASIS_KINDS = ['wage_statement', 'contract', 'agreement', 'internal_regulation', 'collective_agreement'];
     public const MAX_HOURLY_RATE_MINOR = 1_000_000_000;
+    public const MAX_AGREEMENT_MONTHLY_GROSS_MINOR = 1_000_000_000;
 
     private const INSURANCE_MODES = ['automatic', 'included', 'excluded', 'foreign'];
     private const TAX_REGIMES = ['advance', 'withholding', 'foreign', 'manual_review'];
@@ -267,9 +279,7 @@ final class PayrollEmploymentValidator
             if ($relationType !== null && !in_array($relationType, ['employment', 'small_scale_employment', 'dpp', 'dpc'], true)) {
                 throw new PayrollFieldValidationException('Hodinové odměňování není pro tento typ vztahu podporováno.', 'remuneration_type');
             }
-            if (!is_int($hourlyRate) || $hourlyRate <= 0 || $hourlyRate > self::MAX_HOURLY_RATE_MINOR) {
-                throw new PayrollFieldValidationException('Hodinové odměňování vyžaduje kladnou hodinovou sazbu v haléřích.', 'hourly_rate_minor');
-            }
+            $hourlyRate = $this->requiredHourlyRateMinor($hourlyRate);
             // Podklad vyžaduje databázová podmínka chk_payroll_terms_remuneration.
             if ($basisKind === null) {
                 throw new PayrollFieldValidationException('Hodinové odměňování vyžaduje druh podkladu odměňování (mzdový výměr, smlouva, dohoda…).', 'remuneration_basis_kind');
@@ -293,20 +303,7 @@ final class PayrollEmploymentValidator
         if ($officeId !== null && (!is_int($officeId) || $officeId <= 0)) {
             throw new PayrollFieldValidationException('Mzdová účtárna není platná.', 'office_id');
         }
-        $hours = $input['weekly_hours'] ?? null;
-        if ($hours !== null) {
-            if ((!is_string($hours) && !is_int($hours))
-                || preg_match('/^(\d{1,3})(?:\.(\d{1,2}))?$/', (string) $hours, $parts) !== 1) {
-                throw new PayrollFieldValidationException('Týdenní pracovní doba není platná.', 'weekly_hours');
-            }
-            $whole = (int) $parts[1];
-            $fraction = str_pad($parts[2] ?? '', 2, '0');
-            $centiHours = ($whole * 100) + (int) $fraction;
-            if ($centiHours <= 0 || $centiHours > 16800) {
-                throw new PayrollFieldValidationException('Týdenní pracovní doba musí být větší než nula a nejvýše 168 hodin.', 'weekly_hours');
-            }
-            $hours = sprintf('%d.%02d', intdiv($centiHours, 100), $centiHours % 100);
-        }
+        $hours = $this->weeklyHours($input['weekly_hours'] ?? null);
         $workload = $input['workload_basis_points'] ?? 10000;
         if (!is_int($workload) || $workload < 1 || $workload > 10000) {
             throw new PayrollFieldValidationException('Úvazek musí být od 0,01 % do 100 %.', 'workload_basis_points');
@@ -814,6 +811,84 @@ final class PayrollEmploymentValidator
             );
         }
         return $value;
+    }
+
+    /** @param array<string,mixed> $input @return AgreementTemplateInput */
+    public function agreementTemplate(array $input, bool $creating): array
+    {
+        foreach (['name', 'work_place', 'regular_workplace'] as $field) {
+            if (isset($input[$field]) && !is_string($input[$field])) {
+                throw new PayrollFieldValidationException("Pole {$field} musí být text.", $field);
+            }
+        }
+        $name = $this->optionalText($input, 'name', 120);
+        if ($name === null) {
+            throw new PayrollFieldValidationException('Název šablony dohody je povinný.', 'name');
+        }
+        $relation = $input['relation_type'] ?? null;
+        if ($relation !== 'dpp' && $relation !== 'dpc') {
+            throw new PayrollFieldValidationException('Vyberte DPP nebo DPČ.', 'relation_type');
+        }
+        $active = array_key_exists('active', $input) ? $input['active'] : ($creating ? true : null);
+        if (!is_bool($active)) {
+            throw new PayrollFieldValidationException('Vyberte, zda je šablona aktivní.', 'active');
+        }
+        $remuneration = $input['remuneration_type'] ?? null;
+        $hourlyRate = $input['hourly_rate_minor'] ?? null;
+        $monthlyGross = $this->optionalMonthlyGrossMinor($input);
+        if ($remuneration === 'hourly') {
+            $hourlyRate = $this->requiredHourlyRateMinor($hourlyRate);
+            if ($monthlyGross !== null) {
+                throw new PayrollFieldValidationException('Hodinové odměňování nesmí mít sjednanou měsíční mzdu.', 'monthly_gross_minor');
+            }
+        } elseif ($remuneration === 'monthly') {
+            if ($hourlyRate !== null) {
+                throw new PayrollFieldValidationException('Měsíční odměňování nesmí mít hodinovou sazbu.', 'hourly_rate_minor');
+            }
+            if ($monthlyGross === null || $monthlyGross > self::MAX_AGREEMENT_MONTHLY_GROSS_MINOR) {
+                throw new PayrollFieldValidationException('Zadejte měsíční odměnu v rozsahu 0 až 10 000 000 Kč.', 'monthly_gross_minor');
+            }
+        } else {
+            throw new PayrollFieldValidationException('Způsob odměňování není podporován.', 'remuneration_type');
+        }
+
+        return [
+            'name' => $name,
+            'active' => $active,
+            'relation_type' => $relation,
+            'remuneration_type' => $remuneration,
+            'hourly_rate_minor' => $hourlyRate,
+            'monthly_gross_minor' => $monthlyGross,
+            'weekly_hours' => $this->weeklyHours($input['weekly_hours'] ?? null),
+            'work_place' => $this->optionalText($input, 'work_place', 255),
+            'regular_workplace' => $this->optionalText($input, 'regular_workplace', 255),
+        ];
+    }
+
+    private function requiredHourlyRateMinor(mixed $value): int
+    {
+        if (!is_int($value) || $value <= 0 || $value > self::MAX_HOURLY_RATE_MINOR) {
+            throw new PayrollFieldValidationException('Hodinové odměňování vyžaduje kladnou hodinovou sazbu v haléřích.', 'hourly_rate_minor');
+        }
+        return $value;
+    }
+
+    private function weeklyHours(mixed $hours): ?string
+    {
+        if ($hours !== null) {
+            if ((!is_string($hours) && !is_int($hours))
+                || preg_match('/^(\d{1,3})(?:\.(\d{1,2}))?$/', (string) $hours, $parts) !== 1) {
+                throw new PayrollFieldValidationException('Týdenní pracovní doba není platná.', 'weekly_hours');
+            }
+            $whole = (int) $parts[1];
+            $fraction = str_pad($parts[2] ?? '', 2, '0');
+            $centiHours = ($whole * 100) + (int) $fraction;
+            if ($centiHours <= 0 || $centiHours > 16800) {
+                throw new PayrollFieldValidationException('Týdenní pracovní doba musí být větší než nula a nejvýše 168 hodin.', 'weekly_hours');
+            }
+            return sprintf('%d.%02d', intdiv($centiHours, 100), $centiHours % 100);
+        }
+        return null;
     }
 
     /** @param array<string,mixed> $input */

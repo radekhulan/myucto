@@ -605,10 +605,14 @@ final class PayrollRunSnapshotBuilder
                 && ($hourlyPreview['complete'] ?? false) === true
                 && ($hourlyPreview['settlement_only'] ?? true) === false
                 && (int) ($hourlyPreview['payable_total_minor'] ?? 0) > 0;
+            $pendingRecurring = $pendingRecurringCounts[$employmentId] ?? 0;
+            $hourlyEvidenceMissing = isset($hourlyTerms[$employmentId]) && !($hourlyPreview['complete'] ?? false);
             // Neschválené vstupy už hlásí `draft_inputs_present`; vztah, kterému
             // chybí jen jejich schválení, „bez vstupu" není a druhá hláška by
             // tentýž problém jen opakovala.
-            if ($inputs === [] && $draftCount === 0 && !$deferredWithoutIncome && !$hourlyWagePending) {
+            if ($inputs === [] && $draftCount === 0 && !$deferredWithoutIncome && !$hourlyWagePending
+                && (!$hourlyEvidenceMissing || $pendingRecurring > 0)
+            ) {
                 // Vztah bez složky je většinou chyba zadání (zapomenutá mzda).
                 // Výjimku (override) tu NEnabízíme: když měsíc bez vstupu
                 // nevysvětluje schválená nepřítomnost, zastaví vztah zákonný
@@ -617,7 +621,6 @@ final class PayrollRunSnapshotBuilder
                 // a schválená výjimka by se po přepočtu vrátila jako blokátor.
                 // Dřív ji šlo „schválit u všech", běh přesto neprošel a výjimka
                 // jen klamala. Náprava je vstup, ne podpis — proto proklik.
-                $pendingRecurring = $pendingRecurringCounts[$employmentId] ?? 0;
                 $validations[] = new PayrollRunValidation(
                     'warning',
                     'employment_without_inputs',
@@ -649,7 +652,7 @@ final class PayrollRunSnapshotBuilder
                             . '&employment=' . $employmentId,
                     false,
                 );
-            } elseif (($pendingRecurringCounts[$employmentId] ?? 0) > 0) {
+            } elseif ($pendingRecurring > 0) {
                 // Vztah má jiné vstupy (náhradu, příplatek), ale pravidelná složka
                 // — typicky měsíční mzda — za měsíc vstup nemá: předpis skončil
                 // v ručním posouzení. Bez téhle kontroly se mzda tiše nevyplatila.
@@ -1663,7 +1666,7 @@ final class PayrollRunSnapshotBuilder
             $periodEnd,
             $starts,
         ) as $assessment) {
-            foreach ($this->overtimeLimits->validations($assessment) as $validation) {
+            foreach ($this->overtimeLimits->validations($assessment, $periodStart) as $validation) {
                 $validations[] = $validation;
             }
         }
