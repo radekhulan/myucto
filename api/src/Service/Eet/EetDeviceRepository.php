@@ -46,6 +46,43 @@ final class EetDeviceRepository
         return array_map(self::present(...), $stmt->fetchAll(\PDO::FETCH_ASSOC));
     }
 
+    /**
+     * Poslední tržba zadaných zařízení firmy: pořadové číslo a čas téže tržby (prodej
+     * i oprava). Řada zařízení jen roste (rok čítače se nevrací a číslo je `RRRR/NNNNNN`
+     * s pevnou šířkou), takže nejvyšší číslo je naposledy přidělené. Tržby evidované
+     * jiným systémem (`external`) zařízení MyÚčta nemají, takže sem nepatří.
+     *
+     * Jeden dotaz: větev UNION ALL na zařízení s konstantním `device_id`, každá je jeden
+     * zpětný krok po unikátním indexu (device_id, sequence_number). Korelovaný poddotaz
+     * s ORDER BY … LIMIT 1 nebo MAX() přes `d.id` optimalizátor projde celým indexem,
+     * resp. všemi tržbami zařízení.
+     *
+     * @param list<int> $deviceIds
+     * @return array<int, array{sequence_number:string, sale_at:string}> podle id zařízení; bez tržby chybí
+     */
+    public function lastSales(int $supplierId, array $deviceIds): array
+    {
+        if ($deviceIds === []) {
+            return [];
+        }
+        $branch = '(SELECT device_id, sequence_number, sale_at, sale_at_offset FROM eet_records
+                     WHERE device_id = ? AND supplier_id = ? ORDER BY sequence_number DESC LIMIT 1)';
+        $params = [];
+        foreach ($deviceIds as $deviceId) {
+            array_push($params, $deviceId, $supplierId);
+        }
+        $stmt = $this->db->pdo()->prepare(implode(' UNION ALL ', array_fill(0, count($deviceIds), $branch)));
+        $stmt->execute($params);
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $out[(int) $row['device_id']] = [
+                'sequence_number' => (string) $row['sequence_number'],
+                'sale_at' => (new \DateTimeImmutable((string) $row['sale_at'] . (string) $row['sale_at_offset']))->format(DATE_ATOM),
+            ];
+        }
+        return $out;
+    }
+
     /** Počet aktivních zařízení na jednotce účinné k danému dni. */
     public function countActiveOn(int $supplierId, string $date): int
     {

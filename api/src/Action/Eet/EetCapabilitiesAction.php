@@ -50,6 +50,8 @@ final class EetCapabilitiesAction
             is_string($settings['eic']) ? $settings['eic'] : null,
         );
 
+        $active = array_values(array_filter($this->devices->listFor($supplierId), static fn (array $d): bool => $d['active']));
+        $lastSales = $this->devices->lastSales($supplierId, array_map(static fn (array $d): int => (int) $d['id'], $active));
         $isAppDemo = EetActionSupport::userId($request) === $this->appDemo->accountId();
         $receiptChannels = array_values(array_filter(QuickReceiptService::CHANNELS, static fn (string $channel): bool =>
             $channel !== QuickReceiptService::QR_CHANNEL || (!$isAppDemo
@@ -69,16 +71,20 @@ final class EetCapabilitiesAction
             'unsupported_scenarios' => self::UNSUPPORTED_SCENARIOS,
             'permissions' => EetActionSupport::permissions($request),
             'default_device_id' => $settings['default_device_id'],
-            // Výběr zařízení pro obsluhu bez práva `eet.settings`: jen aktivní a bez čítače řady.
-            'devices' => array_values(array_map(
+            // Výběr zařízení pro obsluhu bez práva `eet.settings`: jen aktivní a bez čítače řady
+            // (`next_sequence`). Poslední přidělené číslo a čas té tržby vidí tentýž uživatel
+            // i v seznamu tržeb (`GET /api/eet/records`, stejné právo `eet` ke čtení).
+            'devices' => array_map(
                 static fn (array $d): array => [
                     'id' => $d['id'], 'code' => $d['code'], 'name' => $d['name'],
                     'unit_id' => $d['unit_id'], 'unit_number' => $d['unit_number'], 'unit_name' => $d['unit_name'],
                     'cash_register_id' => $d['cash_register_id'],
                     'delegation' => $d['delegation'], 'delegating_eic' => $d['delegating_eic'],
+                    'last_sequence_number' => $lastSales[$d['id']]['sequence_number'] ?? null,
+                    'last_sale_at' => $lastSales[$d['id']]['sale_at'] ?? null,
                 ],
-                array_filter($this->devices->listFor($supplierId), static fn (array $d): bool => $d['active']),
-            )),
+                $active,
+            ),
             'has_active_certificate' => $certificate !== null,
             'certificate_expires_at' => $certificate['not_after'] ?? null,
             'commercial_license' => $this->commercial->isAvailable(),
