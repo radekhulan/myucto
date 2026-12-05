@@ -19,8 +19,9 @@ export interface J6Draft {
   created_at: string
   updated_at: string
 }
-export interface J6Capabilities { can_edit: boolean; can_preview: boolean; can_confirm: boolean; source_complete: boolean; reason_code: string | null }
-export interface J6DraftEnvelope { draft: J6Draft; capabilities: J6Capabilities }
+export interface J6Capabilities { can_edit: boolean; can_preview: boolean; can_confirm: boolean; can_refresh?: boolean; rules_checked?: boolean; source_complete: boolean; reason_code: string | null }
+export interface J6RefreshSummary { kept: Record<string, number>; discarded: Record<string, number>; discarded_records: Array<{ kind: string; id: string }>; truncated: boolean }
+export interface J6DraftEnvelope { draft: J6Draft; capabilities: J6Capabilities; refresh?: J6RefreshSummary }
 export interface J6Period { id: number; fiscal_year: number; starts_on: string; ends_on: string }
 export interface J6SnapshotHeader {
   schema: 'nonprofit-j6-source.v2'

@@ -19,17 +19,19 @@ final class NonprofitTaxSnapshotMaterializer
         public readonly string $rules = J6SourceRules::LATEST,
     ) {}
 
-    public function materializeCurrent(int $supplierId, int $periodId): SnapshotManifestReference
+    /** @param ?string $rules pravidla čtečky; bez nich {@see $rules} materializátoru (potvrzení konceptu podle jeho verze) */
+    public function materializeCurrent(int $supplierId, int $periodId, ?string $rules = null): SnapshotManifestReference
     {
+        $rules ??= $this->rules;
         if ($supplierId <= 0 || $periodId <= 0) throw new \InvalidArgumentException('Snapshot materialization identity is invalid.');
         $guard = new DimensionPeriodGuard($this->db);
-        return $guard->transaction(function () use ($guard, $supplierId, $periodId): SnapshotManifestReference {
+        return $guard->transaction(function () use ($guard, $supplierId, $periodId, $rules): SnapshotManifestReference {
             $guard->lockPeriods($supplierId);
-            $header = $this->reader->header($supplierId, $periodId, true, $this->rules);
-            $pages = (function () use ($supplierId, $periodId): iterable {
+            $header = $this->reader->header($supplierId, $periodId, true, $rules);
+            $pages = (function () use ($supplierId, $periodId, $rules): iterable {
                 $cursor = null;
                 do {
-                    $page = $this->reader->page($supplierId, $periodId, $cursor, 500, true, $this->rules);
+                    $page = $this->reader->page($supplierId, $periodId, $cursor, 500, true, $rules);
                     yield $page;
                     $next = $page->nextCursor;
                     if ($next !== null && $cursor !== null && $next->toArray() === $cursor->toArray()) throw new \UnexpectedValueException('Snapshot page cursor did not advance.');

@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Snapshot;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentGraphReceipt;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 
 /**
  * Verze pravidel, podle kterých čtečka sestavuje podklady posouzení J6 (stránkovaná hlavička i legacy snímek).
@@ -17,6 +18,10 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource;
  * do minulého období je rozhodnutí poplatníka, dodatečné přiznání podle § 141 daňového řádu). Výjimka platí jen
  * pro {@see BASE}; další verze pravidel musí v {@see J6RevisionRules} rozhodnout, zda zastarají i revize podle
  * dřívější nenulové verze.
+ *
+ * Totéž platí pro rozepsaný koncept ({@see forDraft()}): ověřuje se ve verzi svých podkladů. Koncept podle
+ * {@see BASE}, jehož období podle nejnovějších pravidel obsahuje řádky fondu, potvrdit nejde; podklady se obnoví
+ * se zachováním použitelných rozhodnutí ({@see J6RevisionRules::forDraft()}).
  *
  * - {@see BASE}: podklady bez přijetí na fond a bez vazby zúčtování fondu (hlavička i snímek bez klíče {@see KEY}).
  * - {@see FUND_GIFTS}: přijetí na fond (911) jako zdroj `receipt`, vazba zúčtování fondu `fund_release`
@@ -50,6 +55,23 @@ final class J6SourceRules
     public static function fundGifts(string $rules): bool
     {
         return self::of([self::KEY => $rules]) !== self::BASE;
+    }
+
+    /**
+     * Pravidla, podle kterých vznikly podklady rozepsaného konceptu (hlavička jeho zmrazeného zdroje). Koncept bez
+     * zmrazeného zdroje vznikl před zachycením podkladů, tedy před pravidly fondu ({@see BASE}).
+     *
+     * @param array{supplier_id:int, period_id:int, source_manifest_id:?int, source_input_hash:string} $draft
+     */
+    public static function forDraft(array $draft, NonprofitTaxSnapshotManifestRepository $manifests, bool $currentRead): string
+    {
+        $manifestId = (int) ($draft['source_manifest_id'] ?? 0);
+        if ($manifestId <= 0) return self::BASE;
+        $manifest = $manifests->manifest((int) $draft['supplier_id'], $manifestId, $currentRead);
+        if ($manifest['period_id'] !== (int) $draft['period_id'] || !hash_equals($manifest['input_hash'], (string) $draft['source_input_hash'])) {
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_reconciliation_failed', 'Účetní podklad konceptu nelze ověřit.', 409);
+        }
+        return self::of($manifest['header']);
     }
 
     /**

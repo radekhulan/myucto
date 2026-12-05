@@ -15,7 +15,6 @@ final readonly class J6AssessmentPreviewService
         private DimensionPeriodGuard $periods,
         private NonprofitTaxDraftRepository $drafts,
         private J6CurrentProviderFactory $sources,
-        private \MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer $materializer,
         private J6AuthoritativeCalculator $calculator,
         private J6PreviewCache $cache,
     ) {}
@@ -37,7 +36,7 @@ final readonly class J6AssessmentPreviewService
             }
             $identity = new J6PreviewIdentity($context->actor, $context->supplierId, $context->periodId,
                 $context->draftId, $context->revision, $context->sourceInputHash);
-            return $this->calculator->calculate($this->sources->create($context->supplierId, $context->periodId, true, $this->materializer->rules),
+            return $this->calculator->calculate($this->sources->create($context->supplierId, $context->periodId, true, $this->sources->draftRules($draft, true)),
                 new DraftJ6DecisionProvider($this->drafts, $context), $this->cache->createSink($identity));
         });
     }

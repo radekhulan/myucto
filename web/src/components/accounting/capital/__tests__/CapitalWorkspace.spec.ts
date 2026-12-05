@@ -37,6 +37,11 @@ describe('Capital workspace', () => {
   expect(r.text()).toContain('31. 12. 2026'); expect(r.text()).not.toContain('2026-12-31'); expect(r.text()).not.toContain('2026-01-01'); r.unmount()
   api.read.mockRejectedValueOnce({ response: { status: 500, data: { error: { message: 'Synthetic failure' } } } }); const e = mounted(); await flushPromises(); expect(e.get('[data-section="workspace-error"]').attributes('role')).toBe('alert'); expect(e.find('h1').text()).toBe(cs.nonprofitCapital.title); e.unmount()
  })
+ it('shows fund decreases returned from the source next to its use', async () => {
+  api.read.mockResolvedValue({ sources: [{ source: fund, used_cents: 40000, returned_cents: 15000, available_cents: 45000, events: [] }] }); const w = mounted(); await flushPromises()
+  const dt = w.findAll('dt').find(d => d.text() === cs.nonprofitCapital.returned); expect(dt?.attributes('title')).toBe(cs.nonprofitCapital.returnedHint)
+  expect(dt?.element.nextElementSibling?.textContent).toMatch(/150/); expect(w.text()).toMatch(/450/); w.unmount()
+ })
  it.each(['cs', 'en'])('renders complete translated evidence in %s', async locale => { const w = mounted(locale); await fill(w); expect(w.text()).toContain((locale === 'cs' ? cs : en).nonprofitCapital.title); expect(w.text()).toContain('Synthetic owned machine'); expect(w.text()).not.toContain('nonprofitCapital.'); w.unmount() })
  it('requires an exact preview and explicit acknowledgement before registration', async () => { const w = mounted(); await fill(w); await review(w); expect(api.preview).toHaveBeenCalledWith(5, { operation: 'register', policy }); expect(api.confirm).not.toHaveBeenCalled(); expect(w.get('[data-action="confirm"]').attributes('disabled')).toBeDefined(); await w.get('[data-field="acknowledged"]').setValue(true); await w.get('[data-action="confirm"]').trigger('click'); await flushPromises(); expect(api.confirm).toHaveBeenCalledWith(5, expect.objectContaining({ operation: 'register', policy, reason: 'Synthetic reviewed terms', input_hash: 'a'.repeat(64) })); expect(w.find('[data-testid="capital-preview"]').exists()).toBe(false); w.unmount() })
  it('sends capital endowment only for a checked fund and shows it on the source', async () => {

@@ -9,18 +9,20 @@ use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Property\Payments\PaymentJournalProof;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitFundDecreases;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use PDO;
 final class CapitalService
 {
     private readonly CapitalRepository $owner;
     private readonly CapitalLedger $ledger;
+    private readonly NonprofitFundDecreases $decreases;
     /** Zamykací čtení; jen přehled {@see read()} ho vypíná. */
     private bool $lock=true;
     /** Paměť ověření historie v rámci jednoho {@see canonicalEvents()}; mimo něj null. */
     private ?array $memo=null;
     public function __construct(private readonly Connection $db,private readonly ?PostingService $posting=null)
-    {$this->owner=new CapitalRepository($db);$this->ledger=new CapitalLedger($db);}
+    {$this->owner=new CapitalRepository($db);$this->ledger=new CapitalLedger($db);$this->decreases=new NonprofitFundDecreases($db);}
     public function hasAssetSources(int $supplier,int $asset):bool
     {
         $q=$this->db->pdo()->prepare("SELECT id FROM nonprofit_capital_sources WHERE supplier_id=? AND asset_id=? AND kind='investment' LIMIT 1".($this->db->pdo()->inTransaction()?' FOR UPDATE':''));$q->execute([$supplier,$asset]);return $q->fetchColumn()!==false;
@@ -234,7 +236,9 @@ final class CapitalService
             // Vyřazením majetek zaniká, proto se zbytek zdroje zúčtuje bez ohledu na
             // způsobilé účty a období čerpání sjednané pro roční odpisy.
             if(!$disposal)CapitalPolicy::assertCost($source['policy'],$cost);
-            if($this->used($events,$source['id'])+$intent['amount_cents']>$source['amount_cents'])CapitalPolicy::invalid('Čerpání převyšuje doložený zůstatek zdroje.','nonprofit_capital_source_overdrawn');
+            // Úbytky fondu s odkazem na přijetí zdroje (vrácení daru) z potvrzených posouzení J6 snižují, co lze čerpat.
+            $returned=$this->returned($supplier,$source);
+            if($this->used($events,$source['id'])+$returned+$intent['amount_cents']>$source['amount_cents'])CapitalPolicy::invalid('Čerpání převyšuje doložený zůstatek zdroje.','nonprofit_capital_source_overdrawn');
             $dims=$cost['dimensions'];$q=$this->db->pdo()->prepare("SELECT id FROM dimension_types WHERE supplier_id=? AND system_key='tax_regime' FOR UPDATE");$q->execute([$supplier]);$taxType=$q->fetchColumn();if($taxType===false)CapitalPolicy::changed();$dims[(int)$taxType]=$source['policy']['revenue_tax_regime_id'];ksort($dims,SORT_NUMERIC);
             foreach($source['basis']['source']['dimensions']as$type=>$value)if((int)$type!==(int)$taxType&&($dims[$type]??null)!==$value)CapitalPolicy::invalid('Náklad neodpovídá doloženým dimenzím vlastního zdroje.');
             $amount=bcdiv((string)$intent['amount_cents'],'100',2);$metadata=['dimensions'=>$dims,'dimension_origins'=>array_fill_keys(array_keys($dims),['origin'=>'module','ref'=>'nonprofit-capital:'.$source['id']]),'cost_center'=>$cost['cost_center'],'project_id'=>$cost['project_id']];
@@ -244,7 +248,7 @@ final class CapitalService
             $lines=[['account_code'=>$source['basis']['source']['account_code'],'side'=>'debit','amount'=>$amount]+$metadata,['account_code'=>$source['kind']==='investment'?'649':'648','side'=>'credit','amount'=>$amount]+$metadata];
             $lines=($this->posting??throw new \LogicException('Capital posting requires its native posting service.'))->prepareDocumentLines($supplier,'nonprofit_capital',null,$lines,$intent['date']);$q=$this->db->pdo()->prepare('SELECT id,account_code FROM chart_of_accounts WHERE supplier_id=? FOR UPDATE');$q->execute([$supplier]);$codes=array_column($q->fetchAll(\PDO::FETCH_ASSOC),'account_code','id');foreach($lines as&$line){$line['account_code']=$codes[$line['account_id']]??throw new \LogicException('Resolved capital account is missing.');}unset($line);$sourceEntry=null;
         }
-        return ['source'=>$source,'source_used_cents'=>$this->used($events,$source['id']),'previous_event_id'=>$this->lastEvent($events,$source['id']),'depreciation'=>$dep,'cost'=>$cost,'claimed_cost_cents'=>$claimed,'cost_capacity_hash'=>$capacity===null?null:CapitalPolicy::hash($capacity),'cost_capacity'=>$capacity===null?null:array_intersect_key($capacity,array_flip(['cost_cents','direct_cents','claimed_cents','available_cents'])),'original'=>$original,'journal'=>['header'=>['supplier_id'=>$supplier,'period_id'=>$period,'entry_date'=>$intent['date'],'document_date'=>$intent['date'],'document_no'=>null,'description'=>null,'source_type'=>'nonprofit_capital','source_id'=>null],'lines'=>$lines,'source_entry_id'=>$sourceEntry]];
+        return ['source'=>$source,'source_used_cents'=>$this->used($events,$source['id']),'source_returned_cents'=>$returned??$this->returned($supplier,$source),'previous_event_id'=>$this->lastEvent($events,$source['id']),'depreciation'=>$dep,'cost'=>$cost,'claimed_cost_cents'=>$claimed,'cost_capacity_hash'=>$capacity===null?null:CapitalPolicy::hash($capacity),'cost_capacity'=>$capacity===null?null:array_intersect_key($capacity,array_flip(['cost_cents','direct_cents','claimed_cents','available_cents'])),'original'=>$original,'journal'=>['header'=>['supplier_id'=>$supplier,'period_id'=>$period,'entry_date'=>$intent['date'],'document_date'=>$intent['date'],'document_no'=>null,'description'=>null,'source_type'=>'nonprofit_capital','source_id'=>null],'lines'=>$lines,'source_entry_id'=>$sourceEntry]];
     }
     public function depreciationProof(int $supplier,array $source,int $depreciation):array{return $this->depreciation($supplier,$source,$depreciation,false);}
     private function depreciation(int $supplier,array $source,int $depreciation,bool $latest=true):array
@@ -297,6 +301,22 @@ final class CapitalService
     private function used(array $events,int $source):int
     {
         $used=0;foreach($events as$event)if($event['source_id']===$source)$used+=($event['operation']==='release'?1:-1)*$event['amount_cents'];return $used;
+    }
+    /**
+     * Platné úbytky fondu s odkazem na přijetí, ze kterého zdroj čerpá ({@see NonprofitFundDecreases}); vlastní
+     * čerpání zdroje ({@see used()}) nemění, investiční zdroj úbytky fondu nemá.
+     */
+    private function returned(int $supplier,array $source):int
+    {
+        return $this->returnedAll($supplier,[$source])[$source['id']]??0;
+    }
+    /** @return array<int,int> id zdroje => úbytky (jen zdroje druhu fund s nenulovým úbytkem), jedním průchodem */
+    private function returnedAll(int $supplier,array $sources):array
+    {
+        $lines=[];foreach($sources as$source)if($source['kind']==='fund')$lines[(int)$source['id']]=(int)$source['source_line_id'];
+        $byLine=$this->decreases->returnedForSources($supplier,array_values($lines),$this->lock);$out=[];
+        foreach($lines as$id=>$line)if(isset($byLine[$line]))$out[$id]=$byLine[$line];
+        return $out;
     }
     private function lastEvent(array $events,int $source):?int
     {
@@ -353,13 +373,15 @@ final class CapitalService
             $this->memo=['rows'=>[],'years'=>[],'sources'=>[]];
             $sources=$this->owner->sources($supplier,false);
             $events=$this->canonicalEvents($supplier);
-            $out=[];
+            $out=[];$returns=$this->returnedAll($supplier,$sources);
             foreach($sources as$source){
                 $this->assertSource($supplier,$source);
                 $used=0;$history=[];
                 foreach($events as$event)if($event['source_id']===$source['id']){$used+=($event['operation']==='release'?1:-1)*$event['amount_cents'];$history[]=$event;}
                 if($used<0||$used>$source['amount_cents'])CapitalPolicy::changed();
-                $out[]=['source'=>$source,'used_cents'=>$used,'available_cents'=>$source['amount_cents']-$used,'events'=>$history];
+                // Úbytek z posouzení J6 může zdroj snížit pod jeho čerpání (čerpání ještě nemá potvrzené posouzení): nic nezbývá.
+                $returned=$returns[$source['id']]??0;
+                $out[]=['source'=>$source,'used_cents'=>$used,'returned_cents'=>$returned,'available_cents'=>max(0,$source['amount_cents']-$used-$returned),'events'=>$history];
             }
             if($own)$pdo->commit();
             return ['sources'=>$out];

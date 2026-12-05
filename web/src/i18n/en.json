@@ -43005,7 +43005,9 @@
       "nonprofit_tax_gift_election_locked": "The gift exemption election can no longer be changed in this revision.",
       "nonprofit_tax_facts_incomplete": "Required facts or their evidence are missing.",
       "nonprofit_tax_framework_unsupported": "The accounting framework or period is not supported for this calculation.",
-      "nonprofit_tax_preview_not_found": "The preview expired or no longer belongs to the current revision. Prepare a new preview."
+      "nonprofit_tax_preview_not_found": "The preview expired or no longer belongs to the current revision. Prepare a new preview.",
+      "nonprofit_tax_draft_rules_changed": "The draft was created under earlier rules and the period now contains gifts received on a fund. Refresh the draft sources.",
+      "nonprofit_tax_draft_rules_unchanged": "The draft sources match the current rules. Capture sources again loads new sources."
     },
     "sourceFindings": {
       "title": "Source findings",
@@ -43027,6 +43029,17 @@
       "error": "Source findings could not be loaded.",
       "changed": "The sources changed since the overview was loaded. Reload the overview so the header counts match the summary.",
       "openJointAllocations": "Open joint allocations"
+    },
+    "refreshSources": "Refresh sources",
+    "refreshWarning": "Refreshing loads the sources under the current rules. Decisions on unchanged rows are kept, the others are discarded. Continue?",
+    "rulesChanged": "The draft was created under earlier rules and the period now contains gifts received on a fund (account 911). It cannot be confirmed. Refresh the sources: decisions on unchanged rows are kept and the new fund rows will await assessment.",
+    "refreshDone": "Sources refreshed. Kept {decisions} decisions, {links} funding links, {pools} funding pools and {activities} activities.",
+    "refreshDiscarded": "Discarded {decisions} decisions, {links} links and {pools} pools (the row changed or disappeared):",
+    "refreshTruncated": "The list shows the first 500 items.",
+    "refreshKind": {
+      "decision": "Decision",
+      "link": "Link",
+      "pool": "Funding pool"
     }
   },
   "propertyPayments": {
@@ -44038,6 +44051,8 @@
     "draw": "Draw from fund",
     "total": "Documented source",
     "used": "Actually drawn",
+    "returned": "Returned from fund",
+    "returnedHint": "Fund decreases referencing the receipt (gift returned, gift given from the fund, other use) from confirmed J6 assessments. They lower what can be drawn from the source.",
     "available": "Source balance",
     "details": "Conditions and accounting history",
     "automatic": "Proportional 901/649 release is posted together with accounting depreciation of the asset. It is not a separate manual drawdown.",

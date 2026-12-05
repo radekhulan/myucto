@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type {
-  J6ActivityRow, J6AssessmentHistoryPage, J6AssessmentSummary, J6CurrentSourceHeader, J6DecisionRow, J6DocumentFormat, J6DraftEnvelope,
+  J6ActivityRow, J6AssessmentHistoryPage, J6AssessmentSummary, J6CurrentSourceHeader, J6DecisionRow, J6DocumentFormat, J6DraftEnvelope, J6RefreshSummary,
   J6DraftOpenRequest, J6LinkRow, J6MemberRow, J6PoolKind, J6PoolRow, J6PreviewKind,
   J6PreviewPage, J6PreviewReceipt, J6ProfileKind, J6SourceRow, J6TaxDecision,
 } from '@/api/nonprofitTaxJ6Types'
@@ -13,6 +13,7 @@ import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formTextarea, formLabel } from '@/components/ui/formStyles'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
 import J6SourceFindings from './J6SourceFindings.vue'
+import { mergeJ6Envelope, nextRefreshSummary } from './j6Envelope'
 
 const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number }>()
 const { t, locale } = useI18n()
@@ -100,6 +101,8 @@ const frozenBack = ref<(string | null)[]>([])
 
 const draft = computed(() => envelope.value?.draft ?? null)
 const capabilities = computed(() => envelope.value?.capabilities ?? null)
+const rulesChanged = computed(() => !!capabilities.value?.can_refresh)
+const refreshSummary = ref<J6RefreshSummary | null>(null)
 const editable = computed(() => props.canManage && !!capabilities.value?.can_edit && !stale.value)
 const decisionSourceRow = computed(() => {
   const id = decision.value.source_id
@@ -129,6 +132,7 @@ const knownErrors = new Set([
   'nonprofit_tax_legacy_history_requires_migration', 'nonprofit_tax_sources_incomplete',
   'nonprofit_tax_reconciliation_failed', 'nonprofit_tax_review_required', 'nonprofit_tax_gift_election_locked',
   'nonprofit_tax_facts_incomplete', 'nonprofit_tax_framework_unsupported', 'nonprofit_tax_preview_not_found',
+  'nonprofit_tax_draft_rules_changed', 'nonprofit_tax_draft_rules_unchanged',
 ])
 
 function codeOf(value: unknown): string | null {
@@ -148,6 +152,10 @@ function report(value: unknown) {
   if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed') {
     stale.value = true
     invalidatePages()
+  }
+  if (code === 'nonprofit_tax_draft_rules_changed' && envelope.value) {
+    // Fond zaúčtovaný po načtení konceptu: místo náhledu se nabídne obnovení podkladů.
+    envelope.value = { ...envelope.value, capabilities: { ...envelope.value.capabilities, can_preview: false, can_confirm: false, can_refresh: true } }
   }
   if (code === 'nonprofit_tax_preview_not_found') {
     preview.value = null
@@ -195,7 +203,9 @@ function invalidatePages() {
   frozenBack.value = []
 }
 function adopt(next: J6DraftEnvelope) {
-  envelope.value = next
+  const previous = envelope.value
+  refreshSummary.value = nextRefreshSummary(refreshSummary.value, previous, next)
+  envelope.value = mergeJ6Envelope(previous, next)
   stale.value = false
   confirmRetry.value = null
   invalidatePages()
@@ -259,6 +269,16 @@ async function resetDraft() {
       expected_revision: draft.value.revision_no,
       ...requestBody(),
     }))
+    await loadSource(null)
+  } catch (value) { report(value) }
+  finally { busy.value = false }
+}
+async function refreshDraft() {
+  if (!draft.value || busy.value || !window.confirm(t('nonprofitTaxJ6.refreshWarning'))) return
+  busy.value = true
+  error.value = ''
+  try {
+    adopt(await nonprofitTaxJ6Api.refreshDraft(props.supplierId, props.periodId, draft.value.id, { expected_revision: draft.value.revision_no }))
     await loadSource(null)
   } catch (value) { report(value) }
   finally { busy.value = false }
@@ -660,7 +680,9 @@ const actions = computed<ActionItem[]>(() => [
   { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: 'primary', variant: 'primary',
     show: !draft.value, disabled: !profileValid.value || busy.value || !props.canManage, run: openDraft },
   { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: 'primary', variant: 'primary',
-    show: !!draft.value, disabled: !capabilities.value?.can_preview || stale.value || busy.value, run: createPreview },
+    show: !!draft.value && !rulesChanged.value, disabled: !capabilities.value?.can_preview || stale.value || busy.value, run: createPreview },
+  { key: 'refresh-sources', label: t('nonprofitTaxJ6.refreshSources'), icon: 'cycle', tier: 'primary', variant: 'warning',
+    show: !!draft.value && props.canManage && rulesChanged.value, disabled: busy.value || stale.value, run: refreshDraft },
   { key: 'reset', label: t('nonprofitTaxJ6.resetDraft'), icon: 'cycle', tier: 'overflow', variant: 'warning',
     show: !!draft.value && props.canManage, disabled: !editable.value || !profileValid.value, run: resetDraft },
   { key: 'refresh', label: t('nonprofitTaxJ6.reload'), icon: 'cycle', tier: 'secondary', run: loadOverview },
@@ -679,6 +701,15 @@ onMounted(() => { void loadOverview() })
     <ActionBar :actions="actions" />
     <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-4 text-danger-700">{{ error }}</p>
     <p v-if="stale" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.stale') }}</p>
+    <p v-if="rulesChanged && !stale" data-test="rules-changed" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.rulesChanged') }}</p>
+    <div v-if="refreshSummary" data-test="refresh-summary" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-2 text-sm">
+      <p>{{ t('nonprofitTaxJ6.refreshDone', { decisions: refreshSummary.kept.decision ?? 0, links: refreshSummary.kept.link ?? 0, pools: refreshSummary.kept.pool ?? 0, activities: refreshSummary.kept.activity ?? 0 }) }}</p>
+      <template v-if="refreshSummary.discarded_records.length">
+        <p>{{ t('nonprofitTaxJ6.refreshDiscarded', { decisions: refreshSummary.discarded.decision ?? 0, links: refreshSummary.discarded.link ?? 0, pools: refreshSummary.discarded.pool ?? 0 }) }}</p>
+        <ul class="max-h-48 overflow-auto font-mono text-xs"><li v-for="item in refreshSummary.discarded_records" :key="item.kind + item.id">{{ t('nonprofitTaxJ6.refreshKind.' + item.kind) }}: {{ item.id }}</li></ul>
+        <p v-if="refreshSummary.truncated" class="text-neutral-600">{{ t('nonprofitTaxJ6.refreshTruncated') }}</p>
+      </template>
+    </div>
 
     <section v-if="current" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">

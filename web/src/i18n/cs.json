@@ -44203,6 +44203,8 @@
     "draw": "Čerpat fond",
     "total": "Doložený zdroj",
     "used": "Skutečně čerpáno",
+    "returned": "Vráceno z fondu",
+    "returnedHint": "Úbytky fondu s odkazem na přijetí (vrácení daru, dar z fondu, jiné použití) z potvrzených posouzení J6. Snižují, kolik lze ze zdroje čerpat.",
     "available": "Zbývá ze zdroje",
     "details": "Podmínky a účetní historie",
     "automatic": "Poměrné rozpouštění 901/649 probíhá společně se zaúčtováním účetních odpisů majetku. Není samostatným ručním čerpáním.",
@@ -45718,7 +45720,9 @@
       "nonprofit_tax_gift_election_locked": "Volbu osvobození daru už nelze v této revizi změnit.",
       "nonprofit_tax_facts_incomplete": "Chybí rozhodné skutečnosti nebo jejich důkaz.",
       "nonprofit_tax_framework_unsupported": "Účetní rámec nebo období není pro tento výpočet podporované.",
-      "nonprofit_tax_preview_not_found": "Náhled vypršel nebo už nepatří aktuální revizi. Připravte nový náhled."
+      "nonprofit_tax_preview_not_found": "Náhled vypršel nebo už nepatří aktuální revizi. Připravte nový náhled.",
+      "nonprofit_tax_draft_rules_changed": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond. Obnovte podklady konceptu.",
+      "nonprofit_tax_draft_rules_unchanged": "Podklady konceptu odpovídají platným pravidlům. Nové podklady načte Zachytit podklady znovu."
     },
     "sourceFindings": {
       "title": "Zjištění podkladů",
@@ -45740,6 +45744,17 @@
       "error": "Zjištění podkladů se nepodařilo načíst.",
       "changed": "Podklady se od načtení přehledu změnily. Obnovte přehled, ať počty v záhlaví odpovídají souhrnu.",
       "openJointAllocations": "Otevřít společné alokace"
+    },
+    "refreshSources": "Obnovit podklady",
+    "refreshWarning": "Obnovení načte podklady podle platných pravidel. Rozhodnutí u řádků, které se nezměnily, zůstanou, ostatní se zahodí. Pokračovat?",
+    "rulesChanged": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond (účet 911). Potvrdit ho nejde. Obnovte podklady: rozhodnutí u nezměněných řádků zůstanou a nové řádky fondu budou čekat na posouzení.",
+    "refreshDone": "Podklady obnoveny. Ponecháno rozhodnutí {decisions}, vazeb financování {links}, fondů financování {pools}, činností {activities}.",
+    "refreshDiscarded": "Zahozeno rozhodnutí {decisions}, vazeb {links}, fondů {pools} (řádek se změnil nebo zmizel):",
+    "refreshTruncated": "Seznam ukazuje prvních 500 položek.",
+    "refreshKind": {
+      "decision": "Rozhodnutí",
+      "link": "Vazba",
+      "pool": "Fond financování"
     }
   },
   "propertyServiceLifecycle": {

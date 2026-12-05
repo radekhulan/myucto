@@ -44,6 +44,12 @@ final readonly class J6CurrentProviderFactory
         return $this->revisionRules->forRevision($revision, $currentRead);
     }
 
+    /** Pravidla, ve kterých se ověřuje rozepsaný koncept ({@see J6RevisionRules::forDraft()}). */
+    public function draftRules(array $draft, bool $currentRead = false): string
+    {
+        return $this->revisionRules->forDraft($draft, $currentRead);
+    }
+
     /** Potvrzená revize uzamčeného období nezná řádky fondu, které dnešní podklady obsahují ({@see J6RevisionRules::outdated()}). */
     public function outdated(?array $revision, bool $currentRead = false): bool
     {

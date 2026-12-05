@@ -31,6 +31,8 @@ U skutečného fondu zvolte **Čerpat fond**. Vyberte otevřené období, skute�
 
 Náhled ukáže skutečné řádky **911 / 648**. Součet čerpání fondů, investičních zdrojů, potvrzeného financování v daňovém posouzení a ostatního evidovaného krytí nesmí překročit skutečný náklad po opravách. Přímé krytí nákladu na účtech 648, 649 nebo 691 se započítává také. Výnos z čerpání se znovu nepoužije jako nový nezávislý zdroj financování.
 
+Zůstatek k čerpání snižují také úbytky fondu, které potvrzené daňové posouzení vede s odkazem na přijetí, ze kterého zdroj čerpá: vrácení daru dárci, dar poskytnutý z fondu a jiné použití fondu. Přehled zdroje je ukazuje ve sloupci **Vráceno z fondu**. Dar 100 000 Kč, z něhož se 30 000 Kč vrátilo dárci, nabídne k čerpání 70 000 Kč. Storno úbytku nebo odvolání posouzení jeho roku zůstatek zase vrátí. U zdroje doloženého na počátečním stavu fondu snižují zůstatek úbytky po otevření s odkazem na přijetí téže analytiky před ním. Úbytek, jehož rok ještě nemá potvrzené posouzení, modul fondů nevidí; přesah čerpání nad přijetí pak odmítne potvrzení daňového posouzení.
+
 Daňové posouzení pozná čerpání fondu a u výnosu 648 předvyplní řádek přijetí daru na fond. Dar se posuzuje v roce přijetí a zacházení s čerpáním se řídí tímto rozhodnutím; volba osvobození u čerpání musí být stejná (viz kapitola [Daň z příjmů](43_Dan_z_prijmu.md)).
 
 U fondu zaškrtněte **Kapitálové dovybavení**, pokud jde o prostředky, kterými se veřejně prospěšný poplatník kapitálově dovybavuje. Náklad hrazený z osvobozeného daru z takového fondu pak zůstává daňově uznatelný (§ 25 odst. 1 písm. i) ZDP).

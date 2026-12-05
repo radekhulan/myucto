@@ -243,6 +243,31 @@ final class ConversionPreviewTest extends TestCase
         return hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * Úbytek fondu z potvrzeného posouzení J6 odkazuje na řádek úbytku i přijetí bez cizího klíče na deník: převod by
+     * řádky přečísloval a modul fondů by úbytek ztratil. Oba zápisy proto převod vynechá jako vlastněné.
+     */
+    public function testFundDecreaseLinesAreTypedOwners(): void
+    {
+        $pdo = $this->db->pdo();
+        $receipt = $this->entry('2098-03-01', [['221', 'debit', '40.00'], ['518', 'credit', '40.00']]);
+        $decrease = $this->entry('2098-03-02', [['518', 'debit', '15.00'], ['221', 'credit', '15.00']]);
+        $line = static fn (int $entry): int => (int) $pdo->query("SELECT MIN(id) FROM journal_entry_lines WHERE entry_id={$entry}")->fetchColumn();
+        // Posouzení samo převod neovlivňuje; řádek úbytku se vkládá bez něj.
+        $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            $pdo->prepare('INSERT INTO nonprofit_tax_fund_decreases (supplier_id, assessment_id, period_id, decrease_line_id, receipt_line_id, amount_cents)
+                VALUES (?, 1, ?, ?, ?, 1500)')->execute([$this->supplierId, $this->openPeriodId, $line($decrease), $line($receipt)]);
+        } finally {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+        }
+        $runId = $this->service->preview($this->supplierId, null, null, $this->actorId);
+        $this->job->run($runId);
+        $byEntry = array_column($this->service->run($this->supplierId, $runId)['sample'], null, 'entry_id');
+        self::assertSame([JournalPairConversionJob::REASON_TYPED_OWNER, JournalPairConversionJob::REASON_TYPED_OWNER],
+            [$byEntry[$decrease]['reason'] ?? null, $byEntry[$receipt]['reason'] ?? null]);
+    }
+
     /** @param array<string,int> $map @return array<string,int> */
     private static function sorted(array $map): array
     {

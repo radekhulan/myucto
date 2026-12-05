@@ -295,6 +295,67 @@ final class J6NonprofitTaxHttpTest extends TestCase
         self::assertSame(3, $summary['latest']['revision_no']);
     }
 
+    /**
+     * M1/M2: koncept zachycený podle pravidel bez fondu (stav před nasazením) v období, kam pak přibyl dar na fond, obálka
+     * označí `nonprofit_tax_draft_rules_changed` s nabídkou obnovení místo náhledu; náhled vrátí 409. Obnovení vrátí
+     * souhrn a koncept podle platných pravidel; ten už obnovit nejde.
+     */
+    public function testEarlierRulesDraftOffersRefreshInsteadOfPreview(): void
+    {
+        $opened = $this->open();
+        $draft = $opened['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        self::assertFalse($opened['capabilities']['can_refresh']);
+        [$status, $body] = $this->http('POST', $path . '/refresh', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([409, 'nonprofit_tax_draft_rules_unchanged'], [$status, $body['error']['code']]);
+        [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => []]);
+        self::assertSame([200, true], [$status, $patched['capabilities']['rules_checked']], 'Koncept podle platných pravidel sondu nepotřebuje.');
+        $draft = $patched['draft'];
+
+        $base = (new \MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer($this->db,
+            $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader::class),
+            $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher::class),
+            $this->container->get(\MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository::class),
+            \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::BASE))->materializeCurrent($this->supplier, $this->period);
+        $this->pdo->prepare('UPDATE nonprofit_tax_drafts SET source_manifest_id=?, source_input_hash=? WHERE supplier_id=? AND id=?')
+            ->execute([$base->id, $base->inputHash, $this->supplier, $draft['id']]);
+        [$status, $body] = $this->http('GET', $path);
+        self::assertSame(200, $status, json_encode($body));
+        self::assertSame([false, null, true], [$body['capabilities']['can_refresh'], $body['capabilities']['reason_code'], $body['capabilities']['can_preview']],
+            'Koncept podle dřívějších pravidel v období bez fondu se potvrdí beze změny.');
+
+        $accounts = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('221','911')");
+        $accounts->execute([$this->supplier]);
+        $accounts = $accounts->fetchAll(PDO::FETCH_KEY_PAIR);
+        $this->container->get(JournalEntryRepository::class)->insert(['supplier_id' => $this->supplier, 'period_id' => $this->period,
+            'entry_date' => '2026-03-01', 'source_type' => 'manual', 'description' => 'Synthetic HTTP fund gift',
+            'posted_at' => '2026-03-01 12:00:00', 'posted_by' => $this->actor],
+            [['account_id' => (int) $accounts['221'], 'side' => 'debit', 'amount' => '500.00'],
+             ['account_id' => (int) $accounts['911'], 'side' => 'credit', 'amount' => '500.00']]);
+        [$status, $body] = $this->http('GET', $path);
+        self::assertSame(200, $status, json_encode($body));
+        self::assertSame([true, 'nonprofit_tax_draft_rules_changed', false, false],
+            [$body['capabilities']['can_refresh'], $body['capabilities']['reason_code'], $body['capabilities']['can_preview'], $body['capabilities']['can_confirm']]);
+        self::assertTrue($body['capabilities']['rules_checked']);
+        // Úprava rozhodnutí podklady nemění: sondu (průchod podkladů roku) vynechá a klient ponechá poslední stav.
+        [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => []]);
+        self::assertSame(200, $status, json_encode($patched));
+        self::assertSame([false, false, false], [$patched['capabilities']['rules_checked'], $patched['capabilities']['can_refresh'], $patched['capabilities']['can_preview']]);
+        $draft = $patched['draft'];
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([409, 'nonprofit_tax_draft_rules_changed'], [$status, $preview['error']['code']]);
+        [$status] = $this->http('POST', $path . '/refresh', ['expected_revision' => $draft['revision_no']], permissions: ['accounting' => 1]);
+        self::assertSame(403, $status);
+
+        [$status, $refreshed] = $this->http('POST', $path . '/refresh', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame(200, $status, json_encode($refreshed));
+        self::assertSame($draft['revision_no'] + 1, $refreshed['draft']['revision_no']);
+        self::assertSame(['decision' => 0, 'link' => 0, 'pool' => 0, 'activity' => 0], $refreshed['refresh']['kept']);
+        self::assertSame([false, null], [$refreshed['capabilities']['can_refresh'], $refreshed['capabilities']['reason_code']]);
+        [$status, $body] = $this->http('POST', $path . '/refresh', ['expected_revision' => $refreshed['draft']['revision_no']]);
+        self::assertSame([409, 'nonprofit_tax_draft_rules_unchanged'], [$status, $body['error']['code']]);
+    }
+
     private function dml(): array
     {
         $out = [];

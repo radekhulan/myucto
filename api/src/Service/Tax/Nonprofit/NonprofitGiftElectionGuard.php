@@ -27,7 +27,11 @@ final readonly class NonprofitGiftElectionGuard
         private NonprofitTaxAssessmentRepository $assessments,
         private J6FundingProjection $funding,
         private Connection $db,
+        private NonprofitFundDecreases $decreases,
     ) {}
+
+    /** Klíč čerpání, pod kterým jsou platné úbytky fondu ostatních období ({@see NonprofitFundDecreases}); období mají id > 0. */
+    private const int RETURNS = 0;
 
     /**
      * @param iterable<array{origin:int, title:string, claim_exemption:mixed}> $current řádky
@@ -57,7 +61,8 @@ final readonly class NonprofitGiftElectionGuard
             $drawn[$period] = [];
             foreach ($this->rowsOf($revision) as $row) {
                 if ($row['release']) {
-                    if ($isEffective) $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
+                    // Úbytky s odkazem na přijetí dodá po cyklu NonprofitFundDecreases (bez stornovaných úbytků).
+                    if ($isEffective && !$row['returned']) $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
                     $releases[] = $row + ['period' => $period, 'current' => false, 'effective' => $isEffective];
                     if ($row['title'] !== 'gift') continue;
                     if (isset($ownElections[$row['own']]) && $ownElections[$row['own']] !== $row['claim_exemption']) self::locked();
@@ -74,11 +79,13 @@ final readonly class NonprofitGiftElectionGuard
         $gifts = [];
         $others = [];
         $currentDrawn = [];
+        $currentReturns = [];
         $conflicts = [];
         foreach ($current as $row) {
             $origin = $row['origin'];
             if (($row['release'] ?? false) === true) {
                 $currentDrawn[$origin] = ($currentDrawn[$origin] ?? 0) + (int) ($row['amount'] ?? 0);
+                if ($row['returned'] ?? false) $currentReturns[] = $row;
                 $releases[] = $row + ['current' => true];
                 $own = $row['own'] ?? $origin;
                 if (isset($ownElections[$own]) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $ownElections[$own])) self::locked();
@@ -101,6 +108,15 @@ final readonly class NonprofitGiftElectionGuard
             $this->lockedByReleases($supplierId, array_keys($periods), 'election');
         }
         if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
+        // Úbytek potvrzované revize, jehož storno je už zaúčtované (v pozdějším roce), přijetí nesnižuje.
+        $reversed = $this->decreases->reversedLines($supplierId, array_column($currentReturns, 'line'), true);
+        foreach ($currentReturns as $row) {
+            if (isset($reversed[(int) $row['line']])) $currentDrawn[$row['origin']] -= (int) $row['amount'];
+        }
+        // Úbytky fondu ostatních období (vrácení daru a jiná použití) snižují strop přijetí stejně jako v modulu fondů.
+        $returned = $this->decreases->returned($supplierId, [...array_keys($currentDrawn),
+            ...array_keys(array_filter($receipts, static fn (array $receipt): bool => $receipt['current']))], $currentPeriod, true);
+        if ($returned !== []) $drawn[self::RETURNS] = $returned;
         $this->assertReleases($supplierId, $releases, $receipts);
         $this->assertReceiptsCover($supplierId, $receipts, $drawn, $currentPeriod, $releases, $currentDrawn);
         if ($currentDrawn === []) return;

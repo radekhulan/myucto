@@ -22,6 +22,11 @@ use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
  * obsahují řádky fondu (přijetí na fond, vazbu zúčtování fondu nebo zjištění fondu): ta se ověřuje nejnovějšími
  * pravidly, takže zastará a posouzení se potvrdí znovu. Uzamčené období potvrdit znovu nejde, revize v něm zůstane
  * platná a {@see outdated()} vrátí upozornění (oprava je rozhodnutí poplatníka, dodatečné přiznání).
+ *
+ * Rozepsaný koncept ({@see forDraft()}) se ověřuje ve verzi svých podkladů stejně. Koncept podle
+ * {@see J6SourceRules::BASE} v období, jehož podklady podle nejnovějších pravidel obsahují řádky fondu, potvrdit
+ * nejde (podle starých pravidel by posouzení řádky fondu vynechalo): vrátí `nonprofit_tax_draft_rules_changed`
+ * a podklady konceptu se obnoví se zachováním rozhodnutí u nezměněných řádků.
  */
 final class J6RevisionRules
 {
@@ -29,6 +34,8 @@ final class J6RevisionRules
         private readonly Connection $db,
         private readonly NonprofitTaxSnapshotBatchReader $reader,
         private readonly NonprofitTaxSnapshotManifestRepository $manifests,
+        /** Pravidla nových podkladů (shodně s {@see NonprofitTaxSnapshotMaterializer::$rules}); jen podle nich koncept zastará. */
+        private readonly string $rules = J6SourceRules::LATEST,
     ) {}
 
     /** Pro místa sestavovaná bez kontejneru (legacy snímek, odložená daň). */
@@ -48,6 +55,41 @@ final class J6RevisionRules
         [$supplierId, $periodId] = [(int) $revision['supplier_id'], (int) $revision['period_id']];
         return $this->periodOpen($supplierId, $periodId, $currentRead) && $this->hasFundSources($supplierId, $periodId, $currentRead)
             ? J6SourceRules::LATEST : J6SourceRules::BASE;
+    }
+
+    /**
+     * Pravidla, ve kterých se ověřuje rozepsaný koncept (náhled i potvrzení).
+     *
+     * @throws NonprofitTaxAssessmentException nonprofit_tax_draft_rules_changed koncept podle {@see J6SourceRules::BASE}
+     *         v období, jehož podklady podle nejnovějších pravidel obsahují řádky fondu; koncept bez zmrazeného zdroje
+     *         obnovit nejde, proto stejně jako obálka nonprofit_tax_draft_source_not_captured (jen reset)
+     */
+    public function forDraft(array $draft, bool $currentRead = false): string
+    {
+        $rules = J6SourceRules::forDraft($draft, $this->manifests, $currentRead);
+        if ($rules !== J6SourceRules::BASE || !$this->draftRulesChanged($draft, $currentRead)) return $rules;
+        if ((int) ($draft['source_manifest_id'] ?? 0) <= 0) {
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_source_not_captured', 'Koncept nemá neměnný stránkovaný zdroj.', 409);
+        }
+        throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_rules_changed',
+            'Podklady konceptu vznikly podle dřívějších pravidel a období dnes obsahuje řádky fondu. Obnovte podklady konceptu.', 409);
+    }
+
+    /**
+     * Koncept podle {@see J6SourceRules::BASE} v období, jehož podklady podle nejnovějších pravidel obsahují řádky
+     * fondu (nebo je podle nich nejde sestavit): potvrdit ho nejde, podklady je třeba obnovit.
+     */
+    public function draftRulesChanged(array $draft, bool $currentRead = false): bool
+    {
+        if ($this->rules === J6SourceRules::BASE
+            || J6SourceRules::forDraft($draft, $this->manifests, $currentRead) !== J6SourceRules::BASE) return false;
+        try {
+            return $this->hasFundSources((int) $draft['supplier_id'], (int) $draft['period_id'], $currentRead);
+        } catch (NonprofitTaxAssessmentException) {
+            // Podklady podle nejnovějších pravidel nejdou sestavit (např. zápis modulu fondů bez události): podle starých
+            // pravidel by se potvrdilo bez nich. Potvrdit nejde a obnovení podkladů vrátí důvod ze čtečky, dokud se zápis neopraví.
+            return true;
+        }
     }
 
     /**

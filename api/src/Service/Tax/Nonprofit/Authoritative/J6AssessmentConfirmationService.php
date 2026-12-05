@@ -13,9 +13,11 @@ use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Nonprofit\Funding\FundingEligibilityGuard;
 use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitFundDecreases;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitGiftElectionGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
 
@@ -39,6 +41,8 @@ final readonly class J6AssessmentConfirmationService
         private J6FundingDependencyGuard $laterFunding,
         private J6FundingCapacity $fundingCapacity,
         private NonprofitGiftElectionGuard $giftElections,
+        private NonprofitFundDecreases $fundDecreases,
+        private J6RevisionRules $revisionRules,
     ) {}
 
     public function confirm(J6DraftContext $context, string $idempotencyKey, string $reason, ?int $expectedAssessmentId): J6AssessmentCompletion
@@ -79,11 +83,14 @@ final readonly class J6AssessmentConfirmationService
             if ($currentConfirmedId !== $expectedAssessmentId) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_assessment_changed', 'Mezitím vzniklo jiné potvrzené posouzení.', 409);
             }
-            $fresh = $this->currentSources->fingerprint($context->supplierId, $context->periodId, true, rules: $this->materializer->rules);
+            // Koncept se ověří ve verzi pravidel svých podkladů; podle dřívějších pravidel jen bez řádků fondu (sonda pod
+            // zámkem období, aby fond zaúčtovaný mezi náhledem a potvrzením nezůstal mimo posouzení).
+            $rules = $this->revisionRules->forDraft($draft, true);
+            $fresh = $this->currentSources->fingerprint($context->supplierId, $context->periodId, true, rules: $rules);
             if (!hash_equals($fresh->inputHash, $context->sourceInputHash)) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Účetní podklad konceptu se změnil.', 409);
             }
-            $snapshot = $this->materializer->materializeCurrent($context->supplierId, $context->periodId);
+            $snapshot = $this->materializer->materializeCurrent($context->supplierId, $context->periodId, $rules);
             if (!hash_equals($snapshot->inputHash, $context->sourceInputHash)) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Účetní podklad se změnil během potvrzení.', 409);
             }
@@ -101,7 +108,15 @@ final readonly class J6AssessmentConfirmationService
             // a navazující čerpání pozdějších období se ověří nad právě uloženým grafem;
             // selhání odvolá celou transakci.
             // Volba osvobození daru je po potvrzení nevratná stejně jako na původní cestě (#399).
-            $this->giftElections->assert($context->supplierId, $this->giftElections->rowsOf($assessment), $assessment['id']);
+            // Úbytky fondu s odkazem na přijetí se uloží ze stejného průchodu řádky revize, jaký kontroluje strážce.
+            $decreases = [];
+            $this->giftElections->assert($context->supplierId, (function () use ($assessment, &$decreases): \Generator {
+                foreach ($this->giftElections->rowsOf($assessment) as $row) {
+                    if ($row['returned']) $decreases[] = $row;
+                    yield $row;
+                }
+            })(), $assessment['id']);
+            $this->fundDecreases->record($context->supplierId, $assessment, $decreases);
             $this->fundingCapacity->assertRevisionCoverage($context->supplierId, $assessment);
             $this->fundingEligibility->assertRevision($context->supplierId, $assessment, true);
             $this->laterFunding->assertRevisionsUnused($context->supplierId, $context->periodId,

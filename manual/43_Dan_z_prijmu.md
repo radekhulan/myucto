@@ -921,7 +921,7 @@ Aplikace nehádá, co zápis s fondem znamená. Složený zápis bez očíslovan
 - `gift_returned`: vrácení přijatého daru dárci. Uveďte řádek přijetí daru na fond, ze kterého se vrací,
 - `other_use`: jiné použití fondu. V poli **Důkaz** popište, k čemu fond posloužil.
 
-Pokud fond vznikl z přijatého daru, uveďte i u daru poskytnutého z fondu a jiného použití řádek přijetí daru. Úbytek s odkazem snižuje, co lze z přijetí ještě čerpat: zúčtování všech let a úbytky dohromady nesmí přesáhnout částku přijetí. Odkazované přijetí musí být darem (ne přídělem ze zisku ani částkou, která není příjmem) a musí předcházet úbytku. Úbytek se zápornou částkou aplikace nepřijme: opravu zápisu fondu zaúčtujte stornem.
+Pokud fond vznikl z přijatého daru, uveďte i u daru poskytnutého z fondu a jiného použití řádek přijetí daru. Úbytek s odkazem snižuje, co lze z přijetí ještě čerpat: zúčtování všech let a úbytky dohromady nesmí přesáhnout částku přijetí. Stornovaný úbytek přijetí nesnižuje. Po potvrzení posouzení snižuje úbytek i zůstatek zdroje v modulu fondů ([kapitola 119](119_Investicni_zdroje_a_fondy.md)). Odkazované přijetí musí být darem (ne přídělem ze zisku ani částkou, která není příjmem) a musí předcházet úbytku. Úbytek se zápornou částkou aplikace nepřijme: opravu zápisu fondu zaúčtujte stornem.
 
 Úbytek je mimo výsledek hospodaření i roční test činnosti a do řádků přiznání se nepromítá. Případný dopad vrácení daru do základu daně roku vrácení aplikace nepočítá, posuďte ho v přiznání ručně. Použití fondu na náklady zaúčtujte zúčtováním na 648.
 
@@ -929,6 +929,8 @@ Potvrzené posouzení se ověřuje podle pravidel čtení podkladů, se kterými
 
 - **Otevřené období:** posouzení zastará a je potřeba ho potvrdit znovu. Nové posouzení může změnit řádky přiznání (např. řádek 30 nebo 140); finalizované přiznání pak finalizujte znovu. Rok bez řádků fondu (např. jen s přídělem ze zisku do fondu) nezastará. Přiznání z takového posouzení nejde sestavit, dokud se posouzení znovu nepotvrdí.
 - **Uzamčené období:** posouzení znovu potvrdit nejde, proto platí dál a přiznání z něj vychází beze změny. Kontrola uzávěrky i přiznání ale zobrazí upozornění, že podklady obsahují řádky fondu; přiznání prověřte a případnou opravu řešte dodatečným přiznáním. Upozornění se zobrazí i tehdy, když podklady podle nových pravidel nejde sestavit (např. zápis modulu fondů bez dohledatelné události).
+
+Stejně se ověřuje i rozpracovaný koncept posouzení. Koncept rozepsaný podle pravidel, která dary přes fond nečtou, v roce bez řádků fondu potvrdíte beze změny. Pokud rok řádky fondu obsahuje (i když přibyly až po náhledu), náhled ani potvrzení nejdou a koncept nabídne **Obnovit podklady**. Obnovení načte podklady podle platných pravidel a ponechá rozhodnutí, vazby financování a fondy financování u řádků, které se nezměnily; činnosti zůstávají vždy. Rozhodnutí u změněných nebo zmizelých řádků se zahodí a aplikace je vypíše (nejvýše 500 položek, počty jsou úplné). Nové řádky fondu pak čekají na posouzení. Koncept podle platných pravidel se neobnovuje; nové podklady načte **Zachytit podklady znovu**, které rozhodnutí smaže.
 
 Daňové posouzení sleduje dary přijaté na fond (účet 911). Dar zaúčtovaný přes výnosy příštích období (účet 384) nebo jiný rozvahový účet posouzení jako přijetí daru nerozpozná; jeho zacházení posuďte a zadejte samostatně.
 

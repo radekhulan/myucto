@@ -43534,6 +43534,7 @@ components:
       - account_prefixes
       - amount_cents
       - used_cents
+      - returned_cents
       - available_cents
       - proof_status
       - event_count
@@ -43584,7 +43585,14 @@ components:
           - string
           - 'null'
           pattern: ^-?[0-9]+$
+        returned_cents:
+          description: Úbytky fondu s odkazem na přijetí zdroje (vrácení daru, dar z fondu, jiné použití) z platných potvrzených posouzení J6 bez storna; investiční zdroj vždy 0. Snižují `available_cents` vedle čerpání `used_cents`.
+          type:
+          - string
+          - 'null'
+          pattern: ^-?[0-9]+$
         available_cents:
+          description: Zbývá k čerpání, tj. `amount_cents` − `used_cents` − `returned_cents`, nejméně 0 (úbytek z posouzení J6 může zdroj snížit pod jeho čerpání).
           type:
           - string
           - 'null'
