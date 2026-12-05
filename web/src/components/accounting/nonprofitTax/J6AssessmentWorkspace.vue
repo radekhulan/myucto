@@ -108,6 +108,15 @@ const decisionSourceRow = computed(() => {
   const id = decision.value.source_id
   return decisionSource.value?.id === id ? decisionSource.value : sourceRows.value.find(row => row.id === id)
 })
+/**
+ * Storno ručního zúčtování daru na majetek z dřívějšího roku: výsledek ročního testu se uvádí za rok stornovaného
+ * zúčtování (u daru mimo majetek dál za rok přijetí) a volba „zdaněno“ se posílá výslovně.
+ */
+const reversalRow = computed(() => {
+  const release = decisionSourceRow.value?.fund_release
+  const flag = (key: string, value: 'true' | 'false') => decisionFacts.value.some(fact => fact.key.trim() === key && fact.type === 'boolean' && fact.value === value)
+  return release?.mode === 'manual' && release.prior_period_reversal === true && flag('asset_purpose', 'true') && flag('claim_exemption', 'false')
+})
 const isExpenseDecision = computed(() => decisionSourceRow.value
   ? decisionSourceRow.value.kind === 'expense'
   : expenseTitles.includes(decision.value.payload.title.trim()))
@@ -689,6 +698,8 @@ const actions = computed<ActionItem[]>(() => [
 ])
 
 watch(() => props.reloadKey, () => { void loadOverview() })
+// Volba „zdaněno“ storna daru na majetek se po změně faktů (osvobození, jiný účel) nesmí odeslat skrytě.
+watch(reversalRow, reversal => { if (!reversal && receiptRegime.value === 'subject') receiptRegime.value = '' })
 onMounted(() => { void loadOverview() })
 </script>
 
@@ -791,7 +802,7 @@ onMounted(() => { void loadOverview() })
             <label :class="formLabel">{{ t('nonprofitTaxJ6.legalBasis') }}<input v-model="decision.payload.legal_basis" maxlength="2000" :class="formInput" class="mt-1" /></label>
             <template v-if="decisionSourceRow?.fund_release || decisionSourceRow?.kind === 'fund_decrease' || receiptLine || receiptEvidence">
               <label :class="formLabel">{{ t(decision.payload.title.trim() === 'gift' || !decisionSourceRow?.fund_release ? 'nonprofitTaxJ6.receiptLine' : 'nonprofitTaxJ6.fundLine') }}<input v-model="receiptLine" inputmode="numeric" data-test="receipt-line" :readonly="decisionSourceRow?.fund_release?.mode === 'capital' && !decisionSourceRow.fund_release.receipt_carried && receiptLine !== ''" :class="formInput" class="mt-1" /></label>
-              <label v-if="decision.payload.title.trim() === 'gift'" :class="formLabel">{{ t('nonprofitTaxJ6.receiptRegime') }}<select v-model="receiptRegime" data-test="receipt-regime" :class="formInput" class="mt-1"><option value="">{{ t('nonprofitTaxJ6.receiptRegimeSubject') }}</option><option value="out_of_scope">{{ t('nonprofitTaxJ6.receiptRegimeOutOfScope') }}</option></select></label>
+              <label v-if="decision.payload.title.trim() === 'gift'" :class="formLabel">{{ t(reversalRow ? 'nonprofitTaxJ6.reversedReleaseRegime' : 'nonprofitTaxJ6.receiptRegime') }}<select v-model="receiptRegime" data-test="receipt-regime" :class="formInput" class="mt-1"><option v-if="reversalRow" value="" disabled>{{ t('nonprofitTaxJ6.choose') }}</option><option :value="reversalRow ? 'subject' : ''">{{ t(reversalRow ? 'nonprofitTaxJ6.reversedReleaseRegimeSubject' : 'nonprofitTaxJ6.receiptRegimeSubject') }}</option><option value="out_of_scope">{{ t('nonprofitTaxJ6.receiptRegimeOutOfScope') }}</option></select></label>
               <label v-if="decision.payload.title.trim() === 'gift'" :class="formLabel">{{ t('nonprofitTaxJ6.receiptTreatmentEvidence') }}<textarea v-model="receiptEvidence" rows="2" maxlength="2000" data-test="receipt-evidence" :class="formTextarea" class="mt-1" /></label>
               <p v-if="decisionSourceRow?.kind !== 'fund_decrease'" data-test="receipt-hint" class="text-sm text-neutral-600 md:col-span-2">{{ t('nonprofitTaxJ6.receiptHint') }}</p>
             </template>

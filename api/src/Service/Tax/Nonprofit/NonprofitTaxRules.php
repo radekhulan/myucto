@@ -301,10 +301,25 @@ final class NonprofitTaxRules
                 default => self::invalid('Výsledek ročního testu činnosti v roce přijetí daru musí být zdanitelný, nebo mimo předmět daně.'),
             };
         }
-        // Storno zúčtování z dřívějšího roku se do ř. 140 ani do ročního testu činnosti tohoto roku nepromítá (výnos
-        // zůstává v základu); upozornění vede k opravě posouzení roku zúčtování (dodatečné přiznání).
-        if (($release['prior_period_reversal'] ?? false) === true && in_array($result['method'], ['already_taxed', 'annual_activity_test'], true)) {
-            $result = ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'fund_prior_period_reversal'];
+        // Storno zúčtování z dřívějšího roku převezme zařazení zúčtování se záporným znaménkem (ř. 109, 101, 140): zúčtování
+        // bylo v roce zúčtování z výnosů vyloučené, storno proto výsledek hospodaření tohoto roku daňově vyrovná
+        // a rok zúčtování opravu nepotřebuje (shodu zařazení hlídá NonprofitGiftElectionGuard). Výnos daru na majetek mohl
+        // v roce zúčtování projít ročním testem činnosti (rozhoduje rok zúčtování, ne rok storna): storno převezme výsledek
+        // uvedený u odkazu (`facts.receipt.regime`, strážce ho ověří proti posouzení roku zúčtování). Mimo předmět daně
+        // vyrovná ř. 101, zdaněný výnos zůstává ve výsledku hospodaření a základ sníží. Výsledek je povinný vždy: rok
+        // zúčtování se může od roku storna lišit postavením a storno, které nejde ověřit, nesmí tiše snížit základ.
+        // Týká se jen neosvobozeného daru (osvobozený zůstává osvobozený, ř. 109).
+        if (!$manual && ($release['prior_period_reversal'] ?? false) === true && $facts['claim_exemption'] === false
+            && ($facts['asset_purpose'] ?? null) === true) {
+            $tested = $result['method'] === 'annual_activity_test';
+            $regime = $receipt['regime'] ?? null;
+            if ($regime === null) self::invalid('U storna výnosu z daru na majetek (řádek fondu ' . (int) ($release['fund_line_id'] ?? 0)
+                . ') uveďte výsledek ročního testu činnosti v roce stornovaného zúčtování (zdaněno, nebo mimo předmět daně).');
+            $result = match ($regime) {
+                'subject' => ['regime' => 'subject', 'method' => 'return', 'legal_basis' => $tested ? 'fund_prior_period_reversal' : 'zdp_23_3a_14_asset'],
+                'out_of_scope' => ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18a_1a_3_19b_3'],
+                default => self::invalid('Výsledek ročního testu činnosti v roce stornovaného zúčtování musí být zdanitelný, nebo mimo předmět daně.'),
+            };
         }
         if ($manual && (array_key_exists('final_regime', $decision) || array_key_exists('final_method', $decision))
             && (($decision['final_regime'] ?? null) !== $result['regime'] || ($decision['final_method'] ?? null) !== $result['method'])) {

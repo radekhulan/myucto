@@ -43535,6 +43535,7 @@ components:
       - amount_cents
       - used_cents
       - returned_cents
+      - pending_decrease_cents
       - available_cents
       - proof_status
       - event_count
@@ -43586,11 +43587,17 @@ components:
           - 'null'
           pattern: ^-?[0-9]+$
         returned_cents:
-          description: Úbytky fondu s odkazem na přijetí zdroje (vrácení daru, dar z fondu, jiné použití) z platných potvrzených posouzení J6 bez storna; investiční zdroj vždy 0. Snižují `available_cents` vedle čerpání `used_cents`.
+          description: Úbytky fondu s odkazem na přijetí zdroje (vrácení daru, dar z fondu, jiné použití) a ruční zúčtování fondu navázané na toto přijetí z platných potvrzených posouzení J6. Stornovaný úbytek ani stornované ruční zúčtování se nepočítají; ruční protizápis bez storna částku nesnižuje. Investiční zdroj vždy 0. Snižují `available_cents` vedle čerpání `used_cents`.
           type:
           - string
           - 'null'
-          pattern: ^-?[0-9]+$
+          pattern: ^[0-9]+$
+        pending_decrease_cents:
+          description: Debety účtu fondu od vzniku zdroje mimo modul fondů (např. ruční vrácení daru nebo zúčtování), které ještě nezpracovalo potvrzené posouzení J6 jejich období; investiční zdroj vždy 0. Jen otevřená období; u více zdrojů na stejném účtu se stejný debet ukáže u každého z nich. Jen informace, `available_cents` nemění; zda debet zdroj snižuje (`returned_cents`), rozhodne potvrzené posouzení J6.
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9]+$
         available_cents:
           description: Zbývá k čerpání, tj. `amount_cents` − `used_cents` − `returned_cents`, nejméně 0 (úbytek z posouzení J6 může zdroj snížit pod jeho čerpání).
           type:
@@ -46069,7 +46076,10 @@ components:
               prior_period_reversal:
                 type: boolean
                 enum: [true]
-                description: Present only on a reversal of a release from an earlier period; it is not reflected on DPPO line 140.
+                description: Present only on a reversal of a release from an earlier period; it takes over the classification of the reversed release with a negative amount (DPPO lines 109, 101 or 140). A reversal of a release that belonged to the annual activity test of its year takes over the test result of that year given in facts.receipt.regime; out of scope offsets line 101, a taxed release stays in the accounting result (legal basis fund_prior_period_reversal).
+              reversed_line_id:
+                type: integer
+                description: Present only with prior_period_reversal when the reversed release is known; the revenue line of the reversed release.
         prior_period_reversal:
           type: boolean
           enum: [true]
@@ -46802,6 +46812,10 @@ components:
             Row facts. `receipt` on a fund release or fund decrease references the fund receipt it draws from: `line_id`
             (an earlier gift on the same fund account; optional for `gift_given` and `other_use`, counted against the
             receipt when given), and for a manual release without an assessed receipt `treatment_evidence` and `regime`.
+            On a reversal of a release of a non-exempt gift for tangible assets from an earlier period
+            (`prior_period_reversal`), `regime` is required in the rule-based method: the annual activity test result of the
+            year of the reversed release (`subject`, also when the release was not tested, or `out_of_scope`); it is checked
+            against the confirmed assessment of that year when it exists.
           oneOf:
           - type: object
             additionalProperties: true

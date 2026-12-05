@@ -478,14 +478,20 @@ final class NonprofitTaxSnapshotBatchReader
                 $out[$id] = ['mode' => 'manual', 'fund_line_id' => $fundLine];
                 // Storno celého zápisu i storno dvojice (řádek fondu ve stornovací dvojici) z dřívějšího období.
                 $original = $reversals[$entryId]['date'] ?? ($pairReversals[$fundLine]['date'] ?? null);
-                if ($original !== null && $original < $periodStart) $out[$id]['prior_period_reversal'] = true;
+                if ($original !== null && $original < $periodStart) {
+                    $out[$id]['prior_period_reversal'] = true;
+                    // Řádek výnosu stornovaného zúčtování (má zařazení v každé revizi, i podle starších pravidel): strážce
+                    // volby daru podle něj ověří, že storno převzalo jeho zařazení.
+                    $reversed = $reversals[$entryId]['originals'][$id] ?? ($pairReversals[$fundLine]['original'] ?? null);
+                    if ($reversed !== null) $out[$id]['reversed_line_id'] = $reversed;
+                }
             }
         }
         return $out;
     }
 
     /** Zúčtování fondů podle směrné účtové osnovy pro neziskové účetní jednotky (vyhláška č. 504/2002 Sb.). */
-    private const string FUND_RELEASE_ACCOUNT = '648';
+    public const string FUND_RELEASE_ACCOUNT = '648';
 
     /** Účet fondů rámce 504; hlavička snímku jiný rámec odmítne, takže se nemusí dohledávat v databázi. */
     private static function fundAccount(): string
@@ -500,7 +506,9 @@ final class NonprofitTaxSnapshotBatchReader
      * zápisu přijetím, jinak null. Systémové zápisy vyřadí už původ storna, storno storna odmítne JournalTaxOrigin.
      *
      * @param list<int> $entryIds
-     * @return array<int,array{date:string,lines:array<int,?int>}>
+     * `originals` páruje stejně řádky 648 storna s řádky 648 stornovaného zápisu (zúčtování převezme jeho zařazení).
+     *
+     * @return array<int,array{date:string,lines:array<int,?int>,originals?:array<int,int>}>
      */
     private function reversals(int $supplierId, array $entryIds, bool $currentRead): array
     {
@@ -541,6 +549,29 @@ final class NonprofitTaxSnapshotBatchReader
             $out[$entryId]['lines'] ??= [];
             if ($row['line_id'] !== null) $out[$entryId]['lines'][(int) $row['line_id']] = $row['receipt'] === null ? null : (int) $row['receipt'];
         }
+        if ($out === []) return $out;
+        // Řádky 648 storna => řádky 648 stornovaného zápisu podle pořadí (storno zrcadlí řádky originálu, bez dvojic
+        // stornovaných dříve): zúčtování storna převezme zařazení stornovaného zúčtování.
+        $marks = implode(',', array_fill(0, count($out), '?'));
+        $stmt = $this->db->pdo()->prepare("WITH original_lines AS (
+                SELECT o.reversed_by AS entry_id, l.id,
+                    ROW_NUMBER() OVER (PARTITION BY o.id ORDER BY l.line_no, l.id) AS position
+                FROM journal_entries o
+                JOIN journal_entry_lines l ON l.supplier_id=o.supplier_id AND l.entry_id=o.id
+                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
+                WHERE o.supplier_id=? AND o.reversed_by IN ({$marks}) AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr
+                    WHERE pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no)
+            ), reversal_lines AS (
+                SELECT l.entry_id, l.id, ROW_NUMBER() OVER (PARTITION BY l.entry_id ORDER BY l.line_no, l.id) AS position
+                FROM journal_entry_lines l
+                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
+                WHERE l.supplier_id=? AND l.entry_id IN ({$marks})
+            )
+            SELECT r.entry_id, r.id, ol.id AS original FROM reversal_lines r
+            JOIN original_lines ol ON ol.entry_id=r.entry_id AND ol.position=r.position" . $this->lock($currentRead));
+        $entries = array_keys($out);
+        $stmt->execute([self::FUND_RELEASE_ACCOUNT . '%', $supplierId, ...$entries, self::FUND_RELEASE_ACCOUNT . '%', $supplierId, ...$entries]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['entry_id']]['originals'][(int) $row['id']] = (int) $row['original'];
         return $out;
     }
 
@@ -550,12 +581,14 @@ final class NonprofitTaxSnapshotBatchReader
      * ani třídy 9), jinak null; s datem originálu. Nová dvojice přeúčtování je běžný řádek.
      *
      * @param list<int> $entryIds
-     * @return array<int,array{receipt:?int,date:string}>
+     * `original` je řádek 648 stornované dvojice (zúčtování převezme jeho zařazení).
+     *
+     * @return array<int,array{receipt:?int,date:string,original:?int}>
      */
     private function pairReversedReceipts(int $supplierId, string $fund, array $entryIds, bool $currentRead): array
     {
         $marks = implode(',', array_fill(0, count($entryIds), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id, MIN(ol.id) AS receipt, MIN(oe.entry_date) AS entry_date FROM journal_pair_reversals r
+        $stmt = $this->db->pdo()->prepare("SELECT l.id, MIN(ol.id) AS receipt, MIN(fl.id) AS original, MIN(oe.entry_date) AS entry_date FROM journal_pair_reversals r
             JOIN journal_entries oe ON oe.supplier_id=r.supplier_id AND oe.id=r.entry_id
             JOIN journal_entry_lines l ON l.supplier_id=r.supplier_id AND l.entry_id=r.reversal_entry_id AND l.pair_no=r.reversal_pair_no
             JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
@@ -566,11 +599,15 @@ final class NonprofitTaxSnapshotBatchReader
                     JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
                     WHERE d.supplier_id=r.supplier_id AND d.entry_id=r.entry_id AND d.pair_no=r.pair_no AND d.side='debit'
                       AND (da.account_code LIKE '9%' OR da.account_code LIKE ?))
+            LEFT JOIN (journal_entry_lines fl
+                JOIN chart_of_accounts fa ON fa.supplier_id=fl.supplier_id AND fa.id=fl.account_id AND fa.account_code LIKE ?)
+              ON fl.supplier_id=r.supplier_id AND fl.entry_id=r.entry_id AND fl.pair_no=r.pair_no
             WHERE r.supplier_id=? AND r.reversal_entry_id IN ({$marks}) GROUP BY l.id ORDER BY l.id" . $this->lock($currentRead));
-        $stmt->execute([$fund . '%', $fund . '%', self::FUND_RELEASE_ACCOUNT . '%', $supplierId, ...$entryIds]);
+        $stmt->execute([$fund . '%', $fund . '%', self::FUND_RELEASE_ACCOUNT . '%', self::FUND_RELEASE_ACCOUNT . '%', $supplierId, ...$entryIds]);
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $out[(int) $row['id']] = ['receipt' => $row['receipt'] === null ? null : (int) $row['receipt'], 'date' => $row['entry_date']];
+            $out[(int) $row['id']] = ['receipt' => $row['receipt'] === null ? null : (int) $row['receipt'], 'date' => $row['entry_date'],
+                'original' => $row['original'] === null ? null : (int) $row['original']];
         }
         return $out;
     }

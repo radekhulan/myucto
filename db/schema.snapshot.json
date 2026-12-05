@@ -1294,7 +1294,8 @@
         "2388_backfill_quick_receipt_cash_payment_events.sql",
         "2389_jmhz_vrep_inbox_link.sql",
         "2390_payroll_agreement_templates.sql",
-        "2391_quick_receipt_cancellation.sql"
+        "2391_quick_receipt_cancellation.sql",
+        "2392_nonprofit_tax_fund_decreases.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -10917,6 +10918,32 @@
             "checks": {
                 "CONSTRAINT_1": "`revision_no` > 0",
                 "header_json": "json_valid(`header_json`)"
+            }
+        },
+        "nonprofit_tax_fund_decreases": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "amount_cents": "bigint(20) NOT NULL",
+                "assessment_id": "bigint(20) unsigned NOT NULL",
+                "decrease_line_id": "bigint(20) unsigned NOT NULL",
+                "kind": "enum('decrease','manual_release') NOT NULL DEFAULT 'decrease'",
+                "period_id": "bigint(20) unsigned NOT NULL",
+                "receipt_line_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, assessment_id, decrease_line_id, receipt_line_id, kind)",
+                "fk_ntfd_assessment": "BTREE (supplier_id, period_id, assessment_id)",
+                "ix_ntfd_receipt": "BTREE (supplier_id, receipt_line_id)"
+            },
+            "foreign_keys": {
+                "fk_ntfd_assessment": "(supplier_id, period_id, assessment_id) -> nonprofit_tax_assessments (supplier_id, period_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntfd_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_ntfd_amount": "`amount_cents` > 0"
             }
         },
         "nonprofit_tax_saving_commands": {

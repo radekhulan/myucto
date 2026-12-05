@@ -84,6 +84,30 @@ final class NonprofitFundGiftDppoRulesTest extends TestCase
             'classification' => ['regime' => 'subject', 'method' => 'unbooked_addition', 'legal_basis' => 'zdp_23_3a_14']];
     }
 
+    /** Na ř. 62 jde jen přebytek vzniklý stornem zúčtování z fondu; jiný záporný osvobozený výnos na ř. 109 zůstává. */
+    public function testOnlyReversalPartOfNegativeLineMovesToLine62(): void
+    {
+        $exempt = ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'];
+        $result = ['accounting_result_cents' => -40000, 'excluded_revenue_cents' => -40000, 'assessed_result_cents' => 0] + self::j6Result([
+            ['id' => 'line:7', 'kind' => 'revenue', 'amount_cents' => -30000, 'adjustment_cents' => 30000, 'classification' => $exempt,
+                'fund_release' => ['mode' => 'manual', 'fund_line_id' => 8, 'prior_period_reversal' => true]],
+            ['id' => 'line:9', 'kind' => 'revenue', 'amount_cents' => -10000, 'adjustment_cents' => 10000, 'classification' => $exempt],
+        ]);
+        $bridge = (new NonprofitDppoClassificationBridge())->build($result);
+        self::assertSame([-40000, -10000, 30000], [$bridge['line_cents'][10], $bridge['line_cents'][109], $bridge['line_cents'][62]]);
+        self::assertSame(30000, $bridge['line62_items'][0]['amount_cents']);
+    }
+
+    /** Záporné storno zúčtování z dřívějšího roku povinnost nezakládá, kladné (storno protizápisu) ano. */
+    public function testOnlyNegativePriorPeriodReleaseReversalIsNotTaxable(): void
+    {
+        $reversal = fn (int $amount): array => ['id' => 'line:5', 'kind' => 'revenue', 'amount_cents' => $amount, 'adjustment_cents' => 0,
+            'fund_release' => ['mode' => 'manual', 'fund_line_id' => 6, 'prior_period_reversal' => true],
+            'classification' => ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'zdp_23_3a_14_asset']];
+        self::assertFalse(NonprofitDppoLegalRules::obligation('broad_vpp', [$reversal(-30000)], 0)['required']);
+        self::assertTrue(NonprofitDppoLegalRules::obligation('broad_vpp', [$reversal(30000)], 0)['required']);
+    }
+
     private static function release(string $id, int $amount): array
     {
         return ['id' => $id, 'kind' => 'revenue', 'amount_cents' => $amount, 'adjustment_cents' => -$amount,

@@ -31,6 +31,7 @@ use MyInvoice\Service\Nonprofit\Funding\FundingAssessmentEvidence;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentWithdrawalService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitFundOpening;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitFundDecreases;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\TaxConstants;
@@ -424,7 +425,11 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertStringContainsString('řádku 30', $warnings[0]);
     }
 
-    public function testReleaseReversedInLaterYearStaysInResultAndIsWarned(): void
+    /**
+     * Storno zúčtování už zdaněného daru z dřívějšího roku převezme ř. 140 se záporným znaménkem: základ pozdějšího roku
+     * nesníží. Bez zúčtování téhož roku by ř. 140 vyšel záporný: přebytek zvýší výsledek hospodaření na ř. 62.
+     */
+    public function testReleaseReversedInLaterYearOffsetsLine140(): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
         $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
@@ -436,15 +441,383 @@ final class J6FundGiftReceiptTest extends TestCase
         $assessment = $this->confirm(2026, 'non_vpp', [$this->releaseDecision($backRelease, $receipt, false)]);
         $row = $this->rows($assessment)['line:' . $backRelease];
         self::assertTrue($row['fund_release']['prior_period_reversal']);
-        self::assertSame(['subject', 'return', 'fund_prior_period_reversal'], [$row['classification']['regime'],
+        self::assertSame($this->lineOf($this->entryOf($fundLine), '648'), $row['fund_release']['reversed_line_id']);
+        self::assertSame(['subject', 'already_taxed', 'zdp_23_4d'], [$row['classification']['regime'],
             $row['classification']['method'], $row['classification']['legal_basis']]);
-        self::assertSame(0, $row['adjustment_cents']);
+        self::assertSame(30000, $row['adjustment_cents'], 'Storno vyrovná záporný výnos ve výsledku hospodaření.');
+        self::assertSame([], NonprofitDppoClassificationBridge::priorPeriodWarnings($this->view($assessment)['result']));
         $bridge = $this->bridge($assessment);
-        self::assertArrayNotHasKey(140, $bridge['line_cents']);
-        self::assertSame(-30000, $bridge['line_cents'][10]);
-        $warnings = NonprofitDppoClassificationBridge::priorPeriodWarnings($this->view($assessment)['result']);
-        self::assertCount(1, $warnings);
-        self::assertStringContainsString('řádku 140', $warnings[0]);
+        self::assertSame([-30000, 0, 30000], [$bridge['line_cents'][10], $bridge['line_cents'][140], $bridge['line_cents'][62]]);
+        self::assertSame([['line' => 140, 'amount_cents' => 30000, 'text' => 'Storno zúčtování zdaněného daru z fondu']], $bridge['line62_items']);
+        self::assertArrayNotHasKey('appendix_items', $bridge, 'Na ř. 30 ani 140 nic nezbývá.');
+    }
+
+    /**
+     * Přiznání s darem přes fond: zvláštní příloha k ř. 30 a 140 v roce přijetí a zúčtování, v roce storna k ř. 62
+     * (pokyny k DPPO; řádky nesmí být záporné). Základ roku storna se nemění.
+     */
+    public function testFundGiftReturnCarriesSpecialAppendixLines(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false)]);
+        self::assertSame(['30', '140'], $this->appendixLines(2025));
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($back, $receipt, false)]);
+        $lines = $this->dppoLines(2026);
+        self::assertSame([-300.0, 300.0, 0.0], [$lines[10], $lines[62], $lines[200]]);
+        self::assertSame(['62'], $this->appendixLines(2026));
+    }
+
+    /**
+     * Storno zúčtování už zdaněného daru z roku 2025 a nové zúčtování v roce 2026: ř. 140 nese jen čistých 700 a základ
+     * daně roku 2026 se nesníží (vyloučeno 300 v roce 2025 a 700 v roce 2026 z výnosu 1000 zdaněného při přijetí).
+     */
+    public function testReleaseReversedInLaterYearAndReleasedAgainExcludesOnlyNetAmount(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false)]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $full = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '1000.00'], ['648', 'credit', '1000.00']])), '648');
+        $assessment = $this->confirm(2026, 'non_vpp', [$this->releaseDecision($back, $receipt, false), $this->releaseDecision($full, $receipt, false)]);
+        $bridge = $this->bridge($assessment);
+        self::assertSame([70000, 70000], [$bridge['line_cents'][10], $bridge['line_cents'][140]]);
+        self::assertSame(0, $this->view($assessment)['result']['assessed_result_cents']);
+    }
+
+    /**
+     * Storno zúčtování osvobozeného daru z dřívějšího roku vyrovná ř. 109 téhož roku; přebytek nad zúčtováním roku
+     * zvýší výsledek hospodaření na ř. 62.
+     */
+    public function testExemptReleaseReversedInLaterYearOffsetsLine109(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, true)]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $alone = $this->confirm(2026, 'broad_vpp', [$this->releaseDecision($back, $receipt, true)], 'exempt-alone');
+        self::assertSame([0, 30000], [$this->bridge($alone)['line_cents'][109], $this->bridge($alone)['line_cents'][62]], 'Přebytek storna na ř. 62.');
+        $more = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '500.00'], ['648', 'credit', '500.00']])), '648');
+        $assessment = $this->confirm(2026, 'broad_vpp', [$this->releaseDecision($back, $receipt, true),
+            $this->releaseDecision($more, $receipt, true)], 'exempt-more');
+        self::assertSame(20000, $this->bridge($assessment)['line_cents'][109]);
+    }
+
+    /**
+     * Storno musí převzít zařazení stornovaného zúčtování: zúčtování daru na majetek vyšlo v ročním testu roku 2025 mimo
+     * předmět daně, storno posouzené jako samostatný zdanitelný příjem by základ roku 2026 snížilo o nezdaněnou částku.
+     */
+    public function testReversalWithOtherClassificationThanReversedReleaseIsRefused(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, true, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false,
+                ['asset_purpose' => true, 'income_treatment' => 'nonbusiness_activity'])]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [array_replace_recursive($this->releaseDecision($back, $receipt, false,
+            ['asset_purpose' => true, 'income_treatment' => 'separate_taxable_income']), ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]])], 'other-class'), 'převzít zařazení');
+    }
+
+    /**
+     * Shoda zařazení platí i opačným směrem: rok zúčtování nelze po potvrzeném stornu znovu posoudit jinak (zúčtování
+     * zdaněné v roce 2025 a storno snižující základ 2026; nové posouzení 2025 mimo předmět daně by částku nezdanilo).
+     */
+    public function testReleaseYearCannotBeReassessedAgainstConfirmedReversal(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $release = $this->lineOf($this->entryOf($fundLine), '648');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, true, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000),
+            $this->releaseDecision($release, $receipt, false, ['asset_purpose' => true, 'income_treatment' => 'separate_taxable_income'])]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->confirm(2026, 'narrow_vpp', [array_replace_recursive($this->releaseDecision($back, $receipt, false,
+            ['asset_purpose' => true, 'income_treatment' => 'separate_taxable_income']), ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]])], 'taxed-reversal');
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2025, 'narrow_vpp', [
+            $this->receiptDecision($receipt, false, true, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000),
+            $this->releaseDecision($release, $receipt, false, ['asset_purpose' => true, 'income_treatment' => 'nonbusiness_activity'])], 'reassessed'),
+            'stornované v obdobích 2026-01-01');
+    }
+
+    /**
+     * Rok zúčtování posouzený podle dřívějších pravidel (výnos 648 bez vazby na fond): storno se ověří podle zařazení
+     * řádku výnosu stornovaného zúčtování.
+     */
+    public function testReversalIsCheckedAgainstLegacyRevisionOfReleaseYear(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2025], $this->actor, $this->kind,
+            fn (array $source): array => ['title' => 'business', 'evidence' => self::EVIDENCE], 'legacy-release-' . $this->supplier);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp',
+            [$this->releaseDecision($back, $receipt, true, [], 'Syntetický dar osvobozený v roce přijetí')], 'legacy-reversal'), 'převzít zařazení');
+        // Uzamčený rok s revizí podle dřívějších pravidel přehodnotit nejde: storno se proti ní neověřuje.
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
+        $row = $this->rows($this->confirm(2026, 'broad_vpp', [$this->releaseDecision($back, $receipt, true, [], 'Syntetický dar osvobozený v roce přijetí')],
+            'legacy-locked'))['line:' . $back]['classification'];
+        self::assertSame(['exempt', 'none'], [$row['regime'], $row['method']]);
+    }
+
+    /**
+     * Uzamčený rok s revizí podle dřívějších pravidel, která výnos 648 osvobodila: storno, které základ pozdějšího roku
+     * sníží (zdaněný dar na majetek), projít nesmí; vyrovnávací storno projde.
+     */
+    public function testLockedLegacyReleaseYearRefusesReversalLoweringBase(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2025], $this->actor, $this->kind,
+            fn (array $source): array => ['title' => 'gift', 'evidence' => self::EVIDENCE,
+                'facts' => ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => self::EVIDENCE]], 'legacy-exempt-' . $this->supplier);
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp', [array_replace_recursive(
+            $this->releaseDecision($back, $receipt, false, ['asset_purpose' => true], 'Syntetický dar zdaněný při zúčtování'),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]])], 'legacy-lowering'), 'převzít zařazení');
+        $row = $this->rows($this->confirm(2026, 'broad_vpp', [$this->releaseDecision($back, $receipt, false, [], 'Syntetický dar zdaněný v roce přijetí')],
+            'legacy-neutral'))['line:' . $back]['classification'];
+        self::assertSame(['subject', 'already_taxed'], [$row['regime'], $row['method']], 'Vyrovnávací storno (ř. 140) projde.');
+    }
+
+    /**
+     * Stránkovaná revize potvrzená podle pravidel bez fondu (tvar revizí z doby před nimi): v uzamčeném roce projde jen
+     * vyrovnávací storno, storno snižující základ proti osvobozenému výnosu ne.
+     */
+    public function testLockedPagedBaseRevisionAllowsOnlyOffsettingReversal(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [['source_id' => 'line:' . $this->lineOf($this->entryOf($fundLine), '648'), 'payload' => ['title' => 'gift',
+            'evidence' => self::EVIDENCE, 'facts' => ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => self::EVIDENCE]]]],
+            'paged-base', via: $this->baseRulesContainer());
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp', [array_replace_recursive(
+            $this->releaseDecision($back, $receipt, false, ['asset_purpose' => true], 'Syntetický dar zdaněný při zúčtování'),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]])], 'paged-lowering'), 'převzít zařazení');
+        $row = $this->rows($this->confirm(2026, 'broad_vpp', [$this->releaseDecision($back, $receipt, false, [], 'Syntetický dar zdaněný v roce přijetí')],
+            'paged-neutral'))['line:' . $back]['classification'];
+        self::assertSame(['subject', 'already_taxed'], [$row['regime'], $row['method']]);
+    }
+
+    /** V uzamčeném roce s revizí podle nových pravidel se shoda zařazení storna vynucuje dál. */
+    public function testLockedReleaseYearWithCurrentRulesKeepsReversalCheck(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false)]);
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        // Vyrovnávací, ale jiné zařazení (mimo předmět místo už zdaněného): výjimka pro starou revizi se ho netýká.
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp', [array_replace_recursive(
+            $this->releaseDecision($back, $receipt, false), ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]])],
+            'locked-current'), 'převzít zařazení');
+    }
+
+    /** Párování storna celého zápisu se dvěma dvojicemi 911/648: každý řádek 648 storna odkazuje na svůj řádek originálu. */
+    public function testWholeEntryReversalPairsEachReleaseLineByPosition(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $original = $this->entryOf($this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00'],
+            ['911', 'debit', '200.00'], ['648', 'credit', '200.00']]));
+        $this->pairs($original, [['911', 'debit', 1], ['648', 'credit', 1], ['911', 'debit', 2], ['648', 'credit', 2]]);
+        $back = $this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00'],
+            ['648', 'debit', '200.00'], ['911', 'credit', '200.00']]));
+        $this->pairs($back, [['648', 'debit', 1], ['911', 'credit', 1], ['648', 'debit', 2], ['911', 'credit', 2]]);
+        $this->pdo->prepare('UPDATE journal_entries SET reversed_by=? WHERE supplier_id=? AND id=?')->execute([$back, $this->supplier, $original]);
+        $lines = fn (int $entry): array => array_map('intval', $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a
+            ON a.supplier_id=l.supplier_id AND a.id=l.account_id WHERE l.entry_id={$entry} AND a.account_code='648' ORDER BY l.line_no, l.id")->fetchAll(PDO::FETCH_COLUMN));
+        $rows = $this->readerRows(2026);
+        [$first, $second] = $lines($back);
+        self::assertSame($lines($original), [$rows['line:' . $first]['fund_release']['reversed_line_id'], $rows['line:' . $second]['fund_release']['reversed_line_id']]);
+        self::assertNotNull($receipt);
+    }
+
+    /**
+     * Dar mimo předmět daně podle ročního testu roku přijetí: storno zúčtování vyrovná ř. 101 téhož roku; přebytek
+     * zvýší výsledek hospodaření na ř. 62.
+     */
+    public function testOutOfScopeReleaseReversedInLaterYearOffsetsLine101(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']]);
+        $outside = fn (int $line): array => array_replace_recursive($this->releaseDecision($line, $receipt, false),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]);
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000),
+            $outside($this->lineOf($this->entryOf($fundLine), '648'))]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '200.00'], ['911', 'credit', '200.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $alone = $this->confirm(2026, 'narrow_vpp', [$outside($back)], 'outside-alone');
+        self::assertSame(['out_of_scope', 'none'], [$this->rows($alone)['line:' . $back]['classification']['regime'],
+            $this->rows($alone)['line:' . $back]['classification']['method']]);
+        self::assertSame([0, 20000], [$this->bridge($alone)['line_cents'][101], $this->bridge($alone)['line_cents'][62]], 'Přebytek storna na ř. 62.');
+        $more = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '500.00'], ['648', 'credit', '500.00']])), '648');
+        $assessment = $this->confirm(2026, 'narrow_vpp', [$outside($back), $outside($more)], 'outside-more');
+        self::assertSame(30000, $this->bridge($assessment)['line_cents'][101]);
+    }
+
+    /**
+     * Storno výnosu z ročního testu (s upozorněním) patří jen k zúčtování daru na majetek: zúčtování výslovně mimo majetek,
+     * které vyšlo mimo předmět daně, nelze stornovat jako výnos testu (snížilo by základ o nezdaněnou částku).
+     */
+    public function testAnnualTestReversalOfNonAssetReleaseIsRefused(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']]);
+        $outside = array_replace_recursive($this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]);
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000), $outside]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '200.00'], ['911', 'credit', '200.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [array_replace_recursive(
+            $this->releaseDecision($back, $receipt, false, ['asset_purpose' => true, 'income_treatment' => 'nonbusiness_activity']),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]])], 'annual-non-asset'), 'převzít zařazení');
+    }
+
+    /**
+     * Zdanitelné zúčtování daru na majetek (mimo roční test): storno v pozdějším roce základ sníží (zúčtování bylo zdaněno),
+     * bez upozornění, a samo povinnost podat přiznání nezakládá.
+     */
+    public function testTaxableAssetReleaseReversedInLaterYearLowersResultWithoutWarning(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false, true),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false, ['asset_purpose' => true])]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp',
+            [$this->releaseDecision($back, $receipt, false, ['asset_purpose' => true])], 'no-regime'), 'řádek fondu ' . $this->lineOf($this->entryOf($back), '911'));
+        $assessment = $this->confirm(2026, 'broad_vpp', [array_replace_recursive($this->releaseDecision($back, $receipt, false, ['asset_purpose' => true]),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]])], 'taxed');
+        $row = $this->rows($assessment)['line:' . $back];
+        self::assertSame(['subject', 'return', 'zdp_23_3a_14_asset'], [$row['classification']['regime'],
+            $row['classification']['method'], $row['classification']['legal_basis']]);
+        self::assertSame(-30000, $this->bridge($assessment)['line_cents'][10]);
+        $result = $this->view($assessment)['result'];
+        self::assertSame([], NonprofitDppoClassificationBridge::priorPeriodWarnings($result));
+        self::assertFalse(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoLegalRules::obligation('broad_vpp', $result['rows'], 0)['required'],
+            'Samotné storno zdanitelný příjem nezakládá.');
+    }
+
+    /**
+     * Výnos daru na majetek z ročního testu činnosti roku zúčtování, test vyšel mimo předmět daně: storno převezme
+     * výsledek testu uvedený u odkazu a vyrovná ř. 101 (přebytek na ř. 62), základ pozdějšího roku nesníží. Bez
+     * uvedeného výsledku by storno snížilo základ o nezdaněnou částku, proto ho strážce odmítne.
+     */
+    public function testAnnualTestReversalTakesOverOutOfScopeResultOfReleaseYear(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $asset = ['asset_purpose' => true, 'income_treatment' => 'nonbusiness_activity'];
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, true, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false, $asset)]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp',
+            [$this->releaseDecision($back, $receipt, false, $asset)], 'taxed-reversal'), 'uveďte výsledek ročního testu');
+        $outside = array_replace_recursive($this->releaseDecision($back, $receipt, false, $asset),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]);
+        $assessment = $this->confirm(2026, 'narrow_vpp', [$outside], 'outside-reversal');
+        $row = $this->rows($assessment)['line:' . $back]['classification'];
+        self::assertSame(['out_of_scope', 'none'], [$row['regime'], $row['method']]);
+        $bridge = $this->bridge($assessment);
+        self::assertSame([-30000, 0, 30000], [$bridge['line_cents'][10], $bridge['line_cents'][101], $bridge['line_cents'][62]]);
+        self::assertSame(0, $this->view($assessment)['result']['assessed_result_cents'], 'Základ se nesníží.');
+        self::assertSame([], NonprofitDppoClassificationBridge::priorPeriodWarnings($this->view($assessment)['result']));
+    }
+
+    /**
+     * Výnos daru na majetek, který roční test roku zúčtování zdanil: storno zůstává ve výsledku hospodaření a základ
+     * sníží (bez upozornění); uvedený výsledek „mimo předmět daně“ strážce odmítne.
+     */
+    public function testAnnualTestReversalOfTaxedReleaseLowersResult(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '100.00'], ['221', 'credit', '100.00']])), '518');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $asset = ['asset_purpose' => true, 'income_treatment' => 'nonbusiness_activity'];
+        $release = $this->rows($this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, true, 'nonbusiness_activity'),
+            $this->nonbusinessCost($cost, 10000), $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false, $asset)]));
+        self::assertSame(['subject', 'return'], [$release['line:' . $this->lineOf($this->entryOf($fundLine), '648')]['classification']['regime'],
+            $release['line:' . $this->lineOf($this->entryOf($fundLine), '648')]['classification']['method']], 'Test činnosti výnos zdanil.');
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $outside = array_replace_recursive($this->releaseDecision($back, $receipt, false, $asset),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [$outside], 'outside-taxed'), 'převzít zařazení');
+        $taxed = array_replace_recursive($this->releaseDecision($back, $receipt, false, $asset),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]]);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [array_replace_recursive($taxed,
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'exempt']]]])], 'invalid-regime'), 'stornovaného zúčtování musí být');
+        $assessment = $this->confirm(2026, 'narrow_vpp', [$taxed], 'taxed-reversal');
+        self::assertSame('fund_prior_period_reversal', $this->rows($assessment)['line:' . $back]['classification']['legal_basis']);
+        self::assertSame(-30000, $this->bridge($assessment)['line_cents'][10]);
+        self::assertSame([], NonprofitDppoClassificationBridge::priorPeriodWarnings($this->view($assessment)['result']));
+        // Opačný směr: rok zúčtování nejde po potvrzeném stornu znovu posoudit s výsledkem testu mimo předmět daně.
+        $more = $this->lineOf($this->entryOf($this->post('2025-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $decisions = [$this->receiptDecision($receipt, false, true, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 10000),
+            $this->nonbusinessCost($more, 80000), $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false, $asset)];
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2025, 'narrow_vpp', $decisions, 'reassessed-outside'),
+            'stornované v obdobích 2026-01-01');
+    }
+
+    /** Storno osvobozeného daru zůstává osvobozené (ř. 109) i s faktem účelového určení a uvedeným výsledkem testu. */
+    public function testExemptReversalIgnoresTestResultFact(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, true)]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $decision = array_replace_recursive($this->releaseDecision($back, $receipt, true, ['asset_purpose' => true]), ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]]);
+        $row = $this->rows($this->confirm(2026, 'broad_vpp', [$decision], 'exempt-asset'))['line:' . $back]['classification'];
+        self::assertSame(['exempt', 'none'], [$row['regime'], $row['method']]);
+    }
+
+    /**
+     * Rozhoduje rok zúčtování: výnos daru na majetek vyšel v roce 2025 (úzký VPP) v ročním testu mimo předmět daně,
+     * v roce storna je organizace širší VPP. Uvedený výsledek se převezme a storno vyrovná ř. 101.
+     */
+    public function testReversalTakesOverTestResultAfterProfileChange(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $fundLine = $this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $asset = ['asset_purpose' => true, 'income_treatment' => 'nonbusiness_activity'];
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, true, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false, $asset)]);
+        $back = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $back);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp',
+            [$this->releaseDecision($back, $receipt, false, $asset)], 'broad-no-regime'), 'uveďte výsledek ročního testu');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp', [array_replace_recursive(
+            $this->releaseDecision($back, $receipt, false, $asset), ['payload' => ['facts' => ['receipt' => ['regime' => 'subject']]]])], 'broad-subject'), 'převzít zařazení');
+        $assessment = $this->confirm(2026, 'broad_vpp', [array_replace_recursive($this->releaseDecision($back, $receipt, false, $asset),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]])], 'broad-reversal');
+        self::assertSame([0, 30000], [$this->bridge($assessment)['line_cents'][101], $this->bridge($assessment)['line_cents'][62]]);
     }
 
     public function testFundCreditsAgainstClassNineAreNotReceiptsInBothReaders(): void
@@ -683,6 +1056,31 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame(20000, $rows['line:' . $cost]['deductible_cents'], 'R6 i ve výpočtu s evidencí financování.');
     }
 
+    /**
+     * Sonda zastarání revize uzamčeného období (čte i celý rok) si výsledek pamatuje, dokud se období znovu neotevře:
+     * změna deníku bez změny období výsledek nemění, nová verze řádku období ho přepočítá.
+     */
+    public function testLockedPeriodProbeIsRememberedUntilPeriodChanges(): void
+    {
+        $cost = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $receipt = $this->receive('2025-03-01', '500.00');
+        $base = $this->confirm(2025, 'narrow_vpp', [$this->nonbusinessCost($cost, 40000)], 'base', via: $this->baseRulesContainer());
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
+        $revision = null;
+        foreach ($this->container->get(NonprofitTaxAssessmentRepository::class)->confirmedHistory($this->supplier) as $candidate) {
+            if ((int) $candidate['id'] === $base['id']) $revision = $candidate;
+        }
+        $rules = \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::create($this->db);
+        self::assertTrue($rules->outdated($revision));
+        $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='602')
+            WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->supplier, $receipt]);
+        self::assertFalse(\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::create($this->db)->outdated($revision), 'Bez řádku fondu nová sonda nic nenajde.');
+        self::assertTrue($rules->outdated($revision), 'Uzamčené období: výsledek z paměti.');
+        self::assertFalse($rules->outdated($revision, true), 'Čtení se zámkem výsledek čtení bez zámku nepřebírá.');
+        $this->pdo->prepare('UPDATE accounting_periods SET row_version=row_version+1 WHERE supplier_id=? AND id=?')->execute([$this->supplier, $this->periods[2025]]);
+        self::assertFalse($rules->outdated($revision), 'Nová verze období: sonda znovu.');
+    }
+
     public function testFundGiftReachesDppoReturnLines(): void
     {
         $this->legalProfiles('narrow_vpp');
@@ -740,9 +1138,10 @@ final class J6FundGiftReceiptTest extends TestCase
             ->execute([$this->supplier, $release, $back]);
         $row = $this->readerRows(2026)['line:' . $this->lineOf($back, '648')];
         self::assertTrue($row['fund_release']['prior_period_reversal']);
+        self::assertSame($this->lineOf($release, '648'), $row['fund_release']['reversed_line_id']);
         $assessment = $this->confirm(2026, 'non_vpp', [$this->releaseDecision($this->lineOf($back, '648'), $receipt, false)]);
-        self::assertSame('fund_prior_period_reversal', $this->rows($assessment)['line:' . $this->lineOf($back, '648')]['classification']['legal_basis']);
-        self::assertArrayNotHasKey(140, $this->bridge($assessment)['line_cents']);
+        self::assertSame('zdp_23_4d', $this->rows($assessment)['line:' . $this->lineOf($back, '648')]['classification']['legal_basis'],
+            'Storno dvojice se zařadí jako storno celého zápisu.');
     }
 
     public function testAllocationSplitAcrossPageBoundaryIsNotAReceipt(): void
@@ -1636,12 +2035,13 @@ final class J6FundGiftReceiptTest extends TestCase
             'evidence' => self::EVIDENCE, 'facts' => ['receipt' => ['line_id' => $receipt]]]];
         $sourceRow = fn (): array => array_values(array_filter($capital->read($this->supplier)['sources'],
             static fn (array $row): bool => $row['source']['id'] === $source['id']))[0];
-        self::assertSame([0, 100000], [$sourceRow()['returned_cents'], $sourceRow()['available_cents']], 'Vrácení bez potvrzeného posouzení modul nevidí.');
+        self::assertSame([0, 100000, 30000], [$sourceRow()['returned_cents'], $sourceRow()['available_cents'], $sourceRow()['pending_decrease_cents']],
+            'Vrácení bez potvrzeného posouzení limit nesnižuje, přehled na ně upozorní.');
         $cost = $this->lineOf($this->entryOf($this->post('2025-06-01', [['518', 'debit', '900.00'], ['221', 'credit', '900.00']])), '518');
         foreach (['gift_returned', 'gift_given', 'other_use'] as $title) {
             $confirmed = $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true), $decrease($title),
                 $this->costDecision($cost, 0)], 'return-' . $title);
-            self::assertSame([30000, 70000], [$sourceRow()['returned_cents'], $sourceRow()['available_cents']], $title);
+            self::assertSame([30000, 70000, 0], [$sourceRow()['returned_cents'], $sourceRow()['available_cents'], $sourceRow()['pending_decrease_cents']], $title);
         }
         try {
             $capital->previewFund($this->supplier, $source['id'], $cost, 70001, '2025-06-01');
@@ -1653,13 +2053,360 @@ final class J6FundGiftReceiptTest extends TestCase
 
         $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2025], $confirmed['id'],
             'Syntetické přehodnocení', 'withdraw-return-' . $this->supplier, $this->actor);
-        self::assertSame(0, $sourceRow()['returned_cents'], 'Odvolané posouzení úbytek nenese.');
+        self::assertSame([0, 30000], [$sourceRow()['returned_cents'], $sourceRow()['pending_decrease_cents']], 'Odvolané posouzení úbytek nenese ani nezpracovalo.');
         $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true), $decrease('gift_returned'), $this->costDecision($cost, 0)], 'return-again');
         self::assertSame(30000, $sourceRow()['returned_cents']);
+        // Úbytek, jehož řádek po přepisu zápisu neexistuje, neplatí (nové řádky změní podklady J6).
+        $this->pdo->prepare("UPDATE nonprofit_tax_fund_decreases SET decrease_line_id=decrease_line_id+1000000000 WHERE supplier_id=? AND kind='decrease'")
+            ->execute([$this->supplier]);
+        self::assertSame(0, $sourceRow()['returned_cents']);
+        $this->pdo->prepare("UPDATE nonprofit_tax_fund_decreases SET decrease_line_id=decrease_line_id-1000000000 WHERE supplier_id=? AND kind='decrease'")
+            ->execute([$this->supplier]);
         $this->reverse($returned, $this->post('2026-02-01', [['221', 'debit', '300.00'], ['911', 'credit', '300.00']]));
-        self::assertSame([0, 100000], [$sourceRow()['returned_cents'], $sourceRow()['available_cents']], 'Storno vrácení limit vrátí.');
+        self::assertSame([0, 100000, 0], [$sourceRow()['returned_cents'], $sourceRow()['available_cents'], $sourceRow()['pending_decrease_cents']],
+            'Storno vrácení limit vrátí a upozornění zmizí.');
         $capital->confirmFund($this->supplier, $source['id'], $cost, 90000, '2025-06-01',
             $capital->previewFund($this->supplier, $source['id'], $cost, 90000, '2025-06-01')['input_hash'], self::EVIDENCE, 'after-reversal', $this->actor);
+        $this->pdo->prepare("UPDATE journal_entries SET created_at=DATE_ADD(NOW(), INTERVAL 1 MINUTE) WHERE supplier_id=? AND source_type='nonprofit_capital'")
+            ->execute([$this->supplier]);
+        self::assertSame(0, $sourceRow()['pending_decrease_cents'], 'Čerpání modulu fondů zaúčtované po posouzení není neposouzený úbytek.');
+    }
+
+    /**
+     * Ruční zúčtování fondu (911/648) navázané v potvrzeném J6 na přijetí snižuje zdroj modulu stejně, jak ho počítá strážce
+     * volby daru z řádků revize: bez dvojího započtení; storno zúčtování vrátí limit hned, bez nového posouzení.
+     */
+    public function testManualReleaseLinkedInJ6LowersCapitalSourceLikeGuard(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $source = $this->fundSource($capital, $receipt);
+        $fundLine = $this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $release = $this->lineOf($this->entryOf($fundLine), '648');
+        $sourceRow = fn (): array => array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $source['id']))[0];
+        self::assertSame([0, 100000, 30000], [$sourceRow()['returned_cents'], $sourceRow()['available_cents'], $sourceRow()['pending_decrease_cents']],
+            'Ruční zúčtování bez potvrzeného posouzení limit nesnižuje, přehled na ně upozorní.');
+        $cost = $this->lineOf($this->entryOf($this->post('2025-06-01', [['518', 'debit', '900.00'], ['221', 'credit', '900.00']])), '518');
+        $confirmed = $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($release, $receipt, false),
+            $this->costDecision($cost, 0)], 'manual-release');
+        self::assertSame([30000, 70000, 0], [$sourceRow()['returned_cents'], $sourceRow()['available_cents'], $sourceRow()['pending_decrease_cents']],
+            'Ruční zúčtování navázané na přijetí snižuje zbývající částku zdroje.');
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2025], $confirmed['id'],
+            'Syntetické přehodnocení', 'withdraw-manual-' . $this->supplier, $this->actor);
+        self::assertSame([0, 100000, 30000], [$sourceRow()['returned_cents'], $sourceRow()['available_cents'], $sourceRow()['pending_decrease_cents']],
+            'Odvolané posouzení ruční zúčtování nenese (strážce odvolané období nečerpá).');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($release, $receipt, false),
+            $this->costDecision($cost, 0)], 'manual-release-again');
+        // Přepsané řádky zápisu (nové id řádku fondu): strážce zúčtování dál počítá z řádků revize, modul také.
+        $this->pdo->prepare("UPDATE nonprofit_tax_fund_decreases SET decrease_line_id=decrease_line_id+1000000000 WHERE supplier_id=? AND kind='manual_release'")
+            ->execute([$this->supplier]);
+        self::assertSame([30000, 70000], [$sourceRow()['returned_cents'], $sourceRow()['available_cents']]);
+        $this->pdo->prepare("UPDATE nonprofit_tax_fund_decreases SET decrease_line_id=decrease_line_id-1000000000 WHERE supplier_id=? AND kind='manual_release'")
+            ->execute([$this->supplier]);
+        try {
+            $capital->previewFund($this->supplier, $source['id'], $cost, 70001, '2025-06-01');
+            self::fail('Čerpání nad zůstatek po ručním zúčtování musí být odmítnuto.');
+        } catch (\MyInvoice\Service\Nonprofit\Capital\CapitalException $failure) {
+            self::assertSame('nonprofit_capital_source_overdrawn', $failure->errorCode);
+        }
+        // Strážce volby daru počítá ruční zúčtování z řádků revize: z úbytků ho nesmí dostat podruhé.
+        $decreases = $this->container->get(NonprofitFundDecreases::class);
+        self::assertSame([], $decreases->returned($this->supplier, [$receipt]));
+        self::assertSame([$receipt => 30000], $decreases->returned($this->supplier, [$receipt], withManualReleases: true));
+        // Zbytek daru ručně v dalším roce: strážce sečte 300 z revize 2025 a 700 z potvrzované revize, ne 300 navíc z úbytků.
+        $next = $this->post('2026-03-01', [['911', 'debit', '700.00'], ['648', 'credit', '700.00']]);
+        $this->confirm(2026, 'non_vpp', [$this->releaseDecision($this->lineOf($this->entryOf($next), '648'), $receipt, false)], 'manual-release-2026');
+        self::assertSame([100000, 0], [$sourceRow()['returned_cents'], $sourceRow()['available_cents']]);
+        // Storno ručního zúčtování 2025 v roce 2026 ruší zúčtování celé hned (stornovací řádek se nepočítá ani navázaný).
+        $storno = $this->lineOf($this->entryOf($this->post('2026-04-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $storno);
+        self::assertSame([70000, 30000, 0], [$sourceRow()['returned_cents'], $sourceRow()['available_cents'], $sourceRow()['pending_decrease_cents']],
+            'Storno ručního zúčtování limit vrátí.');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($release, $receipt, false),
+            $this->costDecision($cost, 0)], 'manual-release-reassessed');
+        $this->confirm(2026, 'non_vpp', [$this->releaseDecision($this->lineOf($this->entryOf($next), '648'), $receipt, false),
+            $this->releaseDecision($storno, $receipt, false)], 'manual-release-storno');
+        self::assertSame([70000, 30000], [$sourceRow()['returned_cents'], $sourceRow()['available_cents']],
+            'Stornovací řádek navázaný na přijetí zúčtování nevyrovnává podruhé.');
+        self::assertSame([$receipt => 70000], $decreases->returned($this->supplier, [$receipt], withManualReleases: true));
+    }
+
+    /** Storno dvojice ručního zúčtování ruší zúčtování i stornovací řádek stejně jako storno celého zápisu. */
+    public function testPairStornoOfManualReleaseVoidsBothLines(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $source = $this->fundSource($capital, $receipt);
+        $fundLine = $this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $release = $this->lineOf($this->entryOf($fundLine), '648');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($release, $receipt, false)], 'pair-release');
+        $storno = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->pdo->prepare('UPDATE journal_entry_lines SET pair_no=1 WHERE supplier_id=? AND entry_id IN (?,?)')
+            ->execute([$this->supplier, $this->entryOf($fundLine), $this->entryOf($storno)]);
+        $this->pdo->prepare('INSERT INTO journal_pair_reversals (supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?,?,1,?,1)')
+            ->execute([$this->supplier, $this->entryOf($fundLine), $this->entryOf($storno)]);
+        $more = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $this->confirm(2026, 'non_vpp', [$this->releaseDecision($storno, $receipt, false), $this->releaseDecision($more, $receipt, false)], 'pair-storno');
+        $row = array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $source['id']))[0];
+        self::assertSame([20000, 80000], [$row['returned_cents'], $row['available_cents']], 'Počítá se jen zúčtování roku 2026.');
+    }
+
+    /**
+     * Ruční protizápis (648/911) bez storna čerpání přijetí nevrací, ve strážci ani v modulu: nenese vazbu na zúčtování,
+     * které opravuje (po odvolání nebo přenavázání toho zúčtování by zvedl strop přijetí).
+     */
+    public function testManualReleaseCounterEntryDoesNotReturnCapacity(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $source = $this->fundSource($capital, $receipt);
+        $release = $this->lineOf($this->entryOf($this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $counter = $this->lineOf($this->entryOf($this->post('2025-05-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($release, $receipt, false),
+            $this->releaseDecision($counter, $receipt, false)], 'manual-counter');
+        $row = array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $source['id']))[0];
+        self::assertSame([30000, 70000], [$row['returned_cents'], $row['available_cents']]);
+        $stored = $this->pdo->prepare("SELECT amount_cents FROM nonprofit_tax_fund_decreases WHERE supplier_id=? AND kind='manual_release'");
+        $stored->execute([$this->supplier]);
+        self::assertSame([30000], array_map('intval', $stored->fetchAll(PDO::FETCH_COLUMN)), 'Protizápis se neukládá.');
+        $over = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '701.00'], ['648', 'credit', '701.00']])), '648');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'non_vpp',
+            [$this->releaseDecision($over, $receipt, false)], 'counter-over'), 'přesahují');
+    }
+
+    /** Ruční protizápis v potvrzovaném roce nevyrovnává čerpání téhož přijetí ani ve strážci: 700 + 301 přesahuje 1000. */
+    public function testCounterEntryInConfirmedYearDoesNotOffsetDrawing(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $release = $this->lineOf($this->entryOf($this->post('2025-04-01', [['911', 'debit', '700.00'], ['648', 'credit', '700.00']])), '648');
+        $counter = $this->lineOf($this->entryOf($this->post('2025-05-01', [['648', 'debit', '700.00'], ['911', 'credit', '700.00']])), '648');
+        $more = $this->lineOf($this->entryOf($this->post('2025-06-01', [['911', 'debit', '301.00'], ['648', 'credit', '301.00']])), '648');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false),
+            $this->releaseDecision($release, $receipt, false), $this->releaseDecision($counter, $receipt, false),
+            $this->releaseDecision($more, $receipt, false)], 'counter-same-year'), 'přesahují');
+    }
+
+    /**
+     * Stornované kladné zúčtování z účinné revize minulého roku strážce nečerpá: po stornu lze z přijetí znovu zúčtovat
+     * celou částku (bez vyřazení storna by 300 + 1000 přesáhlo přijetí).
+     */
+    public function testVoidedReleaseFromEffectiveRevisionReturnsCapacityToGuard(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $source = $this->fundSource($capital, $receipt);
+        $fundLine = $this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false)], 'voided-effective');
+        $storno = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $storno);
+        $full = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '1000.00'], ['648', 'credit', '1000.00']])), '648');
+        $this->confirm(2026, 'non_vpp', [$this->releaseDecision($storno, $receipt, false), $this->releaseDecision($full, $receipt, false)], 'voided-full');
+        $row = array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $source['id']))[0];
+        self::assertSame([100000, 0], [$row['returned_cents'], $row['available_cents']]);
+    }
+
+    /**
+     * Storno ručního protizápisu (kladný řádek fondu, který je sám stornem) přijetí nečerpá, ve strážci ani v modulu:
+     * protizápis čerpání nevrátil, jeho storno ho tedy nesmí znovu ubrat.
+     */
+    public function testStornoOfCounterEntryDoesNotDrawReceipt(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $source = $this->fundSource($capital, $receipt);
+        $release = $this->lineOf($this->entryOf($this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $counter = $this->post('2025-05-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($release, $receipt, false),
+            $this->releaseDecision($this->lineOf($this->entryOf($counter), '648'), $receipt, false)], 'counter-storno-base');
+        $storno = $this->lineOf($this->entryOf($this->post('2026-02-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->reverse($counter, $storno);
+        $rest = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '700.00'], ['648', 'credit', '700.00']])), '648');
+        $this->confirm(2026, 'non_vpp', [$this->releaseDecision($storno, $receipt, false), $this->releaseDecision($rest, $receipt, false)], 'counter-storno');
+        $row = array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $source['id']))[0];
+        self::assertSame([100000, 0], [$row['returned_cents'], $row['available_cents']], 'Počítá se 300 z roku 2025 a 700 z roku 2026.');
+    }
+
+    /** Zúčtování stornované ještě před potvrzením téhož roku přijetí nečerpá: uloží se, ale modul ho vyřadí jako strážce. */
+    public function testReleaseVoidedInSameYearDoesNotDrawReceipt(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $source = $this->fundSource($capital, $receipt);
+        $fundLine = $this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $storno = $this->lineOf($this->entryOf($this->post('2025-05-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $storno);
+        $full = $this->lineOf($this->entryOf($this->post('2025-06-01', [['911', 'debit', '1000.00'], ['648', 'credit', '1000.00']])), '648');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false),
+            $this->releaseDecision($storno, $receipt, false), $this->releaseDecision($full, $receipt, false)], 'same-year-storno');
+        $stored = $this->pdo->prepare("SELECT amount_cents FROM nonprofit_tax_fund_decreases WHERE supplier_id=? AND kind='manual_release' ORDER BY amount_cents");
+        $stored->execute([$this->supplier]);
+        self::assertSame([30000, 100000], array_map('intval', $stored->fetchAll(PDO::FETCH_COLUMN)), 'Stornované zúčtování se uloží, protizápis storna ne.');
+        $row = array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $source['id']))[0];
+        self::assertSame([100000, 0], [$row['returned_cents'], $row['available_cents']]);
+    }
+
+    /**
+     * Zúčtování, jehož řádky zápisu se po posouzení přepsaly (nové id řádku fondu), čerpá přijetí dál i po pozdějším stornu
+     * zápisu, dokud se jeho rok znovu neposoudí: strážce i modul znají jen řádek z revize. Chyba je na bezpečné straně
+     * (limit nižší) a obě strany se shodují.
+     */
+    public function testRewrittenReleaseKeepsDrawingAfterStornoUntilReassessed(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $source = $this->fundSource($capital, $receipt);
+        $fundLine = $this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $entry = $this->entryOf($fundLine);
+        $release = $this->lineOf($entry, '648');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($release, $receipt, false)], 'rewritten-base');
+        // Přepis řádků zápisu: řádek fondu (911) dostane nové id (i s dimenzemi).
+        $fund = $this->lineOf($entry, '911');
+        $this->pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            $this->pdo->prepare('UPDATE journal_entry_lines SET id=id+100000000 WHERE supplier_id=? AND id=?')->execute([$this->supplier, $fund]);
+            $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET line_id=line_id+100000000 WHERE line_id=?')->execute([$fund]);
+        } finally {
+            $this->pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+        }
+        $storno = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->pdo->prepare('UPDATE journal_entries SET reversed_by=? WHERE supplier_id=? AND id=?')
+            ->execute([$this->entryOf($storno), $this->supplier, $entry]);
+        $row = array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $source['id']))[0];
+        self::assertSame([30000, 70000], [$row['returned_cents'], $row['available_cents']]);
+        $over = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '701.00'], ['648', 'credit', '701.00']])), '648');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'non_vpp',
+            [$this->releaseDecision($storno, $receipt, false), $this->releaseDecision($over, $receipt, false)], 'rewritten-over'), 'přesahují');
+    }
+
+    /**
+     * Stornovací řádek ručního zúčtování přijetí nečerpá, jeho odkaz na přijetí ale strážce ověří: s jiným čerpáním z jiné
+     * analytiky fondu projde, s odkazem mimo kreditní řádek fondu ne.
+     */
+    public function testVoidedManualReleaseKeepsReceiptReferenceChecks(): void
+    {
+        $this->pdo->prepare("INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,'911.2','Syntetický fond 2','equity')")
+            ->execute([$this->supplier]);
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $other = $this->post('2025-03-02', [['221', 'debit', '500.00'], ['911.2', 'credit', '500.00']]);
+        $fundLine = $this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->receiptDecision($other, false),
+            $this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false)], 'voided-checks');
+        $storno = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $storno);
+        $wrong = $this->lineOf($this->entryOf($this->post('2026-02-02', [['221', 'debit', '10.00'], ['911.2', 'credit', '10.00']])), '221');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'non_vpp',
+            [$this->releaseDecision($storno, $wrong, false), $this->receiptDecision($this->lineOf($this->entryOf($wrong), '911.2'), false)], 'voided-wrong'),
+            'kreditní řádek fondu');
+        $second = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911.2', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        $this->confirm(2026, 'non_vpp', [$this->releaseDecision($storno, $receipt, false), $this->releaseDecision($second, $other, false),
+            $this->receiptDecision($this->lineOf($this->entryOf($wrong), '911.2'), false)], 'voided-other-account');
+    }
+
+    /**
+     * M5: upozornění na úbytek, který ještě nezpracovalo potvrzené J6: řádek zaúčtovaný po posledním potvrzení a revize,
+     * která úbytky fondu nezná (legacy, pravidla BASE), ano; storno přijetí (celého zápisu i dvojice), stornovaná dvojice
+     * úbytku, uzávěrka, debet před vznikem zdroje a jiný účet ne.
+     */
+    public function testUnassessedFundDebitsAreFlaggedUntilConfirmedAssessmentCoversThem(): void
+    {
+        foreach (['911.2' => 'Syntetický fond 2', '702' => 'Syntetický konečný účet', '961' => 'Syntetický počáteční účet'] as $code => $name) {
+            $this->pdo->prepare("INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,'equity')")
+                ->execute([$this->supplier, $code, $name]);
+        }
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $source = $this->fundSource($capital, $receipt);
+        $other = $this->post('2025-03-02', [['221', 'debit', '500.00'], ['911.2', 'credit', '500.00']]);
+        $otherSource = $this->fundSource($capital, $other);
+        $pending = fn (): int => array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $source['id']))[0]['pending_decrease_cents'];
+        $returned = $this->post('2025-04-10', [['911', 'debit', '100.00'], ['221', 'credit', '100.00']]);
+        $postedLater = $this->post('2025-04-20', [['911', 'debit', '30.00'], ['221', 'credit', '30.00']]);
+        $this->pdo->prepare('UPDATE journal_entries SET posted_at=NULL WHERE supplier_id=? AND id=?')->execute([$this->supplier, $this->entryOf($postedLater)]);
+        $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2025], $this->actor, $this->kind,
+            static fn (array $source): array => [], 'legacy-base-pending-' . $this->supplier);
+        self::assertSame(10000, $pending(), 'Legacy revize řádky fondu odmítá, úbytek nezpracovala.');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true), $this->receiptDecision($other, true), ['source_id' => 'line:' . $returned,
+            'payload' => ['title' => 'gift_returned', 'evidence' => self::EVIDENCE, 'facts' => ['receipt' => ['line_id' => $receipt]]]]], 'covered');
+        self::assertSame(0, $pending(), 'Vrácení zpracované potvrzeným posouzením už upozornění nevyvolá.');
+        $this->pdo->prepare("UPDATE journal_entries SET document_no='SYN-99', updated_at=DATE_ADD(NOW(), INTERVAL 1 MINUTE) WHERE supplier_id=? AND id=?")
+            ->execute([$this->supplier, $this->entryOf($returned)]);
+        self::assertSame(0, $pending(), 'Přečíslování zpracovaného zápisu ho neposouzeným nedělá.');
+        $this->pdo->prepare('UPDATE journal_entries SET posted_at=DATE_ADD(NOW(), INTERVAL 1 MINUTE) WHERE supplier_id=? AND id=?')
+            ->execute([$this->supplier, $this->entryOf($postedLater)]);
+        self::assertSame(3000, $pending(), 'Koncept zaúčtovaný až po potvrzení posouzení ještě nikdo nezpracoval.');
+        // Zápisy po potvrzení: vznik zápisu za vznikem revize, jinak by je ve stejné sekundě vzala za zpracované.
+        $mark = (int) $this->pdo->query('SELECT MAX(id) FROM journal_entries WHERE supplier_id=' . $this->supplier)->fetchColumn();
+        $later = fn () => $this->pdo->prepare('UPDATE journal_entries SET created_at=DATE_ADD(NOW(), INTERVAL 1 MINUTE) WHERE supplier_id=? AND id>?')
+            ->execute([$this->supplier, $mark]);
+        $this->post('2025-05-01', [['911', 'debit', '40.00'], ['221', 'credit', '40.00']]);
+        $later();
+        self::assertSame(7000, $pending(), 'Řádek zaúčtovaný po potvrzení posouzení ještě nikdo nezpracoval.');
+        // Hranice: zápis vzniklý i zaúčtovaný ve stejné sekundě jako revize se bere za zpracovaný, o sekundu později ne.
+        $stamp = $this->pdo->prepare("SELECT TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', created_at) FROM nonprofit_tax_assessments
+            WHERE supplier_id=? AND period_id=? ORDER BY revision_no DESC LIMIT 1");
+        $stamp->execute([$this->supplier, $this->periods[2025]]);
+        $revisionAt = (int) $stamp->fetchColumn();
+        $at = fn (int $offset) => $this->pdo->prepare('UPDATE journal_entries SET created_at=FROM_UNIXTIME(?), posted_at=FROM_UNIXTIME(?)
+            WHERE supplier_id=? AND id>?')->execute([$revisionAt + $offset, $revisionAt + $offset, $this->supplier, $mark]);
+        $at(0);
+        self::assertSame(3000, $pending(), 'Zápis ve stejné sekundě jako revize je zpracovaný.');
+        $at(1);
+        self::assertSame(7000, $pending(), 'Zápis o sekundu po revizi zpracovaný není.');
+        $wrong =$this->receive('2025-04-01', '200.00');
+        $this->reverse($wrong, $this->post('2025-04-02', [['911', 'debit', '200.00'], ['221', 'credit', '200.00']]));
+        $this->post('2025-04-03', [['911.2', 'debit', '70.00'], ['221', 'credit', '70.00']]);
+        $this->post('2025-12-31', [['911', 'debit', '800.00'], ['702', 'credit', '800.00']], 'closing');
+        $this->post('2025-02-01', [['911', 'debit', '50.00'], ['221', 'credit', '50.00']]);
+        $this->post('2025-06-06', [['911', 'debit', '15.00'], ['221', 'credit', '15.00']], 'opening');
+        $this->post('2025-06-07', [['911', 'debit', '25.00'], ['221', 'credit', '25.00']], 'profit_distribution');
+        $draft = $this->post('2025-06-05', [['911', 'debit', '90.00'], ['221', 'credit', '90.00']]);
+        $this->pdo->prepare('UPDATE journal_entries SET posted_at=NULL WHERE supplier_id=? AND id=?')->execute([$this->supplier, $this->entryOf($draft)]);
+        $pairReversal = function (int $original, int $reversal): void {
+            $this->pdo->prepare('UPDATE journal_entry_lines SET pair_no=1 WHERE supplier_id=? AND entry_id IN (?,?)')
+                ->execute([$this->supplier, $this->entryOf($original), $this->entryOf($reversal)]);
+            $this->pdo->prepare('INSERT INTO journal_pair_reversals (supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?,?,1,?,1)')
+                ->execute([$this->supplier, $this->entryOf($original), $this->entryOf($reversal)]);
+        };
+        $pairReversal($this->receive('2025-06-01', '300.00'), $this->post('2025-06-02', [['911', 'debit', '300.00'], ['221', 'credit', '300.00']]));
+        $pairReversal($this->post('2025-06-03', [['911', 'debit', '60.00'], ['221', 'credit', '60.00']]),
+            $this->post('2025-06-04', [['221', 'debit', '60.00'], ['911', 'credit', '60.00']]));
+        $later();
+        self::assertSame(7000, $pending(), 'Storno přijetí, uzávěrka, jiný účet ani debet před vznikem zdroje nejsou neposouzený úbytek.');
+        self::assertSame(7000, array_values(array_filter($capital->read($this->supplier)['sources'],
+            static fn (array $row): bool => $row['source']['id'] === $otherSource['id']))[0]['pending_decrease_cents'], 'Zdroj na jiném účtu vidí jen svůj debet.');
+        // Ruční červený debet 911 má záporný účetní účinek (signed_amount) jako ve čtečce J6: vyruší stejný běžný debet.
+        $this->container->get(PostingService::class)->postDocument($this->supplier, 'manual', null, [
+            ['account_code' => '911', 'side' => 'debit', 'amount' => '20.00', 'is_red_storno' => true],
+            ['account_code' => '221', 'side' => 'credit', 'amount' => '20.00', 'is_red_storno' => true]],
+            ['entry_date' => '2025-06-08', 'description' => 'Syntetický zápis', 'posted' => true, 'posted_by' => $this->actor]);
+        $this->post('2025-06-09', [['911', 'debit', '20.00'], ['221', 'credit', '20.00']]);
+        $later();
+        self::assertSame(7000, $pending(), 'Červený debet fondu snižuje neposouzené úbytky, nezvyšuje je.');
+
+        // Převzaté otevření (961 prvního dne období bez tříd 5 a 6) není úbytek, i když nemá druh opening.
+        $this->post('2026-01-01', [['911', 'debit', '35.00'], ['961', 'credit', '35.00']]);
+        // Stránkovaná revize podle pravidel BASE úbytky fondu nezná (debet vznikl před ní, čas ho nevyřadí).
+        $this->post('2026-02-01', [['911', 'debit', '20.00'], ['221', 'credit', '20.00']]);
+        self::assertSame(9000, $pending());
+        $this->confirm(2026, 'broad_vpp', [], 'base-pending', via: $this->baseRulesContainer());
+        self::assertSame(9000, $pending(), 'Revize podle pravidel BASE úbytek fondu nezpracovala.');
+        $item = $this->container->get(\MyInvoice\Service\Nonprofit\Catalog\NonprofitResourceCatalog::class)
+            ->capital($this->supplier, id: $source['id'])['item'];
+        self::assertSame(['10000', '9000'], [$item['returned_cents'], $item['pending_decrease_cents']], 'Veřejný katalog nese obě částky.');
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closing' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+        self::assertSame(9000, $pending(), 'Během uzávěrky jde J6 ještě potvrdit, upozornění trvá.');
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+        self::assertSame(7000, $pending(), 'Uzavřené období už posoudit nejde, upozornění na jeho debety by nešlo vyřešit.');
     }
 
     /**
@@ -1758,6 +2505,51 @@ final class J6FundGiftReceiptTest extends TestCase
             self::assertSame('nonprofit_capital_source_overdrawn', $failure->errorCode);
         }
         self::assertSame(15000, $capital->previewFund($this->supplier, $source['id'], $cost, 25000, '2026-02-01')['plan']['source_returned_cents']);
+    }
+
+    /** Ruční zúčtování na zdroji z převedeného otevření: jen zúčtování po otevření, i s přepsaným řádkem. */
+    public function testManualReleaseLowersCapitalSourceOnCarriedOpening(): void
+    {
+        $opening = $this->post('2026-01-01', [['221', 'debit', '400.00'], ['911', 'credit', '400.00']], 'opening');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $this->fundSource($capital, $opening);
+        $receipt = $this->receive('2025-03-01', '500.00');
+        $early = $this->lineOf($this->entryOf($this->post('2025-04-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($early, $receipt, false)], 'carried-early');
+        self::assertNotSame([], NonprofitFundOpening::carriedLines($this->db, $this->supplier, [$opening]));
+        $decreases = new NonprofitFundDecreases($this->db);
+        self::assertSame([], $decreases->returnedForSources($this->supplier, [$opening]), 'Zúčtování před otevřením už zůstatek obsahuje.');
+        $later = $this->lineOf($this->entryOf($this->post('2026-04-01', [['911', 'debit', '150.00'], ['648', 'credit', '150.00']])), '648');
+        $counter = $this->lineOf($this->entryOf($this->post('2026-05-01', [['648', 'debit', '50.00'], ['911', 'credit', '50.00']])), '648');
+        $this->confirm(2026, 'non_vpp', [$this->releaseDecision($later, $receipt, false), $this->releaseDecision($counter, $receipt, false)], 'carried-later');
+        self::assertSame([$receipt => 25000, $opening => 15000], $decreases->returnedForSources($this->supplier, [$opening, $receipt]),
+            'Přijetí snižují všechna zúčtování, zdroj na otevření jen ta po něm (protizápis čerpání nevrací).');
+        // Přepsané řádky zápisů: zúčtování platí dál, datum se vezme z konce období posouzení.
+        $this->pdo->prepare("UPDATE nonprofit_tax_fund_decreases SET decrease_line_id=decrease_line_id+1000000000 WHERE supplier_id=? AND kind='manual_release'")
+            ->execute([$this->supplier]);
+        self::assertSame([$receipt => 25000, $opening => 15000], $decreases->returnedForSources($this->supplier, [$opening, $receipt]));
+    }
+
+    /**
+     * Storno ručního zúčtování ruší zúčtování celé, i když jeho rok posouzení odvolá: navázaný stornovací řádek nevyrovnává
+     * jiné čerpání téhož přijetí (jinak by se z přijetí čerpalo nad jeho částku).
+     */
+    public function testStornoOfWithdrawnReleaseDoesNotOffsetOtherDrawing(): void
+    {
+        // Tři roky s ověřenou metodikou: přijetí 2024, zúčtování 2025, storno a další zúčtování 2026.
+        $this->periods[2024] = $this->container->get(AccountingPeriodRepository::class)->create($this->supplier, 2024, '2024-01-01', '2024-12-31');
+        $this->pdo->prepare("UPDATE supplier_accounting_frameworks SET effective_from='2024-01-01' WHERE supplier_id=?")->execute([$this->supplier]);
+        $receipt = $this->receive('2024-03-01', '1000.00');
+        $this->confirm(2024, 'broad_vpp', [$this->receiptDecision($receipt, false)], 'void-receipt');
+        $fundLine = $this->post('2025-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $released = $this->confirm(2025, 'non_vpp', [$this->releaseDecision($this->lineOf($this->entryOf($fundLine), '648'), $receipt, false)], 'void-release');
+        $storno = $this->lineOf($this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']])), '648');
+        $this->reverse($fundLine, $storno);
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2025], $released['id'],
+            'Syntetické přehodnocení', 'withdraw-void-' . $this->supplier, $this->actor);
+        $big = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '1300.00'], ['648', 'credit', '1300.00']])), '648');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'non_vpp',
+            [$this->releaseDecision($storno, $receipt, false), $this->releaseDecision($big, $receipt, false)], 'void-overdraw'), 'přesahují');
     }
 
     /**
@@ -2048,6 +2840,28 @@ final class J6FundGiftReceiptTest extends TestCase
         $view = $this->container->get(NonprofitDppoAssessmentSource::class)->currentView($this->supplier, $assessment['period_id']);
         self::assertSame($assessment['id'], (int) $view['id']);
         return $view;
+    }
+
+    /** @return list<string> řádky zvláštní přílohy (VetaR) v XML přiznání DPPO; každý text nese celou částku */
+    private function appendixLines(int $year): array
+    {
+        $data = $this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier, $year, []);
+        $calc = (new DppoReturnCalculator())->compute($data, [], TaxConstants::forYear($year));
+        $xml = (new \MyInvoice\Service\Tax\Return\DppoXmlBuilder())->build(['id' => 1, 'company_name' => 'Syntetický spolek z.s.',
+            'street' => 'Zkušební 1', 'street_number_pop' => '', 'street_number_orient' => '', 'city' => 'Vzorov', 'zip' => '100 00',
+            'country_iso2' => 'CZ', 'ic' => '12345678', 'dic' => 'CZ12345678', 'taxpayer_type' => 'po', 'financial_office_code' => '451',
+            'cz_nace_code' => '94990', 'phone' => '+420 601 002 003', 'opr_jmeno' => 'Jan', 'opr_prijmeni' => 'Novák', 'opr_postaveni' => 'předseda'],
+            $year, $calc)['xml'];
+        $validation = (new \MyInvoice\Service\Validation\XmlSchemaValidator())->validate($xml, 'dppdp9');
+        self::assertSame('passed', $validation['status'], 'XSD: ' . implode(' | ', $validation['errors']));
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $lines = [];
+        foreach ($dom->getElementsByTagName('VetaR') as $row) {
+            self::assertStringEndsWith(' Kč)', $row->getAttribute('t_prilohy'), 'Text přílohy se nesmí oříznout.');
+            $lines[] = $row->getAttribute('c_radku');
+        }
+        return $lines;
     }
 
     /** @return array<int,float> řádek přiznání DPPO => hodnota z DppoReturnCalculator */

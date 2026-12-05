@@ -7,6 +7,11 @@
 --   decrease_line_id = řádek deníku s úbytkem fondu; jeho pozdější storno (celý zápis nebo dvojice) úbytek ruší
 --   receipt_line_id  = řádek přijetí na fond, na který úbytek odkazuje
 --   amount_cents     = částka úbytku v haléřích (součet řádků posouzení téhož úbytku a přijetí)
+--   kind             = decrease: úbytek s odkazem na přijetí (strážce volby daru ho čte odsud);
+--                      manual_release: ruční zúčtování fondu (např. 911/648) navázané na přijetí, decrease_line_id je
+--                      řádek fondu. Strážce ho má z řádků revize, odsud ho čte jen modul fondů (limit čerpání zdroje).
+--                      Ruční protizápis (záporné zúčtování) se neukládá; stornované zúčtování ani stornovací řádek
+--                      se nepočítají (stejně jako ve strážci).
 --
 -- Plní se ve stejné transakci jako potvrzení posouzení. Starší potvrzení se nedoplňují: úbytky s odkazem na přijetí
 -- vznikají až s posouzením přijetí na fond.
@@ -18,7 +23,8 @@ CREATE TABLE IF NOT EXISTS nonprofit_tax_fund_decreases (
     decrease_line_id BIGINT UNSIGNED NOT NULL,
     receipt_line_id BIGINT UNSIGNED NOT NULL,
     amount_cents BIGINT NOT NULL,
-    PRIMARY KEY (supplier_id, assessment_id, decrease_line_id, receipt_line_id),
+    kind ENUM('decrease','manual_release') NOT NULL DEFAULT 'decrease',
+    PRIMARY KEY (supplier_id, assessment_id, decrease_line_id, receipt_line_id, kind),
     KEY ix_ntfd_receipt (supplier_id, receipt_line_id),
     CONSTRAINT fk_ntfd_supplier FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE,
     CONSTRAINT fk_ntfd_assessment FOREIGN KEY (supplier_id, period_id, assessment_id)

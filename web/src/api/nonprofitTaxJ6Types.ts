@@ -107,7 +107,7 @@ export interface J6GiftReceiptReference { line_id?: number; treatment_evidence?:
 /** Vazba výnosu na čerpání fondu: modul fondů (s řádkem přijetí a nákladem) nebo ruční zápis 911/648. */
 export type J6FundRelease =
   | { mode: 'capital'; capital_source_id: number; event_id: number; operation: 'release' | 'reverse'; receipt_line_id: number; cost_line_id: number | null; capital_endowment?: true; receipt_carried?: true }
-  | { mode: 'manual'; fund_line_id: number; prior_period_reversal?: true }
+  | { mode: 'manual'; fund_line_id: number; prior_period_reversal?: true; reversed_line_id?: number }
 export interface J6TaxActivity { evidence: string; cohorts?: Record<string, string> }
 export interface J6TaxPool { evidence: string; prior_period_review?: { evidence: string; legal_basis: string; adjustment_cents: number } }
 export interface J6TaxFundingLink { amount_cents: number; evidence: string; deductible_funded_cents?: number }

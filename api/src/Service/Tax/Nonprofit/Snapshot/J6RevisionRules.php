@@ -30,6 +30,9 @@ use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
  */
 final class J6RevisionRules
 {
+    /** @var array<string,bool> výsledek sondy uzamčeného období podle dodavatele, období a verze řádku období */
+    private array $lockedFundSources = [];
+
     public function __construct(
         private readonly Connection $db,
         private readonly NonprofitTaxSnapshotBatchReader $reader,
@@ -100,14 +103,21 @@ final class J6RevisionRules
     {
         if (J6SourceRules::forRevision($revision, $this->manifests, $currentRead) !== J6SourceRules::BASE) return false;
         [$supplierId, $periodId] = [(int) $revision['supplier_id'], (int) $revision['period_id']];
-        if ($this->periodOpen($supplierId, $periodId, $currentRead)) return false;
-        try {
-            return $this->hasFundSources($supplierId, $periodId, $currentRead);
-        } catch (NonprofitTaxAssessmentException) {
-            // Podklady podle nejnovějších pravidel nejdou sestavit (např. zápis modulu fondů bez události): uzamčené
-            // období se tím neblokuje, revize platí dál a upozornění vede k prověření posouzení.
-            return true;
-        }
+        [$status, $rowVersion] = $this->periodState($supplierId, $periodId, $currentRead);
+        if (in_array($status, ['open', 'closing'], true)) return false;
+        // Podklady uzamčeného období se nemění (deník, moduly fondů a párování storna zámek období odmítá): výsledek sondy
+        // (čte i celý rok) platí, dokud se období znovu neotevře (row_version). Paměť drží jen instance, tedy jeden požadavek
+        // nebo jednu úlohu workeru; změna číselníku účtů se tak projeví nejpozději v dalším požadavku. Čtení se zámkem
+        // výsledek čtení bez zámku nepřebírá.
+        return $this->lockedFundSources[$supplierId . ':' . $periodId . ':' . $rowVersion . ':' . (int) $currentRead] ??= (function () use ($supplierId, $periodId, $currentRead): bool {
+            try {
+                return $this->hasFundSources($supplierId, $periodId, $currentRead);
+            } catch (NonprofitTaxAssessmentException) {
+                // Podklady podle nejnovějších pravidel nejdou sestavit (např. zápis modulu fondů bez události): uzamčené
+                // období se tím neblokuje, revize platí dál a upozornění vede k prověření posouzení.
+                return true;
+            }
+        })();
     }
 
     /**
@@ -144,9 +154,16 @@ final class J6RevisionRules
 
     private function periodOpen(int $supplierId, int $periodId, bool $currentRead): bool
     {
-        $stmt = $this->db->pdo()->prepare('SELECT status FROM accounting_periods WHERE supplier_id=? AND id=?'
+        return in_array($this->periodState($supplierId, $periodId, $currentRead)[0], ['open', 'closing'], true);
+    }
+
+    /** @return array{0:?string,1:int} stav a verze řádku období */
+    private function periodState(int $supplierId, int $periodId, bool $currentRead): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT status, row_version FROM accounting_periods WHERE supplier_id=? AND id=?'
             . ($currentRead ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, $periodId]);
-        return in_array($stmt->fetchColumn(), ['open', 'closing'], true);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? [null, 0] : [(string) $row['status'], (int) $row['row_version']];
     }
 }

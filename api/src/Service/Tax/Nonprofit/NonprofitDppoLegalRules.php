@@ -46,7 +46,8 @@ final class NonprofitDppoLegalRules
             if($row['kind']!=='revenue')continue;
             $regime=$row['classification']['regime']??null;$method=$row['classification']['method']??null;
             if(!(($regime==='subject'&&in_array($method,['return','final_withholding','already_taxed'],true))||(in_array($regime,['out_of_scope','exempt'],true)&&$method==='none')))self::invalid();
-            if($regime==='subject'&&$method==='return'&&$row['amount_cents']!==0)$taxable[]=$row['id']??null;
+            // Záporné storno zúčtování fondu z dřívějšího roku zdanitelný příjem nezakládá; kladné (storno protizápisu) ano.
+            if($regime==='subject'&&$method==='return'&&$row['amount_cents']!==0&&!(($row['fund_release']['prior_period_reversal']??false)===true&&$row['amount_cents']<0))$taxable[]=$row['id']??null;
         }
         $vpp=in_array($kind,['narrow_vpp','broad_vpp'],true);
         $required=$kind==='non_vpp'||$taxable!==[]||($vpp&&$unusedReductionAddbackKc>0);

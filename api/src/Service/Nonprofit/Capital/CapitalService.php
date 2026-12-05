@@ -236,7 +236,7 @@ final class CapitalService
             // Vyřazením majetek zaniká, proto se zbytek zdroje zúčtuje bez ohledu na
             // způsobilé účty a období čerpání sjednané pro roční odpisy.
             if(!$disposal)CapitalPolicy::assertCost($source['policy'],$cost);
-            // Úbytky fondu s odkazem na přijetí zdroje (vrácení daru) z potvrzených posouzení J6 snižují, co lze čerpat.
+            // Úbytky fondu s odkazem na přijetí zdroje (vrácení daru) a ruční zúčtování navázaná na přijetí z potvrzených posouzení J6 snižují, co lze čerpat.
             $returned=$this->returned($supplier,$source);
             if($this->used($events,$source['id'])+$returned+$intent['amount_cents']>$source['amount_cents'])CapitalPolicy::invalid('Čerpání převyšuje doložený zůstatek zdroje.','nonprofit_capital_source_overdrawn');
             $dims=$cost['dimensions'];$q=$this->db->pdo()->prepare("SELECT id FROM dimension_types WHERE supplier_id=? AND system_key='tax_regime' FOR UPDATE");$q->execute([$supplier]);$taxType=$q->fetchColumn();if($taxType===false)CapitalPolicy::changed();$dims[(int)$taxType]=$source['policy']['revenue_tax_regime_id'];ksort($dims,SORT_NUMERIC);
@@ -318,6 +318,19 @@ final class CapitalService
         foreach($lines as$id=>$line)if(isset($byLine[$line]))$out[$id]=$byLine[$line];
         return $out;
     }
+    /**
+     * Debety účtu fondu, které ještě nezpracovalo potvrzené posouzení J6 ({@see NonprofitFundDecreases::pendingForSources()}):
+     * přehled na ně upozorní, limit čerpání drží jen potvrzené úbytky ({@see returnedAll()}).
+     *
+     * @return array<int,int> id zdroje => haléře (jen zdroje druhu fund s nenulovou částkou)
+     */
+    private function pendingAll(int $supplier,array $sources):array
+    {
+        $lines=[];foreach($sources as$source)if($source['kind']==='fund')$lines[(int)$source['id']]=(int)$source['source_line_id'];
+        $byLine=$this->decreases->pendingForSources($supplier,array_values($lines));$out=[];
+        foreach($lines as$id=>$line)if(isset($byLine[$line]))$out[$id]=$byLine[$line];
+        return $out;
+    }
     private function lastEvent(array $events,int $source):?int
     {
         $last=null;foreach($events as$event)if($event['source_id']===$source)$last=$event['id'];return $last;
@@ -373,7 +386,7 @@ final class CapitalService
             $this->memo=['rows'=>[],'years'=>[],'sources'=>[]];
             $sources=$this->owner->sources($supplier,false);
             $events=$this->canonicalEvents($supplier);
-            $out=[];$returns=$this->returnedAll($supplier,$sources);
+            $out=[];$returns=$this->returnedAll($supplier,$sources);$pending=$this->pendingAll($supplier,$sources);
             foreach($sources as$source){
                 $this->assertSource($supplier,$source);
                 $used=0;$history=[];
@@ -381,7 +394,7 @@ final class CapitalService
                 if($used<0||$used>$source['amount_cents'])CapitalPolicy::changed();
                 // Úbytek z posouzení J6 může zdroj snížit pod jeho čerpání (čerpání ještě nemá potvrzené posouzení): nic nezbývá.
                 $returned=$returns[$source['id']]??0;
-                $out[]=['source'=>$source,'used_cents'=>$used,'returned_cents'=>$returned,'available_cents'=>max(0,$source['amount_cents']-$used-$returned),'events'=>$history];
+                $out[]=['source'=>$source,'used_cents'=>$used,'returned_cents'=>$returned,'pending_decrease_cents'=>$pending[$source['id']]??0,'available_cents'=>max(0,$source['amount_cents']-$used-$returned),'events'=>$history];
             }
             if($own)$pdo->commit();
             return ['sources'=>$out];

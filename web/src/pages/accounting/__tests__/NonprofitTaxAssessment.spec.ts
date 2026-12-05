@@ -277,10 +277,36 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     await openNewDraft(gift)
     await assessFirstSource(gift, 'gift')
     await gift.get('[data-test="receipt-line"]').setValue('40')
-    await gift.get('[data-test="receipt-regime"]').setValue('out_of_scope')
+    // Storno daru mimo majetek: výsledek testu dál za rok přijetí.
+    expect(gift.text()).toMatch(/nonprofitTaxJ6\.receiptRegime(?!Subject|OutOfScope)/)
+    expect(gift.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
+    // Storno daru na majetek: pole i volba „zdaněno“ mluví o roce stornovaného zúčtování a „zdaněno“ se posílá výslovně.
+    for (const [key, value] of [['asset_purpose', 'true'], ['claim_exemption', 'false']] as const) {
+      await button(gift, 'addFact').trigger('click')
+      await flushPromises()
+      const fact = gift.findAll('div.grid').filter(row => row.find('input[placeholder="nonprofitTaxJ6.factKey"]').exists()).at(-1)!
+      await fact.get('input[placeholder="nonprofitTaxJ6.factKey"]').setValue(key)
+      await fact.findAll('select')[0]!.setValue('boolean')
+      await fact.findAll('select')[1]!.setValue(value)
+    }
+    // Povinný výběr: zástupná volba bez hodnoty, kterou nejde vybrat.
+    expect(gift.get('[data-test="receipt-regime"] option[disabled]').attributes('value')).toBe('')
+    expect(gift.find('[data-test="receipt-regime"] option[value="subject"]').exists()).toBe(true)
+    expect(gift.text()).toMatch(/nonprofitTaxJ6\.reversedReleaseRegime(?!Subject)/)
+    expect(gift.text()).toContain('nonprofitTaxJ6.reversedReleaseRegimeSubject')
+    expect(gift.text()).not.toMatch(/nonprofitTaxJ6\.receiptRegime(?!OutOfScope)/)
+    await gift.get('[data-test="receipt-regime"]').setValue('subject')
+    // Osvobozený dar: výsledek testu se neuvádí a dříve zvolené „zdaněno“ se vynuluje (neodešle se skrytě).
+    const exemption = gift.findAll('div.grid').filter(row => {
+      const key = row.find('input[placeholder="nonprofitTaxJ6.factKey"]')
+      return key.exists() && (key.element as HTMLInputElement).value === 'claim_exemption'
+    }).at(0)!
+    await exemption.findAll('select')[1]!.setValue('true')
+    expect(gift.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
+    expect(gift.find('[data-test="receipt-regime"] option[disabled]').exists()).toBe(false)
     await button(gift, 'save').trigger('click')
     await flushPromises()
-    expect(mocks.patchDecisions.mock.calls[1]![3].upserts[0].payload.facts).toEqual({ receipt: { line_id: 40, regime: 'out_of_scope' } })
+    expect(mocks.patchDecisions.mock.calls[1]![3].upserts[0].payload.facts).toEqual({ asset_purpose: true, claim_exemption: true, receipt: { line_id: 40 } })
     gift.unmount()
   })
 

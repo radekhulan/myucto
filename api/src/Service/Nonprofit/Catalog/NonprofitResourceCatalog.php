@@ -27,7 +27,7 @@ final class NonprofitResourceCatalog
                 $items[$sourceId]=[
                     'id'=>$sourceId,'kind'=>$source['kind'],'source_line_id'=>$source['source_line_id'],'asset_id'=>$source['asset_id'],'provider_client_id'=>$source['provider_id'],
                     'valid_from'=>$policy['valid_from'],'valid_to'=>$policy['valid_to'],'activity_kind_ids'=>$policy['activity_kind_ids'],'account_prefixes'=>$policy['account_prefixes'],
-                    'amount_cents'=>$this->cents($source['amount_cents']),'used_cents'=>$this->cents($report['used_cents']),'returned_cents'=>$this->cents($report['returned_cents']),'available_cents'=>$this->cents($report['available_cents']),
+                    'amount_cents'=>$this->cents($source['amount_cents']),'used_cents'=>$this->cents($report['used_cents']),'returned_cents'=>$this->cents($report['returned_cents']),'pending_decrease_cents'=>$this->cents($report['pending_decrease_cents']),'available_cents'=>$this->cents($report['available_cents']),
                     'proof_status'=>'current','event_count'=>count($report['events']),
                 ];
                 if($sourceId!==$id)continue;$found=true;

@@ -108,11 +108,12 @@ final readonly class J6AssessmentConfirmationService
             // a navazující čerpání pozdějších období se ověří nad právě uloženým grafem;
             // selhání odvolá celou transakci.
             // Volba osvobození daru je po potvrzení nevratná stejně jako na původní cestě (#399).
-            // Úbytky fondu s odkazem na přijetí se uloží ze stejného průchodu řádky revize, jaký kontroluje strážce.
+            // Úbytky fondu a ruční zúčtování s odkazem na přijetí se uloží ze stejného průchodu řádky revize, jaký kontroluje
+            // strážce (výběr dělá NonprofitFundDecreases::record).
             $decreases = [];
             $this->giftElections->assert($context->supplierId, (function () use ($assessment, &$decreases): \Generator {
                 foreach ($this->giftElections->rowsOf($assessment) as $row) {
-                    if ($row['returned']) $decreases[] = $row;
+                    if ($row['returned'] || ($row['release'] && $row['fund_line'] !== null)) $decreases[] = $row;
                     yield $row;
                 }
             })(), $assessment['id']);

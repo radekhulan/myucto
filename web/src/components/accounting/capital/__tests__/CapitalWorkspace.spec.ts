@@ -42,6 +42,20 @@ describe('Capital workspace', () => {
   const dt = w.findAll('dt').find(d => d.text() === cs.nonprofitCapital.returned); expect(dt?.attributes('title')).toBe(cs.nonprofitCapital.returnedHint)
   expect(dt?.element.nextElementSibling?.textContent).toMatch(/150/); expect(w.text()).toMatch(/450/); w.unmount()
  })
+ it('warns when use together with confirmed fund returns exceeds the source', async () => {
+  api.read.mockResolvedValue({ sources: [{ source: fund, used_cents: fund.amount_cents - 30000, returned_cents: 30000, available_cents: 0, events: [] }] }); const w = mounted(); await flushPromises()
+  expect(w.find('[data-testid="capital-overdrawn"]').exists()).toBe(false); w.unmount()
+  api.read.mockResolvedValue({ sources: [{ source: fund, used_cents: fund.amount_cents - 20000, returned_cents: 30000, available_cents: 0, events: [] }] }); const o = mounted(); await flushPromises()
+  const note = o.get('[data-testid="capital-overdrawn"]'); expect(note.text()).toMatch(/100/); expect(note.text()).toContain(cs.nonprofitCapital.overdrawn.split('{amount}')[0]); o.unmount()
+  api.read.mockResolvedValue({ sources: [{ source: { ...fund, kind: 'investment' }, used_cents: fund.amount_cents + 10000, returned_cents: 0, available_cents: 0, events: [] }] }); const i = mounted(); await flushPromises()
+  expect(i.find('[data-testid="capital-overdrawn"]').exists()).toBe(false); i.unmount()
+ })
+ it('warns about fund debits no confirmed J6 has processed yet, only when there are some', async () => {
+  api.read.mockResolvedValue({ sources: [{ source: fund, used_cents: 0, returned_cents: 0, pending_decrease_cents: 0, available_cents: 100000, events: [] }] }); const w = mounted(); await flushPromises()
+  expect(w.find('[data-testid="capital-pending-decrease"]').exists()).toBe(false); w.unmount()
+  api.read.mockResolvedValue({ sources: [{ source: fund, used_cents: 0, returned_cents: 0, pending_decrease_cents: 30000, available_cents: 100000, events: [] }] }); const p = mounted(); await flushPromises()
+  const note = p.get('[data-testid="capital-pending-decrease"]'); expect(note.text()).toMatch(/300/); expect(note.text()).toContain(cs.nonprofitCapital.pendingDecrease.split('{amount}')[0]); p.unmount()
+ })
  it.each(['cs', 'en'])('renders complete translated evidence in %s', async locale => { const w = mounted(locale); await fill(w); expect(w.text()).toContain((locale === 'cs' ? cs : en).nonprofitCapital.title); expect(w.text()).toContain('Synthetic owned machine'); expect(w.text()).not.toContain('nonprofitCapital.'); w.unmount() })
  it('requires an exact preview and explicit acknowledgement before registration', async () => { const w = mounted(); await fill(w); await review(w); expect(api.preview).toHaveBeenCalledWith(5, { operation: 'register', policy }); expect(api.confirm).not.toHaveBeenCalled(); expect(w.get('[data-action="confirm"]').attributes('disabled')).toBeDefined(); await w.get('[data-field="acknowledged"]').setValue(true); await w.get('[data-action="confirm"]').trigger('click'); await flushPromises(); expect(api.confirm).toHaveBeenCalledWith(5, expect.objectContaining({ operation: 'register', policy, reason: 'Synthetic reviewed terms', input_hash: 'a'.repeat(64) })); expect(w.find('[data-testid="capital-preview"]').exists()).toBe(false); w.unmount() })
  it('sends capital endowment only for a checked fund and shows it on the source', async () => {

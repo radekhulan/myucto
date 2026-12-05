@@ -7,6 +7,9 @@ namespace MyInvoice\Service\Tax\Nonprofit;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Service\Accounting\AccountRoleResolver;
+use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use PDO;
 
 /**
@@ -28,7 +31,11 @@ final readonly class NonprofitGiftElectionGuard
         private J6FundingProjection $funding,
         private Connection $db,
         private NonprofitFundDecreases $decreases,
+        private NonprofitTaxSnapshotManifestRepository $manifests,
     ) {}
+
+    /** Zařazení výnosu, které most DPPO vyloučí z výsledku (ř. 109, 110, 101, 100, 120, 140): storno s ním základ nesnižuje. */
+    private const OFFSETTING = [['exempt', 'none'], ['out_of_scope', 'none'], ['subject', 'already_taxed'], ['subject', 'final_withholding']];
 
     /** Klíč čerpání, pod kterým jsou platné úbytky fondu ostatních období ({@see NonprofitFundDecreases}); období mají id > 0. */
     private const int RETURNS = 0;
@@ -51,6 +58,12 @@ final readonly class NonprofitGiftElectionGuard
         // Čerpání podle období: platí poslední potvrzená revize, potvrzované období nahrazuje revize právě potvrzovaná.
         // Odvolané období nečerpá: platná je jen poslední revize období, je-li potvrzená.
         $drawn = [];
+        $manual = [];
+        // Výnosy 648 platných revizí a storna zúčtování z dřívějšího roku (kontrola shody zařazení oběma směry).
+        $fundRevenues = [];
+        $reversalRows = [];
+        $effectiveRevisions = [];
+        $currentRows = [];
         $effective = $this->effectiveRevisions($supplierId);
         $currentPeriod = null;
         foreach ($this->assessments->confirmedHistory($supplierId, true) as $revision) {
@@ -59,10 +72,18 @@ final readonly class NonprofitGiftElectionGuard
             $period = (int) $revision['period_id'];
             $isEffective = ($effective[$period] ?? null) === (int) $revision['id'];
             $drawn[$period] = [];
+            if ($isEffective) $effectiveRevisions[$period] = $revision;
             foreach ($this->rowsOf($revision) as $row) {
+                // Jen zařazení a účelové určení: výnosy 648 všech let se drží do konce kontroly.
+                if ($isEffective && $row['fund_revenue']) $fundRevenues[$row['line']] = ['classification' => $row['classification'], 'asset' => $row['asset'],
+                    'period' => $period, 'legacy' => !$row['fund_release_known']];
+                if ($isEffective && ($row['reversed_line'] ?? null) !== null) $reversalRows[] = ['reversed_line' => $row['reversed_line'],
+                    'classification' => $row['classification'], 'period' => $period];
                 if ($row['release']) {
                     // Úbytky s odkazem na přijetí dodá po cyklu NonprofitFundDecreases (bez stornovaných úbytků).
-                    if ($isEffective && !$row['returned']) $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
+                    // Ruční zúčtování (řádek fondu) se připočte až po vyřazení stornovaných zápisů.
+                    if ($isEffective && !$row['returned'] && ($row['fund_line'] ?? null) !== null) $manual[] = $row + ['period' => $period];
+                    elseif ($isEffective && !$row['returned']) $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
                     $releases[] = $row + ['period' => $period, 'current' => false, 'effective' => $isEffective];
                     if ($row['title'] !== 'gift') continue;
                     if (isset($ownElections[$row['own']]) && $ownElections[$row['own']] !== $row['claim_exemption']) self::locked();
@@ -82,9 +103,11 @@ final readonly class NonprofitGiftElectionGuard
         $currentReturns = [];
         $conflicts = [];
         foreach ($current as $row) {
+            if (($row['fund_revenue'] ?? false) || ($row['reversed_line'] ?? null) !== null) $currentRows[] = $row;
             $origin = $row['origin'];
             if (($row['release'] ?? false) === true) {
-                $currentDrawn[$origin] = ($currentDrawn[$origin] ?? 0) + (int) ($row['amount'] ?? 0);
+                if (!($row['returned'] ?? false) && ($row['fund_line'] ?? null) !== null) $manual[] = $row + ['period' => null];
+                else $currentDrawn[$origin] = ($currentDrawn[$origin] ?? 0) + (int) ($row['amount'] ?? 0);
                 if ($row['returned'] ?? false) $currentReturns[] = $row;
                 $releases[] = $row + ['current' => true];
                 $own = $row['own'] ?? $origin;
@@ -108,6 +131,18 @@ final readonly class NonprofitGiftElectionGuard
             $this->lockedByReleases($supplierId, array_keys($periods), 'election');
         }
         if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
+        $this->assertReversalsKeepClassification($supplierId, $fundRevenues, $reversalRows, $currentRows, $effectiveRevisions);
+        // Ruční zúčtování, jehož zápis je stornovaný, přijetí nečerpá (stornovací řádek je záporný): storno ruší zúčtování
+        // celé, bez ohledu na rok, navázání stornovacího řádku a posouzení roku zúčtování (stejně v modulu fondů).
+        // Ruční protizápis (záporné zúčtování bez storna) čerpání nevrací: nenese vazbu na zúčtování, které vyrovnává,
+        // a po odvolání či přenavázání toho zúčtování by zvedl strop přijetí. Řádky potvrzované revize zůstanou
+        // v kontrolách odkazu na přijetí i s nulovou částkou.
+        $voided = $this->decreases->voidedFundLines($supplierId, array_map(static fn (array $row): int => (int) $row['fund_line'], $manual), true);
+        foreach ($manual as $row) {
+            $amount = isset($voided[(int) $row['fund_line']]) ? 0 : max(0, (int) $row['amount']);
+            if ($row['period'] === null) $currentDrawn[$row['origin']] = ($currentDrawn[$row['origin']] ?? 0) + $amount;
+            elseif ($amount > 0) $drawn[$row['period']][$row['origin']] = ($drawn[$row['period']][$row['origin']] ?? 0) + $amount;
+        }
         // Úbytek potvrzované revize, jehož storno je už zaúčtované (v pozdějším roce), přijetí nesnižuje.
         $reversed = $this->decreases->reversedLines($supplierId, array_column($currentReturns, 'line'), true);
         foreach ($currentReturns as $row) {
@@ -241,6 +276,8 @@ final readonly class NonprofitGiftElectionGuard
                 . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.',
             'withdraw' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
                 . '. Posouzení období přijetí nelze odvolat, dokud se posouzení těchto období nepřehodnotí.',
+            'reversal' => 'Zúčtování daru z fondu je stornované v obdobích ' . $labels . ' a storno tam převzalo jeho dosavadní zařazení.'
+                . ' Jiné zařazení zúčtování vyžaduje nejdřív doloženě přehodnotit posouzení těchto období.',
             default => 'Potvrzenou volbu osvobození a právní titul daru nelze zpětně změnit; převzalo je i potvrzené zúčtování z fondu v obdobích '
                 . $labels . '.',
         }, 409);
@@ -418,6 +455,14 @@ final readonly class NonprofitGiftElectionGuard
                     'line' => (int) ($row['line_id'] ?? 0),
                     'fund_line' => is_array($release) && ($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id']
                         : ($returned ? (int) ($row['line_id'] ?? 0) : null),
+                    // Storno zúčtování z dřívějšího roku: řádek výnosu stornovaného zúčtování; výnos 648 (možné zúčtování) a zařazení.
+                    'reversed_line' => is_array($release) && is_int($release['reversed_line_id'] ?? null) ? $release['reversed_line_id'] : null,
+                    'fund_revenue' => ($row['kind'] ?? null) === 'revenue'
+                        && str_starts_with((string) ($row['account_code'] ?? ''), NonprofitTaxSnapshotBatchReader::FUND_RELEASE_ACCOUNT),
+                    // Výnos 648 posouzený podle pravidel bez fondu (revize před nimi) vazbu na fond nenese.
+                    'fund_release_known' => is_array($release),
+                    'classification' => [(string) ($row['classification']['regime'] ?? ''), (string) ($row['classification']['method'] ?? ''),
+                        (string) ($row['classification']['legal_basis'] ?? '')],
                     'returned' => $returned,
                     'date' => is_string($row['date'] ?? null) ? $row['date'] : null,
                     // Řádek zdroje modulu fondů (u zdroje na převedeném počátečním stavu se liší od odkazovaného přijetí).
@@ -434,6 +479,83 @@ final readonly class NonprofitGiftElectionGuard
                 ];
             }
         }
+    }
+
+    /**
+     * Storno zúčtování z dřívějšího roku převezme konečné zařazení stornovaného zúčtování z platné revize jeho roku
+     * (režim a metodu, u ročního testu činnosti jeho výsledek), oběma směry: storno potvrzované revize proti platné revizi
+     * roku zúčtování i zúčtování potvrzované revize proti potvrzeným stornům. Jen tak ho most vyrovná na tomtéž řádku a základ
+     * pozdějšího roku nesníží (NonprofitTaxRules::releasedGift). Storno výnosu z ročního testu činnosti roku zúčtování
+     * (`fund_prior_period_reversal`) zůstává ve výsledku hospodaření: patří jen ke zúčtování, které test zdanil; mimo
+     * předmět daně musí storno převzít. Zúčtování bez platné revize se ověří až s jejím potvrzením.
+     *
+     * @param array<int,array<string,mixed>> $fundRevenues výnosy 648 platných revizí ostatních období podle řádku
+     * @param list<array<string,mixed>> $reversalRows storna zúčtování z platných revizí ostatních období
+     * @param list<array<string,mixed>> $currentRows výnosy 648 a storna potvrzované revize
+     * @param array<int,array<string,mixed>> $effectiveRevisions platná revize ostatních období podle období
+     */
+    private function assertReversalsKeepClassification(int $supplierId, array $fundRevenues, array $reversalRows, array $currentRows, array $effectiveRevisions): void
+    {
+        // Revizi podle pravidel bez fondu v uzamčeném roce už přehodnotit nejde (rok prověří upozornění fund_rules_outdated,
+        // případně dodatečné přiznání). Proti ní projde storno, které základ pozdějšího roku nesnižuje (vyrovná ř. 109,
+        // 101, 140); storno, které ho sníží (subject/return), vyžaduje zdaněné zúčtování i tam.
+        $originalOf = static fn (array $row): ?array => ($row['reversed_line'] ?? null) !== null ? ($fundRevenues[$row['reversed_line']] ?? null) : null;
+        $legacyPeriods = [];
+        foreach ($currentRows as $row) {
+            $original = $originalOf($row);
+            if ($original !== null && $original['legacy']) $legacyPeriods[$original['period']] = true;
+        }
+        // Uzamčené období, jehož platná revize vznikla podle pravidel bez fondu (verze pravidel zdroje se čte jen tady).
+        $lockedLegacy = [];
+        foreach ($legacyPeriods === [] ? [] : $this->lockedPeriods($supplierId, array_keys($legacyPeriods)) as $period => $_) {
+            $revision = $effectiveRevisions[$period] ?? null;
+            if ($revision !== null && J6SourceRules::forRevision($revision, $this->manifests, true) === J6SourceRules::BASE) $lockedLegacy[$period] = true;
+        }
+        $currentRevenues = [];
+        foreach ($currentRows as $row) {
+            $original = $originalOf($row);
+            $neutral = in_array(array_slice($row['classification'], 0, 2), self::OFFSETTING, true);
+            if ($original !== null && !($original['legacy'] && isset($lockedLegacy[$original['period']]) && $neutral)
+                && !self::keepsClassification($row['classification'], $original)) {
+                throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'Storno zúčtování daru z fondu z dřívějšího roku musí'
+                    . ' převzít zařazení stornovaného zúčtování z posouzení jeho roku (osvobození, účelové určení, příslušnost k činnosti'
+                    . ' a u daru na majetek výsledek ročního testu činnosti v roce zúčtování).', 422);
+            }
+            if ($row['fund_revenue'] ?? false) $currentRevenues[$row['line']] = ['classification' => $row['classification'], 'asset' => $row['asset']];
+        }
+        $periods = [];
+        foreach ($reversalRows as $row) {
+            $original = $currentRevenues[$row['reversed_line']] ?? null;
+            if ($original !== null && !self::keepsClassification($row['classification'], $original)) $periods[$row['period']] = true;
+        }
+        if ($periods !== []) $this->lockedByReleases($supplierId, array_keys($periods), 'reversal');
+    }
+
+    /**
+     * @param list<int> $periods
+     * @return array<int,true> uzamčená období (ne otevřená ani v uzávěrce)
+     */
+    private function lockedPeriods(int $supplierId, array $periods): array
+    {
+        $marks = implode(',', array_fill(0, count($periods), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT id FROM accounting_periods WHERE supplier_id=? AND id IN ({$marks}) AND status NOT IN ('open','closing')");
+        $stmt->execute([$supplierId, ...$periods]);
+        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+    }
+
+    /**
+     * @param array{0:string,1:string,2:string} $reversal zařazení storna
+     * @param array{classification:array{0:string,1:string,2:string}, asset:?bool} $original stornované zúčtování
+     */
+    private static function keepsClassification(array $reversal, array $original): bool
+    {
+        [$regime, $method, $basis] = $reversal;
+        [$originalRegime, $originalMethod] = $original['classification'];
+        // Storno výnosu z ročního testu, které zůstává ve výsledku hospodaření, patří jen ke zúčtování, které test zdanil
+        // (subject/return má jen dar na majetek); vyšel-li test mimo předmět daně, musí ho storno převzít (ř. 101).
+        return $basis === 'fund_prior_period_reversal'
+            ? [$originalRegime, $originalMethod] === ['subject', 'return']
+            : $regime === $originalRegime && $method === $originalMethod;
     }
 
     private static function locked(): never
