@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MyÚčto – aplikační API EET 2.0
-  version: 2026-10.6
+  version: 2026-10.7
   description: 'Aplikační API evidence tržeb EET 2.0 pro webové rozhraní a budoucí mobilní
 
     aplikaci. Není součástí veřejného read-only subsetu `/api/v1` (viz `openapi.yaml`).
@@ -15,10 +15,14 @@ info:
 
     Upload certifikátu je možný jen z webové relace s opětovným ověřením uživatele.
 
-    API token (mobilní aplikace, integrace) smí číst evidenci, souhrn, frontu a schopnosti;
+    API token (mobilní aplikace, integrace) smí číst platby na místě, evidenci, souhrny, frontu a schopnosti;
     se scope `read_write` i přijmout platbu, QR záměr, opakování a opravu. Nastavení,
     jednotky, zařízení, certifikáty, diagnostika a export jsou jen pro webovou relaci
     (`security` u každé operace).
+
+
+    Změny kontraktu 2026-10.7: stránkovaný seznam přijatých plateb a vratek na místě
+    a souhrn za zvolené období nebo zařízení. Částky se sčítají v původních měnách.
 
 
     Změny kontraktu 2026-10.6: poslední přidělené číslo a čas téže tržby u zařízení
@@ -530,6 +534,49 @@ paths:
         '422':
           $ref: '#/components/responses/EetError'
   /api/eet/payments:
+    get:
+      security:
+      - session: []
+      - bearer: []
+      tags:
+      - EET
+      operationId: eetPaymentsList
+      summary: Přijaté platby a vratky na místě
+      description: |
+        Vyžaduje oprávnění `eet` (čtení). Seznam aktivní firmy je řazený podle `paid_at` od nejnovější platby.
+        Zahrnuje události `payment` a `refund` ve stavu `operator_confirmed` nebo `settled` s kontaktem
+        `in_person`, `on_premises` nebo `in_vehicle`. Samostatné události z bankovního párování
+        (`bank_reconciliation`) jsou vynechané. Platba se může zobrazit i bez záznamu EET.
+
+        `paid_at` je čas přijetí platby, u QR na místě čas zadání příkazu. Když příslušný čas chybí,
+        použije se čas zaznamenání. Potvrzený QR příkaz může stále čekat na ověření bankou.
+      parameters:
+      - $ref: '#/components/parameters/EetPaymentsFrom'
+      - $ref: '#/components/parameters/EetPaymentsTo'
+      - $ref: '#/components/parameters/EetPaymentsDeviceId'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: cursor
+        in: query
+        description: Neprůhledná hodnota `next_cursor` z předchozí stránky. Pro pokračování zachovejte stejné datumové filtry a zařízení.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Stránka platebních událostí
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EetAcceptedPaymentPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/EetError'
     post:
       security:
       - session: []
@@ -560,6 +607,34 @@ paths:
           $ref: '#/components/responses/EetError'
         '409':
           $ref: '#/components/responses/EetError'
+        '422':
+          $ref: '#/components/responses/EetError'
+  /api/eet/payments/summary:
+    get:
+      security:
+      - session: []
+      - bearer: []
+      tags:
+      - EET
+      operationId: eetPaymentsSummary
+      summary: Souhrn přijatých plateb a vratek na místě
+      description: |
+        Vyžaduje oprávnění `eet` (čtení). Souhrn počítá všechny události, které odpovídají stejným filtrům
+        jako seznam `GET /api/eet/payments`, bez stránkování. Vratky se započítají zápornou částkou v jejich dni.
+        Částky se sčítají v původní měně zvlášť. Počet zahrnuje i platby bez záznamu EET.
+      parameters:
+      - $ref: '#/components/parameters/EetPaymentsFrom'
+      - $ref: '#/components/parameters/EetPaymentsTo'
+      - $ref: '#/components/parameters/EetPaymentsDeviceId'
+      responses:
+        '200':
+          description: Souhrn platebních událostí podle měny, kanálu a stavu EET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EetAcceptedPaymentsSummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/EetError'
   /api/eet/payments/{publicId}:
@@ -1046,6 +1121,27 @@ components:
       required: true
       schema:
         type: integer
+    EetPaymentsFrom:
+      name: from
+      in: query
+      description: První den podle `paid_at` v pásmu `Europe/Prague` včetně. Jedna zadaná mez vybere jediný den, bez obou mezí se vybere dnešek.
+      schema:
+        type: string
+        format: date
+    EetPaymentsTo:
+      name: to
+      in: query
+      description: Poslední den podle `paid_at` v pásmu `Europe/Prague` včetně. Jedna zadaná mez vybere jediný den, bez obou mezí se vybere dnešek.
+      schema:
+        type: string
+        format: date
+    EetPaymentsDeviceId:
+      name: device_id
+      in: query
+      description: ID zařízení v aktivní firmě. Bez filtru se zahrnou všechny platby v období včetně plateb bez zařízení.
+      schema:
+        type: integer
+        minimum: 1
   responses:
     Forbidden:
       description: Chybí oprávnění, relace nebo licence
@@ -1159,7 +1255,7 @@ components:
         contract_version:
           type: string
           examples:
-          - 2026-10.6
+          - 2026-10.7
         enabled:
           type: boolean
         environment:
@@ -2112,6 +2208,223 @@ components:
           nullable: true
         amount:
           $ref: '#/components/schemas/EetMoney'
+    EetAcceptedPaymentChannel:
+      type:
+      - string
+      - 'null'
+      enum:
+      - cash
+      - card_terminal
+      - qr_in_person
+      - bank_transfer
+      - card_online
+      - cash_on_delivery
+      - other
+      - stored_value
+      - null
+      description: Kanál z platební události. Null, pokud kanál není uložený.
+    EetAcceptedPaymentPage:
+      type: object
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EetAcceptedPayment'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: Hodnota `cursor` pro další stránku. Null na poslední stránce.
+    EetAcceptedPayment:
+      type: object
+      required:
+      - payment_event_id
+      - kind
+      - paid_at
+      - amount
+      - currency
+      - channel
+      - payment_method
+      - device_id
+      - unit_id
+      - document
+      - corrects_payment_event_id
+      - eet_decision
+      - eet
+      properties:
+        payment_event_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - payment
+          - refund
+        paid_at:
+          type: string
+          format: date-time
+          description: Čas použitý pro výběr období a řazení, v ISO 8601 s offsetem.
+        amount:
+          $ref: '#/components/schemas/EetMoney'
+          description: Částka v původní měně platby. U vratky je záporná.
+        currency:
+          type: string
+          description: Původní měna platby (ISO 4217).
+          examples:
+          - EUR
+        channel:
+          $ref: '#/components/schemas/EetAcceptedPaymentChannel'
+        payment_method:
+          type:
+          - string
+          - 'null'
+          description: Uložený způsob úhrady, například `cash`, `card` nebo `bank_transfer`.
+        device_id:
+          type:
+          - integer
+          - 'null'
+        unit_id:
+          type:
+          - integer
+          - 'null'
+        document:
+          type:
+          - object
+          - 'null'
+          description: Navázaná faktura nebo pokladní doklad, pokud je k dispozici.
+          required:
+          - kind
+          - id
+          - number
+          properties:
+            kind:
+              type: string
+              enum:
+              - invoice
+              - cash_document
+            id:
+              type: integer
+            number:
+              type:
+              - string
+              - 'null'
+        corrects_payment_event_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: UUID původní platební události, pokud je vratka na původní platbu navázaná.
+        eet_decision:
+          type: string
+          enum:
+          - required
+          - voluntary
+          - not_subject
+          - unknown
+          - unsupported
+          - inactive
+          - external
+        eet:
+          type:
+          - object
+          - 'null'
+          description: Základní údaje záznamu EET. Null, pokud událost záznam nemá.
+          required:
+          - record_id
+          - status
+          - pok
+          properties:
+            record_id:
+              type: integer
+            status:
+              $ref: '#/components/schemas/EetRecordStatus'
+            pok:
+              type:
+              - string
+              - 'null'
+    EetAcceptedPaymentsSummary:
+      type: object
+      required:
+      - from
+      - to
+      - device_id
+      - count
+      - totals
+      - by_channel
+      - by_eet_status
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        device_id:
+          type:
+          - integer
+          - 'null'
+          description: Použitý filtr zařízení, případně null při výběru všech zařízení.
+        count:
+          type: integer
+          minimum: 0
+          description: Počet vybraných plateb a vratek bez stránkování.
+        totals:
+          type: array
+          description: Počet a součet platebních událostí zvlášť pro každou původní měnu.
+          items:
+            type: object
+            required:
+            - currency
+            - count
+            - total
+            properties:
+              currency:
+                type: string
+              count:
+                type: integer
+                minimum: 0
+              total:
+                $ref: '#/components/schemas/EetMoney'
+        by_channel:
+          type: array
+          description: Počet a součet platebních událostí podle kombinace měny a kanálu.
+          items:
+            type: object
+            required:
+            - currency
+            - channel
+            - count
+            - total
+            properties:
+              currency:
+                type: string
+              channel:
+                $ref: '#/components/schemas/EetAcceptedPaymentChannel'
+              count:
+                type: integer
+                minimum: 0
+              total:
+                $ref: '#/components/schemas/EetMoney'
+        by_eet_status:
+          type: array
+          description: Počty platebních událostí podle stavu připojeného záznamu EET.
+          items:
+            type: object
+            required:
+            - status
+            - count
+            properties:
+              status:
+                oneOf:
+                - $ref: '#/components/schemas/EetRecordStatus'
+                - type: 'null'
+                description: Null označuje události bez záznamu EET.
+              count:
+                type: integer
+                minimum: 0
     EetPaymentEvent:
       type: object
       required:

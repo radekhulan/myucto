@@ -108,6 +108,7 @@ final class CashDocumentService
         ?int $userId,
         ?string $receivedAt = null,
         ?int $existingEventId = null,
+        ?string $receiptContactContext = null,
     ): array
     {
         // Výdej čísla zamyká horký řádek řady PPD/VPD (firma × řada × rok). Souběžný doklad
@@ -115,12 +116,14 @@ final class CashDocumentService
         // proto při odvolání zopakuje celá. V cizí transakci chybu dostane její vlastník.
         return TransactionFailure::retrying(
             $this->db->pdo(),
-            fn (): array => $this->createOnce($supplierId, $data, $userId, $receivedAt, $existingEventId),
+            fn (): array => $this->createOnce($supplierId, $data, $userId, $receivedAt, $existingEventId, $receiptContactContext),
         );
     }
 
     /** @return array<string,mixed> */
-    private function createOnce(int $supplierId, array $data, ?int $userId, ?string $receivedAt, ?int $existingEventId): array
+    private function createOnce(
+        int $supplierId, array $data, ?int $userId, ?string $receivedAt, ?int $existingEventId, ?string $receiptContactContext,
+    ): array
     {
         $doc = $this->fillPartnerFromLinkedDocument($supplierId, $this->normalize($data));
         $register = $this->requireActiveRegister($supplierId, $doc['register_id']);
@@ -150,7 +153,7 @@ final class CashDocumentService
             ));
 
             if ($post) {
-                $result = $this->doPost($supplierId, $docId, $userId, self::eetDeviceId($data), $receivedAt, $existingEventId);
+                $result = $this->doPost($supplierId, $docId, $userId, self::eetDeviceId($data), $receivedAt, $existingEventId, $receiptContactContext);
             } else {
                 $result = ['doc_number' => null, 'journal_entry_id' => null, 'status' => 'draft', 'warnings' => []];
             }
@@ -931,6 +934,7 @@ final class CashDocumentService
         ?int $eetDeviceId = null,
         ?string $receivedAt = null,
         ?int $existingEventId = null,
+        ?string $receiptContactContext = null,
     ): array
     {
         $doc = $this->documents->lockForPost($supplierId, $id);
@@ -1011,7 +1015,7 @@ final class CashDocumentService
         // Side-effecty úhrad FV/PF (anotace pro peněžní deník, noha A) zůstávají shodné.
         if ($taxEvidence) {
             $invoicePaymentId = $this->applySideEffects($supplierId, $id, $doc, $docNumber, $userId);
-            $eetRefund = $this->recordEetSale($supplierId, $doc, $docNumber, $invoicePaymentId, $eetDeviceId, $userId, $receivedAt, $existingEventId);
+            $eetRefund = $this->recordEetSale($supplierId, $doc, $docNumber, $invoicePaymentId, $eetDeviceId, $userId, $receivedAt, $existingEventId, $receiptContactContext);
             $this->documents->markPostedNoJournal($supplierId, $id, $docNumber);
             $this->syncAdvanceCoveredStatus($supplierId, $doc);
 
@@ -1043,7 +1047,7 @@ final class CashDocumentService
         ]);
 
         $invoicePaymentId = $this->applySideEffects($supplierId, $id, $doc, $docNumber, $userId);
-        $eetRefund = $this->recordEetSale($supplierId, $doc, $docNumber, $invoicePaymentId, $eetDeviceId, $userId, $receivedAt, $existingEventId);
+        $eetRefund = $this->recordEetSale($supplierId, $doc, $docNumber, $invoicePaymentId, $eetDeviceId, $userId, $receivedAt, $existingEventId, $receiptContactContext);
         $this->documents->markPosted($supplierId, $id, $docNumber, $entryId);
         $this->syncAdvanceCoveredStatus($supplierId, $doc);
         // Hotovostní úhrada zálohy po zaúčtování konečné faktury → doplnit její zúčtování.
@@ -1164,13 +1168,15 @@ final class CashDocumentService
         ?int $userId,
         ?string $receivedAt,
         ?int $existingEventId,
+        ?string $receiptContactContext,
     ): ?array
     {
         try {
             if (($doc['doc_type'] ?? null) === 'out') {
                 return $this->eet->afterRefundPost($supplierId, ['doc_number' => $docNumber] + $doc, $eetDeviceId, $userId);
             }
-            $this->eet->afterPost($supplierId, ['doc_number' => $docNumber] + $doc, $invoicePaymentId, $eetDeviceId, $userId, $receivedAt, $existingEventId);
+            $this->eet->afterPost($supplierId, ['doc_number' => $docNumber] + $doc, $invoicePaymentId, $eetDeviceId, $userId,
+                $receivedAt, $existingEventId, $receiptContactContext);
             return null;
         } catch (EetCommandException $e) {
             throw new CashException($e->errorCode, $e->getMessage(), $e->httpStatus, $e->extra);

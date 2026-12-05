@@ -109,7 +109,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/eet/(summary|queue|capabilities)$#',
         '#^/api/eet/records(/[0-9]+)?$#',
         '#^/api/eet/records/[0-9]+/(retry|corrections(/preview)?)$#',
-        '#^/api/eet/payments(/preview)?$#',
+        '#^/api/eet/payments(/preview|/summary)?$#',
         '#^/api/eet/payments/[0-9a-f-]{36}$#',
         '#^/api/eet/payment-intents(/[0-9a-f-]{36}/(confirm|cancel))?$#',
         '#^/api/mobile/receipts$#',

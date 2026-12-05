@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Mobile;
 
 use DI\Container;
+use MyInvoice\Action\Eet\EetPaymentHistoryAction;
 use MyInvoice\Action\Eet\EetRecordAction;
 use MyInvoice\Action\Invoice\PublicReceiptAction;
 use MyInvoice\Action\Invoice\ReceiptLinkAction;
@@ -13,6 +14,7 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Eet\EetCredentialProvider;
@@ -240,6 +242,25 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(201, $card->getStatusCode(), (string) $card->getBody());
         self::assertSame('inactive', $this->json($card)['eet']['decision']);
         self::assertSame(0, $this->rows('eet_records'));
+        self::assertSame(2, $this->rows('invoice_payments'));
+        self::assertSame(2, $this->rows('payment_events'));
+
+        $history = $this->container->get(EetPaymentHistoryAction::class);
+        $request = $this->request('GET');
+        $list = $history->list($request, new Psr7Response());
+        self::assertSame(200, $list->getStatusCode());
+        $items = $this->json($list)['items'];
+        self::assertEqualsCanonicalizing(['cash', 'card_terminal'], array_column($items, 'channel'));
+        self::assertSame([null, null], array_column($items, 'eet'));
+        self::assertSame(['inactive', 'inactive'], array_column($items, 'eet_decision'));
+        $summary = $history->summary($request, new Psr7Response());
+        self::assertSame(200, $summary->getStatusCode());
+        self::assertEquals([['currency' => 'CZK', 'count' => 2, 'total' => '596.00']], $this->json($summary)['totals']);
+
+        $this->container->get(CashDocumentService::class)->reverse(
+            $this->supplierId, $json['cash_document']['id'], ['reason' => 'Storno chybného příjmu', 'entry_date' => '2026-11-02'], $this->userId,
+        );
+        self::assertSame(['card_terminal'], array_column($this->json($history->list($request, new Psr7Response()))['items'], 'channel'));
     }
 
     public function testForeignDeviceIsNotFoundAndWritesNothing(): void

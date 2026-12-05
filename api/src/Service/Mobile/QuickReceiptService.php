@@ -404,7 +404,7 @@ final class QuickReceiptService
             $eventId = $this->payments->createReceiptIntentWithinTransaction($supplierId, $userId, $invoiceId, $device['id'] ?? null, $in['contact_context'], $in['note']);
         } elseif ($registerId !== null) {
             $settlement = $this->cashSettlement->syncInvoice($supplierId, $invoiceId, $userId > 0 ? $userId : null, $device['id'] ?? null,
-                $in['received_at'] ?? null, $recordedPaymentId);
+                $in['received_at'] ?? null, $recordedPaymentId, $in['contact_context']);
             if ($settlement['status'] !== CashSettlementService::CREATED) {
                 throw new QuickReceiptException('cash_settlement_failed',
                     'Hotovost se nepodařilo přijmout do pokladny (' . (string) ($settlement['reason'] ?? 'neznámý důvod') . ').',
@@ -649,8 +649,7 @@ final class QuickReceiptService
     }
 
     /**
-     * Platební událost tržby z pokladního dokladu (zakládá ji zaúčtování PPD), nebo null,
-     * když firma k času tržby neeviduje.
+     * Platební událost z příjmového pokladního dokladu rychlé účtenky.
      */
     private function eventForCashDocument(int $supplierId, int $cashDocumentId): ?int
     {
