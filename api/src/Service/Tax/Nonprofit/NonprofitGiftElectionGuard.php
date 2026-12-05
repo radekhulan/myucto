@@ -40,8 +40,8 @@ use PDO;
  * Uložená stránkovaná revize profil, pod kterým vznikla, nenese, takže její doložení nejde
  * zjistit. Volbu nese jako VPP, ale jen u darů, které žádná jiná revize nezavazuje, a rozpor
  * nevyvolá: nedoložená by při potvrzení musela dodržet všechny tehdy závazné volby, doložená
- * volbu nenese. Tak nejistá revize sama nevytvoří slepou uličku VPP → non_vpp → VPP (s doloženou volbou čerpání
- * z roku přijetí ano, viz `assertOwnElections`, do připnutí profilu k revizi). Rozpor dvou doložených
+ * volbu nenese. Tak nejistá revize sama nevytvoří slepou uličku VPP → non_vpp → VPP; dřívější doložené
+ * prohlášení čerpání téhož přijetí ji přebije (viz `assert`). Rozpor dvou doložených
  * období (jedno dar ve společné alokaci osvobodilo, druhé ne) návrat k VPP nesplní žádnou volbou: období
  * pak zůstane s postavením, které osvobození nepřipouští, nebo se upraví společná alokace.
  *
@@ -71,7 +71,8 @@ final readonly class NonprofitGiftElectionGuard
     public function assert(int $supplierId, int $periodId, iterable $current, ?string $profile, ?int $currentId = null): void
     {
         // Volby přijetí a běžných darů, které potvrzovanou revizi váží podle postavení; rozpor v nich nejde splnit.
-        ['elections' => $elections, 'conflicts' => $bound, 'binds' => $binds] = $this->bindingElections($supplierId, $periodId, $profile, $currentId);
+        ['elections' => $elections, 'conflicts' => $bound, 'binds' => $binds, 'uncertain' => $uncertain]
+            = $this->bindingElections($supplierId, $periodId, $profile, $currentId);
         // Rozhodnutí přijetí na fond podle řádku přijetí a zúčtování z fondu (porovnají se s přijetím až na konci).
         $receipts = [];
         // Přijetí => id první potvrzené revize, která ho posoudila (mimo potvrzovanou): od ní o daru rozhoduje přijetí.
@@ -99,6 +100,18 @@ final readonly class NonprofitGiftElectionGuard
                     $receipts[$row['origin']] = $row + ['current' => false];
                     $assessedReceipts[$row['origin']] = min($assessedReceipts[$row['origin']] ?? PHP_INT_MAX, (int) $revision['id']);
                 }
+            }
+        }
+        // Nejistou volbu (uložená revize bez připnutého profilu) přebije dřívější doložené prohlášení čerpání téhož
+        // přijetí: revize posoudila přijetí až po něm, takže jinou volbu mohla nést jen jako doloženě nevázající.
+        // Shodu s prohlášením pak vynucuje assertOwnElections; bez toho by návrat k VPP nesplnila žádná volba.
+        // Čerpání před prvním posouzením přijetí je vždy doložené (assertReceipts); pozdější čerpání
+        // volbu přijetí jen převzalo a nejistotu neruší.
+        foreach ($releases as $release) {
+            $origin = $release['origin'];
+            if (isset($uncertain[$origin]) && $release['title'] === 'gift'
+                && $release['revision'] < ($assessedReceipts[$origin] ?? PHP_INT_MAX)) {
+                unset($elections[$origin]);
             }
         }
         $gifts = [];
@@ -493,8 +506,9 @@ final readonly class NonprofitGiftElectionGuard
      * (`NonprofitTaxAssessmentRepository::effectiveOtherPeriods`): stažené období dál chrání
      * volbu, kterou v něm veřejně prospěšný poplatník učinil.
      *
-     * @return array{elections: array<int, mixed>, conflicts: array<int, true>, binds: bool} volby a rozpory podle
-     *         původního řádku deníku; `binds` = postavení potvrzované revize volbu nese
+     * @return array{elections: array<int, mixed>, conflicts: array<int, true>, binds: bool, uncertain: array<int, true>}
+     *         volby a rozpory podle původního řádku deníku; `binds` = postavení potvrzované revize volbu nese;
+     *         `uncertain` = původy, jejichž volbu nese jen nejistá revize
      */
     public function bindingElections(int $supplierId, int $periodId, ?string $profile, ?int $exceptId = null): array
     {
@@ -539,7 +553,8 @@ final readonly class NonprofitGiftElectionGuard
                 $elections[$row['origin']] = $row['claim_exemption'];
             }
         }
-        return ['elections' => $elections + $uncertain, 'conflicts' => $conflicts, 'binds' => $periodBinds[$periodId]];
+        return ['elections' => $elections + $uncertain, 'conflicts' => $conflicts, 'binds' => $periodBinds[$periodId],
+            'uncertain' => array_fill_keys(array_keys(array_diff_key($uncertain, $elections)), true)];
     }
 
     /** Uložená (stránkovaná) revize: řádky i postavení z jejího výsledku. */
