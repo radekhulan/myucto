@@ -156,7 +156,9 @@ function report(value: unknown) {
     acknowledged.value = false
   }
   const translated = code && knownErrors.has(code) ? t('nonprofitTaxJ6.errors.' + code) : undefined
-  error.value = code === 'nonprofit_tax_facts_incomplete' ? apiErrorMessage(value, translated) : translated ?? apiErrorMessage(value)
+  // Hláška zámku daru může vypsat období, která je nutné nejdřív odvolat; bez ní by uživatel nevěděl, jak dál.
+  error.value = code === 'nonprofit_tax_facts_incomplete' || code === 'nonprofit_tax_gift_election_locked'
+    ? apiErrorMessage(value, translated) : translated ?? apiErrorMessage(value)
 }
 function requestBody(): J6DraftOpenRequest {
   if (!profileKind.value) throw new Error('nonprofitTaxJ6.profileRequired')
