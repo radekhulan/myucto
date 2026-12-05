@@ -43751,6 +43751,7 @@ components:
               - none
               - annual_activity_test
               - final_withholding
+              - already_taxed
             legal_basis_status:
               type: string
               enum:
@@ -45900,6 +45901,9 @@ components:
           enum:
           - revenue
           - expense
+          - receipt
+          - fund_decrease
+          description: '`receipt` = receipt on the fund account (911) assessed in the year of receipt outside the accounting result; `fund_decrease` = decrease of the fund outside a release on 648, a class 9 transfer or a reversal (gift given from the fund, returned gift referencing its receipt, other documented use), outside the accounting result. Both only in paged assessments.'
         amount_cents:
           type: integer
         activity:
@@ -45916,6 +45920,52 @@ components:
           - type: 'null'
         mandatory_non_deductible:
           type: boolean
+        fund_release:
+          description: Present only on revenue released from the fund (911/648). Capital mode comes from the fund module, manual mode from a journal entry with a fund line on the opposite side (a negative amount is a reversal of the release).
+          oneOf:
+          - type: object
+            required: [mode, capital_source_id, event_id, operation, receipt_line_id, cost_line_id]
+            properties:
+              mode:
+                type: string
+                enum: [capital]
+              capital_source_id:
+                type: integer
+              event_id:
+                type: integer
+              operation:
+                type: string
+                enum: [release, reverse]
+              receipt_line_id:
+                type: integer
+              cost_line_id:
+                anyOf:
+                - type: integer
+                - type: 'null'
+              capital_endowment:
+                type: boolean
+                enum: [true]
+                description: Present only for a fund of capital endowment; for a public benefit taxpayer the cost covered by it stays deductible (Section 25(1)(i)).
+              receipt_carried:
+                type: boolean
+                enum: [true]
+                description: Present only when the source is recorded on a fund opening balance that only carries over an earlier balance; the decision then references the original fund receipt of the same analytical account (facts.receipt.line_id).
+          - type: object
+            required: [mode, fund_line_id]
+            properties:
+              mode:
+                type: string
+                enum: [manual]
+              fund_line_id:
+                type: integer
+              prior_period_reversal:
+                type: boolean
+                enum: [true]
+                description: Present only on a reversal of a release from an earlier period; it is not reflected on DPPO line 140.
+        prior_period_reversal:
+          type: boolean
+          enum: [true]
+          description: Present only on a reversal of a fund receipt from an earlier period; it is not reflected on DPPO line 30.
         axes:
           oneOf:
           - type: object
@@ -46319,6 +46369,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NonprofitTaxFinding'
+        warnings:
+          description: Non-blocking warnings. `fund_rules_outdated` = the assessment of a locked period was confirmed under source rules without gifts received on the fund (911), but the period's sources now contain fund rows; review the return (supplementary return).
+          type: array
+          items:
+            type: object
+            required:
+            - code
+            properties:
+              code:
+                type: string
+                enum:
+                - fund_rules_outdated
         input_hash:
           type: string
         dppo_supported:
@@ -46393,6 +46455,11 @@ components:
                   format: date
             ruleset:
               type: string
+            source_rules:
+              type: string
+              enum:
+              - fund-gifts.v1
+              description: Version of the source reader rules. Missing = rules without gifts received on the fund (assessments confirmed before them keep being verified under those rules).
         row_count:
           type: integer
           minimum: 0
@@ -46592,6 +46659,10 @@ components:
       properties:
         title:
           type: string
+          description: >-
+            Title of the row. Fund receipt (credit of 911): `gift` or `not_income`. Release of a fund (911/648): the title of
+            the referenced receipt. Fund decrease (`fund_decrease` row): `gift_given`, `gift_returned` (requires
+            `facts.receipt.line_id`) or `other_use` (the use is described in `evidence`).
         evidence:
           type: string
         legal_basis:
@@ -46614,8 +46685,15 @@ components:
           - return
           - none
           - final_withholding
-          description: Required for revenue in documented_manual mode.
+          - unbooked_addition
+          - deferred
+          - already_taxed
+          description: Required for revenue and fund receipts in documented_manual mode. `already_taxed` applies only to a release of a gift taxed in the year of receipt. `unbooked_addition` and `deferred` apply only to a non-exempt gift received on the fund.
         facts:
+          description: >-
+            Row facts. `receipt` on a fund release or fund decrease references the fund receipt it draws from: `line_id`
+            (an earlier gift on the same fund account; optional for `gift_given` and `other_use`, counted against the
+            receipt when given), and for a manual release without an assessed receipt `treatment_evidence` and `regime`.
           oneOf:
           - type: object
             additionalProperties: true

@@ -306,6 +306,9 @@ final class CapitalService
     {
         $source=$this->ledger->source($supplier,$policy);$this->framework($supplier,$source['date']);$this->open($supplier,$policy['valid_from'],false);
         $sources=$this->owner->sources($supplier);foreach($sources as$row)if($row['source_line_id']===$policy['source_line_id'])CapitalPolicy::invalid('Účetní řádek již má vlastní zdroj.');
+        // Počáteční stav fondu, kterému předchází pohyb téhož účtu, jen převádí zůstatek: zdroj patří na původní přijetí
+        // (jinak by tytéž peníze šlo čerpat dvakrát). Pravidlo sdílí J6 (NonprofitFundOpening).
+        if($policy['kind']==='fund'&&\MyInvoice\Service\Tax\Nonprofit\NonprofitFundOpening::carriedLines($this->db,$supplier,[$policy['source_line_id']],true)!==[])CapitalPolicy::invalid('Počáteční stav fondu jen převádí zůstatek z dřívějšího období. Zdroj evidujte na původním řádku přijetí na fond.');
         $provider=null;
         if($policy['provider_id']!==null){$q=$this->db->pdo()->prepare('SELECT id,company_name,first_name,last_name,ic,dic,street,city,zip,country_id FROM clients WHERE supplier_id=? AND id=? FOR UPDATE');$q->execute([$supplier,$policy['provider_id']]);$provider=$q->fetch(PDO::FETCH_ASSOC);if(!$provider)CapitalPolicy::invalid('Poskytovatel není součástí této firmy.');foreach(['id','country_id']as$key)$provider[$key]=$provider[$key]===null?null:(int)$provider[$key];}
         $this->eligibility($supplier,$policy);$asset=null;

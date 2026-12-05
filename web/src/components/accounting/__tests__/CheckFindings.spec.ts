@@ -95,6 +95,15 @@ it('neukáže předkontrolu SVJ u jiného poplatníka 504', () => {
   expect(wrapper.find('[data-test="svj-precheck"]').exists()).toBe(false)
 })
 
+it('ukáže upozornění posouzení J6 bez blokace (uzamčené období podle pravidel bez fondu)', () => {
+  const value = { applicable: true, complete: true, findings: [], warnings: [{ code: 'fund_rules_outdated' }] }
+  const wrapper = mount(CheckFindings, { props: { checkKey: 'nonprofit_tax_assessment', label: 'Tax', value } })
+  expect(wrapper.get('[data-test="j6-warning"]').text()).toContain('checks.nonprofit_tax_warning.fund_rules_outdated')
+  expect(wrapper.text()).toContain('checks.value.completed')
+  const plain = mount(CheckFindings, { props: { checkKey: 'nonprofit_tax_assessment', label: 'Tax', value: { applicable: true, complete: true, findings: [], warnings: [] } } })
+  expect(plain.find('[data-test="j6-warning"]').exists()).toBe(false)
+})
+
 describe('CheckFindings - ostatní položky', () => {
   it('nález typu other_item odkazuje na detail položky', async () => {
     const wrapper = mount(CheckFindings, {

@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Nonprofit\Capital;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\JournalLineAmount;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitFundOpening;
 use PDO;
 /**
  * Výběry pro ruční zadání kapitálového zdroje. Jde o čtení (GET), proto bez transakce
@@ -30,9 +31,11 @@ final class CapitalChoices
         foreach(['source','cost']as$kind){
             $predicate=$kind==='source'
                 ?"(a.account_code LIKE ? OR a.account_code LIKE ?) AND l.side='credit' AND NOT EXISTS(SELECT 1 FROM nonprofit_capital_sources s WHERE s.supplier_id=l.supplier_id AND s.source_line_id=l.id)"
+                    // Převedený počáteční stav fondu zdrojem být nesmí (CapitalService): výběr ho nenabízí.
+                    ." AND NOT (a.account_code LIKE ? AND ".NonprofitFundOpening::carriedSql('l','e').")"
                 :"a.account_type='expense' AND a.account_code LIKE '5%' AND a.account_code NOT LIKE '59%' AND l.side='debit' AND e.period_id=?";
             $args=[$supplier];
-            if($kind==='source')array_push($args,...$sourcePrefixes);
+            if($kind==='source')array_push($args,...[...$sourcePrefixes,$sourcePrefixes[1]]);
             if($kind==='cost')$args[]=$period;
             $args[]=$search[$kind.'_search'];
             $args[]=self::like($search[$kind.'_search']);

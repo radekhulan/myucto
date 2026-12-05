@@ -256,6 +256,7 @@ final class ErrorCatalog
         'Doložený režim daru musí souhlasit s výslovnou volbou osvobození.' => 'The documented gift treatment must match the explicit exemption election.',
         'Náklad mimo zdanitelný režim nemůže mít uznatelnou část.' => 'An expense outside taxable treatment cannot have a deductible portion.',
         'Části téhož daru musí mít shodnou volbu osvobození a právní titul.' => 'All parts of the same gift must have the same exemption election and legal title.',
+        'Doložená zúčtování téhož přijetí na fond musí uvést stejnou volbu osvobození.' => 'Documented releases of the same fund receipt must state the same exemption election.',
         'Kruhová závislost financování a ročního testu nemá doložené jediné řešení a vyžaduje samostatné posouzení.' => 'Circular funding and annual activity testing do not have a documented unique solution and require a separate assessment.',
         'Financovaná neuznatelná část nákladu je mezi zdroji nebo opravami použita opakovaně.' => 'The funded non-deductible expense portion is reused across sources or corrections.',
         'Bankovní srážkový režim vyžaduje doložený účet nebo vklad u tuzemské banky.' => 'Final withholding treatment requires evidence of an account or deposit with a domestic bank.',

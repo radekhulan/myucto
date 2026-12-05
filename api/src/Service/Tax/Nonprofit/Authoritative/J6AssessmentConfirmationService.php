@@ -79,7 +79,7 @@ final readonly class J6AssessmentConfirmationService
             if ($currentConfirmedId !== $expectedAssessmentId) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_assessment_changed', 'Mezitím vzniklo jiné potvrzené posouzení.', 409);
             }
-            $fresh = $this->currentSources->fingerprint($context->supplierId, $context->periodId, true);
+            $fresh = $this->currentSources->fingerprint($context->supplierId, $context->periodId, true, rules: $this->materializer->rules);
             if (!hash_equals($fresh->inputHash, $context->sourceInputHash)) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Účetní podklad konceptu se změnil.', 409);
             }
@@ -101,7 +101,7 @@ final readonly class J6AssessmentConfirmationService
             // a navazující čerpání pozdějších období se ověří nad právě uloženým grafem;
             // selhání odvolá celou transakci.
             // Volba osvobození daru je po potvrzení nevratná stejně jako na původní cestě (#399).
-            $this->giftElections->assert($context->supplierId, $this->giftElections->rowsOf($assessment), $assessment['id']);
+            $this->giftElections->assertRevision($context->supplierId, $assessment);
             $this->fundingCapacity->assertRevisionCoverage($context->supplierId, $assessment);
             $this->fundingEligibility->assertRevision($context->supplierId, $assessment, true);
             $this->laterFunding->assertRevisionsUnused($context->supplierId, $context->periodId,
