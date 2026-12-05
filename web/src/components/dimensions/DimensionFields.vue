@@ -10,6 +10,7 @@ import type { DimensionMap, DimensionType } from '@/api/dimensions'
  * mapa typ → hodnota. Při vypnutých dimenzích se nevykreslí nic.
  *
  * `compact` je pro řádky položek a deníku: bez nadpisů polí, typ je v placeholderu.
+ * Nabídky se teleportují (výchozí `DimensionPicker`), aby je neořízl box s `overflow`.
  */
 const props = withDefaults(defineProps<{
   modelValue: DimensionMap | null | undefined
@@ -21,7 +22,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   disabled: false,
   compact: false,
-  teleport: false,
+  teleport: true,
   types: undefined,
 })
 
