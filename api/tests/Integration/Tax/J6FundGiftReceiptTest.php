@@ -765,7 +765,7 @@ final class J6FundGiftReceiptTest extends TestCase
         $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'narrow_vpp', [
             $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
             $this->releaseDecision($second, $receipt, false, [], self::EVIDENCE),
-        ], 'second-different'));
+        ], 'second-different'), 'jako dřívější doložené zúčtování téhož přijetí');
         $this->confirm(2026, 'narrow_vpp', [
             $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
             $this->releaseDecision($second, $receipt, true, [], self::EVIDENCE),
@@ -774,12 +774,32 @@ final class J6FundGiftReceiptTest extends TestCase
         $other = $this->receive('2025-04-01', '1000.00');
         $a = $this->lineOf($this->entryOf($this->post('2026-09-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
         $b = $this->lineOf($this->entryOf($this->post('2026-10-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
-        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'narrow_vpp', [
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [
             $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
             $this->releaseDecision($second, $receipt, true, [], self::EVIDENCE),
             $this->releaseDecision($a, $other, true, [], self::EVIDENCE),
             $this->releaseDecision($b, $other, false, [], self::EVIDENCE),
-        ], 'same-revision'));
+        ], 'same-revision'), 'téhož přijetí na fond musí uvést stejnou volbu');
+    }
+
+    /** Počáteční stavy dvou analytik fondu: rozporná doložená čerpání každého z nich v jedné revizi projdou. */
+    public function testDocumentedReleasesOfTwoOpeningBalancesStayIndependent(): void
+    {
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?),(?,?,?,?)')
+            ->execute([$this->supplier, '911100', 'Syntetický fond A', 'equity', $this->supplier, '911200', 'Syntetický fond B', 'equity']);
+        $openingA = $this->post('2025-01-01', [['221', 'debit', '1000.00'], ['911100', 'credit', '1000.00']], 'opening');
+        $openingB = $this->post('2025-01-01', [['221', 'debit', '1000.00'], ['911200', 'credit', '1000.00']], 'opening');
+        $lines = [];
+        foreach (['911100', '911100', '911200', '911200'] as $index => $account) {
+            $lines[] = $this->lineOf($this->entryOf($this->post('2025-0' . ($index + 5) . '-01', [[$account, 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        }
+        $assessment = $this->confirm(2025, 'broad_vpp', [
+            $this->releaseDecision($lines[0], $openingA, true, [], 'Syntetický dar osvobozený v roce přijetí'),
+            $this->releaseDecision($lines[1], $openingA, false, [], 'Syntetický dar zdaněný v roce přijetí'),
+            $this->releaseDecision($lines[2], $openingB, true, [], 'Syntetický dar osvobozený v roce přijetí'),
+            $this->releaseDecision($lines[3], $openingB, false, [], 'Syntetický dar zdaněný v roce přijetí'),
+        ]);
+        self::assertSame('exempt', $this->rows($assessment)['line:' . $lines[2]]['classification']['regime']);
     }
 
     /**

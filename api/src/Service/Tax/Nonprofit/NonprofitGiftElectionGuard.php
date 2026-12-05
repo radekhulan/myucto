@@ -184,7 +184,11 @@ final readonly class NonprofitGiftElectionGuard
             $own[$release['own']] = $release['claim_exemption'];
         }
         $declared = [];
+        // Počáteční stavy se zjišťují jedním dotazem pro všechna doložená čerpání, až když nastane rozpor.
         $opening = null;
+        $candidates = array_keys($byReceipt);
+        foreach ($releases as $release) if ($release['current'] && ($release['documented'] ?? false)) $candidates[] = $release['origin'];
+        $candidates = array_values(array_unique($candidates));
         foreach ($releases as $release) {
             $origin = $release['origin'];
             if (!$release['current'] || ($receipts[$origin]['current'] ?? false)) continue;
@@ -193,10 +197,12 @@ final readonly class NonprofitGiftElectionGuard
             // Prohlášení o témž přijetí si nesmí odporovat: posouzení roku přijetí jako VPP by nesplnilo žádné. Počáteční
             // stav fondu nese více dřívějších darů a posouzením přijetí neprojde: jeho čerpání se dokládá každé zvlášť.
             if (isset($assessed[$origin]) || $release['title'] !== 'gift' || !($release['documented'] ?? false)) continue;
-            foreach ([...($byReceipt[$origin] ?? []), ...($declared[$origin] ?? [])] as $claim) {
-                if ($claim === $release['claim_exemption']) continue;
-                $opening ??= $this->openingLines($supplierId, array_keys($byReceipt + $declared + [$origin => true]));
-                if (!isset($opening[$origin])) self::locked();
+            $earlier = in_array(!$release['claim_exemption'], $byReceipt[$origin] ?? [], true);
+            $same = in_array(!$release['claim_exemption'], $declared[$origin] ?? [], true);
+            if (($earlier || $same) && !isset(($opening ??= $this->openingLines($supplierId, $candidates))[$origin])) {
+                if ($earlier) throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked',
+                    'Doložené zúčtování musí uvést stejnou volbu osvobození jako dřívější doložené zúčtování téhož přijetí na fond.', 409);
+                NonprofitTaxRules::invalid('Doložená zúčtování téhož přijetí na fond musí uvést stejnou volbu osvobození.');
             }
             $declared[$origin][] = $release['claim_exemption'];
         }
