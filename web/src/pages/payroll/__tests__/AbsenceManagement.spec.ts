@@ -431,7 +431,7 @@ describe('AbsenceManagement', () => {
 
     const notice = wrapper.get('[data-test="absence-sickness-case-notice"]')
     expect(notice.text()).toContain('payroll.sicknessCases.absenceNotice.created')
-    expect(wrapper.getComponent('[data-test="absence-sickness-case-link"]').props('to')).toMatchObject({
+    expect(notice.getComponent({ name: 'RouterLink' }).props('to')).toMatchObject({
       name: 'payroll-submissions-tab',
       params: { tab: 'sickness' },
       query: { absence: '44', employment: '12', case: '5', environment: 'production' },
