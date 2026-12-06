@@ -8,6 +8,7 @@ use MyInvoice\Action\Portal\PortalSummaryAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Report\CzechWorkingDays;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -152,7 +153,8 @@ final class PortalVatPeriodTest extends TestCase
     private function summary(): array
     {
         $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/portal/summary')
-            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId);
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute('auth.effective_role', new EffectiveRole(0, 'Klient', 'client', true, ['profile' => 1]));
         $response = ($this->action)($request, new Response());
         self::assertSame(200, $response->getStatusCode());
         return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);

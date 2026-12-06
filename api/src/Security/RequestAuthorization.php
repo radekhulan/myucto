@@ -59,9 +59,19 @@ final class RequestAuthorization
         }
         return match ($board) {
             'home' => !$role->isClientType() && self::allows($request, 'dashboard'),
-            'portal' => self::allows($request, 'profile'),
+            'portal' => self::allows($request, 'profile') && self::canReadCompanyOverview($request),
             default => false,
         };
+    }
+
+    /**
+     * Přehled firmy (portál) ukazuje obrat celé firmy. Nad `profile` z mapy rout chce po
+     * interní roli i právo Přehled: `profile` má každý uživatel (přepínač firem, hledání),
+     * takže by jinak obrat nešlo vlastní roli skrýt. Klientovi stačí `profile` jako dosud.
+     */
+    public static function canReadCompanyOverview(Request $request): bool
+    {
+        return self::isClientType($request) || self::allows($request, 'dashboard');
     }
 
     /**

@@ -23,7 +23,8 @@ use Slim\Psr7\Factory\ServerRequestFactory;
  *   - bezpečnostní invariant: response neobsahuje žádná jména klientů/odběratelů
  *     ani čísla dokladů — jen agregáty, počty, částky
  *   - client bez membershipu → 403 (fail-closed resolver)
- *   - dostupné i staff rolím (accountant/readonly — náhled očima klienta)
+ *   - dostupné i staff rolím (accountant/readonly — náhled očima klienta), ale jen
+ *     s právem Přehled (`dashboard`): `profile` má každý uživatel
  */
 #[Group('integration')]
 final class PortalSummaryTest extends TestCase
@@ -44,6 +45,8 @@ final class PortalSummaryTest extends TestCase
 
     /** @var list<int> */
     private array $userIds = [];
+    /** @var list<int> */
+    private array $roleIds = [];
     /** @var list<string> */
     private array $sessionTokens = [];
 
@@ -92,8 +95,11 @@ final class PortalSummaryTest extends TestCase
             $pdo->prepare("DELETE FROM user_suppliers WHERE user_id IN ($place)")->execute($this->userIds);
             $pdo->prepare("DELETE FROM users WHERE id IN ($place)")->execute($this->userIds);
         }
+        foreach ($this->roleIds as $roleId) {
+            $pdo->prepare('DELETE FROM roles WHERE id = ?')->execute([$roleId]);
+        }
 
-        $this->userIds = $this->sessionTokens = [];
+        $this->userIds = $this->roleIds = $this->sessionTokens = [];
         $this->db->close();
         $this->app = null;
     }
@@ -176,16 +182,44 @@ final class PortalSummaryTest extends TestCase
         }
     }
 
+    public function testInternalRoleNeedsDashboardPermissionClientOnlyProfile(): void
+    {
+        foreach ([
+            // Vlastní interní role bez Přehledu: `profile` má kvůli přepínači firem a hledání.
+            ['staff', ['profile' => 2, 'invoices' => 2], 403],
+            ['staff', ['profile' => 1, 'dashboard' => 1], 200],
+            ['client', ['profile' => 1], 200],
+        ] as [$type, $permissions, $expected]) {
+            $userId = $this->mkUser($this->mkRole($type, $permissions));
+            $this->assign($userId, $this->supplierA);
+            $res = $this->sessionRequest('GET', '/api/portal/summary', $this->mkSession($userId), $this->supplierA);
+            self::assertSame($expected, $res->getStatusCode(), "$type " . json_encode($permissions) . ': ' . (string) $res->getBody());
+        }
+    }
+
     // ------------------------------------------------------------- fixtures
 
-    private function mkUser(string $role): int
+    /** @param array<string,int> $permissions */
+    private function mkRole(string $type, array $permissions): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO roles (name, role_type, is_active) VALUES (?, ?, 1)')
+            ->execute(['__TEST F6 role ' . bin2hex(random_bytes(4)), $type]);
+        $id = (int) $pdo->lastInsertId();
+        $this->roleIds[] = $id;
+        $stmt = $pdo->prepare('INSERT INTO role_permissions (role_id, permission_key, access_level) VALUES (?, ?, ?)');
+        foreach ($permissions as $key => $level) $stmt->execute([$id, $key, $level]);
+        return $id;
+    }
+
+    private function mkUser(string|int $role): int
     {
         $email = '__test_f6_portal_' . bin2hex(random_bytes(6)) . '@example.com';
         $stmt = $this->db->pdo()->prepare(
             "INSERT INTO users (email, password_hash, name, role_id, locale, is_active)
              VALUES (?, '\$2y\$10\$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234', '__TEST F6', ?, 'cs', 1)"
         );
-        $stmt->execute([$email, $this->roleId($role)]);
+        $stmt->execute([$email, is_int($role) ? $role : $this->roleId($role)]);
         $id = (int) $this->db->pdo()->lastInsertId();
         $this->userIds[] = $id;
         return $id;
