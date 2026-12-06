@@ -61,6 +61,9 @@ final class DppoReturnCalculator
     /** Řádky, jejichž částku pokyny k tiskopisu chtějí rozvést na zvláštní příloze (VetaR). */
     public const ITEM_LINES_WITH_APPENDIX = [20, 30, 109, 110, 111, 112, 140];
 
+    /** Text zvláštní přílohy k ř. 30 za přičtené nevyužité snížení (nejvýš 50 znaků, aby se vešla částka). */
+    public const UNUSED_REDUCTION_TEXT = 'Nevyužité snížení základu z min. let (§ 20/7)';
+
     /** Popisky řádků, které nesou jen ruční položky s explicitním řádkem. */
     private const ITEM_LINE_LABELS = [
         20 => 'Částky neoprávněně zkracující příjmy a nepeněžní příjmy (§23/3/a/1)',
@@ -441,7 +444,7 @@ final class DppoReturnCalculator
             'legal_provisions' => (array) ($data['legal_provisions'] ?? LegalProvisionLedgerService::empty()),
             'bank_account' => $data['bank_account'] ?? null,
             'manual_increase_items_line62' => $nonprofit !== null ? self::nonprofitItems($nonprofit['bridge']['line62_items'] ?? [], 62) : $line62Items,
-            'manual_items_line_appendix' => $nonprofit !== null ? self::nonprofitItems($nonprofit['bridge']['appendix_items'] ?? []) : $this->lineAppendixItems($inputs),
+            'manual_items_line_appendix' => $nonprofit !== null ? self::nonprofitAppendix($nonprofit) : $this->lineAppendixItems($inputs),
             // Rozpad podle účtových skupin se páruje s haléřovou částkou skupin; je to jen
             // textová příloha, číselně ji EPO proti ř. 160 nekontroluje.
             'line160_appendix' => $this->line160Appendix(
@@ -710,6 +713,22 @@ final class DppoReturnCalculator
      * @param ?int $targetLine řádek přiznání všech položek (ř. 62 u storen z různých řádků), jinak řádek položky
      * @return list<array{line:int,text:string,amount:float}>
      */
+    /**
+     * Zvláštní příloha neziskového přiznání: položky ř. 30 a 140 z mostu (dary přes fond) a přičtené nevyužité snížení
+     * základu z dřívějších let na ř. 30 (§ 20 odst. 7 ZDP), které pokyny k DPPO chtějí na řádku 30 rozvést stejně.
+     * Přičtení je v Kč a jde do průběžného součtu ř. 30 spolu s položkami mostu, takže součet přílohy odpovídá řádku.
+     *
+     * @param array<string,mixed> $nonprofit
+     * @return list<array{line:int,text:string,amount:float}>
+     */
+    private static function nonprofitAppendix(array $nonprofit): array
+    {
+        $items = is_array($nonprofit['bridge']['appendix_items'] ?? null) ? $nonprofit['bridge']['appendix_items'] : [];
+        $addback = $nonprofit['unused_reduction_addback_kc'] ?? 0;
+        if (is_int($addback) && $addback > 0) $items[] = ['line' => 30, 'text' => self::UNUSED_REDUCTION_TEXT, 'amount_cents' => $addback * 100];
+        return self::nonprofitItems($items);
+    }
+
     private static function nonprofitItems(mixed $items, ?int $targetLine = null): array
     {
         // Zaokrouhlení na Kč z průběžného součtu cílového řádku přiznání: položky jednoho řádku dají dohromady stejnou
