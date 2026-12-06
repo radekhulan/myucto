@@ -181,6 +181,7 @@ function matchesAgenda(code: string | null): boolean {
 }
 
 const items = computed(() => (response.value?.items ?? []).filter(item => matchesAgenda(item.agenda_code)))
+const singleJmhz = computed(() => props.compact && items.value.length === 1 && isJmhz(items.value[0]!))
 
 const unpreparedOverdueCount = computed(() => items.value
   .filter(item => !item.done && item.is_overdue && item.submission_id === null)
@@ -193,7 +194,7 @@ const unpreparedOverdueCount = computed(() => items.value
  */
 const receiptStats = computed(() => {
   const sent = items.value.filter(item =>
-    item.dispatch !== null && item.dispatch !== undefined
+    !isJmhz(item) && item.dispatch !== null && item.dispatch !== undefined
     && ['sent', 'delivered'].includes(item.dispatch.dispatch_state),
   )
   const delivered = sent.filter(item => item.dispatch?.delivery_proof !== null).length
@@ -245,7 +246,7 @@ const awaitingCount = computed(() => items.value.filter(item => !item.done && it
 const canStartSend = computed(() => !flowBusy.value && databoxOutboxIds.value.length === 0)
 
 function actionPath(item: PayrollMonthlyChecklistItem): string {
-  const path = awaitsJmhzResult(item) ? '/payroll/submissions/transport' : item.action.path ?? ''
+  const path = jmhzResultLink(item) ? '/payroll/submissions/transport' : item.action.path ?? ''
   if (item.submission_id === null || item.submission_id === undefined) return path
   const target = new URL(path, window.location.origin)
   target.searchParams.set('submission', String(item.submission_id))
@@ -254,9 +255,23 @@ function actionPath(item: PayrollMonthlyChecklistItem): string {
   return `${target.pathname}${target.search}${target.hash}`
 }
 
+function isJmhz(item: PayrollMonthlyChecklistItem): boolean {
+  return ['JMHZ', 'JMHZ25', 'JMHZ27'].includes(item.agenda_code ?? '')
+}
+
 function awaitsJmhzResult(item: PayrollMonthlyChecklistItem): boolean {
-  return item.action.kind === 'await' && item.submission_id !== null
-    && ['JMHZ', 'JMHZ25', 'JMHZ27'].includes(item.agenda_code ?? '')
+  return !item.done && item.action.kind === 'await' && item.submission_id != null && isJmhz(item)
+}
+
+function jmhzResultLink(item: PayrollMonthlyChecklistItem): boolean {
+  return awaitsJmhzResult(item) || (item.done && item.submission_id != null && isJmhz(item))
+}
+
+function jmhzWaitingHint(item: PayrollMonthlyChecklistItem): string {
+  if (!awaitsJmhzResult(item)) return ''
+  if (item.dispatch) return t('payroll.submissions.monthly_checklist.jmhz_wait_isds')
+  if (item.channel.label?.includes('VREP')) return t('payroll.submissions.monthly_checklist.jmhz_wait_vrep')
+  return ''
 }
 
 function actionLabel(item: PayrollMonthlyChecklistItem): string {
@@ -348,7 +363,7 @@ function statusLabel(item: PayrollMonthlyChecklistItem): string {
 }
 
 function progressLabel(item: PayrollMonthlyChecklistItem): string {
-  if (item.done || sendError.value[item.key] || item.phase === 'action_required') return ''
+  if (item.done || awaitsJmhzResult(item) || sendError.value[item.key] || item.phase === 'action_required') return ''
   const progress = item.dispatch?.dispatch_state === 'ready' ? 'databox_ready' : sendProgress.value[item.key]
   return progress ? t(`payroll.submissions.monthly_checklist.send.progress.${progress}`) : ''
 }
@@ -376,6 +391,7 @@ function actionIcon(item: PayrollMonthlyChecklistItem): string {
 /** Zpráva odešla datovkou a dodání ještě není doložené — má smysl hledat doručenku. */
 function awaitsReceipt(item: PayrollMonthlyChecklistItem): boolean {
   return !item.done
+    && !isJmhz(item)
     && item.dispatch !== null
     && item.dispatch !== undefined
     && item.dispatch.delivery_proof === null
@@ -894,11 +910,11 @@ useSessionAwarePolling(async signal => {
 
     <template v-else-if="response">
       <div
-        v-if="bulkItems.length || prepareAllItems.length || prepareAllSummary || prepareWarnings.length || databoxOutboxIds.length || sendSummary || receiptSummary || followUpActive || receiptStats.pending || awaitingCount || otherActionsCount"
+        v-if="(!singleJmhz && (bulkItems.length || prepareAllItems.length || awaitingCount || otherActionsCount)) || prepareAllSummary || prepareWarnings.length || databoxOutboxIds.length || sendSummary || receiptSummary || followUpActive || receiptStats.pending"
         class="rounded-xl border border-primary-500/30 bg-primary-50 p-4 text-sm shadow-sm"
         data-test="monthly-checklist-send-bar"
       >
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div v-if="!singleJmhz" class="flex flex-wrap items-center justify-between gap-3">
           <div class="max-w-2xl space-y-1 text-neutral-700">
             <p v-if="bulkItems.length || otherActionsCount">
               {{ bulkItems.length
@@ -951,7 +967,7 @@ useSessionAwarePolling(async signal => {
           jako nezávazný náhled.
         -->
         <p
-          v-if="bulkItems.length || prepareAllItems.length"
+          v-if="!singleJmhz && (bulkItems.length || prepareAllItems.length)"
           class="mt-2 max-w-3xl text-xs text-neutral-600"
           data-test="monthly-checklist-steps-hint"
         >
@@ -988,7 +1004,7 @@ useSessionAwarePolling(async signal => {
           />
         </div>
         <p v-if="followUpActive" class="mt-3 text-neutral-600" data-test="monthly-checklist-receipts-following">
-          {{ t('payroll.submissions.monthly_checklist.send.receipts_following') }}
+          {{ t(receiptStats.total ? 'payroll.submissions.monthly_checklist.send.receipts_following' : 'payroll.submissions.monthly_checklist.send.receipts_following_generic') }}
         </p>
         <div
           v-else-if="receiptStats.pending"
@@ -1105,13 +1121,25 @@ useSessionAwarePolling(async signal => {
                 </td>
                 <td class="px-4 py-3 text-neutral-700" data-test="monthly-checklist-status">
                   {{ statusLabel(item) }}
+                  <p v-if="jmhzWaitingHint(item)" class="mt-1 text-xs text-neutral-600" data-test="monthly-checklist-jmhz-waiting">
+                    {{ jmhzWaitingHint(item) }}
+                  </p>
                   <p v-if="progressLabel(item)" class="mt-1 text-xs text-primary-700" data-test="monthly-checklist-dispatch-progress">
                     {{ progressLabel(item) }}
                   </p>
                 </td>
                 <td class="px-4 py-3 text-right">
+                  <RouterLink
+                    v-if="item.done && jmhzResultLink(item)"
+                    :to="actionPath(item)"
+                    :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                    data-test="monthly-checklist-jmhz-result"
+                  >
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.eye" /></svg>
+                    {{ t('payroll.submissions.transport.view_result') }}
+                  </RouterLink>
                   <span
-                    v-if="item.done"
+                    v-else-if="item.done"
                     class="inline-flex items-center gap-1 rounded-full bg-success-50 px-2.5 py-1 text-xs font-medium text-success-700"
                     data-test="monthly-checklist-done"
                   >
@@ -1315,6 +1343,9 @@ useSessionAwarePolling(async signal => {
                 <dt class="text-neutral-500">{{ t('payroll.submissions.monthly_checklist.col_status') }}</dt>
                 <dd class="mt-0.5 text-neutral-800" data-test="monthly-checklist-status">
                   {{ statusLabel(item) }}
+                  <p v-if="jmhzWaitingHint(item)" class="mt-1 text-xs text-neutral-600" data-test="monthly-checklist-jmhz-waiting">
+                    {{ jmhzWaitingHint(item) }}
+                  </p>
                   <p v-if="progressLabel(item)" class="mt-1 text-xs text-primary-700" data-test="monthly-checklist-dispatch-progress">
                     {{ progressLabel(item) }}
                   </p>
@@ -1322,8 +1353,17 @@ useSessionAwarePolling(async signal => {
               </div>
             </dl>
             <div class="mt-4">
+              <RouterLink
+                v-if="item.done && jmhzResultLink(item)"
+                :to="actionPath(item)"
+                :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                data-test="monthly-checklist-jmhz-result"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.eye" /></svg>
+                {{ t('payroll.submissions.transport.view_result') }}
+              </RouterLink>
               <span
-                v-if="item.done"
+                v-else-if="item.done"
                 class="inline-flex items-center gap-1 rounded-full bg-success-50 px-2.5 py-1 text-xs font-medium text-success-700"
               >
                 {{ item.fulfilled_by_delivery

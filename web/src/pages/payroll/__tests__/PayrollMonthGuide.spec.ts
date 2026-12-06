@@ -141,8 +141,8 @@ describe('PayrollMonthGuide', () => {
     const wrapper = mountGuide()
     await flushPromises()
 
-    expect(to(wrapper, '[data-test="month-guide-action-inputs"]')).toEqual({ name: 'payroll-imports', query: { tab: 'attendance', period: '2026-10' } })
-    expect(to(wrapper, '[data-test="month-guide-primary"]')).toEqual(to(wrapper, '[data-test="month-guide-action-inputs"]'))
+    expect(to(wrapper, '[data-test="month-guide-primary"]')).toEqual({ name: 'payroll-imports', query: { tab: 'attendance', period: '2026-10' } })
+    expect(wrapper.find('[data-test="month-guide-action-inputs"]').exists()).toBe(false)
     expect(to(wrapper, '[data-test="month-guide-action-registrations"]')).toEqual({
       name: 'payroll-submissions-tab',
       params: { tab: 'registration_a1' },
@@ -214,13 +214,29 @@ describe('PayrollMonthGuide', () => {
 
     expect(wrapper.find('[data-test="month-guide-primary"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="month-guide-awaiting"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="month-guide-environment"]').text()).toContain('test_environment')
     expect(to(wrapper, '[data-test="month-guide-action-submissions"]')).toMatchObject({ query: { period: '2026-10', environment: 'test' } })
+    expect(wrapper.get('[data-test="month-guide-action-submissions"]').text()).toContain('view_result')
     const [poll, interval, enabled] = m.poll.mock.calls[0]!
     const signal = new AbortController().signal
     expect(interval).toBe(60_000)
     expect(enabled()).toBe(true)
     await poll(signal)
     expect(m.monthGuide).toHaveBeenLastCalledWith('2026-10', 'test', signal)
+  })
+
+  it('keeps actionable steps open and folds completed, unavailable and later steps', async () => {
+    const wrapper = mountGuide()
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="month-guide-group-next"]').get('[aria-current="step"]').attributes('data-test')).toBe('month-guide-step-inputs')
+    expect(wrapper.get('[data-test="month-guide-group-todo"]').element.tagName).toBe('SECTION')
+    for (const key of ['waiting', 'done', 'unavailable']) {
+      const group = wrapper.get<HTMLDetailsElement>(`[data-test="month-guide-group-${key}"]`)
+      expect(group.element.tagName).toBe('DETAILS')
+      expect(group.element.open).toBe(false)
+    }
+    expect(wrapper.get('[data-test="month-guide-action-submissions"]').text()).toContain('view_status')
   })
 
   it('lets closed December move to January while its submission still waits', async () => {

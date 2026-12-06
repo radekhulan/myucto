@@ -191,6 +191,7 @@ const readiness = ref<PayrollRunReadiness | null>(null)
 const pendingStart = ref<{ run: PayrollRun, command: PayrollRunCommand } | null>(null)
 
 const readinessFindings = computed(() => readiness.value?.findings ?? [])
+const recheckingReadiness = ref(false)
 const requiresStartConfirmation = computed(() => readinessFindings.value.some(finding =>
   finding.requires_override || (finding.impact !== 'anytime' && finding.code !== 'tax_declaration_not_signed_summary')))
 
@@ -749,6 +750,9 @@ const KNOWN_COMMANDS: PayrollRunCommand[] = [
 
 function commandLabel(command: PayrollRunCommand, run?: PayrollRun): string {
   if (command === 'post' && run?.posting_required === false) return t('payroll.runs.commands.post_tax_evidence')
+  if (command === 'refresh_inputs' && run && (hasSourceDrift(run) || sourceBlockerSteps(run).length > 0)) {
+    return t('payroll.runs.continue_steps.refresh_action')
+  }
   if (command === 'reopen' && run?.status === 'cancelled') {
     return t('payroll.runs.commands.reopen_cancelled')
   }
@@ -847,9 +851,7 @@ async function fixAverageChange(run: PayrollRun) {
 }
 
 function primaryCommand(run: PayrollRun): PayrollRunCommand | undefined {
-  if ((hasSourceDrift(run) || sourceBlockerSteps(run).length > 0)
-    && run.available_commands.includes('refresh_inputs')
-  ) {
+  if ((hasSourceDrift(run) || sourceBlockerSteps(run).length > 0) && sourceRefreshCommand(run) === 'refresh_inputs') {
     return 'refresh_inputs'
   }
   return PRIMARY_COMMAND[run.status]
@@ -918,7 +920,7 @@ function coverageLabel(run: PayrollRun): string {
 function commandHint(run: PayrollRun): string {
   const primary = primaryCommand(run)
   if (!primary || !COMMAND_HINTS.includes(primary)) return ''
-  if (!visibleCommands(run).includes(primary)) return ''
+  if (!visibleCommands(run).includes(primary) || commandDisabled(run, primary)) return ''
   if (primary === 'post' && run.posting_required === false) return t('payroll.runs.command_hint.post_tax_evidence')
   return t(`payroll.runs.command_hint.${primary}`)
 }
@@ -1076,8 +1078,8 @@ function sourceBlockerSteps(run: PayrollRun): SourceStep[] {
 
 /** Krok, který opravené podklady do běhu přenese — a hned přepočítá. */
 function sourceRefreshCommand(run: PayrollRun): PayrollRunCommand | null {
-  if (run.available_commands.includes('refresh_inputs')) return 'refresh_inputs'
-  if (run.status === 'cancelled' && run.available_commands.includes('reopen')) return 'reopen'
+  if (run.available_commands.includes('refresh_inputs') && commandPermitted('refresh_inputs')) return 'refresh_inputs'
+  if (run.status === 'cancelled' && run.available_commands.includes('reopen') && commandPermitted('reopen')) return 'reopen'
   return null
 }
 
@@ -1099,7 +1101,7 @@ function approveBlockerCount(run: PayrollRun): number {
 }
 
 function commandDisabled(run: PayrollRun, command: PayrollRunCommand): boolean {
-  return command === 'approve' && approveBlockerCount(run) > 0
+  return command === 'approve' && (approveBlockerCount(run) > 0 || hasSourceDrift(run))
 }
 
 /*
@@ -1381,6 +1383,7 @@ function commandNeedsReason(run: PayrollRun, command: PayrollRunCommand): boolea
 }
 
 async function runCommand(run: PayrollRun, command: PayrollRunCommand) {
+  if (saving.value || commandDisabled(run, command)) return
   averageCorrectionRunId.value = null
   if (['request_correction', 'cancel', 'withdraw_correction', 'discard_correction', 'change_payment_date'].includes(command)) {
     pendingCommand.value = { run, command }
@@ -1456,16 +1459,30 @@ async function confirmStart() {
  * celou stránku, aby se dialog přestal ptát na něco, co už vyřešila.
  */
 async function recheckReadiness() {
+  if (recheckingReadiness.value || saving.value || loading.value) return
   const pending = pendingStart.value
-  await load()
-  if (pending === null) return
-  if (!requiresStartConfirmation.value) {
-    pendingStart.value = null
-    toast.success(t('payroll.runs.readiness.all_clear'))
-    return
+  const sequence = loadSequence + 1
+  const requestedPeriod = period.value
+  recheckingReadiness.value = true
+  try {
+    await load({ silent: true })
+    if (sequence !== loadSequence || requestedPeriod !== period.value || pending !== pendingStart.value) return
+    const fresh = pending === null ? null : reloadedRun(pending.run)
+    if (pending !== null && !fresh?.available_commands.includes(pending.command)) {
+      pendingStart.value = null
+      return
+    }
+    if (!requiresStartConfirmation.value) {
+      pendingStart.value = null
+      if (readiness.value !== null) toast.success(t('payroll.runs.readiness.all_clear'))
+    } else if (pending !== null && fresh !== null) {
+      pendingStart.value = { run: fresh, command: pending.command }
+    }
+  } catch {
+    if (sequence === loadSequence && requestedPeriod === period.value) toast.error(t('payroll.runs.readiness.recheck_failed'))
+  } finally {
+    recheckingReadiness.value = false
   }
-  const fresh = reloadedRun(pending.run)
-  pendingStart.value = fresh === null ? null : { run: fresh, command: pending.command }
 }
 
 /**
@@ -1550,7 +1567,7 @@ function findingNotListed(finding: PayrollRunReadinessFinding): number {
 }
 
 function findingClass(finding: PayrollRunReadinessFinding): string {
-  if (finding.impact === 'blocking' || finding.impact === 'approval') {
+  if (finding.impact === 'blocking' || finding.impact === 'approval' || finding.severity === 'blocker') {
     return 'border-danger-500/30 bg-danger-50 text-danger-700'
   }
 
@@ -1566,12 +1583,23 @@ function findingClass(finding: PayrollRunReadinessFinding): string {
  * cenu opravné revize, a co se doplní kdykoli. Bez toho vypadá chybějící
  * identifikátor od ČSSZ stejně naléhavě jako chybějící mzdová politika.
  */
-const readinessGroups = computed(() => ([
-  { impact: 'blocking' as const, findings: readinessFindings.value.filter(f => f.impact === 'blocking') },
-  { impact: 'approval' as const, findings: readinessFindings.value.filter(f => f.impact === 'approval') },
-  { impact: 'revision' as const, findings: readinessFindings.value.filter(f => f.impact === 'revision') },
-  { impact: 'anytime' as const, findings: readinessFindings.value.filter(f => f.impact === 'anytime') },
-]).filter(group => group.findings.length > 0))
+function informationalFinding(finding: PayrollRunReadinessFinding): boolean {
+  return finding.severity !== 'blocker' && !finding.requires_override
+    && (finding.impact === 'anytime' || finding.code === 'tax_declaration_not_signed_summary')
+    && !finding.remediation_path && !finding.people_list_path && !finding.bulk_actions?.length
+    && !finding.entities.some(entity => entity.remediation_path)
+    && !PROBABLE_AVERAGE_CODES.includes(finding.code)
+}
+
+const readinessGroups = computed(() => {
+  const informational = readinessFindings.value.filter(informationalFinding)
+  const actionable = readinessFindings.value.filter(finding => !informationalFinding(finding))
+  return [
+    ...(['blocking', 'approval', 'revision', 'anytime'] as const)
+      .map(impact => ({ impact, findings: actionable.filter(finding => finding.impact === impact) })),
+    { impact: 'information' as const, findings: informational },
+  ].filter(group => group.findings.length > 0)
+})
 
 /**
  * Co z předběžné kontroly zablokuje schválení — stejné kroky, jaké karta
@@ -2260,9 +2288,19 @@ onMounted(() => { void load() })
           <span>{{ t('payroll.runs.readiness.clear') }}</span>
         </div>
         <template v-else>
-          <h3 class="text-sm font-semibold text-neutral-900">
-            {{ t('payroll.runs.readiness.title') }}
-          </h3>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold text-neutral-900">{{ t('payroll.runs.readiness.title') }}</h3>
+            <button
+              type="button"
+              :class="btnOutlineSm('neutral')"
+              :disabled="saving || loading || recheckingReadiness"
+              data-test="run-readiness-check-again"
+              @click="recheckReadiness"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
+              {{ t(recheckingReadiness ? 'common.loading' : 'payroll.runs.readiness.recheck') }}
+            </button>
+          </div>
           <p class="mt-1 max-w-3xl text-sm text-neutral-600">
             {{ t('payroll.runs.readiness.subtitle') }}
           </p>
@@ -2305,16 +2343,20 @@ onMounted(() => { void load() })
               {{ t('payroll.runs.continue_steps.statutory_people_action') }}
             </RouterLink>
           </div>
-          <div
+          <component
+            :is="group.impact === 'information' ? 'details' : 'div'"
             v-for="group in readinessGroups"
             :key="group.impact"
             class="mt-3"
             :data-test="`run-readiness-group-${group.impact}`"
           >
-            <h4 class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+            <summary v-if="group.impact === 'information'" class="cursor-pointer text-sm font-medium text-neutral-700">
+              {{ t('payroll.runs.readiness.information', { count: group.findings.length }) }}
+            </summary>
+            <h4 v-else class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
               {{ t(`payroll.runs.readiness.impact.${group.impact}`) }}
             </h4>
-            <p class="mt-0.5 text-xs text-neutral-500">
+            <p v-if="group.impact !== 'information'" class="mt-0.5 text-xs text-neutral-500">
               {{ t(`payroll.runs.readiness.impact_hint.${group.impact}`) }}
             </p>
             <ul class="mt-2 space-y-2">
@@ -2450,7 +2492,7 @@ onMounted(() => { void load() })
                 </div>
               </li>
             </ul>
-          </div>
+          </component>
         </template>
       </div>
 
@@ -2601,7 +2643,7 @@ onMounted(() => { void load() })
               class="cursor-pointer"
               :class="commandClass(run, command)"
               :disabled="saving || commandDisabled(run, command)"
-              :title="commandDisabled(run, command) ? t('payroll.runs.approve_blocked.title', { count: approveBlockerCount(run) }) : undefined"
+              :title="commandDisabled(run, command) ? t(hasSourceDrift(run) ? 'payroll.runs.source_drift.approve_blocked' : 'payroll.runs.approve_blocked.title', { count: approveBlockerCount(run) }) : undefined"
               @click="runCommand(run, command)"
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -2609,7 +2651,7 @@ onMounted(() => { void load() })
               </svg>
               {{ commandLabel(command, run) }}
               <span
-                v-if="commandDisabled(run, command)"
+                v-if="command === 'approve' && approveBlockerCount(run) > 0"
                 :data-testid="`payroll-run-${run.id}-approve-blocker-count`"
               >({{ approveBlockerCount(run) }})</span>
             </button>
@@ -2654,7 +2696,7 @@ onMounted(() => { void load() })
           {{ forbiddenCommandHint(run) }}
         </p>
         <p
-          v-if="visibleCommands(run).includes('approve') && commandDisabled(run, 'approve')"
+          v-if="visibleCommands(run).includes('approve') && approveBlockerCount(run) > 0"
           :data-testid="`payroll-run-${run.id}-approve-blocked`"
           class="mt-2 flex max-w-3xl flex-wrap items-center gap-x-2 gap-y-1 text-sm text-warning-800"
         >
@@ -2686,13 +2728,16 @@ onMounted(() => { void load() })
             <p class="font-medium">
               {{ t('payroll.runs.source_drift.title', { count: run.source_drift?.total ?? 0, date: formatDateTime(run.source_drift?.snapshot_created_at ?? '') }) }}
             </p>
-            <ul class="list-disc pl-5">
-              <li
-                v-for="line in sourceDriftLines(run)"
-                :key="line.key"
-                :data-test="`payroll-run-source-drift-${line.key}`"
-              >{{ line.text }}</li>
-            </ul>
+            <details class="text-xs" data-test="payroll-run-source-drift-details">
+              <summary class="cursor-pointer font-medium">{{ t('payroll.runs.source_drift.details') }}</summary>
+              <ul class="mt-1 list-disc pl-5">
+                <li
+                  v-for="line in sourceDriftLines(run)"
+                  :key="line.key"
+                  :data-test="`payroll-run-source-drift-${line.key}`"
+                >{{ line.text }}</li>
+              </ul>
+            </details>
             <p>
               {{ t(visibleCommands(run).includes('refresh_inputs') ? 'payroll.runs.source_drift.action' : 'payroll.runs.source_drift.action_forbidden') }}
             </p>
@@ -3293,6 +3338,14 @@ onMounted(() => { void load() })
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
                 {{ t('payroll.runs.continue_steps.components_action') }}
               </RouterLink>
+              <RouterLink
+                v-else-if="step === 'inputs'"
+                :to="{ name: 'payroll-components', query: { tab: 'inputs', status: 'draft', period: runPeriod(run) } }"
+                :class="[btnOutlineSm('primary'), 'whitespace-nowrap']"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+                {{ t('payroll.runs.continue_steps.open_inputs') }}
+              </RouterLink>
               <button
                 v-else-if="step === 'statutory'"
                 type="button"
@@ -3796,6 +3849,14 @@ onMounted(() => { void load() })
               {{ t('payroll.runs.continue_steps.inputs_action') }}
             </button>
             <RouterLink
+              v-else-if="readinessSourceSteps.includes('inputs')"
+              :to="{ name: 'payroll-components', query: { tab: 'inputs', status: 'draft', period: runPeriod(pendingStart.run) } }"
+              :class="[btnOutlineSm('primary'), 'whitespace-nowrap']"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+              {{ t('payroll.runs.continue_steps.open_inputs') }}
+            </RouterLink>
+            <RouterLink
               v-if="readinessSourceSteps.includes('components')"
               :to="{ name: 'payroll-quick-inputs', query: { period: runPeriod(pendingStart.run) } }"
               :class="[btnOutlineSm('primary'), 'whitespace-nowrap']"
@@ -3818,8 +3879,17 @@ onMounted(() => { void load() })
           co po zamknutí vstupů půjde opravit jen přes opravnou revizi — jen
           u toho má rozhodnutí „zahájit teď" následek.
         -->
-        <div v-for="group in readinessGroups" :key="group.impact" class="space-y-2">
-          <h4 class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+        <component
+          :is="group.impact === 'information' ? 'details' : 'div'"
+          v-for="group in readinessGroups"
+          :key="group.impact"
+          class="space-y-2"
+          :data-test="`run-readiness-dialog-group-${group.impact}`"
+        >
+          <summary v-if="group.impact === 'information'" class="cursor-pointer text-sm font-medium text-neutral-700">
+            {{ t('payroll.runs.readiness.information', { count: group.findings.length }) }}
+          </summary>
+          <h4 v-else class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
             {{ t(`payroll.runs.readiness.impact.${group.impact}`) }}
           </h4>
           <ul class="space-y-2">
@@ -3863,7 +3933,7 @@ onMounted(() => { void load() })
               </a>
             </li>
           </ul>
-        </div>
+        </component>
         <p class="text-sm text-neutral-500">
           {{ t('payroll.runs.readiness.confirm_note') }}
         </p>
@@ -3876,7 +3946,7 @@ onMounted(() => { void load() })
             type="button"
             class="cursor-pointer"
             :class="btnOutline('neutral')"
-            :disabled="saving || loading"
+            :disabled="saving || loading || recheckingReadiness"
             data-test="run-readiness-recheck"
             @click="recheckReadiness()"
           >
@@ -3887,7 +3957,7 @@ onMounted(() => { void load() })
             type="button"
             class="cursor-pointer"
             :class="readinessSourceSteps.length ? btnOutline('primary') : btnFilled('primary')"
-            :disabled="saving"
+            :disabled="saving || loading || recheckingReadiness"
             data-test="confirm-run-readiness"
             @click="confirmStart()"
           >

@@ -717,17 +717,25 @@ const visibleTimeline = computed(() => timeline.value.filter(entry =>
   !('zone' in entry) || entry.zone === 'current' || historyOpen.value[entry.periodKey] === true))
 
 /** Výsledek podání čitelný bez rozklikávání: z protokolu, ne z přenosu. */
-function resultKey(group: AttemptGroup): 'accepted' | 'partially_accepted' | 'rejected' | 'pending' {
+function resultKey(group: AttemptGroup): keyof typeof RESULT_TONES {
   const status = group.submissionStatus ?? ''
   if (status === 'accepted' || status === 'partially_accepted' || status === 'rejected') return status
+  if (status === 'cancelled_in_time') return 'cancelled'
+  if (group.dispatched) return 'pending'
+  const latest = group.attempts[0]
+  if (latest?.status === 'possibly_delivered') return 'check_delivery'
+  if (latest?.status === 'failed' || latest?.status === 'expired' || latest?.unverified_receipt_id) return 'check_transport'
   return 'pending'
 }
 
-const RESULT_TONES: Record<string, string> = {
+const RESULT_TONES = {
   accepted: 'bg-success-100 text-success-700',
   partially_accepted: 'bg-warning-100 text-warning-800',
   rejected: 'bg-danger-100 text-danger-700',
   pending: 'bg-payroll-100 text-payroll-800',
+  cancelled: 'bg-neutral-100 text-neutral-700',
+  check_delivery: 'bg-warning-100 text-warning-800',
+  check_transport: 'bg-warning-100 text-warning-800',
 }
 
 function replacementLabel(replacement: Replacement): string {
@@ -2197,7 +2205,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 {{ replacementLabel(entry.replacement) }}
               </span>
               <span
-                v-if="entry.group.dispatched && entry.group.attempts.length === 0"
+                v-if="entry.group.dispatched"
                 class="rounded-full bg-payroll-100 px-2.5 py-1 text-xs font-medium text-payroll-800"
                 :data-test="`transport-source-app-${entry.group.submissionId}`"
               >
@@ -2267,7 +2275,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
             </template>
           </div>
           <div
-            v-else-if="entry.group.dispatched && entry.group.attempts.length === 0 && awaitsInboxProtocol(entry.group.dispatched)"
+            v-else-if="entry.group.dispatched && awaitsInboxProtocol(entry.group.dispatched)"
             class="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-neutral-50 p-4 sm:px-6"
             :data-test="`transport-awaiting-inbox-${entry.group.submissionId}`"
           >
@@ -2773,9 +2781,6 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
             :data-test="`transport-dispatched-${entry.group.submissionId}`"
             class="border-b border-neutral-100 p-4 sm:p-6"
           >
-            <p class="text-sm text-neutral-700">
-              {{ t('payroll.submissions.transport.dispatched.note') }}
-            </p>
             <dl class="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
               <div>
                 <dt class="text-xs uppercase tracking-wide text-neutral-500">
@@ -2916,14 +2921,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
               </div>
 
               <p
-                v-if="attempt.status === 'awaiting_protocol'"
-                class="mt-3 rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-800"
-                :data-test="`transport-awaiting-note-${attempt.id}`"
-              >
-                {{ t('payroll.submissions.transport.awaiting_note') }}
-              </p>
-              <p
-                v-else-if="attempt.status === 'completed' && !attempt.closed_at"
+                v-if="attempt.status === 'completed' && !attempt.closed_at"
                 class="mt-3 text-sm text-neutral-600"
                 :data-test="`transport-close-note-${attempt.id}`"
               >
@@ -2940,16 +2938,17 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
 
               <!-- Co dělá automatika. Bez tohohle by uživatel nevěděl, jestli
                    se aplikace ptá sama, nebo jestli na něj podání čeká. -->
-              <div
+              <details
                 v-if="attempt.status === 'awaiting_protocol' || attempt.status === 'completed'"
+                :open="attempt.status === 'awaiting_protocol' || !attempt.closed_at"
                 :data-test="`transport-automation-${attempt.id}`"
                 class="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-700"
               >
-                <p class="font-medium text-neutral-900">
+                <summary class="cursor-pointer font-medium text-neutral-900">
                   {{ t('payroll.submissions.transport.automation.title') }}
-                </p>
-                <p class="mt-1">
-                  {{ t('payroll.submissions.transport.automation.description') }}
+                </summary>
+                <p v-if="attempt.status === 'awaiting_protocol'" class="mt-1" :data-test="`transport-awaiting-note-${attempt.id}`">
+                  {{ t('payroll.submissions.transport.awaiting_note') }}
                 </p>
                 <ul class="mt-2 space-y-1 text-xs text-neutral-600">
                   <li v-if="attempt.status === 'awaiting_protocol'">
@@ -2974,9 +2973,6 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                       at: formatUtcDateTime(attempt.closed_at),
                     }) }}
                   </li>
-                  <li v-else-if="attempt.status === 'completed'">
-                    {{ t('payroll.submissions.transport.automation.close_pending') }}
-                  </li>
                 </ul>
                 <p
                   v-if="attempt.last_poll_error"
@@ -2996,7 +2992,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                     message: attempt.close_error,
                   }) }}
                 </p>
-              </div>
+              </details>
 
               <div
                 v-if="attempt.error_code || attempt.error_message"

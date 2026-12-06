@@ -479,6 +479,7 @@ describe('PayrollTransportHistoryPanel', () => {
       attempts: [attempt({
         id: 5,
         status: 'failed',
+        submission_status: 'ready',
         error_code: 'jmhz_vrep_unavailable',
         error_message: 'Brána VREP odpověděla chybou 503.',
         response_http_status: 503,
@@ -492,6 +493,7 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(failure.text()).toContain('jmhz_vrep_unavailable')
     expect(failure.text()).toContain('Brána VREP odpověděla chybou 503.')
     expect(wrapper.get('[data-test="transport-attempt-5"]').text()).toContain('503')
+    expect(wrapper.get('[data-test="transport-result-70"]').text()).toContain('result.check_transport')
   })
 
   /**
@@ -520,6 +522,7 @@ describe('PayrollTransportHistoryPanel', () => {
     await flushPromises()
 
     const notice = wrapper.get('[data-test="possibly-delivered-71"]')
+    expect(wrapper.get('[data-test="transport-result-71"]').text()).toContain('result.check_delivery')
     expect(notice.text()).toContain('payroll.transport_delivery.possibly_where')
     expect(notice.find('[data-test="possibly-delivered-confirm-open-71"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="transport-delete-6"]').exists()).toBe(false)
@@ -951,6 +954,20 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(wrapper.find('[data-test="transport-error"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="transport-success"]').text()).toContain('result_refreshed')
     expect(wrapper.find('[data-test="transport-poll-1"]').exists()).toBe(false)
+  })
+
+  it('přijetí nechá viditelné a uzavřený přenos schová pod podrobnosti', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({ attempts: [attempt({
+      status: 'completed', submission_status: 'accepted', closed_at: '2026-08-11 10:05:00',
+    })] })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+    expect(wrapper.get('[data-test="transport-result-70"]').text()).toContain('result.accepted')
+    const details = wrapper.get('[data-test="transport-automation-1"]')
+    expect(details.element.tagName).toBe('DETAILS')
+    expect(details.attributes('open')).toBeUndefined()
+    expect(details.find('[data-test="transport-closed-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="transport-awaiting-note-1"]').exists()).toBe(false)
   })
 
   it('odkaz nastaví období a rozliší čekání na datovku a archivní protokol VREP', async () => {

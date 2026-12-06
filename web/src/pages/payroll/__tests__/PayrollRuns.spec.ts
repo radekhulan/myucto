@@ -1993,6 +1993,9 @@ describe('PayrollRuns', () => {
 
     const box = wrapper.get('[data-testid="payroll-run-15-source-drift"]')
     expect(box.text()).toContain('payroll.runs.source_drift.title')
+    expect(box.get('[data-test="payroll-run-source-drift-details"]').attributes('open')).toBeUndefined()
+    expect(wrapper.get('[data-testid="payroll-run-15-approve"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="payroll-run-15-approve-blocker-count"]').exists()).toBe(false)
     expect(box.find('[data-test="payroll-run-source-drift-inputs_added"]').exists()).toBe(true)
     expect(box.find('[data-test="payroll-run-source-drift-statutory_evidence_changed"]').exists()).toBe(true)
     expect(box.find('[data-test="payroll-run-source-drift-remuneration_changed"]').exists()).toBe(true)
@@ -2423,12 +2426,15 @@ describe('PayrollRuns', () => {
       can_delete: false,
       available_commands: ['calculate', 'refresh_inputs', 'cancel'],
       source_drift: drift,
+      validations: [validation({ severity: 'blocker', code: 'time_month_not_approved' })],
     })])
 
     const wrapper = mount(PayrollRuns)
     await flushPromises()
 
     expect(wrapper.find('[data-testid="payroll-run-15-refresh_inputs"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="payroll-run-15-next-step-time"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="payroll-run-15-next-step-refresh"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="payroll-run-15-source-drift"]').text())
       .toContain('payroll.runs.source_drift.action_forbidden')
 
@@ -2485,6 +2491,49 @@ describe('PayrollRuns', () => {
       expect.any(String),
     )
 
+    wrapper.unmount()
+  })
+
+  it('nechá opravitelné kontroly otevřené, informace sbalí a při chybě obnovy neohlásí čistý stav', async () => {
+    const readiness: PayrollRunReadiness = {
+      period_start: '2026-08-01', payment_date: '2026-09-15', office_id: null, ready: false, has_findings: true,
+      findings: [
+        { code: 'employer_policy_missing', severity: 'blocker', impact: 'blocking', scope: 'setup',
+          message: 'Chybí nastavení firmy.', remediation_path: '/payroll/settings', count: 1, entities: [] },
+        { code: 'technical_note', severity: 'info', impact: 'anytime', scope: 'monthly',
+          message: 'Podrobnost kontroly.', remediation_path: null, count: 1, entities: [] },
+        { code: 'registration_to_complete', severity: 'info', impact: 'anytime', scope: 'monthly',
+          message: 'Otevřete registraci.', remediation_path: '/payroll/submissions', count: 1, entities: [] },
+      ],
+    }
+    m.readiness.mockReturnValue(readiness)
+    m.runs.mockResolvedValue([run({ status: 'draft', available_commands: ['lock_and_calculate'] })])
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+    const details = wrapper.get('details[data-test="run-readiness-group-information"]')
+    expect(details.attributes('open')).toBeUndefined()
+    expect(details.text()).toContain('Podrobnost kontroly.')
+    expect(details.text()).not.toContain('Otevřete registraci.')
+    expect(wrapper.get('[data-testid="run-readiness-employer_policy_missing"] a').attributes('href')).toBe('/payroll/settings')
+    expect(wrapper.get('[data-testid="run-readiness-registration_to_complete"] a').attributes('href')).toBe('/payroll/submissions?period=2026-08')
+
+    await wrapper.get('[data-testid="payroll-run-15-lock_and_calculate"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('details[data-test="run-readiness-dialog-group-information"]')?.hasAttribute('open')).toBe(false)
+    m.runs.mockRejectedValueOnce(new Error('network'))
+    document.body.querySelector<HTMLButtonElement>('[data-test="run-readiness-recheck"]')?.click()
+    await flushPromises()
+    expect(m.error).toHaveBeenCalledWith('payroll.runs.readiness.recheck_failed')
+    expect(m.success).not.toHaveBeenCalledWith('payroll.runs.readiness.all_clear')
+    expect(document.body.querySelector('[data-test="run-readiness-dialog"]')?.textContent).toContain('Chybí nastavení firmy.')
+    expect(m.commandRun).not.toHaveBeenCalled()
+
+    m.readiness.mockReturnValue({ ...readiness, ready: true, has_findings: false, findings: [] })
+    document.body.querySelector<HTMLButtonElement>('[data-test="run-readiness-recheck"]')?.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-test="run-readiness-dialog"]')).toBeNull()
+    expect(wrapper.find('[data-test="run-readiness-clear"]').exists()).toBe(true)
+    expect(m.commandRun).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

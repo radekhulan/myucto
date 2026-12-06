@@ -153,7 +153,9 @@ prvním vypořádaném mzdovém běhu průvodce sám zmizí.
 Mzdový měsíc má tři fáze: zapíšou se vstupy, z nich se spočítá mzdový běh
 a z hotového běhu se platí, účtuje, tisknou doklady a podává. Položky menu
 **Mzdy** jsou seřazené v pořadí kroků, takže stačí jít shora dolů. Stejný sled
-ukazuje na `Mzdy → Přehled mezd` rozcestník **Jak to funguje**.
+ukazuje na `Mzdy → Přehled mezd` rozcestník **Jak to funguje**. Při zpracování
+konkrétního období otevřete z přehledu **Průvodce měsícem**. Zvýrazní další krok
+a ukáže, která podání ještě čekají na výsledek od úřadu.
 
 **Vstupy**
 

@@ -79,12 +79,11 @@ a již uzavřenou revizi nepřepíše.
 
 ## 80.2a Průvodce měsícem mezd
 
-Průvodce v `Mzdy → Průvodce měsícem` (odkaz je i v hlavičce Mzdových
-běhů) vede celou měsíční uzávěrku jedním postupem. Hodí se malé firmě
-s několika zaměstnanci na HPP stejně jako agentuře s desítkami až stovkami
-dohod. Nahoře zvolíte období a hlavním tlačítkem přejdete k nejbližšímu
-kroku, který od vás potřebuje akci. Pod ním je stav každého kroku a odkaz
-na podrobnosti. Průvodce sám nic nepočítá, neukládá ani neodesílá.
+Průvodce otevřete z `Mzdy → Průvodce měsícem`, z Přehledu mezd nebo z hlavičky
+Mzdových běhů. Zvolte období. V části **Teď na řadě** přejdete tlačítkem ke kroku,
+který od vás potřebuje akci. Samostatně vidíte kroky, u nichž se čeká na výsledek.
+Hotové a zatím nedostupné kroky si můžete rozbalit podle potřeby. Průvodce sám nic
+nepočítá, neukládá ani neodesílá.
 
 Zvolíte-li měsíc **před začátkem vedení mezd**, průvodce místo kroků
 vysvětlí hranici a nabídne **Otevřít MM/RRRR** pro první vedené období.
@@ -153,8 +152,11 @@ orientačních časů a kontrolního seznamu, popisuje kapitola
    měsíce.
 3. Klikněte na **Spočítat mzdy**. Jedno tlačítko uzamkne vstupy a spustí
    výpočet.
-4. Zobrazí se **Kontrola před zahájením**. Projděte ji a potvrďte volbou
-   **Přesto zahájit**. Kontrola hlásí i pracovní vztahy, které mají za
+4. Pokud kontrola vyžaduje pozornost, otevře se **Kontrola před zahájením**.
+   Odkazy u nálezů vedou přímo k opravě. Po opravě klikněte na **Zkontrolovat
+   znovu**. Upozornění bez kroku k opravě najdete pod **Informace k běhu**.
+   Pokud chcete počítat i s nálezy, použijte **Přesto zahájit**.
+   Kontrola hlásí i pracovní vztahy, které mají za
    období nezrušené mzdové vstupy, ale do běhu nevstoupí (nepotvrzený
    nástup, podmínky účinné až po období). Takové vstupy by se nevyplatily;
    na kartě vztahu potvrďte nástup (**Potvrdit nástup**), případně opravte
@@ -311,8 +313,9 @@ změnu zákonné evidence (typicky doplatek, opravu nebo zapomenutý příplatek
 
 1. Otevřete kartu rozpracovaného běhu. Varování ukáže datum snímku a počet
    změn podle druhu.
-2. Klikněte na **Obnovit podklady**.
-3. Klikněte na **Přepočítat** a znovu schvalte výjimky u varování.
+2. Klikněte na **Obnovit podklady a přepočítat**. U běhu bez upozornění na změnu
+   může být tlačítko v nabídce **…** pod názvem **Obnovit podklady**.
+3. Zkontrolujte výsledek a podle potřeby znovu potvrďte výjimky u varování.
 4. Klikněte na **Schválit**.
 
 **Jak poznáte, že je hotovo:** Varování o změněných podkladech zmizí a

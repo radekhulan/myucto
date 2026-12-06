@@ -874,6 +874,44 @@ describe('PeopleList toolbar and shared employee creation', () => {
     }))
   })
 
+  it('při uložení a přidání další osoby ponechá šablonu a datum, údaje konkrétní osoby vymaže', async () => {
+    m.agreementTemplates.mockResolvedValue([{
+      id: 8, row_version: 1, name: 'Syntetická DPP', active: true, relation_type: 'dpp',
+      remuneration_type: 'hourly', hourly_rate_minor: 35000, monthly_gross_minor: null,
+      weekly_hours: '10.00', work_place: 'Ostrava', regular_workplace: null,
+    }])
+    const wrapper = await newEmployeeAgreement('dpp')
+    await flushPromises()
+    await wrapper.get('[data-test="agreement-template-select"]').setValue('8')
+    await wrapper.get('[data-test="agreement-template-apply"]').trigger('click')
+    const input = (id: string) => wrapper.get<HTMLInputElement>(`[data-test="${id}"]`)
+    await input('new-employee-planned-start').setValue('2026-10-01')
+    await input('new-employee-fixed-end').setValue('2026-12-31')
+    await input('new-employee-code').setValue('DPP1042')
+    await input('new-employee-birth-surname').setValue('Dřívější')
+    await input('new-employee-agreement-basis').setValue('Dohoda č. 12')
+    await input('new-employee-agreement-amount').setValue('380')
+
+    wrapper.get('[data-test="new-employee-form"]').element.dispatchEvent(new SubmitEvent('submit', {
+      bubbles: true,
+      cancelable: true,
+      submitter: wrapper.get<HTMLButtonElement>('[data-test="new-employee-save-next"]').element,
+    }))
+    await flushPromises()
+    expect(m.createPerson).toHaveBeenCalledTimes(1)
+    expect(m.createPerson).toHaveBeenCalledWith(expect.objectContaining({
+      relation_type: 'dpp', hourly_rate_minor: 38000, employment_code: 'DPP1042',
+      planned_start_on: '2026-10-01', fixed_term_end_on: '2026-12-31',
+      remuneration_basis: 'Dohoda č. 12', birth_surname: 'Dřívější',
+    }))
+    for (const id of ['first-name', 'last-name', 'birth-surname', 'code', 'fixed-end', 'agreement-basis']) {
+      expect(input(`new-employee-${id}`).element.value).toBe('')
+    }
+    expect(input('new-employee-planned-start').element.value).toBe('01. 10. 2026')
+    expect(input('new-employee-agreement-amount').element.value).toBe('350.00')
+    expect(input('new-employee-agreement-hours').element.value).toBe('10.00')
+  })
+
   it('u zakládání osoby značí hvězdičkou jen povinná pole', async () => {
     const wrapper = mountPage()
     await flushPromises()

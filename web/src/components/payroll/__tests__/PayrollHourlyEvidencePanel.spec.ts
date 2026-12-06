@@ -7,12 +7,22 @@ vi.mock('@/api/payroll', () => ({ payrollApi: { hourlyEvidence: m.get, saveHourl
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value, formatDate: (value: string) => `D(${value})` }))
 const response = (): PayrollHourlyEvidenceResponse => ({ period: '2026-11', employment_id: 12, work_source: 'manual_summary', options: { nonworked_holidays: [], holiday_time_off_entitlements: [], overtime_time_off_entitlements: [], time_off_absences: [] }, can_write: true, row_version: 3, work_source_hash: 'b'.repeat(64), segments_suggested: [{ date_from: '2026-11-01', date_to: '2026-11-30', overtime_duration_units: 0, overtime_mode: 'surcharge' }], evidence: null, history: [], history_offset: 0, history_has_more: false })
-function panel(canWrite = true, quickNoPremiums = false) { return mount(PayrollHourlyEvidencePanel, { props: { employmentId: 12, period: '2026-11', canWrite, quickNoPremiums } }) }
+function panel(canWrite = true, quickNoPremiums = false, compact = false) { return mount(PayrollHourlyEvidencePanel, { props: { employmentId: 12, period: '2026-11', canWrite, quickNoPremiums, compact } }) }
 async function confirmAll(wrapper: ReturnType<typeof panel>) {
   for (const kind of ['holidays', 'grants', 'overtime']) await wrapper.get(`[data-test="hourly-evidence-confirm-${kind}"]`).setValue(true)
 }
 describe('PayrollHourlyEvidencePanel', () => {
   beforeEach(() => { vi.clearAllMocks(); m.get.mockResolvedValue(response()); m.save.mockResolvedValue(response()) })
+  it('ponechá běžné podklady sbalené a sama ukáže evidovaný příplatek', async () => {
+    const ordinary = panel(true, true, true); await flushPromises()
+    expect(ordinary.get('[data-test="hourly-evidence-expand"]').attributes('aria-expanded')).toBe('false')
+    expect(ordinary.get('[data-test="hourly-evidence-content"]').attributes('style')).toContain('display: none')
+    m.get.mockResolvedValue({ ...response(), evidence: { id: 1, revision_no: 2, reason: 'Syntetický doklad', nonworked_holidays: [], holiday_time_off_grants: [], overtime_time_off_allocations: [], premium_segments: [{ date_from: '2026-11-01', date_to: '2026-11-30', night_duration_units: 3000, weekend_duration_units: 0, holiday_work_duration_units: 0, holiday_work_days: [], overtime_work_days: [], difficult_exposures: [] }] } })
+    const exception = panel(true, true, true); await flushPromises()
+    expect(exception.get('[data-test="hourly-evidence-expand"]').attributes('aria-expanded')).toBe('true')
+    expect(exception.get('[data-test="hourly-evidence-night-0"]').element).toHaveProperty('value', '1:00')
+    expect(exception.emitted('attention')).toEqual([[false], [true]])
+  })
   it('uses server scope and optimistic identity, retaining unknown separately from zero', async () => {
     const wrapper = panel(); await flushPromises()
     expect(m.get).toHaveBeenCalledWith(12, '2026-11', 0)

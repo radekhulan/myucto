@@ -3547,13 +3547,21 @@
       "import_prefill": "Převzít hodiny z importu",
       "import_prefill_hint": "Předvyplní pouze skutečnou dobu a dostupné dny. Před uložením zkontrolujte hodiny a potvrďte změnu zdroje. Odměna použije sazbu z karty vztahu.",
       "import_reason": "Převzetí skutečně odpracovaných hodin z importu docházky",
+      "example_hours": "Např. 12:30",
+      "optional": "(volitelné)",
+      "extra": "Další údaje o pracovní době",
+      "save_only": "Uložit bez schválení",
       "inline": {
-        "title": "Schválit podklady měsíce",
+        "title": "Podklady pro JMHZ a ruční schválení",
         "no_absences": "Potvrzuji uvedené hodiny. V měsíci nebyly neodpracované hodiny ani překážky v práci.",
         "approve": "Potvrdit JMHZ a schválit docházku",
         "needs_detail": "Souhrn vyžaduje kontrolu v Docházce a směnách, například kvůli nepřítomnosti nebo chybějícím podkladům.",
-        "quick_approve": "Uložit a schválit měsíc bez výjimek",
-        "quick_hint": "Tím potvrdíte, že v měsíci nebyly příplatky, nepřítomnosti ani překážky v práci. Aplikace uloží hodiny i souhrn pro JMHZ.",
+        "quick_approve": "Uložit a schválit hodiny",
+        "quick_retry": "Zkusit schválení znovu",
+        "quick_saving": "Ukládám a schvaluji…",
+        "quick_hint": "Tím potvrdíte, že v měsíci nebyly příplatky, nepřítomnosti ani překážky v práci.",
+        "saved_pending": "Hodiny jsou uložené. Měsíc čeká na schválení.",
+        "premium_attention": "Před schválením zkontrolujte podklady příplatků níže.",
         "quick_failed": "Měsíc se nepodařilo schválit. Uložené podklady zůstaly zachované.",
         "quick_needs_detail": "Tento měsíc vyžaduje kontrolu podkladů příplatků nebo souhrnu docházky. Uložené hodiny zůstaly zachované.",
         "open_details": "Otevřít celé schválení v docházce",
@@ -5335,6 +5343,7 @@
         "time_action": "Otevřít docházku a schválit měsíc",
         "inputs": "Schvalte rozpracované mzdové vstupy.",
         "inputs_action": "Schválit všechny mzdové vstupy",
+        "open_inputs": "Otevřít rozpracované mzdové vstupy",
         "components": "Doplňte mzdu (základní složku) těm, kdo ji v měsíci nemají. Pokud příjem opravdu nevznikl, zadejte 0 Kč.",
         "components_action": "Otevřít měsíční vstupy",
         "statutory": "Doplňte údaje v zákonné evidenci, které výpočet u osob hlásí (například zdravotní pojišťovnu, daňovou rezidenci nebo příslušnost k pojištění). Odkaz u každé osoby v kontrolách běhu otevře místo opravy.",
@@ -5868,7 +5877,9 @@
         "statutory_evidence_changed": "Osoby se změněnou zákonnou evidencí: {count}",
         "employment_terms_changed": "Vztahy se změněnými podmínkami (hlavní vztah, místo výkonu, účtárna, úvazek): {count}",
         "average_earnings_changed": "Vztahy se změněným schváleným průměrným výdělkem čtvrtletí: {count}",
-        "action": "Klikněte na „Obnovit podklady“ a potom běh přepočítejte.",
+        "action": "Použijte „Obnovit podklady a přepočítat“. Aplikace načte aktuální podklady a výpočet spustí podle potřeby.",
+        "approve_blocked": "Před schválením obnovte změněné podklady.",
+        "details": "Co se v podkladech změnilo",
         "action_forbidden": "Obnovit podklady může uživatel s právem počítat mzdy a zapisovat mzdové vstupy."
       },
       "average_change": {
@@ -5959,7 +5970,9 @@
         "title": "Kontrola před zahájením",
         "subtitle": "Tohle uvidíte i po zahájení běhu - ukazujeme to teď, dokud jdou vstupy ještě opravit. Spočítat se dá i s těmito nálezy, červené ale zablokují schválení běhu - u každého je tlačítko, které ho vyřeší.",
         "clear": "Kontrola před zahájením nenašla nic, co by bránilo spočítat mzdy za tohle období.",
-        "all_clear": "Kontrola už nic nenašla, můžete mzdy spočítat.",
+        "all_clear": "Před výpočtem už není potřeba nic potvrdit.",
+        "information": "Informace k běhu ({count})",
+        "recheck_failed": "Kontrolu se nepodařilo obnovit. Zobrazené nálezy zůstávají z poslední kontroly.",
         "confirm_title": "Opravdu zahájit mzdový běh?",
         "confirm_intro": "Předběžná kontrola tohle našla dřív, než se cokoli zmrazí. Spočítat mzdy jde i tak - rozhodněte se, jestli chcete pokračovat, nebo to nejdřív opravit.",
         "approval_first": "Červené nálezy by zablokovaly schválení běhu. Doporučujeme je vyřešit teď, potom klikněte na „Zkontrolovat znovu“:",
@@ -7766,6 +7779,7 @@
         "monthly_gross": "Pravidelná hrubá mzda (Kč)",
         "name_required": "Zadejte křestní jméno i příjmení zaměstnance.",
         "created": "Zaměstnanec byl přidán do společné mzdové evidence.",
+        "save_next": "Uložit a přidat dalšího",
         "failed": "Zaměstnance se nepodařilo přidat.",
         "permission_required": "Pro založení zaměstnance nemáte oprávnění.",
         "next_steps": "Zaměstnanec i pracovní vztah jsou založeni. Nyní můžete doplnit osobní profil.",
@@ -10401,6 +10415,8 @@
         "done_by_delivery_hint": "Splněno doručením do schránky pojišťovny - pojišťovna výsledek zpracování neposílá. Vadu by oznámila samostatnou výzvou.",
         "outside_period": "mimo zvolené období",
         "done_label": "Hotovo",
+        "jmhz_wait_vrep": "Výsledek se načte automaticky přes VREP.",
+        "jmhz_wait_isds": "Protokol se načte po vyzvednutí příchozích zpráv z datové schránky.",
         "col_agenda": "Agenda a předmět",
         "col_document": "Co se generuje",
         "col_recipient": "Kam",
@@ -10452,6 +10468,7 @@
             "databox_sent": "Odesláno datovou schránkou. Doručení ověří doručenka."
           },
           "receipts_following": "Doručenky se v téže relaci Mobilního klíče dotahují samy (několik minut). Přehled pojišťovně je podaný doručením do její schránky.",
+          "receipts_following_generic": "Doručenky odeslaných zpráv se načítají v téže relaci Mobilního klíče.",
           "load_receipts_count": "Načíst doručenky ({count})",
           "receipts_intro": "Doručenky k odeslaným zprávám můžete načíst Mobilním klíčem nebo uloženým přístupem.",
           "receipts_pending": "Čeká na doručenku - doručenku má {delivered} z {total} odeslaných zpráv.",
@@ -10602,7 +10619,10 @@
           "accepted": "Přijato",
           "partially_accepted": "Částečně přijato",
           "rejected": "Odmítnuto",
-          "pending": "Čeká na výsledek"
+          "pending": "Čeká na výsledek",
+          "cancelled": "Zrušeno v MyÚčtu",
+          "check_delivery": "Ověřit, zda podání dorazilo",
+          "check_transport": "Přenos potřebuje kontrolu"
         },
         "history": {
           "toggle": "Historie období ({count})",
@@ -10705,6 +10725,7 @@
         "not_sent_yet": "Zatím neodesláno",
         "awaiting_note": "ČSSZ zprávu převzala a zpracovává ji. Výsledek se načte přímo z VREP. Můžete pokračovat v práci nebo stav ověřit hned.",
         "open_result": "Sledovat výsledek JMHZ",
+        "view_result": "Zobrazit výsledek JMHZ",
         "result_refreshed": "Stav se mezitím změnil. Zobrazuje se aktuální výsledek z historie.",
         "inbox_waiting": "Odesláno datovou schránkou. Protokol přijde mezi příchozí zprávy a MyÚčto ho vyhodnotí po jejich vyzvednutí.",
         "inbox_open": "Otevřít příchozí zprávy",
@@ -10725,7 +10746,7 @@
         "closing": "Uzavírám…",
         "close_failed": "Transakci se nepodařilo uzavřít.",
         "closed": "Transakce pokusu č. {id} byla uzavřena.",
-        "close_note": "Protokol je dotažený, transakci je proto možné uzavřít. Podací protokol ČSSZ uzavření vyžaduje.",
+        "close_note": "Výsledek je uložený. MyÚčto uzavře transakci u ČSSZ na pozadí.",
         "reverify": {
           "action": "Znovu ověřit protokol",
           "running": "Ověřuji protokol…",
@@ -10767,7 +10788,7 @@
           "form_guid": "Formulář {value}"
         },
         "automation": {
-          "title": "Dotažení protokolu na pozadí",
+          "title": "Podrobnosti přenosu VREP",
           "description": "Aplikace se ČSSZ na výsledek doptává sama a po dotažení protokolu sama uzavře transakci. Tlačítka níž jsou tu pro případ, kdy je potřeba do toho zasáhnout dřív.",
           "next_poll": "Další dotaz nejdřív {at}, při nejbližším běhu na pozadí.",
           "next_poll_unknown": "Další dotaz proběhne při nejbližším běhu na pozadí.",
@@ -16184,7 +16205,15 @@
         "next": "Otevřít měsíc {period}",
         "inputs": "Měsíční vstupy {period}"
       },
-      "current": "Teď na řadě",
+      "test_environment": "Testovací prostředí podání",
+      "group": {
+        "next": "Teď na řadě",
+        "todo": "Další práce ({count})",
+        "awaiting": "Čeká na výsledek od úřadu ({count})",
+        "waiting": "Zatím nedostupné ({count})",
+        "done": "Hotové kroky ({count})",
+        "unavailable": "Kroky bez přístupu ({count})"
+      },
       "open_guide": "Průvodce měsícem",
       "remaining": "zbývá {count} | zbývá {count} | zbývají {count} | zbývá {count}",
       "state": {
@@ -16238,6 +16267,8 @@
         }
       },
       "action": {
+        "view_result": "Sledovat výsledek",
+        "view_status": "Zobrazit stav",
         "time": "Otevřít docházku",
         "attendance_import": "Importovat docházku",
         "absences": "Rozhodnout nepřítomnosti",
@@ -16265,7 +16296,6 @@
       },
       "facts": {
         "batches": "Importy docházky za měsíc: {count} (osob: {persons})",
-        "no_batches": "Za měsíc zatím není žádný import docházky.",
         "stopping": "Z toho zastaví schválení: {count}",
         "a1": "Přihlášky A1 za {from} - {to}: {total} (připravit lze {preparable}, neúplné {incomplete}, zatím brzy {too_early}, po termínu {overdue})",
         "hoz": "Otevřená oznámení zdravotním pojišťovnám: {count}",

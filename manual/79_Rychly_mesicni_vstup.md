@@ -81,11 +81,13 @@ schválit).
 > Pokud jsou v celofiremním přehledu zároveň navržené mzdy z karet vztahů,
 > **Připravit a schválit podklady za měsíc** zpracuje obojí jednou akcí.
 
-U hodinové DPP nebo DPČ s jednou účinnou sazbou použijte v panelu hodin
-**Uložit a schválit měsíc bez výjimek**, pokud jste ověřili, že nevznikly
-příplatky, nepřítomnosti ani překážky v práci. Akce uloží hodiny a schválí
-souhrn pro JMHZ. Pokud podklady ukazují výjimku, hodiny zůstanou uložené a
-podrobný postup otevře příslušnou docházku.
+U hodinové DPP nebo DPČ s jednou účinnou sazbou zadejte **Odpracováno** a
+případně počet odpracovaných dnů. Pokud jste ověřili, že v měsíci nevznikly
+příplatky, nepřítomnosti ani překážky v práci, klikněte na **Uložit a schválit
+hodiny**. Akce současně schválí souhrn pro JMHZ. Pro další kontrolu použijte
+**Uložit bez schválení** a rozbalte podklady příplatků nebo souhrn pro JMHZ.
+Při zjištěné výjimce se příslušné podklady otevřou. Pokud se hodiny uložily
+a schválení selhalo, panel ukáže oba stavy a dovolí zkusit schválení znovu.
 
 ## 79.4 Krok za krokem: přesčas
 

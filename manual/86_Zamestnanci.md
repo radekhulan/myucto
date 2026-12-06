@@ -77,7 +77,10 @@ dolů:
 4. Odpovězte na tři otázky pro ČSSZ (příspěvek od úřadu práce, funkční
    požitky, dočasné přidělení). Předvybrané **Ne** platí pro většinu firem.
 5. Klikněte na **Uložit**. Vznikne karta osoby i první pracovní vztah a karta se
-   otevře k doplnění.
+   otevře k doplnění. Při zadávání více osob použijte **Uložit a přidat dalšího**.
+   Formulář zachová druh pracovního vztahu, plánovaný nástup, účtárnu a použité
+   výchozí podmínky ze šablony dohody. Osobní údaje, konec vztahu a označení
+   individuálního smluvního podkladu zadejte pro každého zvlášť.
 6. Projděte souhrn chybějících údajů nahoře a u každé položky klikněte na
    **Doplnit →**. Typicky jde o adresu, daňovou rezidenci, prohlášení
    poplatníka, ověřenou pojišťovnu a výplatní účet.

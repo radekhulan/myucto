@@ -188,7 +188,9 @@ describe('PayrollWorkedHoursPanel', () => {
     expect(mocks.saveEvidence).toHaveBeenCalledOnce()
     expect(mocks.saveEvidence).toHaveBeenCalledWith(12, expect.objectContaining({ premium_segments: [premiumSegment], nonworked_holidays: null }))
     expect(wrapper.get('[data-test="worked-hours-approval-error"]').text()).toContain('Syntetický dočasný problém')
-    expect(wrapper.emitted('updated')).toBeUndefined()
+    expect(wrapper.get('[data-test="worked-hours-approval-error"]').text()).toContain('inline.saved_pending')
+    expect(wrapper.get('[data-test="worked-hours-save-and-approve"]').text()).toContain('inline.quick_retry')
+    expect(wrapper.emitted('updated')).toHaveLength(1)
 
     await wrapper.get('[data-test="worked-hours-save-and-approve"]').trigger('click')
     await flushPromises()
@@ -197,7 +199,7 @@ describe('PayrollWorkedHoursPanel', () => {
     expect(mocks.approve).toHaveBeenCalledTimes(2)
     expect(mocks.approve).toHaveBeenLastCalledWith('2026-11', expect.objectContaining({ jmhz_work_summary: expect.objectContaining({ worked_hours: '7.5' }) }))
     expect(wrapper.find('[data-test="worked-hours-save-and-approve"]').exists()).toBe(false)
-    expect(wrapper.emitted('updated')).toHaveLength(1)
+    expect(wrapper.emitted('updated')).toHaveLength(2)
   })
 
   it('při zaznamenané absenci ponechá uložené hodiny a nepřepíše důkazy nulami', async () => {
@@ -214,6 +216,21 @@ describe('PayrollWorkedHoursPanel', () => {
     expect(mocks.saveEvidence).not.toHaveBeenCalled()
     expect(mocks.approve).not.toHaveBeenCalled()
     expect(wrapper.get('[data-test="worked-hours-approval-error"]').text()).toContain('inline.quick_needs_detail')
+    expect(wrapper.get('[data-test="worked-hours-approval-details"]').attributes('open')).toBeDefined()
+    expect(wrapper.find('[data-test="worked-hours-save-and-approve"]').exists()).toBe(false)
+  })
+  it('běžná dohoda nabídne hlavně hodiny, volitelné dny a schválení', async () => {
+    const wrapper = panel(evidence({ suggested_segments: [{ date_from: '2026-11-01', date_to: '2026-11-30' }] }),
+      { agreement: true, canReadEvidence: true, hourlyEnabled: true })
+    expect(wrapper.get('[data-test="worked-hours-duration-0"]').attributes('placeholder')).toContain('example_hours')
+    expect(wrapper.get('[data-test="worked-hours-days-0"]').element).toHaveProperty('value', '')
+    expect(wrapper.get('[data-test="worked-hours-overtime-0"]').element.closest('label')?.style.display).toBe('none')
+    expect(wrapper.get('[data-test="worked-hours-reason"]').element.closest('label')?.style.display).toBe('none')
+    expect(wrapper.get('[data-test="worked-hours-save-and-approve"]').text()).toContain('inline.quick_approve')
+    expect(wrapper.get('[data-test="worked-hours-save"]').text()).toContain('save_only')
+    await wrapper.get('[data-test="worked-hours-extra"]').trigger('click')
+    expect(wrapper.get('[data-test="worked-hours-overtime-0"]').element.closest('label')?.style.display).not.toBe('none')
+    expect(wrapper.get('[data-test="worked-hours-reason"]').element.closest('label')?.style.display).not.toBe('none')
   })
   it('z importu předvyplní přesné hodiny do jediného úseku a požádá o potvrzení', async () => {
     const value = evidence({ month: { id: 10, status: 'open', revision_no: 1, row_version: 7, work_source: 'import_summary' },

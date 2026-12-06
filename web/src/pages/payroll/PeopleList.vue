@@ -134,6 +134,7 @@ const narrowed = computed(
   () => peopleFilter.value !== 'all' || searchQuery.value.trim() !== '',
 )
 const showEmployeeForm = ref(false)
+const employeeFirstName = ref<HTMLInputElement | null>(null)
 const savingEmployee = ref(false)
 const employeeError = ref('')
 const createdEmployeeId = ref<number | null>(null)
@@ -476,9 +477,11 @@ function emptyEmployeeAgreement(): EmployeeAgreementDraft {
 }
 
 const employeeAgreement = ref<EmployeeAgreementDraft | null>(null)
+const appliedEmployeeTemplate = ref<PayrollAgreementTemplate | null>(null)
 watch(() => employeeForm.relation_type, (relation) => {
+  appliedEmployeeTemplate.value = null
   employeeAgreement.value = isAgreementRelation(relation) ? emptyEmployeeAgreement() : null
-})
+}, { flush: 'sync' })
 
 function changeEmployeeAgreementMode(mode: Event): void {
   const agreement = employeeAgreement.value
@@ -494,9 +497,8 @@ function templateAmount(template: PayrollAgreementTemplate): string {
   return minor === null ? '' : (minor / 100).toFixed(2)
 }
 
-function applyEmployeeAgreement(template: PayrollAgreementTemplate) {
-  if (employeeForm.relation_type !== template.relation_type || savingEmployee.value) return
-  employeeAgreement.value = {
+function employeeAgreementFromTemplate(template: PayrollAgreementTemplate): EmployeeAgreementDraft {
+  return {
     remunerationType: template.remuneration_type,
     amount: templateAmount(template),
     basis: '',
@@ -504,6 +506,12 @@ function applyEmployeeAgreement(template: PayrollAgreementTemplate) {
     workPlace: template.work_place ?? '',
     regularWorkplace: template.regular_workplace ?? '',
   }
+}
+
+function applyEmployeeAgreement(template: PayrollAgreementTemplate) {
+  if (employeeForm.relation_type !== template.relation_type || savingEmployee.value) return
+  appliedEmployeeTemplate.value = template
+  employeeAgreement.value = employeeAgreementFromTemplate(template)
 }
 
 /**
@@ -1026,7 +1034,10 @@ async function reloadAfterMerge(personId: number, employmentId: number, target: 
   }
 }
 
-function resetEmployeeForm() {
+function resetEmployeeForm(
+  next?: Pick<PayrollPersonCreatePayload, 'relation_type' | 'planned_start_on' | 'office_id'>,
+  template: PayrollAgreementTemplate | null = null,
+) {
   employeeForm.first_name = ''
   employeeForm.last_name = ''
   employeeForm.birth_surname = ''
@@ -1034,14 +1045,17 @@ function resetEmployeeForm() {
   employeeForm.birth_date = ''
   derivedBirthDate.value = ''
   employeeForm.birth_number = ''
-  employeeForm.relation_type = 'employment'
-  employeeForm.planned_start_on = todayIso()
+  employeeForm.relation_type = next?.relation_type ?? 'employment'
+  employeeForm.planned_start_on = next?.planned_start_on ?? todayIso()
   employeeForm.fixed_term_end_on = ''
   employeeForm.employment_code = ''
   employeeForm.monthly_gross = null
-  employeeAgreement.value = null
+  appliedEmployeeTemplate.value = template
+  employeeAgreement.value = template !== null
+    ? employeeAgreementFromTemplate(template)
+    : isAgreementRelation(employeeForm.relation_type) ? emptyEmployeeAgreement() : null
   employeeForm.weekly_hours = '40.00'
-  employeeForm.office_id = null
+  employeeForm.office_id = next?.office_id ?? null
   employeeForm.health_insurer_code = ''
   employeeForm.jmhz_apz_contribution_status = 'no'
   employeeForm.jmhz_apz_instrument_code = null
@@ -1050,19 +1064,25 @@ function resetEmployeeForm() {
   employeeError.value = ''
 }
 
+function prefillEmployeeForm(includeOffice: boolean) {
+  void loadPayrollOnboardingDefaults().then((defaults) => {
+    if (!showEmployeeForm.value) return
+    offices.value = defaults.offices
+    if (includeOffice) {
+      employeeForm.office_id ??= defaults.default_office_id ?? (defaults.offices.length === 1 ? defaults.offices[0].id : null)
+    }
+    if (employeeForm.health_insurer_code === '') {
+      employeeForm.health_insurer_code = defaults.default_health_insurer_code ?? ''
+    }
+  })
+}
+
 function openEmployeeForm() {
   if (!canCreatePerson.value) return
   resetEmployeeForm()
   createdEmployeeId.value = null
   showEmployeeForm.value = true
-  void loadPayrollOnboardingDefaults().then((defaults) => {
-    if (!showEmployeeForm.value) return
-    offices.value = defaults.offices
-    employeeForm.office_id ??= defaults.default_office_id ?? (defaults.offices.length === 1 ? defaults.offices[0].id : null)
-    if (employeeForm.health_insurer_code === '') {
-      employeeForm.health_insurer_code = defaults.default_health_insurer_code ?? ''
-    }
-  })
+  prefillEmployeeForm(true)
 }
 
 function closeEmployeeForm() {
@@ -1467,7 +1487,7 @@ function updateEmployment(personId: number, updated: PayrollEmployment) {
   if (index >= 0) employments[index] = updated
 }
 
-async function createEmployee() {
+async function createEmployee(event: SubmitEvent) {
   if (savingEmployee.value) return
   const firstName = employeeForm.first_name.trim()
   const lastName = employeeForm.last_name.trim()
@@ -1485,6 +1505,7 @@ async function createEmployee() {
     return
   }
   const agreement = employeeAgreement.value
+  const template = appliedEmployeeTemplate.value
   const remunerationType = agreement?.remunerationType ?? null
   const agreementAmount = agreement === null ? null : parsePayrollAmountToMinor(agreement.amount)
   const hourlyAgreement = remunerationType === 'hourly'
@@ -1537,7 +1558,13 @@ async function createEmployee() {
   }
   try {
     const created = await payrollApi.createPerson(payload)
-    showEmployeeForm.value = false
+    const addNext = event.submitter?.getAttribute('value') === 'next' && showEmployeeForm.value
+    if (addNext) {
+      resetEmployeeForm(payload, template)
+      prefillEmployeeForm(false)
+    } else {
+      showEmployeeForm.value = false
+    }
     // Nová osoba musí být vidět bez ohledu na to, co bylo v hledání a filtru —
     // zúžení se proto srovná JEŠTĚ před načtením, ne po něm.
     suppressNarrowingReload = true
@@ -1546,10 +1573,13 @@ async function createEmployee() {
     offset.value = 0
     await nextTick()
     suppressNarrowingReload = false
+    if (addNext) employeeFirstName.value?.focus()
     await load()
-    createdEmployeeId.value = created.id
     details.value[created.id] = created
-    expandedId.value = created.id
+    if (!addNext) {
+      createdEmployeeId.value = created.id
+      expandedId.value = created.id
+    }
     toast.success(t('payroll.people.create.created'))
     warnLockedRunGaps(created.employments)
   } catch (error) {
@@ -2063,7 +2093,7 @@ onMounted(async () => {
         -->
         <label class="min-w-0 text-xs text-neutral-600">
           {{ t('payroll.people.create.first_name') }} <RequiredMark />
-          <input v-model="employeeForm.first_name" required maxlength="96" autocomplete="off" class="mt-1 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employee-first-name">
+          <input ref="employeeFirstName" v-model="employeeForm.first_name" required maxlength="96" autocomplete="off" class="mt-1 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employee-first-name">
         </label>
         <label class="min-w-0 text-xs text-neutral-600">
           {{ t('payroll.people.create.last_name') }} <RequiredMark />
@@ -2245,6 +2275,10 @@ onMounted(async () => {
         <button type="submit" :class="btnFilled('primary')" :disabled="savingEmployee">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
           {{ t(savingEmployee ? 'common.saving' : 'common.save') }}
+        </button>
+        <button type="submit" value="next" :class="btnOutline('primary')" :disabled="savingEmployee" data-test="new-employee-save-next">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.plus" /></svg>
+          {{ t('payroll.people.create.save_next') }}
         </button>
       </div>
     </form>

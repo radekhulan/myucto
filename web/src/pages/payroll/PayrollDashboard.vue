@@ -565,8 +565,6 @@ onMounted(load)
         <PayrollAwaitingReceiptsCallout />
         <PayrollDeadlinesPanel />
 
-        <PayrollOperationalHealthPanel />
-
         <section
           class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6"
           data-test="monthly-workspace"
@@ -574,9 +572,7 @@ onMounted(load)
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll.dashboard.month.title') }}</h2>
-              <p class="mt-1 text-sm text-neutral-500">
-                {{ t('payroll.dashboard.month.description', { period: currentPeriod }) }}
-              </p>
+              <p class="mt-1 text-sm text-neutral-600">{{ formatPeriod(currentPeriod) }}</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <span
@@ -588,22 +584,23 @@ onMounted(load)
                   ? t('payroll.dashboard.month.run_status', { status: t(`payroll.runs.status.${currentRun.status}`) })
                   : t('payroll.dashboard.month.run_missing') }}
               </span>
-              <span class="rounded-full bg-payroll-50 px-2.5 py-1 text-xs font-medium text-payroll-700">
-                {{ formatPeriod(currentPeriod) }}
-              </span>
+              <RouterLink :to="{ name: 'payroll-month-guide', query: { period: currentPeriod } }" :class="btnFilled('primary')" data-test="monthly-workspace-guide">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+                {{ t('payroll.month_guide.open_guide') }}
+              </RouterLink>
             </div>
           </div>
           <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <RouterLink
-              :to="{ name: 'payroll-quick-inputs' }"
-              class="group rounded-lg border border-payroll-500/40 bg-payroll-50 p-4 transition hover:border-payroll-500 hover:shadow-sm"
+              :to="{ name: 'payroll-quick-inputs', query: { period: currentPeriod } }"
+              class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
               <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.dashboard.month.quick_inputs') }}</h3>
               <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.dashboard.month.quick_inputs_hint') }}</p>
             </RouterLink>
             <RouterLink
-              :to="{ name: 'payroll-runs' }"
+              :to="{ name: 'payroll-runs', query: { period: currentPeriod } }"
               class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
@@ -619,7 +616,7 @@ onMounted(load)
               <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.dashboard.month.people_hint') }}</p>
             </RouterLink>
             <RouterLink
-              :to="{ name: 'payroll-payments' }"
+              :to="{ name: 'payroll-payments', query: { period: currentPeriod } }"
               class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
@@ -627,7 +624,7 @@ onMounted(load)
               <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.dashboard.month.payments_hint') }}</p>
             </RouterLink>
             <RouterLink
-              :to="{ name: 'payroll-documents' }"
+              :to="{ name: 'payroll-documents', query: { period: currentPeriod } }"
               class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>
@@ -636,6 +633,8 @@ onMounted(load)
             </RouterLink>
           </div>
         </section>
+
+        <PayrollOperationalHealthPanel />
 
         <PayrollYearClosePanel :initial-year="Number(currentPeriod.slice(0, 4))" />
 

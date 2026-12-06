@@ -987,6 +987,38 @@ describe('PayrollMonthlyChecklistPanel', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]!.text()).toContain('účtárna')
     expect(wrapper.find('[data-test="monthly-checklist-summary"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="monthly-checklist-send-all"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="monthly-checklist-prepare-all"]').exists()).toBe(false)
+    expect(rows[0]!.find('[data-test="monthly-checklist-prepare-send"]').exists()).toBe(true)
+    expect(rows[0]!.find('[data-test="monthly-checklist-prepare"]').exists()).toBe(true)
+  })
+
+  it('JMHZ po odeslání datovkou čeká na protokol, po přijetí odkazuje na jeho výsledek', async () => {
+    const sent = {
+      ...agendaDutyItem(), key: 'submission:77', agenda_code: 'JMHZ25', source: 'submission',
+      phase: 'awaiting_result', submission_id: 72, status: 'submitted',
+      dispatch: { outbox_id: 91, dispatch_state: 'sent', delivered_at: null, delivery_proof: null, has_receipt: false },
+      action: { kind: 'await', label: 'Čeká na doručení', path: '/payroll/submissions/jmhz', reason: null, prepare: null },
+    }
+    m.monthlyChecklist.mockResolvedValue(baseResponse({ items: [sent] }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    const row = () => wrapper.get('tbody [data-test="monthly-checklist-row"]')
+
+    expect(row().get('[data-test="monthly-checklist-jmhz-waiting"]').text()).toContain('jmhz_wait_isds')
+    expect(row().find('[data-test="monthly-checklist-receipts"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="monthly-checklist-receipts-pending"]').exists()).toBe(false)
+    expect(row().get('[data-test="monthly-checklist-action"]').attributes('data-to'))
+      .toBe('/payroll/submissions/transport?submission=72&period=2026-08&environment=production')
+
+    m.monthlyChecklist.mockResolvedValue(baseResponse({ items: [{ ...sent, done: true, phase: 'fulfilled', status: 'accepted' }] }))
+    const [poll] = m.poll.mock.calls[0]!
+    await poll(new AbortController().signal)
+
+    expect(row().find('[data-test="monthly-checklist-jmhz-waiting"]').exists()).toBe(false)
+    expect(row().get('[data-test="monthly-checklist-jmhz-result"]').attributes('data-to'))
+      .toBe('/payroll/submissions/transport?submission=72&period=2026-08&environment=production')
+    expect(row().find('[data-test="monthly-checklist-send"]').exists()).toBe(false)
   })
 
   it('bez zvoleného měsíce otevře měsíc navržený serverem', async () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { payrollApi, type PayrollHourlyAutomaticKey, type PayrollHourlyEvidenceResponse, type PayrollHourlyPremiumSegment, type PayrollHourlyHolidayEvidence } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
@@ -7,8 +7,8 @@ import { formatPayrollDuration, parsePayrollDurationDraft } from '@/pages/payrol
 import { formatDate, formatDateTime } from '@/composables/useFormat'
 import { btnFilledSm, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
-const props = defineProps<{ employmentId: number; period: string; canWrite: boolean; quickNoPremiums?: boolean }>()
-const emit = defineEmits<{ updated: [] }>()
+const props = defineProps<{ employmentId: number; period: string; canWrite: boolean; quickNoPremiums?: boolean; compact?: boolean }>()
+const emit = defineEmits<{ updated: []; attention: [required: boolean] }>()
 const { t } = useI18n()
 interface SegmentDraft {
   from: string; to: string; night: string; weekend: string; holiday: string
@@ -55,6 +55,20 @@ const error = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const historyOpen = ref(false)
+const expanded = ref(false)
+const needsAttention = computed(() => {
+  const saved = state.value?.evidence
+  return Boolean(error.value || segmentationChanged.value || state.value?.options.time_off_absences?.length
+    || (saved && 'work_source_hash' in saved && saved.work_source_hash !== state.value?.work_source_hash)
+    || saved?.nonworked_holidays?.length || saved?.holiday_time_off_grants?.length || saved?.overtime_time_off_allocations?.length
+    || saved?.premium_segments.some(segment => (segment.night_duration_units ?? 0) > 0 || (segment.weekend_duration_units ?? 0) > 0
+      || (segment.holiday_work_duration_units ?? 0) > 0 || segment.holiday_work_days.length || segment.overtime_work_days.length
+      || segment.difficult_exposures?.length))
+})
+watch(needsAttention, required => {
+  if (required) expanded.value = true
+  emit('attention', required)
+}, { immediate: true })
 let requestId = 0
 const inputClass = 'mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm disabled:bg-neutral-100'
 function hydrate(response: PayrollHourlyEvidenceResponse) {
@@ -181,10 +195,15 @@ async function save() {
 
 <template>
   <section class="mt-3 rounded-md border border-neutral-200 bg-surface p-3 text-xs" data-test="hourly-evidence-panel">
-    <h4 class="font-semibold">{{ t('payroll.hourly_evidence.title') }}</h4>
+    <button v-if="compact" type="button" class="inline-flex items-center gap-1 font-semibold text-neutral-800" :aria-expanded="expanded" data-test="hourly-evidence-expand" @click="expanded = !expanded">
+      <svg class="h-3.5 w-3.5" :class="{ 'rotate-180': expanded }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevron" /></svg>
+      {{ t('payroll.hourly_evidence.title') }}
+    </button>
+    <h4 v-else class="font-semibold">{{ t('payroll.hourly_evidence.title') }}</h4>
+    <div v-show="!compact || expanded || Boolean(error)" data-test="hourly-evidence-content">
     <p class="mt-1 text-neutral-500">{{ t('payroll.hourly_evidence.hint') }}</p>
     <p v-if="loading" class="mt-2 text-neutral-500">{{ t('common.loading') }}</p>
-    <p v-if="error" class="mt-2 text-danger-700" role="alert" data-test="hourly-evidence-error">{{ error }}</p>
+    <p v-if="error" class="mt-2 text-danger-700" role="alert" data-test="hourly-evidence-error">{{ error }} <button v-if="!state" type="button" class="font-medium underline" :disabled="loading" @click="load()">{{ t('payroll.worked_hours.history_retry') }}</button></p>
     <form v-if="state" class="mt-3 space-y-3" @submit.prevent="save">
       <div v-if="segmentationChanged" class="rounded-md bg-warning-50 p-3 text-warning-800" data-test="hourly-evidence-boundaries-changed">
         <p>{{ t('payroll.hourly_evidence.boundaries_changed') }}</p>
@@ -285,6 +304,7 @@ async function save() {
     <div v-if="historyOpen && state" class="mt-2 space-y-2">
       <p v-for="item in state.history" :key="item.id">{{ t('payroll.worked_hours.revision', { number: item.revision_no }) }} · {{ item.created_by_name ?? t('payroll.worked_hours.unknown') }} · {{ formatDateTime(item.created_at) }} · {{ item.reason ?? t('payroll.hourly_evidence.initial_revision') }}</p>
       <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutlineSm('neutral')" :disabled="loading || state.history_offset === 0" @click="load(Math.max(0, state.history_offset - 20), true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.chevronLeft" /></svg>{{ t('common.previous') }}</button><button type="button" :class="btnOutlineSm('neutral')" :disabled="loading || !state.history_has_more" @click="load(state.history_offset + 20, true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.chevronRight" /></svg>{{ t('common.next') }}</button></div>
+    </div>
     </div>
   </section>
 </template>

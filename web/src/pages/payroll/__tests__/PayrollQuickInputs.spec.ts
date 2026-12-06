@@ -88,6 +88,7 @@ vi.mock('@/composables/useUserPrefs', async () => {
 
 import PayrollQuickInputs from '@/pages/payroll/PayrollQuickInputs.vue'
 import PayrollFocusNotice from '@/components/payroll/PayrollFocusNotice.vue'
+import PayrollWorkedHoursPanel from '@/components/payroll/PayrollWorkedHoursPanel.vue'
 
 function inputRef(
   status: PayrollQuickInputRef['status'],
@@ -571,6 +572,28 @@ describe('PayrollQuickInputs', () => {
     expect(wrapper.get('[data-testid="quick-base-12"]').element).toHaveProperty('value', '42000,00')
     expect(wrapper.find('[data-testid="quick-base-suggested-12"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('payroll.quick_inputs.blockers.hourly_remuneration_calculation_unsupported')
+  })
+
+  it('po změně hodin obnoví tabulku bez znovuvytvoření otevřeného panelu', async () => {
+    const row = fixture({ hourly_remuneration_in_period: true, worked_time: {
+      month: null, manual_summary: null, suggested_segments: [{ date_from: '2026-11-01', date_to: '2026-11-30' }],
+      worked_duration_units: null, overtime_duration_units: null, worked_days: null, jmhz_confirmed: false,
+    } })
+    m.load.mockImplementation(async period => ({ period, items: [row], total: 1 }))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[data-testid="quick-worked-hours-12"] [data-test="worked-hours-open"]').trigger('click')
+    await flushPromises()
+    const panel = wrapper.getComponent(PayrollWorkedHoursPanel).vm
+    const panelElement = wrapper.get('[data-test="worked-hours-panel"]').element
+    let finish!: () => void
+    m.load.mockImplementationOnce(period => new Promise(resolve => { finish = () => resolve({ period, items: [row], total: 1 }) }))
+    panel.$emit('updated')
+    await flushPromises()
+    expect(wrapper.get('[data-test="worked-hours-panel"]').element === panelElement).toBe(true)
+    finish()
+    await flushPromises()
+    expect(wrapper.get('[data-test="worked-hours-panel"]').element === panelElement).toBe(true)
   })
 
   it('hodiny a náhled hodinové mzdy dá do samostatného řádku přes celou šířku, ne do sloupce se jménem', async () => {

@@ -1589,10 +1589,14 @@ schránky. Jakmile MyÚčto ověří jeho původ a jednoznačnou vazbu, v příc
 zprávě nabídne odkaz na příslušné JMHZ. U dříve stažené zprávy použijte
 **Zpracovat znovu**. Aplikace použije uložený originál a případnou existující
 vazbu ukáže rovnou. Z měsíčního přehledu otevřete **Sledovat výsledek JMHZ**
-přímo u daného podání. Načtený protokol můžete otevřít i z karty podání.
+přímo u čekajícího podání. U dokončeného hlášení vede na stejné místo volba
+**Zobrazit výsledek JMHZ**. Načtený protokol můžete otevřít i z karty podání.
 Výsledek VREP se aktualizuje na pozadí. Originál z datové schránky se připojí
 po jejím potvrzeném vyzvednutí. Pokud protokolu odpovídá více odeslání a
 zpráva jednoznačně neodkazuje na jedno z nich, vyžaduje ruční kontrolu.
+Doručenka odeslané zprávy sama nepotvrzuje výsledek zpracování JMHZ.
+U nejasného odeslání nabízí karta krok **Ověřit, zda podání dorazilo**.
+Podrobnosti VREP zůstávají dostupné i po uzavření transakce.
 
 Stav podání převezme aplikace jen z protokolu, jehož podpis ČSSZ ověřila.
 Protokol, který ověřením neprošel, zůstane u podání uložený jako neověřený

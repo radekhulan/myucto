@@ -1364,13 +1364,16 @@ function applyPending(row: PayrollQuickInputRow): UiRow {
   return ui
 }
 
-async function load(): Promise<void> {
+async function load(preserveCurrent = false): Promise<void> {
   const requestedPeriod = period.value
   const generation = ++loadGeneration
+  const keepRows = preserveCurrent && loadedPeriod.value === requestedPeriod && rows.value.length > 0
   loading.value = true
   loadFailed.value = false
-  rows.value = []
-  loadedPeriod.value = null
+  if (!keepRows) {
+    rows.value = []
+    loadedPeriod.value = null
+  }
   saveError.value = null
   saveConflict.value = false
   try {
@@ -1411,7 +1414,7 @@ async function load(): Promise<void> {
       // Řádky se tady vyčistily už PŘED požadavkem (kvůli přepnutí období),
       // takže po selhání zbyde prázdná tabulka. Bez příznaku by tvrdila, že
       // v období nikdo není — proto ho musíme zvednout.
-      loadFailed.value = true
+      loadFailed.value = !keepRows
       toast.error(apiErrorMessage(error, t('payroll.quick_inputs.load_failed')))
     }
   } finally {
@@ -1827,7 +1830,7 @@ onMounted(() => {
             @change="changePeriod"
           >
         </label>
-        <button :class="btnOutline('neutral')" :disabled="loading || saving" @click="load">
+        <button :class="btnOutline('neutral')" :disabled="loading || saving" @click="load()">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>
           {{ t('common.refresh') }}
         </button>
@@ -2056,7 +2059,7 @@ onMounted(() => {
         :class="[btnOutline('danger'), 'mt-3']"
         :disabled="loading || saving"
         data-testid="quick-payroll-conflict-refresh"
-        @click="load"
+        @click="load()"
       >
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>
         {{ t('payroll.quick_inputs.conflict_refresh') }}
@@ -2178,14 +2181,14 @@ onMounted(() => {
           <DensityToggle :ctrl="tbl" />
         </div>
       </div>
-      <div v-if="loading" class="p-8 text-center text-sm text-neutral-500">{{ t('common.loading') }}</div>
+      <div v-if="loading && rows.length === 0" class="p-8 text-center text-sm text-neutral-500">{{ t('common.loading') }}</div>
       <EmptyState
         v-else-if="loadFailed"
         variant="failed"
         dense
         data-test="load-failed"
         :message="t('payroll.quick_inputs.load_failed_hint')"
-        @action="load"
+        @action="load()"
       />
       <!-- Prázdné hledání není prázdný měsíc: jiná věta a cesta zpět. -->
       <div
@@ -2327,7 +2330,7 @@ onMounted(() => {
             :can-write-inputs="canWrite"
             :can-approve="canApprove"
             :can-reopen="canReopenTime"
-            @updated="load"
+            @updated="load(true)"
             @close="workedEmploymentId = null"
           />
         </div>

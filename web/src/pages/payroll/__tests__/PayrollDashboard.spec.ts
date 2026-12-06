@@ -139,13 +139,14 @@ describe('PayrollDashboard monthly workspace', () => {
     await flushPromises()
 
     const workspace = wrapper.get('[data-test="monthly-workspace"]')
-    const destinations = workspace.findAll('a').map(link => link.attributes('data-to'))
+    const destinations = workspace.findAll('a').map(link => JSON.parse(link.attributes('data-to')!))
+    const guide = JSON.parse(workspace.get('[data-test="monthly-workspace-guide"]').attributes('data-to')!)
 
-    expect(destinations).toContain('{"name":"payroll-quick-inputs"}')
-    expect(destinations).toContain('{"name":"payroll-runs"}')
-    expect(destinations).toContain('{"name":"payroll-people"}')
-    expect(destinations).toContain('{"name":"payroll-payments"}')
-    expect(destinations).toContain('{"name":"payroll-documents"}')
+    expect(guide).toEqual({ name: 'payroll-month-guide', query: { period: expect.stringMatching(/^\d{4}-\d{2}$/) } })
+    expect(destinations).toContainEqual({ name: 'payroll-people' })
+    for (const name of ['payroll-quick-inputs', 'payroll-runs', 'payroll-payments', 'payroll-documents']) {
+      expect(destinations).toContainEqual({ name, query: guide.query })
+    }
     // Matice podporovaných scénářů nese interní identifikátory epiců a verzi
     // support matrix. Zaměstnavateli neříká nic a budí dojem nehotového
     // produktu — proto ji vidí jen superadmin.
@@ -481,6 +482,7 @@ describe('PayrollDashboard monthly workspace', () => {
     // Zmeskana lhuta je jedina vec na strance, kterou uz nejde napravit pozdeji.
     expect(deadlines).toBeLessThan(health)
     expect(deadlines).toBeLessThan(workspace)
+    expect(workspace).toBeLessThan(health)
   })
 
 })

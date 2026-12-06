@@ -3547,13 +3547,21 @@
       "import_prefill": "Copy hours from import",
       "import_prefill_hint": "Prefills only actual time and any available workdays. Check the hours and confirm the source change before saving. Pay uses the rate on the employment record.",
       "import_reason": "Actual hours copied from an attendance import",
+      "example_hours": "For example 12:30",
+      "optional": "(optional)",
+      "extra": "Other working time details",
+      "save_only": "Save without approval",
       "inline": {
-        "title": "Approve monthly evidence",
+        "title": "JMHZ summary and manual approval",
         "no_absences": "I confirm these hours. There were no unworked hours or work obstacles this month.",
         "approve": "Confirm JMHZ and approve attendance",
         "needs_detail": "Review the summary in Attendance and shifts, for example when there are absences or missing evidence.",
-        "quick_approve": "Save and approve an exception-free month",
-        "quick_hint": "This confirms that there were no premiums, absences or work obstacles this month. The app saves the hours and the JMHZ summary.",
+        "quick_approve": "Save and approve hours",
+        "quick_retry": "Retry approval",
+        "quick_saving": "Saving and approving…",
+        "quick_hint": "This confirms that there were no premiums, absences or work obstacles this month.",
+        "saved_pending": "Hours have been saved. The month is awaiting approval.",
+        "premium_attention": "Review the premium records below before approving.",
         "quick_failed": "The month could not be approved. The saved records were kept.",
         "quick_needs_detail": "Review the premium records or attendance summary for this month. The saved hours were kept.",
         "open_details": "Open full approval in Attendance",
@@ -5335,6 +5343,7 @@
         "time_action": "Open attendance and approve the month",
         "inputs": "Approve the draft payroll inputs.",
         "inputs_action": "Approve all payroll inputs",
+        "open_inputs": "Open draft payroll inputs",
         "components": "Enter pay (the base component) for those who have none this month. If there really was no income, enter 0.",
         "components_action": "Open monthly inputs",
         "statutory": "Fill in the statutory records the calculation reports for these people (for example the health insurer, tax residence or insurance jurisdiction). The link at each person in the run checks opens the place to fix it.",
@@ -5868,7 +5877,9 @@
         "statutory_evidence_changed": "People with changed statutory records: {count}",
         "employment_terms_changed": "Relationships with changed terms (primary relationship, place of work, payroll office, working time): {count}",
         "average_earnings_changed": "Relationships with a changed approved quarterly average earning: {count}",
-        "action": "Click “Refresh inputs”, then recalculate the run.",
+        "action": "Use “Refresh inputs and recalculate”. The app loads current inputs and recalculates when needed.",
+        "approve_blocked": "Refresh the changed inputs before approving.",
+        "details": "Changes to the inputs",
         "action_forbidden": "Inputs can be refreshed by a user allowed to calculate payroll and write payroll inputs."
       },
       "average_change": {
@@ -5959,7 +5970,9 @@
         "title": "Pre-flight check",
         "subtitle": "You would see these after starting the run anyway — we show them now, while the inputs can still be fixed. Payroll can be calculated with these findings, but the red ones block approving the run - each has a button that resolves it.",
         "clear": "The pre-flight check found nothing that would stop you from calculating payroll for this period.",
-        "all_clear": "The check came back clean, you can calculate payroll.",
+        "all_clear": "The check no longer requires confirmation before calculation.",
+        "information": "Run information ({count})",
+        "recheck_failed": "The check could not be refreshed. The displayed findings are from the last check.",
         "confirm_title": "Really start the payroll run?",
         "confirm_intro": "The pre-flight check found the following before anything gets frozen. Payroll can still be calculated - decide whether to continue or fix it first.",
         "approval_first": "The red findings would block approving the run. We recommend resolving them now, then click “Check again”:",
@@ -7766,6 +7779,7 @@
         "monthly_gross": "Regular gross salary (CZK)",
         "name_required": "Enter both the employee's first and last name.",
         "created": "The employee has been added to the shared payroll records.",
+        "save_next": "Save and add another",
         "failed": "The employee could not be added.",
         "permission_required": "You do not have permission to add an employee.",
         "next_steps": "The employee and employment relationship were created. You can now complete the personal profile.",
@@ -10401,6 +10415,8 @@
         "done_by_delivery_hint": "Fulfilled by delivery to the insurer's data box — the insurer does not send a processing result. A defect would come as a separate notice.",
         "outside_period": "outside the selected period",
         "done_label": "Done",
+        "jmhz_wait_vrep": "The result is retrieved automatically via VREP.",
+        "jmhz_wait_isds": "The protocol is processed when you retrieve the incoming data box messages.",
         "col_agenda": "Agenda and subject",
         "col_document": "What is generated",
         "col_recipient": "Where it goes",
@@ -10452,6 +10468,7 @@
             "databox_sent": "Sent from the data box. The delivery receipt confirms delivery."
           },
           "receipts_following": "Delivery receipts are being fetched in the same Mobile Key session (a few minutes). An insurer overview is filed by delivery to the insurer's data box.",
+          "receipts_following_generic": "Delivery receipts for sent messages are being retrieved in the same Mobile Key session.",
           "load_receipts_count": "Load delivery receipts ({count})",
           "receipts_intro": "Fetch delivery receipts for sent messages with Mobile Key or saved access.",
           "receipts_pending": "Waiting for delivery receipts — {delivered} of {total} sent messages have one.",
@@ -10602,7 +10619,10 @@
           "accepted": "Accepted",
           "partially_accepted": "Partially accepted",
           "rejected": "Rejected",
-          "pending": "Awaiting result"
+          "pending": "Awaiting result",
+          "cancelled": "Cancelled in MyÚčto",
+          "check_delivery": "Confirm whether it arrived",
+          "check_transport": "Transmission needs attention"
         },
         "history": {
           "toggle": "Period history ({count})",
@@ -10705,6 +10725,7 @@
         "not_sent_yet": "Not sent yet",
         "awaiting_note": "ČSSZ received the message and is processing it. The result will come directly from VREP. You can continue working or check the status now.",
         "open_result": "Track the JMHZ result",
+        "view_result": "View the JMHZ result",
         "result_refreshed": "The status changed in the meantime. The current result from history is now shown.",
         "inbox_waiting": "Sent via data box. The protocol will arrive in the inbox and MyÚčto will process it when you retrieve your messages.",
         "inbox_open": "Open inbox",
@@ -10725,7 +10746,7 @@
         "closing": "Closing…",
         "close_failed": "The transaction could not be closed.",
         "closed": "The transaction of attempt no. {id} has been closed.",
-        "close_note": "The protocol has been retrieved, so the transaction can be closed. The ČSSZ submission protocol requires closing it.",
+        "close_note": "The result is saved. MyÚčto closes the transaction with ČSSZ in the background.",
         "reverify": {
           "action": "Re-verify protocol",
           "running": "Verifying protocol…",
@@ -10767,7 +10788,7 @@
           "form_guid": "Form {value}"
         },
         "automation": {
-          "title": "Protocol retrieval in the background",
+          "title": "VREP transmission details",
           "description": "The application asks ČSSZ for the result on its own and closes the transaction once the protocol arrives. The buttons below are here for when you need to step in sooner.",
           "next_poll": "The next query will run in the background, from {at} onward.",
           "next_poll_unknown": "The next check will run on the next background pass.",
@@ -16184,7 +16205,15 @@
         "next": "Open month {period}",
         "inputs": "Monthly inputs {period}"
       },
-      "current": "Next up",
+      "test_environment": "Test submission environment",
+      "group": {
+        "next": "Next up",
+        "todo": "Other tasks ({count})",
+        "awaiting": "Awaiting authority response ({count})",
+        "waiting": "Not yet available ({count})",
+        "done": "Completed steps ({count})",
+        "unavailable": "Restricted steps ({count})"
+      },
       "open_guide": "Month guide",
       "remaining": "{count} left | {count} left",
       "state": {
@@ -16238,6 +16267,8 @@
         }
       },
       "action": {
+        "view_result": "Track result",
+        "view_status": "View status",
         "time": "Open attendance",
         "attendance_import": "Import attendance",
         "absences": "Decide absences",
@@ -16265,7 +16296,6 @@
       },
       "facts": {
         "batches": "Attendance imports for the month: {count} (people: {persons})",
-        "no_batches": "There is no attendance import for the month yet.",
         "stopping": "Of which stop approval: {count}",
         "a1": "A1 registrations for {from} - {to}: {total} (ready {preparable}, incomplete {incomplete}, too early {too_early}, overdue {overdue})",
         "hoz": "Open notices to health insurers: {count}",
