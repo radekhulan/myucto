@@ -60,16 +60,21 @@ function bodyRows(w: ReturnType<typeof mount>): string[][] {
   return w.findAll('tbody tr').map(tr => tr.findAll('td').map(td => td.text()))
 }
 
+function report(items: CashBookItem[]) {
+  return {
+    register: {}, opening_balance: 1000, income_total: 700, expense_total: 50, closing_balance: 1650,
+    balance_negative: false, total: 4, page: 1, per_page: 50, items,
+  }
+}
+
 describe('CashBook: pořadí řádků', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     for (const k of Object.keys(m.flags)) delete m.flags[k]
     m.listRegisters.mockResolvedValue([{ id: 7, name: 'Pokladna', account_code: '211', is_default: true }])
-    m.getBook.mockImplementation((_id: number, p: { sort_dir?: string }) => Promise.resolve({
-      register: {}, opening_balance: 1000, income_total: 700, expense_total: 50, closing_balance: 1650,
-      balance_negative: false, total: 4, page: 1, per_page: 50,
-      items: p.sort_dir === 'desc' ? [...CHRONO].reverse() : CHRONO,
-    }))
+    m.getBook.mockImplementation((_id: number, p: { sort_dir?: string }) =>
+      Promise.resolve(report(p.sort_dir === 'desc' ? [...CHRONO].reverse() : CHRONO)),
+    )
   })
 
   it('ve výchozím stavu řadí od nejstaršího a počáteční zůstatek je první řádek', async () => {
@@ -117,5 +122,26 @@ describe('CashBook: pořadí řádků', () => {
     expect(m.setFlag).toHaveBeenLastCalledWith('newest_first', false)
     expect(m.getBook).toHaveBeenLastCalledWith(7, expect.objectContaining({ sort_dir: undefined }))
     expect(bodyRows(w)[0]).toEqual(['cash.opening_balance', '1000'])
+  })
+
+  it('po změně pořadí ignoruje starší odpověď, která dorazí později', async () => {
+    const w = mount(CashBook)
+    await flushPromises()
+
+    let finishDescending!: (value: ReturnType<typeof report>) => void
+    m.getBook.mockReturnValueOnce(new Promise<ReturnType<typeof report>>(resolve => {
+      finishDescending = resolve
+    }))
+    const toggle = w.get('button[aria-pressed]')
+    await toggle.trigger('click')
+    await toggle.trigger('click')
+    await flushPromises()
+
+    finishDescending(report([...CHRONO].reverse()))
+    await flushPromises()
+
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    expect(bodyRows(w)[0]).toEqual(['cash.opening_balance', '1000'])
+    expect(bodyRows(w)[1][0]).toBe('2026-06-10')
   })
 })

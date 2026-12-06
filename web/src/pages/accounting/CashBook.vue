@@ -22,6 +22,7 @@ const toast = useToast()
 const registers = ref<CashRegister[]>([])
 const report = ref<CashBookReport | null>(null)
 const loading = ref(false)
+let loadSequence = 0
 
 const registerId = ref<number | ''>('')
 const page = ref(1)
@@ -50,9 +51,10 @@ function resetFilters() {
 
 async function load() {
   if (registerId.value === '') return
+  const sequence = ++loadSequence
   loading.value = true
   try {
-    report.value = await cashApi.getBook(Number(registerId.value), {
+    const result = await cashApi.getBook(Number(registerId.value), {
       from: filters.from, to: filters.to,
       q: filters.q || undefined,
       doc_type: filters.doc_type || undefined,
@@ -60,11 +62,13 @@ async function load() {
       page: page.value, per_page: perPage.value,
       sort_dir: newestFirst.value ? 'desc' : undefined,
     })
+    if (sequence === loadSequence) report.value = result
   } catch (e: any) {
+    if (sequence !== loadSequence) return
     toast.error(e?.response?.data?.error?.message || t('common.error'))
     report.value = null
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) loading.value = false
   }
 }
 
