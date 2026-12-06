@@ -403,6 +403,39 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     wrapper.unmount()
   })
 
+  it('shows the periods to withdraw when the gift election lock refuses confirmation', async () => {
+    const message = 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích 2026-01-01 – 2026-12-31. '
+      + 'Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.'
+    mocks.confirm.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_gift_election_locked', message } } } })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await wrapper.get('[data-action="preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="confirm-reason"]').setValue('Reviewed evidence')
+    await wrapper.get('[data-test="confirm-ack"]').setValue(true)
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe(message)
+    wrapper.unmount()
+  })
+
+  it('keeps the translated gift election lock message when the server lists no periods', async () => {
+    mocks.confirm.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_gift_election_locked',
+      message: 'Potvrzenou volbu osvobození daru nelze zpětně změnit.' } } } })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await wrapper.get('[data-action="preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="confirm-reason"]').setValue('Reviewed evidence')
+    await wrapper.get('[data-test="confirm-ack"]').setValue(true)
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('nonprofitTaxJ6.errors.nonprofit_tax_gift_election_locked')
+    wrapper.unmount()
+  })
+
   it('does not use a withdrawn head as confirmation CAS', async () => {
     mocks.history.mockResolvedValueOnce({ head: { assessment_id: 12, revision_no: 2, status: 'withdrawn' },
       rows: [pagedRevision, { ...pagedRevision, id: 12, revision_no: 2, previous_id: 9, status: 'withdrawn' }], after: null })

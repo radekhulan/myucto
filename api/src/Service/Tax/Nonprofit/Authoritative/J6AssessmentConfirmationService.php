@@ -111,12 +111,12 @@ final readonly class J6AssessmentConfirmationService
             // Úbytky fondu a ruční zúčtování s odkazem na přijetí se uloží ze stejného průchodu řádky revize, jaký kontroluje
             // strážce (výběr dělá NonprofitFundDecreases::record).
             $decreases = [];
-            $this->giftElections->assert($context->supplierId, (function () use ($assessment, &$decreases): \Generator {
+            $this->giftElections->assertRevision($context->supplierId, $assessment, (function () use ($assessment, &$decreases): \Generator {
                 foreach ($this->giftElections->rowsOf($assessment) as $row) {
                     if ($row['returned'] || ($row['release'] && $row['fund_line'] !== null)) $decreases[] = $row;
                     yield $row;
                 }
-            })(), $assessment['id']);
+            })());
             $this->fundDecreases->record($context->supplierId, $assessment, $decreases);
             $this->fundingCapacity->assertRevisionCoverage($context->supplierId, $assessment);
             $this->fundingEligibility->assertRevision($context->supplierId, $assessment, true);

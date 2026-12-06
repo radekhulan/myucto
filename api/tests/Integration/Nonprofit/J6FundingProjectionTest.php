@@ -148,6 +148,111 @@ final class J6FundingProjectionTest extends TestCase
         }
     }
 
+    /**
+     * Uložená stránkovaná revize non_vpp jiného období nenese profil, pod kterým vznikla, takže její
+     * doložení nejde zjistit. Volbu nese jen tam, kde žádná jistá volba není; s jistou volbou VPP
+     * aktuálního období rozpor nevyvolá (nedoložená by ji při potvrzení musela dodržet).
+     */
+    public function testStoredPagedNonPublicBenefitRevisionOfAnotherPeriodDoesNotOverrideCertainElection(): void
+    {
+        $this->fundingSource(false);
+        $tax = $this->container->get(NonprofitTaxAssessmentService::class);
+        $this->laterPagedUsage('later:unrelated', ['id' => 'later:gift', 'kind' => 'revenue', 'amount_cents' => 5000,
+            'origin' => ['line_id' => $this->income],
+            'decision' => ['title' => 'gift', 'facts' => ['claim_exemption' => false]], 'classification' => ['regime' => 'subject'],
+            'result_row_hash' => hash('sha256', 'result-row:later-gift')], 'non_vpp');
+        $snapshot = $tax->read($this->supplier, $this->period)['snapshot'];
+        $accepted = $tax->confirm($this->supplier, $this->period, $this->assessment, $snapshot['input_hash'], self::PRIVATE_SENTINEL,
+            'reconfirm-over-non-vpp', $this->actor, $this->taxReceipt['id']);
+        self::assertSame(2, $accepted['revision_no']);
+    }
+
+    public function testPagedRevisionOfAnotherPeriodWithPublicBenefitStatusLocksGiftElection(): void
+    {
+        $this->fundingSource(false);
+        $this->laterPagedUsage('later:unrelated', ['id' => 'later:gift', 'kind' => 'revenue', 'amount_cents' => 5000,
+            'origin' => ['line_id' => $this->income],
+            'decision' => ['title' => 'gift', 'facts' => ['claim_exemption' => false]], 'classification' => ['regime' => 'subject'],
+            'result_row_hash' => hash('sha256', 'result-row:later-gift')], 'narrow_vpp');
+        $tax = $this->container->get(NonprofitTaxAssessmentService::class);
+        $snapshot = $tax->read($this->supplier, $this->period)['snapshot'];
+        try {
+            $tax->confirm($this->supplier, $this->period, $this->assessment, $snapshot['input_hash'], self::PRIVATE_SENTINEL,
+                'reconfirm-over-vpp', $this->actor, $this->taxReceipt['id']);
+            self::fail('A public benefit election of another period must stay locked.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertSame('nonprofit_tax_gift_election_locked', $failure->errorCode);
+        }
+    }
+
+    public function testPagedDocumentedManualRevisionOfAnotherPeriodLocksGiftElection(): void
+    {
+        // Ruční metoda nese v souhrnu postavení `documented` a zamyká jako VPP i na stránkované cestě.
+        $this->fundingSource(false);
+        $this->laterPagedUsage('later:unrelated', ['id' => 'later:gift', 'kind' => 'revenue', 'amount_cents' => 5000,
+            'origin' => ['line_id' => $this->income],
+            'decision' => ['title' => 'gift', 'facts' => ['claim_exemption' => false]], 'classification' => ['regime' => 'subject'],
+            'result_row_hash' => hash('sha256', 'result-row:later-gift')], 'documented');
+        $this->assertReconfirmationLocked();
+    }
+
+    public function testReplacedPublicBenefitRevisionStillBindsWhileTheEffectiveRevisionCarriesElections(): void
+    {
+        // Jiné období se pomine jen tehdy, když jeho platná revize volbu nenese. Platná revize VPP
+        // bez daru proto neuvolní volbu dřívější revize VPP téhož období.
+        $this->fundingSource(false);
+        $first = $this->laterPagedUsage('later:unrelated', ['id' => 'later:gift', 'kind' => 'revenue', 'amount_cents' => 5000,
+            'origin' => ['line_id' => $this->income],
+            'decision' => ['title' => 'gift', 'facts' => ['claim_exemption' => false]], 'classification' => ['regime' => 'subject'],
+            'result_row_hash' => hash('sha256', 'result-row:later-gift')], 'narrow_vpp');
+        $this->laterPagedUsage('later:unrelated', null, 'narrow_vpp', $first);
+        $this->assertReconfirmationLocked();
+    }
+
+    public function testStoredPagedNonPublicBenefitRevisionDoesNotReleaseAnotherPeriod(): void
+    {
+        // Platná stránkovaná revize non_vpp jiného období nenese profil, pod kterým vznikla, takže
+        // období se nepomine: jeho dřívější volba VPP váže dál (limit do připnutí profilu k revizi).
+        $this->fundingSource(false);
+        $first = $this->laterPagedUsage('later:unrelated', ['id' => 'later:gift', 'kind' => 'revenue', 'amount_cents' => 5000,
+            'origin' => ['line_id' => $this->income],
+            'decision' => ['title' => 'gift', 'facts' => ['claim_exemption' => false]], 'classification' => ['regime' => 'subject'],
+            'result_row_hash' => hash('sha256', 'result-row:later-gift')], 'narrow_vpp');
+        $this->laterPagedUsage('later:unrelated', null, 'non_vpp', $first);
+        (new \MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService($this->db))->confirm($this->supplier, $first['period'], ['expected_revision' => 0,
+            'idempotency_key' => 'later-legal-' . $this->supplier, 'reason' => self::PRIVATE_SENTINEL, 'profile' => ['kind' => 'non_vpp',
+                'entity_type' => 'other_non_vpp', 'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => self::PRIVATE_SENTINEL]], $this->actor);
+        $this->assertReconfirmationLocked();
+    }
+
+    public function testGiftWithoutExplicitElectionDoesNotBindAnotherPeriod(): void
+    {
+        // Revize staršího rulesetu mohla nést dar bez výslovné volby; ta nic neváže.
+        $this->fundingSource(false);
+        $this->laterPagedUsage('later:unrelated', ['id' => 'later:gift', 'kind' => 'revenue', 'amount_cents' => 5000,
+            'origin' => ['line_id' => $this->income],
+            'decision' => ['title' => 'gift', 'facts' => []], 'classification' => ['regime' => 'subject'],
+            'result_row_hash' => hash('sha256', 'result-row:later-gift')], 'narrow_vpp');
+        $tax = $this->container->get(NonprofitTaxAssessmentService::class);
+        $snapshot = $tax->read($this->supplier, $this->period)['snapshot'];
+        $accepted = $tax->confirm($this->supplier, $this->period, $this->assessment, $snapshot['input_hash'], self::PRIVATE_SENTINEL,
+            'reconfirm-over-unelected', $this->actor, $this->taxReceipt['id']);
+        self::assertSame(2, $accepted['revision_no']);
+    }
+
+    private function assertReconfirmationLocked(): void
+    {
+        $tax = $this->container->get(NonprofitTaxAssessmentService::class);
+        $snapshot = $tax->read($this->supplier, $this->period)['snapshot'];
+        try {
+            $tax->confirm($this->supplier, $this->period, $this->assessment, $snapshot['input_hash'], self::PRIVATE_SENTINEL,
+                'reconfirm-locked', $this->actor, $this->taxReceipt['id']);
+            self::fail('The gift election of another period must stay locked.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertSame('nonprofit_tax_gift_election_locked', $failure->errorCode);
+        }
+    }
+
     public function testPagedConfirmationCannotCoverDirectlyCoveredCostAgain(): void
     {
         $this->fundingSource(false);
@@ -180,20 +285,26 @@ final class J6FundingProjectionTest extends TestCase
     }
 
     /** Syntetická potvrzená stránkovaná revize pozdějšího období, která čerpá daný zdroj. */
-    private function laterPagedUsage(string $member, ?array $resultRow = null): void
+    /**
+     * Potvrzená stránkovaná revize pozdějšího období (2027); s `$after` další revize téhož období.
+     *
+     * @return array{period:int, row:array}
+     */
+    private function laterPagedUsage(string $member, ?array $resultRow = null, ?string $profile = null, ?array $after = null): array
     {
         $resultRow ??= ['id' => 'later:cost', 'kind' => 'expense', 'amount_cents' => 5000,
             'decision' => ['title' => 'cost'], 'classification' => ['regime' => 'exempt'],
             'result_row_hash' => hash('sha256', 'result-row:later')];
-        $period = $this->container->get(AccountingPeriodRepository::class)->create($this->supplier, 2027, '2027-01-01', '2027-12-31');
+        $period = $after['period'] ?? $this->container->get(AccountingPeriodRepository::class)->create($this->supplier, 2027, '2027-01-01', '2027-12-31');
+        $tag = $after === null ? (string) $period : $period . '-' . $after['row']['id'];
         $snapshot = (new NonprofitTaxSnapshotManifestRepository($this->db, new NonprofitTaxSnapshotHasher()))->appendManifest([
             'supplier_id' => $this->supplier, 'period_id' => $period, 'ruleset' => NonprofitTaxRules::VERSION,
-            'header' => ['period' => ['id' => $period]], 'header_hash' => hash('sha256', "header:{$period}"),
-            'root_hash' => hash('sha256', "root:{$period}"), 'input_hash' => $inputHash = hash('sha256', "snapshot:{$period}"),
+            'header' => ['period' => ['id' => $period]], 'header_hash' => hash('sha256', "header:{$tag}"),
+            'root_hash' => hash('sha256', "root:{$tag}"), 'input_hash' => $inputHash = hash('sha256', "snapshot:{$tag}"),
             'row_count' => 1, 'finding_count' => 0, 'chunk_count' => 0, 'membership_fact_count' => 0,
         ], []);
         $header = new J6CalculationHeader($this->supplier, $period, NonprofitTaxRules::VERSION, $inputHash,
-            hash('sha256', "decision:{$period}"), hash('sha256', "calculation:{$period}"), $snapshot->id, null,
+            hash('sha256', "decision:{$tag}"), hash('sha256', "calculation:{$tag}"), $snapshot->id, null,
             ['profile' => ['kind' => 'narrow_vpp', 'evidence' => self::PRIVATE_SENTINEL]], $inputHash);
         $sink = new J6ImmutableManifestSink(new NonprofitTaxCalculationManifestRepository($this->db),
             new J6CalculationPageHasher(new CanonicalJsonSpool()), new NonprofitTaxSourceEvidenceManifestRepository($this->db),
@@ -205,11 +316,13 @@ final class J6FundingProjectionTest extends TestCase
         $sink->appendCoveragePage([['source_id' => $resultRow['id'], 'result_row_hash' => hash('sha256', 'coverage-row:later')]]);
         $sink->appendFundingUsagePage([['anchor' => $member, 'member_id' => $member, 'net_source_cents' => 100000,
             'prior_drawdown_cents' => 0, 'drawdown_cents' => 5000, 'remaining_cents' => 95000,
-            'usage_record_hash' => hash('sha256', 'later-usage-' . $this->supplier)]]);
+            'usage_record_hash' => hash('sha256', 'later-usage-' . $this->supplier . $tag)]]);
         $calculation = $sink->complete(['source_row_count' => 1, 'decision_record_count' => 1, 'funding_usage_count' => 1,
-            'accounting_result_cents' => -5000, 'excluded_revenue_cents' => 0, 'cost_addbacks_cents' => 0, 'assessed_result_cents' => -5000]);
-        (new NonprofitTaxPagedAssessmentRepository($this->db))->appendConfirmed($this->supplier, $period, null,
-            self::PRIVATE_SENTINEL, 'later-paged-' . $this->supplier, hash('sha256', 'later-request:' . $this->supplier),
+            'accounting_result_cents' => -5000, 'excluded_revenue_cents' => 0, 'cost_addbacks_cents' => 0, 'assessed_result_cents' => -5000]
+            + ($profile === null ? [] : ['profile' => $profile]));
+        $row = (new NonprofitTaxPagedAssessmentRepository($this->db))->appendConfirmed($this->supplier, $period, $after['row'] ?? null,
+            self::PRIVATE_SENTINEL, 'later-paged-' . $this->supplier . '-' . $tag, hash('sha256', 'later-request:' . $this->supplier . $tag),
             $header->decisionHeader, J6AssessmentGraphReceipt::fromCalculation($snapshot, 0, $calculation), $this->actor);
+        return ['period' => $period, 'row' => $row];
     }
 }

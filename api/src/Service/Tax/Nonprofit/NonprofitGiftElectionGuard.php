@@ -23,6 +23,35 @@ use PDO;
  * jeden dar: všechny jeho části musí mít stejný právní titul i volbu. Dar přijatý na fond
  * je jeden dar s řádkem přijetí: zúčtování z fondu (`facts.receipt.line_id`) se páruje s přijetím,
  * takže volbu nese rozhodnutí v období přijetí a čerpání ji jen přebírají.
+ *
+ * Nezměnitelné je podle § 19b odst. 3 ZDP rozhodnutí veřejně prospěšného poplatníka (VPP).
+ * Revize s postavením, které osvobození nepřipouští (non_vpp, SVJ), volbu nenese, pokud to
+ * postavení doložil právní profil, pod kterým se revize počítala: u potvrzované revize platný
+ * profil období, u uložené legacy revize profil v jejím snímku. Prohlášení v posouzení bez
+ * profilu zamyká jako VPP a pozdější změna profilu ho zpětně nedoloží ani neodvolá.
+ *
+ * Doložená revize non_vpp/SVJ nepodléhá rozhodnutí VPP z téhož období (oprava postavení
+ * v tomtéž roce) a neruší ho: při návratu k VPP platí dál. Dar přenesený společnou alokací
+ * do jiného období (dřívějšího i pozdějšího) váží revize toho období, které volbu nesou;
+ * období se pomine, jen když jeho platná (poslední potvrzená) revize volbu nenese. Revize bez
+ * uloženého postavení a ruční metoda (`documented`) zamykají jako VPP. Postavení se čte ze
+ * souhrnu výsledku revize (`J6FundingProjection::profile`), který zapsal kalkulátor.
+ * U daru přijatého na fond rozhoduje postavení období přijetí; postavení období čerpání se
+ * nezkoumá (`NonprofitTaxRules::releasedGift`). Opraví-li se postavení roku přijetí, platná
+ * zúčtování jiných období, která převzala původní rozhodnutí, se musí nejdřív odvolat.
+ *
+ * Uložená stránkovaná revize profil, pod kterým vznikla, nenese, takže její doložení nejde
+ * zjistit. Volbu nese jako VPP, ale jen u darů, které žádná jiná revize nezavazuje, a rozpor
+ * nevyvolá: nedoložená by při potvrzení musela dodržet všechny tehdy závazné volby, doložená
+ * volbu nenese. Tak nejistá revize sama nevytvoří slepou uličku VPP → non_vpp → VPP; dřívější doložené
+ * prohlášení čerpání téhož přijetí ji přebije (viz `assert`). Rozpor dvou doložených
+ * období (jedno dar ve společné alokaci osvobodilo, druhé ne) návrat k VPP nesplní žádnou volbou: období
+ * pak zůstane s postavením, které osvobození nepřipouští, nebo se upraví společná alokace.
+ *
+ * Změna volby mění i režim zdroje financování, a tím vyloučení nákladů hrazených z daru
+ * (§ 25 odst. 1 písm. i) ZDP; `J6FundingResolver` počítá podle režimu zdroje v revizi).
+ * Pozdější období, která dar čerpala, tu znovu neověřujeme: znovupotvrzení období se
+ * zdrojem, na který navazuje potvrzené čerpání, odmítne `J6FundingDependencyGuard`.
  */
 final readonly class NonprofitGiftElectionGuard
 {
@@ -32,6 +61,7 @@ final readonly class NonprofitGiftElectionGuard
         private Connection $db,
         private NonprofitFundDecreases $decreases,
         private NonprofitTaxSnapshotManifestRepository $manifests,
+        private NonprofitLegalProfileService $legalProfiles,
     ) {}
 
     /** Zařazení výnosu, které most DPPO vyloučí z výsledku (ř. 109, 110, 101, 100, 120, 140): storno s ním základ nesnižuje. */
@@ -43,18 +73,25 @@ final readonly class NonprofitGiftElectionGuard
     /**
      * @param iterable<array{origin:int, title:string, claim_exemption:mixed}> $current řádky
      *        potvrzované revize
+     * @param int $periodId období potvrzované revize
+     * @param ?string $profile postavení potvrzované revize ze souhrnu výsledku kalkulátoru
      * @param ?int $currentId id potvrzované revize, pokud už je uložená v historii
      *
      * @throws NonprofitTaxAssessmentException nonprofit_tax_gift_election_locked
      */
-    public function assert(int $supplierId, iterable $current, ?int $currentId = null): void
+    public function assert(int $supplierId, int $periodId, iterable $current, ?string $profile, ?int $currentId = null): void
     {
+        $history = array_values(array_filter($this->assessments->confirmedHistory($supplierId, true),
+            static fn (array $revision): bool => $currentId === null || (int) $revision['id'] !== $currentId));
+        [$binds, $historicalElectionKinds] = $this->historicalElectionKinds($supplierId, $periodId, $profile, $history);
         $elections = [];
+        $bound = [];
+        $uncertainElections = [];
         // Rozhodnutí přijetí na fond podle řádku přijetí a zúčtování z fondu (porovnají se s přijetím až na konci).
         $receipts = [];
+        // Přijetí => id první potvrzené revize, která ho posoudila (mimo potvrzovanou): od ní o daru rozhoduje přijetí.
+        $assessedReceipts = [];
         $releases = [];
-        // Volba u čerpání bez posouzeného přijetí se dokládá u každého čerpání zvlášť a drží ji jeho vlastní řádek.
-        $ownElections = [];
         // Čerpání podle období: platí poslední potvrzená revize, potvrzované období nahrazuje revize právě potvrzovaná.
         // Odvolané období nečerpá: platná je jen poslední revize období, je-li potvrzená.
         $drawn = [];
@@ -65,12 +102,11 @@ final readonly class NonprofitGiftElectionGuard
         $effectiveRevisions = [];
         $currentRows = [];
         $effective = $this->effectiveRevisions($supplierId);
-        $currentPeriod = null;
-        foreach ($this->assessments->confirmedHistory($supplierId, true) as $revision) {
-            if ($currentId !== null && (int) $revision['id'] === $currentId) $currentPeriod = (int) $revision['period_id'];
-            if ($revision['status'] !== 'confirmed' || ($currentId !== null && (int) $revision['id'] === $currentId)) continue;
+        foreach ($history as $revision) {
             $period = (int) $revision['period_id'];
-            $isEffective = ($effective[$period] ?? null) === (int) $revision['id'];
+            $revisionId = (int) $revision['id'];
+            $isEffective = ($effective[$period] ?? null) === $revisionId;
+            $electionKind = $historicalElectionKinds[$revisionId] ?? null;
             $drawn[$period] = [];
             if ($isEffective) $effectiveRevisions[$period] = $revision;
             foreach ($this->rowsOf($revision) as $row) {
@@ -84,17 +120,36 @@ final readonly class NonprofitGiftElectionGuard
                     // Ruční zúčtování (řádek fondu) se připočte až po vyřazení stornovaných zápisů.
                     if ($isEffective && !$row['returned'] && ($row['fund_line'] ?? null) !== null) $manual[] = $row + ['period' => $period];
                     elseif ($isEffective && !$row['returned']) $drawn[$period][$row['origin']] = ($drawn[$period][$row['origin']] ?? 0) + $row['amount'];
-                    $releases[] = $row + ['period' => $period, 'current' => false, 'effective' => $isEffective];
-                    if ($row['title'] !== 'gift') continue;
-                    if (isset($ownElections[$row['own']]) && $ownElections[$row['own']] !== $row['claim_exemption']) self::locked();
-                    $ownElections[$row['own']] = $row['claim_exemption'];
+                    $releases[] = $row + ['period' => $period, 'current' => false, 'effective' => $isEffective, 'revision' => (int) $revision['id']];
                     continue;
                 }
                 // Rozhodnutí přijetí nese řádek přijetí sám; jeho storno (stejný původ) ho nepřepisuje.
-                if ($row['receipt'] && $row['line'] === $row['origin']) $receipts[$row['origin']] = $row + ['current' => false];
-                if ($row['title'] !== 'gift') continue;
-                if (isset($elections[$row['origin']]) && $elections[$row['origin']] !== $row['claim_exemption']) self::locked();
-                $elections[$row['origin']] = $row['claim_exemption'];
+                if ($row['receipt'] && $row['line'] === $row['origin']) {
+                    $receipts[$row['origin']] = $row + ['current' => false];
+                    $assessedReceipts[$row['origin']] = min($assessedReceipts[$row['origin']] ?? PHP_INT_MAX, (int) $revision['id']);
+                }
+                if ($electionKind === null || $row['title'] !== 'gift' || $row['claim_exemption'] === null) continue;
+                $origin = $row['origin'];
+                if ($electionKind === 'uncertain') {
+                    $uncertainElections[$origin] ??= $row['claim_exemption'];
+                    continue;
+                }
+                if (array_key_exists($origin, $elections) && $elections[$origin] !== $row['claim_exemption']) $bound[$origin] = true;
+                $elections[$origin] = $row['claim_exemption'];
+            }
+        }
+        $uncertain = array_diff_key($uncertainElections, $elections);
+        $elections += $uncertain;
+        // Nejistou volbu (uložená revize bez připnutého profilu) přebije dřívější doložené prohlášení čerpání téhož
+        // přijetí: revize posoudila přijetí až po něm, takže jinou volbu mohla nést jen jako doloženě nevázající.
+        // Shodu s prohlášením pak vynucuje assertOwnElections; bez toho by návrat k VPP nesplnila žádná volba.
+        // Rozsah je stejný jako u prohlášení v assertOwnElections (čerpání před posouzením přijetí doložení
+        // vyžaduje assertReceipts, podmínka chrání starší data). Pozdější čerpání volbu přijetí jen převzalo.
+        foreach ($releases as $release) {
+            $origin = $release['origin'];
+            if (isset($uncertain[$origin]) && $release['title'] === 'gift' && ($release['documented'] ?? false)
+                && $release['revision'] < ($assessedReceipts[$origin] ?? PHP_INT_MAX)) {
+                unset($elections[$origin]);
             }
         }
         $gifts = [];
@@ -110,12 +165,11 @@ final readonly class NonprofitGiftElectionGuard
                 else $currentDrawn[$origin] = ($currentDrawn[$origin] ?? 0) + (int) ($row['amount'] ?? 0);
                 if ($row['returned'] ?? false) $currentReturns[] = $row;
                 $releases[] = $row + ['current' => true];
-                $own = $row['own'] ?? $origin;
-                if (isset($ownElections[$own]) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $ownElections[$own])) self::locked();
                 continue;
             }
+            if (isset($bound[$origin])) self::locked();
             if (($row['receipt'] ?? false) === true && ($row['line'] ?? $origin) === $origin) $receipts[$origin] = $row + ['current' => true];
-            if (isset($elections[$origin]) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $elections[$origin])) $conflicts[$origin] = true;
+            if (array_key_exists($origin, $elections) && ($row['title'] !== 'gift' || $row['claim_exemption'] !== $elections[$origin])) $conflicts[$origin] = true;
             if ($row['title'] !== 'gift') {
                 $others[$origin] = true;
                 continue;
@@ -124,13 +178,21 @@ final readonly class NonprofitGiftElectionGuard
             $gifts[$origin] = $row['claim_exemption'];
         }
         if ($conflicts !== []) {
-            // Volba je nevratná; u daru, jehož rozhodnutí už převzala potvrzená zúčtování, se vypíšou jejich období.
+            // Volba je nevratná; u daru, jehož rozhodnutí už převzala platná potvrzená zúčtování, se vypíšou jejich období.
             $periods = [];
-            foreach ($releases as $release) if (!$release['current'] && isset($conflicts[$release['origin']])) $periods[$release['period']] = true;
+            foreach ($releases as $release) {
+                if ($release['current'] || !$release['effective'] || !isset($conflicts[$release['origin']])) continue;
+                // Zúčtování, které už nese volbu potvrzované revize, změnu nebrání: jeho odvolání by nic nevyřešilo.
+                $receipt = $receipts[$release['origin']] ?? null;
+                if ($receipt !== null && $receipt['current'] && $release['title'] === $receipt['title']
+                    && $release['claim_exemption'] === $receipt['claim_exemption']) continue;
+                $periods[$release['period']] = true;
+            }
             if ($periods === []) self::locked();
             $this->lockedByReleases($supplierId, array_keys($periods), 'election');
         }
         if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
+        $this->assertOwnElections($supplierId, $releases, $receipts, $assessedReceipts, $binds);
         $this->assertReversalsKeepClassification($supplierId, $fundRevenues, $reversalRows, $currentRows, $effectiveRevisions);
         // Ruční zúčtování, jehož zápis je stornovaný, přijetí nečerpá (stornovací řádek je záporný): storno ruší zúčtování
         // celé, bez ohledu na rok, navázání stornovacího řádku a posouzení roku zúčtování (stejně v modulu fondů).
@@ -150,12 +212,12 @@ final readonly class NonprofitGiftElectionGuard
         }
         // Úbytky fondu ostatních období (vrácení daru a jiná použití) snižují strop přijetí stejně jako v modulu fondů.
         $returned = $this->decreases->returned($supplierId, [...array_keys($currentDrawn),
-            ...array_keys(array_filter($receipts, static fn (array $receipt): bool => $receipt['current']))], $currentPeriod, true);
+            ...array_keys(array_filter($receipts, static fn (array $receipt): bool => $receipt['current']))], $periodId, true);
         if ($returned !== []) $drawn[self::RETURNS] = $returned;
         $this->assertReleases($supplierId, $releases, $receipts);
-        $this->assertReceiptsCover($supplierId, $receipts, $drawn, $currentPeriod, $releases, $currentDrawn);
+        $this->assertReceiptsCover($supplierId, $receipts, $drawn, $periodId, $releases, $currentDrawn);
         if ($currentDrawn === []) return;
-        unset($drawn[$currentPeriod]);
+        unset($drawn[$periodId]);
         foreach ($drawn as $origins) {
             foreach (array_intersect_key($origins, $currentDrawn) as $origin => $amount) $currentDrawn[$origin] += $amount;
         }
@@ -163,10 +225,75 @@ final readonly class NonprofitGiftElectionGuard
     }
 
     /**
+     * Doložená volba u čerpání (`treatment_evidence`, typicky přijetí mimo J6 nebo počáteční stav) je prohlášení
+     * o roce přijetí, jehož postavení J6 nezná, a zamyká jako u VPP (přes všechny potvrzené revize, odvolání ho
+     * neruší). Samostatným prohlášením je jen čerpání potvrzené dřív než první posouzení přijetí (`$assessed`,
+     * i později odvolané); pozdější doložená čerpání už rozhodnutí přijetí jen následují. Pořadí určuje id revize:
+     * revize i odvolání vznikají vložením (autoinkrement napříč obdobími), klon id zachovává (UPDATE na místě).
+     * - Dokud přijetí posouzené není, drží prohlášení vlastní řádek čerpání (`own`) a další doložená čerpání téhož
+     *   přijetí musí uvést stejnou volbu (jde o jeden dar a jeden rok přijetí). Výjimkou je počáteční stav fondu:
+     *   nese více dřívějších darů, posouzením přijetí neprojde, a jeho čerpání se proto dokládá každé zvlášť.
+     * - Posouzení roku přijetí musí prohlášení dodržet, pokud jeho postavení volbu nese (`$binds`); postavení,
+     *   které osvobození nepřipouští, doložené platným právním profilem, ho nahradí. Po návratu k VPP platí znovu
+     *   a přebije nejistou volbu uložené stránkované revize non_vpp (viz `assert`).
+     * - Od prvního potvrzeného posouzení přijetí rozhoduje o daru přijetí a čerpání se mu přizpůsobí (shodu hlídá
+     *   `assertReleases`). Tím zámkem posouzení při svém potvrzení prošlo, proto platí i u uložené stránkované
+     *   revize a i po odvolání.
+     * Čerpání bez doložení volbu posouzeného přijetí jen přebírá; vlastní zámek by po doložené opravě postavení
+     * roku přijetí nedovolil zúčtování přehodnotit.
+     *
+     * @param list<array<string,mixed>> $releases
+     * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
+     * @param array<int,int> $assessed řádek přijetí => id první potvrzené revize, která ho posoudila
+     */
+    private function assertOwnElections(int $supplierId, array $releases, array $receipts, array $assessed, bool $binds): void
+    {
+        $own = [];
+        $byReceipt = [];
+        foreach ($releases as $release) {
+            if ($release['current'] || $release['title'] !== 'gift' || !($release['documented'] ?? false)) continue;
+            $origin = $release['origin'];
+            if ($release['revision'] > ($assessed[$origin] ?? PHP_INT_MAX)) continue;
+            $byReceipt[$origin][] = $release['claim_exemption'];
+            if (isset($assessed[$origin])) continue;
+            if (array_key_exists($release['own'], $own) && $own[$release['own']] !== $release['claim_exemption']) self::locked();
+            $own[$release['own']] = $release['claim_exemption'];
+        }
+        $declared = [];
+        // Počáteční stavy se zjišťují jedním dotazem pro všechna doložená čerpání, až když nastane rozpor.
+        $opening = null;
+        $candidates = [];
+        foreach ($releases as $release) if ($release['current'] && ($release['documented'] ?? false)) $candidates[] = $release['origin'];
+        $candidates = array_values(array_unique($candidates));
+        foreach ($releases as $release) {
+            $origin = $release['origin'];
+            if (!$release['current'] || ($receipts[$origin]['current'] ?? false)) continue;
+            $key = $release['own'] ?? $origin;
+            if (array_key_exists($key, $own) && ($release['title'] !== 'gift' || $release['claim_exemption'] !== $own[$key])) self::locked();
+            // Prohlášení o témž přijetí si nesmí odporovat: posouzení roku přijetí jako VPP by nesplnilo žádné. Počáteční
+            // stav fondu nese více dřívějších darů a posouzením přijetí neprojde: jeho čerpání se dokládá každé zvlášť.
+            if (isset($assessed[$origin]) || $release['title'] !== 'gift' || !($release['documented'] ?? false)) continue;
+            $differs = static fn (array $claims): bool => array_filter($claims, static fn ($claim): bool => $claim !== $release['claim_exemption']) !== [];
+            if (($differs($byReceipt[$origin] ?? []) || $differs($declared[$origin] ?? []))
+                && !isset(($opening ??= $this->openingLines($supplierId, $candidates))[$origin])) {
+                NonprofitTaxRules::invalid('Doložená zúčtování téhož přijetí na fond musí uvést stejnou volbu osvobození.');
+            }
+            $declared[$origin][] = $release['claim_exemption'];
+        }
+        if (!$binds) return;
+        foreach ($receipts as $origin => $receipt) {
+            if (!$receipt['current'] || !isset($byReceipt[$origin])) continue;
+            foreach ($byReceipt[$origin] as $claim) if ($receipt['title'] !== 'gift' || $receipt['claim_exemption'] !== $claim) self::locked();
+        }
+    }
+
+    /**
      * Zúčtování daru z fondu přebírá rozhodnutí přijetí: titul, volbu osvobození, účelové určení na hmotný
      * majetek i výsledek ročního testu činnosti. Čerpání jiným titulem než dar (příděl ze zisku, zdroj, který
      * není příjmem) nesmí čerpat přijatý dar. Změnu rozhodnutí přijetí, které už převzalo potvrzené čerpání
-     * pozdějšího období, odmítne se seznamem těchto období.
+     * jiného období, odmítne se seznamem těchto období. Porovnávají se jen platné revize (odvolané období
+     * a nahrazená revize nečerpají): po odvolání vypsaných období lze rok přijetí přehodnotit. Nevratnost
+     * volby VPP drží kontrola historie v `assert`.
      *
      * @param list<array<string,mixed>> $releases
      * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
@@ -175,6 +302,7 @@ final readonly class NonprofitGiftElectionGuard
     {
         $lockedPeriods = [];
         foreach ($releases as $release) {
+            if (!$release['current'] && !$release['effective']) continue;
             $receipt = $receipts[$release['origin']] ?? null;
             if ($receipt === null || ($release['returned'] ?? false)) continue;
             $gift = $receipt['title'] === 'gift';
@@ -271,11 +399,11 @@ final readonly class NonprofitGiftElectionGuard
         $labels = implode(', ', array_map(static fn (array $bounds): string => $bounds['starts_on'] . ' – ' . $bounds['ends_on'], $stmt->fetchAll(PDO::FETCH_ASSOC)));
         throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked', match ($reason) {
             'revisable' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
-                . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.',
+                . '. Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.',
             'cover' => 'Přijetí na fond je stornované nebo nižší, než kolik z něj čerpá potvrzené zúčtování v obdobích ' . $labels
-                . '. Nejdřív je nutné doloženě přehodnotit posouzení těchto období.',
+                . '. Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.',
             'withdraw' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
-                . '. Posouzení období přijetí nelze odvolat, dokud se posouzení těchto období nepřehodnotí.',
+                . '. Posouzení období přijetí nelze odvolat, dokud se posouzení těchto období neodvolají.',
             'reversal' => 'Zúčtování daru z fondu je stornované v obdobích ' . $labels . ' a storno tam převzalo jeho dosavadní zařazení.'
                 . ' Jiné zařazení zúčtování vyžaduje nejdřív doloženě přehodnotit posouzení těchto období.',
             default => 'Potvrzenou volbu osvobození a právní titul daru nelze zpětně změnit; převzalo je i potvrzené zúčtování z fondu v obdobích '
@@ -359,6 +487,22 @@ final readonly class NonprofitGiftElectionGuard
         $this->assertSameFundAccount($supplierId, $fundLines, $lines);
     }
 
+    /**
+     * Řádky zápisu otevření účtů (počáteční stav fondu, {@see NonprofitFundOpening::entrySql()}) z daných řádků.
+     *
+     * @param list<int> $ids
+     * @return array<int,true>
+     */
+    private function openingLines(int $supplierId, array $ids): array
+    {
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
+            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND " . NonprofitFundOpening::entrySql('e'));
+        $stmt->execute([$supplierId, ...$ids]);
+        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+    }
+
     /** Částka přijetí, kterou lze čerpat: stornované přijetí (celý zápis i dvojice) nulu. */
     private static function available(?array $line): int
     {
@@ -419,6 +563,43 @@ final readonly class NonprofitGiftElectionGuard
                 NonprofitTaxRules::invalid('Zúčtování fondu musí čerpat ze stejného analytického účtu fondu, na jehož řádek odkazuje.');
             }
         }
+    }
+
+    /** @param list<array<string,mixed>> $history @return array{bool,array<int,string>} */
+    private function historicalElectionKinds(int $supplierId, int $periodId, ?string $profile, array $history): array
+    {
+        $legal = $this->legalProfiles->latest($supplierId, $periodId, true)['profile']['kind'] ?? null;
+        $binds = self::binding($profile, $profile === $legal);
+        $periodBinds = [$periodId => $binds];
+        $kinds = [];
+        foreach ($history as $revision) {
+            $revisionProfile = $this->funding->profile($revision);
+            $documented = self::documentedAt($revision, $revisionProfile);
+            $binding = self::binding($revisionProfile, $documented === true);
+            $period = (int) $revision['period_id'];
+            if ($period !== $periodId) $periodBinds[$period] = $binding;
+            if ($binding) {
+                $kinds[(int) $revision['id']] = [$period,
+                    $documented === null && !self::binding($revisionProfile, true) ? 'uncertain' : 'binding'];
+            }
+        }
+        $historical = [];
+        foreach ($kinds as $id => [$period, $kind]) {
+            if ($periodBinds[$period]) $historical[$id] = $kind;
+        }
+        return [$binds, $historical];
+    }
+
+    /** Uložená (stránkovaná) revize: řádky i postavení z jejího výsledku. */
+    public function assertRevision(int $supplierId, array $revision, iterable $rows): void
+    {
+        $this->assert($supplierId, (int) $revision['period_id'], $rows, $this->funding->profile($revision), (int) $revision['id']);
+    }
+
+    /** Postavení revize (uložené nebo právě spočítané `['result' => …]`) pro `assert()`. */
+    public function profile(array $revision): ?string
+    {
+        return $this->funding->profile($revision);
     }
 
     /**
@@ -562,6 +743,28 @@ final readonly class NonprofitGiftElectionGuard
         return $basis === 'fund_prior_period_reversal'
             ? [$originalRegime, $originalMethod] === ['subject', 'return']
             : $regime === $originalRegime && $method === $originalMethod;
+    }
+
+    /**
+     * Revize nese a dodržuje volbu, pokud její postavení osvobození daru nevylučuje (VPP, ruční
+     * metoda i neznámé postavení), nebo postavení non_vpp/SVJ není doložené právním profilem.
+     */
+    private static function binding(?string $profile, bool $documented): bool
+    {
+        return !in_array($profile, NonprofitTaxRules::PROFILES, true) || in_array($profile, NonprofitTaxRules::PUBLIC_BENEFIT_PROFILES, true)
+            || !$documented;
+    }
+
+    /**
+     * Doložil uložené revizi její postavení právní profil, pod kterým se počítala? Legacy snímek
+     * ho nese (bez profilu klíč chybí). Stránkovaný zdroj profil neukládá: null = nelze zjistit.
+     *
+     * @param array<string,mixed> $revision původní řádek historie (před načtením stránkované revize)
+     */
+    private static function documentedAt(array $revision, ?string $profile): ?bool
+    {
+        if (J6FundingProjection::isPaged($revision)) return null;
+        return ($revision['snapshot']['legal_profile']['profile']['kind'] ?? null) === $profile;
     }
 
     private static function locked(): never

@@ -6,7 +6,7 @@ Stránka má dvě záložky. **Průběžné čerpání** je pracovní evidence, 
 
 ## 117.1 Příprava účetního zdroje
 
-Nejprve zaúčtujte příjem nebo nárok na dotaci či dar běžným účetním postupem. Výsledkové řádky musí mít druh činnosti, činnost a předběžný daňový režim. V daňovém posouzení období doložte právní titul příjmu. U daru potvrďte volbu osvobození a odpovídající účel. Potvrzená volba osvobození zůstává součástí historie.
+Nejprve zaúčtujte příjem nebo nárok na dotaci či dar běžným účetním postupem. Výsledkové řádky musí mít druh činnosti, činnost a předběžný daňový režim. V daňovém posouzení období doložte právní titul příjmu. U daru potvrďte volbu osvobození a odpovídající účel. Potvrzená volba osvobození zůstává součástí historie a pravidla její změny popisuje [72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
 
 Ve výběru nového zdroje jsou aktuálně potvrzené provozní dotace a dary. Doložené opravy příjmu patří do téhož zdrojového celku. Přehled jejich hodnoty sčítá v čisté účetní částce.
 

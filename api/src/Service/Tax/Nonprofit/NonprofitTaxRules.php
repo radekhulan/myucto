@@ -8,6 +8,8 @@ final class NonprofitTaxRules
 {
     public const VERSION = 'cz-nonprofit-assessment-2024-2026-v2';
     public const PROFILES = ['narrow_vpp', 'broad_vpp', 'non_vpp', 'svj'];
+    /** Veřejně prospěšný poplatník: jen on smí uplatnit osvobození daru (§ 19b odst. 2 písm. b) bod 1 ZDP). */
+    public const PUBLIC_BENEFIT_PROFILES = ['narrow_vpp', 'broad_vpp'];
     public const AUTOMATIC_FROM = '2024-01-01';
     public const AUTOMATIC_TO = '2026-12-31';
     /**
@@ -227,7 +229,7 @@ final class NonprofitTaxRules
                 default => throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'Neosvobozený dar vyžaduje doloženou příslušnost příjmu k činnosti.'),
             };
         }
-        if (!in_array($profile, ['narrow_vpp', 'broad_vpp'], true) || ($facts['qualifying_purpose'] ?? null) !== true) self::invalid('Osvobození daru vyžaduje veřejně prospěšného poplatníka a doložený zákonný účel.');
+        if (!in_array($profile, self::PUBLIC_BENEFIT_PROFILES, true) || ($facts['qualifying_purpose'] ?? null) !== true) self::invalid('Osvobození daru vyžaduje veřejně prospěšného poplatníka a doložený zákonný účel.');
         self::evidence($facts['election_evidence'] ?? null);
         return ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'];
     }
@@ -357,7 +359,7 @@ final class NonprofitTaxRules
     private static function membership(string $profile, array $facts, array $ordinary): array
     {
         if (!is_bool($facts['qualifying_membership'] ?? null)) self::invalid('Zákonné podmínky osvobození členského příspěvku musí být výslovně posouzené.');
-        return $facts['qualifying_membership'] && in_array($profile, ['narrow_vpp', 'broad_vpp'], true)
+        return $facts['qualifying_membership'] && in_array($profile, self::PUBLIC_BENEFIT_PROFILES, true)
             ? ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19_1a_2'] : $ordinary;
     }
 
