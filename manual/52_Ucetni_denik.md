@@ -306,6 +306,35 @@ Co obě akce dělají a kdo je smí spustit, je v [§ 52.14.13.2](#5214132-banko
 
 **Jak poznáte, že je hotovo:** Příloha, poznámka nebo vazba je v rozbaleném zápisu vidět. Navázaný doklad se objeví v panelu **Souvisí** i naopak.
 
+### 52.10.1 Krok za krokem: účetní doklad k dokladu (PDF)
+
+Účetní doklad je strana, kterou vytvoří MyÚčto a přikládá se ke skenu dokladu, například při vyúčtování dotace nebo pro archiv. Obsahuje typ dokladu, naše číslo, číslo dokladu protistrany a variabilní symbol, protistranu, data, částky, předkontaci, časové rozlišení a souhrn úhrad. Předkontace se tiskne po zápisech v deníku: strana MD/D, účet, text řádku a částka. Dimenze řádku jsou pod položkou na samostatném řádku jako dvojice typ a hodnota. Typ s rozpadem (např. středisko rozdělené mezi víc hodnot) uvádí každou hodnotu s procentem a jejím dílem částky řádku; díly se zaokrouhlují stejně jako v sestavách po dimenzích, takže jejich součet dává částku řádku.
+
+1. Otevřete doklad:
+   - přijatou fakturu (`Nákup → Přijaté faktury`),
+   - interní doklad,
+   - ostatní pohledávku nebo závazek.
+2. V liště akcí otevřete nabídku **…** a zvolte **Účetní doklad (PDF)**.
+3. U pokladního dokladu klikněte v seznamu `Peníze → Pokladna` na ikonu **Účetní doklad (PDF)** vedle ikony **Tisk PDF**.
+4. Bez otevírání detailu: v **Účetním deníku** otevřete u zápisu přijaté faktury, pokladního dokladu nebo ostatní pohledávky či závazku náhled dokladu a klikněte na **Účetní doklad (PDF)** vedle **Otevřít detail**.
+
+**Jak poznáte, že je hotovo:** V nové záložce se otevře PDF s předkontací dokladu.
+
+Pravidla:
+
+- Funkce patří k modulu Účetnictví (licence) a je jen v podvojném účetnictví. Vyžaduje právo číst účetnictví a zároveň právo číst daný doklad (přijaté faktury, pokladnu nebo ostatní pohledávky a závazky).
+- Nezaúčtovaný doklad má místo předkontace poznámku „Doklad není zaúčtován v deníku“. Koncept zápisu se jako předkontace netiskne. Převzatý doklad zaúčtovaný víc zápisy vytiskne všechny své zápisy. Stornovaný doklad bez platného zápisu má poznámku „Doklad je stornovaný a v deníku nemá platný zápis“.
+- Doklad zastoupený v počátečních stavech (převzatý z předchozího programu nebo ručně označený) vlastní zápis nemá. Místo předkontace má poznámku s číslem a datem otevíracího zápisu, ve kterém je jeho částka.
+- Tiskne se jen platné zaúčtování. Stornovaný zápis ani jeho storno na účetním dokladu nejsou; obojí dál ukazuje sekce **Zaúčtování** na detailu dokladu. Doklad přeúčtovaný stornem ukáže jen nový zápis, zápis obnovený stornem storna se tiskne znovu. Stornovaný doklad má stav „Stornováno“ a poznámku, že v deníku nemá platný zápis.
+- Opravená dvojice (storno nebo přeúčtování jedné dvojice opravným zápisem) se nevytiskne. Z opravného zápisu se tiskne jen nová dvojice s označením **Přeúčtování dvojice zápisu** a číslem původního zápisu.
+- Zálohová přijatá faktura bez vlastního zápisu ukáže jen zápis úhrady zálohy. Náklad zaúčtovaný konečnou fakturou se netiskne, je na účetním dokladu konečné faktury; strana uvede jen číslo jejího zápisu. Převzatá záloha s vlastními platnými zápisy ukáže tyto zápisy a k nim zápis úhrady, číslo zápisu konečné faktury neuvádí. Hradí-li jedna bankovní platba víc dokladů, je zápis úhrady uvedený celý a poznámka nad ním vyjmenuje ostatní doklady; řádky a součty patří celé platbě.
+- Ostatní pohledávka nebo závazek převzatý ze zůstatku vlastní zápis nemá. Vytiskne se jen řádek předpisu ze zápisu původu s částkou položky, bez součtu MD/D. Když předpis už nesouhlasí s řádkem zápisu (řádek byl přeúčtovaný), strana na to upozorní poznámkou.
+- Úhrady přijaté faktury jsou po řádcích: banka s číslem výpisu, pokladna s číslem dokladu, zápočtová dohoda, zápočet proti účtu, zápočet dobropisu a úhrada mimo evidenci. Částky jsou v měně faktury a součet je stejný jako **Uhrazeno** v detailu faktury. Příjmový pokladní doklad k dobropisu je záporně. Dobropis započtený proti faktuře má řádek **Započteno na fakturu**. U faktury v cizí měně strana ukáže i kurz a celkovou částku v Kč; předkontace je vždy v Kč. Daňový doklad k platbě má řádek **Uhrazeno zálohou**, faktura ručně označená jako uhrazená bez evidované úhrady řádek **Označeno jako uhrazené bez úhrady**. Řádek **Nevysvětlený rozdíl proti stavu úhrad** znamená, že rozpis nepokrývá celou částku **Uhrazeno**; nahlaste ho jako chybu.
+- U ostatní pohledávky a závazku jsou úhrady nestornované platby: banka s číslem výpisu, pokladna s číslem dokladu a zápočet s číslem zápisu zápočtu. Částka je jistina, úrok a poplatky jsou připsané u dokladu platby. Položka v cizí měně bez kurzu nebo částky v Kč tyto údaje nemá.
+- Interní a pokladní doklad souhrn úhrad nemají.
+- Přijatá faktura s obdobím časového rozlišení na řádku a ostatní položka s obdobím mají pod předkontací blok **Časové rozlišení**. U každého řádku je období, základ v Kč a rozpad po účetních obdobích poměrem dnů, stejně jako v kroku uzávěrky **Časové rozlišení**. První částka patří do období dokladu, další do následujících období. U řádků, které odkládá uzávěrka, je u každého období stav: zbytek odložený na 381 (u výnosů 384) se zápisem uzávěrky, nebo „odloží uzávěrka“, a rozpuštění se zápisem otevření období, nebo „rozpustí otevření období“. Které řádky uzávěrka odložila, z jakého základu a za jaké období, bere blok ze záznamu kroku uzávěrky; „odloží uzávěrka“ se uvádí jen u dokladu, který uzávěrka zpracuje (ne koncept ani storno), v období, které není uzavřené a jehož krok odkladu ještě neproběhl. Ostatní položka má řádek za každý zdrojový zápis v deníku (původní zápis, oprava nebo storno v jiném období) s jeho obratem na výsledkových účtech. Položka bez takového zápisu ukáže rozpad jen jako výpočet a položka v cizí měně bez částky v Kč rozpad nemá. Řádek spravovaný agendou **Časové rozlišení** ukáže číslo položky agendy a její plán; odklad zaúčtovaný uzávěrkou zůstane uvedený, pokud ho dokládá záznam kroku uzávěrky. Rozpuštění otevřením období ani slib uzávěrky se u řádku, ke kterému kdy existovala položka agendy (i zrušená), neuvádí, protože uzávěrka takový řádek z rozpouštění vyřazuje; dřívější průběh ukáže položka agendy. Doklad nebo zdrojový zápis zaúčtovaný rovnou na účet časového rozlišení má poznámku, že ho uzávěrka neodkládá. Stornovaný doklad ukáže jen zápisy, které v deníku jsou.
+- Patička každé strany nese číslo dokladu, číslo strany a datum a čas tisku.
+
 ## 52.11 Krok za krokem: zámek účtování k datu
 
 Po podání přiznání k DPH zamkněte minulost, aby se omylem nezaúčtoval doklad zpátky do podaného období.

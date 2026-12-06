@@ -11,6 +11,24 @@ use PHPUnit\Framework\TestCase;
 
 final class DimensionExportTest extends TestCase
 {
+    public function testValueLabelsUseSharedRuleWithoutRepeatedCode(): void
+    {
+        $report = [
+            'type' => ['name' => 'Jednotka'], 'year' => 2094, 'supplier_ids' => [1],
+            'totals' => self::amounts(300, 0),
+            'rows' => [
+                ['value_id' => 20, 'code' => 'X1', 'name' => 'X1', 'depth' => 0],
+                ['value_id' => 21, 'code' => 'unit:9', 'name' => 'X1', 'semantic_key' => 'unit:9', 'depth' => 0],
+            ],
+            'value_totals' => (object) ['20' => self::amounts(200, 0), '21' => self::amounts(100, 0)],
+            'companies' => [], 'company_value_totals' => (object) [], 'monthly' => [], 'value_monthly' => (object) [],
+        ];
+
+        $labels = array_column(DimensionAnalyticsTables::build($report, 'comparison')['rows'], 0);
+
+        self::assertSame(['X1', 'X1 (unit:9)'], $labels);
+    }
+
     public function testTablesFollowSelectedValueAndAddTotalWithoutZeroRows(): void
     {
         $report = [

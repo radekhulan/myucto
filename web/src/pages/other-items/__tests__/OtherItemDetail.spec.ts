@@ -27,6 +27,7 @@ const m = vi.hoisted(() => ({
   realWindowRefresh: false,
   panelReload: vi.fn(),
   noRead: [] as string[],
+  commercial: true,
   listPath: null as string | null,
   navOptions: null as any,
   push: vi.fn(),
@@ -39,7 +40,7 @@ vi.mock('@/api/otherItems', () => ({
     allocate: m.allocate, matchBankTransaction: m.matchBankTransaction, unallocate: m.unallocate,
     updateCounterpartyAccount: m.updateCounterpartyAccount, updateText: m.updateText, updateAccrual: m.updateAccrual, removePosted: m.removePosted, post: m.post, list: m.list, remove: m.remove },
 }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.listAccounts } }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.listAccounts, accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) } }))
 vi.mock('@/composables/useWindowRefresh', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/composables/useWindowRefresh')>()
   return {
@@ -61,7 +62,7 @@ vi.mock('@/api/otherItemSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/otherItemSettings')>()),
   otherItemSettingsApi: { get: vi.fn().mockResolvedValue({ document_folder: 'Smlouvy/{YYYY}', document_folder_default: 'Ostatní pohledávky a závazky/{YYYY}/{MM}', is_default: false }), update: vi.fn() },
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: (key: string) => !m.noWrite.includes(key) && (key !== 'other_items' || m.canWriteOtherItems), canRead: (key: string) => !m.noRead.includes(key) }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: (key: string) => !m.noWrite.includes(key) && (key !== 'other_items' || m.canWriteOtherItems), canRead: (key: string) => !m.noRead.includes(key), get hasCommercialFeatures() { return m.commercial } }) }))
 vi.mock('@/composables/useIsPhone', () => ({ useIsPhone: () => ({ get value() { return m.phone } }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: m.mode } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: m.toastError, success: m.toastSuccess }) }))
@@ -103,6 +104,7 @@ describe('OtherItemDetail', () => {
     m.phone = false
     m.noRead = []
     m.noWrite = []
+    m.commercial = true
     m.route = reactive({ params: { id: '9' } })
     m.listAccounts.mockResolvedValue([])
     m.get.mockResolvedValue({
@@ -760,6 +762,30 @@ describe('OtherItemDetail', () => {
       ['schedule', 'overflow', 'other_items.plans.group'],
       ['installments', 'overflow', 'other_items.plans.group'],
     ])
+  })
+
+  it('účetní doklad (PDF) jen v podvojném účetnictví, s právem číst účetnictví a mimo koncept', async () => {
+    const itemOf = async (status: string) => {
+      m.get.mockResolvedValue({ id: 9, side: 'payable', kind: 'loan', title: 'Syntetický úvěr', partner_name: null, issued_on: '2099-01-01',
+        due_on: '2099-03-10', currency: 'CZK', amount: 3000, paid_amount: 0, remaining_amount: 3000, status })
+      const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+      await flushPromises()
+      return (wrapper.findComponent({ name: 'ActionBar' }).props('actions') as Array<{ key: string; show?: unknown; href?: string; tier?: string }>)
+        .find(action => action.key === 'accounting_document')!
+    }
+    expect((await itemOf('posted')).show).toBe(false) // daňová evidence
+    m.mode = 'double_entry'
+    const posted = await itemOf('posted')
+    expect(posted.show).toBe(true)
+    expect(posted.href).toBe('/pdf/other-items/9')
+    expect(posted.tier).toBe('overflow')
+    expect((await itemOf('reversed')).show).toBe(true)
+    expect((await itemOf('draft')).show).toBe(false)
+    m.noRead = ['accounting']
+    expect((await itemOf('posted')).show).toBe(false)
+    m.noRead = []
+    m.commercial = false // bez licence účetnictví by odkaz vrátil 403
+    expect((await itemOf('posted')).show).toBe(false)
   })
 
   it('Upravit je u nekonceptu vidět, zamčené s důvodem a bez odkazu na editor', async () => {

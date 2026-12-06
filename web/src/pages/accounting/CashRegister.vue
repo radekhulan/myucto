@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { RouterLink, useRoute } from 'vue-router'
 import { cashApi, type CashRegister, type CashDocument, type CashDocumentStatus } from '@/api/cash'
+import { accountingApi } from '@/api/accounting'
+import { useSupplierStore } from '@/stores/supplier'
 import { cashErrorMessage, cashWarningMessage } from '@/api/cashErrors'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -254,6 +256,15 @@ function linkFor(d: CashDocument): { label: string; to: any } | null {
 
 function openPdf(d: CashDocument) {
   window.open(cashApi.documentPdfUrl(d.id), '_blank', 'noopener')
+}
+
+// Strana „Účetní doklad" s předkontací a dimenzemi — placené účetnictví: licence, podvojné účetnictví
+// a právo číst účetnictví (pokladna sama je i bez licence).
+const supplierStore = useSupplierStore()
+const canAccountingDocument = computed(() => auth.hasCommercialFeatures
+  && supplierStore.currentSupplier?.accounting_mode === 'double_entry' && auth.canRead('accounting'))
+function openAccountingDocument(d: CashDocument) {
+  window.open(accountingApi.accountingDocumentPdfUrl('cash-documents', d.id), '_blank', 'noopener')
 }
 
 // ── Storno ────────────────────────────────────────────────────────────────
@@ -650,6 +661,10 @@ async function postDraft(d: CashDocument) {
                         :title="t('cash.print')" :aria-label="t('cash.print')" :class="btnIconSm('neutral')">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
                       </button>
+                      <button v-if="d.status !== 'draft' && canAccountingDocument" type="button" @click="openAccountingDocument(d)"
+                        :title="t('accounting.accounting_document.print')" :aria-label="t('accounting.accounting_document.print')" :class="btnIconSm('neutral')">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.doc" /></svg>
+                      </button>
                       <button v-if="auth.canWrite('cash.document.write') && d.status === 'posted'" type="button"
                         @click="openReverse(d)" :title="t('cash.reverse.title')" :aria-label="t('cash.reverse.title')" :class="btnIconSm('warning')">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.uturn" /></svg>
@@ -725,6 +740,11 @@ async function postDraft(d: CashDocument) {
               <button v-if="d.status !== 'draft'" type="button" @click="openPdf(d)" :title="t('cash.print')" :aria-label="t('cash.print')"
                 :class="btnIconSm('neutral')">
                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
+              </button>
+              <button v-if="d.status !== 'draft' && canAccountingDocument" type="button" @click="openAccountingDocument(d)"
+                :title="t('accounting.accounting_document.print')" :aria-label="t('accounting.accounting_document.print')"
+                :class="btnIconSm('neutral')">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.doc" /></svg>
               </button>
               <button v-if="auth.canWrite('cash.document.write') && d.status === 'posted'" type="button"
                 @click="openReverse(d)" :title="t('cash.reverse.title')" :aria-label="t('cash.reverse.title')"

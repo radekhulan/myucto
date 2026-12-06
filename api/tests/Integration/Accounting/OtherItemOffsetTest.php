@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting;
 
+use MyInvoice\Service\Accounting\AccountingDocument\AccountingDocumentService;
 use MyInvoice\Action\Accounting\OtherItemAction;
 use MyInvoice\Action\Accounting\OtherItemOffsetAction;
 use MyInvoice\Bootstrap;
@@ -136,6 +137,22 @@ final class OtherItemOffsetTest extends TestCase
         $closed = $this->account('315', '2099-03-31');
         self::assertSame(0, $this->cents($closed['open_items_total']));
         self::assertTrue($closed['matches']);
+    }
+
+    /** Účetní doklad položky uvede zápočet jako zápočet s číslem dokladu, ne jako pokladnu. */
+    public function testAccountingDocumentShowsOffsetChannel(): void
+    {
+        $itemId = $this->postedItem('receivable', '315', '648');
+        $this->offsets->offset($this->supplierId, $itemId, [
+            'account_id' => $this->accountId('395'), 'date' => '2099-02-10', 'amount' => 400,
+        ], ['user_id' => null]);
+        $allocation = $this->items->allocations($this->supplierId, $itemId)[0];
+        self::assertNotNull($allocation['offset_document_no'], 'Předpoklad: zápočet má číslo dokladu.');
+
+        $data = $this->container->get(AccountingDocumentService::class)->build($this->supplierId, 'other_item', $itemId);
+
+        self::assertSame([['Zápočet', (string) $allocation['offset_document_no'], 400.0]], array_map(
+            static fn (array $r): array => [$r['channel'], $r['reference'], $r['amount']], $data['payments']['rows']));
     }
 
     public function testPayableOffsetDebitsItemAccount(): void

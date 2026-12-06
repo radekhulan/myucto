@@ -237,6 +237,9 @@ export interface JournalEntry {
 /** Doklad, ke kterému se hledá zaúčtování — segment URL /journal/for-document/{source}/{id}. */
 export type JournalDocumentSource = 'invoices' | 'purchase-invoices'
 
+/** Doklad, ke kterému jde vytisknout stranu „Účetní doklad" (předkontace s dimenzemi). */
+export type AccountingDocumentSource = 'purchase-invoices' | 'internal-documents' | 'cash-documents' | 'other-items'
+
 /**
  * Doklad se sekcí Zaúčtování. Ostatní položka zápis v deníku má, přeúčtuje se ale vlastním
  * dialogem položky (saldokonto, rozpad), takže do {@link JournalPostingSource} nepatří.
@@ -2928,6 +2931,15 @@ export const accountingApi = {
       .then(r => r.data),
   deleteJournalAttachment: (id: number, attId: number) =>
     api.delete<{ ok: boolean }>(`/accounting/journal/${id}/attachments/${attId}`).then(r => r.data),
+  /**
+   * PDF „Účetní doklad": souhrn dokladu s předkontací, dimenzemi a úhradami.
+   * Přímá navigace v prohlížeči — supplier_id v query param.
+   */
+  accountingDocumentPdfUrl: (source: AccountingDocumentSource, docId: number) => {
+    const s = requestSupplierId()
+    const qs = s && /^\d+$/.test(s) ? `?supplier_id=${s}` : ''
+    return `/api/accounting/journal/for-document/${source}/${docId}/accounting-document.pdf${qs}`
+  },
   /** Přímá navigace v prohlížeči — supplier_id v query param (X-Supplier-Id header se neposílá). */
   journalAttachmentDownloadUrl: (id: number, attId: number) => {
     const s = requestSupplierId()

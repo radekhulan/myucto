@@ -134,7 +134,7 @@ Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 
 ## 32.8 Krok za krokem: pokladní kniha a tisk
 
-1. Pro tisk dokladu klikněte u zaúčtovaného nebo stornovaného dokladu na ikonu **Tisk PDF**.
+1. Pro tisk dokladu klikněte u zaúčtovaného nebo stornovaného dokladu na ikonu **Tisk PDF**. V podvojném účetnictví je vedle ikona **Účetní doklad (PDF)**: strana s předkontací a dimenzemi, viz [Účetní doklad k dokladu](52_Ucetni_denik.md#52101-krok-za-krokem-ucetni-doklad-k-dokladu-pdf).
 2. Pro knihu klikněte na `Peníze → Pokladna` na **Pokladní kniha**.
 3. Zvolte pokladnu a rozsah **Datum od** a **Datum do** (výchozí je od začátku roku do dneška).
 4. Kliknutím na **PDF knihy** vygenerujete tiskovou sestavu.

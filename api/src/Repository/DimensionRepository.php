@@ -264,6 +264,37 @@ final class DimensionRepository
     }
 
     /**
+     * Viditelné hodnoty daných typů, jejichž popisek „kód název“ nebo samotný název je mezi `$labels`.
+     * Slouží k rozlišení popisků proti celému typu (DimensionValueLabel::fullAll), ne jen proti vybraným hodnotám.
+     *
+     * @param list<int> $typeIds
+     * @param list<string> $labels
+     * @return array<int, array<string, mixed>> podle id
+     */
+    public function valuesWithLabels(int $supplierId, array $typeIds, array $labels): array
+    {
+        $typeIds = array_values(array_unique(array_map('intval', $typeIds)));
+        $labels = array_values(array_unique(array_filter(array_map('strval', $labels), static fn (string $l): bool => $l !== '')));
+        if ($typeIds === [] || $labels === []) {
+            return [];
+        }
+        [$vis, $params] = $this->visibleSql($supplierId, 'v');
+        $types = implode(',', array_fill(0, count($typeIds), '?'));
+        $marks = implode(',', array_fill(0, count($labels), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . self::VALUE_COLUMNS . " FROM dimension_values v
+              WHERE v.type_id IN ({$types}) AND {$vis} AND (v.name IN ({$marks}) OR CONCAT(v.code, ' ', v.name) IN ({$marks}))"
+        );
+        $stmt->execute([...$typeIds, ...$params, ...$labels, ...$labels]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $row = self::castValue($row);
+            $out[$row['id']] = $row;
+        }
+        return $out;
+    }
+
+    /**
      * Hodnoty viditelné firmě podle id — pro validaci vstupu (dimenze dokladu, řádku).
      *
      * @param list<int> $ids

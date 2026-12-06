@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting;
 
+use MyInvoice\Service\Accounting\AccountingDocument\AccountingDocumentService;
+use MyInvoice\Service\Accounting\DocumentEntryNumber;
+use MyInvoice\Service\Pdf\AccountingDocumentPdfRenderer;
 use MyInvoice\Action\Accounting\JournalForDocumentAction;
 use MyInvoice\Action\Bank\BankStatementAction;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\DocumentAutoPoster;
+use MyInvoice\Service\Accounting\DocumentPostingGroup;
+use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Tests\Integration\Accounting\Bank\BankPostingTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -53,6 +58,149 @@ final class PurchaseAdvanceDetailTest extends BankPostingTestCase
         $own = $this->postingItems($final);
         self::assertCount(1, $own);
         self::assertSame('own', $own[0]['relation']);
+    }
+
+    /**
+     * Účetní doklad zálohy tiskne jen úhradu zálohy. Zápis konečné faktury nese náklad jiného
+     * dokladu (u dotace by vypadal jako dvojí doložení), proto jen poznámka s jeho číslem.
+     */
+    public function testAccountingDocumentOfAdvancePrintsOnlyPaymentAndNotesFinalInvoice(): void
+    {
+        [$advance, $final] = $this->pair('UD-ADV');
+        $service = $this->container->get(AccountingDocumentService::class);
+        $finalNo = (string) $this->db->pdo()->query(
+            "SELECT document_no FROM journal_entries WHERE source_type = 'purchase_invoice' AND source_id = {$final} AND reversed_by IS NULL"
+        )->fetchColumn();
+        self::assertNotSame('', $finalNo, 'Předpoklad: konečná faktura je zaúčtovaná.');
+
+        $unpaid = $service->build($this->supplierId, 'purchase_invoice', $advance);
+        self::assertSame([], $unpaid['entries'], 'Nezaplacená záloha nemá úhradu; náklad konečné faktury se netiskne.');
+        self::assertSame([$finalNo], $unpaid['advance_finals']);
+        $html = $this->container->get(AccountingDocumentPdfRenderer::class)->html($unpaid);
+        self::assertStringContainsString('Náklad zaúčtovala konečná faktura (zápis ' . $finalNo . ')', $html);
+        self::assertStringNotContainsString('Doklad není zaúčtován v deníku.', $html);
+
+        $this->payAdvance($advance);
+        $paid = $service->build($this->supplierId, 'purchase_invoice', $advance);
+        self::assertSame(['Úhrada zálohy'], array_column($paid['entries'], 'label'));
+        self::assertContains('314', array_column($paid['entries'][0]['lines'], 'account_code'));
+        self::assertSame([$finalNo], $paid['advance_finals']);
+    }
+
+    /**
+     * Jedna platba za dvě zálohy: řádek zápisu nenese vazbu na zálohu, tisk proto ukáže
+     * celý zápis a vyjmenuje druhou zálohu, aby součet celé platby nikoho nemátl.
+     */
+    public function testAccountingDocumentOfAdvancePaidTogetherWithOtherNamesOtherDocument(): void
+    {
+        [$first] = $this->pair('UD-SH1');
+        [$second] = $this->pair('UD-SH2');
+        [$third] = $this->pair('UD-SH4');
+        // Třetí záloha bez našeho čísla i čísla dodavatele: v poznámce nesmí být interní id.
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET varsymbol = NULL, vendor_invoice_number = '' WHERE id = ?")->execute([$third]);
+        $tx = $this->transaction($this->statement(), -3630.00, ['match_status' => 'manual', 'posted_at' => self::YEAR . '-06-24']);
+        $this->paymentMatch($tx, $first, 1210.00);
+        $this->paymentMatch($tx, $second, 1210.00);
+        $this->paymentMatch($tx, $third, 1210.00);
+        self::assertSame('posted', $this->service->handleTransaction($tx, $this->userId)['action']);
+        $no = fn (int $id): string => (string) $this->container->get(DocumentEntryNumber::class)
+            ->forDocument($this->supplierId, 'purchase_invoice', $id);
+
+        $doc = $this->container->get(AccountingDocumentService::class)->build($this->supplierId, 'purchase_invoice', $first);
+        self::assertCount(1, $doc['entries']);
+        self::assertSame('ZPF-UD-SH2', $no($second), 'Předpoklad: číslo zálohy je číslo dodavatele.');
+        self::assertSame(['ZPF-UD-SH2', 'doklad bez čísla'], $doc['entries'][0]['shared_with']);
+        self::assertSame(3630.0, $doc['entries'][0]['credit'], 'Zápis je uvedený celý.');
+        $html = $this->container->get(AccountingDocumentPdfRenderer::class)->html($doc);
+        self::assertStringContainsString('Platba hradí i další doklady (ZPF-UD-SH2, doklad bez čísla)', $html);
+        self::assertStringNotContainsString('#' . $third, $html);
+        foreach ($this->postingItems($first) as $item) {
+            self::assertArrayNotHasKey('shared_with', $item, 'Sekce Zaúčtování (API) pole nevrací, je jen pro tisk.');
+        }
+
+        // Ostatní položku na platbu spárovanou se zálohami přiřadit nejde, proto ji poznámka nehledá.
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO other_items (supplier_id, side, kind, title, issued_on, due_on, amount, document_no)
+             VALUES (?, 'payable', 'other', 'Syntetický závazek', ?, ?, 100, 'OP-UD-SH')"
+        )->execute([$this->supplierId, self::YEAR . '-06-01', self::YEAR . '-06-30']);
+        try {
+            $pdo->prepare(
+                'INSERT INTO other_item_allocations (supplier_id, other_item_id, bank_transaction_id, amount, payment_on)
+                 VALUES (?, ?, ?, 100, ?)'
+            )->execute([$this->supplierId, (int) $pdo->lastInsertId(), $tx, self::YEAR . '-06-24']);
+            self::fail('Platba spárovaná na zálohy nesmí nést i alokaci ostatní položky.');
+        } catch (\PDOException $e) {
+            self::assertStringContainsString('Bank evidence is already owned', $e->getMessage());
+        }
+
+        [$single] = $this->pair('UD-SH3');
+        $this->payAdvance($single);
+        $alone = $this->container->get(AccountingDocumentService::class)->build($this->supplierId, 'purchase_invoice', $single);
+        self::assertSame([], $alone['entries'][0]['shared_with']);
+        self::assertStringNotContainsString('Platba hradí i další doklady',
+            $this->container->get(AccountingDocumentPdfRenderer::class)->html($alone));
+    }
+
+    /**
+     * Převzatá záloha jako po převodu (JournalEntryLinker): první zápis nese zdroj zálohy,
+     * další je ve skupině. Tiskne se vlastní zaúčtování i nativní úhrada z banky, odkaz na
+     * konečnou fakturu ne. Po stornu vlastních zápisů zůstane úhrada a poznámka se vrátí.
+     */
+    public function testImportedAdvanceKeepsPaymentAndNotesFinalOnlyWithoutValidOwnEntries(): void
+    {
+        [$advance, $final] = $this->pair('UD-GRP');
+        $posting = $this->container->get(PostingService::class);
+        $date = ['entry_date' => self::YEAR . '-06-21', 'posted' => true];
+        $first = $posting->postDocument($this->supplierId, 'purchase_invoice', $advance, [
+            ['account_code' => '314', 'side' => 'debit', 'amount' => 1000.0],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 1000.0],
+        ], $date + ['document_no' => 'ZPF-UD-GRP-1']);
+        $second = $posting->postDocument($this->supplierId, 'manual', null, [
+            ['account_code' => '314', 'side' => 'debit', 'amount' => 210.0],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 210.0],
+        ], $date + ['document_no' => 'ZPF-UD-GRP-2']);
+        $this->container->get(DocumentPostingGroup::class)->attach($this->supplierId, 'purchase_invoice', $advance, [$first, $second]);
+        $this->payAdvance($advance);
+        $service = $this->container->get(AccountingDocumentService::class);
+
+        $doc = $service->build($this->supplierId, 'purchase_invoice', $advance);
+        self::assertSame([null, null, 'Úhrada zálohy'], array_column($doc['entries'], 'label'));
+        self::assertSame(['ZPF-UD-GRP-1', 'ZPF-UD-GRP-2'], array_slice(array_column($doc['entries'], 'document_no'), 0, 2));
+        self::assertSame([], $doc['advance_finals']);
+
+        // Částečné storno: druhý zápis platí, záloha má dál vlastní zaúčtování.
+        $posting->reverse($this->supplierId, $first, ['entry_date' => self::YEAR . '-06-22']);
+        $doc = $service->build($this->supplierId, 'purchase_invoice', $advance);
+        self::assertSame(['ZPF-UD-GRP-2', null], [$doc['entries'][0]['document_no'], $doc['entries'][0]['label']]);
+        self::assertSame('Úhrada zálohy', $doc['entries'][1]['label']);
+        self::assertSame([], $doc['advance_finals']);
+
+        $posting->reverse($this->supplierId, $second, ['entry_date' => self::YEAR . '-06-22']);
+        $doc = $service->build($this->supplierId, 'purchase_invoice', $advance);
+        self::assertSame(['Úhrada zálohy'], array_column($doc['entries'], 'label'));
+        $finalNo = (string) $this->db->pdo()->query(
+            "SELECT document_no FROM journal_entries WHERE source_type = 'purchase_invoice' AND source_id = {$final} AND reversed_by IS NULL"
+        )->fetchColumn();
+        self::assertSame([$finalNo], $doc['advance_finals']);
+    }
+
+    /** Převzatá záloha, jejíž vlastní zápis je jen koncept, se tiskne jako záloha bez zápisu. */
+    public function testImportedAdvanceWithDraftEntryOnlyNotesFinalInvoice(): void
+    {
+        [$advance, $final] = $this->pair('UD-GRD');
+        $this->container->get(PostingService::class)->postDocument($this->supplierId, 'purchase_invoice', $advance, [
+            ['account_code' => '314', 'side' => 'debit', 'amount' => 1210.0],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 1210.0],
+        ], ['entry_date' => self::YEAR . '-06-21', 'document_no' => 'ZPF-UD-GRD-1', 'posted' => false]);
+        $this->payAdvance($advance);
+
+        $doc = $this->container->get(AccountingDocumentService::class)->build($this->supplierId, 'purchase_invoice', $advance);
+        self::assertSame(['Úhrada zálohy'], array_column($doc['entries'], 'label'));
+        $finalNo = (string) $this->db->pdo()->query(
+            "SELECT document_no FROM journal_entries WHERE source_type = 'purchase_invoice' AND source_id = {$final} AND reversed_by IS NULL"
+        )->fetchColumn();
+        self::assertSame([$finalNo], $doc['advance_finals']);
     }
 
     public function testFinalInvoiceFlagsUnpaidAdvanceAndNotFalseMarkPaidUnposted(): void

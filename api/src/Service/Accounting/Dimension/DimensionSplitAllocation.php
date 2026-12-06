@@ -80,6 +80,37 @@ final class DimensionSplitAllocation
     }
 
     /**
+     * Díly rozpadů vybraných řádků firmy po typech: `(line_id, type_id, value_id, share, amount)`;
+     * `share` je podíl poměrný k součtu podílů typu na řádku, stejně jako u výpočtu dílu,
+     * seřazené po řádku, typu a pořadí, ve kterém dostává zbytek po zaokrouhlení (větší podíl,
+     * pak nižší id hodnoty). Haléře jsou tytéž jako z {@see partsSql()} pro daný typ: zbytek se
+     * rozděluje v rámci řádku a typu, proto je klíčem oddílu dvojice řádek–typ.
+     *
+     * @param list<int> $lineIds
+     * @return array{0:string,1:list<int|string>}
+     */
+    public static function linePartsSql(int $supplierId, array $lineIds): array
+    {
+        $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
+        if ($lineIds === []) {
+            return ['SELECT NULL AS line_id, NULL AS type_id, NULL AS value_id, 0 AS share, 0 AS amount FROM DUAL WHERE 1 = 0', []];
+        }
+        $marks = implode(',', array_fill(0, count($lineIds), '?'));
+        $source = "SELECT CONCAT(s.line_id, ':', s.dimension_type_id) AS line_id, s.line_id AS split_line_id,
+                          s.dimension_type_id AS type_id, s.dimension_value_id AS value_id, sl.amount, s.share AS weight
+                     FROM journal_entry_line_dimension_splits s FORCE INDEX (PRIMARY)
+                     JOIN journal_entry_lines sl ON sl.id = s.line_id AND sl.supplier_id = s.supplier_id
+                    WHERE s.supplier_id = ? AND s.line_id IN ({$marks})";
+        $allocated = self::distributeSql($source);
+        return [
+            "SELECT p.split_line_id AS line_id, p.type_id, p.value_id,
+                    p.weight / NULLIF(SUM(p.weight) OVER (PARTITION BY p.line_id), 0) AS share, p.allocated_amount AS amount
+               FROM ({$allocated}) p ORDER BY p.split_line_id, p.type_id, p.rn",
+            [$supplierId, ...$lineIds],
+        ];
+    }
+
+    /**
      * Ke zdroji (line_id, value_id, amount, weight) přidá díl v haléřích jako
      * allocated_amount. Zdroj smí nést i další sloupce a nulové váhy.
      */

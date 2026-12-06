@@ -47,6 +47,35 @@ final class OpeningBalanceDocuments
     }
 
     /**
+     * Otevírací zápis, ve kterém je doklad zastoupený (živý zápis `opening` s vazbou na doklad,
+     * táž podmínka jako {@see inOpeningSql()}). Nejnovější, má-li doklad vazeb víc.
+     *
+     * @param 'invoice'|'purchase_invoice'|'cash' $docType
+     * @return array{id:int, document_no:?string, entry_date:string}|null
+     */
+    public static function openingEntry(\PDO $pdo, int $supplierId, string $docType, int $docId): ?array
+    {
+        if (!in_array($docType, ['invoice', 'purchase_invoice', 'cash'], true)) {
+            throw new \InvalidArgumentException('Neplatný typ dokladu.');
+        }
+        $stmt = $pdo->prepare(
+            "SELECT e.id, e.document_no, e.entry_date
+               FROM journal_entry_document_links l
+               JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
+              WHERE l.supplier_id = ? AND l.doc_type = ? AND l.doc_id = ?
+                AND e.source_type = 'opening' AND e.reversed_by IS NULL
+              ORDER BY e.id DESC LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $docType, $docId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : [
+            'id'          => (int) $row['id'],
+            'document_no' => $row['document_no'] !== null ? (string) $row['document_no'] : null,
+            'entry_date'  => (string) $row['entry_date'],
+        ];
+    }
+
+    /**
      * Je doklad firmy v počátečních stavech? Táž podmínka jako {@see inOpeningSql()}.
      *
      * @param 'invoice'|'purchase_invoice'|'cash' $docType
