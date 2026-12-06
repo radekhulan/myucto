@@ -1398,11 +1398,17 @@ async function submit() {
       }
     } else {
       const submittedSnapshot = snapshot()
-      const created = await stockApi.createItem(buildItemPayload())
+      const created = await stockApi.createItem({ ...buildItemPayload(), is_stocked: eshop.value.is_stocked })
       // Po založení přejdi na editaci, kde jsou dostupné e-shopové taby.
       if (snapshot() === submittedSnapshot) {
         markSaved(submittedSnapshot)
-        router.push(`/stock/items/${created.id}/edit`)
+        // Editace je tatáž komponenta, která se po změně trasy znovu nepřipojí: kartu načteme jako při otevření.
+        if (!await router.push(`/stock/items/${created.id}/edit`)) {
+          await loadProduct(created.id)
+          await loadItemExtras(created.id)
+          prepareEditorRows()
+          markSaved()
+        }
       } else {
         markSaved(submittedSnapshot)
       }

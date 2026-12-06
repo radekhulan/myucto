@@ -27306,6 +27306,10 @@ paths:
                 is_active:
                   type: boolean
                   default: true
+                is_stocked:
+                  type: boolean
+                  default: true
+                  description: Skladová položka (karta vede zásobu). Služba je vždy neskladová, u ní se hodnota nepoužije.
                 note:
                   type:
                   - string

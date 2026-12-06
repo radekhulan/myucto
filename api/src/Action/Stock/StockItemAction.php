@@ -307,6 +307,8 @@ final class StockItemAction
         if ($validationErr !== null) {
             return $validationErr;
         }
+        // Volba Skladová položka z formuláře nové karty; hotové kartě ji mění editor produktu.
+        $data['is_stocked'] = (bool) ($body['is_stocked'] ?? true);
         if ($this->items->findBySku($supplierId, $data['sku']) !== null) {
             return Json::error($response, 'sku_taken', 'Skladová karta s tímto SKU už existuje.', 409);
         }
