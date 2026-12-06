@@ -656,7 +656,7 @@ final class StockItemRepository
     /**
      * @param array{sku:string, name:string, item_type?:string, unit?:string, ean?:?string,
      *              vat_rate_id?:?int, sale_price_without_vat?:?string, min_qty?:?string,
-     *              is_active?:bool, note?:?string} $data
+     *              is_active?:bool, note?:?string, is_stocked?:bool} $data Služba je vždy neskladová.
      */
     public function insert(int $supplierId, array $data): int
     {
@@ -687,7 +687,7 @@ final class StockItemRepository
                 ? (string) $data['intrastat_supplementary_unit_coefficient'] : null,
             (int) ($data['is_active'] ?? true),
             $data['note'] ?? null,
-            (int) (($data['item_type'] ?? 'goods') !== 'service'),
+            (int) (($data['item_type'] ?? 'goods') !== 'service' && (bool) ($data['is_stocked'] ?? true)),
         ]);
         return (int) $pdo->lastInsertId();
     }

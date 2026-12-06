@@ -101,6 +101,8 @@ export interface StockItemPayload {
   intrastat_supplementary_unit_coefficient?: string | number | null
   is_active?: boolean
   note?: string | null
+  /** Jen při založení; služba je vždy neskladová. Hotové kartě ho mění editor produktu. */
+  is_stocked?: boolean
 }
 
 export type IntrastatDirection = 'dispatch' | 'arrival'
