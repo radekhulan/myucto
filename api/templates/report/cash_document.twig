@@ -29,6 +29,9 @@
     table.posting th { font-size: 7.5pt; color: #555; text-align: left; padding: 1.2mm 2mm; border-bottom: 0.3pt solid #ccc; }
     table.posting td { font-size: 9pt; padding: 1.2mm 2mm; border-bottom: 0.2pt solid #eee; }
     .section-title { font-size: 8pt; color: #777; font-weight: bold; margin-bottom: 1.5mm; }
+    table.eet { width: 100%; border-collapse: collapse; margin-bottom: 5mm; }
+    table.eet td { font-size: 8pt; padding: 0.6mm 3mm 0 0; }
+    table.eet td.eet-label { color: #777; white-space: nowrap; }
     table.sign { width: 100%; border-collapse: collapse; margin-top: 8mm; }
     table.sign td { width: 25%; padding: 0 3mm; font-size: 8pt; color: #555; text-align: center; vertical-align: top; }
     .sign-line { border-top: 0.4pt solid #999; padding-top: 1.5mm; }
@@ -164,6 +167,42 @@
     </tfoot>
 </table>
 {% endif %}
+
+{# Evidence tržby EET: stejné údaje jako účtenka pro zákazníka (EetReceiptRecords). #}
+{% for r in eet %}
+<div class="section-title">{{ r.kind == 'correction' ? 'Oprava evidované tržby (EET)' : 'Evidence tržby (EET)' }}{% if r.playground %} · Testovací evidence (Playground){% endif %}</div>
+<table class="eet">
+    <tr>
+        <td class="eet-label">DIČ poplatníka (EIČ)</td>
+        <td>{{ r.eic }}</td>
+        <td class="eet-label">Provozovna</td>
+        <td>{{ r.premises }}</td>
+    </tr>
+    <tr>
+        <td class="eet-label">Pokladní zařízení</td>
+        <td>{{ r.cash_register }}</td>
+        <td class="eet-label">Pořadové číslo</td>
+        <td>{{ r.sequence_number }}</td>
+    </tr>
+    <tr>
+        <td class="eet-label">Datum a čas tržby</td>
+        <td>{{ r.sale_at|date('d.m.Y H:i:s', false) }}</td>
+        <td class="eet-label">Celková částka</td>
+        <td>{{ r.total_amount|cz_money }} CZK</td>
+    </tr>
+    {% if r.pok %}
+    <tr>
+        <td class="eet-label">POK</td>
+        <td colspan="3">{{ r.pok }}</td>
+    </tr>
+    {% endif %}
+    {% if not r.confirmed %}
+    <tr>
+        <td colspan="4">Potvrzení finanční správou zatím není k dispozici.</td>
+    </tr>
+    {% endif %}
+</table>
+{% endfor %}
 
 {% if posting is not empty %}
 <div class="section-title">Zaúčtování</div>

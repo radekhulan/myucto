@@ -5,6 +5,7 @@ import type { EetDevice } from '@/api/eet'
 
 const m = vi.hoisted(() => ({
   settings: vi.fn(),
+  saveSettings: vi.fn(),
   units: vi.fn(),
   devices: vi.fn(),
   certificates: vi.fn(),
@@ -19,6 +20,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/api/eet', () => ({
   eetApi: {
     settings: m.settings, units: m.units, devices: m.devices, certificates: m.certificates,
+    saveSettings: m.saveSettings,
     createUnit: m.createUnit, updateUnit: m.updateUnit,
     createDevice: m.createDevice, updateDevice: m.updateDevice,
   },
@@ -41,7 +43,7 @@ const device = (over: Partial<EetDevice> = {}): EetDevice => ({
 
 async function render() {
   const wrapper = mount(EetSettingsPage, { global: { stubs: {
-    ActionBar: true, EmptyState: true, DateInput: true, ToggleSwitch: true, teleport: true,
+    ActionBar: true, EmptyState: true, DateInput: true, teleport: true,
   } } })
   await flushPromises()
   return wrapper
@@ -58,7 +60,7 @@ beforeEach(() => {
   m.settings.mockResolvedValue({
     settings: {
       enabled: true, environment: 'playground', eic: 'CZ683555118', active_from: '2026-01-01', active_to: null, regime: 'standard',
-      exemption_reason: null, default_device_id: null, response_timeout_ms: 3000, dispatch_blocked: false, row_version: 1,
+      exemption_reason: null, default_device_id: null, response_timeout_ms: 3000, show_on_invoice_pdf: false, dispatch_blocked: false, row_version: 1,
       updated_by: null, updated_at: null,
     },
     activation_obstacles: [],
@@ -69,6 +71,21 @@ beforeEach(() => {
   m.listRegisters.mockResolvedValue([])
   m.searchNaceCodes.mockResolvedValue([])
   m.updateDevice.mockResolvedValue(device())
+})
+
+it('zobrazení EET na PDF faktury je výchozí vypnuté a ukládá se samostatně', async () => {
+  const saved = await m.settings()
+  m.saveSettings.mockResolvedValue({ ...saved, settings: { ...saved.settings, show_on_invoice_pdf: true } })
+  const wrapper = await render()
+  const toggle = wrapper.get('[data-test="eet-invoice-pdf-visibility"]')
+  expect(toggle.attributes('aria-checked')).toBe('false')
+
+  await toggle.trigger('click')
+  await flushPromises()
+
+  expect(m.saveSettings).toHaveBeenCalledWith({ show_on_invoice_pdf: true, row_version: 1 })
+  expect(toggle.attributes('aria-checked')).toBe('true')
+  wrapper.unmount()
 })
 
 describe('CZ-NACE v evidenční jednotce', () => {

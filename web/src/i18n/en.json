@@ -46270,6 +46270,8 @@
       "active_from_hint": "Sales are recorded from this date.",
       "timeout": "Response time limit (ms)",
       "timeout_hint": "From 2000 to 10000 ms; the statutory minimum is 2 seconds.",
+      "show_on_invoice_pdf": "EET details on invoice PDFs",
+      "show_on_invoice_pdf_hint": "Shows recorded sales on issued invoice PDFs. The setting is saved immediately.",
       "unsaved": "You have unsaved profile changes.",
       "saved": "The EET profile was saved.",
       "save_failed": "Could not save the EET profile.",

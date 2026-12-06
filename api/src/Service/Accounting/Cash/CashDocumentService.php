@@ -37,6 +37,7 @@ use MyInvoice\Service\Currency\CnbRateDeviationChecker;
 use MyInvoice\Service\Eet\EetCashDocumentRecorder;
 use MyInvoice\Service\Eet\EetCommandException;
 use MyInvoice\Service\Eet\EetHistoryGuard;
+use MyInvoice\Service\Eet\EetReceiptRecords;
 use MyInvoice\Service\Vat\VatStatusService;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use DateTimeImmutable;
@@ -2343,7 +2344,7 @@ final class CashDocumentService
      *
      * @return array{document:array<string,mixed>, supplier:array<string,mixed>,
      *   posting:list<array{side:string, amount:float, account_code:string, account_name:string}>,
-     *   generated_at:string}
+     *   eet:list<array<string,mixed>>, generated_at:string}
      */
     public function pdfData(int $supplierId, int $id): array
     {
@@ -2360,6 +2361,8 @@ final class CashDocumentService
             'document'     => $this->fillPartnerFromLinkedDocument($supplierId, $doc),
             'supplier'     => $this->loadSupplier($supplierId, (string) $doc['issue_date']),
             'posting'      => $posting,
+            // Údaje evidence tržby jako na účtence pro zákazníka; bez tržby prázdné.
+            'eet'          => (new EetReceiptRecords($this->db))->forCashDocument($supplierId, $id),
             'generated_at' => date('Y-m-d'),
         ];
     }

@@ -34,7 +34,7 @@ final class EetSettingsService
 
     private const EDITABLE = [
         'enabled', 'environment', 'eic', 'active_from', 'active_to', 'regime',
-        'exemption_reason', 'default_device_id', 'response_timeout_ms',
+        'exemption_reason', 'default_device_id', 'response_timeout_ms', 'show_on_invoice_pdf',
     ];
 
     public function __construct(
@@ -94,7 +94,9 @@ final class EetSettingsService
                     403,
                 );
             }
-            if ($next['enabled']) {
+            $pdfVisibilityOnly = array_key_exists('show_on_invoice_pdf', $patch)
+                && array_diff(array_keys($patch), ['show_on_invoice_pdf', 'row_version']) === [];
+            if ($next['enabled'] && !$pdfVisibilityOnly) {
                 $obstacles = $this->activationObstacles($supplierId, $next);
                 if ($obstacles !== []) {
                     throw new EetException(
@@ -108,21 +110,25 @@ final class EetSettingsService
 
             $values = [
                 $next['enabled'] ? 1 : 0, $next['environment'], $next['eic'], $next['active_from'], $next['active_to'],
-                $next['regime'], $next['exemption_reason'], $next['default_device_id'], $next['response_timeout_ms'], $userId,
+                $next['regime'], $next['exemption_reason'], $next['default_device_id'], $next['response_timeout_ms'],
+                (int) $next['show_on_invoice_pdf'], $userId,
             ];
+            $pdfVisibilityChanged = (int) ($current['show_on_invoice_pdf'] !== $next['show_on_invoice_pdf']);
             if (is_array($row)) {
                 $pdo->prepare(
                     'UPDATE eet_settings SET enabled = ?, environment = ?, eic = ?, active_from = ?, active_to = ?, regime = ?,
-                            exemption_reason = ?, default_device_id = ?, response_timeout_ms = ?, updated_by = ?,
+                            exemption_reason = ?, default_device_id = ?, response_timeout_ms = ?, show_on_invoice_pdf = ?, updated_by = ?,
+                            invoice_pdf_visibility_changed_at = IF(?, CURRENT_TIMESTAMP(6), invoice_pdf_visibility_changed_at),
                             row_version = row_version + 1
                       WHERE supplier_id = ?'
-                )->execute([...$values, $supplierId]);
+                )->execute([...$values, $pdfVisibilityChanged, $supplierId]);
             } else {
                 $pdo->prepare(
                     'INSERT INTO eet_settings (enabled, environment, eic, active_from, active_to, regime, exemption_reason,
-                            default_device_id, response_timeout_ms, updated_by, supplier_id)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                )->execute([...$values, $supplierId]);
+                            default_device_id, response_timeout_ms, show_on_invoice_pdf, updated_by,
+                            invoice_pdf_visibility_changed_at, supplier_id)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, CURRENT_TIMESTAMP(6), NULL), ?)'
+                )->execute([...$values, $pdfVisibilityChanged, $supplierId]);
             }
 
             $stmt->execute([$supplierId]);
@@ -210,12 +216,13 @@ final class EetSettingsService
     {
         $next = $current;
 
-        if (array_key_exists('enabled', $patch)) {
-            $enabled = filter_var($patch['enabled'], FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
-            if ($enabled === null) {
-                throw EetException::validation('Pole enabled musí být true/false.', ['field' => 'enabled']);
+        foreach (['enabled', 'show_on_invoice_pdf'] as $field) {
+            if (!array_key_exists($field, $patch)) continue;
+            $value = filter_var($patch[$field], FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+            if ($value === null) {
+                throw EetException::validation("Pole {$field} musí být true/false.", ['field' => $field]);
             }
-            $next['enabled'] = $enabled;
+            $next[$field] = $value;
         }
         if (array_key_exists('environment', $patch)) {
             if (!is_string($patch['environment']) || !in_array($patch['environment'], EetIdentifiers::ENVIRONMENTS, true)) {
@@ -321,6 +328,7 @@ final class EetSettingsService
             'exemption_reason' => null,
             'default_device_id' => null,
             'response_timeout_ms' => 3000,
+            'show_on_invoice_pdf' => false,
             'dispatch_blocked' => false,
             'row_version' => 0,
             'updated_by' => null,
@@ -344,6 +352,7 @@ final class EetSettingsService
             'exemption_reason' => $row['exemption_reason'] === null ? null : (string) $row['exemption_reason'],
             'default_device_id' => $row['default_device_id'] === null ? null : (int) $row['default_device_id'],
             'response_timeout_ms' => (int) $row['response_timeout_ms'],
+            'show_on_invoice_pdf' => (bool) $row['show_on_invoice_pdf'],
             'dispatch_blocked' => (int) $row['dispatch_blocked'] === 1,
             'row_version' => (int) $row['row_version'],
             'updated_by' => $row['updated_by'] === null ? null : (int) $row['updated_by'],

@@ -49,6 +49,7 @@ export interface EetSettings {
   exemption_reason: string | null
   default_device_id: number | null
   response_timeout_ms: number
+  show_on_invoice_pdf: boolean
   dispatch_blocked: boolean
   row_version: number
   updated_by: number | null
@@ -57,7 +58,7 @@ export interface EetSettings {
 
 export type EetSettingsPatch = Partial<Pick<EetSettings,
   'enabled' | 'environment' | 'eic' | 'active_from' | 'active_to' | 'regime'
-  | 'exemption_reason' | 'default_device_id' | 'response_timeout_ms'>> & { row_version?: number }
+  | 'exemption_reason' | 'default_device_id' | 'response_timeout_ms' | 'show_on_invoice_pdf'>> & { row_version?: number }
 
 export interface EetActivationObstacle {
   code: string
