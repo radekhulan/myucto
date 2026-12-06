@@ -43,6 +43,9 @@ const licenseRequired = ref<{ message: string; buyUrl: string } | null>(null)
 const saving = ref(false)
 const capabilities = ref<PayrollCapabilitiesResponse | null>(null)
 const currentPeriod = payrollWorkingPeriod()
+const calendarPeriod = localPayrollPeriod()
+const annualSettlementYear = Number(calendarPeriod.slice(0, 4)) - 1
+const annualSettlementSeason = Number(calendarPeriod.slice(5, 7)) <= 3
 const startPeriod = ref(localPayrollPeriod())
 const editingStart = ref(false)
 const newStartPeriod = ref('')
@@ -584,6 +587,14 @@ onMounted(load)
                   ? t('payroll.dashboard.month.run_status', { status: t(`payroll.runs.status.${currentRun.status}`) })
                   : t('payroll.dashboard.month.run_missing') }}
               </span>
+              <RouterLink
+                v-if="annualSettlementSeason && auth.canRead('payroll.documents')"
+                :to="{ name: 'payroll-annual-settlement', query: { year: String(annualSettlementYear) } }"
+                :class="btnOutline('neutral')"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>
+                {{ t('nav.payroll_annual_settlement') }}
+              </RouterLink>
               <RouterLink :to="{ name: 'payroll-month-guide', query: { period: currentPeriod } }" :class="btnFilled('primary')" data-test="monthly-workspace-guide">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
                 {{ t('payroll.month_guide.open_guide') }}

@@ -24,7 +24,7 @@ a před mzdovým během (viz [§ 75.4](75_Uplne_mzdy.md#754-krok-za-krokem-zprac
    Stránka ukazuje tytéž vztahy, které zahrne mzdový běh za měsíc, včetně
    plánovaného vztahu s nástupem v tomto měsíci nebo dřív, ještě než se nástup
    potvrdí. Bez nich stránka ukáže **V tomto měsíci nejsou účinné pracovní vztahy**.
-2. **Mzdové složky** firmy (`Mzdy → Mzdové složky a vstupy`).
+2. **Mzdové složky** firmy (`Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`).
 3. **Absence a docházka** za měsíc zapsané a rozhodnuté. Nabídnutá mzda se
    o ně krátí.
 4. **Pracovní kalendář** přiřazený vztahu, chcete-li zadávat přesčas hodinami,
@@ -163,12 +163,12 @@ s ikonou tužky, nebo po vrácení znovu hodnota z importu se šipkou dolů.
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
 | Řádek je jen ke čtení a u jména je štítek **Mzda uzavřena** | Mzdový běh za měsíc je schválený, zaúčtovaný, připravený k úhradě, vyplacený nebo uzavřený | U běhu klikněte na **Vyžádat opravu**; běh čekající na opravu podklady přijímá (odkaz **Otevřít mzdové běhy**) |
-| **Uložit měsíční podklady** je neaktivní | Všechny řádky jsou uzavřené, nebo není co uložit | Viz řádek výše |
+| Nad tabulkou je **Mzdy za měsíc jsou uzavřené** | Celý měsíc je ke čtení | Přes **Otevřít mzdové běhy** přejděte k případné opravě |
 | Základní mzda není nabídnutá, pole čeká na ruční zadání | Chybí pracovní kalendář, o absenci se ještě nerozhodlo, nemoc nemá zmrazený výpočet náhrady, nebo si evidence odporuje | Doplňte kalendář a rozhodněte o absenci, nebo zadejte mzdu ručně |
 | „Pracovní vztah trvá jen část měsíce. Zadejte potvrzenou základní mzdu ručně.“ | Nástup, ukončení nebo přerušení v průběhu měsíce | Zadejte skutečnou částku za zpracovávané období |
 | „Hodiny lze použít až po schválení průměrného hodinového výdělku.“ | Chybí schválený průměr | Zadejte přesčas celkovou částkou, nebo nechte průměr schválit |
 | Hodinový přesčas se nenabízí | Dohoda, společník, statutár, mzda sjednaná s přihlédnutím k přesčasu, nebo chybí kalendář | Zadejte celkovou částku |
-| Pole s ikonou řetězu je jen ke čtení | Hodnotu spravuje jiný vstup (pravidelná složka, docházka) | Změňte ji v `Mzdy → Mzdové složky a vstupy` (odkaz **Otevřít mzdové vstupy**) |
+| Pole s ikonou řetězu je jen ke čtení | Hodnotu spravuje jiný vstup (pravidelná složka, docházka) | Změňte ji v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` (odkaz **Otevřít mzdové vstupy**) |
 | Příplatek je **Nedostupné** s důvodem „už vznikl ze schválené docházky“ | Vyplatil by se dvakrát | Upravte docházku, ne rychlý vstup |
 | Příplatek za svátek je **Nedostupné** | U vztahu není sjednaná zásada pro svátek | Doplňte ji na kartě pracovního vztahu v části **Zásady zákonných příplatků (§ 114–118)** |
 | Pole je červeně označené | Chybí hodnota, špatný formát, záporné číslo nebo překročený limit | Opravte pole podle zprávy u něj; ostatní řádky se uloží |
@@ -610,11 +610,11 @@ změnou vstupu přepsat archivovaný výsledek; je nutný opravný postup.
 ### 79.8.7 Uzavřená mzda
 
 Je-li vztah v mzdovém běhu za měsíc, který je schválený, zaúčtovaný,
-připravený k úhradě, vyplacený nebo uzavřený, je jeho řádek jen ke čtení
-a u jména nese štítek **Mzda uzavřena**. Nad tabulkou se zobrazí upozornění
-s odkazem na mzdové běhy; takový řádek se neukládá a aplikace by ho stejně
-odmítla. Jsou-li uzavřené všechny řádky, **Uložit měsíční podklady** je
-neaktivní. Změnu zadáte až po **Vyžádat opravu** u mzdového běhu. Totéž
+připravený k úhradě, vyplacený nebo uzavřený, je jeho řádek jen ke čtení.
+V seznamu s otevřenými i uzavřenými řádky poznáte uzavřené podle štítku
+**Mzda uzavřena**. U zcela uzavřeného měsíce je informace jednou nad tabulkou
+spolu s odkazem **Otevřít mzdové běhy**. Změnu zadáte po kliknutí na
+**Vyžádat opravu** u mzdového běhu. Totéž
 platí pro ruční zadání v Mzdových vstupech, vytvoření vstupů z pravidelných
 složek a první promítnutí vyúčtování pracovní cesty.
 

@@ -129,6 +129,34 @@ describe('PayrollMonthlyChecklistPanel', () => {
     )
   })
 
+  it('u prosincového JMHZ ukáže začátek lhůty odděleně od posledního dne', async () => {
+    m.monthlyChecklist.mockResolvedValue(baseResponse({
+      period: '2026-12',
+      items: [{
+        ...agendaDutyItem(),
+        key: 'awaiting_run:2026-12',
+        source: 'awaiting_run',
+        agenda_code: 'JMHZ25',
+        period: '2026-12',
+        earliest_submission_on: '2027-01-01',
+        due_on: '2027-01-20',
+        phase: 'not_open',
+        days_to_due: 45,
+        status: 'pending',
+        action: { kind: 'generate', label: 'Otevřít mzdový běh', path: '/payroll/runs?period=2026-12' },
+      }],
+    }))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const row = wrapper.get('[data-test="monthly-checklist-row"]')
+    expect(row.text()).toContain('filing_opens_on 01. 01. 2027')
+    expect(row.text()).toContain('20. 01. 2027')
+    expect(row.text()).not.toContain('due_soon')
+    expect(wrapper.find('[data-test="monthly-checklist-outside-batch"]').exists()).toBe(false)
+  })
+
   it('u více povinností po termínu bez podání odkáže na hromadné vyřízení mimo aplikaci', async () => {
     const overdue = (id: number, overrides: Record<string, unknown> = {}) => ({
       ...agendaDutyItem(),

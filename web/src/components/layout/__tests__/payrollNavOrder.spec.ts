@@ -1,114 +1,80 @@
-import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { payrollAgendaForRoute, payrollAgendaTabs, payrollMenuGroupForRoute, payrollMenuItems } from '@/pages/payroll/payrollNavigation'
+import type { PermissionKey } from '@/security/permissions'
 
-/**
- * Mzdové menu radí uživateli pořadí práce. Do teď začínalo Běhy a Platbami —
- * tedy prostředkem měsíce — zatímco in-page návod `PayrollGuide.vue` na přehledu
- * mezd učí opačný sled (nepřítomnosti → docházka → vstupy → běh → …). Dvě různá
- * doporučení na dvou obrazovkách jsou horší než jedno špatné, proto to hlídá test.
- *
- * Čte se zdroj, ne vykreslená komponenta: `AppLayout` má za sebou celý řetěz
- * storů, routeru a API volání a smontovat ho jen kvůli pořadí položek by bylo
- * dražší i křehčí než přečíst pole, které je v souboru doslova napsané.
- */
+vi.mock('@/i18n', () => ({ ensureNamespaces: vi.fn(), namespacesForRoute: () => [] }))
 
-// vitest běží s cwd = web/, proto cesty od něj.
-const appLayout = readFileSync(
-  resolve(process.cwd(), 'src/components/layout/AppLayout.vue'),
-  'utf8',
-)
-const payrollGuide = readFileSync(
-  resolve(process.cwd(), 'src/pages/payroll/PayrollGuide.vue'),
-  'utf8',
-)
+import { router } from '@/router'
 
-/** Položky mzdové sekce menu v pořadí, v jakém je uživatel uvidí. */
-function payrollNavItems(): Array<{ to: string; dividerBefore: boolean }> {
-  const start = appLayout.indexOf("key: 'payroll',")
-  expect(start).toBeGreaterThan(-1)
-  const itemsStart = appLayout.indexOf('items: [', start)
-  const itemsEnd = appLayout.indexOf('\n      ],', itemsStart)
-  expect(itemsEnd).toBeGreaterThan(itemsStart)
-  const block = appLayout.slice(itemsStart, itemsEnd)
+const admin = { can: () => true, isSuperadmin: true, payrollEnabled: true }
 
-  return [...block.matchAll(/\{\s*to: '(\/payroll[^']*)'([^}]*)\}/g)].map(match => ({
-    to: match[1],
-    dividerBefore: match[2].includes('dividerBefore: true'),
-  }))
-}
-
-/** Kroky měsíce podle in-page návodu, přeložené na cesty v menu. */
-function guideSteps(): string[] {
-  const routeToPath: Record<string, string> = {
-    'payroll-absences': '/payroll/absences',
-    'payroll-time': '/payroll/time',
-    'payroll-travel': '/payroll/travel',
-    'payroll-quick-inputs': '/payroll/quick-inputs',
-    'payroll-runs': '/payroll/runs',
-    'payroll-payments': '/payroll/payments',
-    'payroll-posting-reconciliation': '/payroll/posting-reconciliation',
-    'payroll-documents': '/payroll/documents',
-    'payroll-submissions': '/payroll/submissions',
-  }
-  return [...payrollGuide.matchAll(/\{ route: '([a-z-]+)',/g)].map(match => {
-    const path = routeToPath[match[1]]
-    expect(path, `návod odkazuje na neznámou routu ${match[1]}`).toBeDefined()
-    return path
-  })
+function role(...rights: PermissionKey[]) {
+  return { ...admin, isSuperadmin: false, can: (key: PermissionKey) => rights.includes(key) }
 }
 
 describe('mzdové menu', () => {
-  it('řadí měsíční kroky ve stejném pořadí jako návod na přehledu mezd', () => {
-    const menu = payrollNavItems().map(item => item.to)
-    const steps = guideSteps()
-    expect(steps.length).toBeGreaterThan(0)
-
-    const menuOrderOfSteps = menu.filter(path => steps.includes(path))
-    expect(menuOrderOfSteps).toEqual(steps)
+  it('nabídne jedenáct položek se samostatným blokem nastavení', () => {
+    const items = payrollMenuItems(router, admin)
+    expect(items.map(item => item.to)).toEqual([
+      '/payroll', '/payroll/month-guide', '/payroll/runs',
+      '/payroll/people', '/payroll/time', '/payroll/quick-inputs',
+      '/payroll/payments', '/payroll/documents', '/payroll/submissions', '/admin/databox?payroll=1', '/payroll/settings',
+    ])
+    expect(items.find(item => item.to === '/payroll/quick-inputs')?.label).toBe('nav.payroll_quick_inputs')
+    expect(items.filter(item => item.dividerBefore).map(item => item.to)).toEqual(['/payroll/people', '/payroll/payments', '/payroll/settings'])
   })
 
-  it('má přehled mezd jako první položku', () => {
-    expect(payrollNavItems()[0]?.to).toBe('/payroll')
+  it('dá omezeným rolím vstup na první povolenou záložku bez osiřelé čáry', () => {
+    const restricted = role('payroll.documents', 'payroll.retention')
+    expect(payrollMenuItems(router, restricted).map(({ to, dividerBefore }) => [to, dividerBefore])).toEqual([
+      ['/payroll/documents', false], ['/payroll/retention', true],
+    ])
+    expect(payrollMenuItems(router, role('payroll.retention')).map(item => item.dividerBefore)).toEqual([false])
+    expect(payrollMenuItems(router, role('payroll.enforcement.cooperation')).map(item => item.to))
+      .toEqual(['/payroll/enforcement/cooperation'])
+    expect(payrollAgendaTabs('people', router, role('payroll.insolvency'))).toEqual([])
   })
 
-  it('odděluje jednorázové nastavení od měsíční práce a řadí ho nakonec', () => {
-    const items = payrollNavItems()
-    const setup = [
-      // Agenda přechodu z původního programu (převzaté mzdy, kontrola přepočtu,
-      // kontace) je jednorázová a sedí jako záložky v Importech — samostatné
-      // položky menu svítily i firmě, která nikdy nic nepřevzala.
-      '/payroll/settings', '/payroll/imports', '/payroll/components',
-      '/payroll/rulesets', '/payroll/retention', '/payroll/erasure',
-    ]
-
-    expect(items.slice(-setup.length).map(item => item.to)).toEqual(setup)
-    // Předěl patří na první položku nastavení, ne doprostřed skupiny.
-    const settings = items.find(item => item.to === '/payroll/settings')
-    expect(settings?.dividerBefore).toBe(true)
+  it('zachová samostatná práva k legislativě, retenci a výmazu', () => {
+    const limited = role('payroll.rulesets', 'payroll.retention')
+    expect(payrollAgendaTabs('settings', router, limited).map(tab => tab.to.name))
+      .toEqual(['payroll-rulesets', 'payroll-retention'])
+    expect(payrollMenuItems(router, { ...limited, payrollEnabled: false }).map(item => item.to)).toEqual(['/payroll/rulesets'])
   })
 
-  it('vede na legislativní pravidla mezd — stránka se do teď dala otevřít jen ručně psanou URL', () => {
-    const rulesets = payrollNavItems().find(item => item.to === '/payroll/rulesets')
-    expect(rulesets).toBeDefined()
-    expect(appLayout).toContain("permission: 'payroll.rulesets' as PermissionKey")
-    expect(appLayout).toContain("t('nav.payroll_rulesets')")
+  it('přenese měsíc v kontrolách a určí skupinu starých odkazů', () => {
+    const tabs = payrollAgendaTabs('runs', router, admin, { period: '2026-11', run: '42' })
+    expect(tabs.map(tab => tab.to.fullPath)).toEqual([
+      '/payroll/runs?period=2026-11', '/payroll/posting-reconciliation?period=2026-11', '/payroll/posting-detail?period=2026-11',
+    ])
+    expect(payrollAgendaForRoute('payroll-imports', { tab: 'attendance' })).toBe('time')
+    expect(payrollAgendaForRoute('payroll-imports', { tab: 'posting_map' })).toBe('settings')
+    expect(payrollAgendaForRoute('admin-databox', {})).toBeUndefined()
+    expect(payrollAgendaForRoute('admin-databox', { payroll: '1' })).toBe('submissions')
   })
 
-  it('zobrazuje oddlužení jen s právem k oddlužení i exekucím', () => {
-    expect(appLayout).toContain("permission: 'payroll.insolvency' as PermissionKey, additionalPermissions: ['payroll.enforcement']")
+  it('zvýrazní jednu odpovídající položku pro platby, dokumenty, podání a schránku', () => {
+    const items = payrollMenuItems(router, admin)
+    const active = (name: string, query = {}) =>
+      items.filter(item => item.group === payrollMenuGroupForRoute(name, query)).map(item => item.to)
+    expect(active('payroll-payments')).toEqual(['/payroll/payments'])
+    expect(active('payroll-documents')).toEqual(['/payroll/documents'])
+    expect(active('payroll-annual-settlement')).toEqual(['/payroll/documents'])
+    expect(active('payroll-submissions-tab', { period: '2026-11' })).toEqual(['/payroll/submissions'])
+    expect(active('admin-databox', { payroll: '1', box: 'outbox' })).toEqual(['/admin/databox?payroll=1'])
+    expect(payrollMenuGroupForRoute('admin-databox', {})).toBeUndefined()
   })
 
-  it('nezapomíná žádnou dosavadní mzdovou položku', () => {
-    const menu = payrollNavItems().map(item => item.to)
-    for (const path of [
-      '/payroll', '/payroll/runs', '/payroll/payments', '/payroll/posting-reconciliation',
-      '/payroll/people', '/payroll/quick-inputs', '/payroll/components', '/payroll/time',
-      '/payroll/absences', '/payroll/travel', '/payroll/deduction-agreements',
-      '/payroll/enforcement', '/payroll/insolvency', '/payroll/documents', '/payroll/submissions', '/payroll/settings',
-    ]) {
-      expect(menu, `z menu zmizelo ${path}`).toContain(path)
-    }
-    expect(new Set(menu).size).toBe(menu.length)
+  it('nabídne schránku s právem zápisu a bránu jen superadminovi', () => {
+    const readOnly = { ...role('payroll.submissions'), can: (key: PermissionKey, level: string) =>
+      key === 'payroll.submissions' || (key === 'settings.signing' && level === 'read') }
+    expect(payrollAgendaTabs('submissions', router, readOnly).map(tab => tab.to.name)).toEqual(['payroll-submissions'])
+    expect(payrollMenuItems(router, readOnly).map(item => item.to)).toEqual(['/payroll/submissions'])
+    expect(payrollMenuItems(router, role('settings.signing')).map(item => item.to)).toEqual(['/admin/databox?payroll=1'])
+    expect(payrollMenuItems(router, { ...role('settings.signing'), payrollEnabled: false })).toEqual([])
+    expect(payrollAgendaTabs('submissions', router, role('payroll.submissions', 'settings.signing')).map(tab => tab.to.name))
+      .toEqual(['payroll-submissions', 'admin-databox'])
+    expect(payrollAgendaTabs('submissions', router, admin).map(tab => tab.to.name))
+      .toEqual(['payroll-submissions', 'admin-databox', 'admin-isds-gateway'])
   })
 })

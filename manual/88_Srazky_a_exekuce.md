@@ -10,13 +10,13 @@
 <!-- cols: 34 40 26 -->
 | Situace | Co udělat | Kde v aplikaci |
 |---|---|---|
-| Přišel exekuční příkaz nebo usnesení o srážkách ze mzdy | Založit případ, pohledávky, ověřit podklady, zahájit srážení | `Mzdy → Srážky a exekuce`, [§ 88.3](#883-krok-za-krokem-nova-exekuce) |
+| Přišel exekuční příkaz nebo usnesení o srážkách ze mzdy | Založit případ, pohledávky, ověřit podklady, zahájit srážení | `Mzdy → Zaměstnanci → Srážky → Srážky a exekuce`, [§ 88.3](#883-krok-za-krokem-nova-exekuce) |
 | Máte ověřený účet exekutora nebo oprávněného | Povolit odesílání sražených částek | detail případu, [§ 88.4](#884-krok-za-krokem-odesilani-srazenych-castek-prijemci) |
 | Každý měsíc před schválením mzdy | Zkontrolovat měsíční podklady srážek | detail případu, [§ 88.5](#885-krok-za-krokem-mesicni-kontrola) |
-| Zahájené insolvenční řízení, schválené oddlužení | Zapsat režim oddlužení za měsíc | `Mzdy → Oddlužení`, [§ 88.6](#886-krok-za-krokem-oddluzeni-a-insolvence) |
+| Zahájené insolvenční řízení, schválené oddlužení | Zapsat režim oddlužení za měsíc | `Mzdy → Zaměstnanci → Srážky → Oddlužení`, [§ 88.6](#886-krok-za-krokem-oddluzeni-a-insolvence) |
 | Povinnému skončil pracovní poměr | Do týdne oznámit soudu nebo exekutorovi, ukončit případ u vás | detail případu, [§ 88.7](#887-krok-za-krokem-skonceni-pracovniho-pomeru-povinneho) |
 | Schválené oddlužení nebo konkurs po deponování | Vydat depozit insolvenčnímu správci | detail případu, [§ 88.8](#888-krok-za-krokem-vydani-depozita-insolvencnimu-spravci) |
-| Exekutor poslal dotaz XMLZAM do datové schránky | Připravit odpověď o příjmech a srážkách | `Mzdy → Součinnost exekutorům`, [§ 88.9](#889-krok-za-krokem-dotaz-exekutora-xmlzam) |
+| Exekutor poslal dotaz XMLZAM do datové schránky | Připravit odpověď o příjmech a srážkách | `Mzdy → Zaměstnanci → Srážky → Součinnost exekutorům`, [§ 88.9](#889-krok-za-krokem-dotaz-exekutora-xmlzam) |
 
 ## 88.2 Než začnete
 
@@ -35,7 +35,7 @@
 
 ## 88.3 Krok za krokem: nová exekuce
 
-1. Otevřete `Mzdy → Srážky a exekuce` a klikněte na **Nová exekuce nebo
+1. Otevřete `Mzdy → Zaměstnanci → Srážky → Srážky a exekuce` a klikněte na **Nová exekuce nebo
    dohoda**.
 2. Vyberte zaměstnance a **Právní titul** (zákonná srážka nebo exekuce)
    a případ uložte. Vznikne ve stavu **Přijato** (čeká na ověření).
@@ -99,7 +99,7 @@ měsíční mzdu" a mzdový běh u zaměstnance nehlásí chybějící podklady 
 
 Oddlužení se vede za osobu a měsíc. Exekuční případ kvůli němu nezakládejte.
 
-1. Otevřete `Mzdy → Oddlužení`, vyberte zaměstnance a **Období**.
+1. Otevřete `Mzdy → Zaměstnanci → Srážky → Oddlužení`, vyberte zaměstnance a **Období**.
 2. Zvolte **Režim oddlužení**:
    - zahájené insolvenční řízení (srážet a deponovat),
    - **Schválené standardní oddlužení**,
@@ -158,7 +158,7 @@ je částka v **Vydáno insolvenčnímu správci** a **Drženo v depozitu** je n
 ## 88.9 Krok za krokem: dotaz exekutora (XMLZAM)
 
 1. Ručně načtěte datovou schránku (`Mzdy → Datová schránka`).
-2. Otevřete `Mzdy → Součinnost exekutorům`, vyberte doručený požadavek
+2. Otevřete `Mzdy → Zaměstnanci → Srážky → Součinnost exekutorům`, vyberte doručený požadavek
    a klikněte na **Ověřit a importovat**.
 3. Zkontrolujte spárovaného zaměstnance a příjemce. Vyberte **Exekuční případ
    zaměstnance** a pomocí **Přidat období** období se schválenými mzdami.
@@ -304,7 +304,7 @@ Případ s historií smazat nejde, zastavte ho nebo uzavřete.
 
 ### 88.12.5 Insolvenční režimy
 
-V `Mzdy → Oddlužení` je u každého režimu popsán dopad na výpočet.
+V `Mzdy → Zaměstnanci → Srážky → Oddlužení` je u každého režimu popsán dopad na výpočet.
 
 - **Schválené standardní oddlužení** vypočte celou zabavitelnou část a po
   schválení mzdy z ní **Připravit závazky** vytvoří závazek na ověřený účet
@@ -444,7 +444,7 @@ na závazku přeúčtujte jednorázově ručně.
 
 ### 88.12.11 Součinnost exekutorům
 
-Stránka `Mzdy → Součinnost exekutorům` importuje přesný požadavek XMLZAM
+Stránka `Mzdy → Zaměstnanci → Srážky → Součinnost exekutorům` importuje přesný požadavek XMLZAM
 z datové schránky. Zobrazí se jen dosud nezpracované XML přílohy; aplikace jim
 začne důvěřovat až po kontrole odesílatele, struktury a jednoznačném spárování
 zaměstnance. Částky v odpovědi pocházejí jen ze schválených neměnných revizí

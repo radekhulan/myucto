@@ -104,10 +104,10 @@ final class AgreementImportTemplate
             ['Jak na to', 'Do listu „' . AgreementImportColumns::SHEET . '“ zapište jeden řádek za každou dohodu nebo pracovní poměr. '
                 . 'Jedna osoba může mít víc řádků (víc dohod). Dva ukázkové řádky smyšlených osob před importem smažte. '
                 . 'Hlavičky sloupců neměňte; sloupce, které nepotřebujete, nechte prázdné nebo smažte.', ''],
-            ['Import', 'V MyÚčtu otevřete Mzdy → Importy → Dohody, nahrajte soubor a zkontrolujte náhled. Osobě, která už v evidenci je, '
+            ['Import', 'V MyÚčtu otevřete Mzdy → Zaměstnanci → Importy → Dohody, nahrajte soubor a zkontrolujte náhled. Osobě, která už v evidenci je, '
                 . 'se založí jen nová dohoda, nové osobě karta i dohoda. Dohodu, kterou osoba už má, import nezaloží znovu.', ''],
             ['Přihláška ČSSZ', 'Vyplněné sloupce od Ulice po Vedoucí pozici stačí k přípravě přihlášky A1 bez ručního doplňování karet '
-                . '(Mzdová podání → Mimořádná podání → Přihlášky k podání).', ''],
+                . '(Mzdy → Podání a hlášení → Mimořádná podání → Přihlášky k podání).', ''],
             ['Datum', 'Jako datum v Excelu nebo text ve tvaru den. měsíc. rok, např. 1. 12. 2026.', ''],
             ['', '', ''],
             ['Sloupec', 'Co do něj patří', 'Formát'],

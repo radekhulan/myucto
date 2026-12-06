@@ -313,7 +313,7 @@ function inboxProtocolLink(protocol?: PayrollJmhzInboxProtocol) {
   return {
     name: 'admin-databox',
     query: {
-      tab: 'inbox', type: 'cssz_protocol', direction: 'received', environment: requestEnvironment.value,
+      tab: 'inbox', type: 'cssz_protocol', direction: 'received', environment: requestEnvironment.value, payroll: '1',
       ...(protocol ? { q: protocol.external_message_id } : {}),
     },
   }
@@ -2078,7 +2078,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 }) }}
               </p>
               <a
-                href="/admin/databox?tab=outbox"
+                href="/admin/databox?tab=outbox&payroll=1"
                 :class="btnOutline('neutral')"
               >
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

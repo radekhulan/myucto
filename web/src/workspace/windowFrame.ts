@@ -19,6 +19,8 @@ import WindowStaleNotice from '@/components/workspace/WindowStaleNotice.vue'
 import Toaster from '@/components/Toaster.vue'
 import WebAuthnCeremonyPrompt from '@/components/WebAuthnCeremonyPrompt.vue'
 import TableViewportScrollbars from '@/components/ui/TableViewportScrollbars.vue'
+import PayrollAgendaTabs from '@/components/payroll/PayrollAgendaTabs.vue'
+import { payrollAgendaForRoute } from '@/pages/payroll/payrollNavigation'
 import { internalRouteFromAnchor } from '@/workspace/panelLinks'
 import {
   isWindowFrameParentMessage,
@@ -211,7 +213,18 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
         },
       }
       provide(windowContextKey, context)
-      return () => h(Fragment, [h(RouterView, { key: viewKey.value }), dataRefresh.showNotice.value ? h(WindowStaleNotice, { onReload: dataRefresh.reload }) : null, h(Toaster), h(WebAuthnCeremonyPrompt), h(TableViewportScrollbars)])
+      return () => {
+        const { name, query } = router.currentRoute.value
+        const agenda = payrollAgendaForRoute(name, query)
+        return h(Fragment, [
+          agenda ? h(PayrollAgendaTabs, { agenda }) : null,
+          h(RouterView, { key: viewKey.value }),
+          dataRefresh.showNotice.value ? h(WindowStaleNotice, { onReload: dataRefresh.reload }) : null,
+          h(Toaster),
+          h(WebAuthnCeremonyPrompt),
+          h(TableViewportScrollbars),
+        ])
+      }
     },
   })
 
@@ -296,8 +309,19 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     if (!navigation) return
     event.preventDefault()
     event.stopImmediatePropagation()
-    if (!navigation.newPane && !navigation.placement && router.resolve(navigation.to).path === router.currentRoute.value.path) void router.push(navigation.to)
-    else postWindowFrameMessage({ type: 'myucto-window-navigate', id: frame.id, ...navigation })
+    if (!navigation.newPane && !navigation.placement) {
+      const current = router.currentRoute.value
+      const destination = router.resolve(navigation.to)
+      const currentAgenda = payrollAgendaForRoute(current.name, current.query)
+      const payrollTab = currentAgenda !== undefined
+        && currentAgenda === payrollAgendaForRoute(destination.name, destination.query)
+        && event.target instanceof Element && event.target.closest('a[data-payroll-agenda-tab]') !== null
+      if (destination.path === current.path || payrollTab) {
+        void router.push(navigation.to)
+        return
+      }
+    }
+    postWindowFrameMessage({ type: 'myucto-window-navigate', id: frame.id, ...navigation })
   }, true)
 
   document.addEventListener('dragover', event => {

@@ -175,6 +175,21 @@ describe('PayrollDeadlinesPanel', () => {
     m.completeDeadlineChecklist.mockResolvedValue(result())
   })
 
+  it('otevře mzdový běh za měsíc, za který je třeba připravit JMHZ', async () => {
+    m.deadlineGroups.mockResolvedValue(overview([group({ items: [item({
+      title: 'JMHZ25',
+      reference: 'awaiting_run:2026-12',
+      period: '2026-12',
+      due_on: '2027-01-20',
+    })] })]))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const link = wrapper.get('[data-test="payroll-deadline-link-awaiting_run:2026-12"]')
+    expect(JSON.parse(link.attributes('data-to')!)).toEqual({ name: 'payroll-runs', query: { period: '2026-12' } })
+  })
+
   it('shows 225 people with the same duty as one row with a count and the oldest delay', async () => {
     m.deadlineGroups.mockResolvedValue(overview([contractGroup()]))
 

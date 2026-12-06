@@ -13,7 +13,8 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({ t: (key: string) => key, te: () => true, locale: { value: 'cs-CZ' } }),
 }))
-vi.mock('./../payrollComponentsUi', () => ({ payrollWorkingPeriod: () => '2026-09' }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('./../payrollComponentsUi', () => ({ payrollQueryPeriod: () => '2026-09' }))
 
 import PayrollPostingDetail from '@/pages/payroll/PayrollPostingDetail.vue'
 

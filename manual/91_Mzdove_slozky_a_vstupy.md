@@ -36,7 +36,7 @@ a cílová kolonka JMHZ zůstávají nastavitelné.
 
 ### 91.2.1 Jak je stránka uspořádaná
 
-`Mzdy → Mzdové složky a vstupy` má nahoře **Mzdové období** a záložky:
+`Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` má nahoře **Mzdové období** a záložky:
 
 <!-- cols: 30 70 -->
 | Záložka | K čemu slouží |
@@ -49,7 +49,7 @@ a cílová kolonka JMHZ zůstávají nastavitelné.
 
 ## 91.3 Krok za krokem: jednorázový měsíční vstup
 
-1. Otevřete `Mzdy → Mzdové složky a vstupy`, zvolte **Mzdové období**
+1. Otevřete `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`, zvolte **Mzdové období**
    a záložku **Měsíční vstupy**.
 2. Klikněte na **Nový vstup**.
 3. Vyberte **Zaměstnanec**, **Pracovní vztah** a **Mzdová složka**. Vyplňte

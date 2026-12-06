@@ -26,7 +26,7 @@ odklikávat nemusíte; za ručně upravené hodnoty ručí ten, kdo je zadal.
 
 ## 92.3 Krok za krokem: kontrola sady pro období
 
-1. Otevřete `Mzdy → Legislativní pravidla mezd`.
+1. Otevřete `Mzdy → Nastavení mezd → Legislativní pravidla mezd`.
 2. Nahoře projděte panel **Výhled na příští roky**. U každého roku je stav
    **Pokryto**, **Informace**, **Doplnit letos** nebo **Doplnit ihned**
    a případně seznam chybějících oblastí.

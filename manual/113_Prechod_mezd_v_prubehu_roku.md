@@ -27,10 +27,10 @@ Nepřepočítávají se a nic se z nich znovu neúčtuje ani nepodává.
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
 | při zapnutí mezd | Nastavit první mzdové období | `Mzdy → Přehled mezd` |
-| před první mzdou | Převzít mzdy a počáteční stavy | `Mzdy → Importy`, záložka **Převzaté mzdy** |
+| před první mzdou | Převzít mzdy a počáteční stavy | `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložka **Převzaté mzdy** |
 | před první mzdou | Prohlášení, děti a invalidita od ledna | karta osoby, zákonná evidence |
-| před první mzdou | Identifikátory ČSSZ | karta vztahu; `Mzdy → Importy`, záložky **JMHZ** a **OIČ z POHODY** |
-| po převzetí a před koncem roku | Zkontrolovat převzetí | `Mzdy → Importy`, záložka **Kontrola převzetí** |
+| před první mzdou | Identifikátory ČSSZ | karta vztahu; `Mzdy → Zaměstnanci → Importy`, záložky **JMHZ** a **OIČ z POHODY** |
+| po převzetí a před koncem roku | Zkontrolovat převzetí | `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložka **Kontrola převzetí** |
 
 ## 113.2 Než začnete
 
@@ -53,7 +53,7 @@ Nepřepočítávají se a nic se z nich znovu neúčtuje ani nepodává.
 
 Použijte pro měsíce, ze kterých nemáte export ani hlášení.
 
-1. Otevřete `Mzdy → Importy`, záložku **Převzaté mzdy**, blok **Ruční
+1. Otevřete `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložku **Převzaté mzdy**, blok **Ruční
    zadání převzatých mezd**.
 2. Vyberte zaměstnance. Formulář nabídne jeho vztahy, které v převzatých
    měsících trvaly, a měsíce, za které se převzetí čeká.
@@ -131,12 +131,12 @@ mzda bez počátečního stavu**.
    přechodu.
 2. Na kartě pracovního vztahu doplňte identifikátory JMHZ (OIČ a ID
    pojistného vztahu) z předchozího programu. Hromadně je převezmete
-   v `Mzdy → Importy` na záložce **JMHZ** nebo **OIČ z POHODY**.
+   v `Mzdy → Zaměstnanci → Importy` na záložce **JMHZ** nebo **OIČ z POHODY**.
 3. Zapište čerpání dovolené za část roku v předchozím programu ručním
-   záznamem v knize dovolené (`Mzdy → Absence a dovolená`, záložka
+   záznamem v knize dovolené (`Mzdy → Docházka a absence → Absence a dovolená`, záložka
    **Dovolená**), ať zůstatek sedí od prvního měsíce.
 4. Pro první čtvrtletí po přechodu zkontrolujte a schvalte návrh průměrného
-   výdělku u každého vztahu (`Mzdy → Absence a dovolená`, záložka
+   výdělku u každého vztahu (`Mzdy → Docházka a absence → Absence a dovolená`, záložka
    **Průměrný výdělek**).
 
 **Jak poznáte, že je hotovo:** Potvrzení o zdanitelných příjmech jde vystavit
@@ -144,7 +144,7 @@ a první měsíční hlášení z MyÚčta navazuje na převzaté identifikátor
 
 ## 113.7 Krok za krokem: kontrola převzaté části roku
 
-1. Otevřete `Mzdy → Importy`, záložku **Kontrola převzetí** (stejná
+1. Otevřete `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložku **Kontrola převzetí** (stejná
    kontrola je i pod záložkou **Převzaté mzdy**) a zvolte rok.
 2. Projděte sekce **Kontrola převzaté části roku**: chybějící počáteční
    stavy, rozpory mezi vrstvami, měsíce jen s jednou vrstvou, odhadnutý
@@ -322,13 +322,13 @@ Ručně nebo tabulkou převzatý měsíc, kterému v rozdílných veličinách j
 Hlášení JMHZ nese u srážek ze mzdy jen příznak, ne jejich druh ani výši.
 Vykazuje-li je poslední převzaté hlášení, převzetí založí na vztahu úkol
 **Zaevidovat srážky ze mzdy** s termínem prvního měsíce vedení mezd v MyÚčtu
-a tlačítkem do `Mzdy → Srážky a exekuce`. Úkol se splní sám, jakmile je
+a tlačítkem do `Mzdy → Zaměstnanci → Srážky → Srážky a exekuce`. Úkol se splní sám, jakmile je
 u osoby zaevidovaná exekuce, insolvence nebo dohoda o srážce. Zdravotní
 pojišťovnu hlášení nenese vůbec; doplňte ji hromadně.
 
 Vykazuje-li poslední převzaté hlášení nemoc, peněžitou pomoc v mateřství
 nebo ošetřovné, převzetí založí úkol **Ověřit rozběhnutou nemoc, PPM nebo
-ošetřovné** s tlačítkem do `Mzdy → Absence a dovolená`. Hlášení nenese den
+ošetřovné** s tlačítkem do `Mzdy → Docházka a absence → Absence a dovolená`. Hlášení nenese den
 vzniku nepřítomnosti. Pokračuje-li neschopnost do prvního měsíce v MyÚčtu,
 zadejte ji se skutečným dnem vzniku, nebo zadejte dny okna náhrady mzdy,
 které už proplatil předchozí program. Neschopnost zadaná od prvního dne

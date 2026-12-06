@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   overrideBulk: vi.fn(),
   revokeOverride: vi.fn(),
   approveInputsBatch: vi.fn(),
+  canRead: vi.fn(),
   canWrite: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
@@ -82,7 +83,7 @@ vi.mock('@/api/payrollAbsences', () => ({
   payrollAbsenceApi: { fillProbableFromRate: m.fillProbable, compensationRecalculationPreview: m.compensationPreview },
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canWrite: m.canWrite }),
+  useAuthStore: () => ({ canRead: m.canRead, canWrite: m.canWrite }),
 }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: m.success, error: m.error }),
@@ -150,6 +151,7 @@ describe('PayrollRuns', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    m.canRead.mockReturnValue(true)
     m.canWrite.mockReturnValue(true)
     m.runs.mockResolvedValue([run()])
     m.total.mockReturnValue(undefined)
@@ -1885,6 +1887,27 @@ describe('PayrollRuns', () => {
       .toEqual({ name: 'payroll-payments', query: { period: '2026-08', run: '15' } })
     expect(JSON.parse(box.get('[data-test="payroll-run-15-after-approval-submissions"]').attributes('data-to')!))
       .toEqual({ name: 'payroll-submissions-tab', params: { tab: 'monthly' }, query: { period: '2026-08' } })
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['approved', true, false],
+    ['posted', false, false],
+    ['posted', true, true],
+  ] as const)('odkaz na shodu účtování pro %s s přístupem %s: %s', async (status, canRead, visible) => {
+    m.canRead.mockImplementation(permission => permission === 'payroll.post' && canRead)
+    m.runs.mockResolvedValue([run({ status, can_delete: false, available_commands: [] })])
+    const wrapper = mount(PayrollRuns, {
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    const link = wrapper.find('[data-test="payroll-run-15-posting-reconciliation"]')
+    expect(link.exists()).toBe(visible)
+    if (visible) {
+      expect(JSON.parse(link.attributes('data-to')!))
+        .toEqual({ name: 'payroll-posting-reconciliation', query: { period: '2026-08' } })
+    }
     wrapper.unmount()
   })
 

@@ -23,12 +23,12 @@ Kontrola patří do měsíčního postupu hned po kroku **Zaúčtovat** na kart�
 2. **Předkontace mezd** v `Mzdy → Nastavení mezd` (viz
    [Nastavení mezd](90_Nastaveni_mezd.md)).
 3. **Oprávnění k zaúčtování mezd** (`payroll.post`). Bez něj se položka
-   `Mzdy → Shoda účtování mezd` v menu nezobrazí.
+   `Mzdy → Mzdové běhy → Shoda účtování mezd` v menu nezobrazí.
 
 ## 81.3 Krok za krokem: kontrola shody po zaúčtování
 
 1. Na kartě běhu v `Mzdy → Mzdové běhy` klikněte na **Zaúčtovat**.
-2. Otevřete `Mzdy → Shoda účtování mezd` a nahoře zvolte **Mzdové období**.
+2. Otevřete `Mzdy → Mzdové běhy → Shoda účtování mezd` a nahoře zvolte **Mzdové období**.
 3. Přečtěte souhrnnou větu nad tabulkou.
 4. V tabulce projděte kategorie. U každé porovnejte sloupce **Mzda**,
    **Deník** a oba sloupce plateb (závazek a uhrazeno) a podívejte se do

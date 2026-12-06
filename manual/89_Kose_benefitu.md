@@ -16,7 +16,7 @@
 ## 89.2 Než začnete
 
 1. **Mzdová složka benefitu** musí mít v katalogu vybraný zákonný koš
-   (`Mzdy → Mzdové složky a vstupy`, viz
+   (`Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`, viz
    [Mzdové složky a vstupy](91_Mzdove_slozky_a_vstupy.md)).
 2. **Legislativní pravidla** pro daný rok musí být schválená, odtud se bere
    výše limitu (viz [Legislativní pravidla mezd](92_Legislativni_pravidla_mezd.md)).
@@ -28,7 +28,7 @@ mzdové složky.
 
 ## 89.3 Krok za krokem: nový benefit do koše
 
-1. Otevřete `Mzdy → Mzdové složky a vstupy`, katalog složek, a u složky
+1. Otevřete `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`, katalog složek, a u složky
    benefitu vyberte zákonný koš (např. zdravotní plnění). Volitelně vyplňte
    **Roční limit** jako vlastní firemní strop.
 2. Zadejte benefit zaměstnanci jako mzdový vstup. Náhled vstupu ukáže, kolik
@@ -36,13 +36,13 @@ mzdové složky.
 3. Vstup schvalte. Nadlimitní část se při schválení oddělí jako zdanitelná.
 4. Spočítejte mzdový běh.
 
-**Jak poznáte, že je hotovo:** V `Mzdy → Koše benefitů` je u zaměstnance řádek
+**Jak poznáte, že je hotovo:** V `Mzdy → Rychlý měsíční vstup → Koše benefitů` je u zaměstnance řádek
 koše s vyčerpanou částkou a stavem **V limitu**, **Blíží se limitu** nebo
 **Nad limitem**.
 
 ## 89.4 Krok za krokem: kontrola čerpání za firmu
 
-1. Otevřete `Mzdy → Koše benefitů` (nadpis stránky je **Koše osvobození
+1. Otevřete `Mzdy → Rychlý měsíční vstup → Koše benefitů` (nadpis stránky je **Koše osvobození
    benefitů**).
 2. Zvolte záložku **Roční koše** (vyberte **Zdaňovací období**), nebo
    **Měsíční koše** (vyberte **Měsíc**).

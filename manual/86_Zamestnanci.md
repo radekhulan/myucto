@@ -690,7 +690,7 @@ toho, kdo ho nahrál, a s datem.
 | Mzdový běh odmítne příjem po skončení | Odložený příjem není potvrzený, nebo jde o dohodu či zaměstnání malého rozsahu | Potvrďte ho v **Odložený příjem po skončení vztahu**; u dohod podejte hlášení ručně přes ePortál ([§ 86.12.17](#861217-skonceni-vztahu)). |
 | Zaměstnance nejde smazat | Má neprázdný personální spis | Nejdřív spis vyprázdněte. |
 | Formulář se neuloží kvůli souběžné změně | Vztah mezitím změnil jiný uživatel | Načtěte aktuální verzi a změnu zopakujte. |
-| Sekce Skončení vztahu hlásí, že chybí průměr nebo nárok dovolené („Absence a průměry") | Za čtvrtletí skončení není schválený průměr, nebo kniha dovolené nemá nárok | Otevřete `Mzdy → Absence a dovolená`, záložku **Průměrný výdělek** nebo **Dovolená**. |
+| Sekce Skončení vztahu hlásí, že chybí průměr nebo nárok dovolené („Absence a průměry") | Za čtvrtletí skončení není schválený průměr, nebo kniha dovolené nemá nárok | Otevřete `Mzdy → Docházka a absence → Absence a dovolená`, záložku **Průměrný výdělek** nebo **Dovolená**. |
 
 ## 86.12 Podrobnosti a pravidla
 
@@ -1642,7 +1642,7 @@ aplikace nepřijme.
 **Založit odstupné do posledního běhu** založí schválený vstup složky
 **Odstupné** za měsíc skončení. V JMHZ je odstupné jen v úhrnu zúčtovaného
 příjmu a v základu daně, ne ve mzdě za práci ani v náhradách (pokyny MPSV);
-v `Mzdy → Mzdové složky a vstupy` má ve sloupci **JMHZ** stav **Jen do úhrnu
+v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` má ve sloupci **JMHZ** stav **Jen do úhrnu
 příjmu (bez rozpadu mzdy)**.
 
 Před založením vyplňte **Počet násobků průměru pro srážky**. Exekuční

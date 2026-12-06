@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import {
   payrollPostingApi,
   PAYROLL_POSTING_INFORMATIONAL_CATEGORIES,
@@ -13,15 +14,22 @@ import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatMoneyMinor as formatMoney } from '@/composables/useFormat'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { payrollWorkingPeriod } from './payrollComponentsUi'
+import { payrollQueryPeriod } from './payrollComponentsUi'
 
 const { t, te } = useI18n()
-const period = ref(payrollWorkingPeriod())
+const route = useRoute()
+const router = useRouter()
+const period = ref(payrollQueryPeriod(route.query))
 const loading = ref(true)
 const loadError = ref('')
 const result = ref<PayrollPostingReconciliation | null>(null)
 const expandedKey = ref<PayrollPostingReconciliationCategoryKey | null>(null)
 let loadSequence = 0
+
+function changePeriod(): void {
+  void router.replace({ query: { ...route.query, period: period.value } })
+  void load()
+}
 
 const CATEGORY_KEYS: PayrollPostingReconciliationCategoryKey[] = [
   'gross_wages',
@@ -163,7 +171,7 @@ onMounted(load)
             type="month"
             min="2024-01"
             class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm focus:border-payroll-500 focus:ring-payroll-500/20"
-            @change="load"
+            @change="changePeriod"
           >
         </label>
         <button

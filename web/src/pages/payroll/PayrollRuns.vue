@@ -3043,6 +3043,16 @@ onMounted(() => { void load() })
           </p>
           <div class="flex flex-wrap gap-2">
             <RouterLink
+              v-if="showsNextSteps(run) && auth.canRead('payroll.post')"
+              :to="{ name: 'payroll-posting-reconciliation', query: { period: run.period_start.slice(0, 7) } }"
+              :class="[btnOutline('neutral'), 'whitespace-nowrap']"
+              :data-test="`payroll-run-${run.id}-posting-reconciliation`"
+              data-payroll-agenda-tab
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
+              {{ t('nav.payroll_posting_reconciliation') }}
+            </RouterLink>
+            <RouterLink
               :to="{ name: 'payroll-documents', query: { period: run.period_start.slice(0, 7) } }"
               :class="[btnOutline('neutral'), 'whitespace-nowrap']"
               :data-test="`payroll-run-${run.id}-after-approval-documents`"

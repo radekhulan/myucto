@@ -329,6 +329,7 @@ function reload(): void {
 function changePeriod(): void {
   pending.value.clear()
   fieldErrors.value = {}
+  void router.replace({ query: { ...route.query, period: period.value } })
   reload()
 }
 
@@ -1048,7 +1049,7 @@ const hoursUnavailableCount = computed(() => rows.value.filter(row =>
   && !row.overtime_managed_elsewhere).length)
 
 const hasRowNotes = computed(() => managedRowCount.value > 0
-  || missingIdentifierRows.value.length > 0 || hoursUnavailableCount.value > 0)
+  || missingIdentifierRows.value.length > 0 || (hoursUnavailableCount.value > 0 && !wholeListClosed.value))
 
 /** Běžný pracovní poměr je výchozí stav; štítek nese jen vztah, který se liší. */
 function showRelationBadge(row: UiRow): boolean {
@@ -1184,6 +1185,8 @@ const savableRows = computed(() => [...rows.value, ...pendingElsewhere.value]
 
 /** Řádky stránky s uzavřenou mzdou za měsíc. */
 const closedRows = computed(() => rows.value.filter(rowClosed))
+const wholeListClosed = computed(() => closedRows.value.length > 0 && closedRows.value.length === total.value
+  && !appliedSearch.value && focusEmploymentId.value === null)
 const canImportAttendance = computed(() => canWrite.value && canWriteTime.value && !historyMode.value
   && !historicalMonth.value && loadedPeriod.value === period.value
   && (closedRows.value.length === 0 || total.value > closedRows.value.length))
@@ -1288,7 +1291,8 @@ const READONLY_VALUE_CLASS = 'inline-flex h-8 items-center justify-end rounded-m
 const SUGGESTED_FIELD_CLASS = 'border-dashed border-warning-500 bg-warning-50'
 
 function baseSuggested(row: UiRow): boolean {
-  return !row.hourly_remuneration_in_period
+  return !rowClosed(row)
+    && !row.hourly_remuneration_in_period
     && !row.base_managed_elsewhere
     && !row.base_requires_entry
     && row.inputs.base === null
@@ -1871,28 +1875,28 @@ onMounted(() => {
     <div
       v-if="!historyMode && closedRows.length > 0"
       data-testid="quick-closed-run-notice"
-      class="rounded-xl border border-warning-200 bg-warning-50 p-4 text-sm text-neutral-700"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning-200 bg-warning-50 px-4 py-2 text-sm text-neutral-700"
       role="status"
     >
-      <p class="font-medium text-warning-900">
-        {{ closedRows.length === rows.length
-          ? t('payroll.quick_inputs.closed_run.title_all', { period: formatPeriod(period) })
-          : t('payroll.quick_inputs.closed_run.title_some', { period: formatPeriod(period), count: closedRows.length }) }}
-      </p>
-      <p class="mt-1">{{ t('payroll.quick_inputs.closed_run.hint') }}</p>
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        <RouterLink
-          :to="{ name: 'payroll-runs', query: { period } }"
-          :class="[btnOutline('warning'), 'whitespace-nowrap']"
-          data-testid="quick-closed-run-open"
-        >
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.lock" /></svg>
-          {{ t('payroll.quick_inputs.closed_run.open_runs') }}
-        </RouterLink>
+      <div>
+        <p class="font-medium text-warning-900">
+          {{ wholeListClosed
+            ? t('payroll.quick_inputs.closed_run.title_all', { period: formatPeriod(period) })
+            : t('payroll.quick_inputs.closed_run.title_some', { period: formatPeriod(period), count: closedRows.length }) }}
+        </p>
+        <p>{{ t('payroll.quick_inputs.closed_run.hint') }}</p>
       </div>
+      <RouterLink
+        :to="{ name: 'payroll-runs', query: { period } }"
+        :class="[btnOutline('warning'), 'whitespace-nowrap']"
+        data-testid="quick-closed-run-open"
+      >
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.lock" /></svg>
+        {{ t('payroll.quick_inputs.closed_run.open_runs') }}
+      </RouterLink>
     </div>
 
-    <div v-if="!historyMode" class="rounded-xl border border-payroll-500/30 bg-payroll-50 p-4 text-sm text-neutral-700">
+    <div v-if="!historyMode && !wholeListClosed" class="rounded-xl border border-payroll-500/30 bg-payroll-50 p-4 text-sm text-neutral-700">
       <p>{{ t('payroll.quick_inputs.info') }}</p>
       <p class="mt-1 font-medium text-payroll-800">{{ t('payroll.quick_inputs.gross_preview_hint') }}</p>
       <p v-if="rows.some(hasHourlyEvidence)" class="mt-1 text-warning-800">{{ t('payroll.hourly_preview.input_totals_hint') }}</p>
@@ -1930,7 +1934,7 @@ onMounted(() => {
     </div>
 
     <div
-      v-if="!historyMode && !historicalMonth && canWrite && loadedPeriod === period && rows.length > 0 && (total > rows.length || rows.some(row => row.relation_type === 'dpp' || row.relation_type === 'dpc'))"
+      v-if="!historyMode && !historicalMonth && canWrite && loadedPeriod === period && rows.length > 0 && (total > rows.length || rows.some(zeroIncomeEligible))"
       data-testid="quick-zero-income"
       class="rounded-xl border border-neutral-200 bg-surface p-4 text-sm text-neutral-700"
     >
@@ -2269,18 +2273,13 @@ onMounted(() => {
               {{ t('payroll.quick_inputs.identifier_missing_more', { count: missingIdentifierRows.length - IDENTIFIER_SUMMARY_LIMIT }) }}
             </span>
           </p>
-          <!-- Na desktopu stojí tahle věta v hlavičce sloupce Přesčas. -->
-          <p
-            v-if="hoursUnavailableCount > 0"
-            data-testid="quick-hours-unavailable-mobile"
-            class="lg:hidden"
-          >
-            {{ t('payroll.quick_inputs.hours_unavailable_note', { count: hoursUnavailableCount }) }}.
-            {{ t('payroll.quick_inputs.hours_unavailable') }}
+          <p v-if="hoursUnavailableCount > 0 && !wholeListClosed" data-testid="quick-hours-unavailable-note">
+            {{ t('payroll.quick_inputs.hours_unavailable_note', { count: hoursUnavailableCount }) }}
+            <span class="sr-only">. {{ t('payroll.quick_inputs.hours_unavailable') }}</span>
           </p>
         </div>
         <p
-          v-if="surchargesVisible"
+          v-if="surchargesVisible && !wholeListClosed"
           class="border-b border-neutral-200 bg-payroll-50/60 px-4 py-2 text-xs text-neutral-600"
         >
           {{ t('payroll.quick_inputs.surcharges.hint') }}
@@ -2292,7 +2291,7 @@ onMounted(() => {
           vidět i na mobilu, kde `title` nejde vyvolat.
         -->
         <div
-          v-if="surchargesVisible && surchargeNoteColumns.length"
+          v-if="surchargesVisible && !wholeListClosed && surchargeNoteColumns.length"
           data-testid="quick-surcharge-column-notes"
           class="border-b border-warning-200 bg-warning-50/70 px-4 py-2"
         >
@@ -2320,11 +2319,6 @@ onMounted(() => {
             </li>
           </ul>
         </div>
-        <!--
-          Posuv je jen VODOROVNÝ, kvůli `min-w-[1120px]` a zmrazenému sloupci se
-          jménem (`sticky left-0`). Svislý strop tu být nesmí: stránka má jediný
-          posuvník, ne tabulku skrolující uvnitř sebe pod vlastní patičkou.
-        -->
         <div v-if="activeWorkedRow?.worked_time && hasHourlyEvidence(activeWorkedRow)" ref="workedPanel">
           <PayrollWorkedHoursPanel
             :key="`${period}:${activeWorkedRow.employment_id}`"
@@ -2347,28 +2341,13 @@ onMounted(() => {
           />
         </div>
         <div id="quick-surcharge-columns" data-layout="desktop" class="hidden overflow-x-auto lg:block">
-          <table v-column-labels="tbl" class="min-w-[1120px] w-full divide-y divide-neutral-200 text-sm" :class="tbl.densityClass.value">
-            <thead class="sticky top-0 z-20 bg-surface">
+          <table v-column-labels="tbl" class="min-w-[45rem] w-full divide-y divide-neutral-200 text-sm" :class="tbl.densityClass.value">
+            <thead class="sticky top-0 z-20 bg-neutral-50">
               <tr class="text-left text-xs uppercase tracking-wide text-neutral-500">
-                <th v-if="tbl.isVisible('person')" class="sticky left-0 z-30 w-64 bg-surface px-3 py-2 align-bottom">{{ t('payroll.quick_inputs.person') }}</th>
-                <th v-if="tbl.isVisible('income_amount')" class="px-3 py-2 align-bottom">{{ t('payroll.quick_inputs.income_amount') }}</th>
-                <!--
-                  Proč nejdou hodiny, platí pro všechny řádky bez schváleného
-                  průměru stejně — stojí proto jednou v hlavičce, ne v buňkách.
-                -->
-                <th v-if="tbl.isVisible('overtime')" class="px-3 py-2 align-bottom">
-                  <span class="block">{{ t('payroll.quick_inputs.overtime') }}</span>
-                  <span
-                    v-if="hoursUnavailableCount > 0"
-                    data-testid="quick-hours-unavailable-note"
-                    :title="t('payroll.quick_inputs.hours_unavailable')"
-                    class="block max-w-56 font-normal normal-case text-warning-700"
-                  >
-                    {{ t('payroll.quick_inputs.hours_unavailable_note', { count: hoursUnavailableCount }) }}
-                    <span class="sr-only">. {{ t('payroll.quick_inputs.hours_unavailable') }}</span>
-                  </span>
-                </th>
-                <th v-if="tbl.isVisible('bonus_amount')" class="px-3 py-2 align-bottom">{{ t('payroll.quick_inputs.bonus_amount') }}</th>
+                <th v-if="tbl.isVisible('person')" class="sticky left-0 z-30 w-52 min-w-52 bg-neutral-50 px-3 py-2">{{ t('payroll.quick_inputs.person') }}</th>
+                <th v-if="tbl.isVisible('income_amount')" class="px-2.5 py-2"><span class="block max-w-32">{{ t('payroll.quick_inputs.income_amount') }}</span></th>
+                <th v-if="tbl.isVisible('overtime')" class="px-2.5 py-2">{{ t('payroll.quick_inputs.overtime') }}</th>
+                <th v-if="tbl.isVisible('bonus_amount')" class="px-2.5 py-2"><span class="block max-w-28">{{ t('payroll.quick_inputs.bonus_amount') }}</span></th>
                 <!--
                   Paragraf je druhý řádek hlavičky, ne pokračování názvu:
                   `whitespace-nowrap` ho drží pohromadě, aby se „§ 116"
@@ -2377,22 +2356,22 @@ onMounted(() => {
                 <th
                   v-for="kind in visibleSurchargeKinds"
                   :key="kind"
-                  class="px-3 py-2 align-bottom"
+                  class="px-2.5 py-2"
                   :data-testid="`quick-surcharge-head-${kind}`"
                 >
                   <span class="block">{{ t(`payroll.quick_inputs.surcharges.kinds.${kind}`) }}</span>
-                  <span class="block whitespace-nowrap font-normal normal-case text-neutral-400">
+                  <span class="block whitespace-nowrap font-normal normal-case text-neutral-500">
                     {{ t(`payroll.quick_inputs.surcharges.sections.${kind}`) }} · {{ t('payroll.quick_inputs.surcharges.hours_short') }}<template v-if="kind === 'difficult_environment'"> × {{ t('payroll.quick_inputs.surcharges.factors_short') }}</template>
                   </span>
                 </th>
                 <th
                   v-for="column in visibleComponentColumns"
                   :key="`component-${column.code}`"
-                  class="px-3 py-2 align-bottom"
+                  class="px-2.5 py-2"
                   :data-testid="`quick-component-head-${column.code}`"
                 >
                   <span class="block max-w-40 truncate" :title="column.name">{{ column.name }}</span>
-                  <span class="block whitespace-nowrap font-normal normal-case text-neutral-400">
+                  <span class="block whitespace-nowrap font-normal normal-case text-neutral-500">
                     {{ column.code }}<template v-if="!column.editable_in_quick"> · {{ t('payroll.quick_inputs.columns_menu.summary_only') }}</template>
                   </span>
                 </th>
@@ -2400,9 +2379,9 @@ onMounted(() => {
                   Věta „hrubé podklady před odvody" platí pro celý sloupec,
                   takže stojí v hlavičce. V každém řádku to bylo totéž N-krát.
                 -->
-                <th v-if="tbl.isVisible('gross_preview')" class="px-4 py-3 text-right align-bottom">
+                <th v-if="tbl.isVisible('gross_preview')" class="px-3 py-2 text-right">
                   <span class="block">{{ t('payroll.quick_inputs.gross_preview') }}</span>
-                  <span class="ml-auto block max-w-52 font-normal normal-case text-neutral-400">
+                  <span class="ml-auto block max-w-36 font-normal normal-case text-neutral-500">
                     {{ t('payroll.quick_inputs.gross_preview_short_hint') }}
                   </span>
                 </th>
@@ -2410,48 +2389,49 @@ onMounted(() => {
             </thead>
             <tbody class="divide-y divide-neutral-100">
               <template v-for="row in rows" :key="row.employment_id">
-              <tr class="align-top" :class="hasHourlyRow(row) ? 'border-b-0' : ''">
-                <!--
-                  Sloupec s člověkem má pevnou preferovanou šířku a text se
-                  v něm láme. Dlouhé jméno nebo kód vztahu jinak roztáhne
-                  celou tabulku a vodorovný posun se objeví i tam, kde nemá.
-                -->
-                <td v-if="tbl.isVisible('person')" class="sticky left-0 z-10 w-64 bg-surface px-3 py-2">
-                  <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                    <span class="break-words font-semibold text-neutral-900">{{ row.full_name }}</span>
+              <tr :class="{ 'border-b-0': hasHourlyRow(row), 'quick-locked-row': rowClosed(row) }">
+                <td v-if="tbl.isVisible('person')" class="sticky left-0 z-10 w-52 min-w-52 bg-surface px-3 py-2">
+                  <span class="block max-w-52 truncate font-semibold text-neutral-900" :title="row.full_name">{{ row.full_name }}</span>
+                  <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                     <span
                       v-if="showRelationBadge(row)"
                       :data-testid="`quick-relation-${row.employment_id}`"
-                      class="inline-flex rounded-full bg-payroll-50 px-1.5 py-0.5 text-[11px] font-medium text-payroll-700"
+                      :title="relationLabel(row)"
+                      class="inline-flex max-w-full items-center rounded-full bg-payroll-50 px-1.5 text-[11px] font-medium text-payroll-700"
                     >
-                      {{ relationLabel(row) }}
+                      <template v-if="row.relation_type === 'dpp' || row.relation_type === 'dpc'">
+                        <span class="sr-only">{{ relationLabel(row) }}</span>
+                        <span aria-hidden="true">{{ t(`payroll.quick_inputs.relation_short.${row.relation_type}`) }}</span>
+                      </template>
+                      <span v-else class="truncate">{{ relationLabel(row) }}</span>
                     </span>
                     <span
                       v-if="row.effective_status !== 'active' || row.suspended_in_month"
                       :data-testid="`quick-status-${row.employment_id}`"
-                      class="inline-flex rounded-full bg-warning-50 px-1.5 py-0.5 text-[11px] font-medium text-warning-700"
+                      class="inline-flex whitespace-nowrap rounded-full bg-warning-50 px-1.5 text-[11px] font-medium text-warning-700"
                     >
                       {{ employmentStatusLabel(row) }}
                     </span>
                     <span
-                      v-if="rowClosed(row)"
+                      v-if="rowClosed(row) && !wholeListClosed"
                       :data-testid="`quick-closed-${row.employment_id}`"
-                      class="inline-flex items-center gap-0.5 rounded-full bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium text-neutral-700"
+                      class="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-neutral-100 px-1.5 text-[11px] font-medium text-neutral-700"
                     >
                       <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.lock" /></svg>
                       {{ t('payroll.quick_inputs.closed_run.badge') }}
                     </span>
+                    <span v-if="personMeta(row)" class="max-w-52 truncate text-xs text-neutral-500" :title="personMeta(row)">{{ personMeta(row) }}</span>
                   </div>
-                  <p v-if="personMeta(row)" class="mt-0.5 break-words text-xs text-neutral-500">{{ personMeta(row) }}</p>
                   <p v-for="blocker in personBlockers(row)" :key="blocker" class="mt-1 text-xs text-warning-700">
                     {{ blockerMessage(row, blocker) }}
                   </p>
                 </td>
-                <td v-if="tbl.isVisible('income_amount')" class="px-3 py-2">
+                <td v-if="tbl.isVisible('income_amount')" class="px-2.5 py-2">
                   <p
                     v-if="incomeLabelDiffers(row)"
                     :data-testid="`quick-income-label-${row.employment_id}`"
-                    class="mb-0.5 text-xs font-medium text-neutral-600"
+                    :title="incomeLabel(row)"
+                    class="mb-0.5 max-w-36 truncate text-xs font-medium text-neutral-600"
                   >
                     {{ incomeLabel(row) }}
                   </p>
@@ -2464,7 +2444,7 @@ onMounted(() => {
                     <span
                       v-if="row.base_managed_elsewhere"
                       :data-testid="`quick-base-readonly-${row.employment_id}`"
-                      :class="[READONLY_VALUE_CLASS, 'w-32']"
+                      :class="[READONLY_VALUE_CLASS, 'w-28 quick-readonly-value']"
                     >{{ managedDisplay(row, 'base') }}</span>
                     <input
                       v-else
@@ -2476,12 +2456,12 @@ onMounted(() => {
                       :aria-label="incomeLabel(row)"
                       :aria-invalid="baseError(row) !== null"
                       :aria-describedby="baseError(row) ? `quick-base-error-${row.employment_id}` : undefined"
-                      :class="[fieldClass(baseError(row), true, true), 'w-32', baseSuggested(row) ? SUGGESTED_FIELD_CLASS : '']"
+                      :class="[fieldClass(baseError(row), true, true), 'w-28', baseSuggested(row) ? SUGGESTED_FIELD_CLASS : '']"
                       :disabled="loading || saving || !canWrite || rowClosed(row) || row.hourly_remuneration_in_period || !editable(row.inputs.base)"
                       @input="markDirty(row)"
                     >
                     <PayrollQuickFieldState
-                      v-if="fieldState(row, 'base')"
+                      v-if="fieldState(row, 'base') && !(rowClosed(row) && fieldState(row, 'base') === 'locked')"
                       :data-testid="`quick-base-state-${row.employment_id}`"
                       :data-test="fieldManaged(row, 'base') ? `quick-base-managed-link-${row.employment_id}` : undefined"
                       :state="fieldState(row, 'base')!"
@@ -2519,7 +2499,7 @@ onMounted(() => {
                     {{ prorationHint(row) }}
                   </p>
                 </td>
-                <td v-if="tbl.isVisible('overtime')" class="px-3 py-2">
+                <td v-if="tbl.isVisible('overtime')" class="px-2.5 py-2">
                   <!--
                     U vztahu bez hodinového přesčasu (DPP, DPČ, funkce…) jde
                     o jinou věc než přesčas, takže popisek nese jen tenhle řádek.
@@ -2535,7 +2515,7 @@ onMounted(() => {
                     <span
                       v-if="row.overtime_managed_elsewhere"
                       :data-testid="`quick-overtime-readonly-${row.employment_id}`"
-                      :class="[READONLY_VALUE_CLASS, 'w-32']"
+                      :class="[READONLY_VALUE_CLASS, 'w-28 quick-readonly-value']"
                     >{{ managedDisplay(row, 'overtime') }}</span>
                     <template v-else>
                       <!--
@@ -2545,7 +2525,7 @@ onMounted(() => {
                         Proč nejdou hodiny, říká hlavička sloupce.
                       -->
                       <div
-                        v-if="row.overtime_hours_relation_supported"
+                        v-if="row.overtime_hours_relation_supported && !rowClosed(row)"
                         class="inline-flex shrink-0 divide-x divide-neutral-300 overflow-hidden rounded-md border border-neutral-300"
                         role="group"
                         :aria-label="t('payroll.quick_inputs.overtime_mode')"
@@ -2593,13 +2573,16 @@ onMounted(() => {
                         :aria-label="additionalIncomeLabel(row)"
                         :aria-invalid="overtimeError(row) !== null"
                         :aria-describedby="overtimeError(row) ? `quick-overtime-error-${row.employment_id}` : undefined"
-                        :class="[fieldClass(overtimeError(row), true, true), row.overtime_hours_relation_supported ? 'w-24' : 'w-32']"
+                        :class="[fieldClass(overtimeError(row), true, true), row.overtime_hours_relation_supported ? 'w-24' : 'w-28']"
                         :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(row.inputs.overtime)"
                         @input="markDirty(row)"
                       >
+                      <span v-if="rowClosed(row) && row.overtime_hours_relation_supported" class="shrink-0 text-xs text-neutral-500">
+                        {{ t(row.overtime_mode === 'hours' ? 'payroll.quick_inputs.mode_hours_short' : 'payroll.quick_inputs.mode_amount_short') }}
+                      </span>
                     </template>
                     <PayrollQuickFieldState
-                      v-if="fieldState(row, 'overtime')"
+                      v-if="fieldState(row, 'overtime') && !(rowClosed(row) && fieldState(row, 'overtime') === 'locked')"
                       :data-testid="`quick-overtime-state-${row.employment_id}`"
                       :data-test="fieldManaged(row, 'overtime') ? `quick-overtime-managed-link-${row.employment_id}` : undefined"
                       :state="fieldState(row, 'overtime')!"
@@ -2636,12 +2619,12 @@ onMounted(() => {
                     }) }}
                   </p>
                 </td>
-                <td v-if="tbl.isVisible('bonus_amount')" class="px-3 py-2">
+                <td v-if="tbl.isVisible('bonus_amount')" class="px-2.5 py-2">
                   <div class="flex items-center gap-1.5">
                     <span
                       v-if="row.bonus_managed_elsewhere"
                       :data-testid="`quick-bonus-readonly-${row.employment_id}`"
-                      :class="[READONLY_VALUE_CLASS, 'w-32']"
+                      :class="[READONLY_VALUE_CLASS, 'w-28 quick-readonly-value']"
                     >{{ managedDisplay(row, 'bonus') }}</span>
                     <input
                       v-else
@@ -2653,12 +2636,12 @@ onMounted(() => {
                       :aria-label="t('payroll.quick_inputs.bonus_amount')"
                       :aria-invalid="bonusError(row) !== null"
                       :aria-describedby="bonusError(row) ? `quick-bonus-error-${row.employment_id}` : undefined"
-                      :class="[fieldClass(bonusError(row), true, true), 'w-32']"
+                      :class="[fieldClass(bonusError(row), true, true), 'w-28']"
                       :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(row.inputs.bonus)"
                       @input="markDirty(row)"
                     >
                     <PayrollQuickFieldState
-                      v-if="fieldState(row, 'bonus')"
+                      v-if="fieldState(row, 'bonus') && !(rowClosed(row) && fieldState(row, 'bonus') === 'locked')"
                       :data-testid="`quick-bonus-state-${row.employment_id}`"
                       :data-test="fieldManaged(row, 'bonus') ? `quick-bonus-managed-link-${row.employment_id}` : undefined"
                       :state="fieldState(row, 'bonus')!"
@@ -2685,7 +2668,7 @@ onMounted(() => {
                 <td
                   v-for="kind in visibleSurchargeKinds"
                   :key="kind"
-                  class="px-3 py-2"
+                  class="px-2.5 py-2"
                 >
                   <!--
                     Hodiny a počet vlivů jsou dvojice vedle sebe. Co které pole
@@ -2705,7 +2688,7 @@ onMounted(() => {
                         })"
                         :aria-invalid="surchargeHoursError(row, kind) !== null"
                         :aria-describedby="surchargeUnavailableKey(row, kind) ? `quick-surcharge-reason-${kind}-${row.employment_id}` : undefined"
-                        :placeholder="surchargePlaceholder(row, kind)"
+                        :placeholder="rowClosed(row) ? '—' : surchargePlaceholder(row, kind)"
                         :title="surchargeUnavailableText(row, kind) || undefined"
                         :class="[fieldClass(surchargeHoursError(row, kind), true, true), 'w-24 placeholder:text-xs placeholder:text-neutral-400']"
                         :disabled="loading || saving || !canWrite || !surchargeEditable(row, kind)"
@@ -2716,7 +2699,7 @@ onMounted(() => {
                       § 117 přiznává příplatek ZA KAŽDÝ ztěžující vliv, takže
                       počet vlivů je součást zadání, ne detail.
                     -->
-                    <label v-if="surchargeState(row, kind)?.requires_factors" class="flex items-center gap-1">
+                    <label v-if="surchargeState(row, kind)?.requires_factors && (!rowClosed(row) || row.surchargeFactors[kind])" class="flex items-center gap-1">
                       <span class="text-xs text-neutral-400" aria-hidden="true">×</span>
                       <input
                         :data-testid="`quick-surcharge-factors-${kind}-${row.employment_id}`"
@@ -2726,7 +2709,7 @@ onMounted(() => {
                         autocomplete="off"
                         :aria-label="t('payroll.quick_inputs.surcharges.factors')"
                         :aria-invalid="surchargeFactorsError(row, kind) !== null"
-                        :class="[fieldClass(surchargeFactorsError(row, kind), true, true), 'w-14']"
+                        :class="[fieldClass(surchargeFactorsError(row, kind), true, true), 'w-11']"
                         :disabled="loading || saving || !canWrite || !surchargeEditable(row, kind)"
                         @input="markDirty(row)"
                       >
@@ -2774,7 +2757,7 @@ onMounted(() => {
                 <td
                   v-for="column in visibleComponentColumns"
                   :key="`component-${column.code}`"
-                  class="px-3 py-2"
+                  class="px-2.5 py-2"
                 >
                   <div class="flex items-center gap-1.5">
                     <input
@@ -2799,7 +2782,7 @@ onMounted(() => {
                       v-else
                       :data-testid="`quick-component-readonly-${column.code}-${row.employment_id}`"
                       :title="componentSourceTitle(row, column) || undefined"
-                      :class="[READONLY_VALUE_CLASS, 'w-28']"
+                      :class="[READONLY_VALUE_CLASS, 'w-28 quick-readonly-value']"
                     >{{ componentDisplay(row, column.code) }}</span>
                     <span
                       v-if="componentSourceIcon(row, column.code)"
@@ -2893,32 +2876,32 @@ onMounted(() => {
               class="sticky bottom-0 z-20 bg-neutral-50 text-sm font-semibold text-neutral-900 shadow-[0_-1px_0_0_rgba(0,0,0,0.08)]"
             >
               <tr>
-                <td v-if="tbl.isVisible('person')" class="sticky left-0 z-30 w-64 bg-neutral-50 px-3 py-2">
-                  <span class="block">{{ t('payroll.quick_inputs.totals.label') }}</span>
-                  <span class="block text-xs font-normal text-neutral-500">
-                    {{ t('payroll.quick_inputs.totals.hint', { count: totalsView.rows }) }}
-                  </span>
+                <td v-if="tbl.isVisible('person')" class="sticky left-0 z-30 w-52 min-w-52 whitespace-nowrap bg-neutral-50 px-3 py-2">
+                  <span :title="t('payroll.quick_inputs.totals.hint', { count: totalsView.rows })">{{ t('payroll.quick_inputs.totals.label') }}</span>
                 </td>
-                <td v-if="tbl.isVisible('income_amount')" data-testid="quick-total-base" class="px-3 py-2 tabular-nums">{{ formatMoney(totalsView.base) }}</td>
-                <td v-if="tbl.isVisible('overtime')" data-testid="quick-total-overtime" class="px-3 py-2 tabular-nums">{{ formatMoney(totalsView.overtime) }}</td>
-                <td v-if="tbl.isVisible('bonus_amount')" data-testid="quick-total-bonus" class="px-3 py-2 tabular-nums">{{ formatMoney(totalsView.bonus) }}</td>
+                <td v-if="tbl.isVisible('income_amount')" data-testid="quick-total-base" class="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">{{ formatMoney(totalsView.base) }}</td>
+                <td v-if="tbl.isVisible('overtime')" data-testid="quick-total-overtime" class="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">{{ formatMoney(totalsView.overtime) }}</td>
+                <td v-if="tbl.isVisible('bonus_amount')" data-testid="quick-total-bonus" class="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">{{ formatMoney(totalsView.bonus) }}</td>
                 <td
                   v-for="kind in visibleSurchargeKinds"
                   :key="`total-${kind}`"
                   :data-testid="`quick-total-surcharge-${kind}`"
-                  class="px-3 py-2 tabular-nums"
+                  class="whitespace-nowrap px-2.5 py-2 text-right tabular-nums"
                 >{{ formatMoney(totalsView.surcharges[kind]) }}</td>
                 <td
                   v-for="column in visibleComponentColumns"
                   :key="`total-${column.code}`"
                   :data-testid="`quick-total-component-${column.code}`"
-                  class="px-3 py-2 tabular-nums"
+                  class="whitespace-nowrap px-2.5 py-2 text-right tabular-nums"
                 >{{ formatMoney(totalsView.components[column.code] ?? 0) }}</td>
-                <td v-if="tbl.isVisible('gross_preview')" data-testid="quick-total-gross" class="px-3 py-2 text-right tabular-nums">{{ formatMoney(totalsView.gross) }}</td>
+                <td v-if="tbl.isVisible('gross_preview')" data-testid="quick-total-gross" class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ formatMoney(totalsView.gross) }}</td>
               </tr>
             </tfoot>
           </table>
         </div>
+        <p v-if="totalsView" class="hidden border-t border-neutral-200 px-3 py-1.5 text-xs text-neutral-500 lg:block">
+          {{ t('payroll.quick_inputs.totals.hint', { count: totalsView.rows }) }}
+        </p>
 
         <div data-layout="mobile" class="space-y-4 p-4 lg:hidden">
           <article v-for="row in rows" :key="row.employment_id" class="rounded-xl border border-neutral-200 p-4">
@@ -3289,7 +3272,7 @@ onMounted(() => {
       </template>
     </section>
 
-    <div v-if="rows.length && !historyMode" class="flex flex-wrap justify-end gap-2 lg:sticky lg:bottom-4">
+    <div v-if="rows.length && !historyMode" v-show="!wholeListClosed || !saveBlockedReason" class="flex flex-wrap justify-end gap-2 lg:sticky lg:bottom-4">
       <RouterLink
         :to="{ name: 'payroll-runs', query: { period } }"
         :class="[btnOutline('primary'), 'w-full sm:w-auto']"
@@ -3320,3 +3303,12 @@ onMounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.quick-locked-row input:disabled,
+.quick-locked-row .quick-readonly-value {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--color-neutral-700);
+}
+</style>

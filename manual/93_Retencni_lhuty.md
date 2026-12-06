@@ -25,7 +25,7 @@ skartaci. Výmaz má vlastní obrazovku, viz
 
 ## 93.3 Krok za krokem: kontrola lhůt
 
-1. Otevřete `Mzdy → Retenční lhůty` (nadpis stránky je **Retenční lhůty
+1. Otevřete `Mzdy → Nastavení mezd → Retenční lhůty` (nadpis stránky je **Retenční lhůty
    mzdové agendy**).
 2. Nad tabulkou projděte dlaždice původu lhůty: **Ze zákona**, **Dodaná
    politika**, **Bez lhůty**.

@@ -2817,6 +2817,11 @@
     "section_taxes": "Taxes",
     "section_payroll": "Payroll",
     "payroll_overview": "Payroll overview",
+    "payroll_agendas": "Payroll sections",
+    "payroll_time_and_absences": "Attendance and absences",
+    "payroll_deductions": "Deductions",
+    "payroll_import_attendance": "Import attendance from Excel",
+    "payroll_takeover": "Migration from another payroll system",
     "payroll_runs": "Payroll runs",
     "payroll_payments": "Payroll payment orders",
     "payroll_posting_reconciliation": "Payroll posting reconciliation",
@@ -3524,7 +3529,7 @@
       "holiday_nonworked_compensation": "Non-worked public holiday compensation",
       "holiday_time_off_compensation": "Public holiday compensatory time off compensation",
       "included": "Already included in the agreed wage / remuneration",
-      "inputs_only": "Total monetary inputs. The hourly calculation is shown in its separate preview.",
+      "inputs_only": "See the separate hourly preview.",
       "includes_preview": "Includes the hourly wage preview of {amount}. This is a preview; the payroll input is created when the run inputs are locked.",
       "derived_from_shifts": "time derived automatically from shifts (break placed outside premium time)",
       "input_totals_hint": "Monetary input totals do not yet include newly calculated hourly entitlements before they are created as run inputs. Do not manually add the hourly preview to these totals.",
@@ -6016,6 +6021,7 @@
       "base_amount": "Base pay (CZK)",
       "income_amount": "Monthly base / income (CZK)",
       "base_proration": "Reduced by {replaced} h of absence out of a {fund} h fund.",
+      "relation_short": { "dpp": "DPP", "dpc": "DPČ" },
       "income_labels": {
         "employment": "Monthly base pay (CZK)",
         "agreement": "Base agreement reward (CZK)",
@@ -6078,7 +6084,7 @@
       "bonus_amount": "Bonus / reward (CZK)",
       "gross_preview": "Gross income preview",
       "gross_preview_hint": "The preview is the sum of entered gross inputs. Social and health insurance, tax, deductions and net pay are calculated by the payroll run.",
-      "gross_preview_short_hint": "Gross inputs before contributions, tax and net-pay calculation.",
+      "gross_preview_short_hint": "Before contributions and tax",
       "hours": "Hours",
       "total_amount": "Total amount",
       "identifier_missing_summary": "Birth number missing ({count}):",
@@ -6274,7 +6280,7 @@
       },
       "totals": {
         "label": "Period total",
-        "hint": "Across all {count} relations of the period, including other pages. Pending edits are included."
+        "hint": "All employments in the period ({count}), including pending edits."
       },
       "component_validation": {
         "amount_required": "Enter an amount (0 is fine). Use Revert to go back to the imported value."
@@ -10422,6 +10428,7 @@
         "col_document": "What is generated",
         "col_recipient": "Where it goes",
         "col_channel": "Which channel",
+        "filing_opens_on": "Filing opens {date}",
         "col_due": "Due by",
         "col_status": "Status",
         "col_action": "What to do",
@@ -40239,6 +40246,8 @@
         "result_title": "Recognised columns by sheet"
       }
     },
+    "no_posting_map_title": "No migrated postings yet",
+    "no_posting_map_description": "Posting accounts appear after you migrate payroll data with accounting entries.",
     "no_access_title": "No import is available",
     "no_access_description": "You have no permission for payroll data imports or for migrating from another payroll program.",
     "agreements": {

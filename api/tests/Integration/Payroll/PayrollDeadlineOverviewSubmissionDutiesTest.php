@@ -17,6 +17,7 @@ use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthNotificationDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionBridgeService;
+use MyInvoice\Service\Payroll\Submission\PayrollAwaitingRunDutyService;
 use MyInvoice\Service\Payroll\Submission\PayrollDeadlineAssessmentService;
 use MyInvoice\Service\Payroll\Submission\PayrollMonthlyAgendaDutyService;
 use MyInvoice\Service\Payroll\Submission\Registration\Change\PayrollRegistrationChangeDetectionService;
@@ -45,6 +46,7 @@ final class PayrollDeadlineOverviewSubmissionDutiesTest extends TestCase
     private PayrollDeadlineOverviewService $service;
     private \DI\Container $container;
     private int $supplierId;
+    private \DateTimeImmutable $now;
 
     protected function setUp(): void
     {
@@ -68,10 +70,9 @@ final class PayrollDeadlineOverviewSubmissionDutiesTest extends TestCase
                 $this->markTestSkipped("Chybí tabulka {$table}.");
             }
         }
+        $this->now = new \DateTimeImmutable('2026-11-24 09:00:00', new \DateTimeZone('Europe/Prague'));
         $clock = $this->createStub(ClockInterface::class);
-        $clock->method('now')->willReturn(
-            new \DateTimeImmutable('2026-11-24 09:00:00', new \DateTimeZone('Europe/Prague')),
-        );
+        $clock->method('now')->willReturnCallback(fn (): \DateTimeImmutable => $this->now);
         $assessments = new PayrollDeadlineAssessmentService($clock);
         $this->service = new PayrollDeadlineOverviewService(
             new PayrollDeadlineOverviewRepository($this->db),
@@ -82,6 +83,13 @@ final class PayrollDeadlineOverviewSubmissionDutiesTest extends TestCase
             new PayrollSicknessCaseRepository($this->db),
             new SicknessDeadlinePolicy($container->get(PayrollRulesetProvider::class)),
             $clock,
+            awaitingRuns: new PayrollAwaitingRunDutyService(
+                $this->db,
+                $container->get(JmhzDeadlinePolicy::class),
+                $assessments,
+                $container->get(PayrollHistoricalPeriodService::class),
+                $clock,
+            ),
             agendaDuties: new PayrollMonthlyAgendaDutyService(
                 new PayrollMonthlyAgendaDutyRepository($this->db),
                 $container->get(JmhzDeadlinePolicy::class),
@@ -126,6 +134,41 @@ final class PayrollDeadlineOverviewSubmissionDutiesTest extends TestCase
         self::assertSame('2026-09', $items[0]['period']);
         self::assertSame('overdue', $items[0]['phase']);
         self::assertSame('not_prepared', $items[0]['status']);
+    }
+
+    public function testDecemberReportWithoutApprovedRunOnlyAppearsAfterFilingOpens(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO payroll_module_state (supplier_id, status, start_period, row_version)
+             VALUES (?, 'active', '2026-12-01', 1)",
+        )->execute([$this->supplierId]);
+        $pdo->prepare(
+            "INSERT INTO payroll_employees (supplier_id, full_name, taxpayer_type, is_active)
+             VALUES (?, 'Syntetický zaměstnanec', 'employee', 1)",
+        )->execute([$this->supplierId]);
+        $pdo->prepare(
+            "INSERT INTO payroll_employments
+                (supplier_id, employee_id, code, relation_type, status, start_date, monthly_gross_minor)
+             VALUES (?, ?, 'SYN-DEC', 'employment', 'active', '2026-12-01', 3000000)",
+        )->execute([$this->supplierId, (int) $pdo->lastInsertId()]);
+
+        foreach ([
+            '2026-12-06' => [],
+            '2026-12-31' => [],
+            '2027-01-01' => ['open'],
+            '2027-01-15' => ['due_soon'],
+            '2027-01-20' => ['due_today'],
+            '2027-01-21' => ['overdue'],
+        ] as $day => $expected) {
+            $this->now = new \DateTimeImmutable($day . ' 09:00:00', new \DateTimeZone('Europe/Prague'));
+            $items = array_filter($this->jmhzItems(), static fn (array $item): bool => $item['period'] === '2026-12');
+            self::assertSame($expected, array_column($items, 'phase'), $day);
+            foreach ($items as $item) {
+                self::assertSame('2027-01-20', $item['due_on']);
+                self::assertSame('/payroll/runs?period=2026-12', $item['path']);
+            }
+        }
     }
 
     /** Připravená povinnost mluví sama za sebe; druhý řádek o téže věci nevznikne. */

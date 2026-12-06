@@ -124,6 +124,9 @@ export function usePayrollDeadlineLabels() {
    */
   function itemLink(item: PayrollDeadlineItem): RouteLocationRaw {
     if (item.source === 'levy') return { name: 'payroll-payments' }
+    if (item.source === 'submission' && item.reference.startsWith('awaiting_run:') && item.period) {
+      return { name: 'payroll-runs', query: { period: item.period } }
+    }
     if ((item.source === 'checklist' || item.source === 'registration_change')
       && item.employee_id !== undefined
     ) {

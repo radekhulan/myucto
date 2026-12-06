@@ -2817,6 +2817,11 @@
     "section_taxes": "Daně",
     "section_payroll": "Mzdy",
     "payroll_overview": "Přehled mezd",
+    "payroll_agendas": "Agendy mezd",
+    "payroll_time_and_absences": "Docházka a absence",
+    "payroll_deductions": "Srážky",
+    "payroll_import_attendance": "Import docházky z Excelu",
+    "payroll_takeover": "Přechod z jiného programu",
     "payroll_runs": "Mzdové běhy",
     "payroll_payments": "Mzdové příkazy a úhrady",
     "payroll_posting_reconciliation": "Shoda účtování mezd",
@@ -3524,7 +3529,7 @@
       "holiday_nonworked_compensation": "Náhrada za neodpracovaný svátek",
       "holiday_time_off_compensation": "Náhrada při čerpání náhradního volna za svátek",
       "included": "Již zahrnuto ve sjednané mzdě / odměně",
-      "inputs_only": "Součet zadaných peněžních podkladů. Hodinový výpočet je v samostatném náhledu.",
+      "inputs_only": "Hodiny v samostatném náhledu.",
       "includes_preview": "Včetně náhledu hodinové mzdy {amount}. Jde o náhled, mzdový vstup vznikne až zamčením podkladů běhu.",
       "derived_from_shifts": "doba odvozena automaticky ze směn (přestávka mimo příplatkovou dobu)",
       "input_totals_hint": "Součty peněžních podkladů ještě nezahrnují nově vypočtené hodinové nároky před jejich vytvořením do vstupů běhu. Hodinový náhled k nim ručně nepřičítejte.",
@@ -6016,6 +6021,7 @@
       "base_amount": "Základní mzda (Kč)",
       "income_amount": "Měsíční základ / příjem (Kč)",
       "base_proration": "Kráceno o {replaced} h absence z fondu {fund} h.",
+      "relation_short": { "dpp": "DPP", "dpc": "DPČ" },
       "income_labels": {
         "employment": "Základní měsíční mzda (Kč)",
         "agreement": "Základní odměna z dohody (Kč)",
@@ -6078,7 +6084,7 @@
       "bonus_amount": "Bonus / odměna (Kč)",
       "gross_preview": "Náhled hrubého příjmu",
       "gross_preview_hint": "Náhled je součet zadaných hrubých podkladů. Sociální a zdravotní pojištění, daň, srážky a čistou mzdu vypočte až mzdový běh.",
-      "gross_preview_short_hint": "Hrubé podklady před výpočtem odvodů a čisté mzdy.",
+      "gross_preview_short_hint": "Před odvody a daní",
       "hours": "Hodiny",
       "total_amount": "Celková částka",
       "identifier_missing_summary": "Rodné číslo není doplněno ({count}):",
@@ -6274,7 +6280,7 @@
       },
       "totals": {
         "label": "Součet za období",
-        "hint": "Za všech {count} vztahů období včetně dalších stránek. Rozepsané změny jsou započtené."
+        "hint": "Všechny vztahy v období ({count}) včetně rozepsaných změn."
       },
       "component_validation": {
         "amount_required": "Zadejte částku (i 0). K hodnotě z importu se vrátíte tlačítkem Vrátit."
@@ -10422,6 +10428,7 @@
         "col_document": "Co se generuje",
         "col_recipient": "Kam",
         "col_channel": "Jakou cestou",
+        "filing_opens_on": "Podání od {date}",
         "col_due": "Do kdy",
         "col_status": "Stav",
         "col_action": "Co s tím",
@@ -40239,6 +40246,8 @@
         "result_title": "Rozpoznané sloupce po listech"
       }
     },
+    "no_posting_map_title": "Převzaté zaúčtování zatím chybí",
+    "no_posting_map_description": "Kontace se zobrazí po převzetí mzdových dat s účetními zápisy.",
     "no_access_title": "Žádný import není dostupný",
     "no_access_description": "K importům mzdových podkladů ani k agendě přechodu z jiného mzdového programu nemáte oprávnění.",
     "agreements": {

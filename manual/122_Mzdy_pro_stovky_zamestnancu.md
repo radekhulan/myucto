@@ -98,7 +98,7 @@ Tohle uděláte jednou. Každý krok ušetří práci se stovkami lidí každý 
    pojištění
    ([§ 90.5](90_Nastaveni_mezd.md#905-krok-za-krokem-ucty-instituci)). Bez
    účtu instituce nevznikne platba odvodu.
-3. **Mzdové složky.** V `Mzdy → Mzdové složky a vstupy` zkontrolujte
+3. **Mzdové složky.** V `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` zkontrolujte
    zařazení do JMHZ u složek, které budete importovat: **Hodinová mzda podle
    docházky**, **Odměna** a vlastní složka **Mimořádná odměna** ze Vzoru
    MyÚčto. Mimořádné odměně nastavte cílový atribut jednou za firmu
@@ -119,7 +119,7 @@ Tohle uděláte jednou. Každý krok ušetří práci se stovkami lidí každý 
    podmínek účinnou v měsíci ověřte v rychlém měsíčním vstupu. Platí-li
    jediná verze po celý měsíc, lze do něj převzít samotné hodiny ze souhrnu
    importu a potvrdit podklady pro výpočet ze sjednané sazby.
-6. **Šablona importu.** V `Mzdy → Importy` si stáhněte šablonu
+6. **Šablona importu.** V `Mzdy → Zaměstnanci → Importy` si stáhněte šablonu
    ([§ 122.3.1](#12231-sablona-importu-vzor-myucto)) a domluvte s tím, kdo
    podklady připravuje, které sloupce bude vyplňovat.
 
@@ -142,8 +142,8 @@ Existují dvě šablony se stejnými názvy sloupců:
 <!-- cols: 24 38 38 -->
 | Šablona | Kde ji stáhnete | Jeden řádek je |
 |---|---|---|
-| **Docházka** (list **Podklady**) | `Mzdy → Importy`, záložka **Docházka**, **Stáhnout šablonu XLSX** | jedna osoba za měsíc: hodiny, dny, odměny a údaje osoby |
-| **Dohody** (list **Dohody**) | `Mzdy → Importy`, záložka **Dohody**, **Stáhnout šablonu XLSX** | jedna dohoda nebo pracovní poměr bez vazby na měsíc |
+| **Docházka** (list **Podklady**) | `Mzdy → Docházka a absence → Import docházky z Excelu`, **Stáhnout šablonu XLSX** | jedna osoba za měsíc: hodiny, dny, odměny a údaje osoby |
+| **Dohody** (list **Dohody**) | `Mzdy → Zaměstnanci → Importy`, záložka **Dohody**, **Stáhnout šablonu XLSX** | jedna dohoda nebo pracovní poměr bez vazby na měsíc |
 
 Obě mají list **Návod** s popisem sloupců, formátů a kódů pojišťoven a dva
 ukázkové řádky smyšlených osob, které před importem smažte. Název listu ani
@@ -210,7 +210,7 @@ importem dohod hned, jak je máte podepsané.
 Postup je v [§ 90.11.1](90_Nastaveni_mezd.md#90111-krok-za-krokem-import-dohod-bez-dochazky).
 Ve zkratce pro agenturu, která před sezónou uzavírá 120 nových DPP:
 
-1. Otevřete `Mzdy → Importy`, záložku **Dohody**, a klikněte na **Stáhnout
+1. Otevřete `Mzdy → Zaměstnanci → Importy`, záložku **Dohody**, a klikněte na **Stáhnout
    šablonu XLSX**.
 2. Vyplňte **Příjmení**, **Jméno** (nebo **Příjmení a jméno**), **Druh
    vztahu**, **Nástup**, **Rodné číslo** jako text, **Konec dohody**,
@@ -383,7 +383,7 @@ označte podle [§ 122.4.5](#12245-registrace-podane-mimo-aplikaci).
 Postup je v [§ 90.11](90_Nastaveni_mezd.md#9011-krok-za-krokem-mesicni-import-dochazky).
 Pro 300 brigádníků ze šablony Vzor MyÚčto:
 
-1. Otevřete `Mzdy → Importy`, záložku **Docházka**, zvolte měsíc a nahrajte
+1. Otevřete `Mzdy → Docházka a absence → Import docházky z Excelu`, zvolte měsíc a nahrajte
    sešit. Profil mapování se vybere sám; pod výběrem vidíte, kolik sloupců
    rozpoznal.
 2. Klikněte na **Načíst náhled**. Import upozorní, když název souboru nebo
@@ -397,7 +397,7 @@ Pro 300 brigádníků ze šablony Vzor MyÚčto:
    pod postupem.
 5. Klikněte na **Použít (N osob)**. Nejdřív se založí chybějící osoby
    (**Zakládám osoby…**), pak se zapíše docházka (**Importuji…**).
-6. Návrhy mzdových vstupů schvalte v `Mzdy → Mzdové složky a vstupy`
+6. Návrhy mzdových vstupů schvalte v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`
    tlačítkem **Schválit N odpovídajících filtru**
    ([§ 91.5](91_Mzdove_slozky_a_vstupy.md#915-krok-za-krokem-hromadne-schvaleni-vstupu)),
    nebo později přímo z běhu tlačítkem **Schválit vše**.
@@ -485,7 +485,7 @@ mzdový běh zablokuje. Máte dvě místa, kde to vyřešit najednou:
 
 - při importu volba **Zaokrouhlit částky s haléři nahoru na celé koruny (N)**,
   vstupy pak vzniknou rovnou zaokrouhlené,
-- dodatečně v `Mzdy → Mzdové složky a vstupy` tlačítkem **Zaokrouhlit vstupy
+- dodatečně v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` tlačítkem **Zaokrouhlit vstupy
   na celé koruny nahoru** za celé období
   ([§ 91.12.3](91_Mzdove_slozky_a_vstupy.md#91123-koncept-schvaleni-a-filtry)).
 
@@ -608,7 +608,7 @@ odpracovanými dny v rozhodném období má pravděpodobný výdělek.
 
 **Hromadně za čtvrtletí** ([§ 76.4](76_Absence_a_dovolena.md#764-krok-za-krokem-prumerny-vydelek-pro-nahrady)):
 
-1. Otevřete `Mzdy → Absence a dovolená`, záložku **Průměrný výdělek**, bez
+1. Otevřete `Mzdy → Docházka a absence → Absence a dovolená`, záložku **Průměrný výdělek**, bez
    vybraného zaměstnance.
 2. V části **Hromadné vypočtení průměrů za čtvrtletí** zvolte **Rok
    použití** a **Čtvrtletí**.

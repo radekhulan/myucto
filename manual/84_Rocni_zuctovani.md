@@ -15,9 +15,9 @@ Kapitolu otevřete, když:
 <!-- cols: 24 44 32 -->
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
-| do 15. 2. | Přijmout žádosti a potvrzení od jiných plátců | `Mzdy → Roční zúčtování` |
-| do 31. 3. | Provést roční zúčtování | `Mzdy → Roční zúčtování`, **Provést roční zúčtování** |
-| se mzdou za březen | Vrátit přeplatek | mzdový vstup, `Mzdy → Mzdové složky a vstupy` |
+| do 15. 2. | Přijmout žádosti a potvrzení od jiných plátců | `Mzdy → Dokumenty a výstupy → Roční zúčtování` |
+| do 31. 3. | Provést roční zúčtování | `Mzdy → Dokumenty a výstupy → Roční zúčtování`, **Provést roční zúčtování** |
+| se mzdou za březen | Vrátit přeplatek | mzdový vstup, `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` |
 | do 20. 3. (elektronicky) | Vyúčtování daně finančnímu úřadu | `Mzdy → Přehled mezd`, panel **Roční vyúčtování daně** |
 
 ## 84.2 Než začnete
@@ -34,7 +34,7 @@ Kapitolu otevřete, když:
 
 ## 84.3 Krok za krokem: roční zúčtování jednoho zaměstnance
 
-1. Otevřete `Mzdy → Roční zúčtování` a zvolte zdaňovací období.
+1. Otevřete `Mzdy → Dokumenty a výstupy → Roční zúčtování` a zvolte zdaňovací období.
 2. Vlevo vyberte zaměstnance. Seznam zúžíte hledáním jména nebo stavem
    **Požádali, nezúčtováno**, **Bez zúčtování**, **Zúčtováno**.
 3. Vpravo zapište žádost s **Datum žádosti** a zodpovězte všechny otázky
@@ -69,7 +69,7 @@ ukazuje úhrn rozepsaný na tohoto a předchozí zaměstnavatele.
 
 ## 84.5 Krok za krokem: zúčtování všem žadatelům najednou
 
-1. V `Mzdy → Roční zúčtování` zvolte rok.
+1. V `Mzdy → Dokumenty a výstupy → Roční zúčtování` zvolte rok.
 2. Klikněte na **Provést zúčtování všem žadatelům** a potvrďte.
 3. Počkejte na výsledek. Zúčtování běží na serveru, stránku můžete zavřít.
 4. Projděte přeskočené: u každého je jméno a seznam toho, co chybí. Po
@@ -83,7 +83,7 @@ selhalo: N“. Už zúčtované osoby se přeskočí.
 Když potřebujete u mnoha lidí (typicky brigádníků) jen zapsat, že o roční
 zúčtování nepožádali, nemusíte otevírat každého zvlášť.
 
-1. V `Mzdy → Roční zúčtování` zvolte rok a případně zúžte seznam hledáním nebo stavem.
+1. V `Mzdy → Dokumenty a výstupy → Roční zúčtování` zvolte rok a případně zúžte seznam hledáním nebo stavem.
 2. Zaškrtněte zaměstnance, nebo použijte **Vybrat vše na stránce**. Výběr zůstane
    zachovaný i při listování na další stránky. Tlačítko **Vybrat všechny
    odpovídající** vybere najednou všechny, kdo zúžení odpovídají, i z dalších

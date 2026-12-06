@@ -240,7 +240,8 @@ const bulkItems = computed(() => items.value.filter(item =>
 const bulkNeedsPreparation = computed(() => bulkItems.value.some(isPreparable))
 const otherActionsCount = computed(() => {
   const bulkKeys = new Set(bulkItems.value.map(item => item.key))
-  return items.value.filter(item => !item.done && item.action.kind !== 'await' && !bulkKeys.has(item.key)).length
+  return items.value.filter(item => !item.done && item.action.kind !== 'await' && !bulkKeys.has(item.key)
+    && !(item.phase === 'not_open' && isJmhz(item))).length
 })
 const awaitingCount = computed(() => items.value.filter(item => !item.done && item.action.kind === 'await').length)
 const canStartSend = computed(() => !flowBusy.value && databoxOutboxIds.value.length === 0)
@@ -300,6 +301,9 @@ function phaseClass(phase: string): string {
 }
 
 function phaseLabel(item: PayrollMonthlyChecklistItem): string {
+  if (item.phase === 'not_open' && item.earliest_submission_on) {
+    return t('payroll.submissions.monthly_checklist.filing_opens_on', { date: formatDate(item.earliest_submission_on) })
+  }
   return t(`payroll.submissions.overview.deadline_phase.${item.phase}`, {
     count: Math.abs(item.days_to_due),
   })

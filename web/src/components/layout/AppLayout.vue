@@ -60,6 +60,7 @@ import { useWorkspaceNavigation } from '@/composables/useWorkspaceNavigation'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { resolveIntegrationTab } from '@/config/integrationTabs'
 import { manualHelpHref } from '@/config/manualChapters'
+import { payrollMenuGroupForRoute, payrollMenuItems, type PayrollMenuGroup } from '@/pages/payroll/payrollNavigation'
 import {
   canFitCompactNavigation,
   NAV_COMPACT_SIDE,
@@ -170,6 +171,7 @@ interface NavItem {
   newTo?: string
   permission?: PermissionKey
   additionalPermissions?: PermissionKey[]
+  payrollMenuGroup?: PayrollMenuGroup
   access?: AccessLevel
   newPermission?: PermissionKey
   badge?: number
@@ -810,73 +812,22 @@ const navSections = computed<NavSection[]>(() => {
     })
   }
 
-  // Mzdy stojí za Nástroji, tedy až za účetními sekcemi a těsně před Firmou.
-  if (payrollEnabled) {
-    sections.push({
-      key: 'payroll',
-      title: t('nav.section_payroll'),
-      accent: 'payroll',
-      // Pořadí = pořadí měsíčního mzdového kroku, ne abeceda ani historie vzniku
-      // stránek. Sled drží `PayrollGuide.vue` („Jak to funguje" na přehledu):
-      // nepřítomnosti → docházka → rychlé vstupy → běh → platby → doklady →
-      // podání. Menu do teď začínalo Běhy a Platbami, tedy prostředkem měsíce, a
-      // vstupy, bez kterých běh nespočítá správně, měl uživatel až pod nimi.
-      items: [
-        // 1) Měsíční sled — přehled je rozcestník, zbytek jde v pořadí kroků.
-        { to: '/payroll', label: t('nav.payroll_overview'), icon: ICONS.users, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/month-guide', label: t('nav.payroll_month_guide'), icon: ICONS.approvals, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/absences', label: t('nav.payroll_absences'), icon: ICONS.log, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/time', label: t('nav.payroll_time'), icon: ICONS.approvals, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/travel', label: t('nav.payroll_travel'), icon: ICONS.logbook, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/quick-inputs', label: t('nav.payroll_quick_inputs'), icon: ICONS.log, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/runs', label: t('nav.payroll_runs'), icon: ICONS.approvals, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/posting-reconciliation', label: t('nav.payroll_posting_reconciliation'), icon: ICONS.accounting, permission: 'payroll.post' as PermissionKey },
-        { to: '/payroll/posting-detail', label: t('nav.payroll_posting_detail'), icon: ICONS.reports, permission: 'payroll.reports' as PermissionKey },
-        { to: '/payroll/payments', label: t('nav.payroll_payments'), icon: ICONS.payment_orders, permission: 'payroll.payments' as PermissionKey },
-        { to: '/payroll/documents', label: t('nav.payroll_documents'), icon: ICONS.documents, permission: 'payroll.documents' as PermissionKey },
-        // Roční zúčtování stojí hned za dokumenty, protože je to jejich roční
-        // protějšek — nepatří do měsíčního sledu, běží jen v lednu až březnu.
-        { to: '/payroll/annual-settlement', label: t('nav.payroll_annual_settlement'), icon: ICONS.accounting, permission: 'payroll.documents' as PermissionKey },
-        { to: '/payroll/submissions', label: t('nav.payroll_submissions'), icon: ICONS.exports, permission: 'payroll.submissions' as PermissionKey },
-        // Datová schránka hned za podáními: odeslané zprávy, doručenky a koncepty
-        // jsou pokračování téhož kroku, ne nastavení. Adresa i právo zůstávají.
-        { to: '/admin/databox', label: t('nav.databox'), icon: ICONS.documents, permission: 'settings.signing' as PermissionKey },
-        // 2) Kmenová evidence zaměstnance — nemá měsíční takt, udržuje se průběžně.
-        { to: '/payroll/people', label: t('nav.payroll_people'), icon: ICONS.clients, permission: 'payroll' as PermissionKey, dividerBefore: true },
-        { to: '/payroll/deduction-agreements', label: t('nav.payroll_deduction_agreements'), icon: ICONS.tag, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/enforcement', label: t('nav.payroll_enforcement'), icon: ICONS.coin, permission: 'payroll.enforcement' as PermissionKey },
-        { to: '/payroll/enforcement/cooperation', label: t('nav.payroll_enforcement_cooperation'), icon: ICONS.requestDoc, permission: 'payroll.enforcement.cooperation' as PermissionKey },
-        { to: '/payroll/insolvency', label: t('nav.payroll_insolvency'), icon: ICONS.documents, permission: 'payroll.insolvency' as PermissionKey, additionalPermissions: ['payroll.enforcement'] },
-        // Roční koše osvobození benefitů se sledují průběžně, ne v měsíčním
-        // taktu: kdo se dozví o překročení až u prosincového vstupu, dozví se to
-        // pozdě.
-        { to: '/payroll/benefit-baskets', label: t('nav.payroll_benefit_baskets'), icon: ICONS.stats, permission: 'payroll' as PermissionKey },
-        // 3) Jednorázové nastavení — sáhne se do něj při zavádění a pak výjimečně.
-        { to: '/payroll/settings', label: t('nav.payroll_settings'), icon: ICONS.settings, permission: 'payroll.settings' as PermissionKey, dividerBefore: true },
-        // Importy patří k zavádění: převzetí zaměstnanců z registrací ČSSZ
-        // a měsíčních podkladů z docházkového systému. Od přesunu agendy
-        // přechodu sem patří i převzaté mzdy, kontrola přepočtu a kontace
-        // z převzatého zaúčtování — jako záložky, které se nabízí jen firmě,
-        // která opravdu něco převzala. Právo je proto základní `payroll`,
-        // jednotlivé záložky si svoje hlídají samy.
-        { to: '/payroll/imports', label: t('nav.payroll_imports'), icon: ICONS.exports, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/components', label: t('nav.payroll_components'), icon: ICONS.tag, permission: 'payroll' as PermissionKey },
-        // Legislativní pravidla: stránka existovala od commitu 88853785, ale
-        // nevedl na ni jediný odkaz — dalo se tam jen ručně napsanou URL.
-        { to: '/payroll/rulesets', label: t('nav.payroll_rulesets'), icon: ICONS.codebooks, permission: 'payroll.rulesets' as PermissionKey },
-        // Retenční lhůty patří k nastavení: sáhne se do nich při zavádění
-        // (odchylka firmy) a pak už jen když se někdo ptá, jak dlouho co držíme.
-        { to: '/payroll/retention', label: t('nav.payroll_retention'), icon: ICONS.tax_archive, permission: 'payroll.retention' as PermissionKey },
-        // Výmaz stojí hned za lhůtami — bez nich nedává smysl —, ale má vlastní
-        // právo: číst lhůty smí i ten, kdo nesmí odklepnout nevratné smazání.
-        { to: '/payroll/erasure', label: t('nav.payroll_erasure'), icon: ICONS.erasure, permission: 'payroll.erasure' as PermissionKey },
-        // 4) Odesílací brána (jen superadmin). Datová schránka firmy stojí
-        // hned za Podáními a hlášeními; přes ISDS chodí prakticky jen mzdová
-        // podání (přehledy a hlášení pojišťovnám, JMHZ jako alternativa k VREP,
-        // součinnost exekutorům).
-        ...(isAdmin ? [{ to: '/admin/isds-gateway', label: t('nav.isds_gateway'), icon: ICONS.documents, dividerBefore: true }] : []),
-      ],
-    } as NavSection)
+  if (supplierStore.hasSupplier) {
+    const items = payrollMenuItems(router, { can: auth.can, isSuperadmin: isAdmin, payrollEnabled })
+    if (items.length) {
+      sections.push({
+        key: 'payroll',
+        title: t('nav.section_payroll'),
+        accent: 'payroll',
+        items: items.map(item => ({
+          to: item.to,
+          label: t(item.label),
+          icon: ICONS[item.icon],
+          payrollMenuGroup: item.group,
+          dividerBefore: item.dividerBefore,
+        })),
+      })
+    }
   }
 
   // Firma se sestaví pro každou interní roli. Jednotlivé odkazy následně projdou
@@ -1043,7 +994,7 @@ function navPermission(item: NavItem): PermissionKey | null {
 function filterNavigation(sections: NavSection[]): NavSection[] {
   return sections.map(section => ({
     ...section,
-    items: section.items.filter(item => {
+    items: section.key === 'payroll' ? section.items : section.items.filter(item => {
       if (item.external) return true
       if (item.to.startsWith('/portal/settings')) {
         const allowed = OPERATIONAL_SETTINGS_KEYS.some(permission => auth.canWrite(permission))
@@ -1584,6 +1535,8 @@ function itemUrls(item: { to: string; newTo?: string }): string[] {
 function isActive(item: NavItem, resolved = activeRoute.value): boolean {
   const to = item.to
   if (to === '/') return resolved.path === '/'
+  if (to === '/payroll') return resolved.path === '/payroll'
+  if (item.payrollMenuGroup) return payrollMenuGroupForRoute(resolved.name, resolved.query) === item.payrollMenuGroup
 
   const [toPath] = to.split('?', 2)
 

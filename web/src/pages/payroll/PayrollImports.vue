@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { payrollQueryValue } from '@/pages/payroll/payrollAgendaLinks'
+import { payrollAgendaForRoute } from '@/pages/payroll/payrollNavigation'
 import { payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
 import RegistrationImportPanel from '@/components/payroll/imports/RegistrationImportPanel.vue'
 import AttendanceImportPanel from '@/components/payroll/imports/AttendanceImportPanel.vue'
@@ -82,7 +83,21 @@ function isTabVisible(tab: Tab): boolean {
   }
 }
 
-const visibleTabs = computed<Tab[]>(() => TABS.filter(isTabVisible))
+const importAgenda = computed(() => payrollQueryValue(route.query, 'tab')
+  ? payrollAgendaForRoute(route.name, route.query)
+  : undefined)
+
+const visibleTabs = computed<Tab[]>(() => TABS.filter(tab =>
+  (!importAgenda.value || payrollAgendaForRoute(route.name, { tab }) === importAgenda.value)
+  && isTabVisible(tab),
+))
+const title = computed(() => {
+  if (importAgenda.value === 'time') return t('nav.payroll_import_attendance')
+  if (importAgenda.value === 'settings') return t('nav.payroll_takeover')
+  return t('payroll_imports.title')
+})
+const noPostingMap = computed(() => importAgenda.value === 'settings'
+  && canSeeSettings.value && migration.state.value?.has_posting_map === false)
 /** Čára v liště odděluje měsíční import od jednorázového přechodu. */
 const firstMigrationTab = computed<Tab | null>(
   () => visibleTabs.value.find(tab => MIGRATION_TABS.includes(tab)) ?? null,
@@ -102,10 +117,10 @@ const activeTab = ref<Tab>(tabFromQuery())
  * prázdna, ale na první dostupnou — schovaná je kvůli datům nebo právům, což
  * není chyba adresy.
  */
-const renderedTab = computed<Tab>(() => {
-  if (isTabVisible(activeTab.value)) return activeTab.value
-  return visibleTabs.value[0] ?? activeTab.value
-})
+const renderedTab = computed<Tab | undefined>(() => visibleTabs.value.includes(activeTab.value)
+  ? activeTab.value
+  : visibleTabs.value[0],
+)
 
 // Záložka v adrese, ať jde na import odkázat a po obnovení stránky se neztratí.
 watch(activeTab, tab => {
@@ -130,11 +145,11 @@ onMounted(() => {
 <template>
   <div class="space-y-6">
     <header>
-      <h1 class="text-2xl font-semibold text-neutral-900">{{ t('payroll_imports.title') }}</h1>
-      <p class="mt-1 max-w-3xl text-sm text-neutral-500">{{ t('payroll_imports.subtitle') }}</p>
+      <h1 class="text-2xl font-semibold text-neutral-900">{{ title }}</h1>
+      <p v-if="!importAgenda" class="mt-1 max-w-3xl text-sm text-neutral-500">{{ t('payroll_imports.subtitle') }}</p>
     </header>
 
-    <nav class="flex flex-wrap items-center gap-1 border-b border-neutral-200" :aria-label="t('payroll_imports.tabs.label')">
+    <nav v-if="visibleTabs.length > 1" class="flex flex-wrap items-center gap-1 border-b border-neutral-200" :aria-label="t('payroll_imports.tabs.label')">
       <template v-for="tab in visibleTabs" :key="tab">
         <span
           v-if="tab === firstMigrationTab && tab !== visibleTabs[0]"
@@ -157,11 +172,11 @@ onMounted(() => {
     </nav>
 
     <EmptyState
-      v-if="visibleTabs.length === 0"
+      v-if="visibleTabs.length === 0 && !migration.stateLoading.value"
       variant="empty"
       accent="accent"
-      :title="t('payroll_imports.no_access_title')"
-      :message="t('payroll_imports.no_access_description')"
+      :title="t(noPostingMap ? 'payroll_imports.no_posting_map_title' : 'payroll_imports.no_access_title')"
+      :message="t(noPostingMap ? 'payroll_imports.no_posting_map_description' : 'payroll_imports.no_access_description')"
     />
 
     <!-- v-show: rozpracovaný průvodce ani neuložený profil nesmí zmizet jen kvůli přepnutí záložky. -->

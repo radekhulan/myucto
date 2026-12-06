@@ -1552,9 +1552,9 @@ describe('PayrollQuickInputs', () => {
     expect(wrapper.find('[data-test="quick-identifier-missing-link-15"]').exists()).toBe(true)
     expect(occurrences(/quick_inputs\.identifier_missing(?!_)/g)).toBe(0)
 
-    // Hodiny bez průměru: jedna věta v hlavičce (a jedna pro mobil), ne u řádku.
+    // Hodiny bez průměru mají společnou větu nad tabulkou i kartami.
     expect(wrapper.findAll('[data-testid="quick-hours-unavailable-note"]')).toHaveLength(1)
-    expect(occurrences(/quick_inputs\.hours_unavailable(?!_)/g)).toBe(1)
+    expect(occurrences(/quick_inputs\.hours_unavailable_note/g)).toBe(1)
   })
 
   /*
@@ -1906,6 +1906,9 @@ describe('PayrollQuickInputs', () => {
       expect(wrapper.get('[data-testid="quick-payroll-save-blocked"]').text())
         .toBe('payroll.quick_inputs.closed_run.save_blocked')
       expect(wrapper.find('[data-testid="quick-payroll-import-attendance"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="quick-closed-12"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="overtime-mode-hours-12"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="quick-payroll-save"]').element.parentElement?.style.display).toBe('none')
     })
 
     it('bez uzavřeného běhu upozornění neukazuje', async () => {

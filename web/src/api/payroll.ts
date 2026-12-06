@@ -4176,6 +4176,7 @@ export interface PayrollMonthlyChecklistItem {
   /** `null` = appka pro tenhle řádek nemá ověřený lidský popis (viz backend). */
   subject: string | null
   period: string | null
+  earliest_submission_on?: string
   due_on: string
   phase: string
   days_to_due: number

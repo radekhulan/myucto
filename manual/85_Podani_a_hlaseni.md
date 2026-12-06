@@ -58,9 +58,9 @@ nejbližší pracovní den.
 <!-- cols: 24 44 32 -->
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
-| do 15. 2. | Zjistit, kdo žádá o roční zúčtování záloh | `Mzdy → Roční zúčtování` |
+| do 15. 2. | Zjistit, kdo žádá o roční zúčtování záloh | `Mzdy → Dokumenty a výstupy → Roční zúčtování` |
 | do 20. 3. (elektronicky) | Vyúčtování daně z příjmů ze závislé činnosti | `Mzdy → Přehled mezd`, panel **Roční vyúčtování daně**; viz [§ 85.14.23](#851423-vyuctovani-zalohove-a-srazkove-dane) |
-| do 31. 3. | Provést roční zúčtování; vyúčtování daně vybírané srážkou (tři měsíce po skončení roku) | `Mzdy → Roční zúčtování`; panel **Roční vyúčtování daně** |
+| do 31. 3. | Provést roční zúčtování; vyúčtování daně vybírané srážkou (tři měsíce po skončení roku) | `Mzdy → Dokumenty a výstupy → Roční zúčtování`; panel **Roční vyúčtování daně** |
 | do konce dubna | Vrátit přeplatek z ročního zúčtování se mzdou za březen | `Mzdy → Mzdové běhy` |
 | když bonusy převýší zálohy | Požádat finanční úřad o poukázání chybějící částky na daňovém bonusu | viz [§ 85.14.24](#851424-zadost-o-poukazani-chybejici-castky-na-danovem-bonusu) |
 | jednou při zavádění | Registrace zaměstnavatele (REGZEL), doplňující údaje | `Mzdy → Nastavení mezd`, záložka **Podání**; na stránce podání **Mimořádná podání ▾ → Registrace zaměstnavatele** |
@@ -348,7 +348,7 @@ Nastupuje-li víc lidí najednou, připravte přihlášky A1 hromadně v
 [§ 85.14.16](#851416-registrace-zamestnance-prezec-a-regzec)). Profil A1
 (krok 3) nemusíte vyplňovat po jednom:
 
-- Dohody s údaji přihlášky naimportujte souborem (`Mzdy → Importy → Dohody`,
+- Dohody s údaji přihlášky naimportujte souborem (`Mzdy → Zaměstnanci → Importy → Dohody`,
   viz [Nastavení mezd § 90.11.1](90_Nastaveni_mezd.md#90111-krok-za-krokem-import-dohod-bez-dochazky)).
   Vyplněné sloupce šablony (adresa s číslem domu zvlášť, rodné příjmení, místo
   a stát narození, občanství, CZ-ISCO, místo výkonu práce, režim práce,
@@ -414,7 +414,7 @@ NEMPRI je oznámení o dávce, HZUPN hlášení o skončení pracovní neschopno
 Neschopnost nebo karanténa do 14 kalendářních dnů se ČSSZ nehlásí, celou ji
 kryje náhrada mzdy.
 
-1. Schvalte nepřítomnost v `Mzdy → Absence a dovolená`, záložce **Absence**.
+1. Schvalte nepřítomnost v `Mzdy → Docházka a absence → Absence a dovolená`, záložce **Absence**.
    Případ dávky se založí sám a nad seznamem se objeví odkaz
    **Otevřít případy dávek**.
 2. Na stránce `Mzdy → Podání a hlášení` otevřete
@@ -876,7 +876,7 @@ lhůty za každý rok:
   s přeplatkem, který ještě nevyplatil žádný mzdový běh; termínem je konec
   dubna, kdy je nejpozději splatná mzda za březen.
 
-Odkaz vede na `Mzdy → Roční zúčtování` rovnou na daný rok a osobu.
+Odkaz vede na `Mzdy → Dokumenty a výstupy → Roční zúčtování` rovnou na daný rok a osobu.
 
 **Konec platnosti povolení cizince** (povolení k pobytu nebo k zaměstnání
 zapsané na kartě osoby) se připomíná u lidí s trvajícím vztahem, dokud k němu
@@ -1508,7 +1508,7 @@ mzdy, den odvodu sociálního a den odvodu zdravotního pojištění. Zadává s
 po úhradě v panelu právních skutečností přímo u vztahu (**Potvrdit výdělek
 OZP**); nesmí být v budoucnu ani před začátkem vykazovaného měsíce a bez něj
 se hlášení nepřipraví. Srážky se odvodí ze schválené revize: počítají se jen
-dohody o srážkách, u kterých je v `Mzdy → Dohody o srážkách` (sekce
+dohody o srážkách, u kterých je v `Mzdy → Zaměstnanci → Srážky → Dohody o srážkách` (sekce
 **Měsíční hlášení JMHZ**) uvedeno, že
 věřitelem je zaměstnavatel, a podle zvoleného zařazení (10350 plnění podle
 občanského zákoníku, 10351 náhrada škody, 10352 závodní stravování, 10353 jiný
@@ -1668,7 +1668,7 @@ uplatnit současně.
   jak vyžaduje kontrola ČSSZ.
 - **Pravděpodobný průměrný hodinový výdělek** navrhne aplikace u nového
   vztahu bez odpracované mzdy ze sjednané mzdy a nemá-li ani tu, z minimální
-  mzdy. Návrh vždy potvrzujete v `Mzdy → Absence a dovolená`, záložce
+  mzdy. Návrh vždy potvrzujete v `Mzdy → Docházka a absence → Absence a dovolená`, záložce
   **Průměrný výdělek**.
 - **Statutární orgán a společník** smějí mít druh činnosti K i N až S;
   hlášení je v tom případě vykazuje ve větvi pro statutární orgány.
@@ -1680,7 +1680,7 @@ vyplacení dávek (jen když je u nemoci potvrzený nárok na dávku). Stejně s
 jako vyplacení dávek vykazuje peněžitá pomoc v mateřství, otcovská
 a ošetřovné do konce podpůrčí doby: 9 kalendářních dnů, u zaměstnance, který
 o dítě pečuje sám, 16 dnů (zaškrtnutí „Osamělý zaměstnanec pečující o dítě do
-16 let“ u ošetřování v `Mzdy → Absence a dovolená`), u dlouhodobého
+16 let“ u ošetřování v `Mzdy → Docházka a absence → Absence a dovolená`), u dlouhodobého
 ošetřovného 90 dnů. Ošetřování nad podpůrčí dobu je omluvená nepřítomnost.
 Nemoc zaznamenaná v již schválené revizi bez období náhrady mzdy hlášení
 zablokuje; revizi přepočtěte opravným během po schválení nemoci.
@@ -1865,7 +1865,7 @@ Firma, která do MyÚčta přešla z jiného mzdového programu, má na záložc
 s podáními, která za ni podal předchozí program: měsíční hlášení JMHZ
 a registrace zaměstnanců převzaté převodem z PAMICA
 ([§ 108.12](108_Prechod_z_PAMICA.md#108912-odeslana-hlaseni-jmhz-a-registrace))
-a měsíční hlášení nahraná jako XML v `Mzdy → Importy`, záložce **JMHZ**.
+a měsíční hlášení nahraná jako XML v `Mzdy → Zaměstnanci → Importy`, záložce **JMHZ**.
 Oddíl je rozdělený na **měsíční hlášení JMHZ** (seskupená po období)
 a **registrace zaměstnanců** (seskupené po měsíci odeslání). U každého
 podání je druh, stav, akce s počtem formulářů (u registrací *A1 přihláška*,
@@ -2792,7 +2792,7 @@ zavedení JMHZ nahrazené jen částečně a HZUPN zůstává samostatným hlá�
 
 **Případ vzniká sám ze schválené nepřítomnosti.** Schválením dočasné
 pracovní neschopnosti, karantény, ošetřování člena rodiny, dlouhodobé péče,
-mateřské nebo otcovské v `Mzdy → Absence a dovolená` se založí případ dávky
+mateřské nebo otcovské v `Mzdy → Docházka a absence → Absence a dovolená` se založí případ dávky
 a hlídač termínů začne hlídat lhůtu NEMPRI ode dne události. Nad seznamem
 nepřítomností se ukáže, co se stalo (případ založen s termínem NEMPRI,
 prodloužen, navázán na existující), a odkaz **Otevřít případy dávek**.
@@ -3061,7 +3061,7 @@ hlášení. Měsíc se bere z tohoto zdroje, v tomto pořadí:
 
 Chybí-li k měsíci podklad, příprava se zastaví s výčtem měsíců. U měsíců,
 které počítá MyÚčto, mzdu spočítejte a schvalte; převzatou mzdu doplňte
-v `Mzdy → Importy`, záložce **Převzaté mzdy**. Měsíc můžete vždy zadat
+v `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložce **Převzaté mzdy**. Měsíc můžete vždy zadat
 i ručně. Částky jdou do věty v celých korunách, haléře se zaokrouhlí nahoru.
 
 U převzatých měsíců se vyloučené dny berou z údaje hlášení o vyloučených
@@ -3271,7 +3271,7 @@ Přejdete-li na MyÚčto uprostřed roku, chybí za měsíce vedené původním
 programem mzdová revize. Evidenční list se v takovém roce sestaví ze **dvou
 zdrojů**: z měsíců spočítaných v MyÚčtu a z převzatých mzdových měsíců, které
 jste naplnili převodem z původního systému nebo importem tabulky
-v `Mzdy → Importy`, záložce **Převzaté mzdy**. Převzatá část je vidět přímo
+v `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložce **Převzaté mzdy**. Převzatá část je vidět přímo
 v panelu, vypsaná po měsících, se zdrojem a s otiskem převzatého řádku,
 a tentýž otisk je součástí zmrazeného podkladu listu. Údaje z původního
 programu se tedy nikdy nevydávají za vlastní výpočet.
@@ -3313,7 +3313,7 @@ do 31. 12. jen tehdy, když to dokládá měsíc následujícího období: přev
 měsíc téhož vztahu s odpracovanou dobou nebo dobou pojištění (případně se
 skončením až po 31. 12.), nebo schválený mzdový běh, ve kterém vztah do konce
 roku neskončil. List je pak roční za celý rok. Bez takového dokladu zůstane
-list zablokovaný, dokud datum v převzatých mzdách (`Mzdy → Importy`, záložka
+list zablokovaný, dokud datum v převzatých mzdách (`Mzdy → Nastavení mezd → Přechod z jiného programu`, záložka
 **Převzaté mzdy**) nedoplníte. Stejně zablokovaný zůstane převzatý měsíc, který nese vyměřovací
 základ až po skončení vztahu: dodatečně zúčtovaný příjem (řádek „P+“)
 z převzatých dat aplikace nedoloží a list s ním podejte mimo aplikaci.

@@ -44,7 +44,7 @@ Kapitolu otevřete, když:
    (viz [Zaměstnanci](86_Zamestnanci.md)). Nepřítomnost se vždy váže
    k pracovnímu vztahu.
 2. **Rozvržené směny.** Náhrady, čerpání dovolené i krácení mzdy se počítají
-   z publikovaných směn v `Mzdy → Docházka a směny` (viz
+   z publikovaných směn v `Mzdy → Docházka a absence → Docházka a směny` (viz
    [Docházka a směny](77_Dochazka_a_smeny.md)). Bez směn náhrada nevznikne.
 3. **Schválený průměrný výdělek** pro každou nepřítomnost s náhradou mzdy
    (dovolená, nemoc v prvních 14 dnech, placené překážky). Postup
@@ -61,7 +61,7 @@ Kapitolu otevřete, když:
 
 ## 76.3 Krok za krokem: zapsat a schválit nepřítomnost
 
-1. Otevřete `Mzdy → Absence a dovolená`, záložku **Absence**.
+1. Otevřete `Mzdy → Docházka a absence → Absence a dovolená`, záložku **Absence**.
 2. Nahoře vyberte **Zaměstnanec** a **Pracovní vztah**. Bez výběru osoby
    novou nepřítomnost založit nejde.
 3. V části **Nová absence** zvolte **Druh absence** a vyplňte **Od** a **Do**.
@@ -217,7 +217,7 @@ Opakované spuštění nic nezmění, náhrady z dnešního průměru už náhle
 
 1. Zkontrolujte firemní výměru v `Mzdy → Nastavení mezd`, záložce
    **Politiky a připravenost** (nejméně 4 týdny, obvykle 5).
-2. Otevřete `Mzdy → Absence a dovolená`, záložku **Dovolená**, a zvolte
+2. Otevřete `Mzdy → Docházka a absence → Absence a dovolená`, záložku **Dovolená**, a zvolte
    **Rok**.
 3. V části **Hromadný výpočet z ověřených podkladů** projděte vztahy. Štítek
    **Připraveno** znamená, že výpočet může proběhnout.
@@ -688,7 +688,7 @@ Trvá-li neschopnost déle než vztah, schválení na to upozorní.
 
 ### 76.11.7 Potvrzení pracovní doby pro JMHZ
 
-Při schválení měsíce v `Mzdy → Docházka a směny` se samostatně potvrzuje
+Při schválení měsíce v `Mzdy → Docházka a absence → Docházka a směny` se samostatně potvrzuje
 pracovní jádro JMHZ: stanovený a sjednaný měsíční fond, stanovená týdenní
 doba, evidenční dny a skutečně odpracované hodiny. Nabídnuté hodnoty jsou
 dohledatelný podklad; potvrďte je jako přesná desetinná čísla. Poznámku

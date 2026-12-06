@@ -567,7 +567,7 @@ nikdy nezaúčtuje položku sama. Pokus a jeho výsledek jsou uložené v auditn
 
 Stav **Ruční kontrola** vyžaduje ověřit konkrétní překážku výpočtu. Pro rozhodné datum
 může chybět účinná a odborně schválená sada pravidel nebo potřebný personální podklad.
-Případně může jít o nepodporovaný scénář. V `Mzdy → Legislativní pravidla mezd` ověřte
+Případně může jít o nepodporovaný scénář. V `Mzdy → Nastavení mezd → Legislativní pravidla mezd` ověřte
 období účinnosti a stav dotčených oblastí. V detailu revize projděte konkrétní blokace.
 Chybějící rok se nesmí nahradit nejbližší sadou pravidel. Po odstranění příčiny výpočet
 zopakujte v nové revizi. Pro výplatu a podání použijte schválenou revizi.
