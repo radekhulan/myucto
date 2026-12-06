@@ -206,9 +206,9 @@ final class LedgerReportRepository
      *
      * @return list<array<string,mixed>>
      */
-    public function accountLines(int $supplierId, int $accountId, string $from, string $to, int $limit, int $offset, bool $excludeClosing = false, ?int $counterAccountId = null, bool $pairs = false, ?AccountStatementScope $scope = null): array
+    public function accountLines(int $supplierId, int $accountId, string $from, string $to, int $limit, int $offset, bool $excludeClosing = false, ?int $counterAccountId = null, bool $pairs = false, ?AccountStatementScope $scope = null, bool $newestFirst = false): array
     {
-        [$sql, $params] = $this->accountLinesQuery($supplierId, $accountId, $from, $to, $limit, $offset, $excludeClosing, $counterAccountId, $pairs, $scope);
+        [$sql, $params] = $this->accountLinesQuery($supplierId, $accountId, $from, $to, $limit, $offset, $excludeClosing, $counterAccountId, $pairs, $scope, $newestFirst);
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute($params);
         return array_map(static function (array $r): array {
@@ -237,12 +237,14 @@ final class LedgerReportRepository
      * @internal
      * @return array{0:string, 1:list<mixed>}
      */
-    public function accountLinesQuery(int $supplierId, int $accountId, string $from, string $to, int $limit, int $offset, bool $excludeClosing = false, ?int $counterAccountId = null, bool $pairs = false, ?AccountStatementScope $scope = null): array
+    public function accountLinesQuery(int $supplierId, int $accountId, string $from, string $to, int $limit, int $offset, bool $excludeClosing = false, ?int $counterAccountId = null, bool $pairs = false, ?AccountStatementScope $scope = null, bool $newestFirst = false): array
     {
         $scope ??= new AccountStatementScope();
         $accountDefinitions=AccountDefinitionRepository::relation($to,$supplierId);
         $limit = max(1, $limit);
         $offset = max(0, $offset);
+        // Sestupně se jen stránkuje a vypisuje; running_delta počítá okno výše vždy chronologicky.
+        $order = $newestFirst ? 't.entry_date DESC, t.entry_id DESC, t.line_no DESC' : 't.entry_date, t.entry_id, t.line_no';
         [$technicalSql, $technicalParams] = $this->technicalEntryFilter($from, $excludeClosing, $scope->openingDate);
         [$linesSql, $linesParams, $base, $filterSql, $filterParams] = $this->statementLineSource($supplierId, $scope->filters, $from, $to);
         [$counterSql, $counterParams] = $this->counterAccountFilter('t.entry_id', 't.effective_side', 't.amount', $supplierId, $counterAccountId, $pairs ? 't.pair_no' : null);
@@ -293,7 +295,7 @@ final class LedgerReportRepository
                    AND e.entry_date BETWEEN ? AND ?{$technicalSql}{$filterSql}
             ) t
             WHERE 1 = 1{$counterSql}
-            ORDER BY t.entry_date, t.entry_id, t.line_no
+            ORDER BY {$order}
             LIMIT {$limit} OFFSET {$offset}";
         return [$sql, [...$linesParams, $supplierId, $accountId, $scope->parentId($accountId), $from, $to, ...$technicalParams, ...$filterParams, ...$counterParams]];
     }

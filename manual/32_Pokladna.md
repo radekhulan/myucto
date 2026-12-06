@@ -333,7 +333,7 @@ Nahoře lze zvolit pokladnu (pokud jich firma má víc), rozsah data (výchozí 
 
 U valutové pokladny jsou souhrnné karty a deníkové pohyby v korunové účetní hodnotě. Množstevní zůstatek v měně pokladny je vidět v přehledu pokladen; PPD/VPD a jejich PDF nesou obě hodnoty. Pokud je zůstatek kdekoli v zobrazeném období záporný, nad tabulkou se zobrazí výstražný pruh.
 
-Řádky obsahují datum, číslo dokladu (proklik zpět na doklad v seznamu), typ (P/V), partnera, popis, účel (skrytý ve výchozím zobrazení), DUZP (skrytý), odkaz na zápis v deníku (skrytý, jen podvojné účetnictví), příjem, výdej a průběžný zůstatek po každém řádku. První řádek tabulky vždy zobrazuje počáteční zůstatek období. Sloupce a hustotu řádků lze upravit stejně jako u ostatních tabulek v aplikaci.
+Řádky obsahují datum, číslo dokladu (proklik zpět na doklad v seznamu), typ (P/V), partnera, popis, účel (skrytý ve výchozím zobrazení), DUZP (skrytý), odkaz na zápis v deníku (skrytý, jen podvojné účetnictví), příjem, výdej a průběžný zůstatek po každém řádku. První řádek tabulky zobrazuje počáteční zůstatek období. Tlačítkem **Nejnovější nahoře** se pořadí otočí: nejnovější pohyb je nahoře, počáteční zůstatek se přesune na konec tabulky a zůstatek u řádku zůstává zůstatkem po tomto pohybu; aplikace si volbu pamatuje a PDF knihy zůstává chronologické. Sloupce a hustotu řádků lze upravit stejně jako u ostatních tabulek v aplikaci.
 
 Zdrojem pravdy pro zůstatek je vždy **účetní kniha** (zaúčtované obraty na analytice pokladny), nikoli součet pokladních dokladů. Pokud by na účet pokladny vznikl i ruční zápis mimo pokladní doklady, projeví se v knize s prázdným popisem vazby, ale zůstatek zůstává konzistentní.
 

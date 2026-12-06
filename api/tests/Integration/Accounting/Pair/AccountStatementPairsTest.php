@@ -88,6 +88,8 @@ final class AccountStatementPairsTest extends TestCase
         self::assertCount(1, $derivedFiltered['items']);
         self::assertSame(15.0, $derivedFiltered['items'][0]['amount']);
         self::assertSame(-620.0, $derivedFiltered['items'][0]['balance'], 'Zůstatek po dílu, ne součet vybraných dílů.');
+        // Od nejnovějšího (pokladní kniha): tytéž pohyby i díly se stejnými zůstatky, jen obráceně.
+        self::assertSame(array_reverse(self::movements($derived)), self::movements($this->build('221', null, true)));
 
         // Totéž po fyzickém rozdělení: pohyby, protiúčty, zůstatky i součty se nezmění.
         $this->pairAllInPlace($entries);
@@ -399,7 +401,7 @@ final class AccountStatementPairsTest extends TestCase
     }
 
     /** @return array<string,mixed> */
-    private function build(string $code, ?string $counter = null): array
+    private function build(string $code, ?string $counter = null, bool $newestFirst = false): array
     {
         $this->entryForms->forget();
         return $this->statement->build(
@@ -411,6 +413,7 @@ final class AccountStatementPairsTest extends TestCase
             200,
             false,
             $counter === null ? null : $this->accountId($counter),
+            newestFirst: $newestFirst,
         );
     }
 

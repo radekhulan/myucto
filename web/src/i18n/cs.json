@@ -16980,6 +16980,7 @@
     "register_account_manage": "Spravovat analytické účty",
     "print": "Tisk PDF",
     "book_pdf": "PDF knihy",
+    "book_newest_first": "Nejnovější nahoře",
     "book_search": "Hledat",
     "book_search_hint": "Popis, partner nebo číslo dokladu",
     "book_filtered_note": "Zobrazené řádky jsou zúžené filtrem. Počáteční a konečný zůstatek i obraty zůstávají za celé období.",

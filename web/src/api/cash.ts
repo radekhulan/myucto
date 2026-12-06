@@ -163,6 +163,8 @@ export interface CashBookFilters {
   from: string; to: string
   q?: string; doc_type?: CashDocType | ''; purpose?: CashPurpose | ''
   page?: number; per_page?: number
+  /** `desc` = od nejnovějšího; zůstatek řádku zůstává chronologický. PDF ho nebere. */
+  sort_dir?: 'asc' | 'desc'
 }
 export interface CashBookReport {
   register: CashRegister; opening_balance: number; items: CashBookItem[]
