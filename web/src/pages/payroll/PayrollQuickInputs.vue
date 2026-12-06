@@ -1184,6 +1184,9 @@ const savableRows = computed(() => [...rows.value, ...pendingElsewhere.value]
 
 /** Řádky stránky s uzavřenou mzdou za měsíc. */
 const closedRows = computed(() => rows.value.filter(rowClosed))
+const canImportAttendance = computed(() => canWrite.value && canWriteTime.value && !historyMode.value
+  && !historicalMonth.value && loadedPeriod.value === period.value
+  && (closedRows.value.length === 0 || total.value > closedRows.value.length))
 
 /*
  * Proč nejde „Uložit vše". Blokací je několik a liší se tím, co má uživatel
@@ -1834,6 +1837,15 @@ onMounted(() => {
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>
           {{ t('common.refresh') }}
         </button>
+        <RouterLink
+          v-if="canImportAttendance"
+          :to="{ name: 'payroll-imports', query: { tab: 'attendance', period } }"
+          :class="btnOutline('primary')"
+          data-testid="quick-payroll-import-attendance"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.upload" /></svg>
+          {{ t('payroll.quick_inputs.import_attendance') }}
+        </RouterLink>
       </div>
     </header>
 

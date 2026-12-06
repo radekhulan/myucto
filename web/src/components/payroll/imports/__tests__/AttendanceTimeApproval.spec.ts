@@ -477,6 +477,9 @@ describe('AttendanceImportPanel — souhrn a schválení pracovních měsíců',
       adopt_hourly_agreement_hours: true, confirm_ordinary_agreement_months: true,
     }))
     expect(wrapper.get('[data-testid="attendance-hourly-approved"]').text()).toContain('1')
+    expect(JSON.parse(wrapper.get('[data-testid="attendance-result-review-hours"]').attributes('data-to') ?? '')).toEqual({
+      name: 'payroll-quick-inputs', query: { period: batch.period },
+    })
     expect(JSON.parse(wrapper.get('[data-testid="attendance-time-fix-quick_inputs"]').attributes('data-to') ?? '')).toEqual({
       name: 'payroll-quick-inputs', query: { employment: '501', period: batch.period },
     })

@@ -132,6 +132,8 @@ final class AttendanceMyUctoTemplate
             ['Datum', 'Jako datum v Excelu nebo text ve tvaru den. měsíc. rok, např. 1. 6. 2026.', ''],
             ['Hodiny', 'Desetinné číslo (7,5 = sedm a půl hodiny) nebo čas v Excelu (7:30), v jednom sloupci vždy stejně. Hodiny noci, víkendu, '
                 . 'svátku a přesčasu jsou část odpracovaných hodin, nepřičítají se k nim.', ''],
+            ['Hodinové dohody', 'U již evidované DPP nebo DPČ vyplňte jméno, druh vztahu, odpracované hodiny a případně dny. '
+                . 'Sjednanou sazbu ponechte na kartě vztahu. V souhrnu importu zvolte „Převzít hodiny DPP a DPČ pro výpočet ze sjednané sazby“.', ''],
             ['Částky', 'V Kč za celý měsíc, bez měny (např. 7650 nebo 7 650,50).', ''],
             ['Druh vztahu', 'HPP = pracovní poměr, DPP = dohoda o provedení práce, DPČ = dohoda o pracovní činnosti.', ''],
             ['Registrace ČSSZ', 'Sloupce od Ulice po Postavení v zaměstnání jsou nepovinné. Nové osobě se zapíšou při založení '

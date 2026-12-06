@@ -489,6 +489,10 @@ async function approveTimeMonths() {
         <p class="min-w-0 max-w-2xl flex-1 text-xs text-neutral-500">{{ t('payroll_imports.template.hint') }}</p>
       </div>
 
+      <p v-if="canWrite && canWriteTime" class="mb-4 max-w-3xl text-sm text-neutral-700" data-testid="attendance-agreement-template-hint">
+        {{ t('payroll_imports.attendance.agreement_template_hint') }}
+      </p>
+
       <ImportFilesDropzone
         v-model:files="files"
         test-id="attendance-dropzone"
@@ -607,6 +611,28 @@ async function approveTimeMonths() {
             <button type="button" class="ml-1 font-medium text-payroll-600 hover:underline" @click="goTo(2)">{{ t('payroll_imports.attendance.summary.edit_in_persons_step') }}</button>
           </p>
           <div class="space-y-3">
+            <label class="flex items-start gap-2 text-sm text-neutral-800">
+              <input v-model="writeTimeSummary" type="checkbox" data-testid="attendance-write-time-summary" class="mt-0.5 rounded border-neutral-300 text-payroll-600" :disabled="!canWrite || busy !== null">
+              <span><span class="font-medium">{{ t('payroll_imports.attendance_time.options.write_summary') }}</span><span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.options.write_summary_hint') }}</span><span v-if="carriesTime && !writeTimeSummary" class="mt-0.5 block text-xs font-medium text-warning-700" data-testid="attendance-write-time-summary-off">{{ t('payroll_imports.attendance_time.options.write_summary_off') }}</span></span>
+            </label>
+            <div v-if="canWriteTime && hasAgreementOptions && carriesTime" class="space-y-2 rounded-lg border border-payroll-500/30 bg-surface p-3" data-testid="attendance-hourly-agreement-options">
+              <label class="flex items-start gap-2 text-sm text-neutral-800">
+                <input v-model="adoptHourlyAgreementHours" type="checkbox" data-testid="attendance-adopt-hourly-agreement-hours" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
+                  :disabled="!canWrite || busy !== null || !writeTimeSummary">
+                <span>
+                  <span class="font-medium">{{ t('payroll_imports.attendance_time.hourly.adopt') }}</span>
+                  <span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.hourly.adopt_hint') }}</span>
+                </span>
+              </label>
+              <label v-if="adoptHourlyAgreementHours && canApproveTime" class="ml-6 flex items-start gap-2 text-sm text-neutral-800">
+                <input v-model="confirmOrdinaryAgreementMonths" type="checkbox" data-testid="attendance-confirm-ordinary-agreement-months" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
+                  :disabled="!canWrite || busy !== null">
+                <span>
+                  <span class="font-medium">{{ t('payroll_imports.attendance_time.hourly.confirm') }}</span>
+                  <span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.hourly.confirm_hint') }}</span>
+                </span>
+              </label>
+            </div>
             <label v-if="showAutoCreateOption" class="flex items-start gap-2 text-sm text-neutral-800">
               <input v-model="autoCreateMissingPersons" type="checkbox" data-testid="attendance-auto-create-persons" class="mt-0.5 rounded border-neutral-300 text-payroll-600" :disabled="!canWrite || busy !== null">
               <span><span class="font-medium">{{ t('payroll_imports.attendance.summary.auto_create_persons', { count: creatableMissingPersons.length }) }}</span><span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance.summary.auto_create_persons_hint') }}</span></span>
@@ -665,26 +691,6 @@ async function approveTimeMonths() {
             <label v-if="deductionCount > 0" class="flex items-start gap-2 text-sm text-neutral-800">
               <input v-model="createDeductions" type="checkbox" data-testid="attendance-create-deductions" class="mt-0.5 rounded border-neutral-300 text-payroll-600" :disabled="!canWrite || busy !== null">
               <span><span class="font-medium">{{ t('payroll_imports.attendance.summary.create_deductions', { count: deductionCount }) }}</span><span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance.summary.create_deductions_hint') }}</span></span>
-            </label>
-            <label class="flex items-start gap-2 text-sm text-neutral-800">
-              <input v-model="writeTimeSummary" type="checkbox" data-testid="attendance-write-time-summary" class="mt-0.5 rounded border-neutral-300 text-payroll-600" :disabled="!canWrite || busy !== null">
-              <span><span class="font-medium">{{ t('payroll_imports.attendance_time.options.write_summary') }}</span><span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.options.write_summary_hint') }}</span><span v-if="carriesTime && !writeTimeSummary" class="mt-0.5 block text-xs font-medium text-warning-700" data-testid="attendance-write-time-summary-off">{{ t('payroll_imports.attendance_time.options.write_summary_off') }}</span></span>
-            </label>
-            <label v-if="canWriteTime && hasAgreementOptions" class="ml-6 flex items-start gap-2 text-sm text-neutral-800">
-              <input v-model="adoptHourlyAgreementHours" type="checkbox" data-testid="attendance-adopt-hourly-agreement-hours" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
-                :disabled="!canWrite || busy !== null || !writeTimeSummary">
-              <span>
-                <span class="font-medium">{{ t('payroll_imports.attendance_time.hourly.adopt') }}</span>
-                <span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.hourly.adopt_hint') }}</span>
-              </span>
-            </label>
-            <label v-if="adoptHourlyAgreementHours && canApproveTime" class="ml-12 flex items-start gap-2 text-sm text-neutral-800">
-              <input v-model="confirmOrdinaryAgreementMonths" type="checkbox" data-testid="attendance-confirm-ordinary-agreement-months" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
-                :disabled="!canWrite || busy !== null">
-              <span>
-                <span class="font-medium">{{ t('payroll_imports.attendance_time.hourly.confirm') }}</span>
-                <span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.hourly.confirm_hint') }}</span>
-              </span>
             </label>
             <label class="ml-6 flex items-start gap-2 text-sm text-neutral-800">
               <input v-model="approveCleanTimeMonths" type="checkbox" data-testid="attendance-approve-clean-time-months" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
@@ -837,6 +843,15 @@ async function approveTimeMonths() {
             </ul>
           </div>
           <div class="mt-4 flex flex-wrap gap-2">
+            <RouterLink
+              v-if="result.hourly_agreement_hours && (result.hourly_agreement_hours.adopted > 0 || result.hourly_agreement_hours.already_adopted > 0)"
+              :to="{ name: 'payroll-quick-inputs', query: { period: result.batch.period } }"
+              :class="btnOutline('primary')"
+              data-testid="attendance-result-review-hours"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.table" /></svg>
+              {{ t('payroll_imports.attendance.result.review_hours') }}
+            </RouterLink>
             <RouterLink :to="{ name: 'payroll-components', query: { tab: 'inputs', period: result.batch.period, ...(result.inputs.import_id ? { import: String(result.inputs.import_id) } : {}) } }" :class="btnOutline('primary')">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
               {{ t('payroll_imports.attendance.result.open_inputs') }}

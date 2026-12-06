@@ -89,6 +89,13 @@ hodiny**. Akce současně schválí souhrn pro JMHZ. Pro další kontrolu použi
 Při zjištěné výjimce se příslušné podklady otevřou. Pokud se hodiny uložily
 a schválení selhalo, panel ukáže oba stavy a dovolí zkusit schválení znovu.
 
+Máte-li hodiny v Excelu, použijte **Importovat docházku z Excelu**. Otevře se
+import za stejné mzdové období, v němž lze stáhnout šablonu XLSX. Pro
+evidovanou hodinovou dohodu vyplňte jméno, druh vztahu, odpracované hodiny
+a případně dny. V **Souhrnu a použití** zvolte **Převzít hodiny DPP a DPČ pro
+výpočet ze sjednané sazby**. Schválené hodiny pak mzdový běh ocení sazbou
+z karty vztahu. Výsledek importu nabídne návrat ke kontrole hodin.
+
 ## 79.4 Krok za krokem: přesčas
 
 1. V řádku zaměstnance přepněte malým přepínačem **h / Kč** způsob zadání.

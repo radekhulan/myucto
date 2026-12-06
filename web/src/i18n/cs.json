@@ -6009,6 +6009,7 @@
     "quick_inputs": {
       "title": "Rychlý měsíční vstup mezd",
       "subtitle": "Měsíční příjmy, přesčasy a odměny všech pracovních vztahů na jedné stránce.",
+      "import_attendance": "Importovat docházku z Excelu",
       "period": "Mzdové období",
       "person": "Zaměstnanec",
       "base": "Základní mzda",
@@ -39700,6 +39701,7 @@
       "title": "Docházka",
       "hint": "Měsíční import podkladů z docházkového systému (např. GIRITON) ze souborů XLSX a CSV. Sloupce se rozpoznají podle profilu mapování, který se nastavuje jednou v záložce Mapování sloupců. Výsledkem je měsíční souhrn hodin a návrhy mzdových vstupů ke schválení.",
       "no_permission": "Nemáte oprávnění zapisovat mzdové vstupy. Import docházky proto nejde spustit.",
+      "agreement_template_hint": "Pro hodinovou DPP nebo DPČ vyplňte v šabloně jméno, druh vztahu, odpracované hodiny a případně dny. U již evidované dohody nechte sazbu na kartě vztahu. V kroku Souhrn a použití zvolte převzetí hodin pro výpočet ze sjednané sazby.",
       "steps": {
         "label": "Kroky importu docházky",
         "upload": "Období a soubory",
@@ -39899,7 +39901,7 @@
         "rate_wages_skipped": " Přeskočené osoby ({count}) vstup nedostanou a do součtu nejsou započtené.",
         "amount_skipped": "dalších {amount} u přeskočených osob se nepřenese",
         "rate_wages_no_hours": "Mzda nevznikne u osob, které mají sazbu, ale v podkladech ne odpracované hodiny (počet: {count}). Důvod je u osoby v tabulce níže.",
-        "rate_wages_hourly_terms": "Mzda nevznikne u osob, jejichž vztah má na kartě hodinové odměňování (počet: {count}): z importovaného souhrnu hodin ho mzdový běh nespočítá. Postup je u osoby v tabulce níže.",
+        "rate_wages_hourly_terms": "U vztahů se sjednanou hodinovou odměnou ({count}) se mzda počítá až v mzdovém běhu ze schválených hodin. U DPP a DPČ v souhrnu zvolte převzetí hodin pro výpočet ze sjednané sazby. U ostatních vztahů použijte Rychlý měsíční vstup.",
         "probable_from_amount": "{rate}/h (odměna {amount} za {hours} h)",
         "probable_from_rate": "{rate}/h (sazba z podkladů)",
         "wages_title": "Měsíční mzda z podkladů",
@@ -39953,7 +39955,8 @@
         "errors_title": "Vstupy, které se nevytvořily",
         "error_row": "Řádek {row}: {message}",
         "skipped_title": "Přeskočené osoby ({count})",
-        "open_inputs": "Otevřít mzdové vstupy"
+        "open_inputs": "Otevřít mzdové vstupy",
+        "review_hours": "Zkontrolovat hodiny v měsíčním vstupu"
       },
       "history": {
         "title": "Historie importů docházky",

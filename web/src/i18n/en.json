@@ -6009,6 +6009,7 @@
     "quick_inputs": {
       "title": "Quick monthly payroll input",
       "subtitle": "Monthly income, overtime and rewards for all employments on one page.",
+      "import_attendance": "Import attendance from Excel",
       "period": "Payroll period",
       "person": "Employee",
       "base": "Base pay",
@@ -39700,6 +39701,7 @@
       "title": "Attendance",
       "hint": "Monthly import of data from an attendance system (e.g. GIRITON) from XLSX and CSV files. Columns are recognised by the mapping profile, which you set up once on the Column mapping tab. The result is a monthly summary of hours and payroll input drafts awaiting approval.",
       "no_permission": "You are not allowed to write payroll inputs, so the attendance import cannot run.",
+      "agreement_template_hint": "For an hourly DPP or DPČ agreement, enter the name, employment type, hours worked and, if available, days worked in the template. For an existing agreement, keep the rate on the employment card. In Summary and apply, choose to adopt the hours for calculation at the contracted rate.",
       "steps": {
         "label": "Attendance import steps",
         "upload": "Period and files",
@@ -39899,7 +39901,7 @@
         "rate_wages_skipped": " Skipped people ({count}) get no input and are not included in the total.",
         "amount_skipped": "another {amount} for skipped people will not be transferred",
         "rate_wages_no_hours": "No wage is created for people who have a rate but no hours worked in the data (count: {count}). The reason is shown next to the person in the table below.",
-        "rate_wages_hourly_terms": "No wage is created for people whose employment has hourly remuneration on the card (count: {count}): the payroll run cannot calculate it from an imported hours summary. The steps are shown next to the person in the table below.",
+        "rate_wages_hourly_terms": "For employments with contracted hourly pay ({count}), the payroll run calculates pay from approved hours. For DPP and DPČ agreements, choose to adopt the hours for calculation at the contracted rate. For other employments, use Quick monthly input.",
         "probable_from_amount": "{rate}/h (pay {amount} for {hours} h)",
         "probable_from_rate": "{rate}/h (rate from the source files)",
         "wages_title": "Monthly wage from source files",
@@ -39953,7 +39955,8 @@
         "errors_title": "Inputs that were not created",
         "error_row": "Row {row}: {message}",
         "skipped_title": "Skipped people ({count})",
-        "open_inputs": "Open payroll inputs"
+        "open_inputs": "Open payroll inputs",
+        "review_hours": "Review hours in Quick monthly input"
       },
       "history": {
         "title": "Attendance import history",

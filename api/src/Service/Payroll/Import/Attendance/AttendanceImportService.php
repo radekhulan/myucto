@@ -2969,9 +2969,9 @@ final class AttendanceImportService
             $employmentId = $person['match']['employment_id'] ?? null;
             if (in_array($person['match']['status'] ?? null, ['linked', 'matched'], true) && isset($hourly[$employmentId])) {
                 $person['rate_wage'] = ['status' => 'hourly_terms'];
-                $person['warnings'][] = 'U vztahu se sjednanou hodinovou odměnou použijte Mzdy → Rychlý měsíční vstup. '
-                    . 'Skutečné hodiny lze zapsat ručně nebo převzít ze souhrnu importu, je-li v měsíci jedna verze podmínek. '
-                    . 'Po uložení a schválení podkladů mzdový běh použije sjednanou sazbu z karty vztahu.';
+                $person['warnings'][] = 'U DPP a DPČ zvolte v souhrnu importu „Převzít hodiny DPP a DPČ pro výpočet ze sjednané sazby“. '
+                    . 'Pokud v měsíci platí více sazeb nebo jde o jiný druh vztahu, použijte Mzdy → Rychlý měsíční vstup. '
+                    . 'Po schválení podkladů mzdový běh použije sjednanou sazbu z karty vztahu.';
                 continue;
             }
             $amount = intdiv(2 * $rate * $millihours + 1000, 2000);

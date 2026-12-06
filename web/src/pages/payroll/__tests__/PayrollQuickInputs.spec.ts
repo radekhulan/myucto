@@ -226,6 +226,22 @@ describe('PayrollQuickInputs', () => {
     }))
   })
 
+  it('otevře import docházky pro vybraný měsíc a zohlední práva k docházce', async () => {
+    m.routeQuery = { period: '2026-11' }
+    const wrapper = mountPage()
+    await flushPromises()
+    const link = '[data-testid="quick-payroll-import-attendance"]'
+    expect(JSON.parse(wrapper.get(link).attributes('data-to') ?? '{}')).toEqual({
+      name: 'payroll-imports', query: { tab: 'attendance', period: '2026-11' },
+    })
+    wrapper.unmount()
+
+    m.canWrite.mockImplementation(permission => permission === 'payroll.inputs.write')
+    const restricted = mountPage()
+    await flushPromises()
+    expect(restricted.find(link).exists()).toBe(false)
+  })
+
   it('uloží vybraným dohodám bez příjmu 0 Kč jednou akcí', async () => {
     const dpp = (id: number, overrides: Partial<PayrollQuickInputRow> = {}) => fixture({
       employment_id: id,
@@ -1889,6 +1905,7 @@ describe('PayrollQuickInputs', () => {
       expect(wrapper.get('[data-testid="quick-payroll-save"]').attributes('disabled')).toBeDefined()
       expect(wrapper.get('[data-testid="quick-payroll-save-blocked"]').text())
         .toBe('payroll.quick_inputs.closed_run.save_blocked')
+      expect(wrapper.find('[data-testid="quick-payroll-import-attendance"]').exists()).toBe(false)
     })
 
     it('bez uzavřeného běhu upozornění neukazuje', async () => {
