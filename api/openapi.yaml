@@ -23333,6 +23333,7 @@ paths:
         - { in: query, name: q, schema: { type: string }, description: "Fulltext přes popis, partnera a číslo dokladu; diakritiku ignoruje" }
         - { in: query, name: doc_type, schema: { type: string, enum: [in, out] } }
         - { in: query, name: purpose, schema: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other] } }
+        - { in: query, name: sort_dir, schema: { type: string, enum: [asc, desc], default: asc }, description: "desc = od nejnovějšího pohybu. Mění jen pořadí řádků a stránkování; `balance` je dál zůstatek po pohybu v chronologickém pořadí." }
         - { in: query, name: page, schema: { type: integer } }
         - { in: query, name: per_page, schema: { type: integer } }
       responses:

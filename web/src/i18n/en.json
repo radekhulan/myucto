@@ -16980,6 +16980,7 @@
     "register_account_manage": "Manage analytical accounts",
     "print": "Print PDF",
     "book_pdf": "Book PDF",
+    "book_newest_first": "Newest first",
     "book_search": "Search",
     "book_search_hint": "Description, partner or document number",
     "book_filtered_note": "The listed rows are narrowed by the filter. Opening and closing balance and turnovers still cover the whole period.",

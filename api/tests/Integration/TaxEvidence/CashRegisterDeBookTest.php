@@ -321,6 +321,53 @@ final class CashRegisterDeBookTest extends TestCase
     }
 
     /**
+     * `sort_dir=desc` (nejnovější nahoře) mění jen pořadí a to, které řádky padnou na
+     * stránku. Zůstatek řádku zůstává chronologický zůstatek po tomto pohybu a obraty,
+     * PS i KS se nemění. Platí i pro filtrovanou knihu (podvojná větev ji stránkuje v PHP).
+     */
+    #[DataProvider('bookModes')]
+    public function testNewestFirstKeepsChronologicalRunningBalance(string $which): void
+    {
+        $supplierId = $which === 'te' ? $this->teSupplierId : $this->deSupplierId;
+        $regId = $this->registers->create($supplierId, ['name' => 'Pokladna', 'account_code' => '211', 'is_default' => true]);
+
+        $this->postSale($supplierId, $regId, 100.00, self::YEAR . '-06-10');      // 100
+        $this->postSale($supplierId, $regId, 200.00, self::YEAR . '-06-11');      // 300
+        $this->postPurchase($supplierId, $regId, 50.00, self::YEAR . '-06-12');   // 250
+        $this->postSale($supplierId, $regId, 400.00, self::YEAR . '-06-13');      // 650
+
+        $from = self::YEAR . '-01-01';
+        $to = self::YEAR . '-12-31';
+        $balances = static fn (array $res): array => array_map(
+            static fn (array $it): float => round((float) $it['balance'], 2),
+            $res['body']['items'],
+        );
+
+        $first = $this->call($supplierId, $regId, $from, $to, ['sort_dir' => 'desc', 'page' => 1, 'per_page' => 2]);
+        self::assertSame(200, $first['status']);
+        self::assertSame([650.0, 250.0], $balances($first), 'První stránka jsou nejnovější pohyby se zůstatkem po nich.');
+        self::assertSame(self::YEAR . '-06-13', $first['body']['items'][0]['date']);
+        self::assertSame(4, (int) $first['body']['total']);
+
+        $second = $this->call($supplierId, $regId, $from, $to, ['sort_dir' => 'desc', 'page' => 2, 'per_page' => 2]);
+        self::assertSame([300.0, 100.0], $balances($second));
+
+        foreach ([$first, $second] as $page) {
+            self::assertEqualsWithDelta(0.0, (float) $page['body']['opening_balance'], 0.001);
+            self::assertEqualsWithDelta(650.00, (float) $page['body']['closing_balance'], 0.001);
+            self::assertEqualsWithDelta(700.00, (float) $page['body']['income_total'], 0.001);
+            self::assertEqualsWithDelta(50.00, (float) $page['body']['expense_total'], 0.001);
+        }
+
+        $income = $this->call($supplierId, $regId, $from, $to, ['sort_dir' => 'desc', 'doc_type' => 'in']);
+        self::assertSame([650.0, 300.0, 100.0], $balances($income), 'Filtr nemění zůstatek řádku ani v obráceném pořadí.');
+
+        // Výchozí i neznámá hodnota = od nejstaršího, jako dosud.
+        self::assertSame([100.0, 300.0, 250.0, 650.0], $balances($this->call($supplierId, $regId, $from, $to)));
+        self::assertSame([100.0, 300.0, 250.0, 650.0], $balances($this->call($supplierId, $regId, $from, $to, ['sort_dir' => 'nesmysl'])));
+    }
+
+    /**
      * Zápor se hlídá nad průběhem, ne jen nad koncem období — kniha spadne pod nulu
      * uprostřed a do konečného zůstatku se vrátí.
      */

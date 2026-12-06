@@ -43,7 +43,7 @@ final class AccountStatementService
      *        se s filtry knihy nepočítají.
      * @return array<string,mixed> struktura dle spec §2.6
      */
-    public function build(int $supplierId, int $accountId, string $from, string $to, int $page, int $perPage, bool $afterClosing = false, ?int $counterAccountId = null, ?AccountStatementScope $scope = null, ?int $groupByDimensionType = null): array
+    public function build(int $supplierId, int $accountId, string $from, string $to, int $page, int $perPage, bool $afterClosing = false, ?int $counterAccountId = null, ?AccountStatementScope $scope = null, ?int $groupByDimensionType = null, bool $newestFirst = false): array
     {
         $scope ??= new AccountStatementScope();
         $filters = $scope->filters;
@@ -87,7 +87,12 @@ final class AccountStatementService
 
         $page = max(1, $page);
         $perPage = max(1, $perPage);
-        $lines = $this->ledger->accountLines($supplierId, $accountId, $from, $to, $perPage, ($page - 1) * $perPage, $excludeClosing, $counterAccountId, $pairs, $scope);
+        $lines = $this->ledger->accountLines($supplierId, $accountId, $from, $to, $perPage, ($page - 1) * $perPage, $excludeClosing, $counterAccountId, $pairs, $scope, $newestFirst);
+        // Stránka se zpracuje chronologicky (díly složeného zápisu dopočítávají zůstatek
+        // popořadě) a na konci se otočí zpět.
+        if ($newestFirst) {
+            $lines = array_reverse($lines);
+        }
 
         $items = [];
         foreach ($lines as $l) {
@@ -132,6 +137,9 @@ final class AccountStatementService
         $items = $this->context->enrich($supplierId, $items, $pairs);
         if ($pairs) {
             $items = self::expandPieces($items, $counterAccountId, $type, $normalSide);
+        }
+        if ($newestFirst) {
+            $items = array_reverse($items);
         }
 
         $turnovers = $this->ledger->accountTurnovers($supplierId, $accountId, $from, $to, $excludeClosing, $scope);

@@ -9,6 +9,7 @@ import { formatDate, formatMoney } from '@/composables/useFormat'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
+import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
@@ -57,6 +58,7 @@ async function load() {
       doc_type: filters.doc_type || undefined,
       purpose: filters.purpose || undefined,
       page: page.value, per_page: perPage.value,
+      sort_dir: newestFirst.value ? 'desc' : undefined,
     })
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
@@ -97,6 +99,14 @@ const COLUMNS: ColumnDef[] = [
 const tbl = useTablePrefs('cash_book', COLUMNS)
 const visibleColCount = computed(() => tbl.columns.filter(c => tbl.isVisible(c.key)).length)
 
+// Nejnovější nahoře řadí a stránkuje server; zůstatek řádku zůstává chronologický
+// a počáteční zůstatek je pak na konci tabulky. Volba se pamatuje jako ostatní přepínače pohledu.
+const newestFirst = computed(() => tbl.flag('newest_first'))
+function toggleOrder() {
+  tbl.setFlag('newest_first', !newestFirst.value)
+  applyFilters()
+}
+
 function openPdf() {
   if (registerId.value === '') return
   window.open(cashApi.bookPdfUrl(Number(registerId.value), {
@@ -106,6 +116,7 @@ function openPdf() {
 }
 
 onMounted(async () => {
+  await ensurePrefsLoaded()
   // Prázdný select po síťové chybě je k nerozeznání od „žádná pokladna není" (M-15).
   try {
     registers.value = await cashApi.listRegisters(true)
@@ -129,6 +140,12 @@ onMounted(async () => {
         <RouterLink to="/accounting/cash" class="text-sm text-neutral-500 hover:text-neutral-700">{{ t('common.back') }}</RouterLink>
         <ColumnPicker class="hidden md:block" :ctrl="tbl" />
         <DensityToggle class="hidden md:block" :ctrl="tbl" />
+        <button type="button" @click="toggleOrder" :aria-pressed="newestFirst"
+          class="cursor-pointer shrink-0 whitespace-nowrap h-9 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-surface text-sm text-neutral-700 hover:bg-neutral-50 transition-colors"
+          :class="newestFirst ? 'bg-primary-50 text-primary-700 border-primary-200' : ''">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4h13M3 8h9m-9 4h9m5-4v12m0 0l-4-4m4 4l4-4" /></svg>
+          {{ t('cash.book_newest_first') }}
+        </button>
         <button :disabled="!report" @click="openPdf" :class="btnOutline('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.download" /></svg>
           {{ t('cash.book_pdf') }}
@@ -238,7 +255,7 @@ onMounted(async () => {
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-100">
-            <tr class="bg-neutral-50/60">
+            <tr v-if="!newestFirst" class="bg-neutral-50/60">
               <td class="px-3 py-2" :colspan="visibleColCount - 1">{{ t('cash.opening_balance') }}</td>
               <td class="px-3 py-2 text-right font-mono">{{ formatMoney(report.opening_balance) }}</td>
             </tr>
@@ -266,6 +283,10 @@ onMounted(async () => {
                 <template v-if="it.expense != null">{{ formatMoney(it.expense) }}</template>
               </td>
               <td v-if="tbl.isVisible('balance')" class="px-3 py-2 text-right font-mono" :class="it.balance < 0 ? 'text-danger-500' : ''">{{ formatMoney(it.balance) }}</td>
+            </tr>
+            <tr v-if="newestFirst" class="bg-neutral-50/60">
+              <td class="px-3 py-2" :colspan="visibleColCount - 1">{{ t('cash.opening_balance') }}</td>
+              <td class="px-3 py-2 text-right font-mono">{{ formatMoney(report.opening_balance) }}</td>
             </tr>
           </tbody>
         </table>
