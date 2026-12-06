@@ -21,6 +21,7 @@ use MyInvoice\Service\Eet\EetDispatchService;
 use MyInvoice\Service\Eet\EetPaymentCommand;
 use MyInvoice\Service\Eet\EetQueueService;
 use MyInvoice\Service\Eet\EetReceiptRecords;
+use MyInvoice\Service\Eet\EetSettingsService;
 use MyInvoice\Service\Eet\Transport\EetTransportInterface;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Tests\Support\ScriptedEetTransport;
@@ -145,6 +146,7 @@ final class EetExternalRecordingTest extends TestCase
     /** Účtenka /r/ i PDF faktury ukážou údaje externí evidence s POK, bez věty o čekání na potvrzení. */
     public function testExternalSaleIsNotPendingOnReceiptAndPdf(): void
     {
+        $this->container->get(EetSettingsService::class)->update($this->supplierId, ['show_on_invoice_pdf' => true], $this->userId);
         $invoiceId = $this->invoice(1210);
         self::assertSame(200, $this->pay($invoiceId, $this->externalBody(1210))->getStatusCode());
 

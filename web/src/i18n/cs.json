@@ -46266,6 +46266,8 @@
       "active_from_hint": "Od tohoto data se tržby evidují.",
       "timeout": "Mezní doba odezvy (ms)",
       "timeout_hint": "Od 2000 do 10000 ms, zákonné minimum jsou 2 sekundy.",
+      "show_on_invoice_pdf": "Údaje EET na PDF faktury",
+      "show_on_invoice_pdf_hint": "Zobrazí evidované tržby na PDF vydané faktury. Volba se ukládá ihned.",
       "unsaved": "Máte neuložené změny profilu.",
       "saved": "Profil EET byl uložen.",
       "save_failed": "Profil EET se nepodařilo uložit.",

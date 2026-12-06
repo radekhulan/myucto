@@ -196,6 +196,21 @@ function resetProfile() {
   if (settings.value) fillDraft(settings.value)
 }
 
+async function saveInvoicePdfVisibility(show: boolean) {
+  if (!settings.value || !canWrite.value || saving.value) return
+  saving.value = true
+  try {
+    const res = await eetApi.saveSettings({ show_on_invoice_pdf: show, row_version: settings.value.row_version })
+    settings.value = res.settings
+    obstacles.value = res.activation_obstacles
+    toast.success(t('eet.profile.saved'))
+  } catch (e) {
+    toast.error(apiErrorMessage(e, t('eet.profile.save_failed')))
+  } finally {
+    saving.value = false
+  }
+}
+
 // ---- Potvrzovací dialog ----
 interface ConfirmState {
   title: string
@@ -706,6 +721,15 @@ const th = 'px-3 py-2 text-left font-medium'
               :class="[formInput, timeoutInvalid ? 'border-danger-500' : '']" :disabled="!canWrite" />
             <span class="text-xs" :class="timeoutInvalid ? 'text-danger-600' : 'text-neutral-500'">{{ t('eet.profile.timeout_hint') }}</span>
           </label>
+          <div class="flex items-start gap-3 md:col-span-2">
+            <ToggleSwitch :model-value="settings.show_on_invoice_pdf ?? false" :disabled="!canWrite || saving"
+              :label="t('eet.profile.show_on_invoice_pdf')" data-test="eet-invoice-pdf-visibility"
+              @update:model-value="saveInvoicePdfVisibility" />
+            <div>
+              <p class="text-sm font-medium">{{ t('eet.profile.show_on_invoice_pdf') }}</p>
+              <p class="text-xs text-neutral-500">{{ t('eet.profile.show_on_invoice_pdf_hint') }}</p>
+            </div>
+          </div>
         </div>
       </section>
 

@@ -23,6 +23,7 @@ use MyInvoice\Service\Eet\EetCommandException;
 use MyInvoice\Service\Eet\EetCorrectionService;
 use MyInvoice\Service\Eet\EetCredentialProvider;
 use MyInvoice\Service\Eet\EetPaymentCommand;
+use MyInvoice\Service\Eet\EetReceiptRecords;
 use MyInvoice\Service\Eet\Transport\EetTransportInterface;
 use MyInvoice\Tests\Support\ScriptedEetTransport;
 use PDO;
@@ -230,6 +231,10 @@ final class EetForeignCurrencyAndRefundTest extends TestCase
         self::assertSame([['correction', '-1210.00', 'refund']], array_map(static fn (array $r): array => [$r['kind'], $r['total_amount'], $r['correction_reason']], $corrections));
         $allocation = $this->row("SELECT a.invoice_id, a.cash_document_id, e.invoice_id AS event_invoice FROM payment_event_allocations a JOIN payment_events e ON e.id = a.payment_event_id WHERE a.supplier_id = ? AND e.kind = 'refund'", [$this->supplierId]);
         self::assertSame([$creditNoteId, (int) $created['id'], $invoiceId], [(int) $allocation['invoice_id'], (int) $allocation['cash_document_id'], (int) $allocation['event_invoice']]);
+        $receiptRecords = $this->container->get(EetReceiptRecords::class);
+        self::assertSame(['sale'], array_column($receiptRecords->forInvoice($this->supplierId, $invoiceId), 'kind'));
+        self::assertSame(['correction'], array_column($receiptRecords->forInvoice($this->supplierId, $creditNoteId), 'kind'));
+        self::assertSame(['correction'], array_column($receiptRecords->forCashDocument($this->supplierId, (int) $created['id']), 'kind'));
 
         // Opakované zaúčtování (dvojklik) i opakované volání EET druhou opravu nezaloží.
         $service->post($this->supplierId, (int) $created['id'], $this->userId);

@@ -811,7 +811,7 @@
 
 {# ─── EVIDENCE TRŽEB (EET) ───
    Tržby plateb přijatých k dokladu se stejnými údaji jako účtenka pro zákazníka /r/…
-   (EetReceiptRecords). POK až po potvrzení finanční správou, do té doby věta o čekání. #}
+   (EetReceiptRecords). POK se zobrazí po potvrzení finanční správou. #}
 {% for r in eet_records %}
 <table class="eet-table">
   <tr>
@@ -846,7 +846,7 @@
   {% endif %}
   {% if not r.confirmed %}
   <tr>
-    <td class="eet-pending" colspan="4">{{ t('Tržba je uložená a čeká na potvrzení finanční správou.', 'The sale is stored and awaiting confirmation by the tax authority.') }}</td>
+    <td class="eet-pending" colspan="4">{{ t('Potvrzení finanční správou zatím není k dispozici.', 'Tax authority confirmation is not available yet.') }}</td>
   </tr>
   {% endif %}
 </table>

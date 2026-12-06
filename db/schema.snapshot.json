@@ -1296,7 +1296,8 @@
         "2390_payroll_agreement_templates.sql",
         "2391_quick_receipt_cancellation.sql",
         "2392_nonprofit_tax_fund_decreases.sql",
-        "2393_payroll_workflow_reason_text.sql"
+        "2393_payroll_workflow_reason_text.sql",
+        "2394_eet_invoice_pdf_opt_in.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -6261,9 +6262,11 @@
                 "enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "environment": "enum('playground','production') NOT NULL DEFAULT 'playground'",
                 "exemption_reason": "varchar(255) NULL DEFAULT NULL",
+                "invoice_pdf_visibility_changed_at": "timestamp(6) NULL DEFAULT NULL",
                 "regime": "enum('standard','exempt','eet_off') NOT NULL DEFAULT 'standard'",
                 "response_timeout_ms": "int(10) unsigned NOT NULL DEFAULT 3000",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "show_on_invoice_pdf": "tinyint(1) NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
                 "updated_by": "bigint(20) unsigned NULL DEFAULT NULL"

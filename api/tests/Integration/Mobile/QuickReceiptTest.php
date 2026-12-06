@@ -23,8 +23,10 @@ use MyInvoice\Repository\WarehouseRepository;
 use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Eet\EetCorrectionService;
 use MyInvoice\Service\Eet\EetCredentialProvider;
 use MyInvoice\Service\Eet\EetPaymentCommand;
+use MyInvoice\Service\Eet\EetSettingsService;
 use MyInvoice\Service\Eet\Transport\EetTransportInterface;
 use MyInvoice\Service\Invoice\InvoicePaymentService;
 use MyInvoice\Service\Mobile\QuickReceiptException;
@@ -791,10 +793,11 @@ final class QuickReceiptTest extends TestCase
 
     /**
      * PDF dokladu i příjmového pokladního dokladu nese údaje EET jako účtenka pro zákazníka:
-     * POK po potvrzení, jinak věta o čekání, štítek Playground jen u testovací evidence.
+     * POK po potvrzení, štítek Playground jen u testovací evidence.
      */
     public function testInvoiceAndCashDocumentPdfShowEetData(): void
     {
+        $this->enableInvoicePdfEet();
         $json = $this->json($this->post($this->cashBody(), 'rcpt-pdf-eet-01'));
         $invoiceId = (int) $json['invoice']['id'];
         $cashDocumentId = (int) $this->scalar('SELECT id FROM cash_documents WHERE supplier_id = ?', [$this->supplierId]);
@@ -811,32 +814,61 @@ final class QuickReceiptTest extends TestCase
         foreach (['Evidence tržby (EET) · Testovací evidence (Playground)', 'CZ00000019', $device, $sequence, '02.11.2026 10:00:00', '298,00 CZK', 'TEST-POK-0001-ff'] as $text) {
             self::assertStringContainsString($text, $cashHtml);
         }
-        self::assertStringNotContainsString('čeká na potvrzení', $cashHtml);
+        self::assertStringNotContainsString('zatím není k dispozici', $cashHtml);
         self::assertStringStartsWith('%PDF', $this->container->get(CashDocumentPdfRenderer::class)->render($this->cashPdfData($cashDocumentId)));
 
         $html = $this->invoiceHtml($invoiceId);
         foreach (['Evidence tržby (EET)', 'Testovací evidence (Playground)', 'CZ00000019', $device, $sequence, '2. 11. 2026 10:00:00', '298,00 CZK', 'TEST-POK-0001-ff'] as $text) {
             self::assertStringContainsString($text, $html);
         }
-        self::assertStringNotContainsString('čeká na potvrzení', $html);
+        self::assertStringNotContainsString('zatím není k dispozici', $html);
         $en = $this->invoiceHtml($invoiceId, 'en');
         self::assertStringContainsString('Sales record (EET)', $en);
         self::assertStringContainsString('Nov 2, 2026 10:00:00', $en);
 
-        // Nepotvrzená oprava v produkci: bez POK a bez štítku Playground, s větou o čekání.
-        $this->db->pdo()->prepare("UPDATE eet_records SET kind = 'correction', status = 'retry_wait', pok = NULL, environment = 'production' WHERE supplier_id = ?")
+        // Odmítnutá oprava v produkci: bez POK a bez štítku Playground.
+        $this->db->pdo()->prepare("UPDATE eet_records SET kind = 'correction', status = 'action_required', pok = NULL, environment = 'production' WHERE supplier_id = ?")
             ->execute([$this->supplierId]);
         self::assertSame(array_replace($expected, ['kind' => 'correction', 'pok' => null, 'confirmed' => false, 'playground' => false]), $this->cashPdfData($cashDocumentId)['eet'][0]);
         foreach ([$this->cashDocumentHtml($cashDocumentId), $this->invoiceHtml($invoiceId)] as $pending) {
             self::assertStringContainsString('Oprava evidované tržby (EET)', $pending);
-            self::assertStringContainsString('Tržba je uložená a čeká na potvrzení finanční správou.', $pending);
+            self::assertStringContainsString('Potvrzení finanční správou zatím není k dispozici.', $pending);
             self::assertStringNotContainsString('TEST-POK', $pending);
             self::assertStringNotContainsString('Playground', $pending);
         }
     }
 
+    public function testInvoicePdfEetIsOptInAndStoredPdfFollowsTheSetting(): void
+    {
+        $receipt = $this->json($this->post($this->cashBody(), 'rcpt-pdf-eet-opt-in-01'));
+        $invoiceId = (int) $receipt['invoice']['id'];
+        self::assertStringNotContainsString('eet-table', $this->invoiceHtml($invoiceId));
+
+        $settings = $this->container->get(EetSettingsService::class);
+        self::assertFalse($settings->get($this->supplierId)['show_on_invoice_pdf']);
+        $renderer = $this->container->get(InvoicePdfRenderer::class);
+        $parser = new \Smalot\PdfParser\Parser();
+        $path = $renderer->render($invoiceId);
+
+        try {
+            self::assertStringNotContainsString('TEST-POK-0001-ff', $parser->parseFile($path)->getText());
+
+            self::assertTrue($settings->update($this->supplierId, ['show_on_invoice_pdf' => true], $this->userId)['show_on_invoice_pdf']);
+            $path = $renderer->render($invoiceId);
+            self::assertStringContainsString('TEST-POK-0001-ff', $parser->parseFile($path)->getText());
+
+            self::assertFalse($settings->update($this->supplierId, ['show_on_invoice_pdf' => false], $this->userId)['show_on_invoice_pdf']);
+            $path = $renderer->render($invoiceId);
+            self::assertStringNotContainsString('TEST-POK-0001-ff', $parser->parseFile($path)->getText());
+            self::assertStringContainsString('TEST-POK-0001-ff', $this->cashDocumentHtml((int) $receipt['cash_document']['id']));
+        } finally {
+            @unlink($path);
+        }
+    }
+
     public function testPdfWithoutEetRecordHasNoEetBlock(): void
     {
+        $this->enableInvoicePdfEet();
         $this->db->pdo()->prepare('UPDATE eet_settings SET enabled = 0 WHERE supplier_id = ?')->execute([$this->supplierId]);
         $invoiceId = (int) $this->json($this->post($this->cashBody(), 'rcpt-pdf-noeet-01'))['invoice']['id'];
         $cashDocumentId = (int) $this->scalar('SELECT id FROM cash_documents WHERE supplier_id = ?', [$this->supplierId]);
@@ -846,11 +878,67 @@ final class QuickReceiptTest extends TestCase
         self::assertStringNotContainsString('eet-table', $this->invoiceHtml($invoiceId));
     }
 
+    public function testCashReversalCorrectionAppearsOnInvoiceAndOriginalCashDocument(): void
+    {
+        $this->enableInvoicePdfEet();
+        $receipt = $this->json($this->post($this->cashBody(), 'rcpt-pdf-reversal-01'));
+        $invoiceId = (int) $receipt['invoice']['id'];
+        $cashDocumentId = (int) $receipt['cash_document']['id'];
+        $this->container->get(CashDocumentService::class)->reverse(
+            $this->supplierId,
+            $cashDocumentId,
+            ['reason' => 'Storno chybného příjmu', 'entry_date' => '2026-11-02'],
+            $this->userId,
+        );
+
+        foreach ([$this->cashDocumentHtml($cashDocumentId), $this->invoiceHtml($invoiceId)] as $html) {
+            self::assertSame(1, substr_count($html, 'Oprava evidované tržby (EET)'));
+            self::assertStringContainsString('-298,00 CZK', $html);
+        }
+    }
+
+    public function testManualEetCorrectionAppearsOnOriginalDocumentsAndInvalidatesCachedInvoicePdf(): void
+    {
+        $this->enableInvoicePdfEet();
+        $invoiceId = (int) $this->json($this->post($this->cashBody(), 'rcpt-pdf-manual-01'))['invoice']['id'];
+        $cashDocumentId = (int) $this->scalar('SELECT id FROM cash_documents WHERE supplier_id = ?', [$this->supplierId]);
+        $saleId = (int) $this->scalar("SELECT id FROM eet_records WHERE supplier_id = ? AND kind = 'sale'", [$this->supplierId]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE eet_records SET updated_at = NOW(6) - INTERVAL 1 MINUTE WHERE id = ?')->execute([$saleId]);
+        $renderer = $this->container->get(InvoicePdfRenderer::class);
+        $path = $renderer->render($invoiceId);
+
+        try {
+            $first = sha1_file($path);
+            $this->container->get(EetCorrectionService::class)->create(
+                $this->supplierId,
+                $this->userId,
+                $saleId,
+                'rcpt-pdf-correction-01',
+                ['amount' => '100.00', 'reason' => 'wrong_data'],
+            );
+            $pdo->prepare('UPDATE eet_records SET updated_at = NOW(6) + INTERVAL 2 SECOND WHERE corrects_record_id = ?')->execute([$saleId]);
+
+            foreach ([$this->cashDocumentHtml($cashDocumentId), $this->invoiceHtml($invoiceId)] as $html) {
+                self::assertStringContainsString('Oprava evidované tržby (EET)', $html);
+                self::assertStringContainsString('-100,00 CZK', $html);
+            }
+            $path = $renderer->render($invoiceId);
+            self::assertNotSame($first, sha1_file($path));
+            self::assertStringContainsString('Oprava evidované tržby (EET)', (new \Smalot\PdfParser\Parser())->parseFile($path)->getText());
+        } finally {
+            @unlink($path);
+        }
+    }
+
     /** Uložené PDF faktury neplatí, když se tržba mezitím změnila (POK z fronty, oprava). */
     public function testCachedInvoicePdfIsRenderedAgainAfterEetRecordChange(): void
     {
+        $this->enableInvoicePdfEet();
         $invoiceId = (int) $this->json($this->post($this->cashBody(), 'rcpt-pdf-cache-01'))['invoice']['id'];
         $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE eet_settings SET invoice_pdf_visibility_changed_at = NOW(6) - INTERVAL 1 MINUTE WHERE supplier_id = ?')
+            ->execute([$this->supplierId]);
         $pdo->prepare('UPDATE eet_records SET updated_at = NOW(6) - INTERVAL 1 MINUTE WHERE supplier_id = ?')->execute([$this->supplierId]);
         $renderer = $this->container->get(InvoicePdfRenderer::class);
 
@@ -862,8 +950,45 @@ final class QuickReceiptTest extends TestCase
             ->execute([$this->supplierId]);
         $path = $renderer->render($invoiceId);
         self::assertNotSame($first, sha1_file($path));
-        self::assertStringContainsString('čeká na potvrzení', (new \Smalot\PdfParser\Parser())->parseFile($path)->getText());
+        self::assertStringContainsString('zatím není k dispozici', (new \Smalot\PdfParser\Parser())->parseFile($path)->getText());
         @unlink($path);
+    }
+
+    public function testInvoicePdfGeneratedDuringEetUpdateIsNotReused(): void
+    {
+        $this->enableInvoicePdfEet();
+        $invoiceId = (int) $this->json($this->post($this->cashBody(), 'rcpt-pdf-cache-race-01'))['invoice']['id'];
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE eet_records SET updated_at = NOW(6) - INTERVAL 1 MINUTE WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $renderer = $this->container->get(InvoicePdfRenderer::class);
+        $twig = $this->createMock(\Twig\Environment::class);
+        $twig->expects(self::once())->method('render')->willReturnCallback(function (string $name, array $context) use ($pdo): string {
+            $pdo->prepare("UPDATE eet_records SET pok = 'TEST-POK-NEW', updated_at = NOW(6) - INTERVAL 1 SECOND WHERE supplier_id = ?")
+                ->execute([$this->supplierId]);
+            return '<html><body>' . $context['eet_records'][0]['pok'] . '</body></html>';
+        });
+        $twigProperty = new \ReflectionProperty(InvoicePdfRenderer::class, 'twig');
+        $twigProperty->setValue($renderer, $twig);
+        $path = $renderer->render($invoiceId);
+
+        try {
+            $parser = new \Smalot\PdfParser\Parser();
+            self::assertStringContainsString('TEST-POK-0001-ff', $parser->parseFile($path)->getText());
+            $twigProperty->setValue($renderer, null);
+            $path = $renderer->render($invoiceId);
+            self::assertStringContainsString('TEST-POK-NEW', $parser->parseFile($path)->getText());
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    private function enableInvoicePdfEet(): void
+    {
+        $this->container->get(EetSettingsService::class)->update(
+            $this->supplierId,
+            ['show_on_invoice_pdf' => true],
+            $this->userId,
+        );
     }
 
     public function testReceiptLinkRequiresPaidInvoice(): void
