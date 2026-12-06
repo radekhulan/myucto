@@ -79,9 +79,10 @@ a již uzavřenou revizi nepřepíše.
 
 ## 80.2a Průvodce měsícem mezd
 
-Průvodce otevřete z `Mzdy → Průvodce měsícem`, z Přehledu mezd nebo z hlavičky
+Průvodce otevřete z `Mzdy → Průvodce měsícem`, z hlavičky Přehledu mezd nebo z hlavičky
 Mzdových běhů. Zvolte období. V části **Teď na řadě** přejdete tlačítkem ke kroku,
-který od vás potřebuje akci. Samostatně vidíte kroky, u nichž se čeká na výsledek.
+který od vás potřebuje akci. Pod tlačítkem jsou podrobnosti a odkazy k nápravě.
+Samostatně vidíte kroky, u nichž se čeká na výsledek.
 Hotové a zatím nedostupné kroky si můžete rozbalit podle potřeby. Průvodce sám nic
 nepočítá, neukládá ani neodesílá.
 

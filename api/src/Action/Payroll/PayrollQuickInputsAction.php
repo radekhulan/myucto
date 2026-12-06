@@ -64,6 +64,7 @@ final class PayrollQuickInputsAction
                     $offset,
                     $employmentId,
                     $search,
+                    self::hoursFilter($query),
                 );
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
@@ -118,6 +119,7 @@ final class PayrollQuickInputsAction
         try {
             // Uložení vrací stránku TOHO hledání, na kterém uživatel byl.
             $search = self::searchParam($query, 'q');
+            $hoursFilter = self::hoursFilter($query);
             $body = $request->getParsedBody();
             $data = $this->validator->validate(
                 is_array($body) ? PayrollTimeValue::row($body, 'request_body') : [],
@@ -133,6 +135,7 @@ final class PayrollQuickInputsAction
                 $autoApprove,
                 $failures,
                 $search,
+                $hoursFilter,
             );
         } catch (PayrollEmploymentConflictException $e) {
             return Json::error(
@@ -200,6 +203,17 @@ final class PayrollQuickInputsAction
             // „nepodařilo se" znamená poslat uživatele hádat.
             'failures' => $failures,
         ]);
+    }
+
+    /** @param array<array-key,mixed> $query */
+    private static function hoursFilter(array $query): string
+    {
+        $status = $query['hours_status'] ?? 'all';
+        if (!in_array($status, ['all', 'hourly', 'missing', 'review', 'approved', 'closed'], true)) {
+            throw new \InvalidArgumentException('Neplatný stav podkladů hodin.');
+        }
+
+        return $status;
     }
 
     /** @param array<array-key,mixed> $query */

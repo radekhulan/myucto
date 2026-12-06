@@ -59,6 +59,10 @@ Kapitolu otevřete, když:
 > **Zaměstnanec**, **Pracovní vztah** a období **Od** a **Do**. Průměr a knihu
 > dovolené uvidíte jen pro jednoho vybraného zaměstnance.
 
+Tlačítko **Vybrat čekající na této stránce** označí čekající nepřítomnosti
+na právě otevřené stránce. Dialog hromadného schválení vypíše případy, které
+vyžadují samostatné posouzení.
+
 ## 76.3 Krok za krokem: zapsat a schválit nepřítomnost
 
 1. Otevřete `Mzdy → Absence a dovolená`, záložku **Absence**.

@@ -194,6 +194,7 @@ const readinessFindings = computed(() => readiness.value?.findings ?? [])
 const recheckingReadiness = ref(false)
 const requiresStartConfirmation = computed(() => readinessFindings.value.some(finding =>
   finding.requires_override || (finding.impact !== 'anytime' && finding.code !== 'tax_declaration_not_signed_summary')))
+const readinessPreventsStart = computed(() => readinessFindings.value.some(finding => finding.code === 'employer_policy_missing'))
 
 /*
  * Chybějící průměrný výdělek hodinového vztahu (příplatek za noc a víkend,
@@ -245,7 +246,7 @@ const takeoverYear = computed(() => Number(period.value.slice(0, 4)))
  * Po zamknutí blok mizí: odkazy na pořizování by v tu chvíli lhaly.
  */
 const showPreparation = computed(
-  () => periodRun.value === null || periodRun.value.status === 'draft',
+  () => total.value === 0 || runs.value.some(run => run.status === 'draft'),
 )
 /*
  * Schválení výjimky je věcně část schválení mzdy („vím o vadě a přesto se
@@ -1186,15 +1187,17 @@ let loadSequence = 0
  * bez skeletonu a bez toastu, rozbalené osoby a historie zůstanou otevřené.
  * Chyba se vyhodí, obnova pak počká na další příležitost.
  */
-async function load(options?: { silent?: boolean }) {
+async function load(options?: { silent?: boolean, preserveView?: boolean }) {
   const silent = options?.silent === true
   const sequence = ++loadSequence
   const requestedPeriod = period.value
-  if (!silent) {
+  const preserveView = options?.preserveView === true && runs.value.length > 0
+    && runs.value.every(run => run.period_start.startsWith(`${requestedPeriod}-`))
+  if (!silent && !preserveView) {
     loading.value = true
     loadFailed.value = false
   }
-  const openHistories = silent
+  const openHistories = silent || preserveView
     ? Object.keys(historyOpen.value).map(Number).filter(id => historyOpen.value[id])
     : []
   try {
@@ -1253,8 +1256,10 @@ async function load(options?: { silent?: boolean }) {
     if (sequence !== loadSequence) return
     // Seznam běhů se nechává být: „za období nebyl spuštěn žádný běh" je
     // závěr, na který po výpadku sítě nemáme právo.
-    readiness.value = null
-    loadFailed.value = true
+    if (!preserveView) {
+      readiness.value = null
+      loadFailed.value = true
+    }
     toast.error(t('payroll.runs.load_failed'))
   } finally {
     if (!silent && sequence === loadSequence) loading.value = false
@@ -1346,7 +1351,7 @@ async function createRun() {
     // jen o něm účetní musí něco vědět. Mlčky ho spolknout by znamenalo, že
     // se na duplicitní měsíc přijde až u roční uzávěrky.
     for (const warning of created.warnings ?? []) toast.warning(warning.message)
-    await load()
+    await load({ preserveView: true })
   } catch (error: any) {
     showPayrollError(error, t('payroll.runs.save_failed'))
   } finally {
@@ -1448,7 +1453,7 @@ function startsTheRun(command: PayrollRunCommand): boolean {
 
 async function confirmStart() {
   const pending = pendingStart.value
-  if (pending === null) return
+  if (pending === null || readinessPreventsStart.value) return
   pendingStart.value = null
   await submitCommand(pending.run, pending.command)
 }
@@ -1551,9 +1556,9 @@ function readinessEntitySearchText(entity: ReadinessEntity): string {
 }
 
 function readinessFindingMessage(finding: PayrollRunReadinessFinding): string {
-  return finding.code === 'payout_rule_missing'
-    ? t('payroll.runs.readiness.payout_rule_missing')
-    : finding.message
+  if (finding.code === 'payout_rule_missing') return t('payroll.runs.readiness.payout_rule_missing')
+  if (finding.code === 'person_data_gap' && finding.entities.length > 0) return t('payroll.runs.readiness.person_data_summary')
+  return finding.message
 }
 
 /** Skutečný počet dotčených — `entities` server ořezává, `entity_total` ne. */
@@ -1677,7 +1682,7 @@ async function submitCommand(
     pendingCommand.value = null
     commandReason.value = ''
     commandError.value = ''
-    await load()
+    await load({ preserveView: true })
     if (command === 'request_correction' && averageCorrectionRunId.value === run.id) {
       averageCorrectionRunId.value = null
       const fresh = reloadedRun(run)
@@ -3831,7 +3836,7 @@ onMounted(() => { void load() })
     >
       <div class="space-y-4" data-test="run-readiness-dialog">
         <p class="text-sm text-neutral-700">
-          {{ t('payroll.runs.readiness.confirm_intro') }}
+          {{ t(readinessPreventsStart ? 'payroll.runs.readiness.fix_before_start' : 'payroll.runs.readiness.confirm_intro') }}
         </p>
         <div
           v-if="readinessSourceSteps.length"
@@ -3890,14 +3895,14 @@ onMounted(() => { void load() })
           u toho má rozhodnutí „zahájit teď" následek.
         -->
         <component
-          :is="group.impact === 'information' ? 'details' : 'div'"
+          :is="group.impact === 'information' || group.impact === 'anytime' ? 'details' : 'div'"
           v-for="group in readinessGroups"
           :key="group.impact"
           class="space-y-2"
           :data-test="`run-readiness-dialog-group-${group.impact}`"
         >
-          <summary v-if="group.impact === 'information'" class="cursor-pointer text-sm font-medium text-neutral-700">
-            {{ t('payroll.runs.readiness.information', { count: group.findings.length }) }}
+          <summary v-if="group.impact === 'information' || group.impact === 'anytime'" class="cursor-pointer text-sm font-medium text-neutral-700">
+            {{ t(group.impact === 'anytime' ? 'payroll.runs.readiness.later_steps' : 'payroll.runs.readiness.information', { count: group.findings.length }) }}
           </summary>
           <h4 v-else class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
             {{ t(`payroll.runs.readiness.impact.${group.impact}`) }}
@@ -3915,7 +3920,7 @@ onMounted(() => { void load() })
               <p v-if="finding.requires_override" class="mt-1 text-xs">
                 {{ t('payroll.runs.override.awaiting') }}
               </p>
-              <p v-if="findingEntityLabels(finding).length" class="mt-1 text-xs font-semibold">
+              <p v-if="finding.code !== 'person_data_gap' && findingEntityLabels(finding).length" class="mt-1 text-xs font-semibold">
                 {{ t('payroll.runs.readiness.affected', {
                   names: entityLabelSummary(findingEntityLabels(finding), findingNotListed(finding)),
                 }) }}
@@ -3944,7 +3949,7 @@ onMounted(() => { void load() })
             </li>
           </ul>
         </component>
-        <p class="text-sm text-neutral-500">
+        <p v-if="!readinessPreventsStart" class="text-sm text-neutral-500">
           {{ t('payroll.runs.readiness.confirm_note') }}
         </p>
         <div class="flex flex-wrap justify-end gap-2">
@@ -3955,7 +3960,7 @@ onMounted(() => { void load() })
           <button
             type="button"
             class="cursor-pointer"
-            :class="btnOutline('neutral')"
+            :class="readinessPreventsStart ? btnFilled('primary') : btnOutline('neutral')"
             :disabled="saving || loading || recheckingReadiness"
             data-test="run-readiness-recheck"
             @click="recheckReadiness()"
@@ -3964,6 +3969,7 @@ onMounted(() => { void load() })
             {{ t('payroll.runs.readiness.recheck') }}
           </button>
           <button
+            v-if="!readinessPreventsStart"
             type="button"
             class="cursor-pointer"
             :class="readinessSourceSteps.length ? btnOutline('primary') : btnFilled('primary')"

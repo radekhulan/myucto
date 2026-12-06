@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Drawer from '@/components/ui/Drawer.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { groupWorkSummaryIssues, workSummaryRemediation } from './payrollRemediation'
 import { revealField } from '@/utils/revealField'
@@ -57,7 +58,7 @@ import PayrollFileDropzone, {
 } from '@/components/payroll/PayrollFileDropzone.vue'
 import Modal from '@/components/ui/Modal.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
-import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
+import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import {
   formatPayrollMinutes,
@@ -117,7 +118,7 @@ const total = ref(0)
 const offset = ref(0)
 const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
 const editorOpen = ref(false)
-const editorSection = ref<HTMLElement | null>(null)
+let editorTrigger: HTMLElement | null = null
 const importOpen = ref(false)
 const recordType = ref<'entry' | 'shift'>('entry')
 const employmentId = ref<number | null>(null)
@@ -517,13 +518,17 @@ const bulkPool = computed(() => bulkAllItems.value ?? selectableItems.value)
 
 async function loadAllOpenItems(): Promise<PayrollTimeOverviewItem[]> {
   const found: PayrollTimeOverviewItem[] = []
+  const requestedPeriod = period.value
+  const incomplete = incompleteOnly.value
+  const employment = focusEmploymentId.value
+  const search = searchArgs()
   for (let cursor = 0, page = 0; page < 20; page += 1) {
     const result = await payrollApi.timeMonth(
-      period.value,
-      incompleteOnly.value,
+      requestedPeriod,
+      incomplete,
       { limit: 200, offset: cursor },
-      focusEmploymentId.value,
-      ...searchArgs(),
+      employment,
+      ...search,
     )
     found.push(...result.items.filter(item => item.month.status === 'open'))
     cursor += result.items.length
@@ -643,6 +648,11 @@ function searchArgs(): [] | [string] {
   return value === '' ? [] : [value]
 }
 
+const overviewKey = computed(() => JSON.stringify([period.value, incompleteOnly.value, offset.value, focusEmploymentId.value, nameSearch.value.trim()]))
+const loadedOverviewKey = ref<string | null>(null)
+const currentOverview = computed(() => loadedOverviewKey.value === overviewKey.value)
+let overviewSequence = 0
+
 watch(nameSearch, () => {
   if (nameSearchTimer) clearTimeout(nameSearchTimer)
   nameSearchTimer = setTimeout(() => {
@@ -652,18 +662,24 @@ watch(nameSearch, () => {
 })
 
 async function load() {
+  const sequence = ++overviewSequence
+  const requestedKey = overviewKey.value
   loading.value = true
   loadFailed.value = false
   try {
-    overview.value = await payrollApi.timeMonth(
+    const data = await payrollApi.timeMonth(
       period.value,
       incompleteOnly.value,
       { limit: pageSize, offset: offset.value },
       focusEmploymentId.value,
       ...searchArgs(),
     )
-    total.value = overview.value.total
-    selectedEmploymentIds.value = []
+    if (sequence !== overviewSequence || requestedKey !== overviewKey.value) return
+    overview.value = data
+    total.value = data.total
+    const selectable = currentOverview.value ? new Set(data.items.filter(item => item.month.status === 'open').map(item => item.employment.id)) : null
+    selectedEmploymentIds.value = selectable === null ? [] : selectedEmploymentIds.value.filter(id => selectable.has(id))
+    loadedOverviewKey.value = requestedKey
     // Proklik z mzdového běhu („Otevřít docházku a schválit měsíc") rovnou
     // nabídne hromadné schválení všech otevřených měsíců.
     if (payrollQueryValue(route.query, 'approve') === 'all') {
@@ -691,12 +707,13 @@ async function load() {
       employmentId.value = overview.value.items[0].employment.id
     }
   } catch (error: any) {
+    if (sequence !== overviewSequence || requestedKey !== overviewKey.value) return
     // `overview` zůstává, jak bylo — prázdná docházka a nenačtená docházka
     // vypadaly na obrazovce stejně.
     loadFailed.value = true
     toast.error(error?.response?.data?.error?.message || t('payroll.time.load_failed'))
   } finally {
-    loading.value = false
+    if (sequence === overviewSequence) loading.value = false
   }
 }
 
@@ -742,8 +759,15 @@ function openEditor(item?: PayrollTimeOverviewItem) {
   if (item) employmentId.value = item.employment.id
   editingRecord.value = null
   setDefaultTimes()
+  editorTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
   editorOpen.value = true
-  void nextTick(() => editorSection.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }))
+}
+
+function closeEditor(): void {
+  editorOpen.value = false
+  const trigger = editorTrigger
+  editorTrigger = null
+  void nextTick(() => trigger?.focus({ preventScroll: true }))
 }
 
 /**
@@ -971,7 +995,7 @@ async function saveRecord(keepOpen = false): Promise<boolean> {
       start: startsAt.value.slice(11, 16),
       end: endsAt.value.slice(11, 16),
     }
-    if (!keepOpen) editorOpen.value = false
+    if (!keepOpen) closeEditor()
     await load()
     return true
   } catch (error: any) {
@@ -1752,11 +1776,14 @@ function closeBulkApproval() {
  * řádků, takže účetní měsíc schvalovala člověka po člověku.
  */
 async function approveAllOpen() {
+  const requestedKey = overviewKey.value
   bulkAllItems.value = null
   if (openTotal.value > selectableItems.value.length) {
     saving.value = true
     try {
-      bulkAllItems.value = await loadAllOpenItems()
+      const items = await loadAllOpenItems()
+      if (requestedKey !== overviewKey.value) return
+      bulkAllItems.value = items
     } catch (error: any) {
       toast.error(error?.response?.data?.error?.message || t('payroll.time.load_failed'))
       return
@@ -1817,6 +1844,7 @@ async function approveSelected() {
   if (items.length === 0 || bulkBlockedReason.value !== null) return
   const standardFund = bulkStandardFund.value.trim()
   const note = bulkNote.value.trim()
+  const requestedPeriod = period.value
   saving.value = true
   // Nesbírá se PRVNÍ důvod, ale VŠECHNY: „nepodařilo se schválit 3 vztahy"
   // znamená otevřít tři řádky a hádat, který na čem spadl.
@@ -1826,7 +1854,7 @@ async function approveSelected() {
     const preview = item.jmhz_work_summary?.preview
     if (!preview) continue
     try {
-      await payrollApi.approveTimeMonth(period.value, {
+      await payrollApi.approveTimeMonth(requestedPeriod, {
         employment_id: item.employment.id,
         row_version: item.month.row_version,
         jmhz_work_summary: {
@@ -1862,6 +1890,11 @@ async function approveSelected() {
     } catch (error: any) {
       failures.push(describeApproveFailure(error, item))
     }
+  }
+  if (requestedPeriod !== period.value) {
+    closeBulkApproval()
+    saving.value = false
+    return
   }
   approveFailures.value = failures
   if (approved > 0) toast.success(t('payroll.time.bulk.approved', { count: approved }))
@@ -2728,55 +2761,49 @@ onMounted(async () => {
       class="rounded-xl border border-payroll-200 bg-payroll-50 p-4 text-sm text-neutral-800"
       data-test="payroll-time-guide"
     >
-      <p class="font-semibold text-neutral-900">{{ t('payroll.time.guide.title') }}</p>
-      <ol class="mt-2 grid gap-3 lg:grid-cols-3">
-        <li class="flex gap-2">
-          <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-payroll-600 text-xs font-semibold text-white">1</span>
-          <span>{{ t('payroll.time.guide.work') }}</span>
-        </li>
-        <li class="flex flex-col gap-2">
-          <span class="flex gap-2">
-            <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-payroll-600 text-xs font-semibold text-white">2</span>
-            <span>{{ t('payroll.time.guide.absence') }}</span>
-          </span>
-          <RouterLink :to="absenceRoute()" :class="[btnOutline('neutral'), 'ml-8 self-start whitespace-nowrap']" data-test="payroll-time-guide-absence">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <details class="min-w-0 flex-1">
+          <summary class="cursor-pointer font-semibold text-neutral-900">{{ t('payroll.time.guide.title') }}</summary>
+          <ol class="mt-2 max-w-prose list-inside list-decimal space-y-1">
+            <li>{{ t('payroll.time.guide.work') }}</li>
+            <li>{{ t('payroll.time.guide.absence') }}</li>
+            <li>{{ t('payroll.time.guide.approve') }}</li>
+          </ol>
+        </details>
+        <div class="flex flex-wrap items-center gap-2">
+          <RouterLink :to="absenceRoute()" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-test="payroll-time-guide-absence">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg>{{ t('payroll.time.guide.absence_action') }}
           </RouterLink>
-        </li>
-        <li class="flex flex-col gap-2">
-          <span class="flex gap-2">
-            <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-payroll-600 text-xs font-semibold text-white">3</span>
-            <span>{{ t('payroll.time.guide.approve') }}</span>
-          </span>
           <button
-            v-if="canApprove && openTotal > 0"
+            v-if="canApprove && currentOverview && !loadFailed && openTotal > 0"
             type="button"
-            :class="[btnFilled('success'), 'ml-8 self-start whitespace-nowrap']"
-            :disabled="saving"
+            :class="[btnFilledSm('success'), 'whitespace-nowrap']"
+            :disabled="saving || loading"
             data-test="payroll-time-approve-all"
             @click="approveAllOpen"
           >
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>{{ t('payroll.time.guide.approve_action', { count: openTotal }) }}
           </button>
-          <template v-else-if="visibleItems.length > 0">
-            <span class="ml-8 text-xs text-success-700">{{ t('payroll.time.guide.all_approved') }}</span>
+          <span v-else-if="currentOverview && !loadFailed && openTotal > 0" class="text-xs text-warning-800" data-test="payroll-time-approval-pending">{{ t('payroll.time.guide.open_count', { count: openTotal }) }}</span>
+          <template v-else-if="currentOverview && !loading && !loadFailed && openTotal === 0 && visibleItems.length > 0">
+            <span class="text-xs text-success-700">{{ t('payroll.time.guide.all_approved') }}</span>
             <RouterLink
               :to="{ name: 'payroll-runs', query: { period } }"
-              :class="[btnFilled('primary'), 'ml-8 self-start whitespace-nowrap']"
+              :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
               data-test="payroll-time-guide-runs"
             >
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.chevronRight" /></svg>{{ t('payroll.time.guide.to_runs') }}
             </RouterLink>
           </template>
-        </li>
-      </ol>
+        </div>
+      </div>
     </section>
 
     <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
       <div class="flex flex-wrap items-end gap-4">
         <label class="block">
           <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.time.period') }}</span>
-          <input v-model="period" type="month" class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm" @change="reload">
+          <input v-model="period" type="month" class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm" :disabled="saving" @change="reload">
         </label>
         <!--
           Rozsah se nabízí jen u zúžení na jeden vztah: historie celé firmy je
@@ -2866,20 +2893,13 @@ onMounted(async () => {
       </ul>
     </section>
 
-    <section v-if="editorOpen" ref="editorSection" class="scroll-mt-24 rounded-xl border border-payroll-500/30 bg-payroll-50 p-4 shadow-sm sm:p-6">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <h2 class="text-lg font-semibold text-neutral-900">{{ editingRecord ? t('payroll.time.records.editing_title') : t('payroll.time.editor.title') }}</h2>
-        <button :class="btnOutline('neutral')" @click="editorOpen = false">
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>
-          {{ t('common.cancel') }}
-        </button>
-      </div>
+    <Drawer v-if="editorOpen" :title="editingRecord ? t('payroll.time.records.editing_title') : t('payroll.time.editor.title')" width-class="max-w-2xl" @close="!saving && closeEditor()">
       <!--
         Editor je `<form>` schválně: dokud jím nebyl, Enter v poli nedělal nic
         a záznam se dal uložit jen myší. Enter teď formulář odešle.
       -->
       <form data-test="time-record-form" @submit.prevent="saveRecord()">
-      <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="block">
           <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.time.editor.employment') }}</span>
           <SearchableSelect
@@ -2989,10 +3009,10 @@ onMounted(async () => {
       </div>
       </form>
 
-      <div class="mt-6 border-t border-payroll-500/20 pt-4" data-test="time-records">
-        <h3 class="text-sm font-semibold text-neutral-900">
+      <details :open="editingRecord !== null" class="mt-4 border-t border-neutral-200 pt-3" data-test="time-records">
+        <summary class="cursor-pointer text-sm font-medium text-neutral-900">
           {{ t('payroll.time.records.title', { name: selected?.employment.full_name ?? '' }) }}
-        </h3>
+        </summary>
         <p class="mt-1 max-w-prose text-xs text-neutral-600">{{ t('payroll.time.records.hint') }}</p>
         <p v-if="selected && !usesDailyEntries(selected)" class="mt-2 rounded-md border border-warning-200 bg-warning-50 p-3 text-xs text-warning-800" data-test="time-inactive-records-hint">{{ t('payroll.worked_hours.inactive_entries_hint') }}</p>
         <p v-if="selectedRecords.length === 0" class="mt-3 text-sm text-neutral-500">{{ t('payroll.time.records.empty') }}</p>
@@ -3027,8 +3047,8 @@ onMounted(async () => {
         <p v-if="selected && selected.month.status !== 'open' && selectedRecords.length > 0" class="mt-2 text-xs text-neutral-500">
           {{ t('payroll.time.records.month_locked') }}
         </p>
-      </div>
-    </section>
+      </details>
+    </Drawer>
 
     <Modal
       v-if="cancelCandidate"
@@ -3134,7 +3154,7 @@ onMounted(async () => {
       (editor + karty níž) a mřížka se nabídne větou.
     -->
     <section
-      v-if="!historyVisible && !loading && !loadFailed && gridRows.length > 0"
+      v-if="!historyVisible && currentOverview && !loadFailed && gridRows.length > 0"
       class="hidden rounded-xl border border-neutral-200 bg-surface shadow-sm md:block"
       data-test="payroll-time-grid"
     >
@@ -3284,7 +3304,7 @@ onMounted(async () => {
       </div>
     </section>
     <p
-      v-if="!historyVisible && !loading && !loadFailed && gridRows.length > 0"
+      v-if="!historyVisible && currentOverview && !loadFailed && gridRows.length > 0"
       class="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-600 md:hidden"
       data-test="grid-mobile-note"
     >{{ t('payroll.time.grid.mobile_note') }}</p>
@@ -3395,7 +3415,7 @@ onMounted(async () => {
       </template>
     </section>
 
-    <div v-else-if="loading" class="space-y-3">
+    <div v-else-if="loading && !currentOverview" class="space-y-3">
       <div v-for="index in 4" :key="index" class="h-28 animate-pulse rounded-xl bg-neutral-100" />
     </div>
     <EmptyState

@@ -2642,18 +2642,23 @@ describe('EmploymentCard', () => {
     expect(rail.classes()).toContain('xl:overflow-y-auto')
   })
 
-  /**
-   * Podrobnosti se u běžného pracovního poměru sbalí a otevřou se samy jen tam,
-   * kde je někdo vyplnil — jinak by karta začínala dvaceti poli, ze kterých pět
-   * lidí ze šesti nepotřebuje ani jedno.
-   */
-  it('sbalí podrobnosti podmínek, dokud v nich něco není', async () => {
+  it('sbalí podrobnosti běžného vztahu i po vyplnění pracoviště a ověření záporných stavů', async () => {
     const plain = await mountCard()
     expect(plain.get('[data-test="terms-advanced"]').attributes('open')).toBeUndefined()
 
     const filled = employment()
     filled.terms[0]!.regular_workplace = 'Dílna'
+    filled.terms[0]!.jmhz_workplace_municipality_code = '554782'
+    filled.terms[0]!.jmhz_functional_benefits_status = 'no'
     const withDetail = await mountCard(filled)
-    expect(withDetail.get('[data-test="terms-advanced"]').attributes('open')).toBeDefined()
+    expect(withDetail.get('[data-test="terms-advanced"]').attributes('open')).toBeUndefined()
+
+    filled.terms[0]!.jmhz_functional_benefits_status = 'yes'
+    const withException = await mountCard(filled)
+    expect(withException.get('[data-test="terms-advanced"]').attributes('open')).toBeDefined()
+
+    await withException.get('[data-test="jmhz-functional-benefits"]').setValue('no')
+    expect(withException.get('[data-test="terms-advanced"]').attributes('open')).toBeDefined()
+    expect(withException.find('[data-test="terms-save-bar"]').exists()).toBe(true)
   })
 })

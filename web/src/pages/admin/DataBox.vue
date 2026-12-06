@@ -2939,8 +2939,8 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
         {{ t('databox.inbox.lastOkAt', { at: formatUtcDateTime(pollState.last_ok_at) }) }}
       </div>
 
-      <div class="min-w-0 rounded-lg border border-neutral-200 bg-surface p-4 shadow-sm">
-        <h2 class="font-medium text-neutral-900">{{ t('databox.inbox.authTitle') }}</h2>
+      <details :open="Boolean(smsFlowToken || mobileFlowToken)" class="min-w-0 rounded-lg border border-neutral-200 bg-surface px-4 py-3 shadow-sm" data-test="inbox-fetch-details">
+        <summary class="cursor-pointer font-medium text-neutral-900">{{ t('databox.inbox.openFetch') }}</summary>
         <p class="mt-1 text-sm text-neutral-500">{{ t('databox.inbox.authIntro') }}</p>
 
         <div class="mt-4 grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -3060,7 +3060,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
                 : t('databox.inbox.fetchOnce') }}
           </button>
         </div>
-      </div>
+      </details>
 
       <!--
         Přehled zpráv: kategorie vlevo (na mobilu řada odznaků nad seznamem),

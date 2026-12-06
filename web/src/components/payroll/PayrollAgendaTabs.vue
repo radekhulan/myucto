@@ -26,7 +26,7 @@ const mainTabs = computed(() => {
   const firstDeduction = deductionTabs.value[0]
   return tabs.value.flatMap(tab => {
     if (!tab.deductions) return [tab]
-    return tab === firstDeduction ? [{ ...tab, label: 'nav.payroll_deductions', icon: 'minus' as const }] : []
+    return tab === firstDeduction ? [{ ...tab, label: 'nav.payroll_deductions', icon: 'deduction' as const }] : []
   })
 })
 

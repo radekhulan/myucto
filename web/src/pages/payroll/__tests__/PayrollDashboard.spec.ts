@@ -140,7 +140,7 @@ describe('PayrollDashboard monthly workspace', () => {
 
     const workspace = wrapper.get('[data-test="monthly-workspace"]')
     const destinations = workspace.findAll('a').map(link => JSON.parse(link.attributes('data-to')!))
-    const guide = JSON.parse(workspace.get('[data-test="monthly-workspace-guide"]').attributes('data-to')!)
+    const guide = JSON.parse(wrapper.get('header [data-test="monthly-workspace-guide"]').attributes('data-to')!)
 
     expect(guide).toEqual({ name: 'payroll-month-guide', query: { period: expect.stringMatching(/^\d{4}-\d{2}$/) } })
     expect(destinations).toContainEqual({ name: 'payroll-people' })
@@ -336,7 +336,7 @@ describe('PayrollDashboard monthly workspace', () => {
     expect(withoutPermission.find('[data-test="change-start"]').exists()).toBe(false)
   })
 
-  it('reports the payroll run state of the current month', async () => {
+  it('reports mixed run states across the current month', async () => {
     m.runs.mockResolvedValue([
       { id: 1, status: 'draft' },
       { id: 2, status: 'calculated' },
@@ -344,9 +344,8 @@ describe('PayrollDashboard monthly workspace', () => {
     const wrapper = mountDashboard()
     await flushPromises()
 
-    // Poslední běh období je ten aktuální — starší revize nesmí přebít stav.
     expect(wrapper.get('[data-test="run-status"]').text())
-      .toBe('payroll.dashboard.month.run_status')
+      .toBe('payroll.dashboard.month.runs_mixed')
   })
 
   it('falls back to "no run" when the period has none', async () => {
@@ -468,6 +467,7 @@ describe('PayrollDashboard monthly workspace', () => {
 
     expect(wrapper.find('[data-test="monthly-workspace"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="setup-blockers"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="run-status"]').text()).toBe('payroll.dashboard.month.run_unknown')
   })
 
   it('staví hlídač zákonných termínů nad provozní přehled i nad dlaždice měsíce', async () => {
@@ -477,7 +477,7 @@ describe('PayrollDashboard monthly workspace', () => {
     const html = wrapper.html()
     const deadlines = html.indexOf('deadlines-panel-stub')
     const health = html.indexOf('operational-health-panel-stub')
-    const workspace = html.indexOf('monthly-workspace')
+    const workspace = html.indexOf('data-test="monthly-workspace"')
     expect(deadlines).toBeGreaterThan(-1)
     // Zmeskana lhuta je jedina vec na strance, kterou uz nejde napravit pozdeji.
     expect(deadlines).toBeLessThan(health)

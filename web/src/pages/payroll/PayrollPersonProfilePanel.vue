@@ -369,7 +369,14 @@ async function focusSection(
   revealField(`[data-panel-anchor="${section}"]`)
 }
 
-defineExpose({ focusSection })
+async function focusPayout(): Promise<void> {
+  tab.value = 'payout'
+  await untilLoaded()
+  await nextTick()
+  root.value?.scrollIntoView?.({ block: 'start' })
+}
+
+defineExpose({ focusSection, focusPayout })
 // „Převzatá evidence" (`legacy`) si uživatel vybrat nemůže: je to značka
 // jednorázového převodu ze starší agendy, ne stav, do kterého se dá přepnout.
 // U profilů, které tu hodnotu v databázi mají, ji ale ukázat musíme — jinak by
@@ -1482,7 +1489,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section ref="root" class="scroll-mt-24 rounded-xl border border-neutral-200 bg-surface shadow-sm" data-test="person-profile">
+  <section ref="root" class="scroll-mt-40 rounded-xl border border-neutral-200 bg-surface shadow-sm" data-test="person-profile">
     <header class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 px-4 py-4 sm:px-6">
       <div>
         <h2 class="text-base font-semibold text-neutral-900">{{ t('payroll.people.profile.title') }}</h2>

@@ -261,23 +261,21 @@ const workplaceMissing = computed(() => termsForm.value !== null
 
 /**
  * Podrobnosti (JMHZ evidence, režimy pojištění a daně, sazbové kategorie § 5a
- * a slevy § 7a) se otevřou samy jen tam, kde je někdo vyplnil. Běžný pracovní
+ * a slevy § 7a) se otevřou samy jen u nestandardního režimu. Běžný pracovní
  * poměr je nechá sbalené — bez toho měl formulář přes dvacet polí, ze kterých
  * pět lidí ze šesti nepotřebuje ani jedno.
  */
 const advancedTermsPrefilled = computed(() => {
-  const terms = termsForm.value
+  const terms = currentTerms.value
   if (terms === null) return false
-  return terms.jmhz_workplace_municipality_code !== null
-    || terms.jmhz_apz_contribution_status !== 'unverified'
-    || terms.jmhz_functional_benefits_status !== 'unverified'
-    || terms.jmhz_temporary_assignment_status !== 'unverified'
+  return terms.jmhz_apz_contribution_status === 'yes'
+    || terms.jmhz_functional_benefits_status === 'yes'
+    || terms.jmhz_temporary_assignment_status === 'yes'
+    || terms.jmhz_state_prosecutor === true
     || terms.jmhz_orchard_discount_eligible === true
     || terms.jmhz_specific_legal_fact_applies === true
     || terms.jmhz_ozp_employment_support_applies === true
     || terms.jmhz_deep_mining_work_applies === true
-    || terms.regular_workplace !== null
-    || terms.cz_isco_code !== null
     || terms.social_insurance_participation !== 'automatic'
     || terms.health_insurance_participation !== 'automatic'
     || terms.health_association_member === true
@@ -1959,9 +1957,8 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       se mřížka polí vejde nanejvýš dvousloupcově — editace by se tím zúžila,
       aby se uvolnilo místo na navigaci, což je špatný obchod. Teprve od 1536 px
       zbývá přes 900 px, tedy pořád tři sloupce polí, a pruh nic nebere.
-      Pod zlomem je mřížka jednosloupcová, takže pruh spadne zpátky do toku
-      přesně tam, kde rozcestník stál dosud — žádné dvojí vykreslení, jen jiný
-      tvar mřížky.
+      V jednosloupcovém rozvržení se nejdřív zobrazí údaje vztahu a pod nimi
+      rozcestník agend.
 
       `items-start`: bez něj by se buňka pruhu roztáhla na výšku celé karty
       a `sticky` by nemělo kam ujíždět.
@@ -1971,80 +1968,8 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       horší, ne lepší. 1800 px je maximum, na 2000px monitoru se ještě neprojeví.
     -->
     <div class="mx-auto grid w-full grid-cols-1 items-start gap-3 xl:grid-cols-[16rem_minmax(0,1fr)] 2xl:max-w-[1800px] 2xl:grid-cols-[20rem_minmax(0,1fr)]">
-      <!--
-        POSTRANNÍ PRUH — kam s tímhle člověkem jít dál a co o vztahu platí.
-        Patří ke KONKRÉTNÍMU vztahu, ne k osobě: u člověka se souběhy má každá
-        karta svůj pruh se svými počty. Sticky proto drží jen v rámci své karty
-        a při rolování na další vztah se vystřídá — což je správně, čísla
-        v něm platí pro ten vztah nad ním.
-
-        `sticky` + vlastní scroll: u vztahu s třinácti agendami je pruh vyšší
-        než okno. Bez `max-h`/`overflow` by se ukotvil vršek a spodek dlaždic
-        by nešel zobrazit vůbec.
-      -->
-      <aside
-        class="space-y-3 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:pr-1"
-        data-test="employment-rail"
-      >
-        <EmploymentAgendaPanel
-          :employment-id="employment.id"
-          :employee-id="employment.employee_id"
-          :compact="wideRail"
-        />
-
-        <!--
-          ZE ZÁKONNÉ EVIDENCE OSOBY — zrcadlo, ne druhé zadávací místo.
-          Prohlášení k dani rozhoduje o měsíční slevě na poplatníka a zdravotní
-          pojišťovna o odvodu; na kartě je uživatel hledal a nenašel, protože se
-          oba nastavují u osoby. V pruhu stojí schválně: je to údaj, který se
-          čte a ověřuje, ne mění — v hlavním sloupci mezi vstupními poli budil
-          dojem, že se odsud dá přepsat.
-        -->
-        <section :class="GROUP" data-test="employment-person-evidence">
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h4 :class="GROUP_TITLE">{{ t('payroll.people.person_evidence_title') }}</h4>
-            <button
-              type="button"
-              class="cursor-pointer text-xs font-medium text-payroll-700 underline underline-offset-2"
-              data-test="employment-tax-declaration-link"
-              @click="emit('focusStatutoryEvidence')"
-            >{{ t('payroll.people.tax_declaration_edit') }}</button>
-          </div>
-          <dl class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
-            <div data-test="employment-tax-declaration">
-              <dt :class="READ_LABEL">{{ t('payroll.people.tax_declaration') }}</dt>
-              <dd class="mt-1">
-                <span
-                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
-                  :class="taxDeclarationSigned
-                    ? 'bg-success-50 text-success-800'
-                    : 'bg-warning-100 text-warning-800'"
-                >{{ taxDeclarationLabel }}</span>
-                <span :class="HINT">{{ t('payroll.people.tax_declaration_hint') }}</span>
-              </dd>
-            </div>
-            <div data-test="employment-health-insurer">
-              <dt :class="READ_LABEL">{{ t('payroll.people.health_insurer') }}</dt>
-              <dd class="mt-1">
-                <span
-                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
-                  :class="healthInsurerVerified
-                    ? 'bg-success-50 text-success-800'
-                    : 'bg-warning-100 text-warning-800'"
-                >{{ healthInsurerLabel }}</span>
-                <span :class="HINT">{{ t('payroll.people.health_insurer_hint') }}</span>
-              </dd>
-            </div>
-            <div>
-              <dt :class="READ_LABEL">{{ t('payroll.people.accounting') }}</dt>
-              <dd :class="READ_VALUE">{{ employment.accounting.gross_debit }}/{{ employment.accounting.gross_credit }} · {{ employment.accounting.employer_insurance_debit }}/{{ employment.accounting.employer_insurance_credit }}</dd>
-            </div>
-          </dl>
-        </section>
-      </aside>
-
       <!-- HLAVNÍ SLOUPEC — to, co účetní edituje. -->
-      <div class="min-w-0">
+      <div class="min-w-0 xl:col-start-2 xl:row-start-1">
     <form v-if="termsForm" data-test="employment-terms" @submit.prevent="save()">
       <!--
         ZÁKLADNÍ ÚDAJE — editovatelné rovnou, bez vstupu do formuláře.
@@ -3274,6 +3199,78 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       :employee-stated-reason="terminationOverview?.termination?.employee_stated_reason ?? null"
     />
       </div>
+      <!--
+        POSTRANNÍ PRUH — kam s tímhle člověkem jít dál a co o vztahu platí.
+        Patří ke KONKRÉTNÍMU vztahu, ne k osobě: u člověka se souběhy má každá
+        karta svůj pruh se svými počty. Sticky proto drží jen v rámci své karty
+        a při rolování na další vztah se vystřídá — což je správně, čísla
+        v něm platí pro ten vztah nad ním.
+
+        `sticky` + vlastní scroll: u vztahu s třinácti agendami je pruh vyšší
+        než okno. Bez `max-h`/`overflow` by se ukotvil vršek a spodek dlaždic
+        by nešel zobrazit vůbec.
+      -->
+      <aside
+        class="space-y-3 xl:col-start-1 xl:row-start-1 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:pr-1"
+        data-test="employment-rail"
+      >
+        <EmploymentAgendaPanel
+          :employment-id="employment.id"
+          :employee-id="employment.employee_id"
+          :compact="wideRail"
+        />
+
+        <!--
+          ZE ZÁKONNÉ EVIDENCE OSOBY — zrcadlo, ne druhé zadávací místo.
+          Prohlášení k dani rozhoduje o měsíční slevě na poplatníka a zdravotní
+          pojišťovna o odvodu; na kartě je uživatel hledal a nenašel, protože se
+          oba nastavují u osoby. V pruhu stojí schválně: je to údaj, který se
+          čte a ověřuje, ne mění — v hlavním sloupci mezi vstupními poli budil
+          dojem, že se odsud dá přepsat.
+        -->
+        <section :class="GROUP" data-test="employment-person-evidence">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h4 :class="GROUP_TITLE">{{ t('payroll.people.person_evidence_title') }}</h4>
+            <button
+              type="button"
+              class="cursor-pointer text-xs font-medium text-payroll-700 underline underline-offset-2"
+              data-test="employment-tax-declaration-link"
+              @click="emit('focusStatutoryEvidence')"
+            >{{ t('payroll.people.tax_declaration_edit') }}</button>
+          </div>
+          <dl class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
+            <div data-test="employment-tax-declaration">
+              <dt :class="READ_LABEL">{{ t('payroll.people.tax_declaration') }}</dt>
+              <dd class="mt-1">
+                <span
+                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
+                  :class="taxDeclarationSigned
+                    ? 'bg-success-50 text-success-800'
+                    : 'bg-warning-100 text-warning-800'"
+                >{{ taxDeclarationLabel }}</span>
+                <span :class="HINT">{{ t('payroll.people.tax_declaration_hint') }}</span>
+              </dd>
+            </div>
+            <div data-test="employment-health-insurer">
+              <dt :class="READ_LABEL">{{ t('payroll.people.health_insurer') }}</dt>
+              <dd class="mt-1">
+                <span
+                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
+                  :class="healthInsurerVerified
+                    ? 'bg-success-50 text-success-800'
+                    : 'bg-warning-100 text-warning-800'"
+                >{{ healthInsurerLabel }}</span>
+                <span :class="HINT">{{ t('payroll.people.health_insurer_hint') }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt :class="READ_LABEL">{{ t('payroll.people.accounting') }}</dt>
+              <dd :class="READ_VALUE">{{ employment.accounting.gross_debit }}/{{ employment.accounting.gross_credit }} · {{ employment.accounting.employer_insurance_debit }}/{{ employment.accounting.employer_insurance_credit }}</dd>
+            </div>
+          </dl>
+        </section>
+      </aside>
+
     </div>
     </template>
 

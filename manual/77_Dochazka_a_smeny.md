@@ -93,8 +93,9 @@ odpracovaný čas, nepřítomnosti a schválení měsíce všem.
    [Noc a víkend odvozené ze směn](#noc-a-vikend-odvozene-ze-smen)).
 4. U směny s pracovní pohotovostí vyplňte **Pohotovost (min)**.
 5. Porovnejte docházku s absencemi, svátky a změnami vztahu.
-6. Klikněte na **Schválit měsíc všem**. Dialog hromadného schválení předvyplní
-   souhrn pro každý vztah. Pokud pracovnímu poměru nepokryje fond odpracovaná
+6. Klikněte na **Schválit měsíc všem**. Akce zahrnuje otevřené vztahy podle
+   aktuálního filtru i z dalších stránek. Dialog předvyplní souhrn pro každý
+   vztah. Pokud pracovnímu poměru nepokryje fond odpracovaná
    doba spolu se svátky v pracovní dny, dialog to ukáže a nabídne **Doplnit
    chybějící pracovní dny podle kalendáře**. Vztahy s nepřítomností schválíte tlačítkem
    **Schválit jednotlivě** přímo z dialogu. Jednotlivý měsíc schválíte také

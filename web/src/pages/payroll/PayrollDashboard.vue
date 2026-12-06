@@ -49,7 +49,8 @@ const annualSettlementSeason = Number(calendarPeriod.slice(5, 7)) <= 3
 const startPeriod = ref(localPayrollPeriod())
 const editingStart = ref(false)
 const newStartPeriod = ref('')
-const currentRun = ref<PayrollRun | null>(null)
+const monthRuns = ref<PayrollRun[] | null>(null)
+const monthStatusLoading = ref(true)
 const setupCheck = ref<PayrollSetupCheck | null>(null)
 const guide = ref<InstanceType<typeof PayrollGuide> | null>(null)
 
@@ -122,30 +123,6 @@ function blockerLink(item: PayrollSetupCheckItem): RouteLocationRaw {
  */
 const actions = computed<ActionItem[]>(() => [
   {
-    key: 'quick-inputs',
-    label: t('payroll.dashboard.month.quick_inputs'),
-    icon: 'coin',
-    tier: 'primary',
-    variant: 'primary',
-    to: { name: 'payroll-quick-inputs' },
-  },
-  {
-    key: 'runs',
-    label: t('payroll.dashboard.month.runs'),
-    icon: 'cycle',
-    tier: 'secondary',
-    variant: 'primary',
-    to: { name: 'payroll-runs' },
-  },
-  {
-    key: 'people',
-    label: t('payroll.dashboard.month.people'),
-    icon: 'user',
-    tier: 'secondary',
-    variant: 'neutral',
-    to: { name: 'payroll-people' },
-  },
-  {
     key: 'guide',
     label: t('payroll.guide.reopen'),
     icon: 'help',
@@ -187,8 +164,16 @@ const actions = computed<ActionItem[]>(() => [
   },
 ])
 
+const runStatuses = computed(() => [...new Set((monthRuns.value ?? []).map(run => run.status))])
+const runStatusText = computed(() => {
+  if (monthStatusLoading.value) return t('common.loading')
+  if (monthRuns.value === null) return t('payroll.dashboard.month.run_unknown')
+  if (runStatuses.value.length === 0) return t('payroll.dashboard.month.run_missing')
+  if (runStatuses.value.length > 1) return t('payroll.dashboard.month.runs_mixed')
+  return t('payroll.dashboard.month.run_status', { status: t(`payroll.runs.status.${runStatuses.value[0]}`) })
+})
 const runStatusClass = computed(() => {
-  const status = currentRun.value?.status
+  const status = runStatuses.value.length === 1 ? runStatuses.value[0] : undefined
   if (status === undefined) return 'bg-neutral-100 text-neutral-600'
   if (status === 'closed' || status === 'paid') return 'bg-success-50 text-success-700'
   if (status === 'cancelled' || status === 'correction_pending') return 'bg-warning-50 text-warning-700'
@@ -227,11 +212,13 @@ async function load() {
 }
 
 async function loadMonthStatus() {
+  monthStatusLoading.value = true
   const [runs, setup] = await Promise.all([
-    payrollApi.runs(currentPeriod).catch(() => [] as PayrollRun[]),
+    payrollApi.runs(currentPeriod).catch(() => null),
     payrollApi.payrollSetupCheck(`${currentPeriod}-01`).catch(() => null),
   ])
-  currentRun.value = runs.length > 0 ? runs[runs.length - 1] : null
+  monthRuns.value = runs
+  monthStatusLoading.value = false
   setupCheck.value = setup
 }
 
@@ -381,6 +368,10 @@ onMounted(load)
           >
             {{ t(`payroll.status.${state.status}`) }}
           </span>
+          <RouterLink v-if="state && isEnabled" :to="{ name: 'payroll-month-guide', query: { period: currentPeriod } }" :class="btnFilled('primary')" data-test="monthly-workspace-guide">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+            {{ t('payroll.month_guide.open_guide') }}
+          </RouterLink>
           <ActionBar v-if="state && isEnabled" :actions="actions" />
         </div>
       </div>
@@ -583,9 +574,7 @@ onMounted(load)
                 :class="runStatusClass"
                 data-test="run-status"
               >
-                {{ currentRun
-                  ? t('payroll.dashboard.month.run_status', { status: t(`payroll.runs.status.${currentRun.status}`) })
-                  : t('payroll.dashboard.month.run_missing') }}
+                {{ runStatusText }}
               </span>
               <RouterLink
                 v-if="annualSettlementSeason && auth.canRead('payroll.documents')"
@@ -595,52 +584,43 @@ onMounted(load)
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>
                 {{ t('nav.payroll_annual_settlement') }}
               </RouterLink>
-              <RouterLink :to="{ name: 'payroll-month-guide', query: { period: currentPeriod } }" :class="btnFilled('primary')" data-test="monthly-workspace-guide">
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
-                {{ t('payroll.month_guide.open_guide') }}
-              </RouterLink>
             </div>
           </div>
-          <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
             <RouterLink
               :to="{ name: 'payroll-quick-inputs', query: { period: currentPeriod } }"
-              class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
+              class="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium hover:border-payroll-500/60 hover:bg-payroll-50"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
-              <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.dashboard.month.quick_inputs') }}</h3>
-              <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.dashboard.month.quick_inputs_hint') }}</p>
+              <span>{{ t('payroll.dashboard.month.quick_inputs') }}</span>
             </RouterLink>
             <RouterLink
               :to="{ name: 'payroll-runs', query: { period: currentPeriod } }"
-              class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
+              class="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium hover:border-payroll-500/60 hover:bg-payroll-50"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
-              <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.dashboard.month.runs') }}</h3>
-              <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.dashboard.month.runs_hint') }}</p>
+              <span>{{ t('payroll.dashboard.month.runs') }}</span>
             </RouterLink>
             <RouterLink
               :to="{ name: 'payroll-people' }"
-              class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
+              class="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium hover:border-payroll-500/60 hover:bg-payroll-50"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.user" /></svg>
-              <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.dashboard.month.people') }}</h3>
-              <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.dashboard.month.people_hint') }}</p>
+              <span>{{ t('payroll.dashboard.month.people') }}</span>
             </RouterLink>
             <RouterLink
               :to="{ name: 'payroll-payments', query: { period: currentPeriod } }"
-              class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
+              class="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium hover:border-payroll-500/60 hover:bg-payroll-50"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
-              <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.dashboard.month.payments') }}</h3>
-              <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.dashboard.month.payments_hint') }}</p>
+              <span>{{ t('payroll.dashboard.month.payments') }}</span>
             </RouterLink>
             <RouterLink
               :to="{ name: 'payroll-documents', query: { period: currentPeriod } }"
-              class="group rounded-lg border border-neutral-200 p-4 transition hover:border-payroll-500/60 hover:bg-payroll-50 hover:shadow-sm"
+              class="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium hover:border-payroll-500/60 hover:bg-payroll-50"
             >
               <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>
-              <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.dashboard.month.documents') }}</h3>
-              <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.dashboard.month.documents_hint') }}</p>
+              <span>{{ t('payroll.dashboard.month.documents') }}</span>
             </RouterLink>
           </div>
         </section>

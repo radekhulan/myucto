@@ -54,12 +54,12 @@ dolů:
 <!-- cols: 34 66 -->
 | Část karty | Co v ní je |
 |---|---|
-| Hlavička | Jméno, stav, počet vztahů, štítek chybějících údajů, **Zpět na seznam** a akce (**Přidat pracovní vztah**, **Smazat zaměstnance**) |
-| Souhrn chybějících údajů | Co chybí a jestli to brání podání; **Doplnit →** skočí na místo opravy |
+| Hlavička | Jméno, stav, počet vztahů, štítek chybějících údajů a rychlé odkazy na běžné údaje, **Výplatu**, zákonnou evidenci a pracovní vztahy |
+| Souhrn chybějících údajů | Blokující údaje vidíte rovnou, doporučení si můžete rozbalit. **Doplnit →** otevře místo opravy. |
 | **Běžné údaje zaměstnance** | Jméno, rodné číslo, bydliště, kontakt, osobní číslo, pracovní doba, mzda |
 | **Zákonná evidence osoby** | Prohlášení k dani, rezidence, slevy, sociální a zdravotní pojištění, důchod, výjimky z minima |
 | **Úplná osobní evidence a historie** (sbalená) | Historie jmen, adres, kontaktů a identifikátorů, výplatní účty, **Vyživované osoby a daňové zvýhodnění**, **Pobytová a pracovní oprávnění**, **Žádosti o potvrzení o zdanitelných příjmech**, **Výzvy a žádosti v důchodovém pojištění** |
-| **Pracovní vztahy** | Karta každého vztahu: podmínky, registrace na ČSSZ, identifikátory, skončení, dokumenty, navazující agendy |
+| **Pracovní vztahy** | Podmínky, registrace na ČSSZ, skončení a dokumenty. Docházka, nepřítomnosti a měsíční zadání jsou po ruce, další odkazy rozbalíte přes **Další agendy**. |
 
 ## 86.3 Krok za krokem: nový zaměstnanec
 
@@ -89,7 +89,7 @@ dolů:
    zaměstnance stačí tlačítko **Doplnit běžné údaje (rezident ČR)**.
 8. Na kartě vztahu zkontrolujte **Druh činnosti**, případně **Bližší určení
    pracovněprávního vztahu**, a místo výkonu práce v **Další údaje**.
-9. Rozbalte **Úplná osobní evidence a historie** a založte výplatní účet.
+9. V hlavičce karty otevřete **Výplata** a založte výplatní účet.
    Zvolte **Na účet** a zaškrtněte **Účet mám ověřený - ověření zapsat při
    uložení karty**.
 10. Dole na kartě klikněte na **Uložit vše**.
@@ -1534,18 +1534,14 @@ a je nutné načíst aktuální verzi.
 
 ### 86.12.15 Navazující agendy
 
-Sekce **Navazující agendy** na kartě vztahu vede jedním kliknutím do agend:
-docházka a směny, nepřítomnosti, mzdové vstupy, pracovní cesty, opakované
-složky, průměrný výdělek, dohody o srážkách, exekuce, insolvence, zákonná
-evidence, vyživované osoby, personální spis, dokumenty a roční zúčtování.
-Cílová obrazovka se otevře zúžená na zaměstnance; zúžení je vidět v horní liště
-a jedním tlačítkem se ruší. Zužuje server, takže se člověk najde i tehdy, když
-by ležel na několikáté straně, a počty mluví o zúženém seznamu. Nedá-li zúžení
-žádný záznam, lišta to řekne větou.
+V sekci **Navazující agendy** na kartě vztahu jsou přímo vidět nepřítomnosti,
+docházka a směny, mzdové vstupy a **Zákonná evidence**. Zákonná evidence otevře
+příslušnou sekci na kartě zaměstnance. Rozbalením **Další agendy** se zobrazí
+například vyživované osoby, opakované složky, pracovní cesty a personální spis.
+Odkazy do samostatných agend otevřou seznam filtrovaný na zaměstnance či vztah.
 
-Souhrn pod tlačítky ukazuje u agend se záznamy jejich počet, datum posledního
-a případně částku; prázdné agendy jmenuje jedna věta. Agenda bez oprávnění se
-nenabízí ani nezapočítává.
+U každé agendy je počet záznamů, u některých také datum posledního záznamu
+nebo částka. Agenda bez oprávnění se zobrazí bez odkazu a bez počtu.
 
 ### 86.12.16 Personální spis
 

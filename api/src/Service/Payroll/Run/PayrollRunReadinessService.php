@@ -1857,7 +1857,7 @@ final class PayrollRunReadinessService
         return self::finding(
             'employer_policy_missing',
             $message,
-            '/payroll/settings?tab=policies',
+            '/payroll/settings?tab=policies&period=' . substr($periodStart, 0, 7),
             1,
             [],
         );

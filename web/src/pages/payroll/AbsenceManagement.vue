@@ -47,6 +47,7 @@ import {
 } from './absenceObstacleUi'
 import type { PayrollAbsenceSicknessCaseOutcome } from '@/api/payrollSicknessCases'
 import DateInput from '@/components/ui/DateInput.vue'
+import ExpandableList from '@/components/ui/ExpandableList.vue'
 import { usePayrollServerMessage } from './payrollServerMessage'
 
 const { t, te } = useI18n()
@@ -91,6 +92,7 @@ const decisiveTo = localDate(new Date(periodYear, applicationQuarterStartMonth, 
 
 const loading = ref(true)
 let dataLoadSequence = 0
+const loadedAbsenceKey = ref<string | null>(null)
 /*
  * Selhalo načtení? Pak o obsahu nevíme NIC — a to je něco jiného než „nic tu
  * není". Toast s chybou za pár vteřin zmizí a bez tohohle příznaku by na
@@ -799,6 +801,7 @@ async function loadData() {
     loading.value = false
     return
   }
+  const requestedKey = absenceDataKey.value
   loading.value = true
   loadFailed.value = false
   try {
@@ -817,7 +820,8 @@ async function loadData() {
         ? Promise.resolve(null)
         : payrollAbsenceApi.leaveLedger(employmentId, leaveYear.value),
     ])
-    if (sequence !== dataLoadSequence || employmentId !== selectedEmploymentId.value) return
+    if (sequence !== dataLoadSequence || requestedKey !== absenceDataKey.value) return
+    loadedAbsenceKey.value = requestedKey
     absences.value = absencePage.absences
     absenceTotal.value = absencePage.total
     selectedAbsenceIds.value = selectedAbsenceIds.value.filter(id =>
@@ -844,7 +848,7 @@ async function loadData() {
       entryForm.entry_type = 'adjustment'
     }
   } catch (error: any) {
-    if (sequence !== dataLoadSequence) return
+    if (sequence !== dataLoadSequence || requestedKey !== absenceDataKey.value) return
     // Nepřítomnosti, průměry ani nárok se nemažou. Prázdný seznam by tu byl
     // obzvlášť zrádný: „žádná dovolená" a „nevíme" vedou k opačnému jednání.
     loadFailed.value = true
@@ -853,6 +857,9 @@ async function loadData() {
     if (sequence === dataLoadSequence) loading.value = false
   }
 }
+
+const absenceDataKey = computed(() => JSON.stringify([selectedEmploymentId.value, filterFrom.value, filterTo.value, absenceOffset.value, leaveYear.value]))
+const currentAbsenceData = computed(() => loadedAbsenceKey.value === absenceDataKey.value)
 
 // Stránkuje sdílená `PaginationBar` (číslo stránky od jedné); server zná offset.
 // Platí i pro firemní přehled — strop drží server, `total` je jediné, z čeho se
@@ -1680,14 +1687,11 @@ onMounted(async () => {
         <h1 class="text-2xl font-semibold text-neutral-900">{{ t('payroll_absence.title') }}</h1>
         <p class="mt-1 max-w-3xl text-sm text-neutral-500">{{ t('payroll_absence.subtitle') }}</p>
       </div>
-      <span class="rounded-full bg-warning-50 px-3 py-1 text-xs font-medium text-warning-700">
-        {{ t('payroll_absence.manual_review') }}
-      </span>
+      <details class="max-w-lg rounded-lg border border-neutral-200 bg-surface px-3 py-2 text-sm text-neutral-700">
+        <summary class="cursor-pointer text-xs font-medium">{{ t('payroll_absence.manual_review') }}</summary>
+        <p class="mt-2">{{ t('payroll_absence.review_notice') }}</p>
+      </details>
     </header>
-
-    <section class="rounded-xl border border-warning-200 bg-warning-50 p-4 text-sm text-warning-800">
-      {{ t('payroll_absence.review_notice') }}
-    </section>
 
     <section
       v-if="sicknessNotice"
@@ -1707,20 +1711,20 @@ onMounted(async () => {
       </RouterLink>
     </section>
 
-    <section
-      v-for="(warning, index) in approvalWarnings"
-      :key="`${warning.code}-${index}`"
-      class="flex flex-wrap items-center gap-2 rounded-xl border border-warning-200 bg-warning-50 p-4 text-sm text-warning-800"
-      role="alert"
-      :data-test="`absence-approval-warning-${warning.code}`"
-    >
-      <span class="min-w-0 flex-1">
-        <strong>{{ warning.name }}:</strong> {{ warning.code === 'absence_manual_work_time_unverifiable' ? t('payroll_absence.manual_work_time_unverifiable') : warning.message }}
-      </span>
-      <RouterLink :to="warning.path" :class="[btnOutline('warning'), 'whitespace-nowrap']">
-        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
-        {{ t('payroll_absence.approval_warning_open') }}
-      </RouterLink>
+    <section v-if="approvalWarnings.length" class="rounded-xl border border-warning-200 bg-warning-50 p-3 text-sm text-warning-800" role="alert">
+      <ExpandableList :items="approvalWarnings" :item-key="(_, index) => index" :search-text="item => item.name" :preview-limit="3" test-id="absence-approval-warnings">
+        <template #item="{ item: warning }">
+          <div class="flex flex-wrap items-center gap-2" :data-test="`absence-approval-warning-${warning.code}`">
+            <span class="min-w-0 flex-1">
+              <strong>{{ warning.name }}:</strong> {{ warning.code === 'absence_manual_work_time_unverifiable' ? t('payroll_absence.manual_work_time_unverifiable') : warning.message }}
+            </span>
+            <RouterLink :to="warning.path" :class="[btnOutline('warning'), 'whitespace-nowrap']">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+              {{ t('payroll_absence.approval_warning_open') }}
+            </RouterLink>
+          </div>
+        </template>
+      </ExpandableList>
     </section>
 
     <section
@@ -1831,7 +1835,7 @@ onMounted(async () => {
       </button>
     </nav>
 
-    <div v-if="loading" class="grid gap-4 md:grid-cols-2">
+    <div v-if="loading && !currentAbsenceData" class="grid gap-4 md:grid-cols-2">
       <div v-for="index in 4" :key="index" class="h-40 animate-pulse rounded-xl bg-neutral-100" />
     </div>
 
@@ -2071,7 +2075,7 @@ onMounted(async () => {
               @click="toggleAllRequested"
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>
-              {{ t(allRequestedSelected ? 'payroll_absence.bulk.clear_selection' : 'payroll_absence.bulk.select_all') }}
+              {{ t(allRequestedSelected ? 'payroll_absence.bulk.clear_selection' : 'payroll_absence.bulk.select_page') }}
             </button>
             <button
               v-if="selectedAbsenceIds.length > 0"

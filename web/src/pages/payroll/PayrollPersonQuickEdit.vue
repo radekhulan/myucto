@@ -632,8 +632,8 @@ onMounted(load)
 </script>
 
 <template>
-  <section ref="root" class="scroll-mt-24 rounded-xl border border-neutral-200 bg-surface shadow-sm" data-test="person-quick-edit">
-    <header class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 px-4 py-4 sm:px-6">
+  <section ref="root" class="scroll-mt-40 rounded-xl border border-neutral-200 bg-surface shadow-sm" data-test="person-quick-edit">
+    <header class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 px-4 py-3 sm:px-5">
       <div class="min-w-0">
         <h2 class="text-base font-semibold text-neutral-900">{{ t('payroll.people.quick_edit.title') }}</h2>
         <p class="mt-1 text-sm text-neutral-500">{{ t('payroll.people.quick_edit.subtitle') }}</p>
@@ -677,7 +677,7 @@ onMounted(load)
       Čtecí pohled. Maskovaná hodnota se dá odkrýt tlačítkem v hlavičce — dřív
       se odkrýt nedala vůbec, přestože backend to od začátku uměl.
     -->
-    <dl v-else-if="!editing" class="grid grid-cols-1 gap-x-6 gap-y-4 p-4 sm:grid-cols-2 sm:p-6" data-test="quick-edit-read">
+    <dl v-else-if="!editing" class="grid grid-cols-1 gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-2 sm:px-5 lg:grid-cols-3" data-test="quick-edit-read">
       <div>
         <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.name') }}</dt>
         <dd class="mt-0.5 text-sm text-neutral-900">{{ profile.full_name || '—' }}</dd>
@@ -686,7 +686,7 @@ onMounted(load)
         <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.birth_number') }}</dt>
         <dd class="mt-0.5 text-sm text-neutral-900" data-test="read-birth-number">{{ identifierValue('birth_number') }}</dd>
       </div>
-      <div class="sm:col-span-2">
+      <div class="sm:col-span-2 lg:col-span-1">
         <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.residence') }}</dt>
         <dd class="mt-0.5 text-sm" :class="residenceValue ? 'text-neutral-900' : 'text-warning-700'" data-test="read-residence">
           {{ residenceValue ?? t('payroll.people.quick_edit.not_filled') }}
@@ -700,7 +700,7 @@ onMounted(load)
         <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.phone') }}</dt>
         <dd class="mt-0.5 text-sm text-neutral-900">{{ contactValue('phone') }}</dd>
       </div>
-      <div v-if="primaryEmployment" class="sm:col-span-2 border-t border-neutral-200 pt-4">
+      <div v-if="primaryEmployment" class="border-t border-neutral-200 pt-3 sm:col-span-2 lg:col-span-3">
         <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.employment_title') }}</dt>
         <dd class="mt-0.5 text-sm text-neutral-900" data-test="read-employment">
           {{ t(`payroll.people.relations.${primaryEmployment.relation_type}`) }}

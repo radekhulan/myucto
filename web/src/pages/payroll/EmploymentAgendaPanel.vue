@@ -80,6 +80,15 @@ const rows = computed<AgendaRow[]>(() => payrollCardAgendas.map(agenda => ({
   allowed: auth.canRead(agenda.permission),
 })))
 
+function showInOverview(row: AgendaRow): boolean {
+  return row.agenda.quick === true || row.agenda.key === 'statutory_evidence'
+}
+
+const agendaGroups = computed(() => [
+  { key: 'quick', rows: rows.value.filter(showInOverview) },
+  { key: 'other', rows: rows.value.filter(row => !showInOverview(row)) },
+])
+
 /*
  * Agenda bez oprávnění se NESMÍ tvářit jako dostupná: server pro ni počet
  * vůbec nevrací (počet exekučních případů je sám o sobě citlivý údaj) a odkaz
@@ -199,50 +208,61 @@ const GRID = computed(() => props.compact === true
         </button>
       </div>
 
-      <!-- Rozvržení mřížky viz `GRID`. Odkazy jsou <a>, takže se seznam projde tabulátorem bez myši. -->
-      <ul
-        :class="['mt-3 grid items-stretch gap-2', GRID]"
-        data-test="employment-agenda-summary"
+      <component
+        :is="group.key === 'other' ? 'details' : 'div'"
+        v-for="group in agendaGroups"
+        :key="group.key"
+        class="mt-3"
+        :data-test="`employment-agendas-${group.key}`"
       >
-        <li v-for="row in rows" :key="row.agenda.key" :data-test="`employment-agenda-${row.agenda.key}`">
-          <component
-            :is="row.allowed ? 'RouterLink' : 'div'"
-            v-bind="row.allowed ? { to: row.agenda.to(props.employmentId, props.employeeId) } : {
-              'aria-disabled': 'true',
-              title: disabledTitle(true, deniedReason),
-            }"
-            :class="[TILE, row.allowed
-              ? 'border-neutral-200 bg-surface transition-colors hover:border-payroll-400 hover:bg-payroll-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-payroll-600'
-              : 'cursor-not-allowed border-dashed border-neutral-200 bg-neutral-50 opacity-70']"
-          >
-            <span class="flex items-center gap-2">
-              <svg
-                :class="['h-4 w-4 shrink-0', row.allowed ? MENU_ICON[row.agenda.variant] : 'text-neutral-400']"
-                fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"
-              >
-                <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[row.agenda.icon]" />
-              </svg>
-              <span class="min-w-0 flex-1 truncate font-medium text-neutral-800">
-                {{ t(payrollAgendaLabelKey(row.agenda.key)) }}
+        <summary v-if="group.key === 'other'" class="cursor-pointer text-xs font-medium text-payroll-700">
+          {{ t('payroll.people.quick_actions.more') }}
+        </summary>
+        <!-- Rozvržení mřížky viz `GRID`. Odkazy jsou <a>, takže se seznam projde tabulátorem bez myši. -->
+        <ul
+          :class="['mt-3 grid items-stretch gap-2', GRID]"
+          data-test="employment-agenda-summary"
+        >
+          <li v-for="row in group.rows" :key="row.agenda.key" :data-test="`employment-agenda-${row.agenda.key}`">
+            <component
+              :is="row.allowed ? 'RouterLink' : 'div'"
+              v-bind="row.allowed ? { to: row.agenda.to(props.employmentId, props.employeeId) } : {
+                'aria-disabled': 'true',
+                title: disabledTitle(true, deniedReason),
+              }"
+              :class="[TILE, row.allowed
+                ? 'border-neutral-200 bg-surface transition-colors hover:border-payroll-400 hover:bg-payroll-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-payroll-600'
+                : 'cursor-not-allowed border-dashed border-neutral-200 bg-neutral-50 opacity-70']"
+            >
+              <span class="flex items-center gap-2">
+                <svg
+                  :class="['h-4 w-4 shrink-0', row.allowed ? MENU_ICON[row.agenda.variant] : 'text-neutral-400']"
+                  fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[row.agenda.icon]" />
+                </svg>
+                <span class="min-w-0 flex-1 truncate font-medium text-neutral-800">
+                  {{ t(payrollAgendaLabelKey(row.agenda.key)) }}
+                </span>
+                <!--
+                  Nula zůstává číslem, jen tlumeným — pomlčka je vyhrazená pro
+                  „nevíme" (chybí právo nebo spadl souhrn). Splést to dohromady by
+                  znamenalo tvrdit prázdno tam, kde jsme se nezeptali.
+                -->
+                <span
+                  :class="['shrink-0 tabular-nums', countOf(row) === null ? 'text-neutral-300'
+                    : countOf(row) === 0 ? 'text-neutral-400' : 'font-semibold text-neutral-900']"
+                  :title="countTitle(row)"
+                  :data-test="`employment-agenda-count-${row.agenda.key}`"
+                >{{ countOf(row) === null ? '–' : countOf(row) }}</span>
               </span>
-              <!--
-                Nula zůstává číslem, jen tlumeným — pomlčka je vyhrazená pro
-                „nevíme" (chybí právo nebo spadl souhrn). Splést to dohromady by
-                znamenalo tvrdit prázdno tam, kde jsme se nezeptali.
-              -->
-              <span
-                :class="['shrink-0 tabular-nums', countOf(row) === null ? 'text-neutral-300'
-                  : countOf(row) === 0 ? 'text-neutral-400' : 'font-semibold text-neutral-900']"
-                :title="countTitle(row)"
-                :data-test="`employment-agenda-count-${row.agenda.key}`"
-              >{{ countOf(row) === null ? '–' : countOf(row) }}</span>
-            </span>
-            <span v-if="row.allowed && detailOf(row.summary) !== ''" class="truncate pl-6 text-neutral-500">
-              {{ detailOf(row.summary) }}
-            </span>
-          </component>
-        </li>
-      </ul>
+              <span v-if="row.allowed && detailOf(row.summary) !== ''" class="truncate pl-6 text-neutral-500">
+                {{ detailOf(row.summary) }}
+              </span>
+            </component>
+          </li>
+        </ul>
+      </component>
 
       <!--
         Viditelná věta, ne jen `title`: tooltip se na dotykovém displeji nedá

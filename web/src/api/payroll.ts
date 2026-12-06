@@ -2901,6 +2901,7 @@ export interface PayrollManualTimeSummary {
 }
 
 export interface PayrollWorkedTime {
+  hourly_rate_minor?: number | null
   available_sources?: Array<Exclude<PayrollTimeWorkSource, 'manual_summary'>>
   month: (Pick<PayrollTimeMonthState, 'id' | 'status' | 'revision_no' | 'row_version'> & { work_source: PayrollTimeWorkSource }) | null
   manual_summary: PayrollManualTimeSummary | null
@@ -3088,7 +3089,11 @@ export interface PayrollHourlyWagePreview {
   }>
 }
 
+export type PayrollQuickHoursStatus = 'missing' | 'review' | 'approved' | 'closed'
+export type PayrollQuickHoursFilter = 'all' | 'hourly' | PayrollQuickHoursStatus
+
 export interface PayrollQuickInputRow {
+  hours_status?: PayrollQuickHoursStatus | null
   hourly_wage_preview?: PayrollHourlyWagePreview | null
   /** Hodinová mzda už je ve vstupech (zamčené podklady běhu); náhled ji nepřičítá. */
   hourly_claims_in_inputs?: boolean
@@ -3171,6 +3176,7 @@ export interface PayrollQuickInputMonth extends PayrollHistoricalPeriodInfo {
   items: PayrollQuickInputRow[]
   /** Počet vztahů v měsíci; `items` je jen aktuální stránka. */
   total: number
+  hours_counts?: Record<Exclude<PayrollQuickHoursFilter, 'all'>, number>
   columns?: PayrollQuickComponentColumn[]
   totals?: PayrollQuickInputTotals
   /** Pravidelné složky účinné v měsíci, ze kterých ještě nevznikl vstup (celý měsíc). */
@@ -11885,13 +11891,14 @@ export const payrollApi = {
    * Hranice historie chodí vedle `month`, ne v něm — přibalí se tedy k měsíci,
    * aby ji volající dostal bez druhého tvaru odpovědi.
    */
-  quickInputs: (period: string, page?: PayrollPageParams, employmentId?: number, q?: string) =>
+  quickInputs: (period: string, page?: PayrollPageParams, employmentId?: number, q?: string, hoursStatus?: PayrollQuickHoursFilter) =>
     api.get<{ month: PayrollQuickInputMonth } & PayrollHistoricalPeriodInfo>('/payroll/quick-inputs', {
       params: {
         period,
         ...pageParams(page),
         ...(employmentId ? { employment_id: employmentId } : {}),
         ...(q ? { q } : {}),
+        ...(hoursStatus && hoursStatus !== 'all' ? { hours_status: hoursStatus } : {}),
       },
     }).then(response => ({
       ...response.data.month,
@@ -11924,6 +11931,7 @@ export const payrollApi = {
     page?: PayrollPageParams,
     employmentId?: number,
     q?: string,
+    hoursStatus?: PayrollQuickHoursFilter,
   ) =>
     api.put<{ month: PayrollQuickInputMonth, failures?: PayrollQuickInputFailure[] }>(
       '/payroll/quick-inputs',
@@ -11933,6 +11941,7 @@ export const payrollApi = {
           ...pageParams(page),
           ...(employmentId ? { employment_id: employmentId } : {}),
           ...(q ? { q } : {}),
+          ...(hoursStatus && hoursStatus !== 'all' ? { hours_status: hoursStatus } : {}),
         },
       },
     ).then(response => ({

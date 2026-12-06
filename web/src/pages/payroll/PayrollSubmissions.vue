@@ -96,7 +96,7 @@ const tabs: readonly SubmissionTab[] = PAYROLL_SUBMISSION_TABS
  * a záložka Inbox vypadala vyřízeně. Typ to teď nedovolí splést.
  */
 const inboxOpenCount = ref<number | null>(null)
-const loading = ref(true)
+const loading = ref(false)
 const preparing = ref(false)
 const downloadingId = ref<number | null>(null)
 const settings = ref<PayrollEmployerSettings | null>(null)
@@ -290,7 +290,7 @@ watch(environment, async () => {
   // Jiné prostředí = jiný seznam, takže stránka musí zpět na začátek.
   snapshotsOffset.value = 0
   void loadInboxBadge()
-  if (!loading.value) {
+  if (activeTab.value === 'regzel' && !loading.value) {
     await loadSnapshots()
   }
 })
@@ -330,6 +330,7 @@ const routedTab = tabFromRoute(route.params.tab)
 if (routedTab !== null) activeTab.value = routedTab
 
 watch(activeTab, (tab) => {
+  if (tab === 'regzel') void load()
   if (tabFromRoute(route.params.tab) === tab) return
   void router.replace({
     name: 'payroll-submissions-tab',
@@ -345,7 +346,7 @@ watch(overviewPeriod, (period) => {
 })
 
 async function applySuggestedPeriod() {
-  if (routedPeriod !== null) return
+  if (routedPeriod !== null || activeTab.value === 'transport') return
   try {
     const checklist = await payrollApi.monthlyChecklist(environment.value, overviewPeriod.value)
     if (checklist.suggested_period) overviewPeriod.value = checklist.suggested_period
@@ -367,7 +368,7 @@ onMounted(() => {
     void router.replace({ name: 'payroll-submissions-tab', params: { tab: activeTab.value } })
   }
 })
-onMounted(load)
+onMounted(() => { if (activeTab.value === 'regzel') void load() })
 onMounted(loadInboxBadge)
 
 /*
@@ -483,7 +484,7 @@ function rememberDetails(tab: string, event: Event) {
             : t('payroll.submissions.subtitle_production_only') }}
         </p>
       </div>
-      <button type="button" :class="btnOutline('neutral')" :disabled="loading" @click="load">
+      <button v-if="activeTab === 'regzel'" type="button" :class="btnOutline('neutral')" :disabled="loading" data-test="submissions-refresh-regzel" @click="load">
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path :d="ICONS.cycle" />
         </svg>
@@ -491,7 +492,7 @@ function rememberDetails(tab: string, event: Event) {
       </button>
     </header>
 
-    <div class="flex flex-wrap items-end gap-4" data-test="submissions-period-bar">
+    <div v-if="activeTab !== 'transport'" class="flex flex-wrap items-end gap-4" data-test="submissions-period-bar">
       <label class="block text-sm font-medium text-neutral-700">
         {{ t('payroll.submissions.overview.period') }}
         <input
@@ -733,7 +734,7 @@ function rememberDetails(tab: string, event: Event) {
       </details>
     </template>
 
-    <div v-else-if="loading" class="space-y-4">
+    <div v-else-if="activeTab === 'regzel' && loading" class="space-y-4">
       <div class="h-28 animate-pulse rounded-xl bg-neutral-100" />
       <div class="h-64 animate-pulse rounded-xl bg-neutral-100" />
     </div>

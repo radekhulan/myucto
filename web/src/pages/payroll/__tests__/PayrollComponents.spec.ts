@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref, type ComponentPublicInstance } from 'vue'
 type SelectInstance = ComponentPublicInstance<{ modelValue: unknown }>
 
+vi.mock('@/components/workspace/WorkspaceTeleport.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+
 const m = vi.hoisted(() => ({
   approveInputsBatch: vi.fn(),
   roundInputsWholeCrowns: vi.fn(),
@@ -866,7 +868,7 @@ describe('PayrollComponents', () => {
     wrapper.unmount()
   })
 
-  it('posune editor vstupu do zorného pole, protože stojí nad dlouhým seznamem', async () => {
+  it('otevře editor vstupu v bočním panelu a neposune seznam', async () => {
     const scrollIntoView = vi.fn()
     const original = HTMLElement.prototype.scrollIntoView
     HTMLElement.prototype.scrollIntoView = scrollIntoView
@@ -877,9 +879,8 @@ describe('PayrollComponents', () => {
       await wrapper.get('[data-layout="desktop"]').get('[data-testid="payroll-input-edit"]').trigger('click')
       await flushPromises()
 
-      const editor = wrapper.get('[data-testid="payroll-input-editor"]')
-      expect(scrollIntoView).toHaveBeenCalledTimes(1)
-      expect(scrollIntoView.mock.contexts[0]).toBe(editor.element)
+      expect(wrapper.get('[role="dialog"]').find('[data-testid="payroll-input-editor"]').exists()).toBe(true)
+      expect(scrollIntoView).not.toHaveBeenCalled()
       wrapper.unmount()
     } finally {
       HTMLElement.prototype.scrollIntoView = original

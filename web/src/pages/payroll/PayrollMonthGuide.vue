@@ -46,7 +46,7 @@ const activeGuide = computed(() => guide.value?.period === period.value && loade
 const steps = computed(() => activeGuide.value?.steps ?? [])
 const countable = computed(() => steps.value.filter(step => step.state !== 'unavailable'))
 const doneCount = computed(() => countable.value.filter(step => step.state === 'done').length)
-const allDone = computed(() => steps.value.length > 0 && doneCount.value === steps.value.length)
+const allDone = computed(() => countable.value.length > 0 && doneCount.value === countable.value.length)
 const currentStep = computed(() => steps.value.find(step => step.key === activeGuide.value?.current_step && step.state === 'todo'))
 const waitingForResult = computed(() => steps.value.some(step => step.state === 'awaiting'
   || (step.facts?.summary?.await ?? 0) > 0 || (step.facts?.hoz_waiting ?? 0) > 0))
@@ -378,7 +378,7 @@ onMounted(() => { void load() })
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-neutral-200 bg-surface px-4 py-3 text-sm" data-test="month-guide-progress">
         <p class="font-medium text-neutral-900">{{ t('payroll.month_guide.progress', { done: doneCount, total: countable.length }) }}</p>
         <span v-if="environment === 'test'" class="rounded-full bg-warning-50 px-2 py-0.5 text-xs font-medium text-warning-800" data-test="month-guide-environment">{{ t('payroll.month_guide.test_environment') }}</span>
-        <span v-if="allDone" class="text-success-700" data-test="month-guide-all-done">{{ t('payroll.month_guide.all_done') }}</span>
+        <span v-if="allDone" class="text-success-700" data-test="month-guide-all-done">{{ t(countable.length === steps.length ? 'payroll.month_guide.all_done' : 'payroll.month_guide.available_done') }}</span>
         <span v-else-if="!currentStep && waitingForResult" class="text-primary-700" data-test="month-guide-awaiting">{{ t('payroll.month_guide.awaiting_only') }}</span>
       </div>
 
@@ -429,6 +429,15 @@ onMounted(() => { void load() })
                 >{{ stateLabel(step) }}</span>
               </div>
               <p v-if="step.state !== 'done'" class="mt-1 text-sm text-neutral-600">{{ stepHint(step) }}</p>
+              <RouterLink
+                v-if="group.key === 'next' && primaryTarget(step) && !loading && !error"
+                :to="primaryTarget(step)!"
+                :class="[btnFilled('primary'), 'mt-3 inline-flex max-w-full whitespace-normal text-left']"
+                data-test="month-guide-primary"
+              >
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="STEP_ICONS[step.key]" /></svg>
+                {{ primaryLabel(step) }}
+              </RouterLink>
 
               <ul v-if="step.facts?.codes?.length" class="mt-2 flex flex-wrap gap-1.5" :data-test="`month-guide-codes-${step.key}`">
                 <li v-for="code in step.facts.codes" :key="code.code" class="rounded-md bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700">
@@ -442,12 +451,12 @@ onMounted(() => { void load() })
               </ul>
               <p v-for="(line, lineIndex) in factLines(step)" :key="lineIndex" class="mt-1 break-words text-sm text-neutral-700" :data-test="`month-guide-fact-${step.key}`">{{ line }}</p>
 
-              <div v-if="step.state !== 'unavailable' && (primaryTarget(step) || secondaryLinks(step).length)" class="mt-3 flex flex-wrap items-center gap-2">
+              <div v-if="step.state !== 'unavailable' && ((group.key !== 'next' && primaryTarget(step)) || secondaryLinks(step).length)" class="mt-3 flex flex-wrap items-center gap-2">
                 <RouterLink
-                  v-if="primaryTarget(step) && (!loading || group.key !== 'next') && (!error || group.key !== 'next')"
+                  v-if="group.key !== 'next' && primaryTarget(step)"
                   :to="primaryTarget(step)!"
-                  :class="[group.key === 'next' ? btnFilled('primary') : btnOutlineSm('neutral'), 'max-w-full whitespace-normal text-left']"
-                  :data-test="group.key === 'next' ? 'month-guide-primary' : `month-guide-action-${step.key}`"
+                  :class="[btnOutlineSm('neutral'), 'max-w-full whitespace-normal text-left']"
+                  :data-test="`month-guide-action-${step.key}`"
                 >
                   <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="STEP_ICONS[step.key]" /></svg>
                   {{ primaryLabel(step) }}

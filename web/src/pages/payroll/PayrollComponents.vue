@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Drawer from '@/components/ui/Drawer.vue'
 import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -463,9 +464,10 @@ const editingRecurring = ref<PayrollRecurringComponent | null>(null)
 const recurringEmployeeId = ref<number | null>(null)
 const recurringForm = ref<RecurringForm>(newRecurringForm())
 const inputEditorOpen = ref(false)
-const inputEditorSection = ref<HTMLElement | null>(null)
 const editingInput = ref<PayrollInput | null>(null)
 const inputForm = ref<InputForm>(newInputForm())
+const inputBaseline = ref('')
+let inputTrigger: HTMLElement | null = null
 const inputPreview = ref<PayrollInputPreview | null>(null)
 const inputPreviewFingerprint = ref<string | null>(null)
 
@@ -1614,13 +1616,23 @@ function openNewInput() {
   inputForm.value = newInputForm()
   inputPreview.value = null
   inputError.value = ''
-  inputEditorOpen.value = true
   revealInputEditor()
 }
 
-/** Editor stojí nad seznamem; u dlouhého seznamu by se otevřel mimo obrazovku a tlačítko by působilo mrtvě. */
 function revealInputEditor() {
-  void nextTick(() => inputEditorSection.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }))
+  inputBaseline.value = JSON.stringify(inputForm.value)
+  inputTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  inputEditorOpen.value = true
+}
+
+function closeInputEditor(discard = false): void {
+  if (discard && (saving.value || (inputBaseline.value !== JSON.stringify(inputForm.value)
+    && !window.confirm(t('payroll.components.inputs.discard_edit'))))) return
+  inputEditorOpen.value = false
+  if (discard) inputError.value = ''
+  const trigger = inputTrigger
+  inputTrigger = null
+  void nextTick(() => trigger?.focus({ preventScroll: true }))
 }
 
 function editInput(input: PayrollInput) {
@@ -1636,7 +1648,6 @@ function editInput(input: PayrollInput) {
   }
   inputPreview.value = null
   inputError.value = ''
-  inputEditorOpen.value = true
   revealInputEditor()
 }
 
@@ -1668,7 +1679,7 @@ async function saveInput() {
       await payrollApi.createInput(manualInputPayload.value)
     }
     await loadInputsPage()
-    inputEditorOpen.value = false
+    closeInputEditor()
     toast.success(t('payroll.components.inputs.saved'))
   } catch (error: any) {
     inputError.value = apiErrorMessage(error, t('payroll.components.save_failed'))
@@ -2360,20 +2371,26 @@ onMounted(load)
 
       <section v-if="activeTab === 'inputs'" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll.components.inputs.title') }}</h2><p class="text-sm text-neutral-500">{{ t('payroll.components.inputs.hint') }}</p></div><button v-if="canWrite" :class="btnFilled('primary')" @click="openNewInput"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.plus" /></svg>{{ t('payroll.components.inputs.add') }}</button></div>
-        <p v-if="inputError" role="alert" class="rounded-lg border border-danger-500/30 bg-danger-50 px-4 py-3 text-sm text-danger-700">{{ inputError }}</p>
+        <p v-if="inputError && !inputEditorOpen" role="alert" class="rounded-lg border border-danger-500/30 bg-danger-50 px-4 py-3 text-sm text-danger-700">{{ inputError }}</p>
 
-        <section v-if="inputEditorOpen" ref="inputEditorSection" data-testid="payroll-input-editor" class="rounded-xl border border-payroll-500/30 bg-payroll-50 p-4 sm:p-6">
-          <div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-semibold text-neutral-900">{{ t(editingInput ? 'payroll.components.inputs.edit' : 'payroll.components.inputs.new') }}</h3><p class="mt-1 text-xs text-neutral-600">{{ t('payroll.components.inputs.preview_hint') }}</p></div><button :class="btnOutline('neutral')" @click="inputEditorOpen = false"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>{{ t('common.cancel') }}</button></div>
-          <p v-if="editingImported" class="mt-3 text-xs text-neutral-600" data-testid="payroll-input-origin-hint">{{ t('payroll.components.inputs.edit_origin_hint') }}</p>
-          <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Drawer v-if="inputEditorOpen" :title="t(editingInput ? 'payroll.components.inputs.edit' : 'payroll.components.inputs.new')" @close="closeInputEditor(true)">
+          <section data-testid="payroll-input-editor">
+          <p v-if="inputError" role="alert" class="mb-3 rounded-lg border border-danger-500/30 bg-danger-50 p-3 text-sm text-danger-700">{{ inputError }}</p>
+          <p v-if="editingImported" class="mb-3 text-xs text-neutral-700" data-testid="payroll-input-origin-hint">{{ t('payroll.components.inputs.edit_origin_hint') }}</p>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.employee') }}</span><PayrollPersonSearchSelect :model-value="inputForm.employee_id" data-test="payroll-input-person" :candidates="personOptions" :label="t('payroll.components.fields.employee')" :clearable="false" :disabled="editingImported" @update:model-value="selectInputEmployee" /></div>
             <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.employment') }}</span><SearchableSelect :model-value="inputForm.employment_id" data-test="payroll-input-employment" :options="inputEmploymentOptions" :clearable="false" :disabled="editingImported" :no-results-label="t('payroll.components.no_results')" accent="payroll" @update:model-value="selectInputEmployment($event)" /><span v-if="inputEmploymentPeriodWarning" class="mt-1 block text-xs font-medium text-warning-700" data-testid="payroll-input-employment-outside-period">{{ inputEmploymentPeriodWarning }}</span></label>
             <label class="block sm:col-span-2"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.component') }}</span><SearchableSelect :model-value="inputForm.component_id" :options="inputComponentOptions" :clearable="false" :disabled="editingImported" :no-results-label="t('payroll.components.no_results')" accent="payroll" @update:model-value="inputForm.component_id = $event" /></label>
             <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.amount') }}</span><input v-model="inputForm.amount" data-testid="payroll-input-amount" inputmode="decimal" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm"></label>
             <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.quantity') }}</span><input v-model="inputForm.quantity" data-testid="payroll-input-quantity" inputmode="decimal" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm"></label>
-            <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.source_period') }}</span><input v-model="inputForm.source_period" type="month" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm"></label>
-            <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.external_id') }}</span><input v-model="inputForm.external_id" maxlength="190" :disabled="editingImported" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 font-mono text-sm disabled:bg-neutral-100"></label>
           </div>
+          <details class="mt-3 rounded-lg border border-neutral-200 p-3">
+            <summary class="cursor-pointer text-sm font-medium">{{ t('payroll.components.inputs.source_details') }}</summary>
+            <div class="mt-3 grid gap-3 sm:grid-cols-2">
+              <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.source_period') }}</span><input v-model="inputForm.source_period" type="month" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm"></label>
+              <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.external_id') }}</span><input v-model="inputForm.external_id" maxlength="190" :disabled="editingImported" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 font-mono text-sm disabled:bg-neutral-100"></label>
+            </div>
+          </details>
           <div
             v-if="inputPreview"
             data-testid="payroll-input-preview"
@@ -2443,8 +2460,14 @@ onMounted(load)
               </template>
             </div>
           </div>
-          <div class="mt-5 flex flex-wrap justify-end gap-2"><button :class="btnOutline('neutral')" :disabled="saving || !manualInputPayload" @click="previewManualInput"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.search" /></svg>{{ t('payroll.components.inputs.preview') }}</button><button :class="btnFilled('primary')" :disabled="saving || !canSaveInput" @click="saveInput"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>{{ t('common.save') }}</button></div>
-        </section>
+          </section>
+          <template #footer>
+            <div class="flex flex-wrap justify-end gap-2">
+              <button :class="canSaveInput ? btnOutline('neutral') : btnFilled('primary')" :disabled="saving || !manualInputPayload" @click="previewManualInput"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.search" /></svg>{{ t('payroll.components.inputs.preview') }}</button>
+              <button :class="canSaveInput ? btnFilled('primary') : btnOutline('neutral')" :disabled="saving || !canSaveInput" @click="saveInput"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('common.save') }}</button>
+            </div>
+          </template>
+        </Drawer>
 
         <section class="rounded-xl border border-neutral-200 bg-surface shadow-sm" data-testid="payroll-inputs-list">
           <!--

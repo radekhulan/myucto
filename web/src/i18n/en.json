@@ -3359,6 +3359,8 @@
   },
   "payroll": {
     "minimum": {
+      "no_top_up": "Minimum wage met",
+      "calculation_details": "Minimum wage calculation",
       "weekly_invalid": "Enter a positive statutory weekly duration in whole minutes and supply its evidence.",
       "monthly_invalid": "Monthly assessment is available only for employment relationships. Complete the agreement, prior decision evidence and its valid dates.",
       "settlement_only": "This preview settles previous entitlements. It does not assess the minimum for current worked time.",
@@ -3366,7 +3368,7 @@
       "required": "Required minimum income",
       "eligible": "Eligible wage / remuneration",
       "excluded": "Excluded income and embedded premiums",
-      "rounding_hint": "The server determines the top-up from exact evidence and rounds it up to whole crowns, so resulting income cannot fall below the statutory minimum even with a different company rounding policy.",
+      "rounding_hint": "The top-up is rounded up to whole crowns.",
       "incomplete": "The minimum assessment is incomplete. An unknown amount is not a zero top-up; complete the listed evidence.",
       "excluded_embedded": "A premium already embedded in remuneration is excluded from minimum wage eligibility.",
       "excluded_component": "This income is excluded from minimum wage eligibility.",
@@ -3413,6 +3415,9 @@
       "valid_to": "Decision valid to (optional)"
     },
     "hourly_evidence": {
+      "short_title": "Premiums and compensation",
+      "help": "How to enter premiums",
+      "automatic_details": "Automatically assessed entitlements",
       "boundaries_changed": "Rate or policy boundaries have changed. The previous evidence remains below; explicitly document the new breakdown for the next revision. Hours are not split automatically.",
       "readonly": "Evidence is read-only for this period according to permissions and payroll run status.",
       "history": "Premium evidence history",
@@ -3493,6 +3498,7 @@
       "rounding": "Saved rounding adjustment: {amount}."
     },
     "hourly_preview": {
+      "rounding": "Rounding",
       "claim_incomplete": "Entitlement evidence is incomplete",
       "show_zero_claims": "Show zero entitlements too ({count})",
       "hide_zero_claims": "Hide zero entitlements ({count})",
@@ -3548,11 +3554,16 @@
       "rounding_half_up": "Ordinary claims are rounded half up to whole crowns per month and component. The minimum wage top-up is separately rounded up."
     },
     "worked_hours": {
+      "worked_short": "Hours worked",
+      "saved_details": "Saved hours statement",
+      "base_estimate": "Estimated pay at agreed rate: {amount}",
+      "pending_premiums": "Save the changes to premiums below first.",
+      "save_next": "Save and go to next",
+      "approve_next": "Approve and go to next",
       "import_prefill": "Copy hours from import",
       "import_prefill_hint": "Prefills only actual time and any available workdays. Check the hours and confirm the source change before saving. Pay uses the rate on the employment record.",
       "import_reason": "Actual hours copied from an attendance import",
       "example_hours": "For example 12:30",
-      "optional": "(optional)",
       "extra": "Other working time details",
       "save_only": "Save without approval",
       "inline": {
@@ -3612,7 +3623,7 @@
       "restore_hint": "I confirm replacing the monthly summary with the selected source. Hours are not added together; previous evidence remains in history.",
       "restore": "Restore selected source",
       "title": "Worked hours — {name}",
-      "worked": "Actually worked (including overtime)",
+      "worked": "Hours incl. overtime",
       "overtime": "Of which overtime (optional)",
       "days": "Days worked (optional)",
       "unknown": "Unknown",
@@ -5972,13 +5983,16 @@
           "person": "Data on the person card, filled in once per person."
         },
         "title": "Pre-flight check",
-        "subtitle": "You would see these after starting the run anyway — we show them now, while the inputs can still be fixed. Payroll can be calculated with these findings, but the red ones block approving the run - each has a button that resolves it.",
+        "subtitle": "Each finding shows when it needs attention and where to resolve it.",
         "clear": "The pre-flight check found nothing that would stop you from calculating payroll for this period.",
         "all_clear": "The check no longer requires confirmation before calculation.",
         "information": "Run information ({count})",
         "recheck_failed": "The check could not be refreshed. The displayed findings are from the last check.",
         "confirm_title": "Really start the payroll run?",
-        "confirm_intro": "The pre-flight check found the following before anything gets frozen. Payroll can still be calculated - decide whether to continue or fix it first.",
+        "confirm_intro": "Review these findings before locking the inputs and calculating payroll.",
+        "fix_before_start": "Resolve the payroll policy for this period before calculating.",
+        "person_data_summary": "Employee information required for filing is missing.",
+        "later_steps": "Complete later ({count})",
         "approval_first": "The red findings would block approving the run. We recommend resolving them now, then click “Check again”:",
         "confirm_note": "Starting locks the inputs and calculates payroll right away. Anything entered afterwards stays out of the calculation until the run is reopened.",
         "recheck": "Check again",
@@ -6011,6 +6025,29 @@
       }
     },
     "quick_inputs": {
+      "hours_view": {
+        "label": "Monthly input view",
+        "table": "Table",
+        "simple": "Simple entry",
+        "hours": "Hours",
+        "hours_status": "Worked hours status",
+        "all": "All employments",
+        "status": {
+          "hourly": "All hourly employments",
+          "missing": "Missing hours",
+          "review": "Needs review",
+          "approved": "Approved",
+          "closed": "Closed"
+        },
+        "rate": "{amount}/h",
+        "no_hourly": "There are no hourly employments in this selection. Monthly amounts and other inputs are in the table.",
+        "no_match": "No worked hours match the search and status.",
+        "previous": "Previous employee",
+        "next": "Next employee",
+        "discard": "There are unsaved changes to worked hours. Discard them?",
+        "filtered_total": "Selection total",
+        "filtered_total_hint": "Across all {count} matching employments, including other pages."
+      },
       "title": "Quick monthly payroll input",
       "subtitle": "Monthly income, overtime and rewards for all employments on one page.",
       "import_attendance": "Import attendance from Excel",
@@ -6087,6 +6124,9 @@
       "hours": "Hours",
       "total_amount": "Total amount",
       "identifier_missing_summary": "Birth number missing ({count}):",
+      "row_notes": "Notes on payroll inputs",
+      "missing_ids_count": "· Birth number missing ({count})",
+      "entry_help": "How to enter payroll inputs",
       "identifier_missing_more": "and {count} more",
       "mode_hours_short": "h",
       "mode_amount_short": "CZK",
@@ -6428,6 +6468,8 @@
         "edit": "Edit monthly input",
         "preview": "Check impact",
         "preview_hint": "Saving is enabled only after a current tax, insurance and limit impact preview.",
+        "source_details": "Source period and identifier",
+        "discard_edit": "Discard unsaved changes to this payroll input?",
         "preview_failed": "The input impact could not be checked.",
         "preview_status": {
           "supported": "The input can be processed safely.",
@@ -7342,7 +7384,8 @@
         "absence_action": "Enter absence",
         "approve": "Approve the month for everyone at once. Approved attendance is the input for the payroll run.",
         "approve_action": "Approve month for everyone ({count})",
-        "all_approved": "All months on this page are approved.",
+        "open_count": "Awaiting approval: {count}",
+        "all_approved": "All matching employments are approved.",
         "to_runs": "Continue to the payroll run"
       },
       "approved": "Time data was approved and locked.",
@@ -12556,6 +12599,8 @@
         "description": "Frequent tasks for payroll period {period}.",
         "run_status": "Run: {status}",
         "run_missing": "No run created yet",
+        "run_unknown": "Could not load run status",
+        "runs_mixed": "Runs are at different stages",
         "quick_inputs": "Enter pay and bonuses",
         "quick_inputs_hint": "Base pay, overtime, bonuses and monthly amounts in one place.",
         "runs": "Calculate and approve payroll",
@@ -16204,6 +16249,7 @@
       "loading": "Loading the month status…",
       "progress": "{done} of {total} steps done",
       "all_done": "Payroll runs are closed, submissions are fulfilled and payments are documented.",
+      "available_done": "All available steps are complete.",
       "awaiting_only": "Sent submissions are awaiting a result or delivery receipt.",
       "rollover": {
         "title": "Payroll runs for {period} are closed",
@@ -35299,7 +35345,7 @@
       "title": "Bulk absence approval",
       "hint": "{count} absences will be approved. Annual leave is also recorded in the leave ledger.",
       "select": "Select absence — {name}",
-      "select_all": "Select all pending",
+      "select_page": "Select pending on this page",
       "clear_selection": "Clear selection",
       "approve": "Approve selected ({count})",
       "confirm": "Approve {count}",
@@ -36765,6 +36811,7 @@
       "manualOnly": "The mailbox is never collected automatically. You must start and confirm every fetch.",
       "pollConfirm": "Fetch new messages from the data box now? Fetching may count as delivery and start statutory deadlines.",
       "authTitle": "How do you want to sign in for this fetch?",
+      "openFetch": "Fetch new messages",
       "authIntro": "You start each fetch manually. You can use a one-time, personal or shared sign-in.",
       "auth": {
         "mobile_key": {

@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\Payroll\PayrollQuickInputRepository;
+use MyInvoice\Service\Payroll\Time\PayrollTimeService;
 use MyInvoice\Tests\Fixtures\Payroll\PayrollRunScaleFixture;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -38,6 +39,7 @@ final class PayrollQuickInputListPaginationTest extends TestCase
     private Connection $db;
     private PayrollQuickInputsAction $action;
     private PayrollQuickInputRepository $quickInputs;
+    private PayrollTimeService $time;
     private int $supplierId;
     private int $userId;
     /** @var list<int> */
@@ -53,6 +55,7 @@ final class PayrollQuickInputListPaginationTest extends TestCase
             $this->db = $container->get(Connection::class);
             $this->action = $container->get(PayrollQuickInputsAction::class);
             $this->quickInputs = $container->get(PayrollQuickInputRepository::class);
+            $this->time = $container->get(PayrollTimeService::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI/DB nedostupné: ' . $e->getMessage());
         }
@@ -135,6 +138,47 @@ final class PayrollQuickInputListPaginationTest extends TestCase
         self::assertSame(1, $month['total']);
         self::assertSame(PayrollQuickInputRepository::LIST_DEFAULT_LIMIT, $payload['limit']);
         self::assertSame(0, $payload['offset']);
+    }
+
+    public function testHoursStatusSearchesAllThreeHundredAgreementsBeforePaging(): void
+    {
+        $this->seedEmployments(301);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE payroll_employments SET relation_type = "dpp", monthly_gross_minor = NULL WHERE supplier_id = ? AND id <> ?')
+            ->execute([$this->supplierId, $this->employmentIds[300]]);
+        $pdo->prepare('INSERT INTO payroll_employment_terms
+                (supplier_id, employment_id, effective_from, planned_start_on, remuneration_type, hourly_rate_minor, remuneration_basis_kind, remuneration_basis)
+            SELECT supplier_id, id, "2026-01-01", "2026-01-01", "hourly", 35000, "agreement", "Syntetická hodinová dohoda"
+              FROM payroll_employments WHERE supplier_id = ? AND relation_type = "dpp"')
+            ->execute([$this->supplierId]);
+
+        $offPageId = $this->employmentIds[299];
+        $this->time->saveManualSummary($this->supplierId, self::PERIOD, [
+            'employment_id' => $offPageId,
+            'row_version' => 0,
+            'reason' => null,
+            'replace_source' => false,
+            'segments' => [[
+                'date_from' => '2026-06-01', 'date_to' => '2026-06-30',
+                'worked_duration_units' => 0, 'overtime_duration_units' => 0, 'worked_days' => 0,
+            ]],
+        ], $this->userId);
+
+        $month = $this->list(['limit' => '25', 'hours_status' => 'review'])['month'];
+        self::assertSame(['hourly' => 300, 'missing' => 299, 'review' => 1, 'approved' => 0, 'closed' => 0], $month['hours_counts']);
+        self::assertSame([$offPageId], $this->ids($month));
+        self::assertSame(1, $month['total']);
+        self::assertSame(1, $month['totals']['rows']);
+        self::assertSame('review', $month['items'][0]['hours_status']);
+        self::assertSame(35000, $month['items'][0]['worked_time']['hourly_rate_minor']);
+
+        $lastPage = $this->list(['limit' => '25', 'offset' => '275', 'hours_status' => 'missing'])['month'];
+        self::assertSame(299, $lastPage['total']);
+        self::assertCount(24, $lastPage['items']);
+        self::assertNotContains($offPageId, $this->ids($lastPage));
+        $monthly = $this->list(['limit' => '1', 'offset' => '300'])['month'];
+        self::assertSame([$this->employmentIds[300]], $this->ids($monthly));
+        self::assertNull($monthly['items'][0]['hours_status']);
     }
 
     /**

@@ -75,7 +75,7 @@ describe('EmploymentAgendaPanel', () => {
     ))
   })
 
-  it('vypíše VŠECHNY agendy katalogu v jednom seznamu, ne jen ty naplněné', async () => {
+  it('ukáže běžné agendy a všechny ostatní ponechá dostupné v rozbalení', async () => {
     const wrapper = mountPanel()
     await flushPromises()
 
@@ -85,6 +85,21 @@ describe('EmploymentAgendaPanel', () => {
     }
     expect(wrapper.findAll('[data-test="employment-agenda-summary"] > li'))
       .toHaveLength(payrollCardAgendas.length)
+    const overview = wrapper.get('[data-test="employment-agendas-quick"]')
+    expect(overview.findAll('li').map(item => item.attributes('data-test'))).toEqual([
+      'employment-agenda-absences',
+      'employment-agenda-time',
+      'employment-agenda-quick_inputs',
+      'employment-agenda-statutory_evidence',
+    ])
+    const statutoryLink = overview.get('[data-test="employment-agenda-statutory_evidence"] a')
+    expect(JSON.parse(statutoryLink.attributes('data-to')!)).toEqual({
+      name: 'payroll-people',
+      query: { person: '5', panel: 'statutory_evidence' },
+    })
+    const other = wrapper.get('details[data-test="employment-agendas-other"]')
+    expect(other.attributes('open')).toBeUndefined()
+    expect(other.get('[data-test="employment-agenda-travel"] a').attributes('data-to')).toBeTruthy()
   })
 
   it('prázdná agenda zůstane v seznamu, ukáže nulu a dál se dá otevřít', async () => {

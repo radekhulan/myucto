@@ -25,6 +25,7 @@ const m = vi.hoisted(() => ({
   canWrite: vi.fn(),
   canRead: vi.fn(),
   hourlyEvidence: vi.fn(),
+  saveManualTimeSummary: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }))
@@ -41,6 +42,7 @@ vi.mock('@/api/payroll', () => ({
   payrollApi: {
     quickInputs: m.load,
     hourlyEvidence: m.hourlyEvidence,
+    saveManualTimeSummary: m.saveManualTimeSummary,
     saveQuickInputs: m.save,
     materializeRecurringComponents: m.materialize,
     approveInputsBatch: m.approveBatch,
@@ -199,6 +201,7 @@ function mountPage() {
   return mount(PayrollQuickInputs, {
     global: {
       stubs: {
+        WorkspaceTeleport: { template: '<div><slot /></div>' },
         RouterLink: {
           props: ['to'],
           template: '<a :data-to="JSON.stringify(to)"><slot /></a>',
@@ -601,18 +604,18 @@ describe('PayrollQuickInputs', () => {
     await wrapper.get('[data-testid="quick-worked-hours-12"] [data-test="worked-hours-open"]').trigger('click')
     await flushPromises()
     const panel = wrapper.getComponent(PayrollWorkedHoursPanel).vm
-    const panelElement = wrapper.get('[data-test="worked-hours-panel"]').element
+    const panelId = panel.$.uid
     let finish!: () => void
     m.load.mockImplementationOnce(period => new Promise(resolve => { finish = () => resolve({ period, items: [row], total: 1 }) }))
     panel.$emit('updated')
     await flushPromises()
-    expect(wrapper.get('[data-test="worked-hours-panel"]').element === panelElement).toBe(true)
+    expect(wrapper.getComponent(PayrollWorkedHoursPanel).vm.$.uid).toBe(panelId)
     finish()
     await flushPromises()
-    expect(wrapper.get('[data-test="worked-hours-panel"]').element === panelElement).toBe(true)
+    expect(wrapper.getComponent(PayrollWorkedHoursPanel).vm.$.uid).toBe(panelId)
   })
 
-  it('hodiny a náhled hodinové mzdy dá do samostatného řádku přes celou šířku, ne do sloupce se jménem', async () => {
+  it('ukáže hodiny v řádku a otevře detail v dialogu mimo tabulku', async () => {
     m.load.mockImplementation(async period => ({ period, total: 1, items: [fixture({
       hourly_remuneration_in_period: true,
       worked_time: {
@@ -624,16 +627,82 @@ describe('PayrollQuickInputs', () => {
     })] }))
     const wrapper = mountPage()
     await flushPromises()
-    const hourlyRow = wrapper.get('[data-testid="quick-hourly-row-12"]')
-    expect(hourlyRow.element.tagName).toBe('TR')
-    const cell = hourlyRow.get('td')
-    expect(Number(cell.attributes('colspan'))).toBe(wrapper.findAll('thead th').length)
-    expect(hourlyRow.find('[data-testid="quick-worked-hours-12"]').exists()).toBe(true)
-    expect(hourlyRow.find('[data-test="hourly-wage-preview"]').exists()).toBe(true)
-    const personCell = hourlyRow.element.previousElementSibling!.querySelector('td')!
-    expect(personCell.querySelector('[data-test="hourly-wage-preview"]')).toBeNull()
-    expect(personCell.querySelector('[data-test="worked-hours-summary"]')).toBeNull()
-    expect(wrapper.get('[data-testid="quick-hourly-card-12"]').find('[data-test="hourly-wage-preview"]').exists()).toBe(true)
+    const hourlyCell = wrapper.get('[data-testid="quick-hours-cell-12"]')
+    expect(wrapper.findAll('tbody > tr')).toHaveLength(1)
+    expect(hourlyCell.text()).toContain('7:30')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    await hourlyCell.get('[data-test="worked-hours-open"]').trigger('click')
+    await flushPromises()
+    const drawer = wrapper.get('[role="dialog"]')
+    expect(drawer.find('[data-test="worked-hours-wage-preview"]').exists()).toBe(true)
+    expect(drawer.element.closest('table')).toBeNull()
+    expect(wrapper.get('[data-testid="quick-hours-cell-12"]').element).toBe(hourlyCell.element)
+    await drawer.get('button[aria-label="Close"]').trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('filtruje celý měsíc, přechází mezi stránkami a po uložení vybírá další vztah', async () => {
+    const hourly = Array.from({ length: 26 }, (_, index) => fixture({
+      employment_id: index + 100,
+      full_name: `Syntetická osoba ${index + 1}`,
+      relation_type: 'dpp',
+      hourly_remuneration_in_period: true,
+      hours_status: 'missing',
+      worked_time: {
+        month: null, manual_summary: null, suggested_segments: [{ date_from: '2026-11-01', date_to: '2026-11-30' }],
+        hourly_rate_minor: 35000, worked_duration_units: null, overtime_duration_units: null, worked_days: null, jmhz_confirmed: false,
+      },
+    }))
+    m.canWrite.mockImplementation(permission => permission !== 'payroll.approve')
+    m.load.mockImplementation(async (period, { limit, offset }, _employment, _search, hoursFilter) => {
+      const items = hoursFilter === 'missing' ? hourly.filter(row => row.hours_status === 'missing') : hourly
+      return {
+        period, total: items.length, items: items.slice(offset, offset + limit),
+        hours_counts: { hourly: 26, missing: items.filter(row => row.hours_status === 'missing').length, review: 0, approved: 0, closed: 0 },
+      }
+    })
+    m.saveManualTimeSummary.mockImplementation(async (_period, payload) => {
+      const row = hourly.find(item => item.employment_id === payload.employment_id)!
+      const result = {
+        month: { id: 1, revision_no: 1, row_version: 1, status: 'open', work_source: 'manual_summary' } as const,
+        manual_summary: { id: 1, time_month_revision_no: 1, content_sha256: 'a'.repeat(64), reason: null, segments: payload.segments },
+      }
+      row.hours_status = 'review'
+      Object.assign(row.worked_time!, result)
+      return result
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const filter = wrapper.get<HTMLSelectElement>('[data-testid="quick-hours-filter"]')
+    expect(filter.get('option[value="missing"]').text()).toContain('(26)')
+    await filter.setValue('missing')
+    await flushPromises()
+    expect(m.load).toHaveBeenLastCalledWith('2026-11', { limit: 25, offset: 0 }, undefined, undefined, 'missing')
+    await wrapper.get('[data-testid="quick-view-simple"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('table').exists()).toBe(false)
+    await wrapper.get('[data-testid="quick-simple-employment"]').setValue('124')
+    await wrapper.get('[data-testid="quick-simple-next"]').trigger('click')
+    await flushPromises()
+    expect(m.load).toHaveBeenLastCalledWith('2026-11', { limit: 25, offset: 25 }, undefined, undefined, 'missing')
+    expect(wrapper.get('[data-testid="quick-simple-employment"]').element).toHaveProperty('value', '125')
+    await wrapper.get('[data-testid="quick-simple-previous"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="worked-hours-duration-0"]').setValue('20')
+    expect(wrapper.find('[data-test="worked-hours-base-estimate"]').exists()).toBe(true)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    try {
+      await wrapper.get('[data-testid="quick-simple-next"]').trigger('click')
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(wrapper.get('[data-test="worked-hours-duration-0"]').element).toHaveProperty('value', '20')
+    } finally {
+      confirm.mockRestore()
+    }
+    await wrapper.get('[data-test="worked-hours-save-next"]').trigger('click')
+    await flushPromises()
+    expect(m.saveManualTimeSummary).toHaveBeenCalledWith('2026-11', expect.objectContaining({ employment_id: 124 }))
+    expect(wrapper.get('[data-testid="quick-simple-employment"]').element).toHaveProperty('value', '125')
+    expect(wrapper.get('[data-test="worked-hours-duration-0"]').element).toHaveProperty('value', '')
   })
 
   it('tlačítko na mzdový běh zachová zvolené období', async () => {
@@ -672,7 +741,7 @@ describe('PayrollQuickInputs', () => {
   it('měsíční řádek žádný hodinový řádek nemá', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    expect(wrapper.find('[data-testid="quick-hourly-row-12"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="quick-hours-cell-12"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="quick-hourly-card-12"]').exists()).toBe(false)
   })
 
@@ -689,10 +758,10 @@ describe('PayrollQuickInputs', () => {
     })] }))
     const wrapper = mountPage()
     await flushPromises()
-    const hourlyRow = wrapper.get('[data-testid="quick-hourly-row-12"]')
-    const items = hourlyRow.findAll('[data-test="hourly-preview-blockers"] li').map(item => item.text())
+    const hourlyCell = wrapper.get('[data-testid="quick-hours-cell-12"]')
+    const items = hourlyCell.findAll('[data-test="hourly-preview-blockers"] li').map(item => item.text())
     expect(items).toEqual(['payroll.hourly_preview.blockers.hourly_premium_evidence_missing', 'payroll.hourly_preview.blockers.hourly_time_missing'])
-    const personCell = hourlyRow.element.previousElementSibling!.querySelector('td')!
+    const personCell = hourlyCell.element.previousElementSibling!
     expect(personCell.textContent).not.toContain('hourly_premium_evidence_missing')
     expect(personCell.textContent).not.toContain('hourly_time_missing')
   })

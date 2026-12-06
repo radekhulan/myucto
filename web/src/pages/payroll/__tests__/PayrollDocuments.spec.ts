@@ -484,6 +484,11 @@ describe('PayrollDocuments', () => {
 
       const wrapper = mount(PayrollDocuments)
       await flushPromises()
+      expect(m.documentBatchItems).not.toHaveBeenCalled()
+      const details = wrapper.get('[data-test="document-batch-details"]')
+      ;(details.element as HTMLDetailsElement).open = true
+      await details.trigger('toggle')
+      await flushPromises()
       expect(m.documentBatchItems).toHaveBeenCalledTimes(1)
 
       // Tři dotazy na stav po 2,5 s, pokaždé o deset hotových pásek víc.
@@ -560,7 +565,12 @@ describe('PayrollDocuments', () => {
 
     const report = wrapper.get('[data-test="document-batch-report"]')
     expect(m.documentBatch).toHaveBeenCalledWith(81)
-    expect(m.documentBatchItems).toHaveBeenCalledWith(81, { limit: 100, offset: 0 })
+    expect(m.documentBatchItems).not.toHaveBeenCalled()
+    const details = wrapper.get('[data-test="document-batch-details"]')
+    ;(details.element as HTMLDetailsElement).open = true
+    await details.trigger('toggle')
+    await flushPromises()
+    expect(m.documentBatchItems).toHaveBeenCalledWith(81, { limit: 25, offset: 0 })
     expect(report.text()).toContain('Testovací Zaměstnanec')
     expect(report.text()).toContain('Chybí povinný podklad výplatní pásky.')
     expect(report.text()).toContain('payroll.documents.batch_progress')
@@ -571,6 +581,24 @@ describe('PayrollDocuments', () => {
     await wrapper.get('[data-test="retry-document-batch-item"]').trigger('click')
     await flushPromises()
     expect(m.retryDocumentBatchItem).toHaveBeenCalledWith(81, 91)
+    wrapper.unmount()
+  })
+
+  it('uses one pair of payslip actions and the selected payroll office revision', async () => {
+    const list = await m.listDocuments()
+    const [first] = list.revisions
+    m.listDocuments.mockResolvedValue({ ...list, revisions: [
+      first, { ...first, run_id: 38, revision_id: 48, revision_no: 3, office_name: 'Druhá účtárna' },
+    ] })
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    expect(wrapper.find('[data-test="generate-document-batch"]').exists()).toBe(false)
+    await wrapper.get('[data-test="document-batch-revision"]').setValue('48')
+    expect(wrapper.findAll('[data-test="generate-document-batch"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="send-revision-payslips"]')).toHaveLength(1)
+    await wrapper.get('[data-test="generate-document-batch"]').trigger('click')
+    await flushPromises()
+    expect(m.generateDocumentBatch).toHaveBeenCalledWith(38, 48)
     wrapper.unmount()
   })
 

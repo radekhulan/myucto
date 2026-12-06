@@ -599,7 +599,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'personal_number', labelKey: 'payroll.people.columns.personal_number', sortable: true, defaultHidden: true },
   { key: 'status', labelKey: 'payroll.people.columns.status', sortable: true },
   { key: 'relations', labelKey: 'payroll.people.columns.relations', sortable: true },
-  { key: 'count', labelKey: 'payroll.people.columns.count', sortable: true },
+  { key: 'count', labelKey: 'payroll.people.columns.count', sortable: true, defaultHidden: true },
   { key: 'start_date', labelKey: 'payroll.people.columns.start_date', sortable: true, defaultHidden: true },
   { key: 'end_date', labelKey: 'payroll.people.columns.end_date', sortable: true, defaultHidden: true },
   { key: 'birth_date', labelKey: 'payroll.people.columns.birth_date', sortable: true, defaultHidden: true },
@@ -667,6 +667,7 @@ const selectedEmploymentCount = computed(
     ?? selectedPerson.value?.employment_count
     ?? 0,
 )
+const quickEditSection = ref<HTMLElement | null>(null)
 
 /*
  * Jedno společné Uložit pro celou kartu osoby (viz `personCardSave.ts`).
@@ -1774,26 +1775,12 @@ async function openFromQuery() {
  */
 const employmentCards = ref<InstanceType<typeof EmploymentCard>[]>([])
 
-const FOCUSABLE_PANELS = [
+const EMPLOYMENT_PANEL_SECTIONS = [
   'jmhz_profile',
   'employment_terms',
   'employment_checklist',
   // Registrace vztahu u ČSSZ (profil A1, dohlášení A3) — na kartě vztahu.
   'registration',
-  'statutory_evidence',
-  'dependants',
-  'registration_identity',
-  'addresses',
-  'foreign_permit',
-  // Žádosti o potvrzení § 38j (proklik z hlídače termínů).
-  'taxable_income_requests',
-  // Výzvy a žádosti v důchodovém pojištění (ELDP na výzvu, § 38a, § 42).
-  'pension_requests',
-  // Sekce osobní karty na jiných záložkách než Identita. Panel si přepnutí
-  // záložky řídí sám (`focusSection`), sem stačí povel.
-  'contacts',
-  'identifiers',
-  'accounts',
   /*
    * Identifikátory přidělené ČSSZ (OIČ / IK MPSV, ID PPV) NEleží na kartě
    * osoby, ale na kartě pracovního vztahu (`EmploymentJmhzIdentityPanel`).
@@ -1819,7 +1806,23 @@ const PROFILE_PANEL_SECTIONS = [
   'accounts',
 ] as const
 
+const FOCUSABLE_PANELS = [
+  ...EMPLOYMENT_PANEL_SECTIONS,
+  ...PROFILE_PANEL_SECTIONS,
+  'statutory_evidence',
+  'dependants',
+  'foreign_permit',
+  'taxable_income_requests',
+  'pension_requests',
+] as const
+
 type ProfilePanelSection = typeof PROFILE_PANEL_SECTIONS[number]
+
+async function openPersonPayout() {
+  advancedProfileOpen.value = true
+  await nextTick()
+  await personProfilePanel.value?.focusPayout()
+}
 
 async function focusPanel(panel: string) {
   if (!(FOCUSABLE_PANELS as readonly string[]).includes(panel)) return
@@ -1829,13 +1832,13 @@ async function focusPanel(panel: string) {
   const fieldRaw = Array.isArray(route.query.field) ? route.query.field[0] : route.query.field
   const field = typeof fieldRaw === 'string' && fieldRaw !== '' ? fieldRaw : undefined
   const employmentId = Number(Array.isArray(route.query.employment) ? route.query.employment[0] : route.query.employment)
-  // Všechno kromě zákonné evidence sedí pod sbaleným „Další údaje".
-  if (panel !== 'statutory_evidence') advancedProfileOpen.value = true
+  const employmentPanel = (EMPLOYMENT_PANEL_SECTIONS as readonly string[]).includes(panel)
+  if (!employmentPanel && panel !== 'statutory_evidence') advancedProfileOpen.value = true
   const query = { ...route.query }
   delete query.panel
   delete query.field
   await router.replace({ query })
-  if (['jmhz_identity', 'jmhz_profile', 'employment_terms', 'employment_checklist', 'registration', 'deferred_income', 'termination', 'exit_documents', 'opening_balances'].includes(panel)) {
+  if (employmentPanel) {
     await nextTick()
     const cards = employmentCards.value
     const target = Number.isInteger(employmentId) && employmentId > 0
@@ -2494,6 +2497,20 @@ onMounted(async () => {
             <ActionBar v-if="personActions.some(action => action.show)" :actions="personActions" />
           </div>
         </div>
+        <nav class="mt-2 flex flex-wrap gap-1" :aria-label="t('payroll.people.profile.tabs.label')" data-test="person-section-navigation">
+          <button type="button" :class="btnOutlineSm('neutral')" @click="quickEditSection?.scrollIntoView?.({ block: 'start' })">
+            {{ t('payroll.people.quick_edit.title') }}
+          </button>
+          <button type="button" :class="btnOutlineSm('neutral')" data-test="person-nav-payout" @click="openPersonPayout">
+            {{ t('payroll.people.profile.tabs.payout') }}
+          </button>
+          <button type="button" :class="btnOutlineSm('neutral')" @click="focusPanel('statutory_evidence')">
+            {{ t('payroll.people.statutory_evidence.title') }}
+          </button>
+          <button type="button" :class="btnOutlineSm('neutral')" @click="employmentSection?.scrollIntoView?.({ block: 'start' })">
+            {{ t('payroll.people.employments_title') }}
+          </button>
+        </nav>
       </div>
 
       <!--
@@ -2507,14 +2524,16 @@ onMounted(async () => {
         @open="gap => openDataGap(expandedId!, gap)"
       />
 
-      <PayrollPersonQuickEdit
-        :person-id="expandedId"
-        :can-write="canQuickEditPerson"
-        :can-read-sensitive="auth.canRead('payroll.person.read_sensitive')"
-        @saved="updateQuickEdit"
-      />
+      <div ref="quickEditSection" class="scroll-mt-40">
+        <PayrollPersonQuickEdit
+          :person-id="expandedId"
+          :can-write="canQuickEditPerson"
+          :can-read-sensitive="auth.canRead('payroll.person.read_sensitive')"
+          @saved="updateQuickEdit"
+        />
+      </div>
 
-      <div data-panel-anchor="statutory_evidence" class="scroll-mt-24">
+      <div data-panel-anchor="statutory_evidence" class="scroll-mt-40">
         <PayrollPersonStatutoryEvidencePanel
           ref="statutoryPanel"
           :person-id="expandedId"
@@ -2582,7 +2601,7 @@ onMounted(async () => {
         </div>
       </details>
 
-      <section ref="employmentSection" class="scroll-mt-24 space-y-3 rounded-xl border border-neutral-200 bg-surface p-3 shadow-sm sm:p-4" data-test="person-employments">
+      <section ref="employmentSection" class="scroll-mt-40 space-y-3 rounded-xl border border-neutral-200 bg-surface p-3 shadow-sm sm:p-4" data-test="person-employments">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-neutral-900">{{ t('payroll.people.employments_title') }}</h2>
           <p class="text-xs text-neutral-500">{{ t('payroll.people.detail_hint') }}</p>

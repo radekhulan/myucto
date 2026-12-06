@@ -765,6 +765,22 @@ describe('PayrollRuns', () => {
     expect(finding.findAll('a').map(link => link.attributes('href'))).toEqual(['/payroll/time?employment=3&period=2026-08', '/payroll/time?employment=4&period=2026-08'])
   })
 
+  it('při chybějící politice nabídne opravu a jména nechá v rozpisu nálezu', async () => {
+    m.runs.mockResolvedValue([run({ status: 'draft', available_commands: ['lock_inputs'] })])
+    m.readiness.mockReturnValue({ period_start: '2026-08-01', payment_date: '2026-09-15', office_id: null, ready: false, has_findings: true, findings: [
+      { code: 'employer_policy_missing', severity: 'blocker', impact: 'blocking', scope: 'setup', message: 'Chybí mzdová politika.', count: 1, entities: [], remediation_path: '/payroll/settings?tab=policies' },
+      { code: 'person_data_gap', severity: 'warning', impact: 'anytime', scope: 'monthly', message: 'Původní dlouhý výčet osob', count: 100, entity_total: 100, entities: [{ entity_type: 'employee', entity_id: 3, label: 'Syntetická osoba 3', message: 'Chybí pojišťovna.', remediation_path: '/payroll/people?person=3' }] },
+    ] })
+    const wrapper = mount(PayrollRuns, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    await wrapper.get('button[data-testid$="-lock_and_calculate"], button[data-testid$="-lock_inputs"]').trigger('click')
+    const dialog = wrapper.get('[data-test="run-readiness-dialog"]')
+    expect(dialog.find('[data-test="confirm-run-readiness"]').exists()).toBe(false)
+    expect(dialog.text()).toContain('payroll.runs.readiness.fix_before_start')
+    expect(dialog.text()).not.toContain('Původní dlouhý výčet osob')
+    expect(dialog.get('[data-test="run-readiness-dialog-group-anytime"]').element).toHaveProperty('open', false)
+  })
+
   it('chybějící výplatní pravidlo ukáže jako přeložené varování s odkazem na výplatní údaje', async () => {
     m.runs.mockResolvedValue([run({ status: 'draft' })])
     m.readiness.mockReturnValue({ period_start: '2026-08-01', payment_date: '2026-09-15', office_id: null, ready: true, has_findings: true, findings: [{

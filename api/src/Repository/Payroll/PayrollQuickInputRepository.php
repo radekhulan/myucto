@@ -234,6 +234,7 @@ final class PayrollQuickInputRepository
         int $offset = 0,
         ?int $employmentId = null,
         string $search = '',
+        string $hoursFilter = 'all',
     ): array {
         if ($employmentId !== null && $employmentId <= 0) {
             throw new \InvalidArgumentException('Vztah musí být kladné číslo.');
@@ -265,14 +266,22 @@ final class PayrollQuickInputRepository
         // z pravidelných složek se u takového řádku nehlásí — nic z nich už
         // udělat nejde.
         $closedRuns = $this->closedRuns->closingRuns($supplierId, $period);
-        $all = array_map(
-            static fn (array $item): array => $item + [
-                'closed_run' => $closedRuns[(int) $item['employment_id']] ?? null,
-            ],
-            $all,
-        );
+        $hoursCounts = ['hourly' => 0, 'missing' => 0, 'review' => 0, 'approved' => 0, 'closed' => 0];
+        $filtered = [];
+        foreach ($all as $item) {
+            $item['closed_run'] = $closedRuns[(int) $item['employment_id']] ?? null;
+            $status = self::hoursStatus($item);
+            $item['hours_status'] = $status;
+            if ($status !== null) {
+                $hoursCounts['hourly']++;
+                $hoursCounts[$status]++;
+            }
+            if ($hoursFilter === 'all' || $hoursFilter === $status || ($hoursFilter === 'hourly' && $status !== null)) {
+                $filtered[] = $item;
+            }
+        }
         $open = array_values(array_filter(
-            $all,
+            $filtered,
             static fn (array $item): bool => $item['closed_run'] === null,
         ));
         $recurringPending = array_values(array_filter(
@@ -282,10 +291,11 @@ final class PayrollQuickInputRepository
 
         return [
             'period' => $period,
-            'items' => array_slice($all, $offset, $limit),
-            'total' => $total,
-            'columns' => $this->componentColumns($supplierId, $period . '-01', $all),
-            'totals' => self::periodTotals($all),
+            'items' => array_slice($filtered, $offset, $limit),
+            'total' => count($filtered),
+            'hours_counts' => $hoursCounts,
+            'columns' => $this->componentColumns($supplierId, $period . '-01', $filtered),
+            'totals' => self::periodTotals($filtered),
             'unsaved_suggestions' => self::unsavedSuggestions($open),
             // Za celý zúžený měsíc, ne za stránku: akce „vytvořit vstupy
             // z pravidelných složek" jde přes celý měsíc najednou.
@@ -297,6 +307,28 @@ final class PayrollQuickInputRepository
                 )),
             ],
         ];
+    }
+
+    /** @param array<string,mixed> $item */
+    private static function hoursStatus(array $item): ?string
+    {
+        $time = $item['worked_time'] ?? null;
+        if ($time === null || (!($item['hourly_remuneration_in_period'] ?? false)
+            && !($item['hourly_wage_preview']['settlement_only'] ?? false))) {
+            return null;
+        }
+        if ($item['closed_run'] !== null) {
+            return 'closed';
+        }
+        if ($item['hourly_wage_preview']['settlement_only'] ?? false) {
+            return ($item['hourly_wage_preview']['complete'] ?? false) ? 'approved' : 'review';
+        }
+        if (!$time['has_recorded_time']) {
+            return 'missing';
+        }
+
+        return ($time['month']['status'] ?? null) === 'approved' && $time['jmhz_confirmed']
+            && ($item['hourly_wage_preview']['complete'] ?? false) ? 'approved' : 'review';
     }
 
     /**
@@ -1171,7 +1203,7 @@ final class PayrollQuickInputRepository
     {
         $evidence = (new PayrollWorkedTimeEvidence($this->db))->loadMany($supplierId, $ids, $periodStart);
         $in = implode(',', array_fill(0, count($ids), '?'));
-        $terms = $this->db->pdo()->prepare("SELECT employment_id, effective_from, effective_to FROM payroll_employment_terms WHERE supplier_id = ? AND employment_id IN ($in) AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?) ORDER BY employment_id, effective_from, id");
+        $terms = $this->db->pdo()->prepare("SELECT employment_id, effective_from, effective_to, remuneration_type, hourly_rate_minor FROM payroll_employment_terms WHERE supplier_id = ? AND employment_id IN ($in) AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?) ORDER BY employment_id, effective_from, id");
         $terms->execute([$supplierId, ...$ids, $periodEnd, $periodStart]);
         $byEmployment = [];
         foreach ($terms->fetchAll(PDO::FETCH_ASSOC) as $term) $byEmployment[(int) $term['employment_id']][] = $term;
@@ -1192,10 +1224,14 @@ final class PayrollQuickInputRepository
             $start = max($periodStart, (string) ($row['actual_start_date'] ?? $row['start_date'] ?? $periodStart));
             $end = min($periodEnd, (string) ($row['end_date'] ?? $periodEnd));
             $ranges = [];
+            $rates = [];
             foreach ($byEmployment[$id] ?? [] as $term) {
                 $from = max($start, (string) $term['effective_from']);
                 $to = min($end, (string) ($term['effective_to'] ?? $end));
-                if ($from <= $to) $ranges[] = ['date_from' => $from, 'date_to' => $to];
+                if ($from <= $to) {
+                    $ranges[] = ['date_from' => $from, 'date_to' => $to];
+                    $rates[] = $term['remuneration_type'] === 'hourly' ? self::nullableColumn($term, 'hourly_rate_minor') : null;
+                }
             }
             $source = $evidence[$id] ?? null;
             $hasExplicitSource = $source !== null && ($source['work_source'] !== 'entries' || ($source['time_entries'] ?? []) !== []);
@@ -1224,6 +1260,13 @@ final class PayrollQuickInputRepository
                 'manual_summary' => $source['manual_summary'] ?? null,
                 'import_suggestion' => $importSuggestion,
                 'suggested_segments' => $ranges,
+                'hourly_rate_minor' => count(array_unique($rates, SORT_STRING)) === 1 ? $rates[0] : null,
+                'has_recorded_time' => match ($source['work_source'] ?? null) {
+                    'entries' => ($source['time_entries'] ?? []) !== [],
+                    'manual_summary' => ($source['manual_summary']['segments'] ?? []) !== [],
+                    'import_summary' => ($source['import_summary'] ?? null) !== null,
+                    default => false,
+                },
                 'worked_duration_units' => $value['worked_duration_units'] ?? null,
                 'overtime_duration_units' => $value['overtime_duration_units'] ?? null,
                 'worked_days' => $value['worked_days'] ?? null,
@@ -1416,6 +1459,7 @@ final class PayrollQuickInputRepository
         bool $autoApprove = false,
         ?array &$failures = null,
         string $search = '',
+        string $hoursFilter = 'all',
     ): array {
         $collected = [];
         $pdo = $this->db->pdo();
@@ -1795,7 +1839,7 @@ final class PayrollQuickInputRepository
         // zúžením. Vracet natvrdo první stránku celého měsíce by ho odhodilo
         // na začátek a do formuláře nasypalo lidi, které při zúžení nevidí —
         // a právě obsah formuláře se posílá zpátky k uložení.
-        return $this->month($supplierId, $period, $limit, $offset, $focusEmploymentId, $search);
+        return $this->month($supplierId, $period, $limit, $offset, $focusEmploymentId, $search, $hoursFilter);
     }
 
     /**

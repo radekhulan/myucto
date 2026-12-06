@@ -216,6 +216,7 @@ export const ICONS = {
   // Čtečka čárových kódů, množství na řádku a skrytí klávesnice.
   barcode:   'M4 6v12M7 6v12M10 6v12M14 6v12M16 6v12M20 6v12',
   minus:     'M6 12h12',
+  deduction: 'M13 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5M8 8h6m-6 4h3m8 1v8m-3-3 3 3 3-3',
   keyboard:  'M4 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm3 3h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8',
   stock_items:      'M20 7.5l-8-4-8 4m16 0l-8 4m8-4v9l-8 4m0-9L4 7.5m8 4v9M4 7.5v9l8 4',
   stock_documents:  'M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2z',

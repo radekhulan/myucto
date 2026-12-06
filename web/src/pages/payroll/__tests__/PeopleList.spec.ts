@@ -1534,6 +1534,7 @@ describe('PeopleList toolbar and shared employee creation', () => {
     await flushPromises()
     expect(focus).toHaveBeenCalledExactlyOnceWith(44, panel, 'jmhz_deep_mining_work_applies')
     expect(m.routerReplace).toHaveBeenCalledWith({ query: { employment: '44' } })
+    expect(wrapper.get('[data-test="advanced-person-profile"]').attributes('open')).toBeUndefined()
     wrapper.unmount()
   })
 

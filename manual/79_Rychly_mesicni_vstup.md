@@ -234,9 +234,9 @@ vztah panel nemá.
    `7,5` či `7.5`. Desetinný zápis má nejvýše tři místa a pod polem se
    ukáže převod na hodiny a minuty (`7.30` je 7,3 h, tedy 7:18, ne 7:30).
    Prázdné pole není nula; neodpracovaný měsíc potvrďte výslovným `0`.
-2. **Skutečně odpracováno (včetně přesčasu)** zahrnuje i přesčas. Údaj **Z toho přesčas** jej
-   pouze rozlišuje a k celku se znovu nepřičítá. Neznámý přesčas ani počet
-   odpracovaných dnů nevyplňujte nulou.
+2. Do pole **Hodiny včetně přesčasu** zadejte celkový počet skutečně odpracovaných hodin.
+   Údaj **Z toho přesčas** přesčas pouze rozlišuje a k celku se znovu nepřičítá.
+   Neznámý přesčas ani počet odpracovaných dnů nevyplňujte nulou.
 3. Při změně podmínek v měsíci vyplňte hodiny zvlášť pro jednotlivé úseky.
    Úsek musí ležet v trvání vztahu a jedné účinné verzi podmínek; úseky se
    nesmějí překrývat a musí bez mezer pokrýt celé trvání vztahu v měsíci;
@@ -281,17 +281,21 @@ doložené ruční posouzení.
 
 ### 79.8.1.2 Výpočet hodinové mzdy a doložení nároků
 
-Hodiny a náhled hodinové mzdy stojí v samostatném řádku pod jménem
-přes celou šířku tabulky (na mobilu v kartě osoby). Řádek ukazuje
-odpracované hodiny, zdroj a stav, celkovou zaokrouhlenou částku a doplatek
-do minima; důvody neúplnosti jsou v jedné řádce a celý seznam se rozbalí
-kliknutím. Stejná blokace hlášená za více úseků se ukáže jen jednou.
-Měsíčně odměňovaný vztah tento řádek nemá. Otevřete panel podkladů pro rozpad běžné práce, dosažené mzdy
-za přesčas, jednotlivých příplatků a náhrad. Vidíte skutečné hodiny a
-sazby po účinných úsecích; při více sazbách během měsíce se jednotlivé
-úseky nezamění za poslední sazbu. Nároky se zaokrouhlují za měsíc a složku,
-nikoli zvlášť za každou položku nebo den. Neuložený rozepsaný formulář
-náhled nemění.
+Podklady hodin otevřete ve sloupci **Hodiny** nebo v kartě osoby na mobilu.
+Boční panel se otevře u vybraného zaměstnance a po zavření zůstanete na
+stejném místě v tabulce. Ve filtru **Stav podkladů hodin** přepnete na chybějící
+hodiny, podklady ke kontrole, schválené nebo uzavřené. Počty zahrnují všechny
+stránky aktuálního výběru.
+
+Pro postupné zadávání zvolte **Jednoduchý vstup**. Nabídne stejný formulář,
+výběr osoby a přechod na dalšího zaměstnance ve filtru. U hodinové dohody
+s jednou sazbou vidíte při psaní orientační odměnu ze sazby. Přesný náhled
+po uložení zohlední příplatky, náhrady a případný doplatek do minima.
+
+V části **Náhled hodinové mzdy / odměny** uvidíte rozpad běžné práce,
+dosažené mzdy za přesčas, příplatků a náhrad. Pokud se sazba v měsíci měnila,
+vidíte hodiny a sazby po účinných úsecích. Nároky se zaokrouhlují za měsíc
+a složku.
 
 Firemní volba zaokrouhlení na celé koruny (nahoru nebo matematicky) platí
 i pro hodinovou odměnu z DPP a DPČ. Použitá volba se uchovává v podkladu

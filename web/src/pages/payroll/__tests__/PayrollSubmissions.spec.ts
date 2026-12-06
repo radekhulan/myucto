@@ -522,6 +522,23 @@ describe('PayrollSubmissions', () => {
     setup()
   })
 
+  it('lets transport history own its own filters and loads REGZEL only on that tab', async () => {
+    m.routeParams = { tab: 'transport' }
+    const wrapper = mount(PayrollSubmissions, { global: { stubs: { PayrollTransportHistoryPanel: true, RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="submissions-period-bar"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="submissions-refresh-regzel"]').exists()).toBe(false)
+    expect(m.profile).not.toHaveBeenCalled()
+    expect(m.monthlyChecklist).not.toHaveBeenCalled()
+
+    await clickTab(wrapper, 'regzel')
+    expect(m.profile).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-test="submissions-refresh-regzel"]').trigger('click')
+    await flushPromises()
+    expect(m.profile).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
   /*
    * Produkce 6.28.0: mimo vývojovou instalaci byla v hlavičce volba „Prostředí
    * evidence" se štítkem Ostrý provoz a uložený `test` poslal první dotaz do

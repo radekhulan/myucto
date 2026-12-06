@@ -845,7 +845,7 @@ async function approveTimeMonths() {
           <div class="mt-4 flex flex-wrap gap-2">
             <RouterLink
               v-if="result.hourly_agreement_hours && (result.hourly_agreement_hours.adopted > 0 || result.hourly_agreement_hours.already_adopted > 0)"
-              :to="{ name: 'payroll-quick-inputs', query: { period: result.batch.period } }"
+              :to="{ name: 'payroll-quick-inputs', query: { period: result.batch.period, hours_status: 'hourly' } }"
               :class="btnOutline('primary')"
               data-testid="attendance-result-review-hours"
             >

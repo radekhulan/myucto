@@ -169,7 +169,7 @@ export function timeIssueFixLinks(code: string, employmentId: number, period: st
     return [{
       label: 'quick_inputs',
       icon: 'clipboardCheck',
-      to: { name: 'payroll-quick-inputs', query: { employment: String(employmentId), period } },
+      to: { name: 'payroll-quick-inputs', query: { employment: String(employmentId), period, hours: '1' } },
     }]
   }
   return [time]

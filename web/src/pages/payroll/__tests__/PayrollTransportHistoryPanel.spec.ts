@@ -571,10 +571,8 @@ describe('PayrollTransportHistoryPanel', () => {
     const wrapper = mount(PayrollTransportHistoryPanel)
     await flushPromises()
 
-    expect(wrapper.get('[data-test="transport-vs-missing"]').text())
-      .toContain('payroll.submissions.transport.vs.missing')
-    expect(wrapper.get('[data-test="transport-vs-required"]').text())
-      .toContain('payroll.submissions.transport.vs.required')
+    expect(wrapper.find('[data-test="transport-vs-missing"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="transport-vs-required"]').exists()).toBe(false)
     await wrapper.get('[data-test="transport-poll-1"]').trigger('click')
     await flushPromises()
     expect(m.pollJmhzTransportAttempt).toHaveBeenCalledWith(1, undefined, 'production')
@@ -595,9 +593,7 @@ describe('PayrollTransportHistoryPanel', () => {
     const wrapper = mount(PayrollTransportHistoryPanel)
     await flushPromises()
 
-    expect(
-      (wrapper.get('[data-test="transport-variable-symbol"]').element as HTMLInputElement).value,
-    ).toBe('1234567890')
+    expect(wrapper.find('[data-test="transport-variable-symbol"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="transport-poll-1"]').trigger('click')
     await flushPromises()
@@ -890,6 +886,10 @@ describe('PayrollTransportHistoryPanel', () => {
   })
 
   it('N-2: v testu s ostrým VS varuje, ale nezablokuje odeslání', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({ attempts: [], ready_submissions: [{
+      submission_id: 91, submission_kind: 'regular', submission_status: 'ready', corrects_submission_id: null,
+      period_start: '2026-07-01', period_end: '2026-07-31', outbox_id: null,
+    }] })
     m.employerSettings.mockResolvedValue({
       offices: [{
         id: 42,

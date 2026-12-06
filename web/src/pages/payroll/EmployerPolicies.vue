@@ -24,6 +24,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 
 const props = defineProps<{
   canWrite: boolean
+  period?: string
 }>()
 
 const { t, te } = useI18n()
@@ -35,6 +36,8 @@ const editingId = ref<number | null>(null)
 const policies = ref<PayrollEmployerPolicy[]>([])
 /** Datum, odkdy firma vede mzdy — výchozí účinnost úplně první politiky. */
 const payrollStartDate = ref<string | null>(null)
+const loadingStartDate = ref(true)
+const requestedDate = computed(() => /^\d{4}-(0[1-9]|1[0-2])$/.test(props.period ?? '') ? `${props.period}-01` : null)
 const COLUMNS: ColumnDef[] = [
   { key: 'validity', labelKey: 'payroll.employer.policies.validity', required: true },
   { key: 'payday', labelKey: 'payroll.employer.policies.payday' },
@@ -53,7 +56,7 @@ const setupError = ref('')
 const saveError = ref('')
 const conflict = ref(false)
 const showValidation = ref(false)
-const effectiveOn = ref(localDate())
+const effectiveOn = ref(requestedDate.value ?? localDate())
 const form = ref<PayrollEmployerPolicyPayload>(newPolicy())
 
 function localDate(): string {
@@ -376,9 +379,8 @@ function openNew() {
      * Další politika v pořadí je skutečná ZMĚNA pravidel a ta nastává k datu,
      * které účetní vybere — tam zůstává dnešek rozumným výchozím bodem.
      */
-    valid_from: policies.value.length === 0 && payrollStartDate.value !== null
-      ? payrollStartDate.value
-      : effectiveOn.value,
+    valid_from: requestedDate.value ?? (policies.value.length === 0 && payrollStartDate.value !== null
+      ? payrollStartDate.value : effectiveOn.value),
   }
   // Nová verze vychází z té platné, aby účetní neopisovala sazby znovu.
   fillSurcharges(currentEffectivePolicy() ?? emptySurcharges())
@@ -558,7 +560,7 @@ function apiCode(error: unknown): string {
 }
 
 onMounted(async () => {
-  await load()
+  void load()
   /*
    * Datum, odkdy firma vede mzdy. Slouží jako výchozí účinnost PRVNÍ mzdové
    * politiky; když ho neznáme, zůstane null a formulář spadne na dnešek.
@@ -571,6 +573,8 @@ onMounted(async () => {
       : (period.length === 7 ? `${period}-01` : period)
   } catch {
     payrollStartDate.value = null
+  } finally {
+    loadingStartDate.value = false
   }
 })
 </script>
@@ -660,7 +664,7 @@ onMounted(async () => {
             {{ t('payroll.employer.policies.hint') }}
           </p>
         </div>
-        <button v-if="canWrite" type="button" :class="btnFilled('primary')" @click="openNew">
+        <button v-if="canWrite" type="button" :class="btnFilled('primary')" :disabled="loading || (loadingStartDate && requestedDate === null && policies.length === 0)" @click="openNew">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path :d="ICONS.plus" />
           </svg>

@@ -3359,6 +3359,8 @@
   },
   "payroll": {
     "minimum": {
+      "no_top_up": "Minimální mzda splněna",
+      "calculation_details": "Výpočet minimální mzdy",
       "weekly_invalid": "Stanovenou týdenní dobu zadejte kladně v celých minutách a doplňte podklad.",
       "monthly_invalid": "Měsíční posouzení je možné jen u pracovního poměru. Doplňte sjednání, doklad předchozího rozhodnutí a jeho platná data.",
       "settlement_only": "Zde se vypořádávají dřívější nároky. Minimum za aktuálně odpracovanou dobu se v tomto náhledu neposuzuje.",
@@ -3366,7 +3368,7 @@
       "required": "Požadovaný příjem podle minima",
       "eligible": "Započitatelná mzda / odměna",
       "excluded": "Nezapočtené příjmy a zahrnuté příplatky",
-      "rounding_hint": "Doplatek určuje server z přesných podkladů. Zaokrouhlí jej nahoru na celé koruny, aby výsledný příjem neklesl pod zákonné minimum ani při jiném firemním zaokrouhlení.",
+      "rounding_hint": "Doplatek se zaokrouhluje nahoru na celé koruny.",
       "incomplete": "Posouzení minima není úplné. Neznámá částka není nulový doplatek; doplňte uvedené podklady.",
       "excluded_embedded": "Příplatek již zahrnutý v odměně se do minima nezapočítává.",
       "excluded_component": "Tento příjem se do minimální mzdy nezapočítává.",
@@ -3413,6 +3415,9 @@
       "valid_to": "Platnost rozhodnutí do (nepovinné)"
     },
     "hourly_evidence": {
+      "short_title": "Příplatky a náhrady",
+      "help": "Jak zadat příplatky",
+      "automatic_details": "Automaticky posouzené nároky",
       "boundaries_changed": "Změnily se hranice sazeb nebo zásad. Původní podklad zůstává níže; pro novou revizi rozdělení výslovně doložte znovu. Hodiny se automaticky nerozdělují.",
       "readonly": "Podklady jsou v tomto období pouze ke čtení podle oprávnění a stavu mzdového běhu.",
       "history": "Historie podkladů příplatků",
@@ -3493,6 +3498,7 @@
       "rounding": "Uložený rozdíl zaokrouhlení: {amount}."
     },
     "hourly_preview": {
+      "rounding": "Zaokrouhlení",
       "claim_incomplete": "Nárok není úplně doložen",
       "show_zero_claims": "Zobrazit i nulové nároky ({count})",
       "hide_zero_claims": "Skrýt nulové nároky ({count})",
@@ -3548,11 +3554,16 @@
       "rounding_half_up": "Běžné nároky se zaokrouhlují za měsíc a složku matematicky na celé koruny. Doplatek do minimální mzdy má samostatné zaokrouhlení nahoru."
     },
     "worked_hours": {
+      "worked_short": "Odpracováno",
+      "saved_details": "Uložený výkaz hodin",
+      "base_estimate": "Orientační odměna ze sazby: {amount}",
+      "pending_premiums": "Nejdřív uložte rozpracované příplatky níže.",
+      "save_next": "Uložit a přejít na dalšího",
+      "approve_next": "Schválit a přejít na dalšího",
       "import_prefill": "Převzít hodiny z importu",
       "import_prefill_hint": "Předvyplní pouze skutečnou dobu a dostupné dny. Před uložením zkontrolujte hodiny a potvrďte změnu zdroje. Odměna použije sazbu z karty vztahu.",
       "import_reason": "Převzetí skutečně odpracovaných hodin z importu docházky",
       "example_hours": "Např. 12:30",
-      "optional": "(volitelné)",
       "extra": "Další údaje o pracovní době",
       "save_only": "Uložit bez schválení",
       "inline": {
@@ -3612,7 +3623,7 @@
       "restore_hint": "Potvrzuji nahrazení měsíčního souhrnu vybraným zdrojem. Hodiny se nesčítají; předchozí podklad zůstane v historii.",
       "restore": "Obnovit vybraný zdroj",
       "title": "Odpracované hodiny — {name}",
-      "worked": "Skutečně odpracováno (včetně přesčasu)",
+      "worked": "Hodiny včetně přesčasu",
       "overtime": "Z toho přesčas (nepovinné)",
       "days": "Odpracované dny (nepovinné)",
       "unknown": "Nezjištěno",
@@ -5972,13 +5983,16 @@
           "person": "Údaj na kartě osoby, doplní se jednou za osobu."
         },
         "title": "Kontrola před zahájením",
-        "subtitle": "Tohle uvidíte i po zahájení běhu - ukazujeme to teď, dokud jdou vstupy ještě opravit. Spočítat se dá i s těmito nálezy, červené ale zablokují schválení běhu - u každého je tlačítko, které ho vyřeší.",
+        "subtitle": "U každého nálezu je vidět, kdy ho vyřešit a kam přejít k opravě.",
         "clear": "Kontrola před zahájením nenašla nic, co by bránilo spočítat mzdy za tohle období.",
         "all_clear": "Před výpočtem už není potřeba nic potvrdit.",
         "information": "Informace k běhu ({count})",
         "recheck_failed": "Kontrolu se nepodařilo obnovit. Zobrazené nálezy zůstávají z poslední kontroly.",
         "confirm_title": "Opravdu zahájit mzdový běh?",
-        "confirm_intro": "Předběžná kontrola tohle našla dřív, než se cokoli zmrazí. Spočítat mzdy jde i tak - rozhodněte se, jestli chcete pokračovat, nebo to nejdřív opravit.",
+        "confirm_intro": "Zkontrolujte nálezy před zamknutím vstupů a výpočtem.",
+        "fix_before_start": "Před výpočtem vyřešte mzdovou politiku za toto období.",
+        "person_data_summary": "Chybí údaje zaměstnanců potřebné k podání.",
+        "later_steps": "K doplnění později ({count})",
         "approval_first": "Červené nálezy by zablokovaly schválení běhu. Doporučujeme je vyřešit teď, potom klikněte na „Zkontrolovat znovu“:",
         "confirm_note": "Zahájením se zamknou vstupy a rovnou se spočítají mzdy. Co zapíšete potom, se do výpočtu nedostane, dokud běh znovu neotevřete.",
         "recheck": "Zkontrolovat znovu",
@@ -6011,6 +6025,29 @@
       }
     },
     "quick_inputs": {
+      "hours_view": {
+        "label": "Zobrazení měsíčních podkladů",
+        "table": "Tabulka",
+        "simple": "Jednoduchý vstup",
+        "hours": "Hodiny",
+        "hours_status": "Stav podkladů hodin",
+        "all": "Všechny vztahy",
+        "status": {
+          "hourly": "Všechny hodinové vztahy",
+          "missing": "Chybí hodiny",
+          "review": "Ke kontrole",
+          "approved": "Schváleno",
+          "closed": "Uzavřeno"
+        },
+        "rate": "{amount}/h",
+        "no_hourly": "V tomto výběru nejsou hodinové vztahy. Měsíční částky a ostatní vstupy najdete v tabulce.",
+        "no_match": "Zadanému hledání a stavu neodpovídají žádné podklady hodin.",
+        "previous": "Předchozí zaměstnanec",
+        "next": "Další zaměstnanec",
+        "discard": "Podklady hodin mají neuložené změny. Chcete je zahodit?",
+        "filtered_total": "Součet výběru",
+        "filtered_total_hint": "Za všech {count} vztahů ve filtru včetně dalších stránek."
+      },
       "title": "Rychlý měsíční vstup mezd",
       "subtitle": "Měsíční příjmy, přesčasy a odměny všech pracovních vztahů na jedné stránce.",
       "import_attendance": "Importovat docházku z Excelu",
@@ -6087,6 +6124,9 @@
       "hours": "Hodiny",
       "total_amount": "Celková částka",
       "identifier_missing_summary": "Rodné číslo není doplněno ({count}):",
+      "row_notes": "Poznámky k podkladům",
+      "missing_ids_count": "· Chybí rodné číslo ({count})",
+      "entry_help": "Jak zadávat podklady",
       "identifier_missing_more": "a další ({count})",
       "mode_hours_short": "h",
       "mode_amount_short": "Kč",
@@ -6428,6 +6468,8 @@
         "edit": "Upravit měsíční vstup",
         "preview": "Zkontrolovat dopad",
         "preview_hint": "Uložení se zpřístupní až po aktuálním náhledu daňového, pojistného a limitního dopadu.",
+        "source_details": "Období vzniku a identifikátor",
+        "discard_edit": "Zahodit neuložené změny mzdového vstupu?",
         "preview_failed": "Dopad vstupu se nepodařilo zkontrolovat.",
         "preview_status": {
           "supported": "Vstup lze bezpečně zpracovat.",
@@ -7336,7 +7378,8 @@
         "absence_action": "Zadat nepřítomnost",
         "approve": "Schvalte měsíc všem najednou. Schválená docházka je podklad pro mzdový běh.",
         "approve_action": "Schválit měsíc všem ({count})",
-        "all_approved": "Všechny měsíce na stránce jsou schválené.",
+        "open_count": "Ke schválení zbývá {count}",
+        "all_approved": "Všechny zobrazené vztahy jsou schválené.",
         "to_runs": "Pokračovat na mzdový běh"
       },
       "load_failed": "Docházku se nepodařilo načíst.",
@@ -12556,6 +12599,8 @@
         "description": "Nejčastější kroky pro mzdové období {period}.",
         "run_status": "Běh: {status}",
         "run_missing": "Běh zatím nezaložen",
+        "run_unknown": "Stav běhů se nepodařilo načíst",
+        "runs_mixed": "Běhy jsou v různých stavech",
         "quick_inputs": "Doplnit mzdy a odměny",
         "quick_inputs_hint": "Základní mzdy, přesčasy, bonusy a měsíční částky na jednom místě.",
         "runs": "Spočítat a schválit mzdy",
@@ -16204,6 +16249,7 @@
       "loading": "Načítám stav měsíce…",
       "progress": "Hotovo {done} z {total} kroků",
       "all_done": "Mzdové běhy jsou uzavřené, podání splněná a úhrady doložené.",
+      "available_done": "Všechny dostupné kroky jsou hotové.",
       "awaiting_only": "Odeslaná podání čekají na výsledek nebo doručenku.",
       "rollover": {
         "title": "Mzdové běhy za {period} jsou uzavřené",
@@ -35299,7 +35345,7 @@
       "title": "Hromadné schválení nepřítomností",
       "hint": "Schválí se {count} nepřítomností. U dovolené se zároveň zapíše čerpání do knihy dovolené.",
       "select": "Vybrat nepřítomnost - {name}",
-      "select_all": "Vybrat vše ke schválení",
+      "select_page": "Vybrat čekající na této stránce",
       "clear_selection": "Zrušit výběr",
       "approve": "Hromadně schválit ({count})",
       "confirm": "Schválit {count}",
@@ -36765,6 +36811,7 @@
       "manualOnly": "Schránka se automaticky nevybírá. Každé načtení musíte spustit a potvrdit Vy.",
       "pollConfirm": "Opravdu teď chcete načíst nové zprávy z datové schránky? Vyzvednutí se může počítat jako doručení a spustit zákonné lhůty.",
       "authTitle": "Jak se chcete pro toto načtení přihlásit?",
+      "openFetch": "Vyzvednout nové zprávy",
       "authIntro": "Každé načtení spouštíte ručně. Můžete použít jednorázové, osobní nebo sdílené přihlášení.",
       "auth": {
         "mobile_key": {

@@ -38,6 +38,17 @@ describe('workspace route factory', () => {
     expect(new Set(first.map(route => route.name)).size).toBe(first.length)
   })
 
+  it('přesměruje kartu osoby na správný vztah a pole se zachováním povelu', () => {
+    const alias = createWorkspaceRoutes().find(route => route.name === 'payroll-person')
+    if (typeof alias?.redirect !== 'function') throw new Error('Chybí přesměrování karty osoby')
+    const location = router.resolve('/payroll/people/12?person=99&employment=44&panel=jmhz_profile&field=jmhz_deep_mining_work_applies')
+
+    expect(alias.redirect(location, router.currentRoute.value)).toEqual({
+      name: 'payroll-people',
+      query: { person: '12', employment: '44', panel: 'jmhz_profile', field: 'jmhz_deep_mining_work_applies' },
+    })
+  })
+
   it('obsahuje reprezentativní list/detail/editor a bezpečnostní metadata', () => {
     const routes = createWorkspaceRoutes()
     const byName = new Map(routes.map(route => [route.name, route]))

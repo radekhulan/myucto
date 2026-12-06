@@ -8,7 +8,7 @@ import { formatDate, formatMoneyMinor } from '@/composables/useFormat'
 import { formatPayrollDuration } from '@/pages/payroll/payrollDuration'
 import { uniqueBy } from '@/pages/payroll/payrollFieldFeedback'
 
-const props = defineProps<{ value: PayrollHourlyWagePreview; compact?: boolean }>()
+const props = defineProps<{ value: PayrollHourlyWagePreview; compact?: boolean; embedded?: boolean }>()
 const { t, te } = useI18n()
 type Blocker = PayrollHourlyWagePreview['blockers'][number]
 /** Text blokace podle kódu v jazyce aplikace; serverová zpráva je jen záloha. */
@@ -56,7 +56,7 @@ function purposeLabel(purpose: string): string {
  */
 type Claim = PayrollHourlyWagePreview['claims'][number]
 function zeroClaim(claim: Claim): boolean {
-  if (claim.purpose === 'minimum_wage_top_up' && props.value.minimum_wage?.complete === false) return false
+  if (claim.purpose === 'minimum_wage_top_up') return props.value.minimum_wage?.complete !== false && claim.ready && claim.payable_minor === 0
   return claim.ready && claim.payable_minor === 0 && (claim.duration_units ?? 0) === 0
 }
 const visibleClaims = computed(() => props.value.claims.filter(claim => !zeroClaim(claim)))
@@ -94,15 +94,17 @@ const minimumTopUp = computed(() => {
       </ul>
     </details>
   </section>
-  <section v-else class="mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-xs" data-test="hourly-wage-preview">
-    <p class="font-medium text-neutral-900">{{ t(value.settlement_only ? 'payroll.hourly_preview.settlement_title' : 'payroll.hourly_preview.title') }}</p>
-    <p class="mt-1 text-neutral-500">{{ t('payroll.hourly_preview.saved_evidence') }}</p>
-    <p class="mt-2 font-medium" data-test="hourly-preview-total">
+  <section v-else :class="embedded ? 'mt-2 text-xs' : 'mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-xs'" data-test="hourly-wage-preview">
+    <p v-if="!embedded" class="font-medium text-neutral-900">{{ t(value.settlement_only ? 'payroll.hourly_preview.settlement_title' : 'payroll.hourly_preview.title') }}</p>
+    <p v-if="!embedded" class="mt-2 font-medium" data-test="hourly-preview-total">
       {{ t('payroll.hourly_preview.total') }}:
       {{ value.payable_total_minor === null ? t('payroll.worked_hours.unknown') : formatMoneyMinor(value.payable_total_minor) }}
     </p>
     <p v-if="value.settlement_only" class="mt-2 text-neutral-500" data-test="minimum-settlement-only">{{ t('payroll.minimum.settlement_only') }}</p>
-    <PayrollMinimumWagePreviewView v-else-if="value.minimum_wage" :value="value.minimum_wage" />
+    <ul v-if="blockerMessages.length" class="mt-2 list-disc space-y-1 pl-4 text-warning-700" data-test="hourly-preview-blockers">
+      <li v-for="item in blockerItems" :key="item.message">{{ item.message }}<RouterLink v-if="item.to" :to="item.to" class="ml-1 font-medium underline" data-test="hourly-preview-blocker-link">{{ t('payroll.hourly_preview.blocker_fix_average') }}</RouterLink></li>
+    </ul>
+    <PayrollMinimumWagePreviewView v-if="!value.settlement_only && value.minimum_wage" :value="value.minimum_wage" />
     <div v-for="(claim, index) in visibleClaims" :key="`${claim.component_code}-${index}`" class="mt-3 border-t border-neutral-200 pt-2" data-test="hourly-preview-claim">
       <p class="font-medium">{{ purposeLabel(claim.purpose) }} · <template v-if="claim.ready && (claim.purpose !== 'minimum_wage_top_up' || value.minimum_wage?.complete !== false)">{{ claim.duration_units === null ? t('payroll.worked_hours.unknown') : formatPayrollDuration(claim.duration_units) }} · {{ claim.payable_minor === null ? t('payroll.worked_hours.unknown') : formatMoneyMinor(claim.payable_minor) }}</template><template v-else>{{ t('payroll.hourly_preview.claim_incomplete') }}</template></p>
       <p v-for="(segment, segmentIndex) in claim.segments" :key="segmentIndex" class="mt-1 text-neutral-600" data-test="hourly-preview-segment">
@@ -121,7 +123,7 @@ const minimumTopUp = computed(() => {
         {{ t(zeroClaimsOpen ? 'payroll.hourly_preview.hide_zero_claims' : 'payroll.hourly_preview.show_zero_claims', { count: zeroClaims.length }) }}
       </button>
       <ul v-if="zeroClaimsOpen" class="mt-1 space-y-1 text-neutral-500">
-        <li v-for="(claim, index) in zeroClaims" :key="`${claim.component_code}-zero-${index}`" data-test="hourly-preview-zero-claim">{{ purposeLabel(claim.purpose) }} · {{ formatPayrollDuration(0) }} · {{ formatMoneyMinor(0) }}</li>
+        <li v-for="(claim, index) in zeroClaims" :key="`${claim.component_code}-zero-${index}`" data-test="hourly-preview-zero-claim">{{ purposeLabel(claim.purpose) }} · {{ formatPayrollDuration(claim.duration_units ?? 0) }} · {{ formatMoneyMinor(0) }}</li>
       </ul>
     </div>
     <div v-for="(allocation, index) in value.included_allocations" :key="index" class="mt-2 text-neutral-600" data-test="hourly-preview-included">
@@ -132,9 +134,9 @@ const minimumTopUp = computed(() => {
       <span v-if="entitlement.due_on"> · {{ t('payroll.hourly_preview.due_on', { date: formatDate(entitlement.due_on) }) }}</span>
       <span v-if="entitlement.granted_on"> · {{ formatDate(entitlement.granted_on) }}</span>
     </div>
-    <p class="mt-2 text-neutral-500">{{ t(value.rounding === 'ceil' ? 'payroll.hourly_preview.rounding_ceil' : 'payroll.hourly_preview.rounding_half_up') }}</p>
-    <ul v-if="blockerMessages.length" class="mt-2 list-disc space-y-1 pl-4 text-warning-700" data-test="hourly-preview-blockers">
-      <li v-for="item in blockerItems" :key="item.message">{{ item.message }}<RouterLink v-if="item.to" :to="item.to" class="ml-1 font-medium underline" data-test="hourly-preview-blocker-link">{{ t('payroll.hourly_preview.blocker_fix_average') }}</RouterLink></li>
-    </ul>
+    <details class="mt-3 border-t border-neutral-200 pt-2">
+      <summary class="cursor-pointer font-medium text-payroll-700">{{ t('payroll.hourly_preview.rounding') }}</summary>
+      <p class="mt-2 text-neutral-600">{{ t(value.rounding === 'ceil' ? 'payroll.hourly_preview.rounding_ceil' : 'payroll.hourly_preview.rounding_half_up') }}</p>
+    </details>
   </section>
 </template>

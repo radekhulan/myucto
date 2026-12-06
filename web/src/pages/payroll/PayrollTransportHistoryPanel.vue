@@ -1856,7 +1856,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
         </p>
       </div>
 
-      <div class="mt-5 rounded-lg border border-neutral-200 p-4">
+      <div v-if="canWrite && readySubmissions.some(submission => submission.outbox_id === null)" class="mt-5 rounded-lg border border-neutral-200 p-4">
         <label class="block max-w-xs">
           <span class="mb-1 block text-sm font-medium text-neutral-700">
             {{ t('payroll.submissions.transport.vs.label') }}

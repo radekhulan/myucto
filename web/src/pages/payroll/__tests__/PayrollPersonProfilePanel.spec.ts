@@ -329,6 +329,16 @@ describe('PayrollPersonProfilePanel', () => {
     expect(wrapper.get<HTMLInputElement>('[data-test="bank-account-plaintext"]').element.value).toBe('')
   })
 
+  it('otevře výplatu z přehledu osoby bez založení účtu nebo odkrytí údajů', async () => {
+    const wrapper = await mountedPanel()
+
+    await wrapper.vm.focusPayout()
+    expect(wrapper.get('[data-test="profile-account-value"]').text()).toBe('••••••0005/0100')
+    expect(wrapper.findAll('[data-test="profile-account-value"]')).toHaveLength(1)
+    expect(mocks.revealPersonSensitive).not.toHaveBeenCalled()
+    expect(mocks.savePersonProfile).not.toHaveBeenCalled()
+  })
+
   /**
    * Celé číslo účtu se dřív nedalo přečíst jinak než přepsáním — tedy změnou
    * toho, co si uživatel jen chtěl ověřit.

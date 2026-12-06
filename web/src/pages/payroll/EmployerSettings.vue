@@ -1133,7 +1133,7 @@ onMounted(async () => {
         </label>
       </section>
 
-      <EmployerPolicies v-if="activeTab === 'policies'" :can-write="canWrite" />
+      <EmployerPolicies v-if="activeTab === 'policies'" :can-write="canWrite" :period="String(route.query.period ?? '')" />
 
       <PayrollAgreementTemplateSettings v-if="activeTab === 'agreement_templates'" :can-write="canWriteAgreementTemplates" />
 
