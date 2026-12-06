@@ -14,7 +14,7 @@
 <!-- cols: 30 40 30 -->
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
-| do 10 pracovních dnů po skončení cesty | Zaměstnanec předloží doklady, vy zapíšete den předložení | `Mzdy → Docházka a absence → Cestovní náhrady`, pole **Doklady předloženy dne** |
+| do 10 pracovních dnů po skončení cesty | Zaměstnanec předloží doklady, vy zapíšete den předložení | `Mzdy → Docházka a směny → Cestovní náhrady`, pole **Doklady předloženy dne** |
 | do 10 pracovních dnů od předložení | Cestu vyúčtovat (schválit) | tlačítko **Schválit vyúčtování** |
 | před mzdovým během | Promítnout vyúčtování do mzdy | tlačítko **Promítnout do mzdy** |
 
@@ -32,7 +32,7 @@
 
 ## 78.3 Krok za krokem: vyúčtování pracovní cesty
 
-1. Otevřete `Mzdy → Docházka a absence → Cestovní náhrady` a nahoře zvolte **Období vyúčtování**.
+1. Otevřete `Mzdy → Docházka a směny → Cestovní náhrady` a nahoře zvolte **Období vyúčtování**.
 2. Klikněte na **Nová pracovní cesta**.
 3. Vyberte **Zaměstnanec** a **Pracovní vztah**.
 4. Vyplňte **Odjezd** a **Návrat** v místním čase, **Dopravní prostředek**,

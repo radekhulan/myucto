@@ -24,7 +24,7 @@ a před mzdovým během (viz [§ 75.4](75_Uplne_mzdy.md#754-krok-za-krokem-zprac
    Stránka ukazuje tytéž vztahy, které zahrne mzdový běh za měsíc, včetně
    plánovaného vztahu s nástupem v tomto měsíci nebo dřív, ještě než se nástup
    potvrdí. Bez nich stránka ukáže **V tomto měsíci nejsou účinné pracovní vztahy**.
-2. **Mzdové složky** firmy (`Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`).
+2. **Mzdové složky** firmy (`Mzdy → Mzdové složky a vstupy`).
 3. **Absence a docházka** za měsíc zapsané a rozhodnuté. Nabídnutá mzda se
    o ně krátí.
 4. **Pracovní kalendář** přiřazený vztahu, chcete-li zadávat přesčas hodinami,
@@ -168,7 +168,7 @@ s ikonou tužky, nebo po vrácení znovu hodnota z importu se šipkou dolů.
 | „Pracovní vztah trvá jen část měsíce. Zadejte potvrzenou základní mzdu ručně.“ | Nástup, ukončení nebo přerušení v průběhu měsíce | Zadejte skutečnou částku za zpracovávané období |
 | „Hodiny lze použít až po schválení průměrného hodinového výdělku.“ | Chybí schválený průměr | Zadejte přesčas celkovou částkou, nebo nechte průměr schválit |
 | Hodinový přesčas se nenabízí | Dohoda, společník, statutár, mzda sjednaná s přihlédnutím k přesčasu, nebo chybí kalendář | Zadejte celkovou částku |
-| Pole s ikonou řetězu je jen ke čtení | Hodnotu spravuje jiný vstup (pravidelná složka, docházka) | Změňte ji v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` (odkaz **Otevřít mzdové vstupy**) |
+| Pole s ikonou řetězu je jen ke čtení | Hodnotu spravuje jiný vstup (pravidelná složka, docházka) | Změňte ji v `Mzdy → Mzdové složky a vstupy` (odkaz **Otevřít mzdové vstupy**) |
 | Příplatek je **Nedostupné** s důvodem „už vznikl ze schválené docházky“ | Vyplatil by se dvakrát | Upravte docházku, ne rychlý vstup |
 | Příplatek za svátek je **Nedostupné** | U vztahu není sjednaná zásada pro svátek | Doplňte ji na kartě pracovního vztahu v části **Zásady zákonných příplatků (§ 114–118)** |
 | Pole je červeně označené | Chybí hodnota, špatný formát, záporné číslo nebo překročený limit | Opravte pole podle zprávy u něj; ostatní řádky se uloží |

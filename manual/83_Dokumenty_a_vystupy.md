@@ -224,7 +224,7 @@ stáhne.
 | Zaměstnanci se páska neposlala | Volba papírového doručení nebo chybějící e-mail | Předejte pásku jinak, nebo doplňte kartu zaměstnance. |
 | Mzdový výměr nejde vydat | Chybí sjednaná mzda, mzdová politika s termínem výplaty nebo údaje zaměstnavatele | Panel řekne, co doplnit, a nabídne proklik. U dohod se výměr nevydává. |
 | Potvrzení o zaměstnání nejde vytvořit | Chybí přesná identita, adresa nebo smluvní podmínky ke dni skončení, nebo vztah končí až v budoucnu | Doplňte údaje na kartě. Potvrzení připravte v den skončení nebo po něm. |
-| **Potvrzení pro podporu v nezaměstnanosti zatím nelze vytvořit** | Chybí schválený průměrný výdělek, nebo jde o případ, kde přepočet na čistý výdělek není ověřený | Doplňte průměr v `Mzdy → Docházka a absence → Absence a dovolená`, záložce **Průměrný výdělek**. U nepodporovaného případu vystavte potvrzení mimo aplikaci. |
+| **Potvrzení pro podporu v nezaměstnanosti zatím nelze vytvořit** | Chybí schválený průměrný výdělek, nebo jde o případ, kde přepočet na čistý výdělek není ověřený | Doplňte průměr v `Mzdy → Absence a dovolená`, záložce **Průměrný výdělek**. U nepodporovaného případu vystavte potvrzení mimo aplikaci. |
 | Archiv se nevytvoří | Za období není schválená mzdová revize, nebo nesouhlasí integrita zdroje | Důvod je vypsaný; zkontrolujte mzdové běhy. |
 
 Časté chyby: výstup z návrhu běhu vydaný jako konečný, dokument odeslaný

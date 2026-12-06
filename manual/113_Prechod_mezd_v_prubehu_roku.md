@@ -133,10 +133,10 @@ mzda bez počátečního stavu**.
    pojistného vztahu) z předchozího programu. Hromadně je převezmete
    v `Mzdy → Zaměstnanci → Importy` na záložce **JMHZ** nebo **OIČ z POHODY**.
 3. Zapište čerpání dovolené za část roku v předchozím programu ručním
-   záznamem v knize dovolené (`Mzdy → Docházka a absence → Absence a dovolená`, záložka
+   záznamem v knize dovolené (`Mzdy → Absence a dovolená`, záložka
    **Dovolená**), ať zůstatek sedí od prvního měsíce.
 4. Pro první čtvrtletí po přechodu zkontrolujte a schvalte návrh průměrného
-   výdělku u každého vztahu (`Mzdy → Docházka a absence → Absence a dovolená`, záložka
+   výdělku u každého vztahu (`Mzdy → Absence a dovolená`, záložka
    **Průměrný výdělek**).
 
 **Jak poznáte, že je hotovo:** Potvrzení o zdanitelných příjmech jde vystavit
@@ -328,7 +328,7 @@ pojišťovnu hlášení nenese vůbec; doplňte ji hromadně.
 
 Vykazuje-li poslední převzaté hlášení nemoc, peněžitou pomoc v mateřství
 nebo ošetřovné, převzetí založí úkol **Ověřit rozběhnutou nemoc, PPM nebo
-ošetřovné** s tlačítkem do `Mzdy → Docházka a absence → Absence a dovolená`. Hlášení nenese den
+ošetřovné** s tlačítkem do `Mzdy → Absence a dovolená`. Hlášení nenese den
 vzniku nepřítomnosti. Pokračuje-li neschopnost do prvního měsíce v MyÚčtu,
 zadejte ji se skutečným dnem vzniku, nebo zadejte dny okna náhrady mzdy,
 které už proplatil předchozí program. Neschopnost zadaná od prvního dne

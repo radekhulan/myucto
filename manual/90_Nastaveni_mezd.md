@@ -251,7 +251,7 @@ způsob odměňování. U výslovně hodinového vztahu nelze převzít měsíč
 mzdu z podkladů — aplikace toto převzetí odmítne. Sjednanou sazbu upravte
 na kartě pracovního vztahu.
 
-1. Otevřete `Mzdy → Docházka a absence → Import docházky z Excelu`.
+1. Otevřete `Mzdy → Docházka a směny → Import docházky z Excelu`.
 2. Zvolte měsíc mezd a nahrajte všechny soubory (XLSX, CSV) najednou. Profil
    mapování se vybere sám; jinak ho zvolte ručně nebo otevřete **Upravit
    mapování**.
@@ -624,10 +624,9 @@ uživatel s právem schvalovat mzdové běhy.
 
 ### 90.14.10 Import JMHZ: registrace a měsíční hlášení
 
-`Mzdy → Zaměstnanci → Importy` slouží k převzetí zaměstnanců a dohod.
-Měsíční soubor otevřete z `Mzdy → Docházka a absence → Import docházky z Excelu`. Záložky **JMHZ**, **Dohody**, **Docházka**,
-**Mapování sloupců** a **OIČ z POHODY** pracují stejně: nahrajete soubory, prohlédnete
-náhled a teprve tlačítkem **Použít** se něco zapíše. Soubory se na serveru
+V `Mzdy → Zaměstnanci → Importy` jsou záložky **JMHZ**, **Dohody** a **OIČ z POHODY**.
+Měsíční podklady a mapování sloupců najdete v `Mzdy → Docházka a směny → Import docházky z Excelu`.
+Po nahrání souboru zkontrolujte náhled a import potvrďte tlačítkem **Použít**. Soubory se na serveru
 neukládají, při použití se náhled spočítá znovu. Záložky přechodu z jiného
 programu (**Převzaté mzdy**, **Kontrola převzetí**, **Kontace z převzetí**) se
 nabízejí jen při převodu a popisují je kapitoly o přechodu (např.

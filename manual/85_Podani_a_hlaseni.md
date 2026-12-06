@@ -414,7 +414,7 @@ NEMPRI je oznámení o dávce, HZUPN hlášení o skončení pracovní neschopno
 Neschopnost nebo karanténa do 14 kalendářních dnů se ČSSZ nehlásí, celou ji
 kryje náhrada mzdy.
 
-1. Schvalte nepřítomnost v `Mzdy → Docházka a absence → Absence a dovolená`, záložce **Absence**.
+1. Schvalte nepřítomnost v `Mzdy → Absence a dovolená`, záložce **Absence**.
    Případ dávky se založí sám a nad seznamem se objeví odkaz
    **Otevřít případy dávek**.
 2. Na stránce `Mzdy → Podání a hlášení` otevřete
@@ -1668,7 +1668,7 @@ uplatnit současně.
   jak vyžaduje kontrola ČSSZ.
 - **Pravděpodobný průměrný hodinový výdělek** navrhne aplikace u nového
   vztahu bez odpracované mzdy ze sjednané mzdy a nemá-li ani tu, z minimální
-  mzdy. Návrh vždy potvrzujete v `Mzdy → Docházka a absence → Absence a dovolená`, záložce
+  mzdy. Návrh vždy potvrzujete v `Mzdy → Absence a dovolená`, záložce
   **Průměrný výdělek**.
 - **Statutární orgán a společník** smějí mít druh činnosti K i N až S;
   hlášení je v tom případě vykazuje ve větvi pro statutární orgány.
@@ -1680,7 +1680,7 @@ vyplacení dávek (jen když je u nemoci potvrzený nárok na dávku). Stejně s
 jako vyplacení dávek vykazuje peněžitá pomoc v mateřství, otcovská
 a ošetřovné do konce podpůrčí doby: 9 kalendářních dnů, u zaměstnance, který
 o dítě pečuje sám, 16 dnů (zaškrtnutí „Osamělý zaměstnanec pečující o dítě do
-16 let“ u ošetřování v `Mzdy → Docházka a absence → Absence a dovolená`), u dlouhodobého
+16 let“ u ošetřování v `Mzdy → Absence a dovolená`), u dlouhodobého
 ošetřovného 90 dnů. Ošetřování nad podpůrčí dobu je omluvená nepřítomnost.
 Nemoc zaznamenaná v již schválené revizi bez období náhrady mzdy hlášení
 zablokuje; revizi přepočtěte opravným během po schválení nemoci.
@@ -2792,7 +2792,7 @@ zavedení JMHZ nahrazené jen částečně a HZUPN zůstává samostatným hlá�
 
 **Případ vzniká sám ze schválené nepřítomnosti.** Schválením dočasné
 pracovní neschopnosti, karantény, ošetřování člena rodiny, dlouhodobé péče,
-mateřské nebo otcovské v `Mzdy → Docházka a absence → Absence a dovolená` se založí případ dávky
+mateřské nebo otcovské v `Mzdy → Absence a dovolená` se založí případ dávky
 a hlídač termínů začne hlídat lhůtu NEMPRI ode dne události. Nad seznamem
 nepřítomností se ukáže, co se stalo (případ založen s termínem NEMPRI,
 prodloužen, navázán na existující), a odkaz **Otevřít případy dávek**.

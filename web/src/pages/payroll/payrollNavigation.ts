@@ -12,7 +12,7 @@ interface PayrollTab {
 }
 
 export type PayrollAgenda = 'runs' | 'people' | 'time' | 'inputs' | 'outputs' | 'submissions' | 'settings'
-export type PayrollMenuGroup = Exclude<PayrollAgenda, 'outputs'> | 'payments' | 'documents' | 'databox'
+export type PayrollMenuGroup = Exclude<PayrollAgenda, 'outputs'> | 'absences' | 'components' | 'payments' | 'documents' | 'databox'
 
 const TABS: Record<PayrollAgenda, PayrollTab[]> = {
   runs: [
@@ -65,8 +65,10 @@ const MENU = [
   { name: 'payroll-month-guide', label: 'nav.payroll_month_guide', icon: 'approvals' },
   { agenda: 'runs', label: 'nav.payroll_runs', icon: 'approvals' },
   { agenda: 'people', label: 'nav.payroll_people', icon: 'clients', block: 1 },
-  { agenda: 'time', label: 'nav.payroll_time_and_absences', icon: 'log' },
-  { agenda: 'inputs', label: 'nav.payroll_quick_inputs', icon: 'tag' },
+  { agenda: 'time', tab: 'payroll-time', label: 'nav.payroll_time', icon: 'log' },
+  { agenda: 'time', tab: 'payroll-absences', label: 'nav.payroll_absences', icon: 'calendar' },
+  { agenda: 'inputs', tab: 'payroll-quick-inputs', label: 'nav.payroll_quick_inputs', icon: 'tag' },
+  { agenda: 'inputs', tab: 'payroll-components', label: 'nav.payroll_components', icon: 'codebooks' },
   { agenda: 'outputs', tab: 'payroll-payments', label: 'nav.payroll_payments', icon: 'payment_orders', block: 2 },
   { agenda: 'outputs', tab: 'payroll-documents', label: 'nav.payroll_documents', icon: 'documents' },
   { agenda: 'submissions', tab: 'payroll-submissions', label: 'nav.payroll_submissions', icon: 'exports' },
@@ -94,6 +96,8 @@ export function payrollAgendaForRoute(name: unknown, query: LocationQuery): Payr
 
 export function payrollMenuGroupForRoute(name: unknown, query: LocationQuery): PayrollMenuGroup | undefined {
   const agenda = payrollAgendaForRoute(name, query)
+  if (agenda === 'time' && name === 'payroll-absences') return 'absences'
+  if (agenda === 'inputs' && name !== 'payroll-quick-inputs') return 'components'
   if (agenda === 'outputs') return name === 'payroll-payments' ? 'payments' : 'documents'
   if (agenda === 'submissions' && name === 'admin-databox') return 'databox'
   return agenda

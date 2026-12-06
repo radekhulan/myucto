@@ -127,7 +127,7 @@ final class AttendanceMyUctoTemplate
             ['Jak na to', 'Do listu „' . AttendanceMyUctoSampleProfile::SHEET . '“ zapište jeden řádek za každou osobu a měsíc. '
                 . 'Dva ukázkové řádky smyšlených osob před importem smažte. Název listu ani hlavičky sloupců neměňte; '
                 . 'sloupce, které nepotřebujete, nechte prázdné. Vlastní sloupce navíc import ignoruje.', ''],
-            ['Import', 'V MyÚčtu otevřete Mzdy → Docházka a absence → Import docházky z Excelu, vyberte měsíc, nahrajte soubor a zvolte profil '
+            ['Import', 'V MyÚčtu otevřete Mzdy → Docházka a směny → Import docházky z Excelu, vyberte měsíc, nahrajte soubor a zvolte profil '
                 . '„' . AttendanceMyUctoSampleProfile::NAME . '“. Osoby, které v evidenci chybí, import nabídne založit.', ''],
             ['Datum', 'Jako datum v Excelu nebo text ve tvaru den. měsíc. rok, např. 1. 6. 2026.', ''],
             ['Hodiny', 'Desetinné číslo (7,5 = sedm a půl hodiny) nebo čas v Excelu (7:30), v jednom sloupci vždy stejně. Hodiny noci, víkendu, '

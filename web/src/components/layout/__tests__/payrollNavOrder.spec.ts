@@ -13,14 +13,16 @@ function role(...rights: PermissionKey[]) {
 }
 
 describe('mzdové menu', () => {
-  it('nabídne jedenáct položek se samostatným blokem nastavení', () => {
+  it('nabídne třináct položek se samostatným blokem nastavení', () => {
     const items = payrollMenuItems(router, admin)
     expect(items.map(item => item.to)).toEqual([
       '/payroll', '/payroll/month-guide', '/payroll/runs',
-      '/payroll/people', '/payroll/time', '/payroll/quick-inputs',
+      '/payroll/people', '/payroll/time', '/payroll/absences', '/payroll/quick-inputs', '/payroll/components',
       '/payroll/payments', '/payroll/documents', '/payroll/submissions', '/admin/databox?payroll=1', '/payroll/settings',
     ])
-    expect(items.find(item => item.to === '/payroll/quick-inputs')?.label).toBe('nav.payroll_quick_inputs')
+    expect(items.slice(4, 8).map(item => item.label)).toEqual([
+      'nav.payroll_time', 'nav.payroll_absences', 'nav.payroll_quick_inputs', 'nav.payroll_components',
+    ])
     expect(items.filter(item => item.dividerBefore).map(item => item.to)).toEqual(['/payroll/people', '/payroll/payments', '/payroll/settings'])
   })
 
@@ -63,6 +65,22 @@ describe('mzdové menu', () => {
     expect(active('payroll-submissions-tab', { period: '2026-11' })).toEqual(['/payroll/submissions'])
     expect(active('admin-databox', { payroll: '1', box: 'outbox' })).toEqual(['/admin/databox?payroll=1'])
     expect(payrollMenuGroupForRoute('admin-databox', {})).toBeUndefined()
+  })
+
+  it('oddělí v menu absenci od docházky a mzdové složky od rychlého vstupu', () => {
+    const items = payrollMenuItems(router, role('payroll'))
+    const relevant = items.filter(item => ['time', 'absences', 'inputs', 'components'].includes(item.group ?? ''))
+    expect(relevant.map(item => [item.to, item.group, item.dividerBefore])).toEqual([
+      ['/payroll/time', 'time', false],
+      ['/payroll/absences', 'absences', false],
+      ['/payroll/quick-inputs', 'inputs', false],
+      ['/payroll/components', 'components', false],
+    ])
+    expect(payrollMenuGroupForRoute('payroll-travel', {})).toBe('time')
+    expect(payrollMenuGroupForRoute('payroll-imports', { tab: 'attendance' })).toBe('time')
+    expect(payrollMenuGroupForRoute('payroll-benefit-baskets', {})).toBe('components')
+    expect(payrollAgendaForRoute('payroll-absences', {})).toBe('time')
+    expect(payrollAgendaForRoute('payroll-components', {})).toBe('inputs')
   })
 
   it('nabídne schránku s právem zápisu a bránu jen superadminovi', () => {

@@ -19,10 +19,10 @@ Kapitolu otevřete, když:
 <!-- cols: 26 40 34 -->
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
-| na začátku měsíce | Rozvrhnout směny (jen nepravidelná pracovní doba) | `Mzdy → Docházka a absence → Docházka a směny`, u řádku **Další → Rozvrhnout směny podle kalendáře** |
-| průběžně | Zapisovat skutečnost, přesčas a příznaky | `Mzdy → Docházka a absence → Docházka a směny` |
-| průběžně | Zadat dovolenou, nemoc a jinou nepřítomnost | `Mzdy → Docházka a absence → Docházka a směny`, **Zadat nepřítomnost** nebo u řádku **Nepřítomnost** |
-| před mzdovým během | Schválit měsíc docházky všem | `Mzdy → Docházka a absence → Docházka a směny`, **Schválit měsíc všem** |
+| na začátku měsíce | Rozvrhnout směny (jen nepravidelná pracovní doba) | `Mzdy → Docházka a směny`, u řádku **Další → Rozvrhnout směny podle kalendáře** |
+| průběžně | Zapisovat skutečnost, přesčas a příznaky | `Mzdy → Docházka a směny` |
+| průběžně | Zadat dovolenou, nemoc a jinou nepřítomnost | `Mzdy → Docházka a směny`, **Zadat nepřítomnost** nebo u řádku **Nepřítomnost** |
+| před mzdovým během | Schválit měsíc docházky všem | `Mzdy → Docházka a směny`, **Schválit měsíc všem** |
 | jednou při sjednání | Nastavit sazby příplatků | `Mzdy → Nastavení mezd`, záložka **Politiky a připravenost**; karta pracovního vztahu |
 
 ## 77.2 Než začnete
@@ -77,7 +77,7 @@ sloupec je v celém souboru prázdný, import nehlásí ani nezakládá.
 Nahoře na stránce je průvodce **Jak zpracovat měsíc** se třemi kroky:
 odpracovaný čas, nepřítomnosti a schválení měsíce všem.
 
-1. Otevřete `Mzdy → Docházka a absence → Docházka a směny` a zvolte měsíc v poli **Období**.
+1. Otevřete `Mzdy → Docházka a směny` a zvolte měsíc v poli **Období**.
 2. Dovolenou, nemoc, ošetřovné a jiné nepřítomnosti zadejte tlačítkem
    **Zadat nepřítomnost** (nebo **Nepřítomnost** u řádku zaměstnance).
    Mřížka pak tyto dny vynechá. U nepravidelné pracovní doby zkontrolujte
@@ -133,7 +133,7 @@ použít, změňte výslovně zdroj podkladů. Importovaný měsíc měsíčně
 odměňovaného vztahu se v přehledu i mřížce zobrazuje jako dosud.
 
 Měsíc, který bere hodiny z importu docházky, přepnete na směny jedním krokem
-tlačítkem **Počítat ze směn** u zaměstnance v `Mzdy → Docházka a absence → Docházka a směny` nebo
+tlačítkem **Počítat ze směn** u zaměstnance v `Mzdy → Docházka a směny` nebo
 v panelu **Podklady hodin**. Po potvrzení v dialogu se zruší neschválené
 mzdové vstupy z importu tohoto vztahu za měsíc (aby se nevyplatily vedle
 hodin ze směn dvakrát) a zdroj hodin se přepne na docházku. Schválené nebo
@@ -167,7 +167,7 @@ Původní souhrn importu zůstává v historii měsíce. Liší-li se součet ho
 ze směn od hodin původního souhrnu, ukáže docházka u zaměstnance i v dialogu
 schválení nenápadné upozornění s oběma čísly. Schválení neblokuje.
 
-1. V `Mzdy → Docházka a absence → Docházka a směny` klikněte na **Import**.
+1. V `Mzdy → Docházka a směny` klikněte na **Import**.
 2. Vyberte soubor CSV nebo XLSX s povinnými sloupci (viz
    [§ 77.9.1](#7791-format-importu-dochazky)).
 3. Klikněte na **Zkontrolovat**. Vznikne náhled, nic se nezapíše.
@@ -212,9 +212,9 @@ novou verzí od dosud nezmrazeného období.
 
 ## 77.6 Krok za krokem: náhradní volno za přesčas
 
-1. V `Mzdy → Docházka a absence → Absence a dovolená` zapište den čerpání jako absenci druhu
+1. V `Mzdy → Absence a dovolená` zapište den čerpání jako absenci druhu
    **Náhradní volno za přesčas**.
-2. V `Mzdy → Docházka a absence → Docházka a směny` klikněte na **Náhradní volno** a zapište,
+2. V `Mzdy → Docházka a směny` klikněte na **Náhradní volno** a zapište,
    ke kterému dni přesčasu se volno vztahuje, včetně data poskytnutí.
 
 **Jak poznáte, že je hotovo:** U vztahu nesvítí upozornění na jednostranný
@@ -222,7 +222,7 @@ zápis a přesčas je vyjmutý z vyrovnávacího období.
 
 ## 77.7 Krok za krokem: souhlas s přesčasem nad nařízený rozsah
 
-1. V `Mzdy → Docházka a absence → Docházka a směny` klikněte u zaměstnance na **Souhlas
+1. V `Mzdy → Docházka a směny` klikněte u zaměstnance na **Souhlas
    s přesčasem**.
 2. Vyplňte dobu platnosti a označení dokumentu dohody a uložte.
 
@@ -624,7 +624,7 @@ pro přípravu na povolání a navazující na denní práci) aplikace sama nepo
 nález ji jen připomene. Přestávka se posuzuje jen u záznamu, který žádnou
 přestávku nemá, protože její poloha uvnitř záznamu se neeviduje.
 
-Nálezy se v `Mzdy → Docházka a absence → Docházka a směny` zobrazí u zaměstnance v bloku
+Nálezy se v `Mzdy → Docházka a směny` zobrazí u zaměstnance v bloku
 **Pracovní doba mladistvého** s dnem a konkrétními hodnotami, v dialogu
 schválení měsíce jako upozornění a v kontrole mzdového běhu jako varování.
 Mzdu neovlivňují a nic neblokují: odpracovanou dobu je potřeba zaplatit,

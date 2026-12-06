@@ -41,8 +41,8 @@ Kapitolu otevřete, když:
 | Pořadí | Co udělat | Kde v aplikaci |
 |---:|---|---|
 | 1 | Otevřít správnou firmu a měsíc, zkontrolovat nástupy, výstupy a změny podmínek | `Mzdy → Zaměstnanci`, viz [Zaměstnanci](86_Zamestnanci.md) |
-| 2 | Doplnit absence, dovolenou a pracovní cesty a **schválit vybraný podklad pracovní doby** (docházku nebo doložený ruční souhrn) | `Mzdy → Docházka a absence → Absence a dovolená`, `Mzdy → Docházka a absence → Docházka a směny`, `Mzdy → Docházka a absence → Cestovní náhrady` |
-| 3 | Zadat mzdy, odměny, náhrady a srážky; pro víc lidí hromadně | `Mzdy → Rychlý měsíční vstup`, `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` |
+| 2 | Doplnit absence, dovolenou a pracovní cesty a **schválit vybraný podklad pracovní doby** (docházku nebo doložený ruční souhrn) | `Mzdy → Absence a dovolená`, `Mzdy → Docházka a směny`, `Mzdy → Docházka a směny → Cestovní náhrady` |
+| 3 | Zadat mzdy, odměny, náhrady a srážky; pro víc lidí hromadně | `Mzdy → Rychlý měsíční vstup`, `Mzdy → Mzdové složky a vstupy` |
 | 4 | Založit mzdový běh, uzamknout vstupy, spočítat mzdy a projít blokace i varování | `Mzdy → Mzdové běhy` |
 | 5 | Zkontrolovat čisté mzdy, odvody, daně, rozpad po zaměstnancích, srážky a exekuce | `Mzdy → Mzdové běhy`, [Srážky a exekuce](88_Srazky_a_exekuce.md) |
 | 6 | Schválit revizi. Při chybě opravit zdrojový údaj a vytvořit novou revizi | `Mzdy → Mzdové běhy` |
@@ -131,7 +131,7 @@ obrazovky; přeskočený krok obvykle skončí blokací při výpočtu nebo pod�
    Údaje, které se běžně nemění (druh činnosti, pojištění, prohlášení
    k dani, běžný profil právních skutečností JMHZ), nastavte jako výchozí
    stav na vztahu.
-9. **Mzdové složky.** V `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` zkontrolujte zařazení
+9. **Mzdové složky.** V `Mzdy → Mzdové složky a vstupy` zkontrolujte zařazení
    složek do daně, pojištění, JMHZ a zaúčtování. Pravidelnou mzdu, paušál
    nebo opakovanou srážku nastavte jako opakovaný vstup (viz
    [Mzdové složky a vstupy](91_Mzdove_slozky_a_vstupy.md)).
@@ -162,14 +162,14 @@ která podání ještě čekají na výsledek od úřadu.
 1. Otevřete `Mzdy → Zaměstnanci` a zkontrolujte nástupy, výstupy a změny
    podmínek za měsíc. Nového člověka založíte i tlačítkem **+** v hlavičce
    volbou **Nový zaměstnanec**.
-2. V `Mzdy → Docházka a absence → Absence a dovolená` zapište dovolenou, nemoc a ostatní překážky.
-3. V `Mzdy → Docházka a absence → Docházka a směny` doplňte odpracovanou dobu a přesčasy a klikněte
+2. V `Mzdy → Absence a dovolená` zapište dovolenou, nemoc a ostatní překážky.
+3. V `Mzdy → Docházka a směny` doplňte odpracovanou dobu a přesčasy a klikněte
    na **Schválit měsíc**.
-4. V `Mzdy → Docházka a absence → Cestovní náhrady` zapište pracovní cesty a vyúčtování.
+4. V `Mzdy → Docházka a směny → Cestovní náhrady` zapište pracovní cesty a vyúčtování.
 5. V `Mzdy → Rychlý měsíční vstup` zadejte hrubé mzdy, odměny a jednorázové
    položky (viz [Rychlý měsíční vstup](79_Rychly_mesicni_vstup.md)).
    S právem schvalovat mzdové vstupy se řádky ukládají rovnou jako schválené.
-6. Opakující se složky, benefity a výjimky zadejte v `Mzdy → Rychlý měsíční vstup → Mzdové složky
+6. Opakující se složky, benefity a výjimky zadejte v `Mzdy → Mzdové složky
    a vstupy`. Tam vznikají vždy jako koncept. Schválíte je hromadně tlačítkem
    **Schválit N odpovídajících filtru**, nebo později u blokace v kartě běhu
    tlačítkem **Schválit vše**.
@@ -634,7 +634,7 @@ akce je proto nejčastěji chybějící oprávnění, ne chyba.
 | Změna osoby a ověření výplatního účtu | `payroll.person.write` |
 | Odhalení citlivých osobních údajů | `payroll.person.read_sensitive` |
 | Vztahy, podmínky a životní cyklus | `payroll.employment.write` |
-| Docházka a absence | `payroll.time.write` |
+| Docházka a směny, Absence a dovolená | `payroll.time.write` |
 | Mzdové vstupy (založení běhu, smazání prázdného běhu) | `payroll.inputs.write` |
 | Výpočet mezd | `payroll.calculate` |
 | Kontrola běhu a vyžádání opravy | `payroll.review` |

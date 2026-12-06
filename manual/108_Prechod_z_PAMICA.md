@@ -138,7 +138,7 @@ exportu. Selže-li jen na **Rozdílech k přijetí**, postupujte podle
 > Se zapnutým schválením spuštěný mzdový běh měsíc spočítá znovu podle vlastní
 > legislativní sady, takže výsledek se nemusí do koruny trefit na to, co už bylo
 > podané. Bez zaškrtnutí zůstanou podklady ke kontrole a schválíte je ručně v
-> `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` a `Mzdy → Docházka a absence → Docházka a směny`.
+> `Mzdy → Mzdové složky a vstupy` a `Mzdy → Docházka a směny`.
 
 ## 108.5 Krok za krokem: ostrý převod
 
@@ -170,7 +170,7 @@ jsou převzaté jako zpracované předchozím programem.
    (aktivní exekuci doložte a aktivujte před prvním mzdovým během).
 6. V `Mzdy → Nastavení mezd` potvrďte odvozené účty finančního úřadu a OSSZ,
    v kartě osoby ověřte neověřené výplatní účty a zařaďte složky bez zařazení
-   v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` (jinak nepůjde zmrazit měsíční hlášení).
+   v `Mzdy → Mzdové složky a vstupy` (jinak nepůjde zmrazit měsíční hlášení).
 7. Zkontrolujte případy dávek nemocenského u neschopností přes přelom
    ([§ 108.9.7](#10897-nemocenska-pres-prelom)).
 
@@ -199,7 +199,7 @@ který už prošel, přeskočí; změněný měsíc počítaný MyÚčtem převe
 | Kontrola před převodem hlásí začátek vedení mezd před zpracovanými měsíci | Firma už v MyÚčtu je a začátek je dřív než poslední měsíc exportu | Zvolte **Posunout začátek...** nebo **Převést bez posunu začátku**; má-li MyÚčto už vlastní mzdový běh, posun se nenabízí a běh zrušte |
 | Osoba se nezaložila | Rodné číslo bez platného data narození, neznámý kód pojišťovny | Doplňte osobu v evidenci a převod zopakujte |
 | Srážka se nepřevedla | Chybí den doručení plátci | Doplňte srážku ručně; protokol jmenuje osobu |
-| Složka je bez zařazení | Obsah plnění z názvu neplyne | Zařaďte ji v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`, jinak nepůjde zmrazit měsíční hlášení |
+| Složka je bez zařazení | Obsah plnění z názvu neplyne | Zařaďte ji v `Mzdy → Mzdové složky a vstupy`, jinak nepůjde zmrazit měsíční hlášení |
 | Měsíc nelze převést znovu | Mzdový běh má zamčené vstupy | Neschválený běh zrušte v `Mzdy → Mzdové běhy`; schválený měsíc převod nepřepisuje |
 | Nepřítomnost bez schváleného průměru | Chybí průměr čtvrtletí | Doplňte průměr a převod zopakujte |
 | Účet finančního úřadu nebo OSSZ nezaložen | V exportu chybí závazek pod předčíslím, nebo jsou pod ním dva účty | Doplňte účet ručně v Nastavení mezd |
@@ -350,8 +350,8 @@ proběhly a jsou podané, takže jako neschválené koncepty by nad nimi mzdový
 běh nešel spustit ani uzavřít - kontroly *docházka není schválena*
 a *neschválené mzdové vstupy* jsou blokující a výjimkou se nedají přebít.
 Se zapnutou volbou převod docházku a mzdové vstupy rovnou schválí. Bez ní
-zůstanou podklady ke kontrole a účetní je schválí ručně v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`
-a `Mzdy → Docházka a absence → Docházka a směny`.
+zůstanou podklady ke kontrole a účetní je schválí ručně v `Mzdy → Mzdové složky a vstupy`
+a `Mzdy → Docházka a směny`.
 
 **Údaje osob a vztahů pro JMHZ.** Po mzdách převod doplní z `91_mzdy.xml`
 jen údaje, které v MyÚčtu chybí; vyplněný údaj nepřepíše:
@@ -522,14 +522,14 @@ den u měsíční mzdy převod vede zvlášť, ne mezi odpracovanými hodinami.
 
 **Náhrada mzdy při nemoci.** U převzaté dočasné pracovní neschopnosti, která
 zasahuje do měsíců počítaných MyÚčtem, převod spočítá náhradu mzdy stejně
-jako schválení v `Mzdy → Docházka a absence → Absence a dovolená`: okno prvních 14 dnů, redukovaný
+jako schválení v `Mzdy → Absence a dovolená`: okno prvních 14 dnů, redukovaný
 průměr ze schváleného průměru čtvrtletí, ve kterém nemoc začala. Dobu měří
 rozvrhem pracovního kalendáře (měsíc ze souhrnu docházky směny nemá). Náhrada
 vznikne jen za dny od začátku vedení mezd, dřívější dny zaplatila PAMICA.
 První den nemoci bere převod jako neodpracovaný; když ho zaměstnanec celý
-odpracoval, opravte nepřítomnost v `Mzdy → Docházka a absence → Absence a dovolená`. Nepřítomnost
+odpracoval, opravte nepřítomnost v `Mzdy → Absence a dovolená`. Nepřítomnost
 bez schváleného průměru protokol vypíše; po doplnění průměru převod
-zopakujte. Vrácenou dovolenou zadejte ručně v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`.
+zopakujte. Vrácenou dovolenou zadejte ručně v `Mzdy → Mzdové složky a vstupy`.
 
 **Opakovaný převod** téhož exportu nic nezmění. Když se sešit měsíce, který
 počítá MyÚčto, od dřívějšího převodu změnil (nový export nebo novější verze
@@ -558,7 +558,7 @@ přesčas, doplatek, dorovnání i placená doba školení jsou mzda za práci, 
 příplatek ani odměna, takže jdou mezi tarifní mzdy. Kde obsah plnění z názvu
 složky neplyne, například u příspěvku, převod nic nehádá: složku založí bez
 zařazení a protokol ji vypíše s kódem a počtem vstupů. Zařaďte je
-v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`, jinak nepůjde zmrazit měsíční hlášení.
+v `Mzdy → Mzdové složky a vstupy`, jinak nepůjde zmrazit měsíční hlášení.
 
 U položek, které si firmy v PAMICA přečíslovávají, rozhoduje název a daňové
 příznaky číselníku (daň zálohou, sociální a zdravotní pojištění), ne číslo:
@@ -648,7 +648,7 @@ mají v exportu jen názvy, ne účty. Smlouvy se nepřevádějí. Příspěvek
 zaměstnavatele převod pro měsíce, které počítá MyÚčto, založí jako opakovanou
 složku *Příspěvek na penzijní a životní produkty* s částkou z posledních
 zpracovaných mezd. Druh smlouvy PAMICA ve mzdě nevede, proto zařazení složky
-(osvobození a JMHZ 10292 až 10296) potvrďte v `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy`.
+(osvobození a JMHZ 10292 až 10296) potvrďte v `Mzdy → Mzdové složky a vstupy`.
 
 ### 108.9.5 Dovolená
 

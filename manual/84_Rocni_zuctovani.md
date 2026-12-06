@@ -17,7 +17,7 @@ Kapitolu otevřete, když:
 |---|---|---|
 | do 15. 2. | Přijmout žádosti a potvrzení od jiných plátců | `Mzdy → Dokumenty a výstupy → Roční zúčtování` |
 | do 31. 3. | Provést roční zúčtování | `Mzdy → Dokumenty a výstupy → Roční zúčtování`, **Provést roční zúčtování** |
-| se mzdou za březen | Vrátit přeplatek | mzdový vstup, `Mzdy → Rychlý měsíční vstup → Mzdové složky a vstupy` |
+| se mzdou za březen | Vrátit přeplatek | mzdový vstup, `Mzdy → Mzdové složky a vstupy` |
 | do 20. 3. (elektronicky) | Vyúčtování daně finančnímu úřadu | `Mzdy → Přehled mezd`, panel **Roční vyúčtování daně** |
 
 ## 84.2 Než začnete
