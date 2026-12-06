@@ -28,7 +28,7 @@ describe('Přehled firmy (/portal)', () => {
 
   it('interní role bez práva Přehled ho neotevře ani přímou adresou, i když má profile', async () => {
     signIn('staff', { profile: 2, invoices: 2 })
-    expect(await authorizationGuard(resolve('/portal'))).toEqual({ name: 'home' })
+    expect(await authorizationGuard(resolve('/portal'))).toEqual({ name: 'invoices' })
   })
 
   it('interní role s právem Přehled ho otevře', async () => {
