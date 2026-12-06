@@ -113,7 +113,7 @@ final class RoutePermissionMap
 
         // Rychlá účtenka: route hlídá založení faktury; vystavení, úhradu a evidenci tržby
         // ověřuje akce (RequestAuthorization::canIssueQuickReceipt, eet.accept_payment).
-        ['POST', '#^/api/mobile/receipts$#', 'invoices.create', AccessLevel::WRITE],
+        ['POST', '#^/api/mobile/receipts(?:/[0-9]+/cancel)?$#', 'invoices.create', AccessLevel::WRITE],
 
         ['GET', '#^/api/invoices/[0-9]+/stock-documents(/|$)#', 'stock', AccessLevel::READ],
         ['*', '#^/api/invoices/[0-9]+/stock-documents(/|$)#', 'stock', AccessLevel::WRITE],

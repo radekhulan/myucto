@@ -224,6 +224,10 @@ final class MobileAuthorizationTest extends TestCase
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->company);
         self::assertSame(204, $middleware->process($request, $handler)->getStatusCode());
         self::assertSame(204, $middleware->process($request->withMethod('GET'), $handler)->getStatusCode());
+        $cancelReceipt = $request->withUri($request->getUri()->withPath('/api/mobile/receipts/12/cancel'));
+        $cancelDenied = $middleware->process($cancelReceipt, $handler);
+        self::assertSame(403, $cancelDenied->getStatusCode());
+        self::assertSame('app_demo_read_only', $this->body($cancelDenied)['error']['code']);
         $passwordChange = $request->withUri($request->getUri()->withPath('/api/auth/change-password'));
         self::assertSame(403, $middleware->process($passwordChange, $handler)->getStatusCode());
         self::assertSame(403, $middleware->process($request->withMethod('GET')->withoutAttribute(AuthMiddleware::ATTR_API_TOKEN), $handler)->getStatusCode());

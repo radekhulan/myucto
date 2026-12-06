@@ -17,6 +17,7 @@ use MyInvoice\Service\Stats\StatsRecomputer;
 use MyInvoice\Support\PaymentMethods;
 use PDO;
 use Psr\Clock\ClockInterface;
+use Rikudou\CzQrPayment\Exception\InvalidValueException;
 
 /**
  * Přijetí platby s rozhodnutím o evidenci tržby (společný příkaz pro web i mobil).
@@ -516,7 +517,12 @@ final class EetPaymentCommand
         }
 
         return $this->persistIntent($supplierId, $userId, $invoiceId, $deviceId, $context, $note, null, null, null,
-            $this->now(), $this->settings->get($supplierId));
+            $this->now(), $this->settings->get($supplierId), quickReceipt: true);
+    }
+
+    public function canBuildReceiptQr(int $currencyId): bool
+    {
+        return $this->receiptQrPayload(['currency_id' => $currencyId], '1.00') !== null;
     }
 
     /** @return array<string,mixed> */
@@ -546,6 +552,7 @@ final class EetPaymentCommand
         ?string $hash,
         \DateTimeImmutable $now,
         array $settings,
+        bool $quickReceipt = false,
     ): int {
         $pdo = $this->db->pdo();
         $invoice = $this->invoice($supplierId, (int) $invoiceId, true);
@@ -576,7 +583,11 @@ final class EetPaymentCommand
                 ['remaining' => EetValues::fromCents(max(0, $remaining))]);
         }
         $this->assertInvoiceAccepts($supplierId, $invoice, $amount, 'CZK', true);
-        if ($this->qrPayload($invoice, $amount) === null) {
+        $qr = $quickReceipt ? $this->receiptQrPayload($invoice, $amount) : $this->qrPayload($invoice, $amount);
+        if ($qr === null) {
+            if ($quickReceipt) {
+                throw EetCommandException::qrBankAccountMissing();
+            }
             throw EetCommandException::validation('Faktura nemá bankovní účet, ze kterého by šel sestavit QR kód.', 'invoice_id');
         }
         $decision = $this->policy->evaluate(new EetPolicyInput($settings, $now, 'qr_in_person', $context, 'sale', 'CZK', $amount, 'payment_intent', 'intent'));
@@ -1197,6 +1208,16 @@ final class EetPaymentCommand
     {
         return $this->qr->buildPayload('CZK', (float) $amount, (string) ($invoice['varsymbol'] ?? ''), $this->bankSnapshot($invoice),
             '', null, 'Faktura ' . (string) ($invoice['varsymbol'] ?? ''));
+    }
+
+    /** @param array<string,mixed> $invoice */
+    private function receiptQrPayload(array $invoice, string $amount): ?string
+    {
+        try {
+            return $this->qrPayload($invoice, $amount);
+        } catch (InvalidValueException | \InvalidArgumentException) {
+            return null;
+        }
     }
 
     /** @param array<string,mixed> $invoice @return array<string,mixed> */

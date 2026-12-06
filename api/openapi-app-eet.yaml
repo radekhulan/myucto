@@ -758,6 +758,51 @@ paths:
           $ref: '#/components/responses/EetError'
         '409':
           $ref: '#/components/responses/EetError'
+  /api/mobile/receipts/{id}/cancel:
+    post:
+      tags: [EET]
+      operationId: cancelQuickReceipt
+      summary: Zrušení rychlé účtenky s nepotvrzeným platebním QR
+      description: |
+        Stornuje vystavený doklad a zruší záměr v jedné transakci. Číslo
+        dokladu zůstane evidované. Nevznikne úhrada ani záznam EET.
+        Opakované zrušení vrací stejný výsledek. Podporu oznamuje
+        `mobile_receipt_cancel` v capabilities. Vyžaduje `invoices.create`,
+        `invoices.issue`, `invoices.mark_paid` a `eet.accept_payment`.
+        Ukázkový účet operaci nemůže použít. Token musí mít scope `read_write`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: ID rychlé účtenky (`receipt_id`).
+        schema: { type: integer, format: int64, minimum: 1 }
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: 8 až 80 znaků (písmena, číslice, `.` `_` `:` `-`); předpona `sys:` je vyhrazená.
+        schema: { type: string, minLength: 8, maxLength: 80 }
+      responses:
+        '200':
+          description: Zrušený záměr a stornovaný doklad
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuickReceiptCancellation'
+        '400': { description: Chybí nebo je neplatná hlavička Idempotency-Key }
+        '403': { description: Chybí oprávnění nebo je účet pouze pro ukázku (`app_demo_read_only`) }
+        '404': { description: Účtenka v aktuální firmě nebyla nalezena (`receipt_not_found`) }
+        '409':
+          description: |
+            Doklad je uhrazený nebo má potvrzenou platbu či EET (`receipt_already_paid`),
+            období je uzavřené (`period_closed`), účtenka je jiného kanálu
+            (`receipt_channel_not_cancellable`), záměr nečeká (`receipt_qr_not_pending`),
+            doklad nelze zrušit tímto postupem (`receipt_document_conflict`) nebo
+            klíč patří jiné účtence (`idempotency_conflict`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422': { description: Zrušení blokuje účetní stav nebo stav skladu }
   /api/eet/records:
     get:
       security:
@@ -1234,6 +1279,14 @@ components:
       - none
       - read
       - write
+    QuickReceiptCancellation:
+      type: object
+      required: [receipt_id, invoice_id, invoice_status, payment_order_status]
+      properties:
+        receipt_id: { type: integer, format: int64 }
+        invoice_id: { type: integer, format: int64 }
+        invoice_status: { type: string, const: cancelled }
+        payment_order_status: { type: string, const: cancelled }
     EetCapabilities:
       type: object
       required:
@@ -1301,7 +1354,9 @@ components:
           description: |
             Kanály podporované endpointem rychlé účtenky
             `POST /api/v1/mobile/receipts`. Mobil používá tento seznam pro
-            dostupnost QR u rychlé účtenky. Starší verze backendu pole nevrací.
+            dostupnost QR u rychlé účtenky. `qr_in_person` vyžaduje použitelný
+            výchozí účet dokladů v Kč. Pokud účet mezitím zmizí, vystavení
+            vrátí 422 `qr_bank_account_missing`.
           items:
             type: string
             enum:
@@ -1312,6 +1367,9 @@ components:
         mobile_receipt_recovery:
           type: boolean
           description: Server umí výslovně potvrzenou přijatou platbu uložit i při opravitelné chybě vystavení rychlé účtenky.
+        mobile_receipt_cancel:
+          type: boolean
+          description: Přihlášený uživatel může zrušit čekající QR účtenku. Smazání bankovního účtu této akci nebrání. Pokud pole chybí, klient akci nenabízí.
         permissions:
           type: object
           required:

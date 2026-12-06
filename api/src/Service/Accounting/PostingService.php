@@ -600,10 +600,13 @@ final class PostingService
             if ($sourceId !== null && $sourceType === 'invoice') {
                 // Fakturu krytou ostatní pohledávkou (migrace 2246) účtuje zápis pohledávky.
                 // Čte se až pod zámkem období, který drží i navázání faktury.
-                $covered = $pdo->prepare('SELECT other_item_id FROM invoices WHERE id = ? AND supplier_id = ? LOCK IN SHARE MODE');
-                $covered->execute([$sourceId, $supplierId]);
-                $coveringItem = $covered->fetchColumn();
-                if ($coveringItem !== false && $coveringItem !== null) {
+                $document = $pdo->prepare('SELECT status, other_item_id FROM invoices WHERE id = ? AND supplier_id = ? LOCK IN SHARE MODE');
+                $document->execute([$sourceId, $supplierId]);
+                $invoice = $document->fetch(PDO::FETCH_ASSOC);
+                if ($invoice !== false && $invoice['status'] === 'cancelled') {
+                    throw new PostingException('document_not_postable', 'Stornovanou vydanou fakturu nelze zaúčtovat.');
+                }
+                if ($invoice !== false && $invoice['other_item_id'] !== null) {
                     throw self::coveredByOtherItemException($sourceId);
                 }
             }

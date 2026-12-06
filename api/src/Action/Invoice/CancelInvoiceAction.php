@@ -24,7 +24,7 @@ use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Invoice\AdvanceCycleLock;
 use MyInvoice\Service\Invoice\InvoiceCalendar;
-use MyInvoice\Service\Invoice\InvoiceIssuer;
+use MyInvoice\Service\Invoice\InvoiceCancellationRecord;
 use MyInvoice\Service\Invoice\InvoiceOtherItemLinkService;
 use MyInvoice\Service\Invoice\InvoiceCalculator;
 use MyInvoice\Service\Invoice\LineDiscount;
@@ -272,28 +272,7 @@ final class CancelInvoiceAction
             $detachedOtherItem = InvoiceOtherItemLinkService::detachForCancel($pdo, $supplierId, (int) $invoice['id']);
 
             // 1. Vytvoř cancellation záznam (interní, bez varsymbolu)
-            $stmt = $pdo->prepare(
-                'INSERT INTO invoices
-                   (invoice_type, parent_invoice_id, client_id, project_id, supplier_id, branding_profile_id,
-                    issue_date, tax_date, due_date, currency_id, language,
-                    note_above_items, revenue_category_id, status, created_by)
-                 VALUES ("cancellation", ?, ?, ?, ?, ?, CURDATE(), NULL, CURDATE(), ?, ?, ?, ?, "issued", ?)'
-            );
-            $stmt->execute([
-                $invoice['id'],
-                $invoice['client_id'],
-                $invoice['project_id'],
-                (int) $invoice['supplier_id'],
-                $invoice['branding_profile_id'] ?? null,
-                (int) $invoice['currency_id'],
-                $invoice['language'],
-                $reason !== '' ? "Storno faktury {$invoice['varsymbol']}: $reason" : null,
-                // Storno mirror dědí kategorii tržby původní faktury.
-                $invoice['revenue_category_id'] ?? null,
-                $userId,
-            ]);
-            $cancellationId = (int) $pdo->lastInsertId();
-            InvoiceIssuer::record($pdo, $cancellationId, $userId);
+            $cancellationId = InvoiceCancellationRecord::create($pdo, $invoice, $userId, $reason);
 
             // 2. Označ původní fakturu jako cancelled. Optimistický zámek L1 (Epic F6):
             // pro klienta UPDATE podmíněný booked_at IS NULL — účetní mohla zaúčtovat

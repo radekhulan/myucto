@@ -735,6 +735,12 @@ final class RequestAuthorization
             && self::allows($request, 'invoices.mark_paid', AccessLevel::WRITE);
     }
 
+    public static function canManageQuickReceiptQr(Request $request): bool
+    {
+        return self::canIssueQuickReceipt($request)
+            && self::allows($request, 'eet.accept_payment', AccessLevel::WRITE);
+    }
+
     /**
      * Založení interního dokladu (koncept). Stejné právo vyžaduje route
      * `POST /api/accounting/internal-documents` v RoutePermissionMap; AI asistent podle

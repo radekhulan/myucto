@@ -35,6 +35,7 @@ final class EetCapabilitiesAction
         private readonly CommercialFeatureAccess $commercial,
         private readonly EetDeviceRepository $devices,
         private readonly AppDemoAccess $appDemo,
+        private readonly QuickReceiptService $receipts,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -53,10 +54,12 @@ final class EetCapabilitiesAction
         $active = array_values(array_filter($this->devices->listFor($supplierId), static fn (array $d): bool => $d['active']));
         $lastSales = $this->devices->lastSales($supplierId, array_map(static fn (array $d): int => (int) $d['id'], $active));
         $isAppDemo = EetActionSupport::userId($request) === $this->appDemo->accountId();
-        $receiptChannels = array_values(array_filter(QuickReceiptService::CHANNELS, static fn (string $channel): bool =>
-            $channel !== QuickReceiptService::QR_CHANNEL || (!$isAppDemo
-                && RequestAuthorization::allows($request, 'eet.accept_payment', AccessLevel::WRITE))
-        ));
+        $canIssueReceipt = RequestAuthorization::canIssueQuickReceipt($request);
+        $canManageReceiptQr = !$isAppDemo && RequestAuthorization::canManageQuickReceiptQr($request);
+        $canOfferReceiptQr = $canManageReceiptQr && $this->receipts->hasQrBankAccount($supplierId);
+        $receiptChannels = $canIssueReceipt ? array_values(array_filter(QuickReceiptService::CHANNELS,
+            static fn (string $channel): bool => $channel !== QuickReceiptService::QR_CHANNEL || $canOfferReceiptQr,
+        )) : [];
 
         return Json::ok($response, [
             'contract_version' => self::CONTRACT_VERSION,
@@ -66,7 +69,8 @@ final class EetCapabilitiesAction
             'eic' => $settings['eic'],
             'active_from' => $settings['active_from'],
             'supported_scenarios' => self::SUPPORTED_SCENARIOS,
-            'mobile_receipt_channels' => RequestAuthorization::canIssueQuickReceipt($request) ? $receiptChannels : [],
+            'mobile_receipt_channels' => $receiptChannels,
+            'mobile_receipt_cancel' => $canManageReceiptQr,
             'mobile_receipt_recovery' => true,
             'unsupported_scenarios' => self::UNSUPPORTED_SCENARIOS,
             'permissions' => EetActionSupport::permissions($request),

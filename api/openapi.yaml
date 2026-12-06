@@ -7251,7 +7251,8 @@ paths:
         Bankovní párování ověří inkaso a doplní účetní úhradu. Akce
         `POST /api/eet/payment-intents/{publicId}/cancel` zruší nepotvrzený záměr
         a doklad zůstane neuhrazený. Další způsob úhrady stejného dokladu použije
-        jeho `resume_receipt_id` se stejnými položkami.
+        jeho `resume_receipt_id` se stejnými položkami. K ukončení celého
+        nepotvrzeného prodeje použijte `POST /api/v1/mobile/receipts/{id}/cancel`.
 
         Pokud obsluha již skutečně přijala platbu, může poslat
         `payment_received: true`, `confirmed_amount` a původní čas `received_at`.
@@ -7328,13 +7329,60 @@ paths:
             Neplatný vstup (`validation_failed`), účtenka nad limit zjednodušeného
             dokladu bez odběratele (`client_required`), daňová brána vystavení
             (`not_vat_payer_at_date`, `simplified_document_not_allowed`), cizí měna
-            (`currency_unsupported`), hotovost nešla do pokladny
+            (`currency_unsupported`), chybí použitelný účet v Kč pro QR
+            (`qr_bank_account_missing`), hotovost nešla do pokladny
             (`cash_settlement_failed`) nebo odmítnutí EET (`eet_validation`,
             `eet_unsupported_scenario`, `eet_device_required`, `eet_not_configured`,
             například pokud chybí vybrané i výchozí pokladní zařízení).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/mobile/receipts/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        description: ID rychlé účtenky (`receipt_id`).
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      tags: [Invoices]
+      summary: Zrušení rychlé účtenky s nepotvrzeným platebním QR
+      description: |
+        Zruší čekající QR záměr a stornuje vystavený doklad v jedné transakci.
+        Číslo dokladu zůstane evidované. Nevznikne úhrada ani záznam EET.
+        Opakované zrušení téže účtenky vrací stejný výsledek.
+        Vyžaduje `invoices.create`, `invoices.issue`, `invoices.mark_paid`
+        a `eet.accept_payment`. Token musí mít scope `read_write`. Podporu
+        oznamuje `mobile_receipt_cancel` v `GET /api/eet/capabilities`.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: 8 až 80 znaků (písmena, číslice, `.` `_` `:` `-`); předpona `sys:` je vyhrazená.
+          schema: { type: string, minLength: 8, maxLength: 80 }
+      responses:
+        '200':
+          description: Zrušený záměr a stornovaný doklad
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuickReceiptCancellation' }
+        '400': { description: Chybí nebo je neplatná hlavička Idempotency-Key }
+        '403': { description: Chybí oprávnění nebo je účet pouze pro ukázku (`app_demo_read_only`) }
+        '404': { description: Účtenka v aktuální firmě nebyla nalezena (`receipt_not_found`) }
+        '409':
+          description: |
+            Účtenka už má platbu nebo evidenci EET (`receipt_already_paid`),
+            období je uzavřené (`period_closed`), účtenka je jiného kanálu
+            (`receipt_channel_not_cancellable`), původní záměr nečeká
+            (`receipt_qr_not_pending`), doklad už nelze zrušit tímto postupem
+            (`receipt_document_conflict`) nebo klíč patří jiné účtence
+            (`idempotency_conflict`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { description: Zrušení blokuje účetní stav nebo stav skladu }
 
   /api/v1/invoices/{id}/pdfs:
     parameters:
@@ -42702,6 +42750,14 @@ components:
             record: { type: [object, "null"], additionalProperties: true }
         public_receipt_url: { type: [string, "null"] }
         public_receipt_expires_at: { type: [string, "null"], format: date-time }
+    QuickReceiptCancellation:
+      type: object
+      required: [receipt_id, invoice_id, invoice_status, payment_order_status]
+      properties:
+        receipt_id: { type: integer, format: int64 }
+        invoice_id: { type: integer, format: int64 }
+        invoice_status: { type: string, const: cancelled }
+        payment_order_status: { type: string, const: cancelled }
     QuickReceiptQrIntent:
       type: object
       description: Platební záměr rychlé účtenky. Při opakování požadavku odpovídá aktuálnímu stavu záměru.

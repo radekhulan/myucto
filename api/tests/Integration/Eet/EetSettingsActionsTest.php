@@ -91,7 +91,7 @@ final class EetSettingsActionsTest extends TestCase
         $this->settingsAction = new EetSettingsAction($this->settings, $this->commercial, $logger);
         $this->certificatesAction = new EetCertificatesAction($this->vault, $this->settings, $c->get(EpoStepUpService::class), $logger);
         $this->capabilitiesAction = new EetCapabilitiesAction($this->settings, $this->vault, $this->commercial, $devices,
-            $c->get(\MyInvoice\Service\Demo\AppDemoAccess::class));
+            $c->get(\MyInvoice\Service\Demo\AppDemoAccess::class), $c->get(\MyInvoice\Service\Mobile\QuickReceiptService::class));
     }
 
     protected function tearDown(): void

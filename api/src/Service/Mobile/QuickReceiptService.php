@@ -137,6 +137,11 @@ final class QuickReceiptService
         }
         $client = $this->client($supplierId, $in['client_id']);
         $currencyId = $this->czkCurrencyId($supplierId);
+        if ($currencyId === null) {
+            throw $in['channel'] === self::QR_CHANNEL
+                ? EetCommandException::qrBankAccountMissing()
+                : QuickReceiptException::validation('Firma nemá měnu Kč.', 'currency');
+        }
 
         $pdo = $this->db->pdo();
         if ($pdo->inTransaction()) {
@@ -936,15 +941,18 @@ final class QuickReceiptService
         return $client;
     }
 
-    private function czkCurrencyId(int $supplierId): int
+    public function hasQrBankAccount(int $supplierId): bool
+    {
+        $currencyId = $this->czkCurrencyId($supplierId);
+        return $currencyId !== null && $this->payments->canBuildReceiptQr($currencyId);
+    }
+
+    private function czkCurrencyId(int $supplierId): ?int
     {
         $stmt = $this->db->pdo()->prepare("SELECT id FROM currencies WHERE supplier_id = ? AND code = 'CZK' ORDER BY is_default DESC, id LIMIT 1");
         $stmt->execute([$supplierId]);
-        $id = (int) $stmt->fetchColumn();
-        if ($id <= 0) {
-            throw QuickReceiptException::validation('Firma nemá měnu Kč.', 'currency');
-        }
-        return $id;
+        $id = $stmt->fetchColumn();
+        return $id === false ? null : (int) $id;
     }
 
     /** @return array<string,mixed> */

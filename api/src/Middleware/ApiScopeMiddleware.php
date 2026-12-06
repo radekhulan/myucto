@@ -112,7 +112,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/eet/payments(/preview|/summary)?$#',
         '#^/api/eet/payments/[0-9a-f-]{36}$#',
         '#^/api/eet/payment-intents(/[0-9a-f-]{36}/(confirm|cancel))?$#',
-        '#^/api/mobile/receipts$#',
+        '#^/api/mobile/receipts(?:/[0-9]+/cancel)?$#',
         // Mzdy - pouze úzký personální a vstupní kontrakt. Uzávěrky, schválení
         // běhů, platby, dokumenty a podání nemají v allowlistu žádnou cestu.
         '#^/api/payroll/people$#',

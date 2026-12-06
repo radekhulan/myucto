@@ -38,6 +38,7 @@ final class InvoicePaymentService
 
     /** Typy dokladů, na které lze evidovat platbu. */
     private const PAYABLE_TYPES = ['invoice', 'proforma'];
+    private const PAYABLE_STATUSES = ['issued', 'sent', 'reminded', 'paid'];
 
     /**
      * Zdroje plateb, které smí párování banky dodatečně navázat na bankovní pohyb
@@ -222,7 +223,7 @@ final class InvoicePaymentService
         if (!in_array((string) $invoice['invoice_type'], self::PAYABLE_TYPES, true)) {
             throw new \RuntimeException('Platby lze evidovat jen u faktur a zálohových faktur.');
         }
-        if (!in_array((string) $invoice['status'], ['issued', 'sent', 'reminded', 'paid'], true)) {
+        if (!in_array((string) $invoice['status'], self::PAYABLE_STATUSES, true)) {
             throw new \RuntimeException('Platby lze evidovat jen u vystaveného dokladu.');
         }
         // Přijatá platba by fakturu k vyplacení „uhradila" (paid_total >= záporný dluh).
@@ -300,12 +301,15 @@ final class InvoicePaymentService
             $pdo->beginTransaction();
         }
         try {
-            $locked = $pdo->prepare('SELECT other_item_id FROM invoices WHERE id = ? FOR UPDATE');
+            $locked = $pdo->prepare('SELECT status, other_item_id FROM invoices WHERE id = ? FOR UPDATE');
             $locked->execute([$invoiceId]);
+            $current = $locked->fetch(PDO::FETCH_ASSOC);
+            if ($current === false || !in_array((string) $current['status'], self::PAYABLE_STATUSES, true)) {
+                throw new \RuntimeException('Platby lze evidovat jen u vystaveného dokladu.');
+            }
             // Úhrada faktury kryté ostatní pohledávkou patří pohledávce (migrace 2246); faktura
             // ji jen zrcadlí ({@see InvoiceOtherItemPayments}). Jiná platba by ji přeplatila.
-            $otherItemId = $locked->fetchColumn();
-            if ($otherItemId !== null && $otherItemId !== false) {
+            if ($current['other_item_id'] !== null) {
                 throw new \RuntimeException('Faktura je navázaná na ostatní pohledávku. Úhradu spárujte s pohledávkou, faktura ji převezme.');
             }
             if (($opts['source'] ?? '') === 'bank') {

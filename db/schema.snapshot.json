@@ -1293,7 +1293,8 @@
         "2387_payment_event_sale_time.sql",
         "2388_backfill_quick_receipt_cash_payment_events.sql",
         "2389_jmhz_vrep_inbox_link.sql",
-        "2390_payroll_agreement_templates.sql"
+        "2390_payroll_agreement_templates.sql",
+        "2391_quick_receipt_cancellation.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -25382,6 +25383,7 @@
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
+                "cancel_idempotency_key": "varchar(80) NULL DEFAULT NULL COLLATE ascii_bin",
                 "cash_document_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "channel": "varchar(20) NOT NULL COLLATE ascii_bin",
                 "created_at": "datetime(6) NOT NULL DEFAULT current_timestamp(6)",
@@ -25405,6 +25407,7 @@
                 "fk_quick_receipts_user": "BTREE (created_by)",
                 "ix_quick_receipts_created": "BTREE (supplier_id, created_at, id)",
                 "ix_quick_receipts_parent_issue": "BTREE (supplier_id, parent_receipt_id, document_issue_code)",
+                "uq_quick_receipts_cancel_key": "UNIQUE BTREE (supplier_id, cancel_idempotency_key)",
                 "uq_quick_receipts_idempotency": "UNIQUE BTREE (supplier_id, idempotency_key)",
                 "uq_quick_receipts_invoice": "UNIQUE BTREE (invoice_id)"
             },

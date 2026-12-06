@@ -1175,7 +1175,7 @@ final class InvoiceRepository
             // (záloha pokryla celek) — není nezaplacený, jen status zůstal 'issued'.
             // Dobropisy (záporný total) ponecháváme. Částečné úhrady (#89): dlužná
             // částka = amount_to_pay - paid_total.
-            $where[] = "(i.invoice_type NOT IN ('rent_calendar','advance_calendar') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))";
+            $where[] = "(i.invoice_type NOT IN ('rent_calendar','advance_calendar','cancellation') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))";
         }
         if (!empty($filters['overdue'])) {
             $operator = $this->overduePolicy->comparisonOperator();
@@ -1183,7 +1183,7 @@ final class InvoiceRepository
             // Stejná pohledávková sémantika jako unpaid (vč. nespárovaných proforem).
             $where[] = "(i.invoice_type != 'proforma'"
                 . ' OR NOT ' . AdvanceSettledSql::proforma('i') . ')';
-            $where[] = "(i.invoice_type NOT IN ('rent_calendar','advance_calendar') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))";
+            $where[] = "(i.invoice_type NOT IN ('rent_calendar','advance_calendar','cancellation') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))";
         }
         // Neuhrazené K DATU X (task #4, účetní sestava „saldo bez saldokonta") — na rozdíl
         // od `unpaid_only`/`overdue` výše NEJDE o dnešní status/amount_to_pay, ale o stav,
@@ -1206,7 +1206,7 @@ final class InvoiceRepository
             $params[] = $asOf;
             // Stejná pohledávková sémantika jako unpaid_only/overdue: spárovaná proforma dluh
             // nenese, dluh nese ostrý doklad.
-            $where[] = "i.invoice_type NOT IN ('rent_calendar','advance_calendar')";
+            $where[] = "i.invoice_type NOT IN ('rent_calendar','advance_calendar','cancellation')";
             $where[] = "(i.invoice_type != 'proforma'"
                 . ' OR NOT ' . AdvanceSettledSql::proforma('i') . ')';
             // Guard „amount_to_pay > 0" (viz AGENTS.md) je tu implicitní: je-li amount_to_pay

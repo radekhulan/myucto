@@ -847,6 +847,7 @@ final class ApiScopeMiddlewareTest extends TestCase
             '/api/eet/payment-intents/' . $uuid . '/confirm', '/api/eet/payment-intents/' . $uuid . '/cancel',
             '/api/eet/records/7/retry', '/api/eet/records/7/corrections', '/api/eet/records/7/corrections/preview',
             '/api/mobile/receipts',
+            '/api/mobile/receipts/12/cancel',
         ] as $path) {
             $denied = $this->middleware()->process($this->bearer('POST', $path, 'read'), $this->okHandler());
             self::assertSame(403, $denied->getStatusCode(), $path);
