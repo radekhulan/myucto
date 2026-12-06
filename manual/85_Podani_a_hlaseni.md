@@ -418,7 +418,8 @@ kryje náhrada mzdy.
 1. Schvalte nepřítomnost v `Mzdy → Absence a dovolená`, záložce **Absence**.
    Případ dávky se založí sám a nad seznamem se objeví odkaz
    **Otevřít případy dávek**.
-2. U schválené absence klikněte na **Podání k nepřítomnosti**. Celý seznam případů je v `Mzdy → Podání a hlášení → Další → Dávky nemocenského`.
+2. U schválené absence klikněte na **Podání k nepřítomnosti**. Celý seznam
+   případů je v `Mzdy → Podání a hlášení → Další → Dávky nemocenského`.
 3. U případu klikněte na **Upravit** a doplňte číslo rozhodnutí, potvrzení
    zaměstnavatele, rozhodné období a kontaktního pracovníka. U ošetřovného,
    otcovské a mateřské opište údaje ze žádosti zaměstnance. Klikněte na
