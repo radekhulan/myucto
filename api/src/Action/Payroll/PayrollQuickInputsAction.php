@@ -209,7 +209,7 @@ final class PayrollQuickInputsAction
     private static function hoursFilter(array $query): string
     {
         $status = $query['hours_status'] ?? 'all';
-        if (!in_array($status, ['all', 'hourly', 'missing', 'review', 'approved', 'closed'], true)) {
+        if (!in_array($status, ['all', 'hourly', ...PayrollQuickInputRepository::HOURS_STATUSES], true)) {
             throw new \InvalidArgumentException('Neplatný stav podkladů hodin.');
         }
 

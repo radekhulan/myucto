@@ -49,6 +49,8 @@ final class PayrollQuickInputRepository
 
     public const CARD_STATUS_FILTERS = ['active', 'away', 'attention', 'all'];
 
+    public const HOURS_STATUSES = ['missing', 'review', 'approved', 'closed'];
+
     private const BASE_CODE = 'MZDA_MESICNI';
 
     /**
@@ -266,7 +268,7 @@ final class PayrollQuickInputRepository
         // z pravidelných složek se u takového řádku nehlásí — nic z nich už
         // udělat nejde.
         $closedRuns = $this->closedRuns->closingRuns($supplierId, $period);
-        $hoursCounts = ['hourly' => 0, 'missing' => 0, 'review' => 0, 'approved' => 0, 'closed' => 0];
+        $hoursCounts = array_fill_keys(['hourly', ...self::HOURS_STATUSES], 0);
         $filtered = [];
         foreach ($all as $item) {
             $item['closed_run'] = $closedRuns[(int) $item['employment_id']] ?? null;

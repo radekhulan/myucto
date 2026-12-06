@@ -39,7 +39,7 @@ final class QuickReceiptCancellation
     /** @return array{receipt_id:int,invoice_id:int,invoice_status:string,payment_order_status:string} */
     public function cancel(int $supplierId, int $userId, int $receiptId, string $key, ?string $ip, ?string $userAgent): array
     {
-        $key = PaymentEventService::validateKey($key);
+        $key = hash('sha256', PaymentEventService::validateKey($key));
         $pdo = $this->db->pdo();
         if ($pdo->inTransaction()) {
             throw new \LogicException('Zrušení rychlé účtenky řídí vlastní transakci.');
