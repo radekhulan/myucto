@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
@@ -246,6 +247,11 @@ const cardClass = 'rounded-lg border border-neutral-200 bg-surface p-3 sm:p-4'
 const sectionBoxClass = 'scroll-mt-24 rounded-lg border border-neutral-200'
   + ' bg-neutral-50/60 p-3 sm:p-4'
 
+const tabIcons = {
+  identity: 'user',
+  contacts: 'send',
+  payout: 'coin',
+} as const
 const tabs: Tab[] = ['identity', 'contacts', 'payout']
 
 /**
@@ -1583,7 +1589,7 @@ onMounted(load)
           v-for="name in tabs"
           :key="name"
           type="button"
-          class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+          class="-mb-px inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
           :class="tab === name
             ? 'border-payroll-600 text-payroll-600'
             : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
@@ -1591,6 +1597,7 @@ onMounted(load)
           role="tab"
           @click="tab = name"
         >
+          <TabIcon :name="tabIcons[name]" />
           {{ t(`payroll.people.profile.tabs.${name}`) }}
         </button>
       </nav>

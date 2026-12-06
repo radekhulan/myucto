@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PayrollBankPaymentSubmission from '@/components/bank/PayrollBankPaymentSubmission.vue'
@@ -52,6 +53,11 @@ import {
   type PaymentDateChoice,
 } from '@/components/payroll/payrollPaymentDate'
 
+const tabIcons = {
+  liabilities: 'coin',
+  batches: 'paperPlane',
+  settlements: 'checkCircle',
+} as const
 const { t } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
@@ -1914,12 +1920,13 @@ onMounted(load)
         v-for="tab in (['liabilities', 'batches', 'settlements'] as const)"
         :key="tab"
         type="button"
-        class="cursor-pointer whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors"
+        class="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors"
         :class="activeTab === tab
           ? 'border-payroll-500 text-payroll-600'
           : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
         @click="activeTab = tab"
       >
+        <TabIcon :name="tabIcons[tab]" />
         {{ t(`payroll.payments.tabs.${tab}`) }}
       </button>
     </nav>

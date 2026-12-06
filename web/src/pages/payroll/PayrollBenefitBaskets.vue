@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
+import type { ActionIcon } from '@/components/ui/buttonStyles'
 /**
  * Přehled čerpání košů osvobození za firmu (§ 6 odst. 9 ZDP).
  *
@@ -73,9 +75,9 @@ const monthly = computed(() => tab.value === 'monthly')
 // Popisky se skládají z LITERÁLNÍCH klíčů, ne z `${tab}` — statická i18n brána
 // (`web/scripts/check-i18n.mjs`) na složený klíč nedosáhne a chybějící překlad
 // by se projevil až syrovým kódem na obrazovce.
-const tabs = computed<{ key: BasketTab; label: string }[]>(() => [
-  { key: 'annual', label: t('payroll.benefit_baskets.tab_annual') },
-  { key: 'monthly', label: t('payroll.benefit_baskets.tab_monthly') },
+const tabs = computed<{ key: BasketTab; label: string; icon: ActionIcon }[]>(() => [
+  { key: 'annual', icon: 'calendar', label: t('payroll.benefit_baskets.tab_annual') },
+  { key: 'monthly', icon: 'clock', label: t('payroll.benefit_baskets.tab_monthly') },
 ])
 const basketOptions = computed(() =>
   monthly.value ? MONTHLY_BENEFIT_EXEMPTION_BASKETS : BENEFIT_EXEMPTION_BASKETS,
@@ -245,12 +247,15 @@ onMounted(load)
         role="tab"
         :aria-selected="tab === item.key"
         :data-test="`basket-tab-${item.key}`"
-        class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+        class="-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
         :class="tab === item.key
           ? 'border-payroll-600 text-payroll-600'
           : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
         @click="selectTab(item.key)"
-      >{{ item.label }}</button>
+      >
+        <TabIcon :name="item.icon" />
+        {{ item.label }}
+      </button>
     </div>
 
     <div class="bg-primary-50 border border-primary-200 rounded-lg p-4 mb-4 text-sm text-neutral-700">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 /**
  * Firma → Datová schránka.
  *
@@ -1806,6 +1807,13 @@ const gatewayAvailable = computed(() =>
   (gatewayCapabilities.value ?? []).some(r => r.environment === environment.value && r.available),
 )
 
+const tabIcons = {
+  access: 'key',
+  outbox: 'paperPlane',
+  inbox: 'inbox',
+  notices: 'bell',
+  recipients: 'user',
+} as const
 const tabs: Tab[] = ['access', 'outbox', 'inbox', 'notices', 'recipients']
 
 async function loadGatewayRegistrations() {
@@ -1992,12 +2000,13 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
         v-for="key in tabs"
         :key="key"
         type="button"
-        class="cursor-pointer whitespace-nowrap px-3 py-2 text-sm font-medium border-b-2 -mb-px"
+        class="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap px-3 py-2 text-sm font-medium border-b-2 -mb-px"
         :class="tab === key
           ? 'border-primary-600 text-primary-700 dark:text-primary-300'
           : 'border-transparent text-neutral-500 hover:text-neutral-700'"
         @click="tab = key"
       >
+        <TabIcon :name="tabIcons[key]" />
         {{ t(`databox.tabs.${key}`) }}
         <span
           v-if="key === 'notices' && noticesNeedingAttention > 0"

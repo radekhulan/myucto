@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { formatDateTime } from '@/composables/useFormat'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
@@ -379,6 +380,12 @@ onMounted(loadInboxBadge)
  */
 // Roční vyúčtování daně sdílí archiv a odesílání do EPO s daňovými podáními,
 // takže záložka stojí na jejich oprávnění; bez něj by skončila chybou 403.
+const tabIcons = {
+  monthly: 'calendar', jmhz: 'doc', health: 'checkCircle', tax_statements: 'coin',
+  queue: 'paperPlane', transport: 'swap', statutory: 'book', regzel: 'user',
+  registration_a1: 'plus', registration_completion: 'clipboardCheck', discount_intents: 'tag',
+  sickness: 'calendar', eldp: 'archive', other: 'folderOpen', inbox: 'inbox', certificate: 'key',
+} as const
 const primaryTabs = computed<SubmissionTab[]>(() => [
   'monthly', 'jmhz', 'health',
   ...(auth.canRead('reports') ? ['tax_statements' as const] : []),
@@ -517,12 +524,13 @@ function rememberDetails(tab: string, event: Event) {
         type="button"
         role="tab"
         :aria-selected="activeTab === tab"
-        class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+        class="-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
         :class="activeTab === tab
           ? 'border-payroll-600 text-payroll-600'
           : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
         @click="selectTab(tab)"
       >
+        <TabIcon :name="tabIcons[tab]" />
         {{ t(`payroll.submissions.tabs.${tab}`) }}
       </button>
       <div
@@ -542,6 +550,7 @@ function rememberDetails(tab: string, event: Event) {
           :data-test="`submissions-${group.key}-tabs`"
           @click="toggleGroup(group.key)"
         >
+          <TabIcon :name="group.key === 'extraordinary' ? 'folderOpen' : tabIcons[group.tabs.includes(activeTab) ? activeTab : 'inbox']" />
           {{ group.tabs.includes(activeTab) && group.key === 'more'
             ? t(`payroll.submissions.tabs.${activeTab}`)
             : t(group.labelKey) }}
@@ -566,13 +575,14 @@ function rememberDetails(tab: string, event: Event) {
             type="button"
             role="tab"
             :aria-selected="activeTab === tab"
-            class="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-sm"
+            class="flex w-full cursor-pointer items-center gap-1.5 px-3 py-2 text-left text-sm"
             :class="activeTab === tab
               ? 'bg-payroll-50 font-medium text-payroll-700'
               : 'text-neutral-700 hover:bg-neutral-50'"
             @click="selectTab(tab)"
           >
-            {{ t(`payroll.submissions.tabs.${tab}`) }}
+            <TabIcon :name="tabIcons[tab]" />
+            <span class="min-w-0 flex-1">{{ t(`payroll.submissions.tabs.${tab}`) }}</span>
             <span
               v-if="tab === 'inbox' && inboxOpenCount !== null && inboxOpenCount > 0"
               class="ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-danger-600 px-1.5 py-0.5 text-xs font-semibold text-white"

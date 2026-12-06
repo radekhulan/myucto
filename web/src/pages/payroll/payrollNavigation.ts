@@ -1,9 +1,11 @@
 import type { LocationQuery, LocationQueryRaw, RouteLocationResolved, Router } from 'vue-router'
+import type { ActionIcon } from '@/components/ui/buttonStyles'
 import type { AccessLevel, PermissionKey } from '@/security/permissions'
 
 interface PayrollTab {
   name: string
   label: string
+  icon: ActionIcon
   query?: LocationQueryRaw
   takeover?: boolean
   deductions?: boolean
@@ -14,45 +16,45 @@ export type PayrollMenuGroup = Exclude<PayrollAgenda, 'outputs'> | 'payments' | 
 
 const TABS: Record<PayrollAgenda, PayrollTab[]> = {
   runs: [
-    { name: 'payroll-runs', label: 'nav.payroll_runs' },
-    { name: 'payroll-posting-reconciliation', label: 'nav.payroll_posting_reconciliation' },
-    { name: 'payroll-posting-detail', label: 'nav.payroll_posting_detail' },
+    { name: 'payroll-runs', label: 'nav.payroll_runs', icon: 'clipboardCheck' },
+    { name: 'payroll-posting-reconciliation', label: 'nav.payroll_posting_reconciliation', icon: 'checkCircle' },
+    { name: 'payroll-posting-detail', label: 'nav.payroll_posting_detail', icon: 'book' },
   ],
   people: [
-    { name: 'payroll-people', label: 'nav.payroll_people' },
-    { name: 'payroll-deduction-agreements', label: 'nav.payroll_deduction_agreements', deductions: true },
-    { name: 'payroll-enforcement', label: 'nav.payroll_enforcement', deductions: true },
-    { name: 'payroll-insolvency', label: 'nav.payroll_insolvency', deductions: true },
-    { name: 'payroll-enforcement-cooperation', label: 'nav.payroll_enforcement_cooperation', deductions: true },
-    { name: 'payroll-imports', label: 'nav.payroll_imports', query: { tab: 'registration' } },
+    { name: 'payroll-people', label: 'nav.payroll_people', icon: 'user' },
+    { name: 'payroll-deduction-agreements', label: 'nav.payroll_deduction_agreements', icon: 'edit', deductions: true },
+    { name: 'payroll-enforcement', label: 'nav.payroll_enforcement', icon: 'coin', deductions: true },
+    { name: 'payroll-insolvency', label: 'nav.payroll_insolvency', icon: 'bell', deductions: true },
+    { name: 'payroll-enforcement-cooperation', label: 'nav.payroll_enforcement_cooperation', icon: 'send', deductions: true },
+    { name: 'payroll-imports', label: 'nav.payroll_imports', icon: 'download', query: { tab: 'registration' } },
   ],
   time: [
-    { name: 'payroll-time', label: 'nav.payroll_time' },
-    { name: 'payroll-absences', label: 'nav.payroll_absences' },
-    { name: 'payroll-travel', label: 'nav.payroll_travel' },
-    { name: 'payroll-imports', label: 'nav.payroll_import_attendance', query: { tab: 'attendance' } },
+    { name: 'payroll-time', label: 'nav.payroll_time', icon: 'clock' },
+    { name: 'payroll-absences', label: 'nav.payroll_absences', icon: 'calendar' },
+    { name: 'payroll-travel', label: 'nav.payroll_travel', icon: 'car' },
+    { name: 'payroll-imports', label: 'nav.payroll_import_attendance', icon: 'download', query: { tab: 'attendance' } },
   ],
   inputs: [
-    { name: 'payroll-quick-inputs', label: 'nav.payroll_quick_inputs' },
-    { name: 'payroll-components', label: 'nav.payroll_components' },
-    { name: 'payroll-benefit-baskets', label: 'nav.payroll_benefit_baskets' },
+    { name: 'payroll-quick-inputs', label: 'nav.payroll_quick_inputs', icon: 'table' },
+    { name: 'payroll-components', label: 'nav.payroll_components', icon: 'box' },
+    { name: 'payroll-benefit-baskets', label: 'nav.payroll_benefit_baskets', icon: 'tag' },
   ],
   outputs: [
-    { name: 'payroll-payments', label: 'nav.payroll_payments' },
-    { name: 'payroll-documents', label: 'nav.payroll_documents' },
-    { name: 'payroll-annual-settlement', label: 'nav.payroll_annual_settlement' },
+    { name: 'payroll-payments', label: 'nav.payroll_payments', icon: 'coin' },
+    { name: 'payroll-documents', label: 'nav.payroll_documents', icon: 'doc' },
+    { name: 'payroll-annual-settlement', label: 'nav.payroll_annual_settlement', icon: 'clipboardCheck' },
   ],
   submissions: [
-    { name: 'payroll-submissions', label: 'nav.payroll_submissions' },
-    { name: 'admin-databox', label: 'nav.databox', query: { payroll: '1' } },
-    { name: 'admin-isds-gateway', label: 'nav.isds_gateway', query: { payroll: '1' } },
+    { name: 'payroll-submissions', label: 'nav.payroll_submissions', icon: 'paperPlane' },
+    { name: 'admin-databox', label: 'nav.databox', icon: 'inbox', query: { payroll: '1' } },
+    { name: 'admin-isds-gateway', label: 'nav.isds_gateway', icon: 'link', query: { payroll: '1' } },
   ],
   settings: [
-    { name: 'payroll-settings', label: 'nav.payroll_settings' },
-    { name: 'payroll-imports', label: 'nav.payroll_takeover', takeover: true },
-    { name: 'payroll-rulesets', label: 'nav.payroll_rulesets' },
-    { name: 'payroll-retention', label: 'nav.payroll_retention' },
-    { name: 'payroll-erasure', label: 'nav.payroll_erasure' },
+    { name: 'payroll-settings', label: 'nav.payroll_settings', icon: 'settings' },
+    { name: 'payroll-imports', label: 'nav.payroll_takeover', icon: 'swap', takeover: true },
+    { name: 'payroll-rulesets', label: 'nav.payroll_rulesets', icon: 'book' },
+    { name: 'payroll-retention', label: 'nav.payroll_retention', icon: 'archive' },
+    { name: 'payroll-erasure', label: 'nav.payroll_erasure', icon: 'trash' },
   ],
 }
 

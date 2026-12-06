@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { payrollAgendaTabs, type PayrollAgenda } from '@/pages/payroll/payrollNavigation'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
@@ -25,7 +26,7 @@ const mainTabs = computed(() => {
   const firstDeduction = deductionTabs.value[0]
   return tabs.value.flatMap(tab => {
     if (!tab.deductions) return [tab]
-    return tab === firstDeduction ? [{ ...tab, label: 'nav.payroll_deductions' }] : []
+    return tab === firstDeduction ? [{ ...tab, label: 'nav.payroll_deductions', icon: 'minus' as const }] : []
   })
 })
 
@@ -47,19 +48,21 @@ function tabClass(current: boolean): string {
     <nav v-if="mainTabs.length > 1" :aria-label="t('nav.payroll_agendas')" class="flex flex-wrap gap-1 border-b border-neutral-200">
       <RouterLink
         v-for="tab in mainTabs" :key="tab.name" :to="tab.to.fullPath" data-payroll-agenda-tab
-        class="-mb-px inline-flex min-h-9 items-center rounded-t px-3 text-sm border-b-2"
+        class="-mb-px inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-t px-2.5 text-sm sm:px-3 border-b-2"
         :class="tabClass(isCurrent(tab))" :aria-current="isCurrent(tab) ? 'page' : undefined"
       >
-        {{ t(tab.label) }}
+        <TabIcon :name="tab.icon" />
+        <span>{{ t(tab.label) }}</span>
       </RouterLink>
     </nav>
     <nav v-if="inDeductions && deductionTabs.length > 1" :aria-label="t('nav.payroll_deductions')" class="flex flex-wrap gap-1 rounded-lg bg-neutral-50 px-1">
       <RouterLink
         v-for="tab in deductionTabs" :key="tab.name" :to="tab.to.fullPath" data-payroll-agenda-tab
-        class="inline-flex min-h-9 items-center rounded-t px-3 text-sm border-b-2"
+        class="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-t px-2.5 text-sm sm:px-3 border-b-2"
         :class="tabClass(tab.name === route.name)" :aria-current="tab.name === route.name ? 'page' : undefined"
       >
-        {{ t(tab.label) }}
+        <TabIcon :name="tab.icon" />
+        <span>{{ t(tab.label) }}</span>
       </RouterLink>
     </nav>
   </div>

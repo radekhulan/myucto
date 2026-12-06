@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { personalNumberLabel, todayIso } from './employmentLifecycleUi'
@@ -132,6 +133,13 @@ const auth = useAuthStore()
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
+const tabIcons = {
+  catalog: 'book',
+  recurring: 'cycle',
+  inputs: 'table',
+  risky_savings: 'lock',
+  import: 'download',
+} as const
 const TABS: readonly Tab[] = ['catalog', 'recurring', 'inputs', 'risky_savings', 'import']
 const requestedTab = payrollQueryValue(route.query, 'tab')
 const activeTab = ref<Tab>(
@@ -2120,12 +2128,13 @@ onMounted(load)
         v-for="tab in TABS"
         :key="tab"
         type="button"
-        class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+        class="-mb-px inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
         :class="activeTab === tab
           ? 'border-payroll-600 text-payroll-600'
           : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
         @click="activeTab = tab"
       >
+        <TabIcon :name="tabIcons[tab]" />
         {{ t(`payroll.components.tabs.${tab}`) }}
       </button>
     </nav>

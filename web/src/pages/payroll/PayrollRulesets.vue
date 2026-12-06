@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -48,6 +49,12 @@ const diff = ref<PayrollRulesetDiff | null>(null)
 const impactPreview = ref<PayrollRulesetImpactPreview | null>(null)
 const impactPreviewLoading = ref(false)
 const activationPreviewConfirmed = ref(false)
+const tabIcons = {
+  parameters: 'settings',
+  sources: 'book',
+  diff: 'swap',
+  audit: 'clipboardCheck',
+} as const
 const TABS = ['parameters', 'sources', 'diff', 'audit'] as const
 type RulesetTab = (typeof TABS)[number]
 const tab = ref<RulesetTab>('parameters')
@@ -1143,12 +1150,13 @@ onMounted(load)
             v-for="key in TABS"
             :key="key"
             type="button"
-            class="cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap"
+            class="inline-flex items-center gap-1.5 cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap"
             :class="tab === key
               ? 'bg-primary-50 text-primary-700'
               : 'text-neutral-600 hover:bg-neutral-50'"
             @click="tab = key"
           >
+            <TabIcon :name="tabIcons[key]" />
             {{ t(`payroll.rulesets.tab.${key}`) }}
           </button>
         </nav>

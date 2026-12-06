@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatPayrollDuration, parsePayrollDuration } from './payrollDuration'
@@ -725,6 +726,11 @@ function preselectedAbsenceType(): AbsenceType | null {
  * Průměrný výdělek nemá vlastní routu — je to záložka tady, protože se z něj
  * počítá náhrada mzdy. Karta zaměstnance na něj proto odkazuje přes `?tab=`.
  */
+const tabIcons = {
+  absences: 'calendar',
+  averages: 'chart',
+  leave: 'clock',
+} as const
 const absenceTabs = ['absences', 'averages', 'leave'] as const
 
 function preselectedTab(): (typeof absenceTabs)[number] | null {
@@ -1814,12 +1820,13 @@ onMounted(async () => {
         :key="name"
         type="button"
         :data-test="`tab-${name}`"
-        class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+        class="-mb-px inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
         :class="tab === name
           ? 'border-payroll-600 text-payroll-600'
           : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
         @click="tab = name"
       >
+        <TabIcon :name="tabIcons[name]" />
         {{ t(`payroll_absence.tabs.${name}`) }}
       </button>
     </nav>

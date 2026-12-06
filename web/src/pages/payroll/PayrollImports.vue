@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -31,6 +32,16 @@ type Tab = 'registration' | 'agreements' | 'attendance' | 'mapping' | 'pohoda_oi
  * nepřevzala; agenda je jednorázová, takže se nabízí, jen když je co převzatého
  * (Kontrola a Kontace), případně když se teprve převádí (Převzaté mzdy).
  */
+const tabIcons = {
+  registration: 'clipboardCheck',
+  agreements: 'edit',
+  attendance: 'clock',
+  mapping: 'table',
+  pohoda_oic: 'user',
+  takeover: 'swap',
+  reconciliation: 'checkCircle',
+  posting_map: 'book',
+} as const
 const TABS: readonly Tab[] = [
   'registration', 'agreements', 'attendance', 'mapping', 'pohoda_oic',
   'takeover', 'reconciliation', 'posting_map',
@@ -159,13 +170,14 @@ onMounted(() => {
         <button
           type="button"
           :data-testid="`payroll-imports-tab-${tab}`"
-          class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+          class="-mb-px inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
           :class="renderedTab === tab
             ? 'border-payroll-600 text-payroll-600'
             : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
           :aria-current="renderedTab === tab ? 'page' : undefined"
           @click="activeTab = tab"
         >
+          <TabIcon :name="tabIcons[tab]" />
           {{ t(`payroll_imports.tabs.${tab}`) }}
         </button>
       </template>

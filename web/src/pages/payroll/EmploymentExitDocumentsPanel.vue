@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { averageEarningsTarget } from './payrollRemediation'
@@ -41,6 +42,11 @@ const props = defineProps<{
   employeeStatedReason?: string | null
 }>()
 
+const tabIcons = {
+  employment: 'doc',
+  average: 'chart',
+  statement: 'clipboardCheck',
+} as const
 const { t } = useI18n()
 const { employmentExitReadinessLabel } = usePayrollLabels()
 const toast = useToast()
@@ -458,13 +464,14 @@ onMounted(() => void load())
         v-for="tab in (['employment', 'average', 'statement'] as const)"
         :key="tab"
         type="button"
-        class="cursor-pointer whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition"
+        class="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition"
         :class="activeTab === tab
           ? 'border-payroll-500 text-payroll-700'
           : 'border-transparent text-neutral-600 hover:text-neutral-900'"
         :data-test="`exit-tab-${tab}`"
         @click="activeTab = tab"
       >
+        <TabIcon :name="tabIcons[tab]" />
         {{ t(`payroll.people.exit_documents.tabs.${tab}`) }}
       </button>
     </nav>
