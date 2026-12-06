@@ -809,6 +809,49 @@
 </div>
 {% endif %}
 
+{# ─── EVIDENCE TRŽEB (EET) ───
+   Tržby plateb přijatých k dokladu se stejnými údaji jako účtenka pro zákazníka /r/…
+   (EetReceiptRecords). POK až po potvrzení finanční správou, do té doby věta o čekání. #}
+{% for r in eet_records %}
+<table class="eet-table">
+  <tr>
+    <td colspan="4" class="eet-title">
+      {{ r.kind == 'correction' ? t('Oprava evidované tržby (EET)', 'Correction of recorded sale (EET)') : t('Evidence tržby (EET)', 'Sales record (EET)') }}
+      {% if r.playground %}<span class="eet-playground">{{ t('Testovací evidence (Playground)', 'Test record (Playground)') }}</span>{% endif %}
+    </td>
+  </tr>
+  <tr>
+    <td class="eet-label">{{ t('DIČ poplatníka (EIČ)', 'Taxpayer VAT ID (EIČ)') }}</td>
+    <td class="eet-value">{{ r.eic }}</td>
+    <td class="eet-label">{{ t('Provozovna', 'Business premises') }}</td>
+    <td class="eet-value">{{ r.premises }}</td>
+  </tr>
+  <tr>
+    <td class="eet-label">{{ t('Pokladní zařízení', 'Cash register') }}</td>
+    <td class="eet-value">{{ r.cash_register }}</td>
+    <td class="eet-label">{{ t('Pořadové číslo', 'Sequence number') }}</td>
+    <td class="eet-value">{{ r.sequence_number }}</td>
+  </tr>
+  <tr>
+    <td class="eet-label">{{ t('Datum a čas tržby', 'Date and time of sale') }}</td>
+    <td class="eet-value">{{ r.sale_at|date(date_format ~ ' H:i:s', false) }}</td>
+    <td class="eet-label">{{ t('Celková částka', 'Total amount') }}</td>
+    <td class="eet-value">{{ r.total_amount|number_format(2, decimal_sep, thousand_sep) }} CZK</td>
+  </tr>
+  {% if r.pok %}
+  <tr>
+    <td class="eet-label">{{ t('POK', 'Confirmation code (POK)') }}</td>
+    <td class="eet-value" colspan="3">{{ r.pok }}</td>
+  </tr>
+  {% endif %}
+  {% if not r.confirmed %}
+  <tr>
+    <td class="eet-pending" colspan="4">{{ t('Tržba je uložená a čeká na potvrzení finanční správou.', 'The sale is stored and awaiting confirmation by the tax authority.') }}</td>
+  </tr>
+  {% endif %}
+</table>
+{% endfor %}
+
 <div class="footer">
   <span class="footer-name">{{ supplier.company_name }}</span>{% if supplier.web %}<span class="footer-dot">&#160;·&#160;</span><a href="{{ supplier.web }}" class="footer-link">{{ supplier.web|replace({'https://': '', 'http://': ''})|trim('/') }}</a>{% endif %}{% if supplier.email %}<span class="footer-dot">&#160;·&#160;</span>{{ supplier.email }}{% endif %}
 </div>

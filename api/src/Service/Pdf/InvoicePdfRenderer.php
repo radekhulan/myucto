@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Codebook\UnitLabels;
 use MyInvoice\Service\Codebook\UnitPrecision;
+use MyInvoice\Service\Eet\EetReceiptRecords;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Repository\SupplierPaymentQrSettingsRepository;
 use MyInvoice\Repository\WorkReportRepository;
@@ -102,6 +103,8 @@ final class InvoicePdfRenderer
             @filemtime(Bootstrap::rootDir() . '/api/templates/invoice/work_report_items.twig') ?: 0,
             @filemtime(__DIR__ . '/TimeBillingPdfPresenter.php') ?: 0,
             @filemtime(__FILE__) ?: 0,
+            // Údaje EET se mění i bez změny faktury (POK z fronty, oprava tržby).
+            (new EetReceiptRecords($this->db))->lastChangeForInvoice((int) ($invoice['supplier_id'] ?? 0), (int) $invoice['id']),
         );
         $isFresh = static fn (string $p): bool =>
             is_file($p) && (@filemtime($p) ?: 0) >= $tplMtime;
@@ -458,6 +461,8 @@ final class InvoicePdfRenderer
                 : [],
             // Sloupce „Cena/j před slevou | Sleva | Cena/j po slevě" (migrace 2035).
             'line_discount_columns' => $lineDiscountColumns,
+            // Tržby EET přijatých plateb, stejné údaje jako účtenka pro zákazníka.
+            'eet_records'       => (new EetReceiptRecords($this->db))->forInvoice((int) ($invoice['supplier_id'] ?? 0), (int) ($invoice['id'] ?? 0)),
         ];
         return $twig->render('invoice.twig', $vars);
     }

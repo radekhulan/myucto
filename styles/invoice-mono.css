@@ -149,6 +149,16 @@ table.czk-recap tr.grand td {
 .schedule-total { background: #FFFFFF; }
 .schedule-empty { color: #000000; }
 
+/* Evidence tržby EET */
+.eet-title {
+    color: #000000;
+    border-bottom: 0.4pt solid #000000;
+}
+.eet-playground { color: #000000; }
+.eet-label { color: #000000; }
+.eet-value { color: #000000; }
+.eet-pending { color: #000000; }
+
 /* Patička */
 .footer {
     border-top: 0.3pt solid #000000;

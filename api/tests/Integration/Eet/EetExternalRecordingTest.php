@@ -12,6 +12,7 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Auth\ApiTokenService;
 use MyInvoice\Service\Eet\EetCommandException;
 use MyInvoice\Service\Eet\EetCorrectionService;
@@ -19,7 +20,9 @@ use MyInvoice\Service\Eet\EetCredentialProvider;
 use MyInvoice\Service\Eet\EetDispatchService;
 use MyInvoice\Service\Eet\EetPaymentCommand;
 use MyInvoice\Service\Eet\EetQueueService;
+use MyInvoice\Service\Eet\EetReceiptRecords;
 use MyInvoice\Service\Eet\Transport\EetTransportInterface;
+use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Tests\Support\ScriptedEetTransport;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -137,6 +140,26 @@ final class EetExternalRecordingTest extends TestCase
         self::assertSame('external', $box['items'][0]['eet_record']['status']);
         $csv = (string) $this->container->get(EetRecordAction::class)->export($this->request('GET', []), new Psr7Response())->getBody();
         self::assertStringContainsString(';external;', $csv);
+    }
+
+    /** Účtenka /r/ i PDF faktury ukážou údaje externí evidence s POK, bez věty o čekání na potvrzení. */
+    public function testExternalSaleIsNotPendingOnReceiptAndPdf(): void
+    {
+        $invoiceId = $this->invoice(1210);
+        self::assertSame(200, $this->pay($invoiceId, $this->externalBody(1210))->getStatusCode());
+
+        self::assertSame([[
+            'kind' => 'sale', 'eic' => 'CZ00000019', 'premises' => 25, 'cash_register' => 'ESHOP-1', 'sequence_number' => '2026/000042',
+            'sale_at' => '2026-11-02T09:15:00+01:00', 'total_amount' => '1210.00', 'pok' => self::POK, 'confirmed' => true, 'playground' => true,
+        ]], (new EetReceiptRecords($this->db))->forInvoice($this->supplierId, $invoiceId));
+
+        $invoice = $this->container->get(InvoiceRepository::class)->find($invoiceId);
+        self::assertNotNull($invoice);
+        $html = $this->container->get(InvoicePdfRenderer::class)->renderHtml($invoice, includeCss: false);
+        foreach (['Evidence tržby (EET)', 'ESHOP-1', '2026/000042', '2. 11. 2026 09:15:00', "1\u{00A0}210,00 CZK", self::POK] as $text) {
+            self::assertStringContainsString($text, $html);
+        }
+        self::assertStringNotContainsString('čeká na potvrzení', $html);
     }
 
     public function testSameExternalTripleReplaysAndDifferentContentConflicts(): void
