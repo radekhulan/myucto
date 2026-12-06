@@ -18,7 +18,8 @@ final class FundingCatalogEvidenceRead
         'investment_grant' => 'public_investment_grant',
     ];
     private const REGIMES = ['subject', 'out_of_scope', 'exempt'];
-    private const METHODS = ['return', 'none', 'annual_activity_test', 'final_withholding'];
+    /** Způsoby zdanění řádku výnosu; `already_taxed` má zúčtování daru z fondu zdaněného v roce přijetí. */
+    private const METHODS = ['return', 'none', 'annual_activity_test', 'final_withholding', 'already_taxed'];
     private const ASSESSMENT_METHODS = ['ruleset', 'documented_manual'];
     /** Druh podkladu => blok neměnného grafu J6, ze kterého se čte. */
     public const CHUNKS = ['purpose' => 'result', 'usage' => 'usage', 'uses' => 'decision'];
@@ -194,7 +195,8 @@ final class FundingCatalogEvidenceRead
             self::proofInvalid();
         }
         $standard = $assessmentMethod === 'ruleset';
-        if ($standard && preg_match('/^zdp_[a-z0-9_]{1,72}$/D', $legalBasis) !== 1) {
+        // Kód zákona (zdp_*) nebo kód pravidla zúčtování fondu (fund_*, např. storno zúčtování z dřívějšího roku).
+        if ($standard && preg_match('/^(?:zdp|fund)_[a-z0-9_]{1,72}$/D', $legalBasis) !== 1) {
             self::proofInvalid();
         }
         $line = $row['line_id'] ?? null;

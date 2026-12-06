@@ -255,6 +255,14 @@ const svjPrecheck = computed<SvjPrecheck | null>(() => {
   return p && typeof p.status === 'string' ? p : null
 })
 
+/** Upozornění kontroly posouzení J6 bez blokace (uzamčené období potvrzené podle pravidel bez fondu). */
+const assessmentWarnings = computed<string[]>(() => {
+  const v = props.value
+  if (props.checkKey !== 'nonprofit_tax_assessment' || v === null || typeof v !== 'object' || Array.isArray(v)) return []
+  const list = (v as { warnings?: { code?: unknown }[] }).warnings
+  return Array.isArray(list) ? list.map(item => item?.code).filter((code): code is string => typeof code === 'string') : []
+})
+
 // Počet bere přednostně z dat; u starého tvaru bez `count` spadne na délku seznamu,
 // aby nevzniklo „0 nálezů" nad neprázdnou tabulkou.
 const total = computed(() => parsed.value?.count ?? findings.value.length)
@@ -424,6 +432,9 @@ function docLink(f: Finding): RouteLocationRaw | null {
       <span class="text-neutral-300"> · </span>{{ t('checks.svj_precheck.label') }}:
       {{ t(`checks.svj_precheck.status.${svjPrecheck.status}`) }}
       ({{ t(`checks.svj_precheck.reason.${svjPrecheck.reason}`, { count: svjPrecheck.taxable_source_count }) }})
+    </span>
+    <span v-for="code in assessmentWarnings" :key="code" data-test="j6-warning" class="text-warning-700">
+      <span class="text-neutral-300"> · </span>{{ t(`checks.nonprofit_tax_warning.${code}`) }}
     </span>
   </span>
   <template v-else-if="findings.length > 0 || total > 0">

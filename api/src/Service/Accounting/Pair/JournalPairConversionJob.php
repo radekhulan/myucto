@@ -97,6 +97,9 @@ final class JournalPairConversionJob
         ['unit_payment_operations', 'read_source_entry_id', 'entry'],
         ['nonprofit_tax_saving_events', 'cost_line_id', 'line'],
         ['nonprofit_tax_assessment_gift_elections', 'origin_line_id', 'line'],
+        // Úbytky fondu (i z nahrazených revizí) drží řádky přijetí a úbytku jako historii posouzení: převod je vynechá trvale.
+        ['nonprofit_tax_fund_decreases', 'decrease_line_id', 'line'],
+        ['nonprofit_tax_fund_decreases', 'receipt_line_id', 'line'],
     ];
 
     /** Saldokontní a rozpadové vazby klíčované (entry_id, line_no). */

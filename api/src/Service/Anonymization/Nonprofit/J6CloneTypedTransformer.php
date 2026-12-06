@@ -18,10 +18,16 @@ final readonly class J6CloneTypedTransformer
         'origin', 'source_type', 'source_id', 'allocation', 'module_facts',
     ];
 
+    /**
+     * Klíče jen u některých řádků (otisk ostatních řádků se nemění): vazba zúčtování daru z fondu (jen u čerpání)
+     * a příznak storna přijetí na fond z dřívějšího období.
+     */
+    private const OPTIONAL_SOURCE_FIELDS = ['fund_release', 'prior_period_reversal'];
+
     private const HEADER_FIELDS = [
         'schema', 'scope', 'supplier_id', 'period_id', 'period', 'frameworks', 'ruleset', 'funding_history_mode',
         'source_fact_schemas', 'legal_profile', 'svj_module_proof', 'entity_header_receipt', 'legal_profile_receipt',
-        'source_manifest_id', 'source_root_hash',
+        'source_manifest_id', 'source_root_hash', 'source_rules',
     ];
 
     private const FREE_TEXT = [
@@ -30,7 +36,7 @@ final readonly class J6CloneTypedTransformer
     ];
 
     private const PRESERVED_STRINGS = [
-        'schema', 'scope', 'ruleset', 'status', 'kind', 'type', 'source_type', 'activity', 'tax_regime', 'semantic_key',
+        'schema', 'scope', 'ruleset', 'source_rules', 'status', 'kind', 'type', 'source_type', 'activity', 'tax_regime', 'semantic_key',
         'assignment_origin', 'assignment_origin_ref', 'account_code', 'currency_code', 'fx_rate', 'role', 'operation',
         'title', 'cohort', 'legal_basis', 'regime', 'method', 'entity_type', 'entity_kind', 'organisation_form',
         'relationship', 'tax_treatment', 'pool_kind', 'anchor', 'member_id', 'source_id', 'cost_id', 'id', 'date',
@@ -80,7 +86,7 @@ final readonly class J6CloneTypedTransformer
         $transformed = [];
         foreach ($rows as $row) {
             if (!is_array($row)) throw new \UnexpectedValueException('J6 clone legacy source row is not typed.');
-            $this->assertKnownFields($row, self::SOURCE_FIELDS, 'legacy source');
+            $this->assertKnownFields($row, [...self::SOURCE_FIELDS, ...self::OPTIONAL_SOURCE_FIELDS], 'legacy source');
             foreach (['id', 'line_id', 'kind', 'amount_cents', 'activity', 'activity_kind_id', 'tax_regime',
                 'mandatory_non_deductible', 'module_facts'] as $field) {
                 if (!array_key_exists($field, $row)) throw new \UnexpectedValueException('J6 clone legacy source row is incomplete.');
@@ -239,7 +245,7 @@ final readonly class J6CloneTypedTransformer
 
     private function sourceRow(array $row): array
     {
-        $this->assertKnownFields($row, self::SOURCE_FIELDS, 'source');
+        $this->assertKnownFields($row, [...self::SOURCE_FIELDS, ...self::OPTIONAL_SOURCE_FIELDS], 'source');
         foreach (self::SOURCE_FIELDS as $field) {
             if (!array_key_exists($field, $row)) throw new \UnexpectedValueException('J6 clone source row is incomplete.');
         }
@@ -265,6 +271,13 @@ final readonly class J6CloneTypedTransformer
         $row['provenance'] = $this->semantic($row['provenance'], 'source.provenance');
         $row['allocation'] = $this->semantic($row['allocation'], 'source.allocation');
         $row['origin'] = $this->semantic($row['origin'], 'source.origin');
+        if (array_key_exists('fund_release', $row)) {
+            if (!is_array($row['fund_release'])) throw new \UnexpectedValueException('J6 clone fund release is invalid.');
+            $row['fund_release'] = $this->semantic($row['fund_release'], 'source.fund_release');
+        }
+        if (array_key_exists('prior_period_reversal', $row) && $row['prior_period_reversal'] !== true) {
+            throw new \UnexpectedValueException('J6 clone prior period reversal flag is invalid.');
+        }
         $facts = [];
         foreach ($row['module_facts'] as $schema => $fact) {
             if ($schema !== MembershipJ6SourceFacts::SCHEMA || !is_array($fact)) {

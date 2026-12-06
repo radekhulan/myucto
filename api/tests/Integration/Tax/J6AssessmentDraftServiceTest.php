@@ -48,7 +48,8 @@ final class J6AssessmentDraftServiceTest extends TestCase
         $this->sourceHash = hash('sha256', 'synthetic-j6-source');
         $this->repository = new NonprofitTaxDraftRepository($this->db);
         $this->service = new J6AssessmentDraftService($this->repository, new DimensionPeriodGuard($this->db),
-            $container->get(NonprofitTaxSnapshotMaterializer::class), new NonprofitTaxSnapshotManifestRepository($this->db, new NonprofitTaxSnapshotHasher()));
+            $container->get(NonprofitTaxSnapshotMaterializer::class), new NonprofitTaxSnapshotManifestRepository($this->db, new NonprofitTaxSnapshotHasher()),
+            $container->get(\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::class));
     }
 
     protected function tearDown(): void

@@ -58,6 +58,71 @@ final class NonprofitTaxDraftRepository
         return $this->find($supplierId, $draftId, true);
     }
 
+    /**
+     * Obnoví podklady konceptu a ponechá rozhodnutí, která na nich dál stojí: rozhodnutí řádku, vazba financování
+     * jen se zdrojem i nákladem a fond financování jen s kotvou i všemi členy, jejichž řádek se nezměnil (shodný otisk
+     * celého řádku ve starých i nových podkladech). Činnosti na řádcích nestojí a zůstávají. Otisky řádků se porovnají
+     * v dočasné tabulce, podklady se čtou po stránkách.
+     *
+     * @param iterable<list<array{0:string,1:string}>> $oldRows stránky dvojic [id řádku, otisk] dosavadních podkladů
+     * @param iterable<list<array{0:string,1:string}>> $newRows stránky dvojic [id řádku, otisk] nových podkladů
+     * @return array{draft:array, summary:array{kept:array<string,int>, discarded:array<string,int>, discarded_records:list<array{kind:string,id:string}>, truncated:bool}}
+     */
+    public function refresh(int $supplierId, int $draftId, int $expectedRevision, string $sourceInputHash, array $header,
+        int $sourceManifestId, iterable $oldRows, iterable $newRows): array
+    {
+        $this->advance($supplierId, $draftId, $expectedRevision, ['source_manifest_id' => $sourceManifestId, 'source_input_hash' => $sourceInputHash, 'header_json' => NonprofitTaxRules::canonicalJson($header)]);
+        $pdo = $this->db->pdo();
+        $pdo->exec('DROP TEMPORARY TABLE IF EXISTS tmp_j6_draft_refresh');
+        $pdo->exec('CREATE TEMPORARY TABLE tmp_j6_draft_refresh (source_id VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+            old_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL, new_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL) ENGINE=InnoDB');
+        try {
+            foreach (['old_hash' => $oldRows, 'new_hash' => $newRows] as $column => $pages) {
+                foreach ($pages as $page) {
+                    foreach (array_chunk($page, self::MAX_BATCH) as $chunk) {
+                        if ($chunk === []) continue;
+                        $params = [];
+                        foreach ($chunk as [$id, $hash]) array_push($params, $id, $hash);
+                        $pdo->prepare("INSERT INTO tmp_j6_draft_refresh(source_id,{$column}) VALUES "
+                            . implode(',', array_fill(0, count($chunk), '(?,?)')) . " ON DUPLICATE KEY UPDATE {$column}=VALUES({$column})")->execute($params);
+                    }
+                }
+            }
+            $same = static fn (string $column): string => "EXISTS (SELECT 1 FROM tmp_j6_draft_refresh t WHERE t.source_id={$column} AND t.old_hash=t.new_hash)";
+            $stale = [
+                'decision' => ['nonprofit_tax_draft_decisions', 'source_id', 'NOT ' . $same('r.source_id')],
+                'link' => ['nonprofit_tax_draft_funding_links', "CONCAT(source_id,' → ',cost_id)", 'NOT (' . $same('r.source_id') . ' AND ' . $same('r.cost_id') . ')'],
+                'pool' => ['nonprofit_tax_draft_funding_pools', "CONCAT(pool_kind,':',anchor)", 'NOT (' . $same('r.anchor') . " AND NOT EXISTS (SELECT 1
+                    FROM nonprofit_tax_draft_funding_members m WHERE m.supplier_id=r.supplier_id AND m.draft_id=r.draft_id
+                      AND m.pool_kind=r.pool_kind AND m.anchor=r.anchor AND NOT " . $same('m.member_id') . '))'],
+            ];
+            $summary = ['kept' => [], 'discarded' => [], 'discarded_records' => [], 'truncated' => false];
+            foreach ($stale as $kind => [$table, $label, $condition]) {
+                $count = $pdo->prepare("SELECT COUNT(*) FROM {$table} r WHERE r.supplier_id=? AND r.draft_id=? AND {$condition}");
+                $count->execute([$supplierId, $draftId]);
+                $summary['discarded'][$kind] = (int) $count->fetchColumn();
+                $room = self::MAX_BATCH - count($summary['discarded_records']);
+                if ($summary['discarded'][$kind] > $room) $summary['truncated'] = true;
+                if ($room > 0 && $summary['discarded'][$kind] > 0) {
+                    $list = $pdo->prepare("SELECT {$label} FROM {$table} r WHERE r.supplier_id=? AND r.draft_id=? AND {$condition} ORDER BY 1 LIMIT {$room}");
+                    $list->execute([$supplierId, $draftId]);
+                    foreach ($list->fetchAll(PDO::FETCH_COLUMN) as $id) $summary['discarded_records'][] = ['kind' => $kind, 'id' => (string) $id];
+                }
+                // Členy fondu smaže cizí klíč spolu s fondem.
+                $pdo->prepare("DELETE r FROM {$table} r WHERE r.supplier_id=? AND r.draft_id=? AND {$condition}")->execute([$supplierId, $draftId]);
+                $kept = $pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE supplier_id=? AND draft_id=?");
+                $kept->execute([$supplierId, $draftId]);
+                $summary['kept'][$kind] = (int) $kept->fetchColumn();
+            }
+            $activities = $pdo->prepare('SELECT COUNT(*) FROM nonprofit_tax_draft_activities WHERE supplier_id=? AND draft_id=?');
+            $activities->execute([$supplierId, $draftId]);
+            $summary['kept']['activity'] = (int) $activities->fetchColumn();
+        } finally {
+            $pdo->exec('DROP TEMPORARY TABLE IF EXISTS tmp_j6_draft_refresh');
+        }
+        return ['draft' => $this->find($supplierId, $draftId, true), 'summary' => $summary];
+    }
+
     public function patchRecords(int $supplierId, int $draftId, int $expectedRevision, string $kind, array $upserts, array $deletes): array
     {
         $this->assertBatch($upserts, $deletes);

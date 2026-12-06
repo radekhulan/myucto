@@ -9,6 +9,7 @@ use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
 
 final readonly class J6AssessmentDraftService
@@ -18,6 +19,7 @@ final readonly class J6AssessmentDraftService
         private DimensionPeriodGuard $periods,
         private NonprofitTaxSnapshotMaterializer $materializer,
         private NonprofitTaxSnapshotManifestRepository $snapshots,
+        private J6RevisionRules $revisionRules,
     ) {}
 
     public function openCurrent(int $supplierId, int $periodId, array $profile, ?array $method, int $actor): array
@@ -43,6 +45,60 @@ final readonly class J6AssessmentDraftService
             [$sourceManifestId, $sourceInputHash, $header] = $this->capture($supplierId, $periodId, $profile, $method);
             return $this->drafts->reset($supplierId, $draftId, $expectedRevision, $sourceInputHash, $header, $sourceManifestId);
         });
+    }
+
+    /**
+     * Obnoví podklady konceptu, který vznikl podle dřívějších pravidel čtečky a jehož období dnes obsahuje řádky fondu
+     * ({@see J6RevisionRules::draftRulesChanged()}). Na rozdíl od {@see resetCurrent()} ponechá rozhodnutí u řádků,
+     * které se nezměnily; profil a metoda konceptu zůstávají a ověří se znovu nad novými podklady. Koncept podle
+     * platných pravidel se obnovit nedá (začíná se znovu přes {@see resetCurrent()}).
+     *
+     * @return array{draft:array, summary:array<string,mixed>}
+     */
+    public function refreshCurrent(int $supplierId, int $periodId, int $draftId, int $expectedRevision, int $actor): array
+    {
+        if ($actor <= 0 || $draftId <= 0) throw new \InvalidArgumentException('Draft mutation identity is invalid.');
+        return $this->periods->transaction(function () use ($supplierId, $periodId, $draftId, $expectedRevision, $actor): array {
+            $this->openPeriod($supplierId, $periodId);
+            $draft = $this->drafts->find($supplierId, $draftId, true);
+            if ($draft['period_id'] !== $periodId || $draft['created_by'] !== $actor) {
+                throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_not_found', 'Koncept daňového posouzení nebyl nalezen.', 404);
+            }
+            if ($draft['revision_no'] !== $expectedRevision) {
+                throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Koncept posouzení mezitím změnila jiná operace.', 409);
+            }
+            // Bez zmrazeného zdroje nejde poznat, které řádky zůstaly beze změny: obnovení by zahodilo vše, platí jen reset.
+            if ($draft['source_manifest_id'] === null) {
+                throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_source_not_captured', 'Koncept nemá neměnný stránkovaný zdroj.', 409);
+            }
+            if (!$this->revisionRules->draftRulesChanged($draft, true)) {
+                throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_rules_unchanged',
+                    'Podklady konceptu odpovídají platným pravidlům. Nové podklady načte Zachytit podklady znovu.', 409);
+            }
+            $header = $draft['header'];
+            [$sourceManifestId, $sourceInputHash, $header] = $this->capture($supplierId, $periodId,
+                (array) ($header['profile'] ?? []), isset($header['method']) ? (array) $header['method'] : null);
+            return $this->drafts->refresh($supplierId, $draftId, $expectedRevision, $sourceInputHash, $header,
+                $sourceManifestId, $this->rowHashes($supplierId, $draft['source_manifest_id']), $this->rowHashes($supplierId, $sourceManifestId));
+        });
+    }
+
+    /** @return \Generator<list<array{0:string,1:string}>> stránky dvojic [id řádku, otisk celého řádku] zmrazených podkladů */
+    private function rowHashes(int $supplierId, int $manifestId): \Generator
+    {
+        $after = -1;
+        do {
+            $chunks = $this->snapshots->chunkPage($supplierId, $manifestId, $after, 50, true);
+            foreach ($chunks as $chunk) {
+                $payload = json_decode($chunk['payload_json'], true, flags: JSON_THROW_ON_ERROR);
+                $page = [];
+                foreach ((array) ($payload['rows'] ?? []) as $row) {
+                    if (is_string($row['id'] ?? null)) $page[] = [$row['id'], hash('sha256', NonprofitTaxRules::canonicalJson($row))];
+                }
+                yield $page;
+                $after = (int) $chunk['ordinal'];
+            }
+        } while (count($chunks) === 50);
     }
 
     public function open(int $supplierId, int $periodId, string $sourceInputHash, array $header, int $actor): array
