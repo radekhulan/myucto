@@ -96,8 +96,8 @@ describe('naposledy zvolené mzdové období drží mezi stránkami mezd', () =>
       expect(await payrollStartPeriodGuard(route(name, {}, params)), name)
         .toMatchObject({ query: { period: '2027-01' } })
     }
-    // Zapamatované období má přednost i před prvním měsícem vedení mezd.
-    expect(m.get).not.toHaveBeenCalled()
+    // Dokumenty a platby sdílejí informaci o dostupnosti výsledků.
+    expect(m.get).toHaveBeenCalledTimes(1)
   })
 
   it('ostatní parametry adresy při doplnění období zůstanou', async () => {
@@ -209,10 +209,29 @@ describe('výchozí období podle rozpracovaného měsíce firmy', () => {
     expect(readPayrollPeriod('7.2')).toBeNull()
     expect(await payrollStartPeriodGuard(route('payroll-submissions'))).toBe(true)
 
-    // Jakmile období zvolí uživatel, drží napříč stránkami.
+    // Rozpracované období se pamatuje pro přípravu mezd.
     expect(await payrollStartPeriodGuard(route('payroll-runs', { period: '2026-03' }))).toBe(true)
     expect(readPayrollPeriod('7.2')).toBe('2026-03')
-    expect(await payrollStartPeriodGuard(route('payroll-documents'))).toMatchObject({ query: { period: '2026-03' } })
+    expect(await payrollStartPeriodGuard(route('payroll-quick-inputs'))).toMatchObject({ query: { period: '2026-03' } })
+    expect(await payrollStartPeriodGuard(route('payroll-documents'))).toMatchObject({ query: { period: '2026-01' } })
+  })
+
+  it('prosincová příprava mezd nepřepne listopadové výstupy otevřené z menu', async () => {
+    vi.setSystemTime(new Date(2026, 11, 6, 10, 0, 0))
+    m.get.mockResolvedValue({
+      data: { periods: { first_open: '2026-12', last_processed: '2026-11' } },
+    })
+    await payrollStartPeriodGuard(route('payroll-runs', { period: '2026-12' }))
+
+    for (const name of ['payroll-documents', 'payroll-payments']) {
+      expect(await payrollStartPeriodGuard(route(name)), name).toBe(true)
+      expect(await payrollStartPeriodGuard(route(name, { period: '2026-12' })), name).toBe(true)
+    }
+    expect(readPayrollPeriod('7.2')).toBe('2026-12')
+    expect(await payrollStartPeriodGuard(route('payroll-runs'))).toMatchObject({ query: { period: '2026-12' } })
+
+    await payrollStartPeriodGuard(route('payroll-documents', { period: '2026-10' }))
+    expect(await payrollStartPeriodGuard(route('payroll-payments'))).toMatchObject({ query: { period: '2026-10' } })
   })
 
   it('rozpracovaný měsíc shodný s výchozím měsícem stránek adresu nemění', async () => {

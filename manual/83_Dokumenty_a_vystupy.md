@@ -51,7 +51,9 @@ měsíční ZIP**. Neběží-li na instalaci zpracování na pozadí, nabídne a
 **Spustit zpracování**.
 
 1. Otevřete `Mzdy → Dokumenty a výstupy`, záložku **Měsíční výstupy**,
-   a zvolte období.
+   a zkontrolujte období. Při otevření z menu má poslední zpracovaný měsíc
+   přednost před novějším rozpracovaným měsícem zapamatovaným z jiné agendy.
+   Období můžete změnit v horní části stránky.
 2. Zkontrolujte seznam: zaměstnanec, mzdová účtárna, číslo revize, čas
    vytvoření a velikost.
 3. Otevřete náhled a ověřte identifikaci zaměstnavatele, vztah, částky

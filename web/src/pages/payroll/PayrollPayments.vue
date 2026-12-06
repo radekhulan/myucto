@@ -3,7 +3,7 @@ import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PayrollBankPaymentSubmission from '@/components/bank/PayrollBankPaymentSubmission.vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { payrollApi, type PayrollRun } from '@/api/payroll'
 import {
   payrollPaymentsApi,
@@ -61,12 +61,12 @@ const tabIcons = {
 } as const
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const toast = useToast()
-const requestedPeriod = typeof route.query.period === 'string'
-  && /^(20|21)\d{2}-(0[1-9]|1[0-2])$/.test(route.query.period)
-  ? route.query.period
-  : null
+function validPaymentPeriod(value: unknown): string | null {
+  return typeof value === 'string' && /^(20|21)\d{2}-(0[1-9]|1[0-2])$/.test(value) ? value : null
+}
 const parsedRequestedRunId = typeof route.query.run === 'string'
   && /^[1-9]\d*$/.test(route.query.run)
   ? Number(route.query.run)
@@ -79,7 +79,7 @@ const runShortcutRequested = route.query.focus === 'bank-order'
   && requestedRunId !== null
 const runShortcutApplied = ref(false)
 const runShortcutState = ref<'ready' | 'empty' | null>(null)
-const period = ref(requestedPeriod ?? payrollWorkingPeriod())
+const period = ref(validPaymentPeriod(route.query.period) ?? payrollWorkingPeriod())
 // Návrat z podpisu v bance (?bank_batch=ID) otevře dávky s vybranou dávkou.
 const returnedBankBatchId = (() => {
   const raw = route.query.bank_batch
@@ -240,6 +240,18 @@ function reload(): void {
   matchOffset.value = 0
   void load()
 }
+
+function changePeriod(): void {
+  void router.replace({ query: { ...route.query, period: period.value, remember: undefined } })
+  reload()
+}
+
+watch(() => route.query.period, value => {
+  const next = validPaymentPeriod(value) ?? payrollWorkingPeriod()
+  if (next === period.value) return
+  period.value = next
+  reload()
+})
 
 const materializableRevisions = computed(() => {
   const seen = new Set<number>()
@@ -1747,7 +1759,7 @@ onMounted(load)
             type="month"
             min="2024-01"
             class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm focus:border-payroll-500 focus:ring-payroll-500/20"
-            @change="reload"
+            @change="changePeriod"
           >
         </label>
         <button type="button" :class="btnOutline('neutral')" :disabled="loading" @click="load">

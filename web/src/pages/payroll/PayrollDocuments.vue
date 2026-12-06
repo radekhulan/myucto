@@ -144,6 +144,11 @@ function reload(): void {
   void load()
 }
 
+function changePeriod(): void {
+  void router.replace({ query: { ...route.query, period: period.value, remember: undefined } })
+  if (activeTab.value === 'monthly') reload()
+}
+
 const canGenerate = computed(() =>
   auth.canWrite('payroll.documents') && (data.value?.revisions.length ?? 0) > 0,
 )
@@ -1168,6 +1173,12 @@ watch(period, () => {
   payslipDelivery.value = null
   selectedRevisionId.value = null
 })
+watch(() => route.query.period, () => {
+  const next = payrollQueryPeriod(route.query)
+  if (next === period.value) return
+  period.value = next
+  if (activeTab.value === 'monthly') reload()
+})
 watch([selectedEmployeeId, year], cancelCorrection)
 onMounted(load)
 onBeforeUnmount(() => {
@@ -1192,7 +1203,7 @@ onBeforeUnmount(() => {
             type="month"
             min="2024-01"
             class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900 focus:border-payroll-500 focus:ring-payroll-500/20"
-            @change="reload"
+            @change="changePeriod"
           >
         </label>
         <label v-else-if="activeTab === 'annual'" class="block">
@@ -1531,6 +1542,7 @@ onBeforeUnmount(() => {
                 type="month"
                 min="2024-01"
                 class="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900 focus:border-payroll-500 focus:ring-payroll-500/20"
+                @change="changePeriod"
               >
             </label>
             <button

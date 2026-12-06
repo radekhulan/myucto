@@ -23,10 +23,12 @@ const m = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   routeQuery: {} as Record<string, string>,
+  routerReplace: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: m.routeQuery }),
+  useRouter: () => ({ replace: m.routerReplace }),
   // Věta pod zašedlým tlačítkem odkazuje na mzdové běhy; bez routeru by
   // `RouterLink` spadl na `router.resolve`, tak se nahrazuje kotvou.
   RouterLink: {

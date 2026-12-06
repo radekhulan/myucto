@@ -17,12 +17,14 @@ import { getWindowSupplierScope } from '@/workspace/supplierContext'
  * každou stránku přepínat ručně. Výchozí je proto první měsíc vedení mezd,
  * pokud je pozdější než zpracovávaný měsíc.
  *
- * Přednost před obojím má období, které si účetní v tomhle sezení sama zvolila.
+ * Přednost má období, které si účetní v tomhle sezení sama zvolila.
  * Stránky drží období v adrese (`?period=`), jenže položky menu ho nenesou:
  * po práci na lednu 2027 se běhy otevřely na prosinci 2026 a přehled podání
  * na říjnu. Strážce si proto pamatuje poslední výslovné období kterékoli
  * z těchto stránek a doplní ho tam, kde adresa žádné nemá. Odkaz s `remember=0`
  * zapamatované období nemění (jednorázový proklik do jiného měsíce).
+ * Dokumenty a platby při vstupu z menu přeskočí zapamatovaný měsíc, pokud je
+ * novější než poslední zpracovaný měsíc s výstupy.
  *
  * Dokud si uživatel období nezvolil, platí výchozí období podle toho, na čem
  * firma pracuje (viz `defaultPeriod`): rozpracovaný měsíc zná server.
@@ -128,10 +130,9 @@ let injected: { name: string, period: string } | null = null
 function sessionScope(supplierId: number): string {
   try {
     const userId = Number(useAuthStore().user?.id)
-    const scopedSupplierId = Number(getWindowSupplierScope()?.supplierId ?? supplierId)
     return Number.isSafeInteger(userId) && userId > 0
-      && Number.isSafeInteger(scopedSupplierId) && scopedSupplierId > 0
-      ? `${userId}.${scopedSupplierId}`
+      && Number.isSafeInteger(supplierId) && supplierId > 0
+      ? `${userId}.${supplierId}`
       : ''
   } catch {
     return ''
@@ -144,7 +145,7 @@ export async function payrollStartPeriodGuard(
   if (typeof to.name !== 'string' || !ROUTES.has(to.name)) return true
   let supplierId = 0
   try {
-    supplierId = useSupplierStore().currentSupplierId
+    supplierId = Number(getWindowSupplierScope()?.supplierId ?? useSupplierStore().currentSupplierId)
   } catch {
     return true
   }
@@ -163,11 +164,15 @@ export async function payrollStartPeriodGuard(
   // záměrně na dnešním měsíci.
   if (to.params.tab === 'health') return true
   const remembered = readPayrollPeriod(scope)
-  if (remembered !== null) {
+  if (remembered !== null && !RESULT_ROUTES.has(to.name)) {
     return { ...to, query: { ...to.query, period: remembered } } as RouteLocationRaw
   }
   if (!supplierId) return true
-  const period = defaultPeriod(to.name, await periodDefaults(supplierId))
+  const defaults = await periodDefaults(supplierId)
+  if (remembered !== null && (defaults.lastProcessed === null || remembered <= defaults.lastProcessed)) {
+    return { ...to, query: { ...to.query, period: remembered } } as RouteLocationRaw
+  }
+  const period = defaultPeriod(to.name, defaults)
   if (period === payrollWorkingPeriod()) return true
 
   injected = { name: to.name, period }
