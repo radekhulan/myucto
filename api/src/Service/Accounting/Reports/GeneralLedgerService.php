@@ -22,7 +22,7 @@ final class GeneralLedgerService
     ) {}
 
     /**
-     * @param array{vendor?:string, client?:string, item?:string} $filters hledání dle
+     * @param array{vendor?:string, client?:string, item?:string, dimension?:\MyInvoice\Service\Accounting\Dimension\DimensionFilter, without_reversed?:bool} $filters hledání dle
      *        dodavatele (přijaté faktury) / odběratele (vydané faktury) / textu položky
      *        faktury — viz {@see LedgerReportRepository::counterpartyFilter()}
      * @param bool $forDetail kniha pro rozpis dokladů: ponechá i účty s pohyby, které se
@@ -52,7 +52,7 @@ final class GeneralLedgerService
     }
 
     /**
-     * @param array{vendor?:string, client?:string, item?:string} $filters
+     * @param array{vendor?:string, client?:string, item?:string, dimension?:\MyInvoice\Service\Accounting\Dimension\DimensionFilter, without_reversed?:bool} $filters
      * @param bool $forDetail viz {@see build()}
      * @return array<string,mixed>
      */
@@ -83,13 +83,32 @@ final class GeneralLedgerService
     }
 
     /**
+     * Filtry pro dotazy knihy: volba `without_reversed` (true) dostane okno sestavy, ve kterém
+     * musí ležet stornovaný zápis i jeho storno ({@see LedgerReportRepository::counterpartyFilter()}).
+     * Rozpis dokladů musí číst s týmž oknem jako souhrn, jinak nesouhlasí s jeho obraty.
+     *
+     * @param array<string,mixed> $filters
+     * @return array<string,mixed>
+     */
+    public static function ledgerFilters(array $filters, int $supplierId, string $from, string $to): array
+    {
+        if (($filters['without_reversed'] ?? false) === true) {
+            $filters['without_reversed'] = ['from' => $from, 'to' => $to, 'supplier_id' => $supplierId];
+        } else {
+            unset($filters['without_reversed']);
+        }
+        return $filters;
+    }
+
+    /**
      * @param array<string,mixed>|null $period
-     * @param array{vendor?:string, client?:string, item?:string} $filters
+     * @param array{vendor?:string, client?:string, item?:string, without_reversed?:bool} $filters
      * @return array<string,mixed>
      */
     private function buildRange(int $supplierId, ?array $period, string $from, string $to, string $periodStart, bool $analytics, array $filters, bool $afterClosing, bool $allPeriods, bool $forDetail): array
     {
         $excludeAllOpenings = $allPeriods && !$afterClosing;
+        $filters = self::ledgerFilters($filters, $supplierId, $from, $to);
 
         $rows    = $this->ledger->trialBalanceRows($supplierId, $from, $to, $periodStart, $analytics, $filters, !$afterClosing, $excludeAllOpenings);
         $monthly = $this->ledger->monthlyTurnovers($supplierId, $from, $to, $analytics, $filters, !$afterClosing, $excludeAllOpenings);

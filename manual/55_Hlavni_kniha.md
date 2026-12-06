@@ -95,6 +95,30 @@ Které účty export obsahuje, určuje filtr **Účet od** a **Účet do** na ob
 i pro export, včetně dimenzí a pohledu před/po uzavření knih. Koncepty se neexportují.
 Volbou **Souhrn účtů** se stejným rozsahem získáte souhrnnou hlavní knihu.
 
+U rozpisu můžete zaškrtnout **Bez stornovaných zápisů**. Rozpis pak vynechá stornovaný
+zápis i jeho storno, pokud leží oba v exportovaném období a ve stejném účetním období.
+Takový pár se navzájem ruší, proto se zůstatky účtů nezmění. Obraty se sníží o vynechané
+řádky; storno je obvykle na opačné straně, takže se sníží obraty MD i D. Účet bez
+počátečního stavu, na kterém byl jen vynechaný pár, v rozpisu není.
+Hlavička PDF volbu uvádí. V rozpisu naopak zůstává:
+
+- zápis, jehož storno je mimo exportované období nebo v jiném účetním období,
+- celý řetězec storen (storno storna obnovuje původní zápis); je-li původní zápis před
+  exportovaným obdobím, vynechá se storno se stornem storna,
+- zápis se stornem vybraných dvojic jednoduchého zápisu a jeho storno, i když se storno
+  dvojic týká až storna,
+- otevírací a závěrkové zápisy,
+- storno bez vazby na stornovaný zápis, typicky u dokladů převzatých z jiného programu,
+- storno, na které je navázáno víc zápisů (také u převzatých dokladů),
+- pár, který se na některém účtu nevyruší (storno s jinou částkou nebo účtem než původní
+  zápis, například po opravě převzatých dat).
+
+Zůstatky se nezmění ani s dalšími filtry, pár se vynechá jen tehdy, když ho filtrovaná
+kniha obsahuje celý. S filtrem **Dodavatel**, **Odběratel** nebo **Položka** kniha storno
+nezobrazuje, protože storno nemá zdrojový doklad; stornovaný doklad proto zůstává v rozpisu
+stejně jako bez volby a hlavička PDF to uvádí. S filtrem dimenze se pár vynechá, pokud se ve filtrovaných řádcích
+vyruší (storno dimenze přebírá, pokud jste je po stornu nezměnili).
+
 Rozpis včetně dokladů má nejvýše 10 000 řádků. Do limitu se kromě řádků dokladů
 počítá za každý účet 6 řádků na jeho záhlaví, počáteční stav a součty. Větší rozpis
 rozdělte podle období nebo rozsahu účtů.

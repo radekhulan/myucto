@@ -21527,6 +21527,8 @@
       "export_scope_hint": "The ledger is exported as displayed. Set a different period or filters on the screen.",
       "export_preparing": "Preparing export…",
       "export_preparing_hint": "A large detail export can take up to a minute. The file downloads automatically.",
+      "export_without_reversed": "Without reversed entries",
+      "export_without_reversed_hint": "Leaves out a reversed entry together with its reversal when both fall within the same accounting period and the export. Balances stay the same. With a vendor, customer or item filter the reversal is not in the ledger, so reversed documents stay.",
       "export_detail_pdf_only": "The detail export with entries is available in PDF only for now.",
       "title": "General ledger",
       "subtitle": "Opening balances, turnovers and closing balances per account for the period.",

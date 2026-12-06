@@ -157,6 +157,39 @@ describe('GeneralLedger period navigation', () => {
     wrapper.unmount();
     vi.restoreAllMocks();
   });
+  it('volba bez stornovaných zápisů platí jen pro rozpis s doklady', async () => {
+    m.exportReport.mockResolvedValue({ data: new Blob(['test']) });
+    URL.createObjectURL = vi.fn(() => 'blob:test');
+    URL.revokeObjectURL = vi.fn();
+    const downloads: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { downloads.push(this.download) });
+    const wrapper = mount(GeneralLedger, { global: { stubs: { ActivationBanner: true, SavedFiltersMenu: true, ColumnPicker: true, DensityToggle: true, EmptyState: true } } });
+    await flushPromises();
+    const open = () => wrapper.findAll('button').find(b => b.text() === 'accounting.general_ledger.export_open')!.trigger('click');
+    const submit = async () => { await wrapper.findAll('button').find(b => b.text() === 'accounting.general_ledger.export_submit')!.trigger('click'); await flushPromises() };
+    const content = (key: string) => wrapper.findAll('label').find(l => l.text() === key)!.get('input');
+
+    await open();
+    expect(wrapper.text()).not.toContain('accounting.general_ledger.export_without_reversed');
+    await content('accounting.general_ledger.export_detail').setValue(true);
+    const option = wrapper.findAll('label').find(l => l.text().includes('accounting.general_ledger.export_without_reversed'))!;
+    expect(option.text()).toContain('accounting.general_ledger.export_without_reversed_hint');
+    await option.get('input[type="checkbox"]').setValue(true);
+    await submit();
+    expect(m.exportReport.mock.calls.at(-1)![1]).toEqual(expect.objectContaining({ include_documents: 1, without_reversed: 1, format: 'pdf' }));
+    expect(downloads.at(-1)).toMatch(/^hlavni-kniha-doklady-.+-bez-storna\.pdf$/);
+
+    // Zaškrtnutá volba se souhrnem neodchází.
+    await open();
+    await content('accounting.general_ledger.export_summary').setValue(true);
+    expect(wrapper.text()).not.toContain('accounting.general_ledger.export_without_reversed');
+    await submit();
+    expect(m.exportReport.mock.calls.at(-1)![1]).toEqual(expect.objectContaining({ include_documents: 0, without_reversed: 0 }));
+    expect(downloads.at(-1)).not.toContain('bez-storna');
+    click.mockRestore();
+    wrapper.unmount();
+    vi.restoreAllMocks();
+  });
   it('souhrnný XLSX exportuje zobrazenou knihu, ne rozepsaný filtr ani rozepsaný rozsah účtů', async () => {
     m.exportReport.mockResolvedValue({ data: new Blob(['test']) });
     URL.createObjectURL = vi.fn(() => 'blob:test');

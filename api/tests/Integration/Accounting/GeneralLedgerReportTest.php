@@ -581,6 +581,414 @@ final class GeneralLedgerReportTest extends TestCase
         self::assertEquals(0, $events[3]['account']['closing_md']);
     }
 
+    /**
+     * Volba bez stornovaných zápisů vynechá jen pár (zápis + storno celého zápisu), který
+     * se v okně sestavy přesně vyruší. Souhrn i rozpis čtou tentýž filtr, events() by jinak
+     * hlásil nesoulad obratů a počtu řádků. Zůstatek musí zůstat stejný jako bez volby.
+     */
+    public function testDetailedExportWithoutReversedDropsOnlyPairsThatCancelOut(): void
+    {
+        $meta = fn (string $date): array => ['entry_date' => $date, 'posted_by' => $this->userId, 'user_id' => $this->userId];
+        $reverse = fn (int $entry, string $date): int => $this->posting->reverse($this->supplierId, $entry, $meta($date));
+        // Pár uvnitř roku a nestornovaný zápis.
+        $reverse($this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-01'), '2099-03-05');
+        $this->manual([self::l('518', 'debit', 50), self::l('211', 'credit', 50)], '2099-04-01');
+        // Pár přes hranici okna do 30. 6.
+        $reverse($this->manual([self::l('518', 'debit', 30), self::l('211', 'credit', 30)], '2099-05-01'), '2099-07-01');
+        // Řetězec v okně: storno storna obnovuje zápis, řetězec zůstává celý.
+        $reverse($reverse($this->manual([self::l('518', 'debit', 20), self::l('211', 'credit', 20)], '2099-08-01'), '2099-08-05'), '2099-08-10');
+        // Storno jedné dvojice a pak celého zápisu: storno celého zápisu zrcadlí jen zbylou
+        // dvojici, originál se s ním nevyruší a nic z toho nevypadne.
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\EntryForm\EntryFormService::class)
+            ->schedule($this->supplierId, '2099-09-01', \MyInvoice\Service\Accounting\EntryForm\EntryForm::Single, $this->userId);
+        $partial = $this->manual([self::l('518', 'debit', 7), self::l('211', 'credit', 7), self::l('518', 'debit', 3), self::l('211', 'credit', 3)], '2099-09-01');
+        $pairNo = (int) $this->db->pdo()->query("SELECT pair_no FROM journal_entry_lines WHERE entry_id = {$partial} AND account_id = {$this->accountId('518')} AND amount = 7")->fetchColumn();
+        self::assertGreaterThan(0, $pairNo, 'Zápis nese čísla dvojic.');
+        $this->posting->reversePairs($this->supplierId, $partial, [$pairNo], $meta('2099-09-02'));
+        $reverse($partial, '2099-09-03');
+        // Storno vybrané dvojice až u storna: pár se nevyruší, nic nevypadne.
+        $restored = $this->manual([self::l('518', 'debit', 5), self::l('211', 'credit', 5)], '2099-09-10');
+        $stornoOfRestored = $reverse($restored, '2099-09-11');
+        $stornoPair = (int) $this->db->pdo()->query("SELECT pair_no FROM journal_entry_lines WHERE entry_id = {$stornoOfRestored} AND account_id = {$this->accountId('518')}")->fetchColumn();
+        $this->posting->reversePairs($this->supplierId, $stornoOfRestored, [$stornoPair], $meta('2099-09-12'));
+
+        $all = $this->ledgerDetail(null, null, []);
+        self::assertSame(['2099-03-01', '2099-03-05', '2099-04-01', '2099-05-01', '2099-07-01', '2099-08-01', '2099-08-05', '2099-08-10',
+            '2099-09-01', '2099-09-01', '2099-09-02', '2099-09-03', '2099-09-10', '2099-09-11', '2099-09-12'], $all['dates']);
+
+        $without = ['without_reversed' => true];
+        $year = $this->ledgerDetail(null, null, $without);
+        self::assertSame(['2099-04-01', '2099-08-01', '2099-08-05', '2099-08-10', '2099-09-01', '2099-09-01', '2099-09-02', '2099-09-03',
+            '2099-09-10', '2099-09-11', '2099-09-12'], $year['dates']);
+        self::assertSame(11, $year['line_count']);
+        self::assertSame($all['balance'], $year['balance'], 'Vynechané páry se vyruší, zůstatek je stejný.');
+        self::assertSame(7500, $year['balance'], '518: 50 + 20 (storno storna) + 5 Kč (oprava dvojice storna).');
+        // Obraty se sníží o vynechané řádky: páry 100 a 30 Kč mají storno na opačné straně.
+        self::assertSame([13000, 13000], [$all['md'] - $year['md'], $all['d'] - $year['d']]);
+
+        // Okno do 30. 6.: storno zápisu z 1. 5. je mimo okno, zápis proto zůstává.
+        $half = $this->ledgerDetail(null, '2099-06-30', $without);
+        self::assertSame(['2099-04-01', '2099-05-01'], $half['dates']);
+        self::assertSame($this->ledgerDetail(null, '2099-06-30', [])['balance'], $half['balance']);
+
+        // Okno do 7. 8.: storno storna z 10. 8. je za oknem, pár 1. 8. + 5. 8. se v okně vyruší.
+        $august = $this->ledgerDetail(null, '2099-08-07', $without);
+        self::assertSame(['2099-04-01'], $august['dates']);
+        self::assertSame($this->ledgerDetail(null, '2099-08-07', [])['balance'], $august['balance']);
+
+        // Okno od 3. 3.: zápis z 1. 3. je v PS, jeho storno proto v rozpisu zůstává.
+        $later = $this->ledgerDetail('2099-03-03', null, $without);
+        self::assertSame('2099-03-05', $later['dates'][0]);
+        self::assertSame($all['balance'], $later['balance']);
+    }
+
+    /** Je-li originál řetězce před oknem, je v PS a v okně se vyruší storno se stornem storna. */
+    public function testDetailedExportWithoutReversedDropsStornoOfStornoWhenOriginalIsBeforeWindow(): void
+    {
+        $meta = ['posted_by' => $this->userId, 'user_id' => $this->userId];
+        $original = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-01');
+        $storno = $this->posting->reverse($this->supplierId, $original, $meta + ['entry_date' => '2099-03-05']);
+        $this->posting->reverse($this->supplierId, $storno, $meta + ['entry_date' => '2099-03-08']);
+        $this->manual([self::l('518', 'debit', 50), self::l('211', 'credit', 50)], '2099-04-01');
+
+        $plain = $this->ledgerDetail('2099-03-03', null, []);
+        self::assertSame(['2099-03-05', '2099-03-08', '2099-04-01'], $plain['dates']);
+        $without = $this->ledgerDetail('2099-03-03', null, ['without_reversed' => true]);
+        self::assertSame(['2099-04-01'], $without['dates']);
+        self::assertSame($plain['opening'], $without['opening']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** Storno storna datované před exportem obnovuje originál: pár v exportu proto nevypadne. */
+    public function testDetailedExportWithoutReversedKeepsPairWhoseStornoIsReversedBeforeWindow(): void
+    {
+        $meta = ['posted_by' => $this->userId, 'user_id' => $this->userId];
+        $original = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-10');
+        $storno = $this->posting->reverse($this->supplierId, $original, $meta + ['entry_date' => '2099-03-12']);
+        $this->posting->reverse($this->supplierId, $storno, $meta + ['entry_date' => '2099-03-01']);
+
+        $plain = $this->ledgerDetail('2099-03-05', null, []);
+        self::assertSame(['2099-03-10', '2099-03-12'], $plain['dates']);
+        $without = $this->ledgerDetail('2099-03-05', null, ['without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** Storno datované před originálem: je-li originál za koncem exportu, storno v exportu zůstává. */
+    public function testDetailedExportWithoutReversedKeepsStornoWhoseOriginalIsAfterWindow(): void
+    {
+        $original = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-10');
+        $this->posting->reverse($this->supplierId, $original, ['entry_date' => '2099-03-01', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+
+        $plain = $this->ledgerDetail(null, '2099-03-05', []);
+        self::assertSame(['2099-03-01'], $plain['dates']);
+        $without = $this->ledgerDetail(null, '2099-03-05', ['without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** Storno storna v okně, jehož původní originál je až za oknem: řetězec zůstává celý. */
+    public function testDetailedExportWithoutReversedKeepsChainWhoseOriginalIsAfterWindow(): void
+    {
+        $meta = ['posted_by' => $this->userId, 'user_id' => $this->userId];
+        $original = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-10');
+        $storno = $this->posting->reverse($this->supplierId, $original, $meta + ['entry_date' => '2099-03-01']);
+        $this->posting->reverse($this->supplierId, $storno, $meta + ['entry_date' => '2099-03-02']);
+
+        $plain = $this->ledgerDetail(null, '2099-03-05', []);
+        self::assertSame(['2099-03-01', '2099-03-02'], $plain['dates']);
+        $without = $this->ledgerDetail(null, '2099-03-05', ['without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** Storno, které originál nezrcadlí (např. po opravě dat), se nevyruší: pár zůstává a zůstatek se nemění. */
+    public function testDetailedExportWithoutReversedKeepsPairThatDoesNotCancelOut(): void
+    {
+        $original = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-01');
+        $storno = $this->posting->reverse($this->supplierId, $original, ['entry_date' => '2099-03-05', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET amount = 90 WHERE entry_id = ?')->execute([$storno]);
+
+        $plain = $this->ledgerDetail(null, null, []);
+        self::assertSame(1000, $plain['balance']);
+        $without = $this->ledgerDetail(null, null, ['without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** Červené storno (záporná částka na stejné straně) se vyruší taky: obraty i zůstatek bez páru. */
+    public function testDetailedExportWithoutReversedDropsRedStornoPair(): void
+    {
+        $this->manual([self::l('518', 'debit', 40), self::l('211', 'credit', 40)], '2099-03-01');
+        $original = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-02');
+        $storno = $this->manual([
+            self::l('518', 'debit', 100) + ['is_red_storno' => true],
+            self::l('211', 'credit', 100) + ['is_red_storno' => true],
+        ], '2099-03-05');
+        $this->db->pdo()->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([$storno, $original]);
+
+        $plain = $this->ledgerDetail(null, null, []);
+        self::assertSame(['2099-03-01', '2099-03-02', '2099-03-05'], $plain['dates']);
+        $without = $this->ledgerDetail(null, null, ['without_reversed' => true]);
+        self::assertSame(['2099-03-01'], $without['dates']);
+        self::assertSame(1, $without['line_count']);
+        self::assertSame(4000, $without['md']);
+        self::assertSame(0, $without['d']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** Účet, na kterém byl jen vynechaný pár a nemá PS, v rozpisu s volbou není (bez volby ho rozpis ukáže). */
+    public function testDetailedExportWithoutReversedLeavesOutAccountWithOnlyCancelledPair(): void
+    {
+        $original = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-01');
+        $this->posting->reverse($this->supplierId, $original, ['entry_date' => '2099-03-05', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+
+        self::assertSame(['2099-03-01', '2099-03-05'], $this->ledgerDetail(null, null, [])['dates']);
+        self::assertSame(['dates' => [], 'line_count' => 0, 'opening' => 0, 'md' => 0, 'd' => 0, 'balance' => 0],
+            $this->ledgerDetail(null, null, ['without_reversed' => true]));
+    }
+
+    /** S analytikami se pár vynechá na analytice a souhrn syntetiky i analytiky sedí s rozpisem. */
+    public function testDetailedExportWithoutReversedWithAnalytics(): void
+    {
+        $this->db->pdo()->prepare("INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, is_synthetic, parent_id)
+            SELECT supplier_id, ?, ?, account_type, normal_side, 0, id FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?")
+            ->execute(['518.123', 'Syntetická analytika pro test', $this->supplierId, '518']);
+        $this->manual([self::l('518.123', 'debit', 12.34), self::l('211', 'credit', 12.34)], '2099-03-01');
+        $original = $this->manual([self::l('518.123', 'debit', 50), self::l('211', 'credit', 50)], '2099-03-02');
+        $this->posting->reverse($this->supplierId, $original, ['entry_date' => '2099-03-05', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $detail = Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\Reports\GeneralLedgerDetailService::class);
+        foreach ([false, true] as $analytics) {
+            $filters = ['without_reversed' => true];
+            $data = $this->generalLedger->build($this->supplierId, $this->periodId, null, null, $analytics, $filters, false, true);
+            $data = \MyInvoice\Service\Accounting\Reports\GeneralLedgerDetailService::selectAccounts($data, '5', '5');
+            $events = iterator_to_array($detail->events($this->supplierId, $data, $filters, false, 1), false);
+            $lines = array_values(array_filter($events, static fn (array $e): bool => $e['kind'] === 'line'));
+            self::assertSame(['2099-03-01'], array_column(array_column($lines, 'item'), 'entry_date'));
+            $account = $events[array_key_last($events)]['account'];
+            self::assertSame($analytics ? '518.123' : '518', $account['account_code']);
+            self::assertEquals(12.34, $account['turnover_md']);
+            self::assertEquals(12.34, $account['closing_md']);
+        }
+    }
+
+    /** Dva zápisy navázané na jedno storno (např. po importu) se nevyruší: nic nevypadne. */
+    public function testDetailedExportWithoutReversedKeepsTwoOriginalsOfOneStorno(): void
+    {
+        $first = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-01');
+        $second = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-02');
+        $storno = $this->posting->reverse($this->supplierId, $first, ['entry_date' => '2099-03-05', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $this->db->pdo()->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([$storno, $second]);
+
+        $plain = $this->ledgerDetail(null, null, []);
+        $without = $this->ledgerDetail(null, null, ['without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** S filtrem odběratele i položky storno v knize není: stornovaná faktura zůstává, zůstatek je stejný. */
+    public function testDetailedExportWithoutReversedUnderClientAndItemFilterKeepsBalance(): void
+    {
+        $clientId = $this->insertClient('Alfa Klient s.r.o.');
+        $invoiceId = $this->insertInvoiceWithItem($clientId, 'Konzultace Alfa', 400.00, self::YEAR . '-03-10');
+        $entry = $this->insertJournalEntry('invoice', $invoiceId, '311', '602', 400.00, self::YEAR . '-03-10');
+        $this->posting->reverse($this->supplierId, $entry, ['entry_date' => self::YEAR . '-03-15', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        foreach ([['client' => 'alfa'], ['item' => 'konzultace']] as $filters) {
+            $plain = $this->ledgerDetail(null, null, $filters, '602');
+            self::assertSame([self::YEAR . '-03-10'], $plain['dates'], json_encode($filters));
+            $without = $this->ledgerDetail(null, null, $filters + ['without_reversed' => true], '602');
+            self::assertSame($plain['dates'], $without['dates'], json_encode($filters));
+            self::assertSame($plain['balance'], $without['balance'], json_encode($filters));
+        }
+    }
+
+    /** Bez volby (chybí nebo false) dostanou dotazy knihy filtry beze změny. */
+    public function testLedgerFiltersWithoutOptionStayUnchanged(): void
+    {
+        $service = \MyInvoice\Service\Accounting\Reports\GeneralLedgerService::class;
+        self::assertSame(['vendor' => 'x'], $service::ledgerFilters(['vendor' => 'x'], 7, '2099-01-01', '2099-12-31'));
+        self::assertSame(['vendor' => 'x'], $service::ledgerFilters(['vendor' => 'x', 'without_reversed' => false], 7, '2099-01-01', '2099-12-31'));
+        self::assertSame(['without_reversed' => ['from' => '2099-01-01', 'to' => '2099-12-31', 'supplier_id' => 7]],
+            $service::ledgerFilters(['without_reversed' => true], 7, '2099-01-01', '2099-12-31'));
+        foreach ([0, '0', 1, '1', []] as $value) {
+            self::assertSame(['vendor' => 'x'], $service::ledgerFilters(['vendor' => 'x', 'without_reversed' => $value], 7, '2099-01-01', '2099-12-31'), var_export($value, true));
+        }
+    }
+
+    /** Otevírací zápis z prvního dne patří do PS: jeho storno se nevynechá, PS i zůstatek se nemění. */
+    public function testDetailedExportWithoutReversedKeepsReversedOpeningEntry(): void
+    {
+        $opening = $this->insertJournalEntry('opening', $this->periodId, '211', '701', 500.00, '2099-01-01');
+        // Storno nese typ zdroje originálu bez odkazu na doklad, jako PostingService::reverse().
+        $storno = $this->insertJournalEntry('opening', 0, '701', '211', 500.00, '2099-02-10');
+        $this->db->pdo()->prepare('UPDATE journal_entries SET source_id = NULL WHERE id = ?')->execute([$storno]);
+        $this->db->pdo()->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([$storno, $opening]);
+        $this->manual([self::l('211', 'debit', 40), self::l('602', 'credit', 40)], '2099-03-01');
+
+        $plain = $this->ledgerDetail(null, null, [], '211');
+        $without = $this->ledgerDetail(null, null, ['without_reversed' => true], '211');
+        self::assertSame($plain['opening'], $without['opening']);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** Závěrkový zápis vrácený stornem (krok uzávěrky zpět) v pohledu po uzavření zůstává i s volbou. */
+    public function testDetailedExportWithoutReversedKeepsReversedClosingEntry(): void
+    {
+        $this->manual([self::l('211', 'debit', 80), self::l('602', 'credit', 80)], '2099-06-01');
+        $closing = $this->insertJournalEntry('closing', $this->periodId, '702', '211', 80.00, '2099-12-31');
+        $storno = $this->insertJournalEntry('closing', 0, '211', '702', 80.00, '2099-12-31');
+        $this->db->pdo()->prepare('UPDATE journal_entries SET source_id = NULL WHERE id = ?')->execute([$storno]);
+        $this->db->pdo()->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([$storno, $closing]);
+
+        $plain = $this->ledgerDetail(null, null, [], '211', true);
+        self::assertSame(['2099-06-01', '2099-12-31', '2099-12-31'], $plain['dates']);
+        $without = $this->ledgerDetail(null, null, ['without_reversed' => true], '211', true);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /** Za všechna období zůstává pár, jehož storno je až v dalším účetním roce. */
+    public function testDetailedExportWithoutReversedKeepsPairAcrossFiscalYears(): void
+    {
+        $entry = $this->manual([self::l('518', 'debit', 15), self::l('211', 'credit', 15)], '2099-12-20');
+        $this->periods->create($this->supplierId, self::YEAR + 1, (self::YEAR + 1) . '-01-01', (self::YEAR + 1) . '-12-31');
+        $meta = ['posted_by' => $this->userId, 'user_id' => $this->userId];
+        $this->posting->reverse($this->supplierId, $entry, $meta + ['entry_date' => (self::YEAR + 1) . '-01-05']);
+        // Řetězec, jehož storno storna je až v dalším roce: zůstává celý.
+        $chained = $this->manual([self::l('518', 'debit', 9), self::l('211', 'credit', 9)], '2099-12-21');
+        $this->posting->reverse($this->supplierId, $this->posting->reverse($this->supplierId, $chained, $meta + ['entry_date' => '2099-12-22']), $meta + ['entry_date' => (self::YEAR + 1) . '-01-06']);
+
+        $detail = Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\Reports\GeneralLedgerDetailService::class);
+        $filters = ['without_reversed' => true];
+        $data = $this->generalLedger->buildAllPeriods($this->supplierId, null, null, false, $filters, true, true);
+        $data = \MyInvoice\Service\Accounting\Reports\GeneralLedgerDetailService::selectAccounts($data, '518', '518');
+        $lines = array_values(array_filter(iterator_to_array($detail->events($this->supplierId, $data, $filters, true, 1), false), static fn (array $e): bool => $e['kind'] === 'line'));
+        self::assertContains((self::YEAR + 1) . '-01-05', array_column(array_column($lines, 'item'), 'entry_date'));
+        self::assertContains('2099-12-20', array_column(array_column($lines, 'item'), 'entry_date'));
+        foreach (['2099-12-21', '2099-12-22', (self::YEAR + 1) . '-01-06'] as $date) {
+            self::assertContains($date, array_column(array_column($lines, 'item'), 'entry_date'));
+        }
+
+        // Pár uvnitř roku vypadne i za všechna období, s uzávěrkou i bez ní, a zůstatky se nemění.
+        $inside = $this->manual([self::l('518', 'debit', 7), self::l('211', 'credit', 7)], '2099-05-01');
+        $this->posting->reverse($this->supplierId, $inside, $meta + ['entry_date' => '2099-05-02']);
+        foreach ([true, false] as $afterClosing) {
+            foreach (['518', '211'] as $code) {
+                $run = function (array $filters) use ($detail, $afterClosing, $code): array {
+                    $data = $this->generalLedger->buildAllPeriods($this->supplierId, null, null, false, $filters, $afterClosing, true);
+                    $data = \MyInvoice\Service\Accounting\Reports\GeneralLedgerDetailService::selectAccounts($data, $code, $code);
+                    $events = iterator_to_array($detail->events($this->supplierId, $data, $filters, $afterClosing, 1), false);
+                    $accounts = array_values(array_filter(array_column($events, 'account'), static fn ($a): bool => is_array($a)));
+                    $last = $accounts[array_key_last($accounts)];
+                    return [
+                        'dates' => array_column(array_column(array_values(array_filter($events, static fn (array $e): bool => $e['kind'] === 'line')), 'item'), 'entry_date'),
+                        'closing' => self::cents($last['closing_md']) - self::cents($last['closing_d']),
+                    ];
+                };
+                $plain = $run([]);
+                $without = $run(['without_reversed' => true]);
+                $label = $code . ($afterClosing ? ' po uzávěrce' : ' před uzávěrkou');
+                self::assertContains('2099-05-01', $plain['dates'], $label);
+                self::assertNotContains('2099-05-01', $without['dates'], $label);
+                self::assertNotContains('2099-05-02', $without['dates'], $label);
+                self::assertContains('2099-12-20', $without['dates'], $label);
+                self::assertSame($plain['closing'], $without['closing'], $label);
+            }
+        }
+    }
+
+    /**
+     * S filtrem dimenze se pár vyruší, protože storno dimenze přebírá. Změní-li se po stornu
+     * dimenze storna, pár se ve filtrovaných řádcích nevyruší a volba ho nevynechá.
+     */
+    public function testDetailedExportWithoutReversedUnderDimensionFilter(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO dimension_types (supplier_id,code,name,kind) VALUES (?,?,?,'custom')")->execute([$this->supplierId, 'test_centre', 'Synthetic centre']);
+        $type = (int) $pdo->lastInsertId();
+        $values = [];
+        foreach (['x', 'y'] as $code) {
+            $pdo->prepare('INSERT INTO dimension_values (type_id,supplier_id,code,name) VALUES (?,?,?,?)')->execute([$type, $this->supplierId, $code, 'Synthetic ' . $code]);
+            $values[$code] = (int) $pdo->lastInsertId();
+        }
+        $tag = $pdo->prepare("INSERT INTO journal_entry_line_dimensions (supplier_id,line_id,dimension_type_id,dimension_value_id)
+            SELECT supplier_id, id, ?, ? FROM journal_entry_lines WHERE entry_id = ? AND account_id = ?");
+        $meta = ['posted_by' => $this->userId, 'user_id' => $this->userId];
+        $kept = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-01');
+        $tag->execute([$type, $values['x'], $kept, $this->accountId('518')]);
+        $this->posting->reverse($this->supplierId, $kept, $meta + ['entry_date' => '2099-03-05']);
+        $filters = ['dimension' => new \MyInvoice\Service\Accounting\Dimension\DimensionFilter($type, $values['x'], [$values['x']])];
+
+        $plain = $this->ledgerDetail(null, null, $filters);
+        self::assertSame(['2099-03-01', '2099-03-05'], $plain['dates'], 'Storno převzalo dimenzi.');
+        $without = $this->ledgerDetail(null, null, $filters + ['without_reversed' => true]);
+        self::assertSame([], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+
+        // Dimenze storna přepsaná po stornu: kniha s filtrem x ukazuje jen originál a volba ho ponechá.
+        $storno = (int) $pdo->query("SELECT reversed_by FROM journal_entries WHERE id = {$kept}")->fetchColumn();
+        $pdo->prepare('UPDATE journal_entry_line_dimensions d JOIN journal_entry_lines l ON l.id = d.line_id SET d.dimension_value_id = ? WHERE l.entry_id = ?')
+            ->execute([$values['y'], $storno]);
+        $plain = $this->ledgerDetail(null, null, $filters);
+        self::assertSame(10000, $plain['balance']);
+        $without = $this->ledgerDetail(null, null, $filters + ['without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
+    /**
+     * S filtrem dodavatele kniha storno nevidí (nemá zdrojový doklad). Volba proto pár
+     * nevynechá a zůstatek filtrované knihy je stejný jako bez ní.
+     */
+    public function testDetailedExportWithoutReversedUnderVendorFilterKeepsBalance(): void
+    {
+        $vendorId = $this->insertClient('Beta Dodavatel a.s.');
+        $purchaseId = $this->insertPurchaseWithItem($vendorId, 'Software licence', 700.00, self::YEAR . '-04-05');
+        $original = $this->insertJournalEntry('purchase_invoice', $purchaseId, '518', '321', 700.00, self::YEAR . '-04-05');
+        $meta = ['posted_by' => $this->userId, 'user_id' => $this->userId];
+        $storno = $this->posting->reverse($this->supplierId, $original, $meta + ['entry_date' => self::YEAR . '-04-20']);
+        $stornoRow = $this->db->pdo()->query("SELECT source_type, source_id FROM journal_entries WHERE id = {$storno}")->fetch(PDO::FETCH_ASSOC);
+        self::assertSame(['source_type' => 'purchase_invoice', 'source_id' => null], $stornoRow, 'Storno nemá zdrojový doklad, filtr dodavatele ho nevidí.');
+
+        $plain = $this->ledgerDetail(null, null, ['vendor' => 'beta']);
+        self::assertSame([self::YEAR . '-04-05'], $plain['dates']);
+        $without = $this->ledgerDetail(null, null, ['vendor' => 'beta', 'without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+
+        // Doklad obnovený stornem storna platí: s volbou zůstává (řetězec se nevynechává).
+        $restoredId = $this->insertPurchaseWithItem($vendorId, 'Hardware', 300.00, self::YEAR . '-05-05');
+        $restored = $this->insertJournalEntry('purchase_invoice', $restoredId, '518', '321', 300.00, self::YEAR . '-05-05');
+        $this->posting->reverse($this->supplierId, $this->posting->reverse($this->supplierId, $restored, $meta + ['entry_date' => self::YEAR . '-05-10']), $meta + ['entry_date' => self::YEAR . '-05-15']);
+        $chain = $this->ledgerDetail(null, null, ['vendor' => 'beta', 'without_reversed' => true]);
+        self::assertSame([self::YEAR . '-04-05', self::YEAR . '-05-05'], $chain['dates']);
+        self::assertSame($this->ledgerDetail(null, null, ['vendor' => 'beta'])['balance'], $chain['balance']);
+    }
+
+    /**
+     * Rozpis jednoho účtu: data řádků, počet řádků ze souhrnu, PS a konečný zůstatek v haléřích.
+     * @return array{dates:list<string>, line_count:int, opening:int, md:int, d:int, balance:int}
+     */
+    private function ledgerDetail(?string $from, ?string $to, array $filters, string $code = '518', bool $afterClosing = false): array
+    {
+        $detail = Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\Reports\GeneralLedgerDetailService::class);
+        $data = $this->generalLedger->build($this->supplierId, $this->periodId, $from, $to, false, $filters, $afterClosing, true);
+        $data = \MyInvoice\Service\Accounting\Reports\GeneralLedgerDetailService::selectAccounts($data, $code, $code);
+        $events = iterator_to_array($detail->events($this->supplierId, $data, $filters, $afterClosing, 1), false);
+        if ($events === []) return ['dates' => [], 'line_count' => 0, 'opening' => 0, 'md' => 0, 'd' => 0, 'balance' => 0];
+        $account = $events[array_key_last($events)]['account'];
+        return [
+            'dates' => array_map(static fn (array $e): string => $e['item']['entry_date'], array_values(array_filter($events, static fn (array $e): bool => $e['kind'] === 'line'))),
+            'line_count' => (int) $account['line_count'],
+            'opening' => self::cents($account['opening_md']) - self::cents($account['opening_d']),
+            'md' => self::cents($account['turnover_md']),
+            'd' => self::cents($account['turnover_d']),
+            'balance' => self::cents($account['closing_md']) - self::cents($account['closing_d']),
+        ];
+    }
+
     public function testDetailedExportShowsOwnPairAsCounterAccount(): void
     {
         // Pokladní doklad o dvou dvojicích: rozpis 211 má u každého řádku jen protiúčet svého páru.

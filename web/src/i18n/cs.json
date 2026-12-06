@@ -21527,6 +21527,8 @@
       "export_scope_hint": "Exportuje se kniha, jak je zobrazená. Jiné období nebo filtry nastavte na obrazovce.",
       "export_preparing": "Připravuji export…",
       "export_preparing_hint": "Velký rozpis může trvat až minutu. Soubor se stáhne sám.",
+      "export_without_reversed": "Bez stornovaných zápisů",
+      "export_without_reversed_hint": "Vynechá stornovaný zápis i jeho storno, když jsou oba ve stejném účetním období a v exportu. Zůstatky se nezmění. S filtrem dodavatele, odběratele nebo položky storno v knize není, stornované doklady proto zůstanou.",
       "export_detail_pdf_only": "Rozpis včetně dokladů je zatím jen v PDF.",
       "title": "Hlavní kniha",
       "subtitle": "Počáteční stavy, obraty a konečné zůstatky účtů za období.",

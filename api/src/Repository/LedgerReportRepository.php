@@ -1179,7 +1179,9 @@ final class LedgerReportRepository
      * `dimension` ({@see DimensionFilter}) se tu neřeší: filtruje ŘÁDKY a u řádku s rozpadem
      * i jeho částku, takže nahrazuje celý zdroj řádků ({@see lineSource()}).
      *
-     * @param array{vendor?:string, client?:string, item?:string, dimension?:DimensionFilter} $filters
+     * `without_reversed` (okno sestavy) vyřadí stornované zápisy spolu s jejich stornem.
+     *
+     * @param array{vendor?:string, client?:string, item?:string, dimension?:DimensionFilter, without_reversed?:array{from:string, to:string, supplier_id:int}} $filters
      * @param string $alias alias `journal_entries` v dotazu (vždy `e`)
      * @return array{0:string, 1:list<mixed>} SQL fragment (s vedoucím ' AND ...') + params
      */
@@ -1226,6 +1228,77 @@ final class LedgerReportRepository
             ))";
             $params[] = $needle;
             $params[] = $needle;
+        }
+        if (isset($filters['without_reversed'])) {
+            ['from' => $from, 'to' => $to, 'supplier_id' => $supplierId] = $filters['without_reversed'];
+            // Pár = originál a jeho storno celého zápisu (`reversed_by`). Vypadne jen pár, který
+            // se v knize s danými filtry přesně vyruší, takže se zůstatky nezmění nikdy:
+            // - oba zápisy leží v okně sestavy a ve stejném účetním období (pár přes hranici
+            //   okna nebo roku zůstává, jeho polovina je v PS nebo v uzávěrce),
+            // - originál není stornem zápisu z okna ani zápisu po něm (stornovaný zápis před oknem
+            //   je v PS) a storno nemá vlastní storno datované do konce okna, ani před oknem (bez
+            //   ohledu na účetní období, pojistky jen ponechávají víc řádků): řetězec A → B → C
+            //   zůstává celý; je-li A před oknem (v PS), vypadne B + C,
+            // - originál ani storno nemají storno vybraných dvojic (storno celého zápisu pak
+            //   zrcadlí jen zbylé dvojice),
+            // - na storno neukazuje jiný zápis (vazbu 1 : 1 drží jen dnešní cesty, ne import),
+            // - nejde o otevírací ani závěrkový zápis (otevírací z `from` patří do PS),
+            // - filtr protistrany (dodavatel, odběratel, položka) vidí oba zápisy: storno nemá
+            //   zdrojový doklad, s tímto filtrem proto doklad i se stornem zůstává jako bez volby,
+            // - pár se vyruší na každém účtu, s filtrem dimenze ve filtrovaných řádcích (dimenze
+            //   storna mohla být po stornu přepsána).
+            // Množina vynechaných zápisů se počítá jednou za dotaz (nekorelovaný poddotaz), ne pro
+            // každý řádek deníku: s filtrem dimenze by korelovaná varianta nad odvozenou tabulkou
+            // řádků trvala nad 100 000 zápisy desítky sekund.
+            $counterparty = array_diff_key($filters, ['without_reversed' => true, 'dimension' => true]);
+            $pairSql = "SELECT o.id AS o_id, s.id AS s_id
+                  FROM journal_entries o
+                  JOIN journal_entries s ON s.supplier_id = o.supplier_id AND s.id = o.reversed_by
+                 WHERE o.supplier_id = ? AND o.reversed_by IS NOT NULL
+                   AND o.posted_at IS NOT NULL AND s.posted_at IS NOT NULL AND o.period_id = s.period_id
+                   AND o.entry_date >= ? AND o.entry_date <= ? AND s.entry_date >= ? AND s.entry_date <= ?
+                   AND o.source_type NOT IN ('opening', 'closing') AND s.source_type NOT IN ('opening', 'closing')
+                   AND NOT EXISTS (SELECT 1 FROM journal_entries x
+                                    WHERE x.supplier_id = o.supplier_id AND x.reversed_by = o.id AND x.posted_at IS NOT NULL
+                                      AND x.entry_date >= ?)
+                   AND NOT EXISTS (SELECT 1 FROM journal_entries y
+                                    WHERE y.supplier_id = s.supplier_id AND y.id = s.reversed_by AND y.posted_at IS NOT NULL
+                                      AND y.entry_date <= ?)
+                   AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr
+                                    WHERE pr.supplier_id = o.supplier_id AND pr.entry_id IN (o.id, s.id))
+                   AND NOT EXISTS (SELECT 1 FROM journal_entries z
+                                    WHERE z.supplier_id = s.supplier_id AND z.reversed_by = s.id AND z.id <> o.id)";
+            $pairParams = [$supplierId, $from, $to, $from, $to, $from, $to];
+            foreach (['o', 's'] as $side) {
+                [$cpSql, $cpParams] = $this->counterpartyFilter($counterparty, $side);
+                $pairSql .= $cpSql;
+                array_push($pairParams, ...$cpParams);
+            }
+            // Pár se vynechá, jen když se na každém účtu vyruší (obvykle zrcadlové storno, u červeného
+            // storna záporná částka na stejné straně). Pojistka, že volba nikdy nezmění zůstatek, ani
+            // u storna, které zrcadlem není; s filtrem dimenze se počítají jen filtrované řádky.
+            $net = [];
+            $okParams = [];
+            foreach (['o_id', 's_id'] as $i => $member) {
+                if (isset($filters['dimension'])) {
+                    [$lineSource, $lineParams] = $filters['dimension']->lineSource($supplierId, "dl{$i}", $from, $to);
+                    array_push($okParams, ...$lineParams);
+                } else {
+                    $lineSource = "journal_entry_lines dl{$i}";
+                }
+                $net[] = "SELECT rp.o_id, dl{$i}.account_id,
+                                 CASE WHEN dl{$i}.side = 'debit' THEN dl{$i}.signed_amount ELSE -dl{$i}.signed_amount END AS v
+                            FROM rp JOIN {$lineSource} ON dl{$i}.entry_id = rp.{$member}";
+            }
+            $okSql = 'SELECT o_id, s_id FROM rp WHERE o_id NOT IN (SELECT n.o_id FROM (' . implode(' UNION ALL ', $net) . ') n
+                                                                  GROUP BY n.o_id, n.account_id HAVING SUM(n.v) <> 0)';
+            // Oba členy páru jedním sloupcem bez UNION v IN: s UNION by z poddotazu byl závislý
+            // dotaz a odvozená tabulka dimenze by se počítala pro každý řádek znovu.
+            $sql .= " AND {$alias}.id NOT IN (
+                         WITH rp AS ({$pairSql}), ok AS ({$okSql})
+                         SELECT CASE WHEN k.k = 1 THEN ok.o_id ELSE ok.s_id END
+                           FROM ok CROSS JOIN (SELECT 1 AS k UNION ALL SELECT 2) k)";
+            array_push($params, ...$pairParams, ...$okParams);
         }
         return [$sql, $params];
     }

@@ -427,7 +427,7 @@ async function focusAccount(id: number) {
 
 const exporting = ref(false)
 const showExport = ref(false)
-const exportOptions = reactive({ include_documents: false, format: 'pdf' as 'pdf' | 'xlsx' })
+const exportOptions = reactive({ include_documents: false, without_reversed: false, format: 'pdf' as 'pdf' | 'xlsx' })
 // Podle načtené knihy, ne rozepsaných polí: upozornění popisuje, co je na obrazovce.
 const analyticBoundWithoutBreakdown = computed(() => {
   const q = loadedQuery.value
@@ -446,9 +446,12 @@ async function exportFile(format: 'pdf' | 'xlsx') {
     const r = await accountingApi.exportReport('/accounting/reports/general-ledger/export', {
       ...loadedQuery.value, format,
       include_documents: exportOptions.include_documents ? 1 : 0,
+      // Vynechání stornovaných zápisů server přijme jen u rozpisu dokladů.
+      without_reversed: exportOptions.include_documents && exportOptions.without_reversed ? 1 : 0,
     })
     const label = report.value.all_periods ? 'vse' : report.value.period?.fiscal_year
-    downloadBlob(r.data as unknown as Blob, `hlavni-kniha-${exportOptions.include_documents ? 'doklady-' : ''}${label}.${format}`)
+    const suffix = exportOptions.include_documents && exportOptions.without_reversed ? '-bez-storna' : ''
+    downloadBlob(r.data as unknown as Blob, `hlavni-kniha-${exportOptions.include_documents ? 'doklady-' : ''}${label}${suffix}.${format}`)
     showExport.value = false
   } catch (e: any) {
     toast.error((await errorResponseData(e))?.error?.message || t('common.error'))
@@ -973,6 +976,10 @@ onMounted(async () => {
           <legend class="text-sm font-semibold mb-2">{{ t('accounting.general_ledger.export_content') }}</legend>
           <label class="flex items-center gap-2 text-sm cursor-pointer"><input v-model="exportOptions.include_documents" type="radio" name="ledger-export-content" :value="false" />{{ t('accounting.general_ledger.export_summary') }}</label>
           <label class="flex items-center gap-2 text-sm cursor-pointer"><input v-model="exportOptions.include_documents" type="radio" name="ledger-export-content" :value="true" />{{ t('accounting.general_ledger.export_detail') }}</label>
+          <label v-if="exportOptions.include_documents" class="flex items-start gap-2 text-sm cursor-pointer pl-6">
+            <input v-model="exportOptions.without_reversed" type="checkbox" class="mt-0.5" />
+            <span>{{ t('accounting.general_ledger.export_without_reversed') }}<span class="block text-xs text-neutral-500">{{ t('accounting.general_ledger.export_without_reversed_hint') }}</span></span>
+          </label>
         </fieldset>
         <fieldset>
           <legend class="text-sm font-semibold mb-2">{{ t('accounting.general_ledger.export_format') }}</legend>
