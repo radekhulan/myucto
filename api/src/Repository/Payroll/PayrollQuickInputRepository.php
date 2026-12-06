@@ -1245,11 +1245,19 @@ final class PayrollQuickInputRepository
             if ($import !== null) {
                 $importedTime = PayrollWorkedTimeSource::fromImportSummary($import);
                 if ($importedTime['issues'] === []) {
+                    $ordinary = ($importedTime['overtime_duration_units'] ?? 0) === 0;
+                    foreach ($import['values'] as $meaning => $units) {
+                        if ($units > 0 && !in_array($meaning, ['worked_hours', 'overtime_hours', 'fund_hours'], true)) {
+                            $ordinary = false;
+                            break;
+                        }
+                    }
                     $importSuggestion = [
                         'content_sha256' => $import['content_sha256'],
                         'worked_duration_units' => $importedTime['worked_duration_units'],
                         'overtime_duration_units' => $importedTime['overtime_duration_units'],
                         'worked_days' => $importedTime['worked_days'],
+                        'ordinary_month_candidate' => $ordinary,
                     ];
                 }
             }

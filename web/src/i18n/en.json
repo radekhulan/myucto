@@ -3562,6 +3562,7 @@
       "approve_next": "Approve and go to next",
       "import_prefill": "Copy hours from import",
       "import_prefill_hint": "Prefills only actual time and any available workdays. Check the hours and confirm the source change before saving. Pay uses the rate on the employment record.",
+      "import_cancel_hint": "If the import already created a wage amount, cancel that payroll input before saving the hours.",
       "import_reason": "Actual hours copied from an attendance import",
       "example_hours": "For example 12:30",
       "extra": "Other working time details",
@@ -3624,7 +3625,9 @@
       "restore": "Restore selected source",
       "title": "Worked hours — {name}",
       "worked": "Hours incl. overtime",
-      "overtime": "Of which overtime (optional)",
+      "overtime": "Of which overtime",
+      "overtime_zero_hint": "Enter 0:00 if no overtime was worked.",
+      "no_overtime": "No overtime",
       "days": "Days worked (optional)",
       "unknown": "Unknown",
       "source_none": "No evidence",
@@ -5849,6 +5852,8 @@
         "title": "Input preparation for {period}",
         "description_missing": "Before you create the run, check that everything the wages are calculated from is recorded for this month.",
         "description_draft": "The run is still a draft, so inputs can still be changed. Fill in whatever is missing for this month.",
+        "shortcuts": "Payroll inputs",
+        "freeze_title": "How locking inputs works",
         "freeze_warning": "“Lock inputs” freezes a snapshot of the inputs. Anything recorded afterwards will not reach the calculation or the reports until you reopen the run and create a new revision.",
         "checklist_title": "What will be paid and filed for this month",
         "quick_inputs": "Monthly wage entry",
@@ -5949,6 +5954,21 @@
       },
       "readiness": {
         "affected": "Affects: {names}",
+        "group_title": "{label} ({count})",
+        "manual_decision": "Needs a decision",
+        "finding_title": {
+          "employer_policy_missing": "Payroll calculation settings are missing",
+          "time_month_missing": "Attendance is missing",
+          "time_month_not_approved": "Attendance needs approval",
+          "hourly_time_evidence_invalid": "Review work time records",
+          "hourly_minimum_time_missing": "Hours required for the minimum wage check are missing",
+          "hourly_import_source_unsupported": "Review the source of imported hours",
+          "employment_social_registration_missing": "Social security registration is missing",
+          "employment_health_registration_missing": "Health insurer start notice is missing",
+          "enforcement_case_received": "A received enforcement order needs deduction setup",
+          "payout_rule_missing": "Payout method is missing",
+          "person_data_gap": "Employee filing details are missing"
+        },
         "payout_rule_missing": "The person has no payout rule (data on the employee card, not a company setting). You only need it if you prepare payroll payments in the application; calculation and approval of the run are not blocked. Add the rules in bulk from the person cards with the button at this finding, or one by one in the Payout / accounts section of the employee card. A fix after approval means a correction revision and a recalculation of the run.",
         "people_list": "Show in the employee list | Show this person in the employee list | Show all {count} people in the employee list",
         "open_all": "Open the agenda for all affected ({count})",
@@ -5972,15 +5992,15 @@
           "anytime": "Can be added any time, the run is not held up"
         },
         "impact_hint": {
-          "blocking": "The calculation has nothing to work from. Resolve this before anything else.",
-          "approval": "The run starts and calculates, but it cannot be approved until this is resolved. It is easiest to resolve it now - the buttons are next to the finding.",
-          "revision": "The run can start now, but this value goes into the frozen snapshot — after inputs are locked it can only be fixed with a new revision.",
-          "anytime": "No effect on the payroll calculation. It just has to be filled in before filing."
+          "blocking": "Resolve before calculation.",
+          "approval": "Expand the finding and resolve it before approval.",
+          "revision": "Changes require a new revision after inputs are locked.",
+          "anytime": "Open a finding for its deadline and next step."
         },
         "scope": {
-          "setup": "Company setup — one-off, then it is done.",
+          "setup": "Company settings.",
           "monthly": "Monthly work.",
-          "person": "Data on the person card, filled in once per person."
+          "person": "Employee or employment record."
         },
         "title": "Pre-flight check",
         "subtitle": "Each finding shows when it needs attention and where to resolve it.",
@@ -7733,7 +7753,7 @@
         "end_recurring_base_hint": "The employment has an active base wage recurring item. Hourly pay does not use it, so the item must end the day before the new version takes effect to avoid paying the wage twice.",
         "end_recurring_base_named": "End recurring item {name} on {date} and save",
         "end_recurring_base": "End the base wage recurring item on {date} and save",
-        "imported_wage_hint": "The wage or hours for this employment are imported from attendance. The app does not calculate hourly pay from an imported hours summary, and calculation from shifts would block the next import. Set the probable earnings instead of the rate (the import calculates the wage from rate and hours), or confirm that the wage will now be calculated from shifts and the hourly wage import ends.",
+        "imported_wage_hint": "This employment already has a payroll input or an imported hours summary. After switching, enter hours in Quick monthly entry or Time and attendance. Switching saves the hourly rate. The existing import is retained, and any recalculation of an imported month needs a separate correction.",
         "imported_wage_keep": "Set probable earnings only",
         "imported_wage_switch": "Switch to hourly calculation anyway",
         "basis_kinds": {

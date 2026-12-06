@@ -878,6 +878,8 @@ describe('PayrollRuns', () => {
     await flushPromises()
 
     const finding = wrapper.get('[data-testid="run-readiness-time_month_not_approved"]')
+    expect(wrapper.get('[data-test="run-readiness-group-revision"]').element).toHaveProperty('open', false)
+    expect(finding.get('details').element).toHaveProperty('open', false)
     expect(finding.get('[data-test="run-readiness-count-time_month_not_approved"]').text()).toContain('225×')
     expect(finding.findAll('a')).toHaveLength(8)
     expect(finding.find('[data-test="run-readiness-entities-time_month_not_approved-not-listed"]').exists()).toBe(true)

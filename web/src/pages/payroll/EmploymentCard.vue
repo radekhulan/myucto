@@ -673,6 +673,11 @@ const endRecurringOffer = ref<{ name: string | null; date: string } | null>(null
  * výslovného potvrzení odmítne a karta nabídne pravděpodobný výdělek.
  */
 const importedWageOffer = ref(false)
+watch(() => termsForm.value?.remuneration_type, () => {
+  if (!importedWageOffer.value) return
+  importedWageOffer.value = false
+  saveError.value = ''
+})
 const endRecurringLabel = computed(() => {
   const offer = endRecurringOffer.value
   if (offer === null) return ''
@@ -1140,10 +1145,12 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
       const field = apiErrorField(error)
       if (field !== null) {
         invalidField.value = canonicalField(field)
-        void revealTermsField(invalidField.value)
       }
       if (apiErrorDetailCode(error) === 'hourly_rate_imported_wage' && !options.confirmImportedWageSwitch) {
         importedWageOffer.value = true
+        void nextTick(() => revealField('[data-test="terms-imported-wage-confirm"]', cardRoot.value ?? document))
+      } else if (invalidField.value !== null) {
+        void revealTermsField(invalidField.value)
       }
       if (apiErrorDetailCode(error) === 'recurring_base_wage_active' && !options.endRecurringBase) {
         const details = apiErrorDetails(error)
@@ -1240,7 +1247,9 @@ const { managed } = usePersonCardSaveSection({
   dirty: () => canEditJmhzTerms.value && dirty.value,
   save: () => save(),
   discard: discardChanges,
-  focus: () => saveBar.value?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }),
+  focus: () => {
+    if (!importedWageOffer.value) saveBar.value?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  },
 })
 
 /**
@@ -2017,7 +2026,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
               <option value="monthly">{{ t(`payroll.people.remuneration.monthly_${remunerationNoun}`) }}</option>
               <option v-if="supportsHourly" value="hourly">{{ t(`payroll.people.remuneration.hourly_${remunerationNoun}`) }}</option>
             </select>
-            <FieldNote :error="fieldError('remuneration_type')" :warning="fieldWarning('remuneration_type')" />
+            <FieldNote :error="importedWageOffer ? undefined : fieldError('remuneration_type')" :warning="fieldWarning('remuneration_type')" />
           </label>
           <label v-if="hourlyRemuneration" :class="FIELD">
             {{ t('payroll.people.remuneration.hourly_rate') }} <RequiredMark />
@@ -2048,6 +2057,23 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
             </select>
             <FieldNote :error="fieldError('remuneration_basis_kind')" :warning="fieldWarning('remuneration_basis_kind')" />
           </label>
+          <div
+            v-if="importedWageOffer"
+            class="col-span-full space-y-2 rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-xs text-warning-800"
+            data-test="terms-imported-wage"
+          >
+            <p role="alert">{{ t('payroll.people.remuneration.imported_wage_hint') }}</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" :class="btnFilledSm('primary')" :disabled="busy" data-test="terms-imported-wage-probable" @click="keepImportedWage">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
+                {{ t('payroll.people.remuneration.imported_wage_keep') }}
+              </button>
+              <button type="button" :class="btnOutlineSm('warning')" :disabled="busy" data-test="terms-imported-wage-confirm" @click="confirmImportedWageSwitch">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
+                {{ t('payroll.people.remuneration.imported_wage_switch') }}
+              </button>
+            </div>
+          </div>
           <label :class="[FIELD, 'sm:col-span-2 lg:col-span-3']">
             {{ t('payroll.people.remuneration.basis') }} <RequiredMark v-if="hourlyRemuneration" />
             <input v-model="termsForm.remuneration_basis" maxlength="255" :disabled="!canEditTerms || busy" :class="[INPUT, fieldClass('remuneration_basis')]" :aria-invalid="fieldInvalid('remuneration_basis')" data-test="terms-remuneration-basis">
@@ -2697,7 +2723,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
         data-test="terms-save-bar"
       >
         <p
-          v-if="saveError"
+          v-if="saveError && !importedWageOffer"
           class="mb-3 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700"
           data-test="terms-save-error"
           role="alert"
@@ -2713,24 +2739,6 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
             {{ endRecurringLabel }}
           </button>
         </div>
-        <div
-          v-if="importedWageOffer"
-          class="mb-3 space-y-2 rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-xs text-warning-800"
-          data-test="terms-imported-wage"
-        >
-          <p>{{ t('payroll.people.remuneration.imported_wage_hint') }}</p>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" :class="[btnFilledSm('primary'), 'whitespace-nowrap']" :disabled="busy" data-test="terms-imported-wage-probable" @click="keepImportedWage">
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
-              {{ t('payroll.people.remuneration.imported_wage_keep') }}
-            </button>
-            <button type="button" :class="[btnOutlineSm('warning'), 'whitespace-nowrap']" :disabled="busy" data-test="terms-imported-wage-confirm" @click="confirmImportedWageSwitch">
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
-              {{ t('payroll.people.remuneration.imported_wage_switch') }}
-            </button>
-          </div>
-        </div>
-
         <p class="mb-2 text-xs font-medium text-neutral-900" data-test="terms-save-mode-summary">{{ saveModeSummary }}</p>
         <p v-if="endedJmhzOnly" class="mb-2 text-xs text-neutral-600" data-test="terms-ended-jmhz-only">{{ t('payroll.people.save_mode.ended_jmhz_only') }}</p>
         <div class="flex flex-wrap items-end justify-between gap-3">

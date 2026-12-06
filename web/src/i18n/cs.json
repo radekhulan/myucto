@@ -3562,6 +3562,7 @@
       "approve_next": "Schválit a přejít na dalšího",
       "import_prefill": "Převzít hodiny z importu",
       "import_prefill_hint": "Předvyplní pouze skutečnou dobu a dostupné dny. Před uložením zkontrolujte hodiny a potvrďte změnu zdroje. Odměna použije sazbu z karty vztahu.",
+      "import_cancel_hint": "Pokud už import vytvořil odměnu, zrušte tento mzdový vstup před uložením hodin.",
       "import_reason": "Převzetí skutečně odpracovaných hodin z importu docházky",
       "example_hours": "Např. 12:30",
       "extra": "Další údaje o pracovní době",
@@ -3624,7 +3625,9 @@
       "restore": "Obnovit vybraný zdroj",
       "title": "Odpracované hodiny — {name}",
       "worked": "Hodiny včetně přesčasu",
-      "overtime": "Z toho přesčas (nepovinné)",
+      "overtime": "Z toho přesčas",
+      "overtime_zero_hint": "Pokud přesčas nebyl, zadejte 0:00.",
+      "no_overtime": "Bez přesčasu",
       "days": "Odpracované dny (nepovinné)",
       "unknown": "Nezjištěno",
       "source_none": "Bez podkladu",
@@ -5849,6 +5852,8 @@
         "title": "Příprava vstupů za {period}",
         "description_missing": "Než založíte běh, zkontrolujte, že je za tenhle měsíc zapsané všechno, z čeho se mzdy počítají.",
         "description_draft": "Běh je zatím koncept, takže vstupy jde ještě měnit. Doplňte, co za tenhle měsíc chybí.",
+        "shortcuts": "Mzdové podklady",
+        "freeze_title": "Jak funguje uzamknutí vstupů",
         "freeze_warning": "„Uzamknout vstupy“ zmrazí snímek vstupů. Co zapíšete potom, se do výpočtu ani do hlášení nedostane, dokud běh znovu neotevřete a nezaložíte novou revizi.",
         "checklist_title": "Co se za tenhle měsíc odvede a odešle",
         "quick_inputs": "Měsíční zadání mezd",
@@ -5949,6 +5954,21 @@
       },
       "readiness": {
         "affected": "Týká se: {names}",
+        "group_title": "{label} ({count})",
+        "manual_decision": "Vyžaduje rozhodnutí",
+        "finding_title": {
+          "employer_policy_missing": "Chybí nastavení výpočtu mezd",
+          "time_month_missing": "Chybí docházka",
+          "time_month_not_approved": "Docházka čeká na schválení",
+          "hourly_time_evidence_invalid": "Zkontrolovat podklady odpracované doby",
+          "hourly_minimum_time_missing": "Chybí hodiny pro kontrolu minimální mzdy",
+          "hourly_import_source_unsupported": "Zkontrolovat zdroj importovaných hodin",
+          "employment_social_registration_missing": "Chybí registrace zaměstnance u ČSSZ",
+          "employment_health_registration_missing": "Chybí oznámení nástupu zdravotní pojišťovně",
+          "enforcement_case_received": "Doručená exekuce čeká na nastavení srážek",
+          "payout_rule_missing": "Chybí způsob výplaty",
+          "person_data_gap": "Chybí údaje zaměstnanců pro podání"
+        },
         "payout_rule_missing": "Chybí výplatní pravidlo osoby (údaj na kartě zaměstnance, ne nastavení firmy). Potřebujete ho jen tehdy, když platby mezd připravujete v aplikaci; výpočet ani schválení běhu to nezastaví. Pravidla doplníte hromadně z karet osob tlačítkem u nálezu, jednotlivě na kartě zaměstnance v části Výplata / účty. Oprava po schválení znamená opravnou revizi a nový výpočet běhu.",
         "people_list": "Zobrazit v seznamu zaměstnanců | Zobrazit tuto osobu v seznamu zaměstnanců | Zobrazit všechny {count} osoby v seznamu zaměstnanců | Zobrazit všech {count} osob v seznamu zaměstnanců",
         "open_all": "Otevřít agendu pro všechny dotčené ({count})",
@@ -5972,15 +5992,15 @@
           "anytime": "Doplní se kdykoli, běh to nezdrží"
         },
         "impact_hint": {
-          "blocking": "Výpočet nemá z čeho vyjít. Tohle je potřeba vyřešit dřív než cokoli dalšího.",
-          "approval": "Běh se zahájí i spočítá, ale schválit ho nepůjde, dokud tohle nebude vyřešené. Nejjednodušší je vyřešit to hned - tlačítka jsou u nálezu.",
-          "revision": "Zahájit běh jde i teď, ale tenhle údaj vstupuje do zmrazeného snímku - po zamknutí vstupů se opraví jen novou revizí.",
-          "anytime": "Na mzdový výpočet to nemá vliv. Stačí doplnit, než se bude podávat."
+          "blocking": "Vyřešte před výpočtem.",
+          "approval": "Rozbalte nález a vyřešte ho před schválením.",
+          "revision": "Po uzamknutí vstupů vyžaduje změna novou revizi.",
+          "anytime": "Termín a postup najdete u konkrétního nálezu."
         },
         "scope": {
-          "setup": "Nastavení firmy - jednorázové, pak je pokoj.",
+          "setup": "Nastavení firmy.",
           "monthly": "Měsíční práce.",
-          "person": "Údaj na kartě osoby, doplní se jednou za osobu."
+          "person": "Údaj zaměstnance nebo pracovního vztahu."
         },
         "title": "Kontrola před zahájením",
         "subtitle": "U každého nálezu je vidět, kdy ho vyřešit a kam přejít k opravě.",
@@ -7733,7 +7753,7 @@
         "end_recurring_base_hint": "Vztah má aktivní předpis základní mzdy. Hodinová mzda se z něj nepočítá, a aby se mzda nevyplatila dvakrát, musí předpis skončit den před účinností nové verze.",
         "end_recurring_base_named": "Ukončit předpis {name} k {date} a uložit",
         "end_recurring_base": "Ukončit předpis základní mzdy k {date} a uložit",
-        "imported_wage_hint": "Mzda nebo hodiny se k vztahu importují z docházky. Z importovaného souhrnu hodin hodinový výpočet aplikace nepočítá a výpočet ze směn by další import zablokoval. Místo sazby nastavte pravděpodobný výdělek (mzdu ze sazby a hodin dopočte import), nebo potvrďte, že mzdu budete nově počítat ze směn a import hodinové mzdy ukončíte.",
+        "imported_wage_hint": "Tento vztah už má mzdový vstup nebo souhrn hodin z importu. Po přepnutí zadejte hodiny v Rychlém měsíčním vstupu nebo v Docházce. Přepnutí uloží sazbu. Dosavadní import zůstane uložený a případný přepočet takového měsíce řešte zvlášť.",
         "imported_wage_keep": "Nastavit jen pravděpodobný výdělek",
         "imported_wage_switch": "Přesto přepnout na hodinový výpočet",
         "basis_kinds": {

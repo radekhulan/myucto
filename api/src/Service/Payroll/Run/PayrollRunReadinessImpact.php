@@ -221,7 +221,7 @@ final class PayrollRunReadinessImpact
         'readiness_check_failed' => [self::IMPACT_ANYTIME, self::SCOPE_MONTHLY],
         // Hodnoty roku, které ještě nevyšly ve Sbírce: informace, přijdou aktualizací.
         'ruleset_year_values_pending' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
-        'person_data_gap' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
+        'person_data_gap' => [self::IMPACT_ANYTIME, self::SCOPE_PERSON],
         // Aktivní vztah po sjednaném konci: běh ho vezme jako trvající, ale
         // ukončit se dá kdykoli a hromadně.
         'employments_past_agreed_end' => [self::IMPACT_ANYTIME, self::SCOPE_MONTHLY],
@@ -230,8 +230,8 @@ final class PayrollRunReadinessImpact
         'annual_settlement_pending' => [self::IMPACT_ANYTIME, self::SCOPE_MONTHLY],
         'institution_account_unverified' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
         'employment_without_office' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
-        'employment_social_registration_missing' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
-        'employment_health_registration_missing' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
+        'employment_social_registration_missing' => [self::IMPACT_ANYTIME, self::SCOPE_PERSON],
+        'employment_health_registration_missing' => [self::IMPACT_ANYTIME, self::SCOPE_PERSON],
         'office_registration_history_missing' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
         // Zařazení mzdových složek do JMHZ je konfigurace firmy, ne měsíční
         // práce — a hlášení se podává až po běhu, takže běh nezdrží.

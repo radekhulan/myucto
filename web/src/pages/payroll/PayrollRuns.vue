@@ -25,6 +25,7 @@ import type { PermissionKey } from '@/security/permissions'
 import { payrollAbsenceApi } from '@/api/payrollAbsences'
 import { usePayrollYearClosedToast } from '@/composables/usePayrollYearClosedToast'
 import PayrollRunPeopleTable from '@/components/payroll/PayrollRunPeopleTable.vue'
+import PayrollRunReadinessFindingRow from '@/components/payroll/PayrollRunReadinessFinding.vue'
 import PayrollMonthRollover from '@/components/payroll/PayrollMonthRollover.vue'
 import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
@@ -220,7 +221,7 @@ async function fillProbableAverages(): Promise<void> {
 
 const canWrite = computed(() => auth.canWrite('payroll.inputs.write'))
 const checklistEnvironment = ref<PayrollRegzelEnvironment>('production')
-const preparationOpen = ref(true)
+const preparationOpen = ref(false)
 
 /**
  * Běh zvoleného období, pokud existuje. Seznam je stránkovaný přes všechna
@@ -1561,6 +1562,24 @@ function readinessFindingMessage(finding: PayrollRunReadinessFinding): string {
   return finding.message
 }
 
+const SHORT_READINESS_TITLES = new Set([
+  'employer_policy_missing', 'time_month_missing', 'time_month_not_approved',
+  'hourly_time_evidence_invalid', 'hourly_minimum_time_missing', 'hourly_import_source_unsupported',
+  'employment_social_registration_missing', 'employment_health_registration_missing',
+  'enforcement_case_received', 'payout_rule_missing', 'person_data_gap',
+])
+
+function readinessFindingTitle(finding: PayrollRunReadinessFinding): string {
+  return SHORT_READINESS_TITLES.has(finding.code)
+    ? t(`payroll.runs.readiness.finding_title.${finding.code}`)
+    : readinessFindingMessage(finding)
+}
+
+function readinessGroupTitle(impact: PayrollRunReadinessFinding['impact'] | 'information', count: number): string {
+  if (impact === 'information') return t('payroll.runs.readiness.information', { count })
+  return t('payroll.runs.readiness.group_title', { label: t(`payroll.runs.readiness.impact.${impact}`), count })
+}
+
 /** Skutečný počet dotčených — `entities` server ořezává, `entity_total` ne. */
 function findingCount(finding: PayrollRunReadinessFinding): number {
   return Math.max(finding.count, finding.entity_total ?? 0)
@@ -2221,60 +2240,53 @@ onMounted(() => { void load() })
         </button>
       </div>
 
-      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <nav class="mt-3 flex flex-wrap gap-2" :aria-label="t('payroll.runs.preparation.shortcuts')">
         <RouterLink
           :to="{ name: 'payroll-quick-inputs', query: { period } }"
-          class="group rounded-lg border border-payroll-500/40 bg-surface p-4 transition hover:border-payroll-500 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-quick-inputs"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.quick_inputs') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.quick_inputs_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
+          {{ t('payroll.runs.preparation.quick_inputs') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'payroll-time', query: { period } }"
-          class="group rounded-lg border border-neutral-200 bg-surface p-4 transition hover:border-payroll-500/60 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-time"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.time') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.time_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>
+          {{ t('payroll.runs.preparation.time') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'payroll-absences', query: { period } }"
-          class="group rounded-lg border border-neutral-200 bg-surface p-4 transition hover:border-payroll-500/60 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-absences"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.absences') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.absences_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+          {{ t('payroll.runs.preparation.absences') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'payroll-components' }"
-          class="group rounded-lg border border-neutral-200 bg-surface p-4 transition hover:border-payroll-500/60 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-components"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.tag" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.components') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.components_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.tag" /></svg>
+          {{ t('payroll.runs.preparation.components') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'payroll-people' }"
-          class="group rounded-lg border border-neutral-200 bg-surface p-4 transition hover:border-payroll-500/60 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-people"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.user" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.people') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.people_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.user" /></svg>
+          {{ t('payroll.runs.preparation.people') }}
         </RouterLink>
-      </div>
+      </nav>
 
-      <p class="mt-4 flex items-start gap-2 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-700">
-        <svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path :d="ICONS.lock" />
-        </svg>
-        <span data-test="run-preparation-freeze">{{ t('payroll.runs.preparation.freeze_warning') }}</span>
-      </p>
+      <details class="mt-3 text-xs text-neutral-600">
+        <summary class="cursor-pointer font-medium">{{ t('payroll.runs.preparation.freeze_title') }}</summary>
+        <p class="mt-1 max-w-3xl" data-test="run-preparation-freeze">{{ t('payroll.runs.preparation.freeze_warning') }}</p>
+      </details>
 
       <!--
         KONTROLA PŘED ZAHÁJENÍM. Tytéž kontroly, které běh hlásil až po
@@ -2306,9 +2318,6 @@ onMounted(() => { void load() })
               {{ t(recheckingReadiness ? 'common.loading' : 'payroll.runs.readiness.recheck') }}
             </button>
           </div>
-          <p class="mt-1 max-w-3xl text-sm text-neutral-600">
-            {{ t('payroll.runs.readiness.subtitle') }}
-          </p>
           <div
             v-if="readinessSourceSteps.length"
             class="mt-3 flex flex-wrap gap-2"
@@ -2348,33 +2357,32 @@ onMounted(() => { void load() })
               {{ t('payroll.runs.continue_steps.statutory_people_action') }}
             </RouterLink>
           </div>
-          <component
-            :is="group.impact === 'information' ? 'details' : 'div'"
+          <details
             v-for="group in readinessGroups"
             :key="group.impact"
-            class="mt-3"
+            :open="group.impact === 'blocking' || group.impact === 'approval' ? true : undefined"
+            class="mt-2 rounded-md border border-neutral-200 bg-surface px-2"
             :data-test="`run-readiness-group-${group.impact}`"
           >
-            <summary v-if="group.impact === 'information'" class="cursor-pointer text-sm font-medium text-neutral-700">
-              {{ t('payroll.runs.readiness.information', { count: group.findings.length }) }}
+            <summary class="cursor-pointer px-1 py-2 text-sm font-semibold text-neutral-800">
+              {{ readinessGroupTitle(group.impact, group.findings.length) }}
             </summary>
-            <h4 v-else class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              {{ t(`payroll.runs.readiness.impact.${group.impact}`) }}
-            </h4>
-            <p v-if="group.impact !== 'information'" class="mt-0.5 text-xs text-neutral-500">
+            <p v-if="group.impact !== 'information'" class="px-1 text-xs text-neutral-600">
               {{ t(`payroll.runs.readiness.impact_hint.${group.impact}`) }}
             </p>
-            <ul class="mt-2 space-y-2">
-              <li
+            <ul class="mt-2 space-y-1 pb-2">
+              <PayrollRunReadinessFindingRow
                 v-for="finding in group.findings"
                 :key="finding.code"
-                class="rounded-lg border p-3 text-sm"
+                :code="finding.code"
+                :title="readinessFindingTitle(finding)"
+                :count="findingCount(finding)"
+                :decision-label="finding.requires_override ? t('payroll.runs.readiness.manual_decision') : undefined"
+                :initially-open="group.impact === 'blocking' && group.findings.length === 1 ? true : undefined"
                 :class="findingClass(finding)"
                 :data-testid="`run-readiness-${finding.code}`"
               >
-                <p>
-                  <span v-if="findingCount(finding) > 1" class="font-semibold" :data-test="`run-readiness-count-${finding.code}`">{{ findingCount(finding) }}× </span>{{ readinessFindingMessage(finding) }}
-                </p>
+                <p v-if="readinessFindingTitle(finding) !== readinessFindingMessage(finding)">{{ readinessFindingMessage(finding) }}</p>
                 <p v-if="finding.requires_override" class="mt-1 text-xs" :data-test="`run-readiness-override-${finding.code}`">
                   {{ t('payroll.runs.override.awaiting') }}
                 </p>
@@ -2495,9 +2503,9 @@ onMounted(() => { void load() })
                     {{ t('payroll.runs.hide_warning_type') }}
                   </button>
                 </div>
-              </li>
+              </PayrollRunReadinessFindingRow>
             </ul>
-          </component>
+          </details>
         </template>
       </div>
 
@@ -3894,29 +3902,28 @@ onMounted(() => { void load() })
           co po zamknutí vstupů půjde opravit jen přes opravnou revizi — jen
           u toho má rozhodnutí „zahájit teď" následek.
         -->
-        <component
-          :is="group.impact === 'information' || group.impact === 'anytime' ? 'details' : 'div'"
+        <details
           v-for="group in readinessGroups"
           :key="group.impact"
-          class="space-y-2"
+          :open="group.impact === 'blocking' || group.impact === 'approval' ? true : undefined"
+          class="rounded-md border border-neutral-200 px-2"
           :data-test="`run-readiness-dialog-group-${group.impact}`"
         >
-          <summary v-if="group.impact === 'information' || group.impact === 'anytime'" class="cursor-pointer text-sm font-medium text-neutral-700">
-            {{ t(group.impact === 'anytime' ? 'payroll.runs.readiness.later_steps' : 'payroll.runs.readiness.information', { count: group.findings.length }) }}
+          <summary class="cursor-pointer px-1 py-2 text-sm font-semibold text-neutral-800">
+            {{ readinessGroupTitle(group.impact, group.findings.length) }}
           </summary>
-          <h4 v-else class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-            {{ t(`payroll.runs.readiness.impact.${group.impact}`) }}
-          </h4>
-          <ul class="space-y-2">
-            <li
+          <ul class="space-y-1 pb-2">
+            <PayrollRunReadinessFindingRow
               v-for="finding in group.findings"
               :key="finding.code"
-              class="rounded-lg border p-3 text-sm"
+              :code="finding.code"
+              :title="readinessFindingTitle(finding)"
+              :count="findingCount(finding)"
+              :decision-label="finding.requires_override ? t('payroll.runs.readiness.manual_decision') : undefined"
+              :initially-open="group.impact === 'blocking' && group.findings.length === 1 ? true : undefined"
               :class="findingClass(finding)"
             >
-              <p>
-                <span v-if="findingCount(finding) > 1" class="font-semibold">{{ findingCount(finding) }}× </span>{{ readinessFindingMessage(finding) }}
-              </p>
+              <p v-if="readinessFindingTitle(finding) !== readinessFindingMessage(finding)">{{ readinessFindingMessage(finding) }}</p>
               <p v-if="finding.requires_override" class="mt-1 text-xs">
                 {{ t('payroll.runs.override.awaiting') }}
               </p>
@@ -3946,9 +3953,9 @@ onMounted(() => { void load() })
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
                 {{ t('payroll.runs.validation.open_remediation') }}
               </a>
-            </li>
+            </PayrollRunReadinessFindingRow>
           </ul>
-        </component>
+        </details>
         <p v-if="!readinessPreventsStart" class="text-sm text-neutral-500">
           {{ t('payroll.runs.readiness.confirm_note') }}
         </p>

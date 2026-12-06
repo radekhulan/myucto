@@ -224,12 +224,12 @@ describe('PayrollWorkedHoursPanel', () => {
       { agreement: true, canReadEvidence: true, hourlyEnabled: true })
     expect(wrapper.get('[data-test="worked-hours-duration-0"]').attributes('placeholder')).toContain('example_hours')
     expect(wrapper.get('[data-test="worked-hours-days-0"]').element).toHaveProperty('value', '')
-    expect(wrapper.get('[data-test="worked-hours-overtime-0"]').element.closest('label')?.style.display).toBe('none')
+    expect(wrapper.get('[data-test="worked-hours-overtime-0"]').element.closest('label')?.parentElement?.style.display).toBe('none')
     expect(wrapper.get('[data-test="worked-hours-reason"]').element.closest('label')?.style.display).toBe('none')
     expect(wrapper.get('[data-test="worked-hours-save-and-approve"]').text()).toContain('inline.quick_approve')
     expect(wrapper.get('[data-test="worked-hours-save"]').text()).toContain('save_only')
     await wrapper.get('[data-test="worked-hours-extra"]').trigger('click')
-    expect(wrapper.get('[data-test="worked-hours-overtime-0"]').element.closest('label')?.style.display).not.toBe('none')
+    expect(wrapper.get('[data-test="worked-hours-overtime-0"]').element.closest('label')?.parentElement?.style.display).not.toBe('none')
     expect(wrapper.get('[data-test="worked-hours-reason"]').element.closest('label')?.style.display).not.toBe('none')
   })
   it('z importu předvyplní přesné hodiny do jediného úseku a požádá o potvrzení', async () => {
@@ -237,7 +237,10 @@ describe('PayrollWorkedHoursPanel', () => {
       import_suggestion: { content_sha256: 'a'.repeat(64), worked_duration_units: 22503, overtime_duration_units: null, worked_days: null },
       suggested_segments: [{ date_from: '2026-11-01', date_to: '2026-11-30' }],
     })
-    const wrapper = panel(value, { agreement: true })
+    const wrapper = panel(value, { agreement: true, canWriteInputs: true })
+    expect(JSON.parse(wrapper.get('[data-test="worked-hours-import-inputs"]').attributes('data-to')!)).toEqual({
+      name: 'payroll-components', query: { tab: 'inputs', period: '2026-11', employment: '12' },
+    })
     await wrapper.get('[data-test="worked-hours-prefill-import"]').trigger('click')
     expect(wrapper.get('[data-test="worked-hours-duration-0"]').element).toHaveProperty('value', '7,501')
     expect(wrapper.get('[data-test="worked-hours-days-0"]').element).toHaveProperty('value', '')
@@ -250,6 +253,39 @@ describe('PayrollWorkedHoursPanel', () => {
       segments: [{ date_from: '2026-11-01', date_to: '2026-11-30', worked_duration_units: 22503, overtime_duration_units: null, worked_days: null }],
     }))
     expect(panel(evidence({ month: value.month, import_suggestion: value.import_suggestion })).find('[data-test="worked-hours-prefill-import"]').exists()).toBe(false)
+  })
+
+  it('převzaté hodiny běžné dohody schválí společně se souhrnem až po potvrzení zdroje a přesčasu', async () => {
+    const dateRange = { date_from: '2026-11-01', date_to: '2026-11-30' }
+    const hash = 'a'.repeat(64)
+    const value = evidence({ month: { id: 10, status: 'open', revision_no: 2, row_version: 7, work_source: 'import_summary' },
+      suggested_segments: [dateRange],
+      import_suggestion: { content_sha256: hash, worked_duration_units: 9000, overtime_duration_units: null, worked_days: 3, ordinary_month_candidate: true },
+    })
+    const props = { agreement: true, hourlyEnabled: true, canReadEvidence: true }
+    const wrapper = panel(value, props)
+    const quick = '[data-test="worked-hours-save-and-approve"]'
+    await wrapper.get('[data-test="worked-hours-prefill-import"]').trigger('click')
+    await wrapper.get('[data-test="worked-hours-replace"]').setValue(true)
+    expect(wrapper.find(quick).exists()).toBe(false)
+    await wrapper.get('[data-test="worked-hours-confirm-zero-overtime"]').trigger('click')
+    mocks.hourlyEvidence.mockResolvedValue({ work_source: 'manual_summary', can_write: true, work_source_hash: hash, row_version: 0,
+      evidence: null, options: { time_off_absences: [] }, segments_suggested: [{ ...dateRange, overtime_duration_units: 0 }] })
+    mocks.timeMonth.mockResolvedValue({ items: [{ employment: { id: 12 }, month: { status: 'open', work_source: 'manual_summary', row_version: 1 },
+      jmhz_work_summary: { preview: { issues: [], absence_types: [], source_snapshot_sha256: hash,
+        suggestions: { standard_fund_hours: '160', agreed_fund_hours: '7.5', weekly_work_hours: '2.5', worked_hours: '3' } } } }] })
+    await wrapper.get(quick).trigger('click')
+    await flushPromises()
+    expect(mocks.save).toHaveBeenCalledWith('2026-11', expect.objectContaining({ replace_source: true, import_source_sha256: hash,
+      segments: [{ ...dateRange, worked_duration_units: 9000, overtime_duration_units: 0, worked_days: 3 }] }))
+    expect(mocks.saveEvidence).toHaveBeenCalledOnce()
+    expect(mocks.approve).toHaveBeenCalledOnce()
+
+    const complex = panel({ ...value, import_suggestion: { ...value.import_suggestion!, ordinary_month_candidate: false } }, props)
+    await complex.get('[data-test="worked-hours-prefill-import"]').trigger('click')
+    await complex.get('[data-test="worked-hours-replace"]').setValue(true)
+    await complex.get('[data-test="worked-hours-overtime-0"]').setValue('0:00')
+    expect(complex.find(quick).exists()).toBe(false)
   })
   it('u desetinného zápisu ukáže převod na hodiny a minuty, aby se 7.30 nespletlo se 7:30', async () => {
     const wrapper = panel()

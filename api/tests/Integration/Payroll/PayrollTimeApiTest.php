@@ -711,6 +711,43 @@ final class PayrollTimeApiTest extends TestCase
         self::assertSame('import_summary', $stmt->fetchColumn());
     }
 
+    public function testReopeningKeepsTheSelectedImportedHoursAvailableForTheNewRevision(): void
+    {
+        $monthVersion = $this->importSummaryMonth();
+        $pdo = $this->db->pdo();
+        $month = $pdo->prepare("SELECT id FROM payroll_time_months WHERE supplier_id = ? AND employment_id = ? AND period_start = '2026-05-01'");
+        $month->execute([$this->supplierId, $this->employmentId]);
+        $monthId = (int) $month->fetchColumn();
+        $pdo->prepare("UPDATE payroll_time_months SET status = 'approved', approved_at = '2026-05-31 12:00:00' WHERE supplier_id = ? AND id = ?")
+            ->execute([$this->supplierId, $monthId]);
+        $pdo->prepare("INSERT INTO payroll_attendance_imports (supplier_id, period_start, source_system, content_sha256, files_json, rules_json) VALUES (?, '2026-05-01', 'fixture', ?, '[]', '{}')")
+            ->execute([$this->supplierId, random_bytes(32)]);
+        $importId = (int) $pdo->lastInsertId();
+        $values = '{"worked_hours":3000}';
+        $hash = hash('sha256', $values);
+        $pdo->prepare("INSERT INTO payroll_time_month_import_summaries
+            (supplier_id, time_month_id, time_month_revision_no, employment_id, period_start,
+             attendance_import_id, values_json, worked_days, sources_json, content_sha256)
+            VALUES (?, ?, 1, ?, '2026-05-01', ?, ?, 3, '{}', ?)")
+            ->execute([$this->supplierId, $monthId, $this->employmentId, $importId, $values, $hash]);
+
+        $response = $this->action->reopen($this->request('POST', '/api/payroll/time/months/2026-05/reopen')->withParsedBody([
+            'employment_id' => $this->employmentId, 'row_version' => $monthVersion, 'reason' => 'Oprava hodin podle importu',
+        ]), new Response(), ['period' => '2026-05']);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $repository = \MyInvoice\Tests\Support\PayrollTestContainer::build()->get(PayrollTimeRepository::class);
+        $activeImport = $repository->importSummary($this->supplierId, $this->employmentId, '2026-05-01');
+        self::assertNotNull($activeImport);
+        self::assertSame(2, $activeImport['time_month_revision_no']);
+        self::assertSame($importId, $activeImport['attendance_import_id']);
+        self::assertSame(['worked_hours' => 3000], $activeImport['values']);
+        self::assertSame(3, $activeImport['worked_days']);
+        self::assertSame($hash, $activeImport['content_sha256']);
+        $month = $pdo->prepare('SELECT time_month_revision_no FROM payroll_time_month_import_summaries WHERE supplier_id = ? AND time_month_id = ? ORDER BY time_month_revision_no');
+        $month->execute([$this->supplierId, $monthId]);
+        self::assertSame([1, 2], array_map('intval', $month->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
     /**
      * „Zapisovat směny, částky ponechat" vstupy nemění, takže stačí zápis
      * docházky; „Počítat ze směn" je ruší a dál chce i zápis mzdových vstupů.

@@ -2906,7 +2906,10 @@ export interface PayrollWorkedTime {
   month: (Pick<PayrollTimeMonthState, 'id' | 'status' | 'revision_no' | 'row_version'> & { work_source: PayrollTimeWorkSource }) | null
   manual_summary: PayrollManualTimeSummary | null
   suggested_segments: Array<{ date_from: string; date_to: string }>
-  import_suggestion?: Pick<PayrollManualTimeSegment, 'worked_duration_units' | 'overtime_duration_units' | 'worked_days'> & { content_sha256: string } | null
+  import_suggestion?: Pick<PayrollManualTimeSegment, 'worked_duration_units' | 'overtime_duration_units' | 'worked_days'> & {
+    content_sha256: string
+    ordinary_month_candidate?: boolean
+  } | null
   worked_duration_units: number | null
   overtime_duration_units: number | null
   worked_days: number | null

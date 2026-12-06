@@ -88,13 +88,13 @@ defineExpose({
   busy: computed(() => busy.value || premiumsPanel.value?.saving),
 })
 const simpleApproval = computed(() => props.agreement && props.canReadEvidence && approvalAvailable.value)
-const compactAgreement = computed(() => props.agreement && props.hourlyEnabled && !replacementRequired.value
-  && !segmentationChanged.value && segments.value.length === 1)
+const singleSegmentAgreement = computed(() => props.agreement && props.hourlyEnabled && !segmentationChanged.value && segments.value.length === 1)
+const compactAgreement = computed(() => singleSegmentAgreement.value && !replacementRequired.value)
 const extraHoursOpen = ref(false)
 const baseEstimate = computed(() => {
   const rate = props.value.hourly_rate_minor
   const segment = segments.value[0]
-  if (!compactAgreement.value || rate == null || !segment) return null
+  if ((!compactAgreement.value && !ordinaryImportedAgreement.value) || rate == null || !segment) return null
   const hours = parsePayrollDurationDraft(segment.worked, segment.original?.worked_duration_units)
   const overtime = parsePayrollDurationDraft(segment.overtime, segment.original?.overtime_duration_units)
   return hours === null || hours > 31 * 24 * 3000 || overtime !== 0 ? null : Math.round(rate * hours / 3000)
@@ -122,13 +122,16 @@ function hasNoAbsenceExceptions(preview: typeof approvalPreview.value): boolean 
 }
 const approvalWithoutAbsences = computed(() => hasNoAbsenceExceptions(approvalPreview.value))
 const approvalNeedsDetail = computed(() => approvalPreview.value !== null && !approvalWithoutAbsences.value)
-const quickApprovalAvailable = computed(() => editable.value && props.canApprove && props.canReadEvidence && compactAgreement.value
+const quickApprovalAvailable = computed(() => editable.value && props.canApprove && props.canReadEvidence
+  && (compactAgreement.value || (ordinaryImportedAgreement.value && replaceSource.value))
   && !approvalNeedsDetail.value && !premiumsNeedAttention.value && parsePayrollDuration(segments.value[0].overtime) === 0)
 const inlineApprovalReady = computed(() => approvalWithoutAbsences.value && absenceFreeConfirmed.value
   && approvalFields.every(({ key }) => approvalHours.value[key].trim() !== '')
   && !dirty.value && !busy.value && !pendingPremiums.value)
 const importSuggestion = computed(() => editable.value && current.value.month?.work_source === 'import_summary'
   && segments.value.length === 1 ? current.value.import_suggestion ?? null : null)
+const ordinaryImportedAgreement = computed(() => singleSegmentAgreement.value && adoptedImportHash.value !== null
+  && importSuggestion.value?.ordinary_month_candidate === true)
 const attendanceLink = computed(() => ({ name: 'payroll-time', query: { period: props.period, employment: String(props.employmentId), confirm_jmhz: '1' } }))
 // Evidence příplatků se váže na otisk zdroje hodin; po změně hodin se musí načíst znovu.
 const evidenceKey = computed(() => `${current.value.month?.revision_no ?? 0}:${current.value.month?.row_version ?? 0}:${current.value.manual_summary?.content_sha256 ?? ''}`)
@@ -468,6 +471,14 @@ async function reopen(): Promise<void> {
       <div v-if="importSuggestion" class="flex flex-wrap items-center gap-2">
         <button type="button" :class="btnOutlineSm('primary')" data-test="worked-hours-prefill-import" :disabled="dirty || busy" @click="adoptImportedHours">{{ t('payroll.worked_hours.import_prefill') }}</button>
         <p class="text-xs text-neutral-600">{{ t('payroll.worked_hours.import_prefill_hint') }}</p>
+        <p v-if="canWriteInputs" class="basis-full text-xs text-neutral-600">
+          {{ t('payroll.worked_hours.import_cancel_hint') }}
+          <RouterLink
+            :to="{ name: 'payroll-components', query: { tab: 'inputs', period, employment: String(employmentId) } }"
+            class="ml-1 font-medium text-payroll-700 underline"
+            data-test="worked-hours-import-inputs"
+          >{{ t('payroll.quick_inputs.managed_summary_link') }}</RouterLink>
+        </p>
       </div>
       <div v-if="segmentationChanged" class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-xs text-warning-800" data-test="worked-hours-segmentation-warning">
         <p>{{ t('payroll.worked_hours.segmentation_changed') }}</p>
@@ -483,10 +494,14 @@ async function reopen(): Promise<void> {
             <input v-model="segment.worked" inputmode="decimal" :class="segmentInputClass(index, 'worked')" :placeholder="compactAgreement ? t('payroll.worked_hours.example_hours') : undefined" :aria-invalid="segmentError?.index === index && segmentError.field === 'worked'" :disabled="busy" :data-test="`worked-hours-duration-${index}`">
             <span v-if="durationPreview(segment.worked)" class="mt-1 block text-neutral-500" :data-test="`worked-hours-duration-preview-${index}`">{{ durationPreview(segment.worked) }}</span>
           </label>
-          <label v-show="showOvertime" class="text-xs leading-5 text-neutral-600">{{ t('payroll.worked_hours.overtime') }}
-            <input v-model="segment.overtime" inputmode="decimal" :class="segmentInputClass(index, 'overtime')" :aria-invalid="segmentError?.index === index && segmentError.field === 'overtime'" :disabled="busy" :data-test="`worked-hours-overtime-${index}`">
-            <span v-if="durationPreview(segment.overtime)" class="mt-1 block text-neutral-500">{{ durationPreview(segment.overtime) }}</span>
-          </label>
+          <div v-show="showOvertime" class="text-xs leading-5 text-neutral-600">
+            <label class="block">{{ t('payroll.worked_hours.overtime') }}
+              <input v-model="segment.overtime" inputmode="decimal" :class="segmentInputClass(index, 'overtime')" :aria-invalid="segmentError?.index === index && segmentError.field === 'overtime'" :disabled="busy" :data-test="`worked-hours-overtime-${index}`">
+              <span v-if="durationPreview(segment.overtime)" class="mt-1 block text-neutral-500">{{ durationPreview(segment.overtime) }}</span>
+              <span v-if="hourlyEnabled && !ordinaryImportedAgreement && segment.overtime.trim() === ''" class="mt-1 block text-neutral-500">{{ t('payroll.worked_hours.overtime_zero_hint') }}</span>
+            </label>
+            <button v-if="ordinaryImportedAgreement && segment.overtime.trim() === ''" type="button" class="mt-1 text-payroll-700 underline" :disabled="busy" data-test="worked-hours-confirm-zero-overtime" @click="segment.overtime = '0:00'">{{ t('payroll.worked_hours.no_overtime') }}</button>
+          </div>
           <label class="text-xs leading-5 text-neutral-600">{{ t('payroll.worked_hours.days') }}
             <input v-model="segment.days" inputmode="numeric" :class="segmentInputClass(index, 'days')" :aria-invalid="segmentError?.index === index && segmentError.field === 'days'" :disabled="busy" :data-test="`worked-hours-days-${index}`">
           </label>

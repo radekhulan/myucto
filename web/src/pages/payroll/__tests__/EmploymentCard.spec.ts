@@ -991,6 +991,8 @@ describe('EmploymentCard', () => {
       const offer = wrapper.get('[data-test="terms-imported-wage"]')
       expect(offer.text()).toContain('payroll.people.remuneration.imported_wage_hint')
       expect(offer.text()).toContain('payroll.people.remuneration.imported_wage_keep')
+      expect(offer.element.parentElement?.querySelector('[data-test="terms-remuneration-type"]')).not.toBeNull()
+      expect(wrapper.find('[data-test="terms-save-error"]').exists()).toBe(false)
 
       await wrapper.get('[data-test="terms-imported-wage-confirm"]').trigger('click')
       await flushPromises()

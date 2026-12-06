@@ -2452,12 +2452,9 @@ final class PayrollRunSnapshotBuilder
                 'employment',
                 $employmentId,
                 sprintf(
-                    '%s: k pracovnímu vztahu chybí registrace zaměstnance '
-                    . 'u ČSSZ (JMHZ). Registruje se i každá DPP a DPČ bez '
-                    . 'účasti na pojištění. Podejte ji v Mzdy → Podání → '
-                    . 'Registrace zaměstnance, nebo — byla-li podána mimo '
-                    . 'aplikaci — odškrtněte v checklistu vztahu položku '
-                    . '„Registrace ČSSZ / JMHZ".',
+                    '%s: Chybí registrace u ČSSZ. Podejte ji v Mzdy → Podání a hlášení. '
+                    . 'U DPP a DPČ se registrace podává i bez účasti na pojištění. '
+                    . 'Pokud jste ji podali jinde, na kartě pracovního vztahu označte „Registrace ČSSZ / JMHZ“ jako splněnou.',
                     (string) $row['full_name'],
                 ),
                 "/payroll/people?person={$employeeId}&employment={$employmentId}&panel=employment_checklist&field=social_jmhz_registration",
@@ -2481,11 +2478,8 @@ final class PayrollRunSnapshotBuilder
                 'employment',
                 $employmentId,
                 sprintf(
-                    '%s: k pracovnímu vztahu chybí oznámení nástupu zdravotní '
-                    . 'pojišťovně. Podejte je v Mzdy → Podání → Zdravotní '
-                    . 'pojišťovny, nebo — bylo-li podáno mimo aplikaci — '
-                    . 'odškrtněte v checklistu vztahu položku „Registrace '
-                    . 'zdravotní pojišťovny".',
+                    '%s: Chybí oznámení nástupu zdravotní pojišťovně. Podejte ho v Mzdy → Podání a hlášení → Zdravotní pojišťovny. '
+                    . 'Pokud jste ho oznámili jinde, na kartě pracovního vztahu označte „Registrace zdravotní pojišťovny“ jako splněnou.',
                     (string) $row['full_name'],
                 ),
                 "/payroll/people?person={$employeeId}&employment={$employmentId}&panel=employment_checklist&field=health_insurance_registration",
