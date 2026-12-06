@@ -103,14 +103,14 @@ final class PayrollRunStuckExitWorkflowTest extends TestCase
         self::assertSame(PayrollRunStatus::REOPENED, $workflow->transition(
             PayrollRunStatus::CALCULATED,
             PayrollRunCommand::EXCLUDE_EMPLOYEE,
-            new PayrollRunTransitionContext(1, hasImmutableSnapshot: true, reason: 'Chybí pojišťovna.', correctionRevision: true),
+            new PayrollRunTransitionContext(1, hasImmutableSnapshot: true, reason: 'x', correctionRevision: true),
         )->to);
 
         $this->expectException(\DomainException::class);
         $workflow->transition(
             PayrollRunStatus::CALCULATED,
             PayrollRunCommand::EXCLUDE_EMPLOYEE,
-            new PayrollRunTransitionContext(1, hasImmutableSnapshot: true, reason: 'x'),
+            new PayrollRunTransitionContext(1, hasImmutableSnapshot: true, reason: ' '),
         );
     }
 

@@ -1407,7 +1407,7 @@ final readonly class PayrollRegistrationEventService
             $overrideReason = is_string($input['jmhz_corrections_override_reason'] ?? null)
                 ? trim($input['jmhz_corrections_override_reason'])
                 : '';
-            if (mb_strlen($overrideReason) < 10) {
+            if (mb_trim($overrideReason) === '') {
                 throw new PayrollRegistrationXmlException(
                     'registration_a2_jmhz_corrections_incomplete',
                     $this->actionName(2)
@@ -1417,12 +1417,12 @@ final readonly class PayrollRegistrationEventService
                         . '. Hlášení za tato období dokončete a schválení zopakujte.'
                         . ' ČSSZ pořadí odhlášky a opravného hlášení nehlídá: pokud'
                         . ' odhlášku potřebujete podat hned, schvalte ji s výjimkou'
-                        . ' a uveďte důvod (alespoň 10 znaků); opravné hlášení pak'
+                        . ' a uveďte důvod; opravné hlášení pak'
                         . ' pošlete bez zbytečného odkladu.',
                 );
             }
             $override = [
-                'reason' => mb_substr($overrideReason, 0, 500),
+                'reason' => $overrideReason,
                 'blocked_periods' => $evidence->blockedPeriods(),
             ];
         }

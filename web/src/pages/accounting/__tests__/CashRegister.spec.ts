@@ -228,7 +228,7 @@ describe('CashRegister.vue', () => {
     const wrapper = await mountList([doc('posted', 1)])
     const vm = wrapper.vm as any
     vm.openReverse(doc('posted', 1))
-    vm.reverseReason = 'ab'
+    vm.reverseReason = ' '
     await vm.submitReverse()
 
     expect(vm.reverseError).toBe('cash.validation.reason')

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { personalNumberLabel } from './employmentLifecycleUi'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   payrollApi,
   type PayrollQuickHoursFilter,
@@ -20,9 +20,10 @@ import {
 import { apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
-import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
+import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Drawer from '@/components/ui/Drawer.vue'
+import Modal from '@/components/ui/Modal.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import PayrollFocusNotice from '@/components/payroll/PayrollFocusNotice.vue'
 import PayrollPeriodScopePicker from '@/components/payroll/PayrollPeriodScopePicker.vue'
@@ -56,6 +57,8 @@ import {
 } from '@/pages/payroll/payrollComponentsUi'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatMoneyMinor, formatPeriod } from '@/composables/useFormat'
+import { addMonthsIso } from '@/utils/date'
+import { formatPayrollDuration } from './payrollDuration'
 
 interface UiRow extends PayrollQuickInputRow {
   baseAmount: string
@@ -183,9 +186,11 @@ const tbl = useTablePrefs('payroll-quick-inputs', COLUMNS)
 
 const pageSize = 25
 const total = ref(0)
-const offset = ref(0)
+let resumeHours = payrollQueryId(route.query, 'resume_hours')
+const resumePage = payrollQueryId(route.query, 'hours_page') ?? 1
+const offset = ref(resumeHours !== null && resumePage <= 10_000 ? (resumePage - 1) * pageSize : 0)
 const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
-const simpleView = ref(false)
+const simpleView = ref(payrollQueryValue(route.query, 'view') === 'hours')
 const hoursFilters = ['hourly', 'missing', 'review', 'approved', 'closed', 'imported'] as const
 const hoursFilter = ref<PayrollQuickHoursFilter>(hoursFilters.find(filter => filter === payrollQueryValue(route.query, 'hours_status')) ?? 'all')
 const effectiveHoursFilter = computed(() => simpleView.value && hoursFilter.value === 'all' ? 'hourly' : hoursFilter.value)
@@ -232,6 +237,7 @@ function changeScope(next: PayrollPeriodScope): void {
 
 /** Proklik z historie zpět do editovatelného měsíce. */
 function openHistoryPeriod(next: string): void {
+  if (next !== period.value && !leaveQuickInputsPeriod()) return
   period.value = next
   scope.value = 'month'
   void router.replace({
@@ -347,13 +353,11 @@ function reload(): void {
 function changePeriod(event: Event): void {
   const input = event.target as HTMLInputElement
   if (input.value === period.value) return
-  if (!leaveHours()) {
+  if (!leaveQuickInputsPeriod()) {
     input.value = period.value
     return
   }
   period.value = input.value
-  pending.value.clear()
-  fieldErrors.value = {}
   void router.replace({ query: { ...route.query, period: period.value } })
   reload()
 }
@@ -443,6 +447,112 @@ async function finishConversion(payableMinor: number, advance: boolean): Promise
 const workedEmploymentId = ref<number | null>(null)
 const workedPanel = ref<InstanceType<typeof PayrollWorkedHoursPanel> | null>(null)
 const activeWorkedRow = computed(() => rows.value.find(row => row.employment_id === workedEmploymentId.value) ?? null)
+const InlineAbsence = defineAsyncComponent(() => import('./AbsenceManagement.vue'))
+const InlineRecurring = defineAsyncComponent(() => import('./PayrollComponents.vue'))
+const absenceFormId = useId()
+const recurringFormId = useId()
+const absenceEntry = ref<{ employmentId: number; period: string; name: string; formId: string } | null>(null)
+const absenceEditor = ref<{ busy: boolean; dirty: boolean; showSubmit: boolean; canSubmit: boolean } | null>(null)
+const workedRefreshFailed = ref<'absence' | 'recurring' | null>(null)
+const recurringEntry = ref<{ employmentId: number; period: string; name: string; formId: string } | null>(null)
+const recurringEditor = ref<{ busy: boolean; dirty: boolean; showSubmit: boolean } | null>(null)
+let absenceTrigger: HTMLElement | null = null
+let absenceChanged = false
+let recurringTrigger: HTMLElement | null = null
+let recurringChanged = false
+
+function openAbsence(row: UiRow, event: MouseEvent): void {
+  absenceTrigger = event.currentTarget as HTMLElement
+  absenceChanged = false
+  absenceEntry.value = { employmentId: row.employment_id, period: period.value, name: row.full_name, formId: absenceFormId }
+}
+
+async function refreshWorkedRow(source: 'absence' | 'recurring'): Promise<void> {
+  const employmentId = workedEmploymentId.value
+  const requestedPeriod = period.value
+  if (employmentId === null) return
+  workedRefreshFailed.value = null
+  try {
+    const result = await payrollApi.quickInputs(requestedPeriod, { limit: 1, offset: 0 }, employmentId)
+    if (period.value !== requestedPeriod || workedEmploymentId.value !== employmentId) return
+    const rowIndex = rows.value.findIndex(row => row.employment_id === employmentId)
+    const fresh = result.items.find(row => row.employment_id === employmentId)
+    if (rowIndex < 0 || !fresh) {
+      workedRefreshFailed.value = source
+      return
+    }
+    rows.value[rowIndex] = applyPending(fresh)
+    await nextTick()
+    if (source === 'absence') workedPanel.value?.refreshAfterAbsence()
+  } catch {
+    if (period.value === requestedPeriod && workedEmploymentId.value === employmentId) workedRefreshFailed.value = source
+  }
+}
+
+async function closeAbsence(): Promise<void> {
+  if (absenceEditor.value?.busy) return
+  if (absenceEditor.value?.dirty && !window.confirm(t('payroll.quick_inputs.person_month.discard_absence'))) return
+  const refresh = absenceChanged
+  const trigger = absenceTrigger
+  absenceEntry.value = null
+  absenceTrigger = null
+  await nextTick()
+  trigger?.focus({ preventScroll: true })
+  if (refresh) await refreshWorkedRow('absence')
+}
+
+function openRecurring(row: UiRow, event: MouseEvent): void {
+  recurringTrigger = event.currentTarget as HTMLElement
+  recurringChanged = false
+  recurringEntry.value = { employmentId: row.employment_id, period: period.value, name: row.full_name, formId: recurringFormId }
+}
+
+async function closeRecurring(): Promise<void> {
+  if (recurringEditor.value?.busy) return
+  if (recurringEditor.value?.dirty && !window.confirm(t('payroll.components.recurring.discard_edit'))) return
+  const refresh = recurringChanged
+  const trigger = recurringTrigger
+  recurringEntry.value = null
+  recurringTrigger = null
+  await nextTick()
+  trigger?.focus({ preventScroll: true })
+  if (refresh) await refreshWorkedRow('recurring')
+}
+
+const workedReturnTo = computed(() => {
+  if (!activeWorkedRow.value) return null
+  const query = new URLSearchParams({ period: period.value, resume_hours: String(activeWorkedRow.value.employment_id) })
+  if (simpleView.value) query.set('view', 'hours')
+  if (hoursFilter.value !== 'all') query.set('hours_status', hoursFilter.value)
+  if (currentPage.value > 1) query.set('hours_page', String(currentPage.value))
+  if (focusEmploymentId.value !== null) query.set('employment', String(focusEmploymentId.value))
+  if (appliedSearch.value) query.set('q', appliedSearch.value)
+  return `/payroll/quick-inputs?${query}`
+})
+const priorPeriod = computed(() => addMonthsIso(`${period.value}-01`, -1).slice(0, 7))
+const priorMonth = ref<{ state: 'idle' | 'loading' | 'ready' | 'failed'; row: PayrollQuickInputRow | null }>({ state: 'idle', row: null })
+let priorRequest = 0
+watch([period, workedEmploymentId], () => {
+  priorRequest++
+  workedRefreshFailed.value = null
+  priorMonth.value = { state: 'idle', row: null }
+})
+async function loadPriorMonth(event: Event): Promise<void> {
+  const employmentId = workedEmploymentId.value
+  if (!(event.currentTarget as HTMLDetailsElement).open || employmentId === null
+    || priorMonth.value.state === 'loading' || priorMonth.value.state === 'ready') return
+  const request = ++priorRequest
+  priorMonth.value = { state: 'loading', row: null }
+  try {
+    const result = await payrollApi.quickInputs(priorPeriod.value, { limit: 1, offset: 0 }, employmentId)
+    if (request === priorRequest) {
+      priorMonth.value = { state: 'ready', row: result.items.find(row => row.employment_id === employmentId) ?? null }
+    }
+  } catch {
+    if (request === priorRequest) priorMonth.value = { state: 'failed', row: null }
+  }
+}
+
 const hoursPosition = computed(() => offset.value + rows.value.findIndex(row => row.employment_id === workedEmploymentId.value))
 const hoursSubtitle = computed(() => {
   const rate = activeWorkedRow.value?.worked_time?.hourly_rate_minor
@@ -452,16 +562,51 @@ const hoursSubtitle = computed(() => {
 let hoursTrigger: HTMLElement | null = null
 
 function leaveHours(restoreFocus = false): boolean {
+  if (absenceEntry.value || recurringEntry.value) return false
   if (workedPanel.value?.busy) return false
   if (workedPanel.value?.dirty && !window.confirm(t('payroll.quick_inputs.hours_view.discard'))) return false
+  clearHoursSelection(restoreFocus)
+  return true
+}
+
+function clearHoursSelection(restoreFocus = false): void {
   workedEmploymentId.value = null
   if (restoreFocus) {
     const trigger = hoursTrigger
     void nextTick(() => trigger?.focus({ preventScroll: true }))
   }
   hoursTrigger = null
+}
+
+function hasQuickInputDraft(): boolean {
+  return Boolean(pending.value.size || workedPanel.value?.dirty || absenceEditor.value?.dirty || recurringEditor.value?.dirty)
+}
+const quickRelatedLinkAttrs = computed(() => hasQuickInputDraft()
+  ? { target: '_blank', rel: 'noopener', title: t('payroll.worked_hours.related_new_tab') }
+  : {})
+
+function canLeaveQuickInputs(): boolean {
+  if (saving.value || workedPanel.value?.busy || absenceEditor.value?.busy || recurringEditor.value?.busy) return false
+  return !hasQuickInputDraft() || window.confirm(t('payroll.quick_inputs.discard_changes'))
+}
+
+function leaveQuickInputsPeriod(): boolean {
+  if (absenceEntry.value || recurringEntry.value || !canLeaveQuickInputs()) return false
+  clearHoursSelection()
+  pending.value.clear()
+  fieldErrors.value = {}
   return true
 }
+
+function onQuickInputsBeforeUnload(event: BeforeUnloadEvent): void {
+  if (!hasQuickInputDraft()) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+onBeforeRouteLeave(canLeaveQuickInputs)
+onMounted(() => window.addEventListener('beforeunload', onQuickInputsBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onQuickInputsBeforeUnload))
 
 async function openWorkedHours(row: PayrollQuickInputRow, fromTable = false): Promise<void> {
   if (workedEmploymentId.value === row.employment_id) return
@@ -524,8 +669,16 @@ async function moveHours(direction: -1 | 1): Promise<void> {
 
 async function refreshHours(advance = false): Promise<void> {
   const oldPosition = hoursPosition.value
+  const employmentId = workedEmploymentId.value
   if (!await load(true)) return
   const stillVisible = activeWorkedRow.value !== null
+  if (!advance && !stillVisible && employmentId !== null && effectiveHoursFilter.value !== 'all') {
+    hoursFilter.value = 'hourly'
+    resumeHours = employmentId
+    void router.replace({ query: { ...route.query, hours_status: 'hourly' } })
+    await load(true)
+    return
+  }
   if (advance || !stillVisible) {
     const position = stillVisible ? hoursPosition.value + 1 : oldPosition
     if (simpleView.value && total.value > 0) await selectHoursAt(Math.min(position, total.value - 1))
@@ -971,34 +1124,6 @@ function surchargeUnavailableText(row: UiRow, kind: PayrollQuickSurchargeKind): 
 }
 
 /**
- * Vysvětlení, které platí pro CELÝ sloupec, se vytáhne nad tabulku.
- *
- * Tentýž odstavec o § 115 nebo o chybějícím průměrném výdělku se u dvaceti
- * zaměstnanců lišil jenom tím, kolikrát se opakoval — a nafoukl řádek přes
- * 200 px. Vypíšeme ho jednou; v buňce zůstane kompaktní značka. Vytahuje se až
- * od dvou řádků: u jediného zablokovaného řádku není co deduplikovat a věta
- * patří k němu.
- */
-const surchargeColumnNotes = computed<Partial<Record<PayrollQuickSurchargeKind, string>>>(() => {
-  const notes: Partial<Record<PayrollQuickSurchargeKind, string>> = {}
-  for (const kind of SURCHARGE_KINDS) {
-    const counts = new Map<string, number>()
-    for (const row of rows.value) {
-      const key = surchargeUnavailableKey(row, kind)
-      if (key !== null) counts.set(key, (counts.get(key) ?? 0) + 1)
-    }
-    let best = 1
-    for (const [key, count] of counts) {
-      if (count > best) {
-        best = count
-        notes[kind] = key
-      }
-    }
-  }
-  return notes
-})
-
-/**
  * Nedostupné pole říká „Nedostupné" placeholderem, ne značkou pod sebou —
  * řádek pak zůstane na výšku jednoho pole. Důvod nese `title` a `sr-only`.
  */
@@ -1015,36 +1140,58 @@ function surchargePlaceholder(row: UiRow, kind: PayrollQuickSurchargeKind): stri
  */
 function surchargeFixTarget(row: UiRow, key: string): string | null {
   if (key === 'basis_missing' || key === 'clear_only') {
-    return averageEarningsTarget(row.employment_id)
+    const [year, month] = period.value.split('-').map(Number)
+    return averageEarningsTarget(row.employment_id, year, Math.ceil(month! / 3))
   }
   if (['holiday_arrangement_missing', 'holiday_compensatory_time_off', 'wage_includes_surcharge'].includes(key)) {
-    return `/payroll/people?person=${row.employee_id}&employment=${row.employment_id}`
+    return `/payroll/people?person=${row.employee_id}&employment=${row.employment_id}&period=${period.value}`
   }
   if (key === 'claimed_by_attendance') return `/payroll/time?period=${period.value}&employment=${row.employment_id}`
-  if (key === 'managed_elsewhere') return `/payroll/components?tab=inputs&period=${period.value}`
+  if (key === 'managed_elsewhere') return `/payroll/components?tab=inputs&period=${period.value}&employment=${row.employment_id}`
   return null
 }
 
-const SURCHARGE_NOTE_PEOPLE_LIMIT = 6
-
-/** Sloupce, ke kterým se nad tabulkou vypisuje společné vysvětlení. */
-const surchargeNoteColumns = computed(() => SURCHARGE_KINDS
-  .filter(kind => surchargeColumnNotes.value[kind] !== undefined)
-  .map(kind => {
-    const key = surchargeColumnNotes.value[kind]!
-    const affected = rows.value.filter(row => surchargeUnavailableKey(row, kind) === key)
-    return {
-      kind,
-      label: t(`payroll.quick_inputs.surcharges.kinds.${kind}`),
-      section: t(`payroll.quick_inputs.surcharges.sections.${kind}`),
-      text: t(`payroll.quick_inputs.surcharges.unavailable.${key}`),
-      fixLabel: t(`payroll.quick_inputs.surcharge_fix.${key}`),
-      people: affected.slice(0, SURCHARGE_NOTE_PEOPLE_LIMIT).map(row => ({
-        id: row.employment_id, name: row.full_name, to: surchargeFixTarget(row, key),
-      })),
-      more: Math.max(0, affected.length - SURCHARGE_NOTE_PEOPLE_LIMIT),
+const surchargeNotes = computed(() => {
+  const groups = new Map<string, { kinds: Set<PayrollQuickSurchargeKind>; people: Map<number, { row: UiRow; kinds: PayrollQuickSurchargeKind[] }> }>()
+  const affected = new Set<number>()
+  for (const row of rows.value) {
+    if (rowClosed(row) || row.hourly_remuneration_in_period) continue
+    for (const kind of visibleSurchargeKinds.value) {
+      const key = surchargeUnavailableKey(row, kind)
+      if (key === null) continue
+      let group = groups.get(key)
+      if (!group) {
+        group = { kinds: new Set(), people: new Map() }
+        groups.set(key, group)
+      }
+      group.kinds.add(kind)
+      const person = group.people.get(row.employment_id) ?? { row, kinds: [] }
+      person.kinds.push(kind)
+      group.people.set(row.employment_id, person)
+      affected.add(row.employment_id)
     }
-  }))
+  }
+  return {
+    count: affected.size,
+    groups: [...groups].map(([key, group]) => ({
+      key,
+      kinds: [...group.kinds].map(surchargeKindLabel).join(', '),
+      text: t(`payroll.quick_inputs.surcharges.unavailable.${key}`),
+      action: t(`payroll.quick_inputs.surcharge_fix.${key}`),
+      people: [...group.people.values()].map(({ row, kinds }) => ({
+        id: row.employment_id,
+        name: row.full_name,
+        number: personMeta(row),
+        kinds: kinds.length < group.kinds.size ? kinds.map(surchargeKindLabel).join(', ') : null,
+        to: surchargeFixTarget(row, key),
+      })),
+    })),
+  }
+})
+
+function surchargeKindLabel(kind: PayrollQuickSurchargeKind): string {
+  return t(`payroll.quick_inputs.surcharges.kinds.${kind}`)
+}
 
 function formatMoney(value: number): string {
   return formatMoneyMinor(value)
@@ -1156,7 +1303,7 @@ function fieldManaged(row: UiRow, kind: 'base' | 'overtime' | 'bonus'): boolean 
 
 /** Předpis spravovaného pole bydlí v Mzdových složkách u téhož vztahu. */
 function componentsLink(row: UiRow): { name: string; query: Record<string, string> } {
-  return { name: 'payroll-components', query: { employment: String(row.employment_id) } }
+  return { name: 'payroll-components', query: { period: period.value, employment: String(row.employment_id) } }
 }
 
 /** Hodnota spravovaného pole jen ke čtení — tentýž tvar, jaký by stál v poli. */
@@ -1228,7 +1375,7 @@ const hoursUnavailableCount = computed(() => rows.value.filter(row =>
   row.overtime_hours_relation_supported && !row.overtime_hours_available
   && !row.overtime_managed_elsewhere).length)
 
-const hasRowNotes = computed(() => managedRowCount.value > 0
+const hasRowNotes = computed(() => surchargeNotes.value.count > 0 || managedRowCount.value > 0
   || missingIdentifierRows.value.length > 0 || (hoursUnavailableCount.value > 0 && !wholeListClosed.value))
 
 /** Běžný pracovní poměr je výchozí stav; štítek nese jen vztah, který se liší. */
@@ -1344,11 +1491,8 @@ function setSurchargesVisible(visible: boolean): void {
 }
 
 function toggleSurcharges(): void {
-  const next = !surchargesVisible.value
-  setSurchargesVisible(next)
-  // Odkrytí rovnou nabídne i další mzdové složky: výchozí sloupce příplatků se
-  // ukážou hned a zaškrtávátka pro ostatní jsou po ruce.
-  columnsMenuOpen.value = next
+  setSurchargesVisible(!surchargesVisible.value)
+  columnsMenuOpen.value = false
 }
 
 const hasInvalidRows = computed(() => rows.value.some(rowInvalid))
@@ -1578,6 +1722,22 @@ async function load(preserveCurrent = false, selectAt = 0): Promise<boolean> {
     rows.value = month.items.map(applyPending)
     hoursCounts.value = month.hours_counts
     importedHoursCount.value = month.imported_hours_count ?? 0
+    if (resumeHours !== null) {
+      const employmentId = resumeHours
+      resumeHours = null
+      const focused = rows.value.find(row => row.employment_id === employmentId && row.worked_time && hasHourlyEvidence(row))
+      if (focused) {
+        workedEmploymentId.value = focused.employment_id
+      } else if (focusEmploymentId.value !== employmentId) {
+        focusEmploymentId.value = employmentId
+        hoursFilter.value = 'all'
+        searchQuery.value = appliedSearch.value = ''
+        offset.value = 0
+        resumeHours = employmentId
+        void router.replace({ query: { period: requestedPeriod, employment: String(employmentId), ...(simpleView.value ? { view: 'hours' } : {}) } })
+        return await load()
+      }
+    }
     if (simpleView.value && !keepRows && !activeWorkedRow.value) {
       workedEmploymentId.value = rows.value[selectAt]?.employment_id ?? null
     }
@@ -1816,8 +1976,8 @@ async function saveZeroIncome(): Promise<void> {
   }
 }
 
-async function save(showSuccess = true): Promise<void> {
-  if (loadedPeriod.value !== period.value || rows.value.length === 0) {
+async function save(showSuccess = true, selectedRow?: UiRow): Promise<void> {
+  if (!canWrite.value || saving.value || loadedPeriod.value !== period.value || rows.value.length === 0) {
     return
   }
   const requestedPeriod = period.value
@@ -1829,14 +1989,18 @@ async function save(showSuccess = true): Promise<void> {
   saving.value = true
   saveError.value = null
   saveConflict.value = false
-  fieldErrors.value = {}
+  if (!selectedRow) fieldErrors.value = {}
+  else {
+    const prefix = `${selectedRow.employment_id}:`
+    fieldErrors.value = Object.fromEntries(Object.entries(fieldErrors.value).filter(([key]) => !key.startsWith(prefix)))
+  }
   let batch: UiRow[]
   try {
-    const others = hours.length === 0 ? await otherPageRows(requestedPeriod) : []
+    const others = !selectedRow && hours.length === 0 ? await otherPageRows(requestedPeriod) : []
     const onPage = new Set(rows.value.map(row => row.employment_id))
     const pendingIds = new Set(pendingElsewhere.value.map(row => row.employment_id))
     batch = [
-      ...savableRows.value,
+      ...savableRows.value.filter(row => !selectedRow || row.employment_id === selectedRow.employment_id),
       ...others.filter(row => !onPage.has(row.employment_id) && !pendingIds.has(row.employment_id)
         && !rowInvalid(row) && !rowClosed(row)),
     ]
@@ -1875,8 +2039,9 @@ async function save(showSuccess = true): Promise<void> {
     for (const row of batch) {
       if (!failed.has(row.employment_id)) pending.value.delete(row.employment_id)
     }
-    fieldErrors.value = Object.fromEntries(failures.map(failure =>
+    const newErrors = Object.fromEntries(failures.map(failure =>
       [fieldErrorKey(failure.employment_id, failure.field), failure.message]))
+    fieldErrors.value = selectedRow ? { ...fieldErrors.value, ...newErrors } : newErrors
 
     // Uložení dostalo v query tentýž limit/offset, takže vrací TU stránku,
     // kterou měl uživatel před sebou — jinak by mu tabulka skočila na začátek.
@@ -2372,10 +2537,6 @@ onMounted(() => {
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="surchargesVisible ? ICONS.x : ICONS.coin" /></svg>
             {{ t(surchargesVisible ? 'payroll.quick_inputs.surcharges.toggle_hide' : 'payroll.quick_inputs.surcharges.toggle_show') }}
           </button>
-          <!--
-            Nabídka dalších mzdových složek. Otevře se i sama po „Zadat i
-            příplatky"; výchozí sloupce jsou zákonné příplatky jako dřív.
-          -->
           <div v-if="!simpleView" class="relative">
             <button
               type="button"
@@ -2471,21 +2632,47 @@ onMounted(() => {
         </div>
       </template>
       <template v-else>
-        <!--
-          Co se opakuje u mnoha řádků, stojí JEDNOU tady: spravované hodnoty,
-          chybějící rodné číslo a přesčas bez schváleného průměru. V řádku z nich
-          zbude ikona u pole s plným vysvětlením v `title` a `sr-only`.
-        -->
         <details
           v-if="hasRowNotes"
           data-testid="quick-payroll-row-notes"
-          class="border-b border-neutral-200 px-4 py-2 text-xs text-neutral-700"
+          class="group/notes border-b border-neutral-200 text-sm text-neutral-700"
         >
-          <summary class="cursor-pointer font-medium text-payroll-700">
-            {{ t('payroll.quick_inputs.row_notes') }}
-            <span v-if="missingIdentifierRows.length" class="ml-1 text-warning-800">{{ t('payroll.quick_inputs.missing_ids_count', { count: missingIdentifierRows.length }) }}</span>
+          <summary class="flex min-h-10 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 hover:bg-neutral-50 focus-visible:outline-payroll-600 [&::-webkit-details-marker]:hidden">
+            <svg class="h-4 w-4 shrink-0 text-payroll-700 group-open/notes:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
+            <span class="font-medium text-neutral-900">{{ t('payroll.quick_inputs.row_notes') }}</span>
+            <span v-if="surchargeNotes.count" class="rounded-full bg-warning-50 px-2 py-0.5 text-xs text-warning-800" data-testid="quick-surcharge-count">{{ t('payroll.quick_inputs.surcharges.notes_count', { count: surchargeNotes.count }, surchargeNotes.count) }}</span>
+            <span v-if="missingIdentifierRows.length" class="rounded-full bg-warning-50 px-2 py-0.5 text-xs text-warning-800">{{ t('payroll.quick_inputs.missing_ids_count', { count: missingIdentifierRows.length }) }}</span>
           </summary>
-          <div class="mt-2 space-y-1">
+          <div class="space-y-2 border-t border-neutral-100 px-4 py-3 text-xs">
+            <details
+              v-for="group in surchargeNotes.groups"
+              :key="group.key"
+              :data-testid="`quick-surcharge-note-${group.key}`"
+              class="group/reason rounded-lg border border-neutral-200"
+            >
+              <summary class="flex min-h-9 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-3 py-2 hover:bg-neutral-50 [&::-webkit-details-marker]:hidden">
+                <svg class="h-3.5 w-3.5 shrink-0 text-payroll-700 group-open/reason:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
+                <span class="font-semibold text-neutral-900">{{ t(`payroll.quick_inputs.surcharges.reasons.${group.key}`, group.action) }}</span>
+                <span class="rounded-full bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700">{{ t('payroll.quick_inputs.surcharges.relationship_count', { count: group.people.length }, group.people.length) }}</span>
+                <span class="text-neutral-600">{{ group.kinds }}</span>
+              </summary>
+              <div class="space-y-2 border-t border-neutral-100 p-3">
+                <p>{{ group.text }}</p>
+                <ul class="max-h-48 divide-y divide-neutral-100 overflow-y-auto" :data-testid="`quick-surcharge-people-${group.key}`">
+                  <li v-for="person in group.people" :key="person.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5">
+                    <div class="min-w-0">
+                      <span class="font-medium text-neutral-900">{{ person.name }}</span>
+                      <span v-if="person.number" class="ml-1.5 text-neutral-600">{{ person.number }}</span>
+                      <span v-if="person.kinds" class="ml-1.5 text-neutral-600">{{ person.kinds }}</span>
+                    </div>
+                    <RouterLink v-if="person.to" :to="person.to" v-bind="quickRelatedLinkAttrs" :class="btnOutlineSm('primary')">
+                      {{ group.action }}
+                      <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
+                    </RouterLink>
+                  </li>
+                </ul>
+              </div>
+            </details>
           <p
             v-if="managedRowCount > 0"
             data-testid="quick-managed-summary"
@@ -2495,6 +2682,7 @@ onMounted(() => {
             <span>{{ t('payroll.quick_inputs.managed_summary', { count: managedRowCount }) }}</span>
             <RouterLink
               :to="managedInputsLink"
+              v-bind="quickRelatedLinkAttrs"
               data-test="quick-managed-summary-link"
               class="whitespace-nowrap font-medium text-warning-800 underline decoration-dotted underline-offset-2 hover:text-warning-900"
             >
@@ -2527,41 +2715,6 @@ onMounted(() => {
           </p>
           </div>
         </details>
-        <!--
-          Vysvětlení, které platí pro celý sloupec, stojí JEDNOU tady, ne
-          v každé buňce. Nedostupné pole je v řádku jen neaktivní s
-          placeholderem „Nedostupné"; důvod nese `title` a `sr-only`. Pruh je
-          vidět i na mobilu, kde `title` nejde vyvolat.
-        -->
-        <div
-          v-if="surchargesVisible && !wholeListClosed && surchargeNoteColumns.length"
-          data-testid="quick-surcharge-column-notes"
-          class="border-b border-warning-200 bg-warning-50/70 px-4 py-2"
-        >
-          <p class="text-xs font-medium text-warning-800">
-            {{ t('payroll.quick_inputs.surcharges.unavailable_note_title') }}
-          </p>
-          <ul class="mt-1 space-y-0.5">
-            <li
-              v-for="note in surchargeNoteColumns"
-              :key="note.kind"
-              :data-testid="`quick-surcharge-column-note-${note.kind}`"
-              class="text-xs text-neutral-700"
-            >
-              <span class="font-medium text-neutral-900">{{ note.label }}</span>
-              <span class="text-neutral-500"> ({{ note.section }})</span>
-              <span> - {{ note.text }}</span>
-              <span v-if="note.people.length" class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5" :data-testid="`quick-surcharge-column-note-people-${note.kind}`">
-                <span class="text-neutral-500">{{ note.fixLabel }}:</span>
-                <template v-for="person in note.people" :key="person.id">
-                  <RouterLink v-if="person.to" :to="person.to" class="whitespace-nowrap font-medium text-primary-700 underline hover:text-primary-800">{{ person.name }}</RouterLink>
-                  <span v-else class="whitespace-nowrap">{{ person.name }}</span>
-                </template>
-                <span v-if="note.more" class="text-neutral-500">{{ t('payroll.quick_inputs.surcharge_fix.more', { count: note.more }) }}</span>
-              </span>
-            </li>
-          </ul>
-        </div>
         <div id="quick-surcharge-columns" data-layout="desktop" class="hidden overflow-x-auto lg:block">
           <table v-column-labels="tbl" class="min-w-[45rem] w-full divide-y divide-neutral-200 text-sm" :class="tbl.densityClass.value">
             <thead class="sticky top-0 z-20 bg-neutral-50">
@@ -2650,7 +2803,7 @@ onMounted(() => {
                   </p>
                 </td>
                 <td v-if="showHours" class="px-2 py-2" :data-testid="`quick-hours-cell-${row.employment_id}`">
-                  <PayrollWorkedHoursSummary v-if="row.worked_time && hasHourlyEvidence(row)" :value="row.worked_time" :status="row.hours_status" :settlement-only="row.hourly_wage_preview?.settlement_only === true" compact :data-testid="`quick-worked-hours-${row.employment_id}`" @open="openWorkedHours(row, true)" />
+                  <PayrollWorkedHoursSummary v-if="row.worked_time && hasHourlyEvidence(row)" :value="row.worked_time" :read-only="!canWriteTime || historicalMonth || rowClosed(row)" :status="row.hours_status" :settlement-only="row.hourly_wage_preview?.settlement_only === true" compact :data-testid="`quick-worked-hours-${row.employment_id}`" @open="openWorkedHours(row, true)" />
                   <PayrollHourlyWagePreview v-else-if="row.hourly_wage_preview" :value="row.hourly_wage_preview" compact />
                   <span v-else class="text-neutral-400">—</span>
                 </td>
@@ -3161,7 +3314,7 @@ onMounted(() => {
               </div>
             </div>
             <div v-if="hasHourlyRow(row)" class="mt-2 space-y-2 rounded-lg border border-neutral-200 bg-neutral-50/60 p-2" :data-testid="`quick-hourly-card-${row.employment_id}`">
-              <PayrollWorkedHoursSummary v-if="row.worked_time && hasHourlyEvidence(row)" :value="row.worked_time" :settlement-only="row.hourly_wage_preview?.settlement_only === true" compact :status="row.hours_status" :data-testid="`quick-worked-hours-mobile-${row.employment_id}`" @open="openWorkedHours(row, true)" />
+              <PayrollWorkedHoursSummary v-if="row.worked_time && hasHourlyEvidence(row)" :value="row.worked_time" :read-only="!canWriteTime || historicalMonth || rowClosed(row)" :settlement-only="row.hourly_wage_preview?.settlement_only === true" compact :status="row.hours_status" :data-testid="`quick-worked-hours-mobile-${row.employment_id}`" @open="openWorkedHours(row, true)" />
               <PayrollHourlyWagePreview v-if="row.hourly_wage_preview && !row.worked_time" :value="row.hourly_wage_preview" compact />
             </div>
             <p v-for="blocker in personBlockers(row)" :key="blocker" class="mt-2 text-xs text-warning-700">
@@ -3521,13 +3674,139 @@ onMounted(() => {
             :can-write-inputs="canWrite"
             :can-approve="canApprove"
             :can-reopen="canReopenTime"
+            :return-to="workedReturnTo"
+            :has-other-drafts="pending.size > 0"
             :drawer="!simpleView"
             :can-advance="simpleView && hoursPosition < total - 1"
             @updated="refreshHours()"
             @advance="refreshHours(true)"
-          />
+          >
+            <template #person-actions>
+              <button
+                v-if="canWriteTime && !historicalMonth && !rowClosed(activeWorkedRow)"
+                type="button"
+                :class="btnOutlineSm('primary')"
+                :disabled="workedPanel?.busy"
+                data-test="worked-hours-add-absence"
+                @click="openAbsence(activeWorkedRow, $event)"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+                {{ t('payroll.quick_inputs.person_month.add_absence') }}
+              </button>
+              <p v-if="workedRefreshFailed" class="text-sm text-warning-800" role="alert">
+                {{ t(workedRefreshFailed === 'absence' ? 'payroll.quick_inputs.person_month.absence_refresh_failed' : 'payroll.quick_inputs.person_month.recurring_refresh_failed') }}
+                <button type="button" class="font-medium underline" @click="workedRefreshFailed && refreshWorkedRow(workedRefreshFailed)">{{ t('common.refresh') }}</button>
+              </p>
+            </template>
+            <template #monthly="{ guardDeparture, relatedLinkAttrs }">
+              <details class="mt-3 rounded-lg border border-neutral-200 p-3" data-test="worked-hours-monthly-inputs">
+                <summary class="cursor-pointer text-sm font-medium">{{ t('payroll.quick_inputs.person_month.title') }}</summary>
+                <div class="mt-3 space-y-3">
+                  <div class="flex flex-wrap items-end gap-2">
+                    <label class="min-w-32 text-xs font-medium text-neutral-700">
+                      {{ t('payroll.quick_inputs.bonus_amount') }}
+                      <input
+                        v-model="activeWorkedRow.bonusAmount"
+                        type="text"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        :class="[fieldClass(bonusError(activeWorkedRow), true, true), 'mt-1 block w-36']"
+                        :disabled="loading || saving || !canWrite || historicalMonth || rowClosed(activeWorkedRow) || !editable(activeWorkedRow.inputs.bonus) || activeWorkedRow.bonus_managed_elsewhere"
+                        :aria-invalid="Boolean(bonusError(activeWorkedRow) || serverError(activeWorkedRow, 'bonus'))"
+                        data-test="worked-hours-monthly-bonus"
+                        @input="markDirty(activeWorkedRow)"
+                      >
+                    </label>
+                    <button
+                      v-if="canWrite && !historicalMonth && !rowClosed(activeWorkedRow) && editable(activeWorkedRow.inputs.bonus) && !activeWorkedRow.bonus_managed_elsewhere"
+                      type="button" :class="btnFilledSm('primary')"
+                      :disabled="saving || loading || !pending.has(activeWorkedRow.employment_id) || rowInvalid(activeWorkedRow)"
+                      data-test="worked-hours-monthly-save"
+                      @click="save(true, activeWorkedRow)"
+                    >{{ t('payroll.quick_inputs.person_month.save') }}</button>
+                    <RouterLink v-else-if="activeWorkedRow.bonus_managed_elsewhere" :to="componentsLink(activeWorkedRow)" class="text-xs font-medium text-payroll-700 underline" v-bind="relatedLinkAttrs" @click.capture="guardDeparture">{{ t('payroll.quick_inputs.person_month.open_inputs') }}</RouterLink>
+                  </div>
+                  <p v-if="bonusError(activeWorkedRow)" role="alert" class="text-xs text-danger-700">{{ validationMessage(bonusError(activeWorkedRow)) }}</p>
+                  <p v-else-if="serverError(activeWorkedRow, 'bonus') || serverError(activeWorkedRow, 'row')" role="alert" class="text-xs text-danger-700">{{ serverError(activeWorkedRow, 'bonus') || serverError(activeWorkedRow, 'row') }}</p>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      :class="btnOutlineSm('neutral')"
+                      :disabled="saving || workedPanel?.busy"
+                      data-test="worked-hours-recurring"
+                      @click="openRecurring(activeWorkedRow, $event)"
+                    >{{ t('payroll.quick_inputs.person_month.recurring') }}</button>
+                  </div>
+                </div>
+              </details>
+              <details class="mt-2 rounded-lg border border-neutral-200 p-3" data-test="worked-hours-previous-month" @toggle="loadPriorMonth">
+                <summary class="cursor-pointer text-xs font-medium">{{ t('payroll.quick_inputs.person_month.previous', { period: formatPeriod(priorPeriod) }) }}</summary>
+                <p v-if="priorMonth.state === 'loading'" class="mt-2 text-xs text-neutral-600" role="status">{{ t('common.loading') }}</p>
+                <p v-else-if="priorMonth.state === 'failed'" class="mt-2 text-xs text-danger-700" role="alert">{{ t('payroll.quick_inputs.load_failed') }}</p>
+                <dl v-else-if="priorMonth.row" class="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-xs">
+                  <div>
+                    <dt class="text-neutral-600">{{ t('payroll.worked_hours.worked_short') }}</dt>
+                    <dd class="font-medium tabular-nums">{{ priorMonth.row.worked_time?.worked_duration_units == null ? '—' : formatPayrollDuration(priorMonth.row.worked_time.worked_duration_units) }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-neutral-600">{{ t('payroll.quick_inputs.bonus_amount') }}</dt>
+                    <dd class="font-medium tabular-nums">{{ formatMoney(priorMonth.row.bonus_amount_minor) }}</dd>
+                  </div>
+                  <div v-if="priorMonth.row.hourly_wage_preview?.payable_total_minor != null">
+                    <dt class="text-neutral-600">{{ t('payroll.quick_inputs.person_month.hourly_pay') }}</dt>
+                    <dd class="font-medium tabular-nums">{{ formatMoney(priorMonth.row.hourly_wage_preview.payable_total_minor) }}</dd>
+                  </div>
+                </dl>
+                <p v-else-if="priorMonth.state === 'ready'" class="mt-2 text-xs text-neutral-600">{{ t('payroll.quick_inputs.person_month.no_previous') }}</p>
+              </details>
+            </template>
+          </PayrollWorkedHoursPanel>
       </component>
     </section>
+
+    <Modal
+      v-if="absenceEntry"
+      :title="t('payroll.quick_inputs.person_month.absence_title', { name: absenceEntry.name })"
+      width-class="max-w-3xl"
+      @close="closeAbsence"
+    >
+      <p class="mb-3 text-sm text-neutral-600">{{ formatPeriod(absenceEntry.period) }}</p>
+      <Suspense>
+        <InlineAbsence ref="absenceEditor" :inline-entry="absenceEntry" @changed="absenceChanged = true" />
+        <template #fallback><p role="status" class="text-sm text-neutral-600">{{ t('common.loading') }}</p></template>
+      </Suspense>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :class="btnOutline('neutral')" :disabled="absenceEditor?.busy" data-test="worked-hours-absence-back" @click="closeAbsence">
+            {{ t('payroll.quick_inputs.person_month.back_to_hours') }}
+          </button>
+          <button v-if="absenceEditor?.showSubmit" type="submit" :form="absenceFormId" :class="btnFilled('primary')" :disabled="!absenceEditor.canSubmit" data-test="absence-create">
+            {{ t('payroll.quick_inputs.person_month.save_absence') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
+
+    <Modal
+      v-if="recurringEntry"
+      :title="t('payroll.quick_inputs.person_month.recurring_title', { name: recurringEntry.name })"
+      @close="closeRecurring"
+    >
+      <Suspense>
+        <InlineRecurring ref="recurringEditor" :inline-recurring="recurringEntry" @recurring-changed="recurringChanged = true" />
+        <template #fallback><p role="status" class="text-sm text-neutral-600">{{ t('common.loading') }}</p></template>
+      </Suspense>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :class="btnOutline('neutral')" :disabled="recurringEditor?.busy" data-test="worked-hours-recurring-back" @click="closeRecurring">
+            {{ t('payroll.quick_inputs.person_month.back_to_hours') }}
+          </button>
+          <button v-if="recurringEditor?.showSubmit" type="submit" :form="recurringFormId" :class="btnFilled('primary')" :disabled="recurringEditor.busy" data-test="worked-hours-recurring-save">
+            {{ t('payroll.quick_inputs.person_month.save_recurring') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
 
     <PayrollImportedHoursDialog
       v-if="conversion"

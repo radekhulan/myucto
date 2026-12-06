@@ -85,6 +85,10 @@ import { providePersonCardSave } from './personCardSave'
 
 const { t } = useI18n()
 const route = useRoute()
+const quickInputsReturn = computed(() => {
+  const target = safeReturnPath(route.query.return)
+  return target?.startsWith('/payroll/quick-inputs?') ? target : null
+})
 const router = useRouter()
 const toast = useToast()
 const auth = useAuthStore()
@@ -2040,7 +2044,7 @@ onMounted(async () => {
 
 <template>
   <div class="space-y-6">
-    <PayrollJmhzReturnBar />
+    <PayrollJmhzReturnBar :quick-inputs-return="quickInputsReturn" />
     <!--
       Zakládání zaměstnance schová seznam stejně jako editace osoby.
       Formulář se sice kreslil nad seznamem, ale „Přidat zaměstnance" je

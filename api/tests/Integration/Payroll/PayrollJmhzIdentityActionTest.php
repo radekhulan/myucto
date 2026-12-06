@@ -174,7 +174,7 @@ final class PayrollJmhzIdentityActionTest extends TestCase
 
         $reader = $this->sensitiveReader();
         $shortReason = $this->revealBody();
-        $shortReason['reason'] = 'krátké';
+        $shortReason['reason'] = ' ';
         $rejected = $this->action->reveal(
             $this->request('POST', $shortReason, role: $reader),
             new Response(),

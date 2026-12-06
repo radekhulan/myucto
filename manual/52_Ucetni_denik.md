@@ -311,7 +311,7 @@ Co obě akce dělají a kdo je smí spustit, je v [§ 52.14.13.2](#5214132-banko
 Po podání přiznání k DPH zamkněte minulost, aby se omylem nezaúčtoval doklad zpátky do podaného období.
 
 1. S právem **Spravovat období** nebo interním **Posunout zámek účtování k datu** otevřete `Účetnictví → Měsíční kontrola`.
-2. Klikněte na **Uzamknout k datu**, zadejte datum a zdůvodnění (nejméně 5 znaků) a klikněte na **Uložit zámek**. Postup je v [§ 62.4](62_Mesicni_kontrola.md#624-krok-za-krokem-zamek-uctovani-k-datu).
+2. Klikněte na **Uzamknout k datu**, zadejte datum a zdůvodnění a klikněte na **Uložit zámek**. Postup je v [§ 62.4](62_Mesicni_kontrola.md#624-krok-za-krokem-zamek-uctovani-k-datu).
 3. Po skutečném podání můžete zámek posunout také v Archivu podání tlačítkem **Označit jako podané**.
 
 **Jak poznáte, že je hotovo:** Pokus o zaúčtování, přeúčtování nebo storno dokladu s datem v zamčeném rozsahu skončí hláškou, že datum je zamčené.
@@ -1433,7 +1433,7 @@ je zamčené, samo o sobě projde, ale protizápis se automaticky zaúčtuje k d
 uživatel s právem **„Spravovat období"** nebo interní role s právem **„Posunout zámek účtování
 k datu"**, které správce přidělí v editoru rolí třeba roli hlavní účetní. Slouží k tomu
 stránka [**Účetnictví → Měsíční kontrola**](62_Mesicni_kontrola.md), tlačítko
-„Uzamknout k datu", vždy s povinným písemným zdůvodněním (min. 5 znaků); změna se
+„Uzamknout k datu", vždy s povinným písemným zdůvodněním; změna se
 zaznamená do auditní stopy (hodnota před/po + důvod). Stejná akce je dostupná i přes API
 (`PUT /api/accounting/period-lock`).
 

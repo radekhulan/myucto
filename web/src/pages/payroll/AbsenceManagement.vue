@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import TabIcon from '@/components/ui/TabIcon.vue'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatPayrollDuration, parsePayrollDuration } from './payrollDuration'
 import { personalNumberLabel } from './employmentLifecycleUi'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
 import PayrollJmhzReturnBar from './PayrollJmhzReturnBar.vue'
+import { safeReturnPath } from './jmhzFreezeBlockers'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
-import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
+import { btnFilled, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatDate, formatMoneyMinor as money, formatPeriod } from '@/composables/useFormat'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
@@ -51,9 +52,15 @@ import ExpandableList from '@/components/ui/ExpandableList.vue'
 import { usePayrollServerMessage } from './payrollServerMessage'
 import { sicknessCaseFromAbsence } from './payrollSicknessCaseLinks'
 
+const props = defineProps<{ inlineEntry?: { employmentId: number; period: string; formId?: string } }>()
+const emit = defineEmits<{ changed: [] }>()
 const { t, te } = useI18n()
 const { reasonText } = usePayrollServerMessage()
 const route = useRoute()
+const quickInputsReturn = computed(() => {
+  const target = safeReturnPath(route.query.return)
+  return target?.startsWith('/payroll/quick-inputs?') ? target : null
+})
 const toast = useToast()
 /*
  * Uzavřená roční uzávěrka blokuje zápis i tady, přestože o ní tahle obrazovka
@@ -74,7 +81,7 @@ function localDate(date: Date) {
  * období z odkazu zahodí, ho tiše přepne jinam a zapsaná absence pak sedí
  * na cizí měsíc.
  */
-const linkedPeriod = payrollQueryPeriod(route.query, localPayrollPeriod(today))
+const linkedPeriod = props.inlineEntry?.period ?? payrollQueryPeriod(route.query, localPayrollPeriod(today))
 const periodYear = Number(linkedPeriod.slice(0, 4))
 const periodMonthIndex = Number(linkedPeriod.slice(5, 7)) - 1
 const monthStart = `${linkedPeriod}-01`
@@ -104,6 +111,8 @@ const loadFailed = ref(false)
 const saving = ref(false)
 const tab = ref<'absences' | 'averages' | 'leave'>('absences')
 const absenceError = ref('')
+const absenceErrorMessage = ref<HTMLElement | null>(null)
+const inlineSavedMessage = ref<HTMLElement | null>(null)
 const averageError = ref('')
 const entitlementError = ref('')
 const entryError = ref('')
@@ -322,6 +331,7 @@ function probableWarningText(warning: { code: string, params: Record<string, str
 }
 const fieldClass = 'mt-1 h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900 outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20'
 const textareaClass = 'mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20'
+const editorGridClass = computed(() => props.inlineEntry ? 'grid-cols-1 @min-[26rem]:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-4')
 const absenceTypes: AbsenceType[] = [
   'vacation', 'dpn', 'quarantine', 'ocr', 'long_term_care', 'ppm',
   'paternity', 'parental', 'unpaid_leave', 'employee_obstacle',
@@ -355,12 +365,17 @@ const absenceForm = reactive({
   timezone_name: 'Europe/Prague',
   partial_first_hours: null as number | null,
   partial_last_hours: null as number | null,
-  average_snapshot_id: null,
+  average_snapshot_id: null as number | null,
   note: null,
   obstacle_kind: null as ObstacleKind | null,
   obstacle_rate_percent: null as number | null,
   obstacle_rate_reason: '',
 })
+const inlineInitialDraft = ref('')
+const inlineSavedDraft = ref<string | null>(null)
+const inlineDraft = computed(() => JSON.stringify(absenceForm))
+const inlineDirty = computed(() => props.inlineEntry !== undefined && inlineInitialDraft.value !== ''
+  && inlineDraft.value !== inlineInitialDraft.value && inlineDraft.value !== inlineSavedDraft.value)
 /*
  * Tabulka druhů placených překážek a jejich sazeb přichází se seznamem vztahů
  * ze serveru — formulář z ní jen předvyplní sazbu a ukáže meze, rozhoduje
@@ -485,7 +500,15 @@ const absenceTypeOptions = computed(() => absenceTypes.map(type => ({
   value: type,
   label: t(`payroll_absence.types.${type}`),
 })))
-const averageOptions = computed(() => approvedAverages.value.map(item => ({
+function averagePeriodForDate(date: string) {
+  return { year: Number(date.slice(0, 4)), quarter: Math.ceil(Number(date.slice(5, 7)) / 3) }
+}
+const absenceAveragePeriod = computed(() => averagePeriodForDate(absenceForm.date_from))
+const absenceAverages = computed(() => props.inlineEntry
+  ? approvedAverages.value.filter(item => item.applicable_year === absenceAveragePeriod.value.year
+    && item.applicable_quarter === absenceAveragePeriod.value.quarter)
+  : approvedAverages.value)
+const averageOptions = computed(() => absenceAverages.value.map(item => ({
   value: item.id,
   label: `${item.applicable_year}/Q${item.applicable_quarter}`,
   secondary: money(item.average_hourly_minor),
@@ -500,10 +523,12 @@ const leaveEntryTypeOptions = computed(() => leaveEntryTypes.value.map(type => (
     : {}),
 })))
 const isHistoricTakenEntry = computed(() => entryForm.entry_type === 'taken')
-const needsAverage = computed(() =>
-  ['vacation', 'dpn', 'quarantine', 'employee_obstacle', 'employer_obstacle']
-    .includes(absenceForm.absence_type),
-)
+const paidAbsenceTypes = ['vacation', 'employee_obstacle', 'employer_obstacle']
+const needsAverage = computed(() => [...paidAbsenceTypes, 'dpn', 'quarantine'].includes(absenceForm.absence_type))
+watch([absenceAverages, needsAverage], ([options, required]) => {
+  if (!props.inlineEntry || !required || options.some(item => item.id === absenceForm.average_snapshot_id)) return
+  absenceForm.average_snapshot_id = options.length === 1 ? options[0].id : null
+})
 /*
  * Peněžitá pomoc v mateřství je vyloučenou dobou evidenčního listu jen před
  * porodem. Očekávaný den porodu je proto povinný hned při zápisu, skutečný se
@@ -629,7 +654,14 @@ const noAverageAvailable = computed(() =>
  * toho, aby ten existující schválila.
  */
 const unapprovedAverageWaiting = computed(() =>
-  noAverageAvailable.value && averages.value.some(item => item.status === 'manual_review'))
+  noAverageAvailable.value && averages.value.some(item => item.status === 'manual_review' && (!props.inlineEntry
+    || (item.applicable_year === absenceAveragePeriod.value.year && item.applicable_quarter === absenceAveragePeriod.value.quarter))))
+
+function missingAverageFor(item: PayrollAbsence): boolean {
+  if (item.average_snapshot_id !== null || !paidAbsenceTypes.includes(item.absence_type)) return false
+  const { year, quarter } = averagePeriodForDate(item.date_from)
+  return !approvedAverages.value.some(average => average.applicable_year === year && average.applicable_quarter === quarter)
+}
 const absenceBlockedReason = computed<string | null>(() => {
   if (!missingAverage.value) return null
   if (unapprovedAverageWaiting.value) {
@@ -648,7 +680,17 @@ const absenceBlockedReason = computed<string | null>(() => {
  * z ní vznikají peníze — na SCHVÁLENÍ absence (server ji tam odmítne s hláškou,
  * co doplnit). Věta pod tlačítkem zůstává, ale je to upozornění, ne závora.
  */
-const canCreateAbsence = computed(() => !saving.value)
+const canCreateAbsence = computed(() => !saving.value && (!props.inlineEntry || (
+  canWrite.value && selectedEmploymentId.value === props.inlineEntry.employmentId
+  && inlineDraft.value !== inlineSavedDraft.value
+)))
+defineExpose({
+  busy: saving,
+  dirty: inlineDirty,
+  showSubmit: computed(() => Boolean(props.inlineEntry && currentAbsenceData.value && !loadFailed.value
+    && tab.value === 'absences' && canWrite.value)),
+  canSubmit: canCreateAbsence,
+})
 
 function exactError(error: any, fallbackKey: string) {
   return apiErrorMessage(error, t(fallbackKey))
@@ -749,6 +791,12 @@ function preselectedTab(): (typeof absenceTabs)[number] | null {
 }
 
 function applyQuerySelection() {
+  if (props.inlineEntry) {
+    const employment = employments.value.find(item => item.id === props.inlineEntry?.employmentId)
+    selectedEmployeeId.value = employment?.employee_id ?? null
+    selectedEmploymentId.value = employment?.id ?? null
+    return
+  }
   const requestedTab = preselectedTab()
   if (requestedTab !== null) tab.value = requestedTab
   if (requestedTab === 'averages') {
@@ -776,6 +824,11 @@ function applyQuerySelection() {
   }
   if (employments.value.length === 0) return
   const requestedEmploymentId = preselectedEmploymentId()
+  if (requestedEmploymentId === null && route.hash === '#nova-nepritomnost') {
+    selectedEmployeeId.value = null
+    selectedEmploymentId.value = null
+    return
+  }
   if (requestedEmploymentId === null && selectedEmploymentId.value !== null) return
   const selectedEmployment = employments.value.find(
     item => item.id === requestedEmploymentId,
@@ -796,8 +849,8 @@ async function loadContext() {
   applyQuerySelection()
 }
 
-watch(() => [route.query.employment, route.query.tab, route.query.year, route.query.quarter, route.query.period], () => {
-  if (employments.value.length === 0) return
+watch(() => [route.query.employment, route.query.tab, route.query.year, route.query.quarter, route.query.period, route.hash], () => {
+  if (props.inlineEntry || employments.value.length === 0) return
   const previousEmployment = selectedEmploymentId.value
   applyQuerySelection()
   if (selectedEmploymentId.value === previousEmployment) void loadData()
@@ -805,7 +858,7 @@ watch(() => [route.query.employment, route.query.tab, route.query.year, route.qu
 
 async function loadData() {
   const sequence = ++dataLoadSequence
-  if (employments.value.length === 0) {
+  if (employments.value.length === 0 || (props.inlineEntry && selectedEmploymentId.value === null)) {
     // Bez pracovního vztahu není co načítat — ale `loading` se musí shodit,
     // jinak na stránce natrvalo zůstanou skeletony a vypadá to jako zaseknuté
     // načítání. Firma bez zaměstnanců je legitimní stav, ne chyba.
@@ -889,6 +942,7 @@ function showAllEmployees() {
 }
 
 async function createAbsence() {
+  if (!canCreateAbsence.value) return
   absenceError.value = ''
   saving.value = true
   try {
@@ -919,13 +973,27 @@ async function createAbsence() {
           }
         : {}),
     }
-    await payrollAbsenceApi.createAbsence(payload)
+    const savedAbsence = await payrollAbsenceApi.createAbsence(payload)
+    if (props.inlineEntry) {
+      inlineSavedDraft.value = inlineDraft.value
+      absenceOffset.value = 0
+      emit('changed')
+    }
     toast.success(t('payroll_absence.messages.absence_created'))
     await loadData()
+    if (props.inlineEntry) {
+      await nextTick()
+      const savedRecord = newAbsenceSection.value?.parentElement?.querySelector<HTMLElement>(
+        `[data-absence-id="${savedAbsence.id}"]`,
+      )
+      const focusTarget = savedRecord ?? inlineSavedMessage.value
+      focusTarget?.focus()
+    }
   } catch (error: any) {
     absenceError.value = error instanceof Error && !(error as any)?.response
       ? error.message
       : exactError(error, 'payroll_absence.messages.save_failed')
+    if (props.inlineEntry) await nextTick(() => absenceErrorMessage.value?.focus())
   } finally {
     saving.value = false
   }
@@ -1042,6 +1110,7 @@ async function decide(
       ...(decision === 'approved' ? dpnDecisionExtras(review) : {}),
       ...(overdrawConfirmed ? { overdraw_confirmed: true } : {}),
     })
+    emit('changed')
     showSicknessNotice(item, result?.sickness_case)
     approvalWarnings.value = collectApprovalWarnings(item, result)
     overdrawPrompt.value = null
@@ -1180,7 +1249,10 @@ async function approveSelected() {
   }
   approveFailures.value = failures
   approvalWarnings.value = warnings
-  if (approved > 0) toast.success(t('payroll_absence.bulk.approved', { count: approved }))
+  if (approved > 0) {
+    emit('changed')
+    toast.success(t('payroll_absence.bulk.approved', { count: approved }))
+  }
   if (withoutShifts.length > 0) {
     toast.warning(t('payroll_absence.obstacle.without_shifts', { name: withoutShifts.join(', ') }))
   }
@@ -1212,6 +1284,7 @@ async function cancel(item: PayrollAbsence) {
   saving.value = true
   try {
     const result = await payrollAbsenceApi.cancel(item.id, item.row_version)
+    emit('changed')
     showSicknessNotice(item, result?.sickness_case)
     toast.success(t('payroll_absence.messages.cancelled'))
     await loadData()
@@ -1231,6 +1304,7 @@ async function cancel(item: PayrollAbsence) {
  * a údaj do hlášení ČSSZ, takže tichá záměna je tady to nejhorší, co se může stát.
  */
 async function loadAverageSuggestion() {
+  if (props.inlineEntry && tab.value !== 'averages') return
   const employmentId = averageForm.employment_id
   const requestedYear = averageForm.applicable_year
   const requestedQuarter = averageForm.applicable_quarter
@@ -1349,6 +1423,7 @@ async function approveAverage(item: AverageSnapshot) {
   saving.value = true
   try {
     await payrollAbsenceApi.approveAverage(item.id, item.row_version)
+    emit('changed')
     toast.success(t('payroll_absence.messages.average_approved'))
     await loadData()
   } catch (error: any) {
@@ -1643,7 +1718,7 @@ watch(selectedEmploymentId, () => {
   absenceOffset.value = 0
   selectedAbsenceIds.value = []
   approveFailures.value = []
-  void loadData()
+  if (!props.inlineEntry) void loadData()
 })
 // Rozsah dat se načítá až tlačítkem Načíst znovu, ale zúžený filtr nesmí
 // uživatele nechat stát na stránce, která už neexistuje.
@@ -1675,26 +1750,57 @@ watch(
 watch(() => averageForm.employment_id, () => {
   void loadAverageSuggestion()
 })
+function openAbsenceAverage(date = absenceForm.date_from): void {
+  tab.value = 'averages'
+  const { year, quarter } = averagePeriodForDate(date)
+  if (props.inlineEntry && year > 0 && quarter > 0) {
+    if (averageForm.applicable_year !== year || averageForm.applicable_quarter !== quarter) {
+      averageForm.applicable_year = year
+      averageForm.applicable_quarter = quarter
+      return
+    }
+    if (averageSuggestion.value !== null) return
+    void loadAverageSuggestion()
+  }
+}
 watch([bulkAverageYear, bulkAverageQuarter], () => {
   averageCandidateOffset.value = 0
   selectedAverageCandidates.value = []
   void loadAverageCandidates()
 })
-onMounted(async () => {
+const newAbsenceSection = ref<HTMLElement | null>(null)
+watch([newAbsenceSection, () => route.hash], ([section, hash]) => {
+  if (!props.inlineEntry && hash === '#nova-nepritomnost' && section && preselectedEmploymentId() === selectedEmploymentId.value) {
+    section.focus()
+  }
+}, { flush: 'post' })
+
+async function loadView() {
+  loading.value = true
+  loadFailed.value = false
   try {
     await loadContext()
-    await Promise.all([loadData(), loadLeaveCandidates(), loadAverageCandidates()])
+    if (props.inlineEntry) {
+      await loadData()
+      if (inlineInitialDraft.value === '') inlineInitialDraft.value = inlineDraft.value
+      await nextTick()
+      newAbsenceSection.value?.focus({ preventScroll: true })
+    } else {
+      await Promise.all([loadData(), loadLeaveCandidates(), loadAverageCandidates()])
+    }
   } catch (error: any) {
     toast.error(error?.response?.data?.error?.message || t('payroll_absence.messages.load_failed'))
+    loadFailed.value = true
     loading.value = false
   }
-})
+}
+onMounted(loadView)
 </script>
 
 <template>
   <div class="space-y-6">
-    <PayrollJmhzReturnBar />
-    <header class="flex flex-wrap items-start justify-between gap-4">
+    <PayrollJmhzReturnBar v-if="!inlineEntry" :quick-inputs-return="quickInputsReturn" />
+    <header v-if="!inlineEntry" class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold text-neutral-900">{{ t('payroll_absence.title') }}</h1>
         <p class="mt-1 max-w-3xl text-sm text-neutral-500">{{ t('payroll_absence.subtitle') }}</p>
@@ -1717,6 +1823,8 @@ onMounted(async () => {
       <RouterLink
         v-if="canReadSubmissions && sicknessNotice.to"
         :to="sicknessNotice.to"
+        :target="inlineEntry ? '_blank' : undefined"
+        :rel="inlineEntry ? 'noopener' : undefined"
         class="font-semibold underline"
         data-test="absence-sickness-case-link"
       >
@@ -1731,7 +1839,7 @@ onMounted(async () => {
             <span class="min-w-0 flex-1">
               <strong>{{ warning.name }}:</strong> {{ warning.code === 'absence_manual_work_time_unverifiable' ? t('payroll_absence.manual_work_time_unverifiable') : warning.message }}
             </span>
-            <RouterLink :to="warning.path" :class="[btnOutline('warning'), 'whitespace-nowrap']">
+            <RouterLink :to="warning.path" :target="inlineEntry ? '_blank' : undefined" :rel="inlineEntry ? 'noopener' : undefined" :class="[btnOutline('warning'), 'whitespace-nowrap']">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
               {{ t('payroll_absence.approval_warning_open') }}
             </RouterLink>
@@ -1751,6 +1859,8 @@ onMounted(async () => {
       </span>
       <RouterLink
         :to="{ path: '/payroll/time', query: { employment: String(shiftsMissing.employmentId), period: shiftsMissing.period } }"
+        :target="inlineEntry ? '_blank' : undefined"
+        :rel="inlineEntry ? 'noopener' : undefined"
         :class="[btnFilled('primary'), 'whitespace-nowrap']"
         data-test="absence-shifts-missing-link"
       >
@@ -1760,7 +1870,13 @@ onMounted(async () => {
     </section>
 
     <EmptyState
-      v-if="hasNoEmployments"
+      v-if="inlineEntry && !loading && !loadFailed && allEmployees"
+      boxed
+      icon="user"
+      :message="t('payroll.quick_inputs.person_month.absence_employment_unavailable')"
+    />
+    <EmptyState
+      v-else-if="hasNoEmployments"
       boxed
       icon="user"
       cta-icon="user"
@@ -1772,7 +1888,7 @@ onMounted(async () => {
     />
 
     <template v-else>
-    <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
+    <section v-if="!inlineEntry" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
       <div class="grid gap-4 md:grid-cols-4">
         <div>
           <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.employee') }}</span>
@@ -1831,9 +1947,9 @@ onMounted(async () => {
       </div>
     </section>
 
-    <nav class="mb-5 flex flex-wrap gap-1 border-b border-neutral-200" :aria-label="t('payroll_absence.tabs.label')">
+    <nav v-if="!inlineEntry || tab !== 'absences'" class="mb-5 flex flex-wrap gap-1 border-b border-neutral-200" :aria-label="t('payroll_absence.tabs.label')">
       <button
-        v-for="name in (['absences', 'averages', 'leave'] as const)"
+        v-for="name in (inlineEntry ? absenceTabs.slice(0, 2) : absenceTabs)"
         :key="name"
         type="button"
         :data-test="`tab-${name}`"
@@ -1858,7 +1974,7 @@ onMounted(async () => {
       boxed
       data-test="load-failed"
       :message="t('payroll_absence.messages.load_failed_hint')"
-      @action="loadData"
+      @action="inlineEntry || employments.length === 0 ? loadView() : loadData()"
     />
 
     <template v-else-if="tab === 'absences'">
@@ -1869,16 +1985,18 @@ onMounted(async () => {
       >
         {{ t('payroll_absence.absences.new_needs_person') }}
       </p>
-      <section v-if="canWrite && !allEmployees" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
-        <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.absences.new') }}</h2>
-        <form data-test="absence-form" class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="createAbsence">
-          <div>
+      <section v-if="canWrite && !allEmployees" id="nova-nepritomnost" ref="newAbsenceSection" tabindex="-1" class="@container rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6" :class="{ 'focus:outline-none': inlineEntry }">
+        <h2 v-if="!inlineEntry" class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.absences.new') }}</h2>
+        <form :id="inlineEntry?.formId" data-test="absence-form" class="grid items-start gap-4 [&>*]:min-w-0" :class="[editorGridClass, { 'mt-4': !inlineEntry }]" @submit.prevent="createAbsence">
+          <div :class="{ 'col-span-full': inlineEntry }">
             <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.absences.type') }}</span>
             <SearchableSelect
               v-model="absenceForm.absence_type"
               data-test="absence-type"
               :options="absenceTypeOptions"
               :clearable="false"
+              :wrap-options="Boolean(inlineEntry)"
+              :title="inlineEntry ? t(`payroll_absence.types.${absenceForm.absence_type}`) : undefined"
               accent="payroll"
               :aria-label="t('payroll_absence.absences.type')"
             />
@@ -1899,7 +2017,7 @@ onMounted(async () => {
             </p>
           </div>
           <template v-if="isPaidObstacle">
-            <div class="sm:col-span-2" data-test="absence-obstacle">
+            <div :class="inlineEntry ? 'col-span-full' : 'sm:col-span-2'" data-test="absence-obstacle">
               <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.obstacle.kind') }}</span>
               <SearchableSelect
                 v-model="absenceForm.obstacle_kind"
@@ -1981,11 +2099,11 @@ onMounted(async () => {
                 :class="fieldClass"
               />
             </label>
-            <p class="text-xs text-neutral-500 sm:col-span-2" data-test="absence-childbirth-hint">
+            <p class="text-xs text-neutral-500" :class="inlineEntry ? 'col-span-full' : 'sm:col-span-2'" data-test="absence-childbirth-hint">
               {{ t('payroll_absence.absences.childbirth_hint') }}
             </p>
           </template>
-          <label v-if="absenceForm.absence_type === 'ocr'" class="flex items-start gap-2 sm:col-span-2">
+          <label v-if="absenceForm.absence_type === 'ocr'" class="flex items-start gap-2" :class="inlineEntry ? 'col-span-full' : 'sm:col-span-2'">
             <input
               v-model="absenceForm.lone_carer"
               data-test="absence-lone-carer"
@@ -1997,7 +2115,7 @@ onMounted(async () => {
               <span class="block text-xs text-neutral-500">{{ t('payroll_absence.absences.lone_carer_hint') }}</span>
             </span>
           </label>
-          <div v-if="needsAverage">
+          <div v-if="needsAverage" :class="{ 'col-span-full': inlineEntry }">
             <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.absences.average') }}</span>
             <SearchableSelect
               v-model="absenceForm.average_snapshot_id"
@@ -2014,9 +2132,9 @@ onMounted(async () => {
             <button
               v-if="noAverageAvailable"
               type="button"
-              :class="[btnOutline('primary'), 'mt-2']"
+              :class="[inlineEntry ? btnOutlineSmWrap('primary') : btnOutline('primary'), 'mt-2 max-w-full', { 'min-h-9': inlineEntry }]"
               data-test="go-to-averages"
-              @click="tab = 'averages'"
+              @click="openAbsenceAverage()"
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path :d="ICONS.chart" />
@@ -2046,12 +2164,13 @@ onMounted(async () => {
               :class="fieldClass"
             >
           </label>
-          <label class="sm:col-span-2">
+          <label :class="inlineEntry ? 'col-span-full' : 'sm:col-span-2'">
             <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.note') }}</span>
             <input v-model="absenceForm.note" maxlength="1000" type="text" :class="fieldClass">
           </label>
-          <div class="flex flex-col items-end gap-1.5 sm:col-span-2 lg:col-span-4">
+          <div class="col-span-full flex flex-col gap-1.5" :class="inlineEntry ? 'items-start' : 'items-end'">
             <button
+              v-if="!inlineEntry?.formId"
               :class="btnFilled('primary')"
               :disabled="!canCreateAbsence"
               :title="disabledTitle(!canCreateAbsence, null)"
@@ -2060,27 +2179,32 @@ onMounted(async () => {
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path :d="ICONS.plus" />
               </svg>
-              {{ t('payroll_absence.absences.create') }}
+              {{ t(inlineEntry ? 'payroll.quick_inputs.person_month.save_absence' : 'payroll_absence.absences.create') }}
             </button>
             <p v-if="absenceBlockedReason" :class="BTN_DISABLED_NOTE" data-test="absence-create-blocked">
               {{ absenceBlockedReason }}
             </p>
+            <p v-if="inlineSavedDraft && inlineDraft === inlineSavedDraft" ref="inlineSavedMessage" tabindex="-1" class="text-sm text-success-800" role="status" data-test="absence-inline-saved">
+              {{ t('payroll.quick_inputs.person_month.absence_saved') }}
+            </p>
           </div>
           <p
             v-if="absenceError"
+            ref="absenceErrorMessage"
             data-test="absence-error"
             role="alert"
-            class="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700 sm:col-span-2 lg:col-span-4"
+            tabindex="-1"
+            class="col-span-full rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700"
           >
             {{ absenceError }}
           </p>
         </form>
       </section>
 
-      <section>
+      <section v-if="!inlineEntry || absences.length > 0 || inlineSavedDraft">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.absences.list') }}</h2>
-          <div v-if="canWrite && selectableAbsences.length > 0" class="flex flex-wrap gap-2">
+          <div v-if="!inlineEntry && canWrite && selectableAbsences.length > 0" class="flex flex-wrap gap-2">
             <button
               type="button"
               :class="btnOutline('neutral')"
@@ -2137,11 +2261,11 @@ onMounted(async () => {
           {{ t('payroll_absence.absences.empty') }}
         </p>
         <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <article v-for="item in absences" :key="item.id" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
+          <article v-for="item in absences" :key="item.id" :data-absence-id="inlineEntry ? item.id : undefined" :tabindex="inlineEntry ? -1 : undefined" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
             <div class="flex items-start justify-between gap-3">
               <div class="flex items-start gap-3">
                 <input
-                  v-if="canWrite && item.status === 'requested'"
+                  v-if="!inlineEntry && canWrite && item.status === 'requested'"
                   type="checkbox"
                   class="mt-1 h-4 w-4 rounded border-neutral-300 text-payroll-600 focus:ring-payroll-500"
                   data-test="absence-select"
@@ -2342,6 +2466,15 @@ onMounted(async () => {
               </button>
             </div>
             <div v-if="canWrite && item.status === 'requested'" class="mt-4 flex flex-wrap gap-2">
+              <button
+                v-if="inlineEntry && missingAverageFor(item)"
+                type="button"
+                :class="btnOutline('primary')"
+                :disabled="saving"
+                @click="openAbsenceAverage(item.date_from)"
+              >
+                {{ t('payroll_absence.absences.go_to_averages') }}
+              </button>
               <button :class="btnFilled('success')" :disabled="saving" @click="decide(item, 'approved')">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>
                 {{ t('payroll_absence.actions.approve') }}
@@ -2355,6 +2488,8 @@ onMounted(async () => {
               <RouterLink
                 v-if="sicknessLinks.get(item.id)"
                 :to="sicknessLinks.get(item.id)!"
+                :target="inlineEntry ? '_blank' : undefined"
+                :rel="inlineEntry ? 'noopener' : undefined"
                 :class="btnOutlineSm('primary')"
                 data-test="absence-sickness-submissions"
               >
@@ -2633,7 +2768,7 @@ onMounted(async () => {
     </template>
 
     <template v-else-if="tab === 'averages'">
-      <section v-if="canWrite" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
+      <section v-if="canWrite" class="@container rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
         <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.averages.new') }}</h2>
         <p
           v-if="averageSuggestionLoading"
@@ -2730,7 +2865,7 @@ onMounted(async () => {
             {{ belowMinimumWageText(averageSuggestion) }}
           </p>
         </div>
-        <form data-test="average-form" class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="createAverage">
+        <form data-test="average-form" class="mt-4 grid items-start gap-4 [&>*]:min-w-0" :class="editorGridClass" @submit.prevent="createAverage">
           <label><span class="form-label">{{ t('payroll_absence.averages.year') }}</span><input v-model.number="averageForm.applicable_year" data-test="average-year" :min="minimumFormYear" :max="maximumFormYear" type="number" :class="fieldClass"></label>
           <label><span class="form-label">{{ t('payroll_absence.averages.quarter') }}</span><input v-model.number="averageForm.applicable_quarter" data-test="average-quarter" min="1" max="4" type="number" :class="fieldClass"></label>
           <label><span class="form-label">{{ t('payroll_absence.averages.decisive_from') }}</span><DateInput v-model="averageForm.decisive_from" :class="fieldClass" /></label>
@@ -2761,15 +2896,15 @@ onMounted(async () => {
             <input v-model.number="averageForm.probable_hourly_czk" data-test="average-probable-czk" min="0.01" step="0.01" type="number" :class="fieldClass">
             <span class="mt-1 block text-xs text-neutral-500">{{ t(averageSuggestion?.probable_source === 'agreed_hourly_rate' ? 'payroll_absence.averages.hourly_rate_review' : 'payroll_absence.averages.source_probable') }}</span>
           </label>
-          <label class="sm:col-span-2 lg:col-span-3"><span class="form-label">{{ t('payroll_absence.averages.rationale') }}</span><input v-model="averageForm.rationale" maxlength="1000" type="text" :class="fieldClass"></label>
-          <div class="flex flex-wrap justify-end sm:col-span-2 lg:col-span-4">
+          <label :class="inlineEntry ? 'col-span-full' : 'sm:col-span-2 lg:col-span-3'"><span class="form-label">{{ t('payroll_absence.averages.rationale') }}</span><input v-model="averageForm.rationale" maxlength="1000" type="text" :class="fieldClass"></label>
+          <div class="col-span-full flex flex-wrap justify-end">
             <button :class="btnFilled('primary')" :disabled="saving"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.plus" /></svg>{{ t('payroll_absence.averages.create') }}</button>
           </div>
           <p
             v-if="averageError"
             data-test="average-error"
             role="alert"
-            class="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700 sm:col-span-2 lg:col-span-4"
+            class="col-span-full rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700"
           >
             {{ averageError }}
           </p>

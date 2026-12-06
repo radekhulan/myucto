@@ -1583,6 +1583,54 @@ final class PayrollAbsenceApiTest extends TestCase
         );
         self::assertSame(200, $still->getStatusCode());
         self::assertSame(1, $this->json($still)['total']);
+
+        $averageId = $this->createApprovedAverage();
+        $this->insertPublishedShift('2026-06-15 06:00:00', '2026-06-15 14:30:00', 30);
+        $approvedAfterAverage = $this->action->decision(
+            $this->request('POST')->withParsedBody([
+                'row_version' => $absence['row_version'],
+                'decision' => 'approved',
+            ]),
+            new Response(),
+            ['id' => (string) $absence['id']],
+        );
+        self::assertSame(200, $approvedAfterAverage->getStatusCode(), (string) $approvedAfterAverage->getBody());
+        $approvedAbsence = $this->json($approvedAfterAverage)['absence'];
+        self::assertSame($absence['id'], $approvedAbsence['id']);
+        self::assertSame($averageId, $approvedAbsence['average_snapshot_id']);
+        self::assertSame('approved', $approvedAbsence['status']);
+    }
+
+    public function testRecordedDpnUsesTheAverageApprovedAfterRecording(): void
+    {
+        $created = $this->action->create(
+            $this->request('POST')->withParsedBody([
+                ...$this->absencePayload(0),
+                'absence_type' => 'dpn',
+                'date_to' => '2026-06-28',
+                'average_snapshot_id' => null,
+            ]),
+            new Response(),
+        );
+        self::assertSame(201, $created->getStatusCode());
+        $absence = $this->json($created)['absence'];
+        $averageId = $this->createApprovedAverage();
+        $this->insertPublishedShift('2026-06-15 06:00:00', '2026-06-15 14:30:00', 30);
+
+        $approved = $this->action->decision(
+            $this->request('POST')->withParsedBody([
+                'row_version' => $absence['row_version'],
+                'decision' => 'approved',
+                'insurance_eligibility_confirmed' => true,
+                'conflicting_benefit_excluded' => true,
+            ]),
+            new Response(),
+            ['id' => (string) $absence['id']],
+        );
+        self::assertSame(200, $approved->getStatusCode(), (string) $approved->getBody());
+        $result = $this->json($approved);
+        self::assertSame($averageId, $result['absence']['average_snapshot_id']);
+        self::assertGreaterThan(0, $result['calculation']['compensation_minor']);
     }
 
     /** Zamítnutí nic nematerializuje, takže překlik smí jít zpátky. */

@@ -42,6 +42,7 @@ const m = vi.hoisted(() => ({
 // exporty (RouterLink).
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
+  RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
   useRoute: () => ({ name: 'payroll-submissions', params: m.routeParams, query: m.routeQuery, hash: m.routeHash }),
   useRouter: () => ({ replace: m.routerReplace }),
 }))

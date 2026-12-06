@@ -153,8 +153,8 @@ final class UserMfaResetAdminTest extends TestCase
         self::assertSame(409, $self->getStatusCode(), (string) $self->getBody());
         self::assertSame('mfa_reset_self', $this->json($self)['error']['code']);
 
-        $short = $this->reset($this->admin, $targetId, 'telefon', $this->proof($this->admin, $targetId));
-        self::assertSame(422, $short->getStatusCode(), (string) $short->getBody());
+        $empty = $this->reset($this->admin, $targetId, ' ', $this->proof($this->admin, $targetId));
+        self::assertSame(422, $empty->getStatusCode(), (string) $empty->getBody());
     }
 
     private function withFactors(int $userId): void

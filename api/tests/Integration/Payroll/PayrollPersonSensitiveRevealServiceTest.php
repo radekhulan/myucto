@@ -179,7 +179,7 @@ final class PayrollPersonSensitiveRevealServiceTest extends TestCase
 
     public function testReasonIsMandatoryAndNotAuditedOnFailure(): void
     {
-        foreach (['', '   ', 'krátké'] as $reason) {
+        foreach (['', '   ', "\u{00a0}"] as $reason) {
             try {
                 $this->service->reveal(
                     $this->supplierId,

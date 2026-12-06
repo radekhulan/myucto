@@ -273,10 +273,10 @@ final class PayrollRunWorkflow
             throw new \DomainException('Osobu lze vyřadit nebo vrátit jen u běhu se snímkem vstupů.');
         }
         if ($command === PayrollRunCommand::EXCLUDE_EMPLOYEE
-            && mb_strlen(trim((string) $context->reason)) < 10
+            && mb_trim((string) $context->reason) === ''
         ) {
             throw new \DomainException(
-                'Vyřazení osoby z běhu vyžaduje důvod (aspoň 10 znaků), např. co chybí a kdy se doplní.',
+                'Vyřazení osoby z běhu vyžaduje důvod, např. co chybí a kdy se doplní.',
             );
         }
         if ($command === PayrollRunCommand::WITHDRAW_CORRECTION

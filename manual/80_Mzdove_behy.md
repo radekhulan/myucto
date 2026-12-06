@@ -118,6 +118,13 @@ Stavy kroků:
   nebo zatím chybí doklad o doručení. Přehled se během čekání obnovuje sám.
 - **Bez oprávnění**: k údajům kroku nemáte přístup (například k podáním).
 
+Pokud na doručenku čeká například přehled pro zdravotní pojišťovnu, v
+Průvodci i u schváleného běhu použijte **Načíst doručenky**. U JMHZ
+použijte **Sledovat výsledek JMHZ** v přehledu podání. Pokud jste odeslali
+hlášení jinde, použijte **Podáno mimo MyÚčto** a vyberte příslušnou agendu.
+Jednotlivé druhy dokladů a potvrzení popisuje
+[§ 85.12](85_Podani_a_hlaseni.md#8512-krok-za-krokem-podano-mimo-aplikaci).
+
 Uzavření běhu je samostatný krok. Podání a doklady o úhradách můžete
 sledovat i po uzavření; nesplněné položky zůstanou v přehledu otevřené.
 

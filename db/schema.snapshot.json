@@ -1295,7 +1295,8 @@
         "2389_jmhz_vrep_inbox_link.sql",
         "2390_payroll_agreement_templates.sql",
         "2391_quick_receipt_cancellation.sql",
-        "2392_nonprofit_tax_fund_decreases.sql"
+        "2392_nonprofit_tax_fund_decreases.sql",
+        "2393_payroll_workflow_reason_text.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -15939,7 +15940,7 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "payload_json": "longtext NOT NULL",
                 "period_start": "date NOT NULL",
-                "reason": "varchar(500) NOT NULL",
+                "reason": "longtext NOT NULL",
                 "revision_no": "int(10) unsigned NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "work_source_hash": "char(64) NOT NULL COLLATE ascii_bin"
@@ -16870,8 +16871,8 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "office_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "period_start": "date NOT NULL",
-                "reason": "varchar(500) NOT NULL",
-                "revoke_reason": "varchar(500) NULL DEFAULT NULL",
+                "reason": "longtext NOT NULL",
+                "revoke_reason": "longtext NULL DEFAULT NULL",
                 "revoked_at": "datetime(6) NULL DEFAULT NULL",
                 "revoked_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
@@ -16907,8 +16908,8 @@
                 "blocker_codes_json": "json_valid(`blocker_codes_json`)",
                 "chk_payroll_jmhz_deferral_fingerprint": "`decided_snapshot_fingerprint` regexp '^[0-9a-f]{64}$'",
                 "chk_payroll_jmhz_deferral_period": "dayofmonth(`period_start`) = 1",
-                "chk_payroll_jmhz_deferral_reason": "char_length(trim(`reason`)) >= 3",
-                "chk_payroll_jmhz_deferral_revocation": "`status` = 'active' and `revoked_at` is null and `revoked_by` is null and `revoke_reason` is null or `status` = 'revoked' and `revoked_at` is not null and `revoked_by` is not null and `revoke_reason` is not null and char_length(trim(`revoke_reason`)) >= 3"
+                "chk_payroll_jmhz_deferral_reason": "trim(`reason`) <> ''",
+                "chk_payroll_jmhz_deferral_revocation": "`status` = 'active' and `revoked_at` is null and `revoked_by` is null and `revoke_reason` is null or `status` = 'revoked' and `revoked_at` is not null and `revoked_by` is not null and `revoke_reason` is not null and trim(`revoke_reason`) <> ''"
             }
         },
         "payroll_jmhz_dictionary_attributes": {
@@ -21007,7 +21008,7 @@
                 "message": "varchar(500) NOT NULL",
                 "overridden_at": "datetime NULL DEFAULT NULL",
                 "overridden_by": "bigint(20) unsigned NULL DEFAULT NULL",
-                "override_reason": "varchar(500) NULL DEFAULT NULL",
+                "override_reason": "longtext NULL DEFAULT NULL",
                 "remediation_path": "varchar(500) NULL DEFAULT NULL",
                 "requires_override": "tinyint(1) NOT NULL DEFAULT 0",
                 "revision_id": "bigint(20) unsigned NOT NULL",
@@ -21940,7 +21941,7 @@
                 "environment": "enum('production','test') NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "idempotency_key_hash": "binary(32) NOT NULL",
-                "note": "varchar(1000) NOT NULL",
+                "note": "longtext NOT NULL",
                 "obligation_id": "bigint(20) unsigned NOT NULL",
                 "recorded_at": "datetime NOT NULL",
                 "recorded_by": "bigint(20) unsigned NOT NULL",
@@ -21968,7 +21969,7 @@
                 "fk_payroll_submission_manual_acceptance_user": "(recorded_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
-                "chk_payroll_submission_manual_acceptance_shape": "`submission_row_version_before` > 0 and `superseded_predecessor` in (0,1) and char_length(trim(`note`)) between 10 and 1000 and `request_fingerprint` regexp '^[0-9a-f]{64}$'"
+                "chk_payroll_submission_manual_acceptance_shape": "`submission_row_version_before` > 0 and `superseded_predecessor` in (0,1) and trim(`note`) <> '' and `request_fingerprint` regexp '^[0-9a-f]{64}$'"
             }
         },
         "payroll_submission_parts": {
@@ -22561,7 +22562,7 @@
                 "jmhz_work_summary_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
                 "jmhz_work_summary_revision_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "occurred_at": "timestamp NOT NULL DEFAULT current_timestamp()",
-                "reason": "varchar(500) NULL DEFAULT NULL",
+                "reason": "longtext NULL DEFAULT NULL",
                 "revision_no": "smallint(5) unsigned NOT NULL",
                 "snapshot_hash": "binary(32) NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
@@ -22662,7 +22663,7 @@
                 "employment_id": "bigint(20) unsigned NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "period_start": "date NOT NULL",
-                "reason": "varchar(500) NOT NULL",
+                "reason": "longtext NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "time_month_id": "bigint(20) unsigned NOT NULL",
                 "time_month_revision_no": "smallint(5) unsigned NOT NULL"
@@ -22696,7 +22697,7 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "last_changed_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "period_start": "date NOT NULL",
-                "reopen_reason": "varchar(500) NULL DEFAULT NULL",
+                "reopen_reason": "longtext NULL DEFAULT NULL",
                 "reopened_at": "datetime NULL DEFAULT NULL",
                 "reopened_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "revision_no": "smallint(5) unsigned NOT NULL DEFAULT 1",

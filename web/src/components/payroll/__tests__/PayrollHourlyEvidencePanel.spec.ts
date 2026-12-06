@@ -40,6 +40,9 @@ describe('PayrollHourlyEvidencePanel', () => {
     const wrapper = panel(); await flushPromises()
     expect((wrapper.get('[data-test="hourly-evidence-night-0"]').element as HTMLInputElement).value).toBe('0:01:03.6')
     await wrapper.get('[data-test="hourly-evidence-reason"]').setValue('Potvrzení přesného podkladu')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(m.save).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="hourly-evidence-weekend-0"]').setValue('1:00')
     await confirmAll(wrapper)
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(m.save.mock.calls[0][1].premium_segments[0]).toMatchObject({ date_from: '2026-11-02', date_to: '2026-11-03', night_duration_units: 53 })
@@ -97,29 +100,31 @@ describe('PayrollHourlyEvidencePanel', () => {
     const wrapper = panel(); await flushPromises()
     expect(wrapper.get('[data-test="hourly-evidence-unconfirmed-holidays"]').text()).toContain('unconfirmed_automatic')
     await wrapper.get('[data-test="hourly-evidence-reason"]').setValue('Syntetický podklad')
+    await wrapper.get('[data-test="hourly-evidence-night-0"]').setValue('0:00')
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(m.save).toHaveBeenCalledOnce()
     expect(m.save.mock.calls[0][1]).toMatchObject({ nonworked_holidays: null, holiday_time_off_grants: null, overtime_time_off_allocations: null })
     expect(wrapper.find('[data-test="hourly-evidence-error"]').exists()).toBe(false)
   })
-  it('tlačítkem „V měsíci žádné příplatky" vyplní výslovné nuly a potvrdí ztížené prostředí u všech úseků', async () => {
+  it('doplní nuly jen do prázdných polí a zachová zadanou noční práci', async () => {
     m.get.mockResolvedValue({ ...response(), row_version: 0, segments_suggested: [
       { date_from: '2026-11-01', date_to: '2026-11-15', overtime_duration_units: 0, overtime_mode: 'surcharge' },
       { date_from: '2026-11-16', date_to: '2026-11-30', overtime_duration_units: 0, overtime_mode: 'surcharge' },
     ] })
     const wrapper = panel(); await flushPromises()
     expect(wrapper.findAll('[data-test="hourly-evidence-segment"]')).toHaveLength(2)
+    await wrapper.get('[data-test="hourly-evidence-night-0"]').setValue('1:00')
     await wrapper.get('[data-test="hourly-evidence-no-premiums"]').trigger('click')
     expect(m.save).not.toHaveBeenCalled()
     for (const index of [0, 1]) {
-      expect(wrapper.get(`[data-test="hourly-evidence-night-${index}"]`).element).toHaveProperty('value', '0')
+      expect(wrapper.get(`[data-test="hourly-evidence-night-${index}"]`).element).toHaveProperty('value', index === 0 ? '1:00' : '0')
       expect(wrapper.get(`[data-test="hourly-evidence-weekend-${index}"]`).element).toHaveProperty('value', '0')
       expect(wrapper.get(`[data-test="hourly-evidence-holiday-${index}"]`).element).toHaveProperty('value', '0')
       expect(wrapper.get(`[data-test="hourly-evidence-difficulty-${index}"]`).element).toHaveProperty('checked', true)
     }
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(m.save.mock.calls[0][1].premium_segments).toEqual([
-      { date_from: '2026-11-01', date_to: '2026-11-15', night_duration_units: 0, weekend_duration_units: 0, holiday_work_duration_units: 0, holiday_work_days: [], overtime_work_days: [], difficult_exposures: [] },
+      { date_from: '2026-11-01', date_to: '2026-11-15', night_duration_units: 3000, weekend_duration_units: 0, holiday_work_duration_units: 0, holiday_work_days: [], overtime_work_days: [], difficult_exposures: [] },
       { date_from: '2026-11-16', date_to: '2026-11-30', night_duration_units: 0, weekend_duration_units: 0, holiday_work_duration_units: 0, holiday_work_days: [], overtime_work_days: [], difficult_exposures: [] },
     ])
   })
@@ -138,7 +143,7 @@ describe('PayrollHourlyEvidencePanel', () => {
     const wrapper = panel(); await flushPromises()
     expect(wrapper.find('[data-test="hourly-evidence-confirm-holidays"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="hourly-evidence-automatic-holidays"]').text()).toBe('payroll.hourly_evidence.automatic')
-    expect(wrapper.find('[data-test="hourly-evidence-reason-optional"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="hourly-evidence-reason"]').element.parentElement?.textContent).toContain('optional_note')
     await wrapper.get('[data-test="hourly-evidence-night-0"]').setValue('0')
     await wrapper.get('[data-test="hourly-evidence-weekend-0"]').setValue('0')
     await wrapper.get('[data-test="hourly-evidence-holiday-0"]').setValue('0')
@@ -151,7 +156,7 @@ describe('PayrollHourlyEvidencePanel', () => {
     m.get.mockResolvedValue({ ...response(), automatic_assessment: { holiday_time_off_grants: 'no_holiday_time_off_entitlement', overtime_time_off_allocations: 'no_overtime_time_off_entitlement' } })
     const wrapper = panel(); await flushPromises()
     expect(wrapper.find('[data-test="hourly-evidence-confirm-holidays"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="hourly-evidence-reason-optional"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="hourly-evidence-reason"]').element.parentElement?.textContent).not.toContain('optional_note')
     await wrapper.get('[data-test="hourly-evidence-confirm-holidays"]').setValue(true)
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(m.save).not.toHaveBeenCalled()

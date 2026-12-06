@@ -103,7 +103,7 @@ final class PayrollSubmissionManualAcceptanceTest extends TestCase
         $this->importTrusted($verified, 'accepted', 'verified-accepted');
 
         $manual = $this->submitted('manual', 'office:manual');
-        $result = $this->accept($manual, 'unchanged', 'V aplikaci ČSSZ stav Přijato, zpráva z 5. 8.', '2026-08-03');
+        $result = $this->accept($manual, 'unchanged', 'x', '2026-08-03');
 
         self::assertTrue($result['created']);
         self::assertSame('accepted', $result['submission']['status']);
@@ -180,7 +180,7 @@ final class PayrollSubmissionManualAcceptanceTest extends TestCase
     {
         $submitted = $this->submitted('validation', 'office:validation');
         foreach ([
-            ['unchanged', 'krátké', null, null],
+            ['unchanged', '   ', null, null],
             ['guessed', 'Dostatečně dlouhá poznámka.', null, null],
             ['unchanged', 'Dostatečně dlouhá poznámka.', '2026-08-05', null],
             ['unchanged', 'Dostatečně dlouhá poznámka.', '05.08.2026', null],

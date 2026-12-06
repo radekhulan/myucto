@@ -211,6 +211,7 @@ final class PayrollAbsenceRepository
         int $expectedVersion,
         string $decision,
         ?int $userId,
+        ?int $approvedAverageId = null,
     ): array {
         if (!in_array($decision, ['approved', 'rejected'], true)) {
             throw new \InvalidArgumentException('Rozhodnutí absence není platné.');
@@ -228,6 +229,14 @@ final class PayrollAbsenceRepository
                     (string) $absence['date_from'],
                     (string) $absence['date_to'],
                 );
+                if ($decision === 'approved' && $approvedAverageId !== null) {
+                    $this->assertApprovedAverage(
+                        $supplierId,
+                        (int) $absence['employment_id'],
+                        $approvedAverageId,
+                        (string) $absence['date_from'],
+                    );
+                }
                 if ($decision === 'approved' && $absence['absence_type'] === 'holiday_compensatory_time_off') {
                     $this->lockEmployment($supplierId, (int) $absence['employment_id']);
                     $this->assertHourlyHolidayTimeOff($supplierId, $absence);
@@ -255,11 +264,12 @@ final class PayrollAbsenceRepository
             $stmt = $pdo->prepare(
                 "UPDATE payroll_absences
                     SET status = ?, decided_by = ?, decided_at = NOW(),
+                        average_snapshot_id = COALESCE(average_snapshot_id, ?),
                         row_version = row_version + 1
                   WHERE supplier_id = ? AND id = ? AND row_version = ?
                     AND status IN ('requested', 'rejected')"
             );
-            $stmt->execute([$decision, $userId, $supplierId, $id, $expectedVersion]);
+            $stmt->execute([$decision, $userId, $decision === 'approved' ? $approvedAverageId : null, $supplierId, $id, $expectedVersion]);
             if ($stmt->rowCount() !== 1) {
                 $this->throwConflictOrInvalid($supplierId, $id, $expectedVersion);
             }

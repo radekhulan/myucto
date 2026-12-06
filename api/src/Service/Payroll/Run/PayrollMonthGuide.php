@@ -387,6 +387,7 @@ final class PayrollMonthGuide
                 'summary' => $summary,
                 'jmhz' => $checklist['jmhz'] ?? null,
                 'not_open' => $notOpen,
+                'pending_receipts' => (int) ($checklist['pending_receipts'] ?? 0),
             ],
         ];
     }

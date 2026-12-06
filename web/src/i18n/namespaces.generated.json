@@ -720,6 +720,7 @@
       "payroll_absence"
     ],
     "payroll-month-guide": [
+      "databox",
       "payroll"
     ],
     "payroll-runs": [
@@ -741,7 +742,8 @@
       "payroll"
     ],
     "payroll-quick-inputs": [
-      "payroll"
+      "payroll",
+      "payroll_absence"
     ],
     "payroll-components": [
       "payroll"

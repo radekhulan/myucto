@@ -4301,6 +4301,7 @@ export interface PayrollMonthGuideStep {
     summary?: PayrollMonthlyChecklistResponse['summary']
     jmhz?: { total: number, done: number } | null
     not_open?: number
+    pending_receipts?: number
     coverage?: { liability_count: number, uncovered_count: number } | null
     coverage_unknown?: boolean
     documents_total?: number | null

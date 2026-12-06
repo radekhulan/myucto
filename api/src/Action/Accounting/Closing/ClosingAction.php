@@ -1071,8 +1071,8 @@ final class ClosingAction
         $overrideReason = $this->nullableString($body['override_reason'] ?? null);
         if ($overrideUnposted) {
             if (!$this->requirePermission($request, $response, 'accounting.periods.close_override', AccessLevel::WRITE, $err)) return $err;
-            if ($overrideReason === null || mb_strlen($overrideReason) < 3) {
-                return Json::error($response, 'validation_failed', 'override_reason (důvod override) je povinný a musí mít alespoň 3 znaky.', 422);
+            if ($overrideReason === null || mb_trim($overrideReason) === '') {
+                return Json::error($response, 'validation_failed', 'override_reason (důvod override) je povinný.', 422);
             }
             if (mb_strlen($overrideReason) > 500) {
                 return Json::error($response, 'validation_failed', 'override_reason může mít nejvýše 500 znaků.', 422);
@@ -1107,8 +1107,8 @@ final class ClosingAction
         $replaceReason = null;
         if (filter_var($body['replace_taken_over_opening'] ?? false, FILTER_VALIDATE_BOOL)) {
             $replaceReason = $this->nullableString($body['replace_reason'] ?? null);
-            if ($replaceReason === null || mb_strlen($replaceReason) < 3) {
-                return Json::error($response, 'validation_failed', 'replace_reason (důvod náhrady převzatých počátečních stavů) je povinný a musí mít alespoň 3 znaky.', 422);
+            if ($replaceReason === null || mb_trim($replaceReason) === '') {
+                return Json::error($response, 'validation_failed', 'replace_reason (důvod náhrady převzatých počátečních stavů) je povinný.', 422);
             }
             if (mb_strlen($replaceReason) > 500) {
                 return Json::error($response, 'validation_failed', 'replace_reason může mít nejvýše 500 znaků.', 422);

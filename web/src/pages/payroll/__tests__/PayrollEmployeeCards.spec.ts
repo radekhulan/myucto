@@ -269,9 +269,9 @@ describe('PayrollEmployeeCards', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-test="employee-vacation-12"]').attributes('data-to'))
-      .toBe('{"name":"payroll-absences","query":{"employment":"12","type":"vacation"}}')
+      .toBe('{"name":"payroll-absences","query":{"employment":"12","period":"2026-08","type":"vacation"}}')
     expect(wrapper.get('[data-test="employee-absence-12"]').attributes('data-to'))
-      .toBe('{"name":"payroll-absences","query":{"employment":"12"}}')
+      .toBe('{"name":"payroll-absences","query":{"employment":"12","period":"2026-08"}}')
     expect(wrapper.get('[data-test="employee-detail-12"]').attributes('data-to'))
       .toBe('{"name":"payroll-people","query":{"person":"5"}}')
   })

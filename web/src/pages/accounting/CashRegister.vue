@@ -286,7 +286,7 @@ async function openReverse(d: CashDocument) {
 
 async function submitReverse() {
   if (!reverseTarget.value) return
-  if (reverseReason.value.trim().length < 3) { reverseError.value = t('cash.validation.reason'); return }
+  if (!reverseReason.value.trim()) { reverseError.value = t('cash.validation.reason'); return }
   reverseSaving.value = true
   try {
     const res = await cashApi.reverseDocument(reverseTarget.value.id, reverseReason.value.trim(), reverseDate.value || undefined,

@@ -3,8 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { PayrollManualTimeSummaryPayload, PayrollWorkedTime } from '@/api/payroll'
 import PayrollWorkedHoursPanel from '../PayrollWorkedHoursPanel.vue'
 
-const mocks = vi.hoisted(() => ({ save: vi.fn(), timeMonth: vi.fn(), approve: vi.fn(), hourlyEvidence: vi.fn(), saveEvidence: vi.fn(), reopen: vi.fn(), restore: vi.fn(), history: vi.fn(), switchToEntries: vi.fn(), toastSuccess: vi.fn() }))
-vi.mock('@/api/payroll', () => ({ payrollApi: { saveManualTimeSummary: mocks.save, timeMonth: mocks.timeMonth, approveTimeMonth: mocks.approve, hourlyEvidence: mocks.hourlyEvidence, saveHourlyEvidence: mocks.saveEvidence, reopenTimeMonth: mocks.reopen, restoreTimeWorkSource: mocks.restore, timeHistory: mocks.history, switchTimeToEntries: mocks.switchToEntries } }))
+const mocks = vi.hoisted(() => ({ save: vi.fn(), saveEntry: vi.fn(), timeMonth: vi.fn(), approve: vi.fn(), hourlyEvidence: vi.fn(), saveEvidence: vi.fn(), reopen: vi.fn(), restore: vi.fn(), history: vi.fn(), switchToEntries: vi.fn(), toastSuccess: vi.fn() }))
+vi.mock('@/api/payroll', () => ({ payrollApi: { saveManualTimeSummary: mocks.save, saveTimeEntry: mocks.saveEntry, timeMonth: mocks.timeMonth, approveTimeMonth: mocks.approve, hourlyEvidence: mocks.hourlyEvidence, saveHourlyEvidence: mocks.saveEvidence, reopenTimeMonth: mocks.reopen, restoreTimeWorkSource: mocks.restore, timeHistory: mocks.history, switchTimeToEntries: mocks.switchToEntries } }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.toastSuccess, error: vi.fn(), warning: vi.fn(), info: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => values ? `${key}${JSON.stringify(values)}` : key }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (value: string) => value, formatDateTime: (value: string) => value }))
@@ -18,6 +18,7 @@ function panel(value = evidence(), props: Record<string, unknown> = {}) {
     RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
     PayrollHourlyEvidencePanel: { props: ['employmentId'], setup() { evidenceMounts.count += 1 }, template: '<div data-test="hourly-evidence-stub" />' },
     Modal: { props: ['title'], template: '<div data-test="modal-stub"><slot /></div>' },
+    DateInput: true,
   } } })
 }
 
@@ -128,7 +129,7 @@ describe('PayrollWorkedHoursPanel', () => {
     await approve.trigger('click')
     await flushPromises()
     expect(mocks.approve).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-test="worked-hours-jmhz-pending"]').text()).toContain('jmhz_pending_hint')
+    expect(approve.text()).toContain('payroll.worked_hours.approve')
   })
   it('schválí podklady dohody na místě až po výslovném potvrzení JMHZ', async () => {
     mocks.timeMonth.mockResolvedValue({ items: [{
@@ -296,11 +297,14 @@ describe('PayrollWorkedHoursPanel', () => {
   })
   it('po uložení hodin znovu načte evidenci příplatků s novým otiskem zdroje', async () => {
     evidenceMounts.count = 0
-    const wrapper = panel(evidence(), { hourlyEnabled: true, canReadEvidence: true })
-    expect(evidenceMounts.count).toBe(1)
+    const wrapper = panel(evidence(), { hourlyEnabled: true, canReadEvidence: true, agreement: true })
+    expect(evidenceMounts.count).toBe(0)
     await fill(wrapper)
     await wrapper.get('[data-test="worked-hours-save"]').trigger('click')
     await flushPromises()
+    expect(evidenceMounts.count).toBe(1)
+    const updated = evidence({ month: { id: 10, status: 'open', revision_no: 2, row_version: 12, work_source: 'manual_summary' } })
+    await wrapper.setProps({ value: updated })
     expect(evidenceMounts.count).toBe(2)
   })
   it('potvrzenou nulu odliší od nezjištěného přesčasu a dnů', async () => {
@@ -352,14 +356,53 @@ describe('PayrollWorkedHoursPanel', () => {
   it('schválené podklady lze upravit až po oprávněném znovuotevření s důvodem', async () => {
     const wrapper = panel(evidence({ month: { id: 10, status: 'approved', revision_no: 1, row_version: 2, work_source: 'manual_summary' } }))
     expect(wrapper.find('[data-test="worked-hours-save"]').exists()).toBe(false)
-    await wrapper.get('[data-test="worked-hours-reopen"]').trigger('click')
+    await wrapper.get('[data-test="worked-hours-edit"]').trigger('click')
+    expect(wrapper.get('[data-test="worked-hours-reopen"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="worked-hours-reopen-reason"]').setValue('   ')
+    expect(wrapper.get('[data-test="worked-hours-reopen"]').attributes('disabled')).toBeDefined()
     expect(mocks.reopen).not.toHaveBeenCalled()
-    await wrapper.get('[data-test="worked-hours-reopen-reason"]').setValue('Oprava výkazu')
-    await wrapper.get('[data-test="worked-hours-reopen"]').trigger('click')
+    await wrapper.get('[data-test="worked-hours-reopen-reason"]').setValue('x')
+    await wrapper.get('[data-test="worked-hours-reopen-form"]').trigger('submit')
     await flushPromises()
-    expect(mocks.reopen).toHaveBeenCalledWith('2026-11', { employment_id: 12, row_version: 2, reason: 'Oprava výkazu' })
+    expect(mocks.reopen).toHaveBeenCalledWith('2026-11', { employment_id: 12, row_version: 2, reason: 'x' })
     expect(wrapper.find('[data-test="worked-hours-save"]').exists()).toBe(true)
   })
+  it('po znovuotevření uloží denní záznam a umožní schválit měsíc ve stejném panelu', async () => {
+    const month = { id: 10, revision_no: 2, row_version: 3, status: 'open', work_source: 'entries' } as const
+    const savedMonth = { ...month, row_version: 4 }
+    const preview = { issues: [], absence_types: [], source_snapshot_sha256: 'd'.repeat(64),
+      suggestions: { standard_fund_hours: '160', agreed_fund_hours: '3', weekly_work_hours: '99', worked_hours: '3' } }
+    mocks.reopen.mockResolvedValue(month)
+    mocks.saveEntry.mockResolvedValue({ month: savedMonth })
+    mocks.timeMonth.mockResolvedValueOnce({ items: [{
+      employment: { id: 12 }, entries: [], month, jmhz_work_summary: { preview: null },
+    }] }).mockResolvedValueOnce({ items: [{
+      employment: { id: 12 }, entries: [], month: savedMonth, jmhz_work_summary: { preview },
+    }] })
+    const wrapper = panel(evidence({ month: { ...month, status: 'approved', row_version: 2 } }), { canReadEvidence: true })
+    expect(wrapper.find('[data-test="daily-hours-inline"]').exists()).toBe(false)
+    await wrapper.get('[data-test="worked-hours-edit"]').trigger('click')
+    await wrapper.get('[data-test="worked-hours-reopen-reason"]').setValue('Doplnění výkazu')
+    await wrapper.get('[data-test="worked-hours-reopen-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test="daily-hours-inline"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="worked-hours-duration-0"]').exists()).toBe(false)
+    await wrapper.get('[data-test="daily-hours-start"]').setValue('09:00')
+    await wrapper.get('[data-test="daily-hours-end"]').setValue('12:00')
+    await wrapper.get('[data-test="daily-hours-inline"] form').trigger('submit')
+    await flushPromises()
+    expect(mocks.saveEntry).toHaveBeenCalledWith({
+      employment_id: 12, category: 'regular', starts_at: '2026-11-01T09:00:00+01:00',
+      ends_at: '2026-11-01T12:00:00+01:00', timezone: 'Europe/Prague', break_minutes: 0,
+      supersedes_id: null, row_version: 0, month_row_version: 3,
+    })
+    expect(mocks.approve).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="daily-hours-approve"]').trigger('click')
+    await flushPromises()
+    expect(mocks.approve).toHaveBeenCalledWith('2026-11', expect.objectContaining({ row_version: 4,
+      jmhz_work_summary: expect.objectContaining({ worked_hours: '3', source_snapshot_sha256: 'd'.repeat(64) }) }))
+  })
+
   it.each([{ canApprove: false }, { canReopen: false }, { closed: true }])('respektuje oprávnění a uzavřený mzdový měsíc %j', props => {
     const wrapper = panel(evidence({ month: { id: 10, status: 'approved', revision_no: 1, row_version: 2, work_source: 'manual_summary' } }), props)
     if (props.canReopen === false || props.closed) expect(wrapper.find('[data-test="worked-hours-reopen"]').exists()).toBe(false)
@@ -416,7 +459,8 @@ describe('PayrollWorkedHoursPanel', () => {
   })
   it('při prvním zadání uloží souhrn bez důvodu; server doplní výchozí', async () => {
     const wrapper = panel()
-    expect(wrapper.get('[data-test="worked-hours-reason-optional"]').text()).toContain('reason_optional_first')
+    const reasonLabel = wrapper.get('[data-test="worked-hours-reason"]').element.parentElement
+    expect(reasonLabel?.style.display).toBe('none')
     await wrapper.get('[data-test="worked-hours-duration-0"]').setValue('7:30')
     await wrapper.get('[data-test="worked-hours-duration-1"]').setValue('7:30')
     await wrapper.get('[data-test="worked-hours-save"]').trigger('click')
@@ -441,7 +485,7 @@ describe('PayrollWorkedHoursPanel', () => {
   })
   it('první zadání bez důvodu ukáže v historii přeloženým popiskem', async () => {
     mocks.history.mockResolvedValueOnce({ items: [{ period: '2026-11', manual_summary_history_truncated: false, manual_summary_history: [{ id: 1, time_month_revision_no: 1, content_sha256: 'a'.repeat(64), reason: null, created_by: 7, created_by_name: 'Syntetický Uživatel', created_at: '2026-11-30 12:00:00', segments: [] }] }] })
-    const wrapper = panel()
+    const wrapper = panel(evidence({ month: { id: 10, status: 'open', revision_no: 1, row_version: 2, work_source: 'manual_summary' } }))
     await wrapper.get('[data-test="worked-hours-history-open"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-test="worked-hours-history-revision"]').text()).toContain('payroll.worked_hours.initial_reason')
@@ -460,7 +504,7 @@ describe('PayrollWorkedHoursPanel', () => {
     expect(mocks.save.mock.calls[0]![1].segments[0].worked_duration_units).toBe(53)
   })
   it('historii načte až na vyžádání pouze pro vybraný měsíc a ukáže autora, důvod i původní hodiny', async () => {
-    const wrapper = panel()
+    const wrapper = panel(evidence({ month: { id: 10, status: 'open', revision_no: 1, row_version: 2, work_source: 'manual_summary' } }))
     expect(mocks.history).not.toHaveBeenCalled()
     await wrapper.get('[data-test="worked-hours-history-open"]').trigger('click')
     await flushPromises()

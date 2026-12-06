@@ -84,8 +84,9 @@ odpracovaný čas, nepřítomnosti a schválení měsíce všem.
    naplánované směny: u řádku **Další → Rozvrhnout směny podle kalendáře**.
    Směny potřebuje náhrada mzdy při nemoci a za dovolenou.
 3. Doplňte skutečně odpracovaný čas (**Skutečně odpracovaný čas**). V měsíční
-   mřížce můžete použít **Vyplnit pracovní dny**, **Zkopírovat minulý měsíc**
-   nebo **Import z CSV nebo XLSX** a změny uložit tlačítkem **Uložit mřížku**.
+   mřížce můžete použít **Vyplnit pracovní dny** nebo **Import z CSV nebo XLSX**.
+   Volba **Načíst návrh z minulého měsíce** vyplní prázdné dny podle čísla dne
+   v měsíci. Před **Uložit mřížku** zkontrolujte hodiny i data podle skutečnosti.
    Noční,
    víkendovou, svátkovou práci a ztížené prostředí zapište jako příznak
    **k** odpracované době, ne místo ní. Noc a víkend zapisovat nemusíte:

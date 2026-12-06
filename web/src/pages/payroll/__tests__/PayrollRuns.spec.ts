@@ -37,6 +37,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({
+  RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
   useRouter: () => ({ push: m.push, replace: m.replace }),
   // Období si stránka drží v URL, ať přežije obnovení i sdílený odkaz.
   useRoute: () => ({ query: {}, fullPath: '/payroll/runs?period=2026-02' }),
@@ -1518,7 +1519,6 @@ describe('PayrollRuns', () => {
       .toContain('payroll.runs.override.reason_required')
   })
 
-  /* Serverová věta o minimu odůvodnění je konkrétnější — musí zůstat v dialogu. */
   it('keeps the server rejection inside the dialog', async () => {
     m.runs.mockResolvedValue([run({
       status: 'calculated',
@@ -1528,7 +1528,7 @@ describe('PayrollRuns', () => {
     m.overrideValidation.mockRejectedValue({
       response: {
         status: 422,
-        data: { error: { message: 'Důvod výjimky musí mít alespoň 20 znaků.' } },
+        data: { error: { message: 'Tento nález již nelze schválit jako výjimku.' } },
       },
     })
 
@@ -1544,7 +1544,7 @@ describe('PayrollRuns', () => {
 
     expect(m.error).not.toHaveBeenCalled()
     expect(document.body.querySelector('[data-test="run-override-error"]')?.textContent)
-      .toContain('alespoň 20 znaků')
+      .toContain('již nelze schválit')
   })
 
   it('shows who approved the exception and why, and lets it be taken back', async () => {
@@ -1715,6 +1715,7 @@ describe('PayrollRuns', () => {
    */
   it.each([
     ['calculated', false],
+    ['approved', true],
     ['posted', true],
     ['closed', true],
   ] as const)('rozcestník na podání u běhu ve stavu %s: %s', async (status, visible) => {

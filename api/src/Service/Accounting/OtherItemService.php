@@ -748,9 +748,9 @@ final class OtherItemService
 
     public function reverse(int $supplierId, int $id, string $reason, ?int $userId, ?string $entryDate = null): array
     {
-        $reason = trim($reason);
-        if (mb_strlen($reason) < 3) {
-            throw new OtherItemException('reason_required', 'Uveďte důvod storna (alespoň 3 znaky).');
+        $reason = mb_trim($reason);
+        if ($reason === '') {
+            throw new OtherItemException('reason_required', 'Uveďte důvod storna.');
         }
         if ($entryDate !== null) self::assertDate($entryDate, 'entry_date');
         $pdo = $this->db->pdo();
@@ -807,8 +807,8 @@ final class OtherItemService
         $date = (string) ($input['entry_date'] ?? '');
         $account = trim((string) ($input['account_code'] ?? ''));
         $counter = trim((string) ($input['counter_account_code'] ?? ''));
-        if (mb_strlen($reason) < 3) {
-            throw new OtherItemException('reason_required', 'Uveďte důvod přeúčtování (alespoň 3 znaky).');
+        if ($reason === '') {
+            throw new OtherItemException('reason_required', 'Uveďte důvod přeúčtování.');
         }
         self::assertDate($date, 'entry_date');
         if (strlen($counter) > 20 || strlen($account) > 20) {

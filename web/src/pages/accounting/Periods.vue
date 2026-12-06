@@ -213,7 +213,7 @@ async function submitStatusDialog() {
   const p = statusDialog.period
   if (!p) return
   const needsReason = statusDialog.action !== 'approve'
-  if (needsReason && statusDialog.reason.trim().length < 10) {
+  if (needsReason && !statusDialog.reason.trim()) {
     toast.warning(t('accounting.closing.reopen.reason_required'))
     return
   }

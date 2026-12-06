@@ -527,7 +527,7 @@ stránku uzávěrky pojmenován **Uzávěrka / rozdělení**.
 **Znovuotevření uzavřeného období** (právo Spravovat období, přihlášení v aplikaci):
 
 1. U období ve stavu Uzavřené klikněte na **Znovuotevřít**.
-2. Vyplňte **Důvod** (nejméně 10 znaků) a potvrďte.
+2. Vyplňte **Důvod** a potvrďte.
 3. Pokud období má zaúčtované uzávěrkové nebo otevírací zápisy, aplikace znovuotevření odmítne. Nejdřív v průvodci vezměte zpět kroky **Otevření nového roku** a **Uzavření knih**.
 
 **Jak poznáte, že je hotovo:** Období je ve stavu **Otevřené**.
@@ -768,9 +768,9 @@ dokladů i daňové kontroly jej považují za uzavřené.
 Stavový automat podporuje tyto samostatné přechody s právem Spravovat období:
 
 - **Zahájit interní kontrolu** (Uzavřené na Zkontrolované): označí závěrku jako procházející interní kontrolou. Jde o vratný pracovní stav, žádná zákonná data nevznikají.
-- **Zrušit interní kontrolu** (Zkontrolované na Uzavřené): vyžaduje **důvod** (nejméně 10 znaků). Ruší pouze interní kontrolu, žádná data zákonného schválení se přitom nemažou (protože ve stavu Zkontrolované ještě žádná neexistují).
+- **Zrušit interní kontrolu** (Zkontrolované na Uzavřené): vyžaduje **důvod**. Ruší pouze interní kontrolu, žádná data zákonného schválení se přitom nemažou (protože ve stavu Zkontrolované ještě žádná neexistují).
 - **Schválit závěrku** (Uzavřené nebo Zkontrolované na Schválené): potvrzovací dialog upozorní, že schválení je nevratné a po něm už knihy nepůjde znovu otevřít; vyžaduje potvrzení zaškrtnutím.
-- **Znovuotevřít** (Uzavřené na Otevřené): vyžaduje důvod (nejméně 10 znaků). Při věcném nesouladu lze knihy znovu otevřít do schválení závěrky, nejdéle do konce následujícího účetního období (§ 17 odst. 7 ZoÚ). Má-li období zaúčtované závěrkové nebo otevírací zápisy, vezměte zpět příslušné kroky průvodce v téže lhůtě (viz [§ 72.5.2](#7252-krok-11-otevreni-noveho-roku)).
+- **Znovuotevřít** (Uzavřené na Otevřené): vyžaduje důvod. Při věcném nesouladu lze knihy znovu otevřít do schválení závěrky, nejdéle do konce následujícího účetního období (§ 17 odst. 7 ZoÚ). Má-li období zaúčtované závěrkové nebo otevírací zápisy, vezměte zpět příslušné kroky průvodce v téže lhůtě (viz [§ 72.5.2](#7252-krok-11-otevreni-noveho-roku)).
 
 Stránka Účetní období nabízí u uzavřeného období **Schválit závěrku**. Volba **Znovuotevřít** po uplynutí lhůty zmizí a stránka uvede důvod. Přechody
 interní kontroly (Zahájit a Zrušit interní kontrolu) a schválení ze stavu Zkontrolované podporuje stavový automat

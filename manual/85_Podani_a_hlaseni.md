@@ -484,7 +484,7 @@ vztahy než státních zaměstnanců pokračují.
 > počítá přijaté opravné i řádné JMHZ připravené z té opravné revize; měsíc,
 > kde se vztahu oprava netýká, se neprověřuje. Chybí-li doklad, schválení se
 > zastaví s konkrétním obdobím. ČSSZ pořadí nehlídá, proto můžete odhlášku
-> **Schválit s výjimkou** s důvodem (alespoň 10 znaků); opravné hlášení pak
+> **Schválit s výjimkou** s uvedením důvodu; opravné hlášení pak
 > pošlete bez odkladu (viz
 > [§ 85.14.16](#851416-registrace-zamestnance-prezec-a-regzec)).
 

@@ -558,7 +558,7 @@ async function post() {
 
 async function reverse() {
   if (!item.value || busy.value) return
-  if (reverseReason.value.trim().length < 3) {
+  if (!reverseReason.value.trim()) {
     toast.error(t('other_items.reason_required'))
     return
   }
@@ -605,7 +605,7 @@ function stopRepostSplit() {
 async function repost() {
   if (!canRepost.value || !item.value || postingAmountCzk.value == null || busy.value || repostAccountsUnavailable.value) return
   if (!repostAccountCode.value || (!repostSplit.value && !repostCounterAccountCode.value)
-    || !repostDate.value || repostReason.value.trim().length < 3) {
+    || !repostDate.value || !repostReason.value.trim()) {
     toast.error(t('other_items.repost_required'))
     return
   }
@@ -1133,7 +1133,7 @@ onMounted(load)
       <form id="other-item-offset-cancel" class="space-y-4" data-test="offset-cancel-form" @submit.prevent="cancelOffset">
         <p class="text-sm text-neutral-600">{{ t('other_items.offset.cancel_intro', { number: offsetCancel.offset_document_no || '' }) }}</p>
         <label class="block text-sm font-medium">{{ t('other_items.reverse_reason') }}
-          <textarea v-model="offsetCancelReason" required minlength="3" maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
+          <textarea v-model="offsetCancelReason" required maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>
         <label class="block text-sm font-medium">{{ t('other_items.reverse_date') }}
           <DateInput v-model="offsetCancelDate" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />
@@ -1156,7 +1156,7 @@ onMounted(load)
       <form id="other-item-reverse" class="space-y-4" @submit.prevent="reverse">
         <p class="text-sm text-neutral-600">{{ t(isDoubleEntry ? 'other_items.confirm_reverse' : 'other_items.confirm_cancel') }}</p>
         <label class="block text-sm font-medium">{{ t('other_items.reverse_reason') }}
-          <textarea v-model="reverseReason" required minlength="3" maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
+          <textarea v-model="reverseReason" required maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>
         <label v-if="isDoubleEntry" class="block text-sm font-medium">{{ t('other_items.reverse_date') }}
           <DateInput v-model="reverseDate" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />
@@ -1209,7 +1209,7 @@ onMounted(load)
           {{ t('other_items.single_posting') }}
         </button>
         <label class="block text-sm font-medium">{{ t('other_items.repost_reason') }}
-          <textarea v-model="repostReason" required minlength="3" maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
+          <textarea v-model="repostReason" required maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>
       </form>
       <template #footer>

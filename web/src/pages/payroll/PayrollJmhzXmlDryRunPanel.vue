@@ -676,7 +676,7 @@ function askDefer(payrollRun: PayrollRun, blocker: PayrollJmhzXmlDryRunBlocker, 
   }
 }
 
-const deferralReasonValid = computed(() => (deferralDraft.value?.reason.trim().length ?? 0) >= 3)
+const deferralReasonValid = computed(() => Boolean(deferralDraft.value?.reason.trim()))
 
 async function confirmDefer() {
   const draft = deferralDraft.value

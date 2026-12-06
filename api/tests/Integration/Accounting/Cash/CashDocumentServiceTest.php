@@ -931,7 +931,7 @@ final class CashDocumentServiceTest extends TestCase
         // (e) bez reason → chyba.
         $sale2 = $this->service->create($this->supplierId, $this->sale($reg, 100.00), $this->userId);
         try {
-            $this->service->reverse($this->supplierId, $sale2['id'], ['reason' => 'ab'], $this->userId);
+            $this->service->reverse($this->supplierId, $sale2['id'], ['reason' => ' '], $this->userId);
             self::fail('Storno bez důvodu musí selhat.');
         } catch (CashException $e) {
             self::assertSame('reason_required', $e->errorCode);

@@ -74,7 +74,7 @@ function fmt(v: unknown, field: string): string {
 
 async function acknowledge(row: AttachmentCheckRow) {
   const reason = (reasons.value[row.sha256] ?? '').trim()
-  if (reason.length < 3) {
+  if (!reason) {
     toast.error(t('attachment_check.reason_required'))
     return
   }

@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
-import { payrollApi, type PayrollManualTimeSegment, type PayrollManualTimeSummaryRevision, type PayrollWorkedTime, type PayrollHourlyWagePreview, type PayrollTimeOverviewItem } from '@/api/payroll'
+import { payrollApi, type PayrollManualTimeSegment, type PayrollManualTimeSummaryRevision, type PayrollWorkedTime, type PayrollHourlyWagePreview, type PayrollTimeMonthState, type PayrollTimeOverviewItem } from '@/api/payroll'
 import PayrollHourlyEvidencePanel from './PayrollHourlyEvidencePanel.vue'
 import PayrollHourlyWagePreviewView from './PayrollHourlyWagePreview.vue'
 import { useToast } from '@/composables/useToast'
@@ -12,6 +12,7 @@ import { formatDate, formatDateTime, formatMoneyMinor } from '@/composables/useF
 import { btnFilledSm, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import RequiredMark from '@/components/ui/RequiredMark.vue'
 import PayrollSwitchToEntriesButton from './PayrollSwitchToEntriesButton.vue'
+import PayrollDailyHoursEditor from './PayrollDailyHoursEditor.vue'
 
 const props = defineProps<{
   employmentId: number
@@ -31,6 +32,8 @@ const props = defineProps<{
   canWriteInputs?: boolean
   drawer?: boolean
   canAdvance?: boolean
+  returnTo?: string | null
+  hasOtherDrafts?: boolean
 }>()
 const emit = defineEmits<{ updated: []; advance: [] }>()
 const { t } = useI18n()
@@ -59,7 +62,7 @@ const restoreSource = ref<'entries' | 'import_summary'>('entries')
 const restoreConfirmed = ref(false)
 const busy = ref(false)
 const error = ref('')
-const baseline = ref('')
+const segmentBaseline = ref('')
 const adoptedImportHash = ref<string | null>(null)
 const historyOpen = ref(false)
 const historyLoading = ref(false)
@@ -78,19 +81,39 @@ const replacementRequired = computed(() => current.value.month?.id != null && cu
 const reasonRequired = computed(() => replacementRequired.value || current.value.manual_summary !== null)
 /** Chyba konkrétního úseku: hláška stojí u něj a vadné pole se zvýrazní. */
 const segmentError = ref<{ index: number; field: 'worked' | 'overtime' | 'days'; message: string } | null>(null)
-const approvalAvailable = computed(() => props.canApprove && !props.closed && current.value.month?.status === 'open' && current.value.month.work_source === 'manual_summary' && current.value.manual_summary !== null)
+const approvalAvailable = computed(() => props.canApprove && !props.closed && current.value.month?.status === 'open'
+  && (current.value.month.work_source === 'manual_summary' && current.value.manual_summary !== null || dailySource.value))
 const reopenAvailable = computed(() => props.canReopen && !props.closed && current.value.month?.status === 'approved')
-const dirty = computed(() => JSON.stringify([segments.value, reason.value, replaceSource.value]) !== baseline.value)
+const dailySource = computed(() => current.value.month?.id != null
+  ? current.value.month.work_source === 'entries'
+  : props.hourlyEnabled === true && !props.agreement && current.value.manual_summary === null)
+const manualAlternative = ref(false)
+const showManualEditor = computed(() => editable.value && (!dailySource.value || manualAlternative.value))
+const reopenOpen = ref(false)
+const reopenField = ref<HTMLInputElement | null>(null)
+const dailyEditor = ref<InstanceType<typeof PayrollDailyHoursEditor> | null>(null)
+const root = ref<HTMLElement | null>(null)
+const reopenReasonValid = computed(() => reopenReason.value.trim() !== '')
+let focusReopenedDailyEditor = false
+const hoursChanged = computed(() => JSON.stringify(segments.value) !== segmentBaseline.value)
+const dirty = computed(() => hoursChanged.value || reason.value !== '' || replaceSource.value)
+const showReason = computed(() => reasonRequired.value
+  ? replacementRequired.value || hoursChanged.value || reason.value !== ''
+  : extraHoursOpen.value)
 const premiumsPanel = ref<InstanceType<typeof PayrollHourlyEvidencePanel> | null>(null)
 const pendingPremiums = computed(() => Boolean(premiumsPanel.value?.dirty || premiumsPanel.value?.saving))
 defineExpose({
-  dirty: computed(() => dirty.value || premiumsPanel.value?.dirty || reopenReason.value !== '' || restoreReason.value !== ''),
-  busy: computed(() => busy.value || premiumsPanel.value?.saving),
+  dirty: computed(() => hasLocalDrafts.value),
+  busy: computed(() => busy.value || dailyEditor.value?.saving || premiumsPanel.value?.saving),
+  refreshAfterAbsence,
 })
-const simpleApproval = computed(() => props.agreement && props.canReadEvidence && approvalAvailable.value)
+const simpleApproval = computed(() => (props.agreement || dailySource.value) && props.canReadEvidence && approvalAvailable.value)
+const loadDaily = computed(() => dailySource.value && editable.value && !manualAlternative.value)
 const singleSegmentAgreement = computed(() => props.agreement && props.hourlyEnabled && !segmentationChanged.value && segments.value.length === 1)
 const compactAgreement = computed(() => singleSegmentAgreement.value && !replacementRequired.value)
 const extraHoursOpen = ref(false)
+const premiumsRequested = ref(false)
+const premiumsSaved = ref(false)
 const baseEstimate = computed(() => {
   const rate = props.value.hourly_rate_minor
   const segment = segments.value[0]
@@ -115,6 +138,14 @@ const approvalFields = [
   { key: 'worked_hours', label: 'worked' },
 ] as const
 const approvalHours = ref({ standard_fund_hours: '', agreed_fund_hours: '', weekly_work_hours: '', worked_hours: '' })
+const approvalBaseline = { ...approvalHours.value }
+const hasLocalDrafts = computed(() => dirty.value || dailyEditor.value?.dirty || premiumsPanel.value?.dirty
+  || reopenReason.value !== '' || restoreReason.value !== ''
+  || approvalFields.some(({ key }) => approvalHours.value[key] !== approvalBaseline[key]))
+const protectLinkedDrafts = computed(() => Boolean(hasLocalDrafts.value || props.hasOtherDrafts))
+const relatedLinkAttrs = computed(() => protectLinkedDrafts.value
+  ? { target: '_blank', rel: 'noopener', title: t('payroll.worked_hours.related_new_tab') }
+  : {})
 const approvalPreview = computed(() => approvalItem.value?.jmhz_work_summary.preview ?? null)
 function hasNoAbsenceExceptions(preview: typeof approvalPreview.value): boolean {
   return preview != null && preview.issues.length === 0 && preview.absence_types.length === 0
@@ -124,18 +155,97 @@ const approvalWithoutAbsences = computed(() => hasNoAbsenceExceptions(approvalPr
 const approvalNeedsDetail = computed(() => approvalPreview.value !== null && !approvalWithoutAbsences.value)
 const quickApprovalAvailable = computed(() => editable.value && props.canApprove && props.canReadEvidence
   && (compactAgreement.value || (ordinaryImportedAgreement.value && replaceSource.value))
-  && !approvalNeedsDetail.value && !premiumsNeedAttention.value && parsePayrollDuration(segments.value[0].overtime) === 0)
-const inlineApprovalReady = computed(() => approvalWithoutAbsences.value && absenceFreeConfirmed.value
+  && !approvalNeedsDetail.value && !premiumsRequested.value && !premiumsNeedAttention.value && parsePayrollDuration(segments.value[0].overtime) === 0)
+const approvalCanSubmit = computed(() => approvalWithoutAbsences.value && !approvalLoading.value && !dailyEditor.value?.dirty && !dailyEditor.value?.saving
   && approvalFields.every(({ key }) => approvalHours.value[key].trim() !== '')
   && !dirty.value && !busy.value && !pendingPremiums.value)
+const inlineApprovalReady = computed(() => approvalCanSubmit.value && absenceFreeConfirmed.value)
+const directApprovalAvailable = computed(() => (loadDaily.value || (premiumsSaved.value && !manualAlternative.value))
+  && simpleApproval.value && approvalCanSubmit.value)
 const importSuggestion = computed(() => editable.value && current.value.month?.work_source === 'import_summary'
   && segments.value.length === 1 ? current.value.import_suggestion ?? null : null)
 const ordinaryImportedAgreement = computed(() => singleSegmentAgreement.value && adoptedImportHash.value !== null
   && importSuggestion.value?.ordinary_month_candidate === true)
-const attendanceLink = computed(() => ({ name: 'payroll-time', query: { period: props.period, employment: String(props.employmentId), confirm_jmhz: '1' } }))
+const linkedQuery = computed(() => ({ period: props.period, employment: String(props.employmentId), ...(props.returnTo ? { return: props.returnTo } : {}) }))
+const attendanceLink = computed(() => ({ name: 'payroll-time', query: linkedQuery.value }))
+const approvalLink = computed(() => ({ name: 'payroll-time', query: { ...linkedQuery.value, confirm_jmhz: '1' } }))
+const sourceLabel = computed(() => t(!current.value.month?.id ? 'payroll.worked_hours.source_none'
+  : dailySource.value ? 'payroll.worked_hours.source_attendance'
+    : current.value.month.work_source === 'manual_summary' ? 'payroll.worked_hours.source_manual' : 'payroll.worked_hours.source_import'))
+const approveLabel = computed(() => t(finishingQuickApproval.value ? 'payroll.worked_hours.inline.quick_saving'
+  : savedBeforeApprovalError.value && !dirty.value ? 'payroll.worked_hours.inline.quick_retry' : 'payroll.worked_hours.inline.quick_approve'))
+const blockerCodes = computed(() => props.hourlyPreview?.blockers.map(blocker => blocker.code) ?? [])
+const missingPremiums = computed(() => premiumsNeedAttention.value || blockerCodes.value.some(code =>
+  /^hourly_(?:premium_|holiday_.*evidence|overtime_time_off_evidence)/.test(code)))
+const missingRate = computed(() => blockerCodes.value.includes('hourly_terms_missing'))
+const rateLink = computed(() => ({ name: 'payroll-people', query: { ...linkedQuery.value, panel: 'employment_terms', field: 'hourly_rate_minor' } }))
+const dailyVersion = computed(() => current.value.month?.row_version ?? 0)
+const showPremiumEvidence = computed(() => props.hourlyEnabled && props.canReadEvidence
+  && (current.value.month?.id != null || props.settlementOnly))
+
+const hoursReadyForPremiums = computed(() => showManualEditor.value && segments.value.length > 0
+  && segments.value.every(segment => segment.worked.trim() !== ''))
+
+function requestPremiums(): void {
+  if (busy.value) return
+  premiumsRequested.value = true
+  if (displayedWorked.value !== null) {
+    premiumsPanel.value?.openEditor()
+  } else if (hoursReadyForPremiums.value) {
+    void save()
+  } else {
+    focusHours()
+  }
+}
+
+function focusHours(): void {
+  void nextTick(() => root.value?.querySelector<HTMLElement>(dailySource.value
+    ? '[data-test="daily-hours-start"]' : '[data-test="worked-hours-duration-0"]')?.focus())
+}
+
+function focusOvertime(): void {
+  extraHoursOpen.value = true
+  void nextTick(() => root.value?.querySelector<HTMLElement>('[data-test="worked-hours-overtime-0"]')?.focus())
+}
+
+function openApprovalDetails(): void {
+  approvalDetailOpen.value = true
+  void nextTick(() => root.value?.querySelector<HTMLElement>('[data-test="worked-hours-approval-details"] summary')?.focus())
+}
+
+function guardDeparture(event: MouseEvent): void {
+  if (busy.value || dailyEditor.value?.saving || premiumsPanel.value?.saving) event.preventDefault()
+}
+
+function hideManualAlternative(): void {
+  if (busy.value || (dirty.value && !window.confirm(t('payroll.quick_inputs.hours_view.discard')))) return
+  hydrate(current.value)
+  manualAlternative.value = false
+}
+
+function showManualAlternative(): void {
+  if ((!dailyEditor.value?.dirty || window.confirm(t('payroll.quick_inputs.hours_view.discard'))) && !dailyEditor.value?.saving) {
+    manualAlternative.value = true
+  }
+}
+
+function onPremiumsSaved(): void {
+  premiumsSaved.value = true
+  emit('updated')
+}
+
+function onDailySave(month: PayrollTimeMonthState): void {
+  current.value = { ...current.value, month: { ...month, work_source: month.work_source ?? 'entries' }, jmhz_confirmed: false }
+  emit('updated')
+}
+
+function openReopen(): void {
+  reopenOpen.value = true
+  error.value = ''
+  void nextTick(() => reopenField.value?.focus())
+}
 // Evidence příplatků se váže na otisk zdroje hodin; po změně hodin se musí načíst znovu.
 const evidenceKey = computed(() => `${current.value.month?.revision_no ?? 0}:${current.value.month?.row_version ?? 0}:${current.value.manual_summary?.content_sha256 ?? ''}`)
-const REASON_MAX_LENGTH = 450
 
 /** Desetinný zápis (7.30 = 7,3 h) se snadno splete s H:MM, proto se ukazuje převod. */
 function durationPreview(raw: string): string | null {
@@ -173,49 +283,69 @@ function hydrate(value: PayrollWorkedTime): void {
   history.value = null
   historyOpen.value = false
   historyError.value = ''
-  baseline.value = JSON.stringify([segments.value, reason.value, replaceSource.value])
+  segmentBaseline.value = JSON.stringify(segments.value)
 }
 hydrate(props.value)
-watch(() => props.value, value => { if (!dirty.value && !busy.value) hydrate(value) })
+watch(dailyEditor, editor => {
+  if (!editor || !focusReopenedDailyEditor) return
+  focusReopenedDailyEditor = false
+  const form = editor.$el as HTMLElement
+  form.querySelector<HTMLElement>('[data-test="daily-hours-start"]')?.focus()
+})
+watch([premiumsPanel, displayedWorked], ([panel, worked], [previousPanel, previousWorked]) => {
+  if (premiumsRequested.value && worked !== null && (previousPanel !== panel || previousWorked === null)) panel?.openEditor()
+})
+watch(() => props.value, value => { if (!hasLocalDrafts.value && !busy.value) hydrate(value) })
 watch(segments, () => { segmentError.value = null }, { deep: true })
-watch(() => simpleApproval.value ? current.value.month?.row_version : null, (version) => {
-  approvalItem.value = null
+watch(() => simpleApproval.value || loadDaily.value ? dailyVersion.value : null, (version) => {
+  if (!loadDaily.value) approvalItem.value = null
   approvalError.value = ''
   absenceFreeConfirmed.value = false
   if (version != null && !finishingQuickApproval.value) void loadApproval()
 }, { immediate: true })
 
-async function loadApproval(): Promise<PayrollTimeOverviewItem | null> {
-  const version = current.value.month?.row_version
-  if (!simpleApproval.value || version == null) return null
+function refreshAfterAbsence(): void {
+  void loadApproval(true)
+  premiumsPanel.value?.refreshIfClean()
+}
+
+async function loadApproval(preserveDraft = false): Promise<PayrollTimeOverviewItem | null> {
+  const version = dailyVersion.value
+  if (!simpleApproval.value && !loadDaily.value) return null
   approvalLoading.value = true
   approvalError.value = ''
-  approvalItem.value = null
+  if (!loadDaily.value) approvalItem.value = null
   absenceFreeConfirmed.value = false
   try {
     const result = await payrollApi.timeMonth(props.period, false, { limit: 1 }, props.employmentId)
-    if (version !== current.value.month?.row_version) return null
+    if (version !== dailyVersion.value) return null
     const item = result.items.find(row => row.employment.id === props.employmentId)
-    if (!item || item.month.row_version !== version || item.month.status !== 'open' || item.month.work_source !== 'manual_summary') {
+    const source = dailySource.value ? 'entries' : current.value.month?.work_source
+    if (!item || item.month.row_version !== version || item.month.status !== 'open' || (item.month.work_source ?? 'entries') !== source) {
       approvalError.value = t('payroll.worked_hours.inline.changed')
       return null
     }
     approvalItem.value = item
-    for (const { key } of approvalFields) approvalHours.value[key] = item.jmhz_work_summary.preview?.suggestions[key] ?? ''
+    for (const { key } of approvalFields) {
+      const suggestion = item.jmhz_work_summary.preview?.suggestions[key] ?? ''
+      if (!preserveDraft || approvalHours.value[key] === approvalBaseline[key]) approvalHours.value[key] = suggestion
+      approvalBaseline[key] = suggestion
+    }
     if (approvalNeedsDetail.value) approvalDetailOpen.value = true
     return item
   } catch (failure) {
-    if (version === current.value.month?.row_version) approvalError.value = apiErrorMessage(failure, t('payroll.time.load_failed'))
+    if (version === dailyVersion.value) approvalError.value = apiErrorMessage(failure, t('payroll.time.load_failed'))
     return null
   } finally {
-    if (version === current.value.month?.row_version) approvalLoading.value = false
+    if (version === dailyVersion.value) approvalLoading.value = false
   }
 }
 
-async function approveInline(): Promise<void> {
+async function approveInline(confirmDirectly = false): Promise<void> {
   const item = approvalItem.value
   const preview = approvalPreview.value
-  if (!simpleApproval.value || !item || !preview || !inlineApprovalReady.value) return
+  const canApprove = confirmDirectly ? directApprovalAvailable.value : inlineApprovalReady.value
+  if (!simpleApproval.value || !item || !preview || !canApprove) return
   busy.value = true
   approvalError.value = ''
   try {
@@ -256,7 +386,7 @@ async function approveMonth(item: PayrollTimeOverviewItem, preview: NonNullable<
         compensatory_time_off_hours: null,
       },
     })
-  hydrate({ ...current.value, month: { ...month, work_source: 'manual_summary' }, jmhz_confirmed: true })
+  hydrate({ ...current.value, month: { ...month, work_source: month.work_source ?? current.value.month?.work_source ?? 'manual_summary' }, jmhz_confirmed: true })
   savedBeforeApprovalError.value = false
   toast.success(t('payroll.time.approved'))
 }
@@ -322,6 +452,7 @@ async function saveHours(): Promise<boolean> {
       reason: reason.value.trim() === '' ? null : reason.value.trim(), replace_source: replacementRequired.value && replaceSource.value, segments: payload,
       ...(adoptedImportHash.value === null ? {} : { import_source_sha256: adoptedImportHash.value }),
     })
+    premiumsSaved.value = false
     hydrate({ ...current.value, month: { ...result.month, work_source: 'manual_summary' }, manual_summary: result.manual_summary, jmhz_confirmed: false,
       worked_duration_units: payload.reduce((sum, segment) => sum + segment.worked_duration_units, 0),
       overtime_duration_units: payload.some(segment => segment.overtime_duration_units === null) ? null : payload.reduce((sum, segment) => sum + (segment.overtime_duration_units ?? 0), 0),
@@ -421,12 +552,14 @@ async function restore(): Promise<void> {
 
 async function reopen(): Promise<void> {
   if (!reopenAvailable.value || busy.value) return
-  if (reopenReason.value.trim() === '') { error.value = t('payroll.worked_hours.reason_required'); return }
+  if (!reopenReasonValid.value) { error.value = t('payroll.worked_hours.reason_required'); return }
   busy.value = true
   error.value = ''
   try {
     const month = await payrollApi.reopenTimeMonth(props.period, { employment_id: props.employmentId, row_version: current.value.month!.row_version, reason: reopenReason.value.trim() })
+    focusReopenedDailyEditor = dailySource.value
     hydrate({ ...current.value, month: { ...month, work_source: current.value.month!.work_source }, jmhz_confirmed: false })
+    reopenOpen.value = false
     emit('updated')
   } catch (failure) { error.value = apiErrorMessage(failure, t('payroll.worked_hours.reopen_failed')) }
   finally { busy.value = false }
@@ -434,27 +567,55 @@ async function reopen(): Promise<void> {
 </script>
 
 <template>
-  <section :class="drawer ? '' : 'max-w-4xl p-4 sm:p-5'" tabindex="-1" data-test="worked-hours-panel">
+  <section ref="root" :class="drawer ? '' : 'max-w-4xl p-4 sm:p-5'" tabindex="-1" data-test="worked-hours-panel">
     <div v-if="!drawer" class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold text-neutral-900">{{ settlementOnly ? t('payroll.hourly_preview.settlement_title') : t('payroll.worked_hours.title', { name: fullName }) }}<span v-if="settlementOnly"> · {{ fullName }}</span></h3>
       <span v-if="value.hourly_rate_minor != null" class="text-sm font-medium text-neutral-700">{{ t('payroll.quick_inputs.hours_view.rate', { amount: formatMoneyMinor(value.hourly_rate_minor) }) }}</span>
     </div>
     <PayrollHourlyWagePreviewView v-if="settlementOnly && hourlyPreview" :value="hourlyPreview" />
     <template v-if="!settlementOnly">
-    <p v-if="!compactAgreement && !closed" class="mt-2 text-xs text-neutral-600">{{ t('payroll.worked_hours.scope_hint') }}</p>
-    <p v-if="!closed" class="mt-2 text-xs font-medium text-neutral-700" data-test="worked-hours-current">
-      {{ t(!current.month?.id ? 'payroll.worked_hours.source_none' : current.month.work_source === 'manual_summary' ? 'payroll.worked_hours.source_manual' : current.month.work_source === 'import_summary' ? 'payroll.worked_hours.source_import' : 'payroll.worked_hours.source_attendance') }} ·
-      {{ t(current.month?.status === 'approved' ? 'payroll.worked_hours.approved' : 'payroll.worked_hours.unapproved') }} ·
-      {{ t('payroll.worked_hours.worked') }}: {{ displayedWorked === null ? t('payroll.worked_hours.unknown') : formatPayrollDuration(displayedWorked) }}
-      <span v-if="current.month && !compactAgreement"> · {{ t('payroll.worked_hours.revision', { number: current.month.revision_no }) }}</span>
-    </p>
-    <p v-if="!closed && !current.jmhz_confirmed && !simpleApproval && !compactAgreement" class="mt-2 text-xs text-warning-800" data-test="worked-hours-jmhz-pending">{{ t('payroll.worked_hours.jmhz_pending_hint') }}</p>
-    <RouterLink v-if="(!closed || !current.manual_summary) && !simpleApproval && !compactAgreement" :to="attendanceLink" class="mt-1 inline-block text-xs font-medium text-payroll-700 underline" data-test="worked-hours-jmhz-link">{{ t('payroll.worked_hours.jmhz_link') }}</RouterLink>
-    <div v-if="closed" class="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm text-neutral-700">
-      <span class="font-medium text-neutral-900" data-test="worked-hours-current">{{ t('payroll.worked_hours.worked_short') }} · {{ displayedWorked === null ? t('payroll.worked_hours.unknown') : formatPayrollDuration(displayedWorked) }}</span>
-      <span class="text-xs">{{ t('payroll.worked_hours.closed') }}</span>
+    <div v-if="current.month?.id || closed || !editable" class="mt-3 flex flex-wrap items-center justify-between gap-3" data-test="worked-hours-overview">
+      <div>
+        <p v-if="current.month?.id || closed" class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm" data-test="worked-hours-current">
+          <strong v-if="displayedWorked !== null" class="font-semibold tabular-nums text-neutral-900">{{ t('payroll.worked_hours.worked_short') }} {{ formatPayrollDuration(displayedWorked) }}</strong>
+          <strong v-else-if="!closed" class="font-semibold text-warning-800">{{ t('payroll.worked_hours.missing_hours') }}</strong>
+          <span class="text-xs text-neutral-600">{{ sourceLabel }}<template v-if="closed"> · {{ t('payroll.worked_hours.closed_short') }}</template><template v-else-if="current.month?.status === 'approved'"> · {{ t('payroll.worked_hours.approved') }}</template></span>
+        </p>
+        <p v-if="dailySource && !closed && displayedWorked === null" class="mt-1 text-sm text-neutral-700">{{ t('payroll.worked_hours.daily_missing_hint') }}</p>
+        <p v-else-if="!editable && !closed && !reopenAvailable && !dailySource" class="text-sm text-neutral-600">{{ t('payroll.worked_hours.read_only') }}</p>
+      </div>
+      <div v-if="!reopenOpen && (reopenAvailable || dailySource || current.month?.work_source === 'import_summary')" class="flex flex-wrap items-center gap-2">
+        <button v-if="reopenAvailable" type="button" :class="btnFilledSm('primary')" data-test="worked-hours-edit" @click="openReopen">{{ t(dailySource ? 'payroll.worked_hours.correct_attendance' : 'payroll.worked_hours.edit_hours') }}</button>
+        <RouterLink v-if="dailySource" :to="attendanceLink" :class="reopenAvailable || closed ? btnOutlineSm('neutral') : btnFilledSm('primary')" data-test="worked-hours-jmhz-link" v-bind="relatedLinkAttrs" @click.capture="guardDeparture">{{ t('payroll.worked_hours.open_attendance') }}</RouterLink>
+        <RouterLink v-else-if="current.month?.work_source === 'import_summary'" :to="approvalLink" :class="btnOutlineSm('neutral')" v-bind="relatedLinkAttrs" @click.capture="guardDeparture">{{ t('payroll.worked_hours.jmhz_link') }}</RouterLink>
+      </div>
     </div>
-    <p v-else-if="current.month?.status === 'approved'" class="mt-2 text-xs text-neutral-600">{{ t('payroll.worked_hours.reopen_hint') }}</p>
+    <form v-if="reopenOpen && reopenAvailable" class="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-neutral-200 p-3" data-test="worked-hours-reopen-form" @submit.prevent="reopen">
+      <label class="min-w-0 flex-1 basis-52 text-sm text-neutral-700">{{ t('payroll.worked_hours.reopen_reason') }}<RequiredMark /><input ref="reopenField" v-model="reopenReason" :class="inputClass" :disabled="busy" data-test="worked-hours-reopen-reason" required></label>
+      <button type="submit" :class="btnFilledSm('primary')" :disabled="busy || !reopenReasonValid" data-test="worked-hours-reopen">{{ t(dailySource ? 'payroll.worked_hours.reopen_and_edit' : 'payroll.worked_hours.reopen') }}</button>
+      <button type="button" :class="btnOutlineSm('neutral')" :disabled="busy" @click="reopenOpen = false; reopenReason = ''; error = ''">{{ t('common.cancel') }}</button>
+      <p v-if="error" role="alert" class="basis-full text-sm text-danger-700" data-test="worked-hours-reopen-error">{{ error }}</p>
+    </form>
+    <div v-if="!closed && !reopenOpen" class="mt-3 flex flex-wrap items-center gap-2" data-test="worked-hours-next-action">
+      <template v-if="displayedWorked === null && ((showManualEditor && segments.length) || (loadDaily && approvalItem))">
+        <button type="button" :class="btnOutlineSm('primary')" data-test="worked-hours-focus-input" @click="focusHours">{{ t(dailySource ? 'payroll.worked_hours.daily_add' : 'payroll.worked_hours.enter_actual_hours') }}</button>
+      </template>
+      <button v-else-if="showManualEditor && segments.length && blockerCodes.includes('hourly_overtime_not_provided')" type="button" class="text-sm font-semibold text-payroll-700 underline" @click="focusOvertime">{{ t('payroll.worked_hours.enter_overtime') }}</button>
+      <button v-else-if="displayedWorked !== null && missingPremiums && showPremiumEvidence" type="button" :class="btnOutlineSm('warning')" data-test="worked-hours-open-premiums" @click="requestPremiums">{{ t('payroll.worked_hours.enter_premiums') }}</button>
+      <button v-else-if="simpleApproval && approvalNeedsDetail" type="button" :class="btnOutlineSm('warning')" @click="openApprovalDetails">{{ t('payroll.worked_hours.check_work_summary') }}</button>
+      <RouterLink v-else-if="missingRate" :to="rateLink" :class="btnOutlineSm('warning')" v-bind="relatedLinkAttrs" @click.capture="guardDeparture">{{ t('payroll.worked_hours.check_hourly_rate') }}</RouterLink>
+    </div>
+    <PayrollDailyHoursEditor
+      v-if="loadDaily && approvalItem"
+      ref="dailyEditor"
+      :item="approvalItem"
+      :period="period"
+      :hourly-rate-minor="current.hourly_rate_minor"
+      :disabled="busy || approvalLoading || pendingPremiums || approvalItem.month.row_version !== dailyVersion"
+      @saved="onDailySave"
+    />
+    <p v-else-if="loadDaily && approvalLoading" class="mt-3 text-sm text-neutral-600" role="status">{{ t('common.loading') }}</p>
+    <button v-if="loadDaily" type="button" class="mt-3 text-xs font-medium text-payroll-700 underline" data-test="worked-hours-manual-alternative" @click="showManualAlternative">{{ t('payroll.worked_hours.manual_alternative') }}</button>
     <details v-if="!editable && current.manual_summary" class="mt-3 rounded-lg border border-neutral-200 p-3 text-xs" data-test="worked-hours-saved-segments">
       <summary class="cursor-pointer font-medium">{{ t('payroll.worked_hours.saved_details') }}</summary>
       <div v-for="segment in current.manual_summary.segments" :key="`${segment.date_from}:${segment.date_to}`" class="mt-2 text-neutral-700">
@@ -464,19 +625,21 @@ async function reopen(): Promise<void> {
         <p>{{ t('payroll.worked_hours.days') }}: {{ segment.worked_days ?? t('payroll.worked_hours.unknown') }}</p>
       </div>
       <p class="mt-2 break-words">{{ t('payroll.worked_hours.reason') }}: {{ current.manual_summary.reason || t('payroll.worked_hours.initial_reason') }}</p>
-      <RouterLink v-if="closed && !compactAgreement" :to="attendanceLink" class="mt-2 inline-block font-medium text-payroll-700 underline" data-test="worked-hours-jmhz-link">{{ t('payroll.worked_hours.jmhz_link') }}</RouterLink>
+      <RouterLink v-if="closed && !compactAgreement" :to="attendanceLink" class="mt-2 inline-block font-medium text-payroll-700 underline" data-test="worked-hours-jmhz-link" v-bind="relatedLinkAttrs" @click.capture="guardDeparture">{{ t('payroll.worked_hours.open_attendance') }}</RouterLink>
     </details>
-    <div v-if="editable" class="mt-3 space-y-3">
-      <p v-if="!compactAgreement" class="text-xs text-neutral-600">{{ t('payroll.worked_hours.input_hint') }}</p>
+    <div v-if="showManualEditor" class="mt-3 space-y-3">
+      <button v-if="dailySource" type="button" class="text-sm font-medium text-payroll-700 underline" :disabled="busy" @click="hideManualAlternative">{{ t('payroll.worked_hours.hide_manual_alternative') }}</button>
       <div v-if="importSuggestion" class="flex flex-wrap items-center gap-2">
         <button type="button" :class="btnOutlineSm('primary')" data-test="worked-hours-prefill-import" :disabled="dirty || busy" @click="adoptImportedHours">{{ t('payroll.worked_hours.import_prefill') }}</button>
         <p class="text-xs text-neutral-600">{{ t('payroll.worked_hours.import_prefill_hint') }}</p>
         <p v-if="canWriteInputs" class="basis-full text-xs text-neutral-600">
           {{ t('payroll.worked_hours.import_cancel_hint') }}
           <RouterLink
-            :to="{ name: 'payroll-components', query: { tab: 'inputs', period, employment: String(employmentId) } }"
+            :to="{ name: 'payroll-components', query: { tab: 'inputs', ...linkedQuery } }"
             class="ml-1 font-medium text-payroll-700 underline"
             data-test="worked-hours-import-inputs"
+            v-bind="relatedLinkAttrs"
+            @click.capture="guardDeparture"
           >{{ t('payroll.quick_inputs.managed_summary_link') }}</RouterLink>
         </p>
       </div>
@@ -510,29 +673,39 @@ async function reopen(): Promise<void> {
       </div>
       <p v-if="baseEstimate !== null" class="text-sm text-neutral-700" data-test="worked-hours-base-estimate">{{ t('payroll.worked_hours.base_estimate', { amount: formatMoneyMinor(baseEstimate) }) }}</p>
       <label v-if="replacementRequired" class="flex items-start gap-2 text-xs text-warning-800"><input v-model="replaceSource" type="checkbox" class="mt-0.5 rounded border-neutral-300 text-warning-600" :disabled="busy" data-test="worked-hours-replace">{{ t('payroll.worked_hours.replace_hint') }}</label>
-      <button v-if="compactAgreement" type="button" class="inline-flex items-center gap-1 text-xs font-medium text-payroll-700" :aria-expanded="extraHoursOpen" data-test="worked-hours-extra" @click="extraHoursOpen = !extraHoursOpen">
+      <button v-if="compactAgreement || !reasonRequired" type="button" class="inline-flex items-center gap-1 text-xs font-medium text-payroll-700" :aria-expanded="extraHoursOpen" data-test="worked-hours-extra" @click="extraHoursOpen = !extraHoursOpen">
         <svg class="h-3.5 w-3.5" :class="{ 'rotate-180': extraHoursOpen }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevron" /></svg>
         {{ t('payroll.worked_hours.extra') }}
       </button>
-      <label v-show="!compactAgreement || extraHoursOpen || (reasonRequired && dirty)" class="block text-xs text-neutral-600">{{ t('payroll.worked_hours.reason') }}<RequiredMark v-if="reasonRequired" />
-        <input v-model="reason" :maxlength="REASON_MAX_LENGTH" :class="inputClass" :disabled="busy" data-test="worked-hours-reason">
-        <span v-if="!reasonRequired" class="mt-1 block text-neutral-500" data-test="worked-hours-reason-optional">{{ t('payroll.worked_hours.reason_optional_first') }}</span>
+      <label v-show="showReason" class="block text-xs text-neutral-600">{{ t(reasonRequired ? 'payroll.worked_hours.reason' : 'payroll.worked_hours.optional_note') }}<RequiredMark v-if="reasonRequired" />
+        <input v-model="reason" :class="inputClass" :disabled="busy" data-test="worked-hours-reason">
       </label>
-      <div class="flex flex-wrap items-center gap-2">
-        <button v-if="quickApprovalAvailable || finishingQuickApproval" type="button" :class="btnFilledSm('success')" :disabled="busy || pendingPremiums" :aria-describedby="`worked-hours-quick-hint-${employmentId}`" data-test="worked-hours-save-and-approve" @click="save(true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t(finishingQuickApproval ? 'payroll.worked_hours.inline.quick_saving' : savedBeforeApprovalError && !dirty ? 'payroll.worked_hours.inline.quick_retry' : 'payroll.worked_hours.inline.quick_approve') }}</button>
-        <button type="button" :class="quickApprovalAvailable || finishingQuickApproval ? btnOutlineSm('neutral') : btnFilledSm('primary')" :disabled="busy || pendingPremiums || (compactAgreement && current.manual_summary !== null && !dirty)" data-test="worked-hours-save" @click="save()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t(compactAgreement ? 'payroll.worked_hours.save_only' : 'payroll.worked_hours.save') }}</button>
-        <button v-if="canAdvance" type="button" :class="btnOutlineSm('neutral')" :disabled="busy || pendingPremiums || (!quickApprovalAvailable && current.manual_summary !== null && !dirty)" data-test="worked-hours-save-next" @click="save(quickApprovalAvailable, true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>{{ t(quickApprovalAvailable ? 'payroll.worked_hours.approve_next' : 'payroll.worked_hours.save_next') }}</button>
+      <div v-if="!premiumsRequested || displayedWorked === null || hoursChanged" class="flex flex-wrap items-center gap-2">
+        <button v-if="quickApprovalAvailable || finishingQuickApproval" type="button" :class="btnFilledSm('success')" :disabled="busy || pendingPremiums" :aria-describedby="`worked-hours-quick-hint-${employmentId}`" data-test="worked-hours-save-and-approve" @click="save(true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ approveLabel }}</button>
+        <button type="button" :class="quickApprovalAvailable || finishingQuickApproval ? btnOutlineSm('neutral') : btnFilledSm('primary')" :disabled="busy || pendingPremiums || (compactAgreement && current.manual_summary !== null && !dirty)" data-test="worked-hours-save" @click="save()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t(premiumsRequested && displayedWorked === null ? 'payroll.worked_hours.save_then_premiums' : compactAgreement ? 'payroll.worked_hours.save_only' : 'payroll.worked_hours.save') }}</button>
+        <button v-if="canAdvance && !premiumsRequested" type="button" :class="btnOutlineSm('neutral')" :disabled="busy || pendingPremiums || (!quickApprovalAvailable && current.manual_summary !== null && !dirty)" data-test="worked-hours-save-next" @click="save(quickApprovalAvailable, true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>{{ t(quickApprovalAvailable ? 'payroll.worked_hours.approve_next' : 'payroll.worked_hours.save_next') }}</button>
       </div>
-      <p v-if="pendingPremiums || quickApprovalAvailable || finishingQuickApproval" :id="`worked-hours-quick-hint-${employmentId}`" class="text-xs text-neutral-600">{{ t(pendingPremiums ? 'payroll.worked_hours.pending_premiums' : 'payroll.worked_hours.inline.quick_hint') }}</p>
+      <p v-if="(pendingPremiums && (!premiumsRequested || hoursChanged)) || quickApprovalAvailable || finishingQuickApproval" :id="`worked-hours-quick-hint-${employmentId}`" class="text-xs text-neutral-600">{{ t(pendingPremiums ? 'payroll.worked_hours.pending_premiums' : 'payroll.worked_hours.inline.quick_hint') }}</p>
     </div>
     <div v-if="approvalError" class="mt-3 space-y-1 rounded-md border border-warning-200 bg-warning-50 p-3 text-xs text-warning-900" role="alert" data-test="worked-hours-approval-error">
       <p v-if="savedBeforeApprovalError" class="font-semibold">{{ t('payroll.worked_hours.inline.saved_pending') }}</p>
       <p>{{ approvalError }}</p>
-      <button v-if="!savedBeforeApprovalError" type="button" class="font-medium underline" :disabled="busy || approvalLoading" @click="loadApproval">{{ t('payroll.worked_hours.history_retry') }}</button>
+      <button v-if="!savedBeforeApprovalError" type="button" class="font-medium underline" :disabled="busy || approvalLoading" @click="loadApproval(true)">{{ t('payroll.worked_hours.history_retry') }}</button>
     </div>
-    <p v-if="premiumsNeedAttention && editable && compactAgreement" class="mt-3 text-xs font-medium text-warning-800" data-test="worked-hours-premium-attention">{{ t('payroll.worked_hours.inline.premium_attention') }}</p>
     </template>
-    <PayrollHourlyEvidencePanel v-if="hourlyEnabled && canReadEvidence" :key="evidenceKey" ref="premiumsPanel" :employment-id="employmentId" :period="period" :can-write="canWrite && !closed" :compact="closed || (compactAgreement && !settlementOnly)" :quick-no-premiums="agreement && current.month?.status === 'open' && current.month.work_source === 'manual_summary'" @attention="premiumsNeedAttention = $event" @updated="emit('updated')" />
+    <button v-if="showManualEditor && hourlyEnabled && canReadEvidence && displayedWorked === null && !premiumsRequested" type="button"
+      :class="[btnOutlineSm('primary'), 'mt-3']" :disabled="busy" data-test="worked-hours-premiums-after-hours" @click="requestPremiums">
+      {{ t(hoursReadyForPremiums ? 'payroll.worked_hours.save_then_premiums' : 'payroll.worked_hours.has_premiums') }}
+      <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
+    </button>
+    <div v-else-if="editable && premiumsRequested && displayedWorked === null" class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-payroll-200 bg-payroll-50 p-3" data-test="worked-hours-premiums-awaiting">
+      <div>
+        <p class="text-sm font-semibold text-neutral-900">{{ t('payroll.hourly_evidence.short_title') }}</p>
+        <p class="text-xs text-neutral-700" role="status">{{ t('payroll.worked_hours.premiums_after_hours_hint') }}</p>
+      </div>
+      <button type="button" :class="btnOutlineSm('neutral')" :disabled="busy" @click="premiumsRequested = false">{{ t('payroll.worked_hours.cancel_premiums') }}</button>
+    </div>
+    <PayrollHourlyEvidencePanel v-if="showPremiumEvidence" :key="evidenceKey" ref="premiumsPanel" :employment-id="employmentId" :period="period" :can-write="canWrite && !closed" compact :quick-no-premiums="agreement && current.month?.status === 'open' && current.month.work_source === 'manual_summary'" @attention="premiumsNeedAttention = $event" @updated="onPremiumsSaved" />
     <template v-if="!settlementOnly">
     <!--
       Import → směny jedním krokem: zruší neschválené vstupy z importu a přepne
@@ -571,14 +744,18 @@ async function reopen(): Promise<void> {
             <option v-for="source in (current.available_sources ?? ['entries']).filter(source => source !== current.month?.work_source)" :key="source" :value="source">{{ t(source === 'import_summary' ? 'payroll.worked_hours.source_import' : 'payroll.worked_hours.source_attendance') }}</option>
           </select>
         </label>
-        <label class="text-xs text-neutral-600">{{ t('payroll.worked_hours.reason') }}<input v-model="restoreReason" :maxlength="REASON_MAX_LENGTH" :class="inputClass" :disabled="busy" data-test="worked-hours-restore-reason"></label>
+        <label class="text-xs text-neutral-600">{{ t('payroll.worked_hours.reason') }}<input v-model="restoreReason" :class="inputClass" :disabled="busy" data-test="worked-hours-restore-reason"></label>
       </div>
       <label class="mt-2 flex items-start gap-2 text-xs text-warning-800"><input v-model="restoreConfirmed" type="checkbox" :disabled="busy" class="mt-0.5 rounded border-neutral-300 text-warning-600" data-test="worked-hours-restore-confirm">{{ t('payroll.worked_hours.restore_hint') }}</label>
       <button type="button" :class="[btnOutlineSm('warning'), 'mt-2 whitespace-nowrap']" :disabled="busy" data-test="worked-hours-restore" @click="restore"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.uturn" /></svg>{{ t('payroll.worked_hours.restore') }}</button>
     </details>
-    <details v-if="simpleApproval" :open="!compactAgreement || approvalDetailOpen" class="mt-3 rounded-lg border border-neutral-200 bg-surface p-3" data-test="worked-hours-approval-details" @toggle="approvalDetailOpen = ($event.target as HTMLDetailsElement).open">
+    <div v-if="directApprovalAvailable" class="mt-4 flex flex-wrap items-center gap-2">
+      <button type="button" :class="btnFilledSm('success')" :aria-describedby="`daily-hours-approval-${employmentId}`" data-test="daily-hours-approve" @click="approveInline(true)">{{ t('payroll.worked_hours.daily_approve') }}</button>
+      <span :id="`daily-hours-approval-${employmentId}`" class="text-xs text-neutral-600">{{ t('payroll.worked_hours.daily_approve_hint') }}</span>
+    </div>
+    <details v-if="simpleApproval && !manualAlternative" :open="(!dailySource && !compactAgreement) || approvalDetailOpen" class="mt-3 rounded-lg border border-neutral-200 bg-surface p-3" data-test="worked-hours-approval-details" @toggle="approvalDetailOpen = ($event.target as HTMLDetailsElement).open">
       <summary class="cursor-pointer text-sm font-semibold text-neutral-900">{{ t('payroll.worked_hours.inline.title') }}</summary>
-      <form class="mt-3 space-y-3" data-test="worked-hours-inline-approval" @submit.prevent="approveInline">
+      <form class="mt-3 space-y-3" data-test="worked-hours-inline-approval" @submit.prevent="approveInline()">
       <p v-if="approvalLoading" class="text-xs text-neutral-600" role="status">{{ t('common.loading') }}</p>
       <template v-else-if="approvalWithoutAbsences">
         <p class="text-xs text-neutral-600">{{ t('payroll.time.jmhz.hint') }}</p>
@@ -601,30 +778,22 @@ async function reopen(): Promise<void> {
           <li v-for="(issue, index) in approvalPreview.issues" :key="index">{{ issue.message }}</li>
         </ul>
       </template>
-      <RouterLink :to="attendanceLink" class="inline-block text-xs font-medium text-payroll-700 underline">{{ t('payroll.worked_hours.inline.open_details') }}</RouterLink>
+      <RouterLink :to="approvalLink" class="inline-block text-xs font-medium text-payroll-700 underline" v-bind="relatedLinkAttrs" @click.capture="guardDeparture">{{ t('payroll.worked_hours.inline.open_details') }}</RouterLink>
       </form>
     </details>
-    <div v-else-if="approvalAvailable" class="mt-3 flex flex-wrap items-center gap-2">
-      <RouterLink :to="attendanceLink" :class="[btnFilledSm('success'), 'whitespace-nowrap', busy || dirty ? 'pointer-events-none opacity-50' : '']" :aria-disabled="busy || dirty" data-test="worked-hours-approve"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('payroll.worked_hours.approve') }}</RouterLink>
+    <div v-else-if="approvalAvailable && !manualAlternative" class="mt-3 flex flex-wrap items-center gap-2">
+      <RouterLink :to="approvalLink" :class="[btnFilledSm('success'), 'whitespace-nowrap', busy || dirty ? 'pointer-events-none opacity-50' : '']" :aria-disabled="busy || dirty" data-test="worked-hours-approve" v-bind="relatedLinkAttrs" @click.capture="guardDeparture"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('payroll.worked_hours.approve') }}</RouterLink>
       <p class="text-xs text-neutral-500">{{ t('payroll.worked_hours.approve_hint') }}</p>
     </div>
-    <details v-if="reopenAvailable" class="mt-3 rounded-lg border border-neutral-200 p-3">
-      <summary class="cursor-pointer text-xs font-medium text-neutral-700">{{ t('payroll.worked_hours.reopen') }}</summary>
-      <div class="mt-2 flex flex-wrap items-end gap-2">
-      <label class="min-w-48 flex-1 text-xs text-neutral-600">{{ t('payroll.worked_hours.reopen_reason') }}<input v-model="reopenReason" maxlength="500" :class="inputClass" :disabled="busy" data-test="worked-hours-reopen-reason"></label>
-      <button type="button" :class="[btnOutlineSm('warning'), 'whitespace-nowrap']" :disabled="busy" data-test="worked-hours-reopen" @click="reopen"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.uturn" /></svg>{{ t('payroll.worked_hours.reopen') }}</button>
-      </div>
-    </details>
-    <details v-if="hourlyPreview && (compactAgreement || closed || drawer)" :open="!closed && !hourlyPreview.complete && current.month?.id != null" class="mt-3 rounded-lg border border-neutral-200 bg-surface p-3" data-test="worked-hours-wage-preview">
+    <details v-if="hourlyPreview && (displayedWorked !== null || !editable)" class="mt-3 rounded-lg border border-neutral-200 p-3" data-test="worked-hours-wage-preview">
       <summary class="cursor-pointer text-xs font-medium text-neutral-800">
-        {{ t('payroll.hourly_preview.title') }}
+        {{ t('payroll.worked_hours.wage_details') }}
         <span v-if="hourlyPreview.payable_total_minor !== null" class="ml-1 font-semibold tabular-nums" data-test="hourly-preview-total">· {{ formatMoneyMinor(hourlyPreview.payable_total_minor) }}</span>
       </summary>
       <p v-if="dirty" class="mt-2 text-xs text-neutral-600">{{ t('payroll.hourly_preview.saved_evidence') }}</p>
-      <PayrollHourlyWagePreviewView :value="hourlyPreview" embedded />
+      <PayrollHourlyWagePreviewView :value="hourlyPreview" :return-to="returnTo" :open-fix-in-new-tab="protectLinkedDrafts" embedded />
     </details>
-    <PayrollHourlyWagePreviewView v-else-if="hourlyPreview" :value="hourlyPreview" />
-    <div class="mt-3 border-t border-neutral-200 pt-3">
+    <div v-if="current.month?.id != null" class="mt-3 border-t border-neutral-200 pt-3">
       <button type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" :disabled="historyLoading" data-test="worked-hours-history-open" @click="toggleHistory"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>{{ t('payroll.worked_hours.history') }}</button>
       <div v-if="historyOpen" class="mt-2 space-y-2" data-test="worked-hours-history">
         <p v-if="historyLoading" class="text-xs text-neutral-500">{{ t('common.loading') }}</p>
@@ -647,7 +816,11 @@ async function reopen(): Promise<void> {
         </div>
       </div>
     </div>
-    <p v-if="error" role="alert" class="mt-3 rounded-md border border-danger-200 bg-danger-50 p-3 text-xs text-danger-700" data-test="worked-hours-error">{{ error }}</p>
+    <div v-if="$slots['person-actions']" class="mt-3 flex flex-wrap items-center gap-2">
+      <slot name="person-actions" />
+    </div>
+    <slot name="monthly" :guard-departure="guardDeparture" :related-link-attrs="relatedLinkAttrs" />
+    <p v-if="error && !reopenOpen" role="alert" class="mt-3 rounded-md border border-danger-200 bg-danger-50 p-3 text-xs text-danger-700" data-test="worked-hours-error">{{ error }}</p>
     </template>
   </section>
 </template>

@@ -112,7 +112,7 @@ async function post() {
 
 async function reverse() {
   if (!doc.value || busy.value || blockDemoMutation()) return
-  if (reverseReason.value.trim().length < 3) {
+  if (!reverseReason.value.trim()) {
     toast.error(t('internal_documents.reason_required'))
     return
   }
@@ -376,7 +376,7 @@ onMounted(load)
       <form id="internal-document-reverse" class="space-y-4" @submit.prevent="reverse">
         <p class="text-sm text-neutral-600">{{ t('internal_documents.confirm_reverse') }}</p>
         <label class="block text-sm font-medium">{{ t('internal_documents.reverse_reason') }}
-          <textarea v-model="reverseReason" required minlength="3" maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
+          <textarea v-model="reverseReason" required maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>
         <label class="block text-sm font-medium">{{ t('internal_documents.reverse_date') }}
           <DateInput v-model="reverseDate" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />

@@ -73,11 +73,11 @@ describe('PayrollSubmissionManualAcceptance', () => {
     expect(m.overview).toHaveBeenCalledWith('test', 42)
 
     const submit = wrapper.get('[data-test="manual-acceptance-submit"]')
-    await wrapper.get('[data-test="manual-acceptance-note"]').setValue('krátké')
+    await wrapper.get('[data-test="manual-acceptance-note"]').setValue(' ')
     expect(submit.attributes('disabled')).toBeDefined()
 
     await wrapper.get('[data-test="manual-acceptance-variant-changed_by_authority"]').setValue(true)
-    await wrapper.get('[data-test="manual-acceptance-note"]').setValue('OSSZ chybu opravila v aplikaci ČSSZ.')
+    await wrapper.get('[data-test="manual-acceptance-note"]').setValue('x')
     await wrapper.get('[data-test="manual-acceptance-dialog"]').trigger('submit')
     await flushPromises()
 
@@ -88,7 +88,7 @@ describe('PayrollSubmissionManualAcceptance', () => {
     expect(input).toMatchObject({
       rowVersion: 7,
       variant: 'changed_by_authority',
-      note: 'OSSZ chybu opravila v aplikaci ČSSZ.',
+      note: 'x',
       acceptedOn: null,
       attachment: null,
     })

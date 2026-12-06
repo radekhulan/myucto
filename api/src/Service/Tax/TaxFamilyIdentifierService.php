@@ -352,10 +352,9 @@ final class TaxFamilyIdentifierService
 
     private static function reason(string $reason): string
     {
-        $reason = trim($reason);
-        $length = mb_strlen($reason, 'UTF-8');
-        if ($length < 10 || $length > 500) {
-            throw new \InvalidArgumentException('Důvod odhalení musí mít 10 až 500 znaků.');
+        $reason = mb_trim($reason);
+        if ($reason === '') {
+            throw new \InvalidArgumentException('Uveďte důvod odhalení.');
         }
         if (preg_match('/[\x00-\x1F\x7F]/u', $reason) === 1) {
             throw new \InvalidArgumentException('Důvod odhalení obsahuje řídicí znak.');

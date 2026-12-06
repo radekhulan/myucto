@@ -104,7 +104,7 @@ const forceItems = computed(() => {
   }
   return items
 })
-const forceReady = computed(() => forceConfirmed.value && forceReason.value.trim().length >= 5)
+const forceReady = computed(() => forceConfirmed.value && forceReason.value.trim() !== '')
 
 function openForce() {
   forceReason.value = ''

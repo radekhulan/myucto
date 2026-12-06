@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastWarning: vi.fn(),
   routeQuery: {} as Record<string, string>,
+  routeHash: '',
   canReadSubmissions: true,
   obstacleKinds: [
     {
@@ -48,7 +49,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: m.routeQuery }),
+  useRoute: () => ({ query: m.routeQuery, hash: m.routeHash }),
 }))
 
 vi.mock('@/api/payrollAbsences', () => ({
@@ -182,6 +183,7 @@ describe('AbsenceManagement', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     for (const key of Object.keys(m.routeQuery)) delete m.routeQuery[key]
+    m.routeHash = ''
     m.context.mockResolvedValue([{
       id: 12,
       employee_id: 5,
@@ -225,6 +227,39 @@ describe('AbsenceManagement', () => {
       items: [], total: 0, limit: 25, offset: 0,
     })
     m.createAveragesBulk.mockResolvedValue({ averages: [], skipped: [] })
+  })
+
+  it('scopes embedded absence to the requested work relationship and period without changing the route', async () => {
+    m.routeQuery.employment = '12'
+    m.routeQuery.period = '2026-11'
+    m.routeQuery.tab = 'leave'
+    m.absencesPage.mockResolvedValue(absencesPage([]))
+    const wrapper = mount(AbsenceManagement, { props: { inlineEntry: { employmentId: 13, period: '2027-01' } } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="absence-person"]').exists()).toBe(false)
+    expect(m.absencesPage).toHaveBeenCalledOnce()
+    expect(m.absencesPage).toHaveBeenCalledWith('2027-01-01', '2027-01-31', 13, { limit: 12, offset: 0 })
+    expect(m.leaveEntitlementCandidates).not.toHaveBeenCalled()
+    expect(m.averageCandidates).not.toHaveBeenCalled()
+    const form = wrapper.get('[data-test="absence-form"]')
+    await form.get('input[maxlength="1000"]').setValue('Poznámka k docházce')
+    expect(wrapper.vm.dirty).toBe(true)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(m.createAbsence).toHaveBeenCalledWith(expect.objectContaining({
+      employment_id: 13, date_from: '2027-01-01', date_to: '2027-01-01', note: 'Poznámka k docházce',
+    }))
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(wrapper.vm.dirty).toBe(false)
+    expect(form.get('[data-test="absence-create"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('fails closed if the embedded work relationship is unavailable', async () => {
+    const wrapper = mount(AbsenceManagement, { props: { inlineEntry: { employmentId: 999, period: '2027-01' } } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="absence-form"]').exists()).toBe(false)
+    expect(m.absencesPage).not.toHaveBeenCalled()
   })
 
   it('explains itself instead of pulsing forever when the company has no employee', async () => {
@@ -1448,6 +1483,28 @@ describe('AbsenceManagement', () => {
     expect((wrapper.findComponent('[data-test="absence-type"]') as VueWrapper<any>)
       .props('modelValue')).toBe('dpn')
     wrapper.unmount()
+  })
+
+  it('z přímého vstupu zachová měsíc, vztah a cestu zpět k hodinám', async () => {
+    const target = '/payroll/quick-inputs?period=2026-11&resume_hours=13'
+    Object.assign(m.routeQuery, { employment: '13', period: '2026-11', tab: 'absences', return: target })
+    m.routeHash = '#nova-nepritomnost'
+    const wrapper = mount(AbsenceManagement, {
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+    await flushPromises()
+    expect(wrapper.find('#nova-nepritomnost [data-test="absence-form"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="jmhz-return"]').attributes('href')).toBe(target)
+    expect(m.absencesPage.mock.calls.at(-1)?.[2]).toBe(13)
+  })
+
+  it('u neplatného přímého odkazu nevybere k zadání jiného zaměstnance', async () => {
+    Object.assign(m.routeQuery, { employment: '999', period: '2026-11', tab: 'absences' })
+    m.routeHash = '#nova-nepritomnost'
+    const wrapper = mount(AbsenceManagement)
+    await flushPromises()
+    expect(wrapper.find('[data-test="absence-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="absence-create-needs-person"]').exists()).toBe(true)
   })
 
   it('ignores an unknown employment in the query instead of breaking the page', async () => {

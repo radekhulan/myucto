@@ -107,6 +107,7 @@ final class PayrollMonthGuideTest extends TestCase
                 'summary' => ['total' => 4, 'send' => 1, 'generate' => 1, 'manual' => 0, 'await' => 0, 'done' => 2],
                 'hoz_open' => 1,
                 'unprepared_overdue' => 0,
+                'pending_receipts' => 1,
                 'jmhz' => ['total' => 1, 'done' => 0],
             ],
             documents: 12,
@@ -119,6 +120,7 @@ final class PayrollMonthGuideTest extends TestCase
         self::assertSame('done', $steps['run']['state']);
         self::assertSame('todo', $steps['submissions']['state']);
         self::assertSame(2, $steps['submissions']['remaining']);
+        self::assertSame(1, $steps['submissions']['facts']['pending_receipts']);
         self::assertSame('todo', $steps['payments']['state']);
         self::assertSame(2, $steps['payments']['remaining']);
         self::assertSame(12, $steps['payments']['facts']['documents_total']);

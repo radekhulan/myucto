@@ -192,7 +192,7 @@ final class PayrollPersonSensitiveRevealApiTest extends TestCase
         $invalid = $this->post(
             $this->supplierId,
             $this->employeeId,
-            ['reason' => 'krátké'],
+            ['reason' => ' '],
             $this->sensitiveReader(),
         );
         self::assertSame(422, $invalid->getStatusCode());

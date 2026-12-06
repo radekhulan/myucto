@@ -558,9 +558,9 @@ final class CashDocumentService
      */
     public function reverse(int $supplierId, int $id, array $meta, ?int $userId): array
     {
-        $reason = trim((string) ($meta['reason'] ?? ''));
-        if (mb_strlen($reason) < 3) {
-            throw new CashException('reason_required', 'Důvod storna je povinný (min. 3 znaky).');
+        $reason = mb_trim((string) ($meta['reason'] ?? ''));
+        if ($reason === '') {
+            throw new CashException('reason_required', 'Důvod storna je povinný.');
         }
         $entryDate = isset($meta['entry_date']) && $meta['entry_date'] !== null && $meta['entry_date'] !== ''
             ? (string) $meta['entry_date'] : null;

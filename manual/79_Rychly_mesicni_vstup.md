@@ -89,6 +89,17 @@ hodiny**. Akce současně schválí souhrn pro JMHZ. Pro další kontrolu použi
 Při zjištěné výjimce se příslušné podklady otevřou. Pokud se hodiny uložily
 a schválení selhalo, panel ukáže oba stavy a dovolí zkusit schválení znovu.
 
+Pokud se mzda počítá z denních záznamů, zadejte v **Jednoduchém vstupu**
+přímo u zaměstnance datum, začátek, konec a případnou přestávku. Uložený
+záznam najdete pod **Zadanými záznamy** a můžete ho tam upravit. U už
+schválené docházky nejprve klikněte na **Opravit docházku**. Zadejte důvod,
+znovu otevřete docházku zaměstnance a záznam
+doplňte ve stejném formuláři.
+Pokud jsou údaje úplné a v měsíci nebyly nepřítomnosti ani překážky v práci,
+můžete tam rovnou použít **Schválit hodiny**. Pokud potřebujete plnou
+mřížku docházky, **Otevřít docházku** vás přenese ke stejnému člověku a
+období a **Zpět k zadání hodin** obnoví váš výběr.
+
 Máte-li hodiny v Excelu, použijte **Importovat docházku z Excelu**. Otevře se
 import za stejné mzdové období, v němž lze stáhnout šablonu XLSX. Pro
 evidovanou hodinovou dohodu vyplňte jméno, druh vztahu, odpracované hodiny
@@ -262,7 +273,7 @@ vztah panel nemá.
    nesmějí překrývat a musí bez mezer pokrýt celé trvání vztahu v měsíci;
    při mezeře aplikace vypíše chybějící dny. Dny bez práce zahrňte do úseku
    s `0`. Rozvržený fond se za skutečně odpracované hodiny nedoplňuje.
-4. Uveďte důvod a podklad (nejvýše 450 znaků). Při prvním zadání souhrnu,
+4. Při prvním zadání souhrnu,
    kdy měsíc nemá předchozí ruční revizi ani jiný zdroj, je důvod
    nepovinný; v historii se zápis ukáže jako **Prvotní zadání souhrnu**.
    Povinný je při opravě uloženého souhrnu a při náhradě zdroje. Jestliže
@@ -301,14 +312,40 @@ doložené ruční posouzení.
 
 ### 79.8.1.2 Výpočet hodinové mzdy a doložení nároků
 
-Podklady hodin otevřete ve sloupci **Hodiny** nebo v kartě osoby na mobilu.
+Ve sloupci **Hodiny** nebo v kartě osoby na mobilu klikněte na tlačítko
+**Zadat hodiny**, případně **Upravit hodiny**, **Ověřit hodiny** nebo **Zobrazit hodiny** podle jejich stavu.
 Boční panel se otevře u vybraného zaměstnance a po zavření zůstanete na
 stejném místě v tabulce. Ve filtru **Stav podkladů hodin** přepnete na chybějící
 hodiny, podklady ke kontrole, schválené nebo uzavřené. Počty zahrnují všechny
 stránky aktuálního výběru.
 
 Pro postupné zadávání zvolte **Jednoduchý vstup**. Nabídne stejný formulář,
-výběr osoby a přechod na dalšího zaměstnance ve filtru. U hodinové dohody
+výběr osoby a přechod na dalšího zaměstnance ve filtru. U hodinového HPP
+se otevře zadání směny: datum, začátek, konec a přestávka. Směnu uložíte
+a běžnou docházku schválíte v témže panelu. Pro ručně zpracovanou docházku
+můžete přepnout na měsíční souhrn, u hodinové dohody se souhrn nabízí rovnou.
+Pokud byly příplatky, zvolte **Zadat příplatky nebo náhrady**. Zadané hodiny
+se uloží a otevřou se pole pro příplatky. Pokud hodiny ještě nemáte vyplněné,
+formulář vás přesune přímo na jejich zadání.
+
+Tlačítko **Zadat nepřítomnost** otevře formulář pro vybraného zaměstnance
+a měsíc přímo nad zadáním hodin. Nepřítomnost můžete uložit a schválit
+ve stejném okně. Po kliknutí na **Zpět k hodinám** zůstanou rozepsané
+hodiny, příplatky i odměna ve formuláři.
+Pokud zatím chybí průměrný výdělek, nepřítomnost si můžete uložit předem.
+Po doplnění a schválení průměru pro správné čtvrtletí schvalte původní záznam.
+V sekci **Odměna a pravidelné složky** můžete uložit jednorázovou odměnu.
+Část **Minulý měsíc** zobrazuje uložené údaje pro porovnání. Pro částky,
+které se mají opakovat, použijte **Pravidelné složky**. Tlačítko otevře
+předpisy vybraného pracovního vztahu v okně nad hodinami. Předpis můžete přidat
+nebo upravit a vrátit se k rozepsaným údajům tlačítkem **Zpět k hodinám**. Odpracované hodiny,
+příplatky, nepřítomnosti a jednorázové odměny zadejte podle skutečnosti v daném
+měsíci.
+
+U HPP s měsíční mzdou zůstaňte v **Tabulce**. Zkontrolujte převzaté
+měsíční základy, zadejte odměny a další změny a uložte je hromadně.
+
+U hodinové dohody
 s jednou sazbou vidíte při psaní orientační odměnu ze sazby. Přesný náhled
 po uložení zohlední příplatky, náhrady a případný doplatek do minima.
 
@@ -562,8 +599,9 @@ sazby. Příplatek, který za měsíc už vznikl ze schválené
 tady ručně zadat nejde, protože by se vyplatil dvakrát. Za práci ve svátek
 náleží podle § 115 odst. 1 náhradní volno; příplatek jen tehdy, byl-li
 sjednán. Stav přepínače **Zadat i příplatky** si aplikace pamatuje; drží-li
-některý řádek v měsíci příplatek, sloupce se ukážou samy. Platí-li stejný
-důvod nedostupnosti pro víc řádků, vypíše se jednou v pruhu nad tabulkou.
+některý řádek v měsíci příplatek, sloupce se ukážou samy. Počty vztahů, u kterých
+některý příplatek nelze zadat, najdete v sekci **Stav podkladů na této stránce**.
+Po rozbalení uvidíte důvod, dotčené zaměstnance a odkaz na doplnění podkladů.
 
 **Další mzdové složky.** Ve výchozím stavu jsou v nabídce **Složky**
 zaškrtnuté jen zákonné příplatky. Zaškrtnutím přidáte sloupec pro kteroukoli

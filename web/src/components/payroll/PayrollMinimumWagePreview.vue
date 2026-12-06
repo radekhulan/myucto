@@ -5,7 +5,7 @@ import type { PayrollMinimumWagePreview } from '@/api/payroll'
 import { formatDate, formatMoneyMinor } from '@/composables/useFormat'
 import { formatPayrollDuration } from '@/pages/payroll/payrollDuration'
 import { uniqueBy } from '@/pages/payroll/payrollFieldFeedback'
-const props = defineProps<{ value: PayrollMinimumWagePreview }>()
+const props = defineProps<{ value: PayrollMinimumWagePreview; omitBlockerCodes?: readonly string[] }>()
 const { t, te } = useI18n()
 function amount(minor: number | null | undefined): string { return minor == null ? t('payroll.worked_hours.unknown') : formatMoneyMinor(minor) }
 function exclusionReason(reason: string): string {
@@ -17,7 +17,8 @@ function blockerText(blocker: { code: string, message: string }): string {
   return te(key) ? t(key) : blocker.message
 }
 /** Stejná věta za každý úsek pracovní doby je pro účetní pořád jedna věc k vyřízení. */
-const blockerMessages = computed(() => uniqueBy(props.value.blockers.map(blockerText), message => message))
+const blockerMessages = computed(() => uniqueBy(props.value.blockers
+  .filter(blocker => !props.omitBlockerCodes?.includes(blocker.code)).map(blockerText), message => message))
 const topUp = computed(() => props.value.complete && props.value.claim.ready ? props.value.claim.payable_minor : null)
 </script>
 

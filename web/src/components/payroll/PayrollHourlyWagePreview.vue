@@ -8,8 +8,11 @@ import { formatDate, formatMoneyMinor } from '@/composables/useFormat'
 import { formatPayrollDuration } from '@/pages/payroll/payrollDuration'
 import { uniqueBy } from '@/pages/payroll/payrollFieldFeedback'
 
-const props = defineProps<{ value: PayrollHourlyWagePreview; compact?: boolean; embedded?: boolean }>()
+const props = defineProps<{ value: PayrollHourlyWagePreview; compact?: boolean; embedded?: boolean; returnTo?: string | null; openFixInNewTab?: boolean }>()
 const { t, te } = useI18n()
+const relatedLinkAttrs = computed(() => props.openFixInNewTab
+  ? { target: '_blank', rel: 'noopener', title: t('payroll.worked_hours.related_new_tab') }
+  : {})
 type Blocker = PayrollHourlyWagePreview['blockers'][number]
 /** Text blokace podle kódu v jazyce aplikace; serverová zpráva je jen záloha. */
 function blockerMessage(blocker: Blocker): string {
@@ -27,7 +30,7 @@ function blockerLink(blocker: Blocker): RouteLocationRaw | null {
   const quarter = Number(context.applicable_quarter)
   const employment = Number(context.employment_id)
   if (!Number.isInteger(year) || !Number.isInteger(quarter) || !Number.isInteger(employment)) return null
-  return { name: 'payroll-absences', query: { tab: 'averages', employment: String(employment), year: String(year), quarter: String(quarter) } }
+  return { name: 'payroll-absences', query: { tab: 'averages', employment: String(employment), year: String(year), quarter: String(quarter), ...(props.returnTo ? { return: props.returnTo } : {}) } }
 }
 /*
  * Server hlásí blokaci po úsecích pracovní doby — „doložte příplatkové
@@ -90,7 +93,7 @@ const minimumTopUp = computed(() => {
         <span class="min-w-0">{{ blockerMessages[0] }}<template v-if="blockerMessages.length > 1"> · {{ t('payroll.hourly_preview.more_blockers', { count: blockerMessages.length - 1 }) }}</template></span>
       </summary>
       <ul class="mt-1 list-disc space-y-1 pl-5 text-warning-700" data-test="hourly-preview-blockers">
-        <li v-for="item in blockerItems" :key="item.message">{{ item.message }}<RouterLink v-if="item.to" :to="item.to" class="ml-1 font-medium underline" data-test="hourly-preview-blocker-link">{{ t('payroll.hourly_preview.blocker_fix_average') }}</RouterLink></li>
+        <li v-for="item in blockerItems" :key="item.message">{{ item.message }}<RouterLink v-if="item.to" :to="item.to" v-bind="relatedLinkAttrs" class="ml-1 font-medium underline" data-test="hourly-preview-blocker-link">{{ t('payroll.hourly_preview.blocker_fix_average') }}</RouterLink></li>
       </ul>
     </details>
   </section>
@@ -102,9 +105,9 @@ const minimumTopUp = computed(() => {
     </p>
     <p v-if="value.settlement_only" class="mt-2 text-neutral-500" data-test="minimum-settlement-only">{{ t('payroll.minimum.settlement_only') }}</p>
     <ul v-if="blockerMessages.length" class="mt-2 list-disc space-y-1 pl-4 text-warning-700" data-test="hourly-preview-blockers">
-      <li v-for="item in blockerItems" :key="item.message">{{ item.message }}<RouterLink v-if="item.to" :to="item.to" class="ml-1 font-medium underline" data-test="hourly-preview-blocker-link">{{ t('payroll.hourly_preview.blocker_fix_average') }}</RouterLink></li>
+      <li v-for="item in blockerItems" :key="item.message">{{ item.message }}<RouterLink v-if="item.to" :to="item.to" v-bind="relatedLinkAttrs" class="ml-1 font-medium underline" data-test="hourly-preview-blocker-link">{{ t('payroll.hourly_preview.blocker_fix_average') }}</RouterLink></li>
     </ul>
-    <PayrollMinimumWagePreviewView v-if="!value.settlement_only && value.minimum_wage" :value="value.minimum_wage" />
+    <PayrollMinimumWagePreviewView v-if="!value.settlement_only && value.minimum_wage" :value="value.minimum_wage" :omit-blocker-codes="value.blockers.map(blocker => blocker.code)" />
     <div v-for="(claim, index) in visibleClaims" :key="`${claim.component_code}-${index}`" class="mt-3 border-t border-neutral-200 pt-2" data-test="hourly-preview-claim">
       <p class="font-medium">{{ purposeLabel(claim.purpose) }} · <template v-if="claim.ready && (claim.purpose !== 'minimum_wage_top_up' || value.minimum_wage?.complete !== false)">{{ claim.duration_units === null ? t('payroll.worked_hours.unknown') : formatPayrollDuration(claim.duration_units) }} · {{ claim.payable_minor === null ? t('payroll.worked_hours.unknown') : formatMoneyMinor(claim.payable_minor) }}</template><template v-else>{{ t('payroll.hourly_preview.claim_incomplete') }}</template></p>
       <p v-for="(segment, segmentIndex) in claim.segments" :key="segmentIndex" class="mt-1 text-neutral-600" data-test="hourly-preview-segment">

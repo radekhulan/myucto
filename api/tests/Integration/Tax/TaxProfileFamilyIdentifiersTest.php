@@ -310,7 +310,7 @@ final class TaxProfileFamilyIdentifiersTest extends TestCase
         self::assertSame('session_required', $this->json($r)['error']['code']);
         $r = $this->taxAction->revealFamily(...$this->req('POST', $body, 'readonly'));
         self::assertSame(403, $r->getStatusCode(), (string) $r->getBody());
-        $r = $this->taxAction->revealFamily(...$this->req('POST', ['year' => self::YEAR, 'reason' => 'krátký']));
+        $r = $this->taxAction->revealFamily(...$this->req('POST', ['year' => self::YEAR, 'reason' => ' ']));
         self::assertSame(422, $r->getStatusCode(), (string) $r->getBody());
 
         $before = (int) $this->db->pdo()->query("SELECT COUNT(*) FROM activity_log WHERE action = 'tax_profile.family_revealed' AND supplier_id = " . $this->supplierId)->fetchColumn();

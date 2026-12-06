@@ -47,6 +47,7 @@ const props = withDefaults(defineProps<{
    */
   teleport?: boolean
   closeWhenHidden?: boolean
+  wrapOptions?: boolean
 }>(), {
   placeholder: '',
   emptyLabel: '',
@@ -333,7 +334,8 @@ onUnmounted(() => {
         :required="required"
         autocomplete="off"
         :class="[
-          'w-full h-10 pl-3 pr-16 border border-neutral-300 rounded-md text-sm bg-surface',
+          'w-full h-10 pl-3 border border-neutral-300 rounded-md text-sm bg-surface',
+          clearable ? 'pr-16' : 'pr-8',
           `focus:ring-2 outline-none ${focusClass}`,
           'disabled:bg-neutral-50 disabled:text-neutral-400',
           invalid ? 'border-danger-500' : '',
@@ -389,8 +391,8 @@ onUnmounted(() => {
             : 'text-neutral-900',
         ]"
       >
-        <div class="truncate">{{ o.label }}</div>
-        <div v-if="o.secondary" class="text-xs text-neutral-500 truncate">{{ o.secondary }}</div>
+        <div :class="wrapOptions ? 'break-words' : 'truncate'">{{ o.label }}</div>
+        <div v-if="o.secondary" class="text-xs text-neutral-500" :class="wrapOptions ? 'break-words' : 'truncate'">{{ o.secondary }}</div>
       </button>
       <!-- Oříznutí se PŘIZNÁVÁ. Bez téhle věty by uživatel četl neúplnou
            nabídku jako úplnou a hledanou položku považoval za neexistující. -->

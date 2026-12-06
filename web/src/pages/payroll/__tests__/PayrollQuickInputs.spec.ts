@@ -39,6 +39,7 @@ vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => ({ query: m.routeQuery }),
   useRouter: () => ({ replace: m.routerReplace }),
+  onBeforeRouteLeave: vi.fn(),
 }))
 
 vi.mock('@/api/payroll', () => ({
@@ -692,6 +693,44 @@ describe('PayrollQuickInputs', () => {
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   })
 
+  it('uloží odměnu jen otevřenému vztahu a minulý měsíc používá jen jako náhled', async () => {
+    const row = fixture({
+      relation_type: 'dpp', hourly_remuneration_in_period: true, worked_time: {
+        month: null, manual_summary: null, suggested_segments: [{ date_from: '2026-11-01', date_to: '2026-11-30' }],
+        worked_duration_units: null, overtime_duration_units: null, worked_days: null, jmhz_confirmed: false,
+      },
+    })
+    const other = fixture({ employment_id: 13 })
+    const currentRows = [row, other]
+    m.load.mockImplementation(async (period, _page, employment) => period === '2026-10'
+      ? { period, total: 1, items: [{ ...row, bonus_amount_minor: 125_000 }] }
+      : { period, total: currentRows.length, items: employment ? currentRows.filter(row => row.employment_id === employment) : currentRows })
+    m.save.mockImplementation(async payload => ({
+      month: { period: payload.period, total: currentRows.length, items: [{ ...row, bonus_amount_minor: 25_000 }, other] },
+      failures: [],
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(m.load).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-testid="quick-worked-hours-12"] [data-test="worked-hours-open"]').trigger('click')
+    const drawer = wrapper.get('[role="dialog"]')
+    const comparison = drawer.get('[data-test="worked-hours-previous-month"]')
+    comparison.element.setAttribute('open', '')
+    await comparison.trigger('toggle')
+    await flushPromises()
+    expect(m.load).toHaveBeenLastCalledWith('2026-10', { limit: 1, offset: 0 }, 12)
+    expect(comparison.text()).toMatch(/1.?250,00/)
+    const bonus = drawer.get('[data-test="worked-hours-monthly-bonus"]')
+    expect(bonus.element).toHaveProperty('value', '500,00')
+    expect(drawer.get('[data-test="worked-hours-add-absence"]').element.tagName).toBe('BUTTON')
+    await bonus.setValue('250')
+    await drawer.get('[data-test="worked-hours-monthly-save"]').trigger('click')
+    await flushPromises()
+    expect(m.save.mock.calls[0][0].rows).toEqual([expect.objectContaining({ employment_id: 12, bonus_amount_minor: 25_000 })])
+    expect(m.load).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+  })
+
   it('filtruje celý měsíc, přechází mezi stránkami a po uložení vybírá další vztah', async () => {
     const hourly = Array.from({ length: 26 }, (_, index) => fixture({
       employment_id: index + 100,
@@ -901,7 +940,7 @@ describe('PayrollQuickInputs', () => {
       const link = wrapper.get(`[data-test="${testId}"]`)
       expect(JSON.parse(link.attributes('data-to') ?? '{}')).toEqual({
         name: 'payroll-components',
-        query: { employment: '12' },
+        query: { employment: '12', period: '2026-11' },
       })
     }
   })
@@ -1255,15 +1294,22 @@ describe('PayrollQuickInputs', () => {
       .toBeDefined()
   })
 
-  /** Přepnutí měsíce rozepsané řádky zahazuje — patřily jinému období. */
-  it('drops pending edits when the payroll period changes', async () => {
+  it('preserves pending edits when a period change is declined and clears them after confirmation', async () => {
+    m.routeQuery = { period: '2026-06' }
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     const wrapper = mountPage()
     await flushPromises()
     await wrapper.get('[data-testid="quick-bonus-12"]').setValue('900')
 
-    await wrapper.get('[data-testid="quick-payroll-period"]').setValue('2026-07')
-    await wrapper.get('[data-testid="quick-payroll-period"]').trigger('change')
+    const period = wrapper.get<HTMLInputElement>('[data-testid="quick-payroll-period"]')
+    await period.setValue('2026-07')
+    expect(period.element.value).toBe('2026-06')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="quick-bonus-12"]').element.value).toBe('900')
+    expect(m.load).toHaveBeenCalledOnce()
+
+    await period.setValue('2026-07')
     await flushPromises()
+    confirm.mockRestore()
 
     await wrapper.get('[data-testid="quick-payroll-save"]').trigger('click')
     await flushPromises()
@@ -1416,25 +1462,18 @@ describe('PayrollQuickInputs', () => {
     expect(m.save.mock.calls[0][0].rows[0].surcharges.night).toBeUndefined()
   })
 
-  /*
-   * Právní vysvětlení se nesmí opakovat v každé buňce.
-   *
-   * Odstavec o § 115 nebo o chybějícím průměrném výdělku byl u každého
-   * zaměstnance stejný a nafoukl řádek přes 200 px. Platí-li pro celý sloupec,
-   * vypíše se JEDNOU nad tabulkou a v buňce zůstane značka — text ale zůstává
-   * dostupný v `title` i pro odečítače, informačně se nic neztrácí.
-   */
-  it('hoists a surcharge reason shared by the whole column above the table', async () => {
+  it('groups a surcharge reason from multiple columns into one optional list of distinct relationships', async () => {
     m.pagePrefs.value = { flags: { surcharges: true } }
     const blocked = {
       holiday: {
         entry_available: false,
         unavailable_reason: 'holiday_arrangement_missing',
       },
+      night: { entry_available: false, unavailable_reason: 'holiday_arrangement_missing' },
     } as const
     m.load.mockImplementation(async period => ({
       period,
-      total: 2,
+      total: 132,
       items: [
         fixture({ surcharges: surchargeStates(blocked) }),
         fixture({
@@ -1447,10 +1486,10 @@ describe('PayrollQuickInputs', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const note = wrapper.get('[data-testid="quick-surcharge-column-note-holiday"]')
+    expect(wrapper.get('[data-testid="quick-payroll-row-notes"]').attributes('open')).toBeUndefined()
+    const note = wrapper.get('[data-testid="quick-surcharge-note-holiday_arrangement_missing"]')
     expect(note.text()).toContain('holiday_arrangement_missing')
-    // Kde to řešit: dotčení lidé s odkazem na kartu vztahu.
-    const people = wrapper.get('[data-testid="quick-surcharge-column-note-people-holiday"]')
+    const people = wrapper.get('[data-testid="quick-surcharge-people-holiday_arrangement_missing"]')
     expect(people.text()).toContain('payroll.quick_inputs.surcharge_fix.holiday_arrangement_missing')
     const links = people.findAll('a')
     expect(links).toHaveLength(2)
@@ -1469,11 +1508,7 @@ describe('PayrollQuickInputs', () => {
     }
   })
 
-  /*
-   * Řádek, který se od sloupce liší, si plnou větu nechává u sebe — jinak by
-   * se výjimka schovala pod společné vysvětlení, které pro ni neplatí.
-   */
-  it('keeps the full reason in a row that differs from the column', async () => {
+  it('shows distinct reasons and keeps the full reason on the affected cell', async () => {
     m.pagePrefs.value = { flags: { surcharges: true } }
     m.load.mockImplementation(async period => ({
       period,
@@ -1506,8 +1541,10 @@ describe('PayrollQuickInputs', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="quick-surcharge-column-note-holiday"]').text())
-      .toContain('basis_missing')
+    const basis = wrapper.get('[data-testid="quick-surcharge-people-basis_missing"]')
+    expect(basis.findAll('li')).toHaveLength(2)
+    expect(basis.get('a').attributes('data-to')).toContain('quarter=4')
+    expect(wrapper.get('[data-testid="quick-surcharge-people-holiday_compensatory_time_off"]').findAll('li')).toHaveLength(1)
     // Výjimka nese vlastní důvod v `title` svého pole, ne společný důvod sloupce.
     expect(wrapper.get('[data-testid="quick-surcharge-holiday-14"]').attributes('title'))
       .toContain('holiday_compensatory_time_off')
@@ -1814,12 +1851,7 @@ describe('PayrollQuickInputs', () => {
       }))
     }
 
-    /*
-     * „Zadat i příplatky" ukáže výchozí sloupce (zákonné příplatky, jako
-     * dřív) a zároveň nabídne další složky zaškrtávátky. Volba se ukládá do
-     * preferencí tabulky pod klíčem `component:<KÓD>`.
-     */
-    it('offers payroll components from the toggle and remembers the choice', async () => {
+    it('opens the component options only on request and remembers the choice', async () => {
       monthWith({})
       const wrapper = mountPage()
       await flushPromises()
@@ -1827,6 +1859,8 @@ describe('PayrollQuickInputs', () => {
       await wrapper.get('[data-testid="quick-surcharges-toggle"]').trigger('click')
       await flushPromises()
 
+      expect(wrapper.find('[data-testid="quick-columns-menu"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="quick-columns-menu-toggle"]').trigger('click')
       const menu = wrapper.get('[data-testid="quick-columns-menu"]')
       const surcharge = menu.get('[data-testid="quick-columns-option-surcharge:night"] input')
       const component = menu.get('[data-testid="quick-columns-option-component:PRIPLATEK_BOZP"] input')

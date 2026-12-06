@@ -1428,7 +1428,7 @@ final class PayrollTimeRepository
                 // jiného zdroje. První zadání do prázdného měsíce ho nemá.
                 if ($existing !== null || $source === 'import_summary'
                     || ($source !== 'manual_summary' && $this->hasEntriesInPeriod($supplierId, $employmentId, $periodStart))) {
-                    throw new \InvalidArgumentException('Uveďte důvod změny hodin (nejvýše ' . \MyInvoice\Service\Payroll\Time\PayrollTimeService::SOURCE_REASON_MAX_LENGTH . ' znaků).');
+                    throw new \InvalidArgumentException('Uveďte důvod změny hodin.');
                 }
                 $reason = self::MANUAL_SUMMARY_INITIAL_REASON;
             }
@@ -1454,7 +1454,7 @@ final class PayrollTimeRepository
             $eventReason = $source === 'manual_summary' ? $reason : "Zdroj {$source} → manual_summary: {$reason}";
             if ($import !== null) {
                 $provenance = sprintf('Import docházky #%d, podklad #%d. ', $import['attendance_import_id'], $import['id']);
-                $eventReason = $provenance . mb_substr($eventReason, 0, 500 - mb_strlen($provenance));
+                $eventReason = $provenance . $eventReason;
             }
             $this->insertMonthEvent($month, 'changed', $eventReason, $userId);
             $this->commitTransactionScope($scope);

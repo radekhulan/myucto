@@ -124,7 +124,7 @@ Přijatý cizoměnový doklad (faktura i účtenka) se hradí vždy celý a jen 
 Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 
 1. Na stránce `Peníze → Pokladna` najděte doklad a klikněte na ikonu **Storno dokladu**.
-2. Vyplňte **Důvod storna** (nejméně 3 znaky). Pole **Datum** můžete nechat prázdné.
+2. Vyplňte **Důvod storna**. Pole **Datum** můžete nechat prázdné.
 3. Klikněte na **Stornovat**.
 
 **Jak poznáte, že je hotovo:** Doklad je v seznamu přeškrtnutý, má stav **Stornován** a číslo zůstává v řadě obsazené. Zůstatek pokladny se vrátil. Šlo-li o úhradu faktury, faktura se vrátila do předchozího stavu.
@@ -272,7 +272,7 @@ Doklad uložíte dvojím způsobem. **Vystavit** doklad rovnou zaúčtuje a při
 
 Ručně vystavený zaúčtovaný doklad nelze opravit ani smazat; jedinou cestou k opravě je **storno** (ikona zpětné šipky u řádku v seznamu). Storno vyžaduje:
 
-- **Důvod storna**: povinné textové pole (minimálně 3 znaky), vloží se do popisu protizápisu.
+- **Důvod storna**: povinné textové pole, vloží se do popisu protizápisu.
 - **Datum**: volitelné. Necháte-li je prázdné, protizápis se zaúčtuje **k datu původního zápisu**, takže oprava zůstane ve stejném období jako doklad. Na dnešní datum se posune jen tehdy, když je původní období uzamčené.
 
 Po potvrzení systém vytvoří zrcadlový protizápis, doklad se označí jako stornovaný (v seznamu přeškrtnutý a ztlumený) a číslo dokladu zůstává v řadě obsazené (nedorovnává se). Pokud šlo o úhradu faktury, storno zruší i příslušný záznam úhrady a stav faktury/přijaté faktury se vrátí do předchozího stavu.

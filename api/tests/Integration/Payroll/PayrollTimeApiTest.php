@@ -394,7 +394,7 @@ final class PayrollTimeApiTest extends TestCase
                 ->withParsedBody([
                     'employment_id' => $this->employmentId,
                     'row_version' => $approvedMonth['row_version'],
-                    'reason' => 'Oprava syntetického záznamu',
+                    'reason' => ' x ',
                 ]),
             new Response(),
             ['period' => '2026-05'],
@@ -402,6 +402,7 @@ final class PayrollTimeApiTest extends TestCase
         self::assertSame(200, $reopened->getStatusCode());
         $openMonth = $this->json($reopened)['month'];
         self::assertSame(2, $openMonth['revision_no']);
+        self::assertSame('x', $openMonth['reopen_reason']);
 
         $correction = $this->saveEntry(
             monthVersion: (int) $openMonth['row_version'],
@@ -930,7 +931,7 @@ final class PayrollTimeApiTest extends TestCase
         return (string) $stmt->fetchColumn();
     }
 
-    public function testManualSummaryRejectsGapsMalformedDatesAndOverlongReason(): void
+    public function testManualSummaryRejectsGapsAndMalformedDatesAndKeepsLongReason(): void
     {
         $this->db->pdo()->prepare('INSERT INTO payroll_employment_terms (supplier_id, employment_id, effective_from, planned_start_on, remuneration_type, hourly_rate_minor, remuneration_basis_kind, remuneration_basis) VALUES (?, ?, "2026-01-01", "2026-01-01", "hourly", 20000, "wage_statement", "Syntetický výměr")')
             ->execute([$this->supplierId, $this->employmentId]);
@@ -946,21 +947,18 @@ final class PayrollTimeApiTest extends TestCase
         self::assertSame(422, $malformed->getStatusCode(), (string) $malformed->getBody());
         self::assertStringContainsString('celý ležet ve zvoleném měsíci', (string) $malformed->getBody());
         $payload['segments'] = [$segment('2026-05-01', '2026-05-31', 3000)];
-        $payload['reason'] = str_repeat('ř', 451);
-        $tooLong = $this->action->saveManualSummary($this->request('POST', $path)->withParsedBody($payload), new Response(), ['period' => '2026-05']);
-        self::assertSame(422, $tooLong->getStatusCode(), (string) $tooLong->getBody());
         self::assertSame(0, $this->countRows('payroll_time_month_manual_summaries'));
 
         $entry = $this->saveEntry(monthVersion: 0);
         self::assertSame(201, $entry->getStatusCode(), (string) $entry->getBody());
-        $payload['reason'] = str_repeat('ř', 449) . 'Z';
+        $payload['reason'] = str_repeat('ř', 600) . 'Z';
         $payload['replace_source'] = true;
         $payload['row_version'] = (int) $this->json($entry)['month']['row_version'];
         $saved = $this->action->saveManualSummary($this->request('POST', $path)->withParsedBody($payload), new Response(), ['period' => '2026-05']);
         self::assertSame(200, $saved->getStatusCode(), (string) $saved->getBody());
         $event = $this->db->pdo()->prepare('SELECT reason FROM payroll_time_month_events WHERE supplier_id = ? AND action = "changed" ORDER BY id DESC LIMIT 1');
         $event->execute([$this->supplierId]);
-        self::assertStringEndsWith('řZ', (string) $event->fetchColumn());
+        self::assertStringEndsWith($payload['reason'], (string) $event->fetchColumn());
     }
 
     public function testRestoringCurrentSourceIsNoOp(): void

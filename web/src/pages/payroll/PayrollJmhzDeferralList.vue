@@ -82,7 +82,7 @@ function askRevoke(row: PayrollJmhzDeferral) {
   success.value = null
 }
 
-const revokeReasonValid = computed(() => revokeReason.value.trim().length >= 3)
+const revokeReasonValid = computed(() => revokeReason.value.trim() !== '')
 
 async function confirmRevoke(row: PayrollJmhzDeferral) {
   if (!props.canWrite || busyId.value !== null) return

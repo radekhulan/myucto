@@ -36,8 +36,6 @@ const ACCEPTABLE_STATUSES = [
   'rejected',
   'correction_required',
 ]
-const NOTE_MIN = 10
-const NOTE_MAX = 1000
 const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
 
 const props = withDefaults(defineProps<{
@@ -81,12 +79,10 @@ const offered = computed(() =>
   && ACCEPTABLE_STATUSES.includes(props.submissionStatus ?? ''))
 const openContradiction = computed(() =>
   props.summary?.contradiction != null && !props.summary.contradiction.is_resolved)
-const noteLength = computed(() => note.value.trim().length)
 const today = computed(() => new Date().toLocaleDateString('sv-SE'))
 const canSubmit = computed(() =>
   overview.value?.can_accept === true
-  && noteLength.value >= NOTE_MIN
-  && noteLength.value <= NOTE_MAX
+  && note.value.trim() !== ''
   && !saving.value)
 
 function newKey(): string {
@@ -273,15 +269,11 @@ async function submit(): Promise<void> {
           {{ t('payroll.submissions.manual_acceptance.note_label') }}
           <textarea
             v-model="note"
-            :maxlength="NOTE_MAX"
             required
             class="mt-1 min-h-24 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm"
             :placeholder="t('payroll.submissions.manual_acceptance.note_placeholder')"
             data-test="manual-acceptance-note"
           />
-          <span class="mt-1 block text-xs font-normal text-neutral-500">
-            {{ t('payroll.submissions.manual_acceptance.note_hint', { min: NOTE_MIN, count: noteLength, max: NOTE_MAX }) }}
-          </span>
         </label>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">

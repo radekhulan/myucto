@@ -25,7 +25,6 @@ use MyInvoice\Service\ActivityLogger;
  */
 final class AttachmentCheckService
 {
-    public const MIN_REASON_LENGTH = 3;
 
     public function __construct(
         private readonly AttachmentCheckRepository $repo,
@@ -164,7 +163,7 @@ final class AttachmentCheckService
     public function acknowledge(int $supplierId, string $entityType, int $entityId, string $sha256, string $reason, ?int $userId): array
     {
         $reason = trim((string) preg_replace('/\s+/u', ' ', $reason));
-        if (mb_strlen($reason) < self::MIN_REASON_LENGTH) {
+        if ($reason === '') {
             return ['ok' => false, 'error' => 'reason_required'];
         }
         if (!self::isEntityType($entityType)) {

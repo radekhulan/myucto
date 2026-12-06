@@ -6,6 +6,7 @@ import { revealField } from '@/utils/revealField'
 import { formatPeriod } from '@/composables/useFormat'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { safeReturnPath } from './jmhzFreezeBlockers'
 import {
   payrollApi,
   type PayrollOvertimeAveragingBasis,
@@ -80,6 +81,10 @@ const auth = useAuthStore()
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
+const quickInputsReturn = computed(() => {
+  const target = safeReturnPath(route.query.return)
+  return target?.startsWith('/payroll/quick-inputs?') ? target : null
+})
 const pageRoot = ref<HTMLElement | null>(null)
 const primaryModifierLabel = isApplePlatform() ? 'Cmd' : 'Ctrl'
 // Období z odkazu má přednost: kdo sem přijde z přípravy mzdového běhu za
@@ -2722,6 +2727,10 @@ onMounted(async () => {
 
 <template>
   <div ref="pageRoot" class="space-y-6">
+    <RouterLink v-if="quickInputsReturn" :to="quickInputsReturn" :class="btnOutlineSm('neutral')" data-test="time-back-to-quick-inputs">
+      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronLeft" /></svg>
+      {{ t('payroll.worked_hours.back_to_quick_input') }}
+    </RouterLink>
     <header class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold text-neutral-900">{{ t('payroll.time.title') }}</h1>

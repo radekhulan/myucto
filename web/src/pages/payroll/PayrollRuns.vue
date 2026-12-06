@@ -617,12 +617,9 @@ function overrideEditable(run: PayrollRun): boolean {
 }
 
 /**
- * Stavy, od kterých má smysl ukazovat, co po běhu následuje.
- *
- * Zaúčtováním se čísla přestávají hýbat, takže od té chvíle je podání reálný
- * další krok. Dřív by rozcestník byl šum — účetní ještě počítá.
+ * Stavy běhu po zaúčtování.
  */
-const NEXT_STEP_STATUSES: PayrollRun['status'][] = [
+const POSTED_RUN_STATUSES: PayrollRun['status'][] = [
   'posted',
   'payment_ready',
   'paid',
@@ -630,7 +627,7 @@ const NEXT_STEP_STATUSES: PayrollRun['status'][] = [
 ]
 
 function showsNextSteps(run: PayrollRun): boolean {
-  return NEXT_STEP_STATUSES.includes(run.status)
+  return run.status === 'approved' || POSTED_RUN_STATUSES.includes(run.status)
 }
 
 /**
@@ -640,7 +637,7 @@ function showsNextSteps(run: PayrollRun): boolean {
  */
 const AFTER_APPROVAL_STATUSES: PayrollRun['status'][] = [
   'approved',
-  ...NEXT_STEP_STATUSES,
+  ...POSTED_RUN_STATUSES,
 ]
 
 function showsAfterApprovalLinks(run: PayrollRun): boolean {
@@ -3061,7 +3058,7 @@ onMounted(() => { void load() })
           </p>
           <div class="flex flex-wrap gap-2">
             <RouterLink
-              v-if="showsNextSteps(run) && auth.canRead('payroll.post')"
+              v-if="POSTED_RUN_STATUSES.includes(run.status) && auth.canRead('payroll.post')"
               :to="{ name: 'payroll-posting-reconciliation', query: { period: run.period_start.slice(0, 7) } }"
               :class="[btnOutline('neutral'), 'whitespace-nowrap']"
               :data-test="`payroll-run-${run.id}-posting-reconciliation`"
@@ -3101,9 +3098,6 @@ onMounted(() => { void load() })
           <h4 class="mb-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">
             {{ t('payroll.runs.next_steps.title') }}
           </h4>
-          <p class="mb-3 max-w-3xl text-sm text-neutral-600">
-            {{ t('payroll.runs.next_steps.subtitle') }}
-          </p>
           <PayrollMonthlyChecklistPanel
             v-model:environment="checklistEnvironment"
             :period="run.period_start.slice(0, 7)"

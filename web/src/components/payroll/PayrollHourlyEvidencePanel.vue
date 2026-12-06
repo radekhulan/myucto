@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { payrollApi, type PayrollHourlyAutomaticKey, type PayrollHourlyEvidenceResponse, type PayrollHourlyPremiumSegment, type PayrollHourlyHolidayEvidence } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
@@ -60,14 +60,40 @@ const error = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const draftSnapshot = computed(() => JSON.stringify([
-  segments.value, reason.value, holidaysConfirmed.value, grantsConfirmed.value, overtimeConfirmed.value,
+  segments.value, holidaysConfirmed.value, grantsConfirmed.value, overtimeConfirmed.value,
   holidays.value, grants.value, overtimeAllocations.value,
 ]))
 const savedSnapshot = ref(draftSnapshot.value)
 const dirty = computed(() => draftSnapshot.value !== savedSnapshot.value)
-defineExpose({ dirty, saving })
 const historyOpen = ref(false)
 const expanded = ref(false)
+const root = ref<HTMLElement | null>(null)
+let focusWhenLoaded = false
+function openEditor(): void {
+  expanded.value = true
+  focusWhenLoaded = loading.value || state.value === null
+  focusEditor()
+}
+function focusEditor(): void {
+  void nextTick(() => {
+    const target = root.value?.querySelector<HTMLElement>('form input:not(:disabled), form select:not(:disabled)')
+      ?? root.value?.querySelector<HTMLElement>('[data-test="hourly-evidence-expand"]')
+    target?.focus()
+  })
+}
+watch(loading, active => {
+  if (active || !focusWhenLoaded) return
+  focusWhenLoaded = false
+  focusEditor()
+})
+defineExpose({
+  dirty: computed(() => dirty.value || reason.value.trim() !== ''),
+  saving,
+  openEditor,
+  refreshIfClean() {
+    if (!dirty.value && !reason.value.trim() && !saving.value) void load()
+  },
+})
 const needsAttention = computed(() => {
   const saved = state.value?.evidence
   return Boolean(error.value || segmentationChanged.value || state.value?.options.time_off_absences?.length
@@ -128,25 +154,29 @@ function optionalDuration(raw: string, original?: number | null): number | null 
  * formulář — uloží až účetní, aby viděla, co se potvrzuje.
  */
 const premiumSegmentsEditable = computed(() => state.value?.work_source === 'manual_summary' && segments.value.length > 0)
+const hasEvidenceFields = computed(() => state.value !== null && (premiumSegmentsEditable.value || automaticSections.value.length < 3))
 const canSaveNoPremiums = computed(() => props.quickNoPremiums && state.value?.row_version === 0 && Boolean(state.value.work_source_hash)
   && segments.value.every(segment => segment.night === '' && segment.weekend === '' && segment.holiday === '' && !segment.difficultyConfirmed)
   && !holidaysConfirmed.value && !grantsConfirmed.value && !overtimeConfirmed.value)
+const hasUnsetPremiums = computed(() => segments.value.some(segment => !segment.night.trim()
+  || !segment.weekend.trim() || !segment.holiday.trim() || !segment.difficultyConfirmed))
 function fillNoPremiums(): void {
   const saveImmediately = canSaveNoPremiums.value
   for (const segment of segments.value) {
-    segment.night = '0'
-    segment.weekend = '0'
-    segment.holiday = '0'
-    segment.holidayDays = []
-    segment.difficultyConfirmed = true
-    segment.exposures = []
+    if (!segment.night.trim()) segment.night = '0'
+    if (!segment.weekend.trim()) segment.weekend = '0'
+    if (!segment.holiday.trim()) segment.holiday = '0'
+    if (!segment.difficultyConfirmed) {
+      segment.difficultyConfirmed = true
+      segment.exposures = []
+    }
   }
   error.value = ''
   if (saveImmediately) void save()
 }
 
 async function save() {
-  if (!editable.value || !state.value || saving.value) return
+  if (!editable.value || !hasEvidenceFields.value || !dirty.value || !state.value || saving.value) return
   error.value = ''
   try {
     if (reasonRequired.value && !reason.value.trim()) throw new Error(t('payroll.worked_hours.reason_required'))
@@ -208,14 +238,14 @@ async function save() {
 </script>
 
 <template>
-  <section class="mt-3 rounded-md border border-neutral-200 bg-surface p-3 text-xs" data-test="hourly-evidence-panel">
+  <section v-if="!compact || expanded || loading || error || hasEvidenceFields || state?.history.length" ref="root" class="mt-3 rounded-md border border-neutral-200 bg-surface p-3 text-xs" data-test="hourly-evidence-panel">
     <button v-if="compact" type="button" class="inline-flex items-center gap-1 font-semibold text-neutral-800" :aria-expanded="expanded" data-test="hourly-evidence-expand" @click="expanded = !expanded">
       <svg class="h-3.5 w-3.5" :class="{ 'rotate-180': expanded }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevron" /></svg>
       {{ t('payroll.hourly_evidence.short_title') }}
     </button>
     <h4 v-else class="font-semibold">{{ t('payroll.hourly_evidence.title') }}</h4>
     <div v-show="!compact || expanded || Boolean(error)" data-test="hourly-evidence-content">
-    <details v-if="editable" class="mt-2 text-neutral-600">
+    <details v-if="editable && hasEvidenceFields" class="mt-2 text-neutral-600">
       <summary class="cursor-pointer font-medium">{{ t('payroll.hourly_evidence.help') }}</summary>
       <p class="mt-1">{{ t('payroll.hourly_evidence.hint') }}</p>
     </details>
@@ -227,12 +257,11 @@ async function save() {
         <p v-for="(item, index) in state.evidence?.premium_segments ?? []" :key="index" class="mt-1">{{ formatDate(item.date_from) }} – {{ formatDate(item.date_to) }} · {{ t('payroll.people.surcharge_policy.kinds.night') }}: {{ item.night_duration_units === null ? t('payroll.worked_hours.unknown') : formatPayrollDuration(item.night_duration_units) }} · {{ t('payroll.people.surcharge_policy.kinds.weekend') }}: {{ item.weekend_duration_units === null ? t('payroll.worked_hours.unknown') : formatPayrollDuration(item.weekend_duration_units) }} · {{ t('payroll.hourly_evidence.holiday_work') }}: {{ item.holiday_work_duration_units === null ? t('payroll.worked_hours.unknown') : formatPayrollDuration(item.holiday_work_duration_units) }}</p>
       </div>
       <fieldset :disabled="!editable || saving || loading" class="space-y-3">
-        <div v-if="editable && premiumSegmentsEditable" class="flex flex-wrap items-center gap-2" data-test="hourly-evidence-no-premiums-bar">
+        <div v-if="editable && premiumSegmentsEditable && hasUnsetPremiums" class="flex flex-wrap items-center gap-2" data-test="hourly-evidence-no-premiums-bar">
           <button type="button" :class="[btnOutlineSm('success'), 'whitespace-nowrap']" data-test="hourly-evidence-no-premiums" @click="fillNoPremiums">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
-            {{ t(canSaveNoPremiums ? 'payroll.hourly_evidence.save_no_premiums' : 'payroll.hourly_evidence.no_premiums') }}
+            {{ t(canSaveNoPremiums ? 'payroll.hourly_evidence.save_no_premiums' : 'payroll.hourly_evidence.fill_remaining_premiums') }}
           </button>
-          <span class="min-w-0 flex-1 text-neutral-500">{{ t(canSaveNoPremiums ? 'payroll.hourly_evidence.save_no_premiums_hint' : 'payroll.hourly_evidence.no_premiums_hint') }}</span>
         </div>
         <div v-for="(segment, index) in state.work_source === 'manual_summary' ? segments : []" :key="index" class="rounded-md border border-neutral-200 p-3" data-test="hourly-evidence-segment">
           <p class="font-medium">{{ formatDate(segment.from) }} – {{ formatDate(segment.to) }}</p>
@@ -308,21 +337,21 @@ async function save() {
             <button v-if="editable" type="button" :class="btnOutlineSm('neutral')" data-test="hourly-evidence-add-overtime" @click="overtimeAllocations.push({ workDate: '', absence: '', hours: '', reference: '', original: null })"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.plus" /></svg>{{ t('payroll.hourly_evidence.add_overtime_grant') }}</button>
           </template>
         </section>
-        <label v-if="editable" class="block">{{ t('payroll.worked_hours.reason') }}<input v-model="reason" :class="inputClass" data-test="hourly-evidence-reason" maxlength="500"></label>
-        <p v-if="editable && !reasonRequired" class="text-neutral-500" data-test="hourly-evidence-reason-optional">{{ t('payroll.hourly_evidence.reason_optional') }}</p>
-        <div v-if="editable" class="flex flex-wrap gap-2"><button type="submit" :class="btnFilledSm('primary')" :disabled="saving || loading || !state.work_source_hash" data-test="hourly-evidence-save"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>{{ t('common.save') }}</button></div>
+        <label v-if="editable && hasEvidenceFields" class="block">{{ t(reasonRequired ? 'payroll.worked_hours.reason' : 'payroll.worked_hours.optional_note') }}<input v-model="reason" :class="inputClass" data-test="hourly-evidence-reason"></label>
+        <div v-if="editable && hasEvidenceFields" class="flex flex-wrap gap-2"><button type="submit" :class="btnFilledSm('primary')" :disabled="saving || loading || !state.work_source_hash || !dirty" data-test="hourly-evidence-save"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>{{ t('common.save') }}</button></div>
       </fieldset>
     </form>
+    <p v-if="state && !hasEvidenceFields" class="mt-2 text-neutral-600" data-test="hourly-evidence-automatic-only">{{ t('payroll.hourly_evidence.automatic_only') }}</p>
     <details v-if="automaticSections.length" class="mt-3 text-neutral-600" data-test="hourly-evidence-automatic-details">
       <summary class="cursor-pointer font-medium">{{ t('payroll.hourly_evidence.automatic_details') }}</summary>
       <ul class="mt-2 list-disc space-y-1 pl-4">
         <li v-for="section in automaticSections" :key="section.key" :data-test="`hourly-evidence-automatic-${section.test}`">{{ automaticText(section.key) }}</li>
       </ul>
     </details>
-    <button v-if="state" type="button" :class="[btnOutlineSm('neutral'), 'mt-3']" @click="historyOpen = !historyOpen"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.table" /></svg>{{ t('payroll.hourly_evidence.history') }}</button>
+    <button v-if="state?.history.length || state?.history_offset || state?.history_has_more" type="button" :class="[btnOutlineSm('neutral'), 'mt-3']" @click="historyOpen = !historyOpen"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.table" /></svg>{{ t('payroll.hourly_evidence.history') }}</button>
     <div v-if="historyOpen && state" class="mt-2 space-y-2">
       <p v-for="item in state.history" :key="item.id">{{ t('payroll.worked_hours.revision', { number: item.revision_no }) }} · {{ item.created_by_name ?? t('payroll.worked_hours.unknown') }} · {{ formatDateTime(item.created_at) }} · {{ item.reason ?? t('payroll.hourly_evidence.initial_revision') }}</p>
-      <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutlineSm('neutral')" :disabled="loading || state.history_offset === 0" @click="load(Math.max(0, state.history_offset - 20), true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.chevronLeft" /></svg>{{ t('common.previous') }}</button><button type="button" :class="btnOutlineSm('neutral')" :disabled="loading || !state.history_has_more" @click="load(state.history_offset + 20, true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.chevronRight" /></svg>{{ t('common.next') }}</button></div>
+      <div v-if="state.history_offset > 0 || state.history_has_more" class="flex flex-wrap gap-2"><button v-if="state.history_offset > 0" type="button" :class="btnOutlineSm('neutral')" :disabled="loading" @click="load(Math.max(0, state.history_offset - 20), true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.chevronLeft" /></svg>{{ t('common.previous') }}</button><button v-if="state.history_has_more" type="button" :class="btnOutlineSm('neutral')" :disabled="loading" @click="load(state.history_offset + 20, true)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.chevronRight" /></svg>{{ t('common.next') }}</button></div>
     </div>
     </div>
   </section>

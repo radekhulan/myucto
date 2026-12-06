@@ -1845,7 +1845,7 @@ function eventPayload(): PayrollRegistrationEventInput {
   if (eventInteraction.value === 'termination' && identifiersVerifiedInCsszList.value) {
     payload.identifiers_verified_in_cssz_list = true
   }
-  if (eventInteraction.value === 'termination' && a2OverrideReason.value.trim().length >= 10) {
+  if (eventInteraction.value === 'termination' && a2OverrideReason.value.trim() !== '') {
     payload.jmhz_corrections_override_reason = a2OverrideReason.value.trim()
   }
   return payload
@@ -4902,7 +4902,7 @@ async function copyXml(): Promise<void> {
             type="button"
             :class="btnFilled('warning')"
             class="mt-2"
-            :disabled="eventSaving || a2OverrideReason.trim().length < 10"
+            :disabled="eventSaving || !a2OverrideReason.trim()"
             data-test="registration-a2-override-save"
             @click="saveEvent"
           >

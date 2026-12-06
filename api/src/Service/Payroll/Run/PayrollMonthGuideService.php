@@ -182,6 +182,7 @@ final class PayrollMonthGuideService
         $hozWaiting = 0;
         $notOpen = 0;
         $unpreparedOverdue = 0;
+        $pendingReceipts = 0;
         $jmhz = ['total' => 0, 'done' => 0];
         foreach ($result['items'] as $item) {
             $agenda = PayrollDispatchCapabilityCatalog::canonical((string) ($item['agenda_code'] ?? ''));
@@ -200,6 +201,9 @@ final class PayrollMonthGuideService
                 if ($done) {
                     ++$jmhz['done'];
                 }
+            } elseif (!$done && ($item['dispatch']['dispatch_state'] ?? null) === 'sent'
+                && ($item['dispatch']['delivery_proof'] ?? null) === null) {
+                ++$pendingReceipts;
             }
             if (!$done && ($item['is_overdue'] ?? false) === true && ($item['submission_id'] ?? null) === null) {
                 ++$unpreparedOverdue;
@@ -212,6 +216,7 @@ final class PayrollMonthGuideService
             'hoz_waiting' => $hozWaiting,
             'not_open' => $notOpen,
             'unprepared_overdue' => $unpreparedOverdue,
+            'pending_receipts' => $pendingReceipts,
             'jmhz' => $jmhz,
         ];
     }

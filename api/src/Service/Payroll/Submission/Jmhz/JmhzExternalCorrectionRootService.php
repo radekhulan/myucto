@@ -548,9 +548,9 @@ final readonly class JmhzExternalCorrectionRootService
     private static function note(string $note): string
     {
         $note = trim($note);
-        if (mb_strlen($note) < 10 || mb_strlen($note) > 900) {
+        if (mb_trim($note) === '' || mb_strlen($note) > 900) {
             throw new \InvalidArgumentException(
-                'Poznámka musí mít 10 až 900 znaků: čím je podání a jeho přijetí doložené (program, protokol ČSSZ).',
+                'Uveďte, čím je podání a jeho přijetí doložené (program, protokol ČSSZ).',
             );
         }
 

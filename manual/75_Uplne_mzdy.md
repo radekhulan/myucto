@@ -461,8 +461,7 @@ neupravuje ručně.
 
 **Schválit vše** u blokace schválí najednou až 500 vstupů; už schválený
 přeskočí, takže je bezpečné ho použít znovu. **Schválit výjimku** vyžaduje
-odůvodnění celou větou (nejméně 20 znaků a tři slova) a zapíše se do auditní
-stopy. Bez převzetí odpovědnosti běh schválit nejde.
+důvod, který se zapíše do historie běhu. Bez převzetí odpovědnosti běh schválit nejde.
 
 **Výsledek.** Rozpad podle zaměstnanců obsahuje čísla po osobách, **Rozklad
 čisté mzdy**, **Rozklad sociálního a zdravotního pojištění** a **Rozpad daně

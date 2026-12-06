@@ -54,7 +54,7 @@ Zámek použijte po doloženém podání daní.
 1. V horní části stránky vidíte aktuální stav (**Období není uzamčeno.** nebo **Uzamčeno k datu**).
 2. Klikněte na **Uzamknout k datu**.
 3. V okně **Uzamknout účtování k datu** vyplňte **Uzamčeno k** (prázdné datum zámek zruší).
-4. Vyplňte **Zdůvodnění** (povinné, nejméně 5 znaků), například: podáno přiznání DPH za červen.
+4. Vyplňte **Zdůvodnění**, například: podáno přiznání DPH za červen.
 5. Klikněte na **Uložit zámek** a potvrďte dotaz. Aplikace upozorní, že doklady s datem do zámku už nepůjde zaúčtovat.
 
 **Jak poznáte, že je hotovo:** Stránka hlásí **Zámek k datu byl uložen.** a doklady s datem do zámku už nejde zaúčtovat ani přeúčtovat.

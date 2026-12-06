@@ -10,6 +10,9 @@ import {
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import PayrollMonthRollover from '@/components/payroll/PayrollMonthRollover.vue'
+import PayrollOutsideFilingLinks from '@/components/payroll/PayrollOutsideFilingLinks.vue'
+import MobileKeyReceiptsButton from '@/components/submission/MobileKeyReceiptsButton.vue'
+import type { ReceiptBatchResult } from '@/api/dataBox'
 import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formatDate, formatPeriodNumeric } from '@/composables/useFormat'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -44,6 +47,8 @@ let sequence = 0
 
 const activeGuide = computed(() => guide.value?.period === period.value && loadedEnvironment.value === environment.value ? guide.value : null)
 const steps = computed(() => activeGuide.value?.steps ?? [])
+const pendingReceipts = computed(() => steps.value.find(step => step.key === 'submissions')?.facts?.pending_receipts ?? 0)
+const receiptNotice = ref('')
 const countable = computed(() => steps.value.filter(step => step.state !== 'unavailable'))
 const doneCount = computed(() => countable.value.filter(step => step.state === 'done').length)
 const allDone = computed(() => countable.value.length > 0 && doneCount.value === countable.value.length)
@@ -121,6 +126,11 @@ function periodQuery() {
 
 function submissionQuery() {
   return { ...periodQuery(), environment: environment.value }
+}
+
+function receiptsLoaded(result: ReceiptBatchResult): void {
+  receiptNotice.value = t('payroll.submissions.monthly_checklist.send.receipts_loaded', { attached: result.attached, pending: result.pending })
+  void load({ silent: true })
 }
 
 function primaryTarget(step: PayrollMonthGuideStep): RouteLocationRaw | null {
@@ -316,6 +326,8 @@ watch([() => route.query.period, environment], ([, nextEnvironment], [, previous
   void load()
 })
 
+watch([period, environment], () => { receiptNotice.value = '' })
+
 onMounted(() => { void load() })
 </script>
 
@@ -389,6 +401,11 @@ onMounted(() => { void load() })
         :primary="!currentStep"
       />
 
+      <div v-if="pendingReceipts > 0 || receiptNotice" class="rounded-xl border border-warning-200 bg-warning-50 p-4" data-test="month-guide-receipts">
+        <p v-if="pendingReceipts > 0" class="mb-2 text-sm font-medium text-warning-900">{{ t('payroll.month_guide.pending_receipts', { count: pendingReceipts }) }}</p>
+        <MobileKeyReceiptsButton v-if="pendingReceipts > 0" :key="`${period}:${environment}`" :environment="environment" :pending="pendingReceipts" @done="receiptsLoaded" />
+        <p v-if="receiptNotice" class="mt-2 text-sm text-neutral-700" role="status">{{ receiptNotice }}</p>
+      </div>
       <component
         :is="group.collapsible ? 'details' : 'section'"
         v-for="group in groups"
@@ -471,6 +488,7 @@ onMounted(() => { void load() })
                   {{ link.label }}
                 </RouterLink>
               </div>
+              <PayrollOutsideFilingLinks v-if="step.key === 'submissions' && step.state !== 'unavailable'" class="mt-2" :period="period" :environment="environment" />
             </div>
           </li>
         </ul>

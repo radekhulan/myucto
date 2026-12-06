@@ -33,8 +33,6 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 final class UserMfaResetAction
 {
-    private const REASON_MIN = 10;
-    private const REASON_MAX = 500;
     /** Pojistka proti hromadnému odebírání faktorů z jednoho účtu superadmina. */
     private const HOURLY_LIMIT = 10;
 
@@ -86,13 +84,12 @@ final class UserMfaResetAction
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $reason = trim((string) ($body['reason'] ?? ''));
-        $length = mb_strlen($reason);
-        if ($length < self::REASON_MIN || $length > self::REASON_MAX) {
+        $reason = mb_trim((string) ($body['reason'] ?? ''));
+        if ($reason === '') {
             return Json::error(
                 $response,
                 'validation_error',
-                sprintf('Uveďte důvod resetu (%d až %d znaků), zapíše se do auditu.', self::REASON_MIN, self::REASON_MAX),
+                'Uveďte důvod resetu. Zapíše se do auditu.',
                 422,
                 ['field' => 'reason'],
             );

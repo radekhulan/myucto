@@ -101,6 +101,7 @@ function mountGuide() {
   return mount(PayrollMonthGuide, {
     global: {
       stubs: {
+        MobileKeyReceiptsButton: { props: ['environment', 'pending'], template: '<button :data-count="pending" :data-environment="environment" data-test="mobile-key-receipts-action" />' },
         RouterLink: {
           props: ['to'],
           template: '<a :data-to="JSON.stringify(to)"><slot /></a>',
@@ -217,12 +218,25 @@ describe('PayrollMonthGuide', () => {
     expect(wrapper.get('[data-test="month-guide-environment"]').text()).toContain('test_environment')
     expect(to(wrapper, '[data-test="month-guide-action-submissions"]')).toMatchObject({ query: { period: '2026-10', environment: 'test' } })
     expect(wrapper.get('[data-test="month-guide-action-submissions"]').text()).toContain('view_result')
+    expect(wrapper.find('[data-test="month-guide-receipts"]').exists()).toBe(false)
     const [poll, interval, enabled] = m.poll.mock.calls[0]!
     const signal = new AbortController().signal
     expect(interval).toBe(60_000)
     expect(enabled()).toBe(true)
     await poll(signal)
     expect(m.monthGuide).toHaveBeenLastCalledWith('2026-10', 'test', signal)
+  })
+
+  it('nabídne načtení doručenek v průvodci a doložení mimo aplikaci pro stejné období', async () => {
+    m.monthGuide.mockResolvedValue(response({ current_step: null, steps: [
+      step('submissions', { state: 'awaiting', action: 'monthly_checklist', facts: { pending_receipts: 2 } }),
+    ] }))
+    const wrapper = mountGuide()
+    await flushPromises()
+    expect(wrapper.get('[data-test="mobile-key-receipts-action"]').attributes('data-count')).toBe('2')
+    expect(to(wrapper, '[data-test="payroll-outside-jmhz"]')).toMatchObject({
+      hash: '#external-submissions', query: { period: '2026-10', environment: 'production' },
+    })
   })
 
   it('keeps actionable steps open and folds completed, unavailable and later steps', async () => {

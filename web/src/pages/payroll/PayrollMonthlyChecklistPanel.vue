@@ -37,6 +37,7 @@ import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
 import { windowContextKey } from '@/workspace/windowContext'
 import { payrollWorkingPeriod } from './payrollComponentsUi'
 import JmhzFreezeBlockerList from './JmhzFreezeBlockerList.vue'
+import PayrollOutsideFilingLinks from '@/components/payroll/PayrollOutsideFilingLinks.vue'
 import JmhzRegistrationSettlingConfirm from './JmhzRegistrationSettlingConfirm.vue'
 import { deferralContextFromError, freezeBlockersFromError } from './jmhzFreezeBlockers'
 
@@ -198,7 +199,7 @@ const receiptStats = computed(() => {
     && ['sent', 'delivered'].includes(item.dispatch.dispatch_state),
   )
   const delivered = sent.filter(item => item.dispatch?.delivery_proof !== null).length
-  return { total: sent.length, delivered, pending: sent.length - delivered }
+  return { total: sent.length, delivered, pending: sent.filter(awaitsReceipt).length }
 })
 const summary = computed(() => response.value?.summary ?? {
   total: 0, send: 0, generate: 0, manual: 0, await: 0, done: 0,
@@ -919,6 +920,7 @@ useSessionAwarePolling(async signal => {
     <div v-if="loading" class="h-16 animate-pulse rounded-xl bg-neutral-100" />
 
     <template v-else-if="response">
+      <PayrollOutsideFilingLinks v-if="!compact" :period="period" :environment="environment" />
       <div
         v-if="(!singleJmhz && (bulkItems.length || prepareAllItems.length || awaitingCount || otherActionsCount)) || prepareAllSummary || prepareWarnings.length || databoxOutboxIds.length || sendSummary || receiptSummary || followUpActive || receiptStats.pending"
         class="rounded-xl border border-primary-500/30 bg-primary-50 p-4 text-sm shadow-sm"

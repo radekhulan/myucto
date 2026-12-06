@@ -46,7 +46,6 @@ final class AccountingPeriodAction
     use GuardsAccountingMode;
 
     private const STATUSES = ['open', 'closing', 'closed', 'reviewed', 'approved'];
-    private const MIN_REASON_LENGTH = 10;
     private const APPROVAL_FIELD_MAX = 190;
     private const APPROVAL_HASH_MAX = 64;
 
@@ -218,7 +217,7 @@ final class AccountingPeriodAction
         }
         $rowVersion = (int) $rowVersion;
 
-        $reason = trim((string) ($body['reason'] ?? ''));
+        $reason = mb_trim((string) ($body['reason'] ?? ''));
         $confirm = (bool) ($body['confirm'] ?? false);
         $isApproval = in_array($transition, ['closed→approved', 'reviewed→approved'], true);
 
@@ -229,9 +228,9 @@ final class AccountingPeriodAction
         }
         // Vratné přechody (zrušení interní kontroly, reopen) vyžadují auditní důvod.
         if (in_array($transition, ['closed→open', 'reviewed→closed'], true)
-            && mb_strlen($reason) < self::MIN_REASON_LENGTH) {
+            && $reason === '') {
             return Json::error($response, 'validation_failed',
-                'reason je povinný (min. ' . self::MIN_REASON_LENGTH . ' znaků) — auditní stopa dle §17 odst. 7 ZoÚ.', 422);
+                'Zdůvodnění je povinné — auditní stopa dle §17 odst. 7 ZoÚ.', 422);
         }
 
         // Metadata NEVRATNÉHO zákonného schválení (§17/7): orgán/osoba, odkaz na

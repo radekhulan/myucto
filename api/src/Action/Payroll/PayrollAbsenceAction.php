@@ -204,6 +204,7 @@ final class PayrollAbsenceAction
                 ?? throw new \InvalidArgumentException('Absence nebyla nalezena.');
             $calculation = null;
             $sicknessCase = null;
+            $approvedAverageId = null;
             $pdo = $this->db->pdo();
             $ownsTransaction = !$pdo->inTransaction();
             if ($ownsTransaction) {
@@ -228,7 +229,7 @@ final class PayrollAbsenceAction
                     && !PayrollAbsenceRepository::isSickness($absence)
                     && $absence['average_snapshot_id'] === null
                 ) {
-                    throw self::missingAverage($absence);
+                    $approvedAverageId = (int) $this->approvedAverageForAbsence($supplierId, $absence)['id'];
                 }
                 /*
                  * Placená překážka se bez druhu neschválí: jen druh říká, jaká
@@ -263,7 +264,7 @@ final class PayrollAbsenceAction
                 }
                 $sicknessEligible = null;
                 if ($decision === 'approved' && PayrollAbsenceRepository::isSickness($absence)) {
-                    [$absence, $version, $calculation, $sicknessEligible] = $this->approveSickness(
+                    [$absence, $version, $calculation, $sicknessEligible, $approvedAverageId] = $this->approveSickness(
                         $supplierId,
                         $absence,
                         $version,
@@ -277,6 +278,7 @@ final class PayrollAbsenceAction
                     $version,
                     $decision,
                     $this->userId($request),
+                    $approvedAverageId,
                 );
                 // Mzdový vstup vzniká jen z kladné náhrady: DPN bez nároku, část za
                 // vyčerpaným oknem ani náhrada snížená na nulu do mzdy nic nepřidávají.
@@ -461,7 +463,7 @@ final class PayrollAbsenceAction
      *
      * @param array<string,mixed> $absence
      * @param array<string,mixed> $body
-     * @return array{0:array<string,mixed>,1:int,2:array<string,mixed>,3:bool}
+     * @return array{0:array<string,mixed>,1:int,2:array<string,mixed>,3:bool,4:?int}
      */
     private function approveSickness(
         int $supplierId,
@@ -507,6 +509,7 @@ final class PayrollAbsenceAction
 
         $rulesDate = (string) $absence['date_from'];
         $averageSource = $absence;
+        $approvedAverageId = null;
         $start = $chain['chain_start'];
         if ($start !== null) {
             if ($firstWorked) {
@@ -574,7 +577,12 @@ final class PayrollAbsenceAction
                 );
             } else {
                 if ($averageSource['average_hourly_minor'] === null) {
-                    throw self::missingAverage($averageSource);
+                    $average = $this->approvedAverageForAbsence($supplierId, $averageSource);
+                    $averageSource['average_hourly_minor'] = (int) $average['average_hourly_minor'];
+                    $absence['average_snapshot_id'] = (int) $average['id'];
+                    if ($averageSource['id'] === $absence['id']) {
+                        $approvedAverageId = $absence['average_snapshot_id'];
+                    }
                 }
                 $segments = $this->withQuarterAverages($supplierId, $absence, (string) $averageSource['date_from'], $segments);
                 $segments = $this->withHourlyAverageFloors($supplierId, $absence, (int) $averageSource['average_hourly_minor'], $segments);
@@ -595,7 +603,7 @@ final class PayrollAbsenceAction
             $userId,
         );
 
-        return [$absence, $version, $calculation, $eligible];
+        return [$absence, $version, $calculation, $eligible, $approvedAverageId];
     }
 
     /**
@@ -687,6 +695,27 @@ final class PayrollAbsenceAction
         }
         unset($segment);
         return $segments;
+    }
+
+    /**
+     * @param array<string,mixed> $absence
+     * @return array<string,mixed>
+     */
+    private function approvedAverageForAbsence(int $supplierId, array $absence): array
+    {
+        $date = new \DateTimeImmutable((string) $absence['date_from']);
+        $average = $this->averages->findApproved(
+            $supplierId,
+            (int) $absence['employment_id'],
+            (int) $date->format('Y'),
+            intdiv((int) $date->format('n') - 1, 3) + 1,
+        );
+        if ($average === null || ($average['support_status'] ?? null) !== 'supported'
+            || (int) ($average['average_hourly_minor'] ?? 0) <= 0
+        ) {
+            throw self::missingAverage($absence);
+        }
+        return $average;
     }
 
     /** @param array<string,mixed> $absence */
