@@ -309,6 +309,8 @@ Hotovostní vyrovnání **nefunguje** u zálohových (proforma) faktur, u pravid
 
 Ikona **Tisk PDF** u řádku v seznamu otevře PDF verzi dokladu (příjmový/výdajový pokladní doklad s označením PPD/VPD, číslem, údaji firmy, partnerem, datem vystavení a DUZP, částkou, účelem platby, rozpadem DPH u daňových dokladů a podpisovými bloky Vystavil/Schválil/Pokladník/Příjemce). Tisk je dostupný jen u dokladů, které už byly zaúčtovány (případně stornovány); u rozpracovaného dokladu nedává tisk smysl. Tisk je dostupný v obou účetních režimech.
 
+Zaúčtovaný doklad k vydané faktuře vytisknete i přímo z jejího detailu tlačítkem **Tisk PDF** v rámečku **Uhrazeno pokladním dokladem** (u dobropisu **Vyplaceno pokladním dokladem**); tlačítko vidí jen uživatel s právem k pokladně.
+
 U úhrady faktury uloženého bez partnera uvede PDF jako partnera odběratele, resp. dodavatele placené faktury. Uložený doklad se tím nemění.
 
 U valutového dokladu PDF uvádí původní částku a měnu, korunový ekvivalent i použitý kurz. Tyto údaje před archivací zkontrolujte.

@@ -2,14 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { ActionItem } from '@/components/ui/ActionBar.vue'
+import type { InvoiceCashDocument } from '@/api/invoices'
 
-// Detail faktury: akce Tisk vedle zobrazení PDF a okno nedostatku zásob místo
-// toastu, když vystavení zablokuje sklad.
+// Detail faktury: akce Tisk vedle zobrazení PDF, tisk pokladního dokladu z boxu úhrad
+// a okno nedostatku zásob místo toastu, když vystavení zablokuje sklad.
 
 const m = vi.hoisted(() => ({
   invoice: {} as Record<string, unknown>,
   issue: vi.fn(),
   printPdf: vi.fn(),
+  cashReadable: true,
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
@@ -46,7 +48,7 @@ vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: emptyApi() }
 vi.mock('@/composables/usePrintPdf', () => ({ printPdf: m.printPdf }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    canRead: () => true,
+    canRead: (key: string) => key !== 'cash' || m.cashReadable,
     canWrite: () => true,
     isClientRole: false,
     isSuperadmin: false,
@@ -71,7 +73,12 @@ vi.mock('vue-i18n', async importOriginal => ({
 
 import InvoiceDetail from '../InvoiceDetail.vue'
 
-type DetailVm = { invoiceActions: ActionItem[]; insufficientStock: unknown[] | null }
+type DetailVm = {
+  invoiceActions: ActionItem[]
+  insufficientStock: unknown[] | null
+  canPrintCashDocument: (doc: InvoiceCashDocument) => boolean
+  printCashDocument: (doc: InvoiceCashDocument) => Promise<void>
+}
 
 async function mountDetail(invoice: Record<string, unknown>) {
   m.invoice = invoice
@@ -85,7 +92,7 @@ async function mountDetail(invoice: Record<string, unknown>) {
   return wrapper
 }
 
-afterEach(() => { vi.clearAllMocks() })
+afterEach(() => { vi.clearAllMocks(); m.cashReadable = true })
 
 describe('InvoiceDetail: tisk', () => {
   it('nabízí Tisk stejně jako zobrazení PDF a tiskne náhledové PDF faktury', async () => {
@@ -114,6 +121,42 @@ describe('InvoiceDetail: tisk', () => {
     const action = m.toast.error.mock.calls[0][1] as { handler: () => void }
     action.handler()
     expect(open).toHaveBeenCalledWith('/api/invoices/9/pdf', '_blank', 'noopener')
+    open.mockRestore()
+    wrapper.unmount()
+  })
+})
+
+describe('InvoiceDetail: tisk pokladního dokladu z boxu úhrad', () => {
+  const ppd: InvoiceCashDocument = {
+    id: 31, register_id: 2, doc_type: 'in', doc_number: 'PPD-2026-0007',
+    issue_date: '2026-10-05', total_amount: 1210, status: 'posted',
+  }
+
+  it('nabízí tisk jako pokladna: jen zaúčtovaný doklad a jen s právem Pokladna', async () => {
+    const wrapper = await mountDetail(baseInvoice({ status: 'paid', cash_documents: [ppd] }))
+    const vm = wrapper.vm as unknown as DetailVm
+    expect(vm.canPrintCashDocument(ppd)).toBe(true)
+    expect(vm.canPrintCashDocument({ ...ppd, doc_type: 'out' })).toBe(true)
+    expect(vm.canPrintCashDocument({ ...ppd, status: 'draft' })).toBe(false)
+    m.cashReadable = false
+    expect(vm.canPrintCashDocument(ppd)).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('tiskne PDF z endpointu pokladny, při chybě nabídne zobrazení PDF', async () => {
+    const wrapper = await mountDetail(baseInvoice({ status: 'paid', cash_documents: [ppd] }))
+    const vm = wrapper.vm as unknown as DetailVm
+    m.printPdf.mockResolvedValue('printed')
+    await vm.printCashDocument(ppd)
+    expect(m.printPdf).toHaveBeenCalledWith('/accounting/cash-documents/31/pdf', '/api/accounting/cash-documents/31/pdf')
+
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    m.printPdf.mockRejectedValue(new Error('print frame timeout'))
+    await vm.printCashDocument(ppd)
+    expect(open).not.toHaveBeenCalled()
+    expect(m.toast.error).toHaveBeenCalledWith('invoice.print_failed', expect.objectContaining({ label: 'invoice.view_pdf' }))
+    ;(m.toast.error.mock.calls[0][1] as { handler: () => void }).handler()
+    expect(open).toHaveBeenCalledWith('/api/accounting/cash-documents/31/pdf', '_blank', 'noopener')
     open.mockRestore()
     wrapper.unmount()
   })
