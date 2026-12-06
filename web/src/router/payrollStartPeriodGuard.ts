@@ -44,6 +44,8 @@ const ROUTES = new Set([
 const WORK_ROUTES = new Set(['payroll-quick-inputs', 'payroll-time', 'payroll-runs', 'payroll-month-guide'])
 /** Stránky nad výsledkem: výchozí je poslední zpracovaný měsíc. */
 const RESULT_ROUTES = new Set(['payroll-documents', 'payroll-payments'])
+const SUBMISSION_ROUTES = new Set(['payroll-submissions', 'payroll-submissions-tab'])
+const EVENT_SUBMISSION_TABS = new Set(['registration_a1', 'registration_completion', 'regzel', 'transport', 'tax_statements', 'health'])
 
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/
 
@@ -150,6 +152,14 @@ export async function payrollStartPeriodGuard(
     return true
   }
   const scope = sessionScope(supplierId)
+  if (SUBMISSION_ROUTES.has(to.name)) {
+    if (validPeriod(to.query.period) || EVENT_SUBMISSION_TABS.has(String(to.params.tab)) || !supplierId) return true
+    const defaults = await periodDefaults(supplierId)
+    const period = startAwarePayrollPeriod(defaults.start)
+    return period === payrollWorkingPeriod()
+      ? true
+      : { ...to, query: { ...to.query, period } } as RouteLocationRaw
+  }
   if (to.query.period !== undefined) {
     const ownDefault = injected !== null && injected.name === to.name && injected.period === to.query.period
     injected = null
@@ -160,9 +170,6 @@ export async function payrollStartPeriodGuard(
     }
     return true
   }
-  // Zdravotní agenda běží v osmidenních lhůtách od události a otevírá se
-  // záměrně na dnešním měsíci.
-  if (to.params.tab === 'health') return true
   const remembered = readPayrollPeriod(scope)
   if (remembered !== null && !RESULT_ROUTES.has(to.name)) {
     return { ...to, query: { ...to.query, period: remembered } } as RouteLocationRaw

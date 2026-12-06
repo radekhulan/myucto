@@ -43,15 +43,15 @@ nejbližší pracovní den.
 <!-- cols: 24 44 32 -->
 | Situace | Co podat a do kdy | Kde v aplikaci |
 |---|---|---|
-| Nástup | Přihláška na ČSSZ (PREZEC nebo REGZEC A1) před nástupem, nejdřív 8 dnů předem. Oznámení zdravotní pojišťovně (HOZ, kód `P`) do 8 dnů, u DPP a DPČ do 20. dne následujícího měsíce. | karta pracovního vztahu, část **Registrace vztahu na ČSSZ**, nebo hromadně **Mimořádná podání ▾ → Přihlášky k podání (A1)**; postup v [§ 85.5](#855-krok-za-krokem-nastup-zamestnance) |
+| Nástup | Přihláška na ČSSZ (PREZEC nebo REGZEC A1) před nástupem, nejdřív 8 dnů předem. Oznámení zdravotní pojišťovně (HOZ, kód `P`) do 8 dnů, u DPP a DPČ do 20. dne následujícího měsíce. | karta pracovního vztahu, část **Registrace vztahu na ČSSZ**, nebo hromadně **Přihlášky zaměstnanců (A1)**; postup v [§ 85.5](#855-krok-za-krokem-nastup-zamestnance) |
 | Zaměstnanec nenastoupil | Storno A8, nebo ukončení předregistrace P2, do 8 dnů od předpokládaného dne nástupu | karta pracovního vztahu, **Nová událost A2–A8** |
 | Změna údajů (adresa, jméno, pojišťovna, místo výkonu práce…) | Změna A3 do 8 dnů ode dne, kdy jste se o změně dozvěděli. Změna zdravotní pojišťovny navíc HOZ oběma pojišťovnám do 8 dnů. | karta pracovního vztahu, blok **Změny k ohlášení**; postup v [§ 85.8](#858-krok-za-krokem-zmena-udaju-zamestnance-a3) |
-| Nemoc přes 14 dnů, karanténa, ošetřování, dlouhodobá péče, mateřská, otcovská | NEMPRI v lhůtě, kterou ukáže aplikace u případu. Po návratu z nemoci HZUPN neprodleně. | **Mimořádná podání ▾ → Dávky nemocenského**; postup v [§ 85.6](#856-krok-za-krokem-nemoc-osetrovani-materska-a-otcovska) |
+| Nemoc přes 14 dnů, karanténa, ošetřování, dlouhodobá péče, mateřská, otcovská | NEMPRI v lhůtě, kterou ukáže aplikace u případu. Po návratu z nemoci HZUPN neprodleně. | **Další ▾ → Dávky nemocenského**; postup v [§ 85.6](#856-krok-za-krokem-nemoc-osetrovani-materska-a-otcovska) |
 | Mateřská a rodičovská | HOZ s kódem `M` na začátku mateřské a `U` na konci rodičovské, do 8 dnů | záložka **Zdravotní pojišťovny** |
 | Skončení vztahu | Odhláška A2 na ČSSZ. HOZ s kódem `O` do 8 dnů, u DPP a DPČ do 20. dne následujícího měsíce. | karta pracovního vztahu, **Nová událost A2–A8**; postup v [§ 85.7](#857-krok-za-krokem-odchod-zamestnance) |
-| Chcete uplatnit slevu na pojistném (OZUSPOJ) | Oznámení záměru nejdřív měsíc předem a ne dřív než v den podání přihlášky. Skončení do 8 dnů po skončení měsíce, ve kterém se sleva uplatnila naposledy. | **Mimořádná podání ▾ → Záměr slevy** |
-| Výzva ČSSZ k evidenčnímu listu | Evidenční list do 8 dnů od doručení výzvy (roky do 2026), za roky od 2027 v lhůtě z výzvy | **Mimořádná podání ▾ → Evidenční list DP**; postup v [§ 85.10](#8510-krok-za-krokem-evidencni-list-duchodoveho-pojisteni) |
-| Úmrtí zaměstnance | Evidenční list typu `03` do tří měsíců od úmrtí (jen v případech, kdy se list ještě vede) | **Mimořádná podání ▾ → Evidenční list DP** |
+| Chcete uplatnit slevu na pojistném (OZUSPOJ) | Oznámení záměru nejdřív měsíc předem a ne dřív než v den podání přihlášky. Skončení do 8 dnů po skončení měsíce, ve kterém se sleva uplatnila naposledy. | **Další ▾ → Záměr slevy** |
+| Výzva ČSSZ k evidenčnímu listu | Evidenční list do 8 dnů od doručení výzvy (roky do 2026), za roky od 2027 v lhůtě z výzvy | **Další ▾ → Evidenční list DP**; postup v [§ 85.10](#8510-krok-za-krokem-evidencni-list-duchodoveho-pojisteni) |
+| Úmrtí zaměstnance | Evidenční list typu `03` do tří měsíců od úmrtí (jen v případech, kdy se list ještě vede) | **Další ▾ → Evidenční list DP** |
 
 ### 85.1.3 Jednou ročně a výjimečně
 
@@ -63,9 +63,9 @@ nejbližší pracovní den.
 | do 31. 3. | Provést roční zúčtování; vyúčtování daně vybírané srážkou (tři měsíce po skončení roku) | `Mzdy → Dokumenty a výstupy → Roční zúčtování`; panel **Roční vyúčtování daně** |
 | do konce dubna | Vrátit přeplatek z ročního zúčtování se mzdou za březen | `Mzdy → Mzdové běhy` |
 | když bonusy převýší zálohy | Požádat finanční úřad o poukázání chybějící částky na daňovém bonusu | viz [§ 85.14.24](#851424-zadost-o-poukazani-chybejici-castky-na-danovem-bonusu) |
-| jednou při zavádění | Registrace zaměstnavatele (REGZEL), doplňující údaje | `Mzdy → Nastavení mezd`, záložka **Podání**; na stránce podání **Mimořádná podání ▾ → Registrace zaměstnavatele** |
-| jednou po převodu z jiného programu | Dohlášení údajů zaměstnanců přihlášených přes ONZ (A3) | **Mimořádná podání ▾ → Dohlášení údajů (A3)** |
-| při nástupu více lidí najednou | Přihlášky zaměstnanců (A1) hromadně | **Mimořádná podání ▾ → Přihlášky k podání (A1)** |
+| jednou při zavádění | Registrace zaměstnavatele (REGZEL), doplňující údaje | `Mzdy → Nastavení mezd`, záložka **Podání**; na stránce podání **Další ▾ → Registrace zaměstnavatele** |
+| jednou po převodu z jiného programu | Dohlášení údajů zaměstnanců přihlášených přes ONZ (A3) | **Další ▾ → Dohlášení údajů (A3)** |
+| při nástupu více lidí najednou | Přihlášky zaměstnanců (A1) hromadně | **Přihlášky zaměstnanců (A1)** |
 
 ## 85.2 Než začnete
 
@@ -185,11 +185,12 @@ protože mzdy se podávají zpětně.
 | **Měsíc** | Co za zvolený měsíc podat, komu, jakou cestou a do kdy. Odtud se nejčastěji odesílá. |
 | **JMHZ** | Měsíční hlášení ČSSZ: akční karta, pod **Podrobnosti** potvrzení právních skutečností, test, náhledy a podání předchozím programem. |
 | **Zdravotní pojišťovny** | Přehledy o platbě pojistného po pojišťovnách a oznámení HOZ. |
-| **Roční vyúčtování daně** | Archiv vyúčtování daně (jen s oprávněním k sestavám). |
+| **Přihlášky zaměstnanců (A1)** | Nástupy a hromadná příprava přihlášek. Období odpovídá datu pracovního vztahu. |
 | **K odeslání** | Všechno připravené, co ještě neodešlo, napříč měsíci a agendami. |
 | **Odesláno** | Odeslaná podání ČSSZ, jejich protokoly, opravy a storna. |
-| **Mimořádná podání ▾** | **Přehled povinností**, **Registrace zaměstnavatele**, **Přihlášky k podání (A1)**, **Dohlášení údajů (A3)**, **Záměr slevy**, **Dávky nemocenského**, **Evidenční list DP**, **Ostatní**. |
-| **Další ▾** | **Inbox** (připomínky lhůt a problémů) a **Certifikát**. |
+| **Další ▾** | **Dávky nemocenského**, **Dohlášení údajů (A3)**, **Registrace zaměstnavatele**, **Záměr slevy**, **Evidenční list DP**, **Roční vyúčtování daně** (s oprávněním k sestavám), **Ostatní**, **Inbox** a **Certifikát**. |
+
+Tlačítko **Přehled povinností** najdete u výběru období na záložce **Měsíc**. **Datová schránka** je přímo v horní liště.
 
 Na úzkém displeji se záložky zalamují do dalšího řádku. Každá záložka má
 vlastní adresu, takže odkaz na ni můžete uložit nebo poslat.
@@ -344,7 +345,7 @@ pojišťovně (HOZ).
    8 dnů po nástupu stejným postupem.
 
 Nastupuje-li víc lidí najednou, připravte přihlášky A1 hromadně v
-**Mimořádná podání ▾ → Přihlášky k podání (A1)** (viz
+**Přihlášky zaměstnanců (A1)** (viz
 [§ 85.14.16](#851416-registrace-zamestnance-prezec-a-regzec)). Profil A1
 (krok 3) nemusíte vyplňovat po jednom:
 
@@ -417,8 +418,7 @@ kryje náhrada mzdy.
 1. Schvalte nepřítomnost v `Mzdy → Absence a dovolená`, záložce **Absence**.
    Případ dávky se založí sám a nad seznamem se objeví odkaz
    **Otevřít případy dávek**.
-2. Na stránce `Mzdy → Podání a hlášení` otevřete
-   **Mimořádná podání ▾ → Dávky nemocenského**.
+2. U schválené absence klikněte na **Podání k nepřítomnosti**. Celý seznam případů je v `Mzdy → Podání a hlášení → Další → Dávky nemocenského`.
 3. U případu klikněte na **Upravit** a doplňte číslo rozhodnutí, potvrzení
    zaměstnavatele, rozhodné období a kontaktního pracovníka. U ošetřovného,
    otcovské a mateřské opište údaje ze žádosti zaměstnance. Klikněte na
@@ -576,7 +576,7 @@ za období před rokem 2026, u zaměstnání skončených před 1. 4. 2026 a na 
 ČSSZ.
 
 1. Otevřete `Mzdy → Podání a hlášení`,
-   **Mimořádná podání ▾ → Evidenční list DP**.
+   **Další ▾ → Evidenční list DP**.
 2. Vyberte **Osoba**, **Pracovní vztah** a **Rok**. Nad formulářem si
    přečtěte, jestli se list za zvolený rok vyhotovuje.
 3. Jde-li o výzvu, zaškrtněte **Evidenční list se sestavuje na výzvu
@@ -1322,7 +1322,7 @@ navazující samostatný tok a její chybějící účet nesmí blokovat zákonn
 podání. Viditelné označení **Pouze kontrolní náhled** znamená, že nejde
 o úplné XML JMHZ, připravené podání ani důkaz odeslání nebo přijetí.
 
-Záložka **Ostatní** (v nabídce **Mimořádná podání ▾**) je záchytná. Zobrazí
+Záložka **Ostatní** (v nabídce **Další ▾**) je záchytná. Zobrazí
 evidované povinnosti, jejichž agendu aplikace nezná, typicky zadané ručně
 nebo importované. Nic se tak neztratí z dohledu; přípravu ani odeslání pro ně
 aplikace nenabízí.
@@ -1963,7 +1963,7 @@ na chráněném trhu práce. Potvrzení se vztahuje i na nezaškrtnuté hodnoty;
 při každém uložení je proto nutné znovu výslovně potvrdit, že byly ověřeny
 kódy, případné VČP i všechny tři příznaky.
 
-Na stránce `Mzdy → Podání a hlášení`, v nabídce **Mimořádná podání ▾ →
+Na stránce `Mzdy → Podání a hlášení`, v nabídce **Další ▾ →
 Registrace zaměstnavatele**, lze připravit doplňující údaje zaměstnavatele
 REGZELDOPL25 podle lokálně připnutého oficiálního XSD. Vyberte produkční
 nebo testovací prostředí a konkrétní aktivní mzdovou účtárnu. Prostředí jsou
@@ -2076,7 +2076,7 @@ dnem. Cizinec se přihlašuje vždy plnou registrací před zahájením práce, 
 se u něj neukazuje. Dřív než osm dnů před nástupem aplikace přihlášku
 nepřipraví, částečnou ani plnou, a napíše jediný den, od kterého to jde. Do té
 doby můžete vyplnit a uložit profil A1, podání se pak jen připraví a odešle.
-Vztah je s tímto dnem vidět i v **Přihlášky k podání (A1)**, kde se k přípravě
+Vztah je s tímto dnem vidět i v **Přihlášky zaměstnanců (A1)**, kde se k přípravě
 nabídne, až se okno otevře. Volba částečné nebo plné registrace zůstane po
 ruce, i když náhled neprojde.
 
@@ -2212,8 +2212,7 @@ vyplněný stát narození. Místo narození smí mít i se státem nejvýš 50 
 
 #### Hromadná příprava přihlášek A1
 
-Na stránce `Mzdy → Podání a hlášení` v **Mimořádná podání ▾ → Přihlášky
-k podání (A1)** je seznam vztahů, které ve zvoleném období (**Období od**,
+Na stránce `Mzdy → Podání a hlášení` v **Přihlášky zaměstnanců (A1)** je seznam vztahů, které ve zvoleném období (**Období od**,
 **Období do**; výchozí je tento a příští měsíc) trvají nebo začnou a přihlášku
 ještě potřebují. Seznam vynechá vztahy, které už mají v daném prostředí
 ID PPV, mají přihlášku připravenou ve frontě nebo odeslanou, nebo je přihlásil
@@ -2530,7 +2529,7 @@ Postup u jednoho zaměstnance:
    podání** a odešlete jako každé jiné registrační podání.
 
 Hromadně to jde na stránce `Mzdy → Podání a hlášení` v nabídce
-**Mimořádná podání ▾ → Dohlášení údajů (A3)**. Seznam ukazuje vztahy
+**Další ▾ → Dohlášení údajů (A3)**. Seznam ukazuje vztahy
 s přiděleným ID PPV, za které aplikace nepodávala přihlášku A1 a které trvaly
 v roce 2026, spolu se stavem profilu A1 a stavem dohlášení. Vybrat jde jen
 vztahy s ověřeným profilem; u ostatních je tlačítko **Otevřít profil
@@ -2557,7 +2556,7 @@ vyžaduje.
 ### 85.14.19 Záměr uplatňovat slevu na pojistném (OZUSPOJ)
 
 Záměry se vedou na stránce `Mzdy → Podání a hlášení` v nabídce
-**Mimořádná podání ▾ → Záměr slevy** (tlačítka **Založit záměr**,
+**Další ▾ → Záměr slevy** (tlačítka **Založit záměr**,
 **Připravit oznámení**, **Zadat den skončení**, **Připravit oznámení
 o skončení**, **Připravit storno**, **Zapsat přijetí**, **Zapsat odmítnutí**).
 
@@ -2786,7 +2785,7 @@ pojišťovny.
 
 ### 85.14.21 Nemocenské a další zákonné povinnosti
 
-Nabídka **Mimořádná podání ▾ → Přehled povinností** ukazuje pro vybraný
+Nabídka **Měsíc → Přehled povinností** ukazuje pro vybraný
 měsíc přesnou matici toho, co MyÚčto umí a co musí zůstat ruční. NEMPRI je po
 zavedení JMHZ nahrazené jen částečně a HZUPN zůstává samostatným hlášením.
 
@@ -3406,7 +3405,7 @@ obcí, a co číselník nepokrývá, zůstane prázdné.
 **Výstup.** Dvě samostatná tlačítka stáhnou dvě XML pro EPO. Každé stažení
 se archivuje s otiskem a najdete ho v přehledu daňových podání ve složce
 „Vyúčtování daně ze závislé činnosti“; na stránce `Mzdy → Podání a hlášení`
-je archiv na záložce **Roční vyúčtování daně**. Stažení nikdy neposune daňový
+je archiv v nabídce **Další → Roční vyúčtování daně**. Stažení nikdy neposune daňový
 zámek. Odtud pokračujete asistovaným nebo přímým podáním na EPO stejně jako
 u ostatních daňových písemností, viz
 [EPO podání, archív a daňová rekonciliace](49_Archiv_podani_a_rekonciliace.md).

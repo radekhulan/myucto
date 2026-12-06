@@ -6045,6 +6045,36 @@
       }
     },
     "quick_inputs": {
+      "conversion": {
+        "title": "Přepočítat z hodin",
+        "original": "Odměna z importu",
+        "no_amount": "Bez uložené částky",
+        "estimate": "Odhad základní odměny",
+        "hours": "Odpracované hodiny",
+        "days": "Odpracované dny",
+        "hours_hint": "Zadejte hodiny jako H:MM nebo desetinné číslo.",
+        "days_hint": "Zkontrolujte počet odpracovaných dnů podle hodin.",
+        "rate": "Sjednaná sazba (Kč/h)",
+        "basis": "Označení dohody",
+        "agreement_dpp": "Dohoda o provedení práce",
+        "agreement_dpc": "Dohoda o pracovní činnosti",
+        "rate_effective": "Sazba bude platit od {date}.",
+        "inferred_rate": "Návrh sazby vychází z importu. Zkontrolujte ji podle dohody.",
+        "saved_rate": "Sjednaná sazba {rate}/h",
+        "confirmation": "Potvrzením nahradíte původní částku z importu a schválíte hodiny. Potvrzujete také, že v měsíci nebyly přesčasy, příplatky, nepřítomnosti ani překážky v práci.",
+        "submit": "Nahradit import a schválit",
+        "submit_next": "Schválit a další dohoda",
+        "skip": "Přeskočit",
+        "reload": "Obnovit náhled",
+        "failed": "Přepočet se nepodařil. Zkontrolujte podklady dohody.",
+        "pending_row": "Nejdřív uložte nebo zahoďte rozepsané změny u této dohody.",
+        "empty": "V tomto výběru už nejsou dohody s importovaným souhrnem hodin.",
+        "done": "Hodiny schválené. Hrubá odměna podle hodin {amount}.",
+        "open_run": "Otevřít mzdový běh",
+        "open_time": "Docházka",
+        "open_inputs": "Měsíční vstupy",
+        "open_agreement": "Karta dohody"
+      },
       "hours_view": {
         "label": "Zobrazení měsíčních podkladů",
         "table": "Tabulka",
@@ -6053,6 +6083,7 @@
         "hours_status": "Stav podkladů hodin",
         "all": "Všechny vztahy",
         "status": {
+          "imported": "Dohody z importu docházky",
           "hourly": "Všechny hodinové vztahy",
           "missing": "Chybí hodiny",
           "review": "Ke kontrole",
@@ -8288,6 +8319,7 @@
         "birth_place": "Místo narození",
         "birth_country": "Stát narození",
         "citizenship_country": "Státní občanství",
+        "stateless_citizenship": "Bez státní příslušnosti",
         "sex_label": "Pohlaví pro registraci",
         "sex": {
           "female": "Žena",
@@ -10438,18 +10470,18 @@
       "subtitle": "Příprava, kontrola a stažení zákonných hlášení odděleně pro testovací a produkční prostředí.",
       "subtitle_production_only": "Příprava, kontrola, odeslání a stav zákonných hlášení.",
       "tabs_label": "Druhy mzdových podání",
+      "period_levies": "Odvody za období",
       "details_health": "Podrobnosti: oznámení HOZ, ruční sestavení a historie",
       "details_sickness": "Nemocenské případy a hlášení",
       "details_eldp": "Evidenční listy a ruční dokončení",
       "details_jmhz": "Podrobnosti: náhledy, právní skutečnosti, podání předchozím programem a historie",
       "tabs_more": "Další",
-      "tabs_extraordinary": "Mimořádná podání",
       "tabs": {
         "monthly": "Měsíc",
         "queue": "K odeslání",
         "transport": "Odesláno",
         "regzel": "Registrace zaměstnavatele",
-        "registration_a1": "Přihlášky k podání (A1)",
+        "registration_a1": "Přihlášky zaměstnanců (A1)",
         "registration_completion": "Dohlášení údajů (A3)",
         "jmhz": "JMHZ",
         "discount_intents": "Záměr slevy",
@@ -10477,7 +10509,7 @@
         "prepare_failed": "Podání se nepodařilo připravit. Zkuste to prosím znovu.",
         "preparing": "Připravuji…",
         "preparing_progress": "Připravuji hlášení. U větší firmy to může trvat desítky sekund; stránku nechte otevřenou.",
-        "empty": "Za zvolené období nemá firma žádnou otevřenou položku.",
+        "empty": "Za zvolené období nejsou otevřená podání.",
         "unknown": "neznámo",
         "not_applicable": "netýká se",
         "done_by_delivery_label": "Doručeno",
@@ -14609,6 +14641,10 @@
       "origin": {
         "fromAbsence": "Založeno ze schválené nepřítomnosti. Lhůta NEMPRI se hlídá ode dne události.",
         "openAbsences": "Otevřít nepřítomnosti",
+        "openSubmissions": "Podání k nepřítomnosti",
+        "relatedCases": "Případy k nepřítomnosti od {from} do {to}",
+        "allCases": "Všechny případy",
+        "noRelatedCase": "K této nepřítomnosti zatím není evidovaný případ dávky.",
         "predecessor": "Událost z doby předchozího mzdového programu. Převod vede podání, jehož lhůta začala před prvním měsícem vedení mezd v MyÚčtu, jako podané předchozím programem; u schválené nepřítomnosti to zapíšete sami. Co předchozí program nepodal, vraťte tlačítkem Předchozí program nepodal a MyÚčto to pohlídá."
       },
       "longTermCare": {
@@ -15828,8 +15864,8 @@
       "registration_spec_version_unavailable": "Událost se hlásí formulářem ČSSZ podle specifikace JMHZ 2027, který tato verze aplikace neumí připravit. Podání se nepřipraví.",
       "registration_spec_version_mismatch": "Registrační podání má jiný ročník formuláře, než odpovídá rozhodnému datu události (hranice 1. 1. 2027). Připravte podání znovu.",
       "registration_regzec27_not_yet_accepted": "Podání se hlásí formulářem REGZEC27, který ostrá ČSSZ přijímá až od 24. 12. 2026. Starší formulář REGZEC25 ČSSZ pro takovou událost odmítne. Podání připravte a odešlete 24. 12. 2026 nebo později.",
-      "registration_prezec_start_window_invalid": "Na přihlášku zaměstnance je zatím brzy. Připravit a podat ji půjde nejdřív osm dnů před nástupem (u nástupu od 1. 1. 2027 nejdřív 24. 12. 2026), částečnou (PREZEC) i plnou (REGZEC), a nejpozději v den nástupu. Už teď můžete vyplnit a uložit profil registrace A1 na kartě pracovního vztahu, podání se pak jen připraví a odešle. Vztah najdete také v Mzdy → Podání → Přihlášky k podání (A1), kde u něj je den, od kterého půjde podat (období přehledu nastavte tak, aby zahrnulo den nástupu).",
-      "registration_regzec_a1_start_window_invalid": "Na přihlášku zaměstnance je zatím brzy. Připravit a podat ji půjde nejdřív osm dnů před nástupem (u nástupu od 1. 1. 2027 nejdřív 24. 12. 2026), částečnou (PREZEC) i plnou (REGZEC). Už teď můžete vyplnit a uložit profil registrace A1 na kartě pracovního vztahu, podání se pak jen připraví a odešle. Vztah najdete také v Mzdy → Podání → Přihlášky k podání (A1), kde u něj je den, od kterého půjde podat (období přehledu nastavte tak, aby zahrnulo den nástupu).",
+      "registration_prezec_start_window_invalid": "Na přihlášku zaměstnance je zatím brzy. Připravit a podat ji půjde nejdřív osm dnů před nástupem (u nástupu od 1. 1. 2027 nejdřív 24. 12. 2026), částečnou (PREZEC) i plnou (REGZEC), a nejpozději v den nástupu. Už teď můžete vyplnit a uložit profil registrace A1 na kartě pracovního vztahu, podání se pak jen připraví a odešle. Vztah najdete také v Mzdy → Podání → Přihlášky zaměstnanců (A1), kde u něj je den, od kterého půjde podat (období přehledu nastavte tak, aby zahrnulo den nástupu).",
+      "registration_regzec_a1_start_window_invalid": "Na přihlášku zaměstnance je zatím brzy. Připravit a podat ji půjde nejdřív osm dnů před nástupem (u nástupu od 1. 1. 2027 nejdřív 24. 12. 2026), částečnou (PREZEC) i plnou (REGZEC). Už teď můžete vyplnit a uložit profil registrace A1 na kartě pracovního vztahu, podání se pak jen připraví a odešle. Vztah najdete také v Mzdy → Podání → Přihlášky zaměstnanců (A1), kde u něj je den, od kterého půjde podat (období přehledu nastavte tak, aby zahrnulo den nástupu).",
       "registration_regzec25_value_from_2027": "Údaj obsahuje hodnotu číselníku, kterou ČSSZ přijímá až pro události od 1. 1. 2027. Pro dřívější datum vyberte jinou hodnotu.",
       "registration_regzec27_change_in_future": "Změnu nebo opravu nejde podat s platností do budoucna. Připravte podání nejdřív v den, kdy začne platit.",
       "registration_regzec27_orientation_number_too_long": "Číslo orientační smí mít od 1. 1. 2027 u všech adres nejvýš čtyři znaky.",
@@ -40377,7 +40413,7 @@
       "result_title": "Výsledek založení",
       "result_summary": "Založeno {created}, už existovalo {existing}, přeskočeno {skipped}, chyb {failed}.",
       "next_a1": "Přihlášky k pojištění připravíte hromadně v části",
-      "next_a1_link": "Mzdová podání → Přihlášky k podání (A1)"
+      "next_a1_link": "Mzdová podání → Přihlášky zaměstnanců (A1)"
     }
   },
   "pamica": {

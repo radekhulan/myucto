@@ -515,7 +515,7 @@ final class PayrollEmploymentValidator
             );
         }
         $storedCzIscoCode ??= is_string($stored['cz_isco_code'] ?? null) ? $stored['cz_isco_code'] : null;
-        $czIscoCode = $this->optionalCzIscoCode($input, 'cz_isco_code', $storedCzIscoCode, $warnings);
+        $czIscoCode = $this->optionalCzIscoCode($input, 'cz_isco_code', $effectiveFrom, $storedCzIscoCode, $warnings);
         $warnings = self::uniqueWarnings($warnings);
 
         return [
@@ -1215,8 +1215,13 @@ final class PayrollEmploymentValidator
      * @param array<string,mixed> $input
      * @param list<array{field:string,code:string,message:string}> $warnings
      */
-    private function optionalCzIscoCode(array $input, string $key, ?string $storedCode = null, ?array &$warnings = null): ?string
-    {
+    private function optionalCzIscoCode(
+        array $input,
+        string $key,
+        string $effectiveFrom,
+        ?string $storedCode = null,
+        ?array &$warnings = null,
+    ): ?string {
         $value = $this->optionalText($input, $key, 16);
         if ($value === null) {
             return null;
@@ -1227,7 +1232,7 @@ final class PayrollEmploymentValidator
                 $key,
             );
         }
-        $status = $this->czIsco->status($value);
+        $status = $this->czIsco->status($value, $effectiveFrom);
         if ($status === CzIscoCodebook::STATUS_ACTIVE) {
             return $value;
         }
@@ -1239,7 +1244,7 @@ final class PayrollEmploymentValidator
                 'Kód CZ-ISCO %s je v klasifikaci zaměstnání ČSÚ (verze %s) vyřazený. '
                     . 'Vyberte platný kód z našeptávače.',
                 $value,
-                CzIscoCodebook::CLASSIFICATION_VERSION,
+                CzIscoCodebook::versionForDate($effectiveFrom),
             );
             if ($storedCode !== null && $storedCode === $value) {
                 $warnings[] = ['field' => $key, 'code' => 'cz_isco_code_retired', 'message' => $retired];
@@ -1253,7 +1258,7 @@ final class PayrollEmploymentValidator
                 . 'Vyberte kód z našeptávače — stačí napsat část názvu profese, '
                 . 'třeba „účetní" najde 43111 Účetní všeobecní.',
             $value,
-            CzIscoCodebook::CLASSIFICATION_VERSION,
+            CzIscoCodebook::versionForDate($effectiveFrom),
         );
         if ($storedCode !== null && $storedCode === $value) {
             $warnings[] = ['field' => $key, 'code' => 'cz_isco_code_unknown', 'message' => $message];

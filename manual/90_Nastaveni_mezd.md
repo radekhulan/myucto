@@ -307,7 +307,7 @@ znovu. Řádek, který v souboru opakuje dřívější dohodu téže osoby, se p
 
 **Jak poznáte, že je hotovo:** Výsledek nehlásí chyby a v náhledu načteném
 znovu jsou všechny dohody **Už existuje**. Pak připravte přihlášky v
-`Mzdy → Podání a hlášení → Mimořádná podání ▾ → Přihlášky k podání (A1)`.
+`Mzdy → Podání a hlášení → Přihlášky zaměstnanců (A1)`.
 
 ## 90.12 Krok za krokem: OIČ z POHODY
 
@@ -834,7 +834,7 @@ neodesílají; import zapíše, že je vyřídil předchozí program, aby je hl�
 termínů nepožadoval podruhé.
 
 - **Případ dávky.** NEMPRI a HZUPN se přiřadí k případu dávky
-  v `Mzdy → Podání a hlášení` (**Mimořádná podání ▾ → Dávky nemocenského**)
+  v `Mzdy → Podání a hlášení` (**Další ▾ → Dávky nemocenského**)
   podle čísla rozhodnutí, jinak podle dne vzniku nebo konce neschopnosti, nebo
   ho import založí jako převzatý. NEMPRI nemocenského den vzniku nenese (zná ho ČSSZ z eNeschopenky),
   proto se přiřadí k případu nebo schválené nepřítomnosti v měsíci události;

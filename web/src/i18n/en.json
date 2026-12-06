@@ -6045,6 +6045,36 @@
       }
     },
     "quick_inputs": {
+      "conversion": {
+        "title": "Recalculate from hours",
+        "original": "Imported pay",
+        "no_amount": "No saved amount",
+        "estimate": "Estimated base pay",
+        "hours": "Hours worked",
+        "days": "Days worked",
+        "hours_hint": "Enter hours as H:MM or a decimal number.",
+        "days_hint": "Check that days worked match the hours.",
+        "rate": "Agreed rate (CZK/h)",
+        "basis": "Agreement name",
+        "agreement_dpp": "Agreement to complete a job",
+        "agreement_dpc": "Agreement to perform work",
+        "rate_effective": "The rate takes effect on {date}.",
+        "inferred_rate": "The suggested rate comes from the import. Check it against the agreement.",
+        "saved_rate": "Agreed rate {rate}/h",
+        "confirmation": "Confirming replaces the imported amount and approves the hours. It also confirms there was no overtime, premium pay, absence or work obstacle this month.",
+        "submit": "Replace import and approve",
+        "submit_next": "Approve and open next agreement",
+        "skip": "Skip",
+        "reload": "Refresh preview",
+        "failed": "Recalculation failed. Check the records for this agreement.",
+        "pending_row": "Save or discard your pending changes for this agreement first.",
+        "empty": "There are no agreements with an imported hours summary in this selection.",
+        "done": "Hours approved. Gross pay based on hours is {amount}.",
+        "open_run": "Open payroll run",
+        "open_time": "Attendance",
+        "open_inputs": "Monthly inputs",
+        "open_agreement": "Agreement details"
+      },
       "hours_view": {
         "label": "Monthly input view",
         "table": "Table",
@@ -6053,6 +6083,7 @@
         "hours_status": "Worked hours status",
         "all": "All employments",
         "status": {
+          "imported": "Agreements with imported attendance",
           "hourly": "All hourly employments",
           "missing": "Missing hours",
           "review": "Needs review",
@@ -8288,6 +8319,7 @@
         "birth_place": "Place of birth",
         "birth_country": "Country of birth",
         "citizenship_country": "Citizenship",
+        "stateless_citizenship": "Stateless",
         "sex_label": "Sex for registration",
         "sex": {
           "female": "Female",
@@ -10438,18 +10470,18 @@
       "subtitle": "Prepare, verify and download statutory reports with clearly separated test and production environments.",
       "subtitle_production_only": "Prepare, verify, send and track statutory reports.",
       "tabs_label": "Payroll submission types",
+      "period_levies": "Contributions for the period",
       "details_health": "Details: HOZ notifications, manual preparation and history",
       "details_sickness": "Sickness cases and reports",
       "details_eldp": "Pension record sheets and manual completion",
       "details_jmhz": "Details: previews, legal facts, submissions by the previous program and history",
       "tabs_more": "More",
-      "tabs_extraordinary": "Extraordinary submissions",
       "tabs": {
         "monthly": "Month",
         "queue": "To send",
         "transport": "Sent",
         "regzel": "Employer registration",
-        "registration_a1": "Registrations to file (A1)",
+        "registration_a1": "Employee registrations (A1)",
         "registration_completion": "Data supplement (A3)",
         "jmhz": "JMHZ",
         "discount_intents": "Discount intent",
@@ -10477,7 +10509,7 @@
         "prepare_failed": "The submission could not be prepared. Please try again.",
         "preparing": "Preparing…",
         "preparing_progress": "Preparing the report. For a larger company this can take tens of seconds; keep the page open.",
-        "empty": "No open item for the selected period.",
+        "empty": "There are no open filings for the selected period.",
         "unknown": "unknown",
         "not_applicable": "not applicable",
         "done_by_delivery_label": "Delivered",
@@ -14609,6 +14641,10 @@
       "origin": {
         "fromAbsence": "Created from the approved absence. The NEMPRI deadline is monitored from the day of the event.",
         "openAbsences": "Open absences",
+        "openSubmissions": "Filings for this absence",
+        "relatedCases": "Cases for the absence from {from} to {to}",
+        "allCases": "All cases",
+        "noRelatedCase": "No benefit case has been recorded for this absence yet.",
         "predecessor": "Event from the time of the previous payroll program. A takeover records a submission whose deadline began before the first payroll month in MyÚčto as filed by the previous program; for an approved absence you record it yourself. Return anything the previous program did not file with Not filed by the previous program and MyÚčto will monitor it."
       },
       "longTermCare": {
@@ -15828,8 +15864,8 @@
       "registration_spec_version_unavailable": "The event must be reported on a ČSSZ form under the JMHZ 2027 specification, which this version of the application cannot prepare. The filing is not prepared.",
       "registration_spec_version_mismatch": "The registration filing uses a different form vintage than the decisive event date requires (boundary 1 January 2027). Prepare the filing again.",
       "registration_regzec27_not_yet_accepted": "This filing is reported on form REGZEC27, which the production ČSSZ accepts only from 24 December 2026. ČSSZ rejects the older REGZEC25 form for such an event. Prepare and send the filing on 24 December 2026 or later.",
-      "registration_prezec_start_window_invalid": "It is too early to file this employee registration. It can be prepared and filed at the earliest eight days before the start date (for start dates from 1 January 2027 not before 24 December 2026), both the partial (PREZEC) and the full (REGZEC) one, and on the start date at the latest. You can already fill in and save the A1 registration profile on the employment card; the filing will then only be prepared and sent. The employment is also listed under Payroll → Submissions → Registrations to file (A1), with the date from which it can be filed (set the list period so that it includes the start date).",
-      "registration_regzec_a1_start_window_invalid": "It is too early to file this employee registration. It can be prepared and filed at the earliest eight days before the start date (for start dates from 1 January 2027 not before 24 December 2026), both the partial (PREZEC) and the full (REGZEC) one. You can already fill in and save the A1 registration profile on the employment card; the filing will then only be prepared and sent. The employment is also listed under Payroll → Submissions → Registrations to file (A1), with the date from which it can be filed (set the list period so that it includes the start date).",
+      "registration_prezec_start_window_invalid": "It is too early to file this employee registration. It can be prepared and filed at the earliest eight days before the start date (for start dates from 1 January 2027 not before 24 December 2026), both the partial (PREZEC) and the full (REGZEC) one, and on the start date at the latest. You can already fill in and save the A1 registration profile on the employment card; the filing will then only be prepared and sent. The employment is also listed under Payroll → Submissions → Employee registrations (A1), with the date from which it can be filed (set the list period so that it includes the start date).",
+      "registration_regzec_a1_start_window_invalid": "It is too early to file this employee registration. It can be prepared and filed at the earliest eight days before the start date (for start dates from 1 January 2027 not before 24 December 2026), both the partial (PREZEC) and the full (REGZEC) one. You can already fill in and save the A1 registration profile on the employment card; the filing will then only be prepared and sent. The employment is also listed under Payroll → Submissions → Employee registrations (A1), with the date from which it can be filed (set the list period so that it includes the start date).",
       "registration_regzec25_value_from_2027": "The data contain a codebook value that ČSSZ accepts only for events from 1 January 2027. Choose another value for an earlier date.",
       "registration_regzec27_change_in_future": "A change or correction cannot be filed with a future effective date. Prepare the filing on the day it takes effect at the earliest.",
       "registration_regzec27_orientation_number_too_long": "From 1 January 2027 the orientation number may have at most four characters in every address.",
@@ -40377,7 +40413,7 @@
       "result_title": "Result",
       "result_summary": "Created {created}, already existing {existing}, skipped {skipped}, errors {failed}.",
       "next_a1": "Prepare social security registrations in bulk in",
-      "next_a1_link": "Payroll submissions → Registrations to file (A1)"
+      "next_a1_link": "Payroll submissions → Employee registrations (A1)"
     }
   },
   "pamica": {

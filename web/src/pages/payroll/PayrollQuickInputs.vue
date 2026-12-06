@@ -20,7 +20,7 @@ import {
 import { apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
-import { btnFilled, btnOutline, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
+import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Drawer from '@/components/ui/Drawer.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
@@ -33,6 +33,7 @@ import { uniqueBy } from './payrollFieldFeedback'
 import { payrollQuickInputBlockerMessage } from './payrollQuickInputBlockerMessage'
 import { averageEarningsTarget } from './payrollRemediation'
 import PayrollWorkedHoursPanel from '@/components/payroll/PayrollWorkedHoursPanel.vue'
+import PayrollImportedHoursDialog from '@/components/payroll/PayrollImportedHoursDialog.vue'
 import {
   payrollPeriodRange,
   payrollPeriodScopeFromQuery,
@@ -185,10 +186,11 @@ const total = ref(0)
 const offset = ref(0)
 const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
 const simpleView = ref(false)
-const hoursFilters = ['hourly', 'missing', 'review', 'approved', 'closed'] as const
+const hoursFilters = ['hourly', 'missing', 'review', 'approved', 'closed', 'imported'] as const
 const hoursFilter = ref<PayrollQuickHoursFilter>(hoursFilters.find(filter => filter === payrollQueryValue(route.query, 'hours_status')) ?? 'all')
 const effectiveHoursFilter = computed(() => simpleView.value && hoursFilter.value === 'all' ? 'hourly' : hoursFilter.value)
 const hoursCounts = ref<Awaited<ReturnType<typeof payrollApi.quickInputs>>['hours_counts']>()
+const importedHoursCount = ref(0)
 const showHours = computed(() => (hoursCounts.value?.hourly ?? 0) > 0 || rows.value.some(hasHourlyRow))
 const hoursArgs = (): [] | [PayrollQuickHoursFilter] => effectiveHoursFilter.value === 'all' ? [] : [effectiveHoursFilter.value]
 
@@ -368,6 +370,76 @@ function hasHourlyEvidence(row: PayrollQuickInputRow): boolean {
   return row.hourly_remuneration_in_period === true || row.hourly_wage_preview?.settlement_only === true
 }
 const canReopenTime = computed(() => auth.canWrite('payroll.reopen'))
+const canConvertHours = computed(() => canWrite.value && canWriteTime.value && canApprove.value)
+const conversion = ref<{ row: UiRow; period: string; position: number; inQueue: boolean } | null>(null)
+const hasNextConversion = computed(() => conversion.value?.inQueue === true && conversion.value.position + 1 < total.value)
+const hoursFilterControl = ref<HTMLSelectElement | null>(null)
+let conversionTrigger: HTMLElement | null = null
+
+function showConversion(row: UiRow): boolean {
+  return canConvertHours.value && !historicalMonth.value && row.imported_hours_conversion === true
+    && (row.imported_hours_status !== 'approved' || canReopenTime.value)
+    && (row.hourly_remuneration_in_period === true || auth.canWrite('payroll.employment.write'))
+}
+
+function openConversion(row: UiRow): void {
+  if (!showConversion(row) || loading.value || saving.value || loadedPeriod.value !== period.value) return
+  if (pending.value.has(row.employment_id)) {
+    toast.warning(t('payroll.quick_inputs.conversion.pending_row'))
+    return
+  }
+  conversionTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  conversion.value = { row, period: period.value, position: offset.value + rows.value.findIndex(item => item.employment_id === row.employment_id), inQueue: effectiveHoursFilter.value === 'imported' }
+}
+
+function closeConversion(restoreFocus = true): void {
+  conversion.value = null
+  const trigger = conversionTrigger
+  conversionTrigger = null
+  if (restoreFocus) void nextTick(() => (trigger?.isConnected ? trigger : hoursFilterControl.value)?.focus({ preventScroll: true }))
+}
+
+async function showConversionAt(position: number): Promise<void> {
+  const old = conversion.value
+  if (!old || old.period !== period.value || effectiveHoursFilter.value !== 'imported' || position >= total.value) {
+    closeConversion()
+    return
+  }
+  const pageOffset = Math.floor(position / pageSize) * pageSize
+  if (pageOffset !== offset.value) {
+    offset.value = pageOffset
+    if (!await load(true, position - pageOffset) || conversion.value !== old) return
+  }
+  const row = rows.value[position - pageOffset]
+  if (!row || !showConversion(row) || pending.value.has(row.employment_id)) {
+    closeConversion()
+    if (row && pending.value.has(row.employment_id)) toast.warning(t('payroll.quick_inputs.conversion.pending_row'))
+    return
+  }
+  if (simpleView.value) workedEmploymentId.value = row.employment_id
+  conversion.value = { ...old, row, position }
+}
+
+async function finishConversion(payableMinor: number, advance: boolean): Promise<void> {
+  const old = conversion.value
+  toast.success(t('payroll.quick_inputs.conversion.done', { amount: formatMoney(payableMinor) }))
+  if (!old || old.period !== period.value) return
+  if (!advance) closeConversion()
+  if (!await load(true)) {
+    if (conversion.value === old) closeConversion()
+    return
+  }
+  if (old.inQueue && rows.value.length === 0 && total.value > 0) {
+    offset.value = Math.floor((total.value - 1) / pageSize) * pageSize
+    await load(true)
+  }
+  if (advance && conversion.value === old) {
+    await showConversionAt(old.position)
+  } else if (simpleView.value && !activeWorkedRow.value) {
+    workedEmploymentId.value = rows.value[0]?.employment_id ?? null
+  }
+}
+
 const workedEmploymentId = ref<number | null>(null)
 const workedPanel = ref<InstanceType<typeof PayrollWorkedHoursPanel> | null>(null)
 const activeWorkedRow = computed(() => rows.value.find(row => row.employment_id === workedEmploymentId.value) ?? null)
@@ -442,7 +514,7 @@ async function selectHoursAt(position: number): Promise<void> {
     return
   }
   const row = rows.value[position - pageOffset]
-  if (row?.worked_time) workedEmploymentId.value = row.employment_id
+  if (row?.worked_time || row?.imported_hours_conversion) workedEmploymentId.value = row.employment_id
 }
 
 async function moveHours(direction: -1 | 1): Promise<void> {
@@ -505,7 +577,9 @@ const pendingElsewhere = computed(() => {
 const pendingInHoursFilter = computed(() => {
   const filter = effectiveHoursFilter.value
   const entries = Array.from(pending.value.values())
-  return filter === 'all' ? entries : entries.filter(row => filter === 'hourly' ? row.hours_status != null : row.hours_status === filter)
+  if (filter === 'all') return entries
+  if (filter === 'imported') return entries.filter(row => row.imported_hours_conversion)
+  return entries.filter(row => filter === 'hourly' ? row.hours_status != null : row.hours_status === filter)
 })
 
 function emptyByKind(): Record<PayrollQuickSurchargeKind, string> {
@@ -1503,6 +1577,7 @@ async function load(preserveCurrent = false, selectAt = 0): Promise<boolean> {
       || month.period !== requestedPeriod) return false
     rows.value = month.items.map(applyPending)
     hoursCounts.value = month.hours_counts
+    importedHoursCount.value = month.imported_hours_count ?? 0
     if (simpleView.value && !keepRows && !activeWorkedRow.value) {
       workedEmploymentId.value = rows.value[selectAt]?.employment_id ?? null
     }
@@ -1811,6 +1886,7 @@ async function save(showSuccess = true): Promise<void> {
     rows.value = last.month.items.map(applyPending)
     total.value = last.month.total
     hoursCounts.value = last.month.hours_counts
+    importedHoursCount.value = last.month.imported_hours_count ?? 0
     if (failures.length === 0) {
       if (showSuccess) toast.success(t('payroll.quick_inputs.saved'))
       return
@@ -1871,6 +1947,7 @@ const RECURRING_APPROVE_CHUNK = 200
 const recurringManualReview = ref<PayrollRecurringMaterialization['manual_review']>([])
 const recurringApprovalErrors = ref<string[]>([])
 watch(period, () => {
+  if (conversion.value) closeConversion(false)
   recurringManualReview.value = []
   recurringApprovalErrors.value = []
 })
@@ -2269,11 +2346,15 @@ onMounted(() => {
               @keydown.enter.prevent="applySearch"
             >
           </label>
-          <label v-if="showHours || effectiveHoursFilter !== 'all'" class="flex max-w-full items-center gap-2 text-sm text-neutral-700">
+          <label v-if="showHours || (canConvertHours && importedHoursCount > 0) || effectiveHoursFilter !== 'all'" class="flex max-w-full items-center gap-2 text-sm text-neutral-700">
             <span class="sr-only">{{ t('payroll.quick_inputs.hours_view.hours_status') }}</span>
-            <select :value="effectiveHoursFilter" class="h-9 max-w-full rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-testid="quick-hours-filter" :disabled="saving || materializingRecurring" @change="pickHoursFilter">
+            <select ref="hoursFilterControl" :value="effectiveHoursFilter" class="h-9 max-w-full rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-testid="quick-hours-filter" :disabled="saving || materializingRecurring" @change="pickHoursFilter">
               <option v-if="!simpleView" value="all">{{ t('payroll.quick_inputs.hours_view.all') }}</option>
-              <option v-for="filter in hoursFilters" :key="filter" :value="filter">{{ t(`payroll.quick_inputs.hours_view.status.${filter}`) }}{{ hoursCounts ? ` (${hoursCounts[filter]})` : '' }}</option>
+              <template v-for="filter in hoursFilters" :key="filter">
+                <option v-if="filter === 'imported' ? (canConvertHours && importedHoursCount > 0) || effectiveHoursFilter === 'imported' : true" :value="filter">
+                  {{ t(`payroll.quick_inputs.hours_view.status.${filter}`) }}{{ filter === 'imported' ? ` (${importedHoursCount})` : hoursCounts ? ` (${hoursCounts[filter]})` : '' }}
+                </option>
+              </template>
             </select>
           </label>
           <button
@@ -2338,7 +2419,7 @@ onMounted(() => {
         @action="load()"
       />
       <div v-else-if="rows.length === 0 && effectiveHoursFilter !== 'all'" class="p-8 text-center text-sm text-neutral-600" data-testid="quick-hours-empty">
-        <p>{{ t(simpleView && (hoursCounts?.hourly ?? 0) === 0 ? 'payroll.quick_inputs.hours_view.no_hourly' : 'payroll.quick_inputs.hours_view.no_match') }}</p>
+        <p>{{ t(effectiveHoursFilter === 'imported' ? 'payroll.quick_inputs.conversion.empty' : simpleView && (hoursCounts?.hourly ?? 0) === 0 ? 'payroll.quick_inputs.hours_view.no_hourly' : 'payroll.quick_inputs.hours_view.no_match') }}</p>
         <button v-if="appliedSearch" type="button" :class="[btnOutline('neutral'), 'mt-3']" @click="clearSearch">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('payroll.quick_inputs.search_clear') }}
         </button>
@@ -2381,6 +2462,12 @@ onMounted(() => {
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
             </button>
           </div>
+        </div>
+        <div v-if="activeWorkedRow && showConversion(activeWorkedRow)" class="flex flex-wrap items-center justify-between gap-2 px-4 py-3" data-test="quick-simple-conversion">
+          <span class="text-sm font-medium text-neutral-900">{{ activeWorkedRow.full_name }}</span>
+          <button type="button" :class="btnFilled('primary')" :disabled="loading" data-test="quick-convert-imported-simple" @click="openConversion(activeWorkedRow)">
+            {{ t('payroll.quick_inputs.conversion.title') }}
+          </button>
         </div>
       </template>
       <template v-else>
@@ -2611,6 +2698,9 @@ onMounted(() => {
                       :link-hint="fieldManaged(row, 'base') ? t('payroll.quick_inputs.blockers.base_managed_elsewhere_link') : null"
                     />
                   </div>
+                  <button v-if="showConversion(row)" type="button" :class="[btnOutlineSm('primary'), 'mt-1']" :disabled="loading || saving" :data-testid="`quick-convert-imported-${row.employment_id}`" @click="openConversion(row)">
+                    {{ t('payroll.quick_inputs.conversion.title') }}
+                  </button>
                   <p
                     v-if="baseSuggested(row)"
                     :data-testid="`quick-base-suggested-${row.employment_id}`"
@@ -3118,6 +3208,9 @@ onMounted(() => {
                   :disabled="loading || saving || !canWrite || rowClosed(row) || row.hourly_remuneration_in_period || !editable(row.inputs.base)"
                   @input="markDirty(row)"
                 >
+                <button v-if="showConversion(row)" type="button" :class="[btnOutlineSm('primary'), 'mt-1']" :disabled="loading || saving" :data-testid="`quick-convert-imported-mobile-${row.employment_id}`" @click="openConversion(row)">
+                  {{ t('payroll.quick_inputs.conversion.title') }}
+                </button>
                 <span v-if="baseSuggested(row)" class="mt-1 block text-xs text-warning-700">
                   {{ t('payroll.quick_inputs.unsaved.cell') }}
                 </span>
@@ -3435,6 +3528,20 @@ onMounted(() => {
           />
       </component>
     </section>
+
+    <PayrollImportedHoursDialog
+      v-if="conversion"
+      :key="`${conversion.period}:${conversion.row.employment_id}`"
+      :period="conversion.period"
+      :employment-id="conversion.row.employment_id"
+      :employee-id="conversion.row.employee_id"
+      :name="conversion.row.full_name"
+      :has-next="hasNextConversion"
+      :waiting="loading"
+      @close="closeConversion()"
+      @next="showConversionAt(conversion.position + 1)"
+      @converted="finishConversion"
+    />
 
     <div v-if="rows.length && !historyMode" v-show="!wholeListClosed || !saveBlockedReason" class="flex flex-wrap justify-end gap-2 lg:sticky lg:bottom-4">
       <RouterLink

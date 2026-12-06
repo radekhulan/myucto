@@ -203,6 +203,8 @@ const receiptStats = computed(() => {
 const summary = computed(() => response.value?.summary ?? {
   total: 0, send: 0, generate: 0, manual: 0, await: 0, done: 0,
 })
+const summaryEntries = computed(() => (['total', 'send', 'generate', 'manual', 'await', 'done'] as const)
+  .filter(entry => summary.value[entry] > 0))
 
 function isPreparable(item: PayrollMonthlyChecklistItem): boolean {
   return !item.done && item.action.prepare !== null && item.action.prepare !== undefined
@@ -248,11 +250,17 @@ const canStartSend = computed(() => !flowBusy.value && databoxOutboxIds.value.le
 
 function actionPath(item: PayrollMonthlyChecklistItem): string {
   const path = jmhzResultLink(item) ? '/payroll/submissions/transport' : item.action.path ?? ''
-  if (item.submission_id === null || item.submission_id === undefined) return path
+  const levyPeriod = item.source === 'levy' ? item.period : null
+  if (item.submission_id == null && (!levyPeriod || !path)) return path
   const target = new URL(path, window.location.origin)
-  target.searchParams.set('submission', String(item.submission_id))
-  target.searchParams.set('period', item.period ?? period.value)
-  target.searchParams.set('environment', props.environment)
+  if (item.submission_id != null) {
+    target.searchParams.set('submission', String(item.submission_id))
+    target.searchParams.set('period', item.period ?? period.value)
+    target.searchParams.set('environment', props.environment)
+  } else if (levyPeriod) {
+    target.searchParams.set('period', levyPeriod)
+    target.searchParams.set('remember', '0')
+  }
   return `${target.pathname}${target.search}${target.hash}`
 }
 
@@ -908,9 +916,7 @@ useSessionAwarePolling(async signal => {
       <span>{{ t('payroll.submissions.monthly_checklist.preparing_progress') }}</span>
     </p>
 
-    <div v-if="loading" class="grid grid-cols-2 gap-3 lg:grid-cols-5">
-      <div v-for="index in 5" :key="index" class="h-20 animate-pulse rounded-xl bg-neutral-100" />
-    </div>
+    <div v-if="loading" class="h-16 animate-pulse rounded-xl bg-neutral-100" />
 
     <template v-else-if="response">
       <div
@@ -1033,16 +1039,20 @@ useSessionAwarePolling(async signal => {
         </div>
       </div>
 
-      <dl v-if="!compact" class="grid grid-cols-2 gap-3 lg:grid-cols-6" data-test="monthly-checklist-summary">
+      <dl
+        v-if="!compact && items.length > 0 && summaryEntries.length > 0"
+        class="flex flex-wrap gap-x-4 gap-y-2 text-sm"
+        data-test="monthly-checklist-summary"
+      >
         <div
-          v-for="entry in (['total', 'send', 'generate', 'manual', 'await', 'done'] as const)"
+          v-for="entry in summaryEntries"
           :key="entry"
-          class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm"
+          class="flex items-baseline gap-1.5"
         >
-          <dt class="text-xs font-medium text-neutral-500">
+          <dt class="text-neutral-600">
             {{ t(`payroll.submissions.monthly_checklist.summary.${entry}`) }}
           </dt>
-          <dd class="mt-1 text-2xl font-semibold text-neutral-900">
+          <dd class="font-semibold tabular-nums text-neutral-900">
             {{ summary[entry] }}
           </dd>
         </div>

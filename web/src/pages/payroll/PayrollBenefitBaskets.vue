@@ -25,6 +25,7 @@ import type { ActionIcon } from '@/components/ui/buttonStyles'
  */
 import { computed, onMounted, ref, watch, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import {
   BENEFIT_EXEMPTION_BASKETS,
   MONTHLY_BENEFIT_EXEMPTION_BASKETS,
@@ -42,19 +43,15 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import PayrollFoodServiceTipsPanel from '@/pages/payroll/PayrollFoodServiceTipsPanel.vue'
 import { formatMoneyMinor as money } from '@/composables/useFormat'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
+import { payrollQueryPeriod } from './payrollComponentsUi'
 
 const { t } = useI18n()
+const route = useRoute()
 const pageId = useId()
 
 const PAGE_SIZE = 50
 
 type BasketTab = 'annual' | 'monthly'
-
-/** Aktuální měsíc jako `YYYY-MM`; `toISOString` by posunul lednový začátek o TZ. */
-function thisMonth(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-}
 
 const items = ref<BenefitBasketUsage[]>([])
 const years = ref<number[]>([])
@@ -67,7 +64,8 @@ const error = ref('')
 
 const tab = ref<BasketTab>('annual')
 const year = ref(new Date().getFullYear())
-const period = ref(thisMonth())
+const period = ref(payrollQueryPeriod(route.query))
+watch(() => route.query.period, () => { period.value = payrollQueryPeriod(route.query, period.value) })
 const basket = ref<PayrollBenefitExemptionBasket | ''>('')
 const search = ref('')
 
@@ -167,7 +165,7 @@ function resetFilters() {
   basket.value = ''
   search.value = ''
   year.value = new Date().getFullYear()
-  period.value = thisMonth()
+  period.value = payrollQueryPeriod(route.query)
 }
 
 /**

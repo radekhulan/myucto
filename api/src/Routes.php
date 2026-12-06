@@ -181,6 +181,7 @@ use MyInvoice\Action\Payroll\PayrollSubmissionQueueAction;
 use MyInvoice\Action\Payroll\PayrollSubmissionSettlementAction;
 use MyInvoice\Action\Payroll\PayrollStatutoryObligationAction;
 use MyInvoice\Action\Payroll\PayrollTimeAction;
+use MyInvoice\Action\Payroll\PayrollImportedHoursAction;
 use MyInvoice\Action\Payroll\PayrollTravelAction;
 use MyInvoice\Action\Settings\SignatureDocumentSelectionAction;
 use MyInvoice\Action\Settings\SigningProfilesAction;
@@ -2630,6 +2631,7 @@ final class Routes
             $g->post('/time/imports', [PayrollTimeAction::class, 'import']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/approve', [PayrollTimeAction::class, 'approve']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/manual-summary', [PayrollTimeAction::class, 'saveManualSummary']);
+            $g->map(['GET', 'POST'], '/time/months/{period:[0-9]{4}-[0-9]{2}}/imported-hours/{employmentId:[0-9]+}/convert', PayrollImportedHoursAction::class);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/work-source', [PayrollTimeAction::class, 'restoreEntries']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/switch-to-entries', [PayrollTimeAction::class, 'switchToEntries']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/reopen', [PayrollTimeAction::class, 'reopen']);

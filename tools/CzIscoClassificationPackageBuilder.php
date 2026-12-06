@@ -32,6 +32,13 @@ final class CzIscoClassificationPackageBuilder
     public const RETRIEVED_ON = '2026-08-15';
 
     public const LEGAL_BASIS = 'Sdělení ČSÚ č. 5/2026 Sb. ze dne 16. ledna 2026';
+    public const SOURCE_2027_FILENAME = 'CIS80156_CS_2027-01-01.csv';
+    public const SOURCE_2027_SHA256 =
+        '8bebead9ac64a628fff406efd65a2c937c63210cfb69c710630c6237a8f30631';
+    public const SOURCE_2027_BYTES = 326314;
+    public const SOURCE_2027_URL =
+        'https://apl2.czso.cz/iSMS/do_cis_export?kodcis=80156&typdat=0&datpohl=01.01.2027&cisjaz=203&format=2';
+    public const LEGAL_BASIS_2027 = 'Sdělení ČSÚ č. 230/2026 Sb. ze dne 20. listopadu 2026';
     public const LICENCE = 'CC BY 4.0';
     public const LICENCE_URL =
         'https://csu.gov.cz/podminky_pro_vyuzivani_a_dalsi_zverejnovani_statistickych_udaju_csu';
@@ -52,7 +59,7 @@ final class CzIscoClassificationPackageBuilder
         ['sheet' => 'CZ-ICSO od 1.2.2026', 'version' => '2026-02-01'],
     ];
 
-    public function build(string $sourceDirectory, string $outputPath): void
+    public function build(string $sourceDirectory, string $outputPath, ?string $revision2027Directory = null): void
     {
         $sourcePath = $sourceDirectory . DIRECTORY_SEPARATOR . self::SOURCE_FILENAME;
         $this->verifySource($sourcePath);
@@ -79,7 +86,31 @@ final class CzIscoClassificationPackageBuilder
             $byVersion[$version['version']] = $this->readSheet($spreadsheet->getSheet($index));
         }
 
-        $currentVersion = self::VERSIONS[count(self::VERSIONS) - 1]['version'];
+        $versions = self::VERSIONS;
+        $source = [
+            'filename' => self::SOURCE_FILENAME,
+            'sha256' => self::SOURCE_SHA256,
+            'byte_length' => self::SOURCE_BYTES,
+            'url' => self::SOURCE_URL,
+            'retrieved_on' => self::RETRIEVED_ON,
+        ];
+        $packageKey = self::PACKAGE_KEY;
+        $legalBasis = self::LEGAL_BASIS;
+        if ($revision2027Directory !== null) {
+            $byVersion['2027-01-01'] = $this->readRevision2027($revision2027Directory);
+            $versions[] = ['sheet' => self::SOURCE_2027_FILENAME, 'version' => '2027-01-01'];
+            $source = [
+                'filename' => self::SOURCE_2027_FILENAME,
+                'sha256' => self::SOURCE_2027_SHA256,
+                'byte_length' => self::SOURCE_2027_BYTES,
+                'url' => self::SOURCE_2027_URL,
+                'retrieved_on' => '2026-12-06',
+            ];
+            $packageKey = 'cz-isco-2027-01-01-v1';
+            $legalBasis = self::LEGAL_BASIS_2027;
+        }
+        $latest = $versions[array_key_last($versions)];
+        $currentVersion = $latest['version'];
         $current = $byVersion[$currentVersion];
         $this->assertHierarchy($current);
 
@@ -134,31 +165,25 @@ final class CzIscoClassificationPackageBuilder
 
         $payload = [
             'schema_version' => self::SCHEMA_VERSION,
-            'package_key' => self::PACKAGE_KEY,
+            'package_key' => $packageKey,
             'parser_version' => self::PARSER_VERSION,
             'publisher' => 'Český statistický úřad',
             'licence' => self::LICENCE,
             'licence_url' => self::LICENCE_URL,
             'usage_policy' => 'authoritative_validation_and_suggest',
-            'source' => [
-                'filename' => self::SOURCE_FILENAME,
-                'sha256' => self::SOURCE_SHA256,
-                'byte_length' => self::SOURCE_BYTES,
-                'url' => self::SOURCE_URL,
-                'retrieved_on' => self::RETRIEVED_ON,
-            ],
+            'source' => $source,
             'classification' => [
                 'version' => $currentVersion,
                 'effective_from' => $currentVersion,
-                'legal_basis' => self::LEGAL_BASIS,
-                'sheet_name' => self::VERSIONS[count(self::VERSIONS) - 1]['sheet'],
+                'legal_basis' => $legalBasis,
+                'sheet_name' => $latest['sheet'],
             ],
             'versions' => array_map(
                 static fn (array $version): array => [
                     'version' => $version['version'],
                     'sheet_name' => $version['sheet'],
                 ],
-                self::VERSIONS,
+                $versions,
             ),
             'counts' => [
                 'current' => count($currentEntries),
@@ -208,6 +233,46 @@ final class CzIscoClassificationPackageBuilder
                 var_export($bytes, true),
             ));
         }
+    }
+
+    /** @return array<string,string> */
+    private function readRevision2027(string $directory): array
+    {
+        $bytes = file_get_contents($directory . DIRECTORY_SEPARATOR . self::SOURCE_2027_FILENAME);
+        if ($bytes === false || strlen($bytes) !== self::SOURCE_2027_BYTES
+            || !hash_equals(self::SOURCE_2027_SHA256, hash('sha256', $bytes))
+        ) {
+            throw new RuntimeException('Revize CZ-ISCO 2027 neodpovídá připnutému otisku nebo velikosti.');
+        }
+        $header = ['kodjaz', 'akrcis', 'kodcis', 'uroven', 'chodnota', 'zkrtext', 'text', 'admplod', 'admnepo', 'nadvaz'];
+        $lines = preg_split('/\r?\n/', rtrim($bytes, "\r\n"));
+        if ($lines === false || str_getcsv((string) array_shift($lines), ',', '"', '') !== $header) {
+            throw new RuntimeException('Revize CZ-ISCO 2027 má jinou hlavičku, než builder zná.');
+        }
+        $entries = [];
+        foreach ($lines as $line) {
+            $cells = str_getcsv($line, ',', '"', '');
+            if (count($cells) !== count($header)) {
+                throw new RuntimeException('Revize CZ-ISCO 2027 obsahuje neplatný počet sloupců.');
+            }
+            $row = array_combine($header, $cells);
+            $code = $row['chodnota'];
+            $parent = strlen($code) === 1 ? '' : substr($code, 0, -1);
+            if ($row['kodjaz'] !== 'CS' || $row['akrcis'] !== 'CZ-ISCO' || $row['kodcis'] !== '80156'
+                || $row['admplod'] !== '2027-01-01' || $row['admnepo'] !== '9999-09-09'
+                || preg_match('/\A[0-9]{1,5}\z/D', $code) !== 1 || (int) $row['uroven'] !== strlen($code)
+                || $row['nadvaz'] !== $parent || isset($entries[$code]) || trim($row['text']) === ''
+            ) {
+                throw new RuntimeException("Revize CZ-ISCO 2027 má neplatnou položku {$code}.");
+            }
+            $entries[$code] = preg_replace('/\s+/u', ' ', trim($row['text'])) ?? trim($row['text']);
+        }
+        if (count($entries) !== 1993) {
+            throw new RuntimeException('Revize CZ-ISCO 2027 nemá očekávaný počet 1 993 položek.');
+        }
+        ksort($entries, SORT_STRING);
+
+        return $entries;
     }
 
     /** @return array<string,string> */
@@ -261,6 +326,10 @@ final class CzIscoClassificationPackageBuilder
 }
 
 if (PHP_SAPI === 'cli' && isset($argv[0]) && realpath($argv[0]) === realpath(__FILE__)) {
-    $root = dirname(__DIR__) . '/api/resources/payroll/cz-isco/classification-2026-02-01';
-    (new CzIscoClassificationPackageBuilder())->build($root, $root . '/manifest.json');
+    $root = dirname(__DIR__) . '/api/resources/payroll/cz-isco';
+    $original = $root . '/classification-2026-02-01';
+    $revision = $root . '/classification-2027-01-01';
+    $builder = new CzIscoClassificationPackageBuilder();
+    $builder->build($original, $original . '/manifest.json');
+    $builder->build($original, $revision . '/manifest.json', $revision);
 }

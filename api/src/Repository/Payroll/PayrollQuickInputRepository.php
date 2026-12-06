@@ -269,16 +269,22 @@ final class PayrollQuickInputRepository
         // udělat nejde.
         $closedRuns = $this->closedRuns->closingRuns($supplierId, $period);
         $hoursCounts = array_fill_keys(['hourly', ...self::HOURS_STATUSES], 0);
+        $importedHoursCount = 0;
         $filtered = [];
         foreach ($all as $item) {
             $item['closed_run'] = $closedRuns[(int) $item['employment_id']] ?? null;
             $status = self::hoursStatus($item);
             $item['hours_status'] = $status;
+            $item['imported_hours_conversion'] = $item['closed_run'] === null
+                && in_array($item['relation_type'], ['dpp', 'dpc'], true)
+                && $item['imported_hours_status'] !== null;
+            $importedHoursCount += (int) $item['imported_hours_conversion'];
             if ($status !== null) {
                 $hoursCounts['hourly']++;
                 $hoursCounts[$status]++;
             }
-            if ($hoursFilter === 'all' || $hoursFilter === $status || ($hoursFilter === 'hourly' && $status !== null)) {
+            if ($hoursFilter === 'all' || $hoursFilter === $status || ($hoursFilter === 'hourly' && $status !== null)
+                || ($hoursFilter === 'imported' && $item['imported_hours_conversion'])) {
                 $filtered[] = $item;
             }
         }
@@ -296,6 +302,7 @@ final class PayrollQuickInputRepository
             'items' => array_slice($filtered, $offset, $limit),
             'total' => count($filtered),
             'hours_counts' => $hoursCounts,
+            'imported_hours_count' => $importedHoursCount,
             'columns' => $this->componentColumns($supplierId, $period . '-01', $filtered),
             'totals' => self::periodTotals($filtered),
             'unsaved_suggestions' => self::unsavedSuggestions($open),
@@ -829,13 +836,8 @@ final class PayrollQuickInputRepository
                            AND absence.date_from <= ?
                            AND absence.date_to >= ?
                     ) AS away_in_month,
-                    (
-                        SELECT time_month.work_source
-                          FROM payroll_time_months time_month
-                         WHERE time_month.supplier_id = employment.supplier_id
-                           AND time_month.employment_id = employment.id
-                           AND time_month.period_start = ?
-                    ) AS time_work_source,
+                    time_month.work_source AS time_work_source,
+                    time_month.status AS time_month_status,
                     (
                         SELECT identifier.value_masked
                           FROM payroll_person_identifiers identifier
@@ -852,6 +854,10 @@ final class PayrollQuickInputRepository
                JOIN payroll_employees employee
                  ON employee.supplier_id = employment.supplier_id
                 AND employee.id = employment.employee_id
+          LEFT JOIN payroll_time_months time_month
+                 ON time_month.supplier_id = employment.supplier_id
+                AND time_month.employment_id = employment.id
+                AND time_month.period_start = ?
           LEFT JOIN (
                     SELECT ranked.*
                       FROM (
@@ -1102,6 +1108,7 @@ final class PayrollQuickInputRepository
                 $claims[$employmentId] ?? [],
             );
             $item['worked_time'] = $workedTime[$employmentId] ?? null;
+            $item['imported_hours_status'] = $row['time_work_source'] === 'import_summary' ? $row['time_month_status'] : null;
             $preview = $hourlyPreviews[$employmentId] ?? null;
             if (isset($failedPreviews[$employmentId])) {
                 $item['blockers'][] = 'hourly_preview_unavailable';

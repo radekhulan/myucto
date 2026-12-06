@@ -736,6 +736,18 @@ function reload() {
   }
 }
 
+function changePeriod() {
+  if (route.query.period !== period.value) void router.replace({ query: { ...route.query, period: period.value } })
+  reload()
+}
+
+watch(() => route.query.period, () => {
+  const next = payrollQueryPeriod(route.query, period.value)
+  if (period.value === next) return
+  period.value = next
+  reload()
+})
+
 /*
  * Editor si drží POSLEDNÍ zadaný den, ne první den měsíce.
  *
@@ -2803,7 +2815,7 @@ onMounted(async () => {
       <div class="flex flex-wrap items-end gap-4">
         <label class="block">
           <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.time.period') }}</span>
-          <input v-model="period" type="month" class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm" :disabled="saving" @change="reload">
+          <input v-model="period" type="month" class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm" :disabled="saving" @change="changePeriod">
         </label>
         <!--
           Rozsah se nabízí jen u zúžení na jeden vztah: historie celé firmy je

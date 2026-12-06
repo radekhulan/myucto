@@ -9,10 +9,7 @@ require dirname(__DIR__) . '/api/vendor/autoload.php';
 
 /**
  * Staví deterministický manifest Národní klasifikace postavení v zaměstnání
- * (NKPZ, ČSÚ číselník 80145) z exportu otevřených dat iSMS.
- *
- * Datový slovník JMHZ 1.5.0.3 vede NKPZ jako externí referenci bez položek,
- * takže pro registrace s rozhodným datem od 1. 1. 2027 je zdrojem přímo ČSÚ.
+ * (NKPZ) z dat iSMS ČSÚ. Jde o referenci a zdroj názvů, kódy pro REGZEC určuje EDV.
  * Export je připnutý otiskem i počtem bajtů; jiný soubor znamená jiné vydání
  * a builder musí spadnout, ne tiše postavit jiný manifest.
  */
@@ -27,18 +24,26 @@ final class NkpzClassificationPackageBuilder
         'https://apl2.czso.cz/iSMS/do_cis_export?kodcis=80145&typdat=0&datpohl=01.01.2027&cisjaz=203&format=2';
     public const SOURCE_URL = 'https://apl2.czso.cz/iSMS/klasstru.jsp?kodcis=80145';
     public const EXPECTED_COUNT = 65;
+    public const REVISION_SOURCE_FILENAME = 'CIS80155_CS_2026-12-01.csv';
+    public const REVISION_SOURCE_SHA256 =
+        'd5914cc1751a3f9757dce8fb6dfd50e1d3a5d3331a70e89909ff34e4b8094923';
+    public const REVISION_SOURCE_BYTES = 11222;
 
     private const HEADER = [
         'kodjaz', 'akrcis', 'kodcis', 'uroven', 'chodnota', 'zkrtext', 'text', 'admplod', 'admnepo', 'nadvaz',
     ];
 
-    public function build(string $sourceDirectory, string $outputPath): void
+    public function build(string $sourceDirectory, string $outputPath, bool $revision = false): void
     {
-        $path = $sourceDirectory . DIRECTORY_SEPARATOR . self::SOURCE_FILENAME;
+        $catalogCode = $revision ? 80155 : 80145;
+        $filename = $revision ? self::REVISION_SOURCE_FILENAME : self::SOURCE_FILENAME;
+        $sha256 = $revision ? self::REVISION_SOURCE_SHA256 : self::SOURCE_SHA256;
+        $length = $revision ? self::REVISION_SOURCE_BYTES : self::SOURCE_BYTES;
+        $path = $sourceDirectory . DIRECTORY_SEPARATOR . $filename;
         $bytes = is_file($path) ? file_get_contents($path) : false;
         if ($bytes === false
-            || strlen($bytes) !== self::SOURCE_BYTES
-            || !hash_equals(self::SOURCE_SHA256, hash('sha256', $bytes))
+            || strlen($bytes) !== $length
+            || !hash_equals($sha256, hash('sha256', $bytes))
         ) {
             throw new RuntimeException('Export NKPZ neodpovídá připnutému otisku nebo velikosti.');
         }
@@ -58,7 +63,7 @@ final class NkpzClassificationPackageBuilder
                 throw new RuntimeException('Řádek ' . ($index + 2) . ' exportu NKPZ nemá očekávaný počet sloupců.');
             }
             $row = array_combine(self::HEADER, $cells);
-            if ($row['kodjaz'] !== 'CS' || $row['akrcis'] !== 'NKPZ_KL' || $row['kodcis'] !== '80145') {
+            if ($row['kodjaz'] !== 'CS' || $row['akrcis'] !== 'NKPZ_KL' || $row['kodcis'] !== (string) $catalogCode) {
                 throw new RuntimeException('Řádek ' . ($index + 2) . ' nepatří do číselníku NKPZ.');
             }
             $level = (int) $row['uroven'];
@@ -71,7 +76,7 @@ final class NkpzClassificationPackageBuilder
                 'short_label' => trim($row['zkrtext']),
                 'valid_from' => $row['admplod'],
                 'valid_to' => $row['admnepo'] === '9999-09-09' ? null : $row['admnepo'],
-                'source_locator' => self::SOURCE_FILENAME . ', řádek ' . ($index + 2),
+                'source_locator' => $filename . ', řádek ' . ($index + 2),
             ];
             $entry['row_hash'] = hash('sha256', CanonicalJson::encode($entry));
             $entries[] = $entry;
@@ -84,27 +89,34 @@ final class NkpzClassificationPackageBuilder
 
         $payload = [
             'schema_version' => PayrollRegistrationNkpzClassification::SCHEMA_VERSION,
-            'package_key' => PayrollRegistrationNkpzClassification::PACKAGE_KEY,
+            'package_key' => $revision
+                ? PayrollRegistrationNkpzClassification::REVISION_PACKAGE_KEY
+                : PayrollRegistrationNkpzClassification::PACKAGE_KEY,
             'parser_version' => 1,
             'publisher' => 'Český statistický úřad',
             'usage_policy' => 'authoritative_validation_only',
             'source' => [
-                'filename' => self::SOURCE_FILENAME,
-                'sha256' => self::SOURCE_SHA256,
-                'byte_length' => self::SOURCE_BYTES,
+                'filename' => $filename,
+                'sha256' => $sha256,
+                'byte_length' => $length,
                 'media_type' => 'text/csv; charset=UTF-8; header=present',
-                'url' => self::SOURCE_URL,
-                'export_url' => self::EXPORT_URL,
-                'retrieved_on' => self::RETRIEVED_ON,
+                'url' => str_replace('80145', (string) $catalogCode, self::SOURCE_URL),
+                'export_url' => str_replace('80145', (string) $catalogCode, self::EXPORT_URL),
+                'retrieved_on' => $revision ? '2026-12-06' : self::RETRIEVED_ON,
             ],
             'classification' => [
-                'catalog_code' => 80145,
+                'catalog_code' => $catalogCode,
                 'catalog_acronym' => 'NKPZ_KL',
-                'legal_basis' => 'Sdělení ČSÚ č. 401/2024 Sb., o zavedení Národní klasifikace postavení v zaměstnání (NKPZ)',
-                'classification_effective_from' => '2025-01-01',
+                'legal_basis' => $revision
+                    ? 'Sdělení ČSÚ č. 228/2026 Sb., o aktualizaci Národní klasifikace postavení v zaměstnání (NKPZ)'
+                    : 'Sdělení ČSÚ č. 401/2024 Sb., o zavedení Národní klasifikace postavení v zaměstnání (NKPZ)',
+                'classification_effective_from' => $revision
+                    ? PayrollRegistrationNkpzClassification::REVISION_EFFECTIVE_FROM : '2025-01-01',
                 'snapshot_for' => '2027-01-01',
             ],
-            'applies_from' => PayrollRegistrationNkpzClassification::APPLIES_FROM,
+            'applies_from' => $revision
+                ? PayrollRegistrationNkpzClassification::REVISION_EFFECTIVE_FROM
+                : PayrollRegistrationNkpzClassification::APPLIES_FROM,
             'counts' => [
                 'entries' => count($entries),
                 'by_level' => $byLevel,
@@ -135,6 +147,10 @@ final class NkpzClassificationPackageBuilder
 }
 
 if (PHP_SAPI === 'cli' && isset($argv[0]) && realpath($argv[0]) === realpath(__FILE__)) {
-    $root = dirname(__DIR__) . '/api/resources/payroll/nkpz/' . PayrollRegistrationNkpzClassification::DIRECTORY;
-    (new NkpzClassificationPackageBuilder())->build($root, $root . '/manifest.json');
+    $root = dirname(__DIR__) . '/api/resources/payroll/nkpz/';
+    $original = $root . PayrollRegistrationNkpzClassification::DIRECTORY;
+    $revision = $root . PayrollRegistrationNkpzClassification::REVISION_DIRECTORY;
+    $builder = new NkpzClassificationPackageBuilder();
+    $builder->build($original, $original . '/manifest.json');
+    $builder->build($revision, $revision . '/manifest.json', true);
 }

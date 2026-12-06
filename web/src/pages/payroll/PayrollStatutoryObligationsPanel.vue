@@ -12,26 +12,17 @@ import {
 } from '@/api/payroll'
 import { documentsApi, type DocItem } from '@/api/documents'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
-import EnvironmentSwitch from '@/components/ui/EnvironmentSwitch.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { useAuthStore } from '@/stores/auth'
 import { usePayrollLabels } from '@/composables/usePayrollLabels'
 import { formatDate, formatMoneyMinor } from '@/composables/useFormat'
 import DateInput from '@/components/ui/DateInput.vue'
 
-const props = defineProps<{ environment: PayrollRegzelEnvironment }>()
-const emit = defineEmits<{
-  'update:environment': [value: PayrollRegzelEnvironment]
-}>()
+const props = defineProps<{ environment: PayrollRegzelEnvironment, period: string }>()
 
 const { t } = useI18n()
 const { submissionAgendaLabel } = usePayrollLabels()
 const auth = useAuthStore()
-const environmentModel = computed({
-  get: () => props.environment,
-  set: value => emit('update:environment', value),
-})
-const period = ref(localPeriod())
 const overview = ref<PayrollStatutoryObligationOverview | null>(null)
 const people = ref<PayrollPersonOption[]>([])
 const loading = ref(false)
@@ -124,10 +115,6 @@ function localDate(): string {
   return `${year}-${month}-${day}`
 }
 
-function localPeriod(): string {
-  return localDate().slice(0, 7)
-}
-
 function apiMessage(exception: unknown): string {
   if (isAxiosError<{ error?: { message?: string } }>(exception)) {
     return exception.response?.data?.error?.message
@@ -146,19 +133,23 @@ function badgeClass(item: PayrollStatutoryAgendaCapabilityItem): string {
   return 'bg-warning-50 text-warning-700 border-warning-500/30'
 }
 
+let loadSequence = 0
 async function load() {
+  const sequence = ++loadSequence
   loading.value = true
   error.value = ''
   try {
-    overview.value = await payrollApi.statutoryObligationOverview(
+    const result = await payrollApi.statutoryObligationOverview(
       props.environment,
-      period.value,
+      props.period,
     )
+    if (sequence === loadSequence) overview.value = result
   } catch (exception: unknown) {
+    if (sequence !== loadSequence) return
     overview.value = null
     error.value = apiMessage(exception)
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) loading.value = false
   }
 }
 
@@ -217,7 +208,7 @@ async function saveEvidence() {
   try {
     const common = {
       environment: props.environment,
-      period: period.value,
+      period: props.period,
       case_reference: caseReference.value.trim(),
       receipt_reference: receiptReference.value.trim(),
       completed_on: completedOn.value,
@@ -267,8 +258,12 @@ onMounted(async () => {
   }
   await load()
 })
-watch(() => props.environment, load)
-watch(period, load)
+watch([() => props.environment, () => props.period], () => {
+  closeEvidence()
+  overview.value = null
+  success.value = ''
+  void load()
+})
 </script>
 
 <template>
@@ -282,30 +277,6 @@ watch(period, load)
           <p class="mt-1 max-w-3xl text-sm text-neutral-500">
             {{ t('payroll.submissions.statutory.description') }}
           </p>
-        </div>
-        <div class="flex flex-wrap gap-3">
-          <div v-if="auth.submissionTestEnvironmentAllowed" class="block min-w-44">
-            <span class="mb-1 block text-xs font-medium text-neutral-600">
-              {{ t('payroll.submissions.statutory.environment') }}
-            </span>
-            <EnvironmentSwitch
-              v-model="environmentModel"
-              size="sm"
-              :aria-label="t('payroll.submissions.statutory.environment')"
-              data-test="statutory-environment"
-            />
-          </div>
-          <label class="block">
-            <span class="mb-1 block text-xs font-medium text-neutral-600">
-              {{ t('payroll.submissions.statutory.period') }}
-            </span>
-            <input
-              v-model="period"
-              data-test="statutory-period"
-              type="month"
-              class="rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm"
-            >
-          </label>
         </div>
       </div>
       <!--

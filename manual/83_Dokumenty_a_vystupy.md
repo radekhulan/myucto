@@ -172,7 +172,7 @@ vydat do 8 dnů):
 4. Potvrzení předejte a žádost označte jako **Vyřízeno**.
 
 **Stejnopis evidenčního listu pro zaměstnance:** na obrazovce evidenčního
-listu (`Mzdy → Podání a hlášení`, **Mimořádná podání ▾ → Evidenční list DP**)
+listu (`Mzdy → Podání a hlášení`, **Další ▾ → Evidenční list DP**)
 klikněte na **Stejnopis pro zaměstnance (PDF)**. Tiskne se ze zmrazeného
 listu, takže říká přesně to, co jde na ČSSZ. Stejnopis nese identifikaci
 zaměstnance (jméno, příjmení, rodné příjmení, rodné číslo, datum a místo

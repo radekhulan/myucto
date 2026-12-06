@@ -357,6 +357,7 @@ final class RoutePermissionMap
         ['*', '#^/api/payroll/time/(shifts|entries(?:/batch)?|imports(?:/preview)?)$#', 'payroll.time.write', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/approve$#', 'payroll.approve', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/manual-summary$#', 'payroll.time.write', AccessLevel::WRITE],
+        ['*', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/imported-hours/[0-9]+/convert$#', 'payroll.time.write', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/work-source$#', 'payroll.time.write', AccessLevel::WRITE],
         // Ruší i mzdové vstupy z importu; akce navíc vyžaduje payroll.inputs.write.
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/switch-to-entries$#', 'payroll.time.write', AccessLevel::WRITE],

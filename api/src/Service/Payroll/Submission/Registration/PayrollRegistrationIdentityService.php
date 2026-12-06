@@ -3761,7 +3761,10 @@ final readonly class PayrollRegistrationIdentityService
                 'musí být dvoupísmenný kód státu, například CZ nebo SK.',
             ));
         }
-        if (!PayrollRegistrationCodebooks::isCountry($value)) {
+        $valid = $key === 'citizenship_country_code'
+            ? PayrollRegistrationCodebooks::isCitizenship($value)
+            : PayrollRegistrationCodebooks::isCountry($value);
+        if (!$valid) {
             throw new \InvalidArgumentException(self::fieldMessage(
                 $key,
                 'není v číselníku států, teď je „' . $value . '". Vyberte stát z nabídky.',

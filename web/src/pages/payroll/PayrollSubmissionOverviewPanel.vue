@@ -60,6 +60,7 @@ const props = defineProps<{
   mode: PayrollSubmissionAgendaGroup
   submissionId?: number | null
   focusOrdinaryEvidence?: boolean
+  embedded?: boolean
 }>()
 const emit = defineEmits<{ 'close-submission': [] }>()
 
@@ -859,7 +860,7 @@ useWindowRefresh(load, () => !loading.value && expandedId.value === null && sett
         </button>
       </div>
 
-      <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div v-if="!embedded" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label class="block text-sm font-medium text-neutral-700">
           {{ t('payroll.submissions.overview.period') }}
           <input

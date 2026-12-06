@@ -24,6 +24,19 @@ v podání JMHZ.
 
 Kompletní otisky stromu jsou v `SHA256SUMS`.
 
+### Vydání od 1. 1. 2027
+
+Podle [sdělení ČSÚ č. 230/2026 Sb.](https://e-sbirka.gov.cz/sb/2026/230)
+platí revize 1.10. Zdrojem nového balíčku `cz-isco-2027-01-01-v1` je
+[export ČSÚ iSMS 80156 k 1. 1. 2027](https://apl2.czso.cz/iSMS/do_cis_export?kodcis=80156&typdat=0&datpohl=01.01.2027&cisjaz=203&format=2),
+stažený 6. 12. 2026. Obsahuje 1 993 kódů, včetně nové kategorie **21527**,
+a název **Sociální pedagogové** pro 23596. Manifest doplňuje sedm historicky
+vyřazených kódů z původního XLSX.
+
+Našeptávač, validace smlouvy a kontrola podání vybírají balíček podle data
+účinnosti. Před 1. 1. 2027 se nadále používá vydání 2026. Vedle účinnosti
+klasifikace dál platí samostatná pravidla číselníků datové věty REGZEC.
+
 **Odvozený obsah:** `classification-2026-02-01/manifest.json` je strojově
 vygenerovaný výtah z XLSX, ne originální publikace ČSÚ. Ve smyslu licence
 CC BY 4.0 jde o **upravená / odvozená data** a takto je také označeno
@@ -52,15 +65,14 @@ firmami, kritérium se otočí a číselník se do databáze přesune migrací.
 ## Obnova po vydání nové verze ČSÚ
 
 1. Stáhni novou systematickou část z
-   [stránky klasifikace na csu.gov.cz](https://csu.gov.cz/klasifikace_zamestnani_-cz_isco-)
-   do nového adresáře `classification-<účinnost>/`.
-2. V `tools/CzIscoClassificationPackageBuilder.php` přepiš připnuté konstanty
-   (`PACKAGE_KEY`, `SOURCE_*`, `LEGAL_BASIS`, nový řádek ve `VERSIONS`).
-3. `php tools/CzIscoClassificationPackageBuilder.php` — builder odmítne zdroj
+   [klasifikace ČSÚ](https://csu.gov.cz/klasifikace_zamestnani_-cz_isco-)
+   nebo z odpovídající verze iSMS do nového adresáře `classification-<účinnost>/`.
+2. Přidej zdroj a datum účinnosti do builderu. Staré vydání slouží
+   k ověření dřívějších období.
+3. `php tools/CzIscoClassificationPackageBuilder.php` postaví oba balíčky. Builder odmítne zdroj
    s jiným otiskem, list s jiným názvem, kód mimo tvar, kategorii bez
    nadřazeného kódu i list, který vrátil podezřele málo řádků.
-4. Přepiš `SHA256SUMS`, `CzIscoCodebook::PACKAGE_KEY` /
-   `::DEFAULT_MANIFEST_SHA256` a očekávané počty v
+4. Doplň `SHA256SUMS`, seznam verzí v `CzIscoCodebook` a očekávané počty v
    `api/tests/Unit/Payroll/CzIscoCodebookIntegrityTest.php`.
 
 Builder i runtime jsou **fail-closed**: prázdný nebo osekaný soubor neprojde

@@ -81,6 +81,7 @@ const COLUMNS: ColumnDef[] = [
 const PAGE_SIZE = 50
 
 const { t } = useI18n()
+defineProps<{ embedded?: boolean }>()
 const { errorMessage: serverErrorMessage, reasonText } = usePayrollServerMessage()
 const { submissionStatusLabel } = usePayrollLabels()
 const auth = useAuthStore()
@@ -808,7 +809,7 @@ onMounted(() => {
 
     <section class="overflow-hidden rounded-xl border border-neutral-200 bg-surface shadow-sm">
       <div class="flex flex-wrap items-end gap-3 border-b border-neutral-200 p-4 sm:p-6">
-        <label class="block text-sm font-medium text-neutral-700">
+        <label v-if="!embedded" class="block text-sm font-medium text-neutral-700">
           {{ t('payroll.health_notifications.filter.period') }}
           <input
             v-model="period"

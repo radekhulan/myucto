@@ -300,8 +300,7 @@ nezapíše.
 pozici, obec pracoviště a vedoucí pozici má firma obvykle u všech brigádníků
 stejné:
 
-1. Otevřete `Mzdy → Podání a hlášení → Mimořádná podání ▾ → Přihlášky
-   k podání (A1)` a nastavte **Období od** a **Období do**.
+1. Otevřete `Mzdy → Podání a hlášení → Přihlášky zaměstnanců (A1)` a nastavte **Období od** a **Období do**.
 2. Klikněte na **Nastavit společné údaje A1**. Dialog uvede, kolik vztahů
    v období má neúplný profil.
 3. Vyplňte společné hodnoty. Vyplněné údaje se nepřepisují, pokud
@@ -317,7 +316,7 @@ nic nemění. Podrobnosti jsou v
 
 ### 122.4.4 Hromadná příprava přihlášek A1
 
-1. V **Přihlášky k podání (A1)** zkontrolujte období. Odkaz z Průvodce
+1. V **Přihlášky zaměstnanců (A1)** zkontrolujte období. Odkaz z Průvodce
    měsícem i z výsledku importu dohod nese zvolený měsíc v adrese.
 2. Seznam ukáže u každého vztahu stav profilu (**Úplný**, **Neúplný**
    s výčtem chybějících údajů, **Chybí**), lhůtu přihlášky a varování, má-li

@@ -29,9 +29,12 @@
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { formatDate } from '@/composables/useFormat'
+import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { navigateFullPage } from '@/workspace/fullPageNavigation'
 import { personalNumberLabel } from './employmentLifecycleUi'
 import { usePayrollServerMessage } from './payrollServerMessage'
+import type { SicknessAbsenceContext } from './payrollSicknessCaseLinks'
 import {
   sicknessErrorFix,
   sicknessErrorProblems,
@@ -91,8 +94,24 @@ const creating = ref(false)
 const saving = ref(false)
 const busyId = ref<number | null>(null)
 const items = ref<PayrollSicknessCase[]>([])
-const environment = defineModel<PayrollRegzelEnvironment>('environment', {
+const environmentModel = defineModel<PayrollRegzelEnvironment>('environment', {
   default: 'production',
+})
+const props = defineProps<{ absenceContext?: SicknessAbsenceContext | null }>()
+const emit = defineEmits<{ 'clear-absence-context': [] }>()
+const environment = computed<PayrollRegzelEnvironment>({
+  get: () => props.absenceContext ? 'production' : environmentModel.value,
+  set: value => { environmentModel.value = value },
+})
+const displayedCases = computed(() => {
+  const context = props.absenceContext
+  if (!context) return items.value
+  const relationCases = items.value.filter(item => item.employment_id === context.employmentId && item.benefit_kind === context.benefitKind)
+  const exact = relationCases.find(item => context.caseId !== null && item.id === context.caseId)
+    ?? relationCases.find(item => item.absence_id === context.absenceId)
+  if (exact) return [exact]
+  return relationCases.filter(item => item.status !== 'cancelled'
+    && item.incapacity_from <= context.to && (item.incapacity_to ?? item.incapacity_from) >= context.from)
 })
 
 const personId = ref<number | null>(null)
@@ -325,11 +344,16 @@ const ERROR_FIX_LABELS: Record<SicknessErrorFixLink['kind'], string> = {
   settings: 'payroll.sicknessCases.errorFix.employerSettings',
 }
 
+let caseLoadSequence = 0
 async function load(): Promise<void> {
+  const sequence = ++caseLoadSequence
   loading.value = true
   error.value = ''
   try {
-    const result = await payrollSicknessCasesApi.list(environment.value)
+    const result = props.absenceContext
+      ? await payrollSicknessCasesApi.list(environment.value, props.absenceContext.employmentId)
+      : await payrollSicknessCasesApi.list(environment.value)
+    if (sequence !== caseLoadSequence) return
     items.value = result.items
     transport.value = result.transport
     readyBySubmission.value = Object.fromEntries(
@@ -339,11 +363,13 @@ async function load(): Promise<void> {
     // Stav zůstává NEZNÁMÝ, ne „nejde to": kdyby se `transport` po selhání
     // načtení tvářil jako `manual_upload`, přečetla by to účetní jako doložený
     // stav kanálu a odeslala podání ručně podruhé.
+    if (sequence !== caseLoadSequence) return
+    items.value = []
     transport.value = null
     readyBySubmission.value = {}
     error.value = message(err)
   } finally {
-    loading.value = false
+    if (sequence === caseLoadSequence) loading.value = false
   }
 }
 
@@ -1064,16 +1090,32 @@ watch(personId, value => {
     newEmploymentId.value = null
   }
 })
-watch(environment, () => {
-  cancelEdit()
+watch([environment, () => props.absenceContext?.employmentId], () => {
   void load()
+})
+watch([environment, () => props.absenceContext], () => {
+  cancelEdit()
 })
 onMounted(() => void load())
 </script>
 
 <template>
   <div class="space-y-4" data-test="sickness-cases-panel">
-    <div class="rounded-xl border border-neutral-200 bg-surface p-4">
+    <div v-if="absenceContext" class="flex flex-wrap items-center justify-between gap-2" data-test="sickness-case-absence-context">
+      <p class="text-sm text-neutral-700">
+        {{ t('payroll.sicknessCases.origin.relatedCases', {
+          from: formatDate(absenceContext.from),
+          to: formatDate(absenceContext.to),
+        }) }}
+      </p>
+      <button type="button" :class="btnOutlineSm('neutral')" @click="emit('clear-absence-context')">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path :d="ICONS.folderOpen" />
+        </svg>
+        {{ t('payroll.sicknessCases.origin.allCases') }}
+      </button>
+    </div>
+    <div v-else class="rounded-xl border border-neutral-200 bg-surface p-4">
       <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-sm font-semibold text-neutral-900">
           {{ t('payroll.sicknessCases.title') }}
@@ -1190,15 +1232,15 @@ onMounted(() => void load())
     <div v-if="loading" class="h-48 animate-pulse rounded-xl bg-neutral-100" />
 
     <div
-      v-else-if="!items.length"
+      v-else-if="!error && !displayedCases.length"
       class="rounded-xl border border-neutral-200 bg-surface p-4 text-sm text-neutral-600"
     >
-      {{ t('payroll.sicknessCases.empty') }}
+      {{ t(absenceContext ? 'payroll.sicknessCases.origin.noRelatedCase' : 'payroll.sicknessCases.empty') }}
     </div>
 
-    <ul v-else class="space-y-3" data-test="sickness-cases-list">
+    <ul v-else-if="displayedCases.length" class="space-y-3" data-test="sickness-cases-list">
       <li
-        v-for="item in items"
+        v-for="item in displayedCases"
         :key="item.id"
         class="rounded-xl border border-neutral-200 bg-surface p-4 text-sm"
         :data-test="`sickness-case-${item.id}`"

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Payroll;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
-use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Payroll\CzIscoCodebook;
@@ -14,7 +14,7 @@ use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
- * GET /api/payroll/cz-isco?q=…&limit=… — našeptávač klasifikace zaměstnání.
+ * GET /api/payroll/cz-isco?q=…&limit=…&effective_on=… — našeptávač podle účinnosti.
  *
  * Hledání běží **na serveru**. CZ-ISCO má 1 992 položek a bundle si projekt
  * hlídá tak pečlivě, že i překlady dělí do chunků — posílat celý číselník do
@@ -50,6 +50,10 @@ final class PayrollCzIscoAction
             return $error;
         }
         $query = $request->getQueryParams();
+        $effectiveOn = $query['effective_on'] ?? null;
+        if ($effectiveOn !== null && (!is_string($effectiveOn) || !IsoDate::isValid($effectiveOn))) {
+            return Json::error($response, 'validation_failed', 'Zadejte platné datum účinnosti číselníku CZ-ISCO.', 422);
+        }
         $rawLimit = $query['limit'] ?? CzIscoCodebook::DEFAULT_SEARCH_LIMIT;
         $limit = filter_var($rawLimit, FILTER_VALIDATE_INT);
         if ($limit === false) {
@@ -64,8 +68,9 @@ final class PayrollCzIscoAction
             $items = $this->codebook->search(
                 is_string($query['q'] ?? null) ? $query['q'] : '',
                 $limit,
+                $effectiveOn,
             );
-            $codebook = $this->codebook->provenance();
+            $codebook = $this->codebook->provenance($effectiveOn);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
         }

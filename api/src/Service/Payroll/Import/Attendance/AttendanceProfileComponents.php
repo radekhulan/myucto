@@ -25,6 +25,7 @@ use MyInvoice\Service\Payroll\Component\PayrollComponentDefaults;
  */
 final class AttendanceProfileComponents
 {
+    public const RATE_WAGE_CODE = 'MZDA_HODINOVA_DOCH';
     public const KINDS = ['hourly_wage', 'task_wage', 'bonus', 'premium', 'compensation', 'allowance', 'other'];
     public const MAX_COMPONENTS = 200;
 

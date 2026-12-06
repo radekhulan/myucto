@@ -490,9 +490,8 @@ final class PayrollRegistrationA1SnapshotBuilder
         $profession = $employment['profession_code'];
         if (is_string($profession)
             && PayrollRegistrationProfessionCode::isRegistrable($profession)
-            && !in_array($profession, PayrollRegistrationSpecVersionRules::PROFESSION_CODES_2027, true)
         ) {
-            $status = PayrollRegistrationA1CodebookValues::professionProblem($profession);
+            $status = PayrollRegistrationA1CodebookValues::professionProblem($profession, $effectiveOn);
             if ($status !== null) {
                 $this->malformed(
                     'profession_code',
@@ -1407,6 +1406,9 @@ final class PayrollRegistrationA1SnapshotBuilder
         // Stejný důvod jako u `code()`: „CZE" má dostat hlášku o dvoupísmenné
         // zkratce, ne o překročené délce.
         $value = strtoupper($this->text($input, $key, 16));
+        if ($key === 'citizenship_country_code' && $value === PayrollRegistrationCodebooks::STATELESS_CITIZENSHIP) {
+            return $value;
+        }
         if ($value !== '' && preg_match('/^[A-Z]{2}$/D', $value) !== 1) {
             $this->malformed(
                 $key,

@@ -34,14 +34,24 @@ kterou převzala iSMS ČSÚ a podle prvních číslic ji zařadila pod 221. Syst
 1.5.0.3 a číselník MPSV mají 2119. Podání proto posílá 2119 v obou ročnících
 a uložený kód 2219 při čtení převádí na 2119.
 
+## Revize od 1. 12. 2026
+
+[Sdělení ČSÚ č. 228/2026 Sb.](https://e-sbirka.gov.cz/sb/2026/228) mění
+názvy položek 13, 132, 1321 a 1322. Kódy zůstávají stejné. Nový balíček
+`nkpz-csu-80155-2026-12-01-v1` připíná
+[export iSMS 80155](https://apl2.czso.cz/iSMS/do_cis_export?kodcis=80155&typdat=0&datpohl=01.01.2027&cisjaz=203&format=2),
+stažený 6. 12. 2026. Starší revizi lze dohledat pod 80145.
+
+U přihlášek od 1. 12. 2026 se nabídka listů 1321 a 1322 řídí novým
+zněním. Platné kódy pro podání dál určuje EDV, tedy včetně 2119.
+
 ## Obnova
 
 ```
 php tools/NkpzClassificationPackageBuilder.php
 ```
 
-Builder má připnutý otisk, velikost i počet položek exportu a nad jiným
-souborem vědomě selže. Při nové verzi číselníku: stáhnout export
-(`https://apl2.czso.cz/iSMS/do_cis_export?kodcis=80145&typdat=0&datpohl=DD.MM.RRRR&cisjaz=203&format=2`),
-porovnat s připnutým, přepnout konstanty v builderu, postavit manifest a
-aktualizovat `MANIFEST_SHA256`, `SHA256SUMS` a tuto tabulku.
+Builder sestavuje oba balíčky a u každého ověřuje velikost, otisk a počet položek.
+Při další revizi vyhledej v iSMS podle účinnosti nový identifikátor klasifikace
+a stáhni vývoz pro požadované datum. Doplň nový zdroj, jeho otisk, účinnost
+a kontrolu pokrytí v `SHA256SUMS`.

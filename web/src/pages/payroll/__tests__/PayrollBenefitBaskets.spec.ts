@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { BenefitBasketUsage } from '@/api/payrollBenefitBaskets'
 
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRoute: () => ({ query: {} }),
+}))
+
 const m = vi.hoisted(() => ({
   overview: vi.fn(),
   monthlyOverview: vi.fn(),

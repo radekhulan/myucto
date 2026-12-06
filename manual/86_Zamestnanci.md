@@ -1398,7 +1398,7 @@ podniku); bez volby se příprava hlášení zastaví.
 osobu blízkou, příprava na povolání do 26 let, rekvalifikace uchazeče
 o zaměstnání, osoba se zdravotním postižením, věk do 21 let). Sleva se uplatní,
 jen když ČSSZ přijala oznámení záměru slevu uplatňovat (§ 7a odst. 5); to se
-podává v `Mzdy → Podání a hlášení` přes **Mimořádná podání ▾ → Záměr slevy**
+podává v `Mzdy → Podání a hlášení` přes **Další ▾ → Záměr slevy**
 (OZUSPOJ). Pole **Odkaz na podklad k nároku** je nepovinná dohledávka (například
 číslo rozhodnutí o invaliditě); za ověření nároku odpovídá uživatel. Za měsíc,
 ve kterém je zaměstnanec uveden v přehledu pro příspěvek v době částečné práce,

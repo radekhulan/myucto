@@ -4,11 +4,11 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatPayrollDuration, parsePayrollDuration } from './payrollDuration'
 import { personalNumberLabel } from './employmentLifecycleUi'
-import { useRoute } from 'vue-router'
+import { useRoute, type RouteLocationRaw } from 'vue-router'
 import PayrollJmhzReturnBar from './PayrollJmhzReturnBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
-import { btnFilled, btnOutline, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
+import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatDate, formatMoneyMinor as money, formatPeriod } from '@/composables/useFormat'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
@@ -49,6 +49,7 @@ import type { PayrollAbsenceSicknessCaseOutcome } from '@/api/payrollSicknessCas
 import DateInput from '@/components/ui/DateInput.vue'
 import ExpandableList from '@/components/ui/ExpandableList.vue'
 import { usePayrollServerMessage } from './payrollServerMessage'
+import { sicknessCaseFromAbsence } from './payrollSicknessCaseLinks'
 
 const { t, te } = useI18n()
 const { reasonText } = usePayrollServerMessage()
@@ -77,6 +78,7 @@ const linkedPeriod = payrollQueryPeriod(route.query, localPayrollPeriod(today))
 const periodYear = Number(linkedPeriod.slice(0, 4))
 const periodMonthIndex = Number(linkedPeriod.slice(5, 7)) - 1
 const monthStart = `${linkedPeriod}-01`
+let absenceDefaultDate = monthStart
 const monthEnd = localDate(new Date(periodYear, periodMonthIndex + 1, 0))
 /*
  * Průměr se předvyplňuje na ČTVRTLETÍ OTEVŘENÉHO OBDOBÍ, ne na dnešní.
@@ -137,6 +139,10 @@ const leaveYear = ref(periodYear)
 const minimumFormYear = year - 5
 const maximumFormYear = year + 2
 const canWrite = computed(() => auth.canWrite('payroll.time.write'))
+const canReadSubmissions = computed(() => auth.canRead('payroll.submissions'))
+const sicknessLinks = computed(() => new Map(absences.value
+  .filter(item => canReadSubmissions.value && item.status === 'approved')
+  .map(item => [item.id, sicknessCaseFromAbsence(item)] as const)))
 const leaveCandidatePage = computed(() => Math.floor(
   leaveCandidateOffset.value / leaveCandidatePageSize,
 ) + 1)
@@ -757,9 +763,14 @@ function applyQuerySelection() {
     }
   }
   const requestedPeriod = queryParam('period')
-  if (requestedTab === 'absences' && requestedPeriod && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedPeriod)) {
+  if ((requestedTab ?? tab.value) === 'absences' && requestedPeriod && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedPeriod)) {
     absenceOffset.value = 0
     filterFrom.value = `${requestedPeriod}-01`
+    if (absenceForm.date_from === absenceDefaultDate && absenceForm.date_to === absenceDefaultDate) {
+      absenceForm.date_from = filterFrom.value
+      absenceForm.date_to = filterFrom.value
+    }
+    absenceDefaultDate = filterFrom.value
     const [requestedYear, requestedMonth] = requestedPeriod.split('-').map(Number)
     filterTo.value = localDate(new Date(requestedYear!, requestedMonth!, 0))
   }
@@ -943,7 +954,7 @@ const overdrawPrompt = ref<{
  * neschopnost, OČR nebo mateřská rovnou založí případ. Účetní to musí vidět
  * i s odkazem, kde případ doplní — a když případ nevznikl, proč.
  */
-const sicknessNotice = ref<{ text: string, warning: boolean } | null>(null)
+const sicknessNotice = ref<{ text: string, warning: boolean, to: RouteLocationRaw | null } | null>(null)
 const shiftsMissing = ref<{ name: string, employmentId: number, period: string, message: string } | null>(null)
 /** Co po schválení opravit jinde: docházka přes dny nepřítomnosti, schválený běh (C-22). */
 const approvalWarnings = ref<Array<{ name: string, code: string, message: string, path: string }>>([])
@@ -952,7 +963,7 @@ function collectApprovalWarnings(item: PayrollAbsence, result: { warnings?: Arra
   return (result?.warnings ?? []).map(warning => ({ name: item.full_name, ...warning }))
 }
 
-function showSicknessNotice(outcome: PayrollAbsenceSicknessCaseOutcome | null | undefined): void {
+function showSicknessNotice(item: PayrollAbsence, outcome: PayrollAbsenceSicknessCaseOutcome | null | undefined): void {
   if (!outcome) {
     sicknessNotice.value = null
     return
@@ -980,6 +991,7 @@ function showSicknessNotice(outcome: PayrollAbsenceSicknessCaseOutcome | null | 
   sicknessNotice.value = {
     text,
     warning: outcome.outcome === 'skipped' || outcome.outcome === 'kept' || incomplete || predecessorPeriod,
+    to: sicknessCaseFromAbsence(item, outcome.case_id),
   }
 }
 
@@ -1030,7 +1042,7 @@ async function decide(
       ...(decision === 'approved' ? dpnDecisionExtras(review) : {}),
       ...(overdrawConfirmed ? { overdraw_confirmed: true } : {}),
     })
-    showSicknessNotice(result?.sickness_case)
+    showSicknessNotice(item, result?.sickness_case)
     approvalWarnings.value = collectApprovalWarnings(item, result)
     overdrawPrompt.value = null
     toast.success(t(`payroll_absence.messages.${decision}`))
@@ -1200,7 +1212,7 @@ async function cancel(item: PayrollAbsence) {
   saving.value = true
   try {
     const result = await payrollAbsenceApi.cancel(item.id, item.row_version)
-    showSicknessNotice(result?.sickness_case)
+    showSicknessNotice(item, result?.sickness_case)
     toast.success(t('payroll_absence.messages.cancelled'))
     await loadData()
   } catch (error: any) {
@@ -1703,7 +1715,8 @@ onMounted(async () => {
     >
       <span>{{ sicknessNotice.text }}</span>
       <RouterLink
-        to="/payroll/submissions/sickness"
+        v-if="canReadSubmissions && sicknessNotice.to"
+        :to="sicknessNotice.to"
         class="font-semibold underline"
         data-test="absence-sickness-case-link"
       >
@@ -2338,8 +2351,17 @@ onMounted(async () => {
                 {{ t('payroll_absence.actions.reject') }}
               </button>
             </div>
-            <div v-else-if="canWrite && item.status === 'approved'" class="mt-4 flex flex-wrap">
-              <button :class="btnOutline('warning')" :disabled="saving" @click="cancel(item)">
+            <div v-else-if="item.status === 'approved' && (canWrite || sicknessLinks.get(item.id))" class="mt-4 flex flex-wrap gap-2">
+              <RouterLink
+                v-if="sicknessLinks.get(item.id)"
+                :to="sicknessLinks.get(item.id)!"
+                :class="btnOutlineSm('primary')"
+                data-test="absence-sickness-submissions"
+              >
+                <TabIcon name="paperPlane" />
+                {{ t('payroll.sicknessCases.origin.openSubmissions') }}
+              </RouterLink>
+              <button v-if="canWrite" :class="btnOutline('warning')" :disabled="saving" @click="cancel(item)">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.uturn" /></svg>
                 {{ t('payroll_absence.actions.cancel') }}
               </button>

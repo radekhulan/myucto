@@ -2380,6 +2380,7 @@ export interface PayrollEmploymentJmhzEvidenceOptions {
   work_mode_codes: Array<{ code: string; label: string }>
   /** Čtyřmístné kódy NKPZ — postavení v zaměstnání (REGZEC 10249). */
   employment_status_codes?: Array<{ code: string; label: string }>
+  employment_status_revision?: { effective_from: string; options: Array<{ code: string; label: string }> }
   workplace_progress_codes: Array<{ code: string; label: string }>
   pension_type_codes: Array<{ code: string; label: string }>
   proof_identity_type_codes: Array<{ code: string; label: string }>
@@ -2392,7 +2393,7 @@ export interface PayrollEmploymentJmhzEvidenceOptions {
     employment_types: Array<{ code: string; label: string }>
     free_access_reason_codes: Array<{ code: string; label: string }>
     service_termination_reasons: Array<{ code: string; label: string; employment_types: string[] }>
-    /** Čtyřmístné kódy NKPZ podle číselníku ČSÚ 80145 (slovník 1.5.0.3 je nevkládá). */
+    /** Čtyřmístné kódy NKPZ podle EDV s názvy účinné revize ČSÚ. */
     employment_status_codes?: Array<{ code: string; label: string }>
   }
 }
@@ -3093,10 +3094,37 @@ export interface PayrollHourlyWagePreview {
 }
 
 export type PayrollQuickHoursStatus = 'missing' | 'review' | 'approved' | 'closed'
-export type PayrollQuickHoursFilter = 'all' | 'hourly' | PayrollQuickHoursStatus
+export type PayrollQuickHoursFilter = 'all' | 'hourly' | 'imported' | PayrollQuickHoursStatus
+
+export interface PayrollImportedHoursPreview {
+  token: string
+  needs_terms: boolean
+  month_approved: boolean
+  effective_from: string
+  date_to: string
+  relation_type: 'dpp' | 'dpc'
+  worked_duration_units: number
+  worked_days: number | null
+  overtime_known: boolean
+  imported_wage_minor: number | null
+  hourly_rate_minor: number | null
+  suggested_rate_minor: number | null
+  basis: string | null
+}
+
+export interface PayrollImportedHoursPayload {
+  token: string
+  confirm_ordinary_month: true
+  hourly_rate_minor?: number
+  basis?: string
+  worked_duration_units: number
+  worked_days: number | null
+}
 
 export interface PayrollQuickInputRow {
   hours_status?: PayrollQuickHoursStatus | null
+  imported_hours_conversion?: boolean
+  imported_hours_status?: 'open' | 'approved' | null
   hourly_wage_preview?: PayrollHourlyWagePreview | null
   /** Hodinová mzda už je ve vstupech (zamčené podklady běhu); náhled ji nepřičítá. */
   hourly_claims_in_inputs?: boolean
@@ -3179,7 +3207,8 @@ export interface PayrollQuickInputMonth extends PayrollHistoricalPeriodInfo {
   items: PayrollQuickInputRow[]
   /** Počet vztahů v měsíci; `items` je jen aktuální stránka. */
   total: number
-  hours_counts?: Record<Exclude<PayrollQuickHoursFilter, 'all'>, number>
+  hours_counts?: Record<'hourly' | PayrollQuickHoursStatus, number>
+  imported_hours_count?: number
   columns?: PayrollQuickComponentColumn[]
   totals?: PayrollQuickInputTotals
   /** Pravidelné složky účinné v měsíci, ze kterých ještě nevznikl vstup (celý měsíc). */
@@ -9794,10 +9823,10 @@ export const payrollApi = {
   // Hledání v CZ-ISCO běží na serveru — číselník má skoro dva tisíce položek
   // a do bundlu nepatří. Dotaz kratší než dva znaky vrátí 422, volající ho
   // proto vůbec nemá posílat.
-  searchCzIsco: (query: string, limit = 20) =>
+  searchCzIsco: (query: string, limit = 20, effectiveOn?: string) =>
     api.get<PayrollCzIscoSearchResult>(
       '/payroll/cz-isco',
-      { params: { q: query, limit } },
+      { params: { q: query, limit, ...(effectiveOn ? { effective_on: effectiveOn } : {}) } },
     ).then(response => response.data),
   transitionEmployment: (
     employmentId: number,
@@ -11723,6 +11752,12 @@ export const payrollApi = {
   saveManualTimeSummary: (period: string, payload: PayrollManualTimeSummaryPayload) =>
     api.post<{ month: PayrollTimeMonthState; manual_summary: PayrollManualTimeSummary }>(
       `/payroll/time/months/${period}/manual-summary`, payload,
+    ).then(response => response.data),
+  importedHoursPreview: (period: string, employmentId: number) =>
+    api.get<PayrollImportedHoursPreview>(`/payroll/time/months/${period}/imported-hours/${employmentId}/convert`).then(response => response.data),
+  convertImportedHours: (period: string, employmentId: number, payload: PayrollImportedHoursPayload) =>
+    api.post<{ month: PayrollTimeMonthState; cancelled_input_id: number | null; payable_total_minor: number }>(
+      `/payroll/time/months/${period}/imported-hours/${employmentId}/convert`, payload,
     ).then(response => response.data),
   approveTimeMonth: (period: string, payload: {
     employment_id: number

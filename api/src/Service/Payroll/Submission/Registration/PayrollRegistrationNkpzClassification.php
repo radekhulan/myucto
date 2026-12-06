@@ -21,8 +21,8 @@ use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
  * REGZEC27 1.5.0.3 a číselník MPSV DS_CIS_Klasifikace_postaveni_v_zamestnani
  * mají 2119). Podání proto tuhle třídu NEPOUŽÍVÁ: postavení v zaměstnání
  * pro oba ročníky bere {@see PayrollRegistrationEmploymentStatusCodebook}
- * z výčtu EDV. Třída zůstává jako reference a hlídač příchodu nového sdělení
- * ČSÚ. Porovnání a postup obnovy jsou v api/resources/payroll/nkpz/README.md.
+ * z výčtu EDV. Tento zdroj doplňuje aktuální popisky ČSÚ, aniž mění kódy
+ * přijímané REGZEC. Porovnání je v api/resources/payroll/nkpz/README.md.
  */
 final class PayrollRegistrationNkpzClassification
 {
@@ -32,22 +32,29 @@ final class PayrollRegistrationNkpzClassification
     public const APPLIES_FROM = '2027-01-01';
     public const MANIFEST_SHA256 =
         '35e2d0839d3290b1aba6ad0d401f6f439a83d9043e3b188fd43b8223dd794134';
+    public const REVISION_EFFECTIVE_FROM = '2026-12-01';
+    public const REVISION_PACKAGE_KEY = 'nkpz-csu-80155-2026-12-01-v1';
+    public const REVISION_DIRECTORY = 'csu-80155-2026-12-01';
+    public const REVISION_MANIFEST_SHA256 =
+        '154fc91e5012059e69eb6ce1a9b162fb73db3264dc9f3a4c2efcae57769f8b0f';
 
-    /** @var array<string,string>|null kód listu → název */
-    private static ?array $leaves = null;
+    /** @var array<string,array<string,string>> verze → kód listu → název */
+    private static array $leaves = [];
 
     /**
      * Čtyřmístné listy klasifikace (kód → název).
      *
      * @return array<string,string>
      */
-    public static function leaves(?string $resourceRoot = null): array
+    public static function leaves(?string $resourceRoot = null, ?string $effectiveOn = null): array
     {
-        if ($resourceRoot === null && self::$leaves !== null) {
-            return self::$leaves;
+        $effectiveOn ??= self::APPLIES_FROM;
+        $packageDirectory = $effectiveOn >= self::REVISION_EFFECTIVE_FROM ? self::REVISION_DIRECTORY : self::DIRECTORY;
+        if ($resourceRoot === null && isset(self::$leaves[$packageDirectory])) {
+            return self::$leaves[$packageDirectory];
         }
         $root = $resourceRoot ?? dirname(__DIR__, 5) . '/resources/payroll/nkpz';
-        $directory = $root . DIRECTORY_SEPARATOR . self::DIRECTORY;
+        $directory = $root . DIRECTORY_SEPARATOR . $packageDirectory;
         $json = @file_get_contents($directory . DIRECTORY_SEPARATOR . 'manifest.json');
         if ($json === false || $json === '') {
             throw new \RuntimeException('Manifest klasifikace NKPZ nelze načíst.');
@@ -60,6 +67,10 @@ final class PayrollRegistrationNkpzClassification
             throw new \UnexpectedValueException('Manifest klasifikace NKPZ nemá očekávanou strukturu.');
         }
         /** @var array{manifest_sha256:string,payload:array<string,mixed>} $decoded */
+        $expectedKey = $packageDirectory === self::REVISION_DIRECTORY ? self::REVISION_PACKAGE_KEY : self::PACKAGE_KEY;
+        if (($decoded['payload']['package_key'] ?? null) !== $expectedKey) {
+            throw new \UnexpectedValueException('Manifest klasifikace NKPZ nemá očekávanou účinnost.');
+        }
         self::validateManifest($decoded, true);
         $source = $decoded['payload']['source'];
         $sourcePath = $directory . DIRECTORY_SEPARATOR . basename((string) $source['filename']);
@@ -73,8 +84,8 @@ final class PayrollRegistrationNkpzClassification
         $leaves = [];
         foreach ($decoded['payload']['entries'] as $entry) {
             if (preg_match('/\A\d{4}\z/D', (string) $entry['code']) === 1
-                && $entry['valid_from'] <= self::APPLIES_FROM
-                && ($entry['valid_to'] === null || $entry['valid_to'] >= self::APPLIES_FROM)
+                && $entry['valid_from'] <= $effectiveOn
+                && ($entry['valid_to'] === null || $entry['valid_to'] >= $effectiveOn)
             ) {
                 $leaves[(string) $entry['code']] = (string) $entry['label'];
             }
@@ -84,7 +95,7 @@ final class PayrollRegistrationNkpzClassification
         }
         ksort($leaves, SORT_STRING);
         if ($resourceRoot === null) {
-            self::$leaves = $leaves;
+            self::$leaves[$packageDirectory] = $leaves;
         }
 
         return $leaves;
@@ -94,15 +105,20 @@ final class PayrollRegistrationNkpzClassification
     public static function validateManifest(array $manifest, bool $requirePinnedHash = false): void
     {
         $payload = $manifest['payload'];
+        $package = $payload['package_key'] ?? null;
+        [$pin, $validFrom] = match ($package) {
+            self::PACKAGE_KEY => [self::MANIFEST_SHA256, self::APPLIES_FROM],
+            self::REVISION_PACKAGE_KEY => [self::REVISION_MANIFEST_SHA256, self::REVISION_EFFECTIVE_FROM],
+            default => throw new \UnexpectedValueException('Manifest klasifikace NKPZ má neznámou identitu.'),
+        };
         $actual = hash('sha256', CanonicalJson::encode($payload));
         if (!hash_equals($manifest['manifest_sha256'], $actual)
-            || ($requirePinnedHash && !hash_equals(self::MANIFEST_SHA256, $actual))
+            || ($requirePinnedHash && !hash_equals($pin, $actual))
         ) {
             throw new \UnexpectedValueException('Manifest klasifikace NKPZ nemá připnutý SHA-256.');
         }
         if (($payload['schema_version'] ?? null) !== self::SCHEMA_VERSION
-            || ($payload['package_key'] ?? null) !== self::PACKAGE_KEY
-            || ($payload['applies_from'] ?? null) !== self::APPLIES_FROM
+            || ($payload['applies_from'] ?? null) !== $validFrom
             || !is_array($payload['source'] ?? null)
         ) {
             throw new \UnexpectedValueException('Manifest klasifikace NKPZ má neznámou identitu.');

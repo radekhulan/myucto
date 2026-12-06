@@ -377,7 +377,7 @@ describe('PayrollDeadlinesPanel', () => {
     expect(m.deadlineGroupItems).not.toHaveBeenCalled()
     expect(wrapper.get('[data-test="payroll-deadline-l1"]').text()).toContain('money:123400')
     expect(JSON.parse(wrapper.get('[data-test="payroll-deadline-link-l2"]').attributes('data-to') ?? '{}'))
-      .toEqual({ name: 'payroll-payments' })
+      .toEqual({ name: 'payroll-payments', query: { period: '2026-07', remember: '0' } })
   })
 
   it('links single duties to the screen where they are resolved', async () => {

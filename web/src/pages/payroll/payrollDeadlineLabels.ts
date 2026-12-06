@@ -123,7 +123,10 @@ export function usePayrollDeadlineLabels() {
    * přesun cesty a stránka lidí umí rovnou konečný tvar s dotazem.
    */
   function itemLink(item: PayrollDeadlineItem): RouteLocationRaw {
-    if (item.source === 'levy') return { name: 'payroll-payments' }
+    if (item.source === 'levy') return {
+      name: 'payroll-payments',
+      query: item.period ? { period: item.period, remember: '0' } : {},
+    }
     if (item.source === 'submission' && item.reference.startsWith('awaiting_run:') && item.period) {
       return { name: 'payroll-runs', query: { period: item.period } }
     }

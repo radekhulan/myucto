@@ -2463,7 +2463,11 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
               </label>
               <div :class="[FIELD, 'sm:col-span-2']" data-test="terms-cz-isco">
                 {{ t('payroll.people.cz_isco_code') }}
-                <CzIscoPicker v-model="termsForm.cz_isco_code" class="mt-1" />
+                <CzIscoPicker
+                  v-model="termsForm.cz_isco_code"
+                  :effective-on="effectiveFromCorrected && saveMode === 'correct' ? correctedEffectiveFrom : minimumEffectiveFrom"
+                  class="mt-1"
+                />
                 <FieldNote :error="fieldError('cz_isco_code')" :warning="fieldWarning('cz_isco_code')" />
               </div>
             </div>

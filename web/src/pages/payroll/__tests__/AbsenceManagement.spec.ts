@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastWarning: vi.fn(),
   routeQuery: {} as Record<string, string>,
+  canReadSubmissions: true,
   obstacleKinds: [
     {
       kind: 'medical_examination',
@@ -75,7 +76,7 @@ vi.mock('@/api/payrollAbsences', () => ({
 }))
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canWrite: () => true }),
+  useAuthStore: () => ({ canWrite: () => true, canRead: () => m.canReadSubmissions }),
 }))
 
 vi.mock('@/composables/useToast', () => ({
@@ -430,7 +431,11 @@ describe('AbsenceManagement', () => {
 
     const notice = wrapper.get('[data-test="absence-sickness-case-notice"]')
     expect(notice.text()).toContain('payroll.sicknessCases.absenceNotice.created')
-    expect(wrapper.find('[data-test="absence-sickness-case-link"]').exists()).toBe(true)
+    expect(wrapper.getComponent('[data-test="absence-sickness-case-link"]').props('to')).toMatchObject({
+      name: 'payroll-submissions-tab',
+      params: { tab: 'sickness' },
+      query: { absence: '44', employment: '12', case: '5', environment: 'production' },
+    })
     wrapper.unmount()
   })
 

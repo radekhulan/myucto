@@ -232,6 +232,29 @@ describe('PayrollSicknessCasesPanel', () => {
     m.person.mockResolvedValue({ employments: [] })
   })
 
+  it('z nepřítomnosti načte jen pracovní vztah a upřednostní přesné ID případu i u navazující absence', async () => {
+    m.list.mockResolvedValue(listResponse([
+      sicknessCase({ id: 7, absence_id: 44, incapacity_to: '2026-08-29' }),
+      sicknessCase({ id: 8, absence_id: 42, incapacity_to: '2026-08-29' }),
+      sicknessCase({ id: 9, employment_id: 6, absence_id: 44 }),
+    ]))
+    const wrapper = mount(PayrollSicknessCasesPanel, {
+      props: {
+        environment: 'test',
+        absenceContext: { absenceId: 44, employmentId: 5, caseId: 8, benefitKind: 'NEM', from: '2026-08-20', to: '2026-08-29' },
+      },
+    })
+    await flushPromises()
+    expect(m.list).toHaveBeenLastCalledWith('production', 5)
+    expect(wrapper.find('[data-test="sickness-case-8"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="sickness-case-7"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="sickness-case-9"]').exists()).toBe(false)
+    await wrapper.setProps({ absenceContext: { absenceId: 45, employmentId: 5, caseId: null, benefitKind: 'NEM', from: '2026-09-10', to: '2026-09-11' } })
+    expect(wrapper.text()).toContain('payroll.sicknessCases.origin.noRelatedCase')
+    await wrapper.get('[data-test="sickness-case-absence-context"] button').trigger('click')
+    expect(wrapper.emitted('clear-absence-context')).toHaveLength(1)
+  })
+
   it('vypíše evidované případy dávek', async () => {
     const wrapper = await mountPanel()
 

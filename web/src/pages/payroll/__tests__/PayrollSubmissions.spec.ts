@@ -567,7 +567,7 @@ describe('PayrollSubmissions', () => {
    * a účetní ji nenašla. Viditelné jsou záložky každého měsíce, mimořádná
    * podání mají vlastní nabídku a „Další" drží jen správu.
    */
-  it('ukáže měsíční rutinu jako hlavní záložky, mimořádná podání a správu v nabídkách', async () => {
+  it('ukáže měsíční rutinu i přihlášky zaměstnanců přímo a občasná podání v jedné nabídce', async () => {
     const wrapper = mount(PayrollSubmissions)
     await flushPromises()
 
@@ -578,31 +578,26 @@ describe('PayrollSubmissions', () => {
       'payroll.submissions.tabs.monthly',
       'payroll.submissions.tabs.jmhz',
       'payroll.submissions.tabs.health',
-      'payroll.submissions.tabs.tax_statements',
+      'payroll.submissions.tabs.registration_a1',
       'payroll.submissions.tabs.queue',
       'payroll.submissions.tabs.transport',
     ])
     const groups = nav.findAll(':scope > div > button[aria-haspopup]').map(button => button.text())
-    expect(groups[0]).toContain('payroll.submissions.tabs_extraordinary')
-    expect(groups[1]).toContain('payroll.submissions.tabs_more')
-    const extraordinary = wrapper.get('[data-test="submissions-extraordinary-menu"]')
-      .findAll('[role="tab"]').map(tab => tab.text())
-    expect(extraordinary).toEqual([
-      'payroll.submissions.tabs.statutory',
-      'payroll.submissions.tabs.regzel',
-      'payroll.submissions.tabs.registration_a1',
-      'payroll.submissions.tabs.registration_completion',
-      'payroll.submissions.tabs.discount_intents',
-      'payroll.submissions.tabs.sickness',
-      'payroll.submissions.tabs.eldp',
-      'payroll.submissions.tabs.other',
-    ])
+    expect(groups).toEqual(['payroll.submissions.tabs_more'])
     const more = wrapper.get('[data-test="submissions-more-menu"]')
       .findAll('[role="tab"]').map(tab => tab.text())
     expect(more).toEqual([
+      'payroll.submissions.tabs.sickness',
+      'payroll.submissions.tabs.registration_completion',
+      'payroll.submissions.tabs.regzel',
+      'payroll.submissions.tabs.discount_intents',
+      'payroll.submissions.tabs.eldp',
+      'payroll.submissions.tabs.tax_statements',
+      'payroll.submissions.tabs.other',
       'payroll.submissions.tabs.inbox',
       'payroll.submissions.tabs.certificate',
     ])
+    expect(wrapper.get('[data-test="submissions-open-statutory"]').text()).toBe('payroll.submissions.tabs.statutory')
   })
 
   /* Jedno období pro celou stránku: návrh serveru, v adrese, sdílené záložkami. */
@@ -701,9 +696,9 @@ describe('PayrollSubmissions', () => {
     // a mezi daňová přiznání nepatří.
     // Šestnáctá jsou přihlášky k podání (REGZEC A1) připravované hromadně.
     const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs).toHaveLength(16)
+    expect(tabs).toHaveLength(15)
     expect(tabs.some(tab => tab.text().includes('payroll.submissions.tabs.registration_a1'))).toBe(true)
-    expect(tabs.some(tab => tab.text().includes('payroll.submissions.tabs.statutory'))).toBe(true)
+    expect(wrapper.find('[data-test="submissions-open-statutory"]').exists()).toBe(true)
     expect(tabs.some(tab => tab.text().includes('payroll.submissions.tabs.registration_completion'))).toBe(true)
     await clickTab(wrapper, 'regzel')
     await flushPromises()

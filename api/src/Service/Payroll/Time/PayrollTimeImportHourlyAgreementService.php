@@ -27,6 +27,11 @@ final class PayrollTimeImportHourlyAgreementService
         private readonly AverageEarningBatchService $averages,
     ) {}
 
+    public function approveConvertedMonth(int $supplierId, int $employmentId, string $period, string $periodStart, string $reason, ?int $userId): void
+    {
+        $this->approveOrdinaryMonth($supplierId, $employmentId, $period, $periodStart, $reason, $reason, null, $userId);
+    }
+
     /** @return array{adopted:int,already_adopted:int,approved:int,already_approved:int,employment_ids:list<int>,already_adopted_ids:list<int>,exceptions:list<AdoptionIssue>} */
     public function adopt(int $supplierId, int $importId, ?int $userId, bool $confirmOrdinaryMonths = false): array
     {

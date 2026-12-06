@@ -1725,6 +1725,7 @@ onMounted(load)
                       :disabled="!canWrite"
                       accent="payroll"
                       data-test="identity-citizenship-country"
+                      :additional-options="[{ value: 'XX', label: t('payroll.people.profile.stateless_citizenship'), secondary: 'XX' }]"
                       :data-a1-field="index === 0 ? 'identity.citizenship_country_code' : undefined"
                     />
                   </label>

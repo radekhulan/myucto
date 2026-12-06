@@ -201,6 +201,7 @@ describe('PayrollMonthlyChecklistPanel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="monthly-checklist-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="monthly-checklist-summary"]').exists()).toBe(false)
   })
 
   it('u odeslatelné položky nabídne odkaz na existující záložku, ne vlastní odesílání', async () => {
@@ -482,7 +483,7 @@ describe('PayrollMonthlyChecklistPanel', () => {
         agenda_code: 'statutory_insurance',
         agenda_label: 'Zákonné pojištění odpovědnosti zaměstnavatele (úrazové)',
         subject: 'institution:statutory_insurance:123',
-        period: null,
+        period: '2026-07',
         due_on: '2026-08-31',
         phase: 'open',
         days_to_due: 5,
@@ -503,6 +504,8 @@ describe('PayrollMonthlyChecklistPanel', () => {
     expect(statuses).toHaveLength(2)
     expect(statuses[0]!.text()).toBe('payroll.submissions.overview.status.ready')
     expect(statuses[1]!.text()).toBe('payroll.submissions.monthly_checklist.status.open')
+    expect(wrapper.findAll('tbody [data-test="monthly-checklist-action"]').at(-1)?.attributes('data-to'))
+      .toBe('/payroll/payments?period=2026-07&remember=0')
   })
 
   it('u splněné položky ukáže stav Hotovo místo tlačítka', async () => {

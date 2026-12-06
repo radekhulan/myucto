@@ -3897,6 +3897,12 @@ final readonly class PayrollRegistrationEventService
                     . ' například CZ nebo SK.',
             ));
         }
+        if ($value === PayrollRegistrationCodebooks::STATELESS_CITIZENSHIP && $path !== 'identity.citizenship_country_code') {
+            throw new InvalidArgumentException($this->say(
+                $path,
+                'musí označovat stát. Kód XX patří jen do údaje o státním občanství.',
+            ));
+        }
         return $value;
     }
 

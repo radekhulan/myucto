@@ -111,13 +111,28 @@ final class CzIscoCodebookTest extends TestCase
 
     public function testProvenanceNamesSourceLicenceAndVersion(): void
     {
-        $provenance = $this->codebook()->provenance();
+        $provenance = $this->codebook()->provenance('2026-12-31');
 
         self::assertSame(CzIscoCodebook::PACKAGE_KEY, $provenance['package_key']);
         self::assertSame(CzIscoCodebook::DEFAULT_MANIFEST_SHA256, $provenance['manifest_sha256']);
         self::assertSame('2026-02-01', $provenance['classification_version']);
         self::assertSame('CC BY 4.0', $provenance['licence']);
         self::assertStringContainsString('csu.gov.cz', $provenance['source_url']);
+    }
+
+    public function testRevisionStartsOnJanuaryFirstAndKeepsHistoricalEntries(): void
+    {
+        $codebook = $this->codebook();
+        self::assertSame(CzIscoCodebook::STATUS_UNKNOWN, $codebook->status('21527', '2026-12-31'));
+        self::assertSame([], $codebook->search('21527', effectiveOn: '2026-12-31'));
+        self::assertSame(CzIscoCodebook::STATUS_ACTIVE, $codebook->status('21527', '2027-01-01'));
+        self::assertSame('21527', $codebook->search('21527', effectiveOn: '2027-01-01')[0]['code']);
+        self::assertSame('2152', $codebook->find('21527', '2027-01-01')['parent_code']);
+        self::assertSame('Sociální pedagogové', $codebook->find('23596', '2027-01-01')['label']);
+        self::assertSame('2027-01-01', $codebook->provenance('2027-01-01')['classification_version']);
+        self::assertSame(1993, $codebook->provenance('2027-01-01')['entry_count']);
+        self::assertSame(CzIscoCodebook::STATUS_RETIRED, $codebook->status('32114', '2027-01-01'));
+        self::assertNull($codebook->find('21527', '2026-12-31'));
     }
 
     private function codebook(): CzIscoCodebook

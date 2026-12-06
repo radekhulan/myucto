@@ -113,6 +113,13 @@ final class PayrollRegistrationCodebooks
         return self::contains(self::COUNTRY, $code);
     }
 
+    public const STATELESS_CITIZENSHIP = 'XX';
+
+    public static function isCitizenship(?string $code): bool
+    {
+        return $code === self::STATELESS_CITIZENSHIP || self::isCountry($code);
+    }
+
     /** @param list<string> $codebook */
     public static function contains(array $codebook, ?string $code): bool
     {

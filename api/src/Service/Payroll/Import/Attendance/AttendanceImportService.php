@@ -2913,7 +2913,7 @@ final class AttendanceImportService
     }
 
     /** Složka mzdy dopočtené ze sazby a hodin; tatáž jako hodinová mzda šablony Vzor MyÚčto. */
-    private const RATE_WAGE_COMPONENT = ['code' => 'MZDA_HODINOVA_DOCH', 'name' => 'Hodinová mzda podle docházky', 'kind' => 'hourly_wage'];
+    private const RATE_WAGE_COMPONENT = ['code' => AttendanceProfileComponents::RATE_WAGE_CODE, 'name' => 'Hodinová mzda podle docházky', 'kind' => 'hourly_wage'];
 
     /**
      * Mzda ze sjednané hodinové sazby a odpracovaných hodin podkladů.

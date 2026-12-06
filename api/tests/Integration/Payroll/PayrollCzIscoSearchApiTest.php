@@ -77,13 +77,23 @@ final class PayrollCzIscoSearchApiTest extends TestCase
 
     public function testHonoursLimitAndExposesCodebookProvenance(): void
     {
-        $body = $this->json($this->search(['q' => 'ucetni', 'limit' => '3']));
+        $body = $this->json($this->search(['q' => 'ucetni', 'limit' => '3', 'effective_on' => '2026-12-31']));
 
         self::assertCount(3, $body['items']);
         self::assertSame('cz-isco-2026-02-01-v1', $body['codebook']['package_key']);
         self::assertSame('2026-02-01', $body['codebook']['classification_version']);
         self::assertSame('CC BY 4.0', $body['codebook']['licence']);
         self::assertSame(1992, $body['codebook']['entry_count']);
+    }
+
+    public function testSearchUsesTheRequestedEffectiveDate(): void
+    {
+        $before = $this->json($this->search(['q' => '21527', 'effective_on' => '2026-12-31']));
+        self::assertSame([], $before['items']);
+        $after = $this->json($this->search(['q' => '21527', 'effective_on' => '2027-01-01']));
+        self::assertSame('21527', $after['items'][0]['code']);
+        self::assertSame('2027-01-01', $after['codebook']['classification_version']);
+        self::assertSame(422, $this->search(['q' => '21527', 'effective_on' => '2027-02-30'])->getStatusCode());
     }
 
     public function testRejectsEmptyShortAndOversizedQueries(): void

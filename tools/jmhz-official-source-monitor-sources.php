@@ -159,9 +159,9 @@ return [
     ],
     'cssz-jmhz-eportal' => [
         'label' => 'ePortál ČSSZ — Jednotné měsíční hlášení zaměstnavatele',
-        'index_url' => 'https://eportal.cssz.cz/web/portal/-/sluzby/jednotne-mesicni-hlaseni-zamestnavatele',
-        'document_hosts' => ['eportal.cssz.cz', 'www-in.cssz.cz', 'www.cssz.cz'],
-        'document_path_prefixes' => ['/documents/'],
+        'index_url' => 'https://eportal.cssz.gov.cz/sluzba-jednotne-mesicni-hlaseni-zamestnavatele',
+        'document_hosts' => ['eportal.cssz.gov.cz', 'eportal.cssz.cz', 'www-in.cssz.cz', 'www.cssz.cz'],
+        'document_path_prefixes' => ['/cms/documents/', '/documents/'],
         'document_extensions' => ['pdf', 'xlsx', 'xsd', 'zip'],
     ],
 ];

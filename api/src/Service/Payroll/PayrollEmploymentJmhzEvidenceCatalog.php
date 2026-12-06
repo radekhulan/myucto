@@ -283,6 +283,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
             'work_mode_codes' => $this->codebookOptions('pracovni_rezim'),
             // Jen čtyřmístné listy NKPZ — kratší kód ČSSZ nepřijme (EDV 10249).
             'employment_status_codes' => PayrollRegistrationEmploymentStatusCodebook::options(),
+            'employment_status_revision' => PayrollRegistrationEmploymentStatusCodebook::revisedOptions(),
             'workplace_progress_codes' => $this->codebookOptions('prubeh_prace'),
             'pension_type_codes' => $this->codebookOptions('druh_duchodu'),
             'proof_identity_type_codes' => $this->codebookOptions('typ_dokladu'),
@@ -345,8 +346,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
                 ],
                 $pick('duvod_ukonceni_sluz_pomeru'),
             ),
-            // Nabídka 2027 je výčet EDV REGZEC27 1.5.0.3 (s 2119), shodný s 2026;
-            // 2219 z iSMS ČSÚ je tisková chyba sdělení č. 401/2024 Sb.
+            // Výčet 2027 zůstává podle EDV včetně 2119; popisky jsou podle ČSÚ.
             'employment_status_codes' => PayrollRegistrationEmploymentStatusCodebook::options(
                 JmhzSpecVersion::V2027,
             ),

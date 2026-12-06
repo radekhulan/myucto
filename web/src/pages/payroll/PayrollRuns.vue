@@ -108,8 +108,7 @@ const missingPreviousPeriods = ref<string[]>([])
 
 function openMissingPeriod(next: string) {
   period.value = next
-  offset.value = 0
-  void load()
+  changePeriod()
 }
 
 /*
@@ -2107,11 +2106,17 @@ function changePeriod() {
   // opouští, takže padá s ním. Přesnější návrh dorazí z `load()`.
   paymentDateTouched.value = false
   paymentDate.value = fallbackPaymentDate(period.value)
-  void router.replace({ query: { ...route.query, period: period.value } })
+  if (route.query.period !== period.value) void router.replace({ query: { ...route.query, period: period.value } })
   // Jiné období = jiná množina běhů; zůstat na třetí stránce by ukázalo prázdno.
   offset.value = 0
   void load()
 }
+watch(() => route.query.period, () => {
+  const next = payrollQueryPeriod(route.query, period.value)
+  if (period.value === next) return
+  period.value = next
+  changePeriod()
+})
 
 /*
  * Kontrola před během se mění akcemi jinde (hromadné ukončení dohod

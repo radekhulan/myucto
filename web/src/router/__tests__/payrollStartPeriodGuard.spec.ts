@@ -81,13 +81,11 @@ describe('naposledy zvolené mzdové období drží mezi stránkami mezd', () =>
     clearPayrollPeriodSession()
   })
 
-  it('období zvolené na běhu se z menu otevře i na podáních, dokumentech a platbách', async () => {
+  it('období zvolené na běhu se z menu otevře v měsíční práci a dostupných výstupech', async () => {
     expect(await payrollStartPeriodGuard(route('payroll-runs', { period: '2027-01' }))).toBe(true)
 
     for (const [name, params] of [
       ['payroll-runs', {}],
-      ['payroll-submissions', {}],
-      ['payroll-submissions-tab', { tab: 'jmhz' }],
       ['payroll-documents', {}],
       ['payroll-payments', {}],
       ['payroll-quick-inputs', {}],
@@ -222,6 +220,10 @@ describe('výchozí období podle rozpracovaného měsíce firmy', () => {
       data: { periods: { first_open: '2026-12', last_processed: '2026-11' } },
     })
     await payrollStartPeriodGuard(route('payroll-runs', { period: '2026-12' }))
+    expect(await payrollStartPeriodGuard(route('payroll-submissions'))).toBe(true)
+    expect(await payrollStartPeriodGuard(route('payroll-submissions-tab', {}, { tab: 'jmhz' }))).toBe(true)
+    expect(await payrollStartPeriodGuard(route('payroll-submissions-tab', {}, { tab: 'registration_a1' }))).toBe(true)
+    expect(await payrollStartPeriodGuard(route('payroll-submissions-tab', { period: '2026-11' }, { tab: 'registration_a1' }))).toBe(true)
 
     for (const name of ['payroll-documents', 'payroll-payments']) {
       expect(await payrollStartPeriodGuard(route(name)), name).toBe(true)

@@ -26,6 +26,9 @@ const m = vi.hoisted(() => ({
   canRead: vi.fn(),
   hourlyEvidence: vi.fn(),
   saveManualTimeSummary: vi.fn(),
+  importedHoursPreview: vi.fn(),
+  convertImportedHours: vi.fn(),
+  warning: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }))
@@ -43,6 +46,8 @@ vi.mock('@/api/payroll', () => ({
     quickInputs: m.load,
     hourlyEvidence: m.hourlyEvidence,
     saveManualTimeSummary: m.saveManualTimeSummary,
+    importedHoursPreview: m.importedHoursPreview,
+    convertImportedHours: m.convertImportedHours,
     saveQuickInputs: m.save,
     materializeRecurringComponents: m.materialize,
     approveInputsBatch: m.approveBatch,
@@ -58,7 +63,7 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ canWrite: m.canWrite, canRead: m.canRead }),
 }))
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ success: m.success, error: m.error }),
+  useToast: () => ({ success: m.success, error: m.error, warning: m.warning }),
 }))
 // `useFormat` (sdílené formátování) táhne @/i18n, které volá skutečné
 // `createI18n` — továrna proto musí původní modul rozprostřít, ne nahradit.
@@ -227,6 +232,52 @@ describe('PayrollQuickInputs', () => {
       month: { period: payload.period, items: [], total: 0 },
       failures: [],
     }))
+  })
+
+  it('přepočítá import v dialogu a ve filtrovaném seznamu 126 dohod plynule naváže za 25. řádkem', async () => {
+    const remaining = Array.from({ length: 126 }, (_, index) => fixture({
+      employment_id: index + 100, relation_type: 'dpp', full_name: `Dohoda ${index + 1}`,
+      hourly_remuneration_in_period: false, imported_hours_conversion: true, imported_hours_status: 'approved', worked_time: null,
+    }))
+    m.routeQuery = { period: '2026-11', hours_status: 'imported' }
+    m.load.mockImplementation(async (period, { limit, offset }) => ({
+      period, total: remaining.length, items: remaining.slice(offset, offset + limit), imported_hours_count: remaining.length,
+    }))
+    m.importedHoursPreview.mockResolvedValue({ token: 'a'.repeat(64), needs_terms: true, month_approved: true,
+      effective_from: '2026-11-01', date_to: '2026-11-30', relation_type: 'dpp', worked_duration_units: 9000,
+      worked_days: 3, overtime_known: false, imported_wage_minor: 105000, hourly_rate_minor: null, suggested_rate_minor: 35000,
+      basis: 'Syntetická dohoda',
+    })
+    m.convertImportedHours.mockImplementation(async (_period, employmentId) => {
+      remaining.splice(remaining.findIndex(row => row.employment_id === employmentId), 1)
+      return { payable_total_minor: 105000, cancelled_input_id: 7 }
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="quick-hours-filter"]').get('option[value="imported"]').text()).toContain('(126)')
+    await wrapper.get('[data-testid="quick-view-simple"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="quick-simple-employment"]').setValue('124')
+    await wrapper.get('[data-test="quick-convert-imported-simple"]').trigger('click')
+    await flushPromises()
+    expect(m.importedHoursPreview).toHaveBeenLastCalledWith('2026-11', 124)
+    expect(wrapper.get('[data-test="imported-hours-hours"]').element).toHaveProperty('value', '3:00')
+    expect(wrapper.get('[data-test="imported-hours-rate"]').element).toHaveProperty('value', '350,00')
+    await wrapper.get('[data-test="imported-hours-dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(m.convertImportedHours).toHaveBeenCalledOnce()
+    expect(m.convertImportedHours).toHaveBeenCalledWith('2026-11', 124, {
+      token: 'a'.repeat(64), confirm_ordinary_month: true, hourly_rate_minor: 35000, basis: 'Syntetická dohoda',
+      worked_duration_units: 9000, worked_days: 3,
+    })
+    expect(m.importedHoursPreview).toHaveBeenLastCalledWith('2026-11', 125)
+    expect(wrapper.get('[data-testid="quick-hours-filter"]').get('option[value="imported"]').text()).toContain('(125)')
+    await wrapper.get('[data-test="imported-hours-skip"]').trigger('click')
+    await flushPromises()
+    expect(m.load).toHaveBeenLastCalledWith('2026-11', { limit: 25, offset: 25 }, undefined, undefined, 'imported')
+    expect(m.importedHoursPreview).toHaveBeenLastCalledWith('2026-11', 126)
+    expect(m.convertImportedHours).toHaveBeenCalledOnce()
+    wrapper.unmount()
   })
 
   it('otevře import docházky pro vybraný měsíc a zohlední práva k docházce', async () => {

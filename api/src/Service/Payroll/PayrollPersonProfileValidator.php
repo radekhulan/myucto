@@ -350,6 +350,7 @@ final class PayrollPersonProfileValidator
                     ? $this->nullableCountryCode(
                         $row['citizenship_country_code'],
                         "{$path}.citizenship_country_code",
+                        citizenship: true,
                     )
                     : null,
                 'sex_present' => array_key_exists('sex', $row),
@@ -881,13 +882,16 @@ final class PayrollPersonProfileValidator
         return $this->date($value, $path);
     }
 
-    private function countryCode(mixed $value, string $path): string
+    private function countryCode(mixed $value, string $path, bool $citizenship = false): string
     {
         if (!is_string($value) || preg_match('/^[A-Za-z]{2}$/', $value) !== 1) {
             throw new \InvalidArgumentException("{$path} musí být dvoupísmenný kód země.");
         }
         $value = strtoupper($value);
-        if (!PayrollRegistrationCodebooks::isCountry($value)) {
+        $valid = $citizenship
+            ? PayrollRegistrationCodebooks::isCitizenship($value)
+            : PayrollRegistrationCodebooks::isCountry($value);
+        if (!$valid) {
             throw new \InvalidArgumentException("{$path}: kód státu „{$value}\" není v číselníku států. Vyberte stát z nabídky.");
         }
 
@@ -904,13 +908,13 @@ final class PayrollPersonProfileValidator
         return $this->enum($value, $allowed, $path);
     }
 
-    private function nullableCountryCode(mixed $value, string $path): ?string
+    private function nullableCountryCode(mixed $value, string $path, bool $citizenship = false): ?string
     {
         if ($value === null || $value === '') {
             return null;
         }
 
-        return $this->countryCode($value, $path);
+        return $this->countryCode($value, $path, $citizenship);
     }
 
     private function rejectMaskPlaceholder(string $value, string $path): void
