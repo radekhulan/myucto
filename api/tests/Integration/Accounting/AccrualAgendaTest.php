@@ -39,6 +39,7 @@ final class AccrualAgendaTest extends TestCase
 
     private int $supplierId = 0;
     private int $userId = 0;
+    private int $fixtureSequence = 1000;
     private bool $inTx = false;
 
     protected function setUp(): void
@@ -623,7 +624,7 @@ final class AccrualAgendaTest extends TestCase
     /** @param array<string,mixed> $extra */
     private function revenueItem(float $basis, string $from, string $to, array $extra = []): array
     {
-        $origin = $this->manualEntry($from, '311', '384', $basis, 'FV-SYN-' . random_int(1000, 9999));
+        $origin = $this->manualEntry($from, '311', '384', $basis, 'FV-SYN-' . ++$this->fixtureSequence);
         return $this->items->create($this->supplierId, $this->input([
             'basis_amount' => $basis, 'period_from' => $from, 'period_to' => $to, 'origin_entry_id' => $origin, 'activate' => true,
         ] + $extra), $this->userId);
@@ -698,7 +699,7 @@ final class AccrualAgendaTest extends TestCase
         if ($kind === 'deferred_revenue') {
             return $this->revenueItem($basis, $from, $to, $extra);
         }
-        $origin = $this->manualEntry($from, '381', '321', $basis, 'FP-SYN-' . random_int(1000, 9999));
+        $origin = $this->manualEntry($from, '381', '321', $basis, 'FP-SYN-' . ++$this->fixtureSequence);
         return $this->items->create($this->supplierId, $this->input([
             'kind' => 'prepaid_expense', 'accrual_account_code' => '381', 'counter_account_code' => '548',
             'basis_amount' => $basis, 'period_from' => $from, 'period_to' => $to, 'origin_entry_id' => $origin, 'activate' => true,
@@ -710,13 +711,14 @@ final class AccrualAgendaTest extends TestCase
     {
         [$accrual, $counter] = self::kindAccounts($kind);
         $pdo = $this->db->pdo();
+        $originNumber = 'PS-SYN-' . ++$this->fixtureSequence;
         $kind === 'prepaid_expense'
-            ? $this->manualEntry(self::YEAR . '-01-01', '381', '321', $basis, 'PS-SYN-' . random_int(1000, 9999))
-            : $this->manualEntry(self::YEAR . '-01-01', '311', '384', $basis, 'PS-SYN-' . random_int(1000, 9999));
+            ? $this->manualEntry(self::YEAR . '-01-01', '381', '321', $basis, $originNumber)
+            : $this->manualEntry(self::YEAR . '-01-01', '311', '384', $basis, $originNumber);
         $pdo->prepare("INSERT INTO accrual_items (supplier_id, item_no, title, kind, accrual_account_code, counter_account_code,
                            source_type, managed_by, basis_amount, opening_balance, opening_as_of, method, status)
                        VALUES (?, ?, 'Syntetická převzatá položka', ?, ?, ?, 'migration', 'agenda', ?, ?, ?, 'manual', 'completed')")
-            ->execute([$this->supplierId, 'CR-SYN-' . random_int(1000, 9999), $kind, $accrual, $counter, $basis, $basis, self::YEAR . '-01-01']);
+            ->execute([$this->supplierId, 'CR-SYN-' . ++$this->fixtureSequence, $kind, $accrual, $counter, $basis, $basis, self::YEAR . '-01-01']);
         return (int) $pdo->lastInsertId();
     }
 
