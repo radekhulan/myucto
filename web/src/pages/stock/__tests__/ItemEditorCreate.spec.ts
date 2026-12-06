@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 const m = vi.hoisted(() => ({
@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   saveProductEditor: vi.fn(),
   getItemPackaging: vi.fn(),
   getCustomerPrices: vi.fn(),
+  permissions: ['eshop.write', 'stock.items.write'],
 }))
 
 vi.mock('@/api/eshop', () => ({
@@ -49,7 +50,7 @@ vi.mock('@/api/codebooks', () => ({
 }))
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canWrite: (permission: string) => ['eshop.write', 'stock.items.write'].includes(permission) }),
+  useAuthStore: () => ({ canWrite: (permission: string) => m.permissions.includes(permission) }),
 }))
 
 vi.mock('@/stores/supplier', () => ({
@@ -124,9 +125,16 @@ async function mountNewItem() {
   return { router, wrapper }
 }
 
+/** Pole sekce E-shop parametry podle popisku: zaškrtávátko je uvnitř popisku, ostatní pole vedle něj. */
+function eshopField(wrapper: VueWrapper, text: string) {
+  const label = wrapper.findAll('label').find(item => item.text() === text)!.element
+  return new DOMWrapper(label.querySelector('input') ?? label.parentElement!.querySelector('input, select')!)
+}
+
 describe('ItemEditor založení karty', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    m.permissions = ['eshop.write', 'stock.items.write']
     m.createItem.mockResolvedValue({ ...created })
     m.getProduct.mockResolvedValue({ ...created })
     m.saveProductEditor.mockResolvedValue({ ...created, row_version: 2 })
@@ -158,5 +166,50 @@ describe('ItemEditor založení karty', () => {
       row_version: 1,
       product: expect.objectContaining({ is_stocked: false }),
     }))
+  })
+
+  it('pošle při založení i e-shop parametry z formuláře', async () => {
+    const { wrapper } = await mountNewItem()
+    await wrapper.find('input[required]').setValue('Nová karta')
+    await eshopField(wrapper, 'eshop.item.field_pricing_base').setValue('manual')
+    await eshopField(wrapper, 'eshop.item.field_weight_g').setValue('250')
+    await eshopField(wrapper, 'eshop.item.field_warranty_months').setValue('24')
+    await eshopField(wrapper, 'eshop.item.field_delivery_days').setValue('3')
+    await eshopField(wrapper, 'eshop.item.field_export').setValue(true)
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(m.createItem).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Nová karta',
+      is_stocked: true,
+      manufacturer_id: null,
+      pricing_base: 'manual',
+      weight_g: 250,
+      warranty_months: 24,
+      delivery_days: 3,
+      export_eshop: true,
+    }))
+  })
+
+  it('bez práva e-shopu nepovolí e-shop parametry, ale zachová volbu Skladová položka', async () => {
+    m.permissions = ['stock.items.write']
+    const { wrapper } = await mountNewItem()
+    await wrapper.find('input[required]').setValue('Nová karta')
+    for (const field of ['manufacturer', 'pricing_base', 'weight_g', 'warranty_months', 'delivery_days', 'export']) {
+      expect(eshopField(wrapper, `eshop.item.field_${field}`).attributes('disabled')).toBeDefined()
+    }
+    const stocked = eshopField(wrapper, 'eshop.item.field_is_stocked')
+    expect(stocked.attributes('disabled')).toBeUndefined()
+    await stocked.setValue(false)
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const payload = m.createItem.mock.calls[0][0]
+    expect(payload).toMatchObject({ name: 'Nová karta', is_stocked: false })
+    for (const field of ['manufacturer_id', 'warranty_months', 'delivery_days', 'export_eshop', 'weight_g', 'pricing_base']) {
+      expect(payload).not.toHaveProperty(field)
+    }
   })
 })

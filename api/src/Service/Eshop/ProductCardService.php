@@ -177,9 +177,9 @@ final class ProductCardService
             }
             $eshopFields['manufacturer_id'] = $manufacturerId;
         }
-        foreach (['warranty_months', 'delivery_days', 'weight_g'] as $field) {
+        foreach (['warranty_months' => 65535, 'delivery_days' => 65535, 'weight_g' => 4294967295] as $field => $maximum) {
             if (array_key_exists($field, $payload)) {
-                $eshopFields[$field] = $this->intOrNull($payload[$field]);
+                $eshopFields[$field] = $this->nonNegativeIntegerOrNull($payload[$field], $field, $maximum);
             }
         }
         foreach (['export_eshop', 'is_stocked'] as $field) {
@@ -396,6 +396,23 @@ final class ProductCardService
     private function intOrNull(mixed $v): ?int
     {
         return ($v === null || $v === '') ? null : (int) $v;
+    }
+
+    private function nonNegativeIntegerOrNull(mixed $value, string $field, int $maximum): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $number = is_numeric($value) ? (float) $value : NAN;
+        if (!is_finite($number) || $number < 0 || $number > $maximum || floor($number) !== $number) {
+            throw new EshopException(
+                'invalid_eshop_number',
+                'Hmotnost, záruka a dodací lhůta musí být celá nezáporná čísla v povoleném rozsahu.',
+                422,
+                ['field' => $field, 'maximum' => $maximum],
+            );
+        }
+        return (int) $number;
     }
 
     private function strOrNull(mixed $v): ?string
