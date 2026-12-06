@@ -9,6 +9,7 @@ use MyInvoice\Repository\Section74bCorrectionRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Report\VatLedgerService;
+use MyInvoice\Support\Sql\PurchaseSettledExpr;
 
 /**
  * § 74b ZDPH — korekce odpočtu u neuhrazených závazků dlužníka (audit §2.5, PODVOJNE-AUDIT.md).
@@ -31,7 +32,8 @@ use MyInvoice\Service\Report\VatLedgerService;
  *
  * delta > 0 → snížení odpočtu (reduction), delta < 0 → obnovení (restoration). `unpaid` se
  * počítá ze SKUTEČNÝCH úhrad dokladu (záloha advance_paid_amount + bankovní úhrady přes
- * payment_matches s POSTED 'bank' zápisem + hotovostní úhrady cash_documents, shodná měna),
+ * payment_matches s POSTED 'bank' zápisem + hotovostní úhrady cash_documents, shodná měna
+ * + zápočty účinné k rozhodnému dni),
  * NE z generovaného amount_to_pay (ten úhrady bankou/hotovostí neodráží). Tím netting sám
  * správně zvládá částečné úhrady, splátky, zápočty i úplnou úhradu (unpaid_ratio → 0 ⇒
  * target 0 ⇒ plná obnova).
@@ -107,17 +109,13 @@ final class Section74bService
                 continue;
             }
 
-            // status='paid' je AUTORITATIVNÍ signál plné úhrady — nastavuje ho bankovní spárování
-            // i ruční „označit uhrazeno" (vč. legacy dokladů BEZ payment_matches/cash záznamu).
-            // Bez tohoto testu by ručně/legacy uhrazené doklady (realPaid z evidence = 0) vyšly
-            // jako neuhrazené. Doklad zůstává v kandidátech (kvůli obnově odpočtu po úhradě, §74b
-            // odst. 2/4 — target 0 vs. dřívější net_corrected dá restoration).
-            // Částečné úhrady (status received/booked): neuhrazená část = total − skutečně
-            // uhrazeno (záloha + banka přes payment_matches + hotovost cash_documents, viz
-            // fetchCandidates); NE z generovaného amount_to_pay, který úhrady neodráží.
-            $realPaid = $c['status'] === 'paid'
+            // Stav 'paid' kryje i ruční úhrady bez platebních řádků a starší doklady
+            // bez data. Známé datum úhrady po konci období smí ovlivnit až pozdější náhled.
+            $paidByStatus = $c['status'] === 'paid'
+                && ($c['paid_at'] === null || substr((string) $c['paid_at'], 0, 10) <= $periodEnd);
+            $realPaid = $paidByStatus
                 ? $totalWithVat
-                : ((float) $c['advance_paid_amount'] + (float) $c['bank_paid'] + (float) $c['cash_paid']);
+                : ((float) $c['advance_paid_amount'] + (float) $c['bank_paid'] + (float) $c['cash_paid'] + (float) $c['offset_paid']);
             $unpaid = max(0.0, $totalWithVat - $realPaid);
             $unpaidRatio = $totalWithVat > 0.0 ? min(1.0, $unpaid / $totalWithVat) : 0.0;
 
@@ -247,11 +245,8 @@ final class Section74bService
      */
     private function fetchCandidates(int $supplierId, string $periodEnd): array
     {
-        // Skutečná úhrada přijaté faktury = záloha (advance_paid_amount) + bankovní úhrady
-        // (payment_matches s POSTED 'bank' zápisem v ledgeru, reversed_by IS NULL, shodná měna)
-        // + hotovostní úhrady (cash_documents s POSTED 'cash' zápisem, shodná měna). Zrcadlí
-        // {@see PurchaseInvoiceRepository::paidAdvanceAmount()}. NEspoléhá na generovaný
-        // amount_to_pay (= total_with_vat − advance_paid_amount), který úhrady neodráží.
+        // Zápočty posuzujeme k rozhodnému dni stejným pravidlem jako v saldokontu.
+        $offsetPaid = PurchaseSettledExpr::offsetSettledAsOf('pi');
         $vendorDic = VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'pi', 'c');
         $sql =
             "SELECT pi.id, pi.vendor_id, pi.tax_date, pi.issue_date, pi.due_date,
@@ -260,6 +255,7 @@ final class Section74bService
                     pi.vat_classification_code, pi.vat_deduction, pi.vat_deduction_percent,
                     c.company_name AS vendor_name, {$vendorDic} AS vendor_dic,
                     alloc.claimed_alloc, alloc.alloc_count,
+                    ({$offsetPaid}) AS offset_paid,
                     (SELECT COALESCE(SUM(pm.amount), 0)
                        FROM payment_matches pm
                        JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
@@ -300,7 +296,7 @@ final class Section74bService
                 AND pi.due_date <= ?
            ORDER BY pi.due_date, pi.id";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([$supplierId, $supplierId, $periodEnd]);
+        $stmt->execute([...array_fill(0, 5, $periodEnd), $supplierId, $supplierId, $periodEnd]);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 

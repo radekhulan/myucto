@@ -200,15 +200,62 @@ final class Section74bServiceTest extends TestCase
         self::assertSame(1050.0, $rows[$id]['target_reduction']);
     }
 
-    // ── zápočet = úhrada (advance_paid_amount) ────────────────────────────────
-    public function testOffsetTreatedAsPayment(): void
+    public function testConfirmedMutualOffsetReducesOnlyUnpaidPart(): void
     {
-        // Zápočtem uhrazeno 9 075 (75 %) → neuhrazeno 25 % → snížení 525.
-        $id = $this->seed('PF-OFFSET', '2025-01-15', 2100.0, 12100.0, advance: 9075.0);
+        $id = $this->seed('PF-OFFSET', '2025-01-15', 2100.0, 12100.0);
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO offset_agreements (supplier_id, partner_id, document_no, agreement_date, status, total_amount)
+             VALUES (?, ?, 'TEST-74B-OFFSET', '2025-08-31', 'confirmed', 9075)"
+        )->execute([$this->supplierId, $this->vendorId]);
+        $agreementId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            "INSERT INTO offset_agreement_items (supplier_id, agreement_id, doc_type, doc_id, amount)
+             VALUES (?, ?, 'purchase_invoice', ?, 9075)"
+        )->execute([$this->supplierId, $agreementId, $id]);
+
         $rows = $this->previewRows(2025, 8);
         self::assertArrayHasKey($id, $rows);
         self::assertSame(0.25, $rows[$id]['unpaid_ratio']);
         self::assertSame(525.0, $rows[$id]['target_reduction']);
+    }
+
+    public function testFullAccountOffsetBeforeDeadlineDoesNotReduceDeduction(): void
+    {
+        $id = $this->seed('PF-ACCOUNT-OFFSET', '2026-03-06', 34.54, 199.0, taxDate: '2026-02-20');
+        $this->accountOffset($id, '2026-07-19', 199.0);
+
+        self::assertArrayNotHasKey($id, $this->previewRows(2026, 11));
+    }
+
+    public function testFutureAccountOffsetDoesNotSettleHistoricPeriodEvenWithPaidStatus(): void
+    {
+        $id = $this->seed('PF-LATE-OFFSET', '2026-03-06', 34.54, 199.0);
+        $this->accountOffset($id, '2026-11-01', 199.0);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = '2026-11-01' WHERE id = ?")
+            ->execute([$id]);
+
+        $october = $this->previewRows(2026, 10);
+        self::assertSame(34.54, $october[$id]['target_reduction'] ?? null);
+        $this->service->recordAging($this->supplierId, 2026, 10, $this->userId);
+
+        $november = $this->previewRows(2026, 11);
+        self::assertSame('restoration', $november[$id]['movement']);
+        self::assertSame(-34.54, $november[$id]['delta']);
+    }
+
+    private function accountOffset(int $invoiceId, string $date, float $amount): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type)
+             VALUES (?, '365.999874', 'Testovací účet zápočtu', 'liability')"
+        )->execute([$this->supplierId]);
+        $accountId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            "INSERT INTO invoice_settlements (supplier_id, doc_type, doc_id, account_id, amount, settled_on)
+             VALUES (?, 'purchase_invoice', ?, ?, ?, ?)"
+        )->execute([$this->supplierId, $invoiceId, $accountId, $amount, $date]);
     }
 
     // ── částečný nárok na odpočet (§75/§76) → korekce jen z uplatněné části ────
