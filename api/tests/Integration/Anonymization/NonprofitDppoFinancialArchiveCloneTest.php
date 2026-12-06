@@ -103,12 +103,6 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
     }
 
     /**
-     * Finální 504 bez daňové úspory, uložené produkční finalizací, a dvě archivní kopie
-     * téhož XML v daňových podáních.
-     *
-     * @return array{supplier:int, actor:int, return_id:int, snapshot_id:int}
-     */
-    /**
      * Archiv s přičteným nevyužitým snížením (§ 20 odst. 7) kopie odmítne dřív, než XML znovu sestaví: přičtení vzniká
      * jen z dorovnání úspory předchozího období a to anonymizace nepodporuje. Přiznání finalizované dřív, než aplikace
      * sestavovala zvláštní přílohu k ř. 30, by nové sestavení rozšířilo o položku přílohy a kontrola struktury XML by
@@ -136,6 +130,12 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
         });
     }
 
+    /**
+     * Finální 504 bez daňové úspory, uložené produkční finalizací, a dvě archivní kopie
+     * téhož XML v daňových podáních.
+     *
+     * @return array{supplier:int, actor:int, return_id:int, snapshot_id:int}
+     */
     private function finalArchive(): array
     {
         $workflow = new NonprofitDppoNativeWorkflowTest('testNativeFinalizationStoresActual504XmlAndOnlyActualTaxSaving');

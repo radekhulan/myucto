@@ -834,8 +834,11 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         return $savings->confirmUse($this->supplier, $source['source']['id'], $input, $preview['preview_hash'], $preview['head_hash'], $key, $this->actor);
     }
 
-    /** Následující období potvrzené stránkovanou cestou přes HTTP. */
-    /** @param array<string,array<string,mixed>> $decisions další rozhodnutí posouzení podle zdroje (např. přijetí na fond) */
+    /**
+     * Následující období potvrzené stránkovanou cestou přes HTTP.
+     *
+     * @param array<string,array<string,mixed>> $decisions další rozhodnutí posouzení podle zdroje (např. přijetí na fond)
+     */
     private function nextPeriodPaged(?int $period = null, array $decisions = []): array
     {
         $year = $this->year + 1;
