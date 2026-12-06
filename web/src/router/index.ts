@@ -389,7 +389,7 @@ function denyFallback(toName: unknown, auth: ReturnType<typeof useAuthStore>) {
 const HOME_WITHOUT_DASHBOARD = ['invoices', 'purchase-invoices', 'bank-statements', 'documents']
 
 function internalHome(auth: ReturnType<typeof useAuthStore>): string {
-  if (auth.canRead('dashboard') || auth.domainContext?.locked) return 'home'
+  if (auth.canRead('dashboard') || auth.domainContext?.locked || !useSupplierStore().hasSupplier) return 'home'
   return HOME_WITHOUT_DASHBOARD.find(name => auth.canRead(routePermissions[name][0] as PermissionKey)) ?? 'home'
 }
 

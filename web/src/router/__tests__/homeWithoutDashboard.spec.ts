@@ -63,6 +63,13 @@ describe('úvodní stránka interní role bez práva Přehled', () => {
     expect(await authorizationGuard(resolve('/stats'))).toEqual({ name: 'home' })
   })
 
+  it('bez dostupné firmy ponechá na přehledu výzvu k založení nebo zpřístupnění firmy', async () => {
+    signIn('staff', { profile: 2, invoices: 2 })
+    useSupplierStore().setAvailable([], 0)
+    expect(await authorizationGuard(resolve('/'))).toBe(true)
+    expect(await authorizationGuard(resolve('/stats'))).toEqual({ name: 'home' })
+  })
+
   it('s právem Přehled se nic nemění', async () => {
     signIn('staff', { profile: 2, dashboard: 1, invoices: 2 })
     expect(await authorizationGuard(resolve('/'))).toBe(true)
