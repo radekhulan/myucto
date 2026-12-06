@@ -17,6 +17,7 @@ use MyInvoice\Service\Anonymization\DatabaseCloner;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoStoredProof;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Tests\Integration\Tax\NonprofitDppoNativeWorkflowTest;
+use MyInvoice\Tests\Integration\Tax\NonprofitReferenceAssociationEndToEndTest;
 use MyInvoice\Tests\Support\OwnedTestDatabaseCleanup;
 use MyInvoice\Tests\Support\OwnedTestDatabaseSessions;
 use MyInvoice\Tests\Support\CloneSandbox;
@@ -107,6 +108,34 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
      *
      * @return array{supplier:int, actor:int, return_id:int, snapshot_id:int}
      */
+    /**
+     * Archiv s přičteným nevyužitým snížením (§ 20 odst. 7) kopie odmítne dřív, než XML znovu sestaví: přičtení vzniká
+     * jen z dorovnání úspory předchozího období a to anonymizace nepodporuje. Přiznání finalizované dřív, než aplikace
+     * sestavovala zvláštní přílohu k ř. 30, by nové sestavení rozšířilo o položku přílohy a kontrola struktury XML by
+     * kopii zastavila. Kdyby kopie dorovnání úspory začala podporovat, musí strukturu takového XML zachovat.
+     */
+    public function testCloneRejectsArchiveWithUnusedReductionAddbackBeforeRebuildingXml(): void
+    {
+        $this->withOwnedSource(function (Config $config, string $source, string $target, PDO $server): void {
+            $workflow = new NonprofitReferenceAssociationEndToEndTest('testPagedSecondPeriodXmlAppendixItemizesUnusedReductionAddbackOnLine30');
+            (new \ReflectionMethod($workflow, 'setUp'))->invoke($workflow);
+            // Anonymizace stránkovaného posouzení J6 není podporovaná, archiv proto vzniká posouzením původní cestou.
+            (new \ReflectionMethod($workflow, 'finalSecondPeriodWithAddback'))->invoke($workflow, false, true);
+            (new \ReflectionMethod($workflow, 'dropStoredAddbackAppendix'))->invoke($workflow);
+            $this->property($workflow, 'db')->pdo()->commit();
+            $sourceDigest = $this->digest($server, $source);
+
+            try {
+                CloneSandbox::anonymized($server, $config, $source, 'synthetic-dppo-archive-addback');
+                self::fail('Kopie archivu s dorovnáním úspory prošla.');
+            } catch (\RuntimeException $e) {
+                self::assertStringContainsString('dorovnání úspory z předchozího období', $e->getMessage());
+                self::assertStringNotContainsString('se liší i mimo identitu poplatníka', $e->getMessage());
+            }
+            self::assertSame($sourceDigest, $this->digest($server, $source), 'Zdrojová databáze se při odmítnuté kopii změnila.');
+        });
+    }
+
     private function finalArchive(): array
     {
         $workflow = new NonprofitDppoNativeWorkflowTest('testNativeFinalizationStoresActual504XmlAndOnlyActualTaxSaving');

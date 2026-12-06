@@ -66,7 +66,7 @@ final class DppoReturnCalculator
 
     /** Upozornění u finálního přiznání, jehož uložené XML přílohu k ř. 30 za přičtené nevyužité snížení nemá. */
     public const UNUSED_REDUCTION_APPENDIX_MISSING = 'XML finálního přiznání neobsahuje zvláštní přílohu k ř. 30 za přičtené nevyužité snížení'
-        . ' základu (§ 20 odst. 7). Přiznání vraťte do rozpracovaného stavu a znovu finalizujte.';
+        . ' základu (§ 20 odst. 7). Pokud jste přiznání ještě nepodali, vraťte ho do rozpracovaného stavu a znovu finalizujte.';
 
     /** Popisky řádků, které nesou jen ruční položky s explicitním řádkem. */
     private const ITEM_LINE_LABELS = [

@@ -978,7 +978,8 @@ celá, k základu daně se nic nepřičítá. Nepoužitou část aplikace přič
 v poměru nepoužité úspory k celé úspoře: například při snížení 100 000 Kč, úspoře
 21 000 Kč a použití 10 500 Kč přičte 50 000 Kč. Přičtená částka jde na řádek 30 přiznání
 a aplikace ji rozvede na zvláštní příloze k řádku 30. Finální přiznání, jehož XML tuto přílohu
-nemá, aplikace označí upozorněním; vraťte ho do rozpracovaného stavu a znovu finalizujte.
+nemá, aplikace označí upozorněním. Pokud jste ho ještě nepodali, vraťte ho do rozpracovaného
+stavu a znovu finalizujte.
 
 Pracovní plocha pro posouzení neziskové organizace načítá podklady po stránkách. Nejprve
 zobrazí pouze souhrn zdrojů a potvrzenou historii. Koncept otevřete výslovně po volbě
