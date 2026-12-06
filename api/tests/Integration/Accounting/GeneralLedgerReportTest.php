@@ -790,6 +790,26 @@ final class GeneralLedgerReportTest extends TestCase
         $without = $this->ledgerDetail(null, null, ['without_reversed' => true]);
         self::assertSame($plain['dates'], $without['dates']);
         self::assertSame($plain['balance'], $without['balance']);
+
+        // Vědomě konzervativní: i s původním zápisem před exportem zůstává storno dvojice i jeho storno
+        // (u storna celého zápisu by storno se stornem storna vypadlo).
+        $later = $this->ledgerDetail('2099-09-02', null, ['without_reversed' => true]);
+        self::assertSame(['2099-09-02', '2099-09-03'], $later['dates']);
+    }
+
+    /** Převzatá data: storno, které je zároveň opravným zápisem storna dvojic, se s originálem nevynechá. */
+    public function testDetailedExportWithoutReversedKeepsPairWhoseStornoIsAlsoPairReversal(): void
+    {
+        $other = $this->manual([self::l('518', 'debit', 2), self::l('211', 'credit', 2)], '2099-03-01');
+        $original = $this->manual([self::l('518', 'debit', 100), self::l('211', 'credit', 100)], '2099-03-02');
+        $storno = $this->posting->reverse($this->supplierId, $original, ['entry_date' => '2099-03-05', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $this->db->pdo()->prepare('INSERT INTO journal_pair_reversals (supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?, ?, 1, ?, 1)')
+            ->execute([$this->supplierId, $other, $storno]);
+
+        $plain = $this->ledgerDetail(null, null, []);
+        self::assertSame(['2099-03-01', '2099-03-02', '2099-03-05'], $plain['dates']);
+        $without = $this->ledgerDetail(null, null, ['without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
     }
 
     /** Dva zápisy navázané na jedno storno (např. po importu) se nevyruší: nic nevypadne. */
