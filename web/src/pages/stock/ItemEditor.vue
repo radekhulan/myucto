@@ -1747,14 +1747,14 @@ function onImgError(e: Event) {
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('eshop.item.field_manufacturer') }}</label>
-                <select v-model="eshop.manufacturer_id" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none">
+                <select v-model="eshop.manufacturer_id" :disabled="!canWriteEshop" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none disabled:opacity-50">
                   <option :value="null">{{ t('eshop.item.none') }}</option>
                   <option v-for="m in manufacturers" :key="m.id" :value="m.id">{{ m.name }}</option>
                 </select>
               </div>
               <div>
                 <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('eshop.item.field_pricing_base') }}</label>
-                <select v-model="eshop.pricing_base" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none">
+                <select v-model="eshop.pricing_base" :disabled="!canWriteEshop" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none disabled:opacity-50">
                   <option value="weighted_avg">{{ t('eshop.item.pricing_weighted_avg') }}</option>
                   <option value="last_purchase">{{ t('eshop.item.pricing_last_purchase') }}</option>
                   <option value="manual">{{ t('eshop.item.pricing_manual') }}</option>
@@ -1762,18 +1762,18 @@ function onImgError(e: Event) {
               </div>
               <div>
                 <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('eshop.item.field_weight_g') }}</label>
-                <input v-model="eshop.weight_g" type="number" min="0" step="1"
-                  class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
+                <input v-model="eshop.weight_g" type="number" min="0" max="4294967295" step="1" :disabled="!canWriteEshop"
+                  class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none disabled:opacity-50" />
               </div>
               <div>
                 <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('eshop.item.field_warranty_months') }}</label>
-                <input v-model="eshop.warranty_months" type="number" min="0" step="1"
-                  class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
+                <input v-model="eshop.warranty_months" type="number" min="0" max="65535" step="1" :disabled="!canWriteEshop"
+                  class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none disabled:opacity-50" />
               </div>
               <div>
                 <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('eshop.item.field_delivery_days') }}</label>
-                <input v-model="eshop.delivery_days" type="number" min="0" step="1"
-                  class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
+                <input v-model="eshop.delivery_days" type="number" min="0" max="65535" step="1" :disabled="!canWriteEshop"
+                  class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none disabled:opacity-50" />
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-5 mt-3">
@@ -1782,7 +1782,7 @@ function onImgError(e: Event) {
                 {{ t('eshop.item.field_is_stocked') }}
               </label>
               <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
-                <input v-model="eshop.export_eshop" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
+                <input v-model="eshop.export_eshop" type="checkbox" :disabled="!canWriteEshop" class="rounded border-neutral-300 text-primary-600 disabled:opacity-50" />
                 {{ t('eshop.item.field_export') }}
               </label>
             </div>

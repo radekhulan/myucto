@@ -26254,10 +26254,14 @@ paths:
                   type:
                   - integer
                   - 'null'
+                  minimum: 0
+                  maximum: 65535
                 delivery_days:
                   type:
                   - integer
                   - 'null'
+                  minimum: 0
+                  maximum: 65535
                 export_eshop:
                   type: boolean
                 is_stocked:
@@ -26266,6 +26270,8 @@ paths:
                   type:
                   - integer
                   - 'null'
+                  minimum: 0
+                  maximum: 4294967295
                 pricing_base:
                   type: string
                 i18n:
@@ -26317,7 +26323,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
-          description: Neplatná vazba (výrobce/kategorie/štítek) nebo více hlavních kategorií
+          description: Neplatná vazba (výrobce/kategorie/štítek), více hlavních kategorií nebo neplatný číselný parametr (`invalid_eshop_number`).
         '409':
           description: 'version_conflict: karta byla mezitím změněna'
   /api/v1/eshop/media/{mid}/file:
@@ -27315,10 +27321,16 @@ paths:
                   description: Výrobce. Spolu se zárukou, dodací lhůtou, hmotností, cenovou bází a exportem níže jde o e-shop parametry, které vyžadují právo `eshop.write`. Výrobce musí patřit firmě.
                 warranty_months:
                   type: [integer, 'null']
+                  minimum: 0
+                  maximum: 65535
                 delivery_days:
                   type: [integer, 'null']
+                  minimum: 0
+                  maximum: 65535
                 weight_g:
                   type: [integer, 'null']
+                  minimum: 0
+                  maximum: 4294967295
                 pricing_base:
                   type: string
                   enum: [weighted_avg, last_purchase, manual]
@@ -27344,7 +27356,7 @@ paths:
         '409':
           description: Skladová karta s tímto SKU už existuje.
         '422':
-          description: Výrobce nepatří firmě (`manufacturer_invalid`). Karta se nezaloží.
+          description: Výrobce nepatří firmě (`manufacturer_invalid`) nebo číselný parametr je neplatný (`invalid_eshop_number`). Karta se nezaloží.
   /api/v1/stock/items/{id}:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'

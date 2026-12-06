@@ -19,6 +19,7 @@ final class ErrorCatalog
     /** @var array<string,string> CZ → EN */
     private const MAP = [
         'Neplatný požadavek.' => 'Invalid request.',
+        'Hmotnost, záruka a dodací lhůta musí být celá nezáporná čísla v povoleném rozsahu.' => 'Weight, warranty and delivery time must be non-negative whole numbers within the allowed range.',
         'Soubor nenalezen.' => 'File not found.',
         'Nahrání souboru se nezdařilo.' => 'The file could not be uploaded.',
         'Zadejte název tématu (nejvýše 180 znaků).' => 'Enter a topic title (up to 180 characters).',

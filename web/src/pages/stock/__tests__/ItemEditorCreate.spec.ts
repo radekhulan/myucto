@@ -192,17 +192,22 @@ describe('ItemEditor založení karty', () => {
     }))
   })
 
-  it('bez práva e-shopu e-shop parametry při založení neposílá', async () => {
+  it('bez práva e-shopu nepovolí e-shop parametry, ale zachová volbu Skladová položka', async () => {
     m.permissions = ['stock.items.write']
     const { wrapper } = await mountNewItem()
     await wrapper.find('input[required]').setValue('Nová karta')
-    await eshopField(wrapper, 'eshop.item.field_warranty_months').setValue('24')
+    for (const field of ['manufacturer', 'pricing_base', 'weight_g', 'warranty_months', 'delivery_days', 'export']) {
+      expect(eshopField(wrapper, `eshop.item.field_${field}`).attributes('disabled')).toBeDefined()
+    }
+    const stocked = eshopField(wrapper, 'eshop.item.field_is_stocked')
+    expect(stocked.attributes('disabled')).toBeUndefined()
+    await stocked.setValue(false)
 
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
     const payload = m.createItem.mock.calls[0][0]
-    expect(payload).toMatchObject({ name: 'Nová karta', is_stocked: true })
+    expect(payload).toMatchObject({ name: 'Nová karta', is_stocked: false })
     for (const field of ['manufacturer_id', 'warranty_months', 'delivery_days', 'export_eshop', 'weight_g', 'pricing_base']) {
       expect(payload).not.toHaveProperty(field)
     }
