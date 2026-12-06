@@ -552,7 +552,7 @@ QR obsahuje:
 - částku v měně faktury,
 - variabilní symbol (jen CZK SPAYD; SEPA EPC ho používá jen v poznámce),
 - měnu,
-- zprávu pro příjemce (variabilní symbol a jméno odběratele),
+- zprávu pro příjemce „Faktura <číslo dokladu>“, u dokladu v angličtině „Invoice <číslo dokladu>“,
 - datum splatnosti (volitelné pole `DT`, jen CZK SPAYD).
 
 Volba **Vystavené doklady: zahrnout datum splatnosti** (`Firma → Nastavení`, záložka

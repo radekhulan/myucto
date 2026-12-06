@@ -124,4 +124,41 @@ final class QrPaymentPayloadTest extends TestCase
         yield 'timestamp is not a DATE' => ['2026-06-30 00:00:00'];
         yield 'non-string' => [20260630];
     }
+
+    public function testInvoiceMessageFollowsInvoiceLanguage(): void
+    {
+        self::assertSame('Invoice 2026001', QrPaymentGenerator::invoiceMessage('2026001', 'en'));
+        self::assertSame('Faktura 2026001', QrPaymentGenerator::invoiceMessage('2026001', 'cs'));
+        self::assertSame('Faktura 2026001', QrPaymentGenerator::invoiceMessage('2026001', null));
+        self::assertSame('Invoice', QrPaymentGenerator::invoiceMessage('', 'en'));
+    }
+
+    public function testEnglishInvoiceMessageReachesCzkAndEpcPayloads(): void
+    {
+        $message = QrPaymentGenerator::invoiceMessage('2026001', 'en');
+
+        $czk = $this->generator->buildPayload('CZK', 1000.0, '2026001', $this->czBank, message: $message);
+        self::assertNotNull($czk);
+        self::assertStringContainsString('Invoice', $czk);
+        self::assertStringNotContainsString('Faktura', $czk);
+
+        $epc = $this->generator->buildPayload(
+            'EUR',
+            100.0,
+            '2026001',
+            ['iban' => 'CZ6508000000192000145399'],
+            'Prague Pixels',
+            message: $message,
+        );
+        self::assertNotNull($epc);
+        self::assertStringContainsString('Invoice 2026001', $epc);
+        self::assertStringNotContainsString('Faktura', $epc);
+    }
+
+    public function testDefaultMessageStaysCzechWithoutLanguage(): void
+    {
+        $czk = $this->generator->buildPayload('CZK', 1000.0, '2026001', $this->czBank);
+        self::assertNotNull($czk);
+        self::assertStringContainsString('Faktura', $czk);
+    }
 }
