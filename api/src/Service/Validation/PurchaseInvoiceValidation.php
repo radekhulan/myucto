@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Validation;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Service\Tax\Vat\EuAcquisitionTaxDate;
 use MyInvoice\Support\PaymentMethods;
 use MyInvoice\Support\PublicAuthorityFeeText;
@@ -96,31 +97,7 @@ final class PurchaseInvoiceValidation
             $err['currency_id'][] = 'Neplatné currency_id';
         }
 
-        if (!empty($data['issue_date']) && !self::isValidDate((string) $data['issue_date'])) {
-            $err['issue_date'][] = 'Neplatné datum vystavení';
-        } elseif (empty($data['issue_date'])) {
-            $err['issue_date'][] = 'Datum vystavení je povinné';
-        }
-
-        if (!empty($data['due_date']) && !self::isValidDate((string) $data['due_date'])) {
-            $err['due_date'][] = 'Neplatné datum splatnosti';
-        } elseif (empty($data['due_date'])) {
-            $err['due_date'][] = 'Datum splatnosti je povinné';
-        }
-
-        if (!empty($data['tax_date']) && !self::isValidDate((string) $data['tax_date'])) {
-            $err['tax_date'][] = 'Neplatné DUZP';
-        }
-
-        if (!empty($data['received_at']) && !self::isValidDate((string) $data['received_at'])) {
-            $err['received_at'][] = 'Neplatné datum přijetí';
-        }
-
-        // Datum dodání (§ 25 vstup, migrace 1785) — evidenční, ale nesmí být nesmysl:
-        // z něj se počítá zákonné DUZP pořízení zboží z JČS.
-        if (!empty($data['delivery_date']) && !self::isValidDate((string) $data['delivery_date'])) {
-            $err['delivery_date'][] = 'Neplatné datum dodání';
-        }
+        $err += self::headerDates($data);
 
         // Manuální varsymbol — volitelný
         if (array_key_exists('varsymbol', $data) && $data['varsymbol'] !== null && $data['varsymbol'] !== '') {
@@ -130,6 +107,23 @@ final class PurchaseInvoiceValidation
             }
             if (preg_match('/[\x00-\x1f\x7f]/', $vs)) {
                 $err['varsymbol'][] = 'Varsymbol obsahuje neplatné znaky';
+            }
+        }
+
+        $payment = $data['payment'] ?? null;
+        if ($payment !== null && !is_array($payment)) {
+            $err['payment'][] = 'Neplatné platební údaje';
+        } elseif (is_array($payment)) {
+            foreach (['account_number' => 34, 'bank_code' => 10, 'iban' => 34, 'bic' => 11, 'variable_symbol' => 20] as $field => $limit) {
+                $value = $payment[$field] ?? null;
+                if ($value === null) {
+                    continue;
+                }
+                if (!is_string($value) && !is_int($value)) {
+                    $err["payment.{$field}"][] = 'Neplatný platební údaj';
+                } elseif (mb_strlen(trim((string) $value)) > $limit) {
+                    $err["payment.{$field}"][] = "Platební údaj může mít nejvýše {$limit} znaků";
+                }
             }
         }
 
@@ -186,6 +180,35 @@ final class PurchaseInvoiceValidation
             }
         }
 
+        return $err;
+    }
+
+    /** @return array<string, string[]> */
+    public static function headerDates(array $data): array
+    {
+        $err = [];
+        foreach ([
+            'issue_date' => ['Datum vystavení je povinné', 'Neplatné datum vystavení'],
+            'due_date' => ['Datum splatnosti je povinné', 'Neplatné datum splatnosti'],
+        ] as $field => [$required, $invalid]) {
+            $date = $data[$field] ?? null;
+            if ($date === null || $date === '') {
+                $err[$field][] = $required;
+            } elseif (!IsoDate::isValidOptional($date)) {
+                $err[$field][] = $invalid;
+            }
+        }
+
+        foreach ([
+            'tax_date' => 'Neplatné DUZP',
+            'received_at' => 'Neplatné datum přijetí',
+            'delivery_date' => 'Neplatné datum dodání',
+            'exchange_rate_date' => 'Neplatné datum kurzu',
+        ] as $field => $message) {
+            if (!IsoDate::isValidOptional($data[$field] ?? null)) {
+                $err[$field][] = $message;
+            }
+        }
         return $err;
     }
 
@@ -288,11 +311,5 @@ final class PurchaseInvoiceValidation
             }
         }
         return false;
-    }
-
-    private static function isValidDate(string $date): bool
-    {
-        $d = \DateTimeImmutable::createFromFormat('Y-m-d', $date);
-        return $d !== false && $d->format('Y-m-d') === $date;
     }
 }

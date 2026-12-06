@@ -5294,6 +5294,7 @@ paths:
       description: |
         Vytvoří fakturu ve stavu `draft`. Pro vystavení (přidělení čísla, zápis do
         DB účetně) volej `POST /api/v1/invoices/{id}/issue`.
+        Neplatné datum vrací 400 s názvem pole v `error.fields`.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
       requestBody:
@@ -5749,6 +5750,7 @@ paths:
         U nedraftového dokladu s položkami se odmítne s 422 `no_items`, i při `force=1`.
         Poslané neprázdné `items` řádky nahradí
         (DELETE + INSERT), takže payload musí nést kompletní seznam.
+        Neplatné datum vrací 400 s názvem pole v `error.fields`.
 
         Vynucená úprava vystaveného dokladu (`force=1`, u zaúčtovaného dokladu
         přeúčtuje deník) i úprava v uzavřeném účetním období je účetní úkon:
@@ -12219,6 +12221,8 @@ paths:
         s `error` (doklad zůstal úplným konceptem). Přes API token bez plného zápisu se
         automatické zaúčtování odloží (`posting: {action: deferred, reason: api_token}`),
         doklad zaúčtuje uživatel v aplikaci. Jiný `status` než `draft` a `received` vrací 400.
+        Bez vyplněného `received_at` se zapíše datum vystavení se zdrojem `import`.
+        Neplatné datum nebo příliš dlouhý platební údaj vrací 400 s detaily v `error.fields`.
       parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
       requestBody:
         required: true
@@ -12285,6 +12289,8 @@ paths:
         hodnotu, `null` vymaže nullable sloupce (`tax_date`, `delivery_date`, `notes`,
         `expense_category_id`, platební měnová pole). `items`, `vat_overrides`, `vat_allocations`,
         `payment` a `cash_register_id` se nahradí jen tehdy, když jsou poslány.
+        Pokud je `received_at` prázdné nebo chybí, zachová se uložené datum přijetí i jeho zdroj.
+        Neplatné datum nebo příliš dlouhý platební údaj vrací 400 s detaily v `error.fields`.
 
         Vynechané `vat_deduction` zachová uloženou hodnotu; na `none` se nastaví jen při změně
         dodavatele na neplátce. Vynechané `vat_classification_code` se odvodí znovu z položek, pokud
@@ -17590,7 +17596,7 @@ paths:
                 create: { type: boolean, description: U analytiky určuje, zda se má nový účet založit. }
                 replacement_account_code: { type: [string, "null"], maxLength: 32, description: Aktivní existující analytický účet použitý místo nezaloženého návrhu. }
                 description: { type: string, maxLength: 255 }
-                description_contains: { type: string, maxLength: 190 }
+                description_contains: { type: [string, "null"], maxLength: 120 }
                 message_contains: { type: [string, "null"], maxLength: 190 }
                 expense_kind: { type: string, enum: [service, material, small_asset, small_intangible, fixed_asset] }
                 target_account_code: { type: string, maxLength: 32, description: Aktivní analytický účet pro pravidlo nákladů. }
@@ -17624,6 +17630,7 @@ paths:
         '201': { description: Balíček a pravidla vytvořeny. }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: Analýza není hotová nebo návrh nepatří do této analýzy. }
+        '422': { description: Fragment textu položky v návrhu je delší než 120 znaků. }
 
   /api/v1/accounting/setup-assistant/bundles/{id}/reclassification:
     post:
@@ -57067,9 +57074,9 @@ components:
             resp. úhradou zálohové faktury), aby s nimi vznikly i navazující vazby.
             Úprava dokladu (`PUT`) přijímá tytéž hodnoty. `payment_calendar` je původní
             společný typ: `/issue` ho odmítne s `422 calendar_type_required`.
-        issue_date: { type: string, format: date, description: "Default = dnes" }
+        issue_date: { type: string, format: date, description: "Default = dnes při založení bez pole. Prázdný řetězec vrací 400." }
         due_date: { type: string, format: date, description: "Default = issue_date + payment_due_days (z projektu/klienta/supplier)" }
-        tax_date: { type: [string, "null"], format: date, description: "DUZP. U proforem a kalendářů `rent_calendar`, `advance_calendar` se ignoruje (uloží se null)." }
+        tax_date: { type: [string, "null"], format: date, description: "DUZP. Při založení běžného dokladu prázdný řetězec vrací 400. U proforem a kalendářů `rent_calendar`, `advance_calendar` se při založení uloží null." }
         calendar_contract_ref:
           type: [string, "null"]
           maxLength: 190
@@ -60177,7 +60184,12 @@ components:
         tax_date: { type: [string, "null"], format: date }
         delivery_date: { type: [string, "null"], format: date, description: "Datum dodání / převzetí z dokladu (vstup § 25 ZDPH pro DUZP). NULL = na dokladu neuvedeno; systém ho NEDOMÝŠLÍ, doklad jen dostane varování eu_acquisition_delivery_date_missing." }
         due_date: { type: string, format: date }
-        received_at: { type: string, format: date }
+        received_at:
+          anyOf:
+            - { type: string, format: date }
+            - { type: string, pattern: '^[ \t\r\n]*$' }
+            - { type: 'null' }
+          description: "Při založení bez data přijetí se použije datum vystavení. Při aktualizaci prázdná hodnota zachová uložené datum přijetí i jeho zdroj."
         received_at_source: { type: string, enum: [manual, import], description: "Odkud pochází datum přijetí. 'manual' = zadal ho uživatel → vstupuje do období odpočtu (§ 73 odst. 1 písm. a ZDPH); 'import' = jen otisk dne importu / AI extrakce → do zařazení se nepočítá. Překlápí se až SKUTEČNOU změnou pole, ne pouhým přeuložením dokladu." }
         prices_include_vat: { type: boolean, description: "Ceny položek zadané včetně DPH (migrace 0083)" }
         expense_category_id: { type: [integer, "null"], description: "FK do /expense-categories — kategorie nákladu pro CRM/dashboard" }
@@ -60711,6 +60723,15 @@ components:
         note_above_items: { type: [string, "null"] }
         note_below_items: { type: [string, "null"] }
         advance_paid_amount: { type: number, default: 0 }
+        payment:
+          type: [object, "null"]
+          description: "Platební údaje dodavatele. Limity řetězců se ověřují po oříznutí okolních mezer."
+          properties:
+            account_number: { type: [string, "null"], maxLength: 34 }
+            bank_code: { type: [string, "null"], maxLength: 10 }
+            iban: { type: [string, "null"], maxLength: 34 }
+            bic: { type: [string, "null"], maxLength: 11 }
+            variable_symbol: { type: [string, "null"], maxLength: 20 }
         payment_currency_id: { type: [integer, "null"] }
         payment_exchange_rate: { type: [number, "null"] }
         paid_amount_payment_ccy: { type: [number, "null"] }

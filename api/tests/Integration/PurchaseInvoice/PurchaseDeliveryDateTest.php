@@ -112,6 +112,26 @@ final class PurchaseDeliveryDateTest extends TestCase
         self::assertNull($this->repo->find($id, $this->supplierId)['delivery_date']);
     }
 
+    public function testUpdatingIssueDateKeepsExistingReceivedDateWhenOmitted(): void
+    {
+        $payload = [
+            'vendor_id' => $this->vendorId,
+            'vendor_invoice_number' => 'TEST-RECEIVED-DATE',
+            'issue_date' => '2099-06-04',
+            'due_date' => '2099-06-18',
+            'currency_id' => $this->currencyId,
+        ];
+        $id = $this->repo->createDraft(['received_at' => '2099-06-06', 'received_at_source' => 'manual'] + $payload, $this->userId, $this->supplierId);
+        $this->piIds[] = $id;
+
+        self::assertTrue($this->repo->updateDraft($id, ['issue_date' => '2099-06-05'] + $payload, $this->supplierId));
+
+        $updated = $this->repo->find($id, $this->supplierId);
+        self::assertSame('2099-06-05', $updated['issue_date']);
+        self::assertSame('2099-06-06', $updated['received_at']);
+        self::assertSame('manual', $updated['received_at_source']);
+    }
+
     private function vendor(): int
     {
         $czId = (int) ($this->db->pdo()->query("SELECT id FROM countries WHERE iso2='DE' LIMIT 1")->fetchColumn() ?: 0);

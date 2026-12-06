@@ -7,7 +7,9 @@ namespace MyInvoice\Tests\Integration\Accounting;
 use MyInvoice\Action\Accounting\DraftPostingPreviewAction;
 use MyInvoice\Action\Accounting\JournalAction;
 use MyInvoice\Action\Invoice\CreateInvoiceAction;
+use MyInvoice\Action\Invoice\UpdateInvoiceAction;
 use MyInvoice\Action\PurchaseInvoice\CreatePurchaseInvoiceAction;
+use MyInvoice\Action\PurchaseInvoice\UpdatePurchaseInvoiceAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
@@ -47,7 +49,9 @@ final class InvoiceLinePostingTest extends TestCase
     private JournalAction $journal;
     private DraftPostingPreviewAction $preview;
     private CreatePurchaseInvoiceAction $createPurchase;
+    private UpdatePurchaseInvoiceAction $updatePurchase;
     private CreateInvoiceAction $createInvoice;
+    private UpdateInvoiceAction $updateInvoice;
     private PurchaseInvoiceRepository $purchases;
 
     private int $supplierId = 0;
@@ -74,7 +78,9 @@ final class InvoiceLinePostingTest extends TestCase
             $this->journal = $c->get(JournalAction::class);
             $this->preview = $c->get(DraftPostingPreviewAction::class);
             $this->createPurchase = $c->get(CreatePurchaseInvoiceAction::class);
+            $this->updatePurchase = $c->get(UpdatePurchaseInvoiceAction::class);
             $this->createInvoice = $c->get(CreateInvoiceAction::class);
+            $this->updateInvoice = $c->get(UpdateInvoiceAction::class);
             $this->purchases = $c->get(PurchaseInvoiceRepository::class);
             $seeder = $c->get(ChartOfAccountsSeeder::class);
         } catch (\Throwable $e) {
@@ -324,6 +330,77 @@ final class InvoiceLinePostingTest extends TestCase
             ['311|debit|12100.00', '604|credit|10000.00', '343.200|credit|2100.00'],
             self::signature($preview['body']['lines']),
         );
+    }
+
+    public function testIssuedInvoiceRejectsInvalidDatesBeforeResolvingDefaultsOrWriting(): void
+    {
+        $payload = $this->invoicePayload([$this->saleItem()]);
+        $created = self::decode(($this->createInvoice)($this->request('POST', $payload), new Psr7Response()));
+        self::assertSame(201, $created['status'], json_encode($created['body'], JSON_UNESCAPED_UNICODE));
+        $id = (int) $created['body']['id'];
+
+        $withoutDueDate = $payload;
+        unset($withoutDueDate['due_date']);
+        foreach ([
+            ['issue_date', ['issue_date' => ''] + $payload],
+            ['issue_date', ['issue_date' => 'neplatné datum'] + $withoutDueDate],
+            ['tax_date', ['tax_date' => ''] + $payload],
+        ] as [$field, $invalid]) {
+            $response = self::decode(($this->createInvoice)($this->request('POST', $invalid), new Psr7Response()));
+            self::assertSame(400, $response['status']);
+            self::assertArrayHasKey($field, $response['body']['error']['fields']);
+        }
+
+        $response = self::decode(($this->updateInvoice)(
+            $this->request('PUT', ['issue_date' => '', 'invoice_type' => 'proforma']),
+            new Psr7Response(),
+            ['id' => (string) $id],
+        ));
+        self::assertSame(400, $response['status']);
+        self::assertArrayHasKey('issue_date', $response['body']['error']['fields']);
+    }
+
+    public function testCreatePurchaseWithBlankReceivedDateUsesIssueDate(): void
+    {
+        $payload = $this->purchasePayload([$this->purchaseItem()]);
+        $payload['received_at'] = '';
+
+        $created = self::decode(($this->createPurchase)($this->request('POST', $payload), new Psr7Response()));
+
+        self::assertSame(201, $created['status'], json_encode($created['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame(self::DATE, $created['body']['received_at']);
+        self::assertSame('import', $created['body']['received_at_source']);
+    }
+
+    #[Group('fulltext-transactions')]
+    public function testBlankReceivedDatePreservesSavedDateInPreviewAndUpdate(): void
+    {
+        $payload = $this->purchasePayload([$this->purchaseItem()]);
+        $receivedAt = '2026-03-05';
+        $payload['received_at'] = $receivedAt;
+        $created = self::decode(($this->createPurchase)($this->request('POST', $payload), new Psr7Response()));
+        self::assertSame(201, $created['status'], json_encode($created['body'], JSON_UNESCAPED_UNICODE));
+        $id = (int) $created['body']['id'];
+
+        $original = $this->draftPreview('purchase-invoices', $id, $payload);
+        $preview = $this->draftPreview('purchase-invoices', $id, ['received_at' => ''] + $payload);
+        self::assertSame(200, $original['status'], json_encode($original['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame($original, $preview);
+        $row = $this->purchases->find($id, $this->supplierId);
+        self::assertSame('draft', $row['status']);
+        self::assertSame($receivedAt, $row['received_at']);
+        self::assertSame('manual', $row['received_at_source']);
+
+        foreach (['', null, '  '] as $blank) {
+            $updated = self::decode(($this->updatePurchase)(
+                $this->request('PUT', ['received_at' => $blank, 'received_at_source' => 'import']),
+                new Psr7Response(),
+                ['id' => (string) $id],
+            ));
+            self::assertSame(200, $updated['status'], json_encode($updated['body'], JSON_UNESCAPED_UNICODE));
+            self::assertSame($receivedAt, $updated['body']['received_at']);
+            self::assertSame('manual', $updated['body']['received_at_source']);
+        }
     }
 
     /** Chyba uložení (tady chybějící dodavatel) je odpovědí náhledu, nic se neuloží. */

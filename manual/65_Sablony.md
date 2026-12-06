@@ -205,7 +205,7 @@ Postup má tři oddělené kroky.
 **Krok 2: Kontrola návrhů a vytvoření pravidel.**
 
 1. Projděte návrhy v záložkách podle typu (pravidla nákladů, analytiky, předkontace, bankovní pravidla, majetek, kvalita dat). Filtr **Zdroj návrhu** odliší místní slovník, AI a vzory z historie.
-2. Podporovaný návrh můžete před schválením upravit tlačítkem **Upravit návrh** (český název, klíčová fráze, účty MD/D) a uložit **Uložit návrh**.
+2. Podporovaný návrh můžete před schválením upravit tlačítkem **Upravit návrh** (český název, klíčová fráze, účty MD/D) a uložit **Uložit návrh**. Klíčová fráze pravidla nákladů může mít nejvýše 120 znaků.
 3. Vyberte návrhy a klikněte na **Vytvořit vybrané**.
 4. Chcete-li vytvořit balíček jen ze stávajících pravidel (opakovaná analýza nenašla nic nového), klikněte na **Použít aktivní pravidla**.
 

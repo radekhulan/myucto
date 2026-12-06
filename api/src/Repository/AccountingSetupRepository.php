@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\Expense\ExpenseRuleText;
 use PDO;
 
 final class AccountingSetupRepository
@@ -309,11 +310,14 @@ final class AccountingSetupRepository
                 'source' => 'existing',
                 'proposal' => $rule,
             ], $existingExpenseRules);
-            $payload = array_merge($payload, array_map(fn (array $row): array => [
-                'proposal_id' => (int) $row['id'],
-                'type' => (string) $row['proposal_type'],
-                'proposal' => self::decodeJson($row['proposal_json']),
-            ], $rows));
+            foreach ($rows as $row) {
+                $proposal = self::decodeJson($row['proposal_json']);
+                $proposalId = (int) $row['id'];
+                if ($row['proposal_type'] === 'expense_rule' && isset($proposal['description_contains'])) {
+                    $proposal['description_contains'] = ExpenseRuleText::normalize('description_contains', $proposal['description_contains'], ['proposal_id' => $proposalId]);
+                }
+                $payload[] = ['proposal_id' => $proposalId, 'type' => (string) $row['proposal_type'], 'proposal' => $proposal];
+            }
             $json = self::json($payload);
             $hash = hash('sha256', $json);
             $pdo->prepare(

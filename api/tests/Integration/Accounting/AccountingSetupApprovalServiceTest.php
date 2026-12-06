@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting;
 
+use MyInvoice\Action\Accounting\AccountingSetupAssistantAction;
 use MyInvoice\Repository\AccountingSetupRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\ExpenseClassificationRuleRepository;
@@ -19,6 +20,47 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('integration')]
 final class AccountingSetupApprovalServiceTest extends BankPostingTestCase
 {
+    public function testExpenseRuleDescriptionIsLimitedBeforeEditingAndApproving(): void
+    {
+        $setup = $this->container->get(AccountingSetupRepository::class);
+        $jobs = $this->container->get(ImportJobRepository::class);
+        $action = $this->container->get(AccountingSetupAssistantAction::class);
+        $jobId = $jobs->create($this->supplierId, 'accounting_setup_analysis', [], $this->userId);
+        $runId = $setup->createRun($this->supplierId, $jobId, [], 1, $this->userId);
+        $setup->completeRun($runId, str_repeat('a', 64), str_repeat('b', 64), str_repeat('c', 64), []);
+        $valid = str_repeat('příliš', 20);
+        $tooLong = $valid . 'ž';
+        $setup->addProposal($runId, $this->supplierId, 'expense_rule', hash('sha256', 'description-length'), 'Pravidlo testu', 0.9, 3, 3000, [
+            'name' => 'Pravidlo testu',
+            'description_contains' => $tooLong,
+            'expense_kind' => 'service',
+            'target_account_code' => '501.900',
+        ], []);
+        $proposalId = (int) $setup->proposals($this->supplierId, $runId)[0]['id'];
+        $runArgs = ['id' => (string) $runId];
+        $proposalArgs = $runArgs + ['proposalId' => (string) $proposalId];
+
+        $rejectedApproval = $this->callAction($action, 'approve', 'POST', 'accountant', ['proposal_ids' => [$proposalId]], $runArgs);
+        self::assertSame(422, $rejectedApproval['status'], json_encode($rejectedApproval['body'], JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame('description_contains', $rejectedApproval['body']['error']['field']);
+        self::assertSame($proposalId, $rejectedApproval['body']['error']['proposal_id']);
+        self::assertSame('pending', $setup->findProposal($this->supplierId, $runId, $proposalId)['decision']);
+
+        $rejectedEdit = $this->callAction($action, 'updateProposal', 'PUT', 'accountant', ['description_contains' => $tooLong], $proposalArgs);
+        self::assertSame(422, $rejectedEdit['status']);
+        self::assertSame('value_too_long', $rejectedEdit['body']['error']['code']);
+        self::assertSame(120, $rejectedEdit['body']['error']['max_length']);
+        self::assertSame(121, $rejectedEdit['body']['error']['length']);
+
+        $acceptedEdit = $this->callAction($action, 'updateProposal', 'PUT', 'accountant', ['description_contains' => $valid], $proposalArgs);
+        self::assertSame(200, $acceptedEdit['status']);
+        self::assertSame($valid, $acceptedEdit['body']['proposal']['proposal_json']['description_contains']);
+
+        $acceptedApproval = $this->callAction($action, 'approve', 'POST', 'accountant', ['proposal_ids' => [$proposalId]], $runArgs);
+        self::assertSame(201, $acceptedApproval['status'], json_encode($acceptedApproval['body'], JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame(1, $acceptedApproval['body']['bundle']['expense_rules_created']);
+    }
+
     public function testPendingProposalCanBeEditedOnlyBeforeApprovalAndWithinTenant(): void
     {
         $supplierId = $this->cloneSupplier('double_entry');

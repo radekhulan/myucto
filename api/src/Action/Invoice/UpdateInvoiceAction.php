@@ -152,6 +152,10 @@ final class UpdateInvoiceAction
         // Generický `note` → `note_below_items` (issue #38). Musí být hned tady, ještě nad
         // guardy: force_mode="notes_only" i auditní diff čtou už konkrétní klíč.
         $body = InvoiceNoteAlias::normalize($body);
+        $dateErrors = InvoiceValidation::headerDates($body, (string) $existing['invoice_type']);
+        if ($dateErrors !== []) {
+            return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $dateErrors]);
+        }
 
         // Textový řádek (InvoiceItemKind::TEXT) hned v kanonickém tvaru: jen popis a sazba.
         // Derivace OSS, klasifikace DPH, sklad ani kontrola soudržnosti ho pak neuvidí jako

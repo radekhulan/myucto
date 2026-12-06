@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Repository;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Service\Integration\WebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Dimension\DraftItemDimensionRealign;
@@ -1636,7 +1637,9 @@ final class PurchaseInvoiceRepository
 
         // C6 (§ 73/1/a): 'manual' = účetní vědomě zadala datum přijetí ve formuláři,
         // 'import' = otisk data importu. Rozhoduje o období odpočtu ve VatLedgerService.
-        $receivedAtSource = (($data['received_at_source'] ?? null) === 'manual') ? 'manual' : 'import';
+        $hasReceivedAt = !IsoDate::isBlank($data['received_at'] ?? null);
+        $receivedAt = $hasReceivedAt ? (string) $data['received_at'] : (string) $data['issue_date'];
+        $receivedAtSource = $hasReceivedAt && ($data['received_at_source'] ?? null) === 'manual' ? 'manual' : 'import';
 
         // Forma úhrady (migrace 1128). Pořadí: co poslal volající (editor / AI import)
         // → předvolba dodavatele (`clients.default_payment_method`) → 'bank_transfer'.
@@ -1689,7 +1692,7 @@ final class PurchaseInvoiceRepository
             // Datum dodání (§ 25 vstup) je evidenční — zákonné DUZP zůstává v tax_date.
             empty($data['delivery_date']) ? null : (string) $data['delivery_date'],
             (string) $data['due_date'],
-            (string) ($data['received_at'] ?? $data['issue_date']),
+            $receivedAt,
             $receivedAtSource,
             (int) $data['currency_id'],
             $exchangeRate,
@@ -2171,7 +2174,8 @@ final class PurchaseInvoiceRepository
 
         // C6 (§ 73/1/a): zdroj data přijetí přepisujeme jen když ho volající poslal —
         // jinak by manuální update bez received_at otisk 'manual' degradoval zpět na 'import'.
-        $hasReceivedAtSource = array_key_exists('received_at_source', $data);
+        $receivedAt = IsoDate::isBlank($data['received_at'] ?? null) ? null : (string) $data['received_at'];
+        $hasReceivedAtSource = $receivedAt !== null && array_key_exists('received_at_source', $data);
         $receivedAtSourceParam = null;
         $receivedAtSourceSet = '';
         if ($hasReceivedAtSource) {
@@ -2248,7 +2252,7 @@ final class PurchaseInvoiceRepository
 
         $sql = 'UPDATE purchase_invoices SET
                 vendor_id = ?, vendor_invoice_number = ?, document_kind = ?,
-                issue_date = ?, tax_date = ?, delivery_date = ?, due_date = ?, received_at = ?,
+                issue_date = ?, tax_date = ?, delivery_date = ?, due_date = ?, received_at = COALESCE(?, received_at),
                 currency_id = ?'
               . $rateSet . ',
                 reverse_charge = ?, prices_include_vat = ?, language = ?,
@@ -2276,7 +2280,7 @@ final class PurchaseInvoiceRepository
             // Datum dodání (§ 25 vstup) je evidenční — zákonné DUZP zůstává v tax_date.
             empty($data['delivery_date']) ? null : (string) $data['delivery_date'],
             (string) $data['due_date'],
-            (string) ($data['received_at'] ?? $data['issue_date']),
+            $receivedAt,
             (int) $data['currency_id'],
             ...$rateParams,
             !empty($data['reverse_charge']) ? 1 : 0,
