@@ -27230,6 +27230,7 @@
       "deleted": "Platba smazána.",
       "delete_confirm": "Smazat platbu {amount} ze dne {date}?",
       "locked_bank": "Platba z bankovního párování - ruší se přes „Zrušit spárování“ v detailu výpisu.",
+      "locked_cash": "Platba z pokladního dokladu {number} - ruší se stornem dokladu v Pokladně, které smaže i platbu.",
       "bank_transactions_title": "Související bankovní operace",
       "bank_transactions_hint": "Operace je přímo spárovaná s fakturou, ale není samostatně započtená v evidenci plateb. Zobrazené údaje odpovídají původnímu bankovnímu záznamu.",
       "counterparty": "Protistrana",

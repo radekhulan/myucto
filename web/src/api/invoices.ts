@@ -57,6 +57,8 @@ export interface InvoicePayment {
   tax_document_invoice_id: number | null
   tax_document_varsymbol?: string | null
   tax_document_status?: InvoiceStatus | null
+  /** Nestornovaný pokladní doklad, ze kterého platba vznikla: ruší ji jen storno dokladu v Pokladně. */
+  cash_document_number?: string | null
   /** Platbu založil převod z jiného systému (POHODA, Money S3). */
   taken_over?: boolean
   /** Převzatá platba bez protějšku v MyÚčtu: server ji nesmaže. */

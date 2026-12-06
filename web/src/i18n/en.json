@@ -27230,6 +27230,7 @@
       "deleted": "Payment deleted.",
       "delete_confirm": "Delete payment {amount} from {date}?",
       "locked_bank": "Payment from bank matching — remove it via “Unmatch” in the statement detail.",
+      "locked_cash": "Payment from cash document {number} - cancel it by reversing the document in Cash, which also deletes the payment.",
       "bank_transactions_title": "Related bank transactions",
       "bank_transactions_hint": "The transaction is directly matched to the invoice but is not counted separately in the payment ledger. The displayed details come from the original bank record.",
       "counterparty": "Counterparty",
