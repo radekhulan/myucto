@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentExporter;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
@@ -270,6 +271,272 @@ final class NonprofitTaxAssessmentTest extends TestCase
         $withdrawn = $this->service->withdraw($this->supplier, $this->period, $confirmed['id'], 'Doplnění jiných podkladů', 'withdraw', $this->actor);
         $assessment['decisions'][$id]['facts'] = ['claim_exemption' => false, 'income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => 'Původní obecná podpora'];
         $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->service->confirm($this->supplier, $this->period, $assessment, $snapshot['input_hash'], 'Změna volby', 'gift-changed', $this->actor, $withdrawn['id']));
+    }
+
+    /**
+     * Postavení posouzení doložené potvrzeným právním profilem období (nová revize profilu jen při změně).
+     * VPP bez dřívějšího profilu zůstává bez profilu jako dosud.
+     */
+    private function legal(string $kind): void
+    {
+        $service = new NonprofitLegalProfileService($this->db);
+        $latest = $service->latest($this->supplier, $this->period);
+        if (($latest['profile']['kind'] ?? ($kind === 'narrow_vpp' ? 'narrow_vpp' : null)) === $kind) return;
+        $revision = $latest['revision_no'] ?? 0;
+        $service->confirm($this->supplier, $this->period, ['expected_revision' => $revision, 'idempotency_key' => 'legal-' . $this->period . '-' . ($revision + 1),
+            'reason' => 'Synthetic legal status review', 'profile' => ['kind' => $kind,
+                'entity_type' => ['narrow_vpp' => 'association', 'non_vpp' => 'other_non_vpp', 'svj' => 'svj'][$kind], 'main_activity_nonbusiness' => true,
+                'legal_basis' => 'zdp_17a', 'evidence' => 'Synthetic statutes']], $this->actor);
+    }
+
+    private function confirmGift(string $profile, bool $claim, string $key, ?int $expected, bool $documented = true): array
+    {
+        if ($documented) $this->legal($profile);
+        $snapshot = $this->service->read($this->supplier, $this->period)['snapshot'];
+        $assessment = $this->assessment($snapshot);
+        $assessment['profile']['kind'] = $profile;
+        $assessment['decisions'][$snapshot['sources'][0]['id']] = ['title' => 'gift', 'evidence' => 'Synthetic gift contract', 'facts' => $claim
+            ? ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Synthetic exemption election']
+            : ['claim_exemption' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Synthetic taxable gift']];
+        return $this->service->confirm($this->supplier, $this->period, $assessment, $snapshot['input_hash'], 'Synthetic gift review', $key, $this->actor, $expected);
+    }
+
+    public function testGiftElectionOfPublicBenefitTaxpayerDoesNotBindCorrectedNonPublicBenefitStatus(): void
+    {
+        $this->post('682', '250.00');
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-vpp', null);
+        // Opravené postavení non_vpp osvobození nepřipouští; potvrzení s neosvobozeným darem projde.
+        $nonVpp = $this->confirmGift('non_vpp', false, 'gift-non-vpp', $vpp['id']);
+        self::assertSame(2, $nonVpp['revision_no']);
+        self::assertSame('subject', $nonVpp['result']['rows'][0]['classification']['regime']);
+        // Návrat k VPP: platí původní rozhodnutí VPP, revize non_vpp ho neruší.
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('narrow_vpp', false, 'gift-vpp-changed', $nonVpp['id']));
+        $back = $this->confirmGift('narrow_vpp', true, 'gift-vpp-again', $nonVpp['id']);
+        self::assertSame(3, $back['revision_no']);
+        self::assertSame('exempt', $back['result']['rows'][0]['classification']['regime']);
+    }
+
+    public function testCorrectedSvjStatusIsNotBoundByPublicBenefitGiftElection(): void
+    {
+        $this->post('682', '250.00');
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-vpp', null);
+        $svj = $this->confirmGift('svj', false, 'gift-svj', $vpp['id']);
+        self::assertSame(['svj', 'subject'], [$svj['result']['profile'], $svj['result']['rows'][0]['classification']['regime']]);
+    }
+
+    public function testUndocumentedNonPublicBenefitStatusCannotBypassGiftElection(): void
+    {
+        // Bez potvrzeného právního profilu je postavení non_vpp jen prohlášení v posouzení: zámek platí dál.
+        $this->post('682', '250.00');
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-vpp', null);
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('non_vpp', false, 'gift-declared-non-vpp', $vpp['id'], false));
+    }
+
+    public function testLaterLegalProfileDoesNotDocumentEarlierDeclaredStatus(): void
+    {
+        // Revize non_vpp bez právního profilu nese volbu jako VPP; pozdější profil non_vpp,
+        // opravený zpět na VPP, ji zpětně nedoloží. Že se doložení čte ze snímku revize, a ne z dnešního
+        // profilu, rozlišuje testLaterLegalProfileDoesNotDocumentAnotherPeriod.
+        $this->post('682', '250.00');
+        $declared = $this->confirmGift('non_vpp', false, 'gift-declared-non-vpp', null, false);
+        $this->legal('non_vpp');
+        $this->legal('narrow_vpp');
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('narrow_vpp', true, 'gift-vpp-after-declared', $declared['id']));
+    }
+
+    public function testGiftElectionStaysLockedBetweenPublicBenefitRevisions(): void
+    {
+        $this->post('682', '250.00');
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-vpp', null);
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('narrow_vpp', false, 'gift-vpp-to-vpp', $vpp['id']));
+        // Ani mezilehlá revize non_vpp nedovolí změnit volbu při návratu k VPP (VPP → non_vpp → VPP).
+        $nonVpp = $this->confirmGift('non_vpp', false, 'gift-non-vpp', $vpp['id']);
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('narrow_vpp', false, 'gift-back-changed', $nonVpp['id']));
+    }
+
+    public function testNonPublicBenefitRevisionLeavesLaterPublicBenefitElectionFree(): void
+    {
+        $this->post('682', '250.00');
+        $nonVpp = $this->confirmGift('non_vpp', false, 'gift-non-vpp', null);
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-vpp-first-election', $nonVpp['id']);
+        self::assertSame(2, $vpp['revision_no']);
+        // První rozhodnutí VPP se zamkne.
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('narrow_vpp', false, 'gift-vpp-changed', $vpp['id']));
+    }
+
+    public function testPublicBenefitGiftElectionFromAnotherPeriodBindsLaterNonPublicBenefitRevision(): void
+    {
+        // Výjimka ze zámku platí jen pro opravu postavení v tomtéž období. Dar osvobozený pod VPP
+        // v roce 2025 a přenesený společnou alokací do roku 2026 nesmí revize non_vpp 2026 zdanit.
+        $currentPeriod = $this->period;
+        $this->period = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2025, '2025-01-01', '2025-12-31');
+        $this->pdo->prepare("UPDATE supplier_accounting_frameworks SET effective_from = '2025-01-01' WHERE supplier_id = ?")->execute([$this->supplier]);
+        $source = $this->post('682', '100.00', date: '2025-06-01');
+        $this->confirmGift('narrow_vpp', true, 'gift-prior-vpp', null);
+        $this->period = $currentPeriod;
+        $this->joint($source);
+        $this->legal('non_vpp');
+        $current = $this->service->read($this->supplier, $this->period)['snapshot'];
+        $changed = $this->assessment($current);
+        $changed['profile']['kind'] = 'non_vpp';
+        $positive = array_values(array_filter($current['sources'], static fn (array $row): bool => $row['amount_cents'] > 0));
+        $changed['funding_sources'] = [['anchor' => $positive[0]['id'], 'members' => array_column($current['sources'], 'id'),
+            'evidence' => 'Synthetic complete cross-year allocation correction']];
+        foreach ($current['sources'] as $row) $changed['decisions'][$row['id']] = ['title' => 'gift', 'evidence' => 'Synthetic allocated gift',
+            'facts' => ['claim_exemption' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Synthetic separate income']];
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->service->confirm($this->supplier, $this->period, $changed,
+            $current['input_hash'], 'Synthetic cross-year non-VPP revision', 'gift-cross-year-non-vpp', $this->actor));
+    }
+
+    /** Rok 2025 s darem a jeho společná alokace do aktuálního roku; vrací [období 2025, id řádku daru]. */
+    private function crossYearGift(): array
+    {
+        $currentPeriod = $this->period;
+        $prior = $this->period = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2025, '2025-01-01', '2025-12-31');
+        $this->pdo->prepare("UPDATE supplier_accounting_frameworks SET effective_from = '2025-01-01' WHERE supplier_id = ?")->execute([$this->supplier]);
+        $source = $this->post('682', '100.00', date: '2025-06-01');
+        $this->period = $currentPeriod;
+        return [$prior, $source];
+    }
+
+    /** Potvrzení aktuálního roku, kde všechny části přeneseného daru mají stejné postavení a volbu. */
+    private function confirmAllocatedGift(string $profile, bool $claim, string $key, ?int $expected = null): array
+    {
+        $this->legal($profile);
+        $current = $this->service->read($this->supplier, $this->period)['snapshot'];
+        $assessment = $this->assessment($current);
+        $assessment['profile']['kind'] = $profile;
+        $positive = array_values(array_filter($current['sources'], static fn (array $row): bool => $row['amount_cents'] > 0));
+        $assessment['funding_sources'] = [['anchor' => $positive[0]['id'], 'members' => array_column($current['sources'], 'id'),
+            'evidence' => 'Synthetic complete cross-year allocation correction']];
+        foreach ($current['sources'] as $row) $assessment['decisions'][$row['id']] = ['title' => 'gift', 'evidence' => 'Synthetic allocated gift', 'facts' => $claim
+            ? ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Synthetic exemption election']
+            : ['claim_exemption' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Synthetic separate income']];
+        return $this->service->confirm($this->supplier, $this->period, $assessment, $current['input_hash'], 'Synthetic allocated gift review', $key, $this->actor, $expected);
+    }
+
+    public function testReplacedPublicBenefitElectionDoesNotBindAnotherPeriod(): void
+    {
+        // Jiná období váže jen platná (poslední potvrzená) revize: rok 2025 opravený na non_vpp
+        // žádnou volbu nenese, takže rok 2026 se potvrdí i jako non_vpp s neosvobozeným darem.
+        [$prior, $source] = $this->crossYearGift();
+        $current = $this->period;
+        $this->period = $prior;
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-prior-vpp', null);
+        $this->confirmGift('non_vpp', false, 'gift-prior-non-vpp', $vpp['id']);
+        $this->period = $current;
+        $this->joint($source);
+        self::assertSame(1, $this->confirmAllocatedGift('non_vpp', false, 'gift-current-non-vpp')['revision_no']);
+    }
+
+    public function testLegalProfileChangeWithoutNewAssessmentDoesNotRebindAnotherPeriod(): void
+    {
+        // Rok 2025 opravený doloženě na non_vpp, potom profil 2025 vrácený na VPP bez nového
+        // posouzení. Rozhoduje platná revize a profil, pod kterým vznikla: rok 2025 se pomíjí
+        // dál, rok 2026 jde potvrdit i znovu potvrdit (žádná slepá ulička).
+        [$prior, $source] = $this->crossYearGift();
+        $current = $this->period;
+        $this->period = $prior;
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-prior-vpp', null);
+        $this->confirmGift('non_vpp', false, 'gift-prior-non-vpp', $vpp['id']);
+        $this->period = $current;
+        $this->joint($source);
+        $first = $this->confirmAllocatedGift('narrow_vpp', false, 'gift-current-vpp-taxed');
+        $this->period = $prior;
+        $this->legal('narrow_vpp');
+        $this->period = $current;
+        $again = $this->confirmAllocatedGift('narrow_vpp', false, 'gift-current-vpp-taxed-again', $first['id']);
+        self::assertSame(2, $again['revision_no']);
+    }
+
+    public function testLaterLegalProfileDoesNotDocumentAnotherPeriod(): void
+    {
+        // Revize non_vpp roku 2025 bez profilu nese volbu jako VPP; profil non_vpp potvrzený až
+        // potom ji zpětně nedoloží, takže rok 2026 dar osvobodit nesmí.
+        [$prior, $source] = $this->crossYearGift();
+        $current = $this->period;
+        $this->period = $prior;
+        $this->confirmGift('non_vpp', false, 'gift-prior-declared', null, false);
+        $this->legal('non_vpp');
+        $this->period = $current;
+        $this->joint($source);
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmAllocatedGift('narrow_vpp', true, 'gift-current-exempt'));
+    }
+
+    public function testLaterPeriodElectionBindsCorrectionOfEarlierPeriod(): void
+    {
+        // Volba VPP pozdějšího roku nad přeneseným darem váže i opravu postavení dřívějšího roku.
+        [$prior, $source] = $this->crossYearGift();
+        $current = $this->period;
+        $this->period = $prior;
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-prior-vpp', null);
+        $this->period = $current;
+        $this->joint($source);
+        $this->confirmAllocatedGift('narrow_vpp', true, 'gift-current-vpp');
+        $this->period = $prior;
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('non_vpp', false, 'gift-prior-correction', $vpp['id']));
+    }
+
+    public function testCorrectedPeriodStaysConfirmableAfterAnotherPeriodChoseDifferently(): void
+    {
+        // Rok 2025: VPP osvobodil, pak oprava na non_vpp. Rok 2026 (VPP) pak dar neosvobodil.
+        // Opakované potvrzení roku 2025 jako non_vpp musí projít; porovnávají se jen volby, které
+        // potvrzovanou revizi váží. Návrat roku 2025 k VPP narazí na obě volby (původní VPP 2025
+        // i platnou 2026), které nejde splnit současně.
+        [$prior, $source] = $this->crossYearGift();
+        $current = $this->period;
+        $this->period = $prior;
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-prior-vpp', null);
+        $nonVpp = $this->confirmGift('non_vpp', false, 'gift-prior-non-vpp', $vpp['id']);
+        $this->period = $current;
+        $this->joint($source);
+        $this->confirmAllocatedGift('narrow_vpp', false, 'gift-current-vpp-taxed');
+        $this->period = $prior;
+        $again = $this->confirmGift('non_vpp', false, 'gift-prior-non-vpp-again', $nonVpp['id']);
+        self::assertSame(3, $again['revision_no']);
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('narrow_vpp', true, 'gift-prior-back-exempt', $again['id']));
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmGift('narrow_vpp', false, 'gift-prior-back-taxed', $again['id']));
+    }
+
+    public function testWithdrawnPublicBenefitPeriodStillBindsAnotherNonPublicBenefitPeriod(): void
+    {
+        // Stažení nezruší volbu: jiné období váže poslední POTVRZENÁ revize.
+        [$prior, $source] = $this->crossYearGift();
+        $current = $this->period;
+        $this->period = $prior;
+        $vpp = $this->confirmGift('narrow_vpp', true, 'gift-prior-vpp', null);
+        $this->service->withdraw($this->supplier, $this->period, $vpp['id'], 'Synthetic assessment review', 'gift-prior-withdrawn', $this->actor);
+        $this->period = $current;
+        $this->joint($source);
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->confirmAllocatedGift('non_vpp', false, 'gift-current-non-vpp'));
+    }
+
+    public function testDocumentedManualRevisionKeepsGiftElectionLocked(): void
+    {
+        // Ruční metoda nese v souhrnu jen postavení `documented`; zamyká konzervativně i s druhem organizace non_vpp.
+        $this->period = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2023, '2023-01-01', '2023-12-31');
+        $this->pdo->prepare("UPDATE supplier_accounting_frameworks SET effective_from = '2023-01-01' WHERE supplier_id = ?")->execute([$this->supplier]);
+        $this->post('682', '250.00', date: '2023-06-01');
+        // Právní profil non_vpp souhlasí s druhem organizace: zamyká ruční metoda, ne chybějící doložení.
+        $this->legal('non_vpp');
+        $manual = function (bool $claim): array {
+            $snapshot = $this->service->read($this->supplier, $this->period)['snapshot'];
+            $assessment = $this->assessment($snapshot);
+            $assessment['profile'] = ['kind' => 'documented', 'entity_kind' => 'non_vpp', 'evidence' => 'Synthetic documented status'];
+            $assessment['method'] = ['mode' => 'documented_manual', 'valid_from' => '2023-01-01', 'valid_to' => '2023-12-31',
+                'legal_basis' => 'Synthetic legislation applicable to this fiscal period', 'evidence' => 'Synthetic classification working paper'];
+            $assessment['decisions'][$snapshot['sources'][0]['id']] = ['title' => 'gift', 'evidence' => 'Synthetic gift contract', 'legal_basis' => 'zdp_19b',
+                'final_regime' => $claim ? 'exempt' : 'subject', 'final_method' => $claim ? 'none' : 'return', 'facts' => $claim
+                    ? ['claim_exemption' => true, 'election_evidence' => 'Synthetic exemption election']
+                    : ['claim_exemption' => false]];
+            return [$assessment, $snapshot['input_hash']];
+        };
+        [$assessment, $hash] = $manual(true);
+        $first = $this->service->confirm($this->supplier, $this->period, $assessment, $hash, 'Synthetic manual review', 'gift-manual', $this->actor);
+        self::assertSame('documented', $first['result']['profile']);
+        [$assessment, $hash] = $manual(false);
+        $this->refused('nonprofit_tax_gift_election_locked', fn () => $this->service->confirm($this->supplier, $this->period, $assessment, $hash,
+            'Synthetic manual change', 'gift-manual-changed', $this->actor, $first['id']));
     }
 
     public function testSignedReversalAndTechnicalTaxEntriesDoNotDistortPretaxBridge(): void

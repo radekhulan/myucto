@@ -58,13 +58,13 @@ final class NonprofitTaxAssessmentService
             $history = $this->assessments->history($supplierId, $periodId, true);
             $previous = $history === [] ? null : $history[array_key_last($history)];
             if (($previous['id'] ?? null) !== $expectedAssessmentId) throw new NonprofitTaxAssessmentException('nonprofit_tax_assessment_changed', 'Mezitím vzniklo jiné posouzení. Je nutné zkontrolovat aktuální revizi.', 409);
-            $this->giftElections->assert($supplierId, (static function () use ($snapshot, $assessment): \Generator {
+            $this->giftElections->assert($supplierId, $periodId, (static function () use ($snapshot, $assessment): \Generator {
                 foreach ($snapshot['sources'] as $source) {
                     $decision = $assessment['decisions'][$source['id']];
                     yield ['origin' => (int) $source['origin']['line_id'], 'title' => (string) ($decision['title'] ?? ''),
                         'claim_exemption' => $decision['facts']['claim_exemption'] ?? null];
                 }
-            })());
+            })(), $this->giftElections->profile(['result' => $result]));
             $this->laterFunding->assertRevisionsUnused($supplierId, $periodId, array_values(array_filter([$previous, ['result' => $result]])));
             return $this->assessments->append($supplierId, $periodId, $previous,
                 'confirmed', $reason, $key, $requestHash, $snapshot, $assessment, $result, $actor);

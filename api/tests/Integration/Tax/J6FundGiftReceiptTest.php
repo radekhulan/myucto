@@ -1025,6 +1025,233 @@ final class J6FundGiftReceiptTest extends TestCase
         }
     }
 
+    /**
+     * Doložená oprava postavení roku přijetí na non_vpp: rozhodnutí VPP o přijetí ji neváže. Platné zúčtování jiného
+     * období, které převzalo původní volbu, se nejdřív odvolá; pak projde rok přijetí a zúčtování převezme novou volbu.
+     */
+    public function testCorrectedReceiptYearStatusReleasesTheGiftElectionAfterWithdrawingItsReleases(): void
+    {
+        $this->legalProfile(2025, 'narrow_vpp');
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $second = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true)]);
+
+        $this->legalProfile(2025, 'non_vpp');
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'corrected'),
+            '2026-01-01 – 2026-12-31. Nejdřív posouzení těchto období odvolejte');
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2026], $second['id'],
+            'Syntetické přehodnocení', 'withdraw-2026-' . $this->supplier, $this->actor);
+        $corrected = $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'corrected-after-withdrawal');
+        self::assertSame('zdp_23_3a_14', $this->rows($corrected)['line:' . $receipt]['classification']['legal_basis']);
+
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true)], 'old-election'));
+        $reassessed = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, false)], 'reassessed');
+        self::assertSame('zdp_23_4d', $this->rows($reassessed)['line:' . $release]['classification']['legal_basis']);
+
+        // Návrat roku přijetí k VPP obnoví původní volbu; platné zúčtování s novou volbou se pak vypíše k odvolání.
+        $this->legalProfile(2025, 'narrow_vpp');
+        try {
+            $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'back-changed');
+            self::fail('Původní volba VPP musí platit.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertSame('nonprofit_tax_gift_election_locked', $failure->errorCode);
+            self::assertStringNotContainsString('2026', $failure->getMessage(), 'Zúčtování 2026 už nese novou volbu, jeho odvolání nepomůže.');
+        }
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)], 'back-original'),
+            '2026-01-01 – 2026-12-31. Nejdřív posouzení těchto období odvolejte');
+    }
+
+    /** Zúčtování v roce přijetí nahrazuje potvrzovaná revize: oprava postavení ho nevypíše jako cizí období. */
+    public function testCorrectedReceiptYearStatusCarriesItsOwnReleaseWithIt(): void
+    {
+        $this->legalProfile(2025, 'narrow_vpp');
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $release = $this->lineOf($this->entryOf($this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true), $this->releaseDecision($release, $receipt, true)]);
+
+        $this->legalProfile(2025, 'non_vpp');
+        $corrected = $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($release, $receipt, false)], 'corrected');
+        self::assertSame('zdp_23_4d', $this->rows($corrected)['line:' . $release]['classification']['legal_basis']);
+    }
+
+    /** Odvolané zúčtování nevratnost volby VPP neruší: změna volby pod týmž postavením zůstává zamčená. */
+    public function testWithdrawnReleaseDoesNotUnlockPublicBenefitReceiptElection(): void
+    {
+        $this->legalProfile(2025, 'narrow_vpp');
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $second = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true)]);
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2026], $second['id'],
+            'Syntetické přehodnocení', 'withdraw-2026-' . $this->supplier, $this->actor);
+        try {
+            $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'changed');
+            self::fail('Změna volby VPP musí zůstat zamčená.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertSame('nonprofit_tax_gift_election_locked', $failure->errorCode);
+            self::assertStringNotContainsString('2026', $failure->getMessage(), 'Odvolané zúčtování už nic nečerpá.');
+        }
+        // Bez doloženého profilu non_vpp se oprava postavení za výjimku nepovažuje.
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'undocumented'));
+    }
+
+    /** Čerpání bez posouzeného přijetí drží doloženou volbu roku přijetí na vlastním řádku bez ohledu na postavení. */
+    public function testDocumentedReleaseWithoutReceiptAssessmentKeepsItsElection(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $documented = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true, [], self::EVIDENCE)], 'documented');
+        $this->legalProfile(2026, 'non_vpp');
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, false, [], self::EVIDENCE)], 'changed'));
+        // Pozdější posouzení roku přijetí doloženou volbu nezmění, ani po odvolání čerpání.
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'receipt'));
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2026], $documented['id'],
+            'Syntetické přehodnocení', 'withdraw-2026-' . $this->supplier, $this->actor);
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'receipt-after-withdrawal'));
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, false)], 'undocumented-after-withdrawal'));
+        // Ani rok přijetí s potvrzeným profilem VPP, ani s postavením non_vpp bez doloženého profilu.
+        $this->legalProfile(2025, 'narrow_vpp');
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'receipt-documented-vpp'));
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'receipt-undocumented-non-vpp'));
+        self::assertNotSame(0, $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)], 'receipt-same')['id']);
+    }
+
+    /**
+     * Doložená čerpání téhož neposouzeného přijetí uvádějí stejnou volbu roku přijetí (v jiné revizi i v téže revizi);
+     * čerpání počátečního stavu fondu se dokládají každé zvlášť (testReleasesWithoutAssessedReceiptAreDocumentedEachSeparately).
+     */
+    public function testDocumentedReleasesOfOneReceiptCannotDeclareDifferentElections(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $first = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($first, $receipt, true, [], self::EVIDENCE)], 'first');
+        $second = $this->lineOf($this->entryOf($this->post('2026-08-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [
+            $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
+            $this->releaseDecision($second, $receipt, false, [], self::EVIDENCE),
+        ], 'second-different'), 'téhož přijetí na fond musí uvést stejnou volbu');
+        $this->confirm(2026, 'narrow_vpp', [
+            $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
+            $this->releaseDecision($second, $receipt, true, [], self::EVIDENCE),
+        ], 'second-same');
+
+        $other = $this->receive('2025-04-01', '1000.00');
+        $a = $this->lineOf($this->entryOf($this->post('2026-09-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        $b = $this->lineOf($this->entryOf($this->post('2026-10-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [
+            $this->releaseDecision($first, $receipt, true, [], self::EVIDENCE),
+            $this->releaseDecision($second, $receipt, true, [], self::EVIDENCE),
+            $this->releaseDecision($a, $other, true, [], self::EVIDENCE),
+            $this->releaseDecision($b, $other, false, [], self::EVIDENCE),
+        ], 'same-revision'), 'téhož přijetí na fond musí uvést stejnou volbu');
+    }
+
+    /** Počáteční stavy dvou analytik fondu: rozporná doložená čerpání každého z nich v jedné revizi projdou. */
+    public function testDocumentedReleasesOfTwoOpeningBalancesStayIndependent(): void
+    {
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?),(?,?,?,?)')
+            ->execute([$this->supplier, '911100', 'Syntetický fond A', 'equity', $this->supplier, '911200', 'Syntetický fond B', 'equity']);
+        $openingA = $this->post('2025-01-01', [['221', 'debit', '1000.00'], ['911100', 'credit', '1000.00']], 'opening');
+        $openingB = $this->post('2025-01-01', [['221', 'debit', '1000.00'], ['911200', 'credit', '1000.00']], 'opening');
+        $lines = [];
+        foreach (['911100', '911100', '911200', '911200'] as $index => $account) {
+            $lines[] = $this->lineOf($this->entryOf($this->post('2025-0' . ($index + 5) . '-01', [[$account, 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        }
+        $assessment = $this->confirm(2025, 'broad_vpp', [
+            $this->releaseDecision($lines[0], $openingA, true, [], 'Syntetický dar osvobozený v roce přijetí'),
+            $this->releaseDecision($lines[1], $openingA, false, [], 'Syntetický dar zdaněný v roce přijetí'),
+            $this->releaseDecision($lines[2], $openingB, true, [], 'Syntetický dar osvobozený v roce přijetí'),
+            $this->releaseDecision($lines[3], $openingB, false, [], 'Syntetický dar zdaněný v roce přijetí'),
+        ]);
+        self::assertSame('exempt', $this->rows($assessment)['line:' . $lines[2]]['classification']['regime']);
+    }
+
+    /**
+     * Doložená volba čerpání je prohlášení o roce přijetí: posouzení roku přijetí s doloženým postavením non_vpp ji
+     * nahradí. Čerpání se odvolá, rok přijetí projde s neosvobozeným darem a čerpání se přizpůsobí jeho rozhodnutí.
+     */
+    public function testReceiptYearAssessmentWithDocumentedNonPublicBenefitStatusReplacesDocumentedReleaseElection(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $documented = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true, [], self::EVIDENCE)], 'documented');
+        $this->legalProfile(2025, 'non_vpp');
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'receipt'),
+            '2026-01-01 – 2026-12-31. Nejdřív posouzení těchto období odvolejte');
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2026], $documented['id'],
+            'Syntetické přehodnocení', 'withdraw-2026-' . $this->supplier, $this->actor);
+        $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'receipt-after-withdrawal');
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true, [], self::EVIDENCE)], 'old-election'));
+        $reassessed = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, false, [], self::EVIDENCE)], 'reassessed');
+        self::assertSame('zdp_23_4d', $this->rows($reassessed)['line:' . $release]['classification']['legal_basis']);
+        // Další potvrzení nevidí v historii rozpor doložených voleb téhož čerpání (pozdější prohlášení přijetí jen následuje).
+        $again = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, false, [], self::EVIDENCE)], 'again');
+        self::assertNotSame(0, $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'receipt-again')['id']);
+        // Ani po odvolání obou období nezůstane slepá ulička: rozhodnutí přijetí platí dál.
+        $withdraw = $this->container->get(J6AssessmentWithdrawalService::class);
+        $withdraw->withdraw($this->supplier, $this->periods[2026], $again['id'], 'Syntetické přehodnocení', 'withdraw-2026-again-' . $this->supplier, $this->actor);
+        $latest2025 = (int) $this->pdo->query('SELECT id FROM nonprofit_tax_assessments WHERE supplier_id=' . $this->supplier . ' AND period_id='
+            . $this->periods[2025] . ' ORDER BY revision_no DESC LIMIT 1')->fetchColumn();
+        $withdraw->withdraw($this->supplier, $this->periods[2025], $latest2025, 'Syntetické přehodnocení', 'withdraw-2025-' . $this->supplier, $this->actor);
+        $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'receipt-after-both');
+        $afterBoth = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, false)], 'release-after-both');
+        // Po návratu roku přijetí k VPP platí znovu původní prohlášení (osvobozeno), jako u VPP → non_vpp → VPP.
+        $this->legalProfile(2025, 'narrow_vpp');
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'receipt-vpp-false'));
+        // Nejistou volbu uložené stránkované revize non_vpp (bez připnutého profilu) přebije dřívější prohlášení:
+        // návrat k VPP s původní volbou projde po odvolání zúčtování, které převzalo rozhodnutí non_vpp.
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)], 'receipt-vpp-true-locked'),
+            '2026-01-01 – 2026-12-31. Nejdřív posouzení těchto období odvolejte');
+        $withdraw->withdraw($this->supplier, $this->periods[2026], $afterBoth['id'], 'Syntetické přehodnocení', 'withdraw-2026-vpp-' . $this->supplier, $this->actor);
+        self::assertNotSame(0, $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)], 'receipt-vpp-true')['id']);
+        self::assertNotSame(0, $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true)], 'release-vpp-true')['id']);
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, false)], 'release-vpp-false'));
+    }
+
+    /** Pozdější doložené zúčtování nejistou volbu přijetí nepřebije: ani po jeho odvolání nejde rok přijetí jako VPP změnit. */
+    public function testLaterDocumentedReleaseDoesNotReplaceUncertainReceiptElection(): void
+    {
+        $this->legalProfile(2025, 'non_vpp');
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $later = $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, false, [], self::EVIDENCE)], 'release');
+        $this->legalProfile(2025, 'narrow_vpp');
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2026], $later['id'],
+            'Syntetické přehodnocení', 'withdraw-2026-' . $this->supplier, $this->actor);
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)], 'receipt-vpp-true'));
+        self::assertNotSame(0, $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'receipt-vpp-false')['id']);
+    }
+
+    /** Odvolané zúčtování nezamyká změnu účelového určení přijetí; platné ano, se seznamem období k odvolání. */
+    public function testWithdrawnReleaseNoLongerLocksAssetPurposeOfReceipt(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false, true)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $second = $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, false, ['asset_purpose' => true])], 'asset');
+        $this->expectFailure('nonprofit_tax_gift_election_locked',
+            fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false, false)], 'asset-change'), '2026-01-01 – 2026-12-31');
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2026], $second['id'],
+            'Syntetické přehodnocení', 'withdraw-2026-' . $this->supplier, $this->actor);
+        self::assertNotSame(0, $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false, false)], 'asset-change-after-withdrawal')['id']);
+    }
+
     public function testCapitalEndowmentKeepsFundedCostDeductibleForPublicBenefitTaxpayer(): void
     {
         $receipt = $this->receive('2025-03-01', '50000.00');
@@ -2668,6 +2895,17 @@ final class J6FundGiftReceiptTest extends TestCase
                 'idempotency_key' => 'legal-' . $year, 'reason' => 'Syntetická revize', 'profile' => ['kind' => $kind,
                     'entity_type' => 'association', 'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => self::EVIDENCE]], $this->actor);
         }
+    }
+
+    /** Další revize právního profilu jednoho období. */
+    private function legalProfile(int $year, string $kind): void
+    {
+        $service = new NonprofitLegalProfileService($this->db);
+        $revision = $service->latest($this->supplier, $this->periods[$year])['revision_no'] ?? 0;
+        $service->confirm($this->supplier, $this->periods[$year], ['expected_revision' => $revision,
+            'idempotency_key' => 'legal-' . $year . '-' . ($revision + 1), 'reason' => 'Syntetická revize', 'profile' => ['kind' => $kind,
+                'entity_type' => $kind === 'non_vpp' ? 'other_non_vpp' : 'association', 'main_activity_nonbusiness' => true,
+                'legal_basis' => 'zdp_17a', 'evidence' => self::EVIDENCE]], $this->actor);
     }
 
     /** Kontejner, jehož nové podklady se sestavují podle pravidel čtečky před přijetím na fond (stav před nasazením). */
