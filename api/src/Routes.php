@@ -66,6 +66,7 @@ use MyInvoice\Action\Settings\BrandingProfilesAction;
 use MyInvoice\Action\Settings\ClientBrandingSettingsAction;
 use MyInvoice\Action\Settings\ClientInvoiceDefaultsSettingsAction;
 use MyInvoice\Action\Settings\ClientPaymentQrSettingsAction;
+use MyInvoice\Action\Settings\DownloadMicrosoft365ImapSetupAction;
 use MyInvoice\Action\Settings\EmailProfilesAction;
 use MyInvoice\Action\Settings\SupplierEmailTemplateAction;
 use MyInvoice\Action\Settings\PdfSigningDiagnosticsAction;
@@ -400,6 +401,7 @@ final class Routes
         \MyInvoice\Routes\EetPaymentRoutes::register($app);
         $app->get('/api/health',  HealthAction::class);
         $app->get('/api/version', VersionAction::class);
+        $app->get('/api/public/microsoft365-imap-setup', DownloadMicrosoft365ImapSetupAction::class);
 
         $app->get   ('/api/mcp/settings', [HostedMcpSettingsAction::class, 'show']);
         $app->put   ('/api/mcp/settings', [HostedMcpSettingsAction::class, 'update']);

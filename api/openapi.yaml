@@ -4550,6 +4550,32 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /api/public/microsoft365-imap-setup:
+    get:
+      tags: [Settings]
+      operationId: downloadMicrosoft365ImapSetup
+      summary: Stažení skriptu PowerShell pro nastavení IMAP v Microsoft 365
+      security: []
+      responses:
+        '200':
+          description: Skript pro registraci aplikace a nastavení přístupu ke schránce
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: 'attachment; filename="MyUcto-Microsoft365-IMAP-Setup.ps1"'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Soubor skriptu není dostupný
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/public/mobile-auth/providers:
     get:
       tags: [Auth]

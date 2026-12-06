@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import ImapOAuthFields from '@/components/settings/ImapOAuthFields.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { bankNameByCode, isKnownBankName } from '@/utils/czBankCodes'
+import { imapFolderDisplayName } from '@/utils/imapFolderDisplayName'
 import {
   settingsApi,
   type BankEmailAccountMapping,
@@ -1359,7 +1360,7 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
                     {{ account.auth_mode === 'microsoft365' ? t('settings.imap_auth_microsoft365_short') : t('settings.imap_auth_password') }}
                   </span>
                 </td>
-                <td class="px-3 py-2">{{ account.folder || 'INBOX' }}</td>
+                <td class="px-3 py-2">{{ imapFolderDisplayName(account.folder || 'INBOX') }}</td>
                 <td class="px-3 py-2">{{ account.max_messages_per_run }}</td>
                 <td class="px-3 py-2">
                   <div class="whitespace-nowrap">{{ account.last_scan_at || '—' }}</div>
@@ -1433,7 +1434,8 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
             <div>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank_accounts.folder') }}</label>
               <div class="flex gap-2">
-                <input v-model="imapDraft.folder" type="text" class="min-w-0 flex-1 h-10 px-3 bg-surface border border-neutral-300 rounded-md text-sm" />
+                <input :value="imapFolderDisplayName(imapDraft.folder ?? '')" @input="imapDraft.folder = ($event.target as HTMLInputElement).value"
+                  type="text" class="min-w-0 flex-1 h-10 px-3 bg-surface border border-neutral-300 rounded-md text-sm" />
                 <button type="button" @click="browseImapFolders" :disabled="browsingFolders"
                   :class="[btnOutline('neutral'), 'shrink-0']">
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.inbox" /></svg>
@@ -1442,7 +1444,7 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
               </div>
               <select v-if="folderOptions.length > 0" :value="imapDraft.folder" @change="selectImapFolder(($event.target as HTMLSelectElement).value)"
                 class="mt-2 w-full h-10 px-3 bg-surface border border-neutral-300 rounded-md text-sm">
-                <option v-for="folder in folderOptions" :key="folder" :value="folder">{{ folder }}</option>
+                <option v-for="folder in folderOptions" :key="folder" :value="folder">{{ imapFolderDisplayName(folder) }}</option>
               </select>
             </div>
             <div>
