@@ -433,6 +433,11 @@ schválené a nedořešené dohody s odkazy k nápravě. Změnu sazby uprostřed
 příplatky, nepřítomnost nebo rozpor se stávající evidencí řešte u jednotlivých
 dohod. U už uložené dávky se stejná akce nabízí v jejím detailu v historii importů.
 
+Jestliže už import uložil částku a chcete odměnu nově počítat ze sjednané
+sazby, použijte v měsíčním vstupu filtr **Dohody z importu docházky**.
+Akce **Schválit a další dohoda** otevře další dohodu z filtrovaného výběru
+([Přepočet importované odměny](79_Rychly_mesicni_vstup.md#7931-prepocet-importovane-odmeny-ze-sjednane-sazby)).
+
 **Co zůstává na vás:** kontrola náhledu, vyřešení nejasných osob a rozporů,
 schválení vstupů a mzdového běhu.
 

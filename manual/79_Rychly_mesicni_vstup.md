@@ -96,6 +96,26 @@ a případně dny. V **Souhrnu a použití** zvolte **Převzít hodiny DPP a DP�
 výpočet ze sjednané sazby**. Schválené hodiny pak mzdový běh ocení sazbou
 z karty vztahu. Výsledek importu nabídne návrat ke kontrole hodin.
 
+### 79.3.1 Přepočet importované odměny ze sjednané sazby
+
+Pokud už máte v otevřeném měsíci z importu docházky souhrn hodin a odměnu
+za DPP nebo DPČ, můžete přejít na výpočet ze sjednané hodinové sazby přímo
+v měsíčním vstupu.
+
+1. Vyberte mzdové období. V **Jednoduchém vstupu** zvolte ve filtru
+   **Dohody z importu docházky**. Tlačítko **Přepočítat z hodin** najdete
+   u dohody také v tabulce.
+2. Zkontrolujte hodiny, dny, sazbu a označení dohody podle podkladů.
+   Porovnejte **Odměnu z importu** s **Odhadem základní odměny**.
+   Pokud sazbu zadáváte, dialog ukáže, od kdy bude platit.
+3. Pokud v měsíci nebyly přesčasy, příplatky, nepřítomnosti ani překážky
+   v práci, klikněte na **Nahradit import a schválit**. Aplikace nahradí
+   původní částku z importu a schválí hodiny pro výpočet. Při zpracování
+   více dohod použijte **Schválit a další dohoda**.
+4. Pokud dialog najde rozpor nebo výjimku, otevřete z něj příslušné
+   podklady a dořešte je. Výslednou odměnu zkontrolujte v **Mzdových bězích**
+   po výpočtu za zvolené období.
+
 ## 79.4 Krok za krokem: přesčas
 
 1. V řádku zaměstnance přepněte malým přepínačem **h / Kč** způsob zadání.
