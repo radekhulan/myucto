@@ -13,6 +13,7 @@ import {
   type StockCustomerPriceType,
   type StockItemPriceLevelRow,
   type StockItemPriceLevelPayload,
+  type StockItemEshopFields,
 } from '@/api/stock'
 import {
   eshopApi,
@@ -1231,6 +1232,18 @@ onMounted(async () => {
 })
 
 // ── Sestavení payloadů ──────────────────────────────────────────────────
+/** E-shop parametry ze sekce Obecné; editor je ukládá s produktem, založení rovnou s kartou. */
+function eshopFieldsPayload(): StockItemEshopFields {
+  return {
+    manufacturer_id: eshop.value.manufacturer_id,
+    warranty_months: numOrNull(eshop.value.warranty_months),
+    delivery_days: numOrNull(eshop.value.delivery_days),
+    export_eshop: eshop.value.export_eshop,
+    weight_g: numOrNull(eshop.value.weight_g),
+    pricing_base: eshop.value.pricing_base,
+  }
+}
+
 function buildProductPayload(): Omit<ProductUpdatePayload, 'row_version'> {
   const attrRows: ProductAttributeRow[] = []
   for (const a of attributes.value) {
@@ -1252,13 +1265,8 @@ function buildProductPayload(): Omit<ProductUpdatePayload, 'row_version'> {
     }
   }
   return {
-    manufacturer_id: eshop.value.manufacturer_id,
-    warranty_months: numOrNull(eshop.value.warranty_months),
-    delivery_days: numOrNull(eshop.value.delivery_days),
-    export_eshop: eshop.value.export_eshop,
+    ...eshopFieldsPayload(),
     is_stocked: eshop.value.is_stocked,
-    weight_g: numOrNull(eshop.value.weight_g),
-    pricing_base: eshop.value.pricing_base,
     i18n: meaningfulI18nRows(),
     categories: selectedCategoryIds.value.map((id, idx) => ({
       category_id: id,
@@ -1398,7 +1406,12 @@ async function submit() {
       }
     } else {
       const submittedSnapshot = snapshot()
-      const created = await stockApi.createItem({ ...buildItemPayload(), is_stocked: eshop.value.is_stocked })
+      const created = await stockApi.createItem({
+        ...buildItemPayload(),
+        is_stocked: eshop.value.is_stocked,
+        // E-shop parametry server přijme jen s právem e-shopu, stejně jako v editoru.
+        ...(canWriteEshop.value ? eshopFieldsPayload() : {}),
+      })
       // Po založení přejdi na editaci, kde jsou dostupné e-shopové taby.
       if (snapshot() === submittedSnapshot) {
         markSaved(submittedSnapshot)

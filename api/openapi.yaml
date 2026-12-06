@@ -27310,6 +27310,22 @@ paths:
                   type: boolean
                   default: true
                   description: Skladová položka (karta vede zásobu). Služba je vždy neskladová, u ní se hodnota nepoužije.
+                manufacturer_id:
+                  type: [integer, 'null']
+                  description: Výrobce. Spolu se zárukou, dodací lhůtou, hmotností, cenovou bází a exportem níže jde o e-shop parametry, které vyžadují právo `eshop.write`. Výrobce musí patřit firmě.
+                warranty_months:
+                  type: [integer, 'null']
+                delivery_days:
+                  type: [integer, 'null']
+                weight_g:
+                  type: [integer, 'null']
+                pricing_base:
+                  type: string
+                  enum: [weighted_avg, last_purchase, manual]
+                  default: weighted_avg
+                export_eshop:
+                  type: boolean
+                  default: false
                 note:
                   type:
                   - string
@@ -27323,8 +27339,12 @@ paths:
           description: Vytvořeno
         '400':
           description: Neplatná data (`validation_failed`) nebo účet mimo rozvrh / nevýsledkový (`invalid_account`)
+        '403':
+          description: E-shop parametry bez práva `eshop.write` (`forbidden`); klientská role s jinými než provozními poli (`forbidden_fields`).
         '409':
           description: Skladová karta s tímto SKU už existuje.
+        '422':
+          description: Výrobce nepatří firmě (`manufacturer_invalid`). Karta se nezaloží.
   /api/v1/stock/items/{id}:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'

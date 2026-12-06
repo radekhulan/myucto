@@ -1,7 +1,7 @@
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { api } from './client'
 import type { CatalogJob } from './catalogJobs'
-import type { ProductSetDefinition } from './eshop'
+import type { ProductSetDefinition, ProductUpdatePayload } from './eshop'
 import { downloadApiFilePost } from '@/utils/downloadFile'
 
 /**
@@ -104,6 +104,10 @@ export interface StockItemPayload {
   /** Jen při založení; služba je vždy neskladová. Hotové kartě ho mění editor produktu. */
   is_stocked?: boolean
 }
+
+/** E-shop parametry z formuláře nové karty; server je přijme jen s právem `eshop.write`. */
+export type StockItemEshopFields = Pick<ProductUpdatePayload,
+  'manufacturer_id' | 'warranty_months' | 'delivery_days' | 'export_eshop' | 'weight_g' | 'pricing_base'>
 
 export type IntrastatDirection = 'dispatch' | 'arrival'
 export type IntrastatIssueSeverity = 'error' | 'warning'
@@ -1273,7 +1277,7 @@ export const stockApi = {
       params: warehouseId ? { code, warehouse_id: warehouseId } : { code },
     }).then(r => r.data),
   getItem: (id: number, options: { signal?: AbortSignal } = {}) => api.get<StockItem>(`/stock/items/${id}`, { signal: options.signal }).then(r => r.data),
-  createItem: (payload: StockItemPayload) => api.post<StockItem>('/stock/items', payload).then(r => r.data),
+  createItem: (payload: StockItemPayload & StockItemEshopFields) => api.post<StockItem>('/stock/items', payload).then(r => r.data),
   updateItem: (id: number, payload: StockItemPayload) => api.put<StockItem>(`/stock/items/${id}`, payload).then(r => r.data),
   updateLifecycle: (id: number, status: StockItemLifecycleStatus, rowVersion: number) =>
     api.post<StockItem>(`/stock/items/${id}/lifecycle`, { status, row_version: rowVersion }).then(r => r.data),
