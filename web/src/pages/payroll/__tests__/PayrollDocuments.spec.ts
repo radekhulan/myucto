@@ -4,6 +4,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 const m = vi.hoisted(() => ({
   routeQuery: {} as Record<string, string | string[]>,
   routerReplace: vi.fn(),
+  routerPush: vi.fn(),
+  canWritePayrollSettings: false,
   listDocuments: vi.fn(),
   listAnnualDocuments: vi.fn(),
   peoplePage: vi.fn(),
@@ -41,7 +43,7 @@ const m = vi.hoisted(() => ({
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => ({ query: m.routeQuery }),
-  useRouter: () => ({ replace: m.routerReplace }),
+  useRouter: () => ({ replace: m.routerReplace, push: m.routerPush }),
   // Stránka odkazuje na mzdové běhy. Bez routeru by `RouterLink` sáhl na
   // neexistující `router.resolve`, takže se nahrazuje kotvou s cílem v atributu.
   RouterLink: {
@@ -84,7 +86,8 @@ vi.mock('@/api/payroll', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    canWrite: (permission: string) => permission === 'payroll.documents',
+    canWrite: (permission: string) => permission === 'payroll.documents'
+      || (permission === 'payroll.settings' && m.canWritePayrollSettings),
   }),
 }))
 
@@ -163,6 +166,7 @@ describe('PayrollDocuments', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     m.routeQuery = {}
+    m.canWritePayrollSettings = false
     m.listDocuments.mockResolvedValue({
       period: '2026-07',
       revisions: [{
@@ -1130,6 +1134,67 @@ describe('PayrollDocuments', () => {
     expect(m.toastError).toHaveBeenCalledWith(
       'payroll.documents.secure_delivery.reason.recipient_email_missing',
     )
+  })
+
+  it('při vypnutém doručování instalace nabídne návod i uživateli s právem měnit mzdovou politiku', async () => {
+    m.canWritePayrollSettings = true
+    m.sendDocumentSecureLink.mockRejectedValueOnce({
+      response: { data: { error: { reason: 'secure_delivery_disabled' } } },
+    })
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    await wrapper.get('[data-test="send-secure-link"]').trigger('click')
+    await flushPromises()
+
+    const [message, action] = m.toastError.mock.lastCall!
+    expect(message).toBe('payroll.documents.secure_delivery.reason.secure_delivery_disabled')
+    expect(action.label).toBe('payroll.documents.secure_delivery.open_guide')
+    action.handler()
+    expect(open).toHaveBeenCalledWith(
+      '/manual?ch=83_Dokumenty_a_vystupy#834-krok-za-krokem-rozeslat-vyplatni-pasky', '_blank', 'noopener',
+    )
+    expect(m.routerPush).not.toHaveBeenCalled()
+    open.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('při hromadném rozeslání odkáže na politiku zvoleného období', async () => {
+    m.routeQuery = { period: '2026-07' }
+    m.canWritePayrollSettings = true
+    m.sendRevisionPayslips.mockRejectedValueOnce({
+      response: { data: { error: { reason: 'employer_channel_unverified' } } },
+    })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    await wrapper.get('[data-test="send-revision-payslips"]').trigger('click')
+    await flushPromises()
+
+    const [message, action] = m.toastError.mock.lastCall!
+    expect(message).toBe('payroll.documents.secure_delivery.reason.employer_channel_unverified')
+    expect(action.label).toBe('payroll.documents.secure_delivery.open_policy')
+    await action.handler()
+    expect(m.routerPush).toHaveBeenCalledWith({
+      name: 'payroll-settings', query: { tab: 'policies', period: '2026-07' },
+    })
+    confirm.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('bez oprávnění k úpravě politiky poradí, na koho se obrátit', async () => {
+    m.sendDocumentSecureLink.mockRejectedValueOnce({
+      response: { data: { error: { reason: 'employer_policy_missing' } } },
+    })
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    await wrapper.get('[data-test="send-secure-link"]').trigger('click')
+    await flushPromises()
+
+    expect(m.toastError).toHaveBeenCalledWith(
+      'payroll.documents.secure_delivery.reason.employer_policy_missing payroll.documents.secure_delivery.ask_payroll_admin',
+    )
+    wrapper.unmount()
   })
 
   /*

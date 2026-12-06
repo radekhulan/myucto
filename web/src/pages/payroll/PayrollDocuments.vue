@@ -809,12 +809,8 @@ async function sendRevisionPayslips(revision: PayrollDocumentList['revisions'][n
         already: result.already_queued,
       }))
     }
-  } catch (error: any) {
-    const reason = error?.response?.data?.error?.reason as PayrollSecureDeliveryBlockedReason | undefined
-    toast.error(
-      secureDeliveryReasonMessage(reason)
-      ?? apiErrorMessage(error, t('payroll.documents.payslip_delivery.failed')),
-    )
+  } catch (error) {
+    showSecureDeliveryError(error, t('payroll.documents.payslip_delivery.failed'), requestedPeriod)
   } finally {
     sendingPayslipsRevisionId.value = null
   }
@@ -1102,6 +1098,7 @@ async function loadSecureLinksFor(items: PayrollDocument[]): Promise<void> {
 
 const SECURE_DELIVERY_REASON_KEYS: Record<string, string> = {
   secure_delivery_disabled: 'payroll.documents.secure_delivery.reason.secure_delivery_disabled',
+  employer_policy_missing: 'payroll.documents.secure_delivery.reason.employer_policy_missing',
   employer_channel_not_portal: 'payroll.documents.secure_delivery.reason.employer_channel_not_portal',
   employer_channel_unverified: 'payroll.documents.secure_delivery.reason.employer_channel_unverified',
   employee_prefers_paper: 'payroll.documents.secure_delivery.reason.employee_prefers_paper',
@@ -1114,6 +1111,31 @@ function secureDeliveryReasonMessage(reason: PayrollSecureDeliveryBlockedReason 
   if (!reason) return null
   const key = SECURE_DELIVERY_REASON_KEYS[reason]
   return key ? t(key) : null
+}
+
+function showSecureDeliveryError(error: unknown, fallback: string, documentPeriod?: string): void {
+  const reason = (error as { response?: { data?: { error?: { reason?: PayrollSecureDeliveryBlockedReason } } } } | null)
+    ?.response?.data?.error?.reason
+  const message = secureDeliveryReasonMessage(reason) ?? apiErrorMessage(error, fallback)
+  if (reason === 'secure_delivery_disabled') {
+    toast.error(message, {
+      label: t('payroll.documents.secure_delivery.open_guide'),
+      handler: () => { window.open('/manual?ch=83_Dokumenty_a_vystupy#834-krok-za-krokem-rozeslat-vyplatni-pasky', '_blank', 'noopener') },
+    })
+  } else if (reason === 'employer_policy_missing' || reason === 'employer_channel_not_portal' || reason === 'employer_channel_unverified') {
+    if (auth.canWrite('payroll.settings')) {
+      toast.error(message, {
+        label: t('payroll.documents.secure_delivery.open_policy'),
+        handler: async () => {
+          await router.push({ name: 'payroll-settings', query: { tab: 'policies', period: documentPeriod } })
+        },
+      })
+    } else {
+      toast.error(`${message} ${t('payroll.documents.secure_delivery.ask_payroll_admin')}`)
+    }
+  } else {
+    toast.error(message)
+  }
 }
 
 /** Kompaktní stav řádku: "Neodesláno" / "Odesláno <datum>" / "Převzato <datum>". */
@@ -1130,18 +1152,15 @@ function secureDeliveryStatusText(item: PayrollDocument): string {
 
 async function sendSecureLink(item: PayrollDocument): Promise<void> {
   if (sendingSecureLinkDocumentId.value !== null || isSuperseded(item)) return
+  const documentPeriod = activeTab.value === 'monthly' ? period.value : undefined
   sendingSecureLinkDocumentId.value = item.id
   try {
     const result = await payrollApi.sendDocumentSecureLink(item.id)
     toast.success(t('payroll.documents.secure_delivery.link_sent', { recipient: result.recipient_masked }))
     const links = await payrollApi.documentSecureLinks(item.id)
     secureLinksByDocument.value.set(item.id, links)
-  } catch (error: any) {
-    const reason = error?.response?.data?.error?.reason as PayrollSecureDeliveryBlockedReason | undefined
-    toast.error(
-      secureDeliveryReasonMessage(reason)
-      ?? apiErrorMessage(error, t('payroll.documents.secure_delivery.send_failed')),
-    )
+  } catch (error) {
+    showSecureDeliveryError(error, t('payroll.documents.secure_delivery.send_failed'), documentPeriod)
   } finally {
     sendingSecureLinkDocumentId.value = null
   }

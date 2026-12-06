@@ -7088,6 +7088,9 @@
         "link_sent": "Zabezpečený odkaz byl zařazen k odeslání na {recipient}.",
         "link_revoked": "Odkaz byl zneplatněn.",
         "send_failed": "Odeslání zabezpečeného odkazu se nepovedlo.",
+        "open_guide": "Návod k nastavení",
+        "open_policy": "Otevřít mzdovou politiku",
+        "ask_payroll_admin": "Požádejte o úpravu uživatele s právem měnit nastavení mezd.",
         "revoke_failed": "Zneplatnění odkazu se nepovedlo.",
         "link_hidden_hint": "Odkaz zná jen zaměstnanec ve své schránce.",
         "status": {
@@ -7096,9 +7099,10 @@
           "picked_up": "Převzato {date}"
         },
         "reason": {
-          "secure_delivery_disabled": "Zabezpečené doručení je pro firmu vypnuté.",
-          "employer_channel_not_portal": "Firma nemá jako způsob doručení nastavený zabezpečený portál.",
-          "employer_channel_unverified": "Kanál zabezpečeného doručení ještě není ověřený.",
+          "secure_delivery_disabled": "Zabezpečené doručení je na této instalaci vypnuté. O zapnutí požádejte správce instalace.",
+          "employer_policy_missing": "Pro období dokladu chybí zaměstnavatelská politika.",
+          "employer_channel_not_portal": "V zaměstnavatelské politice nastavte bezpečný kanál doručení na Portál zaměstnance.",
+          "employer_channel_unverified": "V zaměstnavatelské politice vyplňte datum ověření doručovacího kanálu.",
           "employee_prefers_paper": "Zaměstnanec má nastavené doručení v listinné podobě.",
           "recipient_email_missing": "Zaměstnanec nemá vyplněný e-mail.",
           "recipient_email_ambiguous": "U zaměstnance je víc možných e-mailů a není jasné, který použít.",

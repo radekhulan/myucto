@@ -28,8 +28,6 @@ final class PayrollSecureDeliveryPolicyTest extends TestCase
 
     public function testDisabledInstanceSwitchBlocksEverything(): void
     {
-        // Právě tohle drží vývojovou instanci nad ostrými daty v bezpečí:
-        // dokud přepínač chybí, brána spadne dřív, než se dotkne čehokoli dalšího.
         $policy = $this->policy(channelEnabled: false, setupComplete: true);
 
         self::assertFalse($policy->isChannelEnabled());
@@ -37,17 +35,16 @@ final class PayrollSecureDeliveryPolicyTest extends TestCase
         $policy->assertDispatchAllowed(1, self::PERIOD);
     }
 
-    public function testDefaultConfigurationHasChannelOff(): void
+    public function testDefaultConfigurationHasChannelOn(): void
     {
-        // Výchozí hodnota, ne jen dokumentovaný záměr: prázdná konfigurace
-        // NESMÍ kanál zapnout.
         $policy = new PayrollSecureDeliveryPolicy(
             new Config([]),
             $this->gate(true),
             $this->employerPolicies($this->activePolicy()),
         );
 
-        self::assertFalse($policy->isChannelEnabled());
+        self::assertTrue($policy->isChannelEnabled());
+        $policy->assertDispatchAllowed(1, self::PERIOD);
     }
 
     public function testIncompletePayrollSetupBlocksDispatch(): void

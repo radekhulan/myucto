@@ -7088,6 +7088,9 @@
         "link_sent": "The secure link was queued for sending to {recipient}.",
         "link_revoked": "The link has been revoked.",
         "send_failed": "Sending the secure link failed.",
+        "open_guide": "Setup guide",
+        "open_policy": "Open payroll policy",
+        "ask_payroll_admin": "Ask someone with permission to edit payroll settings to make the change.",
         "revoke_failed": "Revoking the link failed.",
         "link_hidden_hint": "Only the employee, in their own inbox, knows the link.",
         "status": {
@@ -7096,9 +7099,10 @@
           "picked_up": "Picked up {date}"
         },
         "reason": {
-          "secure_delivery_disabled": "Secure delivery is switched off for this company.",
-          "employer_channel_not_portal": "The company's delivery channel is not set to the secure portal.",
-          "employer_channel_unverified": "The secure delivery channel is not verified yet.",
+          "secure_delivery_disabled": "Secure delivery is switched off for this installation. Ask your instance administrator to enable it.",
+          "employer_policy_missing": "There is no employer policy for this document's period.",
+          "employer_channel_not_portal": "Set the secure delivery channel to Employee portal in the employer policy.",
+          "employer_channel_unverified": "Enter the date you verified the delivery channel in the employer policy.",
           "employee_prefers_paper": "The employee is set up for paper delivery.",
           "recipient_email_missing": "The employee has no e-mail address on file.",
           "recipient_email_ambiguous": "The employee has more than one possible e-mail and it is not clear which to use.",

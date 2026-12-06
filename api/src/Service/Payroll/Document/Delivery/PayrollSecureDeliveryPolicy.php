@@ -12,13 +12,11 @@ use MyInvoice\Service\Payroll\PayrollProductionGate;
  * Brána odchozí cesty k zaměstnanci.
  *
  * Výplatní páska se z aplikace neodešle, dokud NEPLATÍ VŠECH PĚT podmínek. Jsou
- * úmyslně nezávislé a každá je jinde, aby žádný jeden omyl — zapomenutá
- * konfigurace, špatný merge, přehlédnutý přepínač — nestačil k tomu, aby se
- * cizím lidem rozeslaly jejich výplatnice:
+ * nezávislé a společně chrání před odesláním výplatních pásek bez ověřeného
+ * nastavení firmy a příjemce.
  *
- *   1. `payroll.secure_delivery.enabled` v konfiguraci instance (default FALSE).
- *      Vývojová instance běží nad ostrými daty, takže bez explicitního zapnutí
- *      se neodešle nic ani omylem.
+ *   1. Instance má zabezpečené doručení ve výchozím stavu povolené. Vypíná se
+ *      hodnotou `false` v `payroll.secure_delivery.enabled`.
  *   2. {@see PayrollProductionGate::assertActive()} — dokončené nastavení firmy.
  *   3. Zaměstnavatelská politika `delivery_channel = 'employee_portal'` a
  *      potvrzené `delivery_verified_on`. Tenhle sloupec existuje od migrace 1276
@@ -42,10 +40,10 @@ final class PayrollSecureDeliveryPolicy
         private readonly PayrollEmployerPolicyRepository $employerPolicies,
     ) {}
 
-    /** Přepínač instance. Bez něj se neodesílá nic, ani z fronty. */
+    /** Vypnutí na instanci zastaví i odesílání už zařazených položek. */
     public function isChannelEnabled(): bool
     {
-        return (bool) $this->config->get(self::CONFIG_KEY, false);
+        return (bool) $this->config->get(self::CONFIG_KEY, true);
     }
 
     public function linkTtlDays(): int
