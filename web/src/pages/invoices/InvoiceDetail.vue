@@ -9,7 +9,7 @@ import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vu
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { invoicesApi, type Invoice, type WorkReport, type ApprovalStatus, type InvoiceAttachment, type AdvanceCandidate, type AdvanceDrawdownCandidate, type InvoiceAdvanceDrawdown, type InvoicePayment, type PenaltyPreview, type RelatedBankTransaction } from '@/api/invoices'
+import { invoicesApi, type Invoice, type InvoiceCashDocument, type WorkReport, type ApprovalStatus, type InvoiceAttachment, type AdvanceCandidate, type AdvanceDrawdownCandidate, type InvoiceAdvanceDrawdown, type InvoicePayment, type PenaltyPreview, type RelatedBankTransaction } from '@/api/invoices'
 import { defaultDrawdownAmount, uncoveredSupply, type AdvanceDrawdownMode } from './invoiceAdvanceDrawdown'
 import { hasPaymentSchedule, isCalendarType } from '@/utils/invoiceCalendar'
 import { invoiceVatStatusFromSnapshot } from '@/utils/invoiceVatStatus'
@@ -57,6 +57,7 @@ import LockedPeriodAckModal from '@/components/accounting/LockedPeriodAckModal.v
 import { useLockedPeriodAck } from '@/composables/useLockedPeriodAck'
 import DocumentDimensionsPanel from '@/components/dimensions/DocumentDimensionsPanel.vue'
 import { accountingApi } from '@/api/accounting'
+import { cashApi } from '@/api/cash'
 import { vatClassificationsApi, type VatClassification } from '@/api/vatClassifications'
 import { codebooksApi, type Unit } from '@/api/codebooks'
 import { useUnitLabels } from '@/composables/useUnitLabels'
@@ -1770,6 +1771,21 @@ async function printInvoicePdf() {
     await printPdf(`/invoices/${id}/pdf`, invoicesApi.pdfUrl(id, false))
   } catch {
     toast.error(t('invoice.print_failed'), { label: t('invoice.view_pdf'), handler: viewPdf })
+  }
+}
+
+// Tisk PPD/VPD z boxu úhrad za stejných podmínek jako „Tisk PDF" v pokladně: koncept
+// PDF nemá (server ho odmítne) a GET /accounting/cash-documents/{id}/pdf chce právo `cash`.
+function canPrintCashDocument(doc: InvoiceCashDocument): boolean {
+  return doc.status !== 'draft' && auth.canRead('cash')
+}
+
+async function printCashDocument(doc: InvoiceCashDocument) {
+  const viewUrl = cashApi.documentPdfUrl(doc.id)
+  try {
+    await printPdf(`/accounting/cash-documents/${doc.id}/pdf`, viewUrl)
+  } catch {
+    toast.error(t('invoice.print_failed'), { label: t('invoice.view_pdf'), handler: () => { window.open(viewUrl, '_blank', 'noopener') } })
   }
 }
 
@@ -3764,6 +3780,11 @@ useWindowRefresh(async () => {
           <span class="text-neutral-500">{{ formatDate(doc.issue_date) }}</span>
           <span class="font-mono">{{ formatMoney(doc.total_amount, 'CZK') }}</span>
           <span v-if="doc.status === 'draft'" class="text-xs text-warning-700">{{ t('invoice.cash_documents.draft') }}</span>
+          <button v-if="canPrintCashDocument(doc)" type="button" @click="printCashDocument(doc)"
+            :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.printer" /></svg>
+            {{ t('cash.print') }}
+          </button>
         </div>
       </div>
 
