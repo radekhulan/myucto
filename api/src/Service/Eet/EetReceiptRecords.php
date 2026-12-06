@@ -44,6 +44,9 @@ final class EetReceiptRecords
     /** @return array{show: bool, changed_at: float} */
     public function invoicePdfVisibility(int $supplierId): array
     {
+        if ($supplierId <= 0 || !$this->db->hasColumn('eet_settings', 'show_on_invoice_pdf')) {
+            return ['show' => false, 'changed_at' => 0.0];
+        }
         $stmt = $this->db->pdo()->prepare(
             'SELECT show_on_invoice_pdf, UNIX_TIMESTAMP(invoice_pdf_visibility_changed_at) AS changed_at
                FROM eet_settings WHERE supplier_id = ?'
