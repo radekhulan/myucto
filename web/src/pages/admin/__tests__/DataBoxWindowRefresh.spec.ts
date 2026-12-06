@@ -44,6 +44,8 @@ vi.mock('@/workspace/supplierContext', () => ({
   getWindowSupplierScope: () => ({ supplierId: 7, windowId: 'window-databox' }),
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => false, submissionTestEnvironmentAllowed: false }) }))
+
 import DataBox from '../DataBox.vue'
 
 function submission(id: number, subject: string) {
