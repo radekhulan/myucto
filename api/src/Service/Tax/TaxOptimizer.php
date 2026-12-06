@@ -65,6 +65,45 @@ final class TaxOptimizer
     }
 
     /**
+     * § 2b odst. 1 až 5 a § 38lk odst. 7 písm. a) a odst. 8 ZDP.
+     * Měsíce přihlášení zadává účetní, aplikace je z výše příjmů neodhaduje.
+     *
+     * @param array<string,mixed> $c Konstanty zvoleného roku.
+     * @return array{months:int,monthly_base_advance:float,monthly_with_surcharge:float,monthly_surcharge:int,total_surcharge:int}
+     */
+    public function eetOffProjection(
+        int $year,
+        string $band,
+        bool $isVatPayer,
+        int $months,
+        float $priorIncome,
+        array $c,
+    ): array {
+        $terms = TaxConstants::eetOffTerms($year);
+        if ($terms === null || ($c['year'] ?? null) !== $year) {
+            throw new \InvalidArgumentException('Pro zvolený rok nejsou ověřené sazby EET OFF.');
+        }
+        if ($band !== 'band1' || $isVatPayer) {
+            throw new \InvalidArgumentException('EET OFF lze použít jen v prvním pásmu paušálního režimu.');
+        }
+        if ($months < 1 || $months > 12 || !is_finite($priorIncome) || $priorIncome < 0) {
+            throw new \InvalidArgumentException('Zadejte příjmy předchozího roku a 1 až 12 měsíců přihlášení k přirážce.');
+        }
+        if ($priorIncome > $terms['prior_income_limit']) {
+            throw new \InvalidArgumentException('Příjmy ze samostatné činnosti v předchozím roce přesáhly limit pro EET OFF.');
+        }
+
+        $base = (float) $this->pausalSchedule($band, $c)['current'];
+        return [
+            'months' => $months,
+            'monthly_base_advance' => $base,
+            'monthly_with_surcharge' => $base + $terms['monthly_surcharge'],
+            'monthly_surcharge' => $terms['monthly_surcharge'],
+            'total_surcharge' => $terms['monthly_surcharge'] * $months,
+        ];
+    }
+
+    /**
      * Určí efektivní pásmo paušálu dle příjmu × typu činnosti a deklarovaného pásma.
      * @param array<string,mixed> $c
      * @return array<string,mixed>

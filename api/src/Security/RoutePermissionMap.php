@@ -1026,6 +1026,7 @@ final class RoutePermissionMap
         // modulový fallback `reports`.
         ['GET', '#^/api/tax/foreign-income/catalog$#', 'reports', AccessLevel::READ],
         ['POST', '#^/api/tax/foreign-income/[a-z0-9]+/xml$#', 'reports.export', AccessLevel::WRITE],
+        ['POST', '#^/api/tax/eet-off/projection$#', 'reports', AccessLevel::READ],
         ['GET', '#^/api/(reports|tax-return)(/|$).*(xml|export|pdf|download)#', 'reports.export', AccessLevel::READ],
         ['GET', '#^/api/(reports|tax-return|tax)(/|$)#', 'reports', AccessLevel::READ],
         ['*', '#^/api/(reports|tax-return|tax)(/|$)#', 'reports', AccessLevel::WRITE],

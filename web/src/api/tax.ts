@@ -143,6 +143,19 @@ export interface LastMonthEstimate {
   net_income: number
 }
 
+export interface EetOffTerms {
+  monthly_surcharge: number
+  prior_income_limit: number
+}
+
+export interface EetOffProjection {
+  months: number
+  monthly_base_advance: number
+  monthly_with_surcharge: number
+  monthly_surcharge: number
+  total_surcharge: number
+}
+
 export interface TaxAnalysis {
   year: number
   mode: 'retrospective' | 'forecast'
@@ -157,11 +170,13 @@ export interface TaxAnalysis {
   /** YoY: příjem + konstanty předchozího roku (jen v retrospektivě, pokud loni byl příjem). */
   prev?: { year: number; income: number; constants: TaxConstantsData } | null
   last_month: LastMonthEstimate
+  eet_off_terms?: EetOffTerms
 }
 
 export const taxApi = {
-  analysis: (year: number) =>
-    api.get<TaxAnalysis>('/tax/analysis', { params: { year } }).then(r => r.data),
+  analysis: (year: number) => api.get<TaxAnalysis>('/tax/analysis', { params: { year } }).then(r => r.data),
+  projectEetOff: (payload: { year: number; months: number; prior_income: number }) =>
+    api.post<EetOffProjection>('/tax/eet-off/projection', payload).then(r => r.data),
   saveProfile: (payload: Partial<TaxProfile> & { year: number }) =>
     api.put<{ profile: TaxProfile }>('/tax/profile', payload).then(r => r.data.profile),
   /**

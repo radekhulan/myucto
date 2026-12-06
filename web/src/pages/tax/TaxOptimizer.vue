@@ -6,6 +6,7 @@ import { useToast } from '@/composables/useToast'
 import { formatMoney, formatMonth } from '@/composables/useFormat'
 import { compare as engineCompare, predict as enginePredict, regular as engineRegular, pausalPeriods, pausalRateChange, type EngineProfile } from '@/composables/useTaxEngine'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
+import TaxOptimizerEetOff from '@/components/tax/TaxOptimizerEetOff.vue'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -259,6 +260,13 @@ async function save() {
 
       <!-- ── VÝSLEDKY ── -->
       <div>
+        <TaxOptimizerEetOff
+          v-if="analysis.eet_off_terms && analysis.profile.flat_tax_band === 'band1' && profile.flat_tax_band === 'band1'"
+          :key="year"
+          :year="year"
+          :terms="analysis.eet_off_terms"
+          class="mb-4"
+        />
         <!-- Čistý příjem za minulý měsíc (odhad, nezávisle na zvoleném roce) -->
         <div v-if="analysis.last_month" class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-6 overflow-hidden">
           <button type="button" @click="lastMonthOpen = !lastMonthOpen"

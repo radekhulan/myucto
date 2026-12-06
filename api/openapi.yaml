@@ -15658,6 +15658,8 @@ paths:
         YoY). Běžící rok → `mode: forecast` (YTD příjem + projekce a sledování limitů
         DPH/paušál). Vrací `profile`, `constants`, `available_years`, `is_vat_payer`.
 
+        Pro podporovaný rok může vrátit podmínky výpočtu `eet_off_terms`.
+
         Rodná čísla dětí a manžela/manželky jsou v `profile` jen maskovaná. Přes API token
         nese `profile.children` a `profile.spouse_claim` jen údaje pro výpočet slevy
         a zvýhodnění (měsíce, pořadí, ZTP/P, doložení), bez jmen, rodných čísel, dat
@@ -15666,9 +15668,48 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: year, schema: { type: integer }, description: 'Default = aktuální rok' }
       responses:
-        '200': { description: OK }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  eet_off_terms: { $ref: '#/components/schemas/TaxEetOffTerms' }
         '400': { description: Žádný supplier scope }
         '422': { description: Neplatný rok }
+
+  /api/v1/tax/eet-off/projection:
+    post:
+      tags: [Tax]
+      summary: Odhad paušální zálohy s přirážkou EET OFF
+      description: Výpočet bez zápisu pro fyzickou osobu v prvním pásmu paušálního režimu. Stačí oprávnění reports ke čtení, a to i přes token pouze pro čtení.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year, months, prior_income]
+              properties:
+                year: { type: integer, enum: [2027] }
+                months: { type: integer, minimum: 1, maximum: 12, description: Počet měsíců přihlášení k přirážce }
+                prior_income:
+                  type: number
+                  minimum: 0
+                  description: Rozhodné příjmy ze samostatné činnosti předchozího roku v Kč.
+      responses:
+        '200':
+          description: Výše zálohy a součet přirážky za zadané měsíce
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaxEetOffProjection' }
+        '400': { description: Žádný supplier scope }
+        '403': { description: Chybí oprávnění reports ke čtení }
+        '422': { description: Neplatný rok nebo nesplněné podmínky EET OFF }
 
   /api/v1/tax/profile:
     put:
@@ -54877,6 +54918,21 @@ components:
           type: object
           description: Roční termíny ve formátu MM-DD a dny splatnosti záloh
           additionalProperties: true
+    TaxEetOffTerms:
+      type: object
+      required: [monthly_surcharge, prior_income_limit]
+      properties:
+        monthly_surcharge: { type: integer, description: Měsíční přirážka v Kč }
+        prior_income_limit: { type: integer, description: Limit rozhodných příjmů předchozího období v Kč }
+    TaxEetOffProjection:
+      type: object
+      required: [months, monthly_base_advance, monthly_with_surcharge, monthly_surcharge, total_surcharge]
+      properties:
+        months: { type: integer, minimum: 1, maximum: 12 }
+        monthly_base_advance: { type: number, description: Poslední známá měsíční záloha v prvním pásmu v Kč }
+        monthly_with_surcharge: { type: number, description: Poslední známá měsíční záloha zvýšená o přirážku v Kč }
+        monthly_surcharge: { type: integer, description: Měsíční přirážka v Kč }
+        total_surcharge: { type: integer, description: Přirážka za zadané měsíce v Kč }
     TaxProfileInput:
       type: object
       properties:

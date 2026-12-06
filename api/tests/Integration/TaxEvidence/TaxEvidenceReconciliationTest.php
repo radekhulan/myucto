@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\TaxEvidence;
 
 use MyInvoice\Action\Tax\TaxAction;
+use MyInvoice\Middleware\ApiVersionRewriteMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Routes;
+use MyInvoice\Security\AccessLevel;
+use MyInvoice\Security\RoutePermissionMap;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
+use Slim\Factory\AppFactory;
+use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response as Psr7Response;
 
@@ -23,6 +29,45 @@ use Slim\Psr7\Response as Psr7Response;
 #[Group('integration')]
 final class TaxEvidenceReconciliationTest extends CashJournalTestCase
 {
+    public function testEetOffProjectionUsesTheRealReadOnlyRoute(): void
+    {
+        $this->setVatPayer($this->supplierId, false);
+        $this->setTaxpayerType($this->supplierId, 'fo');
+        $this->db->pdo()->prepare("UPDATE supplier SET flat_tax_band = 'band1' WHERE id = ?")
+            ->execute([$this->supplierId]);
+        $vatHistory = $this->db->pdo()->prepare(
+            'INSERT INTO supplier_vat_status_history (supplier_id, effective_from, is_vat_payer) VALUES (?, ?, ?)'
+        );
+        $vatHistory->execute([$this->supplierId, '2027-01-01', 0]);
+        $vatHistory->execute([$this->supplierId, '2027-07-01', 1]);
+
+        $path = '/api/tax/eet-off/projection';
+        $permission = (new RoutePermissionMap())->match('POST', $path);
+        self::assertSame('reports', $permission?->key);
+        self::assertSame(AccessLevel::READ, $permission?->minimum);
+
+        $app = AppFactory::create(new ResponseFactory(), $this->container);
+        Routes::register($app);
+        $app->add(new ApiVersionRewriteMiddleware());
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/v1/tax/eet-off/projection')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId);
+        $input = ['year' => 2027, 'months' => 4, 'prior_income' => 1000000.00];
+        $response = $app->handle($request->withParsedBody($input));
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame([
+            'months' => 4, 'monthly_base_advance' => 9661, 'monthly_with_surcharge' => 11061,
+            'monthly_surcharge' => 1400, 'total_surcharge' => 5600,
+        ], json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR));
+
+        $overLimit = $app->handle($request->withParsedBody(array_replace($input, ['prior_income' => 1000000.01])));
+        self::assertSame(422, $overLimit->getStatusCode());
+        $invalidInput = $app->handle($request->withParsedBody(array_replace($input, ['prior_income' => true])));
+        self::assertSame(422, $invalidInput->getStatusCode());
+        $profileCount = $this->db->pdo()->prepare('SELECT COUNT(*) FROM tax_profiles WHERE supplier_id = ? AND year = 2027');
+        $profileCount->execute([$this->supplierId]);
+        self::assertSame(0, (int) $profileCount->fetchColumn());
+    }
+
     /**
      * §8.1 (R12): flag `use_evidence_expenses=1` předá deníkový daňový výdaj do
      * computeRegular přes use_actual_expenses/actual_expenses — a NEZAPÍŠE ho do
