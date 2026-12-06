@@ -341,6 +341,10 @@ final class InvoicePdfRenderer
                 $bankData,
                 (string) ($supplierData['display_name'] ?? $supplierData['company_name'] ?? 'MyÚčto.cz'),
                 PaymentQrDueDate::parse($invoice['due_date'] ?? null),
+                message: QrPaymentGenerator::invoiceMessage(
+                    VariableSymbolNormalizer::forInvoicePayment($invoice),
+                    $invoice['language'] ?? null,
+                ),
                 includeDueDate: (bool) ($qrSettings[SupplierPaymentQrSettingsRepository::INVOICE_FIELD] ?? false),
             );
         }

@@ -206,6 +206,10 @@ final class InvoiceEmailVarsBuilder
             $bank,
             (string) ($supplierName ?: 'MyÚčto.cz'),
             PaymentQrDueDate::parse($invoice['due_date'] ?? null),
+            message: QrPaymentGenerator::invoiceMessage(
+                VariableSymbolNormalizer::forInvoicePayment($invoice),
+                $invoice['language'] ?? null,
+            ),
             includeDueDate: (bool) ($qrSettings[SupplierPaymentQrSettingsRepository::INVOICE_FIELD] ?? false),
         );
     }
