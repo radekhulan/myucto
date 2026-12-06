@@ -61,8 +61,12 @@ final class DppoReturnCalculator
     /** Řádky, jejichž částku pokyny k tiskopisu chtějí rozvést na zvláštní příloze (VetaR). */
     public const ITEM_LINES_WITH_APPENDIX = [20, 30, 109, 110, 111, 112, 140];
 
-    /** Text zvláštní přílohy k ř. 30 za přičtené nevyužité snížení (nejvýš 50 znaků, aby se vešla částka). */
+    /** Text zvláštní přílohy k ř. 30 za přičtené nevyužité snížení: i s částkou „ (999 999 999 999 Kč)“ se vejde do 72 znaků t_prilohy. */
     public const UNUSED_REDUCTION_TEXT = 'Nevyužité snížení základu z min. let (§ 20/7)';
+
+    /** Upozornění u finálního přiznání, jehož uložené XML přílohu k ř. 30 za přičtené nevyužité snížení nemá. */
+    public const UNUSED_REDUCTION_APPENDIX_MISSING = 'XML finálního přiznání neobsahuje zvláštní přílohu k ř. 30 za přičtené nevyužité snížení'
+        . ' základu (§ 20 odst. 7). Přiznání vraťte do rozpracovaného stavu a znovu finalizujte.';
 
     /** Popisky řádků, které nesou jen ruční položky s explicitním řádkem. */
     private const ITEM_LINE_LABELS = [
@@ -707,12 +711,30 @@ final class DppoReturnCalculator
     }
 
     /**
-     * Položky zvláštní přílohy z mostu neziskového přiznání (ruční položky nezisková cesta nepřipouští): haléře na Kč.
+     * Chybí v uloženém XML finálního přiznání zvláštní příloha k ř. 30 za přičtené nevyužité snížení? Přiznání
+     * finalizované dřív, než ji aplikace sestavovala, ji nemá a uložené XML se nepřepočítává (uzavřený důkaz).
      *
-     * @param mixed $items list<array{line:int,text:string,amount_cents:int}>
-     * @param ?int $targetLine řádek přiznání všech položek (ř. 62 u storen z různých řádků), jinak řádek položky
-     * @return list<array{line:int,text:string,amount:float}>
+     * @param array<string,mixed> $podklady uložené podklady finálního přiznání
      */
+    public static function missesUnusedReductionAppendix(array $podklady, string $xml): bool
+    {
+        $addback = $podklady['nonprofit']['unused_reduction_addback_kc'] ?? 0;
+        if (!is_int($addback) || $addback <= 0) return false;
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $dom = new \DOMDocument();
+            $loaded = $dom->loadXML($xml, LIBXML_NONET);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
+        if (!$loaded) return false;
+        foreach ($dom->getElementsByTagName('VetaR') as $row) {
+            if ($row->getAttribute('c_radku') === '30' && str_starts_with($row->getAttribute('t_prilohy'), self::UNUSED_REDUCTION_TEXT)) return false;
+        }
+        return true;
+    }
+
     /**
      * Zvláštní příloha neziskového přiznání: položky ř. 30 a 140 z mostu (dary přes fond) a přičtené nevyužité snížení
      * základu z dřívějších let na ř. 30 (§ 20 odst. 7 ZDP), které pokyny k DPPO chtějí na řádku 30 rozvést stejně.
@@ -726,9 +748,18 @@ final class DppoReturnCalculator
         $items = is_array($nonprofit['bridge']['appendix_items'] ?? null) ? $nonprofit['bridge']['appendix_items'] : [];
         $addback = $nonprofit['unused_reduction_addback_kc'] ?? 0;
         if (is_int($addback) && $addback > 0) $items[] = ['line' => 30, 'text' => self::UNUSED_REDUCTION_TEXT, 'amount_cents' => $addback * 100];
+        // Položky téhož řádku jdou v příloze za sebou (řazení je stabilní, pořadí mostu zůstane).
+        usort($items, static fn (mixed $a, mixed $b): int => (int) (is_array($a) ? ($a['line'] ?? 0) : 0) <=> (int) (is_array($b) ? ($b['line'] ?? 0) : 0));
         return self::nonprofitItems($items);
     }
 
+    /**
+     * Položky zvláštní přílohy z mostu neziskového přiznání (ruční položky nezisková cesta nepřipouští): haléře na Kč.
+     *
+     * @param mixed $items list<array{line:int,text:string,amount_cents:int}>
+     * @param ?int $targetLine řádek přiznání všech položek (ř. 62 u storen z různých řádků), jinak řádek položky
+     * @return list<array{line:int,text:string,amount:float}>
+     */
     private static function nonprofitItems(mixed $items, ?int $targetLine = null): array
     {
         // Zaokrouhlení na Kč z průběžného součtu cílového řádku přiznání: položky jednoho řádku dají dohromady stejnou

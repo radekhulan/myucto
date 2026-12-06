@@ -666,6 +666,69 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
     }
 
     /**
+     * Přičtené nevyužité snížení (§ 20 odst. 7) a neosvobozený dar přijatý na fond jdou oba na ř. 30: zvláštní příloha
+     * XML je rozvede dvěma položkami s celým textem a jejich součet se rovná ř. 30 (dar s haléři, zaokrouhlení řádku).
+     */
+    public function testPagedSecondPeriodXmlAppendixItemizesUnusedReductionAddbackOnLine30(): void
+    {
+        $next = $this->period;
+        $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks(supplier_id,effective_from,accounting_framework) VALUES(?,'2024-01-01','cz_504')")
+            ->execute([$this->supplier]);
+        $this->year = 2024;
+        $this->period = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2024, '2024-01-01', '2024-12-31');
+        $this->pagedReferenceYearFinal();
+        $opening = $this->entry('OPEN-2025', '2025-01-01', [['022', 'debit', '120000.00'], ['221', 'debit', '392000.00'],
+            ['082', 'credit', '24000.00'], ['901', 'credit', '357600.00'], ['931', 'credit', '130400.00']], $next);
+        $this->pdo->prepare("UPDATE journal_entries SET source_type='opening' WHERE id=?")->execute([$opening]);
+        $this->entry('SETTLE-2024', '2025-06-30', [['931', 'debit', '130400.00'], ['932', 'credit', '130400.00']], $next);
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')
+            ->execute([$this->supplier, '911', 'Syntetický fond 911', 'equity']);
+        $this->accounts['911'] = (int) $this->pdo->lastInsertId();
+        $this->entry('FUND-1', '2025-03-01', [['221', 'debit', '10000.50'], ['911', 'credit', '10000.50',
+            [$this->catalog['activity']['values']['main'], $this->kinds['sport'], $this->catalog['tax_regime']['values']['subject']]]], $next);
+        $evidence = 'Syntetická darovací smlouva';
+        $second = $this->nextPeriodPaged($next, [$this->lines['FUND-1'] => ['title' => 'gift', 'evidence' => $evidence, 'facts' => [
+            'claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => $evidence]]]);
+        $savings = new NonprofitTaxSavingsService($this->db);
+        $this->useSaving($savings, $savings->context($this->supplier)['sources'][0], $second['line'], '1050000', 'tj-paged-use-half-second');
+
+        $this->saveStatementNotes(2025, $next);
+        $service = $this->container->get(TaxReturnService::class);
+        $read = $service->getReturn($this->supplier, 2025, 'po', $this->actor);
+        $draft = $service->saveInputs($this->supplier, 2025, 'po', ['nonprofit' => []], $read['return']['row_version'], $this->actor, partial: true);
+        self::assertSame(50000, $draft['podklady']['nonprofit']['unused_reduction_addback_kc']);
+        $draft = $service->getReturn($this->supplier, 2025, 'po', $this->actor);
+        $service->finalize($this->supplier, 2025, 'po', $draft['return']['row_version'], $this->actor,
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        $dom = new \DOMDocument();
+        $dom->loadXML($service->buildXml($this->supplier, 2025, 'po')['xml']);
+        $items = [];
+        foreach ($dom->getElementsByTagName('VetaR') as $row) {
+            if ($row->getAttribute('c_radku') === '30') $items[] = $row->getAttribute('t_prilohy');
+        }
+        self::assertSame(['Neosvobozený dar přijatý na fond (§ 23/3/a/14) (10 001 Kč)',
+            \MyInvoice\Service\Tax\Return\DppoReturnCalculator::UNUSED_REDUCTION_TEXT . ' (50 000 Kč)'], $items);
+        $line30 = $dom->getElementsByTagName('VetaO')->item(0)?->getAttribute('kc_ii40_30');
+        self::assertSame('60001', $line30, 'Součet položek přílohy k ř. 30 (10 001 + 50 000) se rovná ř. 30.');
+        $missing = \MyInvoice\Service\Tax\Return\DppoReturnCalculator::UNUSED_REDUCTION_APPENDIX_MISSING;
+        self::assertNotContains($missing, $service->getReturn($this->supplier, 2025, 'po', $this->actor)['warnings']);
+
+        // Přiznání finalizované dřív, než aplikace přílohu sestavovala: uložené XML položku přičtení nemá. Ověření
+        // důkazu ji nehlídá a XML se nepřepočítává, proto aplikace upozorní a vede k nové finalizaci.
+        $snapshot = $this->pdo->prepare('SELECT id, xml_content FROM income_tax_return_snapshots WHERE supplier_id=? ORDER BY id DESC LIMIT 1');
+        $snapshot->execute([$this->supplier]);
+        $stored = $snapshot->fetch(\PDO::FETCH_ASSOC);
+        foreach (iterator_to_array($dom->getElementsByTagName('VetaR')) as $row) {
+            if (str_starts_with($row->getAttribute('t_prilohy'), \MyInvoice\Service\Tax\Return\DppoReturnCalculator::UNUSED_REDUCTION_TEXT)) $row->parentNode->removeChild($row);
+        }
+        $old = (string) $dom->saveXML();
+        self::assertNotSame($stored['xml_content'], $old);
+        $this->pdo->prepare('UPDATE income_tax_return_snapshots SET xml_content=?, xml_sha256=? WHERE id=?')->execute([$old, hash('sha256', $old), $stored['id']]);
+        self::assertContains($missing, $service->getReturn($this->supplier, 2025, 'po', $this->actor)['warnings']);
+        self::assertContains($missing, $service->buildXml($this->supplier, 2025, 'po')['warnings']);
+    }
+
+    /**
      * Obě období potvrzená stránkovanou cestou: DPPO druhého období spočítá, finalizuje
      * a vygeneruje XML včetně použití úspory z prvního období. Formulář DPPDP9 05.01.01
      * nepřijímá začátek roku 2026, proto etalon běží v letech 2024 a 2025.
@@ -727,7 +790,8 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
     }
 
     /** Následující období potvrzené stránkovanou cestou přes HTTP. */
-    private function nextPeriodPaged(?int $period = null): array
+    /** @param array<string,array<string,mixed>> $decisions další rozhodnutí posouzení podle zdroje (např. přijetí na fond) */
+    private function nextPeriodPaged(?int $period = null, array $decisions = []): array
     {
         $year = $this->year + 1;
         $period ??= (new AccountingPeriodRepository($this->db))->create($this->supplier, $year, $year . '-01-01', $year . '-12-31');
@@ -739,7 +803,7 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         $assessment = ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy spolku TJ Příklad'],
             'activities' => [(string) $this->kinds['sport'] => ['evidence' => 'Syntetická sportovní činnost']],
             'decisions' => [$this->lines['N-01'] => ['title' => 'nonbusiness_cost', 'deductible_cents' => 0,
-                'evidence' => 'Syntetický nepodnikatelský náklad hrazený z úspory', 'legal_basis' => 'zdp_20_7']], 'funding' => []];
+                'evidence' => 'Syntetický nepodnikatelský náklad hrazený z úspory', 'legal_basis' => 'zdp_20_7']] + $decisions, 'funding' => []];
         $confirmed = $this->confirmPaged($period, $assessment, 'tj-paged-' . $year . '-' . $this->supplier);
         self::assertSame(0, $confirmed['receipt']['summary']['assessed_result_cents']);
         return ['period' => $period, 'entry' => $entry, 'line' => (int) substr($this->lines['N-01'], 5)];

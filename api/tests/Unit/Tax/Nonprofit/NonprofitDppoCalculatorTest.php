@@ -52,14 +52,12 @@ final class NonprofitDppoCalculatorTest extends TestCase
         self::assertSame([['line'=>30,'text'=>DppoReturnCalculator::UNUSED_REDUCTION_TEXT,'amount'=>5000.0]],$r['manual_items_line_appendix']);
         self::assertSame([],$this->compute()['manual_items_line_appendix'],'Bez přičtení příloha k ř. 30 nevzniká.');
     }
-    /** Přičtení se zaokrouhlí v průběžném součtu ř. 30 spolu s dary přes fond: součet přílohy se rovná řádku. */
-    public function testUnusedReductionAddbackRoundsWithFundGiftItems():void
+    /** Položky téhož řádku jdou v příloze za sebou: přičtení k ř. 30 se zařadí za dar přes fond k ř. 30, před ř. 140. */
+    public function testUnusedReductionAddbackFollowsOtherLine30Items():void
     {
         $method=new \ReflectionMethod(DppoReturnCalculator::class,'nonprofitAppendix');
         $items=$method->invoke(null,['bridge'=>['appendix_items'=>[['line'=>30,'text'=>'a','amount_cents'=>1050],['line'=>140,'text'=>'b','amount_cents'=>1050]]],'unused_reduction_addback_kc'=>5000]);
-        self::assertSame([30,140,30],array_column($items,'line'));
-        $line30=array_sum(array_column(array_filter($items,static fn(array $item):bool=>$item['line']===30),'amount'));
-        self::assertSame(\MyInvoice\Service\Tax\Return\TaxFormAmount::kc(5010.50),$line30,'Ř. 30 = dar přes fond 10,50 Kč + přičtení 5 000 Kč.');
+        self::assertSame([[30,'a'],[30,DppoReturnCalculator::UNUSED_REDUCTION_TEXT],[140,'b']],array_map(static fn(array $item):array=>[$item['line'],$item['text']],$items));
     }
     public function test504UsesJ6ClassificationWithoutGeneric543OrDepreciationDoubleAddback():void
     {
