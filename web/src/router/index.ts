@@ -375,8 +375,22 @@ export const router = createRouter({
  * stránku zobrazit prázdný stav / chybu z API než točit prohlížeč donekonečna.
  */
 function denyFallback(toName: unknown, auth: ReturnType<typeof useAuthStore>) {
-  const target = auth.isInstanceAdmin ? 'instance-admin' : auth.isClientRole ? 'portal' : 'home'
+  const target = auth.isInstanceAdmin ? 'instance-admin' : auth.isClientRole ? 'portal' : internalHome(auth)
   return toName === target ? true : { name: target }
+}
+
+/**
+ * Úvodní stránka interní role bez práva Přehled: první z hlavních seznamů v pořadí
+ * menu (Prodej, Nákup, Peníze, Dokumenty), který smí číst. Na `home` by dostala jen
+ * hlášku o chybějícím oprávnění. Do seznamu patří jen stránky, které nehlídá nic
+ * kromě práva: sklad, režim účetnictví, mzdy nebo licence vracejí na `home`, takže
+ * by se to zacyklilo. Na vlastní doméně klienta vede `home` na /portal jako dosud.
+ */
+const HOME_WITHOUT_DASHBOARD = ['invoices', 'purchase-invoices', 'bank-statements', 'documents']
+
+function internalHome(auth: ReturnType<typeof useAuthStore>): string {
+  if (auth.canRead('dashboard') || auth.domainContext?.locked || !useSupplierStore().hasSupplier) return 'home'
+  return HOME_WITHOUT_DASHBOARD.find(name => auth.canRead(routePermissions[name][0] as PermissionKey)) ?? 'home'
 }
 
 /**

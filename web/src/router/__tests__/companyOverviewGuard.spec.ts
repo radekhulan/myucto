@@ -8,6 +8,7 @@ vi.mock('../supplierDeepLink', () => ({ switchSupplierForDeepLink: vi.fn().mockR
 import { router, authorizationGuard } from '../index'
 import { useAuthStore } from '@/stores/auth'
 import { useSessionSecurityStore } from '@/stores/sessionSecurity'
+import { useSupplierStore } from '@/stores/supplier'
 
 function signIn(type: 'staff' | 'client', permissions: Record<string, number>) {
   const auth = useAuthStore()
@@ -19,6 +20,7 @@ function signIn(type: 'staff' | 'client', permissions: Record<string, number>) {
   } as never
   auth.permissions = permissions
   useSessionSecurityStore().state = { session_state: 'active' } as never
+  useSupplierStore().setAvailable([{ id: 7 }] as never, 7)
   return auth
 }
 const resolve = (path: string) => router.resolve(path) as unknown as RouteLocationNormalized
@@ -28,7 +30,7 @@ describe('Přehled firmy (/portal)', () => {
 
   it('interní role bez práva Přehled ho neotevře ani přímou adresou, i když má profile', async () => {
     signIn('staff', { profile: 2, invoices: 2 })
-    expect(await authorizationGuard(resolve('/portal'))).toEqual({ name: 'home' })
+    expect(await authorizationGuard(resolve('/portal'))).toEqual({ name: 'invoices' })
   })
 
   it('interní role s právem Přehled ho otevře', async () => {
