@@ -773,6 +773,25 @@ final class GeneralLedgerReportTest extends TestCase
         }
     }
 
+    /** Storno vybrané dvojice, které se pak celé stornuje: řetězec obnovuje dvojici a zůstává celý. */
+    public function testDetailedExportWithoutReversedKeepsReversalOfPairStorno(): void
+    {
+        $meta = ['posted_by' => $this->userId, 'user_id' => $this->userId];
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\EntryForm\EntryFormService::class)
+            ->schedule($this->supplierId, '2099-09-01', \MyInvoice\Service\Accounting\EntryForm\EntryForm::Single, $this->userId);
+        $entry = $this->manual([self::l('518', 'debit', 6), self::l('211', 'credit', 6), self::l('518', 'debit', 4), self::l('211', 'credit', 4)], '2099-09-01');
+        $pairNo = (int) $this->db->pdo()->query("SELECT pair_no FROM journal_entry_lines WHERE entry_id = {$entry} AND account_id = {$this->accountId('518')} AND amount = 6")->fetchColumn();
+        $pairStorno = $this->posting->reversePairs($this->supplierId, $entry, [$pairNo], $meta + ['entry_date' => '2099-09-02']);
+        $this->posting->reverse($this->supplierId, $pairStorno, $meta + ['entry_date' => '2099-09-03']);
+
+        $plain = $this->ledgerDetail(null, null, []);
+        self::assertSame(['2099-09-01', '2099-09-01', '2099-09-02', '2099-09-03'], $plain['dates']);
+        $without = $this->ledgerDetail(null, null, ['without_reversed' => true]);
+        self::assertSame($plain['dates'], $without['dates']);
+        self::assertSame($plain['balance'], $without['balance']);
+    }
+
     /** Dva zápisy navázané na jedno storno (např. po importu) se nevyruší: nic nevypadne. */
     public function testDetailedExportWithoutReversedKeepsTwoOriginalsOfOneStorno(): void
     {

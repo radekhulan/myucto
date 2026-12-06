@@ -106,7 +106,7 @@ Hlavička PDF volbu uvádí. V rozpisu naopak zůstává:
 - celý řetězec storen (storno storna obnovuje původní zápis); je-li původní zápis před
   exportovaným obdobím, vynechá se storno se stornem storna,
 - zápis se stornem vybraných dvojic jednoduchého zápisu a jeho storno, i když se storno
-  dvojic týká až storna,
+  dvojic týká až storna, a také storno dvojic, které bylo samo stornováno,
 - otevírací a závěrkové zápisy,
 - storno bez vazby na stornovaný zápis, typicky u dokladů převzatých z jiného programu,
 - storno, na které je navázáno víc zápisů (také u převzatých dokladů),

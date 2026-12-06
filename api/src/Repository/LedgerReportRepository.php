@@ -1240,7 +1240,8 @@ final class LedgerReportRepository
             //   ohledu na účetní období, pojistky jen ponechávají víc řádků): řetězec A → B → C
             //   zůstává celý; je-li A před oknem (v PS), vypadne B + C,
             // - originál ani storno nemají storno vybraných dvojic (storno celého zápisu pak
-            //   zrcadlí jen zbylé dvojice),
+            //   zrcadlí jen zbylé dvojice) a nejsou samy stornem dvojic (storno storna dvojice
+            //   obnovuje dvojici, řetězec zůstává celý),
             // - na storno neukazuje jiný zápis (vazbu 1 : 1 drží jen dnešní cesty, ne import),
             // - nejde o otevírací ani závěrkový zápis (otevírací z `from` patří do PS),
             // - filtr protistrany (dodavatel, odběratel, položka) vidí oba zápisy: storno nemá
@@ -1266,6 +1267,8 @@ final class LedgerReportRepository
                                       AND y.entry_date <= ?)
                    AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr
                                     WHERE pr.supplier_id = o.supplier_id AND pr.entry_id IN (o.id, s.id))
+                   AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pq
+                                    WHERE pq.supplier_id = o.supplier_id AND pq.reversal_entry_id IN (o.id, s.id))
                    AND NOT EXISTS (SELECT 1 FROM journal_entries z
                                     WHERE z.supplier_id = s.supplier_id AND z.reversed_by = s.id AND z.id <> o.id)";
             $pairParams = [$supplierId, $from, $to, $from, $to, $from, $to];
