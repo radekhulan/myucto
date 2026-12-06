@@ -353,10 +353,7 @@ final class CashDocumentService
             }
 
             // Vazba na fakturu: úhradu zrušit dřív, než zmizí sám doklad.
-            if ($doc['invoice_payment_id'] !== null) {
-                $this->invoicePayments->deletePayment((int) $doc['invoice_payment_id']);
-                $this->documents->setInvoicePaymentId($supplierId, $id, null);
-            }
+            $this->releaseInvoicePayment($supplierId, $id, $doc);
             $this->reopenRefund($supplierId, $doc);
             if ($doc['purpose'] === 'purchase_payment' && $doc['purchase_invoice_id'] !== null && $doc['doc_type'] !== 'in') {
                 // Stejné pravidlo jako u storna: PF zpět do stavu před úhradou dle
@@ -630,10 +627,7 @@ final class CashDocumentService
                 throw new CashException($e->errorCode, $e->getMessage(), $e->httpStatus, $e->extra);
             }
 
-            if ($doc['invoice_payment_id'] !== null) {
-                $this->invoicePayments->deletePayment((int) $doc['invoice_payment_id']);
-                $this->documents->setInvoicePaymentId($supplierId, $id, null);
-            }
+            $this->releaseInvoicePayment($supplierId, $id, $doc);
             $this->reopenRefund($supplierId, $doc);
             if ($doc['purpose'] === 'purchase_payment' && $doc['purchase_invoice_id'] !== null && $doc['doc_type'] !== 'in') {
                 // PF vrátit do stavu PŘED úhradou dle tvaru dokladu: zaúčtovaný (journal) byl
@@ -1968,6 +1962,26 @@ final class CashDocumentService
                 422,
                 ['remaining' => round($refund / 100, 2)],
             );
+        }
+    }
+
+    /**
+     * Storno i smazání dokladu ruší jeho úhradu faktury. Doklad ji nejdřív odpojí, jinak by
+     * ji InvoicePaymentService odmítl smazat jako platbu ze živého pokladního dokladu.
+     * Platbu, která už neexistuje (smazaná mimo doklad), přeskočí: peníze z faktury už
+     * zmizely a doklad musí jít stornovat i smazat.
+     *
+     * @param array<string,mixed> $doc
+     */
+    private function releaseInvoicePayment(int $supplierId, int $id, array $doc): void
+    {
+        if ($doc['invoice_payment_id'] === null) {
+            return;
+        }
+        $paymentId = (int) $doc['invoice_payment_id'];
+        $this->documents->setInvoicePaymentId($supplierId, $id, null);
+        if ($this->invoicePayments->findPayment($paymentId) !== null) {
+            $this->invoicePayments->deletePayment($paymentId);
         }
     }
 

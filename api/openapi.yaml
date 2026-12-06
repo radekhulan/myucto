@@ -6300,7 +6300,9 @@ paths:
       description: |
         Platbu navázanou na bankovní transakci nelze smazat (409) — ruší se přes
         unmatch v detailu výpisu. Platbu s vystaveným daňovým dokladem k přijaté
-        platbě lze smazat až po smazání/stornu dokladu. Pokud po smazání přestane
+        platbě lze smazat až po smazání/stornu dokladu. Platbu ze zaúčtovaného
+        pokladního dokladu (`cash_document_number`) nelze smazat (409 `payment_locked`),
+        ruší se stornem dokladu v Pokladně. Pokud po smazání přestane
         být doklad pokrytý, vrátí se ze stavu `paid` zpět (`sent`/`issued`).
         Úhradu zachycenou jako evidovaná tržba EET smazat nelze (409
         `eet_history_exists`); vrácení peněz se zadává jako oprava EET.
@@ -6324,7 +6326,7 @@ paths:
                   remaining: { type: number, format: float }
         '409':
           description: |
-            Platba je zamčená (bankovní vazba / daňový doklad; `payment_locked`),
+            Platba je zamčená (bankovní vazba / daňový doklad / pokladní doklad; `payment_locked`),
             má evidenci tržeb EET (`eet_history_exists`) nebo je převzatá z jiného
             programu bez protějšku v MyÚčtu (`taken_over_payment`).
           content:
@@ -7908,7 +7910,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Invoice' }
         '409':
-          description: Faktura není ve stavu `paid` (`invalid_state`), má bankovní vazbu nebo daňový doklad, úhradu s evidencí EET (`eet_history_exists`), nebo ji celou hradí úhrada převzatá z jiného programu (`taken_over_payment`)
+          description: Faktura není ve stavu `paid` (`invalid_state`), má bankovní vazbu nebo daňový doklad, úhradu ze zaúčtovaného pokladního dokladu (`payment_locked`, ruší se stornem dokladu), úhradu s evidencí EET (`eet_history_exists`), nebo ji celou hradí úhrada převzatá z jiného programu (`taken_over_payment`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -59231,6 +59233,7 @@ components:
         tax_document_invoice_id: { type: [integer, "null"], format: int64, description: "Daňový doklad k přijaté platbě vystavený k této platbě (jen u záloh)" }
         tax_document_varsymbol: { type: [string, "null"] }
         tax_document_status: { type: [string, "null"], enum: [draft, issued, sent, reminded, paid, cancelled, null] }
+        cash_document_number: { type: [string, "null"], description: "Číslo nestornovaného pokladního dokladu, ze kterého platba vznikla. Taková platba se nemaže (409 `payment_locked`), ruší ji storno dokladu v Pokladně." }
         taken_over: { type: boolean, description: "Platbu založil převod z jiného systému (POHODA, Money S3); `note` říká, jakou úhradu nese" }
         taken_over_locked: { type: boolean, description: "Převzatá platba bez protějšku v MyÚčtu (úhrada minulého roku nebo dorovnání úhrady z POHODY, úhrada bez dokladu úhrady z Money S3). Smazat ji nelze (409 `taken_over_payment`), „Zrušit úhradu“ ji ponechá; výjimkou je výplň Money S3 (`money_s3_filler`)." }
         money_s3_filler: { type: boolean, description: "Výplň Money S3 (úhrada bez dokladu úhrady převzatá převodem). Smaže ji správce nebo role s právem invoices.edit_issued, jen v nezamčeném a nepodaném období (audit `invoice.money_s3_settled_payment_deleted`); bankovní párování ji nahradí bankovní platbou." }

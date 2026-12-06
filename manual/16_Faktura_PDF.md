@@ -109,7 +109,9 @@ nebo Zaplaceno a v sumaci jsou řádky **Uhrazeno** a **Zbývá uhradit**.
 > [!WARNING]
 > Platbu navázanou na bankovní transakci nesmažete křížkem. Použijte **Zrušit
 > spárování** v detailu výpisu. Platbu s vystaveným daňovým dokladem smažete až po
-> smazání nebo stornu tohoto dokladu. Úhrada se zdrojem **Převzato**, která nese
+> smazání nebo stornu tohoto dokladu. Platba ze zaúčtovaného pokladního dokladu (zdroj
+> **Pokladna**) má místo křížku zámek a zrušíte ji stornem dokladu v **Pokladně**,
+> storno smaže i platbu. Úhrada se zdrojem **Převzato**, která nese
 > uhrazenou část z doby před převodem z POHODY (úhrada v minulém roce, dorovnání
 > úhrady), má místo křížku zámek a nesmaže ji ani **Zrušit úhradu**. Opravuje ji
 > opakovaný převod.
@@ -291,7 +293,8 @@ Box **Platby** zobrazuje datum, částku, zdroj (ručně, banka, označeno zapla
 referenci a u záloh odkaz na daňový doklad k platbě. Po smazání platby, která
 přestala doklad pokrývat, se faktura vrátí ze stavu Zaplaceno mezi pohledávky.
 Platba navázaná na bankovní transakci se maže přes **Zrušit spárování** v detailu
-výpisu, platba s vystaveným daňovým dokladem až po jeho smazání nebo stornu.
+výpisu, platba s vystaveným daňovým dokladem až po jeho smazání nebo stornu
+a platba z pokladního dokladu stornem dokladu v Pokladně.
 
 Pokud iDoklad importoval související bankovní pohyb, ale nevytvořil z něj
 samostatnou platbu, zobrazí se pod platbami jako **Související bankovní pohyb**
