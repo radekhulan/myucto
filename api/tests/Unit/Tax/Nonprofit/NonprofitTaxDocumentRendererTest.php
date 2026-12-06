@@ -47,6 +47,16 @@ final class NonprofitTaxDocumentRendererTest extends TestCase
         } finally { @unlink($path); }
     }
 
+    /** A6: upozornění uzamčeného období na zastaralá pravidla darů přes fond dokument posouzení nezamlčí. */
+    public function testExportDisclosesFundRulesWarning(): void
+    {
+        $payload = self::payload();
+        $renderer = new NonprofitTaxDocumentRenderer();
+        self::assertArrayNotHasKey('Upozornění', array_column($renderer->tables($payload)['Posouzení'][1], 1, 0));
+        $payload['current_check']['warnings'] = [['code' => 'fund_rules_outdated', 'message' => 'Syntetické upozornění']];
+        self::assertStringContainsString('dary přes fond', array_column($renderer->tables($payload)['Posouzení'][1], 1, 0)['Upozornění']);
+    }
+
     public function testManualExportClearlyDisclosesItsEvidenceAndUnverifiedTaxRegime(): void
     {
         $payload = self::payload();

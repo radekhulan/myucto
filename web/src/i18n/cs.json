@@ -26346,6 +26346,9 @@
     "account": "Účet",
     "name": "Název",
     "entry": "zápis",
+    "nonprofit_tax_warning": {
+      "fund_rules_outdated": "posouzení uzamčeného roku bylo potvrzeno podle pravidel bez darů přes fond (911), podklady je obsahují – prověřte přiznání (případně dodatečné přiznání)"
+    },
     "svj_precheck": {
       "label": "Přiznání SVJ (§ 38mb písm. b) ZDP)",
       "status": {
@@ -42564,6 +42567,10 @@
     },
     "finalRegime": "Posouzený režim",
     "findings": {
+      "fund_debit_requires_paged": "Úbytek fondu mimo zúčtování na 648 a převody třídy 9: období posuďte stránkovaným daňovým posouzením.",
+      "fund_entry_ambiguous": "Složený zápis fondu bez dvojic, který spojuje přijetí nebo úbytek fondu s převodem, zúčtováním nebo jiným účtem: zápis stornujte a zaúčtujte jednotlivé pohyby zvlášť nebo s očíslovanými dvojicemi.",
+      "fund_receipt_requires_paged": "Přijetí na fond: období posuďte stránkovaným daňovým posouzením.",
+      "fund_release_requires_paged": "Zúčtování fondu (modul fondů i ruční zápis na 648): období posuďte stránkovaným daňovým posouzením.",
       "invalid_activity": "Členění činnosti nemá platný význam.",
       "invalid_tax_regime": "Daňové členění nemá platný význam.",
       "joint_allocation_required": "Rozdělený řádek vyžaduje společnou alokaci.",
@@ -44149,6 +44156,8 @@
     "debt_workflow_pending": "Ocenění dluhových cenných papírů vyžaduje samostatný podklad naběhlých a zaplacených úroků. Tato navazující větev zatím není dokončena."
   },
   "nonprofitCapital": {
+    "capitalEndowment": "Kapitálové dovybavení (fond, ze kterého veřejně prospěšný poplatník kapitálově dovybavuje sám sebe)",
+    "capitalEndowmentHint": "U veřejně prospěšného poplatníka se na použití prostředků z kapitálového dovybavení nevztahuje omezení nákladů hrazených z osvobozeného daru (§ 25 odst. 1 písm. i) ZDP).",
     "title": "Investiční zdroje a fondy",
     "subtitle": "Doložený účel, skutečné účetní použití a zbývající prostředky.",
     "explanation": "Investiční dotace a účelové dary na účtu 901 se rozpouštějí poměrně současně se skutečným účetním odpisem do výnosu 649. Skutečné fondy na účtu 911 se čerpají proti doloženému nákladu do výnosu 648. Každý zdroj vyžaduje oprávněné rozhodnutí a podmínky způsobilosti. Zálohy na účtu 955 nejsou fondem.",
@@ -44195,6 +44204,10 @@
     "draw": "Čerpat fond",
     "total": "Doložený zdroj",
     "used": "Skutečně čerpáno",
+    "returned": "Potvrzené úbytky",
+    "returnedHint": "Úbytky fondu s odkazem na přijetí (vrácení daru, dar z fondu, jiné použití) a ruční zúčtování fondu navázané na přijetí z potvrzených posouzení J6. Snižují, kolik lze ze zdroje čerpat.",
+    "overdrawn": "Čerpání spolu s potvrzenými úbytky převyšuje doložený zdroj o {amount}. Potvrzení posouzení J6 roku čerpání přesah odmítne; stornujte čerpání, nebo úbytek stornujte či přehodnoťte.",
+    "pendingDecrease": "Na účtu fondu jsou od vzniku zdroje debety mimo tento modul, které ještě nezpracovalo potvrzené posouzení J6 ({amount}), například ruční vrácení daru nebo ruční zúčtování. Zda snižují zbývající částku, rozhodne až posouzení J6 jejich roku.",
     "available": "Zbývá ze zdroje",
     "details": "Podmínky a účetní historie",
     "automatic": "Poměrné rozpouštění 901/649 probíhá společně se zaúčtováním účetních odpisů majetku. Není samostatným ručním čerpáním.",
@@ -45613,6 +45626,23 @@
     "cohortEvidence": "Důkaz skupiny činnosti",
     "evidence": "Důkaz",
     "structuredFacts": "Strukturované rozhodné skutečnosti",
+    "receiptRegime": "Výsledek ročního testu činnosti v roce přijetí",
+    "receiptRegimeSubject": "Dar byl přičten (zdanitelný)",
+    "receiptRegimeOutOfScope": "Mimo předmět daně (úzký VPP, nepodnikatelská činnost)",
+    "reversedReleaseRegime": "Výsledek ročního testu činnosti v roce stornovaného zúčtování",
+    "reversedReleaseRegimeSubject": "Zúčtování bylo zdaněno",
+    "fundPriorPeriodReversal": "Storno z dřívějšího roku. Storno přijetí se do řádku 30 nepromítá: opravte posouzení a přiznání roku přijetí, případně zúčtování (dodatečné přiznání). Storno zúčtování vyrovná řádek zúčtování tohoto roku.",
+    "fundLine": "Řádek fondu, ze kterého se čerpá",
+    "receiptLine": "Řádek přijetí daru na fond",
+    "receiptTreatmentEvidence": "Doložení zacházení s darem v roce přijetí",
+    "receiptHint": "U zúčtování daru z fondu zadejte titul „gift“ a stejná fakta claim_exemption a (u neosvobozeného daru) asset_purpose jako v roce přijetí; jiné hodnoty aplikace odmítne. Osvobozený dar zůstává osvobozený, dar zdaněný v roce přijetí se podruhé nezahrnuje a zúčtování neosvobozeného daru na majetek je zdanitelný výnos. Řádek přijetí (nebo počátečního stavu fondu) je povinný; bez potvrzeného posouzení roku přijetí navíc doložte, jak se s darem tehdy naložilo. Fond, který nevznikl z daru (příděl ze zisku), posuďte jiným titulem; u ručního zúčtování 911/648 i tehdy uveďte řádek fondu, ze kterého se čerpá. Vyšel-li dar úzkého VPP v roce přijetí podle ročního testu činnosti mimo předmět daně, zvolte to ve výsledku testu.",
+    "fundReceiptHint": "Přijetí na fond se posuzuje v roce přijetí. Titul „gift“ (dar) vyžaduje fakt claim_exemption (ano/ne). Osvobozený dar navíc qualifying_purpose a election_evidence. Neosvobozený dar asset_purpose (ano/ne). Dar účelově na pořízení hmotného majetku se v roce přijetí nepřičítá a zdaní se až jeho zúčtováním do výnosů. Jiný neosvobozený dar navíc income_treatment a income_attribution_evidence: separate_taxable_income se přičte k výsledku hospodaření (ř. 30), nonbusiness_activity (úzký VPP, dar v nepodnikatelské činnosti) vstoupí do ročního testu činnosti podle druhu činnosti na řádku fondu. Titul „not_income“ = částka, která není příjmem (např. převod jiného vlastního zdroje).",
+    "fundReceiptRow": "Přijetí na fond – posuzuje se v roce přijetí, výsledek hospodaření nemění.",
+    "fundDecreaseRow": "Úbytek fondu mimo zúčtování do výnosů – posuďte, co se s prostředky stalo; výsledek hospodaření ani přiznání nemění.",
+    "fundDecreaseHint": "Úbytek fondu posuďte titulem „gift_given“ (dar poskytnutý z fondu), „gift_returned“ (vrácení přijatého daru) nebo „other_use“ (jiné použití – v poli Důkaz popište, k čemu fond posloužil). U vrácení uveďte řádek přijetí daru na fond, u ostatních titulů ho uveďte, pokud fond vznikl z daru: částka pak snižuje, co lze z přijetí ještě čerpat. Chybně zaúčtované přijetí neopravujte úbytkem, ale stornem přijetí.",
+    "fundReleaseCapital": "Zúčtování fondu z modulu fondů, přijetí na řádku {line}.",
+    "fundReleaseCarried": "Zdroj modulu fondů je evidovaný na počátečním stavu fondu, který jen převádí zůstatek z dřívějšího období. Jako řádek přijetí uveďte původní přijetí na fond téže analytiky.",
+    "fundReleaseManual": "Zúčtování fondu ručním zápisem, debet fondu na řádku {line}.",
     "factKey": "Klíč skutečnosti",
     "addFact": "Přidat skutečnost",
     "yes": "Ano",
@@ -45695,7 +45725,9 @@
       "nonprofit_tax_gift_election_locked": "Volbu osvobození daru už nelze v této revizi změnit.",
       "nonprofit_tax_facts_incomplete": "Chybí rozhodné skutečnosti nebo jejich důkaz.",
       "nonprofit_tax_framework_unsupported": "Účetní rámec nebo období není pro tento výpočet podporované.",
-      "nonprofit_tax_preview_not_found": "Náhled vypršel nebo už nepatří aktuální revizi. Připravte nový náhled."
+      "nonprofit_tax_preview_not_found": "Náhled vypršel nebo už nepatří aktuální revizi. Připravte nový náhled.",
+      "nonprofit_tax_draft_rules_changed": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond. Obnovte podklady konceptu.",
+      "nonprofit_tax_draft_rules_unchanged": "Podklady konceptu odpovídají platným pravidlům. Nové podklady načte Zachytit podklady znovu."
     },
     "sourceFindings": {
       "title": "Zjištění podkladů",
@@ -45717,6 +45749,17 @@
       "error": "Zjištění podkladů se nepodařilo načíst.",
       "changed": "Podklady se od načtení přehledu změnily. Obnovte přehled, ať počty v záhlaví odpovídají souhrnu.",
       "openJointAllocations": "Otevřít společné alokace"
+    },
+    "refreshSources": "Obnovit podklady",
+    "refreshWarning": "Obnovení načte podklady podle platných pravidel. Rozhodnutí u řádků, které se nezměnily, zůstanou, ostatní se zahodí. Pokračovat?",
+    "rulesChanged": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond (účet 911). Potvrdit ho nejde. Obnovte podklady: rozhodnutí u nezměněných řádků zůstanou a nové řádky fondu budou čekat na posouzení.",
+    "refreshDone": "Podklady obnoveny. Ponecháno rozhodnutí {decisions}, vazeb financování {links}, fondů financování {pools}, činností {activities}.",
+    "refreshDiscarded": "Zahozeno rozhodnutí {decisions}, vazeb {links}, fondů {pools} (řádek se změnil nebo zmizel):",
+    "refreshTruncated": "Seznam ukazuje prvních 500 položek.",
+    "refreshKind": {
+      "decision": "Rozhodnutí",
+      "link": "Vazba",
+      "pool": "Fond financování"
     }
   },
   "propertyServiceLifecycle": {

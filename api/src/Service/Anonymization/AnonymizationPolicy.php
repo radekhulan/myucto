@@ -200,6 +200,7 @@ final class AnonymizationPolicy
         'nonprofit_tax_assessment_funding_members' => ['anchor'=>'keep','member_id'=>'keep','record_hash'=>'keep'],
         'nonprofit_tax_assessment_funding_usage' => ['anchor'=>'keep','record_hash'=>'keep'],
         'nonprofit_tax_assessment_gift_elections' => ['record_hash'=>'keep'],
+        'nonprofit_tax_fund_decreases' => [],
         'nonprofit_tax_calculation_chunks' => ['chunk_kind'=>'keep','schema_version'=>'keep','chunk_hash'=>'keep','payload_json'=>'keep'],
         'nonprofit_tax_calculation_manifests' => ['chunk_kind'=>'keep','schema_version'=>'keep','calculation_input_hash'=>'keep','header_json'=>'keep','root_hash'=>'keep','summary_json'=>'keep'],
         'nonprofit_tax_calculation_manifest_chunks' => ['chunk_hash'=>'keep'],

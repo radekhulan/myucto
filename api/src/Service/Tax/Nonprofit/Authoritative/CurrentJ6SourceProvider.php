@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotHeaderV2;
@@ -14,6 +15,7 @@ final readonly class CurrentJ6SourceProvider implements J6AuthoritativeSourcePro
         private NonprofitTaxSnapshotBatchReader $reader,
         private J6ReadContext $context,
         private ?J6FundingEvidenceProvider $funding = null,
+        private string $rules = J6SourceRules::LATEST,
     ) {
         if ($context->mode !== J6ReadMode::CURRENT) throw new \InvalidArgumentException('Current J6 provider requires current context.');
     }
@@ -25,13 +27,13 @@ final readonly class CurrentJ6SourceProvider implements J6AuthoritativeSourcePro
 
     public function header(): SnapshotHeaderV2
     {
-        return $this->reader->header($this->context->supplierId, $this->context->periodId, $this->context->currentRead);
+        return $this->reader->header($this->context->supplierId, $this->context->periodId, $this->context->currentRead, $this->rules);
     }
 
     public function pages(?SnapshotCursor $after = null, int $limit = 500): iterable
     {
         do {
-            $page = $this->reader->page($this->context->supplierId, $this->context->periodId, $after, $limit, $this->context->currentRead);
+            $page = $this->reader->page($this->context->supplierId, $this->context->periodId, $after, $limit, $this->context->currentRead, $this->rules);
             yield $page;
             $after = $page->nextCursor;
         } while ($after !== null);

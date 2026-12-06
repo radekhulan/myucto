@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use PDO;
@@ -18,6 +19,7 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
         private J6HistoricProviderFactory $historic,
         private NonprofitTaxSnapshotBatchReader $reader,
         private NonprofitTaxSnapshotHasher $hasher,
+        private J6RevisionRules $revisionRules,
     ) {}
 
     public function fundingReferencePages(J6ReadContext $context, int $limit = 500): iterable
@@ -30,7 +32,7 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
                 foreach ($rows as $row) {
                     if (($row['kind'] ?? null) !== 'revenue'
                         || !in_array($row['decision']['title'] ?? null,
-                            ['gift', 'public_operating_grant', 'public_investment_grant'], true)) continue;
+                            \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)) continue;
                     $row['reference_assessment_id'] = $assessment['id'];
                     $row['reference_context_current'] = $current;
                     $row['reference_current'] = $current;
@@ -83,20 +85,21 @@ final readonly class J6CurrentFundingEvidenceProvider implements J6FundingEviden
                 $receipt = $assessment['graph_receipt'];
                 if (!$receipt instanceof J6AssessmentGraphReceipt) $this->assessments->binding($assessment);
                 $current = hash_equals($receipt->snapshotInputHash,
-                    $this->snapshotInputHash($context->supplierId, $assessment['period_id']));
+                    $this->snapshotInputHash($context->supplierId, $assessment['period_id'],
+                        $this->revisionRules->forRevision($assessment, true)));
                 yield [$assessment, $current];
             }
         } while (count($rows) === 100);
     }
 
-    private function snapshotInputHash(int $supplierId, int $periodId): string
+    private function snapshotInputHash(int $supplierId, int $periodId, string $rules): string
     {
-        $header = $this->reader->header($supplierId, $periodId, true);
+        $header = $this->reader->header($supplierId, $periodId, true, $rules);
         $root = $this->hasher->startRoot();
         $cursor = null;
         $ordinal = $rows = $findings = 0;
         do {
-            $page = $this->reader->page($supplierId, $periodId, $cursor, 500, true);
+            $page = $this->reader->page($supplierId, $periodId, $cursor, 500, true, $rules);
             if ($page->rows !== [] || $page->findings !== []) {
                 $chunk = $this->hasher->chunk($ordinal, $page);
                 $this->hasher->updateRoot($root, $chunk['descriptor']);

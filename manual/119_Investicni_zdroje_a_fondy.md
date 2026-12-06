@@ -8,6 +8,8 @@ Nejprve běžným účetním postupem zaúčtujte doložený investiční zdroj 
 
 Zvolte **Doložit zdroj** a vyberte otevřené období, konkrétní kreditní účetní řádek, druh zdroje a poskytovatele. Podklady lze vyhledávat podle názvu, čísla a účetního popisu. U investičního zdroje vyberte vlastní odpisovaný majetek. Zdroj se dokládá před prvním účetním odpisem; součet zdrojů nesmí překročit ocenění majetku.
 
+Fond dokládejte na řádku, kterým prostředky do fondu skutečně přišly (přijetí daru, příděl ze zisku). Počáteční stav fondu, kterému na stejném účtu předchází pohyb z dřívějšího období, jen převádí zůstatek: zdroj na něm aplikace nedoloží. U zdroje doloženého na takovém řádku dříve uveďte v daňovém posouzení čerpání původní přijetí téže analytiky fondu ([kapitola 43](43_Dan_z_prijmu.md)).
+
 Uveďte název, účel, smlouvu či stanovy, oprávněný orgán a rozhodnutí. Vyberte časové rozmezí způsobilých nákladů, druhy činností, nákladové účty a výslovné daňové zařazení vznikajícího výnosu. Potvrzené podklady jsou neměnné a zůstávají v historii. Samotné doložení zdroje neúčtuje nový příjem.
 
 Potvrzení vyžaduje oprávnění k účetní uzávěrce a přihlášenou relaci,
@@ -28,6 +30,12 @@ Vyřazením majetku v modulu majetku (prodej, likvidace, dar, škoda) se dosud n
 U skutečného fondu zvolte **Čerpat fond**. Vyberte otevřené období, skutečný zaúčtovaný náklad, částku, účetní datum a důvod. Náklad musí splnit doložený účel, druh činnosti, účet i časovou způsobilost. Čerpání patří do stejného účetního období jako náklad a nesmí předcházet vzniku zdroje.
 
 Náhled ukáže skutečné řádky **911 / 648**. Součet čerpání fondů, investičních zdrojů, potvrzeného financování v daňovém posouzení a ostatního evidovaného krytí nesmí překročit skutečný náklad po opravách. Přímé krytí nákladu na účtech 648, 649 nebo 691 se započítává také. Výnos z čerpání se znovu nepoužije jako nový nezávislý zdroj financování.
+
+Zůstatek k čerpání snižují také úbytky fondu, které potvrzené daňové posouzení vede s odkazem na přijetí, ze kterého zdroj čerpá: vrácení daru dárci, dar poskytnutý z fondu a jiné použití fondu. Stejně působí ruční zúčtování fondu mimo modul (například zápis 911/648), které posouzení naváže na toto přijetí. Přehled zdroje je ukazuje ve sloupci **Potvrzené úbytky**. Dar 100 000 Kč, z něhož se 30 000 Kč vrátilo dárci, nabídne k čerpání 70 000 Kč. Storno úbytku nebo ručního zúčtování (celého zápisu nebo dvojice) nebo odvolání posouzení jeho roku zůstatek zase vrátí. Ruční protizápis bez storna zůstatek nevrací, protože nenese vazbu na zúčtování, které opravuje: chybné zúčtování opravte stornem. U zdroje doloženého na počátečním stavu fondu snižují zůstatek úbytky po otevření s odkazem na přijetí téže analytiky před ním. Úbytek, jehož rok ještě nemá potvrzené posouzení, zůstatek k čerpání nesnižuje, protože teprve posouzení určí, ke kterému přijetí patří. Přehled zdroje upozorní i s částkou na debety účtu fondu mimo modul, které potvrzené posouzení ještě nezpracovalo (například ruční vrácení daru nebo ruční zúčtování zaúčtované po posledním potvrzení); zda zůstatek snižují, rozhodne posouzení. Na debety v uzavřených obdobích přehled neupozorňuje, protože jejich posouzení už změnit nejde. Vrácení potvrzené až po čerpání může zdroj přečerpat: přehled pak ukáže přesah a potvrzení daňového posouzení roku čerpání ho odmítne, dokud se nestornuje čerpání nebo chybné vrácení (případně se vrácení v posouzení nepřehodnotí).
+
+Daňové posouzení pozná čerpání fondu a u výnosu 648 předvyplní řádek přijetí daru na fond. Dar se posuzuje v roce přijetí a zacházení s čerpáním se řídí tímto rozhodnutím; volba osvobození u čerpání musí být stejná (viz kapitola [Daň z příjmů](43_Dan_z_prijmu.md)).
+
+U fondu zaškrtněte **Kapitálové dovybavení**, pokud jde o prostředky, kterými se veřejně prospěšný poplatník kapitálově dovybavuje. Náklad hrazený z osvobozeného daru z takového fondu pak zůstává daňově uznatelný (§ 25 odst. 1 písm. i) ZDP).
 
 Náklad z přijaté faktury s následným dobropisem vyžaduje průkazné vyřešení oprav. Samotná původní hrubá částka neposkytuje oprávnění k čerpání.
 

@@ -22,6 +22,8 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -50,6 +52,7 @@ final class J6NonprofitTaxAction
         private readonly J6LegacyAssessmentConversionService $conversion,
         private readonly J6AssessmentDocumentRenderer $documents,
         private readonly J6SourceFindingService $findings,
+        private readonly J6RevisionRules $revisionRules,
     ) {}
 
     public function source(Request $request, Response $response, array $args): Response
@@ -123,6 +126,17 @@ final class J6NonprofitTaxAction
         });
     }
 
+    /** Obnovení podkladů konceptu podle platných pravidel se zachováním rozhodnutí u nezměněných řádků. */
+    public function refresh(Request $request, Response $response, array $args): Response
+    {
+        return $this->draftHandle($request, $response, true, function(int $supplier) use ($request, $args): array {
+            $body = $this->body($request, ['expected_revision'], ['expected_revision']);
+            $result = $this->drafts->refreshCurrent($supplier, (int) $args['periodId'], (int) $args['draftId'],
+                $this->positive($body['expected_revision']), $this->actor($request));
+            return $this->envelope($request, $result['draft']) + ['refresh' => $result['summary']];
+        });
+    }
+
     public function draftSource(Request $request, Response $response, array $args): Response
     {
         return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
@@ -156,7 +170,7 @@ final class J6NonprofitTaxAction
             $method = self::PATCHES[(string) $args['collection']] ?? throw new \InvalidArgumentException('Collection is invalid.');
             $draft = $this->drafts->$method($supplier, (int) $args['periodId'], (int) $args['draftId'],
                 $this->positive($body['expected_revision']), $body['upserts'], $body['deletes'], $this->actor($request));
-            return $this->envelope($request, $draft);
+            return $this->envelope($request, $draft, false);
         });
     }
 
@@ -179,7 +193,7 @@ final class J6NonprofitTaxAction
             $draft = $this->drafts->patchFundingMembers($supplier, (int) $args['periodId'], (int) $args['draftId'],
                 $this->positive($body['expected_revision']), (string) $args['poolKind'], (string) $args['anchor'],
                 $body['upserts'], $body['deletes'], $this->actor($request));
-            return $this->envelope($request, $draft);
+            return $this->envelope($request, $draft, false);
         });
     }
 
@@ -365,22 +379,34 @@ final class J6NonprofitTaxAction
         return new J6DraftContext($draft['supplier_id'], $draft['period_id'], $draft['id'], $draft['revision_no'], $this->actor($request), $draft['source_input_hash']);
     }
 
-    private function envelope(Request $request, array $draft): array
+    /**
+     * @param bool $probeRules sonda změny pravidel ({@see J6RevisionRules::draftRulesChanged()}) může u konceptu podle
+     *        dřívějších pravidel projít podklady celého roku; úprava rozhodnutí podklady nemění, a tak ji u takového konceptu
+     *        vynechá: `rules_checked: false`, náhled a potvrzení se nenabídnou a klient ponechá poslední známý stav.
+     *        Náhled i potvrzení pravidla ověří vždy.
+     */
+    private function envelope(Request $request, array $draft, bool $probeRules = true): array
     {
         $view = $this->queries->get($draft['supplier_id'], $draft['period_id'], $draft['id'], $this->actor($request));
         $edit = RequestAuthorization::allows($request, 'accounting.periods.close', AccessLevel::WRITE);
         $captured = is_int($view['source_manifest_id'] ?? null) && $view['source_manifest_id'] > 0;
         $complete = false;
+        $checked = true;
         if ($captured) {
             $manifest = $this->snapshots->manifest($view['supplier_id'], $view['source_manifest_id']);
             if ($manifest['period_id'] !== $view['period_id'] || !hash_equals($manifest['input_hash'], $view['source_input_hash'])) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_reconciliation_failed', 'Účetní podklad konceptu nelze ověřit.', 409);
             }
             $complete = $manifest['finding_count'] === 0;
+            $checked = $probeRules || J6SourceRules::of($manifest['header']) !== J6SourceRules::BASE;
         }
-        return ['draft' => $view, 'capabilities' => ['can_edit' => $edit, 'can_preview' => $edit && $complete,
-            'can_confirm' => $edit && $complete, 'source_complete' => $complete,
-            'reason_code' => !$captured ? 'nonprofit_tax_draft_source_not_captured' : ($complete ? null : 'nonprofit_tax_sources_incomplete')]];
+        // Koncept podle dřívějších pravidel v období s řádky fondu potvrdit nejde; nabídne se obnovení podkladů.
+        $rulesChanged = $captured && $checked && $this->revisionRules->draftRulesChanged($view);
+        $ready = $complete && $checked && !$rulesChanged;
+        return ['draft' => $view, 'capabilities' => ['can_edit' => $edit, 'can_preview' => $edit && $ready,
+            'can_confirm' => $edit && $ready, 'can_refresh' => $edit && $rulesChanged, 'rules_checked' => $checked, 'source_complete' => $complete,
+            'reason_code' => !$captured ? 'nonprofit_tax_draft_source_not_captured'
+                : ($rulesChanged ? 'nonprofit_tax_draft_rules_changed' : ($complete ? null : 'nonprofit_tax_sources_incomplete'))]];
     }
 
     private function binding(Request $request, array $owner, string $type, string $kind, int $limit): array

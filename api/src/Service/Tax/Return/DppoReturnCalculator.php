@@ -440,8 +440,8 @@ final class DppoReturnCalculator
             'related_party_appendix' => (array) ($data['related_party_appendix'] ?? []),
             'legal_provisions' => (array) ($data['legal_provisions'] ?? LegalProvisionLedgerService::empty()),
             'bank_account' => $data['bank_account'] ?? null,
-            'manual_increase_items_line62' => $line62Items,
-            'manual_items_line_appendix' => $this->lineAppendixItems($inputs),
+            'manual_increase_items_line62' => $nonprofit !== null ? self::nonprofitItems($nonprofit['bridge']['line62_items'] ?? [], 62) : $line62Items,
+            'manual_items_line_appendix' => $nonprofit !== null ? self::nonprofitItems($nonprofit['bridge']['appendix_items'] ?? []) : $this->lineAppendixItems($inputs),
             // Rozpad podle účtových skupin se páruje s haléřovou částkou skupin; je to jen
             // textová příloha, číselně ji EPO proti ř. 160 nekontroluje.
             'line160_appendix' => $this->line160Appendix(
@@ -699,6 +699,31 @@ final class DppoReturnCalculator
             if ($line !== null) {
                 $out[$line] = round(($out[$line] ?? 0.0) + (float) ($item['amount'] ?? 0), 2);
             }
+        }
+        return $out;
+    }
+
+    /**
+     * Položky zvláštní přílohy z mostu neziskového přiznání (ruční položky nezisková cesta nepřipouští): haléře na Kč.
+     *
+     * @param mixed $items list<array{line:int,text:string,amount_cents:int}>
+     * @param ?int $targetLine řádek přiznání všech položek (ř. 62 u storen z různých řádků), jinak řádek položky
+     * @return list<array{line:int,text:string,amount:float}>
+     */
+    private static function nonprofitItems(mixed $items, ?int $targetLine = null): array
+    {
+        // Zaokrouhlení na Kč z průběžného součtu cílového řádku přiznání: položky jednoho řádku dají dohromady stejnou
+        // částku jako řádek (ten se zaokrouhlí ze součtu haléřů). Průkazné úpravy na tyto řádky nejdou (jen ř. 40, 50, 150).
+        $out = [];
+        $sum = [];
+        $reported = [];
+        foreach (is_array($items) ? $items : [] as $item) {
+            if (!is_array($item) || !is_int($item['amount_cents'] ?? null) || $item['amount_cents'] <= 0) continue;
+            $target = $targetLine ?? (int) ($item['line'] ?? 0);
+            $sum[$target] = ($sum[$target] ?? 0) + $item['amount_cents'];
+            $amount = TaxFormAmount::kc($sum[$target] / 100) - ($reported[$target] ?? 0.0);
+            $reported[$target] = ($reported[$target] ?? 0.0) + $amount;
+            $out[] = ['line' => (int) ($item['line'] ?? 0), 'text' => (string) ($item['text'] ?? ''), 'amount' => $amount];
         }
         return $out;
     }
