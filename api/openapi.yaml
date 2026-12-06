@@ -33185,7 +33185,7 @@ paths:
         měsíční historie, cashflow aging + forecast, stav DPH a termíny).
       responses:
         '200': { description: 'company, kpi, monthly, cashflow, vat' }
-        '403': { description: 'Žádná firma není dostupná' }
+        '403': { description: 'Žádná firma není dostupná, nebo interní role bez oprávnění Přehled (dashboard)' }
         '404': { description: 'Firma nenalezena' }
 
   /api/v1/document-requests:

@@ -20,13 +20,24 @@ final class DashboardBoardAuthorizationTest extends TestCase
 {
     public function testPortalReaderCanQueryWithoutBusinessWriteAndHomeRequiresItsOwnPermission(): void
     {
-        $reader = $this->request(new EffectiveRole(9, 'Čtenář', 'staff', true, ['profile' => 1]));
+        $reader = $this->request(new EffectiveRole(9, 'Čtenář', 'client', true, ['profile' => 1]));
         self::assertTrue(RequestAuthorization::canAccessDashboardBoard($reader, 'portal'));
         self::assertFalse(RequestAuthorization::allows($reader, 'profile', AccessLevel::WRITE));
         self::assertFalse(RequestAuthorization::canAccessDashboardBoard($reader, 'home'));
         $home = $this->request(new EffectiveRole(10, 'Pracovní přehled', 'staff', true, ['dashboard' => 1]));
         self::assertTrue(RequestAuthorization::canAccessDashboardBoard($home, 'home'));
         self::assertFalse(RequestAuthorization::canAccessDashboardBoard($home, 'portal'));
+    }
+
+    public function testInternalRoleSeesCompanyOverviewOnlyWithDashboard(): void
+    {
+        // Vlastní role bez Přehledu: `profile` má kvůli přepínači firem a hledání, obrat firmy ne.
+        $sales = $this->request(new EffectiveRole(14, 'Obchod', 'staff', true, ['profile' => 2, 'invoices' => 2]));
+        self::assertFalse(RequestAuthorization::canReadCompanyOverview($sales));
+        self::assertFalse(RequestAuthorization::canAccessDashboardBoard($sales, 'portal'));
+        $overview = $this->request(new EffectiveRole(15, 'Obchod s přehledem', 'staff', true, ['profile' => 1, 'dashboard' => 1]));
+        self::assertTrue(RequestAuthorization::canReadCompanyOverview($overview));
+        self::assertTrue(RequestAuthorization::canAccessDashboardBoard($overview, 'portal'));
     }
 
     public function testMaximumClientDoesNotAcquireStaffDashboard(): void

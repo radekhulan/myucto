@@ -29,6 +29,7 @@ import {
   clientDomainRedirect,
   isClientDomainAuthenticatedPath,
   isClientDomainRouteName,
+  usesClientNavigation,
 } from '@/security/clientRoutePolicy'
 
 declare module 'vue-router' {
@@ -630,6 +631,13 @@ export async function authorizationGuard(
     || (permissionMeta?.permissionAny && !permissionMeta.permissionAny.some(permission => auth.can(permission, permissionMeta.access ?? 'read')))
     || additionalPermissionDenied
   ) {
+    return denyFallback(to.name, auth)
+  }
+  // Přehled firmy ukazuje obrat celé firmy a `profile` má každý uživatel, interní role
+  // ho proto otevře jen s právem Přehled. Klientská navigace zůstává na `profile`: na
+  // vlastní doméně je /portal vstupní stránka (home vede na něj) a data hlídá API.
+  if (to.name === 'portal' && !usesClientNavigation(auth.isClientRole, auth.domainContext)
+    && !auth.can('dashboard', 'read')) {
     return denyFallback(to.name, auth)
   }
   const selfServiceRoute = mfaSetupRoute

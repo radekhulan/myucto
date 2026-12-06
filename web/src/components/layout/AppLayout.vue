@@ -471,8 +471,9 @@ const navSections = computed<NavSection[]>(() => {
       items: [
         { to: '/', label: t('crm.action_items.title'), icon: ICONS.dashboard },
         // Náhled klientského portálu (Epic F6) — i pro admina/účetní, ne jen roli client
-        // (ta má vlastní samostatnou nav větev výše a sem se nedostane).
-        { to: '/portal',          label: t('nav.portal'),         icon: ICONS.dashboard },
+        // (ta má vlastní samostatnou nav větev výše a sem se nedostane). Ukazuje obrat
+        // celé firmy, proto stejné právo jako Akce pro vás a Tržby, ne `profile`.
+        { to: '/portal',          label: t('nav.portal'),         icon: ICONS.dashboard, permission: 'dashboard' as PermissionKey },
         { to: '/crm',             label: t('nav.crm'),            icon: ICONS.crm },
         { to: '/stats',           label: t('nav.stats'),          icon: ICONS.stats },
         { to: '/purchase-stats',  label: t('nav.purchase_stats'), icon: ICONS.purchase },

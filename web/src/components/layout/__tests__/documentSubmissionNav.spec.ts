@@ -199,3 +199,21 @@ describe('AppLayout na ukázkové instanci', () => {
     regular.unmount()
   })
 })
+
+describe('AppLayout Přehled firmy', () => {
+  it('interní role vidí Přehled firmy jen s právem Přehled, i když má profile', () => {
+    const withoutDashboard = renderNavigation('accountant', { dashboard: false, profile: true })
+    expect(withoutDashboard.find('a[href="/portal"]').exists()).toBe(false)
+    expect(withoutDashboard.find('a[href="/stats"]').exists()).toBe(false)
+    withoutDashboard.unmount()
+    const withDashboard = renderNavigation('accountant', { dashboard: true })
+    expect(withDashboard.findAll('[data-section="charts"] a[href="/portal"]')).toHaveLength(1)
+    withDashboard.unmount()
+  })
+
+  it('klient má Přehled firmy dál přes profile, bez práva Přehled', () => {
+    const wrapper = renderNavigation('client', { dashboard: false, profile: true })
+    expect(wrapper.findAll('[data-section="dashboard"] a[href="/portal"]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
