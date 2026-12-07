@@ -74,6 +74,7 @@ final class HistoricalYearCloser
         'precheck' => 'Kontroly', 'depreciation' => 'Odpisy majetku', 'fx_revaluation' => 'Kurzové rozdíly',
         'estimates' => 'Dohadné položky', 'deferrals' => 'Časové rozlišení', 'provisions' => 'Opravné položky',
         'income_tax' => 'Daň z příjmů', 'deferred_tax' => 'Odložená daň', 'stock' => 'Zásoby',
+        'partner_share' => 'Převod podílu společníkům',
         'close_books' => 'Uzavření knih', 'open_next' => 'Otevření dalšího roku',
     ];
 
@@ -412,6 +413,8 @@ final class HistoricalYearCloser
             }
             $this->frameworkMutation($ctx, fn () => $this->closing->runFxRevaluation($supplierId, $periodId, [], $rv(), $meta, $decision));
         }
+        // V.o.s. a k.s.: převod podílu společníkům je v převzatém deníku Money, znovu se neúčtuje.
+        $this->frameworkMutation($ctx, fn () => $this->closing->skipPartnerShareForConversion($supplierId, $periodId, self::SKIP_NOTE, $rv(), $meta));
 
         $state = $this->closing->state($supplierId, $periodId);
         $assessmentOnly = $ctx->nonprofit() && ($state['close_blockers'] ?? []) === ['nonprofit_tax_assessment'];

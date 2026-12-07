@@ -87,6 +87,7 @@ final class PostingPairCoverageTest extends TestCase
             'Service/Accounting/Closing/ClosingService.php::runDeferredTax::postDocument' => ['shape' => 'one', 'test' => $one],
             'Service/Accounting/Closing/ClosingService.php::runFxRevaluation::postDocument' => ['shape' => 'grouped', 'test' => self::AUTO . '::testClosingEntryIsPairedByConsecutiveGroups'],
             'Service/Accounting/Closing/ClosingService.php::runIncomeTax::postDocument' => ['shape' => 'one', 'test' => $one],
+            'Service/Accounting/Closing/ClosingService.php::runPartnerShare::postDocument' => ['shape' => 'hub', 'test' => $hub],
             'Service/Accounting/Closing/ClosingService.php::runLegalProvisions504::postDocument' => ['shape' => 'out', 'reason' => 'zákonné opravné položky rámce 504'],
             'Service/Accounting/Closing/ClosingService.php::runPrepaidExpenseAccrual::postDocument' => ['shape' => 'one', 'test' => 'Integration\Accounting\ClosingPrepaidExpenseAccrualTest::testSingleEntryFormDefersAndReleasesCreditNoteOnOtherCostCenter'],
             'Service/Accounting/Closing/ClosingService.php::runProfitDistribution504::postDocument' => ['shape' => 'out', 'reason' => 'rozdělení výsledku rámce 504'],

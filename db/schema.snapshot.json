@@ -1303,7 +1303,8 @@
         "2397_fx_settlement_decisions.sql",
         "2398_tax_profile_eet_2027.sql",
         "2399_nonprofit_source_classification_batches.sql",
-        "2400_accounting_period_avg_employees.sql"
+        "2400_accounting_period_avg_employees.sql",
+        "2401_closing_partner_share.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -1606,7 +1607,7 @@
                 "payload": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "period_id": "bigint(20) unsigned NOT NULL",
                 "status": "enum('pending','done','skipped') NOT NULL DEFAULT 'pending'",
-                "step_key": "enum('precheck','depreciation','fx_revaluation','estimates','deferrals','provisions','income_tax','stock','close_books','open_next','deferred_tax') NOT NULL",
+                "step_key": "enum('precheck','depreciation','fx_revaluation','estimates','deferrals','provisions','income_tax','stock','close_books','open_next','deferred_tax','partner_share') NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
             },
@@ -8650,7 +8651,7 @@
                 "reversed_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
                 "source_id": "bigint(20) unsigned NULL DEFAULT NULL",
-                "source_type": "enum('invoice','purchase_invoice','bank','cash','asset','manual','closing','opening','depreciation','asset_disposal','fx_revaluation','stock','provision','income_tax','profit_distribution','offset','small_asset_accrual','prepaid_expense_accrual','settlement','deferred_tax','payroll','vat_clearing','payroll_payment','gopay','card_settlement','card_writeoff','other_item','payroll_accident_insurance','payroll_travel','deferred_revenue_accrual','unit_charge','unit_payment','unit_payment_revision','property_service_settlement','property_service_lifecycle','property_funding','nonprofit_capital','nonprofit_membership','accrual_release','accrual_termination') NOT NULL DEFAULT 'manual'",
+                "source_type": "enum('invoice','purchase_invoice','bank','cash','asset','manual','closing','opening','depreciation','asset_disposal','fx_revaluation','stock','provision','income_tax','profit_distribution','offset','small_asset_accrual','prepaid_expense_accrual','settlement','deferred_tax','payroll','vat_clearing','payroll_payment','gopay','card_settlement','card_writeoff','other_item','payroll_accident_insurance','payroll_travel','deferred_revenue_accrual','unit_charge','unit_payment','unit_payment_revision','property_service_settlement','property_service_lifecycle','property_funding','nonprofit_capital','nonprofit_membership','accrual_release','accrual_termination','partner_share') NOT NULL DEFAULT 'manual'",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
             },

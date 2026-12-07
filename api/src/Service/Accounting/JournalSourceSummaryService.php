@@ -58,7 +58,7 @@ final class JournalSourceSummaryService
     private const CLOSING_TYPES = [
         'closing', 'opening', 'fx_revaluation', 'stock',
         'small_asset_accrual', 'prepaid_expense_accrual', 'deferred_revenue_accrual',
-        'income_tax', 'profit_distribution',
+        'income_tax', 'partner_share', 'profit_distribution',
     ];
 
     /**

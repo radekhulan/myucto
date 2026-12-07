@@ -1424,7 +1424,7 @@ final class MyuctoImporter
             'invoice', 'provision' => 'invoices', 'purchase_invoice' => 'purchase_invoices', 'cash' => 'cash_documents',
             'bank' => 'bank_transactions', 'asset', 'asset_disposal' => 'assets', 'depreciation' => 'depreciation_entries',
             'offset' => 'offset_agreements', 'settlement' => 'invoice_settlements', 'other_item' => 'other_items',
-            'closing', 'opening', 'income_tax', 'deferred_tax', 'profit_distribution', 'stock' => 'accounting_periods',
+            'closing', 'opening', 'income_tax', 'deferred_tax', 'partner_share', 'profit_distribution', 'stock' => 'accounting_periods',
             default => null,
         };
     }
@@ -1896,7 +1896,7 @@ final class MyuctoImporter
                 'invoice', 'provision' => 'invoices', 'purchase_invoice' => 'purchase_invoices', 'cash' => 'cash_documents',
                 'bank' => 'bank_transactions', 'asset', 'asset_disposal' => 'assets', 'depreciation' => 'depreciation_entries',
                 'offset' => 'offset_agreements', 'settlement' => 'invoice_settlements', 'other_item' => 'other_items',
-                'closing', 'opening', 'income_tax', 'deferred_tax', 'profit_distribution', 'stock' => 'accounting_periods',
+                'closing', 'opening', 'income_tax', 'deferred_tax', 'partner_share', 'profit_distribution', 'stock' => 'accounting_periods',
                 'manual' => null,
                 // Zúčtování DPH nese klíč zdaňovacího období (VatClearingService::sourceIdFor()), ne ID dokladu.
                 'vat_clearing' => null,

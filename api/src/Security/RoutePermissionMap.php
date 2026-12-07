@@ -881,6 +881,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/accounting/periods/[0-9]+/closing/asset-reserve/(preview|correction-preview)$#', 'accounting', AccessLevel::READ],
         ['GET', '#^/api/accounting/periods(/|$)#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/periods/[0-9]+/closing/fx-preview$#', 'accounting', AccessLevel::READ],
+        ['POST', '#^/api/accounting/periods/[0-9]+/closing/partner-share-preview$#', 'accounting', AccessLevel::READ],
         ['*', '#^/api/accounting/periods/[0-9]+/(closing|close|open-next|revert)(/|$)#', 'accounting.periods.close', AccessLevel::WRITE],
         ['*', '#^/api/accounting/periods(/|$)#', 'accounting.periods.manage', AccessLevel::WRITE],
         // Náhled zápisu v editoru faktury nic nezapíše (uložení se odvolá). Čtení účetnictví
