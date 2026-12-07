@@ -669,7 +669,10 @@ final class DimensionService
         }
         $restamp = ['lines' => 0, 'needs_repost' => false, 'account_change' => false, 'locked' => false];
         foreach ($sources as [$source, $sourceId]) {
-            $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, false, $released);
+            $previousHeader = $docType === 'purchase_invoice' && $source === 'purchase_invoice'
+                && $sourceId === $docId && $normItems == $current['items'] && $normSplits == $currentSplits
+                ? $current['header'] : null;
+            $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, false, $released, previousHeader: $previousHeader);
             $restamp['lines'] += $one['lines'];
             $restamp['needs_repost'] = $restamp['needs_repost'] || $one['needs_repost'];
             $restamp['account_change'] = $restamp['account_change'] || !empty($one['account_change']);

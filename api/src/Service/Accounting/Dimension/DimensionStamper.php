@@ -297,18 +297,18 @@ final class DimensionStamper
      * @param list<int> $releaseDefaultLines id řádků, z nichž se uvolní výchozí (neruční) hodnoty
      * @return array{lines:int, needs_repost:bool, account_change:bool}
      */
-    public function restamp(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $singleAnalytics = [], array $releaseDefaultLines = []): array
+    public function restamp(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $singleAnalytics = [], array $releaseDefaultLines = [], ?\Closure $itemAccountsAt = null, ?array $previousHeader = null): array
     {
         $keepLineTypes = $keepLineTypes || in_array($sourceType, self::KEEP_LINE_TYPES, true);
         if (!isset(self::SOURCES[$sourceType]) || !$this->enabled($supplierId)) {
             return ['lines' => 0, 'needs_repost' => false, 'account_change' => false];
         }
         return (new DimensionPeriodGuard($this->db))->transaction(
-            fn (): array => $this->restampLocked($supplierId, $sourceType, $sourceId, $keepLineTypes, $released, $singleAnalytics, $releaseDefaultLines),
+            fn (): array => $this->restampLocked($supplierId, $sourceType, $sourceId, $keepLineTypes, $released, $singleAnalytics, $releaseDefaultLines, $itemAccountsAt, $previousHeader),
         );
     }
 
-    private function restampLocked(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes, array $released, array $singleAnalytics, array $releaseDefaultLines): array
+    private function restampLocked(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes, array $released, array $singleAnalytics, array $releaseDefaultLines, ?\Closure $itemAccountsAt, ?array $previousHeader): array
     {
         $pdo = $this->db->pdo();
         $guard = new DimensionPeriodGuard($this->db);
@@ -326,7 +326,7 @@ final class DimensionStamper
             return ['lines' => 0, 'needs_repost' => false, 'account_change' => false];
         }
         // Přerazítkování bere i deaktivovaný bankovní účet: pohyb na něm už je zaúčtovaný.
-        [$header, $items, $splits, , $headerOrigins, $splitOrigins, , $bankAccount, $bankRule] = $this->documentContext($supplierId, $sourceType, $sourceId, null, true, true);
+        [$header, $items, $splits, , $headerOrigins, $splitOrigins, , $bankAccount, $bankRule, $previousHeader] = $this->documentContext($supplierId, $sourceType, $sourceId, null, true, true, $previousHeader);
         $types = $this->accountTypes($supplierId);
         $assignments = new DimensionAssignmentRepository($this->db);
         $router = new DimensionAccountRouter($this->db);
@@ -382,7 +382,16 @@ final class DimensionStamper
             if ($sourceType === 'cash') {
                 $lines = $this->allocateCashDocuments($supplierId, $sourceId, $lines);
             }
-            $result = self::assign($lines, $header, $items, $types, false, $headerOrigins,$this->serviceCostAccounts($supplierId, $sourceType, $entryDate, $lines));
+            $entryItems = $items;
+            if ($itemAccountsAt !== null && $entryItems !== []) {
+                $itemAccounts = $itemAccountsAt($entryDate);
+                foreach ($entryItems as &$item) {
+                    $item['account_id'] = $itemAccounts[$item['item_id']] ?? null;
+                }
+                unset($item);
+            }
+            $result = self::assign($lines, $header, $entryItems, $types, false, $headerOrigins,
+                $this->serviceCostAccounts($supplierId, $sourceType, $entryDate, $lines), $previousHeader, $siblingAccount);
             $needsRepost = $needsRepost || $result['needs_split'];
             $restamped = self::expandSplits($result['lines'], $splits, $splitOrigins);
             if ($bankRule !== null) {
@@ -556,18 +565,22 @@ final class DimensionStamper
      * @param array<int,string> $accountTypes id účtu => account_type
      * @return array{lines:list<array<string,mixed>>, needs_split:bool}
      */
-    public static function assign(array $lines, array $header, array $items, array $accountTypes, bool $allowSplit, array $headerOrigins = [], array $serviceCostAccounts = []): array
+    public static function assign(array $lines, array $header, array $items, array $accountTypes, bool $allowSplit, array $headerOrigins = [], array $serviceCostAccounts = [], ?array $previousHeader = null, array $accountGroups = []): array
     {
         $out = [];
         $needsSplit = false;
         foreach ($lines as $line) {
             $explicit = array_map('intval', (array) ($line['dimensions'] ?? []));
-            $type = $accountTypes[(int) $line['account_id']] ?? null;
+            $accountId = (int) $line['account_id'];
+            $type = $accountTypes[$accountId] ?? null;
+            $group = $accountGroups[$accountId] ?? $accountId;
             $combos = [];
-            if ($items !== [] && (in_array($type, ['revenue', 'expense'], true)||isset($serviceCostAccounts[(int)$line['account_id']]))) {
+            $previousCombos = [];
+            if ($items !== [] && (in_array($type, ['revenue', 'expense'], true) || isset($serviceCostAccounts[$accountId]))) {
                 $relevant = array_values(array_filter(
                     $items,
-                    static fn (array $it): bool => $it['account_id'] === null || $it['account_id'] === (int) $line['account_id'],
+                    static fn (array $it): bool => $it['account_id'] === null
+                        || $it['account_id'] === $accountId || $it['account_id'] === $group,
                 ));
                 if ($relevant === []) {
                     $relevant = $items;
@@ -584,6 +597,9 @@ final class DimensionStamper
                     $combos[$key]['origins'] = $origins;
                     $combos[$key]['dims'] = $dims;
                     $combos[$key]['weight'] = round(($combos[$key]['weight'] ?? 0.0) + $it['weight'], 2);
+                    if ($previousHeader !== null) {
+                        $previousCombos[self::key(self::merge($previousHeader, $it['dims']))][$key] = true;
+                    }
                 }
             }
 
@@ -603,9 +619,19 @@ final class DimensionStamper
             // stávající dimenzí dodá volající (jinak by nové rozdělení rozbilo dvojice).
             $current = isset($line['current_dimensions']) ? self::merge([], (array) $line['current_dimensions']) : null;
             $wasSplit = ($line['split_siblings'] ?? PHP_INT_MAX) >= count($combos);
-            if ((!$allowSplit || isset($line['split_siblings'])) && $current !== null && $wasSplit && isset($combos[self::key(self::merge($current, $explicit))])) {
-                $out[] = self::withDims($line, self::merge($current, $explicit), $line['current_dimension_origins'] ?? []);
-                continue;
+            if ((!$allowSplit || isset($line['split_siblings'])) && $current !== null && $wasSplit) {
+                $current = self::merge($current, $explicit);
+                $currentKey = self::key($current);
+                $targets = $previousCombos[$currentKey] ?? [];
+                if (count($targets) === 1) {
+                    $combo = $combos[array_key_first($targets)];
+                    $out[] = self::withDims($line, self::merge($combo['dims'], $explicit), $combo['origins']);
+                    continue;
+                }
+                if ($targets === [] && isset($combos[$currentKey])) {
+                    $out[] = self::withDims($line, $current, $line['current_dimension_origins'] ?? []);
+                    continue;
+                }
             }
             if (!$allowSplit || !$splittable) {
                 $needsSplit = true;
@@ -1030,7 +1056,7 @@ final class DimensionStamper
      *
      * @return array{0:array<int,int>, 1:list<array{dims:array<int,int>, weight:float, account_id:?int}>, 2:list<array<int,float>>, 3:array<int,array<int,int>>}
      */
-    private function documentContext(int $supplierId, string $sourceType, int $sourceId, ?array $itemAccounts, bool $forUpdate = false, bool $includeInactiveBankAccount = false): array
+    private function documentContext(int $supplierId, string $sourceType, int $sourceId, ?array $itemAccounts, bool $forUpdate = false, bool $includeInactiveBankAccount = false, ?array $previousHeader = null): array
     {
         [$docType, $itemTable, $itemColumn] = self::SOURCES[$sourceType];
         $defaults = $this->defaults();
@@ -1100,6 +1126,7 @@ final class DimensionStamper
                         continue;
                     }
                     $items[$i] = [
+                        'item_id' => (int) $row['id'],
                         'dims' => DimensionDefaults::fill(
                             $dims['items'][$i + 1] ?? [],
                             $productDims[(int) ($row['stock_item_id'] ?? 0)]['header'] ?? [],
@@ -1125,7 +1152,13 @@ final class DimensionStamper
         }
         $header = DimensionDefaults::fill($dims['header'], $inherited['header']);
         $headerOrigins = ($docOrigins['header'] ?? []) + ($inherited['origins'] ?? []);
-        return [$header, $items, $splits, $byItem, $headerOrigins, $splitOrigins, $byItemOrigins, $inherited['bank_account'] ?? null, $inherited['bank_rule'] ?? null];
+        if ($previousHeader !== null) {
+            $previousHeader = DimensionDefaults::fill(
+                $previousHeader + array_filter($dims['header'], static fn (int $value): bool => $value < 0),
+                $inherited['header'],
+            );
+        }
+        return [$header, $items, $splits, $byItem, $headerOrigins, $splitOrigins, $byItemOrigins, $inherited['bank_account'] ?? null, $inherited['bank_rule'] ?? null, $previousHeader];
     }
 
     /**
