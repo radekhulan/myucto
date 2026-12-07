@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Return;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Report\EpoEnvelope;
 use MyInvoice\Service\Report\EpoSupplierBlockBuilder;
+use MyInvoice\Service\Tax\TaxOfficeCatalog;
 
 /**
  * Generátor EPO XML formuláře DPFDP7 (daň z příjmů FO) — Epic DP (issue #18).
@@ -193,6 +194,15 @@ final class DpfoXmlBuilder
 
         if (empty($supplier['financial_office_code'])) {
             $warnings[] = 'Chybí kód finančního úřadu — použit fallback 451; ověřte v Nastavení firmy.';
+        }
+        $officeCode = trim((string) ($supplier['financial_office_code'] ?? ''));
+        $workplaceCode = trim((string) ($supplier['workplace_code'] ?? ''));
+        if ($officeCode !== '' && TaxOfficeCatalog::officeName($officeCode) === null) {
+            $warnings[] = 'Kód finančního úřadu ' . $officeCode . ' v Nastavení firmy není v číselníku EPO (např. 451 '
+                . 'pro Prahu; čtyřmístné kódy jsou pro mzdová podání). Opravte ho v Nastavení → Firma, jinak EPO podání odmítne.';
+        } elseif ($workplaceCode !== '' && TaxOfficeCatalog::officeOfWorkplace($workplaceCode) !== ltrim($officeCode, '0')) {
+            $warnings[] = 'Územní pracoviště ' . $workplaceCode . ' v Nastavení firmy nepatří k finančnímu úřadu '
+                . $officeCode . ' podle číselníku EPO. Opravte úřad nebo pracoviště v Nastavení → Firma.';
         }
 
         // da_slevy35ba je daň PO uplatnění slev (mezisoučet), ne částka slevy na manžela —

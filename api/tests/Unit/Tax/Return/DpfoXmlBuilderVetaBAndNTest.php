@@ -322,6 +322,25 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
         self::assertStringContainsString('kc_danbonus="0"', $xml);
     }
 
+    /**
+     * Kód FÚ a územního pracoviště v Nastavení firmy se ověřuje proti číselníku EPO.
+     * Zkušební EPO 8. 12. 2026 u pracoviště jiného úřadu hlásí „Cílové číslo územního
+     * pracoviště nepatří finančnímu úřadu"; kód úřadu ve formátu REGZEL (2000 místo 451)
+     * by podání neprošlo vůbec.
+     */
+    public function testWarnsAboutInvalidTaxOfficeOrForeignWorkplace(): void
+    {
+        $builder = new DpfoXmlBuilder();
+        $foreignWorkplace = $builder->build(['workplace_code' => '2301'] + $this->sampleSupplier(), 2025, $this->calc())['warnings'];
+        self::assertNotEmpty(array_filter($foreignWorkplace, static fn (string $w): bool => str_contains($w, 'pracoviště 2301')));
+
+        $regzelCode = $builder->build(['financial_office_code' => '2000'] + $this->sampleSupplier(), 2025, $this->calc())['warnings'];
+        self::assertNotEmpty(array_filter($regzelCode, static fn (string $w): bool => str_contains($w, 'úřadu 2000')));
+
+        $valid = $builder->build(['workplace_code' => '2001'] + $this->sampleSupplier(), 2025, $this->calc())['warnings'];
+        self::assertSame([], array_values(array_filter($valid, static fn (string $w): bool => str_contains($w, 'číselníku EPO'))));
+    }
+
     public function testWarnsWhenEpoStructureDoesNotAcceptYear(): void
     {
         $supported = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2025, $this->calc());
