@@ -141,6 +141,17 @@ final class DppoReturnCalculator
         [$donations, $donationWarnings] = $this->resolveDonations($inputs, (float) ($c['donation_min_po'] ?? 2000));
         $donations = TaxFormAmount::kc($donations);
         $warnings = array_merge($warnings, $donationWarnings);
+        // Osobní společnost ({@see PartnershipTaxShare}); u neziskové organizace se neuplatní.
+        $partnership = $nonprofit === null && is_string($data['partnership'] ?? null) ? (string) $data['partnership'] : null;
+        // Celková hodnota darů jde do tabulky G; komanditní společnost z ní smí odečíst jen část
+        // připadající na komanditisty (§ 20 odst. 10 ZDP, tabulka J ř. 5 sl. 3).
+        $donationsTotal = $donations;
+        if ($partnership === PartnershipTaxShare::KS && $donations > 0.0) {
+            $limitedShare = 1.0 - PartnershipTaxShare::partnersShare($partnership, $inputs)['share'];
+            $donations = TaxFormAmount::kc($donations * $limitedShare);
+            $warnings[] = 'Komanditní společnost odečítá dary jen v části připadající na komanditisty (§ 20 odst. 10 ZDP): '
+                . number_format($donations, 0, ',', ' ') . ' Kč z ' . number_format($donationsTotal, 0, ',', ' ') . ' Kč.';
+        }
         $disabledAvg = max(0.0, (float) ($inputs['disabled_employees_avg'] ?? 0));
         $disabledSevereAvg = max(0.0, (float) ($inputs['disabled_employees_severe_avg'] ?? 0));
         // § 35 odst. 4 ZDP — sleva za zastavenou exekuci (ř. 3 tabulky H, `kc_dpp_f3`).
@@ -151,7 +162,7 @@ final class DppoReturnCalculator
 
         // ── Konstanty ───────────────────────────────────────────────────────
         $rate = (float) ($c['corporate_tax_rate'] ?? 0.21);
-        $donationCapPct = (float) ($c['donation_cap_po_pct'] ?? 0.30);
+        $donationCapPct = self::donationCapPct($c, (string) ($data['period']['ends_on'] ?? ''));
         $creditPerDisabled = (float) ($c['disabled_employee_credit'] ?? 18000);
         $creditPerSevere = (float) ($c['disabled_employee_credit_severe'] ?? 60000);
         $roundBase = (int) ($c['rounding_base_po'] ?? 1000);
@@ -222,7 +233,6 @@ final class DppoReturnCalculator
         // základ daně (i ztrátu) mezi společníky (§ 18b odst. 1, § 7 odst. 4, § 20 odst. 5 ZDP),
         // k.s. jen část připadající komplementářům (§ 20 odst. 4, § 34 odst. 2). Odečty § 34,
         // dary a daň se počítají až ze zbytku na ř. 220.
-        $partnership = $nonprofit === null && is_string($data['partnership'] ?? null) ? (string) $data['partnership'] : null;
         $line201 = $partnership !== null ? PartnershipTaxShare::line201($partnership, $line200, $inputs) : 0.0;
         $base = $line200 - $line201;
         if ($partnership === PartnershipTaxShare::VOS) {
@@ -520,7 +530,7 @@ final class DppoReturnCalculator
                 'education_applied' => $eduApplied,
                 'donation_applied' => $donationApplied,
                 // Celková hodnota darů splňujících minimum § 20 odst. 8 (tabulka G přílohy č. 1).
-                'donations_total' => $donations,
+                'donations_total' => $donationsTotal,
             ],
             'warnings' => $warnings,
         ];
@@ -1003,6 +1013,24 @@ final class DppoReturnCalculator
         $taxGross = TaxFormAmount::kc($roundedBase * $rate);
         $credits = min($creditsEntitlement, $taxGross);
         return max(0.0, $taxGross - $credits);
+    }
+
+    /**
+     * Strop odečtu darů v procentech základu sníženého podle § 34 (§ 20 odst. 8 ZDP): 10 %,
+     * za zdaňovací období skončená od 1. 3. 2020 do 28. 2. 2022 (§ 20 odst. 8 věta za středníkem)
+     * a od 1. 3. 2022 do 28. 2. 2027 (§ 1 odst. 2 zák. č. 128/2022 Sb.) 30 %. Rozhoduje KONEC
+     * období. Roční konstanty jsou vedené podle roku začátku (účetní rok hospodářského roku),
+     * takže by hospodářskému roku 9/2026–8/2027 přiřadily 30 % místo 10 %. Konstanta platí jen
+     * tam, kde konec období neznáme.
+     *
+     * @param array<string,mixed> $c
+     */
+    public static function donationCapPct(array $c, string $endsOn): float
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $endsOn) !== 1) {
+            return (float) ($c['donation_cap_po_pct'] ?? 0.30);
+        }
+        return $endsOn >= '2020-03-01' && $endsOn <= '2027-02-28' ? 0.30 : 0.10;
     }
 
     /**
