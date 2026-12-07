@@ -59,6 +59,23 @@ final class NonprofitDppoCalculatorTest extends TestCase
         $items=$method->invoke(null,['bridge'=>['appendix_items'=>[['line'=>30,'text'=>'a','amount_cents'=>1050],['line'=>140,'text'=>'b','amount_cents'=>1050]]],'unused_reduction_addback_kc'=>5000]);
         self::assertSame([[30,'a'],[30,DppoReturnCalculator::UNUSED_REDUCTION_TEXT],[140,'b']],array_map(static fn(array $item):array=>[$item['line'],$item['text']],$items));
     }
+    /**
+     * Upozornění na chybějící přílohu jen u přiznání s přičtením, jehož XML nemá položku přičtení právě k ř. 30;
+     * nečitelné XML se neoznačuje (o obsahu přílohy nic neříká).
+     */
+    public function testMissingUnusedReductionAppendixDetection():void
+    {
+        $with=['nonprofit'=>['unused_reduction_addback_kc'=>50000]];
+        $row=static fn(int $line):string=>'<VetaR c_radku="'.$line.'" t_prilohy="'.DppoReturnCalculator::UNUSED_REDUCTION_TEXT.' (50 000 Kč)"/>';
+        $xml=static fn(string $rows):string=>'<?xml version="1.0" encoding="UTF-8"?><Pisemnost><DPPDP9>'.$rows.'</DPPDP9></Pisemnost>';
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix($with,$xml($row(30))));
+        self::assertTrue(DppoReturnCalculator::missesUnusedReductionAppendix($with,$xml('')));
+        self::assertTrue(DppoReturnCalculator::missesUnusedReductionAppendix($with,$xml($row(140))),'Položka přičtení k jinému řádku přílohu k ř. 30 nenahradí.');
+        self::assertTrue(DppoReturnCalculator::missesUnusedReductionAppendix($with,$xml('<VetaR c_radku="30" t_prilohy="Jiná položka (10 Kč)"/>')),'Jiná položka k ř. 30 přičtení nenahradí.');
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix(['nonprofit'=>['unused_reduction_addback_kc'=>0]],$xml('')),'Bez přičtení se příloha k ř. 30 nečeká.');
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix([],$xml('')),'Ziskové přiznání přičtení nemá.');
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix($with,'<nečitelné'),'Nečitelné XML se neoznačuje.');
+    }
     public function test504UsesJ6ClassificationWithoutGeneric543OrDepreciationDoubleAddback():void
     {
         $r=$this->compute([],expense:30000000,deductible:10000000);$l=$this->lines($r);self::assertSame(500000.0,$l[10]);self::assertSame(200000.0,$l[40]);self::assertSame(0.0,$l[50]);self::assertSame(0.0,$l[150]);self::assertSame(700000.0,$l[200]);
