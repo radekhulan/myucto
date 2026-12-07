@@ -16212,8 +16212,8 @@
       "load_failed": "Podání předchozím programem se nepodařilo načíst.",
       "open_history": "Otevřít podání předchozím programem",
       "open_migration": "Otevřít převod z PAMICA",
-      "unsent_title": "Hlášení za {period} předchozí program neodeslal",
-      "unsent_hint": "PAMICA hlášení připravila, ale ČSSZ ho nedostala. Odešlete ho z předchozího programu (měsíce před začátkem vedení mezd MyÚčto nepočítá). Když už odešlo, převod z PAMICA zopakujte s novým exportem, stav se doplní.",
+      "unsent_title": "Hlášení za {period}: předchozí program nemá záznam o odeslání",
+      "unsent_hint": "PAMICA hlášení připravila, ale nemá záznam o odeslání ani doručenku. Hlášení se mohlo podat mimo PAMICA, typicky jako XML nahrané na ePortál ČSSZ. Než ho podáte, ověřte na ePortálu ČSSZ nebo v datové schránce, zda ho ČSSZ nemá: druhé řádné hlášení zamítne. Bylo-li podané, potvrďte podání mimo MyÚčto. Jinak ho odešlete z předchozího programu (měsíce před začátkem vedení mezd MyÚčto nepočítá).",
       "unsent_registration": {
         "title": "Registrace od předchozího programu neodeslána: {actions} (připraveno {date})",
         "hint": "ČSSZ tuto registraci nedostala a lhůta pro přihlášku nebo odhlášku běží dál. Odešlete ji z předchozího programu, nebo ji podejte z MyÚčta na kartě osoby v panelu Registrace ČSSZ. Když už odešla, zopakujte převod s novým exportem, stav se doplní.",
@@ -16257,7 +16257,7 @@
       "result": {
         "accepted": "Přijato ČSSZ {date}",
         "sent": "Odesláno {date}, přijetí předchozí program nezaznamenal",
-        "not_sent": "Neodesláno: ČSSZ podání nedostala"
+        "not_sent": "Neodesláno: předchozí program nemá záznam o odeslání"
       },
       "remove": "Odebrat z historie",
       "remove_failed": "Záznam se nepodařilo odebrat.",
@@ -38659,6 +38659,7 @@
       "jmhz_forms": "formulářů osob",
       "jmhz_forms_unreadable": "formulářů nečitelných",
       "jmhz_months_not_sent": "měsíců neodeslaných",
+      "jmhz_months_submission_unverified": "měsíců s neověřeným podáním (ověřte na ePortálu ČSSZ)",
       "jmhz_registrations": "registrací v historii podání",
       "jmhz_registrations_created": "registrací nově uloženo",
       "jmhz_registrations_updated": "registrací aktualizováno",

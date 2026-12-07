@@ -1918,8 +1918,12 @@ hlášení s novým GUID připraví a měsíc se v oddílu i v hlídači termín
 hlásí jako nepodaný, dokud ho nikdo nepodá.
 
 **Neodeslaný měsíc je upozornění.** Když předchozí program hlášení za měsíc
-připravil, ale neodeslal, oddíl na to upozorní: ČSSZ ho nemá a je potřeba ho
-podat.
+připravil, ale nemá záznam o jeho odeslání ani doručenku, oddíl na to upozorní.
+Předchozí program neví o hlášení, které se podalo mimo něj (typicky XML
+nahrané na ePortál ČSSZ). Než hlášení podáte, ověřte na ePortálu ČSSZ nebo
+v datové schránce, zda ho ČSSZ nemá; druhé řádné hlášení zamítne. Bylo-li
+podané, u převzatého měsíce použijte v upozornění **Potvrdit podání mimo
+MyÚčto**. Jinak hlášení podejte z předchozího programu.
 
 **Převzaté měsíce bez hlášení v historii.** Měsíce, které zpracoval
 předchozí program a za které v historii není žádné hlášení JMHZ, oddíl
@@ -1936,8 +1940,8 @@ přestane se hlásit jako nepodaný v oddílu, na záložce **Měsíc** i v hlí
 termínů a MyÚčto za něj nepřipraví druhé řádné hlášení. Potvrzení jde vzít
 zpět akcí **Vzít potvrzení zpět** u záznamu v historii; měsíc se pak znovu
 objeví mezi nepodanými. Potvrzení i jeho zpětvzetí se zapisuje do auditního
-logu. Potvrdit jde jen v ostrém prostředí a jen měsíc, který oddíl právě
-hlásí jako nepodaný.
+logu. Potvrdit jde jen v ostrém prostředí a jen převzatý měsíc, který oddíl
+právě hlásí jako nepodaný nebo neodeslaný.
 
 **Záznam, který převod převzal chybně, jde odebrat.** Volba **Odebrat
 z historie** je v nabídce **…** u podání. Dialog vysvětlí, kdy odebrání

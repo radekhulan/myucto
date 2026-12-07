@@ -16219,8 +16219,8 @@
         "open_detail": "Show forms",
         "open_people": "Open employees"
       },
-      "unsent_title": "The previous program did not send the report for {period}",
-      "unsent_hint": "PAMICA prepared the report, but ČSSZ never received it. Send it from the previous program (MyÚčto does not calculate months before payroll started in MyÚčto). If it has been sent since, repeat the PAMICA migration with a new export and the status will be updated.",
+      "unsent_title": "Report for {period}: the previous program has no record of sending it",
+      "unsent_hint": "PAMICA prepared the report but has no record of sending it and no delivery receipt. It may have been filed outside PAMICA, typically as XML uploaded to the ČSSZ ePortal. Before filing it, check on the ČSSZ ePortal or in the data box whether ČSSZ already has it: a second regular report would be rejected. If it was filed, confirm the submission outside MyÚčto. Otherwise send it from the previous program (MyÚčto does not calculate months before payroll started in MyÚčto).",
       "col_source": "Source",
       "col_result": "Result",
       "col_guid": "Submission GUID",
@@ -16257,7 +16257,7 @@
       "result": {
         "accepted": "Accepted by ČSSZ {date}",
         "sent": "Sent {date}, the previous program recorded no acceptance",
-        "not_sent": "Not sent: ČSSZ never received it"
+        "not_sent": "Not sent: the previous program has no record of sending it"
       },
       "remove": "Remove from history",
       "remove_failed": "The record could not be removed.",
@@ -38659,6 +38659,7 @@
       "jmhz_forms": "person forms",
       "jmhz_forms_unreadable": "unreadable forms",
       "jmhz_months_not_sent": "months not sent",
+      "jmhz_months_submission_unverified": "months with unverified submission (check the ČSSZ ePortal)",
       "jmhz_registrations": "registrations in the submission history",
       "jmhz_registrations_created": "registrations newly stored",
       "jmhz_registrations_updated": "registrations updated",

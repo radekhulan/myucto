@@ -870,8 +870,19 @@ doby z hlášení převod porovná se dny, které převzaté mzdy odvodily ze
 zpracované mzdy; rozdíl vypíše po osobních číslech a měsících, nic nemění.
 
 **Platí poslední odeslané podání za měsíc.** Opravné hlášení nahrazuje řádné
-téhož měsíce. Hlášení, které PAMICA připravila, ale neodeslala, se nepoužije;
-protokol na něj upozorní větou *Hlášení za MM/RRRR nebylo odesláno*.
+téhož měsíce. Hlášení bez dokladu o odeslání (příznak odeslání, přijetí ČSSZ
+nebo doručenka datové schránky) se nepoužije. Protokol rozliší dva případy:
+
+- hlášení má v PAMICA datum podání, ale záznam o odeslání ani doručenku ne.
+  PAMICA neví o hlášení, které se podalo mimo ni, typicky jako XML nahrané na
+  ePortál ČSSZ. Protokol proto nevyzývá k podání, ale k ověření: na ePortálu
+  ČSSZ nebo v datové schránce zjistěte, zda ČSSZ hlášení za měsíc má, a dokud
+  to neověříte, znovu ho nepodávejte, protože druhé řádné hlášení ČSSZ zamítne.
+  Bylo-li podané, potvrďte ho v oddílu *Podání předchozím programem* tlačítkem
+  **Potvrdit podání mimo MyÚčto**
+  ([§ 85.14.14](85_Podani_a_hlaseni.md#851414-podani-predchozim-programem)),
+- hlášení nemá ani datum podání, PAMICA ho má jen rozpracované. Protokol na něj
+  upozorní větou *Hlášení za MM/RRRR nebylo odesláno* a hlášení je potřeba podat.
 
 **Historie podání.** Každé hlášení a registrace (i neodeslané) se uloží do
 historie podání předchozím programem: období, druh, GUID podání a formulářů,

@@ -211,6 +211,49 @@ final class JmhzPredecessorGapServiceTest extends TestCase
         self::assertSame(1, (int) $audit->fetchColumn());
     }
 
+    /**
+     * PAMICA hlášení připravila, odeslání nezaznamenala (podání XML na ePortálu ČSSZ
+     * nezná). Měsíc zůstává nepodaný, ale přehled nevyzývá rovnou k podání a podání
+     * mimo MyÚčto jde potvrdit i u něj; seznam ho vrací zvlášť od měsíců bez hlášení.
+     */
+    public function testPreparedNotSentMonthCanBeAttestedAfterVerification(): void
+    {
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_external_jmhz_submissions
+                (supplier_id, environment, source, source_key, document_kind, period, submission_type, status, filled_at,
+                 payload_ciphertext, payload_hash, payload_sha256)
+             VALUES (?, "production", "pamica", "MH:8", "monthly", ?, "R", "not_sent", "2026-09-14 00:00:00", "x", ?, ?)',
+        )->execute([$this->supplierId, self::PERIOD, str_repeat("\0", 32), str_repeat('a', 64)]);
+        $gaps = $this->gaps()->missing($this->supplierId, 'production');
+        self::assertSame([self::PERIOD], array_column($gaps, 'period'));
+        self::assertTrue($gaps[0]['prepared_not_sent']);
+
+        $checklist = $this->container->get(PayrollMonthlyChecklistService::class);
+        self::assertInstanceOf(PayrollMonthlyChecklistService::class, $checklist);
+        $rows = array_values(array_filter(
+            $checklist->checklist($this->supplierId, 'production', self::PERIOD)['items'],
+            static fn (array $item): bool => $item['source'] === 'predecessor_jmhz',
+        ));
+        self::assertCount(1, $rows);
+        $reason = (string) $rows[0]['action']['reason'];
+        self::assertStringContainsString('nemá záznam o odeslání ani doručenku', $reason);
+        self::assertStringContainsString('Potvrdit podání mimo MyÚčto', $reason);
+
+        $action = $this->container->get(PayrollJmhzExternalSubmissionAction::class);
+        self::assertInstanceOf(PayrollJmhzExternalSubmissionAction::class, $action);
+        $userId = (int) ($this->db->pdo()->query('SELECT MIN(id) FROM users')?->fetchColumn() ?: 0);
+        $list = json_decode((string) $action->list($this->attestRequest($userId, [], '')->withMethod('GET'), new Response())->getBody(), true);
+        self::assertSame([], $list['missing_periods'] ?? null);
+        self::assertSame([self::PERIOD], $list['unsent_periods'] ?? null);
+
+        $ok = $action->attest($this->attestRequest($userId, [self::PERIOD], '2026-09-15'), new Response());
+        self::assertSame(200, $ok->getStatusCode(), (string) $ok->getBody());
+        self::assertSame([], $this->gaps()->missing($this->supplierId, 'production'));
+        $store = $this->container->get(JmhzExternalSubmissionStore::class);
+        self::assertInstanceOf(JmhzExternalSubmissionStore::class, $store);
+        self::assertSame(JmhzExternalSubmissionStore::SOURCE_MANUAL_ATTESTATION, $store->sentMonthly($this->supplierId, 'production', self::PERIOD)['source'] ?? null);
+    }
+
     /** @param list<string> $periods */
     private function attestRequest(int $userId, array $periods, string $submittedOn): ServerRequestInterface
     {

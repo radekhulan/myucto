@@ -12312,6 +12312,8 @@ export const payrollApi = {
       items: PayrollJmhzExternalSubmission[]
       /** Převzaté měsíce, za které v historii není žádné hlášení (`YYYY-MM`). */
       missing_periods?: string[]
+      /** Převzaté měsíce s hlášením předchozího programu bez dokladu o odeslání (`YYYY-MM`). */
+      unsent_periods?: string[]
     }>(
       '/payroll/submissions/jmhz-external',
       { params: { environment } },

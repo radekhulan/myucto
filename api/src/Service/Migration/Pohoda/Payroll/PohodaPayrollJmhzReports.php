@@ -24,6 +24,11 @@ use MyInvoice\Service\Payroll\Import\Registration\RegistrationImportFileExceptio
  * opravované podání), `ElOdeslano` = podání odešlo, `DatPod`/`DatPrij` = odeslání
  * a přijetí; `RegZAMitems.RelTyp` viz {@see PohodaPayrollPeople}. Doručenka datové
  * schránky k hlášení je v `DataBoxSent` s agendou 190 a `RefID` = `MH.ID`.
+ *
+ * Hlášení s vyplněným `DatPod`, ale bez příznaku odeslání, stavu přijetí, data přijetí
+ * i doručenky (`submission_unverified`) PAMICA nejspíš jen vyexportovala jako XML, které
+ * se podalo mimo ni (ePortál ČSSZ). Za neodeslané ho převod vede dál, protože doklad
+ * o podání chybí, ale protokol nevyzývá k podání, jen k ověření.
  */
 final class PohodaPayrollJmhzReports
 {
@@ -142,6 +147,7 @@ final class PohodaPayrollJmhzReports
             ['month' => $month, 'type' => $type, 'guid' => $guid, 'filled' => $filled, 'summary' => $summary] = $meta[$id];
             $submitted = self::moment(PohodaXml::text($row, 'DatPod'));
             $refId = PohodaXml::text($row, 'RefID');
+            $sent = self::submitted($row, isset($deliveries[$id]));
 
             $out[] = [
                 'source_key' => 'MH:' . $id,
@@ -151,7 +157,8 @@ final class PohodaPayrollJmhzReports
                 'year' => $year,
                 'month' => $month,
                 'period' => sprintf('%04d-%02d', $year, $month),
-                'sent' => self::submitted($row, isset($deliveries[$id])),
+                'sent' => $sent,
+                'submission_unverified' => !$sent && $submitted !== null,
                 'state' => PohodaXml::text($row, 'RelStavDP'),
                 'filled_at' => $filled,
                 'submitted_at' => $submitted,

@@ -55,6 +55,16 @@ final class SyntheticPohodaPayroll
     }
 
     /**
+     * Totéž jako {@see self::writeWithReports()}, ale neodeslané březnové hlášení nemá ani
+     * datum podání: PAMICA ho má jen rozpracované. S datem podání (výchozí data) jde
+     * o hlášení, které se mohlo podat mimo PAMICA.
+     */
+    public static function writeWithDraftReport(string $root): string
+    {
+        return self::write($root, true, marchDated: false);
+    }
+
+    /**
      * Totéž jako {@see self::writeWithReports()}, ale věty registrace Jany jsou úplné, jak je PAMICA
      * odeslala: první (duben) hlásí jiné CZ-ISCO než karta, druhá (květen) s kartou souhlasí a nese
      * navíc stát a místo narození, daňovou rezidenci a pojišťovnu.
@@ -74,7 +84,7 @@ final class SyntheticPohodaPayroll
     }
 
     /** Zapíše složku mezd `<IČO>_<rok>` s `91_mzdy.xml` do `$root` a vrátí cestu k souboru. */
-    public static function write(string $root, bool $reports = false, bool $registrations = false, string $o01Name = 'Odměna'): string
+    public static function write(string $root, bool $reports = false, bool $registrations = false, string $o01Name = 'Odměna', bool $marchDated = true): string
     {
         $dir = rtrim($root, '/\\') . '/' . self::ICO . '_' . self::YEAR;
         if (!is_dir($dir)) {
@@ -184,7 +194,7 @@ final class SyntheticPohodaPayroll
                 'KonstSym' => '3558', 'DatSplat' => $due, 'KcCelkem' => 500]);
         }
         if ($reports) {
-            $x .= self::reports();
+            $x .= self::reports($marchDated);
         }
 
         $file = $dir . '/91_mzdy.xml';
@@ -197,7 +207,7 @@ final class SyntheticPohodaPayroll
      * Hlášení JMHZ (`MH`, `MHitems`) v podobě exportu PAMICA. Hodnoty jako v PAMICA: datum
      * `d.m.rrrr`, příznak `A`/`N`, desetinná tečka.
      */
-    private static function reports(): string
+    private static function reports(bool $marchDated): string
     {
         $g = self::REPORT_GUIDS;
         $header = static fn (int $id, int $month, int $type, int $ref, bool $sent, string $submitted, string $guid): string => '<MH>'
@@ -246,8 +256,8 @@ final class SyntheticPohodaPayroll
             // Opravné podání za únor (RefID = řádné): platí místo řádného.
             . $header(3, 2, 2, 2, true, '2026-03-20T10:30:00', $g['feb_o'])
             . $item(5, 3, 1, 1, $jana('O', '37.50', '255.00'))
-            // Březen PAMICA připravila, ale neodeslala.
-            . $header(4, 3, 1, 0, false, '2026-04-14T08:00:00', $g['mar'])
+            // Březen PAMICA připravila, ale neodeslala (s datem podání: možná podaný mimo ni).
+            . $header(4, 3, 1, 0, false, $marchDated ? '2026-04-14T08:00:00' : '', $g['mar'])
             . $item(6, 4, 1, 1, $jana('R', '40.00', '255.00'));
     }
 

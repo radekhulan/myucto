@@ -77,11 +77,19 @@ final class PohodaPayrollJmhzImportTest extends TestCase
         $counts = self::stepCounts($protocol, PohodaPayrollImporter::STEP_JMHZ);
         self::assertSame(4, $counts['jmhz_submissions'] ?? 0, $this->explain($protocol));
         self::assertSame(4, $counts['jmhz_submissions_created'] ?? 0);
-        self::assertSame(1, $counts['jmhz_months_not_sent'] ?? 0);
+        // Březen má v PAMICA datum podání, ale žádný doklad o odeslání: převod ho nevede jako
+        // „neodesláno, podejte", ale vyzve k ověření, zda ho ČSSZ nemá z podání mimo PAMICA.
+        self::assertSame(1, $counts['jmhz_months_submission_unverified'] ?? 0, $this->explain($protocol));
+        self::assertArrayNotHasKey('jmhz_months_not_sent', $counts, $this->explain($protocol));
         self::assertSame(2, $counts['jmhz_registrations'] ?? 0);
         self::assertArrayNotHasKey('jmhz_failed', $counts, $this->explain($protocol));
         $messages = self::messages($protocol, PohodaPayrollImporter::STEP_JMHZ);
-        self::assertStringContainsString('Hlášení za 03/2026 nebylo odesláno', $messages['jmhz_month_not_sent'] ?? '', $this->explain($protocol));
+        self::assertArrayNotHasKey('jmhz_month_not_sent', $messages, $this->explain($protocol));
+        $unverified = $messages['jmhz_month_submission_unverified'] ?? '';
+        self::assertStringContainsString('Hlášení za 03/2026 (1 formulářů): PAMICA u něj vede datum podání 14. 4. 2026', $unverified, $this->explain($protocol));
+        self::assertStringContainsString('nemá záznam o odeslání ani doručenku', $unverified);
+        self::assertStringContainsString('Potvrdit podání mimo MyÚčto', $unverified);
+        self::assertStringNotContainsString('hlášení za tento měsíc podejte', $unverified);
 
         $jana = $this->employment($supplierId, '1001');
         $petr = $this->employment($supplierId, '1002');
@@ -174,6 +182,29 @@ final class PohodaPayrollJmhzImportTest extends TestCase
         $again = $this->importer->run($supplierId, $this->userId, $file, SyntheticPohodaPayroll::YEAR, false, null, null, null, true, startDecision: PohodaPayrollImporter::START_KEEP);
         self::assertFalse($again->hasErrors(), $this->explain($again));
         self::assertSame(10332, $this->scalar($target, [$supplierId]));
+    }
+
+    /**
+     * Hlášení, které PAMICA má jen rozpracované (bez data podání), zůstává neodeslaným
+     * měsícem s výzvou k podání. Uložení do historie podání se neliší od hlášení
+     * s neověřeným podáním: obojí je `not_sent`.
+     */
+    public function testDraftReportWithoutSubmissionDateIsReportedAsNotSent(): void
+    {
+        $supplierId = $this->payrollSupplier();
+        $protocol = $this->importer->run($supplierId, $this->userId, SyntheticPohodaPayroll::writeWithDraftReport($this->tmp), SyntheticPohodaPayroll::YEAR, false, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        $counts = self::stepCounts($protocol, PohodaPayrollImporter::STEP_JMHZ);
+        self::assertSame(1, $counts['jmhz_months_not_sent'] ?? 0, $this->explain($protocol));
+        self::assertArrayNotHasKey('jmhz_months_submission_unverified', $counts, $this->explain($protocol));
+        $messages = self::messages($protocol, PohodaPayrollImporter::STEP_JMHZ);
+        self::assertArrayNotHasKey('jmhz_month_submission_unverified', $messages);
+        self::assertStringContainsString('Hlášení za 03/2026 nebylo odesláno', $messages['jmhz_month_not_sent'] ?? '', $this->explain($protocol));
+        self::assertStringContainsString('hlášení za tento měsíc podejte', $messages['jmhz_month_not_sent'] ?? '');
+        self::assertSame(['not_sent', null], array_values($this->all(
+            "SELECT status, submitted_at FROM payroll_external_jmhz_submissions WHERE supplier_id = ? AND document_kind = 'monthly' AND period = '2026-03'",
+            [$supplierId],
+        )[0] ?? []));
     }
 
     /**

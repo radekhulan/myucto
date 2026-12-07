@@ -378,13 +378,25 @@ final class PohodaPayrollJmhzWriter
         }
     }
 
-    /** @param list<array<string,mixed>> $reports */
+    /**
+     * Měsíc bez odeslaného hlášení. Když PAMICA u hlášení vede datum podání, ale nemá
+     * příznak odeslání, přijetí ani doručenku, hlášení se nejspíš podalo mimo ni (XML
+     * nahrané na ePortál ČSSZ). Protokol pak nevyzývá k podání: druhé řádné hlášení by
+     * ČSSZ zamítla. Vyzve k ověření a k potvrzení podání mimo MyÚčto. Výzva „podejte"
+     * zůstává jen hlášení bez data podání, které PAMICA má opravdu jen rozpracované.
+     * Uložení do historie podání se neliší (stav `not_sent`, doklad o podání chybí).
+     *
+     * @param list<array<string,mixed>> $reports
+     */
     private function warnUnsent(array $reports, ImportProtocol $protocol, string $step): void
     {
         $sent = [];
+        $unverified = [];
         foreach ($reports as $report) {
             if ($report['sent']) {
                 $sent[$report['period']] = true;
+            } elseif (($report['submission_unverified'] ?? false) === true && $report['type'] !== 'S') {
+                $unverified[$report['period']] ??= $report;
             }
         }
         $warned = [];
@@ -393,9 +405,24 @@ final class PohodaPayrollJmhzWriter
                 continue;
             }
             $warned[$report['period']] = true;
+            $dated = $unverified[$report['period']] ?? null;
+            if ($dated !== null) {
+                $protocol->count($step, 'jmhz_months_submission_unverified');
+                $protocol->warn($step, 'jmhz_month_submission_unverified', sprintf(
+                    'Hlášení za %s (%d formulářů): PAMICA u něj vede datum podání %s, ale nemá záznam o odeslání ani doručenku. '
+                    . 'Mohlo být podané mimo PAMICA, typicky jako XML nahrané na ePortál ČSSZ. Ověřte na ePortálu ČSSZ nebo v datové '
+                    . 'schránce, zda ČSSZ hlášení za tento měsíc má, a dokud to neověříte, znovu ho nepodávejte: druhé řádné hlášení '
+                    . 'ČSSZ zamítne. Bylo-li podané, potvrďte to v Mzdy → Podání a hlášení, záložka JMHZ, oddíl Podání předchozím '
+                    . 'programem, tlačítkem Potvrdit podání mimo MyÚčto. V historii podání je zatím uložené jako neodeslané.',
+                    self::czechPeriod($report['period']),
+                    count($dated['forms']),
+                    self::czechDate((string) $dated['submitted_at']),
+                ), ['period' => $report['period']]);
+                continue;
+            }
             $protocol->count($step, 'jmhz_months_not_sent');
             $protocol->warn($step, 'jmhz_month_not_sent', sprintf(
-                'Hlášení za %s nebylo odesláno: PAMICA ho má připravené (%d formulářů), ale ČSSZ ho nedostala. '
+                'Hlášení za %s nebylo odesláno: PAMICA ho má připravené (%d formulářů) bez data podání, ČSSZ ho nedostala. '
                 . 'Je uložené v historii podání jako neodeslané; hlášení za tento měsíc podejte.',
                 self::czechPeriod($report['period']),
                 count($report['forms']),
@@ -754,6 +781,12 @@ final class PohodaPayrollJmhzWriter
     private static function czechPeriod(string $period): string
     {
         return substr($period, 5, 2) . '/' . substr($period, 0, 4);
+    }
+
+    /** `RRRR-MM-DD…` => `D. M. RRRR`. */
+    private static function czechDate(string $moment): string
+    {
+        return (int) substr($moment, 8, 2) . '. ' . (int) substr($moment, 5, 2) . '. ' . substr($moment, 0, 4);
     }
 
     /** @return array<string,mixed>|null */

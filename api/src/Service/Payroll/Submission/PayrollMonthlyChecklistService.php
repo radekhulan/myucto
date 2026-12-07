@@ -543,14 +543,25 @@ final readonly class PayrollMonthlyChecklistService
                     'kind' => 'manual',
                     'label' => 'Otevřít podání předchozím programem',
                     'path' => '/payroll/submissions/jmhz',
-                    'reason' => sprintf(
-                        'Hlášení za %s nebylo podáno. Měsíc zpracoval předchozí mzdový program a MyÚčto ho '
-                        . 'nepočítá, takže hlášení nepřipraví. Podejte ho z předchozího programu%s. Když už '
-                        . 'odešlo, nahrajte odeslané hlášení (XML) v Mzdy → Zaměstnanci → Importy → JMHZ nebo zopakujte převod '
-                        . 's novým exportem; MyÚčto ho pak bude evidovat jako podané.',
-                        $label,
-                        $gap['prepared_not_sent'] ? ' (hlášení tam je připravené, jen neodeslané)' : '',
-                    ),
+                    // Hlášení, které předchozí program připravil a odeslání nezaznamenal, mohlo
+                    // odejít mimo něj (XML na ePortálu ČSSZ). Výzva k podání by vedla k druhému
+                    // řádnému hlášení, které ČSSZ zamítne; proto nejdřív ověřit.
+                    'reason' => $gap['prepared_not_sent']
+                        ? sprintf(
+                            'Hlášení za %s není v historii jako odeslané. Předchozí mzdový program ho připravil, ale nemá '
+                            . 'záznam o odeslání ani doručenku; mohlo se podat mimo něj, typicky jako XML na ePortálu ČSSZ. '
+                            . 'Než ho podáte, ověřte na ePortálu ČSSZ nebo v datové schránce, zda ho ČSSZ nemá. Bylo-li podané, '
+                            . 'potvrďte to v oddílu Podání předchozím programem tlačítkem Potvrdit podání mimo MyÚčto. Jinak ho '
+                            . 'podejte z předchozího programu; MyÚčto měsíc nepočítá, takže hlášení nepřipraví.',
+                            $label,
+                        )
+                        : sprintf(
+                            'Hlášení za %s nebylo podáno. Měsíc zpracoval předchozí mzdový program a MyÚčto ho '
+                            . 'nepočítá, takže hlášení nepřipraví. Podejte ho z předchozího programu. Když už '
+                            . 'odešlo, nahrajte odeslané hlášení (XML) v Mzdy → Zaměstnanci → Importy → JMHZ nebo zopakujte převod '
+                            . 's novým exportem; MyÚčto ho pak bude evidovat jako podané.',
+                            $label,
+                        ),
                 ],
             ];
         }

@@ -48,19 +48,21 @@ final class PayrollJmhzExternalSubmissionAction
         }
 
         $supplierId = $this->currentSupplierId($request);
+        $gaps = $this->gaps->missing($supplierId, $environment);
+        $periods = static fn (bool $prepared): array => array_values(array_map(
+            static fn (array $gap): string => $gap['period'],
+            array_filter($gaps, static fn (array $gap): bool => $gap['prepared_not_sent'] === $prepared),
+        ));
 
         return $this->noStore(Json::ok($response, [
             'environment' => $environment,
             'items' => $this->store->overview($supplierId, $environment),
             // Převzaté měsíce, za které v historii není ŽÁDNÉ hlášení (Q15-17);
             // připravené a neodeslané panel pozná sám z `items`.
-            'missing_periods' => array_values(array_map(
-                static fn (array $gap): string => $gap['period'],
-                array_filter(
-                    $this->gaps->missing($supplierId, $environment),
-                    static fn (array $gap): bool => !$gap['prepared_not_sent'],
-                ),
-            )),
+            'missing_periods' => $periods(false),
+            // Převzaté měsíce s hlášením předchozího programu bez dokladu o odeslání.
+            // Podání mimo předchozí program (ePortál ČSSZ) jde potvrdit i u nich.
+            'unsent_periods' => $periods(true),
         ]));
     }
 
@@ -139,18 +141,18 @@ final class PayrollJmhzExternalSubmissionAction
             return $this->invalid($response, 'Poznámka může mít nejvýš 500 znaků.');
         }
         $supplierId = $this->currentSupplierId($request);
+        // Potvrdit jde převzatý měsíc bez odeslaného hlášení, i když v historii leží hlášení,
+        // které předchozí program připravil a odeslání nezaznamenal: PAMICA neví o podání
+        // XML na ePortálu ČSSZ, takže tam bývá i hlášení, které ČSSZ má.
         $missing = array_map(
             static fn (array $gap): string => $gap['period'],
-            array_filter(
-                $this->gaps->missing($supplierId, $environment),
-                static fn (array $gap): bool => !$gap['prepared_not_sent'],
-            ),
+            $this->gaps->missing($supplierId, $environment),
         );
         $unknown = array_values(array_diff($periods, $missing));
         if ($unknown !== []) {
             return $this->invalid(
                 $response,
-                'Potvrdit jde jen převzatý měsíc bez hlášení v historii: ' . implode(', ', $unknown) . '.',
+                'Potvrdit jde jen převzatý měsíc bez odeslaného hlášení v historii: ' . implode(', ', $unknown) . '.',
             );
         }
         $userId = $this->userId($request);

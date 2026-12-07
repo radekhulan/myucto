@@ -61,6 +61,9 @@ final class PohodaPayrollJmhzReportsTest extends TestCase
         self::assertSame(['2026-01', '2026-02', '2026-02', '2026-03'], array_column($reports, 'period'));
         self::assertSame(['R', 'R', 'O', 'R'], array_column($reports, 'type'));
         self::assertSame([true, true, true, false], array_column($reports, 'sent'));
+        // Březen má datum podání bez dokladu o odeslání: podání neověřené, ne rozpracované.
+        self::assertSame([false, false, false, true], array_column($reports, 'submission_unverified'));
+        self::assertSame('2026-04-14T08:00:00', $reports[3]['submitted_at']);
         self::assertSame([null, null, 'MH:2', null], array_column($reports, 'corrected_source_key'));
         self::assertSame([$guids['jan'], $guids['feb'], $guids['feb_o'], $guids['mar']], array_column($reports, 'guid'));
         self::assertSame('2026-03-20T10:30:00', $reports[2]['submitted_at']);
@@ -81,6 +84,15 @@ final class PohodaPayrollJmhzReportsTest extends TestCase
                 $report['forms'],
             ));
         }
+    }
+
+    public function testDraftReportWithoutSubmissionDateIsNotUnverified(): void
+    {
+        $reports = PohodaPayrollJmhzReports::read(SyntheticPohodaPayroll::writeWithDraftReport($this->tmp), SyntheticPohodaPayroll::YEAR);
+
+        self::assertSame([true, true, true, false], array_column($reports, 'sent'));
+        self::assertSame([false, false, false, false], array_column($reports, 'submission_unverified'));
+        self::assertNull($reports[3]['submitted_at']);
     }
 
     public function testFormFromAttributesMapsLikeUploadedReport(): void

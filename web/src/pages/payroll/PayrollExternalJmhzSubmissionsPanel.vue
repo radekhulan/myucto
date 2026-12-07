@@ -42,6 +42,8 @@ const canWrite = computed(() => auth.canWrite('payroll.submissions'))
 const items = ref<PayrollJmhzExternalSubmission[]>([])
 /** Převzaté měsíce, za které předchozí program žádné hlášení nemá (Q15-17). */
 const missingPeriods = ref<string[]>([])
+/** Převzaté měsíce s hlášením bez dokladu o odeslání; podání mimo MyÚčto jde potvrdit i u nich. */
+const attestableUnsentPeriods = ref<string[]>([])
 const loading = ref(true)
 const error = ref('')
 const removing = ref<number | null>(null)
@@ -102,9 +104,12 @@ const attestDate = ref('')
 const attestNote = ref('')
 const attesting = ref(false)
 const attestError = ref('')
+/** Měsíce nabízené v dialogu potvrzení. */
+const attestChoices = ref<string[]>([])
 
-function openAttest() {
-  attestPeriods.value = [...missingPeriods.value]
+function openAttest(periods: string[] = missingPeriods.value) {
+  attestChoices.value = [...periods]
+  attestPeriods.value = [...periods]
   attestDate.value = todayIso()
   attestNote.value = ''
   attestError.value = ''
@@ -286,9 +291,11 @@ async function load() {
     const page = await payrollApi.jmhzExternalSubmissions(props.environment)
     items.value = page.items
     missingPeriods.value = page.missing_periods ?? []
+    attestableUnsentPeriods.value = page.unsent_periods ?? []
   } catch (exception) {
     items.value = []
     missingPeriods.value = []
+    attestableUnsentPeriods.value = []
     error.value = apiErrorMessage(exception, t('payroll.external_jmhz.load_failed'))
   } finally {
     loading.value = false
@@ -416,12 +423,24 @@ onMounted(async () => {
     >
       <p class="font-medium">{{ t('payroll.external_jmhz.unsent_title', { period: formatPeriod(period) }) }}</p>
       <p class="mt-1">{{ t('payroll.external_jmhz.unsent_hint') }}</p>
-      <RouterLink
-        :to="{ name: 'imports-pamica' }"
-        class="mt-1 inline-block font-medium text-payroll-600 underline hover:text-payroll-700"
-      >
-        {{ t('payroll.external_jmhz.open_migration') }}
-      </RouterLink>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          v-if="canWrite && environment === 'production' && attestableUnsentPeriods.includes(period)"
+          type="button"
+          :class="[btnFilled('success'), 'whitespace-nowrap']"
+          :data-test="`external-jmhz-unsent-attest-${period}`"
+          @click="openAttest([period])"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+          {{ t('payroll.external_jmhz.attest.open') }}
+        </button>
+        <RouterLink
+          :to="{ name: 'imports-pamica' }"
+          class="inline-block font-medium text-payroll-600 underline hover:text-payroll-700"
+        >
+          {{ t('payroll.external_jmhz.open_migration') }}
+        </RouterLink>
+      </div>
     </div>
 
     <div
@@ -443,7 +462,7 @@ onMounted(async () => {
           type="button"
           :class="[btnFilled('success'), 'whitespace-nowrap']"
           data-test="external-jmhz-attest-open"
-          @click="openAttest"
+          @click="openAttest()"
         >
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
           {{ t('payroll.external_jmhz.attest.open') }}
@@ -706,7 +725,7 @@ onMounted(async () => {
           <legend class="text-xs font-medium text-neutral-600">{{ t('payroll.external_jmhz.attest.periods') }}</legend>
           <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
             <label
-              v-for="period in missingPeriods"
+              v-for="period in attestChoices"
               :key="period"
               class="inline-flex items-center gap-2 whitespace-nowrap"
             >

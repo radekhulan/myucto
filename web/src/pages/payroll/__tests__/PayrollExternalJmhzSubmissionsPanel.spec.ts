@@ -320,6 +320,43 @@ describe('PayrollExternalJmhzSubmissionsPanel', () => {
     expect(missing[0].text()).toContain('payroll.external_jmhz.missing_group_hint')
   })
 
+  /*
+   * PAMICA neví o podání XML na ePortálu ČSSZ: neodeslaný měsíc nevyzývá rovnou
+   * k podání a podání mimo MyÚčto jde potvrdit přímo z upozornění.
+   */
+  it('u neodeslaného převzatého měsíce nabídne potvrzení podání mimo MyÚčto', async () => {
+    m.list.mockResolvedValue({
+      environment: 'production',
+      items: [row(), row({ id: 3, period: '2026-01', status: 'not_sent', submitted_at: null, accepted_at: null })],
+      missing_periods: ['2026-08'],
+      unsent_periods: ['2026-01'],
+    })
+    m.attest.mockResolvedValue({ attested: [{ id: 9, period: '2026-01' }] })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    const unsent = wrapper.get('[data-test="external-jmhz-unsent"]')
+    expect(unsent.text()).toContain('payroll.external_jmhz.unsent_hint')
+    await unsent.get('[data-test="external-jmhz-unsent-attest-2026-01"]').trigger('click')
+    expect(wrapper.find('[data-test="external-jmhz-attest-period-2026-08"]').exists()).toBe(false)
+    await wrapper.get('[data-test="external-jmhz-attest-date"]').setValue('2026-06-22')
+    await wrapper.get('[data-test="external-jmhz-attest-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(m.attest).toHaveBeenCalledWith({ periods: ['2026-01'], submitted_on: '2026-06-22', note: null }, 'production')
+  })
+
+  it('neodeslaný měsíc mimo převzaté měsíce potvrdit nenabízí', async () => {
+    m.list.mockResolvedValue({
+      environment: 'production',
+      items: [row({ id: 3, period: '2026-01', status: 'not_sent', submitted_at: null, accepted_at: null })],
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.get('[data-test="external-jmhz-unsent"]').find('[data-test="external-jmhz-unsent-attest-2026-01"]').exists()).toBe(false)
+  })
+
   it('neodeslaný měsíc, za který jiné podání odešlo, neupozorňuje', async () => {
     m.list.mockResolvedValue({
       environment: 'production',
