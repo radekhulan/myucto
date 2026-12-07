@@ -23600,7 +23600,8 @@
         "deferred_tax_assessment": "Aktuální doložené posouzení odložené daně",
         "nonprofit_tax_assessment": "Aktuální potvrzené daňové posouzení činností 504",
         "property_funding_reconciliation": "Shoda záloh a příjmů vlastníků s hlavní knihou",
-        "income_tax_591_mismatch": "Zaúčtovaná daň z příjmů (591) neodpovídá spočtené dani"
+        "income_tax_591_mismatch": "Zaúčtovaná daň z příjmů (591) neodpovídá spočtené dani",
+        "closing_entries_misclassified": "Uzávěrkové zápisy uložené jako ruční zápisy (převod výsledkových účtů na 710/702)"
       },
       "payment_match_audit": {
         "currency_mismatch": "Měna platby neodpovídá měně dokladu",
@@ -24284,6 +24285,19 @@
         "dimensions": "Kvůli převzaté uzávěrce jsou dimenze dokladů tohoto roku zmrazené a nejdou měnit.",
         "skip_hint": "Tento krok už provedl původní systém v převzaté uzávěrce. Nový zápis by po ní zůstal neuzavřený, krok proto přeskočte.",
         "skip": "Přeskočit (provedeno v původním systému)"
+      },
+      "taken_over_relabel": {
+        "hint": "Uzávěrka původního systému převedená jako ruční zápis vynuluje výsledovku a výsledek hospodaření vyjde 0. Přeznačte ji na převzatou uzávěrku, nebo zápis stornujte.",
+        "action": "Přeznačit na převzatou uzávěrku",
+        "confirm_text": "{n} ručních zápisů dostane typ převzaté uzávěrky. Zaúčtování se nemění, výsledek hospodaření a výkazy je pak nepočítají. Změnu jde vrátit a zapíše se do auditu.",
+        "reason": "Důvod (povinný)",
+        "reason_ph": "Např. uzávěrka převzatá z původního účetního programu",
+        "done": "Přeznačeno zápisů: {n}",
+        "failed": "Přeznačení se nepodařilo",
+        "revert_hint": "Převzatou uzávěrku tohoto roku vytvořilo přeznačení ručních zápisů. Bylo-li omylem, vraťte zápisy na ruční.",
+        "revert_action": "Vrátit na ruční zápisy",
+        "revert_confirm_text": "{n} zápisů přeznačených na převzatou uzávěrku dostane zpět typ ručního zápisu. Výsledek hospodaření je pak znovu počítá. Změna se zapíše do auditu.",
+        "revert_done": "Vráceno zápisů: {n}"
       }
     },
     "monthly_check": {
@@ -34905,7 +34919,9 @@
     "filed_import_done_replaced": "Vstupy rozpracovaného přiznání byly nahrazeny údaji z podaného přiznání.",
     "filed_import_done_kept": "Rozpracované přiznání už existuje, vstupy se nezměnily.",
     "filed_import_source": "Vstupy převzaty z podaného přiznání (forma {forma}, {date}).",
-    "check_failed": "Kontrolu se nepodařilo provést. Zkuste ji načíst znovu, při opakování kontaktujte podporu."
+    "check_failed": "Kontrolu se nepodařilo provést. Zkuste ji načíst znovu, při opakování kontaktujte podporu.",
+    "check_closing_entries_misclassified": "Uzávěrkové zápisy mimo uzávěrkový typ",
+    "check_closing_entries_misclassified_detail": "{count} zápisů s řádky na 701/702/710 není uzávěrkou ani otevřením; výsledkové účty převádějí zápisy za {amount}. Výsledek hospodaření pro DPPO je bez nich nulový."
   },
   "tax": {
     "title": "Daňový optimalizátor",

@@ -3506,6 +3506,7 @@ final class Routes
             $g->post  ('/periods/{id:[0-9]+}/closing/steps/{step:[a-z_]+}/revert', [ClosingAction::class, 'revertStep']);
             $g->post  ('/periods/{id:[0-9]+}/closing/entries',                  [ClosingAction::class, 'createEntry']);
             $g->post  ('/periods/{id:[0-9]+}/closing/entries/{entryId:[0-9]+}/reverse', [ClosingAction::class, 'reverseEntry']);
+            $g->post  ('/periods/{id:[0-9]+}/closing/taken-over-closing', [ClosingAction::class, 'relabelTakenOverClosing']);
             $g->post  ('/periods/{id:[0-9]+}/close',                            [ClosingAction::class, 'close']);
             $g->post  ('/periods/{id:[0-9]+}/open-next',                        [ClosingAction::class, 'openNext']);
             $g->get   ('/periods/{id:[0-9]+}/profit-distribution/preview',      [ClosingAction::class, 'profitDistributionPreview']);

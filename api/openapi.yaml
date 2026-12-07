@@ -22622,6 +22622,31 @@ paths:
         '409': { description: version_conflict, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
+  /api/v1/accounting/periods/{id}/closing/taken-over-closing:
+    post:
+      tags: [Accounting]
+      summary: Přeznačení ručních uzávěrkových zápisů na převzatou uzávěrku a zpět
+      description: |
+        Právo accounting.periods.close. Ruční zápisy období s řádky na konečném účtu
+        rozvažném nebo účtu zisků a ztrát (nález kontroly `closing_entries_misclassified`)
+        přeznačí na převzatou uzávěrku (`closing` bez source_id); s `revert: true` zápisy dříve
+        přeznačené touto akcí (`relabeled_closing_entry_ids` ve stavu uzávěrky) zpět na ruční zápis. Zaúčtování se nemění. Důvod je povinný a zapíše se
+        do auditu. Uzavřené období vrátí 409 period_closed, rozpracovaná uzávěrka
+        s provedeným krokem daně, odložené daně nebo podílu společníků 409
+        closing_result_steps_done, zápis mimo nález 422 entries_not_relabelable.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [entry_ids, reason], properties: { entry_ids: { type: array, items: { type: integer, minimum: 1 } }, reason: { type: string, maxLength: 500 }, revert: { type: boolean } } } } }
+      responses:
+        '200': { description: "OK {period_id, entry_ids, revert}", content: { application/json: { schema: { type: object } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "period_closed | closing_result_steps_done | closing_taken_over_504 | version_conflict", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/accounting/periods/{id}/close:
     post:
       tags: [Accounting]
@@ -48196,6 +48221,11 @@ components:
         closing_taken_over:
           type: boolean
           description: Rok uzavřel už původní systém (převedené zápisy closing bez source_id, které nejsou storny). Uzavření knih pak nic neúčtuje a uloží skutečný VH bez převzatých zápisů; otevření roku porovnává převzaté počáteční stavy se zůstatky bez převzaté uzávěrky, a to jen po účtech (opening_takeover.compare_level = account). U 504 start vrátí 422 closing_taken_over, zůstatek po převzaté uzávěrce 422 closing_taken_over_residual.
+        relabeled_closing_entry_ids:
+          type: array
+          description: Zápisy převzaté uzávěrky, které vznikly přeznačením ručních zápisů (POST closing/taken-over-closing); jen tyto jde vrátit na ruční zápis (revert).
+          items:
+            type: integer
         close_blockers:
           type: array
           description: Chybějící posouzení a stavy, se kterými uzavření knih odmítne (deferred_tax_assessment u 504, nonprofit_tax_assessment, closing_taken_over_residual = po převzaté uzávěrce zůstal na účtech zůstatek); can_close je pak false.
