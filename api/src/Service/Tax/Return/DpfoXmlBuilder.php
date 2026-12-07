@@ -143,7 +143,7 @@ final class DpfoXmlBuilder
             if (in_array($f, self::VETA_D_OMIT_WHEN_ZERO, true) && (float) $fields[$f] === 0.0) {
                 continue;
             }
-            $vetaD->setAttribute($f, $this->int($fields[$f]));
+            $vetaD->setAttribute($f, $f === 'da_slezap' ? $this->decimal2($fields[$f]) : $this->int($fields[$f]));
         }
         // kc_slevy35c (ř.73) — výjimka z pravidla „nulu při chybějícím kontextu vynech"
         // těsně nad: je-li kc_dazvyhod > 0 (skutečný nárok na zvýhodnění, tedy i výše
@@ -229,7 +229,7 @@ final class DpfoXmlBuilder
         if (array_key_exists('da_dan16', $fields)) {
             // XSD dovoluje 2 desetinná místa, ale § 16 ZDP se zaokrouhluje na celé Kč
             // nahoru (DpfoReturnCalculator::tax16 = ceil(...)) — hodnota je vždy celá.
-            $vetaS->setAttribute('da_dan16', $this->int($fields['da_dan16']));
+            $vetaS->setAttribute('da_dan16', $this->decimal2($fields['da_dan16']));
         }
         $root->appendChild($vetaS);
 
@@ -320,8 +320,14 @@ final class DpfoXmlBuilder
         // ř.101/102 (kc_prij7/kc_vyd7) musí sedět na „Celkem" řádek tabulky B. Druh
         // činnosti (VetaT.pr_prij7/pr_vyd7 hlavní + Vetac.prijmy7/vydaje7 vedlejší) —
         // úhrn §7 je definičně součtem těch samých činností, takže je to táž hodnota.
-        $vetaT->setAttribute('celk_pr_prij7', $this->int((float) ($s7['income'] ?? 0)));
-        $vetaT->setAttribute('celk_pr_vyd7', $this->int((float) ($s7['expenses'] ?? 0)));
+        // 2. oddíl části B (tabulka činností s výdaji procentem) se vyplňuje JEN při paušálu —
+        // u skutečných výdajů ho zkušební EPO 8. 12. 2026 odmítá kritickou chybou „má být
+        // vyplněna pouze v případě, že poplatník uplatňuje výdaje procentem z příjmů".
+        $flatRateTable = ($s7['expense_mode'] ?? '') === 'pausal';
+        if ($flatRateTable) {
+            $vetaT->setAttribute('celk_pr_prij7', $this->int((float) ($s7['income'] ?? 0)));
+            $vetaT->setAttribute('celk_pr_vyd7', $this->int((float) ($s7['expenses'] ?? 0)));
+        }
         // ř.104 (kc_hosp_rozd) — §7 základ PŘED úpravami ř.105/106 (kc_uhzvys/kc_uhsniz
         // níže). EPO si ř.113 (kc_zd7p) dopočítává ze součtu ř.104–112, ne z odeslaného
         // kc_zd7p samotného — bez kc_hosp_rozd chybí ř.104 v tom součtu a formule
@@ -358,8 +364,10 @@ final class DpfoXmlBuilder
         }
         if ($firstActivity !== []) {
             $vetaT->setAttribute('m_podnik', (string) max(0, min(12, (int) ($firstActivity['active_months'] ?? 12))));
-            $vetaT->setAttribute('pr_prij7', $this->int((float) ($firstActivity['income'] ?? 0)));
-            $vetaT->setAttribute('pr_vyd7', $this->int((float) ($firstActivity['expenses'] ?? 0)));
+            if ($flatRateTable) {
+                $vetaT->setAttribute('pr_prij7', $this->int((float) ($firstActivity['income'] ?? 0)));
+                $vetaT->setAttribute('pr_vyd7', $this->int((float) ($firstActivity['expenses'] ?? 0)));
+            }
         }
         $closing = is_array($s7['closing'] ?? null) ? $s7['closing'] : null;
         if ($closing !== null) {
@@ -375,9 +383,11 @@ final class DpfoXmlBuilder
                 continue;
             }
             $vetac = $dom->createElement('Vetac');
-            $vetac->setAttribute('prijmy7', $this->int((float) ($activity['income'] ?? 0)));
-            $vetac->setAttribute('vydaje7', $this->int((float) ($activity['expenses'] ?? 0)));
-            $vetac->setAttribute('sazba_dal', (string) (int) ($activity['expense_rate'] ?? 0));
+            if ($flatRateTable) {
+                $vetac->setAttribute('prijmy7', $this->int((float) ($activity['income'] ?? 0)));
+                $vetac->setAttribute('vydaje7', $this->int((float) ($activity['expenses'] ?? 0)));
+                $vetac->setAttribute('sazba_dal', (string) (int) ($activity['expense_rate'] ?? 0));
+            }
             $activityNace = EpoSupplierBlockBuilder::normalizeOkec((string) ($activity['nace_code'] ?? ''));
             if ($activityNace !== null) {
                 $vetac->setAttribute('c_nace_dal', $activityNace);
@@ -897,6 +907,13 @@ final class DpfoXmlBuilder
     private function int(mixed $v): string
     {
         return (string) (int) round((float) $v);
+    }
+
+    /** Částka s haléři (ř. 57/58, XSD fractionDigits 2); celá částka bez desetinné části. */
+    private function decimal2(mixed $v): string
+    {
+        $value = round((float) $v, 2);
+        return $value === round($value) ? (string) (int) $value : number_format($value, 2, '.', '');
     }
 
     /**

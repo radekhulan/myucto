@@ -246,6 +246,54 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
     }
 
     /** Zveřejněná struktura EPO DPFDP7 přijímá jen roky 2024 a 2025. */
+    /** @param array<string,mixed> $data */
+    private function actualCalc(array $data): array
+    {
+        return (new DpfoReturnCalculator())->compute(
+            $data + ['expense_mode' => 'actual', 'expense_rate' => 0, 'accounting_mode' => 'tax_evidence'],
+            ['tax_paid_advances' => 0],
+            [],
+            TaxConstants::forYear(2025),
+        );
+    }
+
+    /** ř. 57/58 jdou do XML s haléři (XSD: 2 desetinná místa), ř. 60 v celých korunách. */
+    public function testLine57And58AreSentWithHalere(): void
+    {
+        $xml = $this->build($this->actualCalc(['s7_income' => 2445000, 's7_expenses' => 0, 's7_base' => 2445000]))['xml'];
+
+        self::assertStringContainsString('da_dan16="428265.84"', $xml);
+        self::assertStringContainsString('da_slezap="428265.84"', $xml);
+        self::assertStringContainsString('da_celod13="428266"', $xml);
+    }
+
+    /**
+     * 2. oddíl části B Přílohy č. 1 (pr_prij7/pr_vyd7, celk_pr_*, částky ve Vetac) se
+     * vyplňuje jen při výdajích procentem z příjmů. Zkušební EPO 8. 12. 2026 u skutečných
+     * výdajů hlásí čtyři kritické chyby „má být vyplněna pouze v případě, že poplatník
+     * uplatňuje výdaje procentem z příjmů". Kód NACE vedlejší činnosti (Vetac.c_nace_dal)
+     * zůstává.
+     */
+    public function testActualExpensesDoNotFillFlatRateTable(): void
+    {
+        $activities = [
+            ['income' => 2400000, 'expenses' => 500000, 'expense_mode' => 'actual', 'expense_rate' => 60, 'nace_code' => '620000', 'active_months' => 12],
+            ['income' => 300000, 'expenses' => 120000, 'expense_mode' => 'actual', 'expense_rate' => 60, 'nace_code' => '741000', 'active_months' => 12],
+        ];
+        $xml = $this->build($this->actualCalc(['activities' => $activities]))['xml'];
+
+        self::assertStringContainsString('vyd7proc="N"', $xml);
+        self::assertStringContainsString('kc_prij7="2700000"', $xml);
+        self::assertStringContainsString('kc_vyd7="620000"', $xml);
+        self::assertStringNotContainsString('pr_prij7=', $xml);
+        self::assertStringNotContainsString('pr_vyd7=', $xml);
+        self::assertStringNotContainsString('celk_pr_prij7=', $xml);
+        self::assertStringNotContainsString('celk_pr_vyd7=', $xml);
+        self::assertStringNotContainsString('prijmy7=', $xml);
+        self::assertStringNotContainsString('sazba_dal=', $xml);
+        self::assertStringContainsString('<Vetac c_nace_dal="741000"/>', $xml);
+    }
+
     public function testWarnsWhenEpoStructureDoesNotAcceptYear(): void
     {
         $supported = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2025, $this->calc());

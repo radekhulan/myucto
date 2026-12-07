@@ -63,14 +63,17 @@ final class DpfoReturnCalculatorTest extends TestCase
         // Základ 2 000 000 přes §6. Práh 2025 = 1 676 052.
         $r = $this->calcRun(['s7_base' => 0], ['s6_employment' => ['income' => 2000000]]);
         // 1 676 052 × 0.15 + (2 000 000 − 1 676 052) × 0.23 = 251 407.80 + 74 508.04 = 325 915.84
-        self::assertSame(325916.0, (float) $r['fields']['da_dan16']);
+        // ř. 57 v haléřích, ř. 60 zaokrouhleně nahoru.
+        self::assertSame(325915.84, (float) $r['fields']['da_dan16']);
+        self::assertSame(325916.0, (float) $r['fields']['da_celod13']);
         self::assertSame(2000000.0, self::line($r['lines'], '42'));
     }
 
     public function testTaxIsRoundedUpAndChildBonusBelowOneHundredIsNotClaimed(): void
     {
         $rounded = $this->calcRun(['s7_base' => 1676100]);
-        self::assertSame(251419.0, (float) $rounded['fields']['da_dan16']);
+        self::assertSame(251418.84, (float) $rounded['fields']['da_dan16']);
+        self::assertSame(251419.0, (float) $rounded['fields']['da_celod13']);
 
         $constants = $this->c;
         $constants['child_credits'] = [30950];
@@ -602,6 +605,24 @@ final class DpfoReturnCalculatorTest extends TestCase
 
         self::assertSame($r['fields']['da_dan16'], $r['fields']['da_slezap']);
         self::assertSame((float) (int) ceil($r['fields']['da_dan16']), $r['fields']['da_celod13']);
+    }
+
+    /**
+     * ř. 57 a 58 nesou daň podle § 16 v haléřích, na celé koruny nahoru se zaokrouhluje
+     * až ř. 60 (pokyny k ř. 57/60). V pásmu 23 % daň celá nevychází: základ 2 445 000 (2025)
+     * → 1 676 052 × 15 % + 768 948 × 23 % = 251 407,80 + 176 858,04 = 428 265,84 Kč, ř. 60
+     * = 428 266. Zkušební EPO 8. 12. 2026 s ř. 57 = 428 266 hlásí „ř.57 neodpovídá vzorci
+     * (428265.84)". Daň po slevách se počítá z ř. 60.
+     */
+    public function testLine57KeepsHalereInTwentyThreePercentBand(): void
+    {
+        $r = $this->calcRun(['s7_income' => 2445000.0, 's7_expenses' => 0.0, 's7_base' => 2445000.0, 'expense_mode' => 'actual']);
+
+        self::assertSame(428265.84, (float) $r['fields']['da_dan16']);
+        self::assertSame(428265.84, (float) $r['fields']['da_slezap']);
+        self::assertSame(428266.0, (float) $r['fields']['da_celod13']);
+        self::assertSame(397426.0, (float) $r['fields']['da_slevy35ba']); // 428 266 − 30 840
+        self::assertSame(397426.0, (float) $r['tax']);
     }
 
     /**

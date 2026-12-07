@@ -194,7 +194,10 @@ final class DpfoReturnCalculator
 
         // ── Základ zaokrouhlený ↓ 100 Kč + daň 15/23 % ───────────────────────
         $roundedBase = $this->floorTo($baseAfter15, (int) ($c['rounding_base_fo'] ?? 100));
-        $tax16 = TaxFormAmount::ceilKc(DpfoCalculator::progressiveTax((float) $roundedBase, $c));
+        // ř. 57/58 v haléřích (v pásmu 23 % daň celá nevychází), ř. 60 a vše další
+        // z daně zaokrouhlené na celé koruny nahoru (§ 146 DŘ, pokyny k ř. 60).
+        $tax16Exact = round(DpfoCalculator::progressiveTax((float) $roundedBase, $c), 2);
+        $tax16 = TaxFormAmount::ceilKc($tax16Exact);
 
         // ── Slevy §35ba ──────────────────────────────────────────────────────
         $creditTaxpayer = TaxFormAmount::kc((float) ($c['credit_taxpayer'] ?? 30840));
@@ -383,7 +386,9 @@ final class DpfoReturnCalculator
             'kc_odcelk' => $this->i($deductions),
             'kc_zdsniz' => $this->i($baseAfter15),
             'kc_zdzaokr' => (float) $roundedBase,
-            'da_dan16' => round($tax16, 2), // 2 desetinná místa dle XSD
+            // ř. 57 v haléřích (2 desetinná místa dle XSD). Zkušební EPO 8. 12. 2026:
+            // zaokrouhlená hodnota v pásmu 23 % „neodpovídá vzorci".
+            'da_dan16' => $tax16Exact,
             // ř.58 a ř.60 oddílu 4. Zjištěno pokusem proti zkušebnímu EPO 30. 8. 2026:
             // `da_dan16` samo nestačí, EPO hlásilo „daň podle § 16 má být vyplněna"
             // i s ním. ř.58 přebírá daň z ř.57, nebo — máme-li Přílohu 3 — částku
@@ -391,8 +396,8 @@ final class DpfoReturnCalculator
             // má vlastní kontrolu („Příloha č.3 není vyplněna a hodnota ř.58 se
             // nerovná hodnotě ř.57"). ř.60 je táž daň zaokrouhlená na celé koruny
             // nahoru.
-            'da_slezap' => round($tax16, 2),
-            'da_celod13' => (float) (int) ceil($tax16),
+            'da_slezap' => $tax16Exact,
+            'da_celod13' => $tax16,
             'kc_op15_1a' => $this->i($creditTaxpayer),
             'kc_op15_1c' => $this->i($spouseLine65a),
             'kc_op15_1d' => $this->i($creditDisability12),
