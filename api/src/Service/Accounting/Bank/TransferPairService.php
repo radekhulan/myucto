@@ -664,7 +664,8 @@ final class TransferPairService
 
     /**
      * Popis bankovního zápisu — tatáž SSOT jako u {@see BankPostingService}
-     * ({@see \MyInvoice\Service\Accounting\JournalDescriptionBuilder::forBankRow()}).
+     * ({@see \MyInvoice\Service\Accounting\JournalDescriptionBuilder::forBankRow()}),
+     * doplněná o vlastní účet, odkud nebo kam převod šel.
      * Dřív tady stála okopírovaná verze téhož pravidla, takže se obě větve mohly
      * rozejít při první úpravě.
      *
@@ -672,6 +673,6 @@ final class TransferPairService
      */
     private function entryDescription(array $tx): string
     {
-        return \MyInvoice\Service\Accounting\JournalDescriptionBuilder::forBankRow($tx);
+        return \MyInvoice\Service\Accounting\JournalDescriptionBuilder::forOwnTransferRow($tx);
     }
 }

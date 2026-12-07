@@ -165,6 +165,25 @@ final class JournalDescriptionBuilderTest extends TestCase
         );
     }
 
+    public function testOwnTransferNamesTheOtherOwnAccountAndSurvivesCompactJournalView(): void
+    {
+        $out = B::forOwnTransferRow([
+            'id' => 10, 'amount' => -250000.00, 'account_number' => '1000000005', 'bank_code' => '2250',
+            'counterparty_account' => '0000002000000018', 'counterparty_bank' => '2250',
+            'counterparty_name' => 'Syntetická s.r.o.',
+        ]);
+        $in = B::forOwnTransferRow([
+            'id' => 11, 'amount' => 250000.00, 'account_number' => '2000000018', 'bank_code' => '2250',
+            'counterparty_account' => '19-1000000005', 'counterparty_bank' => '2250',
+            'counterparty_name' => 'Syntetická s.r.o.', 'description' => 'Spoření',
+        ]);
+
+        self::assertSame('Banka 1000000005/2250 — odchozí platba — Syntetická s.r.o. — Převod na vlastní účet 2000000018/2250', $out);
+        self::assertSame('Banka 2000000018/2250 — příchozí platba — Syntetická s.r.o. — Převod z vlastního účtu 19-1000000005/2250 — Spoření', $in);
+        $parts = B::parts($out, 'bank', ['partner_name' => 'Syntetická s.r.o.', 'counterparty_account' => '0000002000000018']);
+        self::assertSame('Převod na vlastní účet 2000000018/2250', $parts['text']);
+    }
+
     public function testBankOutgoingPaymentIsLabelledAsOutgoing(): void
     {
         self::assertStringContainsString('odchozí platba', B::forBankRow([

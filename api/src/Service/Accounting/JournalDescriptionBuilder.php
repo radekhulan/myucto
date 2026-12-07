@@ -236,6 +236,23 @@ final class JournalDescriptionBuilder
         ]);
     }
 
+    /**
+     * Převod mezi vlastními účty: k popisu bankovního zápisu přidá, odkud nebo kam
+     * peníze šly (`Převod na vlastní účet 112866757/2250`), aby zápis v deníku nebyl
+     * bez popisu, když banka žádnou zprávu nepošle. Zpráva z banky zůstává za ním.
+     *
+     * @param array<string,mixed> $tx řádek `bank_transactions` (volitelně + výpis)
+     */
+    public static function forOwnTransferRow(array $tx): string
+    {
+        $account = self::clean($tx['counterparty_account'] ?? null);
+        $national = $account !== null ? \MyInvoice\Service\Bank\AccountNumberNormalizer::czechNational($account) : null;
+        $label = ((float) ($tx['amount'] ?? 0) >= 0 ? 'Převod z vlastního účtu' : 'Převod na vlastní účet')
+            . (($shown = self::joinAccount($national ?? $account, $tx['counterparty_bank'] ?? null)) !== null ? ' ' . $shown : '');
+
+        return self::forBankRow($tx, self::composeParts([$label, self::clean($tx['description'] ?? null)]));
+    }
+
     /** `PPD-2099-0042 — Pokladna Hlavní — Jan Novák — nákup kancelářských potřeb` */
     public function forCashDocument(int $supplierId, int $cashDocumentId, ?string $detail = null): ?string
     {
