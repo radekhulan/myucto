@@ -41,7 +41,13 @@ describe('mzdové menu', () => {
     const limited = role('payroll.rulesets', 'payroll.retention')
     expect(payrollAgendaTabs('settings', router, limited).map(tab => tab.to.name))
       .toEqual(['payroll-rulesets', 'payroll-retention'])
-    expect(payrollMenuItems(router, { ...limited, payrollEnabled: false }).map(item => item.to)).toEqual(['/payroll/rulesets'])
+    expect(payrollAgendaTabs('settings', router, { ...limited, payrollEnabled: false }).map(tab => tab.to.name))
+      .toEqual(['payroll-rulesets'])
+  })
+
+  it('nabídku Mzdy zobrazí jen pro firmu se zapnutými mzdami', () => {
+    expect(payrollMenuItems(router, { ...admin, payrollEnabled: false })).toEqual([])
+    expect(payrollMenuItems(router, admin).map(item => item.to)).toContain('/payroll/settings')
   })
 
   it('přenese měsíc v kontrolách a určí skupinu starých odkazů', () => {

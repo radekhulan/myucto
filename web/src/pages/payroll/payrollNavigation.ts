@@ -133,12 +133,12 @@ export function payrollAgendaTabs(agenda: PayrollAgenda, router: Router, context
 }
 
 export function payrollMenuItems(router: Router, context: PayrollNavigationContext) {
+  if (!context.payrollEnabled) return []
+
   let block = 0
   let lastVisibleBlock: number | undefined
   return MENU.flatMap(item => {
     if ('block' in item && item.block !== undefined) block = item.block
-    const agenda = 'agenda' in item ? item.agenda : undefined
-    if (!context.payrollEnabled && agenda !== 'settings') return []
     const route = 'name' in item
       ? router.resolve({ name: item.name })
       : payrollAgendaTabs(item.agenda, router, context).find(tab => !('tab' in item) || item.tab === tab.name)?.to

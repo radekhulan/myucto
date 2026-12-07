@@ -100,8 +100,8 @@ s docházkovým systémem), projděte měsíc podle kapitoly
 Nastavení projděte v tomto pořadí. Údaje z předchozího kroku používají další
 obrazovky; přeskočený krok obvykle skončí blokací při výpočtu nebo podání.
 
-1. V `Firma → Nastavení` zaškrtněte **Vést mzdy** a uložte. V menu se objeví
-   sekce **Mzdy**.
+1. V `Firma → Nastavení → Daně a účetnictví` zaškrtněte **Vést mzdy** a uložte.
+   V menu se objeví sekce **Mzdy** včetně položky **Nastavení mezd**.
 2. Otevřete `Mzdy → Přehled mezd`. V panelu **Aktivovat mzdovou agendu**
    vyberte **První mzdové období** a klikněte na **Zahájit nastavení**.
 3. Na přehledu se objeví **Průvodce prvním nastavením mezd** (nadpis
