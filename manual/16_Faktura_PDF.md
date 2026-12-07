@@ -462,7 +462,8 @@ Vygenerované PDF obsahuje:
    Volba **Bez ceny s DPH u položek PDF faktury (nestandardní vzhled)** (výchozí vypnuto) u plátce DPH
    netiskne u jednotlivých položek sloupec **S DPH**, jeho šířku dostane popis. Součty
    a rekapitulace DPH zůstávají. U neplátce se nic nemění.
-7. **Sumář** - mezisoučet, sleva, rozpis DPH, **CELKEM**.
+7. **Sumář** - mezisoučet, sleva, rozpis DPH, **CELKEM**. Nenulová DPH se zobrazuje
+   se znaménkem i u dobropisu, včetně přepočtu do CZK.
 8. **Přepočet do CZK** (EUR a cizí měna) - u českého odběratele kurz ČNB a tabulka
    základů a DPH v CZK; u zahraničního odběratele pouze česká DPH v CZK, pokud na
    dokladu vzniká.

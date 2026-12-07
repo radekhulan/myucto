@@ -4435,7 +4435,7 @@ useWindowTitle(
                 <dt>{{ t('invoice.totals.base') }} {{ formatPercent(b.rate) }}</dt>
                 <dd class="font-mono">{{ formatMoney(b.base, form.currency) }}</dd>
               </div>
-              <div v-for="b in computed_totals.breakdown" :key="'v'+b.rate" v-show="b.vat > 0" class="flex justify-between text-neutral-600">
+              <div v-for="b in computed_totals.breakdown" :key="'v'+b.rate" v-show="b.vat !== 0" class="flex justify-between text-neutral-600">
                 <dt>{{ t('invoice.totals.vat') }} {{ formatPercent(b.rate) }}</dt>
                 <dd class="font-mono">{{ formatMoney(b.vat, form.currency) }}</dd>
               </div>

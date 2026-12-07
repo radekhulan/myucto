@@ -419,7 +419,7 @@ onMounted(async () => {
                       <span>{{ tt('Základ', 'Base') }} {{ fmtRate(b.rate) }}</span>
                       <span class="font-mono">{{ fmtMoney(b.base, 2) }}</span>
                     </div>
-                    <div v-if="b.vat > 0" class="flex justify-between text-neutral-600">
+                    <div v-if="b.vat !== 0" class="flex justify-between text-neutral-600">
                       <span>{{ tt('DPH', 'VAT') }} {{ fmtRate(b.rate) }}</span>
                       <span class="font-mono">{{ fmtMoney(b.vat, 2) }}</span>
                     </div>

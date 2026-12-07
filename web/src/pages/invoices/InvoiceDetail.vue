@@ -3531,7 +3531,7 @@ useWindowRefresh(async () => {
                 <dt class="text-neutral-500">{{ t('invoice.totals.base') }} {{ formatPercent(b.rate) }}</dt>
                 <dd class="font-mono">{{ formatMoney(b.base, invoice.currency) }}</dd>
               </div>
-              <div v-for="b in invoice.vat_breakdown" :key="'v'+b.rate" v-show="b.vat > 0" class="flex justify-between">
+              <div v-for="b in invoice.vat_breakdown" :key="'v'+b.rate" v-show="b.vat !== 0" class="flex justify-between">
                 <dt class="text-neutral-500">{{ t('invoice.totals.vat') }} {{ formatPercent(b.rate) }}</dt>
                 <dd class="font-mono">{{ formatMoney(b.vat, invoice.currency) }}</dd>
               </div>
@@ -3810,7 +3810,7 @@ useWindowRefresh(async () => {
               <dt class="text-neutral-500">{{ t('invoice.totals.base') }} {{ formatPercent(b.rate) }}</dt>
               <dd class="font-mono">{{ formatMoney(b.base_czk, 'CZK') }}</dd>
             </div>
-            <div v-for="b in invoice.czk_recap.breakdown" :key="'cv'+b.rate" v-show="b.vat_czk > 0" class="flex justify-between">
+            <div v-for="b in invoice.czk_recap.breakdown" :key="'cv'+b.rate" v-show="b.vat_czk !== 0" class="flex justify-between">
               <dt class="text-neutral-500">{{ t('invoice.totals.vat') }} {{ formatPercent(b.rate) }}</dt>
               <dd class="font-mono">{{ formatMoney(b.vat_czk, 'CZK') }}</dd>
             </div>

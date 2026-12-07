@@ -163,3 +163,25 @@ describe('public invoice text row', () => {
     }
   })
 })
+
+it('shows negative VAT and omits zero VAT in the public credit note summary', async () => {
+  api.get.mockResolvedValue({
+    invoice: {
+      invoice_type: 'credit_note', status: 'issued', language: 'en', currency: 'CZK',
+      amount_to_pay: -1310, paid_total: 0, due_date: '2099-01-01',
+      totals: { without_vat: -1100, vat: -210, with_vat: -1310, amount_to_pay: -1310 },
+      vat_breakdown: [{ rate: 21, base: -1000, vat: -210 }, { rate: 0, base: -100, vat: 0 }],
+      items: [],
+    },
+    supplier: { is_vat_payer: true }, client: {}, bank: null, attachments: [], oss_clause: null,
+  })
+  const wrapper = mount(InvoicePublic, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })
+  await flushPromises()
+  try {
+    const vatLabel = wrapper.findAll('span').find(span => span.text() === 'VAT 21 %')
+    expect(vatLabel?.element.nextElementSibling?.textContent).toBe('-210.00 CZK')
+    expect(wrapper.findAll('span').some(span => span.text() === 'VAT 0 %')).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
