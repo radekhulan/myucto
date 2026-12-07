@@ -172,14 +172,14 @@ final class DpfoReturnCalculator
         $dip = min($this->kc($profile['dip_contrib'] ?? 0), max(0.0, $retirementCap - $penzijko - $zivotko));
         $care = min($this->kc($profile['long_term_care'] ?? 0), max(0.0, $retirementCap - $penzijko - $zivotko - $dip));
 
-        // Dary §15/1: odečet jen když ≥ spodní limit (1 000 Kč nebo 2 % ZD), max % ZD.
-        // Strop „nejvýše 30 %" v celých korunách dolů, aby ho zaokrouhlení nepřekročilo.
+        // Dary §15/1: odečet jen nad spodní hranicí ({@see DpfoCalculator::donationsQualify}),
+        // nejvýše % ze ZD ř. 42. Strop „nejvýše 30 %" v celých korunách dolů, aby ho
+        // zaokrouhlení nepřekročilo.
         $donations = $this->kc($profile['donations'] ?? 0);
         $donationCapPct = (float) ($c['donation_cap_fo_pct'] ?? 0.30);
-        $donationMin = min((float) ($c['donation_min_fo'] ?? 1000), (float) ($c['donation_min_fo_pct'] ?? 0.02) * $totalBase);
         $donationCap = floor(round($donationCapPct * $totalBase, 2));
         $daryDeduct = 0.0;
-        if ($donations >= $donationMin && $donations > 0) {
+        if (DpfoCalculator::donationsQualify($donations, $totalBase, $c)) {
             $daryDeduct = min($donations, $donationCap);
             if ($donations > $daryDeduct) {
                 $warnings[] = 'Dary přesahují limit §15/1 (' . (int) round($donationCapPct * 100)

@@ -56,16 +56,30 @@ final class DpfoCalculator
         $dip = min((float) ($profile['dip_contrib'] ?? 0), max(0.0, $retirementCap - $penzijko - $zivotko));
         $care = min((float) ($profile['long_term_care'] ?? 0), max(0.0, $retirementCap - $penzijko - $zivotko - $dip));
 
-        // Dary §15/1: odečet jen když ≥ spodní limit (1 000 Kč nebo 2 % ZD), max % ZD.
         $donations = (float) ($profile['donations'] ?? 0);
         $donationCapPct = (float) ($c['donation_cap_fo_pct'] ?? 0.30);
-        $donationMin = min((float) ($c['donation_min_fo'] ?? 1000), (float) ($c['donation_min_fo_pct'] ?? 0.02) * $baseForDonations);
         $donationCap = $donationCapPct * $baseForDonations;
-        $daryDeduct = ($donations > 0 && $donations >= $donationMin)
+        $daryDeduct = self::donationsQualify($donations, $baseForDonations, $c)
             ? min($donations, $donationCap)
             : 0.0;
 
         return $uroky + $penzijko + $zivotko + $dip + $care + $daryDeduct;
+    }
+
+    /**
+     * Spodní hranice odpočtu darů § 15 odst. 1 ZDP: úhrn darů musí 2 % ze základu daně
+     * (ř. 42) PŘESÁHNOUT, anebo činit alespoň 1 000 Kč. Dar přesně ve výši 2 % pod
+     * 1 000 Kč nárok nezakládá. Sdílí ho přiznání i optimalizátor.
+     *
+     * @param array<string,mixed> $c
+     */
+    public static function donationsQualify(float $donations, float $base, array $c): bool
+    {
+        if ($donations <= 0.0) {
+            return false;
+        }
+        return $donations >= (float) ($c['donation_min_fo'] ?? 1000)
+            || $donations > round((float) ($c['donation_min_fo_pct'] ?? 0.02) * $base, 2);
     }
 
     /** Progresivní daň: 15 % do tax_high_threshold, 23 % nad. */

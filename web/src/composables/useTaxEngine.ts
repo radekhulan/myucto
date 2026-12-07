@@ -133,12 +133,14 @@ export function regular(p: EngineProfile, income: number, c: TaxConstantsData): 
   // §15a: penzijko + životko sdílejí JEDEN společný strop 48 000 Kč (napřed penzijko, zbytek životko).
   const penzijko = Math.min(p.pension_contrib, c.pension_cap)
   const zivotko = Math.min(p.life_insurance || 0, Math.max(0, c.pension_cap - penzijko))
-  // Dary §15/1: jen když ≥ spodní limit (1 000 Kč / 2 % ZD), max 30 % ZD (základ = §7 před §15).
+  // Dary §15/1: úhrn musí 2 % ZD přesáhnout, anebo činit alespoň 1 000 Kč (DpfoCalculator::donationsQualify),
+  // max 30 % ZD (základ = §7 před §15).
   const section7Base = Math.max(0, income - exp)
   const donations = p.donations || 0
-  const donationMin = Math.min(c.donation_min_fo ?? 1000, 0.02 * section7Base)
+  const donationsQualify = donations > 0
+    && (donations >= (c.donation_min_fo ?? 1000) || donations > 0.02 * section7Base)
   const donationCap = (c.donation_cap_fo_pct ?? 0.30) * section7Base
-  const dary = donations > 0 && donations >= donationMin ? Math.min(donations, donationCap) : 0
+  const dary = donationsQualify ? Math.min(donations, donationCap) : 0
   const ded = uroky + penzijko + zivotko + dary
   const base = Math.max(0, income - exp - ded)
   const tax = base <= c.tax_high_threshold

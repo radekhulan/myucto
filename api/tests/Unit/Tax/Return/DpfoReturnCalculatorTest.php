@@ -115,6 +115,26 @@ final class DpfoReturnCalculatorTest extends TestCase
         self::assertSame(0.0, (float) $r2['fields']['kc_op15_8']);
     }
 
+    /**
+     * § 15 odst. 1 ZDP (pokyny k ř. 46): úhrn darů musí 2 % ze základu daně ř. 42
+     * PŘESÁHNOUT, anebo činit alespoň 1 000 Kč. Základ 40 000 → 2 % = 800 Kč:
+     * dar přesně 800 Kč nárok nezakládá, 801 Kč ano, 1 000 Kč vždy.
+     */
+    public function testDonationMustExceedTwoPercentOrReachThousand(): void
+    {
+        $atTwoPercent = $this->calcRun(['s7_base' => 40000], [], ['donations' => 800]);
+        self::assertSame(0.0, (float) $atTwoPercent['fields']['kc_op15_8']);
+
+        $aboveTwoPercent = $this->calcRun(['s7_base' => 40000], [], ['donations' => 801]);
+        self::assertSame(801.0, (float) $aboveTwoPercent['fields']['kc_op15_8']);
+
+        $thousand = $this->calcRun(['s7_base' => 40000], [], ['donations' => 1000]);
+        self::assertSame(1000.0, (float) $thousand['fields']['kc_op15_8']);
+
+        self::assertSame(0.0, \MyInvoice\Service\Tax\DpfoCalculator::deductions15(['donations' => 800], $this->c, 40000.0));
+        self::assertSame(801.0, \MyInvoice\Service\Tax\DpfoCalculator::deductions15(['donations' => 801], $this->c, 40000.0));
+    }
+
     public function testSection7LossOffsetsRental(): void
     {
         // §7 ztráta −50k, §9 nájem 100k−30k = 70k → úhrn §7–10 = 20k.
