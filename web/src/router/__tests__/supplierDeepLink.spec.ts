@@ -41,6 +41,20 @@ describe('odkaz na doklad jiné firmy', () => {
     expect(get).toHaveBeenCalledWith('/locate/journal_entry/35')
   })
 
+  it('otevře pokladní doklad v jeho firmě a zachová celý odkaz', async () => {
+    get.mockResolvedValue({ data: { supplier_id: 2 } })
+
+    await expect(switchSupplierForDeepLink(route('accounting-cash', {}, { document_id: '91', register_id: '8' }))).resolves.toBe(true)
+
+    expect(get).toHaveBeenCalledWith('/locate/cash_document/91')
+    expect(switchTo).toHaveBeenCalledWith(2, '/accounting-cash?document_id=91&register_id=8')
+  })
+
+  it('na seznamu pokladních dokladů bez odkazu na doklad firmu nehledá', async () => {
+    await expect(switchSupplierForDeepLink(route('accounting-cash', {}, { register_id: '8' }))).resolves.toBe(false)
+    expect(get).not.toHaveBeenCalled()
+  })
+
   it('odkaz z e-mailu otevře téma v jeho firmě', async () => {
     get.mockResolvedValue({ data: { supplier_id: 2 } })
 

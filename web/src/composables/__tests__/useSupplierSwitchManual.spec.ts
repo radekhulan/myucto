@@ -97,4 +97,10 @@ describe('manualSwitchDestination', () => {
     expect(manualSwitchDestination({ name: 'accounting-journal', path: '/accounting/journal', fullPath: '/accounting/journal?entry_id=5' })).toBe('/accounting/journal')
     expect(manualSwitchDestination({ name: 'bank', path: '/bank', fullPath: '/bank' })).toBeNull()
   })
+
+  it('odstraní odkaz na pokladní doklad, ale ponechá adresu samotného seznamu', () => {
+    const cash = { name: 'accounting-cash', path: '/accounting/cash' }
+    expect(manualSwitchDestination({ ...cash, fullPath: '/accounting/cash?document_id=91' })).toBe('/accounting/cash')
+    expect(manualSwitchDestination({ ...cash, fullPath: '/accounting/cash?register_id=8' })).toBeNull()
+  })
 })

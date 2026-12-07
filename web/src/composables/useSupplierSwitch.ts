@@ -67,9 +67,10 @@ export function manualSwitchDestination(route: { name?: unknown, path: string, f
   const queryIndex = route.fullPath.indexOf('?')
   const search = queryIndex >= 0 ? route.fullPath.slice(queryIndex) : ''
   const parent = supplierSwitchDestination(route.path, search)
-  if (!isLocatableRoute(route.name)) return parent
-  if (parent) return parent
-  return LOCATABLE[route.name as string].query ? route.path : '/'
+  if (parent || !isLocatableRoute(route.name)) return parent
+  const documentQuery = LOCATABLE[route.name as string].query
+  if (!documentQuery) return '/'
+  return new URLSearchParams(search.split('#', 1)[0]).has(documentQuery) ? route.path : null
 }
 
 async function currentRoute(): Promise<{ name?: unknown, path: string, fullPath: string }> {

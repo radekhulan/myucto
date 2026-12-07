@@ -203,6 +203,8 @@ Dostupné sloupce: číslo dokladu, datum, typ (P/V), partner, popis, částka, 
 
 Kliknutím na řádek se rozbalí detail dokladu: účel platby, IČ/DIČ partnera (jsou-li vyplněné), DUZP, název pokladny a u dokladu s DPH tabulka rozpadu základ/sazba/daň po jednotlivých sazbách. V detailu je také prokliknutí **Zobrazit v deníku** na konkrétní zápis (jen v podvojném účetnictví, daňová evidence deník nemá).
 
+Přímý odkaz na pokladní doklad otevře doklad v jeho firmě. Pokud máte k firmě přístup, MyÚčto na ni přepne automaticky.
+
 U každého řádku jsou ikony: **Upravit** a **Vystavit** (u rozpracovaného dokladu), **Tisk PDF** (u vystaveného nebo stornovaného), **Storno dokladu** (u zaúčtovaného) a **Trvale smazat doklad**. Stránka podporuje serverové stránkování (50 dokladů na stránku).
 
 #### 32.11.2.2 Přílohy pokladního dokladu

@@ -1,6 +1,6 @@
 /**
  * Detailové routy, jejichž záznam patří jedné firmě. Klíč = jméno routy, hodnota =
- * typ pro `GET /api/locate/{type}/{id}` a odkud vzít id (parametr cesty, u deníku query).
+ * typ pro `GET /api/locate/{type}/{id}` a odkud vzít id (parametr cesty nebo query).
  */
 export const LOCATABLE: Record<string, { type: string, query?: string }> = {
   'invoice-detail': { type: 'invoice' },
@@ -14,6 +14,7 @@ export const LOCATABLE: Record<string, { type: string, query?: string }> = {
   'other-item-edit': { type: 'other_item' },
   'accounting-internal-document-detail': { type: 'internal_document' },
   'accounting-internal-document-edit': { type: 'internal_document' },
+  'accounting-cash': { type: 'cash_document', query: 'document_id' },
   'accounting-cash-edit': { type: 'cash_document' },
   'stock-document-detail': { type: 'stock_document' },
   'stock-sales-order-detail': { type: 'sales_order' },
