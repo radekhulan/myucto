@@ -11,6 +11,11 @@ namespace MyInvoice\Service\Document;
  * Vnořené archivy (.zip uvnitř .zip) NEROZBALUJEME rekurzivně — vrátí se jako
  * jeden soubor (prevence amplifikace). Adresářová struktura se zachová jako
  * segmenty cesty, ze kterých volající rekonstruuje strom složek.
+ *
+ * Soubor větší než limit jednoho dokumentu ({@see DocumentStorage::maxFileBytes()})
+ * import nezastaví: nerozbalí se a vrátí se mezi přeskočenými s důvodem, ostatní
+ * soubory archivu projdou. Znaky dekompresní bomby (poměr komprese, celkový objem,
+ * počet souborů, skutečná délka nad deklarovanou) dál zastaví celý archiv.
  */
 final class ZipImporter
 {
@@ -22,10 +27,13 @@ final class ZipImporter
     public function __construct(private readonly DocumentStorage $storage) {}
 
     /**
-     * @return list<array{segments:list<string>,name:string,bytes:string}>
+     * @return array{
+     *   entries:list<array{segments:list<string>,name:string,bytes:string}>,
+     *   skipped:list<array{name:string,reason:string,size:int}>
+     * }
      * @throws DocumentException
      */
-    public function extractEntries(string $zipPath): array
+    public function extract(string $zipPath): array
     {
         if (!class_exists(\ZipArchive::class)) {
             throw new DocumentException('zip_unsupported', 'Rozbalení ZIP není na serveru dostupné (ext-zip chybí).', 500);
@@ -45,6 +53,7 @@ final class ZipImporter
 
         $maxPerEntry = $this->storage->maxFileBytes();
         $entries = [];
+        $skipped = [];
         $total = 0;
 
         for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -67,16 +76,17 @@ final class ZipImporter
             $uncompressed = (int) ($stat['size'] ?? 0);
             $compressed   = (int) ($stat['comp_size'] ?? 0);
 
-            if ($uncompressed > $maxPerEntry) {
-                $zip->close();
-                throw new DocumentException('zip_entry_too_large',
-                    'Soubor v ZIPu je příliš velký: ' . $name, 413);
-            }
-            // Anti zip-bomb: extrémní kompresní poměr
+            // Anti zip-bomb: extrémní kompresní poměr (i u souboru, který by se pro
+            // velikost jen přeskočil - bomba zastaví celý archiv).
             if ($compressed > 0 && $uncompressed > self::RATIO_MIN_BYTES
                 && ($uncompressed / $compressed) > self::RATIO_LIMIT) {
                 $zip->close();
                 throw new DocumentException('zip_bomb', 'ZIP vypadá jako dekompresní bomba.', 422);
+            }
+            // Větší než limit jednoho dokumentu: nerozbaluje se a nepočítá do objemu.
+            if ($uncompressed > $maxPerEntry) {
+                $skipped[] = ['name' => $name, 'reason' => 'file_too_large', 'size' => $uncompressed];
+                continue;
             }
             $total += $uncompressed;
             if ($total > self::MAX_TOTAL_UNCOMPRESSED) {
@@ -99,7 +109,7 @@ final class ZipImporter
             $entries[] = ['segments' => $segments, 'name' => $fileName, 'bytes' => $bytes];
         }
         $zip->close();
-        return $entries;
+        return ['entries' => $entries, 'skipped' => $skipped];
     }
 
     private function readEntry(\ZipArchive $zip, int $index, int $cap): ?string

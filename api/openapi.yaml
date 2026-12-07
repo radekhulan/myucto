@@ -30624,7 +30624,7 @@ paths:
                       properties:
                         id: { type: integer }
                         source: { type: string, enum: [document_zip_import, document_zip_export, document_folder_import] }
-                        status: { type: string, enum: [queued, running, completed, failed, cancelled] }
+                        status: { type: string, enum: [queued, running, completed, completed_with_warnings, failed, cancelled], description: 'completed_with_warnings = import doběhl, ale některé soubory přeskočil (viz skipped)' }
                         total_items: { type: [integer, "null"] }
                         processed: { type: integer }
                         created_count: { type: integer }
@@ -30637,6 +30637,17 @@ paths:
                         result_size: { type: [integer, "null"] }
                         created_at: { type: string, format: date-time }
                         finished_at: { type: [string, "null"], format: date-time }
+                        skipped:
+                          type: array
+                          description: Přeskočené soubory importu ZIP s důvodem (nejvýš 50), důvod file_too_large = větší než limit jednoho dokumentu.
+                          items:
+                            type: object
+                            properties:
+                              name: { type: string }
+                              reason: { type: string }
+                              size: { type: [integer, "null"] }
+                        max_file_bytes: { type: [integer, "null"], description: Limit jednoho dokumentu v době importu }
+                        archive_name: { type: [string, "null"], description: 'ZIP uložený jako celek, když se z něj některý soubor nerozbalil' }
   /api/v1/documents/jobs/{id}:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -30657,7 +30668,7 @@ paths:
                 properties:
                   id: { type: integer }
                   source: { type: string, enum: [document_zip_import, document_zip_export, document_folder_import] }
-                  status: { type: string, enum: [queued, running, completed, failed, cancelled] }
+                  status: { type: string, enum: [queued, running, completed, completed_with_warnings, failed, cancelled], description: 'completed_with_warnings = import doběhl, ale některé soubory přeskočil (viz skipped)' }
                   total_items: { type: [integer, "null"] }
                   processed: { type: integer }
                   created_count: { type: integer }
@@ -30670,6 +30681,17 @@ paths:
                   result_size: { type: [integer, "null"] }
                   created_at: { type: string, format: date-time }
                   finished_at: { type: [string, "null"], format: date-time }
+                  skipped:
+                    type: array
+                    description: Přeskočené soubory importu ZIP s důvodem (nejvýš 50), důvod file_too_large = větší než limit jednoho dokumentu.
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        reason: { type: string }
+                        size: { type: [integer, "null"] }
+                  max_file_bytes: { type: [integer, "null"], description: Limit jednoho dokumentu v době importu }
+                  archive_name: { type: [string, "null"], description: 'ZIP uložený jako celek, když se z něj některý soubor nerozbalil' }
         '404': { $ref: '#/components/responses/NotFound' }
     delete:
       tags: [Documents]

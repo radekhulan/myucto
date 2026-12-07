@@ -149,6 +149,9 @@ final class DocumentJobsAction
         $params = ['folder_id' => $folderId, 'chunked' => true, 'mode' => $mode];
         if ($mode === 'single') {
             $params['single_name'] = mb_substr(trim((string) ($body['name'] ?? 'soubor')), 0, 255) ?: 'soubor';
+        } elseif ($mode === 'zip-explode' && trim((string) ($body['name'] ?? '')) !== '') {
+            // Pod tímto jménem se ZIP uloží, když se z něj některý soubor nerozbalí.
+            $params['zip_name'] = mb_substr(trim((string) $body['name']), 0, 255);
         }
         $jobId = $this->jobs->create($sid, $source, $params, $userId ?? 0);
         if ($this->jobSourceMissing($jobId, $sid, $source)) {
@@ -391,6 +394,7 @@ final class DocumentJobsAction
     /** @param array<string,mixed> $j */
     private function jobView(array $j): array
     {
+        $report = is_array($j['report'] ?? null) ? $j['report'] : [];
         return [
             'id'               => (int) $j['id'],
             'source'           => (string) $j['source'],
@@ -407,6 +411,28 @@ final class DocumentJobsAction
             'result_size'      => $j['result_size'] ?? null,
             'created_at'       => (string) ($j['created_at'] ?? ''),
             'finished_at'      => $j['finished_at'] ?? null,
+            // Přeskočené soubory importu ZIP s důvodem a ZIP uložený jako celek.
+            'skipped'          => self::skippedView($report['skipped'] ?? null),
+            'max_file_bytes'   => isset($report['max_file_bytes']) ? (int) $report['max_file_bytes'] : null,
+            'archive_name'     => isset($report['archive_name']) && is_string($report['archive_name']) ? $report['archive_name'] : null,
         ];
+    }
+
+    /** @return list<array{name:string,reason:string,size:?int}> */
+    private static function skippedView(mixed $skipped): array
+    {
+        if (!is_array($skipped)) {
+            return [];
+        }
+        $out = [];
+        foreach ($skipped as $entry) {
+            if (!is_array($entry)) continue;
+            $out[] = [
+                'name'   => (string) ($entry['name'] ?? ''),
+                'reason' => (string) ($entry['reason'] ?? ''),
+                'size'   => isset($entry['size']) ? (int) $entry['size'] : null,
+            ];
+        }
+        return $out;
     }
 }

@@ -1915,6 +1915,9 @@
     "upload_skipped_many": "{n} souborů se nenahrálo:",
     "upload_skipped_more": "…a další {n}",
     "job_done_skipped": "Úloha dokončena - nahráno {created}, nenahráno {skipped}",
+    "job_skipped_more": "a dalších {n} přeskočených souborů",
+    "job_skipped_too_large": "{size} MiB, víc než limit jednoho dokumentu {limit} MiB",
+    "job_archive_kept": "Soubory, které se nerozbalily, zůstávají v ZIPu {name}, který je uložený v cílové složce importu.",
     "skip_reason": {
       "unsupported_type": "nepodporovaný typ",
       "executable_blocked": "spustitelný soubor",
@@ -1968,6 +1971,7 @@
     "job_status_completed": "Hotovo",
     "job_status_failed": "Chyba",
     "job_status_cancelled": "Zrušeno",
+    "job_status_completed_with_warnings": "Hotovo s upozorněním",
     "preview_fullscreen": "Celá obrazovka",
     "share": "Sdílet"
   },

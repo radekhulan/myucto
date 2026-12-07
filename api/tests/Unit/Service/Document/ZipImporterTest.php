@@ -54,7 +54,7 @@ final class ZipImporterTest extends TestCase
             'sub/a.txt'         => 'aaa',
             'sub/deep/b.txt'    => 'bbb',
         ]);
-        $entries = $this->importer()->extractEntries($this->tmpZip);
+        $entries = $this->importer()->extract($this->tmpZip)['entries'];
 
         // Indexuj podle názvu souboru pro stabilní asserty.
         $byName = [];
@@ -76,7 +76,7 @@ final class ZipImporterTest extends TestCase
         $zip->addFromString('emptyfolder/file.txt', 'x');
         $zip->close();
 
-        $entries = $this->importer()->extractEntries($this->tmpZip);
+        $entries = $this->importer()->extract($this->tmpZip)['entries'];
         self::assertCount(1, $entries);
         self::assertSame('file.txt', $entries[0]['name']);
         self::assertSame(['emptyfolder'], $entries[0]['segments']);
@@ -87,15 +87,48 @@ final class ZipImporterTest extends TestCase
         $this->makeZip(['../escape.txt' => 'evil']);
         $this->expectException(DocumentException::class);
         $this->expectExceptionMessageMatches('/nebezpe/i');
-        $this->importer()->extractEntries($this->tmpZip);
+        $this->importer()->extract($this->tmpZip);
     }
 
-    public function testRejectsEntryOverSizeLimit(): void
+    /**
+     * Soubor nad limit jednoho dokumentu import nezastaví: nerozbalí se, vrátí se mezi
+     * přeskočenými s důvodem a velikostí a ostatní soubory archivu projdou.
+     */
+    public function testSkipsEntryOverSizeLimitAndKeepsTheRest(): void
     {
-        // limit 16 B, entry 1 KB → musí selhat
-        $this->makeZip(['big.txt' => str_repeat('A', 1024)]);
-        $this->expectException(DocumentException::class);
-        $this->importer(16)->extractEntries($this->tmpZip);
+        $this->makeZip(['big.bak' => random_bytes(1024), 'sub/small.txt' => 'abc']);
+        $result = $this->importer(512)->extract($this->tmpZip);
+
+        self::assertSame(['small.txt'], array_column($result['entries'], 'name'));
+        self::assertSame([['name' => 'big.bak', 'reason' => 'file_too_large', 'size' => 1024]], $result['skipped']);
+    }
+
+    /** Dekompresní bomba zastaví celý archiv, i když by se soubor pro velikost jen přeskočil. */
+    public function testCompressionBombStillRejectsWholeArchive(): void
+    {
+        $this->makeZip(['bomb.txt' => str_repeat('A', 4 * 1024 * 1024), 'small.txt' => 'abc']);
+        try {
+            $this->importer(1024 * 1024)->extract($this->tmpZip);
+            self::fail('Dekompresní bomba prošla.');
+        } catch (DocumentException $e) {
+            self::assertSame('zip_bomb', $e->errorCode);
+        }
+    }
+
+    /** Archiv s víc soubory, než je strop, zastaví celý import dál. */
+    public function testTooManyEntriesStillRejectsWholeArchive(): void
+    {
+        $entries = [];
+        for ($i = 0; $i <= 5000; $i++) {
+            $entries["f{$i}.txt"] = 'x';
+        }
+        $this->makeZip($entries);
+        try {
+            $this->importer()->extract($this->tmpZip);
+            self::fail('Archiv s příliš mnoha soubory prošel.');
+        } catch (DocumentException $e) {
+            self::assertSame('zip_too_many', $e->errorCode);
+        }
     }
 
     public function testNestedZipIsKeptNotRecursed(): void
@@ -110,7 +143,7 @@ final class ZipImporterTest extends TestCase
         $this->makeZip(['nested.zip' => (string) file_get_contents($inner)]);
         @unlink($inner);
 
-        $entries = $this->importer()->extractEntries($this->tmpZip);
+        $entries = $this->importer()->extract($this->tmpZip)['entries'];
         self::assertCount(1, $entries);
         self::assertSame('nested.zip', $entries[0]['name']);
     }

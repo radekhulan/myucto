@@ -1915,6 +1915,9 @@
     "upload_skipped_many": "{n} files were not uploaded:",
     "upload_skipped_more": "…and {n} more",
     "job_done_skipped": "Job finished — {created} uploaded, {skipped} skipped",
+    "job_skipped_more": "and {n} more skipped files",
+    "job_skipped_too_large": "{size} MiB, more than the single document limit of {limit} MiB",
+    "job_archive_kept": "Files that were not extracted remain in the ZIP {name}, stored in the import target folder.",
     "skip_reason": {
       "unsupported_type": "unsupported type",
       "executable_blocked": "executable file",
@@ -1968,6 +1971,7 @@
     "job_status_completed": "Done",
     "job_status_failed": "Failed",
     "job_status_cancelled": "Cancelled",
+    "job_status_completed_with_warnings": "Done with warnings",
     "preview_fullscreen": "Full screen",
     "share": "Share"
   },

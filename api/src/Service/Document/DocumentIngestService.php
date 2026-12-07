@@ -63,7 +63,7 @@ final class DocumentIngestService
 
         // ZIP — režim explode (rozbalit a kategorizovat)
         if ($ext === 'zip' && $zipMode === 'explode') {
-            return $this->handleZipExplode($tmpPath, $supplierId, $folderId, $userId);
+            return $this->handleZipExplode($tmpPath, $supplierId, $folderId, $originalName, $userId);
         }
 
         // Běžný soubor (vč. ZIP v režimu keep)
@@ -238,15 +238,40 @@ final class DocumentIngestService
     }
 
     /** @return array{kind:string,created_ids:list<int>,container_id:?int,skipped:list<array{name:string,reason:string}>} */
-    private function handleZipExplode(string $tmpPath, int $supplierId, ?int $folderId, ?int $userId): array
+    private function handleZipExplode(string $tmpPath, int $supplierId, ?int $folderId, string $originalName, ?int $userId): array
     {
         if ((int) @filesize($tmpPath) > self::ZIP_FILE_CAP) {
             throw new DocumentException('zip_total_too_large', 'ZIP archiv je příliš velký.', 413);
         }
-        $entries = $this->zipImporter->extractEntries($tmpPath);
-        $res = $this->ingestZipEntries($entries, $supplierId, $folderId, $userId);
+        $extracted = $this->zipImporter->extract($tmpPath);
+        $res = $this->ingestZipEntries($extracted['entries'], $supplierId, $folderId, $userId);
+        $created = $res['created_ids'];
+        $tooLarge = array_map(
+            static fn (array $s): array => ['name' => $s['name'], 'reason' => $s['reason']],
+            $extracted['skipped'],
+        );
+        if ($tooLarge !== []) {
+            // Přeskočený soubor jinde než v archivu není: archiv zůstane v Dokumentech.
+            try {
+                $created[] = $this->keepArchive($tmpPath, $supplierId, $folderId, $originalName, $userId);
+            } catch (DocumentException $e) {
+                $tooLarge[] = ['name' => $originalName, 'reason' => $e->errorCode];
+            }
+        }
         @unlink($tmpPath);
-        return ['kind' => 'zip', 'created_ids' => $res['created_ids'], 'container_id' => null, 'skipped' => $res['skipped']];
+        return ['kind' => 'zip', 'created_ids' => $created, 'container_id' => null, 'skipped' => [...$tooLarge, ...$res['skipped']]];
+    }
+
+    /**
+     * Uloží rozbalovaný ZIP i jako celek (běžný dokument), když se z něj některý soubor
+     * pro velikost nerozbalil. Soubor z dočasné cesty přesune do úložiště.
+     *
+     * @throws DocumentException
+     */
+    public function keepArchive(string $zipPath, int $supplierId, ?int $folderId, string $originalName, ?int $userId): int
+    {
+        $stored = $this->storage->storeFromTemp($zipPath, $supplierId, $originalName);
+        return $this->insertAndProcess($stored, $supplierId, $folderId, $originalName, $userId, 'manual', null);
     }
 
     /**
@@ -359,13 +384,27 @@ final class DocumentIngestService
         );
     }
 
-    /** Bezpečně rozbalí ZIP z cesty na entries (pro job — vrací entries k ingestu). */
+    /**
+     * Bezpečně rozbalí ZIP z cesty (pro job): entries k ingestu a soubory, které se
+     * pro velikost nerozbalily ({@see ZipImporter::extract()}).
+     *
+     * @return array{
+     *   entries:list<array{segments:list<string>,name:string,bytes:string}>,
+     *   skipped:list<array{name:string,reason:string,size:int}>
+     * }
+     */
     public function extractZip(string $zipPath): array
     {
         if ((int) @filesize($zipPath) > self::ZIP_FILE_CAP) {
             throw new DocumentException('zip_total_too_large', 'ZIP archiv je příliš velký.', 413);
         }
-        return $this->zipImporter->extractEntries($zipPath);
+        return $this->zipImporter->extract($zipPath);
+    }
+
+    /** Limit jednoho dokumentu (B), tentýž jako u nahrání jednoho souboru. */
+    public function maxFileBytes(): int
+    {
+        return $this->storage->maxFileBytes();
     }
 
     /** ZFO již uložené na disku (z entry ZIPu) → kontejner + rozbalení. */

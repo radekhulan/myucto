@@ -199,6 +199,13 @@ Velikost každé složky je vidět přímo v dlaždici.
 Rozbalený archiv ZIP se zpracovává bezpečně. Podsložky uvnitř se promítnou do stromu
 složek.
 
+Soubor v archivu, který je větší než limit jednoho dokumentu (stejný jako při nahrání
+jednotlivého souboru), import nezastaví. Nerozbalí se a úloha ho v panelu úloh vypíše
+s velikostí a limitem; ostatní soubory se uloží a úloha skončí stavem **Hotovo
+s upozorněním**. Aby se obsah neztratil, uloží se v cílové složce i celý ZIP jako jeden
+soubor. Archiv, který vypadá jako dekompresní bomba (extrémní komprese, příliš velký
+rozbalený obsah nebo příliš mnoho souborů), se dál odmítne celý.
+
 Nahraná **ZFO** (stažená nebo odeslaná datová zpráva) se automaticky rozbalí:
 
 - uloží se veškerá metadata zprávy: ID zprávy, odesílatel, příjemce, předmět, datum

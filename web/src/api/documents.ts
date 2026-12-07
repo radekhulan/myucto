@@ -159,7 +159,7 @@ export interface UploadResult {
 export interface DocJob {
   id: number
   source: 'document_zip_import' | 'document_zip_export'
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+  status: 'queued' | 'running' | 'completed' | 'completed_with_warnings' | 'failed' | 'cancelled'
   total_items: number | null
   processed: number
   created_count: number
@@ -172,6 +172,12 @@ export interface DocJob {
   result_size: number | null
   created_at: string
   finished_at: string | null
+  /** Přeskočené soubory importu ZIP s důvodem (např. file_too_large). */
+  skipped?: Array<{ name: string; reason: string; size: number | null }>
+  /** Limit jednoho dokumentu v době importu (B). */
+  max_file_bytes?: number | null
+  /** ZIP uložený jako celek, když se z něj některý soubor nerozbalil. */
+  archive_name?: string | null
 }
 
 function sid(): string {

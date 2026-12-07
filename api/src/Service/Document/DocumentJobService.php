@@ -21,6 +21,8 @@ final class DocumentJobService
     /** Throttling DB zápisů progresu / kontrol zrušení. */
     private const PROGRESS_EVERY = 1;       // progres po každém souboru (responzivní UI)
     private const CANCEL_CHECK_EVERY = 5;
+    /** Kolik přeskočených souborů importu ZIP se vypíše do protokolu a výsledku jobu. */
+    private const SKIPPED_LOG_LIMIT = 50;
 
     public function __construct(
         private readonly ImportJobRepository $jobs,
@@ -75,7 +77,9 @@ final class DocumentJobService
         }
 
         $this->jobs->appendLog($jobId, 'Rozbaluji ZIP…');
-        $entries = $this->ingest->extractZip($zipPath);
+        $extracted = $this->ingest->extractZip($zipPath);
+        $entries = $extracted['entries'];
+        $tooLarge = $extracted['skipped'];
         $this->jobs->updateProgress($jobId, [
             'total_items'  => count($entries),
             'current_step' => 'Importuji soubory',
@@ -103,22 +107,84 @@ final class DocumentJobService
             },
         );
 
+        $created = $res['created_ids'];
+        $skipped = [];
+        foreach ($tooLarge as $entry) {
+            $skipped[] = ['name' => $entry['name'], 'reason' => $entry['reason'], 'size' => $entry['size']];
+        }
+        foreach ($res['skipped'] as $entry) {
+            $skipped[] = ['name' => $entry['name'], 'reason' => $entry['reason'], 'size' => null];
+        }
+
+        // Soubor, který se pro velikost nerozbalil, jinde než v archivu není: ZIP proto
+        // zůstane v Dokumentech jako celek, jinak by se nahraný obsah ztratil.
+        $archiveName = $this->archiveName($params, $jobId);
+        $archiveKept = null;
+        if ($tooLarge !== [] && !$res['cancelled']) {
+            try {
+                $created[] = $archiveKept = $this->ingest->keepArchive($zipPath, $sid, $folderId, $archiveName, $userId);
+            } catch (DocumentException $e) {
+                $skipped[] = ['name' => $archiveName, 'reason' => $e->errorCode, 'size' => null];
+                $this->jobs->appendLog($jobId, 'ZIP ' . $archiveName . ' se nepodařilo uložit: ' . $e->getMessage());
+            }
+        }
         @unlink($zipPath);
+
+        $limit = self::megabytes($this->ingest->maxFileBytes());
+        foreach ($skipped as $index => $entry) {
+            if ($index >= self::SKIPPED_LOG_LIMIT) {
+                $this->jobs->appendLog($jobId, 'A dalších ' . (count($skipped) - $index) . ' přeskočených souborů.');
+                break;
+            }
+            $this->jobs->appendLog($jobId, $entry['reason'] === 'file_too_large' && $entry['size'] !== null
+                ? sprintf('Přeskočeno: %s (%s) je větší než limit jednoho dokumentu %s%s.', $entry['name'],
+                    self::megabytes($entry['size']), $limit,
+                    $archiveKept !== null ? ', zůstává v uloženém ZIPu ' . $archiveName : '')
+                : sprintf('Přeskočeno: %s (%s).', $entry['name'], $entry['reason']));
+        }
+        if ($skipped !== []) {
+            $this->jobs->setReport($jobId, [
+                'skipped' => array_slice($skipped, 0, self::SKIPPED_LOG_LIMIT),
+                'skipped_total' => count($skipped),
+                'max_file_bytes' => $this->ingest->maxFileBytes(),
+                'archive_document_id' => $archiveKept,
+                'archive_name' => $archiveKept !== null ? $archiveName : null,
+            ]);
+        }
 
         $this->jobs->updateProgress($jobId, [
             'processed'     => count($entries),
-            'created_count' => count($res['created_ids']),
-            'skipped_count' => count($res['skipped']),
+            'created_count' => count($created),
+            'skipped_count' => count($skipped),
         ]);
 
         if ($res['cancelled']) {
-            $this->jobs->appendLog($jobId, 'Zrušeno uživatelem (vytvořeno ' . count($res['created_ids']) . ').');
+            $this->jobs->appendLog($jobId, 'Zrušeno uživatelem (vytvořeno ' . count($created) . ').');
             $this->jobs->markCancelled($jobId);
             return;
         }
-        $this->jobs->appendLog($jobId, 'Hotovo: ' . count($res['created_ids']) . ' souborů, '
-            . count($res['skipped']) . ' přeskočeno.');
+        $this->jobs->appendLog($jobId, 'Hotovo: ' . count($created) . ' souborů, '
+            . count($skipped) . ' přeskočeno.');
+        if ($skipped !== []) {
+            $this->jobs->markCompletedWithWarnings($jobId);
+            return;
+        }
         $this->jobs->markCompleted($jobId);
+    }
+
+    /** @param array<string,mixed> $params */
+    private function archiveName(array $params, int $jobId): string
+    {
+        $name = trim((string) ($params['zip_name'] ?? $params['name'] ?? ''));
+        if ($name === '' || strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'zip') {
+            $name = 'archiv-' . $jobId . '.zip';
+        }
+        return mb_substr($name, 0, 255);
+    }
+
+    private static function megabytes(int $bytes): string
+    {
+        return number_format($bytes / 1_048_576, 1, ',', ' ') . ' MiB';
     }
 
     /**

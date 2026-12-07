@@ -20,7 +20,7 @@ import { useIsPhone } from '@/composables/useIsPhone'
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
 
@@ -385,9 +385,9 @@ async function loadJobs(signal?: AbortSignal) {
     for (const j of jobs.value) {
       const old = prev.find(p => p.id === j.id)
       if (old && (old.status === 'queued' || old.status === 'running') && old.status !== j.status) {
-        if (j.status === 'completed') {
-          // Job neeviduje názvy přeskočených souborů, jen počty — ukaž souhrn,
-          // ať uživatel ví, že se ne všechno nahrálo (např. spustitelné/nepodporované).
+        if (j.status === 'completed' || j.status === 'completed_with_warnings') {
+          // Souhrn přeskočených souborů (např. spustitelné, nepodporované, větší než
+          // limit dokumentu); jejich seznam s důvodem zůstává u úlohy.
           const notUploaded = (j.skipped_count || 0) + (j.failed_count || 0)
           if (notUploaded > 0 && j.source !== 'document_zip_export') {
             toast.warning(t('documents.job_done_skipped', { created: j.created_count, skipped: notUploaded }))
@@ -431,7 +431,7 @@ async function uploadBlobInChunks(jobId: number, file: File) {
 }
 
 async function chunkedZipImport(file: File) {
-  const { job_id } = await documentsApi.uploadStart('zip-explode', folderId.value)
+  const { job_id } = await documentsApi.uploadStart('zip-explode', folderId.value, file.name)
   await uploadBlobInChunks(job_id, file)
   await documentsApi.uploadFinish(job_id)
   toast.success(t('documents.zip_job_started', { name: file.name }))
@@ -460,6 +460,18 @@ async function chunkedFolderImport(files: { file: File; path: string }[]) {
   }
   await flush()
   await documentsApi.uploadFinish(job_id)
+}
+
+function mebibytes(bytes: number): string {
+  return (bytes / 1048576).toLocaleString(locale.value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+}
+
+/** Důvod přeskočení souboru ze ZIPu; u příliš velkého i velikost a limit dokumentu. */
+function skippedLabel(s: { reason: string; size: number | null }, limit: number | null): string {
+  if (s.reason === 'file_too_large' && s.size !== null && limit !== null) {
+    return t('documents.job_skipped_too_large', { size: mebibytes(s.size), limit: mebibytes(limit) })
+  }
+  return reasonLabel(s.reason)
 }
 
 // Lokalizovaný důvod přeskočení (fallback na obecné „nenahráno").
@@ -721,6 +733,7 @@ onMounted(() => {
           <span :class="['px-1.5 py-0.5 rounded text-[10px] font-medium uppercase', {
             'bg-primary-50 text-primary-700': j.status === 'queued' || j.status === 'running',
             'bg-success-50 text-success-600': j.status === 'completed',
+            'bg-warning-50 text-warning-600': j.status === 'completed_with_warnings',
             'bg-danger-50 text-danger-500': j.status === 'failed',
             'bg-neutral-100 text-neutral-500': j.status === 'cancelled',
           }]">{{ t('documents.job_status_' + j.status) }}</span>
@@ -736,6 +749,16 @@ onMounted(() => {
           <button v-else type="button" class="cursor-pointer inline-flex items-center justify-center h-7 w-7 rounded-md text-neutral-400 hover:bg-neutral-100" @click="dismissJob(j)">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
+        </div>
+        <div v-if="j.skipped?.length" class="mt-2 text-xs text-neutral-600" data-test="document-job-skipped">
+          <p v-if="j.archive_name" class="text-warning-600">{{ t('documents.job_archive_kept', { name: j.archive_name }) }}</p>
+          <ul class="mt-1 space-y-0.5">
+            <li v-for="(s, i) in j.skipped" :key="i" class="break-all">
+              <span class="font-medium">{{ s.name }}</span>
+              <span class="text-neutral-500"> - {{ skippedLabel(s, j.max_file_bytes ?? null) }}</span>
+            </li>
+          </ul>
+          <p v-if="j.skipped_count > j.skipped.length" class="mt-0.5 text-neutral-500">{{ t('documents.job_skipped_more', { n: j.skipped_count - j.skipped.length }) }}</p>
         </div>
         <div v-if="(j.status === 'running' || j.status === 'queued') && j.total_items" class="mt-2 h-1.5 bg-neutral-100 rounded-full overflow-hidden">
           <div class="h-full bg-primary-500 transition-all" :style="{ width: Math.round((j.processed / Math.max(1, j.total_items)) * 100) + '%' }"></div>
