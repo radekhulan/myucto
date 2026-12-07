@@ -23516,6 +23516,10 @@
           "title": "Inventory",
           "description": "Method B inventory closing (CAS 015) — posting the closing stock per stock records as of the balance sheet date (112/501, 132/504), reclassifying inventory shortages to 549 and surpluses to 648."
         },
+        "partner_share": {
+          "title": "Partners' profit share transfer",
+          "description": "Transfer of the profit or loss share to the partners of a general partnership and the general partners of a limited partnership (CAS 002, 596/364, loss 355/596)."
+        },
         "close_books": {
           "title": "Close the books",
           "description": "Closing P&L accounts via 710 and balance sheet accounts via 702, determining the profit or loss (CAS 002)."
@@ -23848,7 +23852,8 @@
         "unposted_show_list": "Show the list in the check",
         "blocked_income_tax_stale": "Books cannot be closed yet - the income tax needs to be recalculated because a step that changes the profit or loss was reverted after it was posted. Open the Income tax step.",
         "blocked_assessment": "Books cannot be closed yet - missing: {items}. Confirm the assessment and come back.",
-        "blocked_taken_over_residual": "Books cannot be closed yet - the original system already closed this year, but non-zero balances remained after its closing (accounts {accounts}). Move entries posted to the year after the migration to the next year, or settle the balance in the original closing."
+        "blocked_taken_over_residual": "Books cannot be closed yet - the original system already closed this year, but non-zero balances remained after its closing (accounts {accounts}). Move entries posted to the year after the migration to the next year, or settle the balance in the original closing.",
+        "blocked_partner_share_stale": "Books cannot be closed yet - the partners' profit share transfer no longer matches the current result. The result changed after the transfer, run the Partners' profit share transfer step again."
       },
       "open": {
         "hint": "Books opening balances of balance sheet accounts via 701 — Opening balance sheet account into the following period (created automatically if missing) and transfers the profit or loss to 431.",
@@ -24212,6 +24217,48 @@
         "missing_account": "A required closing account is missing from the chart of accounts.",
         "period_not_open": "The fiscal period is not open.",
         "precheck_errors_exist": "Pre-closing checks contain errors — the books cannot be closed."
+      },
+      "partner_share": {
+        "hint": "A general partnership transfers its whole result after tax to the partners when closing the books, a profit as a liability (596/364) and a loss as a receivable from the partners (355/596). A limited partnership transfers the general partners their share of profit or loss using the same percentage as the corporate income tax return. The step comes after all steps that change the result.",
+        "not_applicable": "The profit share transfer is posted only by general and limited partnerships.",
+        "stale": "The posted transfer ({booked}) no longer matches the result (expected {expected}). The result changed after the transfer, post it again.",
+        "form": "Legal form",
+        "form_vos": "General partnership - the whole result after tax is transferred",
+        "form_ks": "Limited partnership - the general partners' share of the result before tax is transferred",
+        "profit_before_tax": "Result before tax",
+        "profit_after_tax": "Result after tax",
+        "share": "General partners' share",
+        "booked_outside": "Transfer posted outside the wizard",
+        "to_book_profit": "Profit transferred to the partners",
+        "to_book_loss": "Loss covered by the partners",
+        "warning": {
+          "statutory_share": "The general partners' profit share is not set, the statutory half applies (Section 126(1) of the Business Corporations Act). If the partnership agreement sets a different share, enter it in the corporate income tax return, the step and the return then use the same percentage.",
+          "partners_missing": "No partner is entered, the transfer is posted to the synthetic account without a breakdown. Enter the partners below to split it into analytic accounts.",
+          "equal_split": "Partner shares are not set, the transfer is split equally (Section 112(1) of the Business Corporations Act). The statutory profit split first gives each partner 25 % of their paid contribution (Section 112(2)) and MyÚčto does not record contributions. Unless the partnership agreement says otherwise and the contributions differ, enter the shares in percent.",
+          "ks_loss": "Only the general partners bear the loss, their part is transferred to them. The part of the loss belonging to the partnership stays in the result, limited partners do not bear it (Section 126(3) of the Business Corporations Act).",
+          "booked_outside": "The transfer account has entries posted outside the wizard. The step posts only the difference to the total transfer."
+        },
+        "open_tax_return": "Open the income tax return",
+        "open_chart": "Open the chart of accounts",
+        "partners": "Partners",
+        "partners_hint": "Enter the percentage shares from the partnership agreement for everyone, or for nobody (then equal shares). For a limited partnership list only the general partners. Each partner gets their own analytic account, an existing one is reused by name.",
+        "partner_name": "Partner name",
+        "partner_pct": "Share %",
+        "add_partner": "Add partner",
+        "remove_partner": "Remove partner",
+        "recalc": "Recalculate preview",
+        "dirty": "The partner list changed, recalculate the preview before posting.",
+        "account": "Account",
+        "amount": "Amount",
+        "new_account": "new analytic account",
+        "entry": "Journal entry",
+        "line_result": "Profit share transfer",
+        "line_partners": "Partners (no breakdown)",
+        "nothing": "The result is zero, there is nothing to transfer. Posting confirms the step without an entry.",
+        "book": "Post transfer",
+        "rebook": "Post again",
+        "booked": "Partners' profit share transfer posted.",
+        "done": "Posted {amount}, document {doc}, {date}."
       },
       "deferred_tax500": {
         "hint": "Under § 59 of Decree 500/2002 Coll., deferred tax is mandatory for entities with a statutory audit and for consolidation groups. Other companies account for it voluntarily. The step is therefore optional and does not block closing the books; skip it if you do not need it.",

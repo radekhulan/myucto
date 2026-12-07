@@ -135,6 +135,7 @@ export type ClosingStepKey =
   | 'income_tax'
   | 'deferred_tax'
   | 'stock'
+  | 'partner_share'
   | 'close_books'
   | 'open_next'
 
@@ -293,7 +294,9 @@ export interface ClosingState {
   closing_taken_over?: boolean
   /** Chybějící posouzení a stavy, se kterými server uzavření knih odmítne (pak can_close = false).
    *  closing_taken_over_residual = po převzaté uzávěrce zůstal na účtech zůstatek. */
-  close_blockers?: ('deferred_tax_assessment' | 'nonprofit_tax_assessment' | 'closing_taken_over_residual')[]
+  close_blockers?: ('deferred_tax_assessment' | 'nonprofit_tax_assessment' | 'closing_taken_over_residual' | 'partner_share_stale')[]
+  /** Veřejná obchodní (`vos`) nebo komanditní (`ks`) společnost: krok Převod podílu společníkům. */
+  partnership?: 'vos' | 'ks' | null
   /** Účty se zůstatkem po převzaté uzávěrce (blocker closing_taken_over_residual). */
   taken_over_residual_accounts?: string[]
 }
@@ -528,6 +531,71 @@ export interface RunStepPayload {
   /** §DČR / Task 12 — časové rozlišení nákladů příštích období (deferrals): trigger, částky z faktur. */
   prepaid_expense_accrual?: boolean
   deferred_revenue_accrual?: boolean
+  /** partner_share: společníci a jejich podíly v % (bez podílu = rovným dílem). */
+  partners?: PartnerShareInput[]
+}
+
+// ── Převod podílu na výsledku hospodaření společníkům (v.o.s., k.s.) ──────────
+export interface PartnerShareInput {
+  name: string
+  share_pct?: number | null
+}
+
+export interface PartnerShareRow {
+  name: string
+  share_pct: number
+  amount: number
+  account_code: string
+  /** false = analytiku krok při zaúčtování založí v účtové osnově. */
+  account_exists: boolean
+}
+
+export type PartnerShareWarning = 'statutory_share' | 'partners_missing' | 'equal_split' | 'ks_loss' | 'booked_outside'
+
+export interface PartnerShareBlocker {
+  code: 'not_closing' | 'closing_taken_over' | 'steps_first' | 'income_tax_stale' | 'missing_account'
+  message: string
+  steps?: ClosingStepKey[]
+  accounts?: string[]
+}
+
+/** POST /periods/{id}/closing/partner-share-preview */
+export interface PartnerSharePreview {
+  as_of: string
+  period: { id: number; fiscal_year: number }
+  applicable: boolean
+  not_applicable_reason: 'legal_form' | null
+  form?: 'vos' | 'ks'
+  profit_before_tax?: number
+  profit_after_tax?: number
+  basis?: 'after_tax' | 'before_tax'
+  basis_amount?: number
+  /** Podíl převáděný společníkům (1 = celý výsledek, u k.s. podíl komplementářů). */
+  share?: number
+  share_explicit?: boolean
+  has_tax_return?: boolean
+  required_amount?: number
+  booked_outside?: number
+  booked_outside_entries?: { entry_id: number; document_no: string | null; entry_date: string; description: string | null; amount: number }[]
+  /** Kladná = převod zisku, záporná = úhrada ztráty společníky. */
+  to_book?: number
+  kind?: 'profit' | 'loss' | 'zero'
+  debit_account?: string
+  credit_account?: string
+  partner_account?: string
+  partners?: PartnerShareRow[]
+  partners_input?: PartnerShareInput[]
+  partners_source?: 'request' | 'step' | 'previous_period' | 'none'
+  equal_split?: boolean
+  warnings?: PartnerShareWarning[]
+  blockers?: PartnerShareBlocker[]
+  closing_taken_over?: boolean
+  existing_entry_id?: number | null
+  existing_amount?: number | null
+  existing_document_no?: string | null
+  booked_own?: number
+  /** Zaúčtovaný převod už neodpovídá výsledku hospodaření (uzavření knih ho odmítne). */
+  stale?: boolean
 }
 
 // ── §DM / Task 11: časové rozlišení drobného majetku (381 = volitelná politika) ──
@@ -1066,6 +1134,9 @@ export const closingApi = {
     api.get<DeferredTaxPreview>(`/accounting/periods/${periodId}/closing/deferred-tax-preview`).then(r => r.data),
   incomeTaxPreview: (periodId: number) =>
     api.get<IncomeTaxPreview>(`/accounting/periods/${periodId}/closing/income-tax-preview`).then(r => r.data),
+  // Převod podílu na VH společníkům (v.o.s., k.s.); bez `partners` uložený seznam kroku.
+  partnerSharePreview: (periodId: number, partners?: PartnerShareInput[]) =>
+    api.post<PartnerSharePreview>(`/accounting/periods/${periodId}/closing/partner-share-preview`, partners ? { partners } : {}).then(r => r.data),
   // §DM / Task 11 — náhled časového rozlišení drobného majetku (381/501) dle režimu.
   smallAssetAccrualPreview: (periodId: number, mode?: SmallAssetAccrualMode, pct?: number | null, materialityLimit?: number | null) => {
     const params: Record<string, string> = {}
