@@ -15,10 +15,11 @@ final class ClosingSteps
 {
     // `deferred_tax` následuje AŽ po `income_tax`: odložená daň stojí na rozdílech, které
     // jsou známé teprve po zaúčtování odpisů a po vyčíslení splatné daně.
-    public const ALL = ['precheck', 'depreciation', 'fx_revaluation', 'estimates', 'deferrals', 'provisions', 'income_tax', 'deferred_tax', 'stock', 'close_books', 'open_next'];
+    // `partner_share` (v.o.s. a k.s.) jde až za všemi kroky, které mění výsledek hospodaření.
+    public const ALL = ['precheck', 'depreciation', 'fx_revaluation', 'estimates', 'deferrals', 'provisions', 'income_tax', 'deferred_tax', 'stock', 'partner_share', 'close_books', 'open_next'];
 
     /** Kroky, které spouští akce `run` (uzavření knih a otevření roku mají vlastní akce). */
-    public const RUNNABLE = ['precheck', 'depreciation', 'fx_revaluation', 'estimates', 'deferrals', 'provisions', 'income_tax', 'deferred_tax', 'stock'];
+    public const RUNNABLE = ['precheck', 'depreciation', 'fx_revaluation', 'estimates', 'deferrals', 'provisions', 'income_tax', 'deferred_tax', 'stock', 'partner_share'];
 
     public const REVERTIBLE = self::ALL;
 
@@ -40,12 +41,21 @@ final class ClosingSteps
      * (a konsolidačním celkům), ostatní o ní účtují dobrovolně. Proto ji uzavření knih
      * nevyžaduje ({@see ClosingService::preCloseStepKeys()} ji nezná).
      *
+     * Převod podílu na výsledku hospodaření společníkům (`partner_share`) mají jen veřejná
+     * obchodní a komanditní společnost ({@see PartnerProfitShare}). Jde těsně před uzavření
+     * knih: převádí konečný výsledek po dani z příjmů (k.s. ji platí ze své části), odložené
+     * dani i zásobách. Ostatním firmám se krok v průvodci nenabízí.
+     *
      * @return list<string>
      */
-    public static function order(?string $framework): array
+    public static function order(?string $framework, bool $partnership = false): array
     {
-        return $framework === AccountingFrameworkService::CZ_504
+        $order = $framework === AccountingFrameworkService::CZ_504
             ? ['precheck', 'depreciation', 'fx_revaluation', 'estimates', 'deferrals', 'provisions', 'stock', 'income_tax', 'deferred_tax', 'close_books', 'open_next']
             : ['precheck', 'depreciation', 'fx_revaluation', 'estimates', 'deferrals', 'provisions', 'income_tax', 'deferred_tax', 'stock', 'close_books', 'open_next'];
+        if ($partnership) {
+            array_splice($order, (int) array_search('close_books', $order, true), 0, ['partner_share']);
+        }
+        return $order;
     }
 }

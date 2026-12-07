@@ -632,6 +632,28 @@ final class ClosingAction
     }
 
     /**
+     * Náhled převodu podílu na výsledku hospodaření společníkům (v.o.s., k.s.) — výsledek,
+     * podíl, rozpis po společnících a předpis. Tělo `partners` (volitelné) = rozpracovaný
+     * seznam z formuláře; bez něj uložený seznam kroku nebo minulého roku.
+     *   POST /api/accounting/periods/{id}/closing/partner-share-preview
+     */
+    public function partnerSharePreview(Request $request, Response $response, array $args): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
+        $body = (array) ($request->getParsedBody() ?? []);
+        try {
+            $partners = array_key_exists('partners', $body)
+                ? \MyInvoice\Service\Accounting\Closing\PartnerProfitShare::normalizePartners($body['partners'])
+                : null;
+            $data = $this->closing->partnerSharePreview($supplierId, (int) ($args['id'] ?? 0), $partners);
+        } catch (\Throwable $e) {
+            return $this->mapError($response, $e, 'Náhled převodu podílu společníkům selhal');
+        }
+        return Json::ok($response, $data);
+    }
+
+    /**
      * Náhled odložené daně (ČÚS 003) — přechodné rozdíly, sazba a zůstatky 481/592.
      *   GET /api/accounting/periods/{id}/closing/deferred-tax-preview
      *
@@ -929,6 +951,9 @@ final class ClosingAction
                         self::manualTitles($body['manual'] ?? null),
                     );
                 }
+            } elseif ($step === 'partner_share') {
+                // v.o.s. a k.s. — převod podílu na VH společníkům (596/364, ztráta 355/596).
+                $data = $this->closing->runPartnerShare($supplierId, $periodId, $body['partners'] ?? null, $rowVersion, $meta);
             } elseif ($step === 'deferrals' && is_array($body['small_asset_accrual'] ?? null)) {
                 // §DM / Task 11 — zaúčtování časového rozlišení drobného majetku (381/501)
                 // v rámci kroku deferrals. Režim (none/pro_rata/flat_pct) + volitelné pct.

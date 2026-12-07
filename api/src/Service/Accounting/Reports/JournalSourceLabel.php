@@ -35,6 +35,7 @@ final class JournalSourceLabel
         'accrual_release'             => 'Rozpuštění časového rozlišení',
         'accrual_termination'         => 'Předčasné ukončení časového rozlišení',
         'deferred_tax'                => 'Odložená daň',
+        'partner_share'               => 'Převod podílu společníkům',
         'payroll'                     => 'Mzdy',
         'payroll_payment'             => 'Výplata mezd',
         'payroll_travel'              => 'Vyúčtování pracovní cesty',

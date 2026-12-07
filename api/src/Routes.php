@@ -3493,6 +3493,7 @@ final class Routes
             // ČÚS 003 — odložená daň (přechodné rozdíly, 592/481).
             $g->get   ('/periods/{id:[0-9]+}/closing/deferred-tax-preview',     [ClosingAction::class, 'deferredTaxPreview']);
             $g->post  ('/periods/{id:[0-9]+}/closing/deferred-tax-504-preview', [ClosingAction::class, 'deferredTax504Preview']);
+            $g->post  ('/periods/{id:[0-9]+}/closing/partner-share-preview', [ClosingAction::class, 'partnerSharePreview']);
             $g->get   ('/periods/{id:[0-9]+}/closing/small-asset-accrual-preview', [ClosingAction::class, 'smallAssetAccrualPreview']);
             $g->get   ('/periods/{id:[0-9]+}/closing/prepaid-expense-accrual-preview', [ClosingAction::class, 'prepaidExpenseAccrualPreview']);
             $g->get   ('/periods/{id:[0-9]+}/closing/deferred-revenue-accrual-preview', [ClosingAction::class, 'deferredRevenueAccrualPreview']);

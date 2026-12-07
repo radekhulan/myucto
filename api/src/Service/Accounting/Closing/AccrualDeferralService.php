@@ -49,7 +49,7 @@ final class AccrualDeferralService
      */
     private const CLOSING_SOURCE_TYPES = [
         'closing', 'opening', 'deferred_revenue_accrual', 'prepaid_expense_accrual', 'small_asset_accrual',
-        'fx_revaluation', 'income_tax', 'deferred_tax', 'provision', 'profit_distribution',
+        'fx_revaluation', 'income_tax', 'deferred_tax', 'partner_share', 'provision', 'profit_distribution',
     ];
 
     /** Tolerance shody podílů rozpadu (podíl se ukládá na 10 desetinných míst). */
