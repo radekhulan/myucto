@@ -61,6 +61,9 @@ final class DppoReturnCalculator
     /** Řádky, jejichž částku pokyny k tiskopisu chtějí rozvést na zvláštní příloze (VetaR). */
     public const ITEM_LINES_WITH_APPENDIX = [20, 30, 109, 110, 111, 112, 140];
 
+    /** Text zvláštní přílohy k ř. 112 za rozpuštění rezerv a OP; i s částkou se vejde do 72 znaků t_prilohy. */
+    public const PROVISION_RELEASE_TEXT = 'Rozpuštění nedaňových rezerv a OP (§ 23/3/c/3)';
+
     /** Text zvláštní přílohy k ř. 30 za přičtené nevyužité snížení: i s částkou „ (999 999 999 999 Kč)“ se vejde do 72 znaků t_prilohy. */
     public const UNUSED_REDUCTION_TEXT = 'Nevyužité snížení základu z min. let (§ 20/7)';
 
@@ -197,7 +200,10 @@ final class DppoReturnCalculator
         $line62Reported = TaxFormAmount::kc($manualIncrease - $flatRateTravelAddback - array_sum($increaseByLine));
         $line160Reported = TaxFormAmount::kc($disposalDecrease + ($decreaseByLine[160] ?? 0.0));
         $line162Reported = TaxFormAmount::kc($manualDecrease - $flatRateTravelDeduction - array_sum($decreaseByLine));
-        $line112Reported = TaxFormAmount::kc($flatRateTravelDeduction + ($decreaseByLine[112] ?? 0.0));
+        // Rozpuštění účetních rezerv a OP, jejichž tvorba nebyla daňovým nákladem (§ 23 odst. 3
+        // písm. c) bod 3), jde na ř. 112; ř. 40 ho obsahuje v plné výši tvorby ({@see accountingAdjustments()}).
+        $provisionRelease = self::accountingAdjustments($data)[112];
+        $line112Reported = TaxFormAmount::kc($flatRateTravelDeduction + ($decreaseByLine[112] ?? 0.0) + $provisionRelease);
         if ($nonprofit !== null) {
             $n=array_map(static fn(int $cents):float=>TaxFormAmount::kc($cents/100), $nonprofit['line_cents']);
             $line10=$n[10];$line40Reported=$n[40];$line50=$n[50];$line62Reported=$n[62];$line150=$n[150];$line160Reported=$n[160];$line162Reported=$n[162];$line112Reported=$n[112];
@@ -481,7 +487,10 @@ final class DppoReturnCalculator
             'legal_provisions' => (array) ($data['legal_provisions'] ?? LegalProvisionLedgerService::empty()),
             'bank_account' => $data['bank_account'] ?? null,
             'manual_increase_items_line62' => $nonprofit !== null ? self::nonprofitItems($nonprofit['bridge']['line62_items'] ?? [], 62) : $line62Items,
-            'manual_items_line_appendix' => $nonprofit !== null ? self::nonprofitAppendix($nonprofit) : $this->lineAppendixItems($inputs),
+            'manual_items_line_appendix' => $nonprofit !== null ? self::nonprofitAppendix($nonprofit) : [
+                ...$this->lineAppendixItems($inputs),
+                ...($provisionRelease > 0.0 ? [['line' => 112, 'text' => self::PROVISION_RELEASE_TEXT, 'amount' => $provisionRelease]] : []),
+            ],
             // Rozpad podle účtových skupin se páruje s haléřovou částkou skupin; je to jen
             // textová příloha, číselně ji EPO proti ř. 160 nekontroluje.
             'line160_appendix' => $this->line160Appendix(
@@ -532,14 +541,17 @@ final class DppoReturnCalculator
     }
 
     /**
-     * Část ř. 40 a ř. 160, kterou přiznání bere z účetnictví a karet majetku (nedaňové účty,
+     * Část ř. 40, ř. 112 a ř. 160, kterou přiznání bere z účetnictví a karet majetku (nedaňové účty,
      * můstek ZC vyřazeného majetku, převis nabývací ceny prodaných podílů nad příjmy z prodeje
      * podle § 24/2/w), bez ručních vstupů. Převzetí podaného přiznání
-     * ({@see \MyInvoice\Service\Migration\Shared\FiledDppoInputs}) z ř. 40 a ř. 160 přebírá
+     * ({@see \MyInvoice\Service\Migration\Shared\FiledDppoInputs}) z ř. 40, ř. 112 a ř. 160 přebírá
      * jen zbytek nad ni, jinak by se tatáž částka v základu objevila dvakrát.
      *
+     * Ř. 112 nese rozpuštění účetních rezerv a OP nad jejich tvorbou v období (§ 23 odst. 3
+     * písm. c) bod 3), které je v ř. 40 obsažené jako přičtení zpět.
+     *
      * @param array<string,mixed> $data podklady z DppoReturnDataProvider
-     * @return array{40:float,160:float}
+     * @return array{40:float,112:float,160:float}
      */
     public static function accountingAdjustments(array $data): array
     {
@@ -551,6 +563,7 @@ final class DppoReturnCalculator
                 + max(0.0, round((float) ($data['securities_cost_excess'] ?? 0), 2)),
                 2
             ),
+            112 => max(0.0, round((float) ($data['non_deductible_provision_release'] ?? 0), 2)),
             160 => max(0.0, round((float) ($data['disposal_tax_decrease'] ?? 0), 2)),
         ];
     }

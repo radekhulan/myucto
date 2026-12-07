@@ -273,11 +273,11 @@ final class FiledDppoImporter
         $built = FiledDppoInputs::build($lines, DppoReturnCalculator::accountingAdjustments($gathered), $travel, self::TEXTS, (float) ($parsed['advances_paid'] ?? 0), ReconciliationTolerance::FILING_ROUNDING);
 
         foreach ($built['shortfalls'] as $line => $s) {
-            $notices[] = $line === 40
-                ? sprintf('Část ř. 40 spočtená z účetnictví (nedaňové účty a rozdíl zůstatkových cen vyřazeného majetku, %s Kč) je vyšší než ř. 40 podání (%s Kč), z ř. 40 se nic nepřevzalo. Zkontrolujte daňovou uznatelnost účtů a vyřazení majetku; chybí-li podání část ř. 40, doplňte ji ručně.',
-                    number_format($s['computed'], 2, ',', ' '), number_format($s['filed'], 2, ',', ' '))
-                : sprintf('Rozdíl zůstatkových cen vyřazeného majetku podle karet (%s Kč) je vyšší než ř. 160 podání (%s Kč). Zkontrolujte vyřazení majetku.',
-                    number_format($s['computed'], 2, ',', ' '), number_format($s['filed'], 2, ',', ' '));
+            $notices[] = sprintf(match ($line) {
+                40 => 'Část ř. 40 spočtená z účetnictví (nedaňové účty a rozdíl zůstatkových cen vyřazeného majetku, %s Kč) je vyšší než ř. 40 podání (%s Kč), z ř. 40 se nic nepřevzalo. Zkontrolujte daňovou uznatelnost účtů a vyřazení majetku; chybí-li podání část ř. 40, doplňte ji ručně.',
+                FiledDppoInputs::TRAVEL_LINE => 'Rozpuštění nedaňových rezerv a opravných položek podle deníku (%s Kč) je vyšší než ř. 112 podání (%s Kč), z ř. 112 se nic nepřevzalo. Zkontrolujte daňovou uznatelnost účtů 554 a 559.',
+                default => 'Rozdíl zůstatkových cen vyřazeného majetku podle karet (%s Kč) je vyšší než ř. 160 podání (%s Kč). Zkontrolujte vyřazení majetku.',
+            }, number_format($s['computed'], 2, ',', ' '), number_format($s['filed'], 2, ',', ' '));
         }
 
         $inputs = $current;

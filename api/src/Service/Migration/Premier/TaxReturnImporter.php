@@ -82,6 +82,10 @@ final class TaxReturnImporter
             $p->warn(self::STEP, 'line160_higher', sprintf('Rozdíl zůstatkových cen vyřazeného majetku podle karet (%s Kč) je vyšší než ř. 160 přiznání v PREMIER (%s Kč). Zkontrolujte vyřazení majetku.',
                 number_format($built['shortfalls'][160]['computed'], 2, ',', ' '), number_format($built['shortfalls'][160]['filed'], 2, ',', ' ')));
         }
+        if (isset($built['shortfalls'][112])) {
+            $p->warn(self::STEP, 'line112_higher', sprintf('Rozpuštění nedaňových rezerv a opravných položek podle deníku (%s Kč) je vyšší než ř. 112 přiznání v PREMIER (%s Kč). Zkontrolujte daňovou uznatelnost účtů 554 a 559.',
+                number_format($built['shortfalls'][112]['computed'], 2, ',', ' '), number_format($built['shortfalls'][112]['filed'], 2, ',', ' ')));
+        }
         foreach (['II_240_ODE' => '240', 'II_242_ODE' => '242', 'II_300_SLE' => '300'] as $column => $line) {
             if ((float) ($values[$column] ?? 0) > 0.0) {
                 $p->warn(self::STEP, 'manual_line', "Přiznání v PREMIER má vyplněný ř. {$line} (odpočty, slevy) - v MyÚčtu ho doplňte ručně v přiznání k DPPO.", ['line' => $line]);

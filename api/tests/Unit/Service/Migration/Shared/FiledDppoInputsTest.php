@@ -108,9 +108,23 @@ final class FiledDppoInputsTest extends TestCase
     {
         $data = ['non_deductible_costs' => 1_000.0, 'disposal_nondeductible_residual' => 200.0, 'disposal_tax_increase' => 300.0, 'disposal_tax_decrease' => 50.0];
 
-        self::assertSame([40 => 1500.0, 160 => 50.0], DppoReturnCalculator::accountingAdjustments($data), 'můstek ZC na ř. 40 patří do části spočtené z účetnictví');
+        self::assertSame([40 => 1500.0, 112 => 0.0, 160 => 50.0], DppoReturnCalculator::accountingAdjustments($data), 'můstek ZC na ř. 40 patří do části spočtené z účetnictví');
         $lines = array_column((new DppoReturnCalculator())->compute($data, [], [])['lines'], 'value', 'line');
         self::assertSame($lines[40], DppoReturnCalculator::accountingAdjustments($data)[40]);
         self::assertSame($lines[160], DppoReturnCalculator::accountingAdjustments($data)[160]);
+
+        $release = $data + ['non_deductible_provision_release' => 400.0];
+        $lines = array_column((new DppoReturnCalculator())->compute($release, [], [])['lines'], 'value', 'line');
+        self::assertSame($lines[112], DppoReturnCalculator::accountingAdjustments($release)[112], 'rozpuštění nedaňových rezerv a OP');
+    }
+
+    public function testLine112TakesOnlyThePartAboveProvisionReleaseFromLedger(): void
+    {
+        $built = FiledDppoInputs::build([112 => 1_000.0], [112 => 600.0], false, self::TEXTS);
+        self::assertSame([['text' => 'Z podání (ř. 112)', 'amount' => 400.0, 'line' => 112]], $built['inputs']['manual_decrease_items'], 'bez odečtu by se rozpuštění z deníku odečetlo dvakrát');
+
+        $missing = FiledDppoInputs::build([], [112 => 600.0], false, self::TEXTS);
+        self::assertSame([], $missing['inputs']);
+        self::assertSame([112 => ['computed' => 600.0, 'filed' => 0.0]], $missing['shortfalls']);
     }
 }

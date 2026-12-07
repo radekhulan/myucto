@@ -66,7 +66,7 @@ final class DppoReturnDataProvider
      *   chybí-li/je-li neplatný, použije se výchozí (první v `bank_accounts`)
      * @return array{
      *   period: array{id:int,starts_on:string,ends_on:string}|null,
-     *   vh: float, non_deductible_costs: float,
+     *   vh: float, non_deductible_costs: float, non_deductible_provision_release?: float,
      *   depreciation: array{tax:float,accounting:float},
      *   depreciation_by_group: array{tangible:array<int,float>,intangible:float,unclassified:float},
      *   related_party_country_flag: 'N'|'T'|'Z'|'A',
@@ -132,7 +132,9 @@ final class DppoReturnDataProvider
         $endsOn = (string) $period['ends_on'];
 
         $vh = $this->profitBeforeTax($supplierId, $startsOn, $endsOn);
-        $nonDeductible = $this->nonDeductibleCosts($supplierId, $startsOn, $endsOn);
+        // Rozpuštění účetních rezerv a OP nad jejich tvorbou nesnižuje ř. 40, jde na ř. 112.
+        $provisionRelease = $this->nonDeductibleCostsService->provisionReleases($supplierId, $startsOn, $endsOn);
+        $nonDeductible = round($this->nonDeductibleCosts($supplierId, $startsOn, $endsOn) + $provisionRelease, 2);
         $booked = (new BookedAccountingDepreciation($this->db))->forPeriod($supplierId, $year, $startsOn, $endsOn);
         $dep = $this->depreciation($supplierId, $year, $booked);
         $depWarnings = BookedAccountingDepreciation::warnings($booked);
@@ -180,6 +182,7 @@ final class DppoReturnDataProvider
             ],
             'vh' => $vh,
             'non_deductible_costs' => $nonDeductible,
+            'non_deductible_provision_release' => $provisionRelease,
             'depreciation' => $dep,
             'depreciation_by_group' => $depByGroup,
             // Upozornění k rozdílu odpisů zvlášť (jsou i ve `warnings`) pro odhad do konce roku.
