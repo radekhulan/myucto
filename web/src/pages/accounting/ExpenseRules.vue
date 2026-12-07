@@ -16,6 +16,7 @@ import {
   type ExpenseRulePayload,
 } from '@/api/expenseRules'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
+import { isDocumentItemAccount } from '@/utils/settlementAccounts'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
@@ -87,12 +88,9 @@ const accountByCode = computed<Record<string, ChartAccount>>(() => {
 function accountName(code: string): string {
   return accountByCode.value[code]?.name ?? ''
 }
-// Účty na výběr do cíle: jen nákladové (501/518/548…) a aktivní.
-const expenseAccounts = computed(() =>
-  accounts.value
-    .filter(a => (a.account_type === 'expense' || a.account_code.startsWith('04')) && a.is_active && !a.is_synthetic)
-    .sort((a, b) => a.account_code.localeCompare(b.account_code)),
-)
+// Účty na výběr do cíle: stejný rozsah jako pravidla výnosů, tedy i pořízení zboží (131)
+// nebo vnitřní zúčtování (395), jen ne saldokontní, daňové a peněžní účty.
+const expenseAccounts = computed(() => accounts.value.filter(isDocumentItemAccount))
 
 function effectiveAccount(r: ExpenseRule): string {
   return r.target_account_code || KIND_DEFAULT_ACCOUNT[r.expense_kind]

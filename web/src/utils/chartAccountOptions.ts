@@ -12,6 +12,7 @@
 // nechá.
 
 import type { ChartAccount } from '@/api/accounting'
+import { isDocumentItemAccount } from '@/utils/settlementAccounts'
 
 /**
  * Aktivní účty seřazené pro našeptávač: analytiky před svou syntetikou, jinak
@@ -53,11 +54,17 @@ export function accountPickerOptions(
   return out
 }
 
+/**
+ * Účty položky přijaté faktury. Stejný rozsah jako položka vydané faktury a pravidla
+ * výnosů i nákladů ({@link isDocumentItemAccount}), takže nejen náklad třídy 5, ale
+ * i pořízení zboží (131) nebo vnitřní zúčtování (395). Pořízení dlouhodobého majetku
+ * nabízí jen účty třídy 0.
+ */
 export function purchaseExpenseAccountOptions(
   accounts: readonly ChartAccount[],
   expenseKind?: string | null,
 ): ChartAccount[] {
   return accountPickerOptions(accounts, account =>
-    expenseKind === 'fixed_asset' ? account.account_code.startsWith('0') : account.account_code.startsWith('5'),
+    expenseKind === 'fixed_asset' ? account.account_code.startsWith('0') : isDocumentItemAccount(account),
   )
 }

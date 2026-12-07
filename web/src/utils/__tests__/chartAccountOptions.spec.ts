@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { accountPickerOptions } from '@/utils/chartAccountOptions'
+import { accountPickerOptions, purchaseExpenseAccountOptions } from '@/utils/chartAccountOptions'
 import type { ChartAccount } from '@/api/accounting'
 
 function account(id: number, code: string, parentId: number | null, isActive = true): ChartAccount {
@@ -79,5 +79,29 @@ describe('accountPickerOptions', () => {
       account(3, '343.100.1', 2),
     ])
     expect(codes(out)).toEqual(['343.100.1', '343.100', '343'])
+  })
+})
+
+describe('purchaseExpenseAccountOptions', () => {
+  const chart = [
+    account(1, '042', null),
+    account(2, '131', null),
+    account(3, '311', null),
+    account(4, '321', null),
+    account(5, '343', null),
+    account(6, '221', null),
+    account(7, '395', null),
+    account(8, '501', null),
+    account(9, '501.100', 8),
+    account(10, '518', null),
+    account(11, '548', null, false),
+  ]
+
+  it('nabídne stejný rozsah jako pravidla výnosů, tedy i 131 a 395', () => {
+    expect(codes(purchaseExpenseAccountOptions(chart))).toEqual(['042', '131', '395', '501.100', '501', '518'])
+  })
+
+  it('pořízení dlouhodobého majetku zůstává u účtů třídy 0', () => {
+    expect(codes(purchaseExpenseAccountOptions(chart, 'fixed_asset'))).toEqual(['042'])
   })
 })

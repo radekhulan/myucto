@@ -223,4 +223,19 @@ describe('templates from source documents', () => {
     await save.trigger('click')
     expect(m.createRule).not.toHaveBeenCalled()
   })
+
+  it('offers the same target accounts as revenue rules, including 131 and 395', async () => {
+    const acc = (id: number, code: string, parentId: number | null = null, isActive = true) => ({
+      id, supplier_id: 1, account_code: code, name: 'Účet ' + code, account_type: code.startsWith('5') ? 'expense' : 'asset',
+      normal_side: 'debit', is_synthetic: parentId === null, parent_id: parentId, is_active: isActive, created_at: '2026-01-01 00:00:00',
+    })
+    m.listAccounts.mockResolvedValue([
+      acc(1, '042'), acc(2, '131'), acc(3, '311'), acc(4, '321'), acc(5, '343'), acc(6, '221'),
+      acc(7, '395'), acc(8, '518'), acc(9, '518.990', 8), acc(10, '548', null, false),
+    ])
+    const wrapper = mount(ExpenseRules, { props: { initialDraft: { vendorId: 7, description: 'zboží' } }, global })
+    await flushPromises()
+    const accounts = wrapper.findComponent({ name: 'ChartAccountSelect' }).props('accounts') as { account_code: string }[]
+    expect(accounts.map(a => a.account_code).sort()).toEqual(['042', '131', '395', '518', '518.990'])
+  })
 })
