@@ -159,14 +159,16 @@ final class PreFinalizeCheckService
         $children = (array) ($profile['children'] ?? []);
         $legacyChildren = (int) ($profile['children_count'] ?? 0);
         $childrenOk = $legacyChildren === 0 || $children !== [];
+        // Dítě bez uplatněných měsíců je v tabulce č. 2 jen kvůli slevě na manžela/ku
+        // (pokyny k tab. č. 2) — prohlášení o druhém rodiči se u něj nevyžaduje.
         foreach ($children as $child) {
+            $claimsCredit = is_array($child) && (array) ($child['months'] ?? []) !== [];
             if (!is_array($child)
                 || trim((string) ($child['first_name'] ?? '')) === ''
                 || trim((string) ($child['last_name'] ?? '')) === ''
                 || (!TaxFamilyIdentifierService::hasBirthNumber($child) && empty($child['birth_date']))
                 || empty($child['shared_household_proved'])
-                || empty($child['other_parent_not_claimed_proved'])
-                || (array) ($child['months'] ?? []) === []) {
+                || ($claimsCredit && empty($child['other_parent_not_claimed_proved']))) {
                 $childrenOk = false;
                 break;
             }

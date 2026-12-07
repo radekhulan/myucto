@@ -54,7 +54,7 @@ final class DpfoXmlBuilder
     // pohltí sleva na poplatníka a na ř.73 nezbyde nic) zkušební EPO 31. 8. 2026
     // hlásilo „Oddíl 5/ř.73 - hodnota položky neodpovídá výpočtu (0)", dokud se
     // kc_slevy35c=0 posílalo jako chybějící atribut místo výslovné nuly.
-    private const VETA_D_FIELDS = ['kc_op15_1a', 'kc_op15_1c', 'kc_op15_1d', 'kc_op15_1e1', 'kc_op15_1e2', 'uhrn_slevy35ba', 'da_slevy35ba', 'da_slevy35c', 'kc_dazvyhod', 'kc_slevy35c', 'kc_danbonus', 'kc_dan_po_db', 'kc_dan_celk', 'kc_db_po_odpd', 'da_slezap', 'da_celod13', 'kc_zalzavc', 'kc_zalpred', 'kc_zbyvpred', 'm_invduch', 'm_cinvduch', 'm_ztpp', 'm_manz', 'kc_dztrata', 'kc_manztpp'];
+    private const VETA_D_FIELDS = ['kc_op15_1a', 'kc_op15_1c', 'kc_op15_1d', 'kc_op15_1e1', 'kc_op15_1e2', 'uhrn_slevy35ba', 'da_slevy35ba', 'da_slevy35c', 'kc_dazvyhod', 'kc_slevy35c', 'kc_danbonus', 'kc_dan_po_db', 'kc_dan_celk', 'kc_db_po_odpd', 'da_slezap', 'da_celod13', 'kc_zalzavc', 'kc_zalpred', 'kc_zbyvpred', 'm_invduch', 'm_cinvduch', 'm_ztpp', 'm_vyzmanzl', 'm_manz', 'kc_dztrata', 'kc_manztpp'];
 
     /**
      * Slevy a měsíční počty, které se při nule vynechávají — viz komentář u jejich
@@ -65,7 +65,7 @@ final class DpfoXmlBuilder
     private const VETA_D_OMIT_WHEN_ZERO = [
         'kc_op15_1c', 'kc_op15_1d', 'kc_op15_1e1', 'kc_op15_1e2', 'kc_manztpp',
         'kc_dazvyhod', 'kc_slevy35c', 'kc_danbonus',
-        'm_manz', 'm_ztpp', 'm_invduch', 'm_cinvduch',
+        'm_vyzmanzl', 'm_manz', 'm_ztpp', 'm_invduch', 'm_cinvduch',
     ];
 
     /**
@@ -155,6 +155,12 @@ final class DpfoXmlBuilder
         if (!$vetaD->hasAttribute('kc_slevy35c') && (float) ($fields['kc_dazvyhod'] ?? 0) > 0.0) {
             $vetaD->setAttribute('kc_slevy35c', $this->int($fields['kc_slevy35c'] ?? 0));
         }
+        // ř. 76 (kc_danbonus) — stejná výjimka: při nároku na zvýhodnění EPO počítá
+        // ř. 76 = ř. 72 − ř. 73 a chybějící nulový bonus hlásí jako „ř.76 neodpovídá
+        // výpočtu (0)" (zkušební EPO 8. 12. 2026, zvýhodnění plně pokryté daní).
+        if (!$vetaD->hasAttribute('kc_danbonus') && (float) ($fields['kc_dazvyhod'] ?? 0) > 0.0) {
+            $vetaD->setAttribute('kc_danbonus', $this->int($fields['kc_danbonus'] ?? 0));
+        }
         $family = (array) ($calc['family'] ?? []);
         $spouse = is_array($family['spouse'] ?? null) ? $family['spouse'] : null;
         if ($spouse !== null) {
@@ -166,11 +172,8 @@ final class DpfoXmlBuilder
             } elseif (!empty($spouse['birth_date'])) {
                 $vetaD->setAttribute('manz_d_nar', $this->formatDate($spouse['birth_date']));
             }
-            // m_manz se plní vždy (viz VETA_D_FIELDS výše, fields['m_manz']), i bez identity —
-            // EPO ověřuje ř.65a jako počet měsíců × sazba nezávisle na tom.
-            // m_ztpp patří poplatníkovi (viz VETA_D_FIELDS výše), ne manželovi/manželce —
-            // ZTP/P manžela zdvojnásobuje kc_op15_1c už v Kč (DpfoCalculator::spouseCreditFromClaim),
-            // XSD pro manžela žádné samostatné pole měsíců ZTP/P nemá.
+            // Měsíce slevy jdou z VETA_D_FIELDS výše: ř. 65a v m_vyzmanzl, ř. 65b (ZTP/P)
+            // v m_manz, viz DpfoReturnCalculator. m_ztpp patří poplatníkovi, ne manželovi.
         }
 
         // Dodatečné/opravné přiznání (dap_typ = O/D/E). U dodatečného (D/E) datum
@@ -196,7 +199,7 @@ final class DpfoXmlBuilder
 
         // da_slevy35ba je daň PO uplatnění slev (mezisoučet), ne částka slevy na manžela —
         // sleva na manžela/manželku samotná je kc_op15_1c (viz DpfoReturnCalculator).
-        if ((float) ($fields['kc_op15_1c'] ?? 0) > 0 && $spouse === null) {
+        if (((float) ($fields['kc_op15_1c'] ?? 0) > 0 || (float) ($fields['kc_manztpp'] ?? 0) > 0) && $spouse === null) {
             $warnings[] = 'Uplatněna sleva na manžela/manželku (kc_op15_1c), ale chybí jeho identifikace — EPO ji bez identity odmítne, doplňte před podáním.';
         }
         if (((float) ($fields['kc_dazvyhod'] ?? 0) > 0 || (float) ($fields['kc_danbonus'] ?? 0) > 0)

@@ -84,13 +84,15 @@ final class DpfoEpoBusinessValidator
         }
 
         $family = (array) ($result['family'] ?? []);
+        // Dítě bez uplatněných měsíců (prázdné `months`) je platný řádek tabulky č. 2 —
+        // pokyny do ní řadí i děti bez zvýhodnění (nulové počty), např. kvůli slevě na
+        // manžela/ku. Úplnost se proto posuzuje jen podle identifikace.
         foreach ((array) ($family['children'] ?? []) as $child) {
             if (!is_array($child)
                 || trim((string) ($child['first_name'] ?? '')) === ''
                 || trim((string) ($child['last_name'] ?? '')) === ''
-                || (!TaxFamilyIdentifierService::hasBirthNumber($child) && empty($child['birth_date']))
-                || (array) ($child['months'] ?? []) === []) {
-                $errors[] = 'DPFO: neúplné identifikační nebo měsíční údaje dítěte.';
+                || (!TaxFamilyIdentifierService::hasBirthNumber($child) && empty($child['birth_date']))) {
+                $errors[] = 'DPFO: neúplné identifikační údaje dítěte.';
                 break;
             }
         }
@@ -104,6 +106,27 @@ final class DpfoEpoBusinessValidator
             || empty($spouse['child_under_three_proved'])
         )) {
             $errors[] = 'DPFO: nárok na manželskou slevu není úplně doložen.';
+        }
+        // § 35bb ZDP a pokyny k tab. č. 2: sleva na manžela/ku se váže na dítě, které v roce
+        // nebylo starší 3 let a musí být v tabulce dětí i bez uplatněného zvýhodnění. Zkušební
+        // EPO bez něj slevu odmítá kritickou chybou. Dítě bez data narození (jen rodné číslo)
+        // se počítá jako vyhovující — věk z rodného čísla tu neověřujeme.
+        $fields = (array) ($result['fields'] ?? []);
+        $year = (int) ($podklady['year'] ?? 0);
+        if ($year > 0 && ((float) ($fields['kc_op15_1c'] ?? 0) > 0 || (float) ($fields['kc_manztpp'] ?? 0) > 0)) {
+            $youngestAllowed = sprintf('%04d-01-01', $year - 3);
+            $hasYoungChild = false;
+            foreach ((array) ($family['children'] ?? []) as $child) {
+                $birth = is_array($child) ? trim((string) ($child['birth_date'] ?? '')) : '';
+                if (is_array($child) && ($birth === '' || substr($birth, 0, 10) >= $youngestAllowed)) {
+                    $hasYoungChild = true;
+                    break;
+                }
+            }
+            if (!$hasYoungChild) {
+                $errors[] = 'DPFO: sleva na manžela/manželku vyžaduje v tabulce dětí vyživované dítě, které v roce '
+                    . 'nebylo starší 3 let — doplňte ho v daňovém profilu (Děti) i bez uplatněného zvýhodnění.';
+            }
         }
 
         $closing = $s7['closing'] ?? null;

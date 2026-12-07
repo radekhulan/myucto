@@ -540,12 +540,19 @@ final class TaxReturnReportBuilder
                 [['Dítě', 'left'], ['1. dítě', 'right'], ['2. dítě', 'right'], ['3. a další', 'right']], $children);
         }
         if (!empty($d['manz_prijmeni']) || !empty($d['manz_jmeno'])) {
+            // ř. 65a nese měsíce v m_vyzmanzl, ř. 65b (ZTP/P) v m_manz; sleva je součet obou řádků.
+            $months = isset($d['m_vyzmanzl']) || isset($d['m_manz'])
+                ? max((int) ($d['m_vyzmanzl'] ?? 0), (int) ($d['m_manz'] ?? 0))
+                : null;
+            $credit = $this->num($d, 'kc_op15_1c') === null && $this->num($d, 'kc_manztpp') === null
+                ? null
+                : (float) $this->num($d, 'kc_op15_1c') + (float) $this->num($d, 'kc_manztpp');
             $tables[] = $this->table('Manžel / manželka (§ 35ba odst. 1 písm. b)', null,
                 [['Jméno', 'left'], ['Měsíce', 'right'], ['Sleva', 'right']],
                 [$this->row([
                     $this->c(trim(($d['manz_jmeno'] ?? '') . ' ' . ($d['manz_prijmeni'] ?? ''))),
-                    $this->c(isset($d['m_manz']) ? (int) $d['m_manz'] : null, 'int'),
-                    $this->c($this->num($d, 'kc_op15_1c'), 'money'),
+                    $this->c($months, 'int'),
+                    $this->c($credit, 'money'),
                 ])]);
         }
 

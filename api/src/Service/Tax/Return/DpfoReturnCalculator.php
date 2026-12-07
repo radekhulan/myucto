@@ -202,16 +202,17 @@ final class DpfoReturnCalculator
         $creditSpouse = TaxFormAmount::kc($spouseClaim !== null
             ? DpfoCalculator::spouseCreditFromClaim($spouseClaim, $c)
             : (!empty($profile['spouse_credit']) ? (float) ($c['credit_spouse'] ?? 24840) : 0.0));
-        // m_manz (ř.65a) — EPO ověřuje součin počet měsíců × sazba i při nulovém nároku;
-        // legacy vstup bez měsíců (jen spouse_credit=true) znamená celý rok.
+        // Legacy vstup bez měsíců (jen spouse_credit=true) znamená celý rok.
         $spouseMonths = $spouseClaim !== null
             ? max(0, min(12, (int) ($spouseClaim['eligible_months'] ?? 0)))
             : (!empty($profile['spouse_credit']) ? 12 : 0);
-        // ř. 65b (kc_manztpp) — ZTP/P u manžela/manželky zdvojnásobuje slevu (viz
-        // DpfoCalculator::spouseCreditFromClaim); EPO chce zvlášť i tu "přidanou" polovinu.
-        $spouseZtppExtra = !empty($spouseClaim['ztpp'] ?? null)
-            ? TaxFormAmount::kc((float) ($c['credit_spouse'] ?? 24840) * $spouseMonths / 12)
-            : 0.0;
+        // ř. 65a = sleva bez ZTP/P (2 070 Kč/měsíc, měsíce v m_vyzmanzl), ř. 65b = manžel/ka
+        // se ZTP/P (dvojnásobek 4 140 Kč/měsíc, měsíce v m_manz) — pokyny k ř. 65a/65b,
+        // ř. 70 sčítá oba. Mapování měsíců na atributy ověřeno bisekcí proti zkušebnímu
+        // EPO 8. 12. 2026: EPO kontroluje ř. 65a = m_vyzmanzl × 2 070 a ř. 65b = m_manz × 4 140.
+        $spouseZtpp = !empty($spouseClaim['ztpp'] ?? null);
+        $spouseLine65a = $spouseZtpp ? 0.0 : $creditSpouse;
+        $spouseLine65b = $spouseZtpp ? $creditSpouse : 0.0;
         $creditDisability12 = TaxFormAmount::kc((float) ($c['credit_disability_12'] ?? 2520) * max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))) / 12);
         $creditDisability3 = TaxFormAmount::kc((float) ($c['credit_disability_3'] ?? 5040) * max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))) / 12);
         $creditZtpp = TaxFormAmount::kc((float) ($c['credit_ztpp'] ?? 16140) * max(0, min(12, (int) ($profile['ztpp_months'] ?? 0))) / 12);
@@ -386,7 +387,7 @@ final class DpfoReturnCalculator
             'da_slezap' => round($tax16, 2),
             'da_celod13' => (float) (int) ceil($tax16),
             'kc_op15_1a' => $this->i($creditTaxpayer),
-            'kc_op15_1c' => $this->i($creditSpouse),
+            'kc_op15_1c' => $this->i($spouseLine65a),
             'kc_op15_1d' => $this->i($creditDisability12),
             'kc_op15_1e1' => $this->i($creditDisability3),
             'kc_op15_1e2' => $this->i($creditZtpp),
@@ -422,8 +423,9 @@ final class DpfoReturnCalculator
             'm_invduch' => (float) max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))),
             'm_cinvduch' => (float) max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))),
             'm_ztpp' => (float) max(0, min(12, (int) ($profile['ztpp_months'] ?? 0))),
-            'm_manz' => (float) $spouseMonths,
-            'kc_manztpp' => $this->i($spouseZtppExtra),
+            'm_vyzmanzl' => (float) ($spouseZtpp ? 0 : $spouseMonths),
+            'm_manz' => (float) ($spouseZtpp ? $spouseMonths : 0),
+            'kc_manztpp' => $this->i($spouseLine65b),
             // ř. 61 — daňová ztráta vzniklá v tomto ZO (záporný ř. 41); EPO chce řádek
             // vyplněný i jako 0, ne prázdný, jinak formuli nemá s čím srovnat.
             'kc_dztrata' => $this->i(max(0.0, round(-$group710, 2))),

@@ -346,19 +346,35 @@ final class DpfoReturnCalculatorTest extends TestCase
         self::assertSame(0.0, (float) $r2['fields']['m_ztpp']);
     }
 
-    /** ř. 65a/65b — m_manz a kc_manztpp musí být vždy přítomné, i bez nároku na slevu. */
+    /**
+     * ř. 65a (kc_op15_1c, měsíce m_vyzmanzl) a ř. 65b (kc_manztpp, měsíce m_manz) —
+     * pole jsou vždy přítomná, i bez nároku. Manžel/ka se ZTP/P jde celou dvojnásobnou
+     * slevou do ř. 65b (pokyny k ř. 65b: 49 680 Kč ročně, 4 140 Kč měsíčně), ř. 65a
+     * zůstává nulový; ř. 70 je součtem obou.
+     */
     public function testSpouseMonthsAndZtppExtraAreExposed(): void
     {
         $r = $this->calcRun(['s7_base' => 500000]);
         self::assertSame(0.0, (float) $r['fields']['m_manz']);
+        self::assertSame(0.0, (float) $r['fields']['m_vyzmanzl']);
         self::assertSame(0.0, (float) $r['fields']['kc_manztpp']);
 
         $r2 = $this->calcRun(['s7_base' => 500000], [], [
             'spouse_claim' => ['eligible_months' => 12, 'ztpp' => true],
         ]);
         self::assertSame(12.0, (float) $r2['fields']['m_manz']);
-        // ZTP/P zdvojnásobuje slevu na manžela (24840 → 49680); "přidaná" polovina = 24840.
-        self::assertSame(24840.0, (float) $r2['fields']['kc_manztpp']);
+        self::assertSame(0.0, (float) $r2['fields']['m_vyzmanzl']);
+        self::assertSame(49680.0, (float) $r2['fields']['kc_manztpp']);
+        self::assertSame(0.0, (float) $r2['fields']['kc_op15_1c']);
+        self::assertSame(80520.0, (float) $r2['fields']['uhrn_slevy35ba']);
+
+        $r3 = $this->calcRun(['s7_base' => 500000], [], [
+            'spouse_claim' => ['eligible_months' => 7, 'ztpp' => false],
+        ]);
+        self::assertSame(0.0, (float) $r3['fields']['m_manz']);
+        self::assertSame(7.0, (float) $r3['fields']['m_vyzmanzl']);
+        self::assertSame(14490.0, (float) $r3['fields']['kc_op15_1c']); // 7 × 2 070
+        self::assertSame(0.0, (float) $r3['fields']['kc_manztpp']);
     }
 
     /** ř. 61 (kc_dztrata) — ztráta vzniklá v běžném ZO, EPO chce explicitní 0, ne prázdno. */

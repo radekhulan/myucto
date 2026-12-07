@@ -195,6 +195,8 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
         self::assertStringNotContainsString('kc_op15_1c=', $xml);
         self::assertStringNotContainsString('m_manz=', $xml);
         self::assertStringNotContainsString('kc_manztpp=', $xml);
+        self::assertStringNotContainsString('m_vyzmanzl=', $xml);
+        self::assertStringNotContainsString('kc_danbonus=', $xml);
         // Součtové a daňové řádky se naopak plní i nulou — stojí na nich křížové kontroly.
         self::assertStringContainsString('uhrn_slevy35ba=', $xml);
     }
@@ -204,8 +206,43 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
         $calc = $this->calc(profile: ['spouse_claim' => ['eligible_months' => 12]]);
         $xml = $this->build($calc)['xml'];
 
-        self::assertStringContainsString('m_manz="12"', $xml);
+        // ř. 65a: částka kc_op15_1c, počet měsíců m_vyzmanzl. m_manz patří ř. 65b (ZTP/P)
+        // — zkušební EPO 8. 12. 2026 bisekcí: s m_manz u slevy bez ZTP/P hlásí „ř.65a
+        // má být počet měsíců × 2070" i „ř.65b má být počet měsíců × 4140".
+        self::assertStringContainsString('m_vyzmanzl="12"', $xml);
         self::assertStringContainsString('kc_op15_1c="24840"', $xml);
+        self::assertStringNotContainsString('m_manz=', $xml);
+        self::assertStringNotContainsString('kc_manztpp=', $xml);
+    }
+
+    /** ř. 65b: manžel/ka se ZTP/P — celá dvojnásobná sleva a měsíce jdou do ř. 65b, ř. 65a zůstává prázdný. */
+    public function testZtppSpouseCreditGoesToLine65b(): void
+    {
+        $calc = $this->calc(profile: ['spouse_claim' => ['eligible_months' => 12, 'ztpp' => true]]);
+        $xml = $this->build($calc)['xml'];
+
+        self::assertStringContainsString('m_manz="12"', $xml);
+        self::assertStringContainsString('kc_manztpp="49680"', $xml);
+        self::assertStringNotContainsString('kc_op15_1c=', $xml);
+        self::assertStringNotContainsString('m_vyzmanzl=', $xml);
+        self::assertStringContainsString('uhrn_slevy35ba="80520"', $xml);
+    }
+
+    /**
+     * ř. 76 (kc_danbonus) — při nároku na zvýhodnění (kc_dazvyhod > 0) musí jít i nulový
+     * bonus výslovně. Zkušební EPO 8. 12. 2026: bez atributu „ř.76 neodpovídá výpočtu (0)".
+     */
+    public function testZeroChildBonusIsSentWhenChildCreditIsClaimed(): void
+    {
+        $months = array_map(static fn (int $m): array => ['month' => $m, 'claimed' => true, 'order' => 1, 'ztpp' => false], range(1, 12));
+        $calc = $this->calc(profile: ['children' => [[
+            'first_name' => 'Ema', 'last_name' => 'Testová', 'birth_date' => '2020-01-01', 'months' => $months,
+        ]]]);
+        self::assertSame(0.0, (float) $calc['fields']['kc_danbonus'], 'Předpoklad: daň pokryje celé zvýhodnění.');
+        $xml = $this->build($calc)['xml'];
+
+        self::assertStringContainsString('kc_dazvyhod="15204"', $xml);
+        self::assertStringContainsString('kc_danbonus="0"', $xml);
     }
 
     /** Zveřejněná struktura EPO DPFDP7 přijímá jen roky 2024 a 2025. */
