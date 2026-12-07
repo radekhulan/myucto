@@ -12,7 +12,9 @@ $toolDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $toolDir 'Export-PohodaMdb.ps1')
 . (Join-Path $toolDir '..\pamica-export\Export-Pamica.ps1')
 
-$testRoot = Join-Path $env:TEMP ('pohoda-sql-export-' + [Guid]::NewGuid().ToString('N'))
+# SQL nástroje běží i v PowerShellu 7 na Linuxu a macOS, kde TEMP není.
+$tempBase = if ($env:TEMP) { $env:TEMP } else { [IO.Path]::GetTempPath() }
+$testRoot = Join-Path $tempBase ('pohoda-sql-export-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 $secret = 'Fiktivni-Heslo-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
 
@@ -23,6 +25,12 @@ function Assert-True([bool]$Condition, [string]$Message) {
 function Get-PlainText([Security.SecureString]$Value) {
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
     try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+}
+
+# Desetinné číslo tak, jak ho vrátí čtečka SQL. Přetypování textu [decimal]'…' jde
+# v PowerShellu 7 přes double a -12.3400 z něj vyjde jako -12.33999…
+function Get-Decimal([string]$Text) {
+    return [decimal]::Parse($Text, [Globalization.CultureInfo]::InvariantCulture)
 }
 
 # Odpovědi na Read-Host v pořadí dotazů; zapamatuje si texty dotazů a skryté zadání.
@@ -82,6 +90,23 @@ try {
     [IO.File]::WriteAllText($unknown, '{ "server": "x" }')
     try { Read-PohodaSqlConfig $unknown | Out-Null; throw 'Neznámý klíč prošel.' } catch {
         Assert-True ($_.Exception.Message -like '*neznámý klíč server*') 'Neznámý klíč se nehlásí.'
+    }
+
+    # --- platforma: mimo Windows jen přihlášení SQL ------------------------------
+    Assert-PohodaSqlPlatform
+    $windowsLogin = New-PohodaSqlSettings
+    $windowsLogin.Host = 'SERVER'
+    Assert-PohodaSqlSettingsSupported $windowsLogin $true
+    try { Assert-PohodaSqlSettingsSupported $windowsLogin $false; throw 'Přihlášení účtem Windows mimo Windows prošlo.' } catch {
+        Assert-True ($_.Exception.Message -like '*jde jen ve Windows*user a password*') "Přihlášení účtem Windows mimo Windows hlásí něco jiného: $($_.Exception.Message)"
+    }
+    Assert-PohodaSqlSettingsSupported (Read-PohodaSqlConfig $config) $false
+    $odbcElsewhere = Read-PohodaSqlConfig $config
+    $odbcElsewhere.Driver = 'odbc'
+    $odbcElsewhere.OdbcDriver = 'Fiktivni ODBC ovladac MyUcto'
+    try { Assert-PohodaSqlSettingsSupported $odbcElsewhere $false; throw 'Chybějící ODBC ovladač mimo Windows prošel.' } catch {
+        Assert-True ($_.Exception.Message -like '*Fiktivni ODBC ovladac MyUcto*driver sqlclient*') "Chybějící ODBC ovladač hlásí něco jiného: $($_.Exception.Message)"
+        Assert-True ($_.Exception.Message -notlike "*$secret*") 'Hláška o ODBC ovladači obsahuje heslo.'
     }
 
     # --- spojení: SqlClient ----------------------------------------------------
@@ -150,13 +175,13 @@ try {
     }
 
     # --- hodnoty: desetinná čísla a vypočtené sloupce ---------------------------
-    Assert-True ((ConvertTo-PohodaXmlText ([decimal]'100.0000')) -eq '100') 'money 100.0000 se nezkrátilo na 100.'
-    Assert-True ((ConvertTo-PohodaXmlText ([decimal]'-12.3400')) -eq '-12.34') 'Desetinné číslo ztratilo platné místo.'
-    Assert-True ((ConvertTo-PohodaXmlText ([decimal]'0.0000')) -eq '0') 'Nula se nezkrátila.'
+    Assert-True ((ConvertTo-PohodaXmlText ((Get-Decimal '100.0000'))) -eq '100') 'money 100.0000 se nezkrátilo na 100.'
+    Assert-True ((ConvertTo-PohodaXmlText ((Get-Decimal '-12.3400'))) -eq '-12.34') 'Desetinné číslo ztratilo platné místo.'
+    Assert-True ((ConvertTo-PohodaXmlText ((Get-Decimal '0.0000'))) -eq '0') 'Nula se nezkrátila.'
     $sw = New-Object IO.StringWriter
     $xw = [Xml.XmlWriter]::Create($sw, (New-Object Xml.XmlWriterSettings -Property @{ OmitXmlDeclaration = $true; ConformanceLevel = 'Fragment' }))
-    Write-PohodaValue $xw 'Kc' ([decimal]'1250.5000')
-    Write-PamicaValue $xw 'KcP' ([decimal]'80.0000')
+    Write-PohodaValue $xw 'Kc' ((Get-Decimal '1250.5000'))
+    Write-PamicaValue $xw 'KcP' ((Get-Decimal '80.0000'))
     $xw.Flush()
     Assert-True ($sw.ToString() -eq '<Kc>1250.5</Kc><KcP>80</KcP>') "Skupiny majetek/mzdy zapisují desetinná čísla jinak: $($sw.ToString())"
     foreach ($skip in 'Test-PohodaSkipColumn', 'Test-PamicaSkipColumn') {
@@ -167,7 +192,8 @@ try {
     Write-Output 'POHODA_SQL_EXPORT_OK'
 } finally {
     if (Test-Path -LiteralPath $testRoot) {
-        $resolvedTemp = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\'
+        $separator = [IO.Path]::DirectorySeparatorChar
+        $resolvedTemp = [IO.Path]::GetFullPath($tempBase).TrimEnd($separator) + $separator
         $resolvedTestRoot = [IO.Path]::GetFullPath($testRoot)
         if (-not $resolvedTestRoot.StartsWith($resolvedTemp, [StringComparison]::OrdinalIgnoreCase)) {
             throw "Refusing to remove unexpected test path $resolvedTestRoot."

@@ -19,9 +19,10 @@
     ZAMpomer a MZ); rozhoduje obsah, ne název databáze.
 
     Požadavky: Windows PowerShell 5.1 (součást Windows 10 a 11) nebo PowerShell 7 a přístup
-    na SQL Server. Ovladač SqlClient je součástí Windows; Microsoft ODBC Driver for SQL
-    Server je potřeba jen při volbě driver odbc. Skript potřebuje vedle sebe
-    Export-Pamica.ps1 a PohodaSql-Common.ps1.
+    na SQL Server. Ovladač SqlClient je součástí Windows i PowerShellu 7; Microsoft ODBC
+    Driver for SQL Server je potřeba jen při volbě driver odbc. V PowerShellu 7 běží skript
+    i na Linuxu a macOS (pwsh -File Export-PamicaSQL.ps1), tam jen s přihlášením SQL.
+    Skript potřebuje vedle sebe Export-Pamica.ps1 a PohodaSql-Common.ps1.
 
 .PARAMETER Config
     Konfigurační soubor JSON s připojením. Bez zadání pamica-sql.json vedle skriptu, nebo dotazy.
@@ -58,11 +59,6 @@ $ErrorActionPreference = 'Stop'
 # Z .cmd přes -File přijde "2025,2026" jako jeden řetězec ([int[]] z něj dělal 20252026).
 $Rok = @($Rok | ForEach-Object { "$_" -split '[,;\s]+' } | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
 
-if ($env:OS -ne 'Windows_NT') {
-    Write-Host 'Skript běží jen na Windows.' -ForegroundColor Red
-    exit 1
-}
-
 $library = Join-Path $PSScriptRoot 'Export-Pamica.ps1'
 # Ve staženém balíčku leží PohodaSql-Common.ps1 vedle skriptu, v repozitáři v pohoda-export.
 $sqlCommon = @(
@@ -74,6 +70,12 @@ if (-not (Test-Path -LiteralPath $library -PathType Leaf) -or -not $sqlCommon) {
     exit 1
 }
 . $sqlCommon
+try {
+    Assert-PohodaSqlPlatform
+} catch {
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    exit 1
+}
 # Export-Pamica.ps1 má vlastní parametry; tečkové načtení je naváže v tomto skriptu,
 # proto se mu předají hodnoty -Rok, -Ico a -Vystup, jinak by je vynulovalo.
 . $library -Rok $Rok -Ico $Ico -Vystup $Vystup

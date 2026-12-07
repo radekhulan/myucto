@@ -73,7 +73,8 @@ nástroj přepíše. Jednotlivé změny i souhrn běhu zapisuje do protokolu akt
    Položka je v menu Systém, které vidí administrátor; jiný uživatel otevře
    průvodce přímým odkazem `/imports/pohoda`.
 3. **Počítač s Windows** pro exportní nástroje. Běží v PowerShellu 5.1, který
-   je součástí Windows 10 a 11.
+   je součástí Windows 10 a 11. Export z POHODA SQL (cesta 3) jde spustit
+   i v PowerShellu 7 na Linuxu nebo macOS.
 4. **Podle zvolené cesty:** nainstalovaná POHODA (cesta 1), kopie datového
    souboru MDB a ovladač Microsoft Access Database Engine (cesta 2), síťový
    přístup k SQL Serveru s POHODOU (cesta 3).
@@ -489,6 +490,13 @@ Konfigurace `pohoda-sql.json` (hodnoty ve vzoru jsou fiktivní):
 Na klíč, který v souboru chybí, se nástroj zeptá: server, port, uživatele,
 heslo (skrytě, nikam se nevypisuje) a důvěru v certifikát. Soubor
 `pohoda-sql.json` s heslem po exportu smažte.
+
+**Linux a macOS.** SQL nástroj běží i v PowerShellu 7 na Linuxu nebo macOS:
+`pwsh -File Export-PohodaSQL.ps1 -Config pohoda-sql.json`. Mimo Windows je
+potřeba přihlášení SQL (vyplněný `user` a `password`), přihlášení účtem Windows
+nástroj odmítne. Výchozí ovladač `sqlclient` je součástí PowerShellu 7; pro
+`odbc` nainstalujte unixODBC a Microsoft ODBC Driver for SQL Server. Export
+z datového souboru MDB (cesty 1 a 2) běží jen ve Windows.
 
 | Parametr | Význam |
 |---|---|

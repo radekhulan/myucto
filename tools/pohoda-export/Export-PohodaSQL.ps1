@@ -23,7 +23,7 @@
       port                    TCP port; prázdné = výchozí 1433 nebo pojmenovaná instance
                               přes službu SQL Browser
       database                databáze agendy StwPh_<IČO>_<rok>; prázdné = výběr ze seznamu
-      user, password          přihlášení SQL; prázdný user = účet Windows
+      user, password          přihlášení SQL; prázdný user = účet Windows (jen ve Windows)
       trustServerCertificate  true = certifikát serveru se neověřuje (výchozí)
       driver                  sqlclient (výchozí, součást Windows) nebo odbc
       odbcDriver              jen pro driver odbc, výchozí ODBC Driver 18 for SQL Server
@@ -34,8 +34,9 @@
     ji vyberou bez dotazu.
 
     Požadavky: Windows PowerShell 5.1 (součást Windows 10 a 11) nebo PowerShell 7 a přístup
-    na SQL Server. Ovladač SqlClient je součástí Windows; Microsoft ODBC Driver for SQL
-    Server je potřeba jen při volbě driver odbc.
+    na SQL Server. Ovladač SqlClient je součástí Windows i PowerShellu 7; Microsoft ODBC
+    Driver for SQL Server je potřeba jen při volbě driver odbc. V PowerShellu 7 běží skript
+    i na Linuxu a macOS (pwsh -File Export-PohodaSQL.ps1), tam jen s přihlášením SQL.
 
 .PARAMETER Config
     Konfigurační soubor JSON s připojením. Bez zadání pohoda-sql.json vedle skriptu, nebo dotazy.
@@ -80,10 +81,6 @@ $ErrorActionPreference = 'Stop'
 # Před tečkovým načtením knihoven, které $PSBoundParameters přepíšou.
 $yearWasSpecified = $PSBoundParameters.ContainsKey('Rok')
 
-if ($env:OS -ne 'Windows_NT') {
-    throw 'Skript běží jen na Windows.'
-}
-
 foreach ($required in 'Pohoda-Common.ps1', 'PohodaSql-Common.ps1', 'Export-PohodaMdb.ps1') {
     if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $required) -PathType Leaf)) {
         throw "Chybí $required. Stáhněte a rozbalte celý ZIP převodníku, aby všechny skripty ležely ve stejné složce."
@@ -91,6 +88,7 @@ foreach ($required in 'Pohoda-Common.ps1', 'PohodaSql-Common.ps1', 'Export-Pohod
 }
 . (Join-Path $PSScriptRoot 'Pohoda-Common.ps1')
 . (Join-Path $PSScriptRoot 'PohodaSql-Common.ps1')
+Assert-PohodaSqlPlatform
 # Export-PohodaMdb.ps1 má vlastní parametry; tečkové načtení je naváže v tomto skriptu,
 # proto se mu předají hodnoty -Vystup a -Databaze, jinak by je vynulovalo.
 . (Join-Path $PSScriptRoot 'Export-PohodaMdb.ps1') -Vystup $Vystup -Databaze $Databaze

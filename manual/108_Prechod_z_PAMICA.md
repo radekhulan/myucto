@@ -50,7 +50,8 @@ nepřevádí, to je samostatná kapitola [Přechod z POHODY](107_Prechod_z_POHOD
 3. **Začátek vedení mezd.** Rozhodněte, od kterého měsíce bude mzdy počítat
    MyÚčto. Jiný než navržený začátek nastavte v `Mzdy → Nastavení mezd` ještě
    před převodem posledního roku ([§ 108.9.2](#10892-co-prevod-prenese)).
-4. **Windows počítač** s PowerShellem 5.1 pro exportní nástroj. Pro datový
+4. **Windows počítač** s PowerShellem 5.1 pro exportní nástroj. Export z PAMICA
+   SQL jde spustit i v PowerShellu 7 na Linuxu nebo macOS. Pro datový
    soubor `.mdb` potřebujete ovladač Microsoft Access Database Engine.
    PAMICA musí být během exportu z datového souboru zavřená.
 5. **Číslo ČSSZ a pojišťoven v Nastavení firmy** (variabilní symbol ČSSZ, kód
@@ -328,6 +329,12 @@ Uživateli SQL stačí role `db_datareader` v mzdové databázi. Výchozí ovlad
 je součástí Windows; jen při volbě `"driver": "odbc"` nainstalujte
 [Microsoft ODBC Driver for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server).
 Soubor `pamica-sql.json` s heslem po exportu smažte.
+
+SQL nástroj běží i v PowerShellu 7 na Linuxu nebo macOS:
+`pwsh -File Export-PamicaSQL.ps1 -Config pamica-sql.json`. Mimo Windows je
+potřeba přihlášení SQL (vyplněný `user` a `password`), přihlášení účtem Windows
+nástroj odmítne; pro `odbc` je potřeba i unixODBC. Export z datového souboru
+`.mdb` (`Export-Pamica.cmd`) běží jen ve Windows.
 
 ### 108.9.2 Co převod přenese
 

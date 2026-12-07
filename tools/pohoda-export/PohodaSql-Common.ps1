@@ -9,7 +9,7 @@
       port                    TCP port; prázdné = výchozí instance (1433) nebo pojmenovaná
                               instance přes službu SQL Browser
       database                databáze agendy; prázdné = výběr ze seznamu
-      user                    přihlašovací jméno SQL; prázdné = účet Windows
+      user                    přihlašovací jméno SQL; prázdné = účet Windows (jen ve Windows)
       password                heslo k přihlašovacímu jménu
       trustServerCertificate  true = certifikát serveru se neověřuje (výchozí)
       driver                  sqlclient (výchozí, součást Windows) nebo odbc
@@ -18,11 +18,49 @@
     Chybějící klíč se skript zeptá. Heslo se čte skrytě a drží se jen jako SecureString;
     do výstupu, spojení ani logu se nevypisuje. Připojení je vždy šifrované, jen pro čtení
     (ApplicationIntent=ReadOnly) a skripty posílají jen dotazy SELECT.
+
+    Skripty běží ve Windows PowerShellu 5.1 a v PowerShellu 7 i na Linuxu a macOS. Mimo
+    Windows nejde přihlášení účtem Windows (je potřeba přihlášení SQL) a ovladač odbc
+    potřebuje unixODBC s nainstalovaným ODBC ovladačem pro SQL Server.
 #>
 
 $PohodaSqlDefaultOdbcDriver = 'ODBC Driver 18 for SQL Server'
 $PohodaSqlApplicationName = 'MyUcto export (jen cteni)'
 $PohodaSqlKeys = @('host', 'port', 'database', 'user', 'password', 'trustServerCertificate', 'driver', 'odbcDriver')
+
+<# Běží skript ve Windows? Windows PowerShell 5.1 (edice Desktop) jinde neběží a $IsWindows nemá. #>
+function Test-PohodaSqlWindows {
+    if ($PSVersionTable.PSEdition -eq 'Core') { return [bool]$IsWindows }
+    return $true
+}
+
+<# Mimo Windows jen PowerShell 7 a novější (s ním je SQL export ověřený). #>
+function Assert-PohodaSqlPlatform {
+    if (Test-PohodaSqlWindows) { return }
+    if ($PSVersionTable.PSVersion.Major -lt 7) {
+        throw "Na Linuxu a macOS skript potřebuje PowerShell 7 nebo novější, tento počítač má verzi $($PSVersionTable.PSVersion)."
+    }
+}
+
+<#
+    Odmítne nastavení, které mimo Windows nejde použít: přihlášení účtem Windows a ovladač
+    odbc bez unixODBC nebo bez zadaného ODBC ovladače. Ve Windows nekontroluje nic.
+#>
+function Assert-PohodaSqlSettingsSupported($Settings, [bool]$Windows = (Test-PohodaSqlWindows)) {
+    if ($Windows) { return }
+    if ($Settings.User -eq '') {
+        throw 'Přihlášení účtem Windows jde jen ve Windows. Na Linuxu a macOS zadejte přihlášení SQL (klíče user a password v konfiguraci).'
+    }
+    if ($Settings.Driver -ne 'odbc') { return }
+    $odbcinst = Get-Command odbcinst -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $odbcinst) {
+        throw "Ovladač odbc potřebuje na Linuxu a macOS unixODBC (příkaz odbcinst) a $($Settings.OdbcDriver). Nainstalujte je, nebo použijte driver sqlclient."
+    }
+    $installed = @(& $odbcinst.Source -q -d 2>$null | ForEach-Object { ([string]$_).Trim().Trim('[', ']') })
+    if ($installed -notcontains $Settings.OdbcDriver) {
+        throw "ODBC ovladač $($Settings.OdbcDriver) není nainstalovaný (odbcinst -q -d). Nainstalujte Microsoft ODBC Driver for SQL Server, nebo použijte driver sqlclient."
+    }
+}
 
 function New-PohodaSqlSettings {
     return [pscustomobject]@{
@@ -120,7 +158,8 @@ function Complete-PohodaSqlSettings($Settings) {
         $Settings.Port = ConvertTo-PohodaSqlPort (Read-Host 'Port (prázdné = výchozí 1433, u pojmenované instance ho zjistí SQL Browser)')
     }
     if (-not $Settings.Present['user']) {
-        $Settings.User = ([string](Read-Host 'Uživatel SQL (prázdné = přihlásit se účtem Windows)')).Trim()
+        $prompt = if (Test-PohodaSqlWindows) { 'Uživatel SQL (prázdné = přihlásit se účtem Windows)' } else { 'Uživatel SQL' }
+        $Settings.User = ([string](Read-Host $prompt)).Trim()
     }
     if ($Settings.User -ne '' -and $null -eq $Settings.Password) {
         $Settings.Password = Read-Host "Heslo uživatele $($Settings.User)" -AsSecureString
@@ -200,6 +239,7 @@ function New-PohodaSqlConnection($Settings, [string]$Database) {
 }
 
 function Open-PohodaSqlConnection($Settings, [string]$Database) {
+    Assert-PohodaSqlSettingsSupported $Settings
     $connection = New-PohodaSqlConnection $Settings $Database
     try {
         $connection.Open()
