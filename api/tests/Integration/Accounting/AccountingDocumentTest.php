@@ -469,10 +469,16 @@ final class AccountingDocumentTest extends TestCase
              VALUES (?, 'payable', 'Převzatý závazek', ?, ?, ?, 'CZK', 1200, 1200, '325', '518', 'posted', 'OZ-UD-PS', ?)"
         )->execute([$this->supplierId, self::YEAR . '-01-01', self::YEAR . '-01-01', self::YEAR . '-01-31', self::YEAR . '-01-01 10:00:00']);
         $itemId = (int) $pdo->lastInsertId();
-        $line = $pdo->query("SELECT line_no, account_id FROM journal_entry_lines WHERE entry_id = {$entryId} AND side = 'credit'")->fetch(\PDO::FETCH_ASSOC);
+        $line = $pdo->query("SELECT id, line_no, account_id FROM journal_entry_lines WHERE entry_id = {$entryId} AND side = 'credit'")->fetch(\PDO::FETCH_ASSOC);
         $pdo->prepare("INSERT INTO journal_settlement_allocations (supplier_id, entry_id, line_no, account_id, side, doc_type, doc_id, amount, kind)
                        VALUES (?, ?, ?, ?, 'credit', 'other_item', ?, 1200, 'origin')")
             ->execute([$this->supplierId, $entryId, (int) $line['line_no'], (int) $line['account_id'], $itemId]);
+        $pdo->prepare("INSERT INTO dimension_values (type_id, supplier_id, code, name) VALUES (?, ?, 'K2', 'Oddíl')")
+            ->execute([$this->centreTypeId, $this->supplierId]);
+        $otherCentreId = (int) $pdo->lastInsertId();
+        $this->dimensions->replaceLineSplits($this->supplierId, (int) $line['id'], [
+            $this->centreTypeId => [$this->centreValueId => 0.65, $otherCentreId => 0.35],
+        ]);
 
         $entries = $this->service->build($this->supplierId, 'other_item', $itemId)['entries'];
 
@@ -483,6 +489,12 @@ final class AccountingDocumentTest extends TestCase
         self::assertSame([['D', '325', 1200.0]],
             array_map(static fn (array $l): array => [$l['side'], $l['account_code'], $l['amount']], $entries[0]['lines']),
             'Jen řádek předpisu a jen částka položky, ne celý zůstatkový zápis.');
+        self::assertSame([
+            ['type' => 'Středisko UD', 'parts' => [
+                ['label' => 'K1 Klub syntetický', 'share' => '65', 'amount' => 780.0],
+                ['label' => 'K2 Oddíl', 'share' => '35', 'amount' => 420.0],
+            ]],
+        ], $entries[0]['lines'][0]['dimensions']);
 
         // Druhá část předpisu na jiném řádku, která s ním nesedí účtem: vytiskne se jen sedící část a poznámka.
         $debitLine = (int) $pdo->query("SELECT line_no FROM journal_entry_lines WHERE entry_id = {$entryId} AND side = 'debit'")->fetchColumn();

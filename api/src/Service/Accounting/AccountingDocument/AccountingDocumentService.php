@@ -424,11 +424,12 @@ final class AccountingDocumentService
      * dostávají zbytek po zaokrouhlení (větší podíl, pak nižší id hodnoty).
      *
      * @param list<int> $lineIds
+     * @param array<int,float> $partialAmounts
      * @return array<int,array<int,list<array{value_id:int, share:string, cents:int}>>> řádek => typ => díly
      */
-    private function lineSplitParts(int $supplierId, array $lineIds): array
+    private function lineSplitParts(int $supplierId, array $lineIds, array $partialAmounts): array
     {
-        [$sql, $params] = DimensionSplitAllocation::linePartsSql($supplierId, $lineIds);
+        [$sql, $params] = DimensionSplitAllocation::linePartsSql($supplierId, $lineIds, $partialAmounts);
         if ($params === []) {
             return [];
         }
@@ -459,14 +460,19 @@ final class AccountingDocumentService
         }
         $valueIds = [];
         $lineIds = [];
+        $partialAmounts = [];
         foreach ($entries as $entry) {
             foreach ($entry['lines'] as $line) {
                 array_push($valueIds, ...array_values($line['dimensions']));
-                $lineIds[] = (int) $line['id'];
+                $lineId = (int) $line['id'];
+                $lineIds[] = $lineId;
+                if (!empty($entry['partial'])) {
+                    $partialAmounts[$lineId] = (float) $line['amount'];
+                }
             }
         }
         // Typ s rozpadem nemá na řádku jedinou hodnotu, jeho hodnoty jsou jen v rozpadu.
-        $splits = $this->lineSplitParts($supplierId, $lineIds);
+        $splits = $this->lineSplitParts($supplierId, $lineIds, $partialAmounts);
         foreach ($splits as $byType) {
             foreach ($byType as $parts) {
                 array_push($valueIds, ...array_column($parts, 'value_id'));
