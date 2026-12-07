@@ -160,8 +160,9 @@ final class DppoTakenOverDepreciationTest extends TestCase
     }
 
     /**
-     * Nehmotný majetek „daňový = účetní" (§ 32a) z POHODY: daňový plán začíná až po počátečním
+     * Nehmotný majetek „daňový = účetní" z POHODY: daňový plán začíná až po počátečním
      * stavu, daňový odpis převzatých měsíců je proto jejich účetní odpis a rozdíl je nulový.
+     * Karta je pořízená po roce 2020, v tabulce B proto patří na ř. 12 (§ 24/2/v), ne na ř. 10.
      */
     public function testByAccountingIntangibleTakenOverMonthsAreAlsoTaxDepreciation(): void
     {
@@ -178,7 +179,8 @@ final class DppoTakenOverDepreciationTest extends TestCase
         self::assertSame([0.0, 0.0], [$plan['pending_accounting'], $plan['pending_tax']], 'Rok 2026 je celý v počátečním stavu.');
         $data = $this->provider->gather($this->supplierId, self::YEAR);
         self::assertSame(['tax' => 120000.0, 'accounting' => 120000.0], $data['depreciation']);
-        self::assertSame(120000.0, $data['depreciation_by_group']['intangible']);
+        self::assertSame(120000.0, $data['depreciation_by_group']['intangible_from_2021']);
+        self::assertSame(0.0, $data['depreciation_by_group']['intangible']);
         $lines = $this->lines($data);
         self::assertSame([0.0, 0.0], [$lines[50] ?? 0.0, $lines[150] ?? 0.0]);
         self::assertSame([], $data['depreciation_warnings']);

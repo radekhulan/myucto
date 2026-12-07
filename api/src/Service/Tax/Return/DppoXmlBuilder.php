@@ -1755,9 +1755,10 @@ final class DppoXmlBuilder
      * {@see DppoReturnDataProvider::depreciationByGroup}): ř. 1–6 = uplatněné daňové
      * odpisy hmotného majetku podle odpisové skupiny (assets.tax_group 1–6), ř. 10
      * (kc_dpp_b_onm) = daňové odpisy nehmotného majetku (§32a) a ř. 11 (kc_dppb6_b8) =
-     * celkem tabulka B. Fotovoltaika dle §30b (ř. 9, kc_dpp_b_ohm_30_6) a účetní odpisy
-     * majetku nevymezeného zákonem dle §24/2/v (ř. 12, kc_dpp_b10) systém neeviduje
-     * samostatně — necháváme nevyplněné, ne odhadnuté.
+     * celkem tabulka B. Ř. 12 (kc_dpp_b10) = účetní odpisy nehmotného majetku pořízeného
+     * od roku 2021, který zákon neodpisuje (§24/2/v); do úhrnu ř. 11 nepatří. Fotovoltaiku
+     * dle §30b (ř. 9, kc_dpp_b_ohm_30_6) systém neeviduje samostatně — necháváme
+     * nevyplněné, ne odhadnuté.
      *
      * kc_dppb6_b8 = ř.11 celkem: zkušební EPO bez něj vytýká „Hodnota ř. 11 Př.1/B
      * II. oddílu není naplněna" i když jsou dílčí řádky 1–10 vyplněné správně; v obou
@@ -1799,6 +1800,11 @@ final class DppoXmlBuilder
         }
         if ($any) {
             $vetaF->setAttribute('kc_dppb6_b8', (string) $total);
+        }
+        $from2021 = round((float) ($byGroup['intangible_from_2021'] ?? 0.0), 2);
+        if ($from2021 !== 0.0) {
+            $vetaF->setAttribute('kc_dpp_b10', (string) (int) round($from2021));
+            $any = true;
         }
         if ($unclassified !== 0.0) {
             $warnings[] = 'Daňové odpisy hmotného majetku ' . number_format($unclassified, 0, ',', ' ')

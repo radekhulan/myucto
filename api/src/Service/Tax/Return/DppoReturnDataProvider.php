@@ -40,6 +40,12 @@ final class DppoReturnDataProvider
         '528' => 'taxReturn.suggest_528',
     ];
 
+    /**
+     * Nehmotný majetek pořízený od tohoto dne zákon neodpisuje (zrušení § 32a zákonem
+     * č. 609/2020 Sb.); výdajem jsou jeho účetní odpisy podle § 24 odst. 2 písm. v) ZDP.
+     */
+    public const INTANGIBLE_24V_FROM = '2021-01-01';
+
     public function __construct(
         private readonly Connection $db,
         private readonly AccountingPeriodRepository $periods,
@@ -68,7 +74,7 @@ final class DppoReturnDataProvider
      *   period: array{id:int,starts_on:string,ends_on:string}|null,
      *   vh: float, non_deductible_costs: float,
      *   depreciation: array{tax:float,accounting:float},
-     *   depreciation_by_group: array{tangible:array<int,float>,intangible:float,unclassified:float},
+     *   depreciation_by_group: array{tangible:array<int,float>,intangible:float,intangible_from_2021:float,unclassified:float},
      *   related_party_country_flag: 'N'|'T'|'Z'|'A',
      *   related_party_appendix: list<array{name:string,country_iso2:string,ic:?string,issued_total:float,received_total:float}>,
      *   bank_account: array{account_number:?string,bank_code:?string,bank_name:?string,iban:?string}|null,
@@ -106,7 +112,7 @@ final class DppoReturnDataProvider
                 'vh' => 0.0,
                 'non_deductible_costs' => 0.0,
                 'depreciation' => ['tax' => 0.0, 'accounting' => 0.0],
-                'depreciation_by_group' => ['tangible' => [], 'intangible' => 0.0, 'unclassified' => 0.0],
+                'depreciation_by_group' => ['tangible' => [], 'intangible' => 0.0, 'intangible_from_2021' => 0.0, 'unclassified' => 0.0],
                 'depreciation_warnings' => [],
                 'related_party_country_flag' => 'N',
                 'related_party_appendix' => [],
@@ -535,30 +541,39 @@ final class DppoReturnDataProvider
     /**
      * Uplatněné DAŇOVÉ odpisy za rok rozpadlé podle přílohy č. 1 II. oddílu, tabulka B:
      * hmotný majetek po odpisové skupině (assets.tax_group 1-6, karty §26-33) a nehmotný
-     * majetek zvlášť (assets.kind='intangible', §32a). `unclassified` = daňové odpisy
-     * hmotného majetku bez vyplněné odpisové skupiny na kartě — do tabulky B se promítnout
-     * nedají, builder z toho udělá varování místo tichého vynechání.
+     * majetek zvlášť. Nehmotný majetek pořízený před rokem 2021 se odpisuje podle § 32a
+     * (ř. 10, `intangible`); pořízený od roku 2021 zákon neodpisuje a výdajem jsou jeho
+     * účetní odpisy podle § 24 odst. 2 písm. v) (ř. 12 mimo úhrn ř. 11, `intangible_from_2021`).
+     * `unclassified` = daňové odpisy hmotného majetku bez vyplněné odpisové skupiny na kartě —
+     * do tabulky B se promítnout nedají, builder z toho udělá varování místo tichého vynechání.
      *
-     * @param array{tangible:array<int,float>,intangible:float,unclassified:float} $takenOver daňové
+     * @param array{tangible:array<int,float>,intangible:float,intangible_from_2021?:float,unclassified:float} $takenOver daňové
      *   odpisy převzatých měsíců karet „daňový = účetní" ({@see BookedAccountingDepreciation})
-     * @return array{tangible: array<int,float>, intangible: float, unclassified: float}
+     * @return array{tangible: array<int,float>, intangible: float, intangible_from_2021: float, unclassified: float}
      */
     private function depreciationByGroup(int $supplierId, int $fiscalYear, array $takenOver): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT a.kind, a.tax_group, COALESCE(SUM(de.amount), 0) AS total
+            'SELECT a.kind, a.tax_group,
+                    CASE WHEN a.kind = \'intangible\' AND COALESCE(a.acquisition_date, a.put_into_use_date) >= ? THEN 1 ELSE 0 END AS from_2021,
+                    COALESCE(SUM(de.amount), 0) AS total
                FROM depreciation_entries de
                JOIN assets a ON a.id = de.asset_id
               WHERE de.supplier_id = ? AND de.kind = \'tax\' AND de.fiscal_year = ?
-              GROUP BY a.kind, a.tax_group'
+              GROUP BY a.kind, a.tax_group, from_2021'
         );
-        $stmt->execute([$supplierId, $fiscalYear]);
+        $stmt->execute([self::INTANGIBLE_24V_FROM, $supplierId, $fiscalYear]);
         $tangible = $takenOver['tangible'];
         $intangible = $takenOver['intangible'];
+        $intangibleFrom2021 = (float) ($takenOver['intangible_from_2021'] ?? 0.0);
         $unclassified = $takenOver['unclassified'];
         foreach ($stmt->fetchAll() as $row) {
             $amount = round((float) $row['total'], 2);
             if ($amount === 0.0) {
+                continue;
+            }
+            if ((string) $row['kind'] === 'intangible' && (int) $row['from_2021'] === 1) {
+                $intangibleFrom2021 = round($intangibleFrom2021 + $amount, 2);
                 continue;
             }
             if ((string) $row['kind'] === 'intangible') {
@@ -572,7 +587,7 @@ final class DppoReturnDataProvider
                 $unclassified = round($unclassified + $amount, 2);
             }
         }
-        return ['tangible' => $tangible, 'intangible' => $intangible, 'unclassified' => $unclassified];
+        return ['tangible' => $tangible, 'intangible' => $intangible, 'intangible_from_2021' => $intangibleFrom2021, 'unclassified' => $unclassified];
     }
 
     /**

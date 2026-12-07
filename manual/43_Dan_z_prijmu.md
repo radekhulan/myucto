@@ -441,7 +441,10 @@ majetkový účet karty a odepsání oprávek) a do odpisů ji nepočítá; odpi
 (MD 551 / D 08x) v témže zápisu zůstává odpisem a storno zápisu vyřazení vrací i jeho
 zůstatkovou cenu. Když ji z řádků zápisu určit nejde, nechá celý zápis mimo odpisy
 a upozorní. U nehmotného
-majetku s daňovým odpisem rovným účetnímu (§ 32a) jsou převzaté měsíce i daňovým odpisem.
+majetku s daňovým odpisem rovným účetnímu jsou převzaté měsíce i daňovým odpisem.
+V tabulce B přílohy č. 1 II. oddílu je nehmotný majetek pořízený před rokem 2021 na ř. 10
+(odpisy podle § 32a) a pořízený od roku 2021 na ř. 12 (účetní odpisy podle § 24 odst. 2
+písm. v), mimo úhrn na ř. 11). Rozhoduje datum pořízení na kartě majetku.
 Karty v konceptu se nepočítají účetně ani daňově a obrat účtu 551 mimo odpisy karet
 (zůstatková cena vyřazeného majetku, opravné položky, ruční zápisy) do rozdílu odpisů
 nevstupuje. Podklady, podklad úprav základu daně i odhad daně do konce roku to ukážou
@@ -897,7 +900,7 @@ ještě před podáním.
 | Fyzická osoba v podvojném účetnictví | Přiznání se nevydá. Účetní výkazy fyzické osoby (věty přílohy DPFDP7) aplikace nesestavuje, podání by odešlo bez povinné přílohy. |
 | Spolupracující osoba (§ 13) - OSVČ | Přiznání se nevydá. Vazba mezi poplatníky se nevede, dílčí základ § 7 by vyšel vyšší, než jaký vám náleží. |
 | Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Přiznání se nevydá. Evidence příjmů a daní po státech se nevede. Samostatný základ daně podle § 16a bez zapnutého příznaku vyvolá aspoň upozornění. |
-| Fotovoltaika (§ 30b) a účetní odpisy majetku mimo zákonnou definici (§ 24 odst. 2 písm. v) | Upozornění u výroby elektřiny. Evidence majetku ty režimy nerozlišuje, příslušné řádky tabulky B zůstanou prázdné - doplňte je v EPO. |
+| Fotovoltaika (§ 30b) a účetní odpisy hmotného majetku mimo zákonnou definici (§ 24 odst. 2 písm. v) | Upozornění u výroby elektřiny. Evidence majetku ty režimy nerozlišuje, příslušné řádky tabulky B zůstanou prázdné - doplňte je v EPO. Nehmotný majetek pořízený od roku 2021 aplikace na ř. 12 tabulky B vyplní sama. |
 | Zvláštní příloha k ř. 62, Příloha A k ř. 40 | Slovní popis, ne dopočet. Aplikace na ně upozorňuje, text napíšete v EPO. |
 
 ### 43.11.20 Právní profil organizace v režimu 504

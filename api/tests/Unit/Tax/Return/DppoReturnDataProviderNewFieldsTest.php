@@ -67,6 +67,26 @@ final class DppoReturnDataProviderNewFieldsTest extends TestCase
         self::assertSame(700.0, $result['depreciation_by_group']['unclassified']);
     }
 
+    public function testIntangibleAcquiredFrom2021IsSeparatedFromParagraph32a(): void
+    {
+        $this->asset(1, 'intangible', null, '2020-12-31');
+        $this->asset(2, 'intangible', null, '2021-01-01');
+        $this->asset(3, 'intangible', null, '2023-06-15');
+        $this->asset(4, 'tangible', 2, '2023-06-15');
+
+        $this->depreciation(1, 1, 'tax', 2025, 400.0);
+        $this->depreciation(2, 2, 'tax', 2025, 1000.0);
+        $this->depreciation(3, 3, 'tax', 2025, 250.0);
+        $this->depreciation(4, 4, 'tax', 2025, 900.0);
+
+        $byGroup = $this->provider->gather(1, 2025)['depreciation_by_group'];
+
+        self::assertSame(400.0, $byGroup['intangible'], 'ř. 10 jen nehmotný majetek pořízený před rokem 2021 (§ 32a)');
+        self::assertSame(1250.0, $byGroup['intangible_from_2021'], 'ř. 12 nehmotný majetek pořízený od roku 2021 (§ 24/2/v)');
+        self::assertSame(900.0, $byGroup['tangible'][2]);
+        self::assertSame(0.0, $byGroup['unclassified']);
+    }
+
     public function testRelatedPartyCountryFlagNoneWhenNoTransactions(): void
     {
         $result = $this->provider->gather(1, 2025);
@@ -256,10 +276,10 @@ final class DppoReturnDataProviderNewFieldsTest extends TestCase
         self::assertStringContainsString('999', $result['warnings'][0]);
     }
 
-    private function asset(int $id, string $kind, ?int $taxGroup): void
+    private function asset(int $id, string $kind, ?int $taxGroup, string $acquired = '2019-01-01'): void
     {
-        $this->pdo->prepare('INSERT INTO assets (id, supplier_id, kind, tax_group) VALUES (?,1,?,?)')
-            ->execute([$id, $kind, $taxGroup]);
+        $this->pdo->prepare('INSERT INTO assets (id, supplier_id, kind, tax_group, acquisition_date) VALUES (?,1,?,?,?)')
+            ->execute([$id, $kind, $taxGroup, $acquired]);
     }
 
     private function depreciation(int $id, int $assetId, string $kind, int $fiscalYear, float $amount): void
@@ -313,7 +333,7 @@ final class DppoReturnDataProviderNewFieldsTest extends TestCase
         $this->pdo->exec('CREATE TABLE assets (id INTEGER PRIMARY KEY, supplier_id INTEGER, inventory_number TEXT, name TEXT, kind TEXT, tax_group INTEGER,
             disposal_date TEXT, disposal_type TEXT, disposal_price REAL, input_price REAL, opening_tax_years INTEGER DEFAULT 0, opening_tax_amount REAL DEFAULT 0,
             opening_acc_amount REAL DEFAULT 0, tax_method TEXT, asset_account_code TEXT, accumulated_account_code TEXT, status TEXT,
-            disposal_entry_id INTEGER, put_into_use_date TEXT, opening_acc_months INTEGER DEFAULT 0)');
+            disposal_entry_id INTEGER, put_into_use_date TEXT, acquisition_date TEXT, opening_acc_months INTEGER DEFAULT 0)');
         $this->pdo->exec('CREATE TABLE asset_improvements (id INTEGER PRIMARY KEY, supplier_id INTEGER, asset_id INTEGER, completed_on TEXT, amount REAL)');
         $this->pdo->exec('CREATE TABLE depreciation_entries (id INTEGER PRIMARY KEY, supplier_id INTEGER, asset_id INTEGER, kind TEXT, fiscal_year INTEGER, amount REAL, residual_value_end REAL, status TEXT, detail TEXT)');
         $this->pdo->exec('CREATE TABLE invoices (id INTEGER PRIMARY KEY, supplier_id INTEGER, client_id INTEGER, status TEXT, invoice_type TEXT, effective_tax_date TEXT, total_without_vat REAL)');

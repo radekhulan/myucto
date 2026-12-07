@@ -108,6 +108,34 @@ final class DppoXmlBuilderVetaFAndNpTest extends TestCase
         self::assertStringContainsString('kc_dppb6_b8="9300"', $xml);
     }
 
+    public function testIntangibleAcquiredFrom2021GoesToLine12OutsideTotal(): void
+    {
+        $xml = $this->build($this->calc(['depreciation_by_group' => [
+            'tangible' => [2 => 2000.0],
+            'intangible' => 300.0,
+            'intangible_from_2021' => 1200.0,
+            'unclassified' => 0.0,
+        ]]))['xml'];
+
+        self::assertStringContainsString('kc_dpp_b_onm="300"', $xml);
+        self::assertStringContainsString('kc_dpp_b10="1200"', $xml);
+        self::assertStringContainsString('kc_dppb6_b8="2300"', $xml, 'ř. 11 je součet ř. 1–10, ř. 12 do něj nepatří');
+    }
+
+    public function testVetaFBuiltWhenOnlyIntangibleFrom2021Depreciates(): void
+    {
+        $xml = $this->build($this->calc(['depreciation_by_group' => [
+            'tangible' => [],
+            'intangible' => 0.0,
+            'intangible_from_2021' => 1200.0,
+            'unclassified' => 0.0,
+        ]]))['xml'];
+
+        self::assertStringContainsString('kc_dpp_b10="1200"', $xml);
+        self::assertStringNotContainsString('kc_dpp_b_onm=', $xml);
+        self::assertStringNotContainsString('kc_dppb6_b8=', $xml);
+    }
+
     public function testVetaFOmittedWithoutDepreciationData(): void
     {
         $result = $this->build($this->calc());

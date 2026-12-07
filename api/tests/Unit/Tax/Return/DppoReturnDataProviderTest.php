@@ -406,7 +406,9 @@ final class DppoReturnDataProviderTest extends TestCase
 
         $result = $this->provider->gather(1, 2025);
         self::assertSame(['tax' => 16000.0, 'accounting' => 19900.0], $result['depreciation'], 'Účetní 7 000 + 900 + 12 000, daňové 4 000 + 12 000.');
-        self::assertSame(12000.0, $result['depreciation_by_group']['intangible']);
+        // Karta P1 je nehmotný majetek pořízený po roce 2020: ř. 12 tabulky B, ne ř. 10 (§ 32a).
+        self::assertSame(12000.0, $result['depreciation_by_group']['intangible_from_2021']);
+        self::assertSame(0.0, $result['depreciation_by_group']['intangible']);
         self::assertSame(4000.0, $result['depreciation_by_group']['unclassified']);
         self::assertStringContainsString('Obrat účtu 551 mimo odpisy karet majetku je 2 000,00 Kč', implode("\n", $result['warnings']));
         self::assertSame($result['depreciation_warnings'], array_values(array_intersect($result['warnings'], $result['depreciation_warnings'])));
@@ -525,7 +527,7 @@ final class DppoReturnDataProviderTest extends TestCase
         $this->pdo->exec('CREATE TABLE assets (id INTEGER PRIMARY KEY, supplier_id INTEGER, inventory_number TEXT, name TEXT, kind TEXT, tax_group INTEGER,
             disposal_date TEXT, disposal_type TEXT, disposal_price REAL, input_price REAL, opening_tax_years INTEGER DEFAULT 0, opening_tax_amount REAL DEFAULT 0,
             opening_acc_amount REAL DEFAULT 0, tax_method TEXT, asset_account_code TEXT, accumulated_account_code TEXT, status TEXT,
-            disposal_entry_id INTEGER, put_into_use_date TEXT, opening_acc_months INTEGER DEFAULT 0)');
+            disposal_entry_id INTEGER, put_into_use_date TEXT, acquisition_date TEXT, opening_acc_months INTEGER DEFAULT 0)');
         $this->pdo->exec('CREATE TABLE asset_improvements (id INTEGER PRIMARY KEY, supplier_id INTEGER, asset_id INTEGER, completed_on TEXT, amount REAL)');
         $this->pdo->exec('CREATE TABLE depreciation_entries (id INTEGER PRIMARY KEY, supplier_id INTEGER, asset_id INTEGER, kind TEXT, fiscal_year INTEGER, amount REAL, residual_value_end REAL, status TEXT, detail TEXT)');
         // Podklady pro VetaD/spoj_zahr (relatedPartyCountryFlag) a VetaNP (bankAccount) —
