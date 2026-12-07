@@ -136,6 +136,27 @@ final class DppoXmlBuilderVetaFAndNpTest extends TestCase
         self::assertStringNotContainsString('kc_dppb6_b8=', $xml);
     }
 
+    public function testSolarDepreciationGoesToLine9AndIntoTotal(): void
+    {
+        $xml = $this->build($this->calc(['depreciation_by_group' => [
+            'tangible' => [2 => 2000.0],
+            'intangible' => 0.0,
+            'solar_30b' => 5000.0,
+            'unclassified' => 0.0,
+        ]]))['xml'];
+
+        self::assertStringContainsString('kc_dpp_b_ohm_30_6="5000"', $xml);
+        self::assertStringContainsString('kc_dppb6_b8="7000"', $xml, 'ř. 11 zahrnuje ř. 9');
+    }
+
+    public function testUnclassifiedWarningNamesSolarFlag(): void
+    {
+        $result = $this->build($this->calc(['depreciation_by_group' => [
+            'tangible' => [], 'intangible' => 0.0, 'unclassified' => 500.0,
+        ]]));
+        self::assertNotEmpty(array_filter($result['warnings'], static fn (string $w): bool => str_contains($w, '§ 30b')));
+    }
+
     public function testVetaFOmittedWithoutDepreciationData(): void
     {
         $result = $this->build($this->calc());

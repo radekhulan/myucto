@@ -307,7 +307,13 @@ dál zaškrtává **první odpisovatel** a pokud jde o vozidlo, i **vozidlo kate
 Pokud je vozidlo M1 bez výjimky a vstupní cena přesahuje 2 000 000 Kč, editor na to upozorní.
 
 Metoda **Mimořádné §30a** je povolená jen pro **bezemisní vozidlo pořízené prvním odpisovatelem mezi 1. 1. 2024 a 31. 12. 2028**,
-jinak editor uložení odmítne s vysvětlením podmínek.
+jinak editor uložení odmítne s vysvětlením podmínek. Karta s mimořádnými odpisy nese **odpisovou skupinu 1 nebo 2** (výchozí 2,
+kam patří bezemisní silniční vozidla); odpisy nemění, určuje jen řádek tabulky B v přiznání k DPPO. U majetku, který se
+neodpisuje, ale nese daňové odpisy převzaté z původního programu, lze skupinu zadat ze stejného důvodu. Chybějící skupinu
+u těchto dvou metod jde doplnit i po prvním daňovém odpisu.
+
+Zaškrtávátko **Fotovoltaika odpisovaná podle § 30b** u hmotného majetku k výrobě elektřiny ze slunečního záření přesune
+daňové odpisy karty v přiznání k DPPO na ř. 9 tabulky B. Odpisy samotné nemění a jde ho změnit kdykoli.
 
 **Účetní odpisy** - sekce se zobrazí jen u odpisovaného majetku (má vybraný účet oprávek): **účetní doba použitelnosti v
 měsících** (povinná, alespoň 1) a **účetní zbytková hodnota** (musí být nezáporná a menší než vstupní cena). Metodu účetního

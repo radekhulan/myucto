@@ -23,7 +23,7 @@ final class AssetRepository
         'input_price', 'acquisition_date', 'put_into_use_date',
         'disposal_date', 'disposal_type', 'disposal_price', 'sale_invoice_id', 'disposal_entry_id', 'status',
         'tax_method', 'tax_group', 'tax_first_year_increase',
-        'is_first_owner', 'is_m1_vehicle', 'm1_limit_exception', 'is_zero_emission',
+        'is_first_owner', 'is_m1_vehicle', 'm1_limit_exception', 'is_zero_emission', 'is_solar_30b',
         // § 28 ZDP — právní důvod odpisování (+ podíl a doložení, které z něj plynou).
         'depreciator_ground', 'co_ownership_share', 'depreciator_note',
         'opening_tax_years', 'opening_tax_amount', 'opening_acc_months', 'opening_acc_amount',
@@ -69,7 +69,7 @@ final class AssetRepository
                        a.acquisition_date, a.put_into_use_date, a.disposal_date, a.disposal_type,
                        a.disposal_price, a.sale_invoice_id, a.disposal_entry_id, a.status,
                        a.tax_method, a.tax_group, a.tax_first_year_increase,
-                       a.is_first_owner, a.is_m1_vehicle, a.m1_limit_exception, a.is_zero_emission,
+                       a.is_first_owner, a.is_m1_vehicle, a.m1_limit_exception, a.is_zero_emission, a.is_solar_30b,
                        a.depreciator_ground, a.co_ownership_share, a.depreciator_note,
                        a.opening_tax_years, a.opening_tax_amount, a.opening_acc_months, a.opening_acc_amount,
                        a.acc_useful_life_months, a.acc_method, a.acc_residual_value,
@@ -379,6 +379,7 @@ final class AssetRepository
         $r['is_m1_vehicle'] = (bool) $r['is_m1_vehicle'];
         $r['m1_limit_exception'] = (bool) $r['m1_limit_exception'];
         $r['is_zero_emission'] = (bool) $r['is_zero_emission'];
+        $r['is_solar_30b'] = (bool) ($r['is_solar_30b'] ?? false);
         $r['opening_tax_years'] = (int) $r['opening_tax_years'];
         $r['opening_tax_amount'] = (float) $r['opening_tax_amount'];
         $r['opening_acc_months'] = (int) $r['opening_acc_months'];

@@ -49,6 +49,7 @@ const form = reactive({
   is_m1_vehicle: false,
   m1_limit_exception: false,
   is_zero_emission: false,
+  is_solar_30b: false,
   opening_tax_years: 0,
   opening_tax_amount: 0,
   opening_acc_months: 0,
@@ -103,9 +104,19 @@ function onAssetAccountChange(code: string | null) {
 const methodOptions = computed<TaxMethod[]>(() =>
   form.kind === 'intangible' ? ['by_accounting', 'none'] : ['straight', 'accelerated', 'extraordinary', 'none'])
 
-const showTaxGroup = computed(() => form.tax_method === 'straight' || form.tax_method === 'accelerated')
+// Skupina je povinná pro plán rovnoměrných a zrychlených odpisů. U mimořádných odpisů § 30a
+// (skupina 1 nebo 2) a u neodpisovaného hmotného majetku s převzatými odpisy jen určuje
+// řádek tabulky B přiznání k DPPO.
+const groupRequired = computed(() => form.tax_method === 'straight' || form.tax_method === 'accelerated')
+const showTaxGroup = computed(() => groupRequired.value || form.tax_method === 'extraordinary'
+  || (form.kind === 'tangible' && form.tax_method === 'none'))
+const groupOptions = computed(() => form.tax_method === 'extraordinary' ? [1, 2] : [1, 2, 3, 4, 5, 6])
+const loadedTaxGroup = ref<number | null>(null)
+// Chybějící skupinu u metody, která ji k výpočtu nepotřebuje, server dovolí doplnit i po odpisech.
+const groupLocked = computed(() => locks.tax_params
+  && !(loadedTaxGroup.value === null && (form.tax_method === 'extraordinary' || form.tax_method === 'none')))
 const showIncrease = computed(() =>
-  showTaxGroup.value && form.is_first_owner && form.tax_group !== null && form.tax_group >= 1 && form.tax_group <= 3)
+  groupRequired.value && form.is_first_owner && form.tax_group !== null && form.tax_group >= 1 && form.tax_group <= 3)
 const showVehicleFlags = computed(() => form.kind === 'tangible' && form.tax_method !== 'none')
 const isExtraordinary = computed(() => form.tax_method === 'extraordinary')
 const isDepreciable = computed(() => form.accumulated_account_code !== null && form.accumulated_account_code !== '')
@@ -127,6 +138,7 @@ watch(() => form.kind, (kind) => {
     form.is_m1_vehicle = false
     form.m1_limit_exception = false
     form.is_zero_emission = false
+    form.is_solar_30b = false
     if (!isEdit.value) { form.asset_account_code = '013'; form.accumulated_account_code = '073'; form.acquisition_account_code = '041' }
   } else if (!methodOptions.value.includes(form.tax_method)) {
     form.tax_method = 'straight'
@@ -137,7 +149,8 @@ watch(() => form.kind, (kind) => {
 watch(() => form.tax_method, (m) => {
   if (importedPlan.value) return
   if (m !== 'straight' && m !== 'accelerated') {
-    form.tax_group = null
+    if (m === 'extraordinary') form.tax_group = form.tax_group === 1 ? 1 : 2
+    else if (m !== 'none' || form.kind !== 'tangible') form.tax_group = null
     form.tax_first_year_increase = 'none'
   }
   if (m === 'none') form.acc_method = 'straight_line'
@@ -175,6 +188,8 @@ onMounted(async () => {
       form.is_m1_vehicle = !!Number(a.is_m1_vehicle)
       form.m1_limit_exception = !!Number(a.m1_limit_exception)
       form.is_zero_emission = !!Number(a.is_zero_emission)
+      form.is_solar_30b = !!Number(a.is_solar_30b ?? 0)
+      loadedTaxGroup.value = a.tax_group
       form.opening_tax_years = Number(a.opening_tax_years) || 0
       form.opening_tax_amount = Number(a.opening_tax_amount) || 0
       form.opening_acc_months = Number(a.opening_acc_months) || 0
@@ -233,7 +248,7 @@ function validate(): boolean {
   if (importedPlan.value) return errors.value.length === 0
   if (!form.input_price || form.input_price <= 0) errors.value.push(t('accounting.assets.editor.err_input_price'))
   if (!form.acquisition_date) errors.value.push(t('accounting.assets.editor.err_acquisition_date'))
-  if (showTaxGroup.value && !form.tax_group) errors.value.push(t('accounting.assets.editor.err_tax_group'))
+  if (groupRequired.value && !form.tax_group) errors.value.push(t('accounting.assets.editor.err_tax_group'))
   if (isExtraordinary.value && (!form.is_zero_emission || !form.is_first_owner)) {
     errors.value.push(t('accounting.assets.editor.err_extraordinary'))
   }
@@ -269,6 +284,7 @@ async function save() {
       is_m1_vehicle: showVehicleFlags.value ? form.is_m1_vehicle : false,
       m1_limit_exception: showVehicleFlags.value ? form.m1_limit_exception : false,
       is_zero_emission: showVehicleFlags.value ? form.is_zero_emission : false,
+      is_solar_30b: form.kind === 'tangible' && form.is_solar_30b,
       acc_method: isDepreciable.value ? form.acc_method : 'straight_line',
       acc_useful_life_months: isDepreciable.value && !isAccByTax.value ? form.acc_useful_life_months : null,
       acc_residual_value: isDepreciable.value && !isAccByTax.value ? Number(form.acc_residual_value) || 0 : 0,
@@ -427,11 +443,12 @@ const lockedTitle = computed(() => t(importedPlan.value ? 'accounting.assets.imp
             </select>
           </div>
           <div v-if="showTaxGroup">
-            <label :class="labelCls">{{ t('accounting.assets.fields.tax_group') }} *</label>
-            <select v-model.number="form.tax_group" :disabled="locks.tax_params" :title="locks.tax_params ? lockedTitle : undefined" :class="selectCls">
-              <option :value="null">—</option>
-              <option v-for="g in [1, 2, 3, 4, 5, 6]" :key="g" :value="g">{{ t(`accounting.assets.group.${g}`) }}</option>
+            <label :class="labelCls">{{ t('accounting.assets.fields.tax_group') }}<template v-if="groupRequired"> *</template></label>
+            <select v-model.number="form.tax_group" data-testid="asset-tax-group" :disabled="groupLocked" :title="groupLocked ? lockedTitle : undefined" :class="selectCls">
+              <option v-if="form.tax_method !== 'extraordinary'" :value="null">—</option>
+              <option v-for="g in groupOptions" :key="g" :value="g">{{ t(`accounting.assets.group.${g}`) }}</option>
             </select>
+            <p v-if="!groupRequired" class="mt-1 text-xs text-neutral-500">{{ t('accounting.assets.editor.group_table_b_hint') }}</p>
           </div>
           <div v-if="showIncrease">
             <label :class="labelCls">{{ t('accounting.assets.fields.tax_first_year_increase') }}</label>
@@ -460,6 +477,11 @@ const lockedTitle = computed(() => t(importedPlan.value ? 'accounting.assets.imp
             </label>
           </template>
         </div>
+        <label v-if="form.kind === 'tangible'" class="mt-3 inline-flex items-center gap-2 text-sm">
+          <input v-model="form.is_solar_30b" type="checkbox" data-testid="asset-solar-30b" class="rounded border-neutral-300" />
+          {{ t('accounting.assets.fields.is_solar_30b') }}
+        </label>
+        <p v-if="form.kind === 'tangible' && form.is_solar_30b" class="mt-1 text-xs text-neutral-500">{{ t('accounting.assets.editor.solar_hint') }}</p>
         <p v-if="isExtraordinary" class="mt-2 text-xs text-neutral-500">{{ t('accounting.assets.editor.extraordinary_hint') }}</p>
         <p v-if="form.is_m1_vehicle && !form.m1_limit_exception && (form.input_price || 0) > 2000000"
           class="mt-2 text-xs text-warning-600">

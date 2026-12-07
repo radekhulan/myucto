@@ -737,14 +737,16 @@ final class MoneyS3ImportAccountingTest extends MoneyS3ImportTestCase
         self::assertSame(['straight', 3, 16500.0], [$machine['tax_method'], (int) $machine['tax_group'], (float) $machine['opening_tax_amount']]);
         self::assertSame(31500.0, $this->entries((int) $machine['id'])['tax'][2024] ?? null);
 
-        // Elektromobil: mimořádné odpisy §30a, 60 % za prvních 12 měsíců od dubna 2024.
+        // Elektromobil: mimořádné odpisy §30a, 60 % za prvních 12 měsíců od dubna 2024. Skupina 2
+        // (bezemisní vozidlo) jen určuje řádek tabulky B přiznání k DPPO.
         $ev = $cards['DM-009'];
-        self::assertSame(['extraordinary', null, 1, 1], [$ev['tax_method'], $ev['tax_group'], (int) $ev['is_zero_emission'], (int) $ev['is_first_owner']]);
+        self::assertSame(['extraordinary', 2, 1, 1], [$ev['tax_method'], $ev['tax_group'], (int) $ev['is_zero_emission'], (int) $ev['is_first_owner']]);
         self::assertSame(450000.0, $this->entries((int) $ev['id'])['tax'][2024] ?? null);
 
         // FVE s daňovým odpisem rovným účetnímu: 7 měsíců × měsíční odpis 1 000 Kč, karta bez daňové metody.
         $pv = $cards['DM-010'];
         self::assertSame('none', $pv['tax_method']);
+        self::assertSame(4, (int) $pv['tax_group'], 'Skupina karty z Money zůstane kvůli řádku tabulky B přiznání k DPPO.');
         self::assertSame(['accounting' => [2024 => 6500.0, 2025 => 12000.0], 'tax' => [2024 => 7000.0]], $this->entries((int) $pv['id']));
     }
 

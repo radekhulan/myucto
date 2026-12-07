@@ -1750,20 +1750,65 @@ final class DppoXmlBuilder
     }
 
     /**
-     * VetaF — příloha č. 1 II. oddílu, tabulka B (odpisy hmotného a nehmotného majetku).
-     * Staví jen řádky, které jde vzít spolehlivě z karet majetku (Epic F3,
-     * {@see DppoReturnDataProvider::depreciationByGroup}): ř. 1–6 = uplatněné daňové
-     * odpisy hmotného majetku podle odpisové skupiny (assets.tax_group 1–6), ř. 10
-     * (kc_dpp_b_onm) = daňové odpisy nehmotného majetku (§32a) a ř. 11 (kc_dppb6_b8) =
-     * celkem tabulka B. Ř. 12 (kc_dpp_b10) = účetní odpisy nehmotného majetku pořízeného
-     * od roku 2021, který zákon neodpisuje (§24/2/v); do úhrnu ř. 11 nepatří. Fotovoltaiku
-     * dle §30b (ř. 9, kc_dpp_b_ohm_30_6) systém neeviduje samostatně — necháváme
-     * nevyplněné, ne odhadnuté.
+     * Atribut VetaF → řádek tabulky B (příloha č. 1 II. oddílu). Ř. 1–7 jsou odpisové
+     * skupiny 1–6 (ř. 2 je doplňkový řádek bez vlastního atributu ve výpočtu), ř. 9
+     * fotovoltaika § 30b, ř. 10 nehmotný majetek § 32a, ř. 11 úhrn ř. 1–10, ř. 12 účetní
+     * odpisy podle § 24/2/v (mimo úhrn).
+     */
+    public const TABLE_B_ROWS = [
+        'kc_dppb1' => 1, 'kc_dppb2' => 3, 'kc_dppb3' => 4, 'kc_dppb4' => 5, 'kc_dppb5' => 6, 'kc_dpp_b6' => 7,
+        'kc_dpp_b_ohm_30_6' => 9, 'kc_dpp_b_onm' => 10, 'kc_dppb6_b8' => 11, 'kc_dpp_b10' => 12,
+    ];
+
+    /** Popisky řádků tabulky B pro porovnání s podaným přiznáním (klíč = atribut VetaF). */
+    public const TABLE_B_LABELS = [
+        'kc_dppb1' => 'Daňové odpisy – 1. odpisová skupina',
+        'kc_dppb2' => 'Daňové odpisy – 2. odpisová skupina',
+        'kc_dppb3' => 'Daňové odpisy – 3. odpisová skupina',
+        'kc_dppb4' => 'Daňové odpisy – 4. odpisová skupina',
+        'kc_dppb5' => 'Daňové odpisy – 5. odpisová skupina',
+        'kc_dpp_b6' => 'Daňové odpisy – 6. odpisová skupina',
+        'kc_dpp_b_ohm_30_6' => 'Daňové odpisy fotovoltaiky (§ 30b)',
+        'kc_dpp_b_onm' => 'Odpisy nehmotného majetku (§ 32a)',
+        'kc_dppb6_b8' => 'Úhrn daňových odpisů (ř. 1–10)',
+        'kc_dpp_b10' => 'Účetní odpisy majetku podle § 24 odst. 2 písm. v)',
+    ];
+
+    /**
+     * Hodnoty tabulky B (atribut VetaF → celé koruny, jen nenulové) z rozpadu daňových odpisů
+     * ({@see DppoReturnDataProvider::tableBRow()}): odpisové skupiny 1–6 (včetně mimořádných
+     * odpisů § 30a), ř. 9 fotovoltaika § 30b (kc_dpp_b_ohm_30_6), ř. 10 nehmotný majetek
+     * § 32a (kc_dpp_b_onm), ř. 11 úhrn ř. 1–10 (kc_dppb6_b8) a ř. 12 účetní odpisy
+     * nehmotného majetku pořízeného od roku 2021 (§ 24/2/v, kc_dpp_b10), do ř. 11 nepatří.
+     * Sdílí ji XML přiznání i porovnání s podaným přiznáním.
      *
      * kc_dppb6_b8 = ř.11 celkem: zkušební EPO bez něj vytýká „Hodnota ř. 11 Př.1/B
-     * II. oddílu není naplněna" i když jsou dílčí řádky 1–10 vyplněné správně; v obou
-     * lokálně ověřených referenčních podáních (mimo repo) nese stejnou hodnotu jako
-     * jediná vyplněná dílčí odpisová skupina, tedy součet, ne jen jeden z řádků.
+     * II. oddílu není naplněna" i když jsou dílčí řádky 1–10 vyplněné správně. Je to součet
+     * UVEDENÝCH řádků v celých korunách (viz TaxFormAmount), ne zaokrouhlený haléřový součet.
+     *
+     * @param array<string,mixed> $byGroup
+     * @return array<string,int>
+     */
+    public static function tableBValues(array $byGroup): array
+    {
+        $tangible = (array) ($byGroup['tangible'] ?? []);
+        $groupAttr = [1 => 'kc_dppb1', 2 => 'kc_dppb2', 3 => 'kc_dppb3', 4 => 'kc_dppb4', 5 => 'kc_dppb5', 6 => 'kc_dpp_b6'];
+        $values = [];
+        foreach ($groupAttr as $group => $attr) {
+            $values[$attr] = (int) round((float) ($tangible[$group] ?? 0.0));
+        }
+        $values['kc_dpp_b_ohm_30_6'] = (int) round((float) ($byGroup['solar_30b'] ?? 0.0));
+        $values['kc_dpp_b_onm'] = (int) round((float) ($byGroup['intangible'] ?? 0.0));
+        $values['kc_dppb6_b8'] = array_sum($values);
+        $values['kc_dpp_b10'] = (int) round((float) ($byGroup['intangible_from_2021'] ?? 0.0));
+
+        return array_filter($values, static fn (int $v): bool => $v !== 0);
+    }
+
+    /**
+     * VetaF — příloha č. 1 II. oddílu, tabulka B (odpisy hmotného a nehmotného majetku),
+     * hodnoty z {@see tableBValues()}. Odpisy hmotného majetku bez odpisové skupiny se
+     * promítnout nedají; varování řekne, co doplnit na kartě majetku.
      *
      * @param array<string,mixed> $calc výstup DppoReturnCalculator::compute (nese depreciation_by_group)
      * @param list<string>        $warnings
@@ -1771,48 +1816,23 @@ final class DppoXmlBuilder
     private function buildVetaF(\DOMDocument $dom, array $calc, array &$warnings): ?\DOMElement
     {
         $byGroup = (array) ($calc['depreciation_by_group'] ?? []);
-        $tangible = (array) ($byGroup['tangible'] ?? []);
-        $intangible = round((float) ($byGroup['intangible'] ?? 0.0), 2);
         $unclassified = round((float) ($byGroup['unclassified'] ?? 0.0), 2);
-
-        // Řádky 1–6 tabulky B = odpisové skupiny 1–6 (assets.tax_group); XSD nepojmenovává
-        // atributy podle skupiny 1:1 (jen kc_dpp_b6 má "b6" prefix, zbytek kc_dppbN).
-        $groupAttr = [1 => 'kc_dppb1', 2 => 'kc_dppb2', 3 => 'kc_dppb3', 4 => 'kc_dppb4', 5 => 'kc_dppb5', 6 => 'kc_dpp_b6'];
-
-        // Ř. 11 = součet UVEDENÝCH řádků v celých korunách, ne zaokrouhlený haléřový součet
-        // (viz TaxFormAmount) — jinak se může o korunu rozejít s ř. 1–10.
-        $vetaF = $dom->createElement('VetaF');
-        $any = false;
-        $total = 0;
-        foreach ($groupAttr as $group => $attr) {
-            $amount = round((float) ($tangible[$group] ?? 0.0), 2);
-            if ($amount === 0.0) {
-                continue;
-            }
-            $vetaF->setAttribute($attr, (string) (int) round($amount));
-            $total += (int) round($amount);
-            $any = true;
-        }
-        if ($intangible !== 0.0) {
-            $vetaF->setAttribute('kc_dpp_b_onm', (string) (int) round($intangible));
-            $total += (int) round($intangible);
-            $any = true;
-        }
-        if ($any) {
-            $vetaF->setAttribute('kc_dppb6_b8', (string) $total);
-        }
-        $from2021 = round((float) ($byGroup['intangible_from_2021'] ?? 0.0), 2);
-        if ($from2021 !== 0.0) {
-            $vetaF->setAttribute('kc_dpp_b10', (string) (int) round($from2021));
-            $any = true;
-        }
         if ($unclassified !== 0.0) {
             $warnings[] = 'Daňové odpisy hmotného majetku ' . number_format($unclassified, 0, ',', ' ')
                 . ' Kč nemají na kartě majetku vyplněnou odpisovou skupinu — do přílohy č. 1 II. oddílu '
-                . '(tabulka B, VetaF) se nepromítly. Doplňte odpisovou skupinu na kartě majetku.';
+                . '(tabulka B, VetaF) se nepromítly. Doplňte odpisovou skupinu na kartě majetku; '
+                . 'u fotovoltaiky odpisované podle § 30b ji označte na kartě (ř. 9 tabulky B).';
         }
 
-        return $any ? $vetaF : null;
+        $values = self::tableBValues($byGroup);
+        if ($values === []) {
+            return null;
+        }
+        $vetaF = $dom->createElement('VetaF');
+        foreach ($values as $attr => $value) {
+            $vetaF->setAttribute($attr, (string) $value);
+        }
+        return $vetaF;
     }
 
     /**
