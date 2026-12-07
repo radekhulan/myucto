@@ -132,4 +132,45 @@ describe('RowActionsMenu', () => {
     expect(inline.attributes('title')).toBe('První')
     expect(inline.get('span').classes()).toContain('sr-only')
   })
+
+  /*
+   * Na nízkém okně přesahuje delší nabídka dolní hranu. Kdyby ji scroll zavřel, ke spodním
+   * položkám se nedá dostat; scroll vyvolá i ohnisko na položce v posouvatelné nabídce.
+   */
+  it('scroll nabídku nezavře, posune ji s tlačítkem a nechá ohnisko na položce', async () => {
+    const wrapper = mountMenu()
+    let triggerTop = window.innerHeight - 80
+    const trigger = wrapper.get('button[aria-haspopup="menu"]')
+    ;(trigger.element as HTMLElement).getBoundingClientRect = () => ({
+      top: triggerTop, bottom: triggerTop + 28, left: 472, right: 500, width: 28, height: 28, x: 472, y: triggerTop, toJSON: () => ({}),
+    })
+    const menu = () => document.querySelector<HTMLElement>('[role="menu"]')
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    await flushPromises()
+    Object.defineProperty(menu(), 'offsetHeight', { value: 120 })
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    await flushPromises()
+    const offset = parseFloat(menu()!.style.top) - triggerTop
+    const focused = document.activeElement
+
+    triggerTop = 250
+    window.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+
+    expect(menu()).not.toBeNull()
+    expect(parseFloat(menu()!.style.top)).toBe(triggerTop + offset)
+    expect(document.activeElement).toBe(focused)
+
+    triggerTop = 50
+    window.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(parseFloat(menu()!.style.top)).toBe(8)
+
+    triggerTop = -29
+    window.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(menu()).toBeNull()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
 })

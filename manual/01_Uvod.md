@@ -86,6 +86,10 @@ posun a **Home / End** pro začátek či konec. Běžné posouvání tabulky a t
 posuvník jsou propojené. Každý pracovní panel používá vlastní posuvník; u tabulky,
 která se do šířky vejde, se nezobrazuje. Při tisku se nezobrazuje.
 
+Nabídka **Další akce** se při posouvání drží svého řádku, dokud je tlačítko
+vidět. Pokud je nabídka delší než okno, posouvejte její obsah. Klávesou **Esc**
+nabídku zavřete a vrátíte se na tlačítko v řádku.
+
 ## 1.4 Když něco nejde
 
 <!-- cols: 34 33 33 -->

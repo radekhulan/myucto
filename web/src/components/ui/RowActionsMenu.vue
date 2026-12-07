@@ -106,17 +106,35 @@ const open = ref(false)
 const triggerRef = ref<HTMLElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const pos = ref({ top: 0, left: 0 })
+// Svislý odstup nabídky od tlačítka „…“ zvolený při umístění. Při posouvání se drží,
+// takže nabídka jede s řádkem a dolní položky odkryje další scroll.
+let anchorOffset = 0
 
-function reposition() {
-  const tr = triggerRef.value?.getBoundingClientRect()
-  if (!tr) return
+function reposition(scrollTarget?: EventTarget | null) {
+  const trigger = triggerRef.value
+  if (!trigger) { close(); return }
+  const follow = scrollTarget !== undefined
+  const tr = trigger.getBoundingClientRect()
+  const { innerHeight, innerWidth } = window
+  if (follow) {
+    const clip = scrollTarget instanceof Element && scrollTarget.contains(trigger)
+      ? scrollTarget.getBoundingClientRect()
+      : undefined
+    if (tr.bottom <= Math.max(0, clip?.top ?? 0) || tr.top >= Math.min(innerHeight, clip?.bottom ?? innerHeight)
+      || tr.right <= Math.max(0, clip?.left ?? 0) || tr.left >= Math.min(innerWidth, clip?.right ?? innerWidth)) {
+      close()
+      return
+    }
+  }
   const mw = menuRef.value?.offsetWidth ?? 208
   const mh = menuRef.value?.offsetHeight ?? 240
-  let left = tr.right - mw
+  const maxTop = innerHeight - mh - 8
   let top = tr.bottom + 4
-  if (left < 8) left = 8
-  if (top + mh > window.innerHeight - 8) top = Math.max(8, tr.top - mh - 4)
-  pos.value = { top, left }
+  if (follow) top = tr.top + anchorOffset
+  else if (top > maxTop) top = tr.top - mh - 4
+  top = Math.max(8, Math.min(top, maxTop))
+  if (!follow) anchorOffset = top - tr.top
+  pos.value = { top, left: Math.max(8, Math.min(tr.right - mw, innerWidth - mw - 8)) }
 }
 
 /** Položky, na které se dá stoupnout klávesnicí — zašedlé se přeskakují. */
@@ -191,6 +209,12 @@ function onKey(e: KeyboardEvent) {
 // Posluchač musí být TÁŽ funkce při přidání i odebrání; `close` sama bere
 // argument, takže by jí prohlížeč jako „vrať ohnisko" podstrčil Event.
 function closeOnViewportChange() { close() }
+// Scroll nabídku nezavírá, jede s tlačítkem „…“; jinak by se na nízkém okně nedalo
+// dostat k položkám pod dolní hranou.
+function followOnScroll(event: Event) {
+  if (!open.value || (event.target instanceof Node && menuRef.value?.contains(event.target))) return
+  reposition(event.target)
+}
 // Rámy pracovní plochy zachytí odkaz už v capture fázi dokumentu a zastaví šíření
 // dřív, než dojde na handlery položky. Nabídku proto zavřeme předem, navigaci nepřebíráme.
 function closeOnNavigationCapture(event: MouseEvent) {
@@ -203,14 +227,14 @@ onMounted(() => {
   window.addEventListener('click', closeOnNavigationCapture, true)
   window.addEventListener('auxclick', closeOnNavigationCapture, true)
   document.addEventListener('keydown', onKey, true)
-  window.addEventListener('scroll', closeOnViewportChange, true)
+  window.addEventListener('scroll', followOnScroll, true)
   window.addEventListener('resize', closeOnViewportChange)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('click', closeOnNavigationCapture, true)
   window.removeEventListener('auxclick', closeOnNavigationCapture, true)
   document.removeEventListener('keydown', onKey, true)
-  window.removeEventListener('scroll', closeOnViewportChange, true)
+  window.removeEventListener('scroll', followOnScroll, true)
   window.removeEventListener('resize', closeOnViewportChange)
 })
 </script>
@@ -239,7 +263,7 @@ onBeforeUnmount(() => {
       <template v-if="open">
         <div class="fixed inset-0 z-[60]" @click="close()" @contextmenu.prevent="close()" aria-hidden="true"></div>
         <div ref="menuRef" role="menu" :aria-label="triggerLabel" @keydown="onMenuKey"
-          class="fixed z-[61] w-60 max-w-[calc(100vw-16px)] bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm"
+          class="fixed z-[61] w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm"
           :style="{ top: pos.top + 'px', left: pos.left + 'px' }">
           <component :is="menuTagOf(a)" v-for="a in menu" :key="a.key" v-bind="a.disabled ? { 'aria-disabled': 'true' } : attrsOf(a)"
             data-menu-item role="menuitem" :tabindex="a.disabled ? -1 : 0"
