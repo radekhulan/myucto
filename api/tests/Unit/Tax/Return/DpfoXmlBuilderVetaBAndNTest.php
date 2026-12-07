@@ -341,6 +341,24 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
         self::assertSame([], array_values(array_filter($valid, static fn (string $w): bool => str_contains($w, 'číselníku EPO'))));
     }
 
+    /**
+     * FO s účetnictvím: ř. 101 a 102 Přílohy č. 1 se nevyplňují, ř. 104 nese výsledek
+     * hospodaření. Zkušební EPO 8. 12. 2026: „vede-li poplatník účetnictví, ř.101 (ř.102)
+     * se nevyplňuje".
+     */
+    public function testDoubleEntryOmitsLines101And102(): void
+    {
+        $xml = $this->build($this->actualCalc([
+            's7_income' => 1500000, 's7_expenses' => 900000, 's7_base' => 600000, 'accounting_mode' => 'double_entry',
+        ]))['xml'];
+
+        self::assertStringContainsString('uc_soust="2"', $xml);
+        self::assertStringNotContainsString('kc_prij7=', $xml);
+        self::assertStringNotContainsString('kc_vyd7=', $xml);
+        self::assertStringContainsString('kc_hosp_rozd="600000"', $xml);
+        self::assertStringContainsString('kc_zd7p="600000"', $xml);
+    }
+
     public function testWarnsWhenEpoStructureDoesNotAcceptYear(): void
     {
         $supported = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2025, $this->calc());

@@ -327,8 +327,13 @@ final class DpfoXmlBuilder
 
         // ── VetaT — Příloha 1 §7 ─────────────────────────────────────────────
         $vetaT = $dom->createElement('VetaT');
-        $vetaT->setAttribute('kc_prij7', $this->int((float) ($s7['income'] ?? 0)));
-        $vetaT->setAttribute('kc_vyd7', $this->int((float) ($s7['expenses'] ?? 0)));
+        // ř. 101/102 jen u daňové evidence a paušálu; při účetnictví se nevyplňují a ř. 104
+        // nese výsledek hospodaření (zkušební EPO 8. 12. 2026: „vede-li poplatník
+        // účetnictví, ř.101 se nevyplňuje").
+        if (($s7['accounting_mode'] ?? '') !== 'double_entry') {
+            $vetaT->setAttribute('kc_prij7', $this->int((float) ($s7['income'] ?? 0)));
+            $vetaT->setAttribute('kc_vyd7', $this->int((float) ($s7['expenses'] ?? 0)));
+        }
         // ř.101/102 (kc_prij7/kc_vyd7) musí sedět na „Celkem" řádek tabulky B. Druh
         // činnosti (VetaT.pr_prij7/pr_vyd7 hlavní + Vetac.prijmy7/vydaje7 vedlejší) —
         // úhrn §7 je definičně součtem těch samých činností, takže je to táž hodnota.
