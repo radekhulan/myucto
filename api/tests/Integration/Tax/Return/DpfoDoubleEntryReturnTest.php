@@ -167,6 +167,29 @@ final class DpfoDoubleEntryReturnTest extends TestCase
     }
 
     /**
+     * Rozpuštění účetní opravné položky (559) z minulého roku bez nové tvorby: obrat
+     * nedaňových účtů je záporný. Výdaje § 7 musí zůstat skutečnými daňovými náklady
+     * (518 200 000), základ 300 000 Kč = tržby − daňové náklady; rozpuštění se nezdaní
+     * (§ 23 odst. 3 písm. c) bod 3 ZDP) a reprezentace 513 se přičte zpět.
+     */
+    public function testReleaseOfNonDeductibleProvisionDoesNotDistortSection7(): void
+    {
+        $this->manual([['account_code' => '311', 'side' => 'debit', 'amount' => 500000.00], ['account_code' => '602', 'side' => 'credit', 'amount' => 500000.00]], self::YEAR . '-03-01');
+        $this->manual([['account_code' => '518', 'side' => 'debit', 'amount' => 200000.00], ['account_code' => '321', 'side' => 'credit', 'amount' => 200000.00]], self::YEAR . '-04-01');
+        $this->manual([['account_code' => '513', 'side' => 'debit', 'amount' => 20000.00], ['account_code' => '221', 'side' => 'credit', 'amount' => 20000.00]], self::YEAR . '-05-01');
+        $this->manual([['account_code' => '391', 'side' => 'debit', 'amount' => 50000.00], ['account_code' => '559', 'side' => 'credit', 'amount' => 50000.00]], self::YEAR . '-06-01');
+
+        $result = $this->provider->gather($this->supplierId, self::YEAR);
+
+        self::assertEqualsWithDelta(500000.0, $result['s7_income'], 0.001);
+        self::assertEqualsWithDelta(200000.0, $result['s7_expenses'], 0.001);
+        self::assertEqualsWithDelta(300000.0, $result['s7_base'], 0.001);
+        $warnings = implode("\n", $result['warnings']);
+        self::assertStringContainsString('Nedaňové náklady (§25 ZDP, 20 000 Kč', $warnings);
+        self::assertStringContainsString('Rozpuštění účetních rezerv a opravných položek (50 000 Kč)', $warnings);
+    }
+
+    /**
      * REGRESE (nález N1): ruční položky §23 (manual_increase_items/manual_decrease_items,
      * stejné jako DPPO) se promítnou do §7 základu FO s podvojným účetnictvím.
      */

@@ -274,9 +274,18 @@ final class DpfoReturnDataProvider
             'Fyzická osoba s podvojným účetnictvím: dílčí základ §7 je odvozen z výsledku hospodaření '
             . 'deníku (výnosy − náklady, §23 odst. 2 ZDP), nikoli z kasové báze faktur.',
         ];
-        if ($nonDeductible > 0) {
-            $warnings[] = 'Nedaňové náklady (§25 ZDP, ' . number_format($nonDeductible, 0, ',', ' ')
+        // Rozpuštění účetních rezerv a OP (§ 23 odst. 3 písm. c) bod 3) je v součtu nedaňových
+        // nákladů se záporným znaménkem: výdaje § 7 se o ně vrátí na skutečné daňové náklady,
+        // takže je základ nezdaní. DPFO nemá řádky ř. 40/112 DPPO, záporný řádek tu nevzniká.
+        $release = $this->nonDeductibleCostsService->provisionReleases($supplierId, $startsOn, $endsOn);
+        $created = round($nonDeductible + $release, 2);
+        if ($created > 0) {
+            $warnings[] = 'Nedaňové náklady (§25 ZDP, ' . number_format($created, 0, ',', ' ')
                 . ' Kč, dle příznaku „Daňová uznatelnost" na účtech) byly z výdajů §7 vyloučeny (přičteny zpět k základu).';
+        }
+        if ($release > 0) {
+            $warnings[] = 'Rozpuštění účetních rezerv a opravných položek (' . number_format($release, 0, ',', ' ')
+                . ' Kč), jejichž tvorba nebyla daňovým výdajem, základ §7 nezvyšuje (§ 23 odst. 3 písm. c) bod 3 ZDP).';
         }
         if ($securitiesAddback > 0) {
             $warnings[] = 'Nabývací cena prodaných podílů (561P) převyšuje příjmy z prodeje (661) o '
