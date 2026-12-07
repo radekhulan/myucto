@@ -1110,10 +1110,22 @@ final class PohodaPayrollImporter
     {
         $source = PohodaPayrollJmhzReports::employerIdentifiers($registrations);
         $result = $this->moduleSetup->fillEmployerIdentifiers($supplierId, $userId, $source['symbol'], $source['office'],
-            'Převod mezd z PAMICA: VS z přijatých registrací ČSSZ, účinnost od začátku vedení mezd v MyÚčtu');
+            in_array(10221, $source['unverified'], true)
+                ? 'Převod mezd z PAMICA: VS z registrací ČSSZ bez záznamu o odeslání (ověřit), účinnost od začátku vedení mezd v MyÚčtu'
+                : 'Převod mezd z PAMICA: VS z přijatých registrací ČSSZ, účinnost od začátku vedení mezd v MyÚčtu');
         $labels = ['symbol' => 'VS ČSSZ mzdové účtárny', 'registration' => 'registrační číslo zaměstnavatele', 'office' => 'kód OSSZ'];
+        // Registrační číslo nese týž VS jako účtárna (10221).
+        $unverified = array_flip(array_map(static fn (int $id): string => $id === 10004 ? 'office' : 'symbol', $source['unverified']));
         foreach ($result['filled'] as $key => $value) {
             $protocol->count(self::STEP_JMHZ, 'employer_' . $key . '_filled', 1);
+            if (isset($unverified[$key === 'registration' ? 'symbol' : $key])) {
+                $protocol->info(self::STEP_JMHZ, 'employer_identifier_filled_unverified', sprintf(
+                    'Doplněno z registrací PAMICA, jejichž odeslání PAMICA nedokládá (mají datum podání, ale ne záznam o odeslání '
+                    . 'ani přijetí; nejspíš podané mimo PAMICA): %s %s. Ověřte hodnotu v Mzdy → Nastavení.',
+                    $labels[$key], $value,
+                ), ['field' => $key]);
+                continue;
+            }
             $protocol->info(self::STEP_JMHZ, 'employer_identifier_filled', sprintf('Z přijatých registrací PAMICA doplněno: %s %s.', $labels[$key], $value));
         }
         foreach ($result['conflicts'] as $key => $conflict) {
@@ -1125,6 +1137,10 @@ final class PohodaPayrollImporter
         if ($source['ambiguous'] !== []) {
             $protocol->warn(self::STEP_JMHZ, 'employer_identifier_ambiguous',
                 'Přijaté registrace PAMICA uvádějí víc různých hodnot VS nebo kódu OSSZ; nic se nedoplnilo, vyplňte je v Mzdy → Nastavení.');
+        }
+        if ($source['ambiguous_unverified'] !== []) {
+            $protocol->warn(self::STEP_JMHZ, 'employer_identifier_ambiguous',
+                'Registrace PAMICA bez záznamu o odeslání uvádějí víc různých hodnot VS nebo kódu OSSZ; nic se z nich nedoplnilo, vyplňte je v Mzdy → Nastavení.');
         }
     }
 

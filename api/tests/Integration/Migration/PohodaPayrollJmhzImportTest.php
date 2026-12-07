@@ -296,6 +296,36 @@ final class PohodaPayrollJmhzImportTest extends TestCase
         self::assertSame(1, self::stepCounts($protocol, PohodaPayrollImporter::STEP_JMHZ)['registrations_applied'] ?? 0, $this->explain($protocol));
     }
 
+    /**
+     * Registrace podávané mimo PAMICA (datum podání, ale bez příznaku odeslání a přijetí):
+     * VS a kód OSSZ z jejich shodných vět převod doplní a ohlásí k ověření.
+     */
+    public function testEmployerIdentifiersFallBackToUnverifiedRegistrations(): void
+    {
+        $supplierId = $this->payrollSupplier(false);
+        $file = SyntheticPohodaPayroll::writeWithRegistrations($this->tmp);
+        file_put_contents($file, (string) preg_replace_callback('~<RegZAM>.*?</RegZAM>~s',
+            static fn (array $m): string => (string) preg_replace(
+                ['~<RelStavDP>7</RelStavDP>~', '~<DatPrij>[^<]*</DatPrij>~', '~<ElOdeslano>1</ElOdeslano>~'],
+                ['<RelStavDP>1</RelStavDP>', '', '<ElOdeslano>0</ElOdeslano>'],
+                $m[0],
+            ),
+            (string) file_get_contents($file)));
+
+        $protocol = $this->importer->run($supplierId, $this->userId, $file, SyntheticPohodaPayroll::YEAR, false, null, null, null, true, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT o.social_security_variable_symbol, s.employer_registration_number, s.social_security_office_code
+               FROM payroll_employer_settings s JOIN payroll_offices o ON o.supplier_id = s.supplier_id AND o.id = s.default_office_id
+              WHERE s.supplier_id = ?'
+        );
+        $stmt->execute([$supplierId]);
+        self::assertSame(['1234567890', '1234567890', '110'], array_values(array_map('strval', $stmt->fetch(\PDO::FETCH_ASSOC))), $this->explain($protocol));
+        $messages = self::messages($protocol, PohodaPayrollImporter::STEP_JMHZ);
+        self::assertStringContainsString('jejichž odeslání PAMICA nedokládá', $messages['employer_identifier_filled_unverified'] ?? '', $this->explain($protocol));
+        self::assertArrayNotHasKey('employer_identifier_filled', $messages);
+    }
+
     private function payrollSupplier(bool $identifiers = true): int
     {
         $pdo = $this->db->pdo();

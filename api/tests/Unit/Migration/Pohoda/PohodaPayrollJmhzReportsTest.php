@@ -247,4 +247,41 @@ final class PohodaPayrollJmhzReportsTest extends TestCase
         self::assertSame('1', $profiles['1'][10502]);
         self::assertArrayNotHasKey(10386, $profiles['1'], 'Atribut opakované skupiny do profilu vztahu nepatří.');
     }
+
+    /**
+     * VS ČSSZ a kód OSSZ: odeslané registrace mají přednost; když údaj nenesou, vezme se
+     * shodná hodnota z registrací s datem podání bez dokladu o odeslání (podané mimo
+     * PAMICA) a hlásí se k ověření. Rozpracované registrace (bez data podání), neshoda
+     * a kód mimo číselník OSSZ nedají nic.
+     */
+    public function testEmployerIdentifiersFallBackToDatedUnsentRegistrations(): void
+    {
+        $registration = static fn (bool $sent, ?string $submitted, array $values): array => [
+            'sent' => $sent, 'submitted_at' => $submitted, 'items' => [['values' => $values]],
+        ];
+        $unsent = [
+            $registration(false, '2026-02-03T00:00:00', [10221 => '1182189892', 10004 => '118']),
+            $registration(false, '2026-03-04T00:00:00', [10221 => '1182189892', 10004 => '118']),
+        ];
+
+        self::assertSame(
+            ['symbol' => '1182189892', 'office' => '118', 'ambiguous' => [], 'unverified' => [10221, 10004], 'ambiguous_unverified' => []],
+            PohodaPayrollJmhzReports::employerIdentifiers($unsent),
+        );
+        self::assertSame(
+            ['symbol' => '1234567890', 'office' => '118', 'ambiguous' => [], 'unverified' => [10004], 'ambiguous_unverified' => []],
+            PohodaPayrollJmhzReports::employerIdentifiers([...$unsent, $registration(true, '2026-01-02T00:00:00', [10221 => '1234567890'])]),
+            'Odeslaná registrace má přednost a neshoda s neodeslanými ji nezmění.',
+        );
+        self::assertSame(
+            ['symbol' => null, 'office' => null, 'ambiguous' => [], 'unverified' => [], 'ambiguous_unverified' => []],
+            PohodaPayrollJmhzReports::employerIdentifiers([$registration(false, null, [10221 => '1182189892', 10004 => '118'])]),
+            'Rozpracovaná registrace bez data podání nic nedá.',
+        );
+        self::assertSame(
+            ['symbol' => null, 'office' => '118', 'ambiguous' => [], 'unverified' => [10004], 'ambiguous_unverified' => [10221]],
+            PohodaPayrollJmhzReports::employerIdentifiers([...$unsent, $registration(false, '2026-04-01T00:00:00', [10221 => '1182189893', 10004 => '999'])]),
+            'Neshoda VS mezi neodeslanými nic nedá; kód mimo číselník OSSZ se nepočítá.',
+        );
+    }
 }

@@ -9,6 +9,7 @@ use MyInvoice\Service\Payroll\Import\Jmhz\JmhzAttributeDocument;
 use MyInvoice\Service\Payroll\Import\Jmhz\JmhzReportForm;
 use MyInvoice\Service\Payroll\Import\Jmhz\JmhzReportReader;
 use MyInvoice\Service\Payroll\Import\Registration\RegistrationImportFileException;
+use MyInvoice\Service\Payroll\Submission\Registration\PayrollCsszDistrictCodebook;
 
 /**
  * Podání ČSSZ z `91_mzdy.xml` (PAMICA): měsíční hlášení JMHZ (`MH`, `MHitems`) a registrace
@@ -359,14 +360,53 @@ final class PohodaPayrollJmhzReports
      * VS zaměstnavatele u ČSSZ (ID 10221) a kód OSSZ (ID 10004) z odeslaných registrací.
      * Hodnota se vrátí jen tehdy, když ji všechny věty uvádějí shodně.
      *
+     * Když odeslané registrace údaj nenesou vůbec, vezme se z registrací, které PAMICA
+     * vede s datem podání, ale bez dokladu o odeslání (podávané mimo PAMICA, typicky
+     * na ePortálu ČSSZ), opět jen při shodě všech vět. Takový údaj je v `unverified`
+     * a převod ho hlásí k ověření. Kód OSSZ z nich se bere jen z číselníku OSSZ.
+     * Údaj z odeslaných registrací má vždy přednost a fallback ho nemění.
+     *
      * @param list<array<string,mixed>> $registrations {@see self::registrations()}
-     * @return array{symbol:?string,office:?string,ambiguous:list<int>}
+     * @return array{symbol:?string,office:?string,ambiguous:list<int>,unverified:list<int>,ambiguous_unverified:list<int>}
      */
     public static function employerIdentifiers(array $registrations): array
     {
+        $sent = self::registrationValues($registrations, static fn (array $r): bool => $r['sent'] === true);
+        $dated = self::registrationValues($registrations,
+            static fn (array $r): bool => $r['sent'] !== true && ($r['submitted_at'] ?? null) !== null);
+        $dated[10004] = array_filter($dated[10004], static fn (string $code): bool => PayrollCsszDistrictCodebook::contains($code), ARRAY_FILTER_USE_KEY);
+        $pick = static fn (array $values): ?string => count($values) === 1 ? (string) array_key_first($values) : null;
+
+        $out = ['symbol' => null, 'office' => null, 'ambiguous' => [], 'unverified' => [], 'ambiguous_unverified' => []];
+        foreach ([10221 => 'symbol', 10004 => 'office'] as $id => $key) {
+            if ($sent[$id] !== []) {
+                $out[$key] = $pick($sent[$id]);
+                if (count($sent[$id]) > 1) {
+                    $out['ambiguous'][] = $id;
+                }
+                continue;
+            }
+            if (count($dated[$id]) === 1) {
+                $out[$key] = $pick($dated[$id]);
+                $out['unverified'][] = $id;
+            } elseif (count($dated[$id]) > 1) {
+                $out['ambiguous_unverified'][] = $id;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $registrations
+     * @param callable(array<string,mixed>):bool $accept
+     * @return array{10221:array<string,true>,10004:array<string,true>}
+     */
+    private static function registrationValues(array $registrations, callable $accept): array
+    {
         $seen = [10221 => [], 10004 => []];
         foreach ($registrations as $registration) {
-            if ($registration['sent'] !== true) {
+            if (!$accept($registration)) {
                 continue;
             }
             foreach ($registration['items'] as $item) {
@@ -378,13 +418,8 @@ final class PohodaPayrollJmhzReports
                 }
             }
         }
-        $pick = static fn (array $values): ?string => count($values) === 1 ? (string) array_key_first($values) : null;
 
-        return [
-            'symbol' => $pick($seen[10221]),
-            'office' => $pick($seen[10004]),
-            'ambiguous' => array_keys(array_filter($seen, static fn (array $values): bool => count($values) > 1)),
-        ];
+        return $seen;
     }
 
     /**
