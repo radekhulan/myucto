@@ -166,6 +166,68 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         }
     }
 
+    /**
+     * Kontrolní příklad DPPO 504 s hospodářskou činností nad pásmem 300 000 Kč (§ 20 odst. 7 ZDP):
+     * snížení až o 30 %, nejvýše o 1 000 000 Kč; je-li 30 % méně než 300 000 Kč, lze snížit
+     * až o 300 000 Kč, nejvýše do výše základu.
+     *
+     * Etalon TJ Příklad (základ 100 000 Kč) + další nájem v hospodářské činnosti:
+     *   a) + 1 350 000 → základ 1 450 000, limit 30 % = 435 000
+     *      ř. 270 = 1 015 000, daň 213 150; bez snížení 304 500; úspora 91 350
+     *   b) + 4 900 000 → základ 5 000 000, 30 % = 1 500 000, limit 1 000 000
+     *      ř. 270 = 4 000 000, daň 840 000; bez snížení 1 050 000; úspora 210 000
+     * Snížení o korunu nad limit výpočet odmítne.
+     *
+     * @return iterable<string,array{0:string,1:int,2:int,3:int,4:int}>
+     */
+    public static function reductionBandCases(): iterable
+    {
+        yield '30 % základu' => ['1350000.00', 1450000, 435000, 213150, 91350];
+        yield 'strop 1 000 000 Kč' => ['4900000.00', 5000000, 1000000, 840000, 210000];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('reductionBandCases')]
+    public function testGoldenReductionBandsForLargerBusinessBase(string $rent, int $base, int $limit, int $tax, int $saving): void
+    {
+        $this->postReferenceYear();
+        $regime = $this->catalog['tax_regime']['values'];
+        $this->entry('O-03b', $this->year . '-06-01', [['602', 'credit', $rent,
+            [$this->catalog['activity']['values']['economic'], $this->kinds['rental'], $regime['subject']]], ['221', 'debit', $rent]]);
+        (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $this->period, $this->legalRequest('tj-legal-band'), $this->actor);
+        $j6 = $this->container->get(NonprofitTaxAssessmentService::class);
+        $snapshot = $j6->read($this->supplier, $this->period)['snapshot'];
+        $assessment = $this->referenceAssessment();
+        $assessment['decisions'][$this->lines['O-03b']] = $assessment['decisions'][$this->lines['O-03']];
+        $confirmed = $j6->confirm($this->supplier, $this->period, $assessment, $snapshot['input_hash'],
+            'Syntetické posouzení pásma snížení', 'tj-j6-band', $this->actor);
+        self::assertSame($base * 100, $confirmed['result']['assessed_result_cents']);
+        $this->saveStatementNotes(2025, $this->period);
+
+        $service = $this->container->get(TaxReturnService::class);
+        $read = $service->getReturn($this->supplier, 2025, 'po', $this->actor);
+        $evidence = 'Syntetický předem schválený plán použití úspory';
+        try {
+            $service->saveInputs($this->supplier, 2025, 'po', ['nonprofit' => ['reduction_kc' => $limit + 1, 'reduction_evidence' => $evidence]],
+                $read['return']['row_version'], $this->actor, partial: true);
+            self::fail('Snížení nad limit § 20 odst. 7 prošlo.');
+        } catch (TaxReturnException $e) {
+            self::assertSame('nonprofit_dppo_reduction_exceeded', $e->errorCode);
+        }
+        $read = $service->getReturn($this->supplier, 2025, 'po', $this->actor);
+        $draft = $service->saveInputs($this->supplier, 2025, 'po', ['nonprofit' => ['reduction_kc' => $limit, 'reduction_evidence' => $evidence]],
+            $read['return']['row_version'], $this->actor, partial: true);
+        $result = $draft['computed']['nonprofit']['saving'];
+        self::assertSame($base, $result['base_before_reduction_kc']);
+        self::assertSame($limit, $result['reduction_kc']);
+        self::assertSame($tax, $result['tax_with_reduction_kc']);
+        self::assertSame($tax + $saving, $result['tax_without_reduction_kc']);
+        self::assertSame($saving, $result['saving_kc']);
+        $lines = array_column($draft['computed']['lines'], 'value', 'line');
+        self::assertSame((float) $limit, $lines[251]);
+        self::assertSame((float) ($base - $limit), $lines[270]);
+        self::assertSame((float) $tax, $lines[290]);
+    }
+
     public function testPagedAssessmentConfirmedOverHttpDrivesDppoToZeroTax(): void
     {
         $this->pagedReferenceYearFinal();
