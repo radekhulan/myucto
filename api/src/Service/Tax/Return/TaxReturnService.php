@@ -115,6 +115,7 @@ final class TaxReturnService
             $row = $this->returns->find($supplierId, $year, $type, $variant, $seq) ?? $row;
         }
 
+        $native = null;
         if ($this->isNonprofit($supplierId,$year,$type) && $row['status'] === 'final') {
             $native = $row['final_snapshot_id'] === null ? null : $this->returns->snapshot($supplierId,(int)$row['final_snapshot_id']);
             if ($native === null || \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash((array)$row['computed']) !== \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash((array)$native['snapshot_json'])) throw new TaxReturnException('nonprofit_dppo_stored_proof_invalid','Finální přiznání504 vyžaduje úplný shodný nativní snapshot.',409);
@@ -131,6 +132,9 @@ final class TaxReturnService
                 'warnings' => (array) ($stored['warnings'] ?? []),
             ]
             : $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant);
+        if ($native !== null && DppoReturnCalculator::missesUnusedReductionAppendix($computation['podklady'], (string) $native['xml_content'])) {
+            $computation['warnings'][] = DppoReturnCalculator::UNUSED_REDUCTION_APPENDIX_MISSING;
+        }
 
         if ($type === 'po' && $row['status'] === 'final'
             && ($row['final_snapshot_id'] === null || $this->returns->snapshot($supplierId, (int) $row['final_snapshot_id']) === null)) {
@@ -1151,6 +1155,9 @@ final class TaxReturnService
             $summary = (array) (($snapshot['computed']['summary'] ?? []));
             $summary['variant'] = $variant;
             $summary['warnings'] = (array) ($snapshot['warnings'] ?? []);
+            if ($type === 'po' && DppoReturnCalculator::missesUnusedReductionAppendix((array) ($snapshot['podklady'] ?? []), (string) $stored['xml_content'])) {
+                $summary['warnings'][] = DppoReturnCalculator::UNUSED_REDUCTION_APPENDIX_MISSING;
+            }
             $suffix = $variant === 'radne' ? '' : '-' . $variant . ($variant === 'dodatecne' && $seq > 1 ? '-' . $seq : '');
             return [
                 'built' => [

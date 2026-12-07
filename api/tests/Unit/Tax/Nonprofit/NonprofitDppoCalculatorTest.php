@@ -24,8 +24,8 @@ final class NonprofitDppoCalculatorTest extends TestCase
         $period=['id'=>1,'fiscal_year'=>2026,'starts_on'=>'2026-01-01','ends_on'=>'2026-12-31'];$inputHash=str_repeat('b',64);$assessment=['id'=>1,'status'=>'confirmed','ruleset'=>NonprofitTaxRules::VERSION,'period_id'=>1,'input_hash'=>$inputHash,'request_hash'=>str_repeat('c',64),'snapshot'=>['input_hash'=>$inputHash],'assessment'=>['profile'=>$kind],'result'=>$result];$receipt=NonprofitDppoJ6Receipt::capture($period,['input_hash'=>$inputHash],$assessment);$bridge=(new NonprofitDppoClassificationBridge())->build($result);
         $lossAppendix=DppoLossAppendix::build(1,'po',2026,$period,[],0,0,5);return ['accounting_decree'=>'504','vh'=>($income-$expense)/100,'non_deductible_costs'=>999999,'depreciation'=>['tax'=>9999999,'accounting'=>1],'period'=>$period,'j6_receipt'=>$receipt,'loss_appendix'=>$lossAppendix,'source_manifest'=>['j6_receipt_hash'=>$receipt['receipt_hash'],'loss_appendix_hash'=>$lossAppendix['proof_hash']],'nonprofit'=>NonprofitDppoComputation::seal(['schema'=>NonprofitDppoLegalRules::VERSION,'legal_profile'=>['id'=>1,'record_hash'=>str_repeat('a',64),'profile'=>$profile],'assessment'=>['id'=>1,'result'=>$result,'input_hash'=>$inputHash],'j6_receipt'=>$receipt,'bridge'=>$bridge,'elections_hash'=>NonprofitTaxRules::hash($inputs['nonprofit']??[]),'adjustments'=>[],'unused_reduction_addback_kc'=>$addback])];
     }
-    private function compute(array $inputs=[],string $kind='narrow_vpp',int $income=80000000,int $expense=0,int $deductible=0):array
-    {return(new DppoReturnCalculator())->compute($this->data($inputs,$kind,$income,$expense,$deductible),$inputs,TaxConstants::forYear(2026));}
+    private function compute(array $inputs=[],string $kind='narrow_vpp',int $income=80000000,int $expense=0,int $deductible=0,int $addback=0):array
+    {return(new DppoReturnCalculator())->compute($this->data($inputs,$kind,$income,$expense,$deductible,$addback),$inputs,TaxConstants::forYear(2026));}
     private function lines(array $r):array{return array_column($r['lines'],'value','line');}
     /** Položky přílohy se zaokrouhlí z průběžného součtu: dají stejnou částku jako řádek (zaokrouhlený ze součtu haléřů). */
     public function testAppendixItemsRoundToLineTotal():void
@@ -40,9 +40,42 @@ final class NonprofitDppoCalculatorTest extends TestCase
     /** Texty zvláštní přílohy se i s nejdelší částkou vejdou do 72 znaků atributu t_prilohy. */
     public function testAppendixTextsLeaveRoomForAmount():void
     {
-        foreach([...NonprofitDppoClassificationBridge::REVERSAL_TEXTS,...NonprofitDppoClassificationBridge::APPENDIX_TEXTS] as $text){
+        foreach([...NonprofitDppoClassificationBridge::REVERSAL_TEXTS,...NonprofitDppoClassificationBridge::APPENDIX_TEXTS,DppoReturnCalculator::UNUSED_REDUCTION_TEXT] as $text){
             self::assertLessThanOrEqual(72,mb_strlen($text.' (999 999 999 999 Kč)'),$text);
         }
+    }
+    /** Přičtené nevyužité snížení z dřívějších let (§ 20 odst. 7) jde na ř. 30 a pokyny k DPPO ho chtějí rozvést na zvláštní příloze. */
+    public function testUnusedReductionAddbackHasLine30AppendixItem():void
+    {
+        $r=$this->compute(addback:5000);
+        self::assertSame(5000.0,$this->lines($r)[30]);
+        self::assertSame([['line'=>30,'text'=>DppoReturnCalculator::UNUSED_REDUCTION_TEXT,'amount'=>5000.0]],$r['manual_items_line_appendix']);
+        self::assertSame([],$this->compute()['manual_items_line_appendix'],'Bez přičtení příloha k ř. 30 nevzniká.');
+    }
+    /** Položky téhož řádku jdou v příloze za sebou: přičtení k ř. 30 se zařadí za dar přes fond k ř. 30, před ř. 140. */
+    public function testUnusedReductionAddbackFollowsOtherLine30Items():void
+    {
+        $method=new \ReflectionMethod(DppoReturnCalculator::class,'nonprofitAppendix');
+        $items=$method->invoke(null,['bridge'=>['appendix_items'=>[['line'=>30,'text'=>'a','amount_cents'=>1050],['line'=>140,'text'=>'b','amount_cents'=>1050]]],'unused_reduction_addback_kc'=>5000]);
+        self::assertSame([[30,'a'],[30,DppoReturnCalculator::UNUSED_REDUCTION_TEXT],[140,'b']],array_map(static fn(array $item):array=>[$item['line'],$item['text']],$items));
+    }
+    /**
+     * Upozornění na chybějící přílohu jen u přiznání s přičtením, jehož XML nemá položku přičtení právě k ř. 30;
+     * nečitelné XML se neoznačuje (o obsahu přílohy nic neříká).
+     */
+    public function testMissingUnusedReductionAppendixDetection():void
+    {
+        $with=['nonprofit'=>['unused_reduction_addback_kc'=>50000]];
+        $row=static fn(int $line):string=>'<VetaR c_radku="'.$line.'" t_prilohy="'.DppoReturnCalculator::UNUSED_REDUCTION_TEXT.' (50 000 Kč)"/>';
+        $xml=static fn(string $rows):string=>'<?xml version="1.0" encoding="UTF-8"?><Pisemnost><DPPDP9>'.$rows.'</DPPDP9></Pisemnost>';
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix($with,$xml($row(30))));
+        self::assertTrue(DppoReturnCalculator::missesUnusedReductionAppendix($with,$xml('')));
+        self::assertTrue(DppoReturnCalculator::missesUnusedReductionAppendix($with,$xml($row(140))),'Položka přičtení k jinému řádku přílohu k ř. 30 nenahradí.');
+        self::assertTrue(DppoReturnCalculator::missesUnusedReductionAppendix($with,$xml('<VetaR c_radku="30" t_prilohy="Jiná položka (10 Kč)"/>')),'Jiná položka k ř. 30 přičtení nenahradí.');
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix(['nonprofit'=>['unused_reduction_addback_kc'=>0]],$xml('')),'Bez přičtení se příloha k ř. 30 nečeká.');
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix([],$xml('')),'Ziskové přiznání přičtení nemá.');
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix($with,'<nečitelné'),'Nečitelné XML se neoznačuje.');
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix($with,''),'Prázdné XML se neoznačuje.');
     }
     public function test504UsesJ6ClassificationWithoutGeneric543OrDepreciationDoubleAddback():void
     {
