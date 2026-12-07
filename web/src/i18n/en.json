@@ -28981,6 +28981,10 @@
       "failed": "Failed to create the request."
     },
     "unmatch_confirm": "Unmatch this transaction from the invoice? If the invoice was marked paid by this match, it will be reverted to \"Issued\".",
+    "delete_tx": "Delete transaction",
+    "delete_tx_confirm": "The transaction is permanently removed from the statement. Use this only for a duplicate the bank sent again (e.g. with a different ID or date). A matched or posted transaction cannot be deleted.",
+    "delete_tx_done": "The transaction was deleted.",
+    "delete_tx_failed": "The transaction could not be deleted.",
     "unmatch_failed": "Unmatching failed",
     "rematch": "Re-match statement",
     "rematch_running": "Matching…",

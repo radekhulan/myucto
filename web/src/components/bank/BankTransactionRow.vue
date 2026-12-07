@@ -204,7 +204,7 @@ const rulePrefill = computed<BankPostingRulePayload>(() => ({
 const {
   expandedSuggestions, expandedDocs, toggleSuggestion, toggleDocs, suggestionFor,
   reviewingSuggestion, acceptTxSuggestion, rejectTxSuggestion,
-  startMatch, openCreate, openRequestDoc, ignoreTx, unmatchTx,
+  startMatch, openCreate, openRequestDoc, ignoreTx, unmatchTx, deleteTx,
 } = props.actions
 
 function currency(): string {
@@ -367,6 +367,11 @@ function matchActions(tx: BankTransaction): RowAction[] {
       key: 'unmatch', label: t(tx.match_status === 'ignored' ? 'bank.unignore' : 'bank.unmatch'), icon: 'uturn', variant: 'neutral',
       run: () => unmatchTx(tx),
       show: props.actions.canRunDetailAction(tx, 'unmatch'),
+    },
+    {
+      key: 'delete', label: t('bank.delete_tx'), icon: 'trash', variant: 'danger', menuOnly: true,
+      run: () => deleteTx(tx),
+      show: props.actions.canRunDetailAction(tx, 'delete'),
     },
     /*
      * Přeúčtování je vzácný administrativní zásah do už hotového zápisu, proto

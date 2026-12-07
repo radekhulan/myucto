@@ -17,6 +17,7 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const { textDetail, ignoreTarget, ignoreNote, ignoring, ignoreError, closeIgnore, confirmIgnore,
   unmatchTarget, unmatching, unmatchError, closeUnmatch, confirmUnmatch,
+  deleteTarget, deleting, deleteError, closeDelete, confirmDelete,
   payoutTarget, savingPayout, payoutError, closePayout, confirmPayout } = props.actions
 const messageActions = useCompanyMessageContextActions('bank_transaction', () => textDetail.value?.id, {
   onOpened: () => { textDetail.value = null },
@@ -131,6 +132,28 @@ const transactionDetailFields = computed(() => {
 
     <BankPayoutDialog v-if="payoutTarget" :transaction="payoutTarget" :saving="savingPayout" :error="payoutError"
       @close="closePayout" @confirm="confirmPayout" />
+
+    <Modal v-if="deleteTarget" :title="t('bank.delete_tx')" width-class="max-w-md" @close="closeDelete">
+      <p class="text-sm mb-3">{{ t('bank.delete_tx_confirm') }}</p>
+      <p class="text-xs text-neutral-500">
+        {{ formatDate(deleteTarget.posted_at) }} · {{ formatMoney(deleteTarget.amount, deleteTarget.currency ?? fallbackCurrency ?? 'CZK') }}
+        <span v-if="deleteTarget.counterparty_name"> · {{ deleteTarget.counterparty_name }}</span>
+        <span v-if="deleteTarget.description"> · {{ deleteTarget.description }}</span>
+      </p>
+      <p v-if="deleteError" role="alert" class="text-sm text-danger-600 mt-2">{{ deleteError }}</p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+        <button type="button" :disabled="deleting" @click="closeDelete"
+          :class="[BTN_BASE, OUTLINE.neutral]">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>{{ t('common.cancel') }}</button>
+        <button type="button" :disabled="deleting" data-test="delete-tx-confirm" @click="confirmDelete"
+          :class="[BTN_BASE, FILLED.danger]">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
+          {{ deleting ? t('common.saving') : t('bank.delete_tx') }}
+        </button>
+        </div>
+      </template>
+    </Modal>
 
     <Modal v-if="unmatchTarget" :title="t(unmatchTarget.match_status === 'ignored' ? 'bank.unignore' : 'bank.unmatch')" width-class="max-w-md" @close="closeUnmatch">
       <p class="text-sm mb-3">{{ t(unmatchTarget.match_status === 'ignored' ? 'bank.unignore_confirm' : 'bank.unmatch_confirm') }}</p>

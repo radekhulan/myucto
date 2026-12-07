@@ -39,7 +39,7 @@ export const POSTING_REASON_KEYS: Record<string, string> = {
   ambiguous_supplier: 'bank.posting.reason_ambiguous_supplier',
 }
 
-export type BankDetailAction = 'match' | 'payout' | 'create' | 'request' | 'ignore' | 'unmatch'
+export type BankDetailAction = 'match' | 'payout' | 'create' | 'request' | 'ignore' | 'unmatch' | 'delete'
 
 type AnchorOption = { value: number; label: string; secondary?: string }
 
@@ -136,6 +136,13 @@ export function useBankTransactionActions(opts: {
     if (allocated > 0 && (action !== 'match' || allocated >= Math.abs(tx.amount) - 0.005)) return false
     const auth = useAuthStore()
     const status = tx.match_status
+    // Smazat jde jen volný pohyb z výpisu (duplicita z bankovního API); zdroj výpisu
+    // ověří server a pohyb z dokladu banky (GPC, PDF) odmítne s vysvětlením.
+    if (action === 'delete') {
+      return !auth.isClientRole && auth.canWrite('bank.import') && ['unmatched', 'ignored'].includes(status)
+        && tx.source === 'statement' && tx.posting?.status !== 'posted'
+        && !tx.matched_invoice_id && !tx.matched_purchase_invoice_id && !tx.posting?.transfer
+    }
     if (action === 'payout') {
       const currency = tx.currency || opts.fallbackCurrency?.() || 'CZK'
       return !auth.isClientRole && auth.canRead('bank') && auth.canWrite('bank.match')
@@ -177,7 +184,7 @@ export function useBankTransactionActions(opts: {
     // Odmontovat detail před otevřením dalšího dialogu (scroll lock a Escape).
     await nextTick()
     if (disposed || supplierId !== matchSupplier.currentSupplierId) return
-    const open = { match: startMatch, payout: openPayout, create: openCreate, request: openRequestDoc, ignore: ignoreTx, unmatch: unmatchTx }
+    const open = { match: startMatch, payout: openPayout, create: openCreate, request: openRequestDoc, ignore: ignoreTx, unmatch: unmatchTx, delete: deleteTx }
     open[action](tx)
   }
 
@@ -918,6 +925,40 @@ export function useBankTransactionActions(opts: {
     void restoreDetail()
   }
 
+  const deleteTarget = ref<BankTransaction | null>(null)
+  const deleting = ref(false)
+  const deleteError = ref('')
+
+  function deleteTx(tx: BankTransaction) {
+    if (!canRunDetailAction(tx, 'delete')) return
+    deleteTarget.value = tx
+    deleteError.value = ''
+  }
+
+  function closeDelete() {
+    if (deleting.value || !deleteTarget.value) return
+    deleteTarget.value = null
+    void restoreDetail()
+  }
+
+  async function confirmDelete() {
+    const tx = deleteTarget.value
+    if (!tx || deleting.value || !canRunDetailAction(tx, 'delete')) return
+    deleting.value = true
+    deleteError.value = ''
+    try {
+      await bankApi.deleteTransaction(tx.id)
+      detailReturnTarget.value = null
+      deleteTarget.value = null
+      toast.success(t('bank.delete_tx_done'))
+      await refreshAfterMutation()
+    } catch (e) {
+      deleteError.value = bankActionError(e, t('bank.delete_tx_failed'))
+    } finally {
+      deleting.value = false
+    }
+  }
+
   async function confirmUnmatch() {
     const tx = unmatchTarget.value
     if (!tx || unmatching.value || !canRunDetailAction(tx, 'unmatch')) return
@@ -976,6 +1017,7 @@ export function useBankTransactionActions(opts: {
     // ignorovat / rozpárovat
     textDetail, ignoreTx, ignoreTarget, ignoreNote, ignoring, ignoreError, closeIgnore, confirmIgnore,
     unmatchTx, unmatchTarget, unmatching, unmatchError, closeUnmatch, confirmUnmatch,
+    deleteTx, deleteTarget, deleting, deleteError, closeDelete, confirmDelete,
   }
 }
 

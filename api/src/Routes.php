@@ -4561,6 +4561,7 @@ final class Routes
         $app->post ('/api/bank-transactions/{id:[0-9]+}/unmatch', [BankStatementAction::class, 'unmatch']);
         $app->post ('/api/bank-transactions/{id:[0-9]+}/ignore',  [BankStatementAction::class, 'ignore']);
         $app->post ('/api/bank-transactions/{id:[0-9]+}/unignore', [BankStatementAction::class, 'unignore']);
+        $app->delete('/api/bank-transactions/{id:[0-9]+}', [BankStatementAction::class, 'deleteTransaction']);
         $app->put  ('/api/bank-transactions/{id:[0-9]+}/original-amount', \MyInvoice\Action\Bank\BankTransactionOriginalAmountAction::class);
         $app->post ('/api/bank-transactions/{id:[0-9]+}/create-purchase-invoice', [BankStatementAction::class, 'createPurchaseInvoice']);
         $app->post ('/api/bank-transactions/{id:[0-9]+}/document-request', [BankStatementAction::class, 'createDocumentRequest']);

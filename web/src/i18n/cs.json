@@ -28981,6 +28981,10 @@
       "failed": "Založení požadavku selhalo."
     },
     "unmatch_confirm": "Zrušit spárování této transakce s fakturou? Pokud byla faktura označená jako zaplacená právě tímto párováním, vrátí se na stav Vystavena.",
+    "delete_tx": "Smazat pohyb",
+    "delete_tx_confirm": "Pohyb se trvale smaže z výpisu. Použijte to jen u duplicity, kterou banka poslala znovu (např. s jiným ID nebo datem). Spárovaný nebo zaúčtovaný pohyb smazat nejde.",
+    "delete_tx_done": "Pohyb byl smazán.",
+    "delete_tx_failed": "Pohyb se nepodařilo smazat.",
     "unmatch_failed": "Zrušení spárování selhalo",
     "rematch": "Přepárovat výpis",
     "rematch_running": "Páruji…",

@@ -669,6 +669,8 @@ export const bankApi = {
     api.post<{ ignored: true; ignore_note: string | null }>(`/bank-transactions/${txId}/ignore`, { note }).then(r => r.data),
   unmatch: (txId: number) =>
     api.post<{ unmatched: true }>(`/bank-transactions/${txId}/unmatch`, {}).then(r => r.data),
+  deleteTransaction: (txId: number) =>
+    api.delete<{ deleted: true; statement_id: number }>(`/bank-transactions/${txId}`).then(r => r.data),
   createPurchaseInvoice: (txId: number, vendorId: number) =>
     api.post<{ purchase_invoice_id: number; vendor_id: number; currency: string }>(
       `/bank-transactions/${txId}/create-purchase-invoice`, { vendor_id: vendorId },
