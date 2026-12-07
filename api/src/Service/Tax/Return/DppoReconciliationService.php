@@ -72,7 +72,7 @@ final class DppoReconciliationService
         $gathered = $this->data->gather($supplierId, $year);
         $result = $this->calc->compute($gathered, $inputs, $const);
 
-        $diff = $this->diffBuilder->build((array) $result['lines'], $parsed['lines']);
+        $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
 
         $warnings = [];
         $supplier = $this->loadSupplierIdentity($supplierId);
