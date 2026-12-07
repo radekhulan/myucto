@@ -142,17 +142,46 @@ final class PreFinalizeCheckService
     private function dpfoChecks(array $podklady, array $result, int $year): array
     {
         $checks = [];
+        // Nálezy podkladů se slučují podle druhu: jeden řádek kontroly s počtem, prvními
+        // hláškami a zdroji pohybů (odkaz do peněžního deníku). Dřív vznikl řádek za každý
+        // nezařazený pohyb — stovky stejných položek se shodným klíčem. Nedokončená
+        // uzávěrka má vlastní kontrolu níže, proto se tu nezdvojuje.
+        $grouped = [];
         foreach ((array) ($podklady['blocking_issues'] ?? []) as $issue) {
             if (!is_array($issue)) {
                 continue;
             }
-            $checks[] = [
-                'key' => (string) ($issue['key'] ?? 'dpfo_source'),
-                'severity' => 'warning',
-                'ok' => false,
-                'overrideable' => false,
-                'value' => ['message' => (string) ($issue['message'] ?? 'Neúplný podklad DPFO.')],
-            ];
+            $key = (string) ($issue['key'] ?? '') ?: 'dpfo_source';
+            if ($key === 'tax_evidence_closing') {
+                continue;
+            }
+            $grouped[$key] ??= ['message' => '', 'count' => 0, 'messages' => [], 'sources' => []];
+            $message = (string) ($issue['message'] ?? 'Neúplný podklad DPFO.');
+            $grouped[$key]['count']++;
+            if ($grouped[$key]['message'] === '') {
+                $grouped[$key]['message'] = $message;
+            }
+            if (count($grouped[$key]['messages']) < 5 && !in_array($message, $grouped[$key]['messages'], true)) {
+                $grouped[$key]['messages'][] = $message;
+            }
+            $sourceId = (int) ($issue['source_id'] ?? 0);
+            if ($sourceId > 0 && count($grouped[$key]['sources']) < 20) {
+                $grouped[$key]['sources'][] = [
+                    'source_type' => (string) ($issue['source_type'] ?? ''),
+                    'source_id' => $sourceId,
+                    'date' => (string) ($issue['date'] ?? ''),
+                ];
+            }
+        }
+        foreach ($grouped as $key => $value) {
+            $checks[] = ['key' => $key, 'severity' => 'warning', 'ok' => false, 'overrideable' => false, 'value' => $value];
+        }
+
+        // Způsob uplatnění výdajů bez uloženého profilu roku — výpočet použil výchozí paušál.
+        if (($podklady['accounting_mode'] ?? '') !== 'double_entry') {
+            $checks[] = ['key' => 'dpfo_expense_mode', 'severity' => 'warning',
+                'ok' => ($podklady['profile_saved'] ?? true) !== false, 'overrideable' => false,
+                'value' => ['expense_mode' => $podklady['expense_mode'] ?? null, 'expense_rate' => $podklady['expense_rate'] ?? null]];
         }
 
         $profile = (array) ($podklady['profile'] ?? []);

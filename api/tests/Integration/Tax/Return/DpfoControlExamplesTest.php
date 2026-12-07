@@ -342,6 +342,37 @@ final class DpfoControlExamplesTest extends CashJournalTestCase
         self::assertTrue($checks['dpfo_spouse']['ok']);
     }
 
+    /**
+     * Předfinalizační kontrola musí každý nález podkladů ukázat jednou, s počtem a se zdroji
+     * (odkaz do peněžního deníku), ne jako řádek za každý pohyb; nedokončená uzávěrka je
+     * jediný řádek. Bez uloženého daňového profilu roku upozorní, že výpočet použil výchozí
+     * paušál (jinak by OSVČ se skutečnými výdaji dostala daň z paušálu bez varování).
+     */
+    public function testPrefinalizeGroupsSourceIssuesAndFlagsMissingProfile(): void
+    {
+        $year = 2025;
+        $statement = $this->statement($this->supplierId, $this->accountA);
+        $first = $this->bankTx($statement, 12000.0, ['posted_at' => $year . '-03-01']);
+        $this->bankTx($statement, 8000.0, ['posted_at' => $year . '-04-01']);
+
+        $checks = $this->returns->getReturn($this->supplierId, $year, 'fo', $this->userId)['prefinalize_check']['checks'];
+        $byKey = [];
+        foreach ($checks as $check) {
+            $byKey[$check['key']][] = $check;
+        }
+
+        self::assertCount(1, $byKey['cash_journal'] ?? [], 'Nezařazené pohyby mají jeden řádek kontroly.');
+        self::assertSame(2, $byKey['cash_journal'][0]['value']['count']);
+        self::assertSame('bank', $byKey['cash_journal'][0]['value']['sources'][0]['source_type']);
+        self::assertContains($first, array_column($byKey['cash_journal'][0]['value']['sources'], 'source_id'));
+        self::assertCount(1, $byKey['tax_evidence_closing'] ?? [], 'Nedokončená uzávěrka je jeden řádek.');
+        self::assertFalse($byKey['dpfo_expense_mode'][0]['ok'] ?? true, 'Chybí uložený profil roku.');
+
+        $this->profiles->upsert($this->supplierId, $year, ['activity_rate' => 60, 'use_actual_expenses' => true, 'flat_tax_band' => 'none']);
+        $after = array_column($this->returns->getReturn($this->supplierId, $year, 'fo', $this->userId)['prefinalize_check']['checks'], null, 'key');
+        self::assertTrue($after['dpfo_expense_mode']['ok']);
+    }
+
     // ── pomocníci ────────────────────────────────────────────────────────────
 
     private function finalClosing(int $year): void

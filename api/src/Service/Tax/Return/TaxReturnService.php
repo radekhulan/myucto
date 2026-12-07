@@ -2025,6 +2025,7 @@ final class TaxReturnService
                 'is_vat_payer' => $data['is_vat_payer'],
                 'accounting_mode' => $data['accounting_mode'],
                 'profile' => $data['profile'],
+                'profile_saved' => $data['profile_saved'] ?? true,
                 'activities' => $data['activities'] ?? [],
                 'closing' => $data['closing'] ?? null,
                 'blocking_issues' => $data['blocking_issues'] ?? [],

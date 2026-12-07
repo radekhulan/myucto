@@ -143,6 +143,31 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
     expect(w.find('[data-test="prefinalize-blockers"]').exists()).toBe(false)
   })
 
+  it('gives every DPFO pre-finalize finding a path to fix it', async () => {
+    m.route = reactive({ query: { type: 'fo', year: '2025' } })
+    m.taxpayerType = 'fo'
+    const checks: PreFinalizeCheckResult = {
+      checks: [
+        { key: 'cash_journal', severity: 'warning', ok: false, value: { message: 'Nezařazený pohyb', count: 3, sources: [{ source_type: 'bank', source_id: 7, date: '2025-03-01' }] } },
+        { key: 'bank_allocation_exceeds_movement', severity: 'warning', ok: false, value: { message: 'Převis', count: 1, sources: [{ source_type: 'bank', source_id: 9, date: '2025-04-01' }] } },
+        { key: 'dpfo_expense_mode', severity: 'warning', ok: false, value: { expense_mode: 'pausal', expense_rate: 60 } },
+        { key: 'tax_evidence_closing', severity: 'warning', ok: false, value: null },
+      ],
+      summary: { ok: 0, warning: 4, blocker: 0, na: 0 },
+      can_finalize: true,
+    }
+    const w = await mountPage({ ...makeState('fo'), prefinalize_check: checks })
+
+    const links = w.findAllComponents({ name: 'RouterLink' }).filter(c => c.attributes('data-test') === 'prefinalize-open-cash-journal')
+    expect(links).toHaveLength(2)
+    expect(links[0].props('to')).toEqual({ name: 'tax-evidence-cash-journal', query: { year: '2025', classification: 'nezarazeno' } })
+    expect(links[1].props('to')).toEqual({ name: 'tax-evidence-cash-journal', query: { year: '2025', source_type: 'bank', source_id: '9' } })
+    expect(w.findAll('[data-test="prefinalize-open-profile"]')).toHaveLength(2)
+    expect(w.text()).toContain('taxReturn.check_issue_count')
+    // Neznámý klíč nálezu nesmí zobrazit holý překladový klíč.
+    expect(w.text()).not.toContain('taxReturn.check_cash_journal')
+  })
+
   it('warns when the books changed after the return was finalized', async () => {
     const w = await mountPage({ ...makeState('po', 'final'), books_current: false })
     expect(w.find('[data-test="books-changed"]').text()).toContain('taxReturn.books_changed_after_final')

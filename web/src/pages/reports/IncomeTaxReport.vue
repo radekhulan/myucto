@@ -19,7 +19,7 @@ import { btnOutline, btnFilled, ICONS } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
 import { closingProjectionLabelKey, closingProjectionSource, closingProjectionWarningLabelKey, type ClosingProjectionWarning } from '@/utils/closingProjection'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const supplierStore = useSupplierStore()
@@ -112,6 +112,26 @@ const visibleTabs = computed<readonly TabKey[]>(() =>
 
 function switchTab(tab: TabKey) {
   router.replace({ query: { ...route.query, tab } })
+}
+
+// Předfinalizační kontroly: každý nález má v UI cestu k opravě. Profil, činnosti, rodina
+// a roční uzávěrka se upravují na záložce Úpravy, nálezy podkladů v peněžním deníku
+// (jeden pohyb rovnou se zaměřeným řádkem).
+const PROFILE_CHECKS = new Set(['dpfo_activities', 'dpfo_children', 'dpfo_spouse', 'osvc_month_statuses', 'tax_evidence_closing', 'dpfo_expense_mode'])
+const CASH_JOURNAL_CHECKS = new Set(['cash_journal', 'cash_journal_error', 'bank_allocation_exceeds_movement', 'bank_allocation_below_movement', 'orphan_bank_payments', 'fx_rate_missing'])
+function checkTitle(key: string): string {
+  return te('taxReturn.check_' + key) ? t('taxReturn.check_' + key) : t('taxReturn.check_dpfo_source')
+}
+function cashJournalLink(c: { key: string, value?: Record<string, unknown> | null }) {
+  const sources = (c.value?.sources as Array<{ source_type: string, source_id: number }> | undefined) ?? []
+  const query: Record<string, string> = { year: String(year.value) }
+  if (Number(c.value?.count ?? 0) === 1 && sources[0]) {
+    query.source_type = sources[0].source_type
+    query.source_id = String(sources[0].source_id)
+  } else if (c.key === 'cash_journal') {
+    query.classification = 'nezarazeno'
+  }
+  return { name: 'tax-evidence-cash-journal', query }
 }
 
 const isFinal = computed(() => state.value?.return.status === 'final')
@@ -931,7 +951,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       <ul class="space-y-2">
         <li v-for="c in regularChecks" :key="c.key" class="border rounded-md p-2.5 text-sm" :class="checkTone(c)">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-medium">{{ t('taxReturn.check_' + c.key) }}</span>
+            <span class="font-medium">{{ checkTitle(c.key) }}</span>
             <span class="text-xs font-semibold uppercase">{{ checkStatusLabel(c) }}</span>
           </div>
           <div class="text-xs mt-1 opacity-90">
@@ -986,7 +1006,24 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </RouterLink>
               </div>
             </template>
-            <template v-else-if="c.value?.message">{{ c.value.message }}</template>
+            <template v-else-if="c.key === 'dpfo_expense_mode' && !c.ok">
+              {{ t('taxReturn.check_expense_mode_default', { rate: Number(c.value?.expense_rate ?? 60) }) }}
+            </template>
+            <template v-else-if="c.value?.message">
+              {{ c.value.message }}<span v-if="Number(c.value?.count ?? 0) > 1"> · {{ t('taxReturn.check_issue_count', { n: Number(c.value?.count) }) }}</span>
+            </template>
+            <div v-if="!c.ok && !c.na && (PROFILE_CHECKS.has(c.key) || CASH_JOURNAL_CHECKS.has(c.key))" class="mt-1 flex flex-wrap items-center gap-2">
+              <button v-if="PROFILE_CHECKS.has(c.key)" type="button" @click="switchTab('upravy')"
+                :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="prefinalize-open-profile">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                {{ t('taxReturn.check_open_profile') }}
+              </button>
+              <RouterLink v-else :to="cashJournalLink(c)"
+                :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="prefinalize-open-cash-journal">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+                {{ t('taxReturn.check_open_cash_journal') }}
+              </RouterLink>
+            </div>
           </div>
         </li>
       </ul>
