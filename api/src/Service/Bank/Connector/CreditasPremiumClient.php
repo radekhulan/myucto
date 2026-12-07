@@ -422,6 +422,18 @@ final class CreditasPremiumClient
                 $status,
             );
         }
+        // Odpověď 4xx na platební import znamená, že banka požadavek nepřijala a import
+        // nezaložila (nevrátila importId), takže výsledek je jistý a příkaz lze po opravě
+        // poslat znovu. Nejistý zůstává jen výpadek spojení, 408 a 5xx.
+        if ($payment && $status >= 400 && $status < 500 && $status !== 408) {
+            throw new BankConnectorException(
+                BankConnectorException::PAYMENT_REJECTED,
+                'Banka platební import odmítla.',
+                false,
+                $status,
+                bankError: self::bankError($response),
+            );
+        }
         throw new BankConnectorException(
             $status >= 500
                 ? BankConnectorException::REMOTE_UNAVAILABLE
@@ -670,6 +682,55 @@ final class CreditasPremiumClient
             );
         }
         return $body;
+    }
+
+    /**
+     * Důvod odmítnutí z chybové odpovědi banky (`{"code","message"}` brány nebo
+     * `{"errors":[{"error"|"code","message"}]}`), zkrácený a očištěný pro evidenci.
+     * Kód se převede na tvar `WSO2_0_UNKNOWN_ERROR`, jak ho čeká zobrazení.
+     *
+     * @return array{code:string,scope:?string,message:?string}|null
+     */
+    private static function bankError(ResponseInterface $response): ?array
+    {
+        try {
+            $stream = $response->getBody();
+            if ($stream->isSeekable()) {
+                $stream->rewind();
+            }
+            $data = json_decode($stream->read(65536), true, 16);
+        } catch (\Throwable) {
+            return null;
+        }
+        if (!is_array($data) || array_is_list($data)) {
+            return null;
+        }
+        $first = is_array($data['errors'] ?? null) && is_array($data['errors'][0] ?? null) ? $data['errors'][0] : [];
+        $pick = static function (array $candidates): ?string {
+            foreach ($candidates as $value) {
+                if (is_string($value) && trim($value) !== '') {
+                    return trim($value);
+                }
+            }
+            return null;
+        };
+        $raw = $pick([$data['code'] ?? null, $data['errorCode'] ?? null, $data['error'] ?? null,
+            $first['code'] ?? null, $first['errorCode'] ?? null, $first['error'] ?? null]);
+        $code = $raw === null ? '' : trim((string) preg_replace('/[^A-Z0-9]+/', '_', strtoupper($raw)), '_');
+        if ($code === '') {
+            return null;
+        }
+        $code = substr(preg_match('/^[A-Z]/', $code) === 1 ? $code : 'E_' . $code, 0, 64);
+        $clean = static function (?string $text, int $max): ?string {
+            if ($text === null) return null;
+            $text = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $text));
+            return $text === '' ? null : mb_substr($text, 0, $max);
+        };
+        return [
+            'code' => strlen($code) >= 2 ? $code : 'E_' . $code,
+            'scope' => $clean($pick([$first['scope'] ?? null, $first['field'] ?? null, $data['scope'] ?? null]), 128),
+            'message' => $clean($pick([$data['message'] ?? null, $first['message'] ?? null, $data['description'] ?? null]), 255),
+        ];
     }
 
     private function validateCamtXml(#[\SensitiveParameter] string $xml, int $httpStatus): void

@@ -54,7 +54,7 @@ const disabledReason = computed(() => {
   if (order.value.mark_paid) return t('bank_connection.payment_marked_paid')
   if (!canSubmit.value) return t('bank_connection.payment_permissions')
   if (uncertainOrders.value.has(order.value.id)) return t('bank_connection.payment_unknown')
-  if (submission.value) return t(`bank_connection.payment_status_${submission.value.status}`)
+  if (submission.value && !submission.value.retryable) return t(`bank_connection.payment_status_${submission.value.status}`)
   if (!loaded.value) return t('bank_connection.payment_status_required')
   if (!selectedConnection.value) return t('bank_connection.payment_no_connection')
   return ''
@@ -161,12 +161,12 @@ async function refreshFromBank() {
       </select>
     </label>
     <label v-if="matchingConnections.length > 1" class="block text-sm">{{ t('bank_connection.payment_connection') }}
-      <select v-model="selectedConnectionId" :disabled="loading || submitting || !!submission" class="mt-1 w-full h-9 px-3 border border-neutral-300 rounded-md bg-surface">
+      <select v-model="selectedConnectionId" :disabled="loading || submitting || (!!submission && !submission.retryable)" class="mt-1 w-full h-9 px-3 border border-neutral-300 rounded-md bg-surface">
         <option v-for="connection in matchingConnections" :key="connection.id" :value="connection.id">{{ connection.account.label || connection.provider }} ({{ connection.account.code }})</option>
       </select>
     </label>
     <div v-if="submission" class="rounded-md px-3 py-2 border text-sm space-y-1" :class="['accepted_awaiting_authorization', 'awaiting_signature', 'creating'].includes(submission.status) ? 'bg-warning-50 border-warning-500/40 text-warning-700' : 'bg-neutral-50 border-neutral-200 text-neutral-700'" role="status" data-test="submission-status">
-      <p>{{ t(`bank_connection.payment_status_${submission.status}`) }}</p>
+      <p>{{ t(`bank_connection.payment_status_${submission.retryable ? 'rejected_retryable' : submission.status}`) }}</p>
       <p v-if="note">{{ note }}</p>
       <p v-if="bankReason" data-test="submission-bank-reason">{{ t('bank_connection.payment_bank_reason', { reason: bankReason }) }}</p>
       <template v-if="submission.status === 'rejected' && submission.provider === 'csas'">
@@ -179,13 +179,13 @@ async function refreshFromBank() {
     </div>
     <BankSubmissionItemsReview v-if="reviewItems && submission" :key="submission.id + submission.status" :load="loadItems" :rejected="submission.status === 'rejected'" />
     <div class="flex flex-wrap gap-2">
-      <button v-if="canSubmit && !submission" type="button" :class="btnFilled('primary')" class="whitespace-nowrap" :disabled="!!disabledReason || loading || submitting" @click="submit"><svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.send" /></svg>{{ submitting ? t('common.loading') : t('bank_connection.payment_submit') }}</button>
+      <button v-if="canSubmit && (!submission || submission.retryable)" type="button" :class="btnFilled('primary')" class="whitespace-nowrap" :disabled="!!disabledReason || loading || submitting" data-test="submit" @click="submit"><svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.send" /></svg>{{ submitting ? t('common.loading') : t(submission?.retryable ? 'bank_connection.payment_submit_again' : 'bank_connection.payment_submit') }}</button>
       <button v-if="canSubmit && awaitingSignature" type="button" :class="btnFilled('primary')" class="whitespace-nowrap" :disabled="loading || submitting" data-test="sign" @click="sign"><svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.edit" /></svg>{{ t('bank_connection.payment_sign') }}</button>
       <button v-if="canSubmit && interrupted" type="button" :class="btnFilled('warning')" class="whitespace-nowrap" :disabled="loading || submitting" data-test="resume" @click="resume"><svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.play" /></svg>{{ t('bank_connection.payment_resume') }}</button>
       <button v-if="canSubmit && bankStatusAvailable" type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="loading || submitting" data-test="bank-status" @click="refreshFromBank"><svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>{{ t('bank_connection.payment_check_status') }}</button>
       <button v-if="selectedId" type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="loading || submitting" @click="load"><svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>{{ t('bank_connection.payment_refresh') }}</button>
     </div>
-    <p v-if="disabledReason && !submission" class="text-xs text-warning-700">{{ disabledReason }}</p>
+    <p v-if="disabledReason && (!submission || submission.retryable)" class="text-xs text-warning-700">{{ disabledReason }}</p>
     <p v-if="error" class="text-sm text-danger-600" role="alert">{{ error }}</p>
   </section>
 </template>

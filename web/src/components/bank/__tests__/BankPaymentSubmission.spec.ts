@@ -65,6 +65,28 @@ describe('Bank payment submission', () => {
     expect(sendButton(wrapper)).toBeUndefined()
   })
 
+  it('offers sending again after a certain rejection with nothing accepted', async () => {
+    m.submission.mockResolvedValue({ id: 1, payment_order_id: order.id, connection_id: 4, status: 'rejected', error_code: 'payment_rejected', retryable: true,
+      provider_error: { code: 'WSO2_0_UNKNOWN_ERROR', scope: null, message: 'Synthetic gateway error' } })
+    m.submit.mockResolvedValue({ id: 1, payment_order_id: 11, connection_id: 4, status: 'import_started' })
+    const wrapper = mount(BankPaymentSubmission, { props: { orders: [order], modelValue: order.id } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('bank_connection.payment_status_rejected_retryable')
+    expect(wrapper.text()).toContain('bank_connection.payment_bank_reason')
+    const again = wrapper.findAll('button').find(button => button.text() === 'bank_connection.payment_submit_again')!
+    expect(again.attributes('disabled')).toBeUndefined()
+    await again.trigger('click')
+    await flushPromises()
+    expect(m.submit).toHaveBeenCalledExactlyOnceWith(11, 4)
+  })
+
+  it('never offers sending again a rejection the bank partly accepted', async () => {
+    m.submission.mockResolvedValue({ id: 1, payment_order_id: order.id, connection_id: 4, status: 'rejected', accepted_count: 1, retryable: false })
+    const wrapper = mount(BankPaymentSubmission, { props: { orders: [order], modelValue: order.id } })
+    await flushPromises()
+    expect(wrapper.findAll('button').find(button => button.text().startsWith('bank_connection.payment_submit'))).toBeUndefined()
+  })
+
   it('does not offer a connection with another bank code or currency', async () => {
     m.list.mockResolvedValue({ providers: [{ code: 'test', implemented: true, capabilities: { payment_order_submission: true } }], connections: [{ ...connection, account: { ...connection.account, bank_code: '0100' } }] })
     const wrapper = mount(BankPaymentSubmission, { props: { orders: [order], modelValue: order.id } })

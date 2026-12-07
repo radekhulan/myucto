@@ -193,6 +193,54 @@ final class BankPaymentOrderSubmissionServiceTest extends TestCase
         ];
     }
 
+    public function testCertainlyRejectedSubmissionIsSentAgainInTheSameRecord(): void
+    {
+        $connector = new SubmissionConnector(static fn (): array => ['accepted' => true, 'reference' => 'SYNTHETIC-RETRY', 'status' => 'import_started']);
+        $h = $this->readyHarness($connector);
+        $rejected = $this->submission('rejected', 'payment_rejected');
+        $h['submissions']->method('find')->willReturnOnConsecutiveCalls($rejected, $rejected, $this->submission('import_started'));
+        $h['submissions']->expects(self::never())->method('begin');
+        $h['submissions']->expects(self::once())->method('restartRejected')
+            ->with(1, 901, 501, 101, 'fio', hash('sha256', 'SYNTHETIC-ABO'), 7, 'purchase_invoice')
+            ->willReturn(['created' => true, 'submission' => $this->submission('unknown', 'submission_started')]);
+        $h['submissions']->expects(self::once())->method('accept')->with(1, 901, 'SYNTHETIC-RETRY', 'import_started');
+        $this->executeCredentialCallback($h['calls']);
+
+        $result = $h['service']->submit(1, 501, 101, 7);
+
+        self::assertTrue($result['created']);
+        self::assertSame(1, $connector->submitCalls);
+    }
+
+    public function testRejectedSubmissionWithAcceptedItemsIsNeverSentAgain(): void
+    {
+        $connector = new SubmissionConnector();
+        $h = $this->harness($connector);
+        $h['registry']->method('get')->willReturn($connector);
+        $existing = $this->submission('rejected', 'payment_rejected', 1, 1);
+        $h['submissions']->method('find')->willReturn($existing);
+        $h['calls']->expects(self::never())->method('withConnectionLock');
+        $h['submissions']->expects(self::never())->method('restartRejected');
+
+        $result = $h['service']->submit(1, 501, 101, 7);
+
+        self::assertFalse($result['created']);
+        self::assertSame(0, $connector->submitCalls);
+    }
+
+    public function testRejectedStagedSubmissionIsNeverSentAgain(): void
+    {
+        $staged = new StagedSubmissionConnector();
+        $h = $this->harness(new SubmissionConnector());
+        $h['registry']->method('get')->willReturn($staged);
+        $h['submissions']->method('find')->willReturn(['provider' => 'csas'] + $this->submission('rejected', 'payment_rejected'));
+        $h['calls']->expects(self::never())->method('withConnectionLock');
+        $h['submissions']->expects(self::never())->method('restartRejected');
+
+        self::assertFalse($h['service']->submit(1, 501, 101, 7)['created']);
+        self::assertSame(0, $staged->calls);
+    }
+
     public function testExistingSubmissionReturnsDuplicateWithoutLockOrHttp(): void
     {
         $connector = new SubmissionConnector();

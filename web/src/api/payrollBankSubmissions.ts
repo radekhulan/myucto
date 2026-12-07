@@ -12,6 +12,8 @@ export interface PayrollBankSubmission {
   accepted_count?: number | null
   rejected_count?: number | null
   provider_error?: BankProviderError | null
+  /** Banka dávku jistě odmítla a nic nepřijala, lze ji odeslat znovu. */
+  retryable?: boolean
   submitted_at: string | null
 }
 

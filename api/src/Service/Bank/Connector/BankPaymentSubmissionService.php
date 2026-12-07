@@ -31,7 +31,8 @@ final class BankPaymentSubmissionService
 
     public function find(int $supplierId, int $orderId, string $source = 'purchase_invoice'): ?array
     {
-        return $this->submissions->find($supplierId, $orderId, $source);
+        $submission = $this->submissions->find($supplierId, $orderId, $source);
+        return $submission === null ? null : $submission + ['retryable' => $this->retryable($submission)];
     }
 
     /**
@@ -48,7 +49,7 @@ final class BankPaymentSubmissionService
     public function submit(int $supplierId, int $orderId, int $connectionId, ?int $userId, callable $prepare, string $source = 'purchase_invoice'): array
     {
         $existing = $this->submissions->find($supplierId, $orderId, $source);
-        if ($existing !== null && !$this->resumable($existing, $connectionId)) {
+        if ($existing !== null && !$this->resumable($existing, $connectionId) && !$this->retryable($existing)) {
             return ['created' => false, 'submission' => $existing];
         }
 
@@ -63,7 +64,10 @@ final class BankPaymentSubmissionService
             function () use ($supplierId, $orderId, $connectionId, $userId, $prepare, $source, $existing): array {
                 // Nové odeslání chrání unikátní klíč v begin(); pokračování se pod zámkem ověří znovu.
                 $resume = $existing !== null ? $this->submissions->find($supplierId, $orderId, $source) : null;
-                if ($existing !== null && ($resume === null || !$this->resumable($resume, $connectionId))) {
+                $retryId = $resume !== null && $this->retryable($resume) ? (int) $resume['id'] : null;
+                if ($retryId !== null) {
+                    $resume = null;
+                } elseif ($existing !== null && ($resume === null || !$this->resumable($resume, $connectionId))) {
                     return ['created' => false, 'submission' => $resume ?? $existing];
                 }
                 $connection = $this->connections->findWithCredentialById($supplierId, $connectionId);
@@ -111,9 +115,25 @@ final class BankPaymentSubmissionService
                             $userId,
                             $connector,
                             $token,
+                            $retryId,
                             &$submissionId,
                         ): array {
-                            if ($submissionId === null) {
+                            if ($submissionId === null && $retryId !== null) {
+                                $attempt = $this->submissions->restartRejected(
+                                    $supplierId,
+                                    $retryId,
+                                    $orderId,
+                                    $connectionId,
+                                    (string) $connection['provider'],
+                                    hash('sha256', $abo),
+                                    $userId,
+                                    $source,
+                                );
+                                if (!$attempt['created']) {
+                                    return ['attempt' => $attempt, 'provider_result' => null];
+                                }
+                                $submissionId = $retryId;
+                            } elseif ($submissionId === null) {
                                 $attempt = $this->submissions->begin(
                                     $supplierId,
                                     $orderId,
@@ -226,6 +246,23 @@ final class BankPaymentSubmissionService
     }
 
     /** Pokračovat smí jen přerušené odeslání po položkách, a to přes totéž napojení. */
+    /**
+     * Banka příkaz jistě odmítla a nic z něj nepřijala, takže ho lze odeslat znovu.
+     * Neplatí pro odeslání po položkách ({@see StagedBankPaymentConnector}), kde na
+     * záznamu visí platby založené v bance.
+     */
+    private function retryable(array $submission): bool
+    {
+        if (($submission['status'] ?? null) !== 'rejected' || (int) ($submission['accepted_count'] ?? 0) > 0) {
+            return false;
+        }
+        try {
+            return !$this->connectors->get((string) ($submission['provider'] ?? '')) instanceof StagedBankPaymentConnector;
+        } catch (BankConnectorOperationException) {
+            return false;
+        }
+    }
+
     private function resumable(array $submission, int $connectionId): bool
     {
         return ($submission['status'] ?? null) === 'creating' && (int) ($submission['connection_id'] ?? 0) === $connectionId;

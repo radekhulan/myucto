@@ -57,6 +57,46 @@ final class BankPaymentOrderSubmissionRepository
         }
     }
 
+    /**
+     * Nový pokus o odeslání příkazu, který banka jistě odmítla a nic z něj nepřijala.
+     * Používá týž záznam (unikátní klíč příkazu zůstává), podmínka ve WHERE brání
+     * souběžnému restartu i restartu záznamu s položkami založenými v bance.
+     *
+     * @return array{created:bool,submission:array<string,mixed>}
+     */
+    public function restartRejected(
+        int $supplierId,
+        int $submissionId,
+        int $orderId,
+        int $connectionId,
+        string $provider,
+        string $payloadHash,
+        ?int $userId,
+        string $source = 'purchase_invoice',
+    ): array {
+        if ($this->db->pdo()->inTransaction()) {
+            throw new \LogicException('Bankovní odeslání nelze zahájit uvnitř databázové transakce.');
+        }
+        $stmt = $this->db->pdo()->prepare(
+            "UPDATE bank_payment_order_submissions s
+                SET s.connection_id = ?, s.provider = ?, s.payload_hash = ?, s.submitted_by_user_id = ?,
+                    s.status = 'unknown', s.error_code = 'submission_started', s.provider_reference = NULL,
+                    s.provider_sign_hash = NULL, s.provider_sign_scope = 'batch', s.provider_poll_id = NULL,
+                    s.signature_state = NULL, s.signature_requested_at = NULL, s.last_polled_at = NULL,
+                    s.next_poll_at = NULL, s.provider_error_code = NULL, s.provider_error_scope = NULL,
+                    s.provider_error_message = NULL, s.accepted_count = NULL, s.rejected_count = NULL,
+                    s.remote_http_status = NULL, s.submitted_at = NULL
+              WHERE s.supplier_id = ? AND s.id = ? AND s.status = 'rejected' AND COALESCE(s.accepted_count, 0) = 0
+                AND NOT EXISTS (SELECT 1 FROM bank_payment_submission_items i WHERE i.submission_id = s.id)"
+        );
+        $stmt->execute([$connectionId, $provider, $payloadHash, $userId, $supplierId, $submissionId]);
+        $submission = $this->find($supplierId, $orderId, $source);
+        if ($submission === null) {
+            throw new \RuntimeException('Stav odeslání se nepodařilo načíst.');
+        }
+        return ['created' => $stmt->rowCount() === 1, 'submission' => $submission];
+    }
+
     /** @param 'batch'|'payment' $signScope co se podepisuje: dávka, nebo jediná platba bez dávky */
     public function accept(
         int $supplierId,

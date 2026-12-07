@@ -234,6 +234,35 @@ final class CreditasPremiumClientTest extends TestCase
         self::assertCount(1, $history);
     }
 
+    public function testGatewayRejectionOfImportIsCertainAndKeepsBankReason(): void
+    {
+        $client = $this->clientWith([new Response(404, ['Content-Type' => 'application/json'], json_encode([
+            'status' => 500, 'code' => 'WSO2.0.UNKNOWN_ERROR',
+            'message' => "A backend component returned an error.\nPlease see logs.",
+        ], JSON_THROW_ON_ERROR))]);
+        try {
+            $client->startPaymentImport($this->credentials(), self::ACCOUNT_ID, $this->abo(), 'batch-1');
+            self::fail('Rejection expected.');
+        } catch (BankConnectorException $e) {
+            self::assertSame(BankConnectorException::PAYMENT_REJECTED, $e->errorCode);
+            self::assertFalse($e->ambiguousPaymentOutcome);
+            self::assertSame(404, $e->remoteHttpStatus);
+            self::assertSame(['code' => 'WSO2_0_UNKNOWN_ERROR', 'scope' => null, 'message' => 'A backend component returned an error. Please see logs.'], $e->bankError);
+        }
+    }
+
+    public function testServerErrorOfImportStaysAmbiguous(): void
+    {
+        $client = $this->clientWith([new Response(503, ['Content-Type' => 'application/json'], '{"code":"UNAVAILABLE"}')]);
+        try {
+            $client->startPaymentImport($this->credentials(), self::ACCOUNT_ID, $this->abo(), 'batch-1');
+            self::fail('Failure expected.');
+        } catch (BankConnectorException $e) {
+            self::assertTrue($e->ambiguousPaymentOutcome);
+            self::assertNull($e->bankError);
+        }
+    }
+
     public function testPaymentImportStatusIsNormalizedWithoutRawErrorLog(): void
     {
         $client = $this->clientWith([$this->json([
