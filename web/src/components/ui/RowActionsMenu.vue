@@ -106,6 +106,9 @@ const open = ref(false)
 const triggerRef = ref<HTMLElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const pos = ref({ top: 0, left: 0 })
+// Svislý odstup nabídky od tlačítka „…“ zvolený při umístění. Při posouvání se drží,
+// takže nabídka jede s řádkem a dolní položky odkryje další scroll.
+let anchorOffset = 0
 
 function reposition() {
   const tr = triggerRef.value?.getBoundingClientRect()
@@ -116,7 +119,15 @@ function reposition() {
   let top = tr.bottom + 4
   if (left < 8) left = 8
   if (top + mh > window.innerHeight - 8) top = Math.max(8, tr.top - mh - 4)
+  anchorOffset = top - tr.top
   pos.value = { top, left }
+}
+
+function followTrigger() {
+  const tr = triggerRef.value?.getBoundingClientRect()
+  if (!tr) return
+  const mw = menuRef.value?.offsetWidth ?? 208
+  pos.value = { top: tr.top + anchorOffset, left: Math.max(8, tr.right - mw) }
 }
 
 /** Položky, na které se dá stoupnout klávesnicí — zašedlé se přeskakují. */
@@ -191,6 +202,9 @@ function onKey(e: KeyboardEvent) {
 // Posluchač musí být TÁŽ funkce při přidání i odebrání; `close` sama bere
 // argument, takže by jí prohlížeč jako „vrať ohnisko" podstrčil Event.
 function closeOnViewportChange() { close() }
+// Scroll nabídku nezavírá, jede s tlačítkem „…“; jinak by se na nízkém okně nedalo
+// dostat k položkám pod dolní hranou.
+function followOnScroll() { if (open.value) followTrigger() }
 // Rámy pracovní plochy zachytí odkaz už v capture fázi dokumentu a zastaví šíření
 // dřív, než dojde na handlery položky. Nabídku proto zavřeme předem, navigaci nepřebíráme.
 function closeOnNavigationCapture(event: MouseEvent) {
@@ -203,14 +217,14 @@ onMounted(() => {
   window.addEventListener('click', closeOnNavigationCapture, true)
   window.addEventListener('auxclick', closeOnNavigationCapture, true)
   document.addEventListener('keydown', onKey, true)
-  window.addEventListener('scroll', closeOnViewportChange, true)
+  window.addEventListener('scroll', followOnScroll, true)
   window.addEventListener('resize', closeOnViewportChange)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('click', closeOnNavigationCapture, true)
   window.removeEventListener('auxclick', closeOnNavigationCapture, true)
   document.removeEventListener('keydown', onKey, true)
-  window.removeEventListener('scroll', closeOnViewportChange, true)
+  window.removeEventListener('scroll', followOnScroll, true)
   window.removeEventListener('resize', closeOnViewportChange)
 })
 </script>
@@ -239,7 +253,7 @@ onBeforeUnmount(() => {
       <template v-if="open">
         <div class="fixed inset-0 z-[60]" @click="close()" @contextmenu.prevent="close()" aria-hidden="true"></div>
         <div ref="menuRef" role="menu" :aria-label="triggerLabel" @keydown="onMenuKey"
-          class="fixed z-[61] w-60 max-w-[calc(100vw-16px)] bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm"
+          class="fixed z-[61] w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm"
           :style="{ top: pos.top + 'px', left: pos.left + 'px' }">
           <component :is="menuTagOf(a)" v-for="a in menu" :key="a.key" v-bind="a.disabled ? { 'aria-disabled': 'true' } : attrsOf(a)"
             data-menu-item role="menuitem" :tabindex="a.disabled ? -1 : 0"
