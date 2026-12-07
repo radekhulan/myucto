@@ -82,8 +82,11 @@ final class CrossCheckSuite
         $periodId = (int) $period['id'];
         $scope = 'full';
 
-        $balance = $this->statements->balanceSheet($supplierId, $periodId, null, $scope);
-        $income  = $this->statements->incomeStatement($supplierId, $periodId, null, $scope);
+        // Výkazy ke konci období, stejně jako hlavní kniha a předvaha níže (od–do celého
+        // období). Výchozí den výkazu by u období uzavřeného před 31. 12. byl jinak dnešek.
+        $endsOn = (string) $period['ends_on'];
+        $balance = $this->statements->balanceSheet($supplierId, $periodId, $endsOn, $scope);
+        $income  = $this->statements->incomeStatement($supplierId, $periodId, $endsOn, $scope);
         $tb      = $this->trialBalance->build($supplierId, $periodId, null, null);
 
         $results[] = $this->compare(

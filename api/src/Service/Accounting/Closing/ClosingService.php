@@ -135,6 +135,7 @@ final class ClosingService
         'drafts_in_period',
         'journal_unbalanced',
         'vh_431_undistributed',
+        'opening_balance_residue',
         'inventory_unresolved',
         'nonprofit_tax_assessment',
         'deferred_tax_assessment',
@@ -168,7 +169,7 @@ final class ClosingService
     /**
      * Prahy návrhu zákonné opravné položky k pohledávkám (D9, §8a/§8c ZoR) — v měsících
      * po splatnosti. Zjednodušený návrh (auditor § plánu): §8a 18 měsíců → 50 %, 30 měsíců
-     * → 100 %; §8c pohledávky do 30 000 Kč nad 12 měsíců → 100 %. Systém návrh jen NABÍZÍ —
+     * → 100 %; §8c pohledávky do 30 000 Kč (od 2026 50 000 Kč, TaxConstants) nad 12 měsíců → 100 %. Systém návrh jen NABÍZÍ —
      * účetní ho per pohledávka potvrdí/upraví/zamítne (nikdy automatické zaúčtování).
      */
     /**
@@ -208,6 +209,7 @@ final class ClosingService
      */
     private bool $projectionSkipsFx = false;
     private ?EntryFormService $entryForms = null;
+    private ?\MyInvoice\Service\Accounting\AccountingPeriodDeletion $periodDeletion = null;
 
     public function __construct(
         private readonly Connection $db,
@@ -624,8 +626,26 @@ final class ClosingService
         }
         $pl = $this->plBalancesForProfile($supplierId, $period, $profile);
         $bs = $this->bsBalancesForProfile($supplierId, $period, $profile);
-        $profit = round((float) $this->builder->closingLines($pl, $bs, $profile)['profit'], 2);
-        return $this->builder->openingLines($bs, $profit, $profile, ClosingEntryBuilder::resultBalances($pl), preserveRetainedResult: $preserveRetainedResult);
+        $residueCents = $this->openingResidueCents($supplierId, $period, $profile);
+        $profit = round((float) $this->builder->closingLines($pl, $bs, $profile, $residueCents)['profit'], 2);
+        return $this->builder->openingLines($bs, $profit, $profile, ClosingEntryBuilder::resultBalances($pl), $residueCents, $preserveRetainedResult);
+    }
+
+    /**
+     * Haléřový zbytek na počátečním účtu rozvažném (debetní kladně), který rok zdědil
+     * z nevyrovnané otevírací rozvahy převzaté z jiného programu. Rok ho nese do uzávěrky
+     * i do dalšího roku stejně jako původní systém ({@see takenOverOpeningLines}). Rámec 504
+     * zbytek nenese: tam ho kontrola `opening_balance_residue` blokuje.
+     *
+     * @param array<string,mixed> $period
+     */
+    private function openingResidueCents(int $supplierId, array $period, AccountingRoleProfile $profile): int
+    {
+        if ($profile->framework === AccountingFrameworkService::CZ_504) {
+            return 0;
+        }
+        return (int) round($this->closing->periodBalanceExcluding($supplierId, $profile->account('closing.opening_balance'),
+            (string) $period['starts_on'], (string) $period['ends_on'], []) * 100);
     }
 
     /**
@@ -716,6 +736,13 @@ final class ClosingService
             }
             $prev = $this->previousPeriod($supplierId, (string) $period['starts_on']);
             if ($prev !== null && !AccountingPeriodStatus::isClosed((string) $prev['status'])) {
+                $stray = $this->priorPeriodBeforeAccountingStart($supplierId, $prev);
+                if ($stray !== null) {
+                    throw new ClosingException(
+                        'previous_period_before_accounting_start',
+                        self::priorPeriodBeforeStartMessage($prev, $stray),
+                    );
+                }
                 throw new ClosingException(
                     'previous_period_open',
                     'Předchozí období ' . $prev['fiscal_year'] . ' není uzavřené — uzavírej chronologicky (R5).',
@@ -754,6 +781,11 @@ final class ClosingService
             $balance431 = round($this->closing->accountBalance($supplierId, $pendingAccount, (string) $period['ends_on']), 2);
             if (abs($balance431) < 0.005 && $profile->framework === AccountingFrameworkService::CZ_504 && $this->unresolvedResult504Cells($supplierId, $period, true) !== []) {
                 throw new ClosingException('profit_not_distributed', 'Na účtu výsledku ve schvalovacím řízení zůstávají nevypořádané kombinace dimenzí. Nejprve zaznamenejte rozhodnutí o výsledku hospodaření.', 422);
+            }
+            if (abs($balance431) >= 0.005 && $profile->framework === AccountingFrameworkService::CZ_504) {
+                throw new ClosingException('profit_not_distributed', 'Na účtu ' . $pendingAccount . ' je nevypořádaný výsledek hospodaření '
+                    . number_format($balance431, 2, ',', ' ') . ' Kč. Před zahájením uzávěrky zaznamenejte Rozhodnutí o výsledku hospodaření (karta pod průvodcem uzávěrky), které ho vypořádá do '
+                    . $retainedAccounts . ', fondů nebo vlastního jmění.', 422);
             }
             if (abs($balance431) >= 0.005) {
                 throw new ClosingException(
@@ -1149,9 +1181,14 @@ final class ClosingService
      * při jakékoli takové částce, ne jen při shodě: výsledek by byl vždy součet obou zápisů,
      * nikdy částka, kterou účetní zadala.
      *
+     * Výjimka: účetní výslovně potvrdí (`$outsideIsPriorYear`), že zápisy mimo průvodce jsou
+     * daň minulých let (dodatečné přiznání, rozdíl odhadu a skutečné daně loňského roku).
+     * Ty daň tohoto roku nenahrazují a předpis roku se zaúčtuje vedle nich.
+     *
      * @param array<string,mixed> $period
+     * @return float částka mimo průvodce, kterou účetní potvrdila jako daň minulých let
      */
-    private function assertIncomeTaxNotBookedOutside(int $supplierId, array $period): void
+    private function assertIncomeTaxNotBookedOutside(int $supplierId, array $period, bool $outsideIsPriorYear = false): float
     {
         if ($this->closing->takenOverClosingEntryIds($supplierId, (int) $period['id']) !== []) {
             throw new ClosingException('closing_taken_over',
@@ -1159,11 +1196,17 @@ final class ClosingService
                 . 'zůstal neuzavřený: krok potvrďte jako zaúčtovaný v původním systému.', 422);
         }
         $booked = $this->incomeTaxBooked($supplierId, $period);
-        if (abs($booked['outside']) >= 0.005) {
-            throw new ClosingException('income_tax_booked_outside',
-                'Daň z příjmů roku už je zaúčtovaná jiným zápisem (' . number_format($booked['outside'], 2, ',', ' ') . ' Kč na účtu '
-                . $booked['account'] . '). Nový předpis by ji zdvojil: krok potvrďte jako zaúčtovaný, nebo jiný zápis nejdřív stornujte.', 422);
+        if (abs($booked['outside']) < 0.005) {
+            return 0.0;
         }
+        if ($outsideIsPriorYear) {
+            return $booked['outside'];
+        }
+        throw new ClosingException('income_tax_booked_outside',
+            'Daň z příjmů roku už je zaúčtovaná jiným zápisem (' . number_format($booked['outside'], 2, ',', ' ') . ' Kč na účtu '
+            . $booked['account'] . '). Nový předpis by ji zdvojil: krok potvrďte jako zaúčtovaný, nebo jiný zápis nejdřív stornujte. '
+            . 'Jde-li o daň minulých let (dodatečné přiznání, rozdíl odhadu loňské daně), potvrďte to a předpis roku se zaúčtuje vedle něj; '
+            . 'taková daň patří spíš na účet 595.', 422);
     }
 
     /**
@@ -1239,7 +1282,7 @@ final class ClosingService
         $jointFx = new Fx504Service($this->db, $this->journal, $this->series, $this->closing, $this->posting, $this->activity);
         if ($jointFx->handles($supplierId, $periodId, true)) return $jointFx->run($supplierId, $periodId, $jointDecision, $rowVersion, $meta);
         if (array_intersect(['snapshot_hash', 'account_decisions', 'case_decisions', 'decisions', 'securities_evidence'], array_keys($jointDecision)) !== []) throw new ClosingException('fx_case_framework_unsupported', 'Podrobné posouzení kurzových případů je dostupné pouze pro účetní rámec 504.', 422);
-        return (new DimensionPeriodGuard($this->db))->transaction(fn (): array => $this->tx(function () use ($supplierId, $periodId, $bankRows, $rowVersion, $meta): array {
+        return (new DimensionPeriodGuard($this->db))->transaction(fn (): array => $this->tx(function () use ($supplierId, $periodId, $bankRows, $rowVersion, $meta, $jointDecision): array {
             $period = $this->lockPeriod($supplierId, $periodId, $rowVersion);
             $this->assertStatus($period, ['closing']);
             $endsOn = (string) $period['ends_on'];
@@ -1250,6 +1293,9 @@ final class ClosingService
             $foreignItems->assertCanRevalue($supplierId, $period, array_column($otherItems, 'doc_id'));
             $preview = $this->fx->preview($supplierId, $period, $bankRows, true, $otherItems);
             $entries = $this->fx->buildEntries($supplierId, $preview, $endsOn);
+            $staleRate = $entries['saldo'] === [] && $entries['bank'] === []
+                ? null
+                : BalanceDayFxRate::confirmation($preview['rate_info'] ?? [], $endsOn, $jointDecision['stale_rate_reason'] ?? null);
 
             $slots = [
                 'saldo' => ClosingSourceId::fxSaldo($periodId),
@@ -1306,11 +1352,42 @@ final class ClosingService
                 'entry_ids' => $entryIds,
                 'ran_at' => date('Y-m-d H:i:s'),
             ];
+            if ($staleRate !== null) {
+                $payload['stale_rate_confirmation'] = $staleRate + ['confirmed_by' => $meta['user_id'] ?? null];
+            }
             $this->closing->upsertStep($supplierId, $periodId, 'fx_revaluation', 'done', $payload, null, $meta['user_id'] ?? null);
             $this->bumpVersion($supplierId, $periodId, $rowVersion);
-            $this->audit($supplierId, 'accounting.fx_revalued', $periodId, ['entry_ids' => $entryIds, 'totals' => $preview['totals'] ?? []], $meta);
+            $this->audit($supplierId, 'accounting.fx_revalued', $periodId, ['entry_ids' => $entryIds, 'totals' => $preview['totals'] ?? []]
+                + ($staleRate === null ? [] : ['stale_rate_confirmation' => $staleRate]), $meta);
             return ['entry_ids' => $entryIds, 'deleted' => $deleted, 'totals' => $preview['totals'] ?? []];
         }));
+    }
+
+    /** Rozhodnutí účetní o dokladech bez doloženého zůstatku v cizí měně, {@see FxSettlementDecisionService}. */
+    public function fxSettlementDecisions(int $supplierId, int $periodId): array
+    {
+        return $this->fxDecisionService()->list($supplierId, $periodId);
+    }
+
+    /**
+     * @param list<mixed> $documents
+     * @param array{user_id?:?int, ip?:?string, user_agent?:?string} $meta
+     * @return array{created:int, ids:list<int>}
+     */
+    public function decideFxSettlement(int $supplierId, int $periodId, string $decision, string $reason, array $documents, array $meta = []): array
+    {
+        return $this->fxDecisionService()->decide($supplierId, $periodId, $decision, $reason, $documents, $meta);
+    }
+
+    /** @param array{user_id?:?int, ip?:?string, user_agent?:?string} $meta */
+    public function revokeFxSettlementDecision(int $supplierId, int $periodId, int $decisionId, array $meta = []): void
+    {
+        $this->fxDecisionService()->revoke($supplierId, $periodId, $decisionId, $meta);
+    }
+
+    private function fxDecisionService(): FxSettlementDecisionService
+    {
+        return new FxSettlementDecisionService($this->db, $this->periods, $this->closing, $this->activity);
     }
 
     // ── krok 6: zásoby — uzávěrka způsobem B (SKLAD §3.4) ─────────────────────
@@ -3427,7 +3504,12 @@ final class ClosingService
         if ($this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504) {
             return $this->buildLegalProvisionsPreview504($supplierId, $period, $page, $perPage);
         }
-        $c = $this->taxConstants->forYear((int) $period['fiscal_year']);
+        // Zákonné opravné položky (zákon o rezervách) se tvoří k rozvahovému dni a změna
+        // limitu § 8c (zák. 360/2025 Sb., od 1. 1. 2026) nemá přechodné ustanovení: platí
+        // znění účinné ke dni zaúčtování, ne k začátku období (stanovisko GFŘ, KV KDP 634/10.12.25).
+        // U hospodářského roku 9/2025–8/2026 tedy rozhoduje rok konce období, ne fiscal_year.
+        // Sazba daně (§ 21 odst. 7 ZDP) se naopak řídí prvním dnem období, viz incomeTaxPreview.
+        $c = $this->taxConstants->forYear((int) substr($endsOn, 0, 4));
         $months8a50 = (int) ($c['bad_debt_provision_8a_50pct_months'] ?? self::PROVISION_8A_50_MONTHS);
         $months8a100 = (int) ($c['bad_debt_provision_8a_100pct_months'] ?? self::PROVISION_8A_100_MONTHS);
         $months8c = (int) ($c['bad_debt_provision_8c_months'] ?? self::PROVISION_8C_MONTHS);
@@ -4008,7 +4090,8 @@ final class ClosingService
         $constants = $this->taxConstants->forYear($fiscalYear);
 
         $taxpayerType = $this->supplierTaxpayerType($supplierId);
-        $applicable = $taxpayerType !== 'fo';
+        $notApplicable = $this->incomeTaxNotApplicable($supplierId);
+        $applicable = $notApplicable === null;
         $fromReturn = $applicable ? $this->taxReturns->findLastKnownTax($supplierId, $fiscalYear, 'po') : null;
         $ledger = $fromReturn === null && $applicable
             ? $this->incomeTaxFromLedger($supplierId, $fiscalYear)
@@ -4034,6 +4117,7 @@ final class ClosingService
             'return_books' => $fromReturn !== null ? $this->taxReturns->lastFinalizedBooksAssessment($supplierId, $fiscalYear) : null,
             'taxpayer_type' => $taxpayerType,
             'applicable' => $applicable,
+            'not_applicable_reason' => $notApplicable,
             'rate_hint' => (float) ($constants['corporate_tax_rate'] ?? self::CORPORATE_TAX_RATE),
             // Zůstatky před uzávěrkou roku: bez zápisů uzavření knih, i převzatých z původního
             // systému (ty 591 i 341 vynulují, takže by zaúčtovaná daň vypadala jako nula).
@@ -4046,6 +4130,12 @@ final class ClosingService
             // krok se jen potvrdí ({@see reconfirmIncomeTax}).
             'booked_amount' => $booked['booked'] ?? null,
             'booked_outside_wizard' => $booked['outside'] ?? null,
+            // Zápisy, ze kterých daň mimo průvodce pochází (doklad, datum, popis): účetní pozná,
+            // jestli jde o daň roku, nebo o daň minulých let ({@see runIncomeTax} `$outsideIsPriorYear`).
+            'booked_outside_entries' => $booked !== null && abs($booked['outside']) >= 0.005
+                ? $this->closing->entriesWithoutCloseBooks($supplierId, $booked['account'], $startsOn, $endsOn, 'income_tax', $periodId)
+                : [],
+            'existing_prior_year_outside' => $step['payload']['prior_year_outside'] ?? null,
             'closing_taken_over' => $this->closing->takenOverClosingEntryIds($supplierId, $periodId) !== [],
             'existing_entry_id' => $existing !== null ? (int) $existing['id'] : null,
             'existing_booked_outside' => $step['payload']['booked_outside'] ?? null,
@@ -4134,12 +4224,16 @@ final class ClosingService
      * @param array{user_id?:?int, posted_by?:?int, ip?:?string, user_agent?:?string} $meta
      * @return array{entry_id:int, amount:float, document_no:string, suggested_amount:?float, suggested_source:?string, difference:?float, reason:?string}
      */
-    public function runIncomeTax(int $supplierId, int $periodId, float $amount, int $rowVersion, array $meta = [], ?string $reason = null, ?string $activity = null): array
+    public function runIncomeTax(int $supplierId, int $periodId, float $amount, int $rowVersion, array $meta = [], ?string $reason = null, ?string $activity = null, bool $outsideIsPriorYear = false): array
     {
-        if ($this->supplierTaxpayerType($supplierId) === 'fo') {
+        $notApplicable = $this->incomeTaxNotApplicable($supplierId);
+        if ($notApplicable !== null) {
             throw new ClosingException(
                 'income_tax_not_applicable',
-                'Daň z příjmů fyzické osoby se neúčtuje na 591/341 — tento krok přeskoč.',
+                $notApplicable === 'fo'
+                    ? 'Daň z příjmů fyzické osoby se neúčtuje na 591/341 — tento krok přeskoč.'
+                    : 'Veřejná obchodní společnost daň z příjmů ze zisku neplatí, základ daně se daní u společníků '
+                        . '(§ 18b odst. 1 a § 7 odst. 4 ZDP). Daň se na 591/341 neúčtuje, krok Daň z příjmů přeskočte.',
                 422,
             );
         }
@@ -4158,14 +4252,14 @@ final class ClosingService
         $ledger = $fromReturn === null && $suggestionYear !== null
             ? $this->incomeTaxFromLedger($supplierId, $suggestionYear)
             : ['amount' => null, 'source' => null];
-        return $this->tx(function () use ($supplierId, $periodId, $amount, $rowVersion, $meta, $reason, $activity, $fromReturn, $ledger): array {
+        return $this->tx(function () use ($supplierId, $periodId, $amount, $rowVersion, $meta, $reason, $activity, $fromReturn, $ledger, $outsideIsPriorYear): array {
             $period = $this->lockPeriod($supplierId, $periodId, $rowVersion);
             $this->assertStatus($period, ['closing']);
             $endsOn = (string) $period['ends_on'];
             $fiscalYear = (int) $period['fiscal_year'];
             $is504 = $this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504;
             $this->assertStockBeforeIncomeTax($supplierId, $periodId, $is504);
-            $this->assertIncomeTaxNotBookedOutside($supplierId, $period);
+            $priorYearOutside = $this->assertIncomeTaxNotBookedOutside($supplierId, $period, $outsideIsPriorYear);
 
             $computed = $ledger['amount'];
             $suggested = $fromReturn ?? $computed;
@@ -4218,7 +4312,8 @@ final class ClosingService
                 'difference' => $difference,
                 'reason' => $reason,
                 'ran_at' => date('Y-m-d H:i:s'),
-            ] + ($is504 ? ['activity' => $activity] : []);
+            ] + ($is504 ? ['activity' => $activity] : [])
+              + (abs($priorYearOutside) >= 0.005 ? ['prior_year_outside' => $priorYearOutside] : []);
             $this->closing->upsertStep($supplierId, $periodId, 'income_tax', 'done', $payload, null, $meta['user_id'] ?? null);
             $this->bumpVersion($supplierId, $periodId, $rowVersion);
             $this->audit($supplierId, 'accounting.closing_step_done', $periodId, [
@@ -4229,7 +4324,7 @@ final class ClosingService
                 'suggested_source' => $suggestedSource,
                 'difference' => $difference,
                 'reason' => $reason,
-            ], $meta);
+            ] + (abs($priorYearOutside) >= 0.005 ? ['prior_year_outside' => $priorYearOutside] : []), $meta);
             return [
                 'entry_id' => $entryId,
                 'amount' => $amount,
@@ -4269,7 +4364,8 @@ final class ClosingService
         $fiscalYear = (int) $period['fiscal_year'];
 
         $taxpayerType = $this->supplierTaxpayerType($supplierId);
-        $applicable = $taxpayerType !== 'fo' && FrameworkOperationPolicy::allows($this->roleProfile($supplierId, $endsOn), 'deferred_tax');
+        $notApplicable = $this->incomeTaxNotApplicable($supplierId);
+        $applicable = $notApplicable === null && FrameworkOperationPolicy::allows($this->roleProfile($supplierId, $endsOn), 'deferred_tax');
         $computed = $applicable
             ? $this->deferredTax->compute($supplierId, $fiscalYear, $endsOn, $manual)
             : null;
@@ -4287,6 +4383,7 @@ final class ClosingService
             'period' => ['id' => (int) $period['id'], 'fiscal_year' => $fiscalYear],
             'taxpayer_type' => $taxpayerType,
             'applicable' => $applicable,
+            'not_applicable_reason' => $notApplicable,
             'computation' => $computed,
             'balance_481' => $balance481,
             'balance_592' => round($this->closing->accountBalance($supplierId, '592', $endsOn), 2),
@@ -4330,10 +4427,13 @@ final class ClosingService
         bool $prudenceConfirmed = false,
         array $manual = [],
     ): array {
-        if ($this->supplierTaxpayerType($supplierId) === 'fo') {
+        $notApplicable = $this->incomeTaxNotApplicable($supplierId);
+        if ($notApplicable !== null) {
             throw new ClosingException(
                 'deferred_tax_not_applicable',
-                'O odložené dani účtují účetní jednotky podle § 59 vyhlášky — tento krok přeskoč.',
+                $notApplicable === 'fo'
+                    ? 'O odložené dani účtují účetní jednotky podle § 59 vyhlášky — tento krok přeskoč.'
+                    : 'Veřejná obchodní společnost daň ze zisku neplatí (§ 18b odst. 1 ZDP), odložená daň jí proto nevzniká. Krok přeskočte.',
                 422,
             );
         }
@@ -4454,13 +4554,10 @@ final class ClosingService
         $sourceId = $context['source_id'];
         $asOf = (string) $target['ends_on'];
         if ($this->roleProfile($supplierId, $asOf)->framework === AccountingFrameworkService::CZ_504) {
-            if ($period === null) {
-                throw new ClosingException('profit_distribution_requires_approved_period', 'Rozhodnutí o výsledku hospodaření vyžaduje bezprostředně předchozí schválené období.', 422);
-            }
             if ($decisionDate !== null && (!self::isIsoDate($decisionDate) || $decisionDate < $target['starts_on'] || $decisionDate > $target['ends_on'])) {
                 throw new ClosingException('validation_failed', 'Datum rozhodnutí musí ležet v cílovém účetním období.', 422);
             }
-            return $this->profitDistribution504Preview($supplierId, $period, $target, $decisionDate ?? $asOf);
+            return $this->profitDistribution504Preview($supplierId, $context, $decisionDate ?? $asOf);
         }
         $existing = $this->journal->findActiveBySource($supplierId, 'profit_distribution', $sourceId);
         $snapshot = $this->closing->profitDistributionSnapshot($supplierId, $existing['id'] ?? null, $asOf);
@@ -4680,25 +4777,43 @@ final class ClosingService
         });
     }
 
-    private function profitDistribution504Preview(int $supplierId, array $source, array $target, string $asOf, bool $forUpdate = false): array
+    /**
+     * Náhled rozhodnutí o výsledku podle vyhlášky 504. Zdrojem je schválené předchozí
+     * období, nebo v prvním roce v MyÚčtu (převod z jiného systému) počáteční stav účtu
+     * výsledku ve schvalovacím řízení z otevíracího zápisu. Stejně jako u 500
+     * ({@see self::profitDistributionContext()}) pak klíč zápisu nese
+     * {@see ClosingSourceId::openingProfitDistribution()} a výsledek se vypořádává po
+     * společných kombinacích dimenzí z řádků otevíracího zápisu.
+     *
+     * @param array{source:array<string,mixed>|null,target:array<string,mixed>,source_id:int,source_year:int} $context
+     * @return array<string,mixed>
+     */
+    private function profitDistribution504Preview(int $supplierId, array $context, string $asOf, bool $forUpdate = false): array
     {
+        ['source' => $source, 'target' => $target, 'source_id' => $sourceId] = $context;
         $profile = $this->resultDecisionProfile($supplierId, $asOf, $forUpdate);
-        try {
-            $this->resultDecisionProfile($supplierId, (string) $source['ends_on'], $forUpdate)->assertCompatibleOpening($profile);
-        } catch (AccountingFrameworkException $e) {
-            throw new ClosingException($e->errorCode, $e->getMessage(), $e->httpStatus);
+        // Počáteční stavy prvního roku vznikly přímo v rámci cílového roku; předchozí rámec v MyÚčtu není.
+        if ($source !== null) {
+            try {
+                $this->resultDecisionProfile($supplierId, (string) $source['ends_on'], $forUpdate)->assertCompatibleOpening($profile);
+            } catch (AccountingFrameworkException $e) {
+                throw new ClosingException($e->errorCode, $e->getMessage(), $e->httpStatus);
+            }
         }
         $cells = ProfitDistribution504Builder::cells($this->closing->pendingResultLines($supplierId, (int) $target['id'],
-            $asOf, $profile->account('result.pending_approval'), (int) $source['id'], $forUpdate));
+            $asOf, $profile->account('result.pending_approval'), $sourceId, $forUpdate));
         $resources = [];
         foreach (['result.funds', 'result.own_equity'] as $role) {
             array_push($resources, ...ProfitDistribution504Builder::cells($this->closing->pendingResultLines($supplierId, (int) $target['id'],
-                $asOf, $profile->account($role), (int) $source['id'], $forUpdate)));
+                $asOf, $profile->account($role), $sourceId, $forUpdate)));
         }
-        $existing = $this->journal->findActiveBySource($supplierId, 'profit_distribution', (int) $source['id'], $forUpdate);
-        $step = $this->closing->resultDecisionOpeningStep($supplierId, (int) $source['id'], $forUpdate);
+        $existing = $this->journal->findActiveBySource($supplierId, 'profit_distribution', $sourceId, $forUpdate);
+        [$recordPeriodId, $recordKey] = self::resultDecisionRecordSlot($context);
+        $step = $this->closing->resultDecisionOpeningStep($supplierId, $recordPeriodId, $forUpdate);
         return ['accounting_framework' => 'cz_504', 'as_of' => $asOf,
-            'approved_period' => ['id' => (int) $source['id'], 'fiscal_year' => (int) $source['fiscal_year'], 'status' => $source['status']],
+            'approved_period' => $source === null ? null : ['id' => (int) $source['id'], 'fiscal_year' => (int) $source['fiscal_year'], 'status' => $source['status']],
+            'source' => $source === null ? 'opening' : 'approved_period',
+            'source_fiscal_year' => $context['source_year'],
             'target_period' => ['id' => (int) $target['id'], 'fiscal_year' => (int) $target['fiscal_year'],
                 'row_version' => (int) $target['row_version'], 'starts_on' => $target['starts_on'], 'ends_on' => $target['ends_on']],
             'pending_account' => $profile->account('result.pending_approval'), 'cells' => $cells,
@@ -4707,15 +4822,50 @@ final class ClosingService
             'available_profit' => array_sum(array_column($cells, 'available_cents')) / 100,
             'target_roles' => array_map(static fn (string $role): array => ['role' => $role, 'account_code' => $profile->account($role)], ProfitDistribution504Builder::TARGET_ROLES),
             'existing_entry_id' => $existing === null ? null : (int) $existing['id'],
-            'decision' => $existing !== null && (int) ($step['payload']['result_decision']['entry_id'] ?? 0) === (int) $existing['id']
-                ? $step['payload']['result_decision'] : null];
+            'decision' => $existing !== null && (int) ($step['payload'][$recordKey]['entry_id'] ?? 0) === (int) $existing['id']
+                ? $step['payload'][$recordKey] : null];
+    }
+
+    /**
+     * Kam se ukládá záznam rozhodnutí 504 (označení, orgán, příděly): ke kroku open_next
+     * zdrojového období. Rozhodnutí z počátečních stavů zdrojové období nemá, proto leží
+     * u kroku open_next cílového roku pod vlastním klíčem. Klíč `result_decision` tam patří
+     * rozhodnutí o výsledku tohoto roku, které se přijme až v roce dalším.
+     *
+     * @param array{source:array<string,mixed>|null,target:array<string,mixed>} $context
+     * @return array{0:int,1:string}
+     */
+    private static function resultDecisionRecordSlot(array $context): array
+    {
+        return $context['source'] === null
+            ? [(int) $context['target']['id'], self::OPENING_RESULT_DECISION_KEY]
+            : [(int) $context['source']['id'], 'result_decision'];
+    }
+
+    /** Klíč záznamu rozhodnutí 504 z počátečních stavů v payloadu kroku open_next cílového roku. */
+    private const OPENING_RESULT_DECISION_KEY = 'opening_result_decision';
+
+    /**
+     * Záznam rozhodnutí o výsledku z počátečních stavů u kroku open_next tohoto roku. Krok
+     * Otevření nového roku svůj payload při dokončení i vrácení přepisuje, rozhodnutí
+     * o loňském výsledku ale patří k zápisu v tomto roce a musí přežít obojí.
+     *
+     * @return array<string,mixed>
+     */
+    private function openingResultDecisionRecord(int $supplierId, int $periodId): array
+    {
+        $step = $this->closing->resultDecisionOpeningStep($supplierId, $periodId, $this->db->pdo()->inTransaction());
+        return isset($step['payload'][self::OPENING_RESULT_DECISION_KEY])
+            ? [self::OPENING_RESULT_DECISION_KEY => $step['payload'][self::OPENING_RESULT_DECISION_KEY]] : [];
     }
 
     private function runProfitDistribution504(int $supplierId, int $periodId, array $body, array $meta): array
     {
         return $this->tx(fn (): array => (new DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $periodId, $body, $meta): array {
-            ['source' => $source, 'target' => $target] = $this->resultDecisionCurrentContext($supplierId, $periodId);
-            $target = $this->lockPeriod($supplierId, (int) $target['id'], (int) ($body['target_row_version'] ?? 0));
+            $context = $this->resultDecisionCurrentContext($supplierId, $periodId);
+            ['source' => $source, 'source_id' => $sourceId] = $context;
+            $target = $this->lockPeriod($supplierId, (int) $context['target']['id'], (int) ($body['target_row_version'] ?? 0));
+            $context['target'] = $target;
             $this->assertStatus($target, self::PROFIT_DISTRIBUTION_TARGET_STATUSES);
             $date = (string) $body['decision_date'];
             if ($date < $target['starts_on'] || $date > $target['ends_on']) {
@@ -4727,17 +4877,16 @@ final class ClosingService
             } catch (AccountingFrameworkException $e) {
                 throw new ClosingException($e->errorCode, $e->getMessage(), $e->httpStatus);
             }
-            $preview = $this->profitDistribution504Preview($supplierId, $source, $target, $date, true);
+            $preview = $this->profitDistribution504Preview($supplierId, $context, $date, true);
             $lines = ProfitDistribution504Builder::build($preview['cells'], $body, $profile, $preview['resources']);
             $this->assertKnownCodes($supplierId, $lines);
-            $sourceId = (int) $source['id'];
             $this->assertProfitDistributionUnsettled($supplierId, $sourceId, $date,
                 $this->posting->prepareDocumentLines($supplierId, 'profit_distribution', $sourceId, $lines, $date),
                 $profile->account('result.pending_approval'));
             $existing = $this->journal->findActiveBySourceForUpdate($supplierId, 'profit_distribution', $sourceId);
             $docNo = $existing['document_no'] ?? $this->series->next($supplierId, 'manual', (int) $target['fiscal_year']);
             $entryId = $this->posting->postDocument($supplierId, 'profit_distribution', $sourceId, $lines, [
-                'entry_date' => $date, 'document_no' => $docNo, 'description' => 'Rozhodnutí o výsledku hospodaření ' . $source['fiscal_year'],
+                'entry_date' => $date, 'document_no' => $docNo, 'description' => 'Rozhodnutí o výsledku hospodaření ' . $context['source_year'],
                 'posted' => true, 'allow_closing_period' => $target['status'] === 'closing'] + $meta);
             $resolvedAllocations = [];
             foreach (array_values($body['allocations']) as $index => $allocation) {
@@ -4746,12 +4895,13 @@ final class ClosingService
             $decision = ['entry_id' => $entryId, 'decision_date' => $date, 'decision_reference' => trim($body['decision_reference']),
                 'decision_authority' => trim($body['decision_authority']), 'snapshot_hash' => $preview['snapshot_hash'],
                 'cells' => $preview['cells'], 'allocations' => $resolvedAllocations, 'target_period_id' => (int) $target['id']];
-            $step = $this->closing->resultDecisionOpeningStep($supplierId, $sourceId, true);
+            [$recordPeriodId, $recordKey] = self::resultDecisionRecordSlot($context);
+            $step = $this->closing->resultDecisionOpeningStep($supplierId, $recordPeriodId, true);
             $payload = $step['payload'] ?? [];
-            $payload['result_decision'] = $decision;
-            $this->closing->upsertStep($supplierId, $sourceId, 'open_next', $step['status'] ?? 'pending', $payload, $step['note'] ?? null, $meta['user_id'] ?? null);
+            $payload[$recordKey] = $decision;
+            $this->closing->upsertStep($supplierId, $recordPeriodId, 'open_next', $step['status'] ?? 'pending', $payload, $step['note'] ?? null, $meta['user_id'] ?? null);
             $this->bumpVersion($supplierId, (int) $target['id'], (int) $body['target_row_version']);
-            $this->audit($supplierId, 'accounting.profit_distributed', $sourceId, $decision, $meta);
+            $this->audit($supplierId, 'accounting.profit_distributed', $source === null ? (int) $target['id'] : $sourceId, $decision, $meta);
             return ['accounting_framework' => 'cz_504', 'entry_id' => $entryId, 'document_no' => $docNo,
                 'target_period_id' => (int) $target['id'], 'available_profit' => $preview['available_profit'],
                 'distributed' => array_sum(array_map(static fn (array $cell): int => abs($cell['available_cents']), $preview['cells'])) / 100,
@@ -4792,6 +4942,13 @@ final class ClosingService
             (string) $period['ends_on'], $this->resultDecisionProfile($supplierId, (string) $period['ends_on'], $forUpdate)->account('result.pending_approval'), null, $forUpdate));
     }
 
+    /**
+     * Zdrojové a cílové období rozhodnutí 504 po zámku všech období firmy. Cílový rok bez
+     * předchozího období s otevíracím zápisem rozhoduje o výsledku z počátečních stavů
+     * (`source` null), stejně jako {@see self::profitDistributionContext()} u 500.
+     *
+     * @return array{source:array<string,mixed>|null,target:array<string,mixed>,source_id:int,source_year:int}
+     */
     private function resultDecisionCurrentContext(int $supplierId, int $periodId): array
     {
         (new \MyInvoice\Service\Accounting\Dimension\SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
@@ -4802,15 +4959,19 @@ final class ClosingService
             if (in_array($period['status'], self::PROFIT_DISTRIBUTION_TARGET_STATUSES, true)) {
                 $source = $periods[$index - 1] ?? null;
                 $target = $period;
+                if ($source === null && $this->closing->openingEntriesInPeriod($supplierId, $periodId) !== []) {
+                    return ['source' => null, 'target' => $period,
+                        'source_id' => ClosingSourceId::openingProfitDistribution($periodId), 'source_year' => (int) $period['fiscal_year'] - 1];
+                }
             } else {
                 $source = $period;
                 $target = $periods[$index + 1] ?? null;
             }
         }
         if ($source === null || $target === null || $source['status'] !== 'approved') {
-            throw new ClosingException('profit_distribution_requires_approved_period', 'Rozdělení výsledku hospodaření vyžaduje bezprostředně předchozí schválené období.', 422);
+            throw new ClosingException('profit_distribution_requires_approved_period', 'Rozdělení výsledku hospodaření vyžaduje bezprostředně předchozí schválené období, nebo počáteční stavy roku (otevírací zápis), ze kterých výsledek minulého roku pochází.', 422);
         }
-        return ['source' => $source, 'target' => $target];
+        return ['source' => $source, 'target' => $target, 'source_id' => (int) $source['id'], 'source_year' => (int) $source['fiscal_year']];
     }
 
     private function resultDecisionProfile(int $supplierId, string $date, bool $forUpdate): AccountingRoleProfile
@@ -4846,7 +5007,7 @@ final class ClosingService
             $context = $is504 ? $this->resultDecisionCurrentContext($supplierId, $periodId)
                 : $this->profitDistributionContext($supplierId, $requested, true);
             $target = $context['target'];
-            $sourceId = (int) ($context['source_id'] ?? $context['source']['id']);
+            $sourceId = (int) $context['source_id'];
             $targetId = (int) $target['id'];
             $lockedTarget = $this->lockPeriod($supplierId, $targetId, $targetRowVersion);
             // Symetrie s zaúčtováním: co jde zaúčtovat do 'closing', musí jít i vzít zpět.
@@ -4863,11 +5024,12 @@ final class ClosingService
                 throw new ClosingException('not_found', 'Žádné zaúčtované rozdělení VH k revertu.', 404);
             }
             if ($this->roleProfile($supplierId, (string) $existing['entry_date'])->framework === AccountingFrameworkService::CZ_504) {
-                $step = $this->closing->resultDecisionOpeningStep($supplierId, $sourceId, true);
+                [$recordPeriodId, $recordKey] = self::resultDecisionRecordSlot($context);
+                $step = $this->closing->resultDecisionOpeningStep($supplierId, $recordPeriodId, true);
                 if ($step !== null) {
                     $payload = $step['payload'];
-                    unset($payload['result_decision']);
-                    $this->closing->upsertStep($supplierId, $sourceId, 'open_next', $step['status'], $payload, $step['note'], $meta['user_id'] ?? null);
+                    unset($payload[$recordKey]);
+                    $this->closing->upsertStep($supplierId, $recordPeriodId, 'open_next', $step['status'], $payload, $step['note'], $meta['user_id'] ?? null);
                 }
             }
             $this->bumpVersion($supplierId, $targetId, $targetRowVersion);
@@ -5106,7 +5268,7 @@ final class ClosingService
             $bs = $this->bsBalancesForProfile($supplierId, $period, $profile);
             $built = $profile->framework === AccountingFrameworkService::CZ_504
                 ? (new \MyInvoice\Repository\ClosingCarryReadRepository($this->db))->snapshot($supplierId, $period, $period, 'close_books', $endsOn, $profile)
-                : $this->builder->closingLines($pl, $bs, $profile);
+                : $this->builder->closingLines($pl, $bs, $profile, $this->openingResidueCents($supplierId, $period, $profile));
             $lines = $built['lines'];
             $profit = round((float) $built['profit'], 2);
 
@@ -5649,6 +5811,7 @@ final class ClosingService
                 $carryStep = (new \MyInvoice\Repository\ClosingCarryReadRepository($this->db))->step($supplierId, $periodId, 'open_next');
                 if (isset($carryStep['decoded_payload']['carry'])) $payload['carry'] = $carryStep['decoded_payload']['carry'];
             }
+            $payload += $this->openingResultDecisionRecord($supplierId, $periodId);
             $this->closing->upsertStep($supplierId, $periodId, 'open_next', 'done', $payload, null, $meta['user_id'] ?? null);
             $this->bumpVersion($supplierId, $periodId, $rowVersion);
             $this->audit($supplierId, 'accounting.books_opened', $periodId, [
@@ -5800,8 +5963,10 @@ final class ClosingService
                         $this->closing->upsertStep($supplierId, $periodId, 'open_next', 'pending', [
                             'opening_source' => 'taken_over',
                             'taken_over_entry_ids' => $keptTakenOver,
-                        ], null, $userId);
+                        ] + $this->openingResultDecisionRecord($supplierId, $periodId), null, $userId);
                         $result['kept_taken_over_entry_ids'] = $keptTakenOver;
+                    } elseif (($openingDecision = $this->openingResultDecisionRecord($supplierId, $periodId)) !== []) {
+                        $this->closing->upsertStep($supplierId, $periodId, 'open_next', 'pending', $openingDecision, null, $userId);
                     } else {
                         $this->closing->resetStep($supplierId, $periodId, 'open_next');
                     }
@@ -6229,6 +6394,44 @@ final class ClosingService
             ];
         }
 
+        // Karty majetku v konceptu, jejichž odpisy roku leží na 551 v deníku převzatém z jiného
+        // programu: DPPO k nim nemá daňový odpis a finalizaci přiznání zablokuje
+        // ({@see \MyInvoice\Service\Tax\Return\PreFinalizeCheckService} `draft_assets_551`).
+        // Uzávěrku neblokuje, ale účetní se to má dozvědět tady, ne až u přiznání.
+        if ($wants('draft_assets_551')) {
+            $drafts = (new \MyInvoice\Service\Tax\Return\BookedAccountingDepreciation($this->db))
+                ->forPeriod($supplierId, $fiscalYear, $startsOn, $endsOn)['drafts'];
+            $items = [];
+            if ((int) $drafts['assets'] > 0) {
+                $stmt = $this->db->pdo()->prepare(
+                    "SELECT a.id, a.inventory_number, a.name, a.input_price
+                       FROM assets a
+                      WHERE a.supplier_id = ? AND a.status = 'draft'
+                      ORDER BY a.inventory_number, a.id
+                      LIMIT " . max(1, $cap)
+                );
+                $stmt->execute([$supplierId]);
+                $items = array_map(static fn (array $r): array => [
+                    'doc_type' => 'asset',
+                    'doc_id' => (int) $r['id'],
+                    'doc_no' => (string) ($r['inventory_number'] ?? ''),
+                    'partner' => (string) ($r['name'] ?? ''),
+                    'amount' => round((float) $r['input_price'], 2),
+                ], $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: []);
+            }
+            $checks[] = [
+                'key' => 'draft_assets_551',
+                'severity' => 'warning',
+                'ok' => abs((float) $drafts['amount']) < 0.005 && abs((float) ($drafts['taken_over'] ?? 0.0)) < 0.005,
+                'value' => [
+                    'count' => (int) $drafts['assets'],
+                    'amount' => round((float) $drafts['amount'], 2),
+                    'taken_over' => round((float) ($drafts['taken_over'] ?? 0.0), 2),
+                    'items' => $items,
+                ],
+            ];
+        }
+
         // Tržba z prodeje majetku bez odúčtování zůstatkové ceny. Od začátku období, ne jen
         // za zvolený měsíc: odúčtování se páruje s prodeji postupně podle data, takže
         // zapomenutý zápis z minulého měsíce se neschová za řádný zápis v tomto.
@@ -6282,6 +6485,7 @@ final class ClosingService
                         'settlement_findings' => $evidence['findings'],
                         'remaining_foreign' => $remaining,
                         'document_total_foreign' => round((float) $it['total_with_vat'], 2),
+                        'unproven_category' => $complete ? null : FxUnprovenDocuments::category($evidence['findings'], $evidence),
                     ],
                 ];
             }
@@ -7341,11 +7545,20 @@ final class ClosingService
 
         $prev = $this->previousPeriod($supplierId, $startsOn);
         $prevOk = $prev === null || AccountingPeriodStatus::isClosed((string) $prev['status']);
+        $prevValue = $prev === null ? null : ['fiscal_year' => $prev['fiscal_year'], 'status' => $prev['status']];
+        // Otevřené období celé před začátkem účetnictví se uzávěrkou neuzavře nikdy —
+        // vzniklo zaúčtováním dokladu se starým datem. Nález proto vyjmenuje jeho zápisy
+        // (s odkazem na doklad) a řekne, jak období vyprázdnit a smazat.
+        $stray = $prevOk ? null : $this->priorPeriodBeforeAccountingStart($supplierId, $prev);
+        if ($stray !== null) {
+            $prevValue['before_accounting_start'] = $stray['meta'];
+            $prevValue['items'] = $stray['items'];
+        }
         $checks[] = [
             'key' => 'prior_period_open',
             'severity' => 'error',
             'ok' => $prevOk,
-            'value' => $prev === null ? null : ['fiscal_year' => $prev['fiscal_year'], 'status' => $prev['status']],
+            'value' => $prevValue,
         ];
 
         $plBefore = round($this->closing->plBalanceBefore($supplierId, $startsOn), 2);
@@ -7387,6 +7600,46 @@ final class ClosingService
             'severity' => 'error',
             'ok' => abs($balance431) < 0.005 && $unresolved504 === [],
             'value' => ['account' => $this->roleProfile($supplierId, $endsOn)->account('result.pending_approval'), 'balance' => $balance431],
+        ];
+
+        // Zůstatek na počátečním účtu rozvažném (701): otevírací zápis roku nebyl vyrovnaný,
+        // typicky haléřový zbytek převzaté otevírací rozvahy. Uzavření knih by na něm skončilo
+        // nevyváženým závěrkovým zápisem (closing_unbalanced_702). Rok s uzávěrkou převzatou
+        // z původního systému zbytek záměrně nese dál ({@see takenOverOpeningLines}).
+        $openingAccount = $this->roleProfile($supplierId, $endsOn)->account('closing.opening_balance');
+        $openingResidue = $this->closing->takenOverClosingEntryIds($supplierId, $periodId) === []
+            ? $this->closing->periodBalanceExcluding($supplierId, $openingAccount, $startsOn, $endsOn, [])
+            : 0.0;
+        $residueEntries = [];
+        if (abs($openingResidue) >= 0.005) {
+            $q = $this->db->pdo()->prepare(
+                "SELECT e.id, e.document_no, e.entry_date,
+                        ROUND(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 2) AS amount
+                   FROM journal_entry_lines l
+                   JOIN journal_entries e   ON e.id = l.entry_id
+                   JOIN chart_of_accounts a ON a.id = l.account_id
+                  WHERE l.supplier_id = ? AND e.posted_at IS NOT NULL AND e.entry_date BETWEEN ? AND ?
+                    AND a.account_code LIKE CONCAT(?, '%')
+                  GROUP BY e.id, e.document_no, e.entry_date
+                 HAVING ABS(amount) >= 0.005
+                  ORDER BY e.entry_date, e.id
+                  LIMIT 20"
+            );
+            $q->execute([$supplierId, $startsOn, $endsOn, $openingAccount]);
+            $residueEntries = array_map(static fn (array $r): array => [
+                'doc_type' => 'journal_entry',
+                'doc_id' => (int) $r['id'],
+                'doc_no' => (string) ($r['document_no'] ?? ''),
+                'doc_date' => (string) $r['entry_date'],
+                'amount' => (float) $r['amount'],
+            ], $q->fetchAll(\PDO::FETCH_ASSOC) ?: []);
+        }
+        // Rámec 500 zbytek nese dál jako původní systém (jen upozornění), 504 ho blokuje.
+        $checks[] = [
+            'key' => 'opening_balance_residue',
+            'severity' => $this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504 ? 'error' : 'warning',
+            'ok' => abs($openingResidue) < 0.005,
+            'value' => ['account' => $openingAccount, 'balance' => round($openingResidue, 2), 'items' => $residueEntries],
         ];
 
         // EP-6: inventarizace rozvahových účtů (§29–30 ZoÚ). Rozlišujeme dva stavy:
@@ -7491,6 +7744,24 @@ final class ClosingService
      * @return T
      */
     private function tx(callable $work)
+    {
+        $pdo = $this->db->pdo();
+        // Vlastní vnější transakci odvolanou souběhem (1020 odvolaný snapshot, 1213 deadlock)
+        // zopakuje s novým snapshotem: uzávěrky různých firem jedné instance běží současně
+        // nad sdílenými tabulkami deníku. Nic z odvolaného pokusu se nezapsalo a každý
+        // pokus znovu zamyká období s row_version, takže opakování je bezpečné.
+        if (!$pdo->inTransaction() && $this->txDepth === 0) {
+            return TransactionFailure::retrying($pdo, fn () => $this->txAttempt($work));
+        }
+        return $this->txAttempt($work);
+    }
+
+    /**
+     * @template T
+     * @param callable():T $work
+     * @return T
+     */
+    private function txAttempt(callable $work)
     {
         $pdo = $this->db->pdo();
         $ownTx = !$pdo->inTransaction();
@@ -7777,6 +8048,21 @@ final class ClosingService
         return $keys;
     }
 
+    /**
+     * Proč se daň z příjmů účetní jednotky (591/341, odložená 592/481) u firmy neúčtuje:
+     * `fo` = daň fyzické osoby není nákladem jednotky, `partnership_vos` = veřejná obchodní
+     * společnost daň ze zisku neplatí, základ daně se daní u společníků (§ 18b odst. 1 ZDP,
+     * {@see \MyInvoice\Service\Tax\Return\PartnershipTaxShare}). Null = daň se účtuje.
+     */
+    private function incomeTaxNotApplicable(int $supplierId): ?string
+    {
+        if ($this->supplierTaxpayerType($supplierId) === 'fo') {
+            return 'fo';
+        }
+        return \MyInvoice\Service\Tax\Return\PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId)
+            === \MyInvoice\Service\Tax\Return\PartnershipTaxShare::VOS ? 'partnership_vos' : null;
+    }
+
     private function supplierTaxpayerType(int $supplierId): ?string
     {
         $stmt = $this->db->pdo()->prepare('SELECT taxpayer_type FROM supplier WHERE id = ?');
@@ -7829,6 +8115,71 @@ final class ClosingService
      *
      * @return array<string,mixed>|null
      */
+    /**
+     * Předchozí otevřené období, které leží celé před známým začátkem účetnictví
+     * (stejné vymezení jako {@see AccountingPeriodRepository::emptyBeforeAccountingStart},
+     * jen i s obdobími se zápisy). Vrací jeho zápisy ve tvaru nálezů a údaje pro nápravu;
+     * null, když předchozí období do knih patří a jen čeká na uzávěrku.
+     *
+     * @param array<string,mixed> $prev
+     * @return array{meta:array<string,mixed>, items:list<array<string,mixed>>}|null
+     */
+    private function priorPeriodBeforeAccountingStart(int $supplierId, array $prev): ?array
+    {
+        $start = $this->periods->knownAccountingStart($supplierId);
+        if ($start === null || (string) $prev['ends_on'] >= $start) {
+            return null;
+        }
+        $entries = $this->periods->entriesOfPeriod($supplierId, (int) $prev['id'], CheckFindingNormalizer::DETAIL_CAP);
+        $items = array_map(static function (array $row): array {
+            $sourceType = (string) ($row['source_type'] ?? '');
+            $linksDocument = in_array($sourceType, ['invoice', 'purchase_invoice'], true) && $row['source_id'] !== null;
+            return [
+                'doc_type' => $linksDocument ? $sourceType : 'journal_entry',
+                'doc_id' => $linksDocument ? (int) $row['source_id'] : (int) $row['id'],
+                'doc_no' => $row['document_no'] !== null && $row['document_no'] !== '' ? (string) $row['document_no'] : null,
+                'entry_date' => (string) $row['entry_date'],
+                'amount' => (float) $row['amount'],
+                'entry_id' => (int) $row['id'],
+                'note' => $row['description'] !== null ? (string) $row['description'] : null,
+            ];
+        }, $entries['items']);
+        $deletable = $this->periodDeletion()->deletableMap($supplierId, $this->periods->listForTenant($supplierId));
+        return [
+            'meta' => [
+                'period_id' => (int) $prev['id'],
+                'starts_on' => (string) $prev['starts_on'],
+                'ends_on' => (string) $prev['ends_on'],
+                'accounting_starts_on' => $start,
+                'entry_count' => $entries['count'],
+                'deletable' => $deletable[(int) $prev['id']] ?? false,
+            ],
+            'items' => $items,
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $prev
+     * @param array{meta:array<string,mixed>, items:list<array<string,mixed>>} $stray
+     */
+    private function periodDeletion(): \MyInvoice\Service\Accounting\AccountingPeriodDeletion
+    {
+        return $this->periodDeletion ??= new \MyInvoice\Service\Accounting\AccountingPeriodDeletion($this->db, $this->periods);
+    }
+
+    private static function priorPeriodBeforeStartMessage(array $prev, array $stray): string
+    {
+        $message = 'Předchozí období ' . $prev['fiscal_year'] . ' leží celé před začátkem účetnictví ('
+            . $stray['meta']['accounting_starts_on'] . ') a zůstalo otevřené, protože do něj byl zaúčtován doklad se starým datem. '
+            . 'Uzávěrka ho neuzavře, je třeba ho smazat. ';
+        if ((int) $stray['meta']['entry_count'] > 0) {
+            $message .= 'Obsahuje ' . $stray['meta']['entry_count'] . ' zápisů v deníku: v Účetním deníku u každého zápisu zrušte zaúčtování (Smazat). '
+                . 'Je-li datum dokladu překlep, opravte ho v detailu dokladu a zaúčtujte doklad znovu, zápis pak padne do správného roku. '
+                . 'Doklad, který do knih nepatří, nechte nezaúčtovaný. ';
+        }
+        return $message . 'Prázdné období pak smažte v Nástroje → Účetní období (akce Smazat). Seznam zápisů ukazují předběžné kontroly.';
+    }
+
     private function previousPeriod(int $supplierId, string $startsOn): ?array
     {
         $stmt = $this->db->pdo()->prepare(

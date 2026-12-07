@@ -110,6 +110,18 @@ final class PayrollRunPaymentPreparationService
         ] as $liabilityKind => $materialize) {
             try {
                 $result = $materialize();
+            } catch (PayrollRunSnapshotFixableException $exception) {
+                // Údaj, který účetní doplní sama: odkaz na místo opravy se musí
+                // dostat až do běhu, jinak zůstane jen věta bez cesty dál.
+                throw new PayrollRunSnapshotFixableException(
+                    $exception->findingCode,
+                    sprintf(
+                        'Platby nelze připravit: závazky %s se nepodařilo vytvořit. %s',
+                        self::KIND_LABELS[$liabilityKind],
+                        $exception->getMessage(),
+                    ),
+                    $exception->remediationPath,
+                );
             } catch (\InvalidArgumentException|\DomainException $exception) {
                 throw new \DomainException(sprintf(
                     'Platby nelze připravit: závazky %s se nepodařilo vytvořit. %s',

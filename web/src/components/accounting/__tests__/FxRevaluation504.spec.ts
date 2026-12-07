@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import { useSupplierStore } from '@/stores/supplier'
 import type { Fx504Preview } from '@/api/fx504'
 const m = vi.hoisted(() => ({ preview: vi.fn(), casePreview: vi.fn(), run: vi.fn(), revert: vi.fn(), rate: vi.fn() }))
+vi.mock('@/components/accounting/FxBalanceDayRateNotice.vue', () => ({ default: { name: 'FxBalanceDayRateNotice', render: () => null } }))
 vi.mock('@/api/fx504', () => ({ fx504Api: m }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 import FxRevaluation504 from '../FxRevaluation504.vue'

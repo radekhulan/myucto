@@ -94,3 +94,13 @@ it('requires a specific analytical resource and sends the selected account for l
   await flushPromises()
   expect(m.post).toHaveBeenCalledWith(1, expect.objectContaining({ allocations: [{ cell_key: 'joint-cell', role: 'result.funds', amount: 100.01, account_code: '911.200' }] }))
 })
+it('explains that the first year decides on the result from the opening balances', () => {
+  const initial = sample()
+  initial.approved_period = null
+  initial.source = 'opening'
+  initial.source_fiscal_year = 2025
+  const w = mount(ResultDecision504, { props: { periodId: 2, initial, canWrite: true }, global })
+  expect(w.get('[data-test="result-decision-504-opening-source"]').text()).toBe('accounting.result504.opening_source')
+  const approved = mount(ResultDecision504, { props: { periodId: 1, initial: sample(), canWrite: true }, global })
+  expect(approved.find('[data-test="result-decision-504-opening-source"]').exists()).toBe(false)
+})

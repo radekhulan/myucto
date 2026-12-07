@@ -125,7 +125,10 @@ export interface TaxReturnState {
     tax?: number
     balance_due?: number
     next_advances?: { regime: string; count: number; amount: number; total: number; note: string; filing_deadline?: string }
-    summary?: Record<string, number>
+    summary?: Record<string, number> & {
+      /** Osobní společnost: v.o.s. rozděluje celý základ společníkům, k.s. část komplementářům (ř. 201). */
+      partnership?: 'vos' | 'ks' | null
+    }
     amendment?: TaxReturnAmendment
     projection?: TaxReturnProjection | null
     warnings?: string[]

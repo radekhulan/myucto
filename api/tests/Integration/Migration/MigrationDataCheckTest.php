@@ -244,6 +244,37 @@ final class MigrationDataCheckTest extends TestCase
         self::assertSame(1, $this->rows('assets', "id = {$asset} AND asset_account_code = '021.000'"));
     }
 
+    /**
+     * Neurčený účet byl jediný důvod, proč převod nechal kartu z POHODY v konceptu: po doplnění
+     * účtu se karta zařadí bez zápisu, jak by ji převod založil. Jinak zůstane konceptem bez
+     * odpisů a přiznání DPPO ji zablokuje. Karta s další poznámkou ke kontrole zůstane konceptem.
+     */
+    public function testPohodaAssetAccountRepairPutsCardIntoUseWhenAccountWasTheOnlyNote(): void
+    {
+        $this->account('021.000', 'asset');
+        $this->account('701.000', 'equity');
+        $opening = $this->post('2025-01-01', '021.000', '701.000', 1200.0, 'opening');
+        $this->pdo->prepare('UPDATE journal_entries SET source_id = period_id WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $opening]);
+        $this->map('journal_entry', '2025|PS', $opening);
+        $only = $this->assetCard(300.0, '081.000', self::ASSET_REVIEW_PREFIX . self::ASSET_REVIEW_NOTE . '.', imported: true);
+        $other = $this->assetCard(400.0, '081.000', self::ASSET_REVIEW_PREFIX . 'ověřte odpisy; ' . self::ASSET_REVIEW_NOTE . '.', imported: true);
+        $entries = $this->rows('journal_entries', '1=1');
+
+        $preview = $this->service->preview($this->supplierId, AssetAccountUndeterminedCheck::KEY);
+        $byId = array_column($preview['changes'], null, 'entity_id');
+        self::assertStringContainsString('Karta se zařadí do užívání k 2024-10-01 bez zápisu.', (string) $byId[$only]['reason']);
+        self::assertStringNotContainsString('zařadí', (string) $byId[$other]['reason']);
+        $this->service->fix($this->supplierId, AssetAccountUndeterminedCheck::KEY, $this->userId, [], $preview['fingerprint']);
+
+        $cards = $this->pdo->prepare('SELECT id, asset_account_code, description, status FROM assets WHERE supplier_id = ? ORDER BY id');
+        $cards->execute([$this->supplierId]);
+        $stored = $cards->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+        self::assertSame(['asset_account_code' => '021.000', 'description' => null, 'status' => 'in_use'], $stored[$only]);
+        self::assertSame(['asset_account_code' => '021.000', 'description' => self::ASSET_REVIEW_PREFIX . 'ověřte odpisy.', 'status' => 'draft'], $stored[$other]);
+        self::assertSame($entries, $this->rows('journal_entries', '1=1'), 'Zařazení převzaté karty se neúčtuje.');
+    }
+
     public function testPohodaAssetAccountRepairRefinesBothAccountsWhenJournalAgrees(): void
     {
         foreach (['021.011', '022', '022.007', '042', '081.001', '081.002', '082', '082.007', '082.008'] as $account) {

@@ -764,9 +764,7 @@ final class AnnualSettlementSnapshotBuilder
         }
         foreach (['name', 'ic', 'street', 'zip', 'city'] as $field) {
             if (!is_string($row[$field] ?? null) || trim((string) $row[$field]) === '') {
-                throw new \DomainException(
-                    "Zaměstnavatel nemá pro roční zúčtování vyplněné pole {$field}.",
-                );
+                throw new \DomainException(PayrollDocumentEmployerSnapshotProvider::missingFieldMessage($field, 'roční zúčtování'));
             }
         }
 

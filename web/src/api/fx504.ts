@@ -26,7 +26,7 @@ export interface Fx504Preview {
   dimension_values: { id: number; type_id: number; name: string; code: string; semantic_key?: string | null; is_active: boolean | 0 | 1 }[]
   case_decisions: Fx504CaseDecision[]; case_source_cells: Fx504SourceCell[]; case_unresolved: Fx504SourceCell[]; case_locked_cell_keys: string[]; case_findings: { code: string; entry_id?: number; line_id?: number; step_id?: number }[]
   account_decisions: Fx504Map<Fx504AccountDecision>; saved_decisions: Fx504Map<Fx504Decision>
-  rate_info: { currency: string; rate: string; rate_date: string; fallback_used: boolean }[]
+  rate_info: { currency: string; rate: string; rate_date: string; fallback_used: boolean; expected_rate_date?: string; stale?: boolean }[]
 }
 const scope = (supplierId: number) => ({ headers: { 'X-Supplier-Id': String(supplierId) } })
 export const fx504Api = {
@@ -34,7 +34,7 @@ export const fx504Api = {
     `/accounting/periods/${periodId}/closing/fx-preview`, { ...scope(supplierId), params: decisions === undefined ? {} : { account_decisions: JSON.stringify(decisions) } }).then(r => r.data),
   casePreview: (supplierId: number, periodId: number, body: { account_decisions: Record<string, Fx504AccountDecision>; case_decisions: Fx504CaseDecision[]; securities_evidence?: SecuritiesEvidence }) =>
     api.post<Fx504Preview>(`/accounting/periods/${periodId}/closing/fx-preview`, body, scope(supplierId)).then(r => r.data),
-  run: (supplierId: number, periodId: number, body: { row_version: number; snapshot_hash: string; account_decisions: Record<string, Fx504AccountDecision>; decisions: Record<string, Fx504Decision>; case_decisions: Fx504CaseDecision[]; securities_evidence?: SecuritiesEvidence }) =>
+  run: (supplierId: number, periodId: number, body: { row_version: number; snapshot_hash: string; account_decisions: Record<string, Fx504AccountDecision>; decisions: Record<string, Fx504Decision>; case_decisions: Fx504CaseDecision[]; securities_evidence?: SecuritiesEvidence; stale_rate_reason?: string }) =>
     api.post(`/accounting/periods/${periodId}/closing/steps/fx_revaluation/run`, body, scope(supplierId)).then(r => r.data),
   revert: (supplierId: number, periodId: number, rowVersion: number) =>
     api.post(`/accounting/periods/${periodId}/closing/steps/fx_revaluation/revert`, { row_version: rowVersion }, scope(supplierId)).then(r => r.data),

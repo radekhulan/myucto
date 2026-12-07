@@ -787,6 +787,43 @@ final class ClosingRepository
     }
 
     /** @param list<mixed> $params parametry podmínky $where */
+    /**
+     * Zápisy, které v rozsahu tvoří obrat účtu mimo uzavření knih a mimo daný zdroj
+     * ({@see turnoverWithoutCloseBooks}), po zápisech: aby účetní viděla, co na účtu leží
+     * (např. doúčtování daně minulých let na 591 vedle předpisu daně roku).
+     *
+     * @return list<array{entry_id:int, document_no:?string, entry_date:string, description:?string, amount:float}>
+     */
+    public function entriesWithoutCloseBooks(int $supplierId, string $accountCode, string $from, string $to, string $excludeSourceType, ?int $excludeSourceId, int $limit = 20): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT e.id, e.document_no, e.entry_date, e.description,
+                    ROUND(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 2) AS amount
+               FROM journal_entry_lines l
+               JOIN journal_entries e   ON e.id = l.entry_id
+               JOIN chart_of_accounts a ON a.id = l.account_id
+               LEFT JOIN chart_of_accounts p ON p.id = a.parent_id
+              WHERE l.supplier_id = ? AND e.posted_at IS NOT NULL
+                AND e.entry_date BETWEEN ? AND ?
+                AND NOT (" . ClosingSourceId::closeBooksSql('e') . ")
+                AND NOT (e.source_type = ? AND e.source_id <=> ?)
+                AND (a.account_code LIKE CONCAT(?, '%')
+                     OR COALESCE(p.account_code, a.account_code) LIKE CONCAT(?, '%'))
+              GROUP BY e.id, e.document_no, e.entry_date, e.description
+             HAVING ABS(amount) >= 0.005
+              ORDER BY e.entry_date, e.id
+              LIMIT " . max(1, $limit)
+        );
+        $stmt->execute([$supplierId, $from, $to, $excludeSourceType, $excludeSourceId, $accountCode, $accountCode]);
+        return array_map(static fn (array $r): array => [
+            'entry_id' => (int) $r['id'],
+            'document_no' => $r['document_no'] !== null ? (string) $r['document_no'] : null,
+            'entry_date' => (string) $r['entry_date'],
+            'description' => $r['description'] !== null ? (string) $r['description'] : null,
+            'amount' => (float) $r['amount'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
     private function periodTurnover(int $supplierId, string $accountCode, string $from, string $to, string $where, array $params = []): float
     {
         $stmt = $this->db->pdo()->prepare(
@@ -1184,6 +1221,7 @@ final class ClosingRepository
             $items = $this->openFxItems($supplierId, $asOf, $currentRead);
             $counts = array_count_values(array_map(FxCaseCarryingProjection::key(...), $items));
             $reader = new FxSettlementEvidenceRepository($this->db, new SaldoRepository($this->db));
+            $reader->prefetchComponents($supplierId, $items, $asOf, $currentRead);
             foreach ($items as $item) {
                 $split = $counts[FxCaseCarryingProjection::key($item)] > 1;
                 $result[] = ['item' => $item, 'evidence' => $reader->read($supplierId, $item, $asOf, $currentRead, $split)];
@@ -1192,6 +1230,12 @@ final class ClosingRepository
         } finally {
             if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
         }
+    }
+
+    /** Zůstatek dokladu doložený z deníku pro rozhodnutí účetní, {@see FxSettlementEvidenceRepository::ledgerProof()}. */
+    public function fxLedgerProof(int $supplierId, array $item, string $asOf): array
+    {
+        return (new FxSettlementEvidenceRepository($this->db, new SaldoRepository($this->db)))->ledgerProof($supplierId, $item, $asOf);
     }
 
     public function fxSettlementEvidence(int $supplierId, array $item, string $asOf, bool $currentRead = false): array
@@ -2261,7 +2305,7 @@ final class ClosingRepository
      * jako „úhrada nesedí" a účetní to potřebuje v seznamu rozlišit.
      *
      * Výkon viz {@see self::NO_LATERAL_SPLIT}: bez něj tu MariaDB přepočítávala `alloc`
-     * za každou přijatou fakturu zvlášť (ZENERGO 17 s, s ním 0,4 s).
+     * za každou přijatou fakturu zvlášť (velká firma 17 s, s ním 0,4 s).
      *
      * @return list<array{id:int, doc_no:string, partner_name:string, booked:float, settled:float, saldo:float, note:?string}>
      */

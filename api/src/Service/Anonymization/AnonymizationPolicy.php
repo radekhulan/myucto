@@ -319,6 +319,8 @@ final class AnonymizationPolicy
         'accounting_balance_inventory' => ['note' => 'text', 'protocol_ref' => 'text', 'responsible_person' => 'person_name'],
         'accounting_balance_inventory_items' => ['account_code' => 'keep', 'note' => 'text'],
         'accounting_closing_steps' => ['note' => 'text', 'payload' => 'json'],
+        'fx_settlement_decisions' => ['currency_code' => 'keep', 'reason' => 'text', 'proof' => 'json'],
+        'nonprofit_source_classification_batches' => ['assignments' => 'json', 'filter' => 'json', 'reason' => 'text', 'result' => 'json'],
         'accounting_corrections' => ['final_credit' => 'keep', 'final_debit' => 'keep', 'model' => 'keep', 'prompt_version' => 'keep', 'reason' => 'text', 'suggested_credit' => 'keep', 'suggested_debit' => 'keep'],
         'accounting_document_series' => ['number_format' => 'keep', 'prefix' => 'keep'],
         'accounting_fixed_exchange_rates' => ['currency_code' => 'keep'],

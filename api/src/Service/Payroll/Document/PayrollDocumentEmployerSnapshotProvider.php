@@ -95,13 +95,50 @@ final class PayrollDocumentEmployerSnapshotProvider
         );
     }
 
+    /**
+     * Co a kde doplnit, když údaj zaměstnavatele chybí. Hláška dřív vypsala
+     * jen název sloupce („…vyplněné pole supplier_phone."), se kterým účetní
+     * na obrazovce nic nenajde; vydání potvrzení o příjmech tak skončilo
+     * slepou uličkou. Technický název zůstává v závorce pro podporu.
+     */
+    private const FIELD_GUIDANCE = [
+        'employer_name' => 'název firmy (Firma → Nastavení firmy)',
+        'name' => 'název firmy (Firma → Nastavení firmy)',
+        'identification_number' => 'IČO firmy (Firma → Nastavení firmy)',
+        'ic' => 'IČO firmy (Firma → Nastavení firmy)',
+        'tax_identification_number' => 'DIČ firmy (Firma → Nastavení firmy)',
+        'street_line' => 'ulice v adrese firmy (Firma → Nastavení firmy)',
+        'street' => 'ulice v adrese firmy (Firma → Nastavení firmy)',
+        'city' => 'obec v adrese firmy (Firma → Nastavení firmy)',
+        'postal_code' => 'PSČ v adrese firmy (Firma → Nastavení firmy)',
+        'zip' => 'PSČ v adrese firmy (Firma → Nastavení firmy)',
+        'country_code' => 'stát v adrese firmy (Firma → Nastavení firmy)',
+        'country_name' => 'stát v adrese firmy (Firma → Nastavení firmy)',
+        'supplier_email' => 'kontaktní e-mail: doplňte e-mail kontaktu pro mzdy v Mzdy → Nastavení '
+            . 'zaměstnavatele, nebo e-mail firmy ve Firma → Nastavení firmy',
+        'supplier_phone' => 'kontaktní telefon: doplňte telefon kontaktu pro mzdy v Mzdy → Nastavení '
+            . 'zaměstnavatele, nebo telefon firmy ve Firma → Nastavení firmy',
+    ];
+
+    /**
+     * Hláška pro chybějící údaj zaměstnavatele na mzdovém dokumentu. Volají ji
+     * i mzdový list a roční zúčtování, které si údaje firmy čtou samy.
+     */
+    public static function missingFieldMessage(string $field, string $document = 'mzdový dokument'): string
+    {
+        return sprintf(
+            'Pro %s chybí %s (%s).',
+            $document,
+            self::FIELD_GUIDANCE[$field] ?? 'údaj zaměstnavatele',
+            $field,
+        );
+    }
+
     /** @param array<string,mixed> $row */
     private function requiredText(array $row, string $field): string
     {
         return $this->nullableText($row, $field)
-            ?? throw new \DomainException(
-                "Zaměstnavatel nemá pro mzdový dokument vyplněné pole {$field}.",
-            );
+            ?? throw new \DomainException(self::missingFieldMessage($field));
     }
 
     /** @param array<string,mixed> $row */

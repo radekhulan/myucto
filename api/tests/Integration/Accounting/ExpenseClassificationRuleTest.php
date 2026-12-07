@@ -216,7 +216,7 @@ final class ExpenseClassificationRuleTest extends BankPostingTestCase
 
     /**
      * Fragment delší než sloupec (VARCHAR(120)) je validační chyba u konkrétního pole,
-     * ne 500 z DB (FORTOM 30. 11. 2026, 270 znaků). Hranice se počítá ve znacích včetně
+     * ne 500 z DB (reálný případ, 270 znaků). Hranice se počítá ve znacích včetně
      * diakritiky, stejně jako ji počítá databáze; text se nezkracuje, fragment volí uživatel.
      */
     public function testApiRejectsTextLongerThanColumnOnCreateAndUpdate(): void

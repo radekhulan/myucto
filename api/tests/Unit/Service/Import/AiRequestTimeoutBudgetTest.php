@@ -14,7 +14,7 @@ use MyInvoice\Service\Import\OpenAiClient;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Časové limity požadavku, který čeká na AI (FORTOM 30. 11. 2026: OpenAI i nginx
+ * Časové limity požadavku, který čeká na AI (reálný případ: OpenAI i nginx
  * vypršely ve stejné vteřině po 120 s a uživatel dostal holé 504). Platí pořadí
  * limit poskytovatele < PHP limit < čtení odpovědi webserverem.
  */

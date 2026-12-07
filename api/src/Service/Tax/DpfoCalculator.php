@@ -269,7 +269,15 @@ final class DpfoCalculator
         $nonRefundable = (float) ($c['credit_taxpayer'] ?? 0) + $spouseCredit
             + (float) ($c['credit_disability_12'] ?? 2520) * max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))) / 12
             + (float) ($c['credit_disability_3'] ?? 5040) * max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))) / 12
-            + (float) ($c['credit_ztpp'] ?? 16140) * max(0, min(12, (int) ($profile['ztpp_months'] ?? 0))) / 12;
+            + (float) ($c['credit_ztpp'] ?? 16140) * max(0, min(12, (int) ($profile['ztpp_months'] ?? 0))) / 12
+            // § 35ba odst. 1 písm. h) a § 35be ZDP (od 2027): sleva na evidenci tržeb.
+            + EetTaxSettlement::salesEvidenceCredit(
+                (int) ($c['year'] ?? 0),
+                $section7Base,
+                (float) ($c['credit_taxpayer'] ?? 0),
+                !empty($profile['sales_evidence_credit']),
+                true,
+            );
         $taxAfterCredits = max(0.0, $tax - $nonRefundable);
 
         $children = (array) ($profile['children'] ?? []);
@@ -280,6 +288,13 @@ final class DpfoCalculator
         if ($incomeTax < 0 && $income < (float) ($c['child_bonus_min_income'] ?? 0)) {
             $incomeTax = 0.0;
         }
+        // § 16ab odst. 4 až 6 ZDP (od 2027): přirážka za měsíce přihlášení k EET OFF.
+        $incomeTax += EetTaxSettlement::applySurcharge(
+            (int) ($c['year'] ?? 0),
+            max(0.0, $incomeTax),
+            max(0.0, -$incomeTax),
+            max(0, min(12, (int) ($profile['eet_surcharge_months'] ?? 0))),
+        )['surcharge'];
 
         $profit = $income - $expenses;
         $ins = self::insurance($profit, !empty($profile['is_secondary']), $c);

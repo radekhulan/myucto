@@ -54,8 +54,9 @@ final class Fx504Service
             $caseDecisions ??= $saved['case_decisions'] ?? null;
             $securitiesEvidence ??= $saved['securities_evidence'] ?? null;
             $preview = SecuritiesValuation504Evidence::preview($snapshot, $accountDecisions, $caseDecisions, $securitiesEvidence);
-            return $preview + ['account_decisions' => $accountDecisions, 'saved_decisions' => $saved['decisions'] ?? []]
-                + array_intersect_key($snapshot, array_flip(['snapshot_hash', 'required_types', 'dimension_types', 'dimension_values', 'rate_info']));
+            return $preview + ['account_decisions' => $accountDecisions, 'saved_decisions' => $saved['decisions'] ?? [],
+                    'rate_info' => BalanceDayFxRate::annotate($snapshot['rate_info'], (string) $snapshot['period']['ends_on'])]
+                + array_intersect_key($snapshot, array_flip(['snapshot_hash', 'required_types', 'dimension_types', 'dimension_values']));
         });
     }
 
@@ -72,6 +73,9 @@ final class Fx504Service
             if (isset($body['securities_evidence']) && !is_array($body['securities_evidence'])) throw Fx504JournalProof::changed();
             $preview = SecuritiesValuation504Evidence::preview($snapshot, $body['account_decisions'] ?? [], $body['case_decisions'] ?? null, $body['securities_evidence'] ?? null);
             $built = Fx504Builder::build($preview, $body['decisions'] ?? [], $snapshot['required_types']);
+            $staleRate = $built['saldo'] === [] && $built['bank'] === []
+                ? null
+                : BalanceDayFxRate::confirmation($snapshot['rate_info'], (string) $period['ends_on'], $body['stale_rate_reason'] ?? null);
             $otherItems = new OtherItemForeignBalance($this->db);
             $itemIds = [];
             foreach ($built['case_materialization']['bank'] as $proof) {
@@ -86,6 +90,7 @@ final class Fx504Service
                 'case_projection_version' => 1, 'case_decisions' => $preview['case_decisions'], 'case_source_hash' => $snapshot['case_snapshot']['hash'],
                 'case_materialization' => $built['case_materialization'], 'case_materialization_hash' => hash('sha256', json_encode($built['case_materialization'], JSON_THROW_ON_ERROR)),
                 'posted_at' => date('Y-m-d H:i:s'), 'posted_by' => $meta['posted_by'] ?? $meta['user_id'] ?? null, 'slots' => []];
+            if ($staleRate !== null) $record['stale_rate_confirmation'] = $staleRate + ['confirmed_by' => $meta['user_id'] ?? null];
             foreach (['saldo' => ClosingSourceId::fxSaldo($periodId), 'bank' => ClosingSourceId::fxBank($periodId)] as $slot => $sourceId) {
                 $existing = $this->journal->findActiveBySourceForUpdate($supplierId, 'fx_revaluation', $sourceId);
                 if ($built[$slot] === [] && $existing !== null) {

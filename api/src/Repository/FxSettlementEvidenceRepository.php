@@ -18,7 +18,38 @@ use PDO;
 
 final class FxSettlementEvidenceRepository
 {
+    /** @var array<string,array<int,array<string,mixed>>> složky vypořádání načtené dávkou {@see prefetchComponents()} */
+    private array $components = [];
+
     public function __construct(private readonly Connection $db, private readonly SaldoRepository $saldo) {}
+
+    /**
+     * Načte složky vypořádání všech dokladů jedním dotazem na účet a druh dokladu. Volající ji
+     * zavolá ve stejné transakci (snímku), ve které pak čte evidenci jednotlivých dokladů;
+     * {@see readSnapshot()} pak dotaz po dokladech neopakuje. Výsledek je stejný jako bez dávky.
+     *
+     * @param list<array<string,mixed>> $items položky openFxItems
+     */
+    public function prefetchComponents(int $supplierId, array $items, string $asOf, bool $currentRead = false): void
+    {
+        if ($currentRead) {
+            if (!$this->db->pdo()->inTransaction()) throw new \LogicException('Current FX settlement evidence requires a transaction.');
+            (new DimensionPeriodGuard($this->db))->lockPeriods($supplierId);
+        }
+        $groups = [];
+        foreach ($items as $item) $groups[$item['doc_type'] . '|' . (int) $item['account_id']][] = (int) $item['doc_id'];
+        foreach ($groups as $group => $ids) {
+            [$type, $accountId] = explode('|', $group);
+            $key = self::componentsKey($type, (int) $accountId, $asOf, $currentRead);
+            $this->components[$key] = $this->saldo->settlementComponentsBatch($supplierId, $type, (int) $accountId, $ids, $asOf, $currentRead)
+                + array_fill_keys($ids, null);
+        }
+    }
+
+    private static function componentsKey(string $type, int $accountId, string $asOf, bool $currentRead): string
+    {
+        return $type . '|' . $accountId . '|' . $asOf . '|' . ($currentRead ? 1 : 0);
+    }
 
     public function read(int $supplierId, array $item, string $asOf, bool $currentRead = false, bool $split = false): array
     {
@@ -34,6 +65,85 @@ final class FxSettlementEvidenceRepository
         }
     }
 
+    /**
+     * Zůstatek dokladu z deníku ({@see FxLedgerPositionProof}) bez výpočtu evidence úhrad.
+     * Rozhodnutí účetní ho ověřuje pro celou dávku dokladů naráz; plná evidence by pro každý
+     * doklad počítala saldokonto znovu.
+     *
+     * @return array<string,mixed>
+     */
+    public function ledgerProof(int $supplierId, array $item, string $asOf): array
+    {
+        $pdo = $this->db->pdo();
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $pdo->exec('SET TRANSACTION READ ONLY');
+            $pdo->beginTransaction();
+        }
+        try {
+            $type = (string) $item['doc_type'];
+            if (!in_array($type, ['invoice', 'purchase_invoice'], true)) throw new \InvalidArgumentException('Invalid FX document type.');
+            $id = (int) $item['doc_id'];
+            $table = $type === 'invoice' ? 'invoices' : 'purchase_invoices';
+            $document = $this->rows("SELECT d.paid_at, c.code AS currency_code FROM {$table} d JOIN currencies c ON c.id=d.currency_id AND c.supplier_id=d.supplier_id WHERE d.supplier_id=? AND d.id=?", [$supplierId, $id], false)[0] ?? null;
+            if ($document === null) return ['complete' => false, 'finding' => 'document_missing'];
+            $sources = [];
+            $members = $this->members($supplierId, $type, $id, false);
+            foreach ($members as &$member) {
+                $source = $this->memberSource($supplierId, $member, $sources, $asOf, false);
+                $member['included_as_of'] = self::memberIncluded($member, $source, $asOf);
+            }
+            unset($member);
+            $accountId = (int) $item['account_id'];
+            $evidence = [
+                'members' => $members,
+                'posted_sources' => $sources,
+                'manual_members' => $this->manualMembers($supplierId, $type, $id, $accountId, $asOf, false),
+                'manual_lifecycle' => $this->manualLifecycle($supplierId, $type, $id, $accountId, false),
+                'revaluation_members' => $this->revaluationMembers($supplierId, $type, $id, $accountId, $asOf, false),
+                'advance_evidence' => (new AdvanceSettlementEvidenceReader($this->db))->forFxItem($supplierId, $item, $asOf, false),
+                'document_paid_at' => $document['paid_at'],
+            ];
+            return ['document_currency' => (string) $document['currency_code'], 'document_paid_at' => $document['paid_at']]
+                + (new FxLedgerPositionProof($this->db))->prove($supplierId, $item, $asOf, $evidence, false);
+        } finally {
+            if ($own && $pdo->inTransaction()) $pdo->rollBack();
+        }
+    }
+
+    /** @return list<string> */
+    private static function headerDivergence(mixed $paidAt, string $asOf, string $remaining): array
+    {
+        $headerPaid = $paidAt !== null && substr((string) $paidAt, 0, 10) <= $asOf;
+        return $headerPaid !== (bccomp($remaining, '0', 2) === 0) ? ['payment_header_divergence'] : [];
+    }
+
+    /** @return array<string,mixed>|null zaúčtovaný zdroj úhrady {@see postedSource()} */
+    private function memberSource(int $supplierId, array &$member, array &$sources, string $asOf, bool $currentRead): ?array
+    {
+        $bankId = (int) ($member['bank_transaction_id'] ?? 0);
+        $cashId = (int) ($member['cash_document_id'] ?? 0);
+        $sourceType = $bankId > 0 ? 'bank' : ($cashId > 0 ? 'cash' : ($member['journal_source_type'] ?? null));
+        $sourceId = $bankId ?: ($cashId ?: (int) ($member['journal_source_id'] ?? 0));
+        if ($sourceType === null) return null;
+        $sourceKey = $sourceType . ':' . $sourceId;
+        $sources[$sourceKey] ??= $this->postedSource($supplierId, $sourceType, $sourceId, $asOf, $currentRead);
+        $member['effective_date'] = $sources[$sourceKey]['effective_date'] ?? $member['effective_date'];
+        return $sources[$sourceKey];
+    }
+
+    /** Úhrada se k datu počítá podle data zaúčtování zdroje; zrušená jen do svého storna. */
+    private static function memberIncluded(array $member, ?array $source, string $asOf): bool
+    {
+        $date = $source['effective_date'] ?? $member['effective_date'];
+        $included = $date !== null && substr((string) $date, 0, 10) <= $asOf;
+        if (array_key_exists('document_amount', $member) && isset($member['status']) && !in_array($member['status'], ['confirmed', 'posted'], true)) {
+            $included = $included && $member['reversed_on'] !== null && $member['reversed_on'] > $asOf;
+        }
+        return $included;
+    }
+
     private function readSnapshot(int $supplierId, array $item, string $asOf, bool $currentRead, bool $split): array
     {
         if ($currentRead) {
@@ -46,7 +156,10 @@ final class FxSettlementEvidenceRepository
         $table = $type === 'invoice' ? 'invoices' : 'purchase_invoices';
         $document = $this->rows("SELECT d.*, c.code AS currency_code FROM {$table} d JOIN currencies c ON c.id=d.currency_id AND c.supplier_id=d.supplier_id WHERE d.supplier_id=? AND d.id=?", [$supplierId, $id], $currentRead)[0] ?? null;
         if ($document === null) return $this->incomplete('document_missing');
-        $components = $this->saldo->settlementComponents($supplierId, $type, $id, (int) $item['account_id'], $asOf, $currentRead);
+        $prefetched = $this->components[self::componentsKey($type, (int) $item['account_id'], $asOf, $currentRead)] ?? [];
+        $components = array_key_exists($id, $prefetched)
+            ? $prefetched[$id]
+            : $this->saldo->settlementComponents($supplierId, $type, $id, (int) $item['account_id'], $asOf, $currentRead);
         if ($components === null) return $this->incomplete('document_ledger_missing');
 
         $members = $this->members($supplierId, $type, $id, $currentRead);
@@ -60,18 +173,8 @@ final class FxSettlementEvidenceRepository
         $findings = strtoupper((string) $item['currency_code']) === strtoupper((string) $document['currency_code']) ? [] : ['document_currency_conflict'];
         foreach ($members as &$member) {
             $bankId = (int) ($member['bank_transaction_id'] ?? 0);
-            $cashId = (int) ($member['cash_document_id'] ?? 0);
-            $sourceType = $bankId > 0 ? 'bank' : ($cashId > 0 ? 'cash' : ($member['journal_source_type'] ?? null));
-            $sourceId = $bankId ?: ($cashId ?: (int) ($member['journal_source_id'] ?? 0));
-            $source = null;
-            if ($sourceType !== null) {
-                $sourceKey = $sourceType . ':' . $sourceId;
-                $sources[$sourceKey] ??= $this->postedSource($supplierId, $sourceType, $sourceId, $asOf, $currentRead);
-                $source = $sources[$sourceKey];
-            }
-            $date = $source['effective_date'] ?? $member['effective_date'];
-            $member['effective_date'] = $date;
-            $member['included_as_of'] = $date !== null && substr((string) $date, 0, 10) <= $asOf;
+            $source = $this->memberSource($supplierId, $member, $sources, $asOf, $currentRead);
+            $member['included_as_of'] = $member['effective_date'] !== null && substr((string) $member['effective_date'], 0, 10) <= $asOf;
             if ($member['included_as_of'] && $source !== null && $source['effective_date'] === null
                 && (!isset($member['status']) || in_array($member['status'], ['confirmed', 'posted'], true))
                 && array_any($source['entries'], static fn (array $entry): bool => $entry['posted_at'] !== null && $entry['reversed_on'] !== null && $entry['reversed_on'] <= $asOf)) {
@@ -176,8 +279,7 @@ final class FxSettlementEvidenceRepository
         }
         $remaining = bcsub($remaining, $manualForeign, 2);
         if ($hasEvidence && bccomp($nominal, '0', 2) !== 0) {
-            $headerPaidAsOf = $document['paid_at'] !== null && substr((string) $document['paid_at'], 0, 10) <= $asOf;
-            if ($headerPaidAsOf !== (bccomp($remaining, '0', 2) === 0)) $diagnostics[] = 'payment_header_divergence';
+            array_push($diagnostics, ...self::headerDivergence($document['paid_at'], $asOf, $remaining));
         }
         if (bccomp($foreign, '0', 2) !== 0 && bccomp(bcdiv($remaining, $foreign, 16), '0', 16) < 0) $findings[] = 'manual_settlement_amount_conflict';
         $evidence = [
@@ -209,7 +311,61 @@ final class FxSettlementEvidenceRepository
                 if ($split) $evidence['closed_split_position_line_ids'] = $proof;
             }
         }
+        if ($evidence['findings'] !== []) {
+            $evidence['manual_lifecycle'] = $manualLifecycle;
+            $evidence['document_paid_at'] = $document['paid_at'];
+            $evidence = $this->applyDecision($supplierId, $item, $asOf, $evidence, $currentRead);
+            unset($evidence['manual_lifecycle'], $evidence['document_paid_at']);
+        }
         return $evidence;
+    }
+
+    /**
+     * Výslovné rozhodnutí účetní o dokladu, jehož zůstatek evidence úhrad neurčí
+     * ({@see FxSettlementDecisionRepository}). `ledger` převezme zůstatek z deníku jen tehdy,
+     * když ho {@see FxLedgerPositionProof} k datu znovu doloží; jinak přecenění zastaví
+     * s konkrétním důvodem. `exclude` vyřadí z přecenění korunový nebo k datu uhrazený doklad
+     * ({@see FxSettlementDecisionRepository::excludable()}). Původní nálezy zůstávají
+     * v `decided_findings`, aby podklad uzávěrky ukázal, co rozhodnutí překrylo.
+     *
+     * @param array<string,mixed> $evidence
+     * @return array<string,mixed>
+     */
+    private function applyDecision(int $supplierId, array $item, string $asOf, array $evidence, bool $currentRead): array
+    {
+        $decision = (new FxSettlementDecisionRepository($this->db))->effectiveFor($supplierId, $item, $asOf, $currentRead);
+        if ($decision === null) return $evidence;
+        $decided = $evidence['findings'];
+        $reference = ['id' => (int) $decision['id'], 'decision' => $decision['decision'], 'reason' => $decision['reason']];
+        if ($decision['decision'] === FxSettlementDecisionRepository::EXCLUDE) {
+            if (!FxSettlementDecisionRepository::excludable($evidence['document_currency'] ?? null, $evidence['document_paid_at'] ?? null, $asOf)) {
+                return ['findings' => [...$decided, 'exclude_decision_open_document'], 'settlement_decision' => $reference] + $evidence;
+            }
+            return [
+                'complete' => true,
+                'findings' => [],
+                'decided_findings' => $decided,
+                'settlement_decision' => $reference,
+                'diagnostics' => [],
+                'remaining_foreign' => '0.00',
+                'booked_czk' => '0.00',
+            ] + $evidence;
+        }
+        $proof = (new FxLedgerPositionProof($this->db))->prove($supplierId, $item, $asOf, $evidence, $currentRead);
+        if (!$proof['complete']) {
+            return ['findings' => [...$decided, (string) $proof['finding']], 'ledger_proof' => $proof, 'settlement_decision' => $reference] + $evidence;
+        }
+        return [
+            'complete' => true,
+            'findings' => [],
+            'decided_findings' => $decided,
+            'settlement_decision' => $reference,
+            'ledger_proof' => $proof,
+            // Upozornění na rozpor hlavičky s úhradami se počítalo ze zůstatku, který rozhodnutí nahradilo.
+            'diagnostics' => self::headerDivergence($evidence['document_paid_at'] ?? null, $asOf, $proof['remaining_foreign']),
+            'remaining_foreign' => $proof['remaining_foreign'],
+            'booked_czk' => $proof['booked_czk'],
+        ] + $evidence;
     }
 
     /**
@@ -259,14 +415,14 @@ final class FxSettlementEvidenceRepository
     {
         $members = [];
         if ($type === 'invoice') {
-            foreach ($this->rows("SELECT ip.id,ip.amount,ip.currency,ip.source,ip.bank_transaction_id,cd.id AS cash_document_id,COALESCE(DATE(bt.posted_at),ip.paid_on) AS effective_date FROM invoice_payments ip LEFT JOIN bank_transactions bt ON bt.id=ip.bank_transaction_id LEFT JOIN cash_documents cd ON cd.invoice_payment_id=ip.id AND cd.supplier_id=ip.supplier_id WHERE ip.supplier_id=? AND ip.invoice_id=? ORDER BY ip.id", [$supplierId, $id], $currentRead) as $row) {
+            foreach ($this->rows("SELECT ip.id,ip.amount,ip.currency,ip.source,ip.bank_transaction_id,bt.statement_id AS bank_statement_id,cd.id AS cash_document_id,COALESCE(DATE(bt.posted_at),ip.paid_on) AS effective_date FROM invoice_payments ip LEFT JOIN bank_transactions bt ON bt.id=ip.bank_transaction_id LEFT JOIN cash_documents cd ON cd.invoice_payment_id=ip.id AND cd.supplier_id=ip.supplier_id WHERE ip.supplier_id=? AND ip.invoice_id=? ORDER BY ip.id", [$supplierId, $id], $currentRead) as $row) {
                 $members[] = ['representation' => 'invoice_payment', ...$row];
             }
         }
         $column = $type === 'invoice' ? 'invoice_id' : 'purchase_invoice_id';
         $purchaseProjection = $type === 'purchase_invoice' ? ',' . PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'd', 'cur') . ' AS document_amount' : '';
         $purchaseJoin = $type === 'purchase_invoice' ? ' JOIN purchase_invoices d ON d.id=pm.purchase_invoice_id AND d.supplier_id=pm.supplier_id JOIN currencies cur ON cur.id=d.currency_id' : '';
-        foreach ($this->rows("SELECT pm.id,pm.amount,bt.amount AS bank_amount,pm.bank_transaction_id,UPPER(COALESCE(NULLIF(bt.currency,''),bs.currency)) AS currency,DATE(bt.posted_at) AS effective_date{$purchaseProjection} FROM payment_matches pm JOIN bank_transactions bt ON bt.id=pm.bank_transaction_id JOIN bank_statements bs ON bs.id=bt.statement_id AND bs.supplier_id=pm.supplier_id{$purchaseJoin} WHERE pm.supplier_id=? AND pm.{$column}=? ORDER BY pm.id", [$supplierId, $id], $currentRead) as $row) {
+        foreach ($this->rows("SELECT pm.id,pm.amount,bt.amount AS bank_amount,pm.bank_transaction_id,bt.statement_id AS bank_statement_id,UPPER(COALESCE(NULLIF(bt.currency,''),bs.currency)) AS currency,DATE(bt.posted_at) AS effective_date{$purchaseProjection} FROM payment_matches pm JOIN bank_transactions bt ON bt.id=pm.bank_transaction_id JOIN bank_statements bs ON bs.id=bt.statement_id AND bs.supplier_id=pm.supplier_id{$purchaseJoin} WHERE pm.supplier_id=? AND pm.{$column}=? ORDER BY pm.id", [$supplierId, $id], $currentRead) as $row) {
             $members[] = ['representation' => 'payment_match', 'cash_document_id' => null, ...$row];
         }
         if ($type === 'purchase_invoice') {

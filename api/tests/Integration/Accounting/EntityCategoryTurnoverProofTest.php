@@ -123,7 +123,7 @@ final class EntityCategoryTurnoverProofTest extends TestCase
         self::assertSame(self::cents($expectedTurnover), self::cents($purpose['checks']['net_turnover']));
         $category = $this->categories->evaluate($this->supplierId, $this->periodId);
         self::assertSame(0, self::cents($category['criteria']['assets_net']));
-        self::assertSame(11, $category['criteria']['employees']);
+        self::assertSame(11.0, $category['criteria']['employees']);
         self::assertSame($expectedRaw, $category['raw_current'], json_encode(['category_turnover' => $category['criteria']['net_turnover'], 'statement_turnover' => $statement['checks']['net_turnover'], 'purpose_turnover' => $purpose['checks']['net_turnover']], JSON_THROW_ON_ERROR));
         self::assertSame(self::cents($expectedTurnover), self::cents($category['criteria']['net_turnover']));
     }

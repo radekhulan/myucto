@@ -250,6 +250,7 @@ final class PayrollEmploymentBulkClosure
                     OR (
                         COALESCE(candidate.last_input_period, '1000-01-01') < ?
                         AND COALESCE(candidate.last_time_entry_at, '1000-01-01 00:00:00') < ?
+                        AND COALESCE(candidate.last_takeover_period, '1000-01-01') < ?
                     )
                 )
               ORDER BY candidate.full_name, candidate.code, candidate.id",
@@ -261,6 +262,7 @@ final class PayrollEmploymentBulkClosure
             $supplierId,
             $activitySince,
             $activitySince . ' 00:00:00',
+            $activitySince,
         ]);
 
         $summary = ['expired' => 0, 'inactive' => 0, 'archive' => 0, 'blocked' => 0];
@@ -602,7 +604,14 @@ final class PayrollEmploymentBulkClosure
                   WHERE run_employment.supplier_id = {$alias}.supplier_id
                     AND run_employment.employment_id = {$alias}.id
                     AND run.status IN (" . self::SETTLED_RUN_STATUSES . ")
-                ) AS last_settled_period";
+                ) AS last_settled_period,
+                (SELECT MAX(takeover.period_start)
+                   FROM payroll_migration_reference_totals takeover
+                  WHERE takeover.supplier_id = {$alias}.supplier_id
+                    AND takeover.employee_id = {$alias}.employee_id
+                    AND takeover.employment_id = {$alias}.id
+                    AND (takeover.gross_minor <> 0 OR takeover.worked_minutes > 0)
+                ) AS last_takeover_period";
     }
 
     /**
@@ -650,6 +659,10 @@ final class PayrollEmploymentBulkClosure
         if (is_string($entry) && substr($entry, 0, 10) > $endOn) {
             return ['reason' => 'activity_after_end', 'period' => substr($entry, 0, 7)];
         }
+        $takeover = $row['last_takeover_period'] ?? null;
+        if (is_string($takeover) && $takeover > $endOn) {
+            return ['reason' => 'settled_after_end', 'period' => substr($takeover, 0, 7)];
+        }
 
         return null;
     }
@@ -670,6 +683,12 @@ final class PayrollEmploymentBulkClosure
         }
         if (is_string($row['last_time_entry_at'] ?? null)) {
             $months[] = substr($row['last_time_entry_at'], 0, 7);
+        }
+        // Měsíc zpracovaný v předchozím programu (převzaté hlášení) je práce
+        // jako každá jiná: dohoda placená celý rok jen v převzatých měsících
+        // se jinak navrhovala ukončit k měsíci nástupu, klidně o roky zpátky.
+        if (is_string($row['last_takeover_period'] ?? null)) {
+            $months[] = substr($row['last_takeover_period'], 0, 7);
         }
 
         return $months === [] ? null : max($months);

@@ -210,6 +210,27 @@ final class DppoReturnCalculator
 
         // ř.200 základ daně před odečty (může být záporný).
         $base = $line10 + $line70Reported - $line170Reported;
+        $line200 = $base;
+
+        // ř.201 a ř.220: osobní společnost ({@see PartnershipTaxShare}): v.o.s. rozděluje celý
+        // základ daně (i ztrátu) mezi společníky (§ 18b odst. 1, § 7 odst. 4, § 20 odst. 5 ZDP),
+        // k.s. jen část připadající komplementářům (§ 20 odst. 4, § 34 odst. 2). Odečty § 34,
+        // dary a daň se počítají až ze zbytku na ř. 220.
+        $partnership = $nonprofit === null && is_string($data['partnership'] ?? null) ? (string) $data['partnership'] : null;
+        $line201 = $partnership !== null ? PartnershipTaxShare::line201($partnership, $line200, $inputs) : 0.0;
+        $base = $line200 - $line201;
+        if ($partnership === PartnershipTaxShare::VOS) {
+            $warnings[] = 'Veřejná obchodní společnost: základ daně ' . number_format($line200, 0, ',', ' ')
+                . ' Kč se celý rozděluje mezi společníky podle podílu na zisku (§ 7 odst. 4 a § 20 odst. 5 ZDP) '
+                . 'a daň z příjmů právnických osob ze zisku společnosti nevzniká (§ 18b odst. 1 ZDP). '
+                . 'Přiznání k DPPO v.o.s. podávat nemusí (§ 38mb písm. c) ZDP); podíly uveďte v přiznáních společníků.';
+        } elseif ($partnership === PartnershipTaxShare::KS) {
+            $share = PartnershipTaxShare::partnersShare($partnership, $inputs);
+            $warnings[] = 'Komanditní společnost: základ daně se snižuje o část připadající komplementářům '
+                . '(' . $this->pct($share['share']) . ' = ' . number_format($line201, 0, ',', ' ') . ' Kč, ř. 201, § 20 odst. 4 ZDP)'
+                . ($share['explicit'] ? '.' : ' podle zákonného dělení zisku na polovinu (§ 126 odst. 1 ZOK). '
+                    . 'Stanoví-li společenská smlouva jiný podíl komplementářů na zisku, zadejte ho u přiznání.');
+        }
 
         // Položky, které o dopravě mluví, ale za paušál označené nejsou. Systém je zařadit
         // neumí; tiše je vykázat na obecném ř. 62/162 by znamenalo špatně vyplněné přiznání,
@@ -335,6 +356,9 @@ final class DppoReturnCalculator
             $projectedIncreases = $line70Reported + ($projectedDep[50] - $line50);
             $projectedDecreases = $line170Reported + ($projectedDep[150] - $line150);
             $projectedBase = TaxFormAmount::kc($vhProjected) + $projectedIncreases - $projectedDecreases;
+            if ($partnership !== null) {
+                $projectedBase -= PartnershipTaxShare::line201($partnership, $projectedBase, $inputs);
+            }
             $projectedTax = $this->taxFromBase($projectedBase, $lossCarry, $donations, $donationCapPct, $rate, $roundBase, $creditsEntitlement, $rndClaimed, $eduClaimed);
             $projection = [
                 'vh_posted' => round($vh, 2),
@@ -410,7 +434,7 @@ final class DppoReturnCalculator
             $itemLine(161, $decreaseLines),
             $this->line(162, '162', 'Ostatní částky snižující základ (§23)', $line162Reported, 'ruční vstupy (mimo paušál dopravy)'),
             $this->line(170, '170', 'Souhrn částek snižujících výsledek hospodaření', $line170Reported, 'mezisoučet ř. 101–165 (ř.150 odpisy + ř.160 ZC vyřazení + ř.162 ostatní §23 + ř.112 paušál dopravy)'),
-            $this->line(200, '200', 'Základ daně', $base, 'mezisoučet'),
+            $this->line(200, '200', 'Základ daně', $line200, 'mezisoučet'),
             $this->line(230, '230', 'Odečet daňové ztráty minulých let (§34)', $lossApplied, 'ruční vstup'),
             $this->line(242, '242', 'Odečet na podporu výzkumu a vývoje (§34/4, §34a–34e)', $rndApplied, 'ruční vstup (projekt VaV)'),
             $this->line(243, '243', 'Odečet na podporu odborného vzdělávání (§34/4, §34f–34h)', $eduApplied, 'ruční vstup'),
@@ -426,6 +450,15 @@ final class DppoReturnCalculator
         if ($nonprofit !== null) {
             $at=array_search(250,array_column($lines,'line'),true)+1;
             array_splice($lines,$at,0,[$this->line(251,'251','Snížení základu veřejně prospěšného poplatníka (§20/7)',(float)$reduction,'výslovná doložená volba po odečtech§34')]);
+        }
+        if ($partnership !== null) {
+            $at = array_search(200, array_column($lines, 'line'), true) + 1;
+            array_splice($lines, $at, 0, [
+                $this->line(201, '201', $partnership === PartnershipTaxShare::VOS
+                    ? 'Část základu daně připadající společníkům v.o.s. (§ 7 odst. 4, § 20 odst. 5)'
+                    : 'Část základu daně připadající komplementářům (§ 20 odst. 4)', $line201, 'podíl společníků na zisku'),
+                $this->line(220, '220', 'Základ daně po úpravě o část společníků', $base, 'ř. 200 − ř. 201'),
+            ]);
         }
         // Řádky ručních položek s explicitním řádkem jen, když na nich něco je - přiznání
         // bez takových položek má výpis řádků beze změny.
@@ -458,7 +491,10 @@ final class DppoReturnCalculator
             'summary' => [
                 'rate' => $rate,
                 'vh' => $line10,
-                'base' => $base,
+                'base' => $line200,
+                'partnership' => $partnership,
+                'partners_base' => $line201,
+                'base_after_partners' => $base,
                 'rounded_base' => (float) $roundedBase,
                 'tax_gross' => $taxGross,
                 'credits' => $credits,

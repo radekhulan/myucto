@@ -161,6 +161,7 @@ export function eldpRemediation(blocker: EldpBlocker, selectedEmploymentId: numb
 export const workSummaryRemediationCodes: Record<string, string> = {
   employment_terms_not_unique_for_month: 'terms',
   absence_not_final: 'absence',
+  work_on_absence_day: 'work_on_absence',
   calendar_day_not_uniquely_covered: 'calendar',
   worked_interval_crosses_month: 'month_boundary',
   worked_intervals_overlap: 'overlap',

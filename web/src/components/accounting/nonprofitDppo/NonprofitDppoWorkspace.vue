@@ -118,6 +118,8 @@ const nativeProofMatches = computed(() => legal.value?.capabilities.native_dppo 
 const filingReady = computed(() => Boolean(legal.value && nativeProofMatches.value && legal.value.capabilities.filing_ready === true && canFinalize(legal.value.capabilities)))
 const operations = computed(() => operationKeys.flatMap(key => { const op = legal.value?.capabilities.operations?.[key]; return op ? [{ key, ...op }] : [] }))
 const formManifest = computed(() => legal.value?.capabilities.form_manifest || null)
+/** Zveřejněná struktura nepřijímá začátek období: chybu nejde opravit v datech, jen vysvětlit a odkázat na zdroj. */
+const formPeriodUnsupported = computed(() => operations.value.some(op => op.code === 'nonprofit_dppo_form_period_not_supported'))
 const readinessPending = computed(() => legal.value?.capabilities.readiness_checked === false && legal.value.capabilities.native_dppo === true)
 // Kroky ukazujeme jen po kontrole připravenosti; zjištění bez vlastního kroku (akceptace, rámec) zůstávají v seznamu pod nimi.
 // Údaje pro přiznání nemají odkaz: výsledovka nebere období z adresy a úpravy se opravují na této stránce.
@@ -132,7 +134,8 @@ const otherFindings = computed(() => {
 })
 function stepLink(step: ReadinessStepKey): RouteLocationRaw | null {
  if (!legal.value) return null
- if (step === 'sources' || step === 'profile_match') return { name: 'accounting-nonprofit-tax', params: { id: String(legal.value.period.id) } }
+ if (step === 'sources') return { name: 'accounting-nonprofit-tax', params: { id: String(legal.value.period.id) }, query: { findings: '1' } }
+ if (step === 'profile_match') return { name: 'accounting-nonprofit-tax', params: { id: String(legal.value.period.id) } }
  return null
 }
 const filingActions = computed<ActionItem[]>(() => [{ key: 'open-filing', label: t('nonprofitDppo.openFiling'), icon: 'doc', variant: 'primary', tier: 'primary', show: filingReady.value, to: { name: 'reports-income-tax', query: { type: 'po', year: String(legal.value?.period.fiscal_year), tab: 'nahled' } } }])
@@ -172,6 +175,11 @@ function eventLabel(e: SavingEvent) {
     <ul v-if="operations.length" class="space-y-1 text-sm">
      <li v-for="op in operations" :key="op.key" :data-operation="op.key" :data-allowed="String(op.allowed)"><span class="font-medium">{{ t(`nonprofitDppo.operations.labels.${op.key}`) }}</span> · <span :class="op.allowed ? 'text-success-700' : 'text-warning-700'">{{ t(op.allowed ? 'nonprofitDppo.operations.supported' : 'nonprofitDppo.operations.blocked') }}</span><span v-if="!op.allowed && op.message" data-test="operation-message"> - {{ op.message }}</span></li>
     </ul>
+    <div v-if="formPeriodUnsupported && formManifest" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800 space-y-1" data-test="form-period-unsupported">
+     <p class="font-medium">{{ t('nonprofitDppo.operations.form_period_title') }}</p>
+     <p>{{ t('nonprofitDppo.operations.form_period_hint', { code: formManifest.form_code.toUpperCase(), version: formManifest.form_version, date: formManifest.form_date }) }}</p>
+     <a :href="formManifest.official_source" target="_blank" rel="noopener noreferrer" data-test="form-period-source" class="text-xs font-medium text-primary-600 hover:underline whitespace-nowrap">{{ t('nonprofitDppo.operations.form_period_link', { code: formManifest.form_code.toUpperCase() }) }} →</a>
+    </div>
    </section>
    <ActionBar :actions="filingActions" /><p v-if="!filingReady" class="text-sm text-neutral-500" data-test="not-ready">{{ t('nonprofitDppo.notReady') }}</p>
    <dl v-if="native?.computed.nonprofit" class="grid gap-3 sm:grid-cols-2"><div><dt>{{ t('nonprofitDppo.filingObligation') }}</dt><dd>{{ t(native.computed.nonprofit.filing_obligation.required ? 'nonprofitDppo.required' : 'nonprofitDppo.notRequired') }} · {{ native.computed.nonprofit.filing_obligation.legal_basis }}</dd></div><div><dt>{{ t('nonprofitDppo.taxSaving') }}</dt><dd>{{ kc(native.computed.nonprofit.saving.saving_kc) }}</dd></div></dl>

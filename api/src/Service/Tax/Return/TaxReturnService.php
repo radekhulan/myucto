@@ -70,6 +70,9 @@ final class TaxReturnService
         private readonly TaxRepresentationService $representation,
         // Rodná čísla rodiny z daňového profilu (H28): do XML odhalená, ven maskovaná.
         private readonly \MyInvoice\Service\Tax\TaxFamilyIdentifierService $familyIdentifiers,
+        // Průměrný přepočtený počet zaměstnanců (tabulka K ř. 2) ze stejného zdroje jako
+        // kategorizace a příloha závěrky.
+        private readonly \MyInvoice\Service\Accounting\Reports\AverageEmployeesService $averageEmployees,
     ) {}
 
     private const TYPES = ['fo', 'po'];
@@ -917,7 +920,9 @@ final class TaxReturnService
     {
         $summary = (array) ($result['summary'] ?? []);
         if ($type === 'po') {
-            $base = (float) ($summary['base'] ?? 0);
+            // Ztráta společnosti: u v.o.s. a k.s. jen část, která nepřipadá společníkům
+            // (ř. 220, § 34 odst. 2 ZDP), {@see PartnershipTaxShare}.
+            $base = (float) ($summary['base_after_partners'] ?? $summary['base'] ?? 0);
             $yearLoss = $base < 0 ? round(-$base, 2) : 0.0;
         } else {
             $yearLoss = round(max(0.0, (float) ($summary['year_tax_loss'] ?? 0)), 2);
@@ -1513,7 +1518,7 @@ final class TaxReturnService
      * — je to strukturální oprava (správná přihrádka v EPO), ne pokus o odstranění 2602.
      *
      * @param array{id?:int,starts_on?:string,ends_on?:string} $period
-     * @return array{balance_sheet?:array<string,mixed>,income_statement?:array<string,mixed>,category?:array<string,mixed>,settings?:array<string,mixed>,statement_notes_attachment?:array{content:string,filename:string,label:string},cash_flow_attachment?:array{content:string,filename:string,label:string},equity_changes_attachment?:array{content:string,filename:string,label:string},warnings:list<string>}
+     * @return array{balance_sheet?:array<string,mixed>,income_statement?:array<string,mixed>,category?:array<string,mixed>,settings?:array<string,mixed>,employees?:array{value:?float,source:string,warning:?string}|null,statement_notes_attachment?:array{content:string,filename:string,label:string},cash_flow_attachment?:array{content:string,filename:string,label:string},equity_changes_attachment?:array{content:string,filename:string,label:string},warnings:list<string>}
      */
     private function buildDppoAppendix(int $supplierId, array $period, int $fiscalYear = 0): array
     {
@@ -1526,21 +1531,34 @@ final class TaxReturnService
                 . 'účetní období v Účetnictví → Uzávěrka a přiznání vygenerujte znovu.',
             ]];
         }
+        // Počet zaměstnanců (VetaS) nezávisí na výkazech: tabulka K ho nese i tehdy, když se
+        // příloha závěrky sestavit nepodaří. Selhání zjištění nesmí shodit sestavení přiznání,
+        // VetaS pak dosadí výchozí údaj firmy, případně 0 s varováním EPO 1704.
+        $employeeWarnings = [];
+        try {
+            $employees = $this->averageEmployeesFor($supplierId, $periodId);
+        } catch (\Throwable $e) {
+            $employees = null;
+            $employeeWarnings[] = 'Průměrný přepočtený počet zaměstnanců za období se nepodařilo zjistit ('
+                . $e->getMessage() . '). Ověřte ho v Účetnictví → Uzávěrka → Nastavení uzávěrky a výkazů.';
+        }
         try {
             $appendix = [
                 'balance_sheet' => $this->statements->balanceSheet($supplierId, $periodId, null, 'auto'),
                 'income_statement' => $this->statements->incomeStatement($supplierId, $periodId, null, 'full'),
                 'category' => $this->categories->evaluate($supplierId, $periodId),
                 'settings' => $this->supplierSettings->get($supplierId),
-                'warnings' => [],
+                'employees' => $employees,
+                'warnings' => $employeeWarnings,
             ];
         } catch (\Throwable $e) {
-            return ['warnings' => [
+            return ['employees' => $employees, 'warnings' => [
                 'Příloha účetní závěrky (VetaUA/UB/UD/UZ) se nepodařilo sestavit ('
                 . $e->getMessage() . ') — EPO to při skutečném podání vytkne jako chybu 2602 '
                 . '„Není vložena příloha účetní závěrky". Ověřte, že je účetní období '
                 . 'uzavřené a výkazy (rozvaha/VZZ) mají platné mapování, a přiznání '
                 . 'vygenerujte znovu.',
+                ...$employeeWarnings,
             ]];
         }
 
@@ -1889,7 +1907,23 @@ final class TaxReturnService
 
     public function nonprofitEntityProof(int $supplierId, int $periodId): array
     {
-        return ['supplier' => $this->loadSupplier($supplierId), 'representation' => $this->representationMeta($supplierId, null), 'settings' => $this->supplierSettings->get($supplierId), 'notes' => $this->statementNotes->build($supplierId, $periodId), 'entity_header' => $this->statements->entityHeader($supplierId)];
+        return ['supplier' => $this->loadSupplier($supplierId), 'representation' => $this->representationMeta($supplierId, null), 'settings' => $this->supplierSettings->get($supplierId), 'employees' => $this->averageEmployeesFor($supplierId, $periodId), 'notes' => $this->statementNotes->build($supplierId, $periodId), 'entity_header' => $this->statements->entityHeader($supplierId)];
+    }
+
+    /**
+     * Zaměstnanci účetního období pro VetaS bez rozpisu návrhu (ten do podání ani do
+     * uloženého dokladu neztratitelného podání nepatří).
+     *
+     * @return array{value:?float,source:string,warning:?string}|null
+     */
+    private function averageEmployeesFor(int $supplierId, int $periodId): ?array
+    {
+        $period = (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findById($supplierId, $periodId);
+        if ($period === null) {
+            return null;
+        }
+        $resolved = $this->averageEmployees->forPeriod($supplierId, $period);
+        return ['value' => $resolved['value'], 'source' => $resolved['source'], 'warning' => $resolved['warning']];
     }
 
     public function currentNonprofitProof(int $supplierId,int $year,array $inputs):array
@@ -1969,6 +2003,10 @@ final class TaxReturnService
                 $podklady['source_manifest'] = $data['source_manifest'] + ['nonprofit_filing_proof_hash' => $capture['filing_proof_hash'], 'nonprofit_data_manifest_hash' => \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::hash($data['source_manifest'])];
             }
             $warnings = array_merge($data['warnings'], $result['warnings']);
+            $periodStart = (string) ($data['period']['starts_on'] ?? sprintf('%04d-01-01', $year));
+            if (!EpoFormPeriods::dppoAcceptsStart($periodStart)) {
+                $warnings[] = EpoFormPeriods::dppoUnsupportedWarning($periodStart);
+            }
         } else {
             // DPFO — §6–§10, Příloha 1 §7 (kasová báze / paušál / VH pro double_entry).
             // Dřív uložené vstupy mohou nést jednořádkový agregát § 10; převede se na
@@ -2001,6 +2039,9 @@ final class TaxReturnService
                 'payroll_gross' => $data['payroll_gross'] ?? null,
             ];
             $warnings = array_merge($data['warnings'], $result['warnings']);
+            if (!EpoFormPeriods::dpfoAcceptsYear($year)) {
+                $warnings[] = EpoFormPeriods::dpfoUnsupportedWarning($year);
+            }
         }
 
         // Fáze E nález N2: zadaná ztráta k uplatnění (§34) MUSÍ jít proti evidenci
@@ -2113,6 +2154,13 @@ final class TaxReturnService
             // § 35 odst. 4 — sleva za zastavenou exekuci (ř. 3 tabulky H, `kc_dpp_f3`).
             // Z účetnictví se odvodit nedá (nárok zakládá usnesení exekutora), proto vstup.
             $out['stopped_execution_credit'] = $this->money($inputs['stopped_execution_credit'] ?? 0);
+            // Komanditní společnost: podíl komplementářů na zisku podle společenské smlouvy (%),
+            // ř. 201 ({@see PartnershipTaxShare}). Prázdné = zákonná polovina.
+            $share = $inputs['general_partner_share_pct'] ?? null;
+            if ($share !== null && $share !== '' && (!is_numeric($share) || (float) $share < 0 || (float) $share > 100)) {
+                throw new TaxReturnException('validation_failed', 'Podíl komplementářů na zisku zadejte v procentech 0 až 100.', 422);
+            }
+            $out['general_partner_share_pct'] = $share === null || $share === '' ? null : round((float) $share, 4);
             $out['filing_deadline'] = $this->date($inputs['filing_deadline'] ?? '');
             $out['nace_code'] = $this->text($inputs['nace_code'] ?? '', 10);
             // Účet pro vrácení přeplatku (VetaNP) — volba poplatníka místo tichého výběru

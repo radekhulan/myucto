@@ -2240,11 +2240,12 @@ describe('TimeAttendance — měsíční mřížka', () => {
   })
 
   /**
-   * Měsíc s absencí se do dávky nevezme: odpověď na IN07/IN08 je tam lidské
-   * rozhodnutí, ne údaj z evidence. Vypadnout ale musí VIDITELNĚ, jménem —
-   * tiché vynechání by tvrdilo, že je hotovo.
+   * Měsíc s absencí, kterou server z evidence nedoloží (návrh nechá IN07/IN08
+   * nezodpovězené), se do dávky nevezme: odpověď je tam lidské rozhodnutí.
+   * Vypadnout ale musí VIDITELNĚ, jménem, s cestou k nápravě — tiché
+   * vynechání by tvrdilo, že je hotovo.
    */
-  it('vztah s absencí z dávky vyřadí a pojmenuje ho', async () => {
+  it('vztah s nedoloženou absencí z dávky vyřadí, pojmenuje ho a odkáže na nepřítomnosti', async () => {
     const page = gridPage(['Osoba A', 'Osoba B'])
     page.items[1].jmhz_work_summary.preview.requires_unworked_hours_followup = true
     m.timeMonth.mockResolvedValue(page)
@@ -2256,7 +2257,8 @@ describe('TimeAttendance — měsíční mřížka', () => {
 
     const excluded = wrapper.get('[data-test="bulk-approve-excluded"]')
     expect(excluded.text()).toContain('Osoba B')
-    expect(excluded.text()).toContain('payroll.time.bulk.excluded.absences')
+    expect(excluded.text()).toContain('payroll.time.bulk.excluded.absences_undetermined')
+    expect(excluded.get('[data-test="bulk-approve-excluded-fix"]').text()).toContain('payroll.time.guide.absence_action')
 
     await wrapper.get('[data-test="bulk-standard-fund"]').setValue('168')
     await wrapper.get('[data-test="bulk-approve-form"]').trigger('submit')
@@ -2264,6 +2266,74 @@ describe('TimeAttendance — měsíční mřížka', () => {
 
     expect(m.approveTimeMonth).toHaveBeenCalledTimes(1)
     expect(m.approveTimeMonth.mock.calls[0][1]).toMatchObject({ employment_id: 12 })
+    wrapper.unmount()
+  })
+
+  /**
+   * Mzdy září až prosinec: dávka přeskočila každý měsíc s dovolenou nebo DPN,
+   * přestože server hodiny nepřítomností dopočítá z evidence a dialog jednoho
+   * vztahu je jen předvyplní. Dávka teď pošle tytéž hodnoty jako dialog.
+   */
+  it('měsíc s doloženou dovolenou schválí dávkou s hodinami z návrhu serveru', async () => {
+    const page = gridPage(['Osoba A', 'Osoba B'])
+    Object.assign(page.items[1].jmhz_work_summary.preview, { requires_unworked_hours_followup: true, absence_types: ['vacation', 'dpn'] })
+    Object.assign(page.items[1].jmhz_work_summary.preview.suggestions, {
+      worked_hours: '112', unworked_hours_occurred: true, work_obstacles_occurred: false,
+      unworked_total_hours: '48', unworked_paid_hours: '24', vacation_hours: '24',
+      dpn_without_employer_compensation_hours: '16', dpn_with_employer_compensation_hours: '8',
+      care_hours: null, employee_obstacle_paid_hours: null, employer_obstacle_hours: null,
+    })
+    m.timeMonth.mockResolvedValue(page)
+    const wrapper = mount(TimeAttendance, GRID_MOUNT)
+    await flushPromises()
+
+    await wrapper.find('thead input[type="checkbox"]').trigger('change')
+    await wrapper.get('[data-test="bulk-approve-open"]').trigger('click')
+    expect(wrapper.find('[data-test="bulk-approve-excluded"]').exists()).toBe(false)
+    await wrapper.get('[data-test="bulk-standard-fund"]').setValue('168')
+    await wrapper.get('[data-test="bulk-approve-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(m.approveTimeMonth).toHaveBeenCalledTimes(2)
+    expect(m.approveTimeMonth.mock.calls[1][1]).toMatchObject({
+      employment_id: 13,
+      jmhz_work_summary: {
+        worked_hours: '112', unworked_hours_occurred: true, work_obstacles_occurred: false,
+        unworked_total_hours: '48', unworked_paid_hours: '24', vacation_hours: '24',
+        dpn_without_employer_compensation_hours: '16', dpn_with_employer_compensation_hours: '8',
+        care_hours: null, employee_obstacle_paid_hours: null, employer_obstacle_hours: null,
+      },
+    })
+    expect(m.approveTimeMonth.mock.calls[0][1].jmhz_work_summary).toMatchObject({ unworked_hours_occurred: false, vacation_hours: null })
+    wrapper.unmount()
+  })
+
+  /** Stejné brány jako dialog jednoho vztahu: práce ve dni nepřítomnosti a neúplný návrh. */
+  it('měsíc s prací ve dni nepřítomnosti nebo neúplným návrhem vyřadí s důvodem a cestou k nápravě', async () => {
+    const page = gridPage(['Osoba A', 'Osoba B', 'Osoba C'])
+    Object.assign(page.items[1].jmhz_work_summary.preview, { requires_unworked_hours_followup: true,
+      issues: [{ code: 'work_on_absence_day', message: 'Synthetic conflict' }] })
+    Object.assign(page.items[1].jmhz_work_summary.preview.suggestions, { unworked_hours_occurred: true, work_obstacles_occurred: false, unworked_total_hours: '8' })
+    Object.assign(page.items[2].jmhz_work_summary.preview, { requires_unworked_hours_followup: true })
+    Object.assign(page.items[2].jmhz_work_summary.preview.suggestions, { unworked_hours_occurred: false, work_obstacles_occurred: true,
+      employee_obstacle_paid_hours: null, employer_obstacle_hours: null })
+    m.timeMonth.mockResolvedValue(page)
+    const wrapper = mount(TimeAttendance, GRID_MOUNT)
+    await flushPromises()
+
+    await wrapper.find('thead input[type="checkbox"]').trigger('change')
+    await wrapper.get('[data-test="bulk-approve-open"]').trigger('click')
+    const excluded = wrapper.get('[data-test="bulk-approve-excluded"]')
+    expect(excluded.text()).toContain('Osoba B')
+    expect(excluded.text()).toContain('payroll.remediation.work.problems.work_on_absence')
+    expect(excluded.text()).toContain('Osoba C')
+    expect(excluded.text()).toContain('payroll.time.bulk.excluded.absences_incomplete')
+    expect(excluded.findAll('[data-test="bulk-approve-excluded-fix"]')).toHaveLength(2)
+
+    await wrapper.get('[data-test="bulk-standard-fund"]').setValue('168')
+    await wrapper.get('[data-test="bulk-approve-form"]').trigger('submit')
+    await flushPromises()
+    expect(m.approveTimeMonth.mock.calls.map(call => call[1].employment_id)).toEqual([12])
     wrapper.unmount()
   })
 

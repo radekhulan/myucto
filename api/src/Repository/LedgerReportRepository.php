@@ -835,6 +835,45 @@ final class LedgerReportRepository
     }
 
     /**
+     * Zaúčtované zápisy s datem PO dni výkazu (`after` < datum ≤ `to`), které výkaz k tomu
+     * dni nezahrnuje. Stejný výběr řádků jako {@see syntheticBalances()} (bez podrozvahy
+     * a uzávěrkového zápisu), aby `profit_effect` byl přesně rozdíl VH výkazu k `after`
+     * a k `to`.
+     *
+     * @return array{entries:int, profit_entries:int, last_date:?string, profit_effect:float}
+     *   entries = zápisy s rozvahovým nebo výsledkovým účtem, profit_entries = z nich
+     *   zápisy s výsledkovým účtem, profit_effect = Σ (D − MD) výsledkových účtů
+     */
+    public function laterDatedEntries(int $supplierId, string $after, string $to): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT COUNT(DISTINCT e.id) AS entries,
+                    COUNT(DISTINCT CASE WHEN a.account_type IN ('revenue','expense') THEN e.id END) AS profit_entries,
+                    MAX(e.entry_date) AS last_date,
+                    COALESCE(SUM(CASE WHEN a.account_type IN ('revenue','expense')
+                                      THEN (CASE WHEN l.side = 'credit' THEN l.signed_amount ELSE -l.signed_amount END)
+                                      ELSE 0 END), 0) AS profit_effect
+               FROM journal_entries e
+               JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+               " . JournalTaxOrigin::join() . "
+               JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+              WHERE e.supplier_id = ? AND e.posted_at IS NOT NULL
+                AND e.entry_date > ? AND e.entry_date <= ?
+                AND a.account_type NOT IN ('offbalance','closing')
+                AND " . JournalTaxOrigin::includedSql()
+        );
+        $stmt->execute([$supplierId, $after, $to, ClosingSourceId::STOCK_SLOT_BASE]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        return [
+            'entries'        => (int) ($row['entries'] ?? 0),
+            'profit_entries' => (int) ($row['profit_entries'] ?? 0),
+            'last_date'      => isset($row['last_date']) ? (string) $row['last_date'] : null,
+            'profit_effect'  => round((float) ($row['profit_effect'] ?? 0), 2),
+        ];
+    }
+
+    /**
      * Zůstatky per SYNTETIKA pro výkazy: kumulativně k `asOf`; u revenue/expense
      * jen pohyby od `plFrom` (start fiskálního roku). Vylučuje offbalance účty a
      * JEN close_books zápis (source_id < STOCK_SLOT_BASE, R2); slotované skladové

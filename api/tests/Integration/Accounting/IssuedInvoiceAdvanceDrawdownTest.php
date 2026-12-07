@@ -124,7 +124,7 @@ final class IssuedInvoiceAdvanceDrawdownTest extends BankPostingTestCase
     }
 
     /**
-     * Převzatý DDKP bez klasifikace a konečná faktura s jiným kódem v hlavičce (MoroStav:
+     * Převzatý DDKP bez klasifikace a konečná faktura s jiným kódem v hlavičce (převod klienta:
      * hlavička „mimo předmět“, položky „1“). Odpočet bez vlastního kódu by zdědil hlavičku,
      * z přiznání by vypadl a DPH plnění by zůstala celá.
      */

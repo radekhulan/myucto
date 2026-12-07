@@ -17,6 +17,7 @@ use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchBuilder;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentQueryService;
 use MyInvoice\Service\Payroll\Payment\PayrollSocialInsuranceLiabilityMaterializer;
 use MyInvoice\Service\Payroll\Payment\PayrollSocialOfficeAllocator;
+use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotFixableException;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -739,6 +740,55 @@ final class PayrollSocialInsuranceLiabilityMaterializerTest extends TestCase
             $revisionId,
             $this->actorId,
         );
+    }
+
+    /**
+     * Chybějící kód pracoviště OSSZ (formulář ho dřív vedl jako nepovinný) se
+     * ukázal až po zaúčtování větou „social_security_office_code není
+     * neprázdný text." bez cesty k opravě. Teď je to opravitelný nález
+     * s odkazem na pole v nastavení zaměstnavatele.
+     */
+    public function testMissingSocialSecurityOfficeCodeIsFixableWithRemediationPath(): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employer_settings
+                SET social_security_office_code = NULL
+              WHERE supplier_id = ?',
+        )->execute([$this->supplierId]);
+        $revisionId = $this->createRevision(1, 'regular', null, 7_100, 24_800, 7_100);
+
+        try {
+            $this->service()->materialize($this->supplierId, $revisionId, $this->actorId);
+            self::fail('Závazek bez kódu pracoviště OSSZ nesmí vzniknout.');
+        } catch (PayrollRunSnapshotFixableException $exception) {
+            self::assertSame('social_security_office_code_missing', $exception->findingCode);
+            self::assertSame(
+                '/payroll/settings?tab=employer#payroll-employer-registration',
+                $exception->remediationPath,
+            );
+            self::assertStringContainsString('kód správy sociálního zabezpečení', $exception->getMessage());
+        }
+    }
+
+    public function testMissingOfficeVariableSymbolIsFixableWithRemediationPath(): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_offices
+                SET social_security_variable_symbol = NULL
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $this->officeId]);
+        $revisionId = $this->createRevision(1, 'regular', null, 7_100, 24_800, 7_100);
+
+        try {
+            $this->service()->materialize($this->supplierId, $revisionId, $this->actorId);
+            self::fail('Závazek bez VS účtárny nesmí vzniknout.');
+        } catch (PayrollRunSnapshotFixableException $exception) {
+            self::assertSame('social_security_variable_symbol_missing', $exception->findingCode);
+            self::assertSame(
+                '/payroll/settings?tab=employer#payroll-employer-offices',
+                $exception->remediationPath,
+            );
+        }
     }
 
     /**

@@ -1970,7 +1970,12 @@ kódy, případné VČP i všechny tři příznaky.
 
 Na stránce `Mzdy → Podání a hlášení`, v nabídce **Další ▾ →
 Registrace zaměstnavatele**, lze připravit doplňující údaje zaměstnavatele
-REGZELDOPL25 podle lokálně připnutého oficiálního XSD. Vyberte produkční
+REGZELDOPL25 podle lokálně připnutého oficiálního XSD.
+
+> [!IMPORTANT]
+> ČSSZ přijímá REGZELDOPL jen do 31. 12. 2026. Od 1. 1. 2027 podání odmítá
+> a aplikace XML ani záznam podání už nepřipraví. Doplnění a změny údajů
+> zaměstnavatele podejte jako ZREZAM přes datovou schránku nebo ePortál ČSSZ. Vyberte produkční
 nebo testovací prostředí a konkrétní aktivní mzdovou účtárnu. Prostředí jsou
 striktně oddělená: test vyžaduje fiktivní desetimístný variabilní symbol
 začínající `999`, zatímco produkce jej odmítne. Před každou přípravou XML

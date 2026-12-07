@@ -156,6 +156,20 @@ Panel **Doklad o podání** v detailu řekne, jestli je doručenka uložená. Kd
 
 **Jak poznáte, že je hotovo:** Stažené PDF má v hlavičce stejné období, typ podání a otisk XML jako záznam v archivu a v oddílu **Potvrzení o podání** podací číslo.
 
+### 49.6.2 Zapište podání mimo MyÚčto
+
+Použijte, když přiznání k DPH, kontrolní nebo souhrnná hlášení podával předchozí program nebo jste je podali přímo na portálu EPO a v archivu MyÚčta k nim nic není. Typicky po převodu firmy v průběhu roku. Bez zápisu kontrola přiznání k dani z příjmů hlásí chybějící přiznání k DPH a MyÚčto taková období nechrání jako podaná.
+
+1. Otevřete `Daně → EPO podání a archív` a klikněte na **Zapsat podání mimo MyÚčto**. Z kontroly **DPH přiznání podána** u přiznání k dani z příjmů se formulář otevře tlačítkem **Zapsat podání mimo MyÚčto** rovnou s rozsahem chybějících období.
+2. Zaškrtněte výkazy (přiznání k DPH, kontrolní hlášení, souhrnné hlášení), zvolte měsíční nebo čtvrtletní období a rozsah **Od měsíce** a **Do měsíce**.
+3. **Datum podání** je nepovinné. Zadané datum platí pro všechna období a musí být po konci posledního z nich. Bez data se u každého období uloží jeho zákonný termín (25. den následujícího měsíce, posunutý na pracovní den).
+4. Do **Poznámky** napište, kde a kdy se podávalo (například „podáno z programu Money S3"). Poznámka se uloží k podání i do auditní stopy.
+5. Klikněte na **Zapsat jako podané**.
+
+Období, které už v archivu podané je, ani období, které ještě neskončilo, se nezapíše; přehled po uložení je vypíše. Zapsaná podání jsou v archivu bez XML s podacím odkazem „Podáno mimo MyÚčto: …". Doklady s datem v těchto obdobích se uzamknou stejně jako po podání z MyÚčta a změna podaného období jde jen opravným nebo dodatečným přiznáním. Dodatečné přiznání k takovému období MyÚčto nesestaví, protože chybí původní XML. Zúčtování DPH se při zápisu nezaúčtuje, spusťte ho případně ručně.
+
+**Jak poznáte, že je hotovo:** V archivu jsou zapsaná podání se stavem **Podáno** a kontrola **DPH přiznání podána** u přiznání k dani z příjmů je splněná.
+
 ## 49.7 Krok za krokem: rekonciliace
 
 Rekonciliace odpovídá na otázku: „Shoduje se dnešní výpočet MyÚčta s tím, co bylo skutečně odesláno?" Není to totéž jako kontrola, že dvě interní sestavy čerpají ze stejných dokladů.

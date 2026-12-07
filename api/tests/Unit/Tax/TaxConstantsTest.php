@@ -144,7 +144,8 @@ final class TaxConstantsTest extends TestCase
             self::assertSame(18, $c['bad_debt_provision_8a_50pct_months'], "8a 50% $year");
             self::assertSame(30, $c['bad_debt_provision_8a_100pct_months'], "8a 100% $year");
             self::assertSame(12, $c['bad_debt_provision_8c_months'], "8c months $year");
-            self::assertSame(30000, $c['bad_debt_provision_8c_limit'], "8c limit $year");
+            // § 8c ZoR: 30 000 Kč do 2025, od 1. 1. 2026 50 000 Kč (zák. č. 360/2025 Sb.).
+            self::assertSame($year >= 2026 ? 50000 : 30000, $c['bad_debt_provision_8c_limit'], "8c limit $year");
             self::assertSame(36, $c['receivable_limitation_warning_months'], "limitation $year");
             self::assertSame(10000, $c['bad_debt_small_receivable_limit'], "s46 limit $year");
             self::assertSame(20000, $c['bad_debt_small_receivable_debtor_year_limit'], "s46 debtor limit $year");

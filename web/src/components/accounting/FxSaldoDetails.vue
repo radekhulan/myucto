@@ -25,6 +25,7 @@ function increment(row: FxDetailRow): number { return Number(row.incremental_sig
         <tr v-for="(d, i) in rows" :key="i">
           <td class="px-3 py-1.5">
             {{ t(`accounting.closing.fx.doc_type.${d.doc_type}`) }} {{ d.varsymbol || `#${d.doc_id}` }}
+            <span v-if="d.settlement_decision" class="ml-1 text-xs px-1.5 py-0.5 rounded bg-primary-50 text-primary-700" data-fx-decision>{{ t(`accounting.closing.fx.decisions.kind.${d.settlement_decision}`) }}</span>
           </td>
           <td class="px-3 py-1.5">{{ d.currency_code }}</td>
           <td class="px-3 py-1.5 text-right font-mono">{{ formatMoney(d.remaining_foreign, d.currency_code) }}</td>

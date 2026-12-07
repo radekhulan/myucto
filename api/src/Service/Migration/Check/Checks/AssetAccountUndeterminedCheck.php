@@ -80,6 +80,9 @@ final class AssetAccountUndeterminedCheck extends SourceScopedCheck implements F
             if ($accumulated !== null) {
                 $changes[] = sprintf('Účet oprávek %s → %s.', $card['accumulated_account_code'], $accumulated);
             }
+            if ($changes !== [] && $card['put_into_use']) {
+                $changes[] = sprintf('Karta se zařadí do užívání k %s bez zápisu.', $card['put_into_use_date']);
+            }
             $items[] = new CheckItem('asset', $card['id'], $card['inventory_number'] . ' ' . $card['name'],
                 null, $card['opening_price'], $changes === [] ? CheckItem::REVIEW : CheckItem::FIXABLE,
                 $card['reason'] ?? implode(' ', $changes),
@@ -90,6 +93,7 @@ final class AssetAccountUndeterminedCheck extends SourceScopedCheck implements F
                     'new_accumulated_account' => $accumulated,
                     'description_hash' => $card['description'] === null ? null : hash('sha256', $card['description']),
                     'reason_key' => $card['reason_key'] ?? null,
+                    'put_into_use' => $card['put_into_use'] ? $card['put_into_use_date'] : null,
                 ] + ($card['reason_details'] ?? []));
         }
         return new CheckResult($items, $plan['reason'] === null ? [] : [$plan['reason']]);

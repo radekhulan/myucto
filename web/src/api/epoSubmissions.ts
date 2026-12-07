@@ -478,6 +478,28 @@ function sid(): string {
   return value && /^\d+$/.test(value) ? value : ''
 }
 
+export interface ExternalVatFilingPayload {
+  forms: string[]
+  periodicity: 'monthly' | 'quarterly'
+  from: string
+  to: string
+  filed_on?: string
+  note: string
+}
+
+interface ExternalVatFilingPeriod {
+  form_code: string
+  period_year: number
+  period_month: number | null
+  period_quarter: number | null
+}
+
+export interface ExternalVatFilingResult {
+  created: (ExternalVatFilingPeriod & { id: number; submitted_at: string })[]
+  skipped: (ExternalVatFilingPeriod & { reason: 'already_filed' | 'not_finished' })[]
+  locked_until: string | null
+}
+
 export const epoSubmissionsApi = {
   list: (params: TaxSubmissionListParams = {}) =>
     api.get<TaxSubmissionListResponse>('/reports/submissions', {
@@ -623,6 +645,10 @@ export const epoSubmissionsApi = {
       },
     }).then(r => r.data)
   },
+
+  /** Přiznání a hlášení DPH podaná mimo MyÚčto za rozsah období (ExternalVatFilingService). */
+  recordExternal: (payload: ExternalVatFilingPayload) =>
+    api.post<ExternalVatFilingResult>('/reports/submissions/external', payload).then(r => r.data),
 
   markSubmitted: (id: number, submittedAt: string, submissionRef: string) =>
     api.post<TaxSubmission>(`/reports/submissions/${id}/submit`, {

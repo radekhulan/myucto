@@ -15,7 +15,7 @@ import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
 import J6SourceFindings from './J6SourceFindings.vue'
 import { mergeJ6Envelope, nextRefreshSummary } from './j6Envelope'
 
-const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number }>()
+const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
 const { t, locale } = useI18n()
 const PAGE_LIMIT = 100
 const expenseTitles = ['cost', 'nonbusiness_cost', 'excluded_cost', 'withholding_interest_cost']
@@ -742,7 +742,7 @@ onMounted(() => { void loadOverview() })
         <template v-if="latest.summary"> · {{ t('nonprofitTaxJ6.assessedResult') }}: <span class="font-mono">{{ money(latest.summary.assessed_result_cents) }}</span></template>
         <template v-if="latest.conversion_required"> · {{ t('nonprofitTaxJ6.conversionRequired') }}</template>
       </p>
-      <J6SourceFindings v-if="current.finding_count > 0" :key="current.input_hash" :current-hash="current.input_hash" :supplier-id="props.supplierId" :period-id="props.periodId" />
+      <J6SourceFindings v-if="current.finding_count > 0" :key="current.input_hash" :current-hash="current.input_hash" :supplier-id="props.supplierId" :period-id="props.periodId" :autoload="props.showFindings" :bulk="props.showBulk" />
       <div class="grid gap-3 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.profile') }}
           <select v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="!!draft && !editable">

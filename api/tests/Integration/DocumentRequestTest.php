@@ -452,7 +452,7 @@ final class DocumentRequestTest extends TestCase
 
     /** @return list<string> názvy složek od kořene k dokumentu */
     /**
-     * Nepoužitelný výsledek AI (prázdná stránka skenu bez dodavatele, FORTOM 30. 11. 2026)
+     * Nepoužitelný výsledek AI (prázdná stránka skenu bez dodavatele)
      * zůstane u podání jako `ai_invalid`: fronta ho podle toho z hromadného vytěžení
      * vynechá a doklad jde dál doplnit ručně.
      */

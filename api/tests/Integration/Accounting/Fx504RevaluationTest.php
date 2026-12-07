@@ -168,6 +168,32 @@ final class Fx504RevaluationTest extends TestCase
         self::assertSame(['accounting.posted', 'accounting.reposted'], $this->entryAudit($result['entry_ids']['saldo']));
     }
 
+    /** Uzávěrka před vyhlášením kurzu k rozvahovému dni: poslední známý kurz se bez potvrzení nezaúčtuje. */
+    public function testRateOlderThanBalanceDayRequiresConfirmedReason(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->exec("DELETE FROM exchange_rates WHERE rate_date='2098-12-31' AND currency_code='EUR'");
+        $pdo->exec("INSERT INTO exchange_rates(rate_date,currency_code,rate) VALUES ('2098-12-30','EUR',25) ON DUPLICATE KEY UPDATE rate=25");
+        $preview = $this->service->preview($this->supplier, $this->period, null, false, $this->caseEvidence());
+        self::assertTrue($preview['rate_info'][0]['stale']);
+        self::assertSame('2098-12-31', $preview['rate_info'][0]['expected_rate_date']);
+        $body = ['snapshot_hash' => $preview['snapshot_hash'], 'case_decisions' => $preview['case_decisions']];
+        try {
+            $this->service->run($this->supplier, $this->period, $body, 1);
+            self::fail('Přecenění kurzem z 30. 12. k rozvahovému dni 31. 12. se nesmí zaúčtovat bez potvrzení.');
+        } catch (\MyInvoice\Service\Accounting\Closing\ClosingException $e) {
+            self::assertSame(\MyInvoice\Service\Accounting\Closing\BalanceDayFxRate::ERROR_CODE, $e->errorCode);
+        }
+        $reason = 'Kurz ČNB k 31. 12. nebyl při uzávěrce k dispozici, schváleno vedením.';
+        $result = $this->service->run($this->supplier, $this->period, $body + ['stale_rate_reason' => $reason], 1);
+        self::assertNotNull($result['entry_ids']['saldo']);
+        $audit = $pdo->prepare("SELECT payload FROM activity_log WHERE supplier_id=? AND action='accounting.fx_revalued' ORDER BY id DESC LIMIT 1");
+        $audit->execute([$this->supplier]);
+        $logged = json_decode((string) $audit->fetchColumn(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($reason, $logged['fx504']['stale_rate_confirmation']['reason']);
+        self::assertSame('2098-12-30', $logged['fx504']['stale_rate_confirmation']['rates'][0]['rate_date']);
+    }
+
     /** § 33a: auditní stopa patří i k samotnému zápisu, ne jen k období (invariant I28). */
     private function entryAudit(int $entryId): array
     {

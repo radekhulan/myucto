@@ -11,6 +11,8 @@ use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\AccountingPeriodDeletion;
+use MyInvoice\Service\Accounting\AccountingPeriodDeletionException;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
 use MyInvoice\Service\ActivityLogger;
@@ -25,6 +27,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   POST /api/accounting/periods              — nové období — účetní|admin
  *   POST /api/accounting/periods/{id}/status  — přechody stavů dle matice F4 §2.4 — admin
  *   PATCH /api/accounting/periods/{id}        — začátek prvního otevřeného období — účetní|admin
+ *   DELETE /api/accounting/periods/{id}       — smazání prázdného období mimo řadu ({@see AccountingPeriodDeletion}) — admin
  *
  * Stavový automat (R2): open|closing|closed|reviewed|approved. Přes /status jdou POUZE
  * closed→reviewed (vratná interní kontrola), reviewed→closed (zrušení kontroly, reason),
@@ -57,6 +60,7 @@ final class AccountingPeriodAction
         private readonly Connection $db,
         private readonly EntityCategoryService $categories,
         private readonly StatementNotesService $statementNotes,
+        private readonly AccountingPeriodDeletion $deletion,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -65,7 +69,9 @@ final class AccountingPeriodAction
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
         $periods = $this->periods->listForTenant($supplierId);
         $endsByStart = array_column($periods, 'ends_on', 'starts_on');
+        $deletable = $this->deletion->deletableMap($supplierId, $periods);
         foreach ($periods as &$period) {
+            $period['deletable'] = $deletable[(int) $period['id']] ?? false;
             if (!in_array($period['status'], ['closed', 'reviewed'], true)) {
                 continue;
             }
@@ -513,6 +519,57 @@ final class AccountingPeriodAction
         }
 
         return Json::ok($response, $this->periods->findById($supplierId, $id));
+    }
+
+    /**
+     * Smazání omylem vzniklého prázdného období (typicky rok založený zaúčtováním dokladu
+     * se starým datem). Pravidla a zámky drží {@see AccountingPeriodDeletion}; smazání
+     * i auditní záznam běží v jedné transakci. Jen v aplikaci, přes API token ne.
+     */
+    public function delete(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requireAdmin($request, $response, $err)) return $err;
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
+        if (!RequestAuthorization::mayOverridePeriodProtection($request)) {
+            return Json::error($response, 'period_delete_token_forbidden',
+                'Účetní období lze smazat jen v aplikaci, přes API token ne.', 403);
+        }
+        $id = (int) ($args['id'] ?? 0);
+        $rowVersion = $request->getQueryParams()['row_version'] ?? (((array) ($request->getParsedBody() ?? []))['row_version'] ?? null);
+        if (!is_numeric($rowVersion) || (int) $rowVersion < 1) {
+            return Json::error($response, 'validation_failed', 'row_version je povinný (celé číslo ≥ 1).', 422);
+        }
+
+        $pdo = $this->db->pdo();
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $period = $this->deletion->delete($supplierId, $id, (int) $rowVersion);
+            $this->log($request, 'accounting.period_deleted', $id, [
+                'fiscal_year' => (int) $period['fiscal_year'],
+                'starts_on' => (string) $period['starts_on'],
+                'ends_on' => (string) $period['ends_on'],
+                'created_reason' => $period['created_reason'] ?? null,
+            ]);
+            if ($ownTx) {
+                $pdo->commit();
+            }
+        } catch (AccountingPeriodDeletionException $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->extra);
+        } catch (\Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return Json::ok($response, ['deleted' => true, 'id' => $id]);
     }
 
     private function isDate(string $v): bool

@@ -260,6 +260,24 @@ final class TaxPartialUpdateTest extends TestCase
         self::assertTrue($p['sickness_insured']);
     }
 
+    /** Zák. č. 180/2026 Sb.: přirážka (§ 16ab odst. 4) a sleva § 35be platí od roku 2027. */
+    public function testEetFieldsAreStoredFrom2027AndRejectedBefore(): void
+    {
+        $this->profiles->upsert($this->supplierId, 2027, ['eet_surcharge_months' => 5, 'sales_evidence_credit' => true]);
+        [$req, $res] = $this->req('PUT', ['year' => 2027, 'donations' => 1500]);
+        self::assertSame(200, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+
+        $p = $this->profiles->find($this->supplierId, 2027);
+        self::assertSame(5, $p['eet_surcharge_months']);
+        self::assertTrue($p['sales_evidence_credit']);
+
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'eet_surcharge_months' => 2]);
+        $r = $this->taxAction->updateProfile($req, $res);
+        self::assertSame(422, $r->getStatusCode(), (string) $r->getBody());
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'sales_evidence_credit' => true]);
+        self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+    }
+
     public function testAnnualClosingSaveKeepsOmittedSections(): void
     {
         $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);

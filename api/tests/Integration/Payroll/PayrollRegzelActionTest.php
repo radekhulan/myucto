@@ -13,8 +13,10 @@ use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Psr\Clock\ClockInterface;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
+use Symfony\Component\Clock\MockClock;
 
 #[Group('integration')]
 final class PayrollRegzelActionTest extends TestCase
@@ -32,6 +34,8 @@ final class PayrollRegzelActionTest extends TestCase
     {
         $container = \MyInvoice\Tests\Support\PayrollTestContainer::build();
         $this->db = $container->get(Connection::class);
+        // REGZELDOPL ČSSZ přijímá jen do 31. 12. 2026; test drží den, kdy ještě platí.
+        $container->set(ClockInterface::class, new MockClock('2026-12-15 12:00:00 Europe/Prague'));
         $this->action = $container->get(PayrollRegzelAction::class);
         if (!$this->db->hasTable('payroll_regzel_employer_profiles')) {
             $this->markTestSkipped('Migrace 1284 neproběhla.');

@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Submission\Regzel;
 use MyInvoice\Repository\Payroll\PayrollRegzelRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use Psr\Clock\ClockInterface;
 
 final readonly class EmployerRegistrationService
 {
@@ -16,6 +17,7 @@ final readonly class EmployerRegistrationService
         private RegzelXmlGenerator $generator,
         private RegzelXmlValidator $validator,
         private SecretEncryption $encryption,
+        private ?ClockInterface $clock = null,
     ) {}
 
     /**
@@ -138,6 +140,9 @@ final readonly class EmployerRegistrationService
             );
         }
 
+        RegzelSchemaCatalog::assertSupplementalAcceptedOn(
+            $this->clock?->now() ?? new \DateTimeImmutable(),
+        );
         $idempotencyHash = hash('sha256', $idempotencyKey);
 
         return $this->repository->transaction(function () use (

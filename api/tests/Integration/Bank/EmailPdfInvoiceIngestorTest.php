@@ -176,7 +176,7 @@ final class EmailPdfInvoiceIngestorTest extends TestCase
     }
 
     /**
-     * PDF, které parser nepřečte (FORTOM 30. 11. 2026: smalot spadl na faktuře z QuickReports),
+     * PDF, které parser nepřečte (reálný případ: smalot spadl na faktuře z QuickReports),
      * není sken bez textu: o dokladu nejde rozhodnout, proto jde ke kontrole do příchozích
      * dokladů a nezahodí se jako „nemá textovou vrstvu“.
      */

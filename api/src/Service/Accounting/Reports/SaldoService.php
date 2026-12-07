@@ -158,7 +158,7 @@ final class SaldoService
             throw new ReportException('period_not_found', 'Účetní období #' . $periodId . ' neexistuje.', 404);
         }
         if ($asOf === null || $asOf === '') {
-            $asOf = min((string) $period['ends_on'], date('Y-m-d'));
+            $asOf = StatementDate::defaultFor($period);
         }
 
         // Saldokonto k libovolnému datu napříč obdobími (task #3, D6/2): asOf smí

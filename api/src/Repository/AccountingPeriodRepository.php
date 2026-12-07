@@ -573,6 +573,33 @@ final class AccountingPeriodRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /**
+     * Zápisy deníku jednoho období (včetně konceptů a stornovaných) s částkou MD — pro
+     * nález „předchozí období před začátkem účetnictví", kde uživatel potřebuje vidět,
+     * které doklady období drží. Taková období mívají jednotky zápisů; strop chrání
+     * před omylem zavolaným nad běžným rokem.
+     *
+     * @return array{count:int, items:list<array<string,mixed>>}
+     */
+    public function entriesOfPeriod(int $supplierId, int $periodId, int $limit = 500): array
+    {
+        $pdo = $this->db->pdo();
+        $count = $pdo->prepare('SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ? AND period_id = ?');
+        $count->execute([$supplierId, $periodId]);
+        $stmt = $pdo->prepare(
+            "SELECT je.id, je.entry_date, je.document_no, je.description, je.source_type, je.source_id,
+                    je.posted_at, je.reversed_by,
+                    (SELECT COALESCE(SUM(l.signed_amount), 0) FROM journal_entry_lines l
+                      WHERE l.supplier_id = je.supplier_id AND l.entry_id = je.id AND l.side = 'debit') AS amount
+               FROM journal_entries je
+              WHERE je.supplier_id = ? AND je.period_id = ?
+              ORDER BY je.entry_date, je.id
+              LIMIT " . max(1, $limit)
+        );
+        $stmt->execute([$supplierId, $periodId]);
+        return ['count' => (int) $count->fetchColumn(), 'items' => $stmt->fetchAll(PDO::FETCH_ASSOC)];
+    }
+
     /** @return list<array{id:int,fiscal_year:int,starts_on:string,ends_on:string,entry_count:int}> */
     public function postingPeriodsAfterHorizon(int $supplierId): array
     {
@@ -657,6 +684,28 @@ final class AccountingPeriodRepository
                     small_asset_flat_pct_materiality_limit = ?
               WHERE supplier_id = ? AND id = ?'
         )->execute([$mode, $storedPct, $storedLimit, $supplierId, $periodId]);
+    }
+
+    /**
+     * Průměrný přepočtený počet zaměstnanců uložený k období (migrace 2399); null = období
+     * vlastní údaj nemá. Čte a zapisuje ho jen {@see \MyInvoice\Service\Accounting\Reports\AverageEmployeesService}.
+     */
+    public function getAvgEmployees(int $supplierId, int $periodId): ?float
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT avg_employees FROM accounting_periods WHERE supplier_id = ? AND id = ?'
+        );
+        $stmt->execute([$supplierId, $periodId]);
+        $value = $stmt->fetchColumn();
+        return $value === false || $value === null ? null : (float) $value;
+    }
+
+    /** Nemění row_version, údaj není stav uzávěrky (stejně jako {@see setAccrualPolicy}). */
+    public function setAvgEmployees(int $supplierId, int $periodId, ?float $value): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE accounting_periods SET avg_employees = ? WHERE supplier_id = ? AND id = ?'
+        )->execute([$value === null ? null : number_format($value, 1, '.', ''), $supplierId, $periodId]);
     }
 
     /**

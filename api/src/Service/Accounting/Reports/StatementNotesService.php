@@ -167,6 +167,7 @@ final class StatementNotesService
         private readonly FinancialStatementService $statements,
         private readonly StatementSupplementPolicy $frameworks,
         private readonly DeferredTax504Statement $deferredTax,
+        private readonly AverageEmployeesService $employees,
     ) {}
 
     /**
@@ -199,7 +200,7 @@ final class StatementNotesService
         foreach ($storedRows as $key => $row) {
             $stored[$key] = $row['content'];
         }
-        $auto = $this->autoValues($supplierId, $fiscalYear, $category);
+        $auto = $this->autoValues($supplierId, $fiscalYear, $category, $period);
         if ($is504) $auto = $this->auto504($auto, $period);
         $draft = !$is504 && $includeSuggestions
             && in_array($period['status'], ['open', 'closing', 'closed', 'reviewed'], true);
@@ -318,9 +319,10 @@ final class StatementNotesService
         } else {
             [$category, $categoryError] = $this->evaluatedCategory($supplierId, $periodId);
         }
-        $auto = $this->autoValues($supplierId, $fiscalYear, $category);
+        $period = $this->periods->findById($supplierId, $periodId);
+        $auto = $this->autoValues($supplierId, $fiscalYear, $category, $period);
         if ($is504) {
-            $auto = $this->auto504($auto, $this->periods->findById($supplierId, $periodId));
+            $auto = $this->auto504($auto, $period);
         }
 
         $frozen = 0;
@@ -499,7 +501,7 @@ final class StatementNotesService
      *
      * @return array<string,string>
      */
-    private function autoValues(int $supplierId, int $fiscalYear, string $category): array
+    private function autoValues(int $supplierId, int $fiscalYear, string $category, ?array $period = null): array
     {
         $out = [];
 
@@ -521,13 +523,15 @@ final class StatementNotesService
         $out['entity_category'] = 'Kategorie účetní jednotky: ' . self::categoryLabel($category)
             . ($this->isAudited($supplierId) ? '; podléhá povinnému auditu.' : '; nepodléhá povinnému auditu.');
 
-        // Průměrný přepočtený počet zaměstnanců je dnes ruční číslo z nastavení výkaznictví.
-        // Dopočet z mzdového modulu neexistuje (`payroll_employees` nenese úvazek), takže
-        // se sem tahá ta hodnota, kterou jednotka uvádí i pro kategorizaci — jiné číslo
-        // na dvou místech závěrky by byl rozpor.
-        $avg = $this->settings->get($supplierId)['avg_employees'] ?? null;
-        if ($avg !== null) {
-            $out['average_employees'] = 'Průměrný přepočtený počet zaměstnanců v období: ' . (int) $avg . '.';
+        // Stejný údaj jako pro kategorizaci a DPPO ({@see AverageEmployeesService}) — jiné číslo
+        // na dvou místech závěrky by byl rozpor. Nepotvrzený návrh ze mzdové evidence se do
+        // přílohy nepropisuje: sekce zůstane chybějící, dokud ho účetní nepotvrdí.
+        if ($period !== null) {
+            $avg = $this->employees->forPeriod($supplierId, $period, false);
+            if ($avg['value'] !== null && $avg['source'] !== AverageEmployeesService::SOURCE_PAYROLL) {
+                $out['average_employees'] = 'Průměrný přepočtený počet zaměstnanců v období: '
+                    . AverageEmployeesService::number($avg['value']) . '.';
+            }
         }
 
         return $out;
@@ -618,8 +622,24 @@ final class StatementNotesService
         try {
             return [(string) ($this->categories->evaluate($supplierId, $periodId)['category'] ?? 'micro'), null];
         } catch (\Throwable $e) {
-            return ['micro', $e->getMessage()];
+            return ['micro', $e->getMessage() . self::conflictingAccountsHint($e)];
         }
+    }
+
+    /**
+     * Nesoulad čistého obratu mezi druhovým a účelovým členěním nese v kontextu konkrétní
+     * účty ({@see NetTurnoverReadService}). Bez nich hláška při schválení závěrky říká jen
+     * „ověřte nastavení" a účetní neví, který účet hledat.
+     */
+    private static function conflictingAccountsHint(\Throwable $e): string
+    {
+        for ($cur = $e; $cur !== null; $cur = $cur->getPrevious()) {
+            if ($cur instanceof ReportException && is_array($cur->context['accounts'] ?? null) && $cur->context['accounts'] !== []) {
+                $codes = array_slice(array_map(static fn (array $a): string => (string) $a['account_code'], $cur->context['accounts']), 0, 10);
+                return ' Účty s rozdílem: ' . implode(', ', $codes) . '.';
+            }
+        }
+        return '';
     }
 
     private function isAudited(int $supplierId): bool

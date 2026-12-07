@@ -377,7 +377,7 @@ final class ClosingPackageService
             if (in_array('balance_sheet', $parts, true)) {
                 $this->ensureNotCancelled($jobId, $zip, $absPath);
                 try {
-                    $data = $this->statements->balanceSheet($supplierId, $periodId, $is504 ? $endsOn : null, 'auto');
+                    $data = $this->statements->balanceSheet($supplierId, $periodId, $endsOn, 'auto');
                     $put(sprintf('Rozvaha/rozvaha-%d.pdf', $fiscalYear), $this->balanceSheetPdf->render($data));
                     $added++; $summary['balance_sheet'] = 1;
                     if ($includeXlsx) {
@@ -392,7 +392,7 @@ final class ClosingPackageService
             if (in_array('income_statement', $parts, true)) {
                 $this->ensureNotCancelled($jobId, $zip, $absPath);
                 try {
-                    $data = $this->statements->incomeStatement($supplierId, $periodId, $is504 ? $endsOn : null, 'auto');
+                    $data = $this->statements->incomeStatement($supplierId, $periodId, $endsOn, 'auto');
                     $put(sprintf('Vysledovka/vysledovka-%d.pdf', $fiscalYear), $this->incomeStatementPdf->render($data));
                     $added++; $summary['income_statement'] = 1;
                     if ($includeXlsx) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Return;
 
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
+use MyInvoice\Service\Accounting\Reports\AverageEmployeesCalculator;
 use MyInvoice\Service\Accounting\Reports\NetTurnoverProjection;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryPeriodPolicy;
 use MyInvoice\Service\Report\EpoEnvelope;
@@ -62,6 +63,8 @@ final class DppoXmlBuilder
         162 => 'kc_ii182_162',
         170 => 'kc_ii190_170',
         200 => 'kc_ii200_200',
+        // Část základu daně připadající společníkům v.o.s. a komplementářům k.s. ({@see PartnershipTaxShare}).
+        201 => 'kc_ii201_201',
         230 => 'kc_ii210_230',
         // § 34 odst. 4 — odečty na podporu VaV (§ 34a–34e) a odborného vzdělávání
         // (§ 34f–34h). Atributy byly v XSD připravené, ale nemapované, takže odpočet
@@ -473,6 +476,12 @@ final class DppoXmlBuilder
         }
         // Formát dd.mm.rrrr s vedoucími nulami (EPO konvence dle reálně podaného přiznání;
         // XSD dateInMultiFormat sice toleruje i „1.3.2024", ale zaběhlá podoba je zero-padded).
+        $startsIso = isset($meta['zdobd_od']) && preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/', (string) $meta['zdobd_od'], $sm) === 1
+            ? sprintf('%04d-%02d-%02d', $sm[3], $sm[2], $sm[1])
+            : sprintf('%04d-01-01', $year);
+        if (!EpoFormPeriods::dppoAcceptsStart($startsIso, (string) ($meta['typ_dapdpp'] ?? 'A'))) {
+            $warnings[] = EpoFormPeriods::dppoUnsupportedWarning($startsIso);
+        }
         $zdobdDo = (string) ($meta['zdobd_do'] ?? sprintf('31.12.%04d', $year));
         $vetaD->setAttribute('zdobd_od', (string) ($meta['zdobd_od'] ?? sprintf('01.01.%04d', $year)));
         $vetaD->setAttribute('zdobd_do', $zdobdDo);
@@ -1534,8 +1543,9 @@ final class DppoXmlBuilder
      *
      * @param array<string,mixed> $meta     smí nést explicitní `poc_zam` (přednost před
      *   settings — volající zná přesné číslo pro dané podání)
-     * @param array<string,mixed> $appendix `settings` (AccountingSupplierSettingsRepository::get,
-     *   nese `avg_employees`) a `income_statement` (FinancialStatementService::incomeStatement)
+     * @param array<string,mixed> $appendix `employees` ({@see \MyInvoice\Service\Accounting\Reports\AverageEmployeesService::forPeriod()}
+     *   za účetní období přiznání), bez něj `settings` (AccountingSupplierSettingsRepository::get,
+     *   nese `avg_employees`), a `income_statement` (FinancialStatementService::incomeStatement)
      * @param list<string>        $warnings
      */
     private function buildVetaS(\DOMDocument $dom, array $meta, array $appendix, array &$warnings): \DOMElement
@@ -1543,23 +1553,35 @@ final class DppoXmlBuilder
         $vetaS = $dom->createElement('VetaS');
 
         // poc_zam: XSD dokumentace k atributu žádá vyplnění VŽDY, i hodnotou 0 — proto se
-        // atribut nikdy nevynechává (na rozdíl od zbytku VetaO/VetaM). Zdroj čísla systém
-        // nedopočítává (mzdový modul úvazek nenese, viz StatementNotesService::autoValues) —
-        // bere se buď z $meta, nebo z nastavení výkaznictví firmy (ReportingSettingsAction/
-        // AccountingSupplierSettingsRepository), které se zadává v Uzávěrka → Nastavení
-        // uzávěrky a výkazů, pole „Průměrný přepočtený počet zaměstnanců".
+        // atribut nikdy nevynechává (na rozdíl od zbytku VetaO/VetaM). Pokyny (tabulka K ř. 2)
+        // chtějí údaj z přílohy účetní závěrky zaokrouhlený na celé číslo. Zdroj je společný
+        // s kategorizací a přílohou (AverageEmployeesService): údaj období, výchozí údaj firmy,
+        // jinak nepotvrzený návrh ze mzdové evidence s varováním. Zadává se v Uzávěrka →
+        // Nastavení uzávěrky a výkazů, pole „Průměrný přepočtený počet zaměstnanců".
+        $missing = 'Průměrný přepočtený počet zaměstnanců nebyl nalezen — do přiznání '
+            . 'se dosadila hodnota 0 (chyba EPO 1704 vyžaduje vyplnění vždy, i nulou). '
+            . 'Účetní má hodnotu doplnit v Uzávěrka → Nastavení uzávěrky a výkazů, pole '
+            . '„Průměrný přepočtený počet zaměstnanců", a přiznání vygenerovat znovu.';
         if (array_key_exists('poc_zam', $meta)) {
             $pocZam = (int) round((float) $meta['poc_zam']);
+        } elseif (is_array($appendix['employees'] ?? null)) {
+            $employees = $appendix['employees'];
+            if (($employees['value'] ?? null) !== null) {
+                $pocZam = AverageEmployeesCalculator::roundForReturn($employees['value']);
+                if (is_string($employees['warning'] ?? null) && $employees['warning'] !== '') {
+                    $warnings[] = $employees['warning'];
+                }
+            } else {
+                $pocZam = 0;
+                $warnings[] = $missing;
+            }
         } else {
             $avgEmployees = $appendix['settings']['avg_employees'] ?? null;
             if ($avgEmployees !== null) {
-                $pocZam = (int) $avgEmployees;
+                $pocZam = AverageEmployeesCalculator::roundForReturn($avgEmployees);
             } else {
                 $pocZam = 0;
-                $warnings[] = 'Průměrný přepočtený počet zaměstnanců nebyl nalezen — do přiznání '
-                    . 'se dosadila hodnota 0 (chyba EPO 1704 vyžaduje vyplnění vždy, i nulou). '
-                    . 'Účetní má hodnotu doplnit v Uzávěrka → Nastavení uzávěrky a výkazů, pole '
-                    . '„Průměrný přepočtený počet zaměstnanců", a přiznání vygenerovat znovu.';
+                $warnings[] = $missing;
             }
         }
         $vetaS->setAttribute('poc_zam', (string) max(0, $pocZam));
@@ -2200,9 +2222,9 @@ final class DppoXmlBuilder
             $vetaO->setAttribute($attr, (string) $val);
         }
 
-        // ř.220 základ daně (v1 bez úprav ř.201/210 = ř.200) a sazba ř.280.
-        if (array_key_exists(200, $values)) {
-            $vetaO->setAttribute('kc_ii_220', (string) (int) round($values[200]));
+        // ř.220 = ř.200 − ř.201 − ř.210; ř.201 nese jen osobní společnost, ř.210 se nevyplňuje.
+        if (array_key_exists(220, $values) || array_key_exists(200, $values)) {
+            $vetaO->setAttribute('kc_ii_220', (string) (int) round($values[220] ?? $values[200]));
         }
         $rate = (float) ($calc['summary']['rate'] ?? 0);
         if ($rate <= 0) {

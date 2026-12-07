@@ -96,9 +96,12 @@ final class DppoReturnDataProvider
             return $this->nonprofit->gather($supplierId, $year, $inputs) + ['bank_accounts'=>$bankAccounts,'bank_account'=>$bankAccount];
         }
         $period = $this->periods->findByYear($supplierId, $year);
+        // Osobní společnost (v.o.s., k.s.): část základu daně se daní u společníků ({@see PartnershipTaxShare}).
+        $partnership = PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId);
         if ($period === null) {
             return [
                 'accounting_decree' => $decree,
+                'partnership' => $partnership,
                 'period' => null,
                 'vh' => 0.0,
                 'non_deductible_costs' => 0.0,
@@ -164,6 +167,7 @@ final class DppoReturnDataProvider
 
         return [
             'accounting_decree' => $decree,
+            'partnership' => $partnership,
             'period' => [
                 'id' => (int) $period['id'],
                 'starts_on' => $startsOn,

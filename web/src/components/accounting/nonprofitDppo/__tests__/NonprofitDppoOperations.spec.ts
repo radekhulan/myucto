@@ -44,6 +44,18 @@ describe('Nonprofit DPPO operation-specific capabilities', () => {
   expect(w.get('[data-test=form-manifest]').text()).toBe('nonprofitDppo.operations.form:{"code":"DPPDP9","version":"2026.1","date":"2026-10-01"}')
   w.unmount()
  })
+ it('explains an unpublished form structure for the period and links its official source', async () => {
+  const period = { allowed: false, code: 'nonprofit_dppo_form_period_not_supported', message: 'Synthetic period not accepted' }
+  api.profile.mockResolvedValue(legal({ form_manifest: { ...manifest, official_source: 'https://example.invalid/structure' }, operations: operations({ finalize: period, export_xml: period, submit: period }) })); api.native.mockResolvedValue(nativeState())
+  const w = render(); await flushPromises()
+  expect(w.get('[data-test=form-period-unsupported]').text()).toContain('nonprofitDppo.operations.form_period_hint')
+  expect(w.get('[data-test=form-period-source]').attributes('href')).toBe('https://example.invalid/structure')
+  w.unmount()
+  api.profile.mockResolvedValue(legal({ form_manifest: manifest })); api.native.mockResolvedValue(nativeState())
+  const other = render(); await flushPromises()
+  expect(other.find('[data-test=form-period-unsupported]').exists()).toBe(false)
+  other.unmount()
+ })
  it.each([
   ['compute operation blocked', { operations: operations({ compute: blocked('Synthetic compute blocked') }) }],
   ['calculation not ready while legacy filing flag is set', { calculation_ready: false, filing_ready: true }],

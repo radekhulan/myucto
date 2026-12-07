@@ -8,6 +8,7 @@ use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
 use MyInvoice\Repository\Payroll\RegzelSubmissionBridgeRepository;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
+use Psr\Clock\ClockInterface;
 
 final readonly class RegzelSubmissionBridgeService
 {
@@ -20,6 +21,7 @@ final readonly class RegzelSubmissionBridgeService
         private RegzelSubmissionBridgeRepository $bridgeRepository,
         private PayrollSubmissionRepository $submissionRepository,
         private PayrollSubmissionService $submissions,
+        private ?ClockInterface $clock = null,
     ) {}
 
     /**
@@ -45,6 +47,10 @@ final readonly class RegzelSubmissionBridgeService
                 'Rozsah REGZEL bridge není platný.',
             );
         }
+        // Snapshot připravený ještě v roce 2026 se po 31. 12. 2026 už nepodá.
+        RegzelSchemaCatalog::assertSupplementalAcceptedOn(
+            $this->clock?->now() ?? new \DateTimeImmutable(),
+        );
         $payload = $this->assembler->assemble(
             $supplierId,
             $snapshotId,

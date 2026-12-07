@@ -86,8 +86,10 @@ final class FinancialStatementService
     {
         $context = $this->frameworkResolver->context($supplierId, $periodId, $asOf);
         if ($context['framework'] === 'cz_504') {
-            return $this->statements504->build('balance_sheet', $supplierId, $context, $this->scope504($supplierId, $periodId, $scope), $dimension)
-                + ['entity' => $this->loadEntity($supplierId)];
+            return $this->withLaterEntries(
+                $this->statements504->build('balance_sheet', $supplierId, $context, $this->scope504($supplierId, $periodId, $scope), $dimension),
+                $supplierId, $context['period'], (string) $context['as_of'],
+            ) + ['entity' => $this->loadEntity($supplierId)];
         }
         $ctx = $this->buildStatement('balance_sheet', $supplierId, $periodId, $asOf, $scope, $dimension, $accrualSpread);
 
@@ -166,6 +168,7 @@ final class FinancialStatementService
                 'negative_net_rows' => self::negativeNetRows($ctx['rows'], $ctx['values'], $ctx['values_prev']),
                 // null = firma souhrnné vykázání daní vůči FÚ nepoužívá; jinak započtená částka.
                 'tax_authority_offset' => $ctx['tax_offset'],
+                'later_entries'     => $this->laterEntries($supplierId, $ctx['period'], $ctx['as_of']),
             ],
         ] + self::accrualSpreadOut($ctx);
     }
@@ -283,8 +286,10 @@ final class FinancialStatementService
     {
         $context = $this->frameworkResolver->context($supplierId, $periodId, $asOf);
         if ($context['framework'] === 'cz_504') {
-            return $this->statements504->build($type, $supplierId, $context, $this->scope504($supplierId, $periodId, $scope), $dimension)
-                + ['entity' => $this->loadEntity($supplierId)];
+            return $this->withLaterEntries(
+                $this->statements504->build($type, $supplierId, $context, $this->scope504($supplierId, $periodId, $scope), $dimension),
+                $supplierId, $context['period'], (string) $context['as_of'],
+            ) + ['entity' => $this->loadEntity($supplierId)];
         }
         $ctx = $this->buildStatement($type, $supplierId, $periodId, $asOf, $scope, $dimension, $accrualSpread);
 
@@ -326,8 +331,44 @@ final class FinancialStatementService
                 'net_turnover'   => $this->netOf($ctx['values'], 'OBRAT'),
                 'profit_matches' => self::cents($profitCurrent) === self::cents($profitFromBalances),
                 'unmapped_accounts' => $ctx['unmapped'],
+                'later_entries'  => $this->laterEntries($supplierId, $ctx['period'], $ctx['as_of']),
             ],
         ] + self::accrualSpreadOut($ctx);
+    }
+
+    /**
+     * Zaúčtované zápisy období s datem po dni výkazu, které výkaz nezahrnuje
+     * ({@see LedgerReportRepository::laterDatedEntries()}). Null, když výkaz končí
+     * koncem období nebo takové zápisy nejsou. Obrazovka výkazu je ukáže s nabídkou
+     * zobrazit výkaz ke konci období: bez toho se VZZ k dnešku tiše lišila od předvahy
+     * a hlavní knihy za celé období.
+     *
+     * @param array<string,mixed> $period
+     * @return array{entries:int, profit_entries:int, last_date:?string, profit_effect:float, period_ends_on:string}|null
+     */
+    private function laterEntries(int $supplierId, array $period, string $asOf): ?array
+    {
+        $endsOn = (string) $period['ends_on'];
+        if ($asOf >= $endsOn) {
+            return null;
+        }
+        $later = $this->ledger->laterDatedEntries($supplierId, $asOf, $endsOn);
+
+        return $later['entries'] === 0 ? null : $later + ['period_ends_on' => $endsOn];
+    }
+
+    /**
+     * Výkaz 504 dostane stejnou kontrolu pozdějších zápisů jako výkaz 500.
+     *
+     * @param array<string,mixed> $report
+     * @param array<string,mixed> $period
+     * @return array<string,mixed>
+     */
+    private function withLaterEntries(array $report, int $supplierId, array $period, string $asOf): array
+    {
+        $report['checks'] = (array) ($report['checks'] ?? []) + ['later_entries' => $this->laterEntries($supplierId, $period, $asOf)];
+
+        return $report;
     }
 
     /**
@@ -372,14 +413,17 @@ final class FinancialStatementService
     {
         $context = $this->frameworkResolver->context($supplierId, $periodId, $asOf);
         if ($context['framework'] === 'cz_504') {
-            return $this->statements504->accountView($supplierId, $context, $dimension) + ['entity' => $this->loadEntity($supplierId)];
+            return $this->withLaterEntries(
+                $this->statements504->accountView($supplierId, $context, $dimension),
+                $supplierId, $context['period'], (string) $context['as_of'],
+            ) + ['entity' => $this->loadEntity($supplierId)];
         }
         $period = $this->periods->findById($supplierId, $periodId);
         if ($period === null) {
             throw new ReportException('period_not_found', 'Účetní období #' . $periodId . ' neexistuje.', 404);
         }
         if ($asOf === null || $asOf === '') {
-            $asOf = min((string) $period['ends_on'], date('Y-m-d'));
+            $asOf = StatementDate::defaultFor($period);
         }
         $from = (string) $period['starts_on'];
 
@@ -520,6 +564,7 @@ final class FinancialStatementService
                 'profit_matches'     => $profitBalance === $profitLoss,
                 'technical_residual' => $money($technicalCents),
                 'unassigned_count'   => count($sections['unassigned']['expenses']) + count($sections['unassigned']['revenues']),
+                'later_entries'      => $this->laterEntries($supplierId, $period, $asOf),
             ],
         ] + ($columns === null ? [] : ['columns' => $this->accountColumns($supplierId, $raw, $sectionOf, $from, $asOf, $dimension, $columns, $spreadById)])
           + ($accrualSpread ? ['accrual_spread' => self::accrualSpreadSummary($spreadOn, $spread, null)] : []);
@@ -706,7 +751,7 @@ final class FinancialStatementService
             throw new ReportException('period_not_found', 'Účetní období #' . $periodId . ' neexistuje.', 404);
         }
         if ($asOf === null || $asOf === '') {
-            $asOf = min((string) $period['ends_on'], date('Y-m-d'));
+            $asOf = StatementDate::defaultFor($period);
         }
 
         $version = $this->definitions->findVersion($type, $asOf);
@@ -761,6 +806,7 @@ final class FinancialStatementService
             $map,
             $balances,
             $type === 'balance_sheet' ? ['asset', 'liability', 'equity'] : ['revenue', 'expense'],
+            $rows,
         );
         $startsOn = (string) $period['starts_on'];
         $turnoverExtra = $this->netTurnoverExtraRows($type, $supplierId);

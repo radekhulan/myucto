@@ -216,6 +216,33 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     }
   }
 
+  it('neúplné podklady posouzení 504 řeší proklikem na zjištění podkladů a nastavení dimenzí', async () => {
+    m.state.mockResolvedValue(makeState())
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code: 'nonprofit_dppo_sources_incomplete', message: 'Synthetic incomplete sources' } }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.get('[data-test="income-tax-unavailable-hint"]').text()).toBe('accounting.closing.income_tax.nonprofit_sources_hint')
+    const links = wrapper.findAllComponents({ name: 'RouterLink' })
+    const fix = links.find(link => link.attributes('data-test') === 'income-tax-unavailable-fix')
+    expect(fix?.props('to')).toEqual({ name: 'accounting-nonprofit-tax', params: { id: 1 }, query: { findings: '1' } })
+    expect(links.find(link => link.attributes('data-test') === 'income-tax-unavailable-dimensions')?.props('to')).toEqual({ name: 'company-dimensions' })
+    expect(links.find(link => link.attributes('data-test') === 'income-tax-unavailable-bulk')?.props('to'))
+      .toEqual({ name: 'accounting-nonprofit-tax', params: { id: 1 }, query: { findings: '1', bulk: '1' } })
+  })
+
+  it('jiný důvod bez návrhu daně mimo posouzení 504 proklik nenabízí', async () => {
+    m.state.mockResolvedValue(makeState())
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code: 'dppo_inputs_missing', message: 'Synthetic' } }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="income-tax-unavailable-fix"]').exists()).toBe(false)
+  })
+
   it('v roce s převzatou uzávěrkou daň jen potvrdí, nový předpis nenabídne', async () => {
     m.state.mockResolvedValue(makeState({ closing_taken_over: true }))
     m.incomeTaxPreview.mockResolvedValue(taxPreview({ closing_taken_over: true, booked_amount: 691950, booked_outside_wizard: 691950 }))

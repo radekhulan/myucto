@@ -188,8 +188,8 @@ final class ClosingProvisionsIncomeTaxTest extends TestCase
 
     public function testProvisionsPreviewSuggests50PctFor20MonthsOverdue(): void
     {
-        // Pohledávka 20 měsíců po splatnosti, nad 30 tis. → §8a 50 %.
-        $invId = $this->receivable(50000.00, self::YEAR . '-02-01', '2096-04-30');
+        // Pohledávka 20 měsíců po splatnosti, nad limitem § 8c (od 2026 50 tis.) → §8a 50 %.
+        $invId = $this->receivable(60000.00, self::YEAR . '-02-01', '2096-04-30');
 
         $preview = $this->closing->provisionsPreview($this->supplierId, $this->periodId);
         $item = $this->findItem($preview['items'], $invId);
@@ -198,20 +198,20 @@ final class ClosingProvisionsIncomeTaxTest extends TestCase
         self::assertSame(20, $item['months_overdue']);
         self::assertSame('8a', $item['legal_section']);
         self::assertSame(0.5, $item['suggested_legal_pct']);
-        self::assertEqualsWithDelta(25000.00, $item['suggested_legal_amount'], 0.001);
+        self::assertEqualsWithDelta(30000.00, $item['suggested_legal_amount'], 0.001);
     }
 
     public function testProvisionPagesKeepFullDebtorAggregate(): void
     {
-        $first = $this->receivable(20000.00, self::YEAR . '-02-01', '2096-11-30');
-        $second = $this->receivable(20000.00, self::YEAR . '-02-01', '2096-11-30');
+        $first = $this->receivable(30000.00, self::YEAR . '-02-01', '2096-11-30');
+        $second = $this->receivable(30000.00, self::YEAR . '-02-01', '2096-11-30');
         $this->db->pdo()->prepare('UPDATE invoices SET client_id = (SELECT client_id FROM (SELECT client_id FROM invoices WHERE id = ?) x) WHERE id = ?')
             ->execute([$first, $second]);
         $page = $this->closing->provisionsPreview($this->supplierId, $this->periodId, 1, 1);
         self::assertCount(1, $page['items']);
         self::assertSame(2, $page['pagination']['total']);
-        self::assertEqualsWithDelta(40000.0, $page['totals']['remaining'], 0.001);
-        self::assertEqualsWithDelta(40000.0, $page['items'][0]['debtor_total_remaining'], 0.001);
+        self::assertEqualsWithDelta(60000.0, $page['totals']['remaining'], 0.001);
+        self::assertEqualsWithDelta(60000.0, $page['items'][0]['debtor_total_remaining'], 0.001);
         self::assertNull($page['items'][0]['legal_section']);
         $next = $this->closing->provisionsPreview($this->supplierId, $this->periodId, 2, 1);
         self::assertNotSame($page['items'][0]['invoice_id'], $next['items'][0]['invoice_id']);
@@ -250,7 +250,7 @@ final class ClosingProvisionsIncomeTaxTest extends TestCase
         $container->set(\MyInvoice\Repository\SaldoRepository::class, $saldo);
         $this->closing = $container->get(ClosingService::class);
 
-        $seed = $this->receivable(400.0, self::YEAR . '-02-01', '2096-11-30');
+        $seed = $this->receivable(600.0, self::YEAR . '-02-01', '2096-11-30');
         $pdo = $this->db->pdo();
         $pdo->prepare(
             'INSERT INTO invoices (supplier_id, varsymbol, client_id, issue_date, due_date, currency_id, created_by, total_with_vat, status)
@@ -264,7 +264,7 @@ final class ClosingProvisionsIncomeTaxTest extends TestCase
         )->execute([$this->periodId, $this->supplierId, $seed]);
         $pdo->prepare(
             'INSERT INTO journal_entry_lines (entry_id, supplier_id, account_id, side, amount, line_no)
-             SELECT e.id, e.supplier_id, ca.id, IF(ca.account_code = "311", "debit", "credit"), 400.0, IF(ca.account_code = "311", 1, 2)
+             SELECT e.id, e.supplier_id, ca.id, IF(ca.account_code = "311", "debit", "credit"), 600.0, IF(ca.account_code = "311", 1, 2)
                FROM journal_entries e JOIN chart_of_accounts ca ON ca.supplier_id = e.supplier_id AND ca.account_code IN ("311", "602")
               WHERE e.supplier_id = ? AND e.source_type = "invoice" AND e.source_id <> ?'
         )->execute([$this->supplierId, $seed]);
@@ -282,12 +282,12 @@ final class ClosingProvisionsIncomeTaxTest extends TestCase
         $preview = $this->closing->provisionsPreview($this->supplierId, $this->periodId);
         self::assertCount(100, $preview['items']);
         self::assertSame(101, $preview['pagination']['total']);
-        self::assertEqualsWithDelta(40400.0, $preview['totals']['remaining'], 0.001);
-        self::assertEqualsWithDelta(40400.0, $preview['items'][0]['debtor_total_remaining'], 0.001);
+        self::assertEqualsWithDelta(60600.0, $preview['totals']['remaining'], 0.001);
+        self::assertEqualsWithDelta(60600.0, $preview['items'][0]['debtor_total_remaining'], 0.001);
         self::assertNull($preview['items'][0]['legal_section']);
         $lastPage = $this->closing->provisionsPreview($this->supplierId, $this->periodId, 2);
         self::assertCount(1, $lastPage['items']);
-        self::assertEqualsWithDelta(400.0, $lastPage['items'][0]['remaining'], 0.001);
+        self::assertEqualsWithDelta(600.0, $lastPage['items'][0]['remaining'], 0.001);
         $this->closing->start($this->supplierId, $this->periodId, $this->rv(), $this->meta());
         $result = $this->closing->runProvisions($this->supplierId, $this->periodId, [
             ['invoice_id' => $seed, 'acct_amount' => 5],
@@ -338,6 +338,24 @@ final class ClosingProvisionsIncomeTaxTest extends TestCase
         self::assertSame('8c', $item['legal_section']);
         self::assertSame(1.0, $item['suggested_legal_pct']);
         self::assertEqualsWithDelta(20000.00, $item['suggested_legal_amount'], 0.001);
+    }
+
+    /**
+     * Hospodářský rok 1. 9. 2025 až 31. 8. 2026: opravná položka se tvoří k 31. 8. 2026,
+     * kdy už platí limit § 8c ZoR 50 000 Kč (zák. 360/2025 Sb. bez přechodného ustanovení),
+     * ne limit 30 000 Kč roku začátku období.
+     */
+    public function testFiscalYearUsesSection8cLimitValidOnBalanceSheetDay(): void
+    {
+        $this->periodId = $this->periods->create($this->supplierId, 2025, '2025-09-01', '2026-08-31');
+        $invId = $this->receivable(40000.00, '2025-09-02', '2025-06-30');
+
+        $preview = $this->closing->provisionsPreview($this->supplierId, $this->periodId);
+        $item = $this->findItem($preview['items'], $invId);
+
+        self::assertNotNull($item);
+        self::assertSame('8c', $item['legal_section']);
+        self::assertEqualsWithDelta(40000.00, $item['suggested_legal_amount'], 0.001);
     }
 
     public function testPotentiallyTimeBarredReceivableHasNoAutomaticLegalSuggestion(): void
@@ -554,6 +572,33 @@ final class ClosingProvisionsIncomeTaxTest extends TestCase
         $this->expectException(ClosingException::class);
         $this->expectExceptionMessageMatches('/kladn/i');
         $this->closing->runIncomeTax($this->supplierId, $this->periodId, 0.0, $this->rv(), $this->meta());
+    }
+
+    /**
+     * Veřejná obchodní společnost daň ze zisku neplatí, základ daně se daní u společníků
+     * (§ 18b odst. 1 a § 7 odst. 4 ZDP): krok Daň z příjmů nenabízí ani nepřijme předpis
+     * na 591/341 a vede k přeskočení; stejně odložená daň.
+     */
+    public function testGeneralPartnershipPostsNoIncomeTax(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET legal_form = '111' WHERE id = ?")->execute([$this->supplierId]);
+        $receivable = $this->receivable(500000.00, self::YEAR . '-03-01', self::YEAR . '-03-31');
+        self::assertGreaterThan(0, $receivable);
+
+        $preview = $this->closing->incomeTaxPreview($this->supplierId, $this->periodId);
+        self::assertFalse($preview['applicable']);
+        self::assertSame('partnership_vos', $preview['not_applicable_reason']);
+        self::assertSame('partnership_vos', $this->closing->deferredTaxPreview($this->supplierId, $this->periodId)['not_applicable_reason']);
+
+        $this->closing->start($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        try {
+            $this->closing->runIncomeTax($this->supplierId, $this->periodId, 105000.0, $this->rv(), $this->meta());
+            self::fail('V.o.s. nesmí zaúčtovat daň z příjmů ze zisku.');
+        } catch (ClosingException $e) {
+            self::assertSame('income_tax_not_applicable', $e->errorCode);
+        }
+        $this->closing->confirmStep($this->supplierId, $this->periodId, 'income_tax', 'skipped', null, $this->rv(), $this->meta());
+        self::assertNull($this->journal->findBySource($this->supplierId, 'income_tax', $this->periodId));
     }
 
     public function testIncomeTaxPreviewPrefillsFromFinalizedDppoReturn(): void

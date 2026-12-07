@@ -98,7 +98,8 @@ final class FxClosedPositionRepository
         return $proof;
     }
 
-    private function belongsOnlyTo(int $supplierId, string $sourceType, int $sourceId, string $type, int $id, bool $currentRead): bool
+    /** Úhrada (bankovní pohyb nebo pokladní doklad) patří jen tomuto dokladu. */
+    public function belongsOnlyTo(int $supplierId, string $sourceType, int $sourceId, string $type, int $id, bool $currentRead): bool
     {
         $owners = [];
         if ($sourceType === 'bank') {

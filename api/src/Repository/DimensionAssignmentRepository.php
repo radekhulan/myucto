@@ -507,6 +507,37 @@ final class DimensionAssignmentRepository
         $this->insertLineDimensions($supplierId, $lineId, $dims, $origins);
         return true;
     }
+    /**
+     * Doloží původ hodnotám řádku, které už nese s neznámým původem (hodnota se nemění).
+     * Hlídá stejné moduly vlastnící řádky jako výměna hodnot ({@see replaceLineDimensionsLocked()}).
+     *
+     * @param array<int,array{value_id:int, origin:string, ref:?string}> $byType typ => očekávaná hodnota a nový původ
+     * @return int počet přiřazení s doloženým původem
+     */
+    public function documentLineOrigins(int $supplierId, int $lineId, array $byType): int
+    {
+        if ($byType === []) return 0;
+        return (new DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $lineId, $byType): int {
+            (new \MyInvoice\Service\Accounting\Dimension\SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
+            (new IssuanceUseGuard($this->db))->lockClaims($supplierId);
+            (new \MyInvoice\Service\Property\Payments\Workflow\PaymentMutationContext($this->db))->acquire($supplierId);
+            (new \MyInvoice\Service\Nonprofit\Membership\MembershipUseGuard($this->db))->assertLinesMutable($supplierId, [$lineId]);
+            (new IssuanceUseGuard($this->db))->assertDimensionLinesMutable($supplierId, [$lineId]);
+            (new \MyInvoice\Service\Property\Payments\Workflow\PaymentMutationContext($this->db))->assertLinesMutable($supplierId, [$lineId]);
+            (new JointAllocationUseGuard($this->db))->assertLinesMutable($supplierId, [$lineId]);
+            (new \MyInvoice\Service\Accounting\Closing\AssetReserveSourceUseGuard($this->db, new JournalEntryRepository($this->db, new \MyInvoice\Service\ActivityLogger($this->db))))->assertLinesMutable($supplierId, [$lineId]);
+            $stmt = $this->db->pdo()->prepare("UPDATE journal_entry_line_dimensions SET assignment_origin = ?, assignment_origin_ref = ?
+                WHERE supplier_id = ? AND line_id = ? AND dimension_type_id = ? AND dimension_value_id = ? AND assignment_origin = 'unknown'");
+            $count = 0;
+            foreach ($byType as $typeId => $assignment) {
+                $origin = DimensionAssignmentOrigin::normalize(['origin' => $assignment['origin'], 'ref' => $assignment['ref']]);
+                $stmt->execute([$origin['origin'], $origin['ref'], $supplierId, $lineId, (int) $typeId, (int) $assignment['value_id']]);
+                $count += $stmt->rowCount();
+            }
+            return $count;
+        });
+    }
+
     /** @param array<int,int> $dims typ => hodnota */
     public function insertLineDimensions(int $supplierId, int $lineId, array $dims, array $origins = []): void
     {

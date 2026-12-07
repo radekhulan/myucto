@@ -28,7 +28,7 @@ Rozvaha je dostupná jen pro podvojné účetnictví.
 
 1. Otevřete `Účetnictví → Rozvaha`.
 2. V poli **Období** zvolte fiskální rok.
-3. V poli **Rozvahový den** zvolte datum uvnitř období. Prázdná hodnota znamená dřívější z posledního dne období a dneška.
+3. V poli **Rozvahový den** zvolte datum uvnitř období. Prázdná hodnota znamená u uzavřeného období jeho poslední den, u otevřeného dřívější z posledního dne období a dneška. Pole po načtení ukáže den, ke kterému je výkaz sestavený.
 4. V poli **Rozsah** ponechte **Automaticky (dle kategorie ÚJ)**, nebo zvolte **Plný rozsah**, **Zkrácený - malá ÚJ** či **Zkrácený - mikro ÚJ**.
 5. Podle potřeby přepněte **Kč / tis. Kč**. Mění jen zobrazení, výpočet i export zůstávají v korunách.
 6. Pro průběžnou rozvahu ke klientské výsledovce zaškrtněte **Průběžné časové rozlišení a odpisy**. Přesah dokladů s obdobím od–do za rozvahovým dnem se ukáže na 381 a 384, oprávky majetku zahrnou odpisy za uplynulé měsíce a výsledek běžného období se upraví stejně jako ve výsledovce ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)).
@@ -91,7 +91,9 @@ a používá členění tohoto rámce.
 | **Aktiva = Pasiva** je červená | Nesoulad v zápisech nebo v mapě; nejde o zaokrouhlení | Prověřte [Obratovou předvahu](56_Obratova_predvaha.md), mapu účtů a závěrkové zápisy. |
 | **Řádky aktiv se záporným netto** | Korekce je vyšší než brutto, nejčastěji je opravná položka zařazená jinam než pohledávka | Založte výjimku mapování s vazbou **k pohledávce** ([§ 57.4](#574-krok-za-krokem-zarazeni-uctu-do-jineho-radku)). |
 | **Výkaz nemá pro zvolené parametry žádná data.** | Ve zvoleném období a dni nejsou zaúčtované řádky | Zkontrolujte **Období** a **Rozvahový den**. |
-| Nenamapovaný nenulový účet | Účet nepokrývá žádná mapa | Zařaďte ho výjimkou mapování, jinak může výkaz zůstat neúplný. |
+| **Účty mimo výkaz** se seznamem účtů | Účet se zůstatkem nezařadila mapa do žádného řádku výkazu | Klikněte na **Zařazení účtů do výkazů** a účet přiřaďte řádku výjimkou mapování ([§ 57.4](#574-krok-za-krokem-zarazeni-uctu-do-jineho-radku)). |
+| **Výsledek hospodaření nesouhlasí** | Součet řádků výkazu se liší od zůstatků výsledkových účtů | Klikněte na **Zařazení účtů do výkazů** a zkontrolujte výjimky mapování. |
+| **Výkaz nezahrnuje pozdější zápisy.** | Rozvahový den je před koncem období a deník obsahuje zaúčtované zápisy s pozdějším datem; hláška uvádí jejich počet, poslední datum a vliv na výsledek | Klikněte na **Zobrazit k** a konci období, nebo ponechte průběžný výkaz. |
 | Sloupec minulého období nesedí s uzavřeným výkazem | Výjimky firmy se ve sloupci minulého období řídí pravidly běžného roku | V **Nastavení uzávěrky a výkazů** zapněte **Minulé období výkazů převzít z uzavřeného výkazu minulého roku**. |
 | Kladný běžný účet a kontokorent se nevzájemně nezkompenzovaly | Saldové účty se počítají po analytikách | Nejde o chybu, viz [§ 57.7.2](#5772-zustatky-znamenka-a-mapovani). |
 | Rozvahový den je odmítnut | Leží mimo období | Zvolte datum uvnitř období. |
@@ -101,8 +103,9 @@ a používá členění tohoto rámce.
 ### 57.7.1 Období, den a verze
 
 - **Období** určuje fiskální rok.
-- **Rozvahový den** musí ležet uvnitř období. Prázdná hodnota znamená dřívější
-  z posledního dne období a dneška.
+- **Rozvahový den** musí ležet uvnitř období. Prázdná hodnota znamená u uzavřeného
+  období jeho poslední den, u otevřeného dřívější z posledního dne období a dneška.
+  Zaúčtované zápisy s datem po rozvahovém dni výkaz nezahrnuje a ohlásí je nad tabulkou.
 - **Rozsah** volí automatický, plný, zkrácený pro malou nebo zkrácený pro
   mikro účetní jednotku.
 - **Kč / tis. Kč** mění pouze obrazovkové zobrazení. Výpočet i export zůstávají
@@ -215,7 +218,9 @@ nepřekračuje alespoň dvě ze tří mezí:
 | Velká | nad limity střední kategorie | nad limity střední kategorie | nad limity střední kategorie |
 
 Aktiva netto používají stejnou mapu jako rozvaha. Čistý obrat pro kategorizaci
-je obrat účtů 601, 602 a 604; zaměstnance přebírá nastavení účetnictví.
+je obrat účtů 601, 602 a 604; průměrný přepočtený počet zaměstnanců je údaj
+období z **Nastavení uzávěrky a výkazů** (viz [§ 72](72_Uzaverka.md)), bez něj nepotvrzený návrh
+ze mzdové evidence, na který výkaz upozorní.
 Limity jsou načteny podle roku konce období.
 
 Po uzavření se kritéria a hrubá kategorie období zmrazí. Změna kategorie se

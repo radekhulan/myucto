@@ -234,6 +234,9 @@ final class DeferredTax504Test extends TestCase
         $expected = (new \MyInvoice\Service\Accounting\Reports\Statement504Builder())->balanceSheet($balances, [], 'full');
         $actual = $container->get(\MyInvoice\Service\Accounting\Reports\FinancialStatementService::class)->balanceSheet($this->supplier, $this->period, '2097-06-30', 'full');
         self::assertArrayNotHasKey('deferred_tax_method', $actual);
+        // `later_entries` doplňuje služba výkazů (zápisy po datu výkazu), tvar výkazu 504 nemění.
+        self::assertArrayHasKey('later_entries', $actual['checks']);
+        unset($actual['checks']['later_entries']);
         foreach ($expected as $key => $value) self::assertSame(serialize($value), serialize($actual[$key]));
         self::assertFalse(Bootstrap::buildContainer()->get(DeferredTax504Service::class)->preview($this->supplier, $this->period)['enabled']);
     }

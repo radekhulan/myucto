@@ -93,7 +93,7 @@ watch(() => [props.periodId, props.rowVersion], () => { void load() }, { immedia
 
     <template v-if="preview">
       <div v-if="!preview.applicable" class="rounded-md bg-warning-50 px-3 py-2 text-warning-800">
-        {{ t('accounting.closing.deferred_tax500.not_applicable') }}
+        {{ t(preview.not_applicable_reason === 'partnership_vos' ? 'accounting.closing.deferred_tax500.not_applicable_vos' : 'accounting.closing.deferred_tax500.not_applicable') }}
       </div>
       <template v-else-if="preview.computation">
         <div class="text-xs text-neutral-500">

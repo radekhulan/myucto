@@ -1797,11 +1797,36 @@ export interface Statement504Report {
   rows?: Statement504Row[]
   profit_loss?: Statement504Row[]
   balances?: { account_id: number; code: string; name: string; account_type: string; opening_debit_balance: number; closing_debit_balance: number }[]
-  checks: Record<string, number | boolean>
+  checks: Record<string, number | boolean | StatementLaterEntries | null>
 }
 
 export function isStatement504(value: object): value is Statement504Report {
   return 'accounting_framework' in value && value.accounting_framework === 'cz_504'
+}
+
+/** Zaúčtované zápisy období s datem po dni výkazu, které výkaz nezahrnuje. */
+export interface StatementLaterEntries {
+  entries: number
+  profit_entries: number
+  last_date: string | null
+  /** Vliv na výsledek hospodaření (výnosy − náklady). */
+  profit_effect: number
+  period_ends_on: string
+}
+
+/** Účet se zůstatkem, který výkaz nezařadil do žádného řádku. */
+export interface StatementUnmappedAccount {
+  account_id: number
+  account_code: string
+  name: string
+  balance: number
+}
+
+/** Kontroly úplnosti výkazu sdílené rozvahou, VZZ, pohledem po účtech i výkazy 504. */
+export interface StatementCompletenessChecks {
+  profit_matches?: boolean
+  unmapped_accounts?: StatementUnmappedAccount[]
+  later_entries?: StatementLaterEntries | null
 }
 
 export interface BalanceSheetReport {
@@ -1816,7 +1841,7 @@ export interface BalanceSheetReport {
   assets: BalanceSheetAssetRow[]
   liabilities: StatementRow[]
   accrual_spread?: StatementAccrualSpread
-  checks: {
+  checks: StatementCompletenessChecks & {
     assets_net: number
     liabilities_total: number
     balanced: boolean
@@ -2006,7 +2031,7 @@ export interface IncomeStatementReport {
   prev_period: ReportPeriod | null
   rows: StatementRow[]
   accrual_spread?: StatementAccrualSpread
-  checks: {
+  checks: StatementCompletenessChecks & {
     profit_current: number
     net_turnover: number
   }
@@ -2111,6 +2136,7 @@ export interface StatementAccountsReport {
     profit_matches: boolean
     technical_residual: number
     unassigned_count: number
+    later_entries?: StatementLaterEntries | null
   }
   columns?: StatementAccountColumns
   /** Jen při `accrual_spread=1`: úpravy jsou přímo v obratech a KS účtů. */
@@ -2471,6 +2497,9 @@ export interface EntityCategory {
   thresholds: Record<string, unknown>
   scope: EffectiveScope
   scope_override: string | null
+  /** Odkud je počet zaměstnanců (AverageEmployeesService): údaj období, výchozí firmy, návrh ze mezd, nic. */
+  employees_source?: 'period' | 'supplier' | 'payroll' | 'none'
+  employees_warning?: string | null
 }
 
 export interface ReportingSettings {
@@ -2803,6 +2832,9 @@ export const accountingApi = {
   /** Začátek prvního účetního období (firma vzniklá v průběhu roku, § 3 ZoÚ). */
   updatePeriodStart: (id: number, startsOn: string, rowVersion: number) =>
     api.patch<AccountingPeriod>(`/accounting/periods/${id}`, { starts_on: startsOn, row_version: rowVersion }).then(r => r.data),
+  /** Smaže prázdné omylem vzniklé období (jen kde seznam vrací `deletable`). */
+  deletePeriod: (id: number, rowVersion: number) =>
+    api.delete<{ deleted: boolean, id: number }>(`/accounting/periods/${id}`, { params: { row_version: rowVersion } }).then(r => r.data),
 
   // Deník
   listJournal: (filters?: JournalFilters) => {

@@ -70,6 +70,7 @@ final class AssetAction
         $filters = [
             'status'   => $status !== '' ? $status : null,
             'q'        => $search !== '' ? $search : null,
+            'taken_over_draft' => in_array((string) ($q['taken_over_draft'] ?? ''), ['1', 'true'], true),
             'page'     => max(1, (int) ($q['page'] ?? 1)),
             'per_page' => max(1, min(self::MAX_PER_PAGE, (int) ($q['per_page'] ?? 50))),
         ];

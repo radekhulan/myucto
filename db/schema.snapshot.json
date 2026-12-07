@@ -1299,7 +1299,11 @@
         "2393_payroll_workflow_reason_text.sql",
         "2394_eet_invoice_pdf_opt_in.sql",
         "2395_api_token_roles.sql",
-        "2396_purchase_invoice_inbox_ai_attempts.sql"
+        "2396_purchase_invoice_inbox_ai_attempts.sql",
+        "2397_fx_settlement_decisions.sql",
+        "2398_tax_profile_eet_2027.sql",
+        "2399_nonprofit_source_classification_batches.sql",
+        "2400_accounting_period_avg_employees.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -1902,6 +1906,7 @@
                 "approval_document_hash": "char(64) NULL DEFAULT NULL",
                 "approved_at": "datetime NULL DEFAULT NULL",
                 "approved_by": "int(11) NULL DEFAULT NULL",
+                "avg_employees": "decimal(9,1) NULL DEFAULT NULL",
                 "closed_at": "datetime NULL DEFAULT NULL",
                 "closed_by": "int(11) NULL DEFAULT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
@@ -6998,6 +7003,40 @@
                 "source_snapshot": "json_valid(`source_snapshot`)"
             }
         },
+        "fx_settlement_decisions": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "account_id": "bigint(20) unsigned NOT NULL",
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "currency_code": "char(3) NOT NULL",
+                "decision": "enum('ledger','exclude') NOT NULL",
+                "doc_id": "bigint(20) unsigned NOT NULL",
+                "doc_type": "enum('invoice','purchase_invoice') NOT NULL",
+                "effective_from": "date NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "period_id": "bigint(20) unsigned NOT NULL",
+                "proof": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "reason": "varchar(500) NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_fxsd_period": "BTREE (supplier_id, period_id)",
+                "uq_fxsd_document": "UNIQUE BTREE (supplier_id, doc_type, doc_id, account_id, currency_code)"
+            },
+            "foreign_keys": {
+                "fk_fxsd_period": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_fxsd_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_fxsd_proof": "json_valid(`proof`)",
+                "chk_fxsd_reason": "char_length(trim(`reason`)) > 0",
+                "proof": "json_valid(`proof`)"
+            }
+        },
         "gopay_clearings": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -10551,6 +10590,39 @@
             "checks": {
                 "chk_nmr_amount": "`amount` > 0",
                 "chk_nmr_classification": "`classification_json` is null or json_valid(`classification_json`)"
+            }
+        },
+        "nonprofit_source_classification_batches": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "assignments": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "filter": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "period_id": "bigint(20) unsigned NOT NULL",
+                "reason": "varchar(500) NOT NULL",
+                "result": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_nscb_period": "BTREE (supplier_id, period_id, id)"
+            },
+            "foreign_keys": {
+                "fk_nscb_period": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nscb_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "assignments": "json_valid(`assignments`)",
+                "chk_nscb_assignments": "json_valid(`assignments`)",
+                "chk_nscb_filter": "json_valid(`filter`)",
+                "chk_nscb_reason": "char_length(trim(`reason`)) > 0",
+                "chk_nscb_result": "`result` is null or json_valid(`result`)",
+                "filter": "json_valid(`filter`)",
+                "result": "json_valid(`result`)"
             }
         },
         "nonprofit_tax_assessment_funding_members": {
@@ -29883,6 +29955,7 @@
                 "disability_12_months": "tinyint(3) unsigned NOT NULL DEFAULT 0",
                 "disability_3_months": "tinyint(3) unsigned NOT NULL DEFAULT 0",
                 "donations": "decimal(12,2) NOT NULL DEFAULT 0.00",
+                "eet_surcharge_months": "tinyint(3) unsigned NOT NULL DEFAULT 0",
                 "flat_tax_band": "enum('none','band1','band2','band3') NOT NULL DEFAULT 'none'",
                 "id": "int(10) unsigned NOT NULL AUTO_INCREMENT",
                 "is_secondary": "tinyint(1) NOT NULL DEFAULT 0",
@@ -29892,6 +29965,7 @@
                 "mortgage_months": "tinyint(3) unsigned NOT NULL DEFAULT 12",
                 "mortgage_pre_2021": "tinyint(1) NOT NULL DEFAULT 0",
                 "pension_contrib": "decimal(12,2) NOT NULL DEFAULT 0.00",
+                "sales_evidence_credit": "tinyint(1) NOT NULL DEFAULT 0",
                 "sickness_insured": "tinyint(1) NOT NULL DEFAULT 0",
                 "sickness_monthly_base": "int(10) unsigned NULL DEFAULT NULL",
                 "spouse_credit": "tinyint(1) NOT NULL DEFAULT 0",

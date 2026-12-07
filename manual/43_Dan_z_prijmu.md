@@ -47,7 +47,10 @@ DPPO pro účetní rámec 504 vychází z potvrzeného právního profilu a daň
 posouzení konkrétního účetního období. Aplikace samostatně ukazuje dostupnost
 výpočtu, finalizace, XML a podání. Období začínající v roce 2026 lze v rozsahu
 ověřených pravidel vypočítat, dostupný formulář DPPDP9 05.01.01 však jeho
-finalizaci a podání neumožňuje. Historická období s rámcem 500 zůstávají
+finalizaci a podání neumožňuje: zveřejněná struktura přijímá začátek období nejpozději
+30. 12. 2025. Stránka DPPO neziskové organizace to v části **Dostupné operace přiznání** vysvětlí
+a odkáže na zveřejněnou strukturu na daňovém portálu. Výpočet daně a jeho zaúčtování v uzávěrce
+fungují, dokončení, XML a podání se zpřístupní aktualizací po zveřejnění nové struktury. Historická období s rámcem 500 zůstávají
 dostupná i po změně současného rámce firmy. Rozhoduje rámec příslušného období.
 
 ## 43.3 Krok za krokem: sestavení a podání přiznání
@@ -256,6 +259,23 @@ samostatně sazbou **15 %**. Příjmy zahrnuté sem se v § 8 (ř. 38) neuvádě
 ani § 35c se na tuto daň neuplatňují - přičítá se až k výsledné dani. Do XML se údaj
 **nezapisuje** (atributy nejsou v úředním schématu popsané), příslušné řádky vyplňte ručně v EPO;
 systém na to u nenulové částky upozorní.
+
+#### Přirážka EET OFF a sleva na evidenci tržeb (DPFO, od roku 2027)
+
+Od zdaňovacího období 2027 nabízí daňový profil v části odpočtů a slev dvě pole:
+
+- **Přirážka EET OFF - měsíce:** počet měsíců, kdy jste byli přihlášeni k přirážce
+  zprošťující povinnosti evidovat tržby, ale daň za rok se nerovná paušální dani (například
+  po překročení limitu pásma). Přirážka **1 400 Kč** za každý měsíc zvýší daň, případně
+  nejdřív sníží daňový bonus (§ 16ab odst. 4 až 6 ZDP).
+- **Sleva na evidenci tržeb:** zaškrtněte jen za první zdaňovací období, ve kterém jste
+  zaevidovali tržbu, kterou jste evidovat museli. Sleva je **5 000 Kč**, nebo kladný rozdíl
+  15 % dílčího základu podle § 7 a základní slevy na poplatníka, je-li nižší (§ 35be ZDP).
+  Tržby evidované podle dřívějšího zákona o evidenci tržeb se nepočítají.
+
+Obojí se promítne do výpočtu daně a doplatku. Tiskopis přiznání za rok 2027 zatím není
+vydaný, proto XML samostatné údaje pro přirážku ani pro slevu nenese; systém na to upozorní
+a příslušné řádky doplňte ručně v EPO.
 
 #### Paušální výdaj na dopravu (§ 24/2/zt, DPPO)
 
@@ -469,6 +489,21 @@ a XML) počítá jen se zaúčtovanými položkami a schválenými ručními úp
 závěrku dokončete podle
 [kapitoly Účetní závěrka](72_Uzaverka.md).
 
+#### Veřejná obchodní a komanditní společnost (DPPO)
+
+Aplikace pozná osobní společnost podle právní formy firmy (111 v.o.s., 113 k.s.).
+
+- **Veřejná obchodní společnost:** základ daně (ř. 200) se celý rozděluje mezi společníky podle podílu na zisku
+  a daní se v jejich přiznáních (§ 7 odst. 4 a § 20 odst. 5 ZDP). Přiznání ho ukáže na ř. 201, ř. 220 a daň jsou nulové,
+  protože v.o.s. daň ze zisku neplatí (§ 18b odst. 1 ZDP). Přiznání k DPPO v.o.s. podávat nemusí (§ 38mb písm. c) ZDP),
+  aplikace na to upozorní. V uzávěrce kroky Daň z příjmů a Odložená daň přeskočte.
+- **Komanditní společnost:** základ daně se sníží o část připadající komplementářům (ř. 201, § 20 odst. 4 ZDP), stejně
+  i daňová ztráta (§ 34 odst. 2). Daň se počítá ze zbytku na ř. 220. Podíl komplementářů na zisku zadejte v poli
+  **Podíl komplementářů na zisku (%)** podle společenské smlouvy; bez něj aplikace použije zákonnou polovinu (§ 126 odst. 1
+  zákona o obchodních korporacích) a upozorní na to.
+
+Výsledek hospodaření na ř. 10 je před převodem podílů společníkům (účtová skupina 59 se do něj nepočítá).
+
 ### 43.11.8 Zálohy na daň a pojistné
 
 Na kartě **Zálohy na daň a pojistné** se z **finalizovaného
@@ -516,16 +551,19 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
 - **Karty majetku v konceptu bez odpisů na 551** (jen DPPO) - karta v konceptu, k níž jsou v deníku
   roku účetní odpisy, snižuje základ bez daňového odpisu. Jde-li o kladné odpisy v deníku převzatém
   z jiného programu, je kontrola **blokující**: přiznání nejde finalizovat, dokud karty nedoplníte
-  a nezařadíte do užívání. Ruční zápis se stejným číslem jako karta, záporný zůstatek (storno)
+  a nezařadíte do užívání. Tlačítko **Zařadit převzaté karty** otevře hromadné zařazení
+  (kapitola [Majetek](28_Majetek.md), 28.4.1). Ruční zápis se stejným číslem jako karta, záporný zůstatek (storno)
   a nezisková organizace dostanou jen upozornění.
 - **Obrat účtu 543 = zadané dary (§ 20/8)** - dary na účtu 543 musí sedět s dary zadanými do přiznání.
 - **VH přiznání = VH výsledovky** - výsledek hospodaření z přiznání se porovná s výsledovkou
   (nezávislá cesta výpočtu přes výkaz zisku a ztráty); rozdíl signalizuje chybu v mapování osnovy.
 - **Nedaňové účty s obratem (ř. 40)** - informativní výčet nedaňových účtů s nenulovým obratem
   a částkami (drill-down do deníku), ať máte jistotu o řádku 40.
-- **DPH přiznání za rok podána** (archivní pokrytí DPH za rok) - u plátce kontrola, že za všechna měsíční nebo
-  čtvrtletní období existuje archivní záznam DPH. Současná kontrola nerozlišuje stažené
-  a skutečně odeslané XML, proto je jen upozorněním a nenahrazuje doručenky z EPO.
+- **DPH přiznání za rok podána** - u plátce kontrola, že za všechna měsíční nebo čtvrtletní období DPH
+  ve zdaňovacím období (u hospodářského roku i přes přelom kalendářních let) je přiznání k DPH označené
+  jako podané. Vygenerované nebo stažené XML se nepočítá. Přiznání podaná předchozím programem nebo přímo
+  v EPO zapíšete tlačítkem **Zapsat podání mimo MyÚčto** (viz [§ 49.6.2](49_Archiv_podani_a_rekonciliace.md#4962-zapiste-podani-mimo-myucto)).
+  Kontrola je upozorněním a nenahrazuje doručenky z EPO.
 
 U DPFO se jako **varování** zobrazují také nedokončená roční uzávěrka daňové evidence,
 nezařazený příjem, bankovní

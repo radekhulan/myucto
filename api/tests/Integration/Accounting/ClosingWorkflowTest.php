@@ -1057,6 +1057,71 @@ final class ClosingWorkflowTest extends TestCase
         self::assertSame('other_entries', $this->closing->incomeTaxPreview($sid, $pid)['existing_booked_outside']);
     }
 
+    /**
+     * Vratka z dodatečného přiznání za minulý rok zaúčtovaná během roku na 591 není daň
+     * tohoto roku. Bez potvrzení krok předpis odmítne (mohla by to být daň roku), s výslovným
+     * potvrzením „daň minulých let" předpis roku zaúčtuje vedle ní a zápis eviduje.
+     */
+    public function testPriorYearTaxOn591DoesNotReplaceCurrentYearTax(): void
+    {
+        $this->seedScenario();
+        $refundId = $this->manual([self::l('341', 'debit', 300.00), self::l('591', 'credit', 300.00)], self::YEAR . '-07-02');
+        $this->runStepsUntilIncomeTax();
+        $sid = $this->supplierId;
+        $pid = $this->periodId;
+
+        $preview = $this->closing->incomeTaxPreview($sid, $pid);
+        self::assertSame(self::cents(-300.00), self::cents((float) $preview['booked_outside_wizard']));
+        self::assertSame([$refundId], array_column($preview['booked_outside_entries'], 'entry_id'));
+        self::assertSame(self::cents(-300.00), self::cents((float) $preview['booked_outside_entries'][0]['amount']));
+
+        try {
+            $this->closing->runIncomeTax($sid, $pid, 1260.0, $this->rv(), $this->meta());
+            self::fail('Bez potvrzení se předpis vedle jiného zápisu na 591 neúčtuje.');
+        } catch (ClosingException $e) {
+            self::assertSame('income_tax_booked_outside', $e->errorCode);
+        }
+
+        $booked = $this->closing->runIncomeTax($sid, $pid, 1260.0, $this->rv(), $this->meta(), null, null, true);
+        self::assertSame(self::cents(1260.00), self::cents((float) $booked['amount']));
+        $step = $this->closing->state($sid, $pid)['steps'][array_search('income_tax', array_column($this->closing->state($sid, $pid)['steps'], 'step_key'), true)];
+        self::assertSame('done', $step['status']);
+        self::assertSame(self::cents(-300.00), self::cents((float) $step['payload']['prior_year_outside']));
+        self::assertSame(self::cents(-300.00), self::cents((float) $this->closing->incomeTaxPreview($sid, $pid)['existing_prior_year_outside']));
+        self::assertNotNull($this->journal->findBySource($sid, 'income_tax', $pid));
+    }
+
+    /**
+     * Otevírací rozvaha převzatá z jiného programu s haléřovým zbytkem na 701: uzavření
+     * knih skončilo chybou 500 (closing_unbalanced_702) a rok nešel uzavřít. Zbytek se nese
+     * do uzávěrky i do otevření dalšího roku jako v původním programu a kontrola na něj upozorní.
+     */
+    public function testOpeningResidueOn701IsCarriedIntoNextYear(): void
+    {
+        $this->posting->postDocument($this->supplierId, 'opening', null, [
+            self::l('221', 'debit', 1000.00),
+            self::l('701', 'debit', 0.03),
+            self::l('411', 'credit', 1000.03),
+        ], ['entry_date' => self::YEAR . '-01-01', 'period_id' => $this->periodId] + $this->meta());
+        $this->seedScenario();
+        $this->runStepsUntilCloseReady();
+
+        $period = $this->periods->findById($this->supplierId, $this->periodId);
+        $check = array_column($this->closing->buildChecks($this->supplierId, $period, null, null, 50, ['opening_balance_residue']), null, 'key')['opening_balance_residue'];
+        self::assertSame(['warning', false, 0.03], [$check['severity'], $check['ok'], $check['value']['balance']]);
+
+        $this->closing->closeBooks($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        $this->closing->openNext($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        $next = $this->periods->nextPeriod($this->supplierId, self::ENDS_ON);
+        $q = $this->db->pdo()->prepare(
+            "SELECT ROUND(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 2)
+               FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN chart_of_accounts a ON a.id = l.account_id
+              WHERE l.supplier_id = ? AND e.period_id = ? AND a.account_code LIKE '701%'"
+        );
+        $q->execute([$this->supplierId, (int) $next['id']]);
+        self::assertSame(self::cents(0.03), self::cents((float) $q->fetchColumn()));
+    }
+
     /** Bez zaúčtované daně potvrzení „zaúčtováno" odmítne. */
     public function testIncomeTaxConfirmWithoutBookedTaxIsRefused(): void
     {

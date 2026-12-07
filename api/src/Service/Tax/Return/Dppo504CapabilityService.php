@@ -91,9 +91,13 @@ final class Dppo504CapabilityService
         if (!$manifest['xsd_verified']) {
             return $this->blocked('nonprofit_dppo_form_schema_unverified', 'Připnuté oficiální schéma DPPDP9 neodpovídá ověřenému otisku.');
         }
-        $latestStart = $returnType === 'A' ? '2025-12-30' : '2025-12-31';
-        if ($startsOn < '2021-01-01' || $startsOn > $latestStart) {
-            return $this->blocked('nonprofit_dppo_form_period_not_supported', 'Zveřejněná struktura DPPDP9 05.01.01 nepřijímá začátek tohoto období. Výpočet zůstává dostupný bez finalizace, XML a podání.');
+        if (!EpoFormPeriods::dppoAcceptsStart($startsOn, $returnType)) {
+            // Kritická kontrola zdobd_od v oficiálním XSD připnuté verze ({@see EpoFormPeriods}).
+            // Novou strukturu zveřejňuje finanční správa až pro podání.
+            $latestStart = strtoupper($returnType) === 'A' ? EpoFormPeriods::DPPO_LAST_START_REGULAR : EpoFormPeriods::DPPO_LAST_START_OTHER;
+            return $this->blocked('nonprofit_dppo_form_period_not_supported', 'Zveřejněná struktura DPPDP9 ' . self::FORM_VERSION
+                . ' přijímá začátek období nejpozději ' . (new \DateTimeImmutable($latestStart))->format('j. n. Y')
+                . '. Výpočet zůstává dostupný; finalizace, XML a podání se zpřístupní po zveřejnění nové struktury finanční správou.');
         }
         if (!$calculationAccepted) {
             return $this->blocked('nonprofit_dppo_calculation_not_accepted', 'Finalizace, XML a podání DPPO 504 vyžadují výslovnou akceptaci výpočtu správcem firmy. Výpočet zůstává dostupný.');

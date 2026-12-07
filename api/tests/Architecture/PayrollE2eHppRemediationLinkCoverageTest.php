@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Architecture;
 use MyInvoice\Service\Payroll\People\PayrollPersonDataGapCatalog;
 use MyInvoice\Service\Payroll\Run\PayrollHourlyAverageEarningLink;
 use MyInvoice\Service\Payroll\Run\PayrollRunIssueGuidance;
+use MyInvoice\Service\Payroll\Payment\PayrollSocialSecurityOfficeIdentifiers;
 use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotBuilder;
 use MyInvoice\Service\Payroll\Run\PayrollRunWholeCrownInputs;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzBlockerCatalog;
@@ -80,6 +81,8 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
         'self::hourlyAverageMinimumLink($periodStart, $employmentId)' => 'testDynamicPathHelpersLeadToExistingPages',
         '$validation->remediationPath' => 'jen předává hotovou cestu validace',
         '$e->remediationPath' => 'jen předává cestu PayrollRunSnapshotFixableException',
+        '$exception->remediationPath' => 'jen předává cestu PayrollRunSnapshotFixableException',
+        '$issue[\'remediation_path\']' => 'PayrollSocialSecurityOfficeIdentifiers::issue(): kryje testDynamicPathHelpersLeadToExistingPages',
         'null' => 'readiness_check_failed: nález bez místa opravy',
         '' => 'validace bez odkazu',
     ];
@@ -322,6 +325,11 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
         $this->checkLink('dimensionSplitPath', $split->invoke(null, 22), $problems);
         $this->checkLink('dimensionSplitPath(0)', $split->invoke(null, 0), $problems);
         $this->checkLink('hourlyAverageMinimumLink', PayrollRunSnapshotBuilder::hourlyAverageMinimumLink('2026-05-01', 22), $problems);
+        foreach ([[null, '0012345678'], ['110', null]] as [$officeCode, $variableSymbol]) {
+            $issue = PayrollSocialSecurityOfficeIdentifiers::issue($officeCode, $variableSymbol, 'Účtárna');
+            self::assertNotNull($issue);
+            $this->checkLink('PayrollSocialSecurityOfficeIdentifiers::' . $issue['code'], $issue['remediation_path'], $problems);
+        }
 
         self::assertSame([], array_values(array_unique($problems)));
     }

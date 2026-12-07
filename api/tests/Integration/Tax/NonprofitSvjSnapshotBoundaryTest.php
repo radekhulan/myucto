@@ -55,5 +55,19 @@ final class NonprofitSvjSnapshotBoundaryTest extends TestCase
         foreach($snapshot['sources']as$row)if($row['kind']==='revenue'&&!isset($row['svj_owner_facts']))$a['decisions'][$row['id']]=['title'=>'gift','evidence'=>'Synthetic received third-party private gift, not owner contribution','facts'=>['claim_exemption'=>false,'income_treatment'=>'separate_taxable_income','income_attribution_evidence'=>'Synthetic separate taxable SVJ gift and measured related agenda']];
         $preview=$tax->preview($s,$period,$a);self::assertSame(-150000,$preview['result']['assessed_result_cents']);$receipt=$tax->confirm($s,$period,$a,$preview['snapshot']['input_hash'],'Synthetic separately documented mixed purposes','mixed-confirm',$actor);$actual=array_column($receipt['result']['rows'],null,'line_id');self::assertSame(0,$actual[$management]['deductible_cents']);self::assertSame(300000,$actual[$taxable]['deductible_cents']);self::assertSame(0,$actual[$management]['funded_excluded_cents']);self::assertSame(-150000,$receipt['result']['assessed_result_cents']);self::assertFalse($this->db->pdo()->inTransaction());
     }
+    /**
+     * Náhled odložené daně 504 přes HTTP běží mimo transakci volajícího a otiskuje podklady
+     * daňového posouzení aktuálním čtením se zámkem období. V transakci READ ONLY ho MariaDB
+     * odmítla (1792) a náhled vracel 500; testy ve vlastní transakci to nezachytily.
+     */
+    public function testDeferredTax504PreviewOutsideCallerTransaction():void
+    {
+        $this->fundingIssue();$s=$this->f['supplier'];$period=(int)$this->container->get(AccountingPeriodRepository::class)->findByYear($s,2026)['id'];
+        if($this->db->pdo()->inTransaction())$this->db->pdo()->commit();self::assertFalse($this->db->pdo()->inTransaction());
+        $counts=$this->counts();
+        $preview=$this->container->get(\MyInvoice\Service\Accounting\Closing\ClosingService::class)->deferredTaxPreview($s,$period);
+        self::assertSame('cz_504',$preview['accounting_framework']);self::assertFalse($preview['enabled']);self::assertNotSame('',$preview['source_hash']);
+        self::assertSame($counts,$this->counts());self::assertFalse($this->db->pdo()->inTransaction());
+    }
     private function counts():array{return[(int)$this->db->pdo()->query('SELECT COUNT(*) FROM journal_entries')->fetchColumn(),(int)$this->db->pdo()->query('SELECT COUNT(*) FROM nonprofit_tax_assessments')->fetchColumn()];}
 }

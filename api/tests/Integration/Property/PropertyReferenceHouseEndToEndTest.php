@@ -230,7 +230,7 @@ final class PropertyReferenceHouseEndToEndTest extends TestCase
         // Oficiální rozvaha 504 s nevypořádaným 931 záměrně nevznikne; dubnový stav ukazuje manažerský pohled po účtech.
         $view = $this->container->get(\MyInvoice\Service\Accounting\Reports\FinancialStatementService::class)->accountView($this->supplier, $year2027, '2027-04-25');
         self::assertSame('management', $view['view_kind']);
-        self::assertEquals(['unresolved_pending_result' => 730, 'reconciliation_difference' => 0], $view['checks']);
+        self::assertEquals(['unresolved_pending_result' => 730, 'reconciliation_difference' => 0, 'later_entries' => null], $view['checks']);
         $assets = $liabilities = 0.0;
         foreach ($view['balances'] as $row) {
             if ($row['closing_debit_balance'] > 0) $assets += $row['closing_debit_balance'];

@@ -89,11 +89,34 @@ final class TaxConstants
         throw new \OutOfRangeException('Pro rok ' . $year . ' nejsou ověřené daňové konstanty.');
     }
 
-    /** @return array{monthly_surcharge:int,prior_income_limit:int}|null */
+    /**
+     * Přirážka zprošťující povinnosti evidovat tržby (EET OFF), zákon č. 180/2026 Sb.,
+     * část druhá, účinnost 1. 1. 2027: přirážka 1 400 Kč měsíčně (§ 38lk odst. 8 ZDP)
+     * zvyšuje zálohu prvního pásma (§ 38lk odst. 7 písm. a)); přihlásit se může poplatník,
+     * jehož příjmy ze samostatné činnosti v předchozím období nepřesáhly 1 000 000 Kč
+     * (§ 2b odst. 1 písm. a) a odst. 2 písm. a)).
+     *
+     * @return array{monthly_surcharge:int,prior_income_limit:int}|null
+     */
     public static function eetOffTerms(int $year): ?array
     {
         return $year === 2027
             ? ['monthly_surcharge' => 1400, 'prior_income_limit' => 1000000]
+            : null;
+    }
+
+    /**
+     * Sleva na evidenci tržeb, § 35ba odst. 1 písm. h) a § 35be ZDP ve znění zák.
+     * č. 180/2026 Sb., účinnost 1. 1. 2027: nejvýše 5 000 Kč (§ 35be odst. 1 písm. a)),
+     * jinak kladný rozdíl 15 % dílčího základu podle § 7 a základní slevy na poplatníka
+     * (písm. b) a c)). Výpočet drží {@see EetTaxSettlement::salesEvidenceCredit()}.
+     *
+     * @return array{max_credit:int,section7_base_rate:float}|null
+     */
+    public static function salesEvidenceCreditTerms(int $year): ?array
+    {
+        return $year === 2027
+            ? ['max_credit' => 5000, 'section7_base_rate' => 0.15]
             : null;
     }
 
@@ -1605,7 +1628,9 @@ final class TaxConstants
             'bad_debt_provision_8a_50pct_months' => 18,
             'bad_debt_provision_8a_100pct_months' => 30,
             'bad_debt_provision_8c_months' => 12,
-            'bad_debt_provision_8c_limit' => 30000,
+            // § 8c písm. b) a d) ZoR ve znění zák. č. 360/2025 Sb. (účinnost 1. 1. 2026, bez přechodného
+            // ustanovení): limit pohledávky i souhrnu za dlužníka a období 50 000 Kč (do 2025 30 000 Kč).
+            'bad_debt_provision_8c_limit' => 50000,
             'receivable_limitation_warning_months' => 36,
             // § 46 odst. 1 písm. f) ZDPH — malá nedobytná pohledávka (věřitelská oprava
             // základu daně): limit vč. daně, roční strop na dlužníka, lhůta po splatnosti.
@@ -1787,7 +1812,9 @@ final class TaxConstants
             'bad_debt_provision_8a_50pct_months' => 18,
             'bad_debt_provision_8a_100pct_months' => 30,
             'bad_debt_provision_8c_months' => 12,
-            'bad_debt_provision_8c_limit' => 30000,
+            // § 8c písm. b) a d) ZoR ve znění zák. č. 360/2025 Sb. (účinnost 1. 1. 2026, bez přechodného
+            // ustanovení): limit pohledávky i souhrnu za dlužníka a období 50 000 Kč (do 2025 30 000 Kč).
+            'bad_debt_provision_8c_limit' => 50000,
             'receivable_limitation_warning_months' => 36,
             // § 46 odst. 1 písm. i) ZDPH ve znění zák. č. 180/2026 Sb. (účinnost 1. 1. 2027):
             // pohledávka nejvýš 20 000 Kč vč. daně, aspoň 3 měsíce po splatnosti, souhrn

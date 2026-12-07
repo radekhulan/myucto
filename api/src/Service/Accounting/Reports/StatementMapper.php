@@ -101,26 +101,43 @@ final class StatementMapper
      * Nenamapované účty s nenulovým zůstatkem. Slouží jako kontrola
      * úplnosti výkazů pro uživatelské syntetiky mimo standardní mapu.
      *
+     * Účet je namapovaný, jen když ho {@see map()} opravdu do některého řádku zařadí:
+     * stejný výběr záznamů ({@see entriesFor()}: nejdelší prefix a strana zůstatku)
+     * a s `$rows` navíc řádek, který ve verzi výkazu existuje. Dřív stačil jakýkoli
+     * shodný prefix, takže účet, jehož záznam mířil na řádek mimo verzi (výjimka,
+     * mapa funkcí), z výkazu tiše vypadl a kontrola mlčela.
+     *
+     * @param list<array<string,mixed>>|null $rows statement_rows verze; null = existenci řádku nekontrolovat
      * @return list<array{account_id:int,account_code:string,name:string,balance:float}>
      */
-    public function unmappedBalances(array $map, array $balances, array $accountTypes = []): array
+    public function unmappedBalances(array $map, array $balances, array $accountTypes = [], ?array $rows = null): array
     {
+        $rowCodes = null;
+        if ($rows !== null) {
+            $rowCodes = [];
+            foreach ($rows as $r) {
+                $rowCodes[(string) $r['row_code']] = true;
+            }
+        }
         $out = [];
         foreach ($balances as $b) {
             if ($accountTypes !== [] && !in_array((string) $b['account_type'], $accountTypes, true)) {
                 continue;
             }
             $code = (string) $b['code'];
+            $balance = round((float) $b['md'] - (float) $b['d'], 2);
+            $balCents = (int) round($balance * 100);
+            if ($balCents === 0) {
+                continue;
+            }
             $mapped = false;
-            foreach ($map as $m) {
-                $prefix = (string) $m['account_prefix'];
-                if ($prefix !== '' && str_starts_with($code, $prefix)) {
+            foreach ($this->entriesFor($map, $code, $balCents) as $m) {
+                if ($rowCodes === null || isset($rowCodes[(string) $m['row_code']])) {
                     $mapped = true;
                     break;
                 }
             }
-            $balance = round((float) $b['md'] - (float) $b['d'], 2);
-            if (!$mapped && (int) round($balance * 100) !== 0) {
+            if (!$mapped) {
                 $out[] = [
                     'account_id' => (int) $b['account_id'],
                     'account_code' => $code,

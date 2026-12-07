@@ -20,7 +20,10 @@ final class DeferredTax504Service
     {
         $pdo = $this->db->pdo();
         $own = !$pdo->inTransaction();
-        if ($own) $pdo->exec('START TRANSACTION READ ONLY');
+        // Ne READ ONLY: otisk podkladů daňového posouzení ({@see DeferredTax504Repository::sourceHash()})
+        // čte podklady aktuálním čtením se zámkem období a v transakci READ ONLY ho MariaDB odmítne
+        // (1792). Transakce se na konci vždy vrací, takže čtení nic nezapíše.
+        if ($own) $pdo->exec('START TRANSACTION');
         try {
             $period = $this->periods->findById($supplierId, $periodId);
             $this->assertFramework($supplierId, $period, false);
@@ -50,7 +53,10 @@ final class DeferredTax504Service
         $pdo = $this->db->pdo();
         if ($currentRead && !$pdo->inTransaction()) throw new \LogicException('Current deferred closing check requires caller transaction.');
         $own = !$pdo->inTransaction();
-        if ($own) $pdo->exec('START TRANSACTION READ ONLY');
+        // Ne READ ONLY: otisk podkladů daňového posouzení ({@see DeferredTax504Repository::sourceHash()})
+        // čte podklady aktuálním čtením se zámkem období a v transakci READ ONLY ho MariaDB odmítne
+        // (1792). Transakce se na konci vždy vrací, takže čtení nic nezapíše.
+        if ($own) $pdo->exec('START TRANSACTION');
         try {
             if ($currentRead) (new \MyInvoice\Service\Accounting\Dimension\SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
             $period = $currentRead ? $this->periods->findForUpdate($periodId, $supplierId) : $this->periods->findById($supplierId, $periodId);

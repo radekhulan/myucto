@@ -92,6 +92,41 @@ export interface J6SourceFindingLine extends JournalSourceRef {
 export interface J6SourceFindingFilter { code?: J6FindingCode; account?: string }
 export interface J6SourceFindingPage { rows: J6SourceFindingLine[]; after: string | null }
 
+/** Osy členění, které hromadné rozhodnutí doplňuje. */
+export type J6ClassificationAxis = 'activity' | 'activity_kind' | 'tax_regime'
+export interface J6ClassificationFilter { accounts?: string[]; source_types?: string[]; partner_id?: number | null; date_from?: string | null; date_to?: string | null }
+export interface J6ClassificationRequest { filter: J6ClassificationFilter; values: Partial<Record<J6ClassificationAxis, number | null>>; apply_rules: boolean }
+export interface J6ClassificationAxisCounts { set: number; replace: number; document: number; from_rule: number; kept: number }
+export interface J6ClassificationPreview {
+  line_count: number
+  assignment_count: number
+  untouched_lines: number
+  by_axis: Record<J6ClassificationAxis, J6ClassificationAxisCounts>
+  accounts: { account_code: string; line_count: number; amount_cents: number }[]
+  plan_hash: string
+  blocked: { code: string; message: string } | null
+  rules_available: boolean
+}
+export interface J6ClassificationSkip { entry_id: number; lines: number; code: string; message: string }
+export interface J6ClassificationResult {
+  batch_id: number
+  line_count: number
+  changed_lines: number
+  documented_assignments: number
+  skipped_entries: number
+  skipped_lines: number
+  skipped: J6ClassificationSkip[]
+}
+export interface J6ClassificationBatch {
+  id: number
+  filter: J6ClassificationFilter
+  assignments: { values: Partial<Record<J6ClassificationAxis, { type_id: number; value_id: number }>>; apply_rules: boolean }
+  reason: string
+  result: J6ClassificationResult | null
+  created_at: string
+  created_by_name: string | null
+}
+
 export interface J6TaxDecision {
   final_regime?: 'subject' | 'exempt' | 'out_of_scope' | ''
   final_method?: 'return' | 'none' | 'final_withholding' | 'unbooked_addition' | 'deferred' | ''

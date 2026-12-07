@@ -229,6 +229,10 @@ final class PayrollRunReadinessImpact
         // přeplatek ještě vyplatí v některém z dalších běhů.
         'annual_settlement_pending' => [self::IMPACT_ANYTIME, self::SCOPE_MONTHLY],
         'institution_account_unverified' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
+        // Kód pracoviště OSSZ a VS účtárny: bez nich nevznikne závazek
+        // sociálního pojištění, výpočet ani zaúčtování ale nezdrží.
+        'social_security_office_code_missing' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
+        'social_security_variable_symbol_missing' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
         'employment_without_office' => [self::IMPACT_ANYTIME, self::SCOPE_SETUP],
         'employment_social_registration_missing' => [self::IMPACT_ANYTIME, self::SCOPE_PERSON],
         'employment_health_registration_missing' => [self::IMPACT_ANYTIME, self::SCOPE_PERSON],

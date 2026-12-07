@@ -48,7 +48,7 @@ final class ClosingEntryBuilder
      * @param list<array{account_id:int, account_code:string, name:string, bal:float}> $bsBalances
      * @return array{lines: list<array{account_code:string, side:'debit'|'credit', amount:float}>, profit: float}
      */
-    public function closingLines(array $plBalances, array $bsBalances, ?AccountingRoleProfile $profile = null): array
+    public function closingLines(array $plBalances, array $bsBalances, ?AccountingRoleProfile $profile = null, int $openingResidueCents = 0): array
     {
         $profile ??= new AccountingRoleProfile();
         $lines = [];
@@ -105,7 +105,11 @@ final class ClosingEntryBuilder
             }
         }
 
-        $this->assertZeroBalance($lines, $profile->account('closing.final_balance'), 'closing_unbalanced_702');
+        // `$openingResidueCents` = haléřový zbytek na počátečním účtu rozvažném (debetní kladně),
+        // který rok zdědil z nevyrovnané převzaté otevírací rozvahy. Rozvahové účty se o něj
+        // liší od výsledku, takže 702 skončí přesně na něm; otevření dalšího roku ho nese dál
+        // ({@see openingLines()} `$carriedResidueCents`), stejně jako u převzaté uzávěrky.
+        $this->assertZeroBalance($lines, $profile->account('closing.final_balance'), 'closing_unbalanced_702', -$openingResidueCents);
 
         return ['lines' => $lines, 'profit' => $profitCents / 100.0];
     }
@@ -195,8 +199,10 @@ final class ClosingEntryBuilder
             throw new ClosingException(
                 $errorCode,
                 'Závěrkový zápis není vyvážený: účet ' . $accountCode . ' MD ' . ($debit / 100)
-                    . ' ≠ D ' . ($credit / 100) . ' — vstupní zůstatky nejsou bilančně konzistentní.',
-                500,
+                    . ' ≠ D ' . ($credit / 100) . ' — vstupní zůstatky nejsou bilančně konzistentní. '
+                    . 'Spusťte kontrolu uzávěrky: zůstatek na počátečním účtu rozvažném ukáže řádek '
+                    . 'Zůstatek počátečního účtu rozvažného s otevíracími zápisy.',
+                422,
             );
         }
     }

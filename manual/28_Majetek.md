@@ -99,6 +99,28 @@ tím nemění. U ručně zadaného historického majetku zůstává účetní od
 Zaškrtávátko vypněte pro **historický majetek**, kde zůstatky na účtech 02x přicházejí počátečními stavy. Pokud by přitom datum
 spadalo do otevřeného období, aplikace upozorní varováním.
 
+### 28.4.1 Hromadně zařadit převzaté karty v konceptu
+
+Převod z jiného programu (POHODA, PREMIER, Money S3, Stereo NX) zakládá karty s počátečním stavem odpisů. Kartu, u které
+něco nezvládl ověřit, nechá ve stavu **Koncept**, i když její odpisy roku už jsou v převzatém deníku (účet 551 s číslem
+dokladu rovným inventárnímu číslu). Koncept se neodpisuje a přiznání DPPO k němu nemá daňový odpis, proto ho kontrola
+**Karty majetku v konceptu bez odpisů na 551** zablokuje.
+
+1. Na stránce **Majetek** zvolte ve filtru **Stav** možnost **Koncepty s převzatými odpisy**. Ze stejného místa vede odkaz
+   z kontroly uzávěrky a tlačítko **Zařadit převzaté karty** u blokující kontroly přiznání DPPO.
+2. Klikněte na **Zařadit převzaté karty**. Náhled ukáže karty účetního období rozdělené do skupin:
+   - **Připraveno** - data karty i převzatý deník souhlasí, karty jsou vybrané.
+   - **Ke kontrole** - převod nechal na kartě poznámku (například neurčený majetkový účet nebo vyřazení v deníku). Poznámku
+     si přečtěte, případně otevřete kartu, a kartu zaškrtněte.
+   - **Nelze zařadit automaticky** - u karty je důvod a odkaz **Otevřít kartu**. Kartu doplňte a zařaďte ručně nebo ji
+     zařaďte znovu tímto dialogem.
+   U každé karty je datum zařazení, počáteční oprávky (počet měsíců a měsíc, do kterého sahají), počáteční daňové odpisy,
+   odpisy roku na 551 v převzatém deníku a daňový odpis roku podle plánu karty.
+3. Klikněte na **Zařadit vybrané**.
+
+**Jak poznáte, že je hotovo:** vybrané karty jsou ve stavu **V užívání** (karta vyřazená v deníku ve stavu **Vyřazeno**),
+filtr je už nezobrazuje a kontrola přiznání DPPO **Karty majetku v konceptu bez odpisů na 551** je v pořádku.
+
 ## 28.5 Krok za krokem: zkontrolovat plán odpisů
 
 1. Otevřete detail karty.
@@ -235,6 +257,9 @@ Typicky když přebíráte čísla účetní, která odpisy počítala mimo prog
 | Upozornění, že nejde o hmotný majetek pro daňové odpisy | Movitý hmotný majetek do 80 000 Kč (§ 26 odst. 2) | Zvažte evidenci jako [Drobný majetek](27_Drobny_majetek.md) |
 | Smazání karty v užívání skončí hláškou | Existují potvrzené nebo zaúčtované odpisy, nebo technická zhodnocení | Odpisy odstraňte odzadu, zrušte přerušení, případně zhodnocení smažte |
 | Odpis nelze ručně přepsat | Odpis by převýšil daňovou zůstatkovou cenu, nebo je rok ve schválené závěrce | Zadejte nižší částku, v uzavřeném roce změna není možná |
+| Převzatá karta je ve skupině **Nelze zařadit automaticky**: deník má odpis až do pozdějšího měsíce, než končí počáteční stav | Modul majetku by měsíce po konci počátečního stavu odepsal podruhé | Na kartě zvyšte **Účetně odepsáno měsíců** a **Účetní odpisy dosud** o odpisy z deníku, pak kartu zařaďte |
+| Převzatá karta nemá datum zařazení, odpisovou skupinu nebo platný účet | Převod údaj nezjistil, nebo účet v účtové osnově chybí či má analytiky | Údaj na kartě doplňte (u účtu s analytikami zvolte analytický účet), pak kartu zařaďte |
+| Převzatá karta má v deníku víc zápisů vyřazení, nebo zápis nevyřazuje celou cenu | Vyřazení nejde z deníku určit jednoznačně | Kartu zařaďte ručně bez zápisu a vyřaďte ji s volbou, že vyřazení je už v deníku |
 
 ## 28.12 Podrobnosti a pravidla
 
@@ -245,7 +270,7 @@ Stránka **Majetek** zobrazuje všechny karty firmy v tabulce se sloupci **Inv. 
 **Účetní ZC**, **Stav** a volitelně (přes výběr sloupců) **Způsob odpisu**, **Odpisová skupina** a **Datum vyřazení**.
 Sloupce zapnete a vypnete přes ikonu výběru sloupců, hustotu řádků přepínačem hustoty. Obojí se pamatuje jako u ostatních seznamů.
 
-Filtrovat lze podle **Stavu** (Koncept, V užívání, Vyřazeno) a fulltextem podle **inventárního čísla nebo názvu**. Filtry si
+Filtrovat lze podle **Stavu** (Koncept, V užívání, Vyřazeno, Koncepty s převzatými odpisy) a fulltextem podle **inventárního čísla nebo názvu**. Filtry si
 můžete uložit jako výchozí pohled (stejný mechanismus uložených filtrů jako jinde v aplikaci). Kliknutí na řádek otevře detail
 karty. Nad tabulkou jsou tlačítka **Export**, **Import**, **Zaúčtovat odpisy**, **Souhrnná karta z účtu**, **Z přijaté faktury**
 a **Nový majetek**.
@@ -370,6 +395,18 @@ a čas uložení; další revize předchozí záznamy nemaže. Pokud mezitím pl
 je potřeba načíst aktuální kartu a znovu zkontrolovat náhled.
 
 ### 28.12.5 Zařazení do užívání a mazání karty
+
+**Hromadné zařazení převzatých karet** (viz 28.4.1) zařadí kartu bez zápisu k jejímu datu zařazení, stejně jako ruční
+zařazení historického majetku. Nevytvoří zápis ani odpis: modul majetku odpisuje až měsíce po konci počátečního stavu
+karty, takže měsíce, které nese převzatý deník, se znovu neodpisují. Proto se automaticky nezařadí karta, které převzatý
+deník účtuje odpis po konci počátečního stavu. Upozornění (ne blokace) dostane karta, jejíž počáteční stav sahá dál než
+odpisy v deníku. Zápis s číslem dokladu karty, který připisuje celou cenu karty na její majetkový účet, se bere jako
+vyřazení: karta se po zařazení vyřadí bez zaúčtování a naváže na zápis. Poznámka převodu „ke kontrole" se z popisu
+karty odstraní a spolu s daty karty zůstane v auditu (`asset.taken_over_activated`).
+
+Oprava neurčeného majetkového účtu v **Kontrole dat po převodu** zařadí kartu z POHODY bez zápisu, když neurčený účet byl
+jediný důvod konceptu. Karta s další poznámkou ke kontrole zůstává konceptem. Rozdíl zůstatků proti POHODĚ zapíše převod
+do poznámky karty i tehdy, když je karta konceptem z jiného důvodu.
 
 Kartu lze **smazat** nejen ve stavu Koncept, ale také po chybném zařazení do užívání. U karty v užívání se spolu s kartou atomicky
 smaže i účetní zápis zařazení, takže ji lze založit znovu se správným datem. Smazání je možné jen bez potvrzených nebo zaúčtovaných

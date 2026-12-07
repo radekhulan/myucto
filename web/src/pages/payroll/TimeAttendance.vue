@@ -2,6 +2,7 @@
 import Drawer from '@/components/ui/Drawer.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { groupWorkSummaryIssues, workSummaryRemediation } from './payrollRemediation'
+import { bulkConditionalBlocker, conditionalPayload, suggestedConditional, supportsHolidayTimeOff } from './timeApprovalConditional'
 import { revealField } from '@/utils/revealField'
 import { formatPeriod } from '@/composables/useFormat'
 import { useI18n } from 'vue-i18n'
@@ -1075,30 +1076,22 @@ function openApproval(item: PayrollTimeOverviewItem) {
    * „ne" i tehdy, když návrh interakce vůbec nepřišel — plyne rovnou
    * z `requires_unworked_hours_followup`.
    */
-  const bezAbsenci = preview !== null && !preview.requires_unworked_hours_followup
+  // Stejné předvyplnění jako hromadné schválení (timeApprovalConditional).
+  const conditional = suggestedConditional(preview)
   clearConditionalValues()
-  approvalUnworkedOccurred.value
-    = suggestions?.unworked_hours_occurred ?? (bezAbsenci ? false : null)
-  approvalObstaclesOccurred.value = approvalUnworkedOccurred.value === null
-    ? null
-    : (suggestions?.work_obstacles_occurred ?? (bezAbsenci ? false : null))
-  if (approvalUnworkedOccurred.value === true) {
-    approvalUnworkedTotal.value = suggestions?.unworked_total_hours ?? ''
-    approvalUnworkedPaid.value = suggestions?.unworked_paid_hours ?? ''
-    approvalDpnWithoutCompensation.value
-      = suggestions?.dpn_without_employer_compensation_hours ?? ''
-    approvalDpnWithCompensation.value
-      = suggestions?.dpn_with_employer_compensation_hours ?? ''
-    approvalVacation.value = suggestions?.vacation_hours ?? ''
-    approvalCare.value = suggestions?.care_hours ?? ''
-    for (const block of RARE_ABSENCE_BLOCKS) {
-      approvalRareAbsences.value[block.key] = suggestions?.[block.suggestion] ?? ''
-    }
+  approvalUnworkedOccurred.value = conditional.unworkedOccurred
+  approvalObstaclesOccurred.value = conditional.obstaclesOccurred
+  approvalUnworkedTotal.value = conditional.hours.unworked_total_hours ?? ''
+  approvalUnworkedPaid.value = conditional.hours.unworked_paid_hours ?? ''
+  approvalDpnWithoutCompensation.value = conditional.hours.dpn_without_employer_compensation_hours ?? ''
+  approvalDpnWithCompensation.value = conditional.hours.dpn_with_employer_compensation_hours ?? ''
+  approvalVacation.value = conditional.hours.vacation_hours ?? ''
+  approvalCare.value = conditional.hours.care_hours ?? ''
+  for (const block of RARE_ABSENCE_BLOCKS) {
+    approvalRareAbsences.value[block.key] = conditional.hours[block.suggestion] ?? ''
   }
-  if (approvalObstaclesOccurred.value === true) {
-    approvalEmployeeObstacle.value = suggestions?.employee_obstacle_paid_hours ?? ''
-    approvalEmployerObstacle.value = suggestions?.employer_obstacle_hours ?? ''
-  }
+  approvalEmployeeObstacle.value = conditional.hours.employee_obstacle_paid_hours ?? ''
+  approvalEmployerObstacle.value = conditional.hours.employer_obstacle_hours ?? ''
   approvalNote.value = ''
 }
 
@@ -1128,12 +1121,6 @@ function fillWorkedAsAgreed() {
  * nepřítomnosti, které v měsíci skutečně jsou. Firma bez rodičovské ani
  * neplaceného volna tak nevidí o pole víc než dřív.
  */
-function supportsHolidayTimeOff(preview: PayrollTimeOverviewItem['jmhz_work_summary']['preview'] | undefined): boolean {
-  return preview !== null && preview !== undefined
-    && ['jmhz-work-month.v11', 'jmhz-work-month.v12'].includes(preview.derivation_version)
-    && Object.hasOwn(preview.suggestions, 'holiday_time_off_hours')
-}
-
 const visibleRareAbsenceBlocks = computed(() => {
   const types = approvalItem.value?.jmhz_work_summary.preview?.absence_types ?? []
   return RARE_ABSENCE_BLOCKS.filter(block =>
@@ -1687,7 +1674,7 @@ const bulkApprovalOpen = ref(false)
 const bulkStandardFund = ref('')
 const bulkNote = ref('')
 
-type BulkExclusion = { name: string; employmentId: number; reason: string }
+type BulkExclusion = { name: string; employmentId: number; reason: string; fix: { to: RouteLocationRaw; label: string } | null }
 
 const bulkSelectedItems = computed(() => bulkPool.value.filter(item =>
   selectedEmploymentIds.value.includes(item.employment.id),
@@ -1701,8 +1688,13 @@ function bulkExclusionReason(item: PayrollTimeOverviewItem): string | null {
     return [...new Set(groupWorkSummaryIssues(preview.issues)
       .map(issue => t(workSummaryRemediation(issue.code, item.employment.id, period.value).problemKey)))].join(' ')
   }
-  if (preview.requires_unworked_hours_followup) {
-    return t('payroll.time.bulk.excluded.absences')
+  // Měsíc s nepřítomností jde dávkou, když z návrhu serveru vznikne stejně
+  // úplný souhrn jako v dialogu jednoho vztahu (timeApprovalConditional).
+  const conditional = bulkConditionalBlocker(preview)
+  if (conditional !== null) {
+    return conditional === 'undetermined'
+      ? t('payroll.time.bulk.excluded.absences_undetermined')
+      : t('payroll.time.bulk.excluded.absences_incomplete')
   }
   const suggestions = preview.suggestions
   if (!suggestions.agreed_fund_hours
@@ -1717,6 +1709,27 @@ function bulkExclusionReason(item: PayrollTimeOverviewItem): string | null {
 const bulkCandidates = computed(() =>
   bulkSelectedItems.value.filter(item => bulkExclusionReason(item) === null))
 
+/**
+ * Kam vede náprava vyřazeného měsíce: první nález s cílem nápravy, u absence,
+ * kterou návrh neumí doložit, evidence nepřítomností. Jinak zůstává jen
+ * schválení jednotlivě přímo z dialogu.
+ */
+function bulkExclusionFix(item: PayrollTimeOverviewItem): BulkExclusion['fix'] {
+  const preview = item.jmhz_work_summary?.preview
+  if (!preview) return null
+  for (const issue of groupWorkSummaryIssues(preview.issues)) {
+    const remediation = workSummaryRemediation(issue.code, item.employment.id, period.value)
+    if (remediation.path) return { to: remediation.path, label: t(remediation.actionKey) }
+  }
+  // Práce ve dni celodenní nepřítomnosti: zápis práce smaže řádek mřížky na této
+  // stránce, chybnou nepřítomnost oprava v evidenci nepřítomností.
+  if (preview.issues.some(issue => issue.code === 'work_on_absence_day')
+    || (preview.issues.length === 0 && bulkConditionalBlocker(preview) !== null)) {
+    return { to: absenceRoute(item), label: t('payroll.time.guide.absence_action') }
+  }
+  return null
+}
+
 const bulkExclusions = computed<BulkExclusion[]>(() => bulkSelectedItems.value
   .map(item => ({ item, reason: bulkExclusionReason(item) }))
   .filter((row): row is { item: PayrollTimeOverviewItem; reason: string } =>
@@ -1725,6 +1738,7 @@ const bulkExclusions = computed<BulkExclusion[]>(() => bulkSelectedItems.value
     name: row.item.employment.full_name,
     employmentId: row.item.employment.id,
     reason: row.reason,
+    fix: bulkExclusionFix(row.item),
   })))
 
 const bulkBlockedReason = computed<string | null>(() => {
@@ -1880,26 +1894,9 @@ async function approveSelected() {
           agreed_fund_hours: preview.suggestions.agreed_fund_hours ?? '',
           weekly_work_hours: preview.suggestions.weekly_work_hours ?? '',
           worked_hours: preview.suggestions.worked_hours ?? '',
-          // Měsíc bez absencí — odvozeno serverem, ne odhadnuto tady.
-          unworked_hours_occurred: false,
-          work_obstacles_occurred: false,
-          unworked_total_hours: null,
-          unworked_paid_hours: null,
-          dpn_without_employer_compensation_hours: null,
-          dpn_with_employer_compensation_hours: null,
-          vacation_hours: null,
-          care_hours: null,
-          employee_obstacle_paid_hours: null,
-          employer_obstacle_hours: null,
-          // Hromadné schválení bere jen měsíce BEZ nepřítomnosti, takže vzácné
-          // druhy tu nemají jak vzniknout a zůstávají nevyplněné.
-          maternity_hours: null,
-          paternity_hours: null,
-          parental_hours: null,
-          unpaid_leave_hours: null,
-          unexcused_hours: null,
-          compensatory_time_off_hours: null,
-          ...(supportsHolidayTimeOff(preview) ? { holiday_time_off_hours: null } : {}),
+          // Podmíněné bloky odvozuje server z evidence (i u měsíce s dovolenou
+          // nebo DPN); dávka bere jen měsíce, kde je návrh úplný.
+          ...conditionalPayload(preview, suggestedConditional(preview)),
           confirmation_note: note,
         },
       })
@@ -3880,10 +3877,16 @@ onMounted(async () => {
           <ul class="mt-2 space-y-2">
             <li v-for="row in bulkExclusions" :key="row.employmentId" class="flex flex-wrap items-center justify-between gap-2">
               <span><span class="font-medium">{{ row.name }}</span> - {{ row.reason }}</span>
-              <button type="button" :class="[btnOutlineSm('success'), 'whitespace-nowrap']" :disabled="saving" @click="approveExcludedSingly(row.employmentId)">
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>
-                {{ t('payroll.time.bulk.excluded.approve_single') }}
-              </button>
+              <span class="flex flex-wrap gap-2">
+                <RouterLink v-if="row.fix" :to="row.fix.to" data-test="bulk-approve-excluded-fix" :class="[btnOutlineSm('warning'), 'whitespace-nowrap']" @click="closeBulkApproval">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.edit" /></svg>
+                  {{ row.fix.label }}
+                </RouterLink>
+                <button type="button" :class="[btnOutlineSm('success'), 'whitespace-nowrap']" :disabled="saving" @click="approveExcludedSingly(row.employmentId)">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>
+                  {{ t('payroll.time.bulk.excluded.approve_single') }}
+                </button>
+              </span>
             </li>
           </ul>
         </section>

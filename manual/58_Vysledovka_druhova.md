@@ -27,7 +27,7 @@ Cesta: `Účetnictví → Výkaz zisku a ztráty`. Výkaz je dostupný jen pro p
 
 1. Otevřete `Účetnictví → Výkaz zisku a ztráty`.
 2. V poli **Období** zvolte fiskální rok.
-3. V poli **Sestaveno k** zvolte datum. Prázdná hodnota znamená dřívější z posledního dne období a dneška.
+3. V poli **Sestaveno k** zvolte datum. Prázdná hodnota znamená u uzavřeného období jeho poslední den, u otevřeného dřívější z posledního dne období a dneška. Pole po načtení ukáže den, ke kterému je výkaz sestavený.
 4. V poli **Rozsah** ponechte **Automaticky (dle kategorie ÚJ)**, nebo zvolte plný či zkrácený rozsah.
 5. Podle potřeby přepněte **Kč / tis. Kč**. PDF a XLSX zůstávají v korunách.
 6. Posíláte-li průběžnou výsledovku klientovi, zaškrtněte **Průběžné časové rozlišení a odpisy**. Náklady a výnosy dokladů s obdobím od–do se pak započtou jen poměrnou částí do data **Sestaveno k** a v nákladech budou účetní odpisy majetku za uplynulé měsíce (viz [§ 58.7.7](#5877-prubezne-casove-rozliseni-a-odpisy)).
@@ -77,6 +77,8 @@ nevýdělečné organizaci, včetně hlavní a hospodářské činnosti.
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
 | **Výkaz nemá pro zvolené parametry žádná data.** | Ve zvoleném období a dni nejsou zaúčtované řádky | Zkontrolujte **Období** a **Sestaveno k**. |
+| **Výkaz nezahrnuje pozdější zápisy.** | Datum **Sestaveno k** je před koncem období a deník obsahuje zaúčtované zápisy s pozdějším datem (například úroky nebo dohady ke 31. 12.); hláška uvádí jejich počet, poslední datum a vliv na výsledek | Klikněte na **Zobrazit k** a konci období. Výsledek pak souhlasí s [Obratovou předvahou](56_Obratova_predvaha.md) za celé období. |
+| **Účty mimo výkaz** nebo **Výsledek hospodaření nesouhlasí** | Účet se zůstatkem mapa nezařadila do žádného řádku, nebo součet řádků nesouhlasí se zůstatky výsledkových účtů | Klikněte na **Zařazení účtů do výkazů** a účet zařaďte výjimkou mapování. |
 | Skupina **Účty nezařazené ve výkazu** a upozornění nad tabulkou | Výsledkový účet nezná mapa výkazu; výsledek hospodaření ho zahrnuje, výkaz ne | Zařaďte účet výjimkou mapování. |
 | Výsledek v rozvaze po účtech se liší od výsledovky | Chyba v počátečních stavech nebo v uzávěrce minulého roku. Při filtru dimenze to může být jen upozornění. | Prověřte [Obratovou předvahu](56_Obratova_predvaha.md) a uzávěrku minulého roku. |
 | Čistý obrat minulého období je nulový | Ve výkazu za první rok nového pojetí se čistý obrat minulého období spočtený po staru neuvádí | Nejde o chybu. |
@@ -89,8 +91,10 @@ nevýdělečné organizaci, včetně hlavní a hospodářské činnosti.
 
 Výkaz čte syntetické zůstatky zaúčtovaných nákladových a výnosových účtů od
 začátku zvoleného fiskálního období do data **Sestaveno k** včetně. Prázdné
-datum znamená dřívější z posledního dne období a dneška. Vlastní závěrkový
-převod účtů se vylučuje.
+datum znamená u uzavřeného období jeho poslední den, u otevřeného dřívější
+z posledního dne období a dneška. Vlastní závěrkový převod účtů se vylučuje.
+Zaúčtované zápisy s datem po dni výkazu výkaz nezahrnuje a ohlásí je nad tabulkou
+s jejich vlivem na výsledek.
 
 Sloupec **Minulé období** vznikne stejným výpočtem za předchozí fiskální
 období k jeho konci a používá stejnou verzi mapy jako běžné období. Přepínač

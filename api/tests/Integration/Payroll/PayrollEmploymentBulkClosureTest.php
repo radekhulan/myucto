@@ -143,6 +143,35 @@ final class PayrollEmploymentBulkClosureTest extends TestCase
     }
 
     /**
+     * Firma převzatá z jiného programu: dohoda placená celý rok jen
+     * v převzatých měsících (úhrny z hlášení JMHZ) nemá v MyÚčtu ani vstup,
+     * ani docházku, ani běh. Dřív ji náhled nabízel jako nečinnou a ukončení
+     * navrhoval k měsíci nástupu, tedy roky před poslední vyplacenou odměnou.
+     */
+    public function testTakenOverMonthsCountAsActivity(): void
+    {
+        $paidInTakeover = $this->employment($this->supplierId, 'Převzatá Dohoda', 'dpp', '2022-03-01', null);
+        $idleSinceSpring = $this->employment($this->supplierId, 'Převzatá Jarní', 'dpp', '2022-03-01', null);
+        foreach (['2026-07-01', '2026-08-01', '2026-09-01'] as $period) {
+            $this->takeoverMonth($paidInTakeover, $period, 396_000);
+        }
+        $this->takeoverMonth($idleSinceSpring, '2026-04-01', 150_000);
+        // Nulový převzatý měsíc (vztah jen v hlášení) aktivitou není.
+        $this->takeoverMonth($idleSinceSpring, '2026-09-01', 0);
+
+        $byId = array_column(
+            $this->bulk->preview($this->supplierId, 3, 12, self::TODAY)['items'],
+            null,
+            'employment_id',
+        );
+
+        self::assertArrayNotHasKey($paidInTakeover, $byId);
+        self::assertSame('inactive', $byId[$idleSinceSpring]['group'] ?? null);
+        self::assertSame('2026-04', $byId[$idleSinceSpring]['last_activity_period']);
+        self::assertSame('2026-04-30', $byId[$idleSinceSpring]['proposed_on']);
+    }
+
+    /**
      * Sjednaný konec jen v podmínkách (vztah bez `end_date`) je taky uplynulý
      * konec: náhled ho nabídne k ukončení a noční úloha ho ukončí.
      */
@@ -451,6 +480,28 @@ final class PayrollEmploymentBulkClosureTest extends TestCase
             $amountMinor,
             $json,
             hash('sha256', $json, true),
+        ]);
+    }
+
+    private function takeoverMonth(int $employmentId, string $periodStart, int $grossMinor): void
+    {
+        $employeeId = (int) $this->db->pdo()
+            ->query('SELECT employee_id FROM payroll_employments WHERE id = ' . $employmentId)
+            ->fetchColumn();
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_migration_reference_totals
+                (supplier_id, source, period_start, external_person_ref, external_relationship_ref,
+                 employee_id, employment_id, relation_type, insurance_days, excluded_days,
+                 worked_days_hundredths, worked_minutes, gross_minor)
+             VALUES (?, 'jmhz', ?, ?, ?, ?, ?, 'dpp', 0, 0, 0, 0, ?)",
+        )->execute([
+            $this->supplierId,
+            $periodStart,
+            'employee:' . $employeeId,
+            'employment:' . $employmentId,
+            $employeeId,
+            $employmentId,
+            $grossMinor,
         ]);
     }
 

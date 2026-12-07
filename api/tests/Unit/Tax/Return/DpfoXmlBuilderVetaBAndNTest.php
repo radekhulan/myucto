@@ -207,4 +207,21 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
         self::assertStringContainsString('m_manz="12"', $xml);
         self::assertStringContainsString('kc_op15_1c="24840"', $xml);
     }
+
+    /** Zveřejněná struktura EPO DPFDP7 přijímá jen roky 2024 a 2025. */
+    public function testWarnsWhenEpoStructureDoesNotAcceptYear(): void
+    {
+        $supported = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2025, $this->calc());
+        self::assertSame([], array_values(array_filter($supported['warnings'], static fn (string $w): bool => str_contains($w, 'struktura EPO'))));
+
+        $future = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2026, $this->calc());
+        self::assertCount(1, array_filter($future['warnings'], static fn (string $w): bool => str_contains($w, 'struktura EPO pro DPFO')));
+        self::assertCount(1, array_filter($future['warnings'], static fn (string $w): bool => str_contains($w, 'zatím odmítne')));
+
+        $past = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2021, $this->calc());
+        $pastWarnings = array_values(array_filter($past['warnings'], static fn (string $w): bool => str_contains($w, 'struktura EPO pro DPFO')));
+        self::assertCount(1, $pastWarnings);
+        self::assertStringContainsString('starším vzoru', $pastWarnings[0]);
+        self::assertStringNotContainsString('zatím', $pastWarnings[0]);
+    }
 }

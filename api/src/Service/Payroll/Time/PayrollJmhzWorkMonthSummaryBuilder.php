@@ -506,7 +506,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
         $withHolidayTimeOff = in_array('holiday_compensatory_time_off', self::absenceTypes($absences), true);
         $version = $withHolidayTimeOff ? self::HOLIDAY_TIME_OFF_DERIVATION_VERSION : self::DERIVATION_VERSION;
         $employmentIssues = self::employmentIssues($employment);
-        $absenceIssues = self::absenceIssues($absences);
+        $absenceIssues = [...self::absenceIssues($absences), ...self::workOnAbsenceDayIssues($entries, $absences)];
         $source = [
             'schema_version' => $version,
             'specification' => self::specification(),
@@ -1061,6 +1061,80 @@ final class PayrollJmhzWorkMonthSummaryBuilder
         }
 
         return [];
+    }
+
+    /**
+     * Druhy nepřítomnosti, při kterých se v daný den nepracuje vůbec. Práce
+     * zapsaná do takového celého dne je chyba evidence, ne souběh.
+     */
+    private const FULL_DAY_ABSENCE_TYPES = [
+        'vacation', 'dpn', 'quarantine', 'ocr', 'long_term_care', 'ppm', 'paternity',
+        'parental', 'unpaid_leave', 'compensatory_time_off', 'holiday_compensatory_time_off',
+        'unexcused',
+    ];
+
+    /**
+     * Práce zapsaná do dne, který celý pokrývá schválená nepřítomnost.
+     *
+     * Obrazovka docházky dny nepřítomnosti při hromadném vyplnění přeskakuje,
+     * server to ale nehlídal: mřížka, import ani ruční zápis práci do dne DPN
+     * nebo rodičovské pustily a měsíc šel schválit. Souhrn JMHZ pak vykázal
+     * odpracované hodiny i neodpracované hodiny pro DPN za tytéž dny (u celého
+     * měsíce DPN 168 + 168 hodin při fondu 176) a náhrada mzdy se počítala
+     * vedle odpracované mzdy. První a poslední den s částečnou nepřítomností
+     * (`partial_*_minutes`) se nekontroluje, tam práce smysl má.
+     *
+     * @param list<array<string,mixed>> $entries
+     * @param list<array<string,mixed>> $absences
+     * @return list<array{code:string,message:string}>
+     */
+    private static function workOnAbsenceDayIssues(array $entries, array $absences): array
+    {
+        $absentDays = [];
+        foreach ($absences as $absence) {
+            if (($absence['status'] ?? null) !== 'approved'
+                || !in_array($absence['absence_type'] ?? null, self::FULL_DAY_ABSENCE_TYPES, true)
+            ) {
+                continue;
+            }
+            $day = new \DateTimeImmutable((string) $absence['date_from']);
+            $last = new \DateTimeImmutable((string) $absence['date_to']);
+            for (; $day <= $last; $day = $day->modify('+1 day')) {
+                $date = $day->format('Y-m-d');
+                if (($date === $absence['date_from'] && $absence['partial_first_minutes'] !== null)
+                    || ($date === $absence['date_to'] && $absence['partial_last_minutes'] !== null)
+                ) {
+                    continue;
+                }
+                $absentDays[$date] = true;
+            }
+        }
+        if ($absentDays === []) {
+            return [];
+        }
+        $utc = new \DateTimeZone('UTC');
+        $conflicts = [];
+        foreach ($entries as $entry) {
+            $date = (new \DateTimeImmutable((string) $entry['starts_at_utc'], $utc))
+                ->setTimezone(new \DateTimeZone((string) $entry['timezone_name']))
+                ->format('Y-m-d');
+            if (isset($absentDays[$date])) {
+                $conflicts[$date] = (new \DateTimeImmutable($date))->format('j. n.');
+            }
+        }
+        if ($conflicts === []) {
+            return [];
+        }
+        ksort($conflicts);
+
+        return [[
+            'code' => 'work_on_absence_day',
+            'message' => sprintf(
+                'Ve dnech schválené celodenní nepřítomnosti (dovolená, DPN, rodičovská…) je zapsaná práce (%s). '
+                . 'Zápisy práce v těchto dnech smažte, nebo nepřítomnost opravte; potom měsíc schvalte.',
+                implode(', ', $conflicts),
+            ),
+        ]];
     }
 
     /** @param list<array<string,mixed>> $entries */

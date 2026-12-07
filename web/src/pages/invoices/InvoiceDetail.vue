@@ -2431,13 +2431,13 @@ const invoiceActions = computed<ActionItem[]>(() => {
     { key: 'penalty', label: t('invoice.penalty.action'), icon: 'coin', tier: 'secondary', variant: 'warning',
       show: canCreatePenalty.value && w, disabled: b, loading: busy.value === 'penalty-preview',
       title: t('invoice.penalty.tooltip', { days: daysOverdue.value }) as string, run: openPenaltyModal },
-    // ── secondary ──
+    // ── secondary ── Odeslání klientovi první, ať je v hlavičce vidět hned vedle hlavního kroku.
+    { key: 'send', label: t('invoice.send_to_client'), icon: 'send', tier: 'secondary', variant: 'primary',
+      show: canSendEmail.value && canSend, disabled: b, run: openSendModal },
     { key: 'bank-match', label: t('bank.invoice_match.action'), icon: 'link', tier: 'secondary', variant: 'success',
       show: canMatchBankPayment.value, disabled: b, run: openBankMatch },
     { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'success',
       show: isDraft.value && w && !lockedForMe.value, to: `/invoices/${inv.id}/edit` },
-    { key: 'send', label: t('invoice.send_to_client'), icon: 'send', tier: 'secondary', variant: 'primary',
-      show: canSendEmail.value && canSend, disabled: b, run: openSendModal },
     { key: 'approval', label: t('invoice.approval.send_request'), icon: 'send', tier: 'secondary', variant: 'primary',
       show: canRequestApproval.value && canApprovalPermission, disabled: b, loading: busy.value === 'approval-request', run: requestApproval },
     { key: 'partial', label: t('invoice.partial_payment'), icon: 'coin', tier: 'secondary', variant: 'warning',
@@ -2620,7 +2620,7 @@ useWindowRefresh(async () => {
             👁 {{ t('invoice.public_link.viewed_badge') }}
           </span>
         </h1>
-        <ActionBar :actions="invoiceActions" :desktop-inline="2" />
+        <ActionBar :actions="invoiceActions" :desktop-inline="3" />
       </div>
 
       <!-- Příznak zaúčtování bez zápisu v deníku (např. převzato z jiného programu nezaúčtované). -->

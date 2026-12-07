@@ -93,6 +93,49 @@ final class BookedAccountingDepreciation
     }
 
     /**
+     * Zápisy na 551 po kartách v konceptu: stejné přiřazení jako `drafts` ve {@see forPeriod()}
+     * (číslo dokladu = inventární číslo karty, storno podle původního zápisu), aby hromadné
+     * zařazení převzatých karet ({@see \MyInvoice\Service\Accounting\Assets\TakenOverDraftActivation})
+     * vidělo přesně ty karty a částky, které kontrola `draft_assets_551` hlásí.
+     *
+     * @return array<int,array{amount:float,taken_over:float,last_date:?string}> podle id karty
+     */
+    public function draftCards(int $supplierId, string $startsOn, string $endsOn): array
+    {
+        [, , $entries] = $this->journal($supplierId, $startsOn, $endsOn);
+        $byDocument = [];
+        foreach ($entries as $entry) {
+            $byDocument[$entry['doc']][] = $entry;
+        }
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT a.id, a.inventory_number FROM assets a
+              WHERE a.supplier_id = ? AND a.status = 'draft' AND (a.put_into_use_date IS NULL OR a.put_into_use_date <= ?)"
+        );
+        $stmt->execute([$supplierId, $endsOn]);
+        $cards = [];
+        $all = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $card) {
+            $number = mb_strtoupper(trim((string) $card['inventory_number']));
+            $cards[(int) $card['id']] = $own = $number !== '' ? ($byDocument[$number] ?? []) : [];
+            array_push($all, ...$own);
+        }
+        $takenOver = $this->takenOverRoots($supplierId, $all);
+        $out = [];
+        foreach ($cards as $id => $own) {
+            $dates = array_column($own, 'date');
+            $out[$id] = [
+                'amount' => round(array_sum(array_column($own, 'amount')), 2),
+                'taken_over' => round(array_sum(array_map(
+                    static fn (array $e): float => isset($takenOver[$e['root']]) ? $e['amount'] : 0.0,
+                    $own,
+                )), 2),
+                'last_date' => $dates === [] ? null : max($dates),
+            ];
+        }
+        return $out;
+    }
+
+    /**
      * Upozornění k účetním odpisům pro podklady přiznání a odhad daně.
      *
      * @param array{outside_cards:float, estimated:array{assets:int,amount:float}, drafts:array{assets:int,amount:float,taken_over:float},
@@ -532,8 +575,26 @@ final class BookedAccountingDepreciation
      */
     private function takenOverAmount(int $supplierId, array $entries): float
     {
+        $takenOver = $this->takenOverRoots($supplierId, $entries);
+        $sum = 0.0;
+        foreach ($entries as $entry) {
+            if (isset($takenOver[$entry['root']])) {
+                $sum += $entry['amount'];
+            }
+        }
+        return round($sum, 2);
+    }
+
+    /**
+     * Kořenové zápisy (u storna původní), které převzal převod z jiného programu.
+     *
+     * @param list<array{id:int,root:int,depth:int,doc:string,date:string,amount:float}> $entries
+     * @return array<int,true>
+     */
+    private function takenOverRoots(int $supplierId, array $entries): array
+    {
         if ($entries === []) {
-            return 0.0;
+            return [];
         }
         $roots = array_values(array_unique(array_column($entries, 'root')));
         $stmt = $this->db->pdo()->prepare(
@@ -542,14 +603,7 @@ final class BookedAccountingDepreciation
                 AND ' . \MyInvoice\Service\Accounting\TakenOverRecord::journalEntrySql('je')
         );
         $stmt->execute([$supplierId, ...$roots]);
-        $takenOver = array_fill_keys(array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)), true);
-        $sum = 0.0;
-        foreach ($entries as $entry) {
-            if (isset($takenOver[$entry['root']])) {
-                $sum += $entry['amount'];
-            }
-        }
-        return round($sum, 2);
+        return array_fill_keys(array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)), true);
     }
 
     private static function monthIndex(string $date): int

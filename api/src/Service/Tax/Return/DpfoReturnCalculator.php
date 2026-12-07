@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Return;
 
 use MyInvoice\Service\Report\CzechWorkingDays;
 use MyInvoice\Service\Tax\DpfoCalculator;
+use MyInvoice\Service\Tax\EetTaxSettlement;
 
 /**
  * Výpočet přiznání DPFO (DPFDP7 + Příloha 1) — Epic DP (issue #18).
@@ -214,7 +215,24 @@ final class DpfoReturnCalculator
         $creditDisability12 = TaxFormAmount::kc((float) ($c['credit_disability_12'] ?? 2520) * max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))) / 12);
         $creditDisability3 = TaxFormAmount::kc((float) ($c['credit_disability_3'] ?? 5040) * max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))) / 12);
         $creditZtpp = TaxFormAmount::kc((float) ($c['credit_ztpp'] ?? 16140) * max(0, min(12, (int) ($profile['ztpp_months'] ?? 0))) / 12);
-        $slevy35ba = $creditTaxpayer + $creditSpouse + $creditDisability12 + $creditDisability3 + $creditZtpp;
+        // § 35ba odst. 1 písm. h) a § 35be ZDP (od 2027, zák. č. 180/2026 Sb.): sleva na
+        // evidenci tržeb jen v prvním roce povinné evidence; přiznání řeší jen rezidenty.
+        $taxYear = (int) ($c['year'] ?? 0);
+        $salesEvidenceCredit = TaxFormAmount::kc(EetTaxSettlement::salesEvidenceCredit(
+            $taxYear,
+            $s7,
+            $creditTaxpayer,
+            !empty($profile['sales_evidence_credit']),
+            true,
+        ));
+        if ($salesEvidenceCredit > 0.0) {
+            $warnings[] = 'Sleva na evidenci tržeb (§ 35be ZDP) '
+                . number_format($salesEvidenceCredit, 0, ',', ' ') . ' Kč je započtena ve slevách podle § 35ba. '
+                . 'POZOR: tiskopis přiznání pro rok ' . $taxYear . ' zatím není vydaný a XML pro ni nemá '
+                . 'samostatný údaj; v EPO ji doplňte ručně.';
+        }
+        $slevy35ba = $creditTaxpayer + $creditSpouse + $creditDisability12 + $creditDisability3 + $creditZtpp
+            + $salesEvidenceCredit;
         $taxAfter35ba = max(0.0, $tax16 - $slevy35ba);
 
         // ── Daňové zvýhodnění §35c (sleva + vratitelný bonus) ────────────────
@@ -268,6 +286,22 @@ final class DpfoReturnCalculator
         // Výsledná daňová povinnost (po zvýhodnění, − bonus) a vypořádání záloh.
         // Daň ze samostatného základu se přičítá až sem — slevy ji nesnižují.
         $finalTax = $taxAfterChildren - $childBonus + $separateTax; // záporné = přeplatek z bonusu
+        // § 16ab odst. 4 až 6 ZDP (od 2027): kdo byl přihlášen k přirážce EET OFF a jeho
+        // daň se nerovná paušální dani, doplatí měsíce přihlášení × přirážku. Započte se
+        // nejdřív proti bonusu, takže výsledná pozice (daň − bonus) roste právě o ni.
+        $eetSurcharge = EetTaxSettlement::applySurcharge(
+            $taxYear,
+            $taxAfterChildren + $separateTax,
+            $childBonus,
+            max(0, min(12, (int) ($profile['eet_surcharge_months'] ?? 0))),
+        )['surcharge'];
+        if ($eetSurcharge > 0.0) {
+            $finalTax += $eetSurcharge;
+            $warnings[] = 'Přirážka za přihlášení k EET OFF (§ 16ab odst. 4 ZDP) '
+                . number_format($eetSurcharge, 0, ',', ' ') . ' Kč zvyšuje daň, případně snižuje daňový bonus. '
+                . 'POZOR: do XML se nezapisuje, tiskopis pro rok ' . $taxYear . ' zatím není vydaný; '
+                . 'v EPO ji doplňte ručně.';
+        }
         $advancesPaid = max(0.0, $this->kc($inputs['tax_paid_advances'] ?? 0));
         $advances = $s6Withholding + $advancesPaid;
         $balanceDue = $finalTax - $advances;
@@ -488,6 +522,9 @@ final class DpfoReturnCalculator
                 // a účetní ho musí v EPO doplnit ručně.
                 'separate_base' => round($separateBase, 2),
                 'separate_base_tax' => $separateTax,
+                // § 35be a § 16ab odst. 4 ZDP (od 2027) — XML je zatím nenese.
+                'sales_evidence_credit' => $salesEvidenceCredit,
+                'eet_surcharge' => $eetSurcharge,
                 's7_profit' => round($s7Income - $s7Expenses, 2),
                 'uhrn_710' => $group710,                       // ř. 41 (signed)
                 'loss_applied' => $lossApplied,                // ř. 44 uplatněná ztráta minulých let

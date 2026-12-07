@@ -110,6 +110,11 @@ export interface ClosingPeriod extends Omit<AccountingPeriod, 'status'> {
    * tam je (typicky import historie z jiného systému).
    */
   created_reason?: 'posting' | 'import' | 'maintenance' | 'setup' | null
+  /**
+   * Prázdné období mimo souvislou řadu (typicky rok před začátkem účetnictví založený
+   * zaúčtováním dokladu se starým datem), které server dovolí smazat.
+   */
+  deletable?: boolean
 }
 
 export interface PeriodStatusPayload {
@@ -345,6 +350,10 @@ export interface FxRateInfo {
   rate: number
   rate_date: string
   fallback_used: boolean
+  /** Den vyhlášení kurzu, který platí k rozvahovému dni. */
+  expected_rate_date?: string
+  /** Kurz je starší než kurz platný k rozvahovému dni (ČNB ho ještě nevyhlásila nebo chybí). */
+  stale?: boolean
 }
 
 /** Rozpad saldokonta per doklad (§3.2 detail). */
@@ -360,6 +369,73 @@ export interface FxDetailRow {
   carrying_before?: string
   incremental_signed?: string
   account_code?: string
+  /** Zůstatek z rozhodnutí účetní (ledger = doložený z deníku). */
+  settlement_decision?: FxSettlementDecisionKind | null
+}
+
+export type FxSettlementDecisionKind = 'ledger' | 'exclude'
+export type FxUnprovenCategory = 'currency_mismatch' | 'overpaid' | 'amount_conflict' | 'payment_conflict'
+  | 'payment_reversed' | 'advance' | 'manual' | 'decision_unproven' | 'missing' | 'other'
+export type FxUnprovenRemedy = 'open_document' | 'fix_payments' | FxSettlementDecisionKind | 'revoke_decision'
+
+/** Doklad, který zastavil přecenění (422 fx_settlement_unproven, error.details.documents). */
+export interface FxUnprovenDocument {
+  doc_type: 'invoice' | 'purchase_invoice'
+  doc_id: number
+  doc_no: string
+  doc_date: string | null
+  partner_name: string | null
+  account_id: number
+  account_code: string
+  currency_code: string
+  line_foreign: string
+  document_currency: string | null
+  document_total: string | null
+  category: FxUnprovenCategory
+  findings: string[]
+  reason: string
+  nominal: string | null
+  settled: string | null
+  difference: string | null
+  payments: {
+    representation: string
+    bank_transaction_id: number | null
+    bank_statement_id: number | null
+    cash_document_id: number | null
+    date: string | null
+    amount: string | null
+    currency: string | null
+    bank_amount: string | null
+    bank_currency: string | null
+    document_amount: string | null
+    included: boolean
+  }[]
+  ledger: null
+    | { complete: true; original_foreign: string; original_czk: string; settled_foreign: string; settled_czk: string; remaining_foreign: string; booked_czk: string; rate_cnb: number | null; effect: string | null }
+    | { complete: false; finding: string | null; reason: string }
+  decision: { id: number; decision: FxSettlementDecisionKind; reason: string | null } | null
+  remedies: FxUnprovenRemedy[]
+}
+
+export interface FxSettlementDecision {
+  id: number
+  doc_type: 'invoice' | 'purchase_invoice'
+  doc_id: number
+  account_id: number
+  account_code: string
+  currency_code: string
+  decision: FxSettlementDecisionKind
+  reason: string
+  proof: { doc_no?: string; remaining_foreign?: string; booked_czk?: string; document_currency?: string | null } | null
+  created_at: string
+  created_by_name: string | null
+}
+
+export interface FxDecisionDocumentRef {
+  doc_type: 'invoice' | 'purchase_invoice'
+  doc_id: number
+  account_id: number
+  currency_code: string
 }
 
 /** Agregovaný řádek budoucího zápisu (per účet × měna × směr). */
@@ -434,6 +510,10 @@ export interface RunStepPayload {
   status?: 'done' | 'skipped'
   note?: string
   bank_rows?: { account_code: string; currency_code: string; foreign_balance: number }[]
+  /** fx_revaluation: odůvodnění přecenění posledním známým kurzem, když kurz ČNB k rozvahovému dni chybí. */
+  stale_rate_reason?: string
+  /** D11 income_tax: zápisy na 591 mimo průvodce jsou daň minulých let, předpis roku jde vedle nich. */
+  prior_year_outside?: boolean
   /** D9 provisions — účetní-potvrzený seznam OP per pohledávka. */
   items?: ProvisionInput[]
   partial?: boolean
@@ -635,6 +715,8 @@ export interface DeferredTaxPreview {
   period: { id: number; fiscal_year: number }
   taxpayer_type: string | null
   applicable: boolean
+  /** Proč se daň neúčtuje: fyzická osoba, nebo v.o.s. (základ daně se daní u společníků). */
+  not_applicable_reason?: 'fo' | 'partnership_vos' | null
   computation: {
     rate: number
     rate_year: number
@@ -667,6 +749,8 @@ export interface IncomeTaxPreview {
   return_books?: { current: boolean | null; reason: string; vh_difference?: number } | null
   taxpayer_type: string | null
   applicable: boolean
+  /** Proč se daň neúčtuje: fyzická osoba, nebo v.o.s. (základ daně se daní u společníků). */
+  not_applicable_reason?: 'fo' | 'partnership_vos' | null
   rate_hint: number
   /** Zůstatky před uzávěrkou roku (bez zápisů uzavření knih, i převzatých). */
   balance_341: number
@@ -674,6 +758,10 @@ export interface IncomeTaxPreview {
   /** Daň zaúčtovaná v roce na 591 (bez uzavření knih) a z toho mimo zápis průvodce. */
   booked_amount?: number | null
   booked_outside_wizard?: number | null
+  /** Zápisy, ze kterých daň mimo průvodce pochází (pozná se daň minulých let). */
+  booked_outside_entries?: { entry_id: number; document_no: string | null; entry_date: string; description: string | null; amount: number }[]
+  /** Předpis roku zaúčtovaný vedle zápisů potvrzených jako daň minulých let. */
+  existing_prior_year_outside?: number | null
   /** Rok uzavřel už původní systém: daň se jen potvrdí, znovu se neúčtuje. */
   closing_taken_over?: boolean
   /** Krok potvrzený bez nového zápisu (daň v deníku mimo průvodce). */
@@ -727,6 +815,8 @@ export interface ProfitDistribution504Preview {
   accounting_framework: 'cz_504'
   as_of: string
   approved_period: ProfitDistribution500Preview['approved_period']
+  source?: ProfitDistribution500Preview['source']
+  source_fiscal_year?: number
   target_period: ProfitDistribution500Preview['target_period']
   available_profit: number
   pending_account: string
@@ -954,6 +1044,12 @@ export const closingApi = {
     if (bankRows) params.bank_rows = JSON.stringify(bankRows)
     return api.get<FxPreview>(`/accounting/periods/${periodId}/closing/fx-preview`, { params }).then(r => r.data)
   },
+  fxDecisions: (periodId: number) =>
+    api.get<{ items: FxSettlementDecision[] }>(`/accounting/periods/${periodId}/closing/fx-decisions`).then(r => r.data.items),
+  fxDecide: (periodId: number, decision: FxSettlementDecisionKind, reason: string, documents: FxDecisionDocumentRef[]) =>
+    api.post<{ created: number; ids: number[] }>(`/accounting/periods/${periodId}/closing/fx-decisions`, { decision, reason, documents }).then(r => r.data),
+  fxRevokeDecision: (periodId: number, decisionId: number) =>
+    api.delete<{ revoked: boolean }>(`/accounting/periods/${periodId}/closing/fx-decisions/${decisionId}`).then(r => r.data),
   // D9 — náhled OP k pohledávkám (aging 311 + návrh §8a/§8c).
   deferredTax504Preview: (periodId: number, decision?: DeferredTax504Decision) =>
     (decision ? api.post<DeferredTax504Preview>(`/accounting/periods/${periodId}/closing/deferred-tax-504-preview`, decision)
@@ -1117,4 +1213,42 @@ export const closingSettingsApi = {
     api.get<NetTurnoverHints>('/accounting/reporting-settings/net-turnover-hints').then(r => r.data),
   update: (payload: AccountingClosingSettings) =>
     api.put<AccountingClosingSettings>('/accounting/reporting-settings', payload).then(r => r.data),
+}
+
+export type AverageEmployeesSource = 'period' | 'supplier' | 'payroll' | 'none'
+export type AverageEmployeesMonthSource = 'takeover' | 'carried' | 'payroll' | 'employment'
+
+export interface AverageEmployeesSuggestion {
+  from: string
+  to: string
+  months: number
+  value: number
+  exact: string
+  rounded: number
+  monthly: Array<{ month: string; days: number; source: AverageEmployeesMonthSource; reference_month: string | null; fte: number; headcount: number }>
+  employments: Array<{ id: number; code: string; relation_type: string; counted: boolean; average: number; months: Record<string, number>; notes: string[] }>
+  /** Rozpis po vztazích jen s přístupem ke mzdám; jinak je `employments` prázdné. */
+  employments_hidden?: boolean
+  notes: string[]
+}
+
+/** Průměrný přepočtený počet zaměstnanců období (AverageEmployeesAction). */
+export interface AverageEmployees {
+  period_id: number
+  starts_on: string
+  ends_on: string
+  value: number | null
+  source: AverageEmployeesSource
+  period_value: number | null
+  supplier_value: number | null
+  suggestion: AverageEmployeesSuggestion | null
+  mismatch: boolean
+  warning: string | null
+}
+
+export const averageEmployeesApi = {
+  get: (periodId: number) =>
+    api.get<AverageEmployees>(`/accounting/periods/${periodId}/average-employees`).then(r => r.data),
+  update: (periodId: number, avgEmployees: number | null) =>
+    api.put<AverageEmployees>(`/accounting/periods/${periodId}/average-employees`, { avg_employees: avgEmployees }).then(r => r.data),
 }

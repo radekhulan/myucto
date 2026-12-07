@@ -37,14 +37,16 @@ final class EntityCategoryService
         private readonly StatementFrameworkResolver $frameworkResolver,
         private readonly Statement504Service $statements504,
         private readonly NetTurnoverReadService $turnover,
+        private readonly AverageEmployeesService $employees,
     ) {}
 
     /**
      * @return array{
      *     category: string, raw_current: string, raw_previous: ?string,
-     *     criteria: array{assets_net: float, net_turnover: float, employees: int},
+     *     criteria: array{assets_net: float, net_turnover: float, employees: float},
      *     thresholds: array<string, array{assets_net: float, net_turnover: float, employees: int}>,
-     *     scope: string, scope_override: ?string
+     *     scope: string, scope_override: ?string,
+     *     employees_source: string, employees_warning: ?string
      * }
      */
     public function evaluate(int $supplierId, int $periodId): array
@@ -54,14 +56,16 @@ final class EntityCategoryService
             throw new ReportException('period_not_found', 'Účetní období #' . $periodId . ' neexistuje.', 404);
         }
         $settings = $this->settings->get($supplierId);
-        $employees = (int) ($settings['avg_employees'] ?? 0); // R10: NULL → 0
+        // Údaj období, výchozí údaj firmy, nebo návrh ze mezd s varováním; bez všeho 0.
+        $employeesResolved = $this->employees->forPeriod($supplierId, $period);
+        $employees = $employeesResolved['value'] ?? 0.0;
 
         $criteria = $this->criteriaFor($supplierId, $period);
         $criteria['employees'] = $employees;
         $thresholds = $this->thresholdsForPeriod($period);
         $rawCurrent = $this->classify($criteria, $thresholds, $period);
 
-        $closedRaws = $this->rawsForClosedPeriods($supplierId, $period, $employees);
+        $closedRaws = $this->rawsForClosedPeriods($supplierId, $period);
         $rawPrevious = $closedRaws === [] ? null : $closedRaws[count($closedRaws) - 1];
 
         $category = self::categoryFromHistory($rawCurrent, $closedRaws);
@@ -90,6 +94,8 @@ final class EntityCategoryService
             'thresholds'     => $thresholds,
             'scope'          => $scope,
             'scope_override' => $scopeOverride,
+            'employees_source'  => $employeesResolved['source'],
+            'employees_warning' => $employeesResolved['warning'],
         ];
     }
 
@@ -133,13 +139,13 @@ final class EntityCategoryService
 
     /**
      * Raw kategorie všech uzavřených období před hodnoceným obdobím,
-     * chronologicky (nejstarší první). Zaměstnanci bez historie (R10) —
-     * použije se aktuální hodnota pro všechna období.
+     * chronologicky (nejstarší první). Zaměstnanci každého období podle
+     * {@see AverageEmployeesService::forPeriod()}.
      *
      * @param array<string,mixed> $period
      * @return list<string>
      */
-    private function rawsForClosedPeriods(int $supplierId, array $period, int $employees): array
+    private function rawsForClosedPeriods(int $supplierId, array $period): array
     {
         $previous = [];
         $cursor = $period;
@@ -160,7 +166,7 @@ final class EntityCategoryService
                 continue;
             }
             $criteria = $this->criteriaFor($supplierId, $p);
-            $criteria['employees'] = $employees;
+            $criteria['employees'] = $this->employees->forPeriod($supplierId, $p, false)['value'] ?? 0.0;
             $raws[] = $this->classify($criteria, $this->thresholdsForPeriod($p), $p);
         }
 
@@ -179,19 +185,21 @@ final class EntityCategoryService
         if ($period === null) {
             throw new ReportException('period_not_found', 'Účetní období #' . $periodId . ' neexistuje.', 404);
         }
-        $settings = $this->settings->get($supplierId);
-        $employees = (int) ($settings['avg_employees'] ?? 0);
+        $employees = $this->employees->forPeriod($supplierId, $period, false)['value'] ?? 0.0;
 
-        $criteria = $this->criteriaFor($supplierId, $period);
+        // Uzavírané období se zmrazí k jeho konci, i když uzávěrka běží před 31. 12.:
+        // stav období je v tu chvíli ještě otevřený a výchozí den by byl dnešek.
+        $criteria = $this->criteriaFor($supplierId, $period, (string) $period['ends_on']);
         $criteria['employees'] = $employees;
         $raw = $this->classify($criteria, $this->thresholdsForPeriod($period), $period);
 
+        // Historie drží zaměstnance v celých číslech; raw kategorie výše vznikla z přesného údaje.
         $this->history->upsert(
             $supplierId,
             $periodId,
             $criteria['assets_net'],
             $criteria['net_turnover'],
-            $employees,
+            AverageEmployeesCalculator::roundForReturn($employees),
             $raw,
         );
     }
@@ -226,14 +234,14 @@ final class EntityCategoryService
      * @param array<string,mixed> $period
      * @return array{assets_net: float, net_turnover: float}
      */
-    private function criteriaFor(int $supplierId, array $period): array
+    private function criteriaFor(int $supplierId, array $period, ?string $asOf = null): array
     {
-        $context = $this->frameworkResolver->accountingContext($supplierId, (int) $period['id'], max($period['starts_on'], min($period['ends_on'], date('Y-m-d'))));
+        $asOf ??= StatementDate::defaultFor($period);
+        $context = $this->frameworkResolver->accountingContext($supplierId, (int) $period['id'], max((string) $period['starts_on'], $asOf));
         if ($context['framework'] === 'cz_504') {
             // Kritéria 504 již obsahují roční obrat, stejně jako dosud uložená historie.
             return $this->statements504->criteria($supplierId, $period, $context['as_of']) + ['turnover_months' => 12];
         }
-        $asOf = min((string) $period['ends_on'], date('Y-m-d'));
         $version = $this->definitions->findVersion('balance_sheet', $asOf);
         if ($version === null) {
             throw new ReportException('statement_version_missing', 'Pro rozvahový den ' . $asOf . ' neexistuje verze mapování rozvahy.');
@@ -272,7 +280,7 @@ final class EntityCategoryService
     /**
      * Kategorie = nejnižší, u níž ÚJ NEpřekračuje ≥ 2 ze 3 kritérií (R11).
      *
-     * @param array{assets_net: float, net_turnover: float, employees: int} $criteria
+     * @param array{assets_net: float, net_turnover: float, employees: float|int} $criteria
      */
     private function classify(array $criteria, array $thresholds, array $period): string
     {

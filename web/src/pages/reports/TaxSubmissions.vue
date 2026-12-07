@@ -26,6 +26,7 @@ import {
   type VatPaymentInstruction,
 } from '@/api/epoSubmissions'
 import TaxIsdsSendDialog from '@/components/submission/TaxIsdsSendDialog.vue'
+import ExternalVatFilingDialog from '@/components/submission/ExternalVatFilingDialog.vue'
 import { authApi } from '@/api/auth'
 import { getCredential, isWebAuthnAvailable } from '@/security/webauthn'
 import { useToast } from '@/composables/useToast'
@@ -74,6 +75,31 @@ const targetSubmissionId = computed<number | null>(() => {
   const id = Number(value)
   return Number.isSafeInteger(id) ? id : null
 })
+
+/**
+ * Zápis podání mimo MyÚčto. Proklik z kontroly přiznání k dani z příjmů nese
+ * `record_external=1` a rozsah chybějících období, formulář se otevře předvyplněný.
+ */
+const externalOpen = ref(false)
+const externalPrefill = computed(() => {
+  const q = route?.query ?? {}
+  const month = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? v : undefined
+  return {
+    periodicity: q.periodicity === 'quarterly' ? 'quarterly' as const : q.periodicity === 'monthly' ? 'monthly' as const : undefined,
+    from: month(q.from),
+    to: month(q.to),
+  }
+})
+watch(() => route?.query.record_external, value => {
+  if (value === '1' && !props.embedded && props.scope === 'tax') externalOpen.value = true
+}, { immediate: true })
+function closeExternal() {
+  externalOpen.value = false
+  if (!route || !router || route.query.record_external === undefined) return
+  const query = { ...route.query }
+  for (const key of ['record_external', 'periodicity', 'from', 'to']) delete query[key]
+  void router.replace({ query })
+}
 
 function showAllSubmissions() {
   if (!route || !router) return
@@ -1866,6 +1892,13 @@ useWindowRefresh(refreshSilently, () => !loading.value
           </svg>
           {{ t('reports.submissions.certificates') }}
         </button>
+        <button v-if="canWrite && !clientScope && scope === 'tax'" type="button" :class="btnOutline('success')" class="whitespace-nowrap"
+          data-test="record-external-filing" @click="externalOpen = true">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" />
+          </svg>
+          {{ t('reports.submissions.external.open') }}
+        </button>
         <button v-if="canManage" type="button" :class="btnOutline('neutral')" @click="openSettings">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 1 0 0 4m0-4a2 2 0 1 1 0 4m-6 8a2 2 0 1 0 0-4m0 4v2m0-6V4m12 14a2 2 0 1 0 0-4m0 4v2m0-6V4"/>
@@ -2744,6 +2777,8 @@ useWindowRefresh(refreshSilently, () => !loading.value
       </div>
     </div>
 
+    <ExternalVatFilingDialog v-if="externalOpen && canWrite && !clientScope" v-bind="externalPrefill"
+      @close="closeExternal" @recorded="load()" />
     <TaxIsdsSendDialog
       v-if="canWrite && isdsDialogFor"
       :submission-id="isdsDialogFor.id"

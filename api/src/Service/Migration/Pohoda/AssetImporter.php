@@ -162,8 +162,14 @@ final class AssetImporter
                 $note = 'zůstatky k ' . $ctx->periodEnd() . ' nesedí s POHODOU: ' . implode(', ', $mismatch);
                 $p->warn(self::STEP, 'asset_balance_mismatch', "Karta majetku {$number}: {$note}.", ['document_no' => $number]);
                 if ($review === []) {
-                    $this->disposals->toReview($ctx->supplierId, $assetId, 'Převod z POHODY - ke kontrole: ' . $note . '.');
+                    $this->disposals->toReview($ctx->supplierId, $assetId, PohodaAssetAccountResolver::REVIEW_PREFIX . $note . '.');
                     $card['status'] = 'draft';
+                } else {
+                    // Koncept z jiného důvodu nese i rozdíl zůstatků: když se ten důvod vyřeší
+                    // (doplněný účet, {@see PohodaAssetAccountRepair}), karta nesmí jít do užívání
+                    // s nesouhlasícími zůstatky jen proto, že poznámka o nich na kartě chyběla.
+                    $review[] = $note;
+                    $this->disposals->toReview($ctx->supplierId, $assetId, PohodaAssetAccountResolver::REVIEW_PREFIX . implode('; ', $review) . '.');
                 }
             }
             $p->count(self::STEP, $card['status'] === 'draft' ? 'drafts' : 'created');

@@ -106,7 +106,7 @@ final class EntityCategoryPeriodProofTest extends TestCase
         ], $postingDate);
         $result = $this->categories->evaluate($this->supplierId, $this->periodId);
         self::assertSame(0, self::cents($result['criteria']['assets_net']));
-        self::assertSame(11, $result['criteria']['employees']);
+        self::assertSame(11.0, $result['criteria']['employees']);
         self::assertSame(self::cents($turnover), self::cents($result['criteria']['net_turnover']));
         self::assertSame($expectedRaw, $result['raw_current'], 'Required annual turnover: ' . $expectedAnnualTurnover);
         self::assertSame(self::cents($expectedMicroAssetLimit), self::cents($result['thresholds']['micro']['assets_net']));

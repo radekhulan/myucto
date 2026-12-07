@@ -27,7 +27,8 @@ use UnexpectedValueException;
  *   (`legal_decision.source_entry_id`), takže `reversed` a rozpracované operace se tu záměrně
  *   nepřemapují; přemapovaný jen jeden z dvojice id by párování rezerv rozbil. Ze stejného
  *   důvodu zůstává beze změny důkaz přenosu § 504 (`carry`), který váže verzi zápisu,
- *   otisk podkladu a id řádků, i rozhodnutí o rozdělení výsledku (`result_decision`). Takový
+ *   otisk podkladu a id řádků, i rozhodnutí o rozdělení výsledku (`result_decision`, v prvním roce
+ *   z počátečních stavů `opening_result_decision`). Takový
  *   důkaz po převodu neprokáže shodu se zápisem nové firmy, stejně jako bez přemapování.
  * - Rozpad odkladů Časového rozlišení (`*_accrual.items` s řádky faktur i ostatních pohledávek
  *   a závazků, `item_costs`) se čte jen u období se zápisem odkladu a převod takové zápisy

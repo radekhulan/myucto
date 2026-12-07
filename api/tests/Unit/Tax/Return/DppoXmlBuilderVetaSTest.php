@@ -77,6 +77,42 @@ final class DppoXmlBuilderVetaSTest extends TestCase
         self::assertNotEmpty($matches, 'chybí varování o chybějícím počtu zaměstnanců (EPO 1704)');
     }
 
+    /**
+     * Údaj za účetní období ze společného zdroje (AverageEmployeesService) má přednost před
+     * výchozím údajem firmy a do přiznání jde zaokrouhlený na celé číslo (pokyny, tabulka K ř. 2).
+     */
+    public function testPocZamUsesPeriodFigureRounded(): void
+    {
+        $result = $this->build([], [
+            'settings' => ['avg_employees' => 0],
+            'employees' => ['value' => 8.5, 'source' => 'period', 'warning' => null],
+        ]);
+        self::assertStringContainsString('poc_zam="9"', $result['xml']);
+        self::assertSame([], array_filter($result['warnings'], static fn (string $w): bool => str_contains($w, 'zaměstnanců')));
+    }
+
+    /**
+     * Firma s mzdovou evidencí bez uloženého údaje: do přiznání jde návrh ze mezd, ne tichá
+     * nula, a varování vede k jeho potvrzení. Stejně se hlásí uložený údaj v rozporu s návrhem.
+     */
+    public function testPocZamFromUnconfirmedPayrollSuggestionWarns(): void
+    {
+        $warning = 'Průměrný přepočtený počet zaměstnanců za období 1. 1. 2025 – 31. 12. 2025 není potvrzený.';
+        $result = $this->build([], [
+            'settings' => ['avg_employees' => null],
+            'employees' => ['value' => 5.2, 'source' => 'payroll', 'warning' => $warning],
+        ]);
+        self::assertStringContainsString('poc_zam="5"', $result['xml']);
+        self::assertContains($warning, $result['warnings']);
+        self::assertSame([], array_filter($result['warnings'], static fn (string $w): bool => str_contains($w, '1704')));
+
+        $mismatch = $this->build([], [
+            'employees' => ['value' => 0.0, 'source' => 'supplier', 'warning' => 'Uložený údaj se liší od návrhu.'],
+        ]);
+        self::assertStringContainsString('poc_zam="0"', $mismatch['xml']);
+        self::assertContains('Uložený údaj se liší od návrhu.', $mismatch['warnings']);
+    }
+
     /** XML přebírá doložený souhrn výkazu včetně dalších výnosů obchodního modelu. */
     public function testKcDppI1UsesAuthoritativeTurnoverFromIncomeStatement(): void
     {

@@ -110,7 +110,8 @@ final class EntityCategoryTest extends TestCase
         self::assertNull($result['raw_previous'], 'Předchozí období neexistuje.');
         self::assertSame('micro', $result['scope']);
         self::assertNull($result['scope_override']);
-        self::assertSame(0, $result['criteria']['employees'], 'avg_employees NULL → 0 (R10).');
+        self::assertSame(0.0, $result['criteria']['employees'], 'avg_employees NULL a bez mzdové evidence → 0 (R10).');
+        self::assertSame('none', $result['employees_source']);
         self::assertSame(0, self::cents($result['criteria']['net_turnover']));
         self::assertArrayHasKey('micro', $result['thresholds']);
         self::assertArrayHasKey('small', $result['thresholds']);
@@ -129,7 +130,7 @@ final class EntityCategoryTest extends TestCase
         $result = $this->categories->evaluate($this->supplierId, $this->periodId);
 
         self::assertSame(self::cents(30000000.00), self::cents($result['criteria']['net_turnover']), 'Čistý obrat = tržby 602 (R9).');
-        self::assertSame(60, $result['criteria']['employees']);
+        self::assertSame(60.0, $result['criteria']['employees']);
         self::assertSame('small', $result['raw_current'], 'Obrat > 22M a zaměstnanci > 10 → není mikro; u malé překročeno jen 1 kritérium.');
         self::assertSame('small', $result['category'], 'Bez předchozího období platí raw_current.');
         self::assertSame('small', $result['scope']);

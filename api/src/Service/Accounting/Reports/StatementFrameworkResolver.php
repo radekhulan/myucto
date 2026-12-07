@@ -25,7 +25,7 @@ final class StatementFrameworkResolver
         $period = $this->periods->findById($supplierId, $periodId);
         if ($period === null) throw new ReportException('period_not_found', 'Účetní období neexistuje.', 404);
         $defaultDate = $asOf === null || $asOf === '';
-        $asOf = $defaultDate ? min($period['ends_on'], date('Y-m-d')) : $asOf;
+        $asOf = $defaultDate ? StatementDate::defaultFor($period) : $asOf;
         $framework = $this->frameworks->forDate($supplierId, (string) $period['starts_on']);
         $history = $this->frameworks->forInterval($supplierId, (string) $period['starts_on'], (string) $period['ends_on']);
         if (count(array_unique($history)) !== 1) {

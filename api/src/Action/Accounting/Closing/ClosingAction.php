@@ -184,6 +184,53 @@ final class ClosingAction
         return Json::ok($response, $data);
     }
 
+    /** Rozhodnutí účetní o dokladech bez doloženého zůstatku v cizí měně (krok Kurzové rozdíly). */
+    public function fxDecisions(Request $request, Response $response, array $args): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
+        try {
+            $data = $this->closing->fxSettlementDecisions($supplierId, (int) ($args['id'] ?? 0));
+        } catch (\Throwable $e) {
+            return $this->mapError($response, $e, 'Načtení rozhodnutí o kurzových rozdílech selhalo');
+        }
+        return Json::ok($response, ['items' => $data]);
+    }
+
+    /**
+     * Uloží rozhodnutí pro dávku dokladů: `decision` ledger|home, povinné `reason`,
+     * `documents` [{doc_type, doc_id, account_id, currency_code}]. Dávka se přijme celá, nebo vůbec.
+     */
+    public function fxDecide(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requireClose($request, $response, $err)) return $err;
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
+        $body = $request->getParsedBody();
+        if (!is_array($body) || !is_string($body['decision'] ?? null) || !is_string($body['reason'] ?? null) || !is_array($body['documents'] ?? null)) {
+            return Json::error($response, 'validation_failed', 'Zadejte rozhodnutí, odůvodnění a seznam dokladů.', 422);
+        }
+        try {
+            $data = $this->closing->decideFxSettlement($supplierId, (int) ($args['id'] ?? 0), $body['decision'], $body['reason'], $body['documents'], $this->auditMeta($request));
+        } catch (\Throwable $e) {
+            return $this->mapError($response, $e, 'Uložení rozhodnutí o kurzových rozdílech selhalo');
+        }
+        return Json::ok($response, $data, 201);
+    }
+
+    public function fxRevokeDecision(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requireClose($request, $response, $err)) return $err;
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
+        try {
+            $this->closing->revokeFxSettlementDecision($supplierId, (int) ($args['id'] ?? 0), (int) ($args['decisionId'] ?? 0), $this->auditMeta($request));
+        } catch (\Throwable $e) {
+            return $this->mapError($response, $e, 'Zrušení rozhodnutí o kurzových rozdílech selhalo');
+        }
+        return Json::ok($response, ['revoked' => true]);
+    }
+
     /**
      * Měsíční kontrola (audit 2026-07, D8) — reuse ClosingService::buildChecks
      * nad libovolným rozsahem uvnitř období (měsíc/kvartál/vlastní od-do),
@@ -850,7 +897,9 @@ final class ClosingAction
                         return Json::error($response, 'validation_failed', 'reason může mít nejvýše 500 znaků.', 422);
                     }
                     $activity = isset($body['activity']) && is_string($body['activity']) ? $body['activity'] : null;
-                    $data = $this->closing->runIncomeTax($supplierId, $periodId, (float) $body['amount'], $rowVersion, $meta, $reason, $activity);
+                    // Zápisy na 591 mimo průvodce jsou daň minulých let: předpis roku se zaúčtuje vedle nich.
+                    $priorYear = filter_var($body['prior_year_outside'] ?? false, FILTER_VALIDATE_BOOL);
+                    $data = $this->closing->runIncomeTax($supplierId, $periodId, (float) $body['amount'], $rowVersion, $meta, $reason, $activity, $priorYear);
                 }
             } elseif ($step === 'deferred_tax') {
                 // ČÚS 003 — odložená daň (592/481 závazek, 481/592 pohledávka).
@@ -1167,7 +1216,9 @@ final class ClosingAction
             $code = trim((string) ($r['account_code'] ?? ''));
             $currency = strtoupper(trim((string) ($r['currency_code'] ?? '')));
             $balance = $r['foreign_balance'] ?? null;
-            if ($code === '' || !preg_match('/^[0-9]{3,10}$/', $code)) {
+            // Syntetický účet s analytikou (`221.100`, `211.200`): přesně tak ho vrací náhled
+            // v `proposals` a průvodce ho posílá zpět. Délka odpovídá chart_of_accounts.account_code.
+            if ($code === '' || !preg_match('/^[0-9]{3}[.A-Za-z0-9]{0,7}$/D', $code)) {
                 $err = Json::error($response, 'validation_failed', "bank_rows[{$i}].account_code musí být kód účtu osnovy.", 422);
                 return null;
             }
@@ -1213,10 +1264,14 @@ final class ClosingAction
     private function mapError(Response $response, \Throwable $e, string $logPrefix): Response
     {
         if ($e instanceof ClosingException) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->details === [] ? [] : ['details' => $e->details]);
         }
         if ($e instanceof UnbalancedEntryException || $e instanceof PostingException) {
             return $this->mapPostingError($response, $e);
+        }
+        // Souběh, který nevyřešilo ani opakování transakce: není to chyba aplikace.
+        if (\MyInvoice\Infrastructure\Database\TransactionFailure::lockConflict($e)) {
+            return Json::error($response, 'closing_busy', 'Účetnictví firmy právě mění jiná operace. Zkuste krok za chvíli znovu.', 409);
         }
         $this->log->error($logPrefix . ': ' . $e->getMessage(), ['exception' => $e]);
         return Json::error($response, 'operation_failed', 'Operaci se nepodařilo dokončit.', 500);

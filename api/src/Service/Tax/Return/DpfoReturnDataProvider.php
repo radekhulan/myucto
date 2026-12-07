@@ -559,6 +559,8 @@ final class DpfoReturnDataProvider
             'disability_12_months' => 0,
             'disability_3_months' => 0,
             'ztpp_months' => 0,
+            'eet_surcharge_months' => 0,
+            'sales_evidence_credit' => false,
             'donations' => 0.0,
             'activities' => [],
             'children' => [],

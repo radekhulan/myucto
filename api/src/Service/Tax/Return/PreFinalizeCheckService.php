@@ -27,7 +27,7 @@ use MyInvoice\Service\Tax\TaxFamilyIdentifierService;
  *   3. donations_543          — obrat 543 = zadané dary §20/8 (PO)
  *   4. vh_vs_statement        — VH z přiznání = VH z výsledovky (jiná cesta výpočtu)
  *   5. non_deductible_accounts — výčet nedaňových účtů s nenulovým obratem (drill-down)
- *   6. vat_returns_filed      — DPH přiznání za všechna období roku podána (tax_submissions)
+ *   6. vat_returns_filed      — DPH přiznání za všechna období DPH zdaňovacího období podána (tax_submissions)
  *
  * Čistě read-only; žádná perzistence — snapshot ukládá {@see TaxReturnService::finalize}.
  */
@@ -76,7 +76,7 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkDonations543($supplierId, $type, $inputs, $startsOn, $endsOn, $year);
         $checks[] = $this->checkVhVsStatement($supplierId, $type, $period, $podklady, $isDoubleEntry);
         $checks[] = $this->checkNonDeductibleAccounts($supplierId, $startsOn, $endsOn, $isDoubleEntry);
-        $checks[] = $this->checkVatReturnsFiled($supplierId, $year);
+        $checks[] = $this->checkVatReturnsFiled($supplierId, $startsOn, $endsOn);
         $checks[] = $this->checkExpenseModeTransition((array) ($computation['warnings'] ?? []));
         array_push($checks, ...$this->unsupportedCaseChecks(
             $supplierId, $type, $podklady, (array) ($computation['result'] ?? []), $inputs
@@ -417,75 +417,88 @@ final class PreFinalizeCheckService
         ];
     }
 
-    private function checkVatReturnsFiled(int $supplierId, int $year): array
+    /**
+     * Přiznání k DPH za všechna období DPH ve zdaňovacím období přiznání. Hospodářský rok
+     * (např. 1. 9. 2025 až 31. 8. 2026) zasahuje do dvou kalendářních let, proto se období
+     * DPH berou z rozsahu `$startsOn`..`$endsOn`, ne z kalendářního roku. Za podané se počítá
+     * jen prokazatelně odevzdané přiznání (`submitted`/`accepted`), stejně jako
+     * {@see \MyInvoice\Service\Vat\FiledVatPeriodLookup}; vygenerované XML podáním není.
+     * Přiznání podaná mimo MyÚčto se zapisují v archivu podání
+     * ({@see \MyInvoice\Service\Report\ExternalVatFilingService}), nález na to odkazuje přes `remedy`.
+     */
+    private function checkVatReturnsFiled(int $supplierId, string $startsOn, string $endsOn): array
     {
-        // Plátcovství KDYKOLI BĚHEM finalizovaného roku, ne živý flag ani jen 31. 12. —
+        // Plátcovství KDYKOLI BĚHEM finalizovaného období, ne živý flag ani jen poslední den —
         // firma odregistrovaná v průběhu roku musí mít přiznání za období do zrušení
         // registrace a check nesmí celý rok tiše přeskočit (nález review VH follow-up).
-        $payerDuringYear = \MyInvoice\Service\Vat\VatStatusService::payerDuring(
-            $this->db->pdo(), $supplierId, sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year)
-        );
-        [, $vatPeriod] = $this->vatSettings($supplierId, sprintf('%04d-12-31', $year));
+        $pdo = $this->db->pdo();
+        $payerDuringYear = \MyInvoice\Service\Vat\VatStatusService::payerDuring($pdo, $supplierId, $startsOn, $endsOn);
+        [, $vatPeriod] = $this->vatSettings($supplierId, $endsOn);
         if (!$payerDuringYear || $vatPeriod === null) {
             return ['key' => 'vat_returns_filed', 'severity' => 'info', 'ok' => true, 'na' => true, 'value' => ['status' => 'not_payer']];
         }
-
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT period_month, period_quarter
-               FROM tax_submissions
-              WHERE supplier_id = ? AND form_code = 'dphdp3' AND period_year = ?"
-        );
-        $stmt->execute([$supplierId, $year]);
-        $submittedMonths = [];
-        $submittedQuarters = [];
-        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            if ($r['period_month'] !== null) {
-                $submittedMonths[(int) $r['period_month']] = true;
-            }
-            if ($r['period_quarter'] !== null) {
-                $submittedQuarters[(int) $r['period_quarter']] = true;
-            }
-        }
+        $periodicity = $vatPeriod === 'monthly' ? 'monthly' : 'quarterly';
 
         // Očekávaná období jen ta, ve kterých firma byla plátcem aspoň jeden den —
         // registrace v průběhu roku nesmí vyžadovat přiznání za měsíce před ní.
-        $pdo = $this->db->pdo();
-        if ($vatPeriod === 'monthly') {
-            $expected = [];
-            foreach (range(1, 12) as $m) {
-                $start = sprintf('%04d-%02d-01', $year, $m);
-                $end = (new \DateTimeImmutable($start))->modify('last day of this month')->format('Y-m-d');
-                if (\MyInvoice\Service\Vat\VatStatusService::payerDuring($pdo, $supplierId, $start, $end)) {
-                    $expected[] = $m;
-                }
+        $expected = [];
+        foreach (\MyInvoice\Service\Report\ExternalVatFilingService::periods($periodicity, substr($startsOn, 0, 7), substr($endsOn, 0, 7)) as $p) {
+            if (\MyInvoice\Service\Vat\VatStatusService::payerDuring($pdo, $supplierId, max($p['from'], $startsOn), min($p['to'], $endsOn))) {
+                $expected[self::vatPeriodKey($p['year'], $p['month'], $p['quarter'])] = $p;
             }
-            $submitted = array_keys($submittedMonths);
-        } else {
-            $expected = [];
-            foreach (range(1, 4) as $q) {
-                $start = sprintf('%04d-%02d-01', $year, $q * 3 - 2);
-                $end = (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $q * 3)))
-                    ->modify('last day of this month')->format('Y-m-d');
-                if (\MyInvoice\Service\Vat\VatStatusService::payerDuring($pdo, $supplierId, $start, $end)) {
-                    $expected[] = $q;
-                }
-            }
-            $submitted = array_keys($submittedQuarters);
         }
-        $missing = array_values(array_diff($expected, $submitted));
+
+        $years = array_values(array_unique(array_map(static fn (array $p): int => $p['year'], $expected)));
+        $submittedKeys = [];
+        if ($years !== []) {
+            $stmt = $pdo->prepare(
+                "SELECT DISTINCT period_year, period_month, period_quarter
+                   FROM tax_submissions
+                  WHERE supplier_id = ? AND form_code = 'dphdp3' AND status IN ('submitted', 'accepted')
+                    AND period_year IN (" . implode(',', array_fill(0, count($years), '?')) . ')'
+            );
+            $stmt->execute([$supplierId, ...$years]);
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $submittedKeys[self::vatPeriodKey(
+                    (int) $r['period_year'],
+                    $r['period_month'] !== null ? (int) $r['period_month'] : null,
+                    $r['period_quarter'] !== null ? (int) $r['period_quarter'] : null,
+                )] = true;
+            }
+        }
+        $submitted = array_values(array_intersect(array_keys($expected), array_keys($submittedKeys)));
+        $missing = array_values(array_diff(array_keys($expected), $submitted));
         sort($submitted);
+        sort($missing);
+        $value = [
+            'frequency' => $vatPeriod,
+            'expected' => count($expected),
+            'submitted' => $submitted,
+            'missing' => $missing,
+        ];
+        if ($missing !== []) {
+            // Náprava: zapsat podání mimo MyÚčto za rozsah chybějících období (UI otevře
+            // archiv podání s předvyplněným formulářem), nebo přiznání podat z MyÚčta.
+            $value['remedy'] = [
+                'action' => 'record_external_vat_filing',
+                'periodicity' => $periodicity,
+                'from' => substr($expected[$missing[0]]['from'], 0, 7),
+                'to' => substr($expected[$missing[count($missing) - 1]]['from'], 0, 7),
+            ];
+        }
 
         return [
             'key' => 'vat_returns_filed',
             'severity' => 'warning',
             'ok' => $missing === [],
-            'value' => [
-                'frequency' => $vatPeriod,
-                'expected' => count($expected),
-                'submitted' => $submitted,
-                'missing' => $missing,
-            ],
+            'value' => $value,
         ];
+    }
+
+    /** Klíč období DPH „RRRR-MM" (měsíc) nebo „RRRR-Qn" (čtvrtletí), řadí se chronologicky. */
+    private static function vatPeriodKey(int $year, ?int $month, ?int $quarter): string
+    {
+        return $month !== null ? sprintf('%04d-%02d', $year, $month) : sprintf('%04d-Q%d', $year, (int) $quarter);
     }
 
     /** @param list<string> $warnings */

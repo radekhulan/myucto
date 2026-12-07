@@ -387,6 +387,28 @@ final class DppoTakenOverDepreciationTest extends TestCase
         }
     }
 
+    /**
+     * Stejný nález hlásí už kontrola uzávěrky (varování, uzávěrku neblokuje): účetní se o kartě
+     * v konceptu dozví před uzavřením knih, ne až při finalizaci DPPO.
+     */
+    public function testClosingPrecheckWarnsAboutDraftCardWith551(): void
+    {
+        $assetId = $this->assets->create($this->supplierId, [
+            'inventory_number' => 'KON-02', 'name' => 'Koncept', 'input_price' => 50000.00,
+            'acquisition_date' => '2025-01-10', 'put_into_use_date' => '2025-01-10', 'status' => 'draft',
+            'tax_method' => 'straight', 'tax_group' => 1, 'acc_useful_life_months' => 50,
+        ], ['user_id' => $this->userId]);
+        $this->takeOver($this->monthly(self::YEAR, 1, 12, ['KON-02' => 1000]));
+
+        $closing = Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\Closing\ClosingService::class);
+        $period = $this->periods->findById($this->supplierId, $this->periodId);
+        $check = array_column($closing->buildChecks($this->supplierId, $period, null, null, 50, ['draft_assets_551']), null, 'key')['draft_assets_551'];
+        self::assertSame('warning', $check['severity']);
+        self::assertFalse($check['ok']);
+        self::assertSame([1, 12000.0, 12000.0], [$check['value']['count'], $check['value']['amount'], $check['value']['taken_over']]);
+        self::assertSame([(int) $assetId['asset']['id']], array_column($check['value']['findings'], 'doc_id'));
+    }
+
     /** Odhad převzatých měsíců bez zápisů karty: měsíce po zařazení, strop obratem 551 mimo karty. */
     public function testEstimateUsesMonthsAfterPutIntoUseAndAvailable551(): void
     {

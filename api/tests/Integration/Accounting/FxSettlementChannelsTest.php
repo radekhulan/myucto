@@ -843,6 +843,44 @@ final class FxSettlementChannelsTest extends TestCase
         self::assertContains('payment_posting_reversed', $evidence['findings']);
     }
 
+    /**
+     * Evidence celé uzávěrky čte složky vypořádání dávkou ({@see FxSettlementEvidenceRepository::prefetchComponents()}).
+     * Výsledek musí být po dokladech stejný jako čtení jednotlivě a dotazů nesmí s počtem dokladů
+     * přibývat po jednom saldokontním dotazu na doklad.
+     */
+    public function testBatchedEvidenceMatchesPerDocumentRead(): void
+    {
+        $ids = [$this->invoice($this->sid, 24, '2098-06-15', '2098000951')];
+        foreach (['bank' => 500, 'manual' => 1000] as $channel => $amount) {
+            $id = $this->invoice($this->sid, 24, '2098-06-15', '20980009' . strlen($channel));
+            $this->settle('invoice', $id, $channel, $amount);
+            $ids[] = $id;
+        }
+        $purchase = $this->document('purchase_invoice');
+        $this->settle('purchase_invoice', $purchase, 'settlement', 500);
+        $c = Bootstrap::buildContainer();
+        $closing = $c->get(ClosingRepository::class);
+        $selects = fn (): int => (int) $this->db->pdo()->query("SELECT VARIABLE_VALUE FROM information_schema.SESSION_STATUS WHERE VARIABLE_NAME='COM_SELECT'")->fetchColumn();
+
+        $before = $selects();
+        $batched = $closing->fxItemsWithSettlement($this->sid, '2098-12-31');
+        $batchedQueries = $selects() - $before;
+
+        $before = $selects();
+        $reader = new FxSettlementEvidenceRepository($this->db, new \MyInvoice\Repository\SaldoRepository($this->db));
+        $single = [];
+        foreach ($closing->openFxItems($this->sid, '2098-12-31') as $item) {
+            $single[(int) $item['source_line_id']] = ['item' => $item, 'evidence' => $reader->read($this->sid, $item, '2098-12-31')];
+        }
+        $singleQueries = $selects() - $before;
+
+        self::assertCount(4, $batched);
+        foreach ($batched as $row) {
+            self::assertSame(json_encode($single[(int) $row['item']['source_line_id']]), json_encode($row), 'Dávka musí dát stejnou evidenci jako čtení po dokladech.');
+        }
+        self::assertLessThan($singleQueries - 1, $batchedQueries, 'Složky vypořádání se mají načíst jedním dotazem na účet, ne po dokladech.');
+    }
+
     private function advanceCycle(int $paid): array
     {
         $parent = $this->invoice($this->sid, 24, '2098-06-15', '2098000920', false, 'proforma');

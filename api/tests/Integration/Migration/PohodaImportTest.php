@@ -2110,17 +2110,23 @@ final class PohodaImportTest extends TestCase
         $pdo->prepare("DELETE FROM pohoda_import_map WHERE supplier_id = ? AND kind = 'asset'")->execute([$supplierId]);
         self::assertSame(0, $this->rows('asset_improvements', $supplierId));
         $file = $dir . '/90_majetek.xml';
-        file_put_contents($file, str_replace('<KcZust>85800</KcZust>', '<KcZust>80000</KcZust>', (string) file_get_contents($file)));
+        file_put_contents($file, str_replace(['<KcZust>85800</KcZust>', '<KcZust>0</KcZust>'], ['<KcZust>80000</KcZust>', '<KcZust>1000</KcZust>'], (string) file_get_contents($file)));
 
         $differ = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false);
-        self::assertSame(1, self::stepCounts($differ, 'assets')['balances_differ'] ?? 0, $this->explain($differ));
+        self::assertSame(2, self::stepCounts($differ, 'assets')['balances_differ'] ?? 0, $this->explain($differ));
         $mismatch = $this->messages($differ, 'asset_balance_mismatch');
-        self::assertCount(1, $mismatch, $this->explain($differ));
+        self::assertCount(2, $mismatch, $this->explain($differ));
         self::assertStringContainsString('daňová zůstatková cena MyÚčto 85 800,00 Kč, POHODA 80 000,00 Kč', $mismatch[0]['text']);
         $card = $this->assetCard($supplierId, SyntheticPohodaExport::IMPROVED_ASSET);
         self::assertSame('draft', $card['status']);
         self::assertStringContainsString('nesedí s POHODOU', (string) $card['description']);
         self::assertSame(1, $this->rows('asset_improvements', $supplierId));
+        // Karta, která je konceptem z jiného důvodu, nese na kartě i rozdíl zůstatků: vyřešení
+        // prvního důvodu ji nesmí pustit do užívání s nesouhlasícími zůstatky.
+        $unknown = $this->assetCard($supplierId, SyntheticPohodaExport::UNKNOWN_MOVEMENT_ASSET);
+        self::assertSame('draft', $unknown['status']);
+        self::assertStringContainsString('pohyb majetku druhu 16', (string) $unknown['description']);
+        self::assertStringContainsString('nesedí s POHODOU: daňová zůstatková cena', (string) $unknown['description']);
     }
 
     /** @return array<string,mixed> */

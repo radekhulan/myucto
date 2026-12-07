@@ -1193,21 +1193,43 @@ final class SaldoRepository
     {
         return match ($docType) {
             'invoice' => iterator_to_array($this->fetchOpenInvoices($supplierId, $accountId, $asOf, null, stream: true, invoiceIds: [$docId]), false),
-            'purchase_invoice' => $this->fetchOpenPurchases($supplierId, $accountId, $asOf, null, documentId: $docId),
+            'purchase_invoice' => $this->fetchOpenPurchases($supplierId, $accountId, $asOf, null, documentIds: [$docId]),
             default => throw new \InvalidArgumentException('Invalid settlement document type.'),
         };
     }
 
     public function settlementComponents(int $supplierId, string $docType, int $docId, int $accountId, string $asOf, bool $currentRead = false): ?array
     {
+        return $this->settlementComponentsBatch($supplierId, $docType, $accountId, [$docId], $asOf, $currentRead)[$docId] ?? null;
+    }
+
+    /**
+     * Složky vypořádání více dokladů jednoho účtu jedním dotazem. Dotaz agreguje kanály úhrad
+     * za celou firmu a omezení na doklad přichází až na konci, proto je jeho cena skoro stejná
+     * pro jeden doklad jako pro stovky; volání po dokladech (přecenění, kontroly uzávěrky)
+     * ho opakovalo stokrát se stejnými parametry. Výsledek je pro každý doklad stejný jako
+     * u {@see settlementComponents()}: řádky se skládají po `d.id`.
+     *
+     * @param 'invoice'|'purchase_invoice' $docType
+     * @param list<int> $docIds
+     * @return array<int,array<string,mixed>> podle id dokladu; doklad bez řádku chybí
+     */
+    public function settlementComponentsBatch(int $supplierId, string $docType, int $accountId, array $docIds, string $asOf, bool $currentRead = false): array
+    {
         if ($currentRead && !$this->db->pdo()->inTransaction()) throw new \LogicException('Current settlement reads require caller period-first locks and a transaction.');
-        $rows = match ($docType) {
-            'invoice' => iterator_to_array($this->fetchOpenInvoices($supplierId, $accountId, $asOf, null, stream: true, invoiceIds: [$docId], currentRead: $currentRead, componentsOnly: true), false),
-            'purchase_invoice' => $this->fetchOpenPurchases($supplierId, $accountId, $asOf, null, currentRead: $currentRead, componentsOnly: true, documentId: $docId),
-            default => throw new \InvalidArgumentException('Invalid settlement document type.'),
-        };
-        if (count($rows) > 1) throw new \LogicException('Ambiguous document settlement components.');
-        return $rows[0] ?? null;
+        if (!in_array($docType, ['invoice', 'purchase_invoice'], true)) throw new \InvalidArgumentException('Invalid settlement document type.');
+        $out = [];
+        foreach (array_chunk(array_values(array_unique(array_map('intval', $docIds))), 500) as $chunk) {
+            $rows = $docType === 'invoice'
+                ? iterator_to_array($this->fetchOpenInvoices($supplierId, $accountId, $asOf, null, stream: true, invoiceIds: $chunk, currentRead: $currentRead, componentsOnly: true), false)
+                : $this->fetchOpenPurchases($supplierId, $accountId, $asOf, null, currentRead: $currentRead, componentsOnly: true, documentIds: $chunk);
+            foreach ($rows as $row) {
+                $id = (int) $row['doc_id'];
+                if (isset($out[$id])) throw new \LogicException('Ambiguous document settlement components.');
+                $out[$id] = $row;
+            }
+        }
+        return $out;
     }
 
     public function iterateOpenInvoiceItems(int $supplierId, int $accountId, string $asOf, ?array $invoiceIds = null, bool $currentRead = false): \Generator
@@ -2180,7 +2202,7 @@ final class SaldoRepository
 
         // Bankovní a pokladní větev jsou dva samostatné EXISTS, ne jeden s OR uvnitř.
         // Jediný EXISTS MariaDB přepsala na semi-join a vedla ho od CELÉHO deníku firmy
-        // přes všechny zálohy do plateb (ZENERGO: 3,7 mil. bodových čtení, 3,5 s). Takhle
+        // přes všechny zálohy do plateb (velká firma: 3,7 mil. bodových čtení, 3,5 s). Takhle
         // je každá větev bodový dotaz přes idx_je_supplier_source na jednu platbu.
         $postedOnAccount = "JOIN journal_entry_lines pl ON pl.entry_id = pe.id AND pl.supplier_id = pe.supplier_id
                       JOIN chart_of_accounts pca ON pca.id = pl.account_id
@@ -2237,11 +2259,11 @@ final class SaldoRepository
         bool $orderByDue = false,
         bool $currentRead = false,
         bool $componentsOnly = false,
-        ?int $documentId = null,
+        ?array $documentIds = null,
     ): array
     {
         $lock = $currentRead ? ' FOR UPDATE' : '';
-        $documentFilter = $documentId === null ? '' : ' AND d.id = ' . $documentId;
+        $documentFilter = $documentIds === null ? '' : ' AND d.id IN (' . implode(',', array_map('intval', $documentIds ?: [0])) . ')';
         $advanceCte = $this->advanceOnAccountCte('debit', $supplierId, $accountId, $currentRead);
         $offsets = PurchaseSettledExpr::offsetSettledAsOf('d', $currentRead);
 
@@ -2343,7 +2365,7 @@ final class SaldoRepository
                    -COALESCE((SELECT SUM(fx.delta) FROM fx WHERE fx.doc_id = d.id), 0) AS fx_booked,
                    {$bookedExpr} AS booked_signed,
                    {$foreignExpr} AS foreign_signed
-              FROM (" . self::bookedByDocSql('purchase_invoice', $supplierId, $accountId, $currentRead, $documentId === null ? null : [$documentId]) . ") b
+              FROM (" . self::bookedByDocSql('purchase_invoice', $supplierId, $accountId, $currentRead, $documentIds === null ? null : ($documentIds ?: [0])) . ") b
               JOIN purchase_invoices d ON d.id = b.doc_id AND d.supplier_id = {$supplierId}
               JOIN clients cl          ON cl.id = d.vendor_id
               JOIN currencies cur      ON cur.id = d.currency_id

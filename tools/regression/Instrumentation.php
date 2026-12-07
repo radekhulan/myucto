@@ -9,6 +9,8 @@ final class Instrumentation
     private const BOOTSTRAP_SOURCES = [
         '05ee1762e9e867c9ea721c5975edfbcb9eab6c3bfdf498dc4b74dd8dd64332f1',
         'eb4bcf5552b4df6c202945d7bb61c7440afa5b9ba344430018d5421e080e101a',
+        // DI registrace bankovních konektorů a schvalování dokladů (12/2026); nahrazované řádky beze změny.
+        'acea332c11e7ad6ab95cf470f83b6644f11e53cf11c16f7cdfcdbb4124414006',
     ];
 
     private const SOURCES = [

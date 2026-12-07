@@ -16,6 +16,8 @@ final class ClosingException extends \RuntimeException
         public readonly string $errorCode,
         string $message,
         public readonly int $httpStatus = 422,
+        /** @var array<string,mixed> strukturované podrobnosti pro UI (např. seznam dokladů s nápravou) */
+        public readonly array $details = [],
     ) {
         parent::__construct($message);
     }

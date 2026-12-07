@@ -21,6 +21,10 @@ export interface TaxProfile {
   disability_12_months: number
   disability_3_months: number
   ztpp_months: number
+  /** § 16ab odst. 4 ZDP, od 2027: měsíce přihlášení k přirážce EET OFF. */
+  eet_surcharge_months?: number
+  /** § 35be ZDP, od 2027: první rok povinné evidence tržeb. */
+  sales_evidence_credit?: boolean
   donations: number
   activities: TaxActivity[]
   children: TaxChild[]

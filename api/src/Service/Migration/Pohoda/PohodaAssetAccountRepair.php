@@ -8,6 +8,7 @@ use Closure;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\PohodaImportRepository;
+use MyInvoice\Service\Accounting\Assets\AssetService;
 use MyInvoice\Service\ActivityLogger;
 use PDO;
 
@@ -21,6 +22,7 @@ final class PohodaAssetAccountRepair
         private readonly Connection $db,
         private readonly PohodaImportRepository $imports,
         private readonly ActivityLogger $activity,
+        private readonly AssetService $assets,
     ) {}
 
     /** @return list<int> */
@@ -76,12 +78,18 @@ final class PohodaAssetAccountRepair
                     $card['new_accumulated_account'] ?? $card['accumulated_account_code'],
                     $card['new_description'], $supplierId, $card['id'],
                 ]);
+                // Neurčený účet byl jediný důvod konceptu: převod by kartu se známým účtem
+                // založil rovnou zařazenou (historický majetek bez zápisu, {@see AssetImporter}).
+                if ($card['put_into_use']) {
+                    $this->assets->putIntoUse($supplierId, $card['id'], (string) $card['put_into_use_date'], false, ['user_id' => $userId]);
+                }
                 $this->activity->log(self::AUDIT_ACTION, $userId, 'asset', $card['id'], [
                     'inventory_number' => $card['inventory_number'],
                     'old_account' => $card['asset_account_code'],
                     'new_account' => $card['new_account'],
                     'old_accumulated_account' => $card['accumulated_account_code'],
                     'new_accumulated_account' => $card['new_accumulated_account'],
+                    'put_into_use' => $card['put_into_use'],
                 ], null, null, $supplierId);
             }
             if ($own) {
@@ -131,6 +139,7 @@ final class PohodaAssetAccountRepair
             $card['new_account'] = null;
             $card['new_accumulated_account'] = null;
             $card['new_description'] = $card['description'];
+            $card['put_into_use'] = false;
             $card['reason'] = null;
             $hasNote = (bool) $card['has_review_note'];
             $asset = $card['asset_account_code'];
@@ -212,6 +221,9 @@ final class PohodaAssetAccountRepair
             $card['new_accumulated_account'] = $accumulated !== $card['accumulated_account_code'] ? $accumulated : null;
             if ($hasNote) {
                 $card['new_description'] = $description;
+                $card['put_into_use'] = (bool) $card['imported'] && $card['status'] === 'draft' && $card['put_into_use_date'] !== null
+                    && $card['put_into_use_date'] >= $card['acquisition_date']
+                    && !str_contains((string) $description, PohodaAssetAccountResolver::REVIEW_PREFIX);
             }
         }
         unset($card);
@@ -279,7 +291,7 @@ final class PohodaAssetAccountRepair
         $analytics = array_fill_keys($accounts->fetchAll(PDO::FETCH_COLUMN), true);
 
         $stmt = $pdo->prepare(
-            "SELECT a.id, a.inventory_number, a.name, a.description, a.status, a.acquisition_date, a.input_price,
+            "SELECT a.id, a.inventory_number, a.name, a.description, a.status, a.acquisition_date, a.put_into_use_date, a.input_price,
                     a.asset_account_code, a.accumulated_account_code, COALESCE(a.description LIKE ?, 0) AS has_review_note,
                     a.input_price + COALESCE((SELECT SUM(i.amount) FROM asset_improvements i
                          WHERE i.supplier_id = a.supplier_id AND i.asset_id = a.id AND i.completed_on < ?), 0) AS opening_price,

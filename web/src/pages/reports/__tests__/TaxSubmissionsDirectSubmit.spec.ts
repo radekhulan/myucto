@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   canManageOnly: false,
 }))
 
+vi.mock('@/components/submission/ExternalVatFilingDialog.vue', () => ({ default: { name: 'ExternalVatFilingDialog', render: () => null } }))
 vi.mock('@/api/epoSubmissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/epoSubmissions')>()
   return {

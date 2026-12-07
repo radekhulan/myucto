@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Fx504CaseEditor from './Fx504CaseEditor.vue'
 import SecuritiesValuation504Editor from './SecuritiesValuation504Editor.vue'
+import FxBalanceDayRateNotice from './FxBalanceDayRateNotice.vue'
 import type { SecuritiesEvidence } from '@/api/securities504'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -27,6 +28,8 @@ const assessedCases = ref('')
 const securities = ref<SecuritiesEvidence | null>(null)
 const securitiesValid = ref(true)
 const assessedSecurities = ref('null')
+const staleReason = ref('')
+const staleRates = computed(() => preview.value?.rate_info.filter(rate => rate.stale) ?? [])
 const securitiesChanged = computed(() => assessedSecurities.value !== JSON.stringify(securities.value))
 function securitiesChange(value: SecuritiesEvidence | null, valid: boolean) { securities.value = value; securitiesValid.value = valid }
 const missingRateCurrencies = computed(() => [...new Set([...(preview.value?.positions.filter(row => row.finding === 'rate_required').map(row => row.currency_code) ?? []), ...(preview.value?.securities.findings.some(row => row.code === 'securities_rate_required') ? preview.value.securities.cells.filter(row => row.currency_code !== 'CZK').map(row => row.currency_code) : [])])])
@@ -46,6 +49,7 @@ function cents(value: string): bigint | null {
 }
 const missingTypes = (position: Fx504Position) => (preview.value?.required_types ?? []).filter(id => !map(position.dimensions)[String(id)])
 const valid = computed(() => {
+  if (staleRates.value.length && staleReason.value.trim().length < 10) return false
   if (!preview.value || !canEdit.value || accountsChanged.value || casesChanged.value || !casesValid.value || !securitiesValid.value || securitiesChanged.value || !preview.value.securities.complete || preview.value.case_findings.length > 0 || preview.value.case_unresolved.length > 0) return false
   return preview.value.positions.every(position => {
     if (position.finding !== null && position.finding !== 'profit_dimensions_required') return false
@@ -128,7 +132,8 @@ async function fetchRates() {
 async function save() {
   if (!valid.value || !preview.value) return
   const body = { row_version: props.rowVersion, snapshot_hash: preview.value.snapshot_hash,
-    case_decisions: JSON.parse(JSON.stringify(cases.value)), account_decisions: JSON.parse(JSON.stringify(accounts.value)), decisions: JSON.parse(JSON.stringify(decisions.value)), ...(securities.value === null ? {} : { securities_evidence: JSON.parse(JSON.stringify(securities.value)) as SecuritiesEvidence }) }
+    case_decisions: JSON.parse(JSON.stringify(cases.value)), account_decisions: JSON.parse(JSON.stringify(accounts.value)), decisions: JSON.parse(JSON.stringify(decisions.value)), ...(securities.value === null ? {} : { securities_evidence: JSON.parse(JSON.stringify(securities.value)) as SecuritiesEvidence }),
+    ...(staleRates.value.length ? { stale_rate_reason: staleReason.value.trim() } : {}) }
   await act(async current => {
     await fx504Api.run(props.supplierId, props.periodId, body)
     if (current()) emit('updated')
@@ -155,6 +160,7 @@ watch(() => [props.supplierId, props.periodId, props.rowVersion, supplier.curren
   securities.value = null
   securitiesValid.value = true
   assessedSecurities.value = 'null'
+  staleReason.value = ''
   if (sameSupplier.value) void refresh(true)
 }, { immediate: true })
 onBeforeUnmount(() => { ++generation })
@@ -173,8 +179,10 @@ onBeforeUnmount(() => { ++generation })
       <div class="flex flex-wrap gap-3 text-sm">
         <span>{{ t('fx504.known_loss') }}: <strong>{{ preview.totals.loss }} CZK</strong></span>
         <span>{{ t('fx504.known_gain') }}: <strong>{{ preview.totals.gain }} CZK</strong></span>
-        <span v-for="rate in preview.rate_info" :key="rate.currency">{{ rate.currency }}: {{ rate.rate }} ({{ rate.rate_date }})</span>
+        <span v-for="rate in preview.rate_info" :key="rate.currency">{{ rate.currency }}: {{ rate.rate }} ({{ rate.rate_date }})<template v-if="rate.stale"> ⚠</template></span>
       </div>
+      <FxBalanceDayRateNotice :rate-info="preview.rate_info" :as-of="endsOn" :supplier-id="supplierId" v-model:reason="staleReason"
+        :can-confirm="canWrite" :disabled="!canEdit" @refreshed="refresh()" />
       <SecuritiesValuation504Editor :assessment="preview.securities" :disabled="!canEdit" :dimension-label="dimensionMapLabel" @change="securitiesChange" />
       <Fx504CaseEditor :cells="preview.case_source_cells" :decisions="preview.case_decisions" :unresolved="preview.case_unresolved" :locked="preview.case_locked_cell_keys" :disabled="!canEdit" @change="caseChange" />
       <p v-if="!preview.positions.length" class="text-sm text-neutral-500">{{ t('fx504.empty') }}</p>

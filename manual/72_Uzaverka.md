@@ -12,6 +12,7 @@
 |---|---|---|
 | Zakládáte nový účetní rok nebo hospodářský rok | Založit účetní období | `Nástroje → Uzávěrka`, **Nové období** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
 | Firma vznikla v průběhu roku a první období začíná 1. ledna | Posunout začátek prvního období na den vzniku | `Nástroje → Uzávěrka`, **Změnit začátek** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
+| Uzávěrku blokuje otevřené období z doby před začátkem účetnictví | Zrušit zaúčtování jeho dokladů a prázdné období smazat | `Nástroje → Uzávěrka`, **Smazat** u období ([§ 72.3.1](#7231-smazat-omylem-vznikle-obdobi)) |
 | Rok skončil a chcete uzavřít účetnictví | Projít kroky uzávěrkového průvodce | `Nástroje → Uzávěrka`, odkaz **Uzávěrka** u období ([§ 72.4](#724-krok-za-krokem-uzaverka-roku-pruvodce)) |
 | Kroky jsou hotové | Uzavřít knihy a otevřít nový rok | Průvodce, kroky **Uzavření knih** a **Otevření nového roku** ([§ 72.5](#725-krok-za-krokem-uzavreni-knih-a-otevreni-noveho-roku)) |
 | Závěrku schvaluje statutár nebo valná hromada | Schválit závěrku | `Nástroje → Uzávěrka`, **Schválit závěrku** ([§ 72.6](#726-krok-za-krokem-schvaleni-zaverky-a-znovuotevreni-obdobi)) |
@@ -60,6 +61,31 @@ u nejstaršího období ve stavu **Otevřené** a nový začátek musí patřit 
 Aplikace změnu odmítne, když je v období zápis v deníku s datem před novým začátkem. Takový zápis
 nejprve stornujte nebo přeúčtujte. Firma s hospodářským rokem musí mít v nastavení firmy vyplněné
 **Účetní rok začíná**, jinak by zkrácené první období změnilo, jak aplikace zakládá další roky.
+
+### 72.3.1 Smazat omylem vzniklé období
+
+Když se zaúčtoval doklad s datem dávno před začátkem účetnictví (typicky starý doklad z převodu nebo
+překlep v roce), aplikace pro něj dřív založila samostatné období, například rok 2016 u firmy, která
+účtuje od roku 2026. Takové období zůstane **Otevřené** a uzávěrka prvního skutečného roku se zastaví
+na kontrole **Předchozí období není uzavřené**. Kontrola v tom případě řekne, že předchozí období leží
+před začátkem účetnictví, a v detailu nálezu vypíše jeho zápisy s odkazem na doklad i na zápis v deníku.
+
+1. V průvodci uzávěrky spusťte **Předběžné kontroly** a otevřete detail kontroly **Předchozí období není uzavřené**.
+2. U každého zápisu klikněte na **Zápis #…**. V Účetním deníku se otevře detail zápisu, kde akcí **Smazat**
+   zrušíte zaúčtování. Doklad se tím odemkne a zůstane nezaúčtovaný. Stornovaný zápis se maže
+   akcí **Smazat zápis i storno**.
+3. Je-li datum dokladu překlep, otevřete doklad odkazem na jeho číslo, opravte datum a doklad zaúčtujte
+   znovu. Zápis pak padne do správného roku. Doklad, který do knih nepatří (starý doklad z doby
+   před začátkem účetnictví), nechte nezaúčtovaný.
+4. Na stránce **Účetní období** (odkaz z nálezu rok zvýrazní) klikněte u prázdného období na **Smazat**
+   a potvrďte. Smazání se zapíše do auditní stopy.
+5. Spusťte kontroly znovu, kontrola **Předchozí období není uzavřené** už projde.
+
+Akce **Smazat** je jen u období, které nic nenese: je **Otevřené** a nikdy nebylo schválené, nemá žádný
+zápis v deníku (ani koncept), žádné kroky uzávěrky, inventarizaci ani jiné navázané záznamy, neobsahuje
+den začátku účetnictví a leží celé před začátkem účetnictví, nebo je prvním či posledním obdobím firmy.
+Období uprostřed řady smazat nejde, po smazání by vznikla mezera. Mazat smí uživatel s právem
+**Spravovat období** a jen v aplikaci, přes API token ne.
 
 > [!TIP]
 > Chybějící období si aplikace většinou doplní sama (viz [§ 72.12.2](#72122-automaticky-doplnena-obdobi)).
@@ -116,6 +142,7 @@ Kontrolují se mimo jiné:
 - **mezičlen plateb kartou** (378.x): zůstatek každé analytiky karty proti konkrétním nevypořádaným platbám kartou a zvlášť rozdíl, který platbami vysvětlit nejde (viz [Platební karty](31_Platebni_karty.md#31974-kontroly)); analytiky karet se proto nehlásí u 261/395 ani mezi průběžnými účty,
 - **nerozdělený výsledek hospodaření na 431** z minulých let,
 - **majetek v užívání bez zaúčtovaných odpisů** roku,
+- **karty majetku v konceptu s odpisy na 551** v deníku roku (varování; přiznání DPPO by takové karty zablokovaly). Tlačítko **Otevřít v seznamu** v detailu kontroly otevře převzaté karty v konceptu s hromadným zařazením (viz [Majetek § 28.4.1](28_Majetek.md#2841-hromadne-zaradit-prevzate-karty-v-konceptu)),
 - **cizoměnové otevřené doklady** čekající na přecenění,
 - zůstatky **dohadných účtů 388/389** a **časového rozlišení 381 až 385**,
 - **rozdíl agendy časového rozlišení proti hlavní knize** po účtech 381 až 385 (varování, jen u firmy s položkami agendy, viz [Časové rozlišení](125_Casove_rozliseni.md#1257-krok-za-krokem-odsouhlasit-agendu-s-hlavni-knihou)),
@@ -187,7 +214,7 @@ Následující přehled polí Saldokonto a Devizové účty popisuje průvodce p
 Krok se zpřístupní až po zahájení uzávěrky. Zobrazí přecenění cizoměnových položek kurzem ČNB k rozvahovému
 dni (§ 24 odst. 6 a 7 zákona o účetnictví, ČÚS 006 pro rámec 500 a ČÚS 404 pro rámec 504).
 
-1. V části **Saldokonto** zkontrolujte tabulku cizoměnových vydaných (FV) a přijatých (FP) faktur: zbývá v cizí měně, kurz dokladu a kurz ČNB. Změna ocenění od dokladu, přecenění přenesené z minulých let a skutečný zisk nebo ztráta tohoto roku mají samostatné sloupce. Zelená označuje zisk běžného roku, červená ztrátu; změna korunové hodnoty závazku sama o sobě není zisk. Nad tabulkou je pro každou měnu použitý kurz ČNB a datum; pokud se ke dni nenašel platný kurz a použil se náhradní, zobrazí se u měny varovná ikona.
+1. V části **Saldokonto** zkontrolujte tabulku cizoměnových vydaných (FV) a přijatých (FP) faktur: zbývá v cizí měně, kurz dokladu a kurz ČNB. Změna ocenění od dokladu, přecenění přenesené z minulých let a skutečný zisk nebo ztráta tohoto roku mají samostatné sloupce. Zelená označuje zisk běžného roku, červená ztrátu; změna korunové hodnoty závazku sama o sobě není zisk. Nad tabulkou je pro každou měnu použitý kurz ČNB a datum. Připadne-li rozvahový den na víkend nebo svátek, platí kurz z posledního předchozího pracovního dne a varování se nezobrazí.
 2. V části **Devizové účty a valutové pokladny** doplňte řádky: účet z osnovy, měna, **Zůstatek v cizí měně**. Tlačítkem **Přidat řádek pokladny** přidáte řádek, křížkem ho odeberete. Aplikace nabízí i návrhy zůstatků z posledních bankovních výpisů, účet osnovy ale doplňte ručně (výpis nese jen číslo účtu banky).
 3. Cizoměnové zůstatky účtů **378** a **379** (například eurová záloha od faktora) aplikace přecení sama z účetního deníku. Zobrazí je v samostatné tabulce jen pro čtení. Bere jen řádky v dané měně, korunové pohyby na týchž účtech se nepřeceňují. Tyto účty do devizových účtů nezadávejte, aplikace je tam odmítne.
 4. Klikněte na **Přepočítat návrh** (náhled bez zaúčtování).
@@ -198,6 +225,13 @@ Administrátor může přecenění vzít zpět tlačítkem **Zrušit přeceněn�
 
 Saldokontní kurzové zisky a ztráty se počítají pro jednotlivé doložené účetní případy. Zisk jedné faktury se při účtování nezapočítává proti ztrátě jiné faktury. Dobropis se posuzuje spolu s původním dokladem, pokud je doložena jejich vazba a stejná protistrana. Přecenění zachovává středisko, projekt i úplné dimenze zdrojového zápisu. Při pokračování z minulého období se odečte pouze prokazatelně přenesené přecenění. Program kontroluje uložený rozpis, účetní zápis, případné storno a návaznost uzavření a otevření knih. Pokud podklady nesouhlasí nebo chybí, přecenění zastaví s konkrétním důvodem; uzavřené knihy automaticky nemění.
 
+**Kurz ČNB k rozvahovému dni zatím není vyhlášený.** Uzavíráte-li rok před 31. 12. nebo dřív, než ČNB vyhlásí kurz k rozvahovému dni (v pracovní den po 14:30), náhled použije poslední známý kurz. U měny se zobrazí varovná ikona a nad tabulkou upozornění s datem použitého kurzu. Přecenění musí použít kurz platný k rozvahovému dni, proto krok s takovým kurzem nejde zaúčtovat:
+
+- Po vyhlášení kurzu klikněte na **Načíst kurz ČNB k …**. Aplikace kurz stáhne a návrh přepočítá.
+- Jen výjimečně (například mezitímní uzávěrka pro banku) zaškrtněte **Přesto použít poslední známý kurz** a napište odůvodnění alespoň o 10 znacích. Odůvodnění i použité kurzy se uloží do kroku a do auditní stopy. Po vyhlášení kurzu krok vraťte a spusťte znovu.
+
+Pravidlo platí pro rámec 500 i 504.
+
 **Jak poznáte, že je hotovo:** Aplikace ohlásí **Kurzové rozdíly byly zaúčtovány** a krok je potvrzený.
 
 Pokud se v nastavení nevytváří storno přecenění na začátku nového roku, následující přecenění dopočítá jen
@@ -206,6 +240,40 @@ rozdíl proti již zaúčtované účetní hodnotě; předchozí kurzový rozdí
 U cizoměnových pohledávek a závazků se otevřená částka určuje v měně dokladu z doložených úhrad a zúčtovaných záloh. Bankovní párování a samostatná evidence téže platby se nezapočítávají dvakrát. Rozporné vazby, storno platby s ponechanou vazbou nebo nedoložitelné rozdělení zálohy vyžadují opravu evidence před přeceněním. Samotný historický údaj o zaplacení se použije jen bez konkrétní evidence úhrad; pokud evidence existuje, má přednost a rozdíl je uveden jako upozornění.
 
 Přecenění ve vyhlášce 500 vynechá doklad s více cizoměnovými řádky na stejném saldokontním účtu, když lze k rozvahovému dni doložit jeho úplné vyrovnání spárovanými bankovními nebo pokladními zápisy.
+
+#### Doklady, u kterých nejde určit zůstatek v cizí měně
+
+Když evidence úhrad zůstatek dokladu nedoloží, krok přecenění nezaúčtuje a místo náhledu ukáže **seznam všech
+takových dokladů** po stránkách. Záložky je třídí podle příčiny:
+
+| Skupina | Typická příčina | Náprava |
+|---|---|---|
+| Měna dokladu a zápisu | Doklad v cizí měně převzatý z jiného systému v Kč: hlavička je v Kč, účetní zápis i bankovní úhrada nesou EUR. | **Doložit z deníku**, je-li zápis i úhrada v měně; korunový doklad **Vyřadit**. |
+| Přeplatek | Úhrady převyšují částku dokladu (například dvakrát spárovaná platba). | **Opravit úhrady** na dokladu nebo ve výpisu. Uhrazený doklad lze vyřadit, skutečný přeplatek v měně doložit z deníku. |
+| Nesoulad částek, Párování a evidence úhrady, Stornovaná úhrada | Úhrady nesedí s dokladem, párování a evidence úhrady uvádějí jinou částku, úhrada zůstala po stornu. | **Opravit úhrady**. |
+| Zálohy, Ruční vypořádání | Nedoložená vazba zálohy nebo ručního zápisu. | Doplňte vazbu na dokladu. |
+| Rozhodnutí neplatí | Rozhodnutí účetní deník k rozvahovému dni už nedoloží (například se úhrada rozdělila). | Opravte doklad, nebo rozhodnutí zrušte a rozhodněte znovu. |
+
+U každého dokladu je důvod, částka dokladu, doložené úhrady a rozdíl, jednotlivé úhrady s odkazem do bankovního
+výpisu a sloupec **Zůstatek z deníku**: zůstatek v měně, účetní stav v Kč a odhad dopadu přecenění.
+
+Rozhodnutí účetní:
+
+- **Doložit z deníku**: zůstatek v měně i v Kč se vezme ze zápisu dokladu a z úhrad, které patří jen tomuto
+  dokladu a jsou zaúčtované na stejném účtu ve stejné měně. Nabízí se jen tam, kde to deník doloží (doklad má na
+  účtu jediný řádek, nevypořádává ho zápočet, dobropis, záloha ani ruční zápis a uhrazený doklad v deníku nezůstává
+  otevřený). Korunový zbytek vypořádaného dokladu je realizovaný kurzový rozdíl, který úhrada nezaúčtovala;
+  krok ho zaúčtuje na 563 nebo 663 spolu s přeceněním. Aplikace důkaz z deníku ověří při každém výpočtu, a když
+  přestane platit, přecenění znovu zastaví.
+- **Vyřadit z přecenění**: jen doklad s hlavičkou v Kč nebo doklad k rozvahovému dni uhrazený. Neuhrazený doklad
+  v cizí měně vyřadit nejde, jeho zůstatek se přecenit musí. Korunový zůstatek, který na vyřazeném dokladu
+  případně zůstane, přecenění neřeší; vyrovná ho oprava úhrad.
+
+Doklady vyberete zaškrtnutím, nebo tlačítky **Vybrat doložitelné z deníku** a **Vybrat vyřaditelné** v aktuální
+záložce. Před uložením dialog ukáže čísla vybraných dokladů a odhad zisku a ztráty a vyžádá si **odůvodnění**.
+Rozhodnutí smí uložit jen uživatel s právem uzávěrky, zapíše se do auditní stopy se jménem a čísly a platí od
+začátku období, ve kterém vzniklo. Seznam **Rozhodnutí účetní o zůstatku dokladů** je v kroku nahoře; rozhodnutí
+lze zrušit, dokud krok Kurzové rozdíly není zaúčtovaný. V tabulce přecenění je doklad s rozhodnutím označený.
 
 ### 72.4.4 Kroky 4 a 5: Dohadné položky a časové rozlišení
 
@@ -290,7 +358,7 @@ zákona o účetnictví).
 
 Návrh aplikace pouze **nabízí**:
 
-- **§ 8c ZoR**: drobné pohledávky **do 30 000 Kč** nad **12 měsíců** po splatnosti, 100 %,
+- **§ 8c ZoR**: drobné pohledávky **do 50 000 Kč** (opravné položky tvořené do 31. 12. 2025 do 30 000 Kč) nad **12 měsíců** po splatnosti, 100 %. Limit se řídí rozvahovým dnem, ke kterému se opravná položka tvoří, takže hospodářský rok končící v roce 2026 už má limit 50 000 Kč,
 - **§ 8a ZoR**: nad **18 měsíců** 50 %, nad **30 měsíců** 100 %.
 
 Aplikace přenese dosavadní OP a zaúčtuje pouze změnu: navýšení **MD 558/559 / D 391**, snížení opačně. Při nezměněném
@@ -329,7 +397,9 @@ byl součet obou zápisů. Chcete-li daň zaúčtovat průvodcem, jiný zápis n
 
 Částku vždy potvrdí účetní. Zaúčtování je idempotentní (opakování přepíše týž zápis, nevznikají duplicity), krok lze
 přeskočit a uživatel s právem uzávěrky ho může vzít zpět. U fyzické osoby se daň z příjmů na 591/341 neúčtuje; průvodce krok
-označí jako nepoužitelný a vyžaduje jeho vědomé přeskočení.
+označí jako nepoužitelný a vyžaduje jeho vědomé přeskočení. Stejně u veřejné obchodní společnosti: daň ze zisku jí nevzniká,
+základ daně se celý daní u společníků (§ 18b odst. 1 a § 7 odst. 4 ZDP), krok Daň z příjmů i Odložená daň proto přeskočte.
+Komanditní společnost daň účtuje jen z části základu, která nepřipadá komplementářům (viz kapitola Daň z příjmů).
 
 > [!TIP]
 > Kroky Opravné položky a Daň z příjmů musí být před uzavřením knih dokončené nebo vědomě přeskočené, protože
@@ -542,6 +612,12 @@ stránku uzávěrky pojmenován **Uzávěrka / rozdělení**.
 
 V období vedeném podle vyhlášky 504 otevřete **Rozhodnutí o výsledku hospodaření**. Zvolte datum uvnitř cílového období, načtěte podklady a vyplňte označení rozhodnutí a oprávněný orgán. Každou zobrazenou kombinaci dimenzí vypořádejte do nevypořádaného výsledku 932, fondů 911 nebo vlastního jmění 901. Zisky a ztráty se posuzují odděleně; krytí ztráty fondem nebo vlastním jměním vyžaduje dostatečný zůstatek stejné kombinace. Pro krytí ztráty použijte skutečný účet fondu nebo vlastního jmění. Je-li ve stejné kombinaci více analytických účtů, vyberte konkrétní zdroj; zůstatky jiných účtů se na jeho krytí nepoužijí. Příděly musí souhlasit na haléř. Při změně podkladů načtěte nový náhled. Zrušení je dostupné v otevřeném nebo uzavíraném cílovém období bez navazujících pohybů.
 
+**První rok po převodu z jiného systému (504).** Nemá-li rok v MyÚčtu žádné předchozí období a výsledek minulého roku
+přišel na 931 převzatou otevírací rozvahou, otevřete rozhodnutí přímo na stránce uzávěrky tohoto roku (stav Otevřené).
+Podklady tvoří zůstatek 931 z počátečních stavů po kombinacích dimenzí a karta to uvede. Postup je jinak stejný. Bez
+rozhodnutí by uzávěrku roku nešlo zahájit, protože nevypořádaný výsledek na 931 zahájení odmítne. Pokud uzávěrku zahájíte
+dřív, aplikace zahájení odmítne a kartu rozhodnutí sama otevře.
+
 Následující kroky popisují rozdělení podle rámce 500.
 
 Po schválení závěrky (a po převodu výsledku hospodaření na účet 431 otevíracím zápisem) je na stránce uzávěrky
@@ -631,7 +707,32 @@ Příloha k závěrce a uzávěrkový balíček respektují účetní rámec zvo
 - **Časové rozlišení drobného majetku**: výchozí politika žádné, poměrně nebo paušál; nové účetní období ji při založení převezme. Konkrétní uzávěrka pak ukládá a používá snapshot politiky svého období, takže změna firemního defaultu nepřepíše starší roky.
 - **Daně vůči finančnímu úřadu vykazovat v rozvaze souhrnně**: přeplatek jedné daně se v rozvaze započte s nedoplatkem jiné (§ 58 odst. 2 vyhlášky 500/2002 Sb.), volitelně **od účetního období**; viz [§ 57.7.2.1](57_Rozvaha.md#57721-souhrnne-vykazani-dani-vuci-financnimu-uradu).
 - **Minulé období výkazů převzít z uzavřeného výkazu minulého roku**: sloupec minulého období se sestaví s výjimkami mapování a volbami platnými v minulém roce; bez volby podle pravidel běžného roku. Viz [§ 57.7.1](57_Rozvaha.md#5771-obdobi-den-a-verze).
-- **Průměrný přepočtený počet zaměstnanců**: jde do přílohy K II. oddílu přiznání DPPO; aplikace úvazky nedopočítává, doplňte ručně.
+- **Průměrný přepočtený počet zaměstnanců za období**: údaj pro kategorii účetní jednotky, přílohu závěrky (§ 39 odst. 1 písm. i) vyhlášky 500/2002 Sb.) a tabulku K přiznání k DPPO (ř. 2, `poc_zam`). Vyberte účetní období, zadejte údaj s jedním desetinným místem a klikněte na **Uložit údaj**. Prázdné pole údaj období smaže.
+- **Výchozí průměrný přepočtený počet zaměstnanců**: použije se pro období, které vlastní údaj nemá.
+
+Vede-li firma mzdy v MyÚčtu, ukáže okno u vybraného období **návrh ze mzdové evidence** a tlačítko
+**Použít návrh**, které návrh jedním kliknutím uloží jako údaj období. **Rozpis návrhu** ukáže průměr
+po měsících (s podkladem každého měsíce) a po pracovněprávních vztazích s poznámkami. Návrh počítá podle
+metodiky ČSÚ (§ 1d odst. 6 zákona o účetnictví):
+
+- započítávají se jen pracovní poměry (včetně zaměstnání malého rozsahu), dohody o provedení práce
+  a o pracovní činnosti, smlouvy o výkonu funkce a společníci ne,
+- každý den se vztah počítá svým úvazkem (sjednaná týdenní doba / stanovená), nejvýš 1,
+- dny mateřské a rodičovské dovolené a neplacené volno delší než 4 týdny se nepočítají,
+- měsíční průměr je součet denních stavů dělený kalendářními dny měsíce, průměr za období je průměr
+  měsíčních průměrů všech měsíců účetního období.
+
+U měsíců převzatých z jiného mzdového programu rozhoduje měsíční hlášení vztahu: vztah, který v hlášení
+měsíce chybí, se v tom měsíci nepočítá, a vztah bez dnů pojištění s vyloučenými dny je na rodičovské
+dovolené. Měsíce po posledním převzatém měsíci, za které v MyÚčtu mzdy ještě neproběhly, přebírají stav
+z posledního převzatého hlášení. Celý měsíc vyloučených dnů bez příjmu rozpis označí k ověření: mateřskou
+dovolenou zapište ve mzdách jako nepřítomnost, jinak se počítá jako nemoc.
+
+Kategorie, příloha i přiznání berou údaj období, jinak výchozí údaj firmy. Když není uložený žádný a firma
+vede mzdy, použijí nepotvrzený návrh a upozorní na to (příloha závěrky nepotvrzený návrh nepřebírá,
+sekce zůstane nevyplněná). Liší-li se uložený údaj od návrhu, upozorní na rozdíl rozvaha, výsledovka
+i přiznání k DPPO. Odkaz **Zkontrolovat počet zaměstnanců** u výkazů otevře toto okno s daným obdobím.
+Do přiznání se údaj zaokrouhluje na celé číslo.
 
 **Forma účetního zápisu:**
 
@@ -878,7 +979,23 @@ zůstatky si zachovávají doložený původ pro následné kurzové přeceněn�
 
 V průvodci uzávěrkou otevřete **Daňové posouzení činností**. Podklady vycházejí ze zaúčtovaných výsledkových řádků, jejich doloženého členění a společných alokací. Chybějící členění nebo neprůkaznou alokaci nejprve opravte v účetnictví.
 
+Krok **Daň z příjmů** bez úplných podkladů daň nenavrhne. Vysvětlí postup a nabídne tlačítko **Otevřít zjištění
+podkladů**, které otevře daňové posouzení se spočítaným souhrnem zjištění, **Hromadně doplnit členění**, které
+navíc rovnou otevře hromadné doplnění, a **Nastavení dimenzí**, kde se zakládají hodnoty druhu činnosti a pravidla
+dimenzí. Opakující se účty nejrychleji vyřeší pravidla dimenzí.
+
 Má-li období zjištění, ukáže je část **Zjištění podkladů** v přehledu aktuálních podkladů. Tlačítko **Zobrazit zjištění** spočítá souhrn po účtu a druhu zjištění jedním průchodem podkladů období. U velkého deníku to chvíli trvá, proto se souhrn nepočítá při každém otevření stránky. **Zobrazit řádky** vypíše řádky vybrané skupiny po stránkách s datem, dokladem, částkou a všemi zjištěními řádku. Odkaz vede na prvotní doklad (fakturu, výpis banky, pokladní doklad, kartu majetku, položku časového rozlišení) a vždy také na zápis v deníku; členění opravte tam, kde ho daný doklad nebo zápis upravuje. Řádky, které vyžadují společnou alokaci nebo s ní nesouhlasí, mají navíc odkaz **Otevřít společné alokace**, kde se opravují. Po opravě souhrn spočítejte znovu; pokud se podklady mezitím změnily, souhrn upozorní na obnovu přehledu. Náhled i potvrzení posouzení dál vyžadují podklady bez zjištění.
+
+**Hromadné doplnění členění** (tlačítko v části Zjištění podkladů, u každé skupiny tlačítko **Hromadně** s předvyplněným účtem) doplní činnost, druh činnosti a předběžné daňové zařazení najednou všem řádkům se zjištěním, které odpovídají filtru:
+
+1. Vyberte řádky: účty (předpony oddělené čárkou, např. `602, 518`), druh dokladu (vydaná a přijatá faktura, ostatní pohledávka nebo závazek, ruční zápis, banka, pokladna, interní doklad), partnera dokladu a rozsah dat v období. Prázdný filtr bere všechny řádky se zjištěním.
+2. Zvolte hodnoty os. U osy, kterou necháte na **Neměnit**, rozhodnutí nic nemění. Nemá-li firma žádný druh činnosti, založte ho přímo zde (kód a název) nebo v Nastavení dimenzí. Volba **Použít výchozí hodnoty pravidel dimenzí** doplní hodnotu z pravidla podle účtu tam, kde pravidlo existuje; má přednost před zvolenou hodnotou.
+3. **Zobrazit náhled** spočítá, kolik řádků se změní, po osách (doplní, nahradí hodnotu bez doloženého původu, doloží původ stejné hodnoty, z pravidla, ponechá) a po účtech. Náhled nic nezapisuje. V uzavřeném období nebo po zaúčtovaném uzavření knih náhled vysvětlí, proč rozhodnutí nejde provést, a odkáže na uzávěrku, kde lze knihy znovu otevřít.
+4. Napište odůvodnění, zaškrtněte potvrzení a **Provést rozhodnutí**. Změní-li se mezitím podklady, aplikace rozhodnutí odmítne a požádá o nový náhled.
+
+Hodnota, kterou řádek už nese s doloženým původem, se nemění. Řádky společné alokace se nemění, opravují se ve společných alokacích. Každé přiřazení nese odkaz na rozhodnutí (původ ruční volba, u hodnoty z pravidla původ pravidlo) a rozhodnutí s odůvodněním, filtrem a výsledkem se zapíše do auditní stopy. Zápis, který změnu odmítne (například chybí povinná dimenze jiného pravidla, změna by přesunula řádek na jinou analytiku nebo řádek patří modulu, který ho spravuje), se přeskočí; výsledek ho vypíše s důvodem a odkazem na zápis. Po opravě rozhodnutí zopakujte, souhrn zjištění se po provedení spočítá znovu.
+
+Hromadné doplnění mění členění zápisů v deníku. Doklad, který později znovu zaúčtujete, převezme členění z dokladu; pokud ho doklad nemá, zjištění se u jeho řádků znovu objeví a rozhodnutí je potřeba zopakovat. Hromadné doplnění vyžaduje právo zápisu do účetnictví.
 
 Vyberte a doložte postavení poplatníka. U jednotlivých příjmů určete právní titul a rozhodné skutečnosti, u nákladů uznatelnou část a právní podklad. Samostatně vymezte druhy činností a případné cenové kohorty. U darů a dotací doložte financované náklady; dřívější čerpání se zohledňuje podle potvrzených historických podkladů. U částečně uznatelných nákladů doložte souhrnný překryv financování s uznatelnou částí. Stejnou neuznatelnou část nelze přidělit více zdrojům; kontrola zohledňuje také opravy nákladu.
 

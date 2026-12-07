@@ -222,6 +222,8 @@ function blankInputs(): Record<string, any> {
       disabled_employees_avg: 0, disabled_employees_severe_avg: 0,
       // § 35/4 — sleva za zastavenou exekuci (ř. 3 tabulky H přílohy č. 1 II. oddílu).
       stopped_execution_credit: 0,
+      // Komanditní společnost: podíl komplementářů na zisku v % (ř. 201), null = zákonná polovina.
+      general_partner_share_pct: null,
       tax_paid_advances: 0, filing_deadline: '', notes: '',
       // Volba účtu pro vrácení přeplatku (null = automaticky, viz bankAccountOptions)
       // a žádost o předání Přílohy do sbírky listin (výchozí ANO, lze vypnout).
@@ -940,6 +942,11 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             </template>
             <template v-else-if="c.key === 'draft_assets_551' && !c.na">
               {{ t('taxReturn.check_draft_assets_detail', { count: Number(c.value?.assets ?? 0), amount: formatMoney(Number(c.value?.amount ?? 0), 'CZK') }) }}
+              <RouterLink v-if="!c.ok" :to="{ name: 'accounting-assets', query: { status: 'taken_over_draft', taken_over_year: String(year) } }"
+                :class="[btnOutline('primary'), 'whitespace-nowrap mt-1']" data-testid="draft-assets-resolve">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.play" /></svg>
+                {{ t('taxReturn.check_draft_assets_resolve') }}
+              </RouterLink>
             </template>
             <template v-else-if="c.key === 'donations_543' && !c.na">
               543: {{ formatMoney(Number(c.value?.turnover ?? 0), 'CZK') }} · {{ t('taxReturn.donations') }}: {{ formatMoney(Number(c.value?.donations_input ?? 0), 'CZK') }}
@@ -962,6 +969,14 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 {{ t('taxReturn.check_vat_submitted', { n: ((c.value?.submitted as any[]) || []).length, total: c.value?.expected }) }}
                 <span v-if="!c.ok"> · {{ t('taxReturn.check_vat_missing') }}: {{ ((c.value?.missing as any[]) || []).join(', ') }}</span>
               </span>
+              <div v-if="!c.ok && c.value?.remedy" class="mt-1 flex flex-wrap items-center gap-2">
+                <span class="text-xs text-neutral-500">{{ t('taxReturn.check_vat_remedy_hint') }}</span>
+                <RouterLink :to="{ name: 'reports-submissions', query: { record_external: '1', periodicity: (c.value.remedy as any).periodicity, from: (c.value.remedy as any).from, to: (c.value.remedy as any).to } }"
+                  :class="btnOutline('success')" class="whitespace-nowrap" data-test="vat-returns-record-external">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+                  {{ t('taxReturn.check_vat_record_external') }}
+                </RouterLink>
+              </div>
             </template>
             <template v-else-if="c.value?.message">{{ c.value.message }}</template>
           </div>
@@ -1150,6 +1165,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <label class="text-sm">{{ t('taxReturn.stopped_execution_credit') }}
                   <input type="number" v-model.number="inputs.stopped_execution_credit" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.stopped_execution_credit_hint') }}</span></label>
+                <label v-if="computed_?.summary?.partnership === 'ks'" class="text-sm">{{ t('taxReturn.general_partner_share_pct') }}
+                  <input type="number" min="0" max="100" step="0.01" v-model.number="inputs.general_partner_share_pct" :placeholder="'50'"
+                    class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-test="general-partner-share" />
+                  <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.general_partner_share_pct_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.tax_paid_advances') }}
                   <input type="number" v-model.number="inputs.tax_paid_advances" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
                 <label class="text-sm">{{ t('taxReturn.filing_deadline') }}
@@ -1325,6 +1344,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <label class="text-xs">{{ t('taxReturn.disability12_months') }}<input type="number" min="0" max="12" v-model.number="profile.disability_12_months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
                 <label class="text-xs">{{ t('taxReturn.disability3_months') }}<input type="number" min="0" max="12" v-model.number="profile.disability_3_months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
                 <label class="text-xs">{{ t('taxReturn.ztpp_months') }}<input type="number" min="0" max="12" v-model.number="profile.ztpp_months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <template v-if="year >= 2027">
+                  <label class="text-xs" :title="t('taxReturn.eet_surcharge_months_hint')">{{ t('taxReturn.eet_surcharge_months') }}<input type="number" min="0" max="12" v-model.number="profile.eet_surcharge_months" data-test="tax-eet-surcharge-months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                  <label class="text-xs flex items-center gap-2 md:col-span-2" :title="t('taxReturn.sales_evidence_credit_hint')"><input type="checkbox" v-model="profile.sales_evidence_credit" data-test="tax-sales-evidence-credit" /> {{ t('taxReturn.sales_evidence_credit') }}</label>
+                </template>
               </div>
             </div>
 

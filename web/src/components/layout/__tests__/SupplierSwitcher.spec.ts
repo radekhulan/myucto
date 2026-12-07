@@ -106,26 +106,26 @@ describe('SupplierSwitcher — pořadí firem', () => {
   it('řadí firmy abecedně podle češtiny, ne podle id', async () => {
     resetSupplierSwitchForTests()
     m.suppliers = [
-      { id: 98, company_name: 'Domy a byty s.r.o.', ic: null },
-      { id: 102, company_name: 'ZENERGO a.s.', ic: null },
-      { id: 103, company_name: 'ZENERGO Moravia s.r.o.', ic: null },
-      { id: 105, company_name: '2DB s.r.o.', ic: null },
+      { id: 98, company_name: 'Dům a byt s.r.o.', ic: null },
+      { id: 102, company_name: 'Zelená energie a.s.', ic: null },
+      { id: 103, company_name: 'Zelená energie Moravia s.r.o.', ic: null },
+      { id: 105, company_name: '3K s.r.o.', ic: null },
       { id: 106, company_name: 'Čtvrtá s.r.o.', ic: null },
-      { id: 107, company_name: 'AGROVOLTAIKA Milotice s.r.o.', ic: null },
-      { id: 108, company_name: 'ZENERGO Agro s.r.o.', ic: null },
+      { id: 107, company_name: 'AGROSOLAR Lhota s.r.o.', ic: null },
+      { id: 108, company_name: 'Zelená energie Agro s.r.o.', ic: null },
     ]
     const w = mount(SupplierSwitcher)
     await w.find('button').trigger('click')
     const names = w.findAll('button').slice(1).map(b => b.find('.font-medium').text())
 
     expect(names).toEqual([
-      '2DB s.r.o.',
-      'AGROVOLTAIKA Milotice s.r.o.',
+      '3K s.r.o.',
+      'AGROSOLAR Lhota s.r.o.',
       'Čtvrtá s.r.o.',
-      'Domy a byty s.r.o.',
-      'ZENERGO a.s.',
-      'ZENERGO Agro s.r.o.',
-      'ZENERGO Moravia s.r.o.',
+      'Dům a byt s.r.o.',
+      'Zelená energie a.s.',
+      'Zelená energie Agro s.r.o.',
+      'Zelená energie Moravia s.r.o.',
     ])
   })
 })

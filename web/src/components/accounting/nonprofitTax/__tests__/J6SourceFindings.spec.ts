@@ -4,9 +4,12 @@ import J6SourceFindings from '../J6SourceFindings.vue'
 
 const api = vi.hoisted(() => ({ sourceFindings: vi.fn(), sourceFindingLines: vi.fn() }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+const auth = vi.hoisted(() => ({ write: true }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => auth.write }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, locale: { value: 'cs' } }) }))
 
 const RouterLink = { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' }
+const Bulk = { props: ['supplierId', 'periodId', 'account'], emits: ['applied', 'close'], template: '<div data-test="bulk-stub" :data-account="account ?? \'\'" @click="$emit(\'applied\', {})" />' }
 const summary = {
   source: { header: {}, input_hash: 'h', root_hash: 'r', row_count: 40, finding_count: 5, chunk_count: 1 },
   line_count: 3,
@@ -29,15 +32,23 @@ async function openGroup(w: ReturnType<typeof render>) {
 }
 
 function render() {
-  return mount(J6SourceFindings, { props: { supplierId: 1, periodId: 7 }, global: { stubs: { RouterLink } } })
+  return mount(J6SourceFindings, { props: { supplierId: 1, periodId: 7 }, global: { stubs: { RouterLink, J6BulkClassification: Bulk } } })
 }
 
 beforeEach(() => {
   vi.resetAllMocks()
+  auth.write = true
   api.sourceFindings.mockResolvedValue(summary)
 })
 
 describe('J6 source findings', () => {
+  it('computes the summary right away when opened from the closing wizard', async () => {
+    const w = mount(J6SourceFindings, { props: { supplierId: 1, periodId: 7, autoload: true }, global: { stubs: { RouterLink } } })
+    await flushPromises()
+    expect(api.sourceFindings).toHaveBeenCalledWith(1, 7)
+    expect(w.findAll('[data-test=source-finding-group]')).toHaveLength(2)
+  })
+
   it('computes the summary only on request and translates finding codes', async () => {
     const w = render()
     await flushPromises()
@@ -200,5 +211,29 @@ describe('J6 source findings', () => {
     await w.get('[data-test=source-findings-load]').trigger('click')
     await flushPromises()
     expect(w.get('[role=alert]').text()).toBe('Synthetic session message')
+  })
+
+  it('opens the bulk classification for a group and recomputes the summary after the decision', async () => {
+    const w = render()
+    await w.get('[data-test=source-findings-load]').trigger('click')
+    await flushPromises()
+    await w.findAll('[data-test=source-finding-bulk]')[1]!.trigger('click')
+    expect(w.get('[data-test=bulk-stub]').attributes('data-account')).toBe('602')
+    await w.get('[data-test=bulk-stub]').trigger('click')
+    await flushPromises()
+    expect(api.sourceFindings).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the bulk classification right away from the closing wizard and hides it without write access', async () => {
+    const w = mount(J6SourceFindings, { props: { supplierId: 1, periodId: 7, autoload: true, bulk: true }, global: { stubs: { RouterLink, J6BulkClassification: Bulk } } })
+    await flushPromises()
+    expect(w.find('[data-test=bulk-stub]').exists()).toBe(true)
+    expect(w.get('[data-test=bulk-stub]').attributes('data-account')).toBe('')
+    auth.write = false
+    const readOnly = mount(J6SourceFindings, { props: { supplierId: 1, periodId: 7, autoload: true, bulk: true }, global: { stubs: { RouterLink, J6BulkClassification: Bulk } } })
+    await flushPromises()
+    expect(readOnly.find('[data-test=bulk-stub]').exists()).toBe(false)
+    expect(readOnly.find('[data-test=source-findings-bulk]').exists()).toBe(false)
+    expect(readOnly.find('[data-test=source-finding-bulk]').exists()).toBe(false)
   })
 })

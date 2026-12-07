@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Payroll\Run;
 
+use MyInvoice\Service\Payroll\Payment\PayrollSocialSecurityOfficeIdentifiers;
 use MyInvoice\Service\Payroll\Run\PayrollRunIssueGuidance;
 use MyInvoice\Service\Payroll\Run\PayrollRunReadinessImpact;
 use PHPUnit\Framework\TestCase;
@@ -210,5 +211,30 @@ final class PayrollRunReadinessImpactTest extends TestCase
         $guidance = PayrollRunIssueGuidance::describe('dpp_annual_hours_manual_review_required');
         self::assertSame('/payroll/time', $guidance['remediation_path']);
         self::assertStringContainsString('§ 75', $guidance['message']);
+    }
+
+    /**
+     * Kód pracoviště OSSZ a VS účtárny chybí až u přípravy plateb: kontrola
+     * před během o nich říká předem, ale výpočet ani zaúčtování nezdrží.
+     */
+    public function testSocialSecurityOfficeIdentifiersAreSetupThatNeverBlocks(): void
+    {
+        foreach ([
+            PayrollSocialSecurityOfficeIdentifiers::OFFICE_CODE_MISSING,
+            PayrollSocialSecurityOfficeIdentifiers::VARIABLE_SYMBOL_MISSING,
+        ] as $code) {
+            $described = PayrollRunReadinessImpact::describe($code);
+            self::assertSame(PayrollRunReadinessImpact::SCOPE_SETUP, $described['scope'], $code);
+            self::assertSame(PayrollRunReadinessImpact::IMPACT_ANYTIME, $described['impact'], $code);
+        }
+        self::assertSame(
+            PayrollSocialSecurityOfficeIdentifiers::OFFICE_CODE_MISSING,
+            PayrollSocialSecurityOfficeIdentifiers::issue(null, '0012345678', 'Účtárna')['code'] ?? null,
+        );
+        self::assertSame(
+            PayrollSocialSecurityOfficeIdentifiers::VARIABLE_SYMBOL_MISSING,
+            PayrollSocialSecurityOfficeIdentifiers::issue('110', 'ABC', 'Účtárna')['code'] ?? null,
+        );
+        self::assertNull(PayrollSocialSecurityOfficeIdentifiers::issue('110', '0012345678', 'Účtárna'));
     }
 }

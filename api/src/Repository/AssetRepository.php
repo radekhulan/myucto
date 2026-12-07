@@ -47,6 +47,9 @@ final class AssetRepository
             $where[] = 'a.status = ?';
             $params[] = (string) $filters['status'];
         }
+        if (!empty($filters['taken_over_draft'])) {
+            $where[] = \MyInvoice\Service\Accounting\Assets\TakenOverDraftActivation::historySql('a');
+        }
         if (!empty($filters['q'])) {
             $q = addcslashes((string) $filters['q'], '%_\\');
             $where[] = '(a.inventory_number LIKE ? OR a.name LIKE ?)';

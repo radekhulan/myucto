@@ -19725,7 +19725,7 @@ paths:
           type: integer
       - in: query
         name: as_of
-        description: Rozvahový den (default min(konec období, dnešek))
+        description: Rozvahový den. Default u uzavřeného období jeho konec, u otevřeného min(konec období, dnešek); zaúčtované zápisy po tomto dni hlásí `checks.later_entries`.
         schema:
           type: string
           format: date
@@ -19831,7 +19831,7 @@ paths:
         - $ref: '#/components/parameters/DimensionDescendants'
         - $ref: '#/components/parameters/AccrualSpread'
         - { in: query, name: period_id, required: true, schema: { type: integer } }
-        - { in: query, name: as_of, schema: { type: string, format: date } }
+        - { in: query, name: as_of, description: "Den výkazu. Default u uzavřeného období jeho konec, u otevřeného min(konec období, dnešek); zaúčtované zápisy po tomto dni hlásí checks.later_entries.", schema: { type: string, format: date } }
         - { in: query, name: scope, schema: { type: string, enum: [auto, full, small, micro], default: auto } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { oneOf: [{ $ref: '#/components/schemas/IncomeStatementReport' }, { $ref: '#/components/schemas/IncomeStatement504Report' }] } } } }
@@ -19907,7 +19907,7 @@ paths:
       tags:
       - Accounting
       summary: Rozvaha a výsledovka po účtech s hospodářským výsledkem
-      description: 'Konečné zůstatky účtů k `as_of` (default min(konec období, dnešek)) bez uzávěrkového
+      description: 'Konečné zůstatky účtů k `as_of` (default u uzavřeného období jeho konec, jinak min(konec období, dnešek)) bez uzávěrkového
 
         zápisu, takže jsou stejné před uzavřením knih i po něm. `balance` = rozvahové účty
 
@@ -20866,9 +20866,76 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: period_id, required: true, schema: { type: integer } }
       responses:
-        '200': { description: "OK (kategorie, kritéria, prahy, scope)", content: { application/json: { schema: { type: object } } } }
+        '200': { description: "OK (kategorie, kritéria, prahy, scope; `employees_source` a `employees_warning` říkají, odkud je počet zaměstnanců, viz average-employees)", content: { application/json: { schema: { type: object } } } }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/periods/{id}/average-employees:
+    get:
+      tags: [Accounting]
+      summary: Průměrný přepočtený počet zaměstnanců období (uložený údaj + návrh ze mzdové evidence)
+      description: |
+        Údaj pro kategorii účetní jednotky, přílohu závěrky a tabulku K přiznání k DPPO
+        (§ 1d odst. 6 ZoÚ, metodika ČSÚ). `value` je použitý údaj, `source` říká odkud:
+        `period` = uložený k období, `supplier` = výchozí údaj firmy (`avg_employees` v reporting-settings),
+        `payroll` = nepotvrzený návrh ze mzdové evidence, `none` = chybí. `suggestion` je null,
+        když firma mzdy v MyÚčtu nevede; jinak nese rozpis po měsících a pracovněprávních vztazích.
+        Zápis (`PUT`, body `{avg_employees: number|null}`) je jen pro správu účetních období v aplikaci.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period_id: { type: integer }
+                  starts_on: { type: string, format: date }
+                  ends_on: { type: string, format: date }
+                  value: { type: [number, "null"] }
+                  source: { type: string, enum: [period, supplier, payroll, none] }
+                  period_value: { type: [number, "null"] }
+                  supplier_value: { type: [integer, "null"] }
+                  mismatch: { type: boolean, description: Uložený údaj se liší od návrhu ze mzdové evidence }
+                  warning: { type: [string, "null"] }
+                  suggestion:
+                    type: [object, "null"]
+                    properties:
+                      from: { type: string, format: date }
+                      to: { type: string, format: date }
+                      months: { type: integer }
+                      value: { type: number, description: Jedno desetinné místo }
+                      exact: { type: string }
+                      rounded: { type: integer, description: Celé číslo do DPPO }
+                      monthly:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            month: { type: string }
+                            days: { type: integer }
+                            source: { type: string, enum: [takeover, carried, payroll, employment] }
+                            reference_month: { type: [string, "null"] }
+                            fte: { type: number }
+                            headcount: { type: integer }
+                      employments:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: integer }
+                            code: { type: string }
+                            relation_type: { type: string }
+                            counted: { type: boolean }
+                            average: { type: number }
+                            months: { type: object, additionalProperties: { type: number } }
+                            notes: { type: array, items: { type: string } }
+                      employments_hidden: { type: boolean, description: Rozpis po vztazích jen s přístupem ke mzdám }
+                      notes: { type: array, items: { type: string } }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/accounting/reporting-settings:
     get:
@@ -21485,6 +21552,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: status, schema: { type: string, enum: [draft, in_use, disposed] } }
         - { in: query, name: q, description: "Fulltext (inventární číslo, název)", schema: { type: string } }
+        - { in: query, name: taken_over_draft, description: "1 = jen karty v konceptu s převzatou historií odpisů (počáteční stav z převodu)", schema: { type: string, enum: ['1'] } }
         - { in: query, name: page, schema: { type: integer, default: 1 } }
         - { in: query, name: per_page, schema: { type: integer, default: 50, maximum: 200 } }
       responses:
@@ -21518,6 +21586,47 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
       responses:
         '200': { description: "OK (id, varsymbol, vendor, částky, kurz, has_asset)", content: { application/json: { schema: { type: array, items: { type: object } } } } }
+
+  /api/v1/accounting/assets/taken-over-drafts:
+    get:
+      tags: [Accounting]
+      summary: Náhled zařazení převzatých karet majetku v konceptu
+      description: >-
+        Karty v konceptu s počátečním stavem odpisů z převodu nebo s odpisy roku na 551
+        v převzatém deníku (číslo dokladu = inventární číslo). U každé karty stav
+        (`ready` = lze zařadit, `review` = poznámka převodu ke kontrole, `blocked` = nejde
+        zařadit automaticky), důvody (`issues`), pokrytí počátečním stavem (`covered_to`),
+        odpisy 551 roku, daňový a účetní odpis roku podle plánu a zápis vyřazení v deníku.
+        Jen podvojné účetnictví.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: query, name: fiscal_year, description: "Účetní období (výchozí období dnešního dne)", schema: { type: integer } }
+      responses:
+        '200': { description: "OK {fiscal_year, starts_on, ends_on, cards[], summary{ready, review, blocked, booked_551, taken_over_551}}", content: { application/json: { schema: { type: object } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/assets/taken-over-drafts/activate:
+    post:
+      tags: [Accounting]
+      summary: Zařazení vybraných převzatých karet majetku v konceptu
+      description: >-
+        Účetní/admin. Zařadí karty bez zápisu (historický majetek R23): zařazení i dosavadní
+        odpisy už jsou v převzatém deníku, žádný odpis se nevytváří. Kartu vyřazenou
+        v deníku vyřadí bez zaúčtování (vyžaduje právo k vyřazení majetku). Každá karta se
+        ověří znovu; karta ve stavu `blocked` skončí ve `failed` s důvodem. Poznámka převodu
+        ke kontrole se z popisu odstraní a zůstane v auditu (`asset.taken_over_activated`).
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [ids], properties: { fiscal_year: { type: integer }, ids: { type: array, maxItems: 500, items: { type: integer } } } } } }
+      responses:
+        '200': { description: "OK {activated: [id], disposed: [id], failed: [{id, inventory_number, code, message}]}", content: { application/json: { schema: { type: object } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "Konflikt (daňová evidence)" }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/accounting/assets/account-summary:
     get:
@@ -22193,7 +22302,9 @@ paths:
         Návrhy devizových zůstatků vrací v `proposals`. Zůstatek v měně dokladu vychází
         z doložených úhrad a zúčtovaných záloh; bankovní a samostatná evidence téže
         platby se započtou jednou. Rozdíl proti historickému údaji o zaplacení uvádí
-        `warnings`. Nedoložitelný zůstatek vrací HTTP 422 s kódem `fx_settlement_unproven`.
+        `warnings`. Nedoložitelný zůstatek vrací HTTP 422 s kódem `fx_settlement_unproven`;
+        `error.details.documents` pak nese úplný seznam dokladů ve tvaru `ClosingFxUnprovenDocument`
+        (skupina nálezu, čísla, úhrady, zůstatek doložitelný z deníku a nabízené nápravy).
         Zisky a ztráty se účtují po doložených případech se stejným účtem, měnou a úplnou analytikou.
         Přenesené přecenění vyžaduje soulad rozpisu, deníku, storen a uzavření i otevření knih;
         nedoložená historie vrací HTTP 422 `fx_case_history_unproven`. `diff` porovnává hodnotu
@@ -22218,6 +22329,93 @@ paths:
         '200': { description: "OK", content: { application/json: { schema: { $ref: '#/components/schemas/ClosingFxPreview' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/periods/{id}/closing/fx-decisions:
+    get:
+      tags: [Accounting]
+      summary: Rozhodnutí účetní o dokladech bez doloženého zůstatku v cizí měně
+      description: |
+        Rozhodnutí uložená v období (krok Kurzové rozdíly) s odůvodněním, autorem a čísly,
+        která účetní při rozhodnutí viděla (`proof`).
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ClosingFxSettlementDecision' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Accounting]
+      summary: Rozhodnout o dokladech bez doloženého zůstatku v cizí měně
+      description: |
+        Právo uzávěrky. `ledger` = zůstatek z účetního deníku (zápis dokladu a úhrady patřící jen
+        jemu, vše ve stejné měně); `exclude` = vyřazení z přecenění, jen doklad s hlavičkou v Kč
+        nebo k rozvahovému dni uhrazený. Dávka se přijme celá, nebo vůbec: nedoložitelné doklady
+        vrátí 422 `fx_decision_unproven` se seznamem v `error.details.documents`. Uzavřené období
+        vrací 409 `period_locked`, zaúčtovaný krok Kurzové rozdíly 409 `fx_step_done`.
+        Rozhodnutí se zapisuje do auditní stopy (`accounting.fx_settlement_decided`).
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, reason, documents]
+              properties:
+                decision: { type: string, enum: [ledger, exclude] }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+                documents:
+                  type: array
+                  minItems: 1
+                  maxItems: 2000
+                  items:
+                    type: object
+                    required: [doc_type, doc_id, account_id, currency_code]
+                    properties:
+                      doc_type: { type: string, enum: [invoice, purchase_invoice] }
+                      doc_id: { type: integer, minimum: 1 }
+                      account_id: { type: integer, minimum: 1 }
+                      currency_code: { type: string, minLength: 3, maxLength: 3 }
+      responses:
+        '201':
+          description: Uloženo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created: { type: integer }
+                  ids: { type: array, items: { type: integer } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: period_locked | fx_step_done, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/periods/{id}/closing/fx-decisions/{decisionId}:
+    delete:
+      tags: [Accounting]
+      summary: Zrušit rozhodnutí o zůstatku dokladu v cizí měně
+      description: |
+        Právo uzávěrky. Jen v otevřeném nebo uzavíraném období před zaúčtováním kroku Kurzové
+        rozdíly (jinak 409 `period_locked` / `fx_step_done`). Audit `accounting.fx_settlement_decision_revoked`.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { in: path, name: decisionId, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { revoked: { type: boolean } } } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: period_locked | fx_step_done, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/accounting/periods/{id}/closing/provisions-preview:
     get:
@@ -22551,7 +22749,8 @@ paths:
 
         Pro rámec 504 vyžaduje označení rozhodnutí, oprávněný orgán, datum, otisk podkladů a přesné příděly každé společné kombinace
         do 932, 911 nebo 901. Krytí ztráty fondem či vlastním jměním nepřekročí zůstatek stejné kombinace. Podíly společníků
-        a srážková daň této varianty nejsou součástí.'
+        a srážková daň této varianty nejsou součástí. V prvním roce v MyÚčtu bez předchozího období rozhoduje o výsledku
+        z počátečního stavu 931 otevíracího zápisu se stejným klíčem jako rámec 500.'
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - in: path
@@ -33469,6 +33668,13 @@ paths:
                     type: object
                     properties:
                       nonprofit: { $ref: '#/components/schemas/NonprofitDppoComputation' }
+                      summary:
+                        type: object
+                        description: Souhrn výpočtu. U osobní společnosti nese část základu daně připadající společníkům (ř. 201).
+                        properties:
+                          partnership: { type: string, nullable: true, enum: [vos, ks, null], readOnly: true, description: "v.o.s. (právní forma 111) rozděluje celý základ společníkům a daň ze zisku nemá, k.s. (113) jen část komplementářů." }
+                          partners_base: { type: number, readOnly: true, description: "Ř. 201: část základu daně nebo ztráty připadající společníkům." }
+                          base_after_partners: { type: number, readOnly: true, description: "Ř. 220: základ daně po úpravě o část společníků." }
                   warnings: { type: array, items: { type: string }, description: Poradní nálezy včetně rekonstrukce nebo neúspěšné validace; finalizaci ani export nezakazují. }
                   podklady:
                     type: object
@@ -33516,6 +33722,7 @@ paths:
                   type: object
                   properties:
                     nonprofit: { $ref: '#/components/schemas/NonprofitDppoInputs' }
+                    general_partner_share_pct: { type: number, nullable: true, minimum: 0, maximum: 100, description: "Komanditní společnost: podíl komplementářů na zisku v %; null = zákonná polovina (§ 126 odst. 1 ZOK)." }
                 row_version: { type: integer }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
@@ -47806,7 +48013,10 @@ components:
           type: string
           format: date
         approved_period:
-          type: object
+          type:
+          - object
+          - 'null'
+          description: Schválené předchozí období; null, když se rozhoduje o výsledku z počátečních stavů (source = opening).
           required:
           - id
           - fiscal_year
@@ -47818,6 +48028,15 @@ components:
               type: integer
             status:
               type: string
+        source:
+          type: string
+          enum:
+          - approved_period
+          - opening
+          description: Odkud výsledek pochází. opening = první rok v MyÚčtu bez předchozího období, výsledek minulého roku je na 931 z převzaté otevírací rozvahy.
+        source_fiscal_year:
+          type: integer
+          description: Rok, o jehož výsledku se rozhoduje.
         target_period:
           type: object
           required:
@@ -48612,6 +48831,8 @@ components:
               type: boolean
             balanced:
               type: boolean
+            later_entries:
+              $ref: '#/components/schemas/StatementLaterEntries'
     IncomeStatement504Report:
       type: object
       required:
@@ -48664,6 +48885,8 @@ components:
               type: number
             profit_matches:
               type: boolean
+            later_entries:
+              $ref: '#/components/schemas/StatementLaterEntries'
     AccrualItem:
       type: object
       description: Položka časového rozlišení. Částky v Kč, zůstatek a rozpuštěno v normálním znaménku účtu.
@@ -56490,6 +56713,8 @@ components:
             unassigned_count:
               type: integer
               description: Počet výsledkových účtů mimo mapu výkazu; VZZ je nemá.
+            later_entries:
+              $ref: '#/components/schemas/StatementLaterEntries'
     DimensionAnalyticsAmounts:
       type: object
       required: [revenue, cost, result, tax_deductible_cost, non_deductible_cost, income_tax_cost]
@@ -66250,6 +66475,8 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/StatementUnmappedAccount'
+            later_entries:
+              $ref: '#/components/schemas/StatementLaterEntries'
     VatDimensionAmounts:
       type: object
       description: Částky v Kč (2 desetinná místa). Výsledek = DPH na výstupu − DPH na vstupu.
@@ -71712,6 +71939,8 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/StatementUnmappedAccount'
+            later_entries:
+              $ref: '#/components/schemas/StatementLaterEntries'
             negative_net_rows:
               type: array
               items:
@@ -71826,6 +72055,33 @@ components:
         net:
           type: number
 
+    StatementLaterEntries:
+      description: Zaúčtované zápisy období s datem po dni výkazu (`as_of`), které výkaz nezahrnuje. Null, když výkaz končí koncem období nebo takové zápisy nejsou.
+      anyOf:
+      - type: object
+        required:
+        - entries
+        - profit_entries
+        - last_date
+        - profit_effect
+        - period_ends_on
+        properties:
+          entries:
+            type: integer
+            description: Počet zápisů s rozvahovým nebo výsledkovým účtem.
+          profit_entries:
+            type: integer
+            description: Z nich zápisy s výsledkovým účtem.
+          last_date:
+            type: string
+            format: date
+          profit_effect:
+            type: number
+            description: Vliv na výsledek hospodaření (výnosy − náklady); VH k `as_of` + profit_effect = VH ke konci období.
+          period_ends_on:
+            type: string
+            format: date
+      - type: 'null'
     StatementUnmappedAccount:
       type: object
       required:
@@ -73063,6 +73319,11 @@ components:
       - carrying_before
       - incremental_signed
       properties:
+        settlement_decision:
+          type: string
+          nullable: true
+          enum: [ledger, exclude]
+          description: "Zůstatek dokladu vychází z rozhodnutí účetní (fx-decisions). ledger = zůstatek v měně i v Kč doložený z deníku; nese i korunový zbytek vypořádaného dokladu (nezaúčtovaný realizovaný kurzový rozdíl)."
         doc_type:
           type: string
           enum:
@@ -73198,6 +73459,72 @@ components:
           items:
             $ref: '#/components/schemas/ClosingFxCaseHistoryProof'
 
+    ClosingFxSettlementDecision:
+      type: object
+      properties:
+        id: { type: integer }
+        doc_type: { type: string, enum: [invoice, purchase_invoice] }
+        doc_id: { type: integer }
+        account_id: { type: integer }
+        account_code: { type: string }
+        currency_code: { type: string }
+        decision: { type: string, enum: [ledger, exclude] }
+        reason: { type: string }
+        proof: { type: object, description: "Čísla v okamžiku rozhodnutí: doc_no, document_currency, document_paid_at, original_foreign/czk, settled_foreign/czk, remaining_foreign, booked_czk, sources." }
+        created_at: { type: string }
+        created_by: { type: integer, nullable: true }
+        created_by_name: { type: string, nullable: true }
+    ClosingFxUnprovenDocument:
+      type: object
+      description: Doklad, jehož zůstatek v cizí měně evidence úhrad nedoloží (422 fx_settlement_unproven, error.details.documents).
+      properties:
+        doc_type: { type: string, enum: [invoice, purchase_invoice] }
+        doc_id: { type: integer }
+        doc_no: { type: string }
+        doc_date: { type: string, nullable: true }
+        partner_name: { type: string, nullable: true }
+        account_id: { type: integer }
+        account_code: { type: string }
+        currency_code: { type: string, description: Měna saldokontního řádku deníku }
+        line_foreign: { type: string, description: Částka řádku v měně }
+        document_currency: { type: string, nullable: true, description: Měna hlavičky dokladu }
+        document_total: { type: string, nullable: true }
+        category: { type: string, enum: [currency_mismatch, overpaid, amount_conflict, payment_conflict, payment_reversed, advance, manual, decision_unproven, missing, other] }
+        findings: { type: array, items: { type: string } }
+        reason: { type: string }
+        nominal: { type: string, nullable: true, description: Částka dokladu v měně dokladu }
+        settled: { type: string, nullable: true, description: Doložené úhrady a zálohy v měně dokladu }
+        difference: { type: string, nullable: true, description: settled - nominal (kladná = přeplatek) }
+        payments:
+          type: array
+          items:
+            type: object
+            properties:
+              representation: { type: string }
+              bank_transaction_id: { type: integer, nullable: true }
+              bank_statement_id: { type: integer, nullable: true }
+              cash_document_id: { type: integer, nullable: true }
+              date: { type: string, nullable: true }
+              amount: { type: string, nullable: true }
+              currency: { type: string, nullable: true, description: Měna částky amount (u párování měna dokladu) }
+              bank_amount: { type: string, nullable: true, description: Částka bankovního pohybu (jen párování) }
+              bank_currency: { type: string, nullable: true }
+              document_amount: { type: string, nullable: true }
+              included: { type: boolean }
+        ledger:
+          type: object
+          nullable: true
+          description: Zůstatek doložitelný z deníku (complete) s odhadem dopadu přecenění (effect, kladný = zisk), jinak důvod (finding, reason).
+        decision:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer }
+            decision: { type: string, enum: [ledger, exclude] }
+            reason: { type: string, nullable: true }
+        remedies:
+          type: array
+          items: { type: string, enum: [open_document, fix_payments, ledger, exclude, revoke_decision] }
     ClosingFxPreview:
       oneOf:
       - $ref: '#/components/schemas/ClosingFx500Preview'

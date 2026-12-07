@@ -857,7 +857,7 @@ final class PayrollSheetSnapshotBuilder
         }
         foreach (['name', 'ic', 'street', 'zip', 'city'] as $field) {
             if (!is_string($row[$field] ?? null) || trim((string) $row[$field]) === '') {
-                throw new \DomainException("Zaměstnavatel nemá pro mzdový list vyplněné pole {$field}.");
+                throw new \DomainException(PayrollDocumentEmployerSnapshotProvider::missingFieldMessage($field, 'mzdový list'));
             }
         }
         return [

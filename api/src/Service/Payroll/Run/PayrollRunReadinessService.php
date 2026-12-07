@@ -15,6 +15,7 @@ use MyInvoice\Repository\Payroll\PayrollPeopleRepository;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementStatute;
 use MyInvoice\Repository\Payroll\PayrollRulesetRepository;
 use MyInvoice\Service\Payroll\Payment\PayrollInstitutionVerificationWindow;
+use MyInvoice\Service\Payroll\Payment\PayrollSocialSecurityOfficeIdentifiers;
 use MyInvoice\Service\Payroll\PayrollEmploymentBulkClosure;
 use MyInvoice\Service\Payroll\PayrollHistoricalPeriodService;
 use MyInvoice\Service\Payroll\PayrollOpeningBalanceService;
@@ -310,6 +311,9 @@ final class PayrollRunReadinessService
                 $paymentDate,
                 $snapshot->data,
             ) as $finding) {
+                $findings[] = $finding;
+            }
+            foreach ($this->socialSecurityOfficeFindings($supplierId) as $finding) {
                 $findings[] = $finding;
             }
             $declarationFinding = self::taxDeclarationFinding($snapshot->data);
@@ -2249,6 +2253,52 @@ final class PayrollRunReadinessService
                 $missing,
             ),
         )];
+    }
+
+    /**
+     * Kód pracoviště OSSZ a variabilní symbol účtáren, bez kterých nevznikne
+     * závazek sociálního pojištění. Stejné pravidlo jako příprava plateb
+     * ({@see PayrollSocialSecurityOfficeIdentifiers}); tady se ozve před
+     * zamknutím vstupů, ne až po zaúčtování.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function socialSecurityOfficeFindings(int $supplierId): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT office.name, office.social_security_variable_symbol,
+                    settings.social_security_office_code
+               FROM payroll_offices office
+               LEFT JOIN payroll_employer_settings settings
+                 ON settings.supplier_id = office.supplier_id
+              WHERE office.supplier_id = ? AND office.is_active = 1
+              ORDER BY office.id',
+        );
+        $statement->execute([$supplierId]);
+        $issues = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $issue = PayrollSocialSecurityOfficeIdentifiers::issue(
+                $row['social_security_office_code'] ?? null,
+                $row['social_security_variable_symbol'] ?? null,
+                (string) ($row['name'] ?? ''),
+            );
+            if ($issue !== null) {
+                $issues[$issue['code'] . "\0" . $issue['message']] = $issue;
+            }
+        }
+        $findings = [];
+        foreach ($issues as $issue) {
+            $findings[] = self::finding(
+                $issue['code'],
+                $issue['message'] . ' Spočítat, schválit i zaúčtovat mzdy jde i tak, '
+                    . 'příprava plateb se o tenhle údaj ale zastaví.',
+                $issue['remediation_path'],
+                1,
+                [],
+            );
+        }
+
+        return $findings;
     }
 
     /**

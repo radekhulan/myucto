@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   runStep: vi.fn(),
   revertStep: vi.fn(),
   listAccounts: vi.fn(),
+  start: vi.fn(),
 }))
 
 // closingApi — v testu se volá jen state() (na mount); ostatní metody komponenta
@@ -17,7 +18,7 @@ vi.mock('@/api/closing', () => ({
     state: m.state,
     runStep: m.runStep,
     revertStep: m.revertStep,
-    start: vi.fn(), abort: vi.fn(), fxPreview: vi.fn(), provisionsPreview: vi.fn(),
+    start: m.start, abort: vi.fn(), fxPreview: vi.fn(), provisionsPreview: vi.fn(),
     estimatesSuggest: vi.fn(), incomeTaxPreview: vi.fn(), smallAssetAccrualPreview: vi.fn(),
     prepaidExpenseAccrualPreview: vi.fn(), profitDistributionPreview: m.preview,
     profitDistribution: vi.fn(), profitDistributionRevert: vi.fn(), createEntry: vi.fn(),
@@ -69,4 +70,21 @@ it('routes the actual period page to the 504 result decision without shareholder
   expect(wrapper.find('[data-testid="result-decision-504"]').exists()).toBe(true)
   expect(wrapper.text()).not.toContain('accounting.closing.profit_distribution.withholding_rate')
   expect(wrapper.text()).not.toContain('accounting.closing.profit_distribution.shareholder_row_hint')
+})
+
+it('opens the first-year result decision when starting the closing finds an undecided result', async () => {
+  m.state.mockResolvedValue({ accounting_framework: 'cz_504', period: { id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open', row_version: 3 }, steps: [] })
+  m.listAccounts.mockResolvedValue([])
+  m.start.mockRejectedValue({ response: { status: 422, data: { error: { code: 'profit_not_distributed', message: 'Synthetic undecided result' } } } })
+  m.preview.mockResolvedValue({ accounting_framework: 'cz_504', as_of: '2026-12-31', approved_period: null, source: 'opening', source_fiscal_year: 2025, pending_account: '931',
+    cells: [], dimension_labels: {}, resources: [], target_roles: [], snapshot_hash: 'test', decision: null, existing_entry_id: null,
+    target_period: { id: 1, fiscal_year: 2026, row_version: 3, starts_on: '2026-01-01', ends_on: '2026-12-31' } })
+  const wrapper = mount(PeriodClosing)
+  await flushPromises()
+  expect(wrapper.find('[data-testid="result-decision-504"]').exists()).toBe(false)
+  await wrapper.findAll('button').find(button => button.text() === 'accounting.closing.start')!.trigger('click')
+  await flushPromises()
+  expect(m.start).toHaveBeenCalledWith(1, 3)
+  expect(wrapper.find('[data-testid="result-decision-504"]').exists()).toBe(true)
+  expect(wrapper.find('[data-test="result-decision-504-opening-source"]').exists()).toBe(true)
 })

@@ -18,6 +18,7 @@ import {
 import Statement504Table from '@/components/accounting/Statement504Table.vue'
 import StatementAccountsTable from '@/components/accounting/StatementAccountsTable.vue'
 import YearEndTaxEstimate from '@/components/accounting/YearEndTaxEstimate.vue'
+import EntityCategoryEmployeesNotice from '@/components/accounting/EntityCategoryEmployeesNotice.vue'
 import StatementAccountsSummary from '@/components/accounting/StatementAccountsSummary.vue'
 import { useToast } from '@/composables/useToast'
 import { formatMoney } from '@/composables/useFormat'
@@ -30,6 +31,7 @@ import DimensionReportFilters from '@/components/dimensions/DimensionReportFilte
 import { dimensionValueIdsParam } from '@/utils/dimensionFilter'
 import AccrualSpreadToggle from '@/components/accounting/AccrualSpreadToggle.vue'
 import AccrualSpreadNote from '@/components/accounting/AccrualSpreadNote.vue'
+import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useDisplayDefault } from '@/composables/useDisplayPrefs'
 
@@ -69,6 +71,13 @@ const accountsReport = ref<StatementAccountsReport | null>(null)
 // Odhad do konce roku načítá blok pod tabulkou; souhrn nad tabulkou a konec tabulky ho sdílí (jeden request).
 const yearEstimate = ref<YearEndEstimate | null>(null)
 const hasData = computed(() => view.value === 'accounts' ? !!(accountsReport.value || accounts504.value) : !!(report.value || report504.value))
+const shownReport = computed(() => view.value === 'accounts' ? (accountsReport.value || accounts504.value) : (report.value || report504.value))
+// Kontrola zařazení účtů a VH platí pro výkaz 500; ostatní pohledy ukazují jen pozdější zápisy.
+const shownChecks = computed(() => {
+  if (!shownReport.value) return null
+  if (view.value === 'statement' && report.value) return report.value.checks
+  return { later_entries: shownReport.value.checks.later_entries }
+})
 const category = ref<EntityCategory | null>(null)
 const loading = ref(false)
 
@@ -150,6 +159,8 @@ async function load() {
       report504.value = isStatement504(result) ? result : null
       report.value = isStatement504(result) ? null : result
     }
+    // Výchozí den výkazu určuje server; pole ho ukáže, aby bylo vidět, k jakému dni výkaz je.
+    if (!filters.as_of) filters.as_of = shownReport.value?.as_of ?? ''
     if (view.value === 'statement' && filters.scope === 'auto') {
       try {
         category.value = await accountingApi.getEntityCategory(Number(filters.period_id))
@@ -168,6 +179,11 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function showAsOf(date: string) {
+  filters.as_of = date
+  void load()
 }
 
 function onPeriodChange() {
@@ -318,11 +334,15 @@ onMounted(async () => {
         :value-ids="filters.dimension_value_ids" :descendants="filters.dimension_descendants"
         @update:value-ids="onDimensionValues" @update:descendants="onDimensionDescendants" />
     </div>
+    <EntityCategoryEmployeesNotice v-if="view === 'statement' && filters.scope === 'auto' && category" :category="category" :period-id="filters.period_id" />
     <p v-if="report?.dimension" class="mb-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-800">
       {{ t('dimensions.filter_active_note') }}
     </p>
     <AccrualSpreadNote v-if="view === 'statement' && report?.accrual_spread" :spread="report.accrual_spread" :format="fm" />
     <AccrualSpreadNote v-else-if="view === 'accounts' && accountsReport?.accrual_spread" :spread="accountsReport.accrual_spread" :format="fm" />
+
+    <StatementChecksNote v-if="!loading && shownReport && shownChecks" :checks="shownChecks" :as-of="shownReport.as_of"
+      :period-id="shownReport.period.id" statement-type="income_statement" :format="fm" @show-period-end="showAsOf" />
 
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 

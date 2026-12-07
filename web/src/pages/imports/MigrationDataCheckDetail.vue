@@ -161,6 +161,9 @@ function reasonOf(i: MigrationCheckItem): string {
       old: data.old_accumulated_account, new: data.new_accumulated_account,
     }))
   }
+  if (changes.length && data.put_into_use) {
+    changes.push(t('migrationChecks.checks.asset_account_undetermined.reasons.put_into_use', { date: formatDate(String(data.put_into_use)) }))
+  }
   return changes.length ? changes.join(' ') : i.reason
 }
 

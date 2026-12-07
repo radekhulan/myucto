@@ -78,6 +78,9 @@ final class DpfoXmlBuilder
     public function build(array $supplier, int $year, array $calc, array $meta = []): array
     {
         $warnings = [];
+        if (!EpoFormPeriods::dpfoAcceptsYear($year)) {
+            $warnings[] = EpoFormPeriods::dpfoUnsupportedWarning($year);
+        }
         $fields = (array) ($calc['fields'] ?? []);
         $s7 = (array) ($calc['s7'] ?? []);
 

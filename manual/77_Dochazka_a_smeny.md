@@ -98,9 +98,16 @@ odpracovaný čas, nepřítomnosti a schválení měsíce všem.
    aktuálního filtru i z dalších stránek. Dialog předvyplní souhrn pro každý
    vztah. Pokud pracovnímu poměru nepokryje fond odpracovaná
    doba spolu se svátky v pracovní dny, dialog to ukáže a nabídne **Doplnit
-   chybějící pracovní dny podle kalendáře**. Vztahy s nepřítomností schválíte tlačítkem
-   **Schválit jednotlivě** přímo z dialogu. Jednotlivý měsíc schválíte také
-   tlačítkem **Schválit měsíc** u řádku.
+   chybějící pracovní dny podle kalendáře**. Měsíce s dovolenou, nemocí
+   nebo jinou schválenou nepřítomností jdou dávkou také: hodiny nepřítomností
+   se převezmou z návrhu, který aplikace dopočítá z rozvrhu, stejně jako
+   v dialogu jednoho vztahu. Dávka vynechá měsíc, který by neprošel ani
+   jednotlivě (nález v souhrnu, například práce ve dni celodenní
+   nepřítomnosti), a měsíc s nepřítomností, jejíž hodiny aplikace z evidence
+   nedoloží (neschválená nepřítomnost, druh bez rozpadu v hlášení). Každý
+   vynechaný měsíc dialog vypíše jménem s důvodem, odkazem na nápravu
+   (například **Zadat nepřítomnost**) a tlačítkem **Schválit jednotlivě**.
+   Jednotlivý měsíc schválíte také tlačítkem **Schválit měsíc** u řádku.
 7. V dialogu **Potvrzení pracovního souhrnu JMHZ** zkontrolujte předvyplněné
    hodiny (fond, **Skutečně odpracováno**, neodpracované hodiny po druzích),
    výslovně odpovězte na otázky **Byly v měsíci neodpracované hodiny?**

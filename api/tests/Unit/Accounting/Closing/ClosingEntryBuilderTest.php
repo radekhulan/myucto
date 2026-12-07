@@ -162,7 +162,7 @@ final class ClosingEntryBuilderTest extends TestCase
             self::fail('Očekávána ClosingException closing_unbalanced_702.');
         } catch (ClosingException $e) {
             self::assertSame('closing_unbalanced_702', $e->errorCode);
-            self::assertSame(500, $e->httpStatus);
+            self::assertSame(422, $e->httpStatus);
         }
     }
 

@@ -127,6 +127,10 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
     }
     const w = await mountPage({ ...makeState('po'), prefinalize_check: blocked })
     expect(w.find('[data-test="prefinalize-blockers"]').exists()).toBe(true)
+    // Blokace má cestu k vyřešení: hromadné zařazení převzatých karet za rok přiznání.
+    const resolve = w.findAllComponents({ name: 'RouterLink' }).find(c => c.attributes('data-testid') === 'draft-assets-resolve')
+    expect(resolve?.props('to')).toMatchObject({ name: 'accounting-assets', query: { status: 'taken_over_draft' } })
+    expect(String((resolve?.props('to') as { query: Record<string, string> }).query.taken_over_year)).toMatch(/^\d{4}$/)
 
     m.prefinalizeCheck.mockResolvedValue({
       checks: [{ key: 'draft_assets_551', severity: 'warning', ok: true, value: { assets: 0, amount: 0, taken_over: 0 } }],

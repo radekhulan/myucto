@@ -22,7 +22,7 @@ Kapitolu otevřete, když:
 ## 60.3 Krok za krokem: kontrola saldokonta k rozvahovému dni
 
 1. Otevřete `Účetnictví → Saldokonto`.
-2. V poli **Období** zvolte účetní období a v poli **Rozvahový den** datum. Bez data se použije dřívější z posledního dne období a dneška.
+2. V poli **Období** zvolte účetní období a v poli **Rozvahový den** datum. Bez data se u uzavřeného období použije jeho poslední den, u otevřeného dřívější z posledního dne období a dneška.
 3. V poli **Účet** zvolte **Vše (311/321/314/324/315/325)**, nebo jeden účet.
 4. Podívejte se na konfrontační pruh: **Zůstatek účtu (hlavní kniha)**, **Σ otevřených položek** a **Rozdíl**.
 5. Je-li rozdíl nulový, účet je v pořádku. Nenulový rozdíl řešte podle [§ 60.4](#604-krok-za-krokem-dohledani-rozdilu).
@@ -126,8 +126,8 @@ Na účtech 314 a 324 návrh páruje zálohy s konečnými fakturami téhož par
 
 ### 60.6.1 Období a účty
 
-Vyberte účetní období a **Rozvahový den**. Bez data se použije dřívější z
-posledního dne období a dneška. Rozvahový den smí ležet i mimo vybrané
+Vyberte účetní období a **Rozvahový den**. Bez data se u uzavřeného období použije
+jeho poslední den, u otevřeného dřívější z posledního dne období a dneška. Rozvahový den smí ležet i mimo vybrané
 období - třeba když chcete z otevřeného roku nahlédnout na 31. 12. loňska
 (i uzavřeného/schváleného), abyste porovnali počáteční stav nového roku.
 Sestava si skutečné období k datu dohledá sama a spočítá se k němu správně;

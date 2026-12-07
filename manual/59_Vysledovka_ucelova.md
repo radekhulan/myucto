@@ -39,7 +39,7 @@ a hospodářskou činností.
 ## 59.4 Krok za krokem: sestavení a export výkazu
 
 1. Otevřete `Účetnictví → Výsledovka - účelová`.
-2. Vpravo nahoře vyberte fiskální rok a klikněte na **Načíst**. Výkaz se sestaví k dřívějšímu z posledního dne období a dneška, rozsah se zvolí automaticky podle kategorie účetní jednotky.
+2. Vpravo nahoře vyberte fiskální rok a klikněte na **Načíst**. Výkaz se u uzavřeného období sestaví k jeho poslednímu dni, u otevřeného k dřívějšímu z posledního dne období a dneška, rozsah se zvolí automaticky podle kategorie účetní jednotky.
 3. Zkontrolujte sloupce **Běžné období** a **Minulé období**.
 4. Pro průběžný výkaz klientovi můžete vedle výběru roku zaškrtnout **Průběžné časové rozlišení a odpisy**; pravidla jsou stejná jako u druhové výsledovky ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)).
 5. V otevřeném roce je pod výkazem blok **Odhad do konce roku (nezaúčtováno)** s odhadem výsledku hospodaření a daně z příjmů ([§ 59.6.5](#5965-odhad-do-konce-roku-nezauctovano)).
@@ -58,6 +58,7 @@ a hospodářskou činností.
 |---|---|---|
 | **Výkaz zatím nelze sestavit** | Nákladový účet s obratem nemá přiřazenou funkci | Přiřaďte funkci všem účtům v seznamu ([§ 59.3](#593-krok-za-krokem-prirazeni-nakladovych-uctu-k-funkcim)). |
 | Export PDF nebo XLSX nic nestáhne | Zpřístupní se až po úspěšném sestavení úplně namapovaného výkazu | Dokončete mapu funkcí. |
+| **Výkaz nezahrnuje pozdější zápisy.** | Výkaz je sestavený před koncem období a deník obsahuje zaúčtované zápisy s pozdějším datem | Klikněte na **Zobrazit k** a konci období. |
 | Rozdíl proti druhové výsledovce v celkovém výsledku | Obě varianty mají mít shodný výsledek | Zkontrolujte [Obratovou předvahu](56_Obratova_predvaha.md) a mapování výkazů. |
 | Nemohu změnit přiřazení | Chybí právo zápisu do účetnictví | Požádejte správce rolí. |
 | Nový nákladový účet se po zavedení analytiky vrátil do seznamu | Mapa pokrývá jen existující prefixy | Přiřaďte funkci nové analytice. |
@@ -144,7 +145,9 @@ liší se jen členěním provozních nákladů.
 ### 59.6.4 Rozsah, zobrazení a export
 
 Aktuální stránka nabízí výběr období. Datum sestavení ponechává prázdné, takže
-backend použije dřívější z posledního dne období a dneška; rozsah ponechává na
+backend použije u uzavřeného období jeho poslední den, u otevřeného dřívější
+z posledního dne období a dneška. Má-li deník zaúčtované zápisy s pozdějším
+datem, nabídne hláška nad výkazem **Zobrazit k** konci období; rozsah ponechává na
 **Automaticky** podle kategorie účetní jednotky. API podporuje i výslovné
 datum a plný/malý/mikro rozsah stejně jako druhový výkaz. Malý i mikro rozsah
 zobrazí nejvyšší úroveň.

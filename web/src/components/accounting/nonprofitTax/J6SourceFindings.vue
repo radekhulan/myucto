@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import { apiErrorMessage } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6SourceFindingFilter, J6SourceFindingGroup, J6SourceFindingLine, J6SourceFindingSummary } from '@/api/nonprofitTaxJ6Types'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import { useAuthStore } from '@/stores/auth'
 import { journalEntryLink, journalSourceLink } from '@/utils/journalSourceLink'
+import J6BulkClassification from './J6BulkClassification.vue'
 
 /**
  * Zjištění podkladů daňového posouzení za období mimo koncept. Souhrn se počítá na
@@ -14,9 +16,14 @@ import { journalEntryLink, journalSourceLink } from '@/utils/journalSourceLink'
  * Proklik vede na prvotní doklad a vždy i na zápis v deníku (ne každý doklad umí upravit členění
  * řádku, např. rozpuštění časového rozlišení); řádky ke společné alokaci mají odkaz na společné alokace.
  */
-const props = defineProps<{ supplierId: number; periodId: number; currentHash?: string }>()
+const props = defineProps<{ supplierId: number; periodId: number; currentHash?: string; autoload?: boolean; bulk?: boolean }>()
 const JOINT_CODES = ['joint_allocation_required', 'joint_dimensions_changed']
 const { t, locale } = useI18n()
+const auth = useAuthStore()
+/** Hromadné členění mění dimenze zápisů: jen s právem zápisu do účetnictví (server to ověří znovu). */
+const canClassify = computed(() => auth.canWrite('accounting'))
+const bulkOpen = ref(false)
+const bulkAccount = ref<string | null>(null)
 
 const summary = ref<J6SourceFindingSummary | null>(null)
 const filter = ref<J6SourceFindingFilter | null>(null)
@@ -105,6 +112,21 @@ async function previous() {
   await loadLines(back.value[back.value.length - 1]!, back.value.slice(0, -1))
 }
 
+function openBulk(account: string | null) {
+  bulkAccount.value = account
+  bulkOpen.value = true
+}
+/** Po rozhodnutí se souhrn spočítá znovu, aby bylo vidět, co zbývá. */
+async function onClassified() {
+  await loadSummary()
+}
+
+/** Proklik z průvodce uzávěrkou chce zjištění rovnou vidět, ne hledat tlačítko. */
+onMounted(() => {
+  if (props.bulk && canClassify.value) openBulk(null)
+  if (props.autoload) void loadSummary()
+})
+
 watch(() => [props.supplierId, props.periodId], () => {
   ticket++
   summary.value = null
@@ -122,11 +144,18 @@ watch(() => [props.supplierId, props.periodId], () => {
         <h3 class="font-semibold">{{ t('nonprofitTaxJ6.sourceFindings.title') }}</h3>
         <p class="max-w-3xl text-sm text-neutral-600">{{ t('nonprofitTaxJ6.sourceFindings.help') }}</p>
       </div>
-      <button type="button" data-test="source-findings-load" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="loadSummary">
-        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="summary ? ICONS.cycle : ICONS.search" /></svg>
-        {{ summary ? t('nonprofitTaxJ6.sourceFindings.refresh') : t('nonprofitTaxJ6.sourceFindings.show') }}
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button v-if="canClassify" type="button" data-test="source-findings-bulk" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="openBulk(null)">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>
+          {{ t('nonprofitTaxJ6.bulk.open') }}
+        </button>
+        <button type="button" data-test="source-findings-load" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="loadSummary">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="summary ? ICONS.cycle : ICONS.search" /></svg>
+          {{ summary ? t('nonprofitTaxJ6.sourceFindings.refresh') : t('nonprofitTaxJ6.sourceFindings.show') }}
+        </button>
+      </div>
     </div>
+    <J6BulkClassification v-if="bulkOpen" :supplier-id="supplierId" :period-id="periodId" :account="bulkAccount" @applied="onClassified" @close="bulkOpen = false" />
     <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ error }}</p>
     <p v-if="loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
 
@@ -141,9 +170,14 @@ watch(() => [props.supplierId, props.periodId], () => {
           <div class="mt-1 text-neutral-700">{{ findingLabel(group.code) }}</div>
           <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
             <span class="text-neutral-600">{{ t('nonprofitTaxJ6.sourceFindings.lines') }}: {{ group.line_count }}</span>
-            <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="showLines(group)">
-              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.eye" /></svg>{{ t('nonprofitTaxJ6.sourceFindings.showLines') }}
-            </button>
+            <div class="flex flex-wrap gap-2">
+              <button v-if="canClassify && !JOINT_CODES.includes(group.code)" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="openBulk(group.account_code)">
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>{{ t('nonprofitTaxJ6.bulk.openForAccount') }}
+              </button>
+              <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="showLines(group)">
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.eye" /></svg>{{ t('nonprofitTaxJ6.sourceFindings.showLines') }}
+              </button>
+            </div>
           </div>
         </article>
       </div>
@@ -163,9 +197,14 @@ watch(() => [props.supplierId, props.periodId], () => {
               <td class="px-3 py-2">{{ findingLabel(group.code) }}</td>
               <td class="px-3 py-2 text-right whitespace-nowrap">{{ group.line_count }}</td>
               <td class="px-3 py-2 text-right">
-                <button type="button" data-test="source-finding-show" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="showLines(group)">
-                  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.eye" /></svg>{{ t('nonprofitTaxJ6.sourceFindings.showLines') }}
-                </button>
+                <div class="flex flex-wrap justify-end gap-2">
+                  <button v-if="canClassify && !JOINT_CODES.includes(group.code)" type="button" data-test="source-finding-bulk" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="openBulk(group.account_code)">
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>{{ t('nonprofitTaxJ6.bulk.openForAccount') }}
+                  </button>
+                  <button type="button" data-test="source-finding-show" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="showLines(group)">
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.eye" /></svg>{{ t('nonprofitTaxJ6.sourceFindings.showLines') }}
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>

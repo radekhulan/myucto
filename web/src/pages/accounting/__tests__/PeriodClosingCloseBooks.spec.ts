@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   revertStep: vi.fn(),
   listAccounts: vi.fn(),
   profitDistributionPreview: vi.fn(),
+  close: vi.fn(),
 }))
 
 // closingApi - v testu se volá jen state() (na mount); ostatní metody komponenta
@@ -22,7 +23,7 @@ vi.mock('@/api/closing', () => ({
     estimatesSuggest: vi.fn(), incomeTaxPreview: vi.fn(), smallAssetAccrualPreview: vi.fn(),
     prepaidExpenseAccrualPreview: vi.fn(), profitDistributionPreview: m.profitDistributionPreview,
     profitDistribution: vi.fn(), profitDistributionRevert: vi.fn(), createEntry: vi.fn(),
-    reverseEntry: vi.fn(), close: vi.fn(), openNext: vi.fn(),
+    reverseEntry: vi.fn(), close: m.close, openNext: vi.fn(),
   },
 }))
 
@@ -183,5 +184,21 @@ describe('PeriodClosing.vue - rozdělení výsledku z počátečních stavů', (
 
     expect(wrapper.find('[data-test="profit-distribution-opening-source"]').text())
       .toBe('accounting.closing.profit_distribution.opening_source')
+  })
+})
+
+describe('PeriodClosing.vue - nezaúčtované doklady blokují uzavření', () => {
+  it('nabídne frontu k zaúčtování a seznam v kontrole, ne jen chybu', async () => {
+    m.listAccounts.mockResolvedValue([])
+    m.state.mockResolvedValue({ ...makeState([]), period: { id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'closing', row_version: 3 } } as unknown as ClosingState)
+    m.close.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'unposted_documents_block', message: 'Uzavření knih blokuje 3 nezaúčtovaných aktivních dokladů.' } } } })
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await (wrapper.vm as unknown as { closeBooks: () => Promise<void> }).closeBooks()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="unposted-message"]').text()).toContain('3 nezaúčtovaných')
+    expect(wrapper.find('[data-test="unposted-queue"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="unposted-checks"]').exists()).toBe(true)
   })
 })

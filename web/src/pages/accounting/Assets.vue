@@ -20,6 +20,7 @@ import { useSavedFilters, savedFilterTone, type SavedFilterTone } from '@/compos
 import type { SavedFilter } from '@/api/preferences'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import TakenOverDraftsDialog from '@/components/accounting/TakenOverDraftsDialog.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -40,8 +41,10 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / perPage.va
 const rangeFrom = computed(() => (total.value === 0 ? 0 : (page.value - 1) * perPage.value + 1))
 const rangeTo = computed(() => Math.min(page.value * perPage.value, total.value))
 
+/** `taken_over_draft` = koncepty s převzatou historií odpisů (počáteční stav z převodu). */
+type StatusFilter = AssetStatus | 'taken_over_draft' | ''
 const filters = reactive({
-  status: '' as AssetStatus | '',
+  status: '' as StatusFilter,
   q: '',
 })
 
@@ -49,7 +52,8 @@ async function load() {
   loading.value = true
   try {
     const r = await assetsApi.list({
-      status: filters.status || undefined,
+      status: filters.status && filters.status !== 'taken_over_draft' ? filters.status : undefined,
+      taken_over_draft: filters.status === 'taken_over_draft',
       q: filters.q || undefined,
       page: page.value,
       // Aktivní řazení = natáhnout celý dataset (BE cap 200), jinak by se řadila jen stránka.
@@ -87,7 +91,7 @@ function buildQuery(): Record<string, string> {
 }
 
 function applyQueryToPage(q: Record<string, string>) {
-  filters.status = (q.status as AssetStatus) || ''
+  filters.status = (q.status as StatusFilter) || ''
   filters.q = q.q ?? ''
   applyFilters()
 }
@@ -155,8 +159,19 @@ const sortedItems = computed<AssetListItem[]>(() => {
 
 const importOpen = ref(false)
 
+// Hromadné zařazení převzatých karet v konceptu. Odkaz z kontroly uzávěrky a z přiznání
+// DPPO nese rok období (`taken_over_year`) a dialog rovnou otevře.
+const showTakenOver = ref(false)
+const takenOverYear = ref<number | null>(null)
+
 onMounted(async () => {
   if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
+  if (route.query.status === 'taken_over_draft') filters.status = 'taken_over_draft'
+  const year = Number(route.query.taken_over_year)
+  if (Number.isInteger(year) && year > 0) {
+    takenOverYear.value = year
+    showTakenOver.value = auth.canWrite('assets.write') && !isTaxEvidence.value
+  }
   await load()
 })
 
@@ -381,6 +396,7 @@ async function runBook() {
             <option value="draft">{{ t('accounting.assets.status.draft') }}</option>
             <option value="in_use">{{ t('accounting.assets.status.in_use') }}</option>
             <option value="disposed">{{ t('accounting.assets.status.disposed') }}</option>
+            <option v-if="!isTaxEvidence" value="taken_over_draft">{{ t('accounting.assets.taken_over.filter') }}</option>
           </select>
         </div>
         <div class="sm:col-span-2">
@@ -396,6 +412,15 @@ async function runBook() {
         <ColumnPicker class="hidden md:block" :ctrl="tbl" />
         <DensityToggle class="hidden md:block" :ctrl="tbl" />
       </div>
+    </div>
+
+    <div v-if="filters.status === 'taken_over_draft' && !isTaxEvidence"
+      class="flex flex-wrap items-center justify-between gap-3 mb-4 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm">
+      <span class="text-warning-800">{{ t('accounting.assets.taken_over.banner') }}</span>
+      <button v-if="auth.canWrite('assets.write')" type="button" :class="btnFilled('primary')" class="whitespace-nowrap" @click="showTakenOver = true">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.play" /></svg>
+        {{ t('accounting.assets.taken_over.open') }}
+      </button>
     </div>
 
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
@@ -505,6 +530,7 @@ async function runBook() {
     </div>
 
     <CodebookImportDialog v-model="importOpen" kind="assets" :title="t('codebookTransfer.title_assets')" @imported="load" />
+    <TakenOverDraftsDialog v-if="showTakenOver" :fiscal-year="takenOverYear" @close="showTakenOver = false" @done="load" />
 
     <nav v-if="!loading && total > perPage" class="mt-4 flex items-center justify-between gap-3 text-sm">
       <span class="text-neutral-500">{{ t('common.pagination_range', { from: rangeFrom, to: rangeTo, total }) }}</span>

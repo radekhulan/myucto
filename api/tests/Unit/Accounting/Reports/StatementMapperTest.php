@@ -95,6 +95,34 @@ final class StatementMapperTest extends TestCase
         ], $this->mapper->unmappedBalances($map, $balances));
     }
 
+    /**
+     * Účet, jehož záznam mapy (výjimka analytiky) míří na řádek, který ve verzi výkazu
+     * není: map() ho do výkazu nezařadí, takže kontrola úplnosti ho musí ohlásit.
+     * Dřív stačil shodný kratší prefix syntetiky (662) a účet z výkazu tiše vypadl.
+     */
+    public function testAccountWhoseMappedRowIsMissingInVersionIsReported(): void
+    {
+        $rows = [
+            ['row_code' => 'VI.2.', 'section' => 'income_statement'],
+            ['row_code' => 'VI.1.', 'section' => 'income_statement'],
+        ];
+        $map = [
+            self::mapRow('VI.2.', '662', 'gross', 'any'),
+            self::mapRow('VI.9.', '662.200', 'gross', 'any'),
+        ];
+        $balances = [
+            ['account_id' => 10, 'code' => '662', 'name' => 'Úroky', 'account_type' => 'revenue', 'md' => 0.0, 'd' => 500.0],
+            ['account_id' => 11, 'code' => '662.200', 'name' => 'Úroky ze zápůjčky B', 'account_type' => 'revenue', 'md' => 0.0, 'd' => 700.0],
+        ];
+
+        $mapped = $this->mapper->map($rows, $map, $balances);
+        self::assertSame(['VI.2.'], array_keys($mapped));
+        self::assertSame(500.0, $mapped['VI.2.']['gross']);
+        self::assertSame([
+            ['account_id' => 11, 'account_code' => '662.200', 'name' => 'Úroky ze zápůjčky B', 'balance' => -700.0],
+        ], $this->mapper->unmappedBalances($map, $balances, ['revenue', 'expense'], $rows));
+    }
+
     public function testAnalyticPrefixesReturnsOnlyLongerThanSyntheticCodes(): void
     {
         $map = [

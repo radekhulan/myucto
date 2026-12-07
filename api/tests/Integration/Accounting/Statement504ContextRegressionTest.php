@@ -114,7 +114,7 @@ final class Statement504ContextRegressionTest extends TestCase
         self::assertSame('micro', $category['raw_current']);
         self::assertSame('small', $category['raw_previous']);
         self::assertSame('small', $category['category']);
-        self::assertSame(['assets_net' => 2000.0, 'net_turnover' => 1000.0, 'employees' => 0], $category['criteria']);
+        self::assertSame(['assets_net' => 2000.0, 'net_turnover' => 1000.0, 'employees' => 0.0], $category['criteria']);
         self::assertSame('small', $balance['scope']);
         self::assertSame(2000.0, $balance['totals']['assets_end']);
         self::assertSame(serialize($balance), serialize($statements->balanceSheet($this->supplier, $this->periods[2024], null, 'auto')));

@@ -12,6 +12,7 @@ import { useAccountBalance } from '@/composables/useAccountBalance'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import AccrualAgendaCheckValue from '@/components/accounting/AccrualAgendaCheckValue.vue'
 import CheckFindings from '@/components/accounting/CheckFindings.vue'
+import PriorPeriodStrayHint from '@/components/accounting/PriorPeriodStrayHint.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 
@@ -151,6 +152,7 @@ const DOC_CHECK_LIST: Record<string, RouteLocationRaw> = {
   card_payments_unmatched: { name: 'payment-cards', query: { tab: 'unmatched' } },
   card_clearing_open: { name: 'payment-cards', query: { tab: 'unmatched' } },
   asset_sale_without_derecognition: { name: 'accounting-internal-documents' },
+  draft_assets_551: { name: 'accounting-assets', query: { status: 'taken_over_draft' } },
 }
 
 const BALANCE_CHECK_CODES: Record<string, string[]> = {
@@ -401,6 +403,7 @@ async function saveLock() {
                       :value="c.value" :export-url="checkExportUrl(c.key)"
                       :period-id="result?.period?.id ?? null"
                       :date-from="result?.range_from" :date-to="result?.range_to" />
+                    <PriorPeriodStrayHint v-if="c.key === 'prior_period_open' && !c.ok" :value="c.value" />
                   </template>
                 </td>
               </tr>

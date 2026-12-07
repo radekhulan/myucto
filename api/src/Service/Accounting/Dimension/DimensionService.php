@@ -1607,7 +1607,56 @@ final class DimensionService
         );
     }
 
-    private function applyEntryLines(int $supplierId, int $entryId, array $lines, ?array $splits): int
+    /**
+     * Hromadné doplnění systémového členění řádků jednoho zápisu s doloženým původem
+     * ({@see \MyInvoice\Service\Tax\Nonprofit\NonprofitSourceClassificationService}). Jde stejnou
+     * cestou jako ruční úprava zápisu (zámky období, zmrazení uzávěrkou, povinné dimenze,
+     * účtotvorná dimenze, moduly vlastnící řádky), jen s původem z rozhodnutí. Hodnota, kterou
+     * řádek už nese s neznámým původem, se nepřepisuje: rozhodnutí jí jen doloží původ.
+     *
+     * @param array<int,array<int,array{value_id:int, origin:string, ref:?string}>> $assignments řádek => typ => hodnota s původem
+     * @return array{changed:int, documented:int}
+     */
+    public function classifyEntryLines(int $supplierId, int $entryId, array $assignments): array
+    {
+        $this->requireEnabled($supplierId);
+        return (new DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $entryId, $assignments): array {
+            $guard = new DimensionPeriodGuard($this->db);
+            $entries = $guard->lockEntries($supplierId, [$entryId]);
+            if (!isset($entries[$entryId])) {
+                throw new DimensionException('not_found', 'Účetní zápis nenalezen.', 404);
+            }
+            $guard->assertMutable($entries[$entryId]);
+            $current = $this->assignments->entryLineDimensions($supplierId, $entryId, true);
+            $origins = $this->assignments->entryLineOrigins($supplierId, $entryId, true);
+            $lines = $lineOrigins = $documented = [];
+            foreach ($assignments as $lineId => $byType) {
+                foreach ($byType as $typeId => $assignment) {
+                    $origin = DimensionAssignmentOrigin::normalize(['origin' => $assignment['origin'], 'ref' => $assignment['ref']]);
+                    $valueId = (int) $assignment['value_id'];
+                    if (($current[$lineId][$typeId] ?? null) === $valueId) {
+                        if (($origins[$lineId][$typeId]['origin'] ?? 'unknown') === 'unknown') $documented[$lineId][$typeId] = ['value_id' => $valueId] + $origin;
+                        continue;
+                    }
+                    $lines[$lineId] ??= $current[$lineId] ?? [];
+                    $lines[$lineId][$typeId] = $valueId;
+                    $lineOrigins[$lineId][$typeId] = $origin;
+                }
+            }
+            $changed = $lines === [] ? 0 : $this->applyEntryLines($supplierId, $entryId, $lines, null, $lineOrigins);
+            $count = 0;
+            foreach ($documented as $lineId => $byType) {
+                if (!array_key_exists($lineId, $current)) {
+                    throw new DimensionException('invalid_line', 'Řádek #' . $lineId . ' do zápisu nepatří.', 400);
+                }
+                $count += $this->assignments->documentLineOrigins($supplierId, (int) $lineId, $byType);
+            }
+            return ['changed' => $changed, 'documented' => $count];
+        });
+    }
+
+    /** @param array<int,array<int,array{origin:string, ref:?string}>> $origins řádek => typ => původ nově přiřazené hodnoty (jinak ruční volba v zápisu) */
+    private function applyEntryLines(int $supplierId, int $entryId, array $lines, ?array $splits, array $origins = []): int
     {
         (new SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
         (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->lockClaims($supplierId);
@@ -1735,7 +1784,7 @@ final class DimensionService
         foreach (array_keys($rows) as $lineId) {
             $dimsChanged = isset($newDims[$lineId])
                 && $this->assignments->replaceLineDimensions($supplierId, $lineId, $newDims[$lineId],
-                    self::explicitOrigins($newDims[$lineId], 'journal:' . $entryId . ':' . $lineId));
+                    ($origins[$lineId] ?? []) + self::explicitOrigins($newDims[$lineId], 'journal:' . $entryId . ':' . $lineId));
             $splitsChanged = ($splits !== null || isset($currentSplits[$lineId]))
                 && $this->assignments->replaceLineSplits($supplierId, $lineId, $newSplits[$lineId] ?? [],
                     array_map(static fn (array $values): array => self::explicitOrigins($values, 'journal:' . $entryId . ':' . $lineId), $newSplits[$lineId] ?? []));

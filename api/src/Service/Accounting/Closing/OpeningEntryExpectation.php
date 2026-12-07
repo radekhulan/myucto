@@ -14,6 +14,17 @@ final class OpeningEntryExpectation
         $profile ??= new AccountingRoleProfile();
         $bs = [];
         $pl = [];
+        // Zbytek na 701 zděděný z otevírací rozvahy se v uzavíracím zápisu projeví jako
+        // nevyrovnaný 702 ({@see ClosingEntryBuilder::closingLines()}); otevření ho nese dál.
+        $finalBalance = $profile->account('closing.final_balance');
+        $final702Cents = 0;
+        foreach ($lines as $line) {
+            if ((string) $line['account_code'] === $finalBalance) {
+                $cents = (int) round((float) $line['amount'] * 100);
+                $final702Cents += $line['side'] === 'debit' ? $cents : -$cents;
+            }
+        }
+        $carriedResidueCents = $profile->framework === AccountingFrameworkService::CZ_504 ? 0 : -$final702Cents;
         foreach ($lines as $line) {
             $balance = [
                 'account_id' => (int) $line['account_id'],
@@ -32,6 +43,6 @@ final class OpeningEntryExpectation
                 $bs[] = $balance;
             }
         }
-        return (new ClosingEntryBuilder())->openingLines($bs, $profit, $profile, ClosingEntryBuilder::resultBalances($pl), preserveRetainedResult: $preserveRetainedResult);
+        return (new ClosingEntryBuilder())->openingLines($bs, $profit, $profile, ClosingEntryBuilder::resultBalances($pl), $carriedResidueCents, $preserveRetainedResult);
     }
 }

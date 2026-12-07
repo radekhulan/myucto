@@ -468,6 +468,11 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                 'Zmrazená mzdová účtárna není aktivní.',
             );
         }
+        PayrollSocialSecurityOfficeIdentifiers::assertPayable(
+            $office['social_security_office_code'] ?? null,
+            $office['social_security_variable_symbol'] ?? null,
+            is_string($office['name'] ?? null) ? $office['name'] : '',
+        );
         $variableSymbol = $this->string(
             $office,
             'social_security_variable_symbol',

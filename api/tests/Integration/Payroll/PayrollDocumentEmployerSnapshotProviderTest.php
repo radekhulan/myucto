@@ -126,8 +126,30 @@ final class PayrollDocumentEmployerSnapshotProviderTest extends TestCase
         )->execute([$this->supplierId]);
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('tax_identification_number');
+        $this->expectExceptionMessage('DIČ firmy (Firma → Nastavení firmy)');
         ($this->provider)($this->supplierId);
+    }
+
+    /**
+     * Firma bez telefonu i bez telefonu kontaktu pro mzdy: hláška musí říct,
+     * co a kde doplnit, ne jen vypsat název sloupce.
+     */
+    public function testMissingContactPhoneSaysWhereToFillIt(): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employer_settings SET payroll_contact_phone = NULL WHERE supplier_id = ?'
+        )->execute([$this->supplierId]);
+        $this->db->pdo()->prepare(
+            'UPDATE supplier SET phone = NULL WHERE id = ?'
+        )->execute([$this->supplierId]);
+
+        try {
+            ($this->provider)($this->supplierId);
+            self::fail('Bez telefonu vystavitele nesmí snapshot vzniknout.');
+        } catch (\DomainException $exception) {
+            self::assertStringContainsString('telefon kontaktu pro mzdy v Mzdy → Nastavení zaměstnavatele', $exception->getMessage());
+            self::assertStringStartsWith('Pro mzdový dokument chybí kontaktní telefon', $exception->getMessage());
+        }
     }
 
     public function testRequiresTransaction(): void

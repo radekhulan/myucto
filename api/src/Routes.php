@@ -2950,6 +2950,7 @@ final class Routes
             $g->post  ('/periods',                    [AccountingPeriodAction::class, 'create']);
             $g->post  ('/periods/{id:[0-9]+}/status', [AccountingPeriodAction::class, 'status']);
             $g->patch ('/periods/{id:[0-9]+}',        [AccountingPeriodAction::class, 'updateStart']);
+            $g->delete('/periods/{id:[0-9]+}',        [AccountingPeriodAction::class, 'delete']);
             // Deník — specifické cesty PŘED generickým /journal/{id}
             $g->get   ('/journal',                            [JournalAction::class, 'list']);
             $g->post  ('/journal',                            [JournalAction::class, 'create']);
@@ -3286,6 +3287,9 @@ final class Routes
             // sestavuje celý VZZ — to nesmí platit každé čtení nastavení.
             $g->get('/reporting-settings/net-turnover-hints',     [ReportingSettingsAction::class, 'netTurnoverHints']);
             $g->put('/reporting-settings',                        [ReportingSettingsAction::class, 'update']);
+            // Průměrný přepočtený počet zaměstnanců období: uložený údaj + návrh ze mzdové evidence.
+            $g->get('/periods/{id:[0-9]+}/average-employees',     [\MyInvoice\Action\Accounting\Reports\AverageEmployeesAction::class, 'get']);
+            $g->put('/periods/{id:[0-9]+}/average-employees',     [\MyInvoice\Action\Accounting\Reports\AverageEmployeesAction::class, 'update']);
             // Příloha k účetní závěrce (§ 18/1/c ZoÚ, § 39/39a/39b vyhl. 500/2002) —
             // rozsah sekcí se stupňuje podle kategorie účetní jednotky a povinného auditu.
             $g->get('/periods/{id:[0-9]+}/statement-notes',
@@ -3332,6 +3336,8 @@ final class Routes
             $g->get   ('/assets',                                   [AssetAction::class, 'list']);
             $g->post  ('/assets',                                   [AssetAction::class, 'create']);
             $g->get   ('/assets/purchase-candidates',               [AssetAction::class, 'purchaseCandidates']);
+            $g->get   ('/assets/taken-over-drafts',                 [\MyInvoice\Action\Accounting\Assets\TakenOverDraftAction::class, 'preview']);
+            $g->post  ('/assets/taken-over-drafts/activate',        [\MyInvoice\Action\Accounting\Assets\TakenOverDraftAction::class, 'activate']);
             $g->post  ('/assets/depreciations/book',                [DepreciationAction::class, 'bookYear']);
             $g->get   ('/assets/account-summary',                   [\MyInvoice\Action\Accounting\Assets\AssetAccountSummaryAction::class, 'candidates']);
             $g->post  ('/assets/account-summary',                   [\MyInvoice\Action\Accounting\Assets\AssetAccountSummaryAction::class, 'sync']);
@@ -3447,6 +3453,9 @@ final class Routes
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/summary', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'periodSummary']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/source-findings', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'sourceFindings']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/source-findings/lines', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'sourceFindingLines']);
+            $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/source-classification', [\MyInvoice\Action\Accounting\Closing\NonprofitSourceClassificationAction::class, 'list']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/source-classification/preview', [\MyInvoice\Action\Accounting\Closing\NonprofitSourceClassificationAction::class, 'preview']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/source-classification', [\MyInvoice\Action\Accounting\Closing\NonprofitSourceClassificationAction::class, 'apply']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/source-summary', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'draftSourceSummary']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/assessments/{assessmentId:[0-9]+}/withdraw', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'withdraw']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/assessments/{assessmentId:[0-9]+}/convert', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'convertLegacy']);
@@ -3470,6 +3479,9 @@ final class Routes
             $g->post  ('/periods/{id:[0-9]+}/closing/abort',                    [ClosingAction::class, 'abort']);
             $g->get   ('/periods/{id:[0-9]+}/closing/fx-preview',               [ClosingAction::class, 'fxPreview']);
             $g->post  ('/periods/{id:[0-9]+}/closing/fx-preview',               [ClosingAction::class, 'fxCasePreview']);
+            $g->get   ('/periods/{id:[0-9]+}/closing/fx-decisions',             [ClosingAction::class, 'fxDecisions']);
+            $g->post  ('/periods/{id:[0-9]+}/closing/fx-decisions',             [ClosingAction::class, 'fxDecide']);
+            $g->delete('/periods/{id:[0-9]+}/closing/fx-decisions/{decisionId:[0-9]+}', [ClosingAction::class, 'fxRevokeDecision']);
             $g->get   ('/periods/{id:[0-9]+}/closing/provisions-preview',       [ClosingAction::class, 'provisionsPreview']);
             $g->get('/periods/{id:[0-9]+}/closing/asset-reserve/workspace', [ClosingAction::class, 'assetReserveWorkspace']);
             $g->get('/periods/{id:[0-9]+}/closing/legal-provisions/workspace', [ClosingAction::class, 'legalProvisionsWorkspace']);
@@ -4080,6 +4092,7 @@ final class Routes
         $app->get    ('/api/reports/dphshv',          [SouhrnneHlaseniAction::class, 'download']);
         // Tax submission archive (historie všech generovaných EPO XML)
         $app->get    ('/api/reports/submissions',                 [\MyInvoice\Action\Report\TaxSubmissionAction::class, 'list']);
+        $app->post   ('/api/reports/submissions/external',        \MyInvoice\Action\Report\TaxSubmissionExternalAction::class);
         $app->get    ('/api/reports/submissions/settings',        [\MyInvoice\Action\Report\TaxSubmissionEpoAction::class, 'settings']);
         $app->put    ('/api/reports/submissions/settings',        [\MyInvoice\Action\Report\TaxSubmissionEpoAction::class, 'updateSettings']);
         $app->get    ('/api/reports/submissions/epo-credentials', [\MyInvoice\Action\Report\EpoDirectSubmissionAction::class, 'credentials']);

@@ -9,9 +9,11 @@ use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Payroll\Security\PayrollRevealPurpose;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
+use MyInvoice\Service\Tax\TaxConstants;
 use PDO;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
 use MyInvoice\Support\Sql\PurchaseCostSql;
+
 
 /**
  * Daňové profily (tax_profiles) — per supplier × rok — a agregace příjmů
@@ -31,7 +33,8 @@ final class TaxProfileRepository
         'activity_rate', 'use_actual_expenses', 'actual_expenses', 'flat_tax_band', 'is_secondary',
         'spouse_credit', 'children_count', 'mortgage_interest', 'mortgage_pre_2021', 'mortgage_months',
         'pension_contrib', 'life_insurance', 'dip_contrib', 'long_term_care', 'disability_12_months',
-        'disability_3_months', 'ztpp_months', 'donations', 'sickness_insured', 'sickness_monthly_base',
+        'disability_3_months', 'ztpp_months', 'eet_surcharge_months', 'sales_evidence_credit', 'donations',
+        'sickness_insured', 'sickness_monthly_base',
     ];
 
     /** Znak masky; hodnota s ním je maska vrácená klientem, ne nové rodné číslo. */
@@ -52,7 +55,7 @@ final class TaxProfileRepository
                     flat_tax_band, is_secondary, spouse_credit, children_count, mortgage_interest,
                     mortgage_pre_2021, mortgage_months, pension_contrib, life_insurance,
                     dip_contrib, long_term_care, disability_12_months, disability_3_months,
-                    ztpp_months, donations,
+                    ztpp_months, eet_surcharge_months, sales_evidence_credit, donations,
                     sickness_insured, sickness_monthly_base
                FROM tax_profiles WHERE supplier_id = ? AND year = ?'
         );
@@ -94,6 +97,14 @@ final class TaxProfileRepository
                 }
             }
         }
+        // Přirážka (§ 2b, § 16ab odst. 4 ZDP) a sleva na evidenci tržeb (§ 35be ZDP)
+        // existují až od zdaňovacího období 2027 (zák. č. 180/2026 Sb.).
+        if ((int) ($data['eet_surcharge_months'] ?? 0) > 0 && TaxConstants::eetOffTerms($year) === null) {
+            throw new \InvalidArgumentException('Přirážku k paušální dani (EET OFF) lze zadat až od roku 2027.');
+        }
+        if (!empty($data['sales_evidence_credit']) && TaxConstants::salesEvidenceCreditTerms($year) === null) {
+            throw new \InvalidArgumentException('Slevu na evidenci tržeb lze uplatnit až od roku 2027.');
+        }
         $activityRate = (string) ($data['activity_rate'] ?? '60');
         $flatTaxBand = (string) ($data['flat_tax_band'] ?? 'none');
         $pdo->prepare(
@@ -101,13 +112,13 @@ final class TaxProfileRepository
                 (supplier_id, year, activity_rate, use_actual_expenses, actual_expenses, flat_tax_band,
                  is_secondary, spouse_credit, children_count, mortgage_interest, mortgage_pre_2021,
                  mortgage_months, pension_contrib, life_insurance, dip_contrib, long_term_care,
-                 disability_12_months, disability_3_months, ztpp_months, donations,
-                 sickness_insured, sickness_monthly_base)
+                 disability_12_months, disability_3_months, ztpp_months, eet_surcharge_months,
+                 sales_evidence_credit, donations, sickness_insured, sickness_monthly_base)
              VALUES (:sid, :year, :activity_rate, :use_actual_expenses, :actual_expenses, :flat_tax_band,
                  :is_secondary, :spouse_credit, :children_count, :mortgage_interest, :mortgage_pre_2021,
                  :mortgage_months, :pension_contrib, :life_insurance, :dip_contrib, :long_term_care,
-                 :disability_12_months, :disability_3_months, :ztpp_months, :donations,
-                 :sickness_insured, :sickness_monthly_base)
+                 :disability_12_months, :disability_3_months, :ztpp_months, :eet_surcharge_months,
+                 :sales_evidence_credit, :donations, :sickness_insured, :sickness_monthly_base)
              ON DUPLICATE KEY UPDATE
                 activity_rate = VALUES(activity_rate),
                 use_actual_expenses = VALUES(use_actual_expenses),
@@ -126,6 +137,8 @@ final class TaxProfileRepository
                 disability_12_months = VALUES(disability_12_months),
                 disability_3_months = VALUES(disability_3_months),
                 ztpp_months = VALUES(ztpp_months),
+                eet_surcharge_months = VALUES(eet_surcharge_months),
+                sales_evidence_credit = VALUES(sales_evidence_credit),
                 donations = VALUES(donations),
                 sickness_insured = VALUES(sickness_insured),
                 sickness_monthly_base = VALUES(sickness_monthly_base)'
@@ -149,6 +162,8 @@ final class TaxProfileRepository
             ':disability_12_months' => max(0, min(12, (int) ($data['disability_12_months'] ?? 0))),
             ':disability_3_months' => max(0, min(12, (int) ($data['disability_3_months'] ?? 0))),
             ':ztpp_months' => max(0, min(12, (int) ($data['ztpp_months'] ?? 0))),
+            ':eet_surcharge_months' => max(0, min(12, (int) ($data['eet_surcharge_months'] ?? 0))),
+            ':sales_evidence_credit' => !empty($data['sales_evidence_credit']) ? 1 : 0,
             ':donations' => max(0.0, (float) ($data['donations'] ?? 0)),
             ':sickness_insured' => !empty($data['sickness_insured']) ? 1 : 0,
             ':sickness_monthly_base' => isset($data['sickness_monthly_base']) && $data['sickness_monthly_base'] !== null && $data['sickness_monthly_base'] !== ''
@@ -766,6 +781,8 @@ final class TaxProfileRepository
         $r['disability_12_months'] = (int) ($r['disability_12_months'] ?? 0);
         $r['disability_3_months'] = (int) ($r['disability_3_months'] ?? 0);
         $r['ztpp_months'] = (int) ($r['ztpp_months'] ?? 0);
+        $r['eet_surcharge_months'] = (int) ($r['eet_surcharge_months'] ?? 0);
+        $r['sales_evidence_credit'] = (bool) ($r['sales_evidence_credit'] ?? 0);
         $r['donations'] = (float) $r['donations'];
         $r['sickness_insured'] = (bool) ($r['sickness_insured'] ?? 0);
         $r['sickness_monthly_base'] = isset($r['sickness_monthly_base']) && $r['sickness_monthly_base'] !== null
