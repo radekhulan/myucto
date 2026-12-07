@@ -120,6 +120,7 @@ final class MfaProtectedOperationService
         bool $allowPayrollSubmissionDocs = false,
         bool $allowIssuedInvoiceEdit = false,
         bool $allowSystemWrite = false,
+        ?int $roleId = null,
     ): array {
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
@@ -145,6 +146,7 @@ final class MfaProtectedOperationService
                 $allowPayrollSubmissionDocs,
                 allowIssuedInvoiceEdit: $allowIssuedInvoiceEdit,
                 allowSystemWrite: $allowSystemWrite,
+                roleId: $roleId,
             );
             $pdo->commit();
             return $token;

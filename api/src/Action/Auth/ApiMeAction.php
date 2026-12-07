@@ -60,6 +60,8 @@ final class ApiMeAction
                 'prefix'     => $tok['prefix'] ?? null,
                 'scope'      => $tok['scope'] ?? null,
                 'supplier_id' => $tok['supplier_id'] ?? null,
+                'role_id'    => $tok['role_id'] ?? null,
+                'role_name'  => $tok['role_name'] ?? null,
                 // Volitelné schopnosti musí být vidět zvenčí. Bez nich se skript,
                 // kterému chybí přístup, nemá čeho chytit — vypadá to jako prázdná
                 // data, ne jako zavřený kanál.

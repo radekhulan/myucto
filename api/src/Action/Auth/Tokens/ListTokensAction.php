@@ -6,6 +6,8 @@ namespace MyInvoice\Action\Auth\Tokens;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Security\AccessLevel;
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Auth\ApiTokenService;
 use MyInvoice\Service\Auth\SystemWriteTokenFeature;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -34,6 +36,8 @@ final class ListTokensAction
         return Json::ok($response, [
             'tokens' => $this->tokens->listForUser($userId),
             'system_write_available' => $this->systemWrite->isEnabled(),
+            'roles' => RequestAuthorization::allows($request, 'profile.tokens', AccessLevel::WRITE)
+                ? $this->tokens->assignableRoles() : [],
         ]);
     }
 }

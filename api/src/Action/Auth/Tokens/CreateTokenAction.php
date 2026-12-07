@@ -26,7 +26,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 /**
  * POST /api/auth/tokens — vytvoří nový API token.
  *
- * Body: { name, password, supplier_id?, scope: 'read'|'read_write',
+ * Body: { name, password, supplier_id?, role_id?, scope: 'read'|'read_write',
  *         expires_at?, never_expires?, allow_payroll_submission_docs?,
  *         allow_issued_invoice_edit?, allow_system_write?, totp_code? }
  *
@@ -96,6 +96,17 @@ final class CreateTokenAction
         $allowPayrollSubmissionDocs = !empty($body['allow_payroll_submission_docs']);
         $allowIssuedInvoiceEdit = !empty($body['allow_issued_invoice_edit']);
         $allowSystemWrite = !empty($body['allow_system_write']);
+        $roleId = null;
+        if (isset($body['role_id'])) {
+            $rawRoleId = $body['role_id'];
+            $roleId = is_int($rawRoleId) || is_string($rawRoleId)
+                ? filter_var($rawRoleId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : false;
+            if ($roleId === false || !in_array($roleId, array_column($this->tokens->assignableRoles(), 'id'), true)) {
+                return Json::error($response, 'validation_failed', 'Vybraná role není pro API token dostupná.', 400);
+            }
+            $scope = 'read_write';
+            $allowPayrollSubmissionDocs = $allowIssuedInvoiceEdit = $allowSystemWrite = false;
+        }
         $expiresRaw = trim((string) ($body['expires_at'] ?? ''));
         $neverExpires = ($body['never_expires'] ?? false) === true;
         $totpCode = trim((string) ($body['totp_code'] ?? ''));
@@ -246,6 +257,7 @@ final class CreateTokenAction
                     $allowPayrollSubmissionDocs,
                     $allowIssuedInvoiceEdit,
                     $allowSystemWrite,
+                    $roleId,
                 );
             } catch (OneTimeTokenException|StepUpOperationException) {
                 return Json::error(
@@ -321,6 +333,7 @@ final class CreateTokenAction
                 $allowPayrollSubmissionDocs,
                 $allowIssuedInvoiceEdit,
                 $allowSystemWrite,
+                $roleId,
             );
         } catch (LicenseSeatLimitExceeded) {
             return self::seatLimitError($response);
@@ -341,6 +354,7 @@ final class CreateTokenAction
                 'name' => $name,
                 'scope' => $scope,
                 'supplier_id' => $supplierId,
+                'role_id' => $roleId,
                 'prefix' => $out['prefix'],
                 'expires_at' => $expiresAt?->format('Y-m-d H:i:s'),
                 'never_expires' => $expiresAt === null,

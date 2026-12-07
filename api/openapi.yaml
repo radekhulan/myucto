@@ -31,6 +31,11 @@ info:
 
     Token má:
     - **scope** — `read` (GET a výslovně čtecí POST katalogových dávek) nebo `read_write` (všechny povolené operace).
+    - volitelnou **roli tokenu**, která při vydání nahrazuje výběr scope a zvláštních
+      schopností. Token v tomto režimu používá technický scope `read_write`, ale
+      každá operace vyžaduje oprávnění vybrané role i vlastníka v aktuální firmě.
+      Chybějící oprávnění vrací `403 forbidden_permission`. Změny role platí
+      pro další volání a smazaná či neaktivní role znamená `401 invalid_token`.
     - **vazbu na firmu** — `GET /api/v1/auth/api-me` ji vrací v `token.supplier_id`.
       Pokud je `null`, klient může mezi dostupnými firmami přepínat hlavičkou
       `X-Supplier-Id: <id>`. Kořenové `supplier` je firma aktuálního požadavku.
@@ -4536,6 +4541,7 @@ paths:
         `supplier`. U bearer přihlášení obsahuje `token.supplier_id` pevnou vazbu
         tokenu na firmu. U tokenu bez vazby zůstává `null` i po výběru firmy
         hlavičkou `X-Supplier-Id`. Při přihlášení přes relaci je `token` vždy `null`.
+        Volitelnou roli tokenu najdete v `token.role_id` a `token.role_name`.
       responses:
         '200':
           description: OK
@@ -5134,6 +5140,7 @@ paths:
       description: |
         Vrací faktury aktuálního supplier-a, seskupené po měsících podle
         `COALESCE(tax_date, issue_date)` (DUZP, fallback datum vystavení).
+        Vyžaduje oprávnění `invoices` ke čtení.
         Filtry se předávají jako `filter[key]=value` (deep object). `status` a `type` mohou
         být čárkou oddělené seznamy (`filter[status]=draft,issued`).
 
@@ -5294,6 +5301,7 @@ paths:
       description: |
         Vytvoří fakturu ve stavu `draft`. Pro vystavení (přidělení čísla, zápis do
         DB účetně) volej `POST /api/v1/invoices/{id}/issue`.
+        Vyžaduje oprávnění `invoices.create` k zápisu.
         Neplatné datum vrací 400 s názvem pole v `error.fields`.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
@@ -5318,7 +5326,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
-          description: Doklad by spadl do uzamčeného období a role na to nedosáhne (Epic F6)
+          description: Chybí právo zakládat faktury (`forbidden_permission`), zápisový scope nebo oprávnění pro uzamčené období.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -5732,12 +5740,14 @@ paths:
     get:
       tags: [Invoices]
       summary: Detail faktury
+      description: Vyžaduje oprávnění `invoices` ke čtení.
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Invoice' }
+        '403': { description: Chybí oprávnění pro čtení faktur (`forbidden_permission`). }
         '404':
           $ref: '#/components/responses/NotFound'
     put:
@@ -55609,7 +55619,7 @@ components:
           description: Metadata bearer tokenu. Při přihlášení přes session je hodnota `null`.
           oneOf:
             - type: object
-              required: [id, name, prefix, scope, supplier_id, allow_payroll_submission_docs,
+              required: [id, name, prefix, scope, supplier_id, role_id, role_name, allow_payroll_submission_docs,
                          allow_issued_invoice_edit, system_write, expires_at]
               properties:
                 id: { type: integer }
@@ -55619,6 +55629,12 @@ components:
                 supplier_id:
                   type: [integer, "null"]
                   description: ID firmy, na kterou je token vázán. U tokenu bez vazby je vždy null.
+                role_id:
+                  type: [integer, "null"]
+                  description: ID role vybrané pro token. Bez výběru role je hodnota null.
+                role_name:
+                  type: [string, "null"]
+                  description: Aktuální název role vybrané pro token.
                 allow_payroll_submission_docs:
                   type: boolean
                   description: |

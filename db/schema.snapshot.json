@@ -1297,7 +1297,8 @@
         "2391_quick_receipt_cancellation.sql",
         "2392_nonprofit_tax_fund_decreases.sql",
         "2393_payroll_workflow_reason_text.sql",
-        "2394_eet_invoice_pdf_opt_in.sql"
+        "2394_eet_invoice_pdf_opt_in.sql",
+        "2395_api_token_roles.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -2829,6 +2830,7 @@
                 "name": "varchar(100) NOT NULL",
                 "prefix": "varchar(16) NOT NULL",
                 "revoked_at": "datetime NULL DEFAULT NULL",
+                "role_id": "int(10) unsigned NULL DEFAULT NULL",
                 "scope": "enum('read','read_write') NOT NULL DEFAULT 'read_write'",
                 "supplier_id": "int(10) unsigned NULL DEFAULT NULL",
                 "token_hash": "char(64) NOT NULL",
