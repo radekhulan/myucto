@@ -85,6 +85,25 @@ final class AboPaymentOrderWriterTest extends TestCase
         self::assertSame('000000-1000000005 000000010000 123 01000000 0000000000 AV:123', $lines[3]);
     }
 
+    public function testCreditasUsesIntervalFromOneAndUppercaseName(): void
+    {
+        $order = [
+            'client_name' => 'Syntetická firma s.r.o.',
+            'payer_account_number' => '1000000005',
+            'payer_bank_code' => '2250',
+            'payment_date' => '2026-12-07',
+            'items' => [[
+                'account_number' => '19-2000000018', 'bank_code' => '0710',
+                'amount_minor' => 302400, 'variable_symbol' => '2137036200', 'constant_symbol' => '558',
+            ]],
+        ];
+        $lines = explode("\r\n", $this->writer->build($order));
+        self::assertSame('UHL1071226SYNTETICKA FIRMA S R1000000005001999000000000000', $lines[0]);
+        self::assertSame('1 1501 000001 2250', $lines[1]);
+        self::assertSame('2 000000-1000000005 00000000302400 071226', $lines[2]);
+        self::assertSame('000019-2000000018 000000302400 2137036200 07100558 0000000000 AV:2137036200', $lines[3]);
+    }
+
     /** KS pole = směrový kód banky příjemce (4) + konstantní symbol (4). */
     public function testConstantSymbolFieldEncodesRecipientBankCode(): void
     {

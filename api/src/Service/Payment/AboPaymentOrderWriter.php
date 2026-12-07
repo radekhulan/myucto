@@ -114,6 +114,13 @@ final class AboPaymentOrderWriter
             $fileNumber = '111111';
             $headerDefaults = '001999111111222222';
         }
+        // CREDITAS (nové bankovnictví od 12/2026) hlavičku s intervalem 000 a názvem
+        // malými písmeny odmítá („Nesprávný formát podpole"); přijme interval 001–999
+        // a název velkými písmeny, ostatní pole jako obecný profil.
+        if ($this->padLeft($payerBank, 4) === '2250') {
+            $clientName = strtoupper($clientName);
+            $headerDefaults = '001999000000000000';
+        }
 
         // Sestav položky a zároveň spočítej celkovou částku skupiny v haléřích.
         $itemLines = [];
