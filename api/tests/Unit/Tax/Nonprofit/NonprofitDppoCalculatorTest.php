@@ -75,6 +75,7 @@ final class NonprofitDppoCalculatorTest extends TestCase
         self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix(['nonprofit'=>['unused_reduction_addback_kc'=>0]],$xml('')),'Bez přičtení se příloha k ř. 30 nečeká.');
         self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix([],$xml('')),'Ziskové přiznání přičtení nemá.');
         self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix($with,'<nečitelné'),'Nečitelné XML se neoznačuje.');
+        self::assertFalse(DppoReturnCalculator::missesUnusedReductionAppendix($with,''),'Prázdné XML se neoznačuje.');
     }
     public function test504UsesJ6ClassificationWithoutGeneric543OrDepreciationDoubleAddback():void
     {

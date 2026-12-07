@@ -719,7 +719,7 @@ final class DppoReturnCalculator
     public static function missesUnusedReductionAppendix(array $podklady, string $xml): bool
     {
         $addback = $podklady['nonprofit']['unused_reduction_addback_kc'] ?? 0;
-        if (!is_int($addback) || $addback <= 0) return false;
+        if (!is_int($addback) || $addback <= 0 || $xml === '') return false;
         $previous = libxml_use_internal_errors(true);
         try {
             $dom = new \DOMDocument();
