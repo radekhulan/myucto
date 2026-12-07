@@ -68,7 +68,7 @@ final class ItemAccountOperation implements BulkOperation, BulkCandidateSource
         // Tatáž kontrola jako u účtu zadaného na položce v editoru: aktivní účet osnovy
         // a ne saldokontní, daňový ani peněžní (platí pro vydané i přijaté položky).
         try {
-            (new ProductPostingDefaults($this->db))->validateIssuedItemAccount($supplierId, $to);
+            (new ProductPostingDefaults($this->db))->validateDocumentItemAccount($supplierId, $to);
         } catch (\InvalidArgumentException $e) {
             throw new BulkActionException('validation_failed', $e->getMessage(), 422);
         }

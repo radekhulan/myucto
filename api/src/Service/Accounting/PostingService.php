@@ -3400,15 +3400,13 @@ final class PostingService
 
     private function validatePurchaseDebitOverride(int $supplierId, string $code, string $entryDate, bool $currentRead): string
     {
-        $code = trim($code);
-        if ($code === '' || SettlementAccounts::isSettlement($code)) {
-            throw new PostingException('invalid_override', 'Navržený účet nelze použít pro náklad přijaté faktury.', 422);
+        try {
+            $code = (string) $this->productDefaults()->validateDocumentItemAccount($supplierId, $code, $entryDate, $currentRead);
+        } catch (\InvalidArgumentException $e) {
+            throw new PostingException('invalid_override', $e->getMessage(), 422);
         }
-        $query = $this->db->pdo()->prepare('SELECT * FROM ' . \MyInvoice\Repository\AccountDefinitionRepository::relation($entryDate, $supplierId, $currentRead) . ' a WHERE supplier_id=? AND account_code=?');
-        $query->execute([$supplierId, $code]);
-        $account = $query->fetch(PDO::FETCH_ASSOC);
-        if ($account === false || !($account['is_active'] ?? false)) {
-            throw new PostingException('invalid_override', 'Navržený účet není aktivní v účtové osnově firmy.', 422);
+        if ($code === '') {
+            throw new PostingException('invalid_override', 'Navržený účet nelze použít pro náklad přijaté faktury.', 422);
         }
         // Syntetika s analytikami se na náklad nepoužívá (klasifikátor zná jen „511").
         return $this->expenseClassification->analyticForExpenseAccount($supplierId, $code, $entryDate, $currentRead);

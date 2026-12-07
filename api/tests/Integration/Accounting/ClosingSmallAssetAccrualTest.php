@@ -449,6 +449,28 @@ final class ClosingSmallAssetAccrualTest extends TestCase
         self::assertEqualsWithDelta(17500.00, (float) $preview['total'], 0.001);
     }
 
+    /**
+     * Položka s vlastním rozvahovým účtem (pořízení zboží 131, majetek 042) náklad na 501
+     * nenese, i když má druh drobný majetek. Do rozpisu 501 ani do báze paušálu nepatří.
+     */
+    public function testBreakdownLeavesOutItemsOnBalanceSheetAccount(): void
+    {
+        $this->smallAssetDocument('DM385-501', 4000.00);
+        foreach (['131' => 7000.00, '042' => 9000.00] as $account => $net) {
+            $id = $this->smallAssetDocument('DM385-' . $account, $net);
+            $this->db->pdo()->prepare('UPDATE purchase_invoice_items SET expense_account_code = ? WHERE purchase_invoice_id = ?')
+                ->execute([$account, $id]);
+        }
+
+        $breakdown = Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\Reports\SmallAssetReportService::class)
+            ->expenseBreakdown($this->supplierId, self::STARTS_ON, self::ENDS_ON);
+        $group = array_values(array_filter($breakdown['groups'], static fn (array $g): bool => $g['expense_kind'] === 'small_asset'))[0];
+        $preview = $this->closing->smallAssetAccrualPreview($this->supplierId, $this->periodId, 'flat_pct', 50.0);
+
+        self::assertEqualsWithDelta(4000.00, (float) $group['total'], 0.001, 'Rozpis 501 nese jen řádek, který jde na 501.');
+        self::assertEqualsWithDelta(4000.00, (float) $preview['breakdown_501_small_asset'], 0.001);
+    }
+
     // ── odklad zaúčtovaný mimo krok, převzatý rok, sada karet ──────────────────
 
     /**

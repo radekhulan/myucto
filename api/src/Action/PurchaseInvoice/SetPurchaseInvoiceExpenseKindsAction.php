@@ -11,12 +11,12 @@ use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
-use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\DocumentJournalSync;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Accounting\Product\ProductPostingDefaults;
 use MyInvoice\Service\Accounting\SmallAsset\SmallAssetService;
 use MyInvoice\Service\Accounting\UnbalancedEntryException;
 use MyInvoice\Service\ActivityLogger;
@@ -66,7 +66,6 @@ final class SetPurchaseInvoiceExpenseKindsAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly ExtractionReviewSync $reviewSync,
-        private readonly ChartOfAccountsRepository $accounts,
         private readonly PurchaseFiledVatPeriod $filedPeriods,
     ) {}
 
@@ -159,10 +158,10 @@ final class SetPurchaseInvoiceExpenseKindsAction
                 : (($current[$itemId]['expense_classification_source'] ?? null) === null || $from === $kind ? $accountFrom : null);
             if ($explicitAccount && $account !== null) {
                 // Stejné omezení jako pravidla; výběr konkrétní analytiky až při účtování zůstává v PostingService.
-                $record = $this->accounts->findByCode($supplierId, $account);
-                if (\MyInvoice\Service\Accounting\SettlementAccounts::isSettlement((string) $account)
-                    || $record === null || !($record['is_active'] ?? false)) {
-                    return Json::error($response, 'invalid_target_account', 'Účet není aktivním nákladovým účtem firmy.', 400);
+                try {
+                    (new ProductPostingDefaults($this->db))->validateDocumentItemAccount($supplierId, $account);
+                } catch (\InvalidArgumentException $e) {
+                    return Json::error($response, 'invalid_target_account', $e->getMessage(), 400);
                 }
             }
             if ($from !== $kind || $accountFrom !== $account

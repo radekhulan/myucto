@@ -534,6 +534,81 @@ final class ExpenseClassificationRuleTest extends BankPostingTestCase
         self::assertSame('recurring_rule', $accrual['source']);
     }
 
+    /**
+     * Cílový účet pravidla nákladů má stejný rozsah jako pravidla výnosů: i pořízení zboží
+     * (131) a vnitřní zúčtování (395), jen ne saldokontní, daňový ani peněžní účet.
+     */
+    public function testApiAcceptsBalanceSheetTargetAccountLikeRevenueRules(): void
+    {
+        $base = ['vendor_name_contains' => 'Velkoobchod', 'expense_kind' => 'material'];
+        foreach (['131', '395', '042', '518'] as $code) {
+            $res = $this->callAction($this->action, 'create', 'POST', 'accountant',
+                ['name' => 'Cíl ' . $code, 'target_account_code' => $code] + $base);
+            self::assertSame(201, $res['status'], $code . ': ' . (json_encode($res['body'], JSON_UNESCAPED_UNICODE) ?: ''));
+            self::assertSame($code, $res['body']['rule']['target_account_code']);
+        }
+        foreach (['311', '321', '343', '221'] as $code) {
+            $res = $this->callAction($this->action, 'create', 'POST', 'accountant',
+                ['name' => 'Cíl ' . $code, 'target_account_code' => $code] + $base);
+            self::assertSame(422, $res['status'], $code);
+            self::assertSame('invalid_target_account', $res['body']['error']['code']);
+        }
+        $missing = $this->callAction($this->action, 'create', 'POST', 'accountant',
+            ['name' => 'Neexistující', 'target_account_code' => '998'] + $base);
+        self::assertSame('invalid_target_account', $missing['body']['error']['code'] ?? null);
+    }
+
+    /**
+     * Pravidlo s cílem mimo třídu 5 pošle MD položky na zvolený účet; DPH a závazek se
+     * nemění a nic nepředpokládá, že cílový účet je nákladový.
+     */
+    public function testPostingUsesBalanceSheetTargetOfRule(): void
+    {
+        $this->db->pdo()->prepare('DELETE FROM expense_classification_rules WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $this->repo->insert($this->supplierId, ['name' => 'Zboží na sklad', 'vendor_name_contains' => 'Velkoobchod',
+            'description_contains' => 'zboží', 'expense_kind' => 'material', 'target_account_code' => '131'], $this->userId);
+        $this->repo->insert($this->supplierId, ['name' => 'Nenákladová část', 'vendor_name_contains' => 'Velkoobchod',
+            'description_contains' => 'přeúčtování', 'expense_kind' => 'service', 'target_account_code' => '395'], $this->userId);
+        $vendorId = $this->client('Velkoobchod Syntetický s.r.o.');
+        $pf = $this->purchaseWithItems('PF-131-395', $vendorId, [['Zboží k prodeji', 1000.00], ['Přeúčtování na pobočku', 500.00]]);
+        $this->db->pdo()->prepare('UPDATE purchase_invoice_items SET total_vat = ROUND(total_without_vat * 0.21, 2),
+                total_with_vat = ROUND(total_without_vat * 1.21, 2) WHERE purchase_invoice_id = ?')->execute([$pf]);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET total_vat = 315.00, total_with_vat = 1815.00 WHERE id = ?')->execute([$pf]);
+
+        $debit = [];
+        $credit = [];
+        foreach ($this->posting->buildFromPurchaseInvoice($this->supplierId, $pf) as $line) {
+            $code = (string) $line['account_code'];
+            $key = preg_match('/^(343|321)/', $code) === 1 ? substr($code, 0, 3) : $code;
+            if ($line['side'] === 'debit') {
+                $debit[$key] = round(($debit[$key] ?? 0.0) + (float) $line['amount'], 2);
+            } else {
+                $credit[$key] = round(($credit[$key] ?? 0.0) + (float) $line['amount'], 2);
+            }
+        }
+        ksort($debit);
+
+        self::assertSame(['131' => 1000.00, '343' => 315.00, '395' => 500.00], $debit);
+        self::assertSame(['321' => 1815.00], $credit);
+    }
+
+    /** Roční předplatné se odkládá na 381 jen z nákladu, ne z rozvahového cíle pravidla. */
+    public function testRecurringPrepaidIsNotSuggestedForBalanceSheetTarget(): void
+    {
+        $this->repo->insert($this->supplierId, [
+            'name' => 'Ukázka — roční na 395', 'vendor_name_contains' => 'Ukázka',
+            'expense_kind' => 'service', 'recurring_prepaid' => 1, 'target_account_code' => '395',
+        ], $this->userId);
+        $vendorId = $this->client('Ukázka a.s.');
+        $pf = $this->purchaseWithItems('PF-Ukázka-395', $vendorId, [['Cloud předplatné na rok', 12000.00]],
+            issueDate: self::YEAR . '-09-01');
+
+        $res = $this->callAction($this->action, 'suggestions', 'GET', 'accountant', [], ['id' => (string) $pf]);
+
+        self::assertSame(200, $res['status']);
+        self::assertSame([], (array) $res['body']['recurring_prepaid'], 'Odklad 381 z účtu 395 by uzávěrka zaúčtovala z rozvahy.');
+    }
+
     // ── fixtury ──────────────────────────────────────────────────────────────
 
     /** @param array<string,mixed> $data */

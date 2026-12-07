@@ -92,7 +92,7 @@ Pravidlo předvyplní na řádku přijaté faktury druh nákladu (a případně 
 3. Vyplňte **Název pravidla**.
 4. V části **Kritéria** vyplňte aspoň jedno z polí **Dodavatel**, **Název dodavatele obsahuje** nebo **Popis položky obsahuje**. Volitelně zúžíte shodu polem **Rozpětí částky** (od, do).
 5. Zvolte **Druh nákladu**. Podle něj se předvyplní účet: služba 518, materiál 501, drobný majetek 501 (s kartou v evidenci majetku), dlouhodobý majetek 042.
-6. Chcete-li jiný účet, než odpovídá druhu, vyplňte **Cílový účet (nepovinné)**. Například pojistné je služba, ale patří na 548.
+6. Chcete-li jiný účet, než odpovídá druhu, vyplňte **Cílový účet (nepovinné)**. Například pojistné je služba, ale patří na 548. Nabízí se stejný rozsah účtů jako u pravidel výnosů: kromě nákladových účtů i rozvahové, třeba pořízení zboží na sklad 131 nebo nenákladová část dokladu na 395. Saldokontní, daňové a peněžní účty vybrat nejde, ty nese protistrana zápisu.
 7. Nastavte **Prioritu** (0 až 999, výchozí 100, nižší jde první).
 8. V **Režim použití** zvolte **Jen navrhovat**, nebo **Použít automaticky**.
 9. Klikněte na **Uložit**.
@@ -239,7 +239,7 @@ přeúčtuje. Po ostrém běhu mají doklady nové kontace v deníku.
 | Vyplňte aspoň jedno kritérium | Pravidlo nákladů nemá dodavatele ani text | Vyplňte dodavatele, název dodavatele nebo popis položky. Samotné rozpětí částky pravidlo netvoří. |
 | Neplatné rozpětí částky | Minimum je vyšší než maximum | Prohoďte hranice. |
 | Priorita musí být v rozsahu 0 až 999 | Priorita mimo rozsah | Zadejte hodnotu 0 až 999. |
-| Neplatný cílový účet | Cílem je saldokontní, DPH nebo bankovní účet, případně neaktivní účet | Zvolte aktivní nákladový účet. |
+| Neplatný cílový účet | Cílem je saldokontní, DPH nebo bankovní účet, případně neaktivní účet | Zvolte aktivní účet mimo saldokontní, daňové a peněžní účty. |
 | Automatický režim nejde zapnout | Bankovní pravidlo nemá rozsah částky nebo ještě nemá úspěšné použití | Doplňte rozsah částky a nejdřív několik návrhů schvalte ručně. |
 | Saldokontní účet nepatří do pravidla | Pravidlo míří na 311, 321 a podobně | Platbu faktury spárujte s dokladem. |
 | Zápis nejde uložit | Období je uzavřené, datum zamčené nebo zápis není vyrovnaný | Zkontrolujte účetní období a rovnost MD/Dal. |

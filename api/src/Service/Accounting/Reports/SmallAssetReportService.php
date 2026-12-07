@@ -194,7 +194,8 @@ final class SmallAssetReportService
      * Jen doklady, které náklad na 501 účtují: bez stornovaných a konceptů (zaúčtování je
      * vynechává) a bez zálohových výzev a daňových dokladů k záloze (účtují jen zálohu
      * a DPH, náklad nese konečná faktura). Jinak by se záloha i konečná faktura započetly
-     * dvakrát a rozpis by se rozešel s obratem 501.
+     * dvakrát a rozpis by se rozešel s obratem 501. Řádek s vlastním rozvahovým účtem
+     * (zboží na 131, majetek na 042) náklad nenese, i když má druh materiál.
      *
      * @return list<array<string,mixed>>
      */
@@ -220,6 +221,7 @@ final class SmallAssetReportService
                LEFT JOIN clients c ON c.id = pi.vendor_id AND c.supplier_id = pi.supplier_id
               WHERE pi.supplier_id = ?
                 AND pii.expense_kind IN (?, ?)
+                AND (pii.expense_account_code IS NULL OR pii.expense_account_code = \'\' OR pii.expense_account_code LIKE \'5%\')
                 AND pi.status NOT IN (\'cancelled\', \'draft\')
                 AND pi.document_kind NOT IN (\'advance\', \'tax_document\')
                 AND COALESCE(pi.tax_date, pi.issue_date) BETWEEN ? AND ?

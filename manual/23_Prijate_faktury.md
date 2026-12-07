@@ -133,7 +133,7 @@ v sekci **Originální PDF od dodavatele**.
 3. Je-li doklad v režimu přenesené daňové povinnosti, zaškrtněte **Reverse charge** a postupujte podle
    [§ 23.11.10](#231110-reverse-charge-z-eu-porizeni-zbozi-vs-sluzba).
 4. U položek vyberte **Druh nákladu** (**Služba**, **Materiál**, **Drobný majetek**, **Drobný nehmotný majetek**,
-   **Dlouhodobý majetek**). Šipka za druhem nákladu rozbalí podrobnosti položky: **Nákladový účet**, **Členění DPH**, **Kód zboží dodavatele** a **EAN**. Podle kódu a EAN se řádek páruje se skladovou kartou, špatně přečtený údaj tu opravíte. EAN s chybnou kontrolní číslicí se neuloží.
+   **Dlouhodobý majetek**). Šipka za druhem nákladu rozbalí podrobnosti položky: **Účet položky**, **Členění DPH**, **Kód zboží dodavatele** a **EAN**. Podle kódu a EAN se řádek páruje se skladovou kartou, špatně přečtený údaj tu opravíte. EAN s chybnou kontrolní číslicí se neuloží.
    Do výkazů DPH jde členění položky. Liší-li se od hlavičky, je to u položky vidět a u hlavičky se nabídne
    **Použít na všechny položky**; změna hlavičky sama položky nepřepíše. Je-li doklad **Bez nároku na odpočet**,
    ukazuje položka u kódu „bez nároku podle hlavičky" a do DPH nejde; kód s nárokem (40, 41) u ní editor označí jako
@@ -709,8 +709,12 @@ je**, výsledný nákladový nebo majetkový účet je osa **kam se účtuje**. 
 ale pravidlo může navrhnout účet 548 místo obecného 518. Výslednou kontaci vždy zkontrolujte při zaúčtování dokladu nebo
 v Automatu.
 
-V editoru (v podrobnostech položky za šipkou u druhu nákladu) i v okně kontroly vytěžení lze u každé položky vybrat **Nákladový účet** z aktivních účtů třídy 5,
-například 518.100 pro grafické služby a 518.200 pro hosting. U dlouhodobého majetku se nabízejí účty třídy 0.
+V editoru (v podrobnostech položky za šipkou u druhu nákladu) i v okně kontroly vytěžení lze u každé položky vybrat **Účet položky**,
+například 518.100 pro grafické služby a 518.200 pro hosting. Nabízí se stejný rozsah účtů jako u položky vydané faktury
+a pravidel výnosů: kromě nákladových účtů i rozvahové, třeba pořízení zboží na sklad 131 nebo nenákladová část dokladu
+na 395. Nepovolené jsou jen saldokontní, daňové a peněžní účty, ty nese protistrana zápisu. MD jde na zvolený účet,
+DPH a závazek se nemění. Řádek s rozvahovým účtem se do rozpisu 501 drobného majetku nezapočítá a pravidlo ročního
+předplatného u něj nenavrhne časové rozlišení 381. U dlouhodobého majetku se nabízejí účty třídy 0.
 Dříve uložený účet zůstává zachovaný. Bez vlastního účtu se účet odvodí z druhu nákladu.
 Má-li syntetický účet více způsobilých analytik, aplikace z nich sama první nevybere. Konkrétní analytiku určí účet
 položky nebo pravidlo; jediná způsobilá analytika se může doplnit automaticky. Již uložený konkrétní účet se zachová.

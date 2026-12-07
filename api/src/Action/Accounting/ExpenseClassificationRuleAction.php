@@ -13,6 +13,7 @@ use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\Expense\ExpenseRuleText;
 use MyInvoice\Service\Accounting\Expense\RecurringPrepaidSuggestionService;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Accounting\Product\ProductPostingDefaults;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -256,28 +257,17 @@ final class ExpenseClassificationRuleAction
      * Účet, na který pravidlo cílí adresně (NULL = odvodí se z druhu výdaje).
      *
      * Ověřuje se TADY, ne až při účtování: neplatný účet v pravidle by se projevil až
-     * `unknown_account` u nic netušícího uživatele nad cizím dokladem. Zakázané prefixy
-     * určuje {@see \MyInvoice\Service\Accounting\SettlementAccounts}: saldokonta, DPH,
-     * banka ani pokladna nákladem přijaté faktury nejsou.
+     * `unknown_account` u nic netušícího uživatele nad cizím dokladem. Rozsah účtů je
+     * stejný jako u pravidel výnosů ({@see ProductPostingDefaults::validateDocumentItemAccount()}):
+     * i rozvahový účet (131, 395, 042), jen ne saldokontní, daňový ani peněžní.
      */
     private function assertTargetAccount(int $supplierId, mixed $value): ?string
     {
-        $code = self::nn($value);
-        if ($code === null) {
-            return null;
+        try {
+            return (new ProductPostingDefaults($this->db))->validateDocumentItemAccount($supplierId, self::nn($value));
+        } catch (\InvalidArgumentException $e) {
+            throw $this->err('invalid_target_account', $e->getMessage());
         }
-        if (\MyInvoice\Service\Accounting\SettlementAccounts::isSettlement($code)) {
-            throw $this->err('invalid_target_account', 'Tento účet nelze použít jako náklad přijaté faktury.');
-        }
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT is_active FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?'
-        );
-        $stmt->execute([$supplierId, $code]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        if ($row === false || !(bool) $row['is_active']) {
-            throw $this->err('invalid_target_account', 'Účet není aktivní v účtové osnově firmy.');
-        }
-        return $code;
     }
 
     private function assertVendor(int $supplierId, mixed $value): ?int

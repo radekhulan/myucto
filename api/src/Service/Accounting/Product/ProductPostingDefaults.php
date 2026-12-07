@@ -23,7 +23,8 @@ use PDO;
  *
  * Validace účtu ({@see validateAccount()}) platí pro kartu a kategorii: účet musí být
  * v účtovém rozvrhu firmy, aktivní a výsledkový (výnos třídy 6, náklad třídy 5). Účet
- * zadaný přímo na položce vydané faktury ověřuje volnější {@see validateIssuedItemAccount()}.
+ * zadaný přímo na položce vydané nebo přijaté faktury a cílový účet pravidel výnosů
+ * a nákladů ověřuje volnější {@see validateDocumentItemAccount()}.
  */
 final class ProductPostingDefaults
 {
@@ -148,22 +149,33 @@ final class ProductPostingDefaults
     /**
      * Ověří účet zadaný přímo na položce vydané faktury nebo šablony opakované faktury.
      *
-     * Na rozdíl od karty a kategorie (jen výnos třídy 6) smí položka nést i rozvahový
-     * nebo nákladový účet: přefakturace (315, 378, snížení 518), prodej poukazů a podobné
-     * případy. Vyloučené jsou jen saldokontní, daňové a peněžní účty
-     * ({@see SettlementAccounts}), stejně jako u položky přijaté faktury. Evidence DPH
-     * a kontrolní hlášení na účtu položky nezávisí, řídí se sazbou a členěním řádku.
-     *
      * @throws \InvalidArgumentException s česky formulovaným důvodem
      */
     public function validateIssuedItemAccount(int $supplierId, mixed $code, ?string $date = null, bool $currentRead = false): ?string
+    {
+        return $this->validateDocumentItemAccount($supplierId, $code, $date, $currentRead);
+    }
+
+    /**
+     * Účet položky vydané i přijaté faktury a cílový účet pravidel výnosů a nákladů.
+     *
+     * Na rozdíl od karty a kategorie (jen výsledkový účet) smí položka nést i rozvahový
+     * účet: přefakturace (315, 378, snížení 518), prodej poukazů, pořízení zboží (131),
+     * vnitřní zúčtování (395), pořízení majetku (042). Vyloučené jsou jen saldokontní,
+     * daňové a peněžní účty ({@see SettlementAccounts}), protože ty nese protistrana
+     * zápisu dokladu. Evidence DPH a kontrolní hlášení na účtu položky nezávisí, řídí se
+     * sazbou a členěním řádku. Zrcadlo na frontendu: `isDocumentItemAccount`.
+     *
+     * @throws \InvalidArgumentException s česky formulovaným důvodem
+     */
+    public function validateDocumentItemAccount(int $supplierId, mixed $code, ?string $date = null, bool $currentRead = false): ?string
     {
         $code = self::code(is_scalar($code) ? (string) $code : null);
         if ($code === null) {
             return null;
         }
         if (SettlementAccounts::isSettlement($code)) {
-            throw new \InvalidArgumentException("Účet {$code} je saldokontní, daňový nebo peněžní a na položku vydané faktury nepatří.");
+            throw new \InvalidArgumentException("Účet {$code} je saldokontní, daňový nebo peněžní a na položku dokladu nepatří.");
         }
         $this->activeAccount($supplierId, $code, $date, $currentRead);
         return $code;

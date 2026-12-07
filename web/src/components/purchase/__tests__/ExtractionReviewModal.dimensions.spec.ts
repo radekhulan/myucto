@@ -258,7 +258,7 @@ describe('ExtractionReviewModal — dimenze', () => {
     }) }
     m.setExpenseKinds.mockResolvedValue(m.invoices[2])
     const wrapper = await mountModal([2])
-    expect(wrapper.findAll('datalist option').map(option => option.attributes('value'))).toEqual(['518.200'])
+    expect(wrapper.findAll('datalist option').map(option => option.attributes('value'))).toEqual(['042', '378', '518.200', '602'])
     await wrapper.get('input[aria-label="purchase_invoice.items.expense_account"]').setValue('')
     await saveButton(wrapper).trigger('click')
     await flushPromises()

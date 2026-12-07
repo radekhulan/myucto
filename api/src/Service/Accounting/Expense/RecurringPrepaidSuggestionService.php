@@ -66,6 +66,12 @@ final class RecurringPrepaidSuggestionService
             if ($rule === null) {
                 continue;
             }
+            // Na 381 se odkládá jen náklad. Řádek na rozvahovém účtu (131, 395, 042) z pravidla
+            // nebo z vlastní volby by uzávěrka odložila z rozvahy.
+            $account = trim((string) ($item['expense_account_code'] ?? '')) ?: trim((string) ($rule['target_account_code'] ?? ''));
+            if ($account !== '' && !str_starts_with($account, '5')) {
+                continue;
+            }
             $dates = RecurringPrepaidAccrualSuggester::suggest(
                 $coverageStart,
                 $item['accrual_from'] !== null ? substr((string) $item['accrual_from'], 0, 10) : null,
@@ -113,7 +119,7 @@ final class RecurringPrepaidSuggestionService
     private function items(int $purchaseInvoiceId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, description, expense_kind, accrual_from, accrual_to
+            'SELECT id, description, expense_kind, expense_account_code, accrual_from, accrual_to
                FROM purchase_invoice_items
               WHERE purchase_invoice_id = ?
               ORDER BY order_index, id'
