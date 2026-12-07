@@ -294,6 +294,16 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
         self::assertStringContainsString('<Vetac c_nace_dal="741000"/>', $xml);
     }
 
+    /** ř. 47 — m_uroky jde do VetaS jen spolu s nenulovými úroky. */
+    public function testMortgageMonthsGoToVetaSOnlyWithInterest(): void
+    {
+        $with = $this->build($this->calc(profile: ['mortgage_interest' => 90000, 'mortgage_months' => 12]))['xml'];
+        self::assertMatchesRegularExpression('/<VetaS [^>]*m_uroky="12"/', $with);
+
+        $without = $this->build($this->calc())['xml'];
+        self::assertStringNotContainsString('m_uroky=', $without);
+    }
+
     public function testWarnsWhenEpoStructureDoesNotAcceptYear(): void
     {
         $supported = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2025, $this->calc());

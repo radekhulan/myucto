@@ -226,6 +226,10 @@ final class DpfoXmlBuilder
                 $vetaS->setAttribute($f, $this->int($fields[$f]));
             }
         }
+        // ř. 47 — měsíce úroků jen spolu s částkou (nulový pár by EPO kontrolovalo vzorcem).
+        if ((float) ($fields['kc_op28_5'] ?? 0) > 0 && (float) ($fields['m_uroky'] ?? 0) > 0) {
+            $vetaS->setAttribute('m_uroky', $this->int($fields['m_uroky']));
+        }
         if (array_key_exists('da_dan16', $fields)) {
             // XSD dovoluje 2 desetinná místa, ale § 16 ZDP se zaokrouhluje na celé Kč
             // nahoru (DpfoReturnCalculator::tax16 = ceil(...)) — hodnota je vždy celá.

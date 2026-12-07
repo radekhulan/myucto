@@ -379,6 +379,8 @@ final class DpfoReturnCalculator
             'kc_zakldan23' => $this->i($totalBase),   // ř. 42 — základ daně (jen §6, je-li ř. 41 < 0)
             'kc_op15_8' => $this->i($daryDeduct),
             'kc_op28_5' => $this->i($uroky),
+            // ř. 47 — počet měsíců placení úroků; EPO ho chce spolu s částkou.
+            'm_uroky' => (float) ($uroky > 0 ? $mortgageMonths : 0),
             'kc_op15_12' => $this->i($penzijko),
             'kc_op15_13' => $this->i($zivotko),
             'kc_op15_inpr' => $this->i($dip),
@@ -432,8 +434,11 @@ final class DpfoReturnCalculator
             'kc_db_po_odpd' => $this->i($childBonus),
             // Vlastní invalidita/ZTP-P poplatníka (§35ba) — EPO ověřuje ř.66–68 jako
             // počet měsíců × sazba, i když je nárok nulový; bez měsíců formuli neověří.
-            'm_invduch' => (float) max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))),
-            'm_cinvduch' => (float) max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))),
+            // Pozor na přiřazení: ř. 66 (kc_op15_1d, invalidita 1./2. stupně) ověřuje EPO
+            // proti m_cinvduch, ř. 67 (kc_op15_1e1, 3. stupeň) proti m_invduch — zkušební
+            // EPO 8. 12. 2026, bisekce.
+            'm_cinvduch' => (float) max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))),
+            'm_invduch' => (float) max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))),
             'm_ztpp' => (float) max(0, min(12, (int) ($profile['ztpp_months'] ?? 0))),
             'm_vyzmanzl' => (float) ($spouseZtpp ? 0 : $spouseMonths),
             'm_manz' => (float) ($spouseZtpp ? $spouseMonths : 0),

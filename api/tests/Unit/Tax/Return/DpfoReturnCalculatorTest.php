@@ -337,8 +337,13 @@ final class DpfoReturnCalculatorTest extends TestCase
             'disability_3_months' => 3,
             'ztpp_months' => 12,
         ]);
-        self::assertSame(6.0, (float) $r['fields']['m_invduch']);
-        self::assertSame(3.0, (float) $r['fields']['m_cinvduch']);
+        // ř. 66 (invalidita 1./2. stupně, 210 Kč/měsíc) nese měsíce v m_cinvduch, ř. 67
+        // (3. stupeň, 420 Kč/měsíc) v m_invduch. Zkušební EPO 8. 12. 2026 bisekcí: s opačným
+        // přiřazením hlásí „ř.66 má být počet měsíců × 210" i „ř.67 … × 420".
+        self::assertSame(6.0, (float) $r['fields']['m_cinvduch']);
+        self::assertSame(1260.0, (float) $r['fields']['kc_op15_1d']);
+        self::assertSame(3.0, (float) $r['fields']['m_invduch']);
+        self::assertSame(1260.0, (float) $r['fields']['kc_op15_1e1']);
         self::assertSame(12.0, (float) $r['fields']['m_ztpp']);
 
         // Bez nároku musí být pole přítomná jako explicitní 0 (EPO na chybějící atribut
@@ -399,6 +404,20 @@ final class DpfoReturnCalculatorTest extends TestCase
             'spouse_claim' => ['eligible_months' => 12, 'ztpp' => false, 'own_income' => 68000],
         ]);
         self::assertSame(24840.0, (float) $atLimit['summary']['spouse_credit']);
+    }
+
+    /**
+     * ř. 47 (úroky z úvěru na bydlení) nese počet měsíců placení v m_uroky. Zkušební EPO
+     * 8. 12. 2026 bez něj: „ř.47 - není současně vyplněn počet měsíců a částka".
+     */
+    public function testMortgageInterestMonthsAreExposed(): void
+    {
+        $r = $this->calcRun(['s7_base' => 500000], [], ['mortgage_interest' => 90000, 'mortgage_months' => 9]);
+        self::assertSame(90000.0, (float) $r['fields']['kc_op28_5']);
+        self::assertSame(9.0, (float) $r['fields']['m_uroky']);
+
+        $none = $this->calcRun(['s7_base' => 500000]);
+        self::assertSame(0.0, (float) $none['fields']['m_uroky']);
     }
 
     /** ř. 61 (kc_dztrata) — ztráta vzniklá v běžném ZO, EPO chce explicitní 0, ne prázdno. */
