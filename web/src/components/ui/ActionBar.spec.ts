@@ -235,7 +235,7 @@ describe('ActionBar — nabídka „…“ při posouvání stránky', () => {
       global: { plugins: [i18n] },
       attachTo: document.body,
     })
-    let triggerTop = 600
+    let triggerTop = window.innerHeight - 80
     const trigger = wrapper.get('button[aria-expanded]').element as HTMLElement
     trigger.getBoundingClientRect = () => ({
       top: triggerTop, bottom: triggerTop + 36, left: 464, right: 500, width: 36, height: 36, x: 464, y: triggerTop, toJSON: () => ({}),
@@ -244,6 +244,7 @@ describe('ActionBar — nabídka „…“ při posouvání stránky', () => {
 
     await trigger.click()
     await nextTick()
+    Object.defineProperty(menu(), 'offsetHeight', { value: 120 })
     const advancedToggle = Array.from(menu()!.querySelectorAll('button')).find(button => button.textContent?.includes(i18n.global.t('common.advanced')))!
     advancedToggle.click()
     await nextTick()
@@ -257,6 +258,17 @@ describe('ActionBar — nabídka „…“ při posouvání stránky', () => {
     expect(menu()).not.toBeNull()
     expect(menu()!.textContent).toContain('Vymazat')
     expect(parseFloat(menu()!.style.top)).toBe(triggerTop + offset)
+
+    triggerTop = 50
+    window.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(parseFloat(menu()!.style.top)).toBe(8)
+
+    triggerTop = -37
+    window.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(menu()).toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
     wrapper.unmount()
   })
 })

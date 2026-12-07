@@ -170,23 +170,22 @@ const pos = ref({ top: 0, left: 0 })
 // takže nabídka jede se stránkou a dolní položky odkryje další scroll.
 let anchorOffset = 0
 
-function reposition() {
+function reposition(follow = false) {
   const tr = triggerRef.value?.getBoundingClientRect()
-  if (!tr) return
+  const { innerHeight, innerWidth } = window
+  if (!tr || (follow && (tr.bottom <= 0 || tr.top >= innerHeight || tr.right <= 0 || tr.left >= innerWidth))) {
+    close()
+    return
+  }
   const mw = menuRef.value?.offsetWidth ?? 224
   const mh = menuRef.value?.offsetHeight ?? 320
-  let left = tr.right - mw
+  const maxTop = innerHeight - mh - 8
   let top = tr.bottom + 4
-  if (left < 8) left = 8
-  if (top + mh > window.innerHeight - 8) top = Math.max(8, tr.top - mh - 4)
-  anchorOffset = top - tr.top
-  pos.value = { top, left }
-}
-function followTrigger() {
-  const tr = triggerRef.value?.getBoundingClientRect()
-  if (!tr) return
-  const mw = menuRef.value?.offsetWidth ?? 224
-  pos.value = { top: tr.top + anchorOffset, left: Math.max(8, tr.right - mw) }
+  if (follow) top = tr.top + anchorOffset
+  else if (top > maxTop) top = tr.top - mh - 4
+  top = Math.max(8, Math.min(top, maxTop))
+  if (!follow) anchorOffset = top - tr.top
+  pos.value = { top, left: Math.max(8, Math.min(tr.right - mw, innerWidth - mw - 8)) }
 }
 async function toggle() {
   if (open.value) { open.value = false; return }
@@ -224,9 +223,9 @@ const overflowSegments = computed(() => {
 // posouvání svého obsahu nezavírá, posun stránky pod ní ji zavře.
 function onScroll(e: Event) {
   if (!open.value) return
-  if (!isPhone.value) { followTrigger(); return }
   if (menuRef.value && e.target instanceof Node && menuRef.value.contains(e.target)) return
-  close()
+  if (isPhone.value) close()
+  else reposition(true)
 }
 // Capture na dokumentu: rozbalenou nabídku zavře dřív, než Escape dojde k oknu (Modal), a okno tak zůstane.
 function onKey(e: KeyboardEvent) {
@@ -300,7 +299,7 @@ onBeforeUnmount(() => {
         <div ref="menuRef"
           :class="isPhone
             ? 'phone-action-sheet fixed inset-x-0 bottom-0 z-[61] max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl border-t border-neutral-200 bg-surface pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[15px] shadow-2xl'
-            : 'fixed z-[61] w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm'"
+            : 'fixed z-[61] w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm'"
           :style="isPhone ? undefined : { top: pos.top + 'px', left: pos.left + 'px' }"
           data-test="action-bar-menu">
           <div class="px-3 py-2 text-xs font-semibold text-neutral-500 text-center border-b border-neutral-100 truncate">
