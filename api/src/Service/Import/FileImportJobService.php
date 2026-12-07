@@ -89,6 +89,9 @@ final class FileImportJobService
         // Starší job (z doby před volbou stavu) `purchase_status` nemá — pro něj platí
         // `draft`, což je stav, ve kterém tehdy doklady skutečně vznikaly.
         $purchaseStatus = ((string) ($params['purchase_status'] ?? 'draft')) === 'received' ? 'received' : 'draft';
+        // Job z doby před volbou režimu ho nemá — pro něj platí `auto`, tedy chování,
+        // se kterým tehdy doklady vznikaly ({@see IssuedImportMode}).
+        $mode = IssuedImportMode::normalize($params['mode'] ?? null);
         $dir = (string) ($params['staging_dir'] ?? '');
 
         try {
@@ -133,6 +136,8 @@ final class FileImportJobService
                     return $this->jobs->isCancelRequested($jobId);
                 },
                 $purchaseStatus,
+                null,
+                $mode,
             );
 
             $cancelled = (bool) ($report['cancelled'] ?? false);

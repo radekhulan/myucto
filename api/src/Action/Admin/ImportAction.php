@@ -11,6 +11,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Import\InvoiceImportService;
+use MyInvoice\Service\Import\IssuedImportMode;
 use MyInvoice\Service\IpMatcher;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -19,7 +20,7 @@ use Psr\Http\Message\UploadedFileInterface;
 /**
  * Import vystavených faktur z Pohoda XML / ISDOC.
  *
- *   POST /api/admin/import
+ *   POST /api/admin/import[?kind=auto|issued|purchase][&mode=auto|strict]
  *   multipart/form-data: files[]
  *
  * Podporuje:
@@ -82,10 +83,17 @@ final class ImportAction
             ? 'draft'
             : 'received';
 
+        // `?mode=auto|strict` — režim převzetí vydaných dokladů ({@see IssuedImportMode}).
+        // Bez parametru `auto`, aby se API klientům nezměnil výsledek.
+        $mode = (string) ($request->getQueryParams()['mode'] ?? IssuedImportMode::AUTO);
+        if (!IssuedImportMode::isValid($mode)) {
+            return Json::error($response, 'invalid_mode', "Neznámý režim '{$mode}', použij auto|strict.", 400);
+        }
+
         try {
             $report = $this->importer->importBundle(
                 $files, $supplierId, (int) ($user['id'] ?? 0), $kind,
-                null, null, $purchaseStatus,
+                null, null, $purchaseStatus, null, $mode,
             );
         } catch (\Throwable $e) {
             return Json::internalError($response, 'import_failed', $e->getMessage(), 500);
@@ -96,6 +104,7 @@ final class ImportAction
             'files'   => count($files),
             'kind'    => $kind,
             'purchase_status' => $purchaseStatus,
+            'mode'    => $mode,
             'summary' => $report['summary'],
         ], $ip, $request->getHeaderLine('User-Agent'));
 

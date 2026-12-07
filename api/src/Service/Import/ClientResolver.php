@@ -29,6 +29,9 @@ final class ClientResolver
     public const UNVERIFIED_NOTE = 'Karta založena importem dokladu bez ověření v registru (ARES/VIES). '
         . 'Zkontrolujte název, IČO, DIČ a adresu, případně doklad přiřaďte ke správné kartě.';
 
+    /** Země karty jako ISO kód — karta ji vede přes `country_id`. */
+    private const COUNTRY_SQL = '(SELECT UPPER(co.iso2) FROM countries co WHERE co.id = clients.country_id) AS country_iso2';
+
     public function __construct(
         private readonly Connection $db,
         private readonly ClientRepository $clients,
@@ -40,12 +43,52 @@ final class ClientResolver
     /**
      * Resolve klient pro vydané faktury (default — `is_customer=1, is_vendor=0`).
      *
+     * `$strict` = přísný režim importu ({@see IssuedImportMode::STRICT}): odběratel se
+     * nespáruje podle IČO s kartou ani s údaji z ARES, jejichž název, DIČ nebo zemi doklad
+     * vyvrací ({@see self::identityConflicts()}). Dohledá se pak podle DIČ, a nenajde-li se,
+     * založí se karta z údajů dokladu. Nesoulad jde do `warnings`.
+     *
      * @param array<string,?string> $parsedClient
-     * @return array{id:int, created:bool, registry_verified?:bool}
+     * @return array{id:int, created:bool, registry_verified?:bool, warnings?:list<string>}
      */
-    public function resolve(array $parsedClient, int $supplierId): array
+    public function resolve(array $parsedClient, int $supplierId, bool $strict = false): array
     {
-        return $this->resolveAny($parsedClient, $supplierId, isCustomer: true, isVendor: false);
+        return $this->resolveAny($parsedClient, $supplierId, isCustomer: true, isVendor: false, strict: $strict);
+    }
+
+    /**
+     * Čím doklad vyvrací kartu (nebo údaje z registru) nalezenou podle IČO: seznam
+     * popisků polí (`DIČ`, `zemi`, `název`), prázdný = nic.
+     *
+     * Rozpor je jen tam, kde údaj nesou OBĚ strany. Název se porovnává klíčem bez právní
+     * formy a diakritiky ({@see CompanyIdNormalizer::nameKey()}) a jen tehdy, když shodu
+     * nepotvrdilo DIČ — přejmenovaná firma se stejným IČO i DIČ je pořád táž firma.
+     *
+     * @param array<string,mixed> $document
+     * @param array<string,mixed> $card
+     * @return list<string>
+     */
+    public static function identityConflicts(array $document, array $card): array
+    {
+        $conflicts = [];
+        $docDic = CompanyIdNormalizer::dic(isset($document['dic']) ? (string) $document['dic'] : null);
+        $cardDic = CompanyIdNormalizer::dic(isset($card['dic']) ? (string) $card['dic'] : null);
+        $dicConfirmed = ImportedClientIdentity::sameDic($docDic, $cardDic);
+        if ($docDic !== null && $cardDic !== null && !$dicConfirmed) {
+            $conflicts[] = 'DIČ';
+        }
+        $docCountry = strtoupper(trim((string) ($document['country_iso2'] ?? '')));
+        $cardCountry = strtoupper(trim((string) ($card['country_iso2'] ?? '')));
+        if ($docCountry !== '' && $cardCountry !== '' && $docCountry !== $cardCountry) {
+            $conflicts[] = 'zemi';
+        }
+        $docName = CompanyIdNormalizer::nameKey(isset($document['company_name']) ? (string) $document['company_name'] : null);
+        $cardName = CompanyIdNormalizer::nameKey(isset($card['company_name']) ? (string) $card['company_name'] : null);
+        if (!$dicConfirmed && $docName !== null && $cardName !== null && $docName !== $cardName) {
+            $conflicts[] = 'název';
+        }
+
+        return $conflicts;
     }
 
     /**
@@ -93,10 +136,15 @@ final class ClientResolver
      * @param array<string,?string> $parsed
      * @return array{id:int, created:bool, registry_verified?:bool}
      */
-    private function resolveAny(array $parsed, int $supplierId, bool $isCustomer, bool $isVendor): array
+    private function resolveAny(array $parsed, int $supplierId, bool $isCustomer, bool $isVendor, bool $strict = false): array
     {
         $ic = $this->normalizeIc($parsed['ic'] ?? null);
         $companyName = trim((string) ($parsed['company_name'] ?? ''));
+        // Přísný režim: IČO z dokladu, které doklad sám vyvrací (karta nebo registr pod tím
+        // IČO má jiné DIČ, zemi nebo název). Dál se pak hledá, jako by IČO nebylo, ale
+        // karta se založí s IČO z dokladu — převzetí přesně podle dokladu.
+        $icContradicted = false;
+        $warnings = [];
 
         // Víc karet se stejným IČO/DIČ (pobočky, provozovny, nová karta vedle staré) je
         // legitimní stav. Přednost má aktivní karta, v ní karta se shodným názvem, jinak
@@ -107,7 +155,25 @@ final class ClientResolver
         // 1a. Lookup podle (supplier_id, ic) — primární klíč pro CZ entity. Uložené
         // IČO normalizujeme stejně jako vstup (LPAD na 8 míst) — starší karty
         // založené před opravou BUG 2/FR 2 mohly mít IČO uložené bez úvodní nuly.
-        if ($ic !== null) {
+        if ($ic !== null && $strict) {
+            // Mezi kartami se stejným IČO se hledá první, kterou doklad nevyvrací.
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT id, company_name, dic, ' . self::COUNTRY_SQL . ' FROM clients WHERE supplier_id = ? AND '
+                    . CompanyIdNormalizer::icSql('ic') . ' = ?'
+                    . ' ORDER BY archived_at IS NULL DESC, company_name = ? DESC, id LIMIT 20'
+            );
+            $stmt->execute([$supplierId, $ic, $companyName]);
+            $cards = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            foreach ($cards as $card) {
+                if (self::identityConflicts($parsed, $card) === []) {
+                    return ['id' => (int) $card['id'], 'created' => false, 'warnings' => []];
+                }
+            }
+            if ($cards !== []) {
+                $icContradicted = true;
+                $warnings[] = self::conflictWarning($parsed, $ic, $cards[0], sprintf('karta odběratele #%d', (int) $cards[0]['id']));
+            }
+        } elseif ($ic !== null) {
             $stmt = $this->db->pdo()->prepare(
                 'SELECT id FROM clients WHERE supplier_id = ? AND ' . \MyInvoice\Support\CompanyIdNormalizer::icSql('ic') . ' = ?' . $preferName
             );
@@ -124,14 +190,14 @@ final class ClientResolver
         // založí duplicitní kartu (FR 2, vendor bugreport 2026-08-06).
         $dicRaw = trim((string) ($parsed['dic'] ?? ''));
         $dicNormalized = \MyInvoice\Support\CompanyIdNormalizer::dic($dicRaw);
-        if ($ic === null && $dicNormalized !== null) {
+        if (($ic === null || $icContradicted) && $dicNormalized !== null) {
             $stmt = $this->db->pdo()->prepare(
-                "SELECT id FROM clients WHERE supplier_id = ? AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) = ?" . $preferName
+                "SELECT id, company_name, dic, " . self::COUNTRY_SQL . " FROM clients WHERE supplier_id = ? AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) = ?" . $preferName
             );
             $stmt->execute([$supplierId, $dicNormalized, $companyName]);
-            $existing = $stmt->fetchColumn();
-            if ($existing !== false) {
-                return ['id' => (int) $existing, 'created' => false];
+            $existing = $stmt->fetch(\PDO::FETCH_ASSOC);
+            if ($existing !== false && (!$strict || self::identityConflicts($parsed, $existing) === [])) {
+                return ['id' => (int) $existing['id'], 'created' => false] + ($strict ? ['warnings' => $warnings] : []);
             }
         }
 
@@ -158,11 +224,21 @@ final class ClientResolver
         // 2. ARES merge — pokud IČO je české (8 číslic) a ARES odpoví
         $aresData = null;
         $aresUnavailable = false;
-        if ($ic !== null && strlen($ic) === 8) {
+        if ($ic !== null && !$icContradicted && strlen($ic) === 8) {
             $resp = $this->ares->lookup($ic);
             $aresUnavailable = $resp === null;
             if ($resp !== null && ($resp['found'] ?? false) && isset($resp['data'])) {
                 $aresData = $resp['data'];
+            }
+            // Registr pod tímhle IČO vede jinou firmu, než jakou popisuje doklad — v přísném
+            // režimu se údaje z ARES nepřevezmou, jinak by z odběratele byla cizí firma.
+            if ($strict && is_array($aresData)) {
+                $aresIdentity = $aresData + ['country_iso2' => 'CZ'];
+                if (self::identityConflicts($parsed, $aresIdentity) !== []) {
+                    $warnings[] = self::conflictWarning($parsed, $ic, $aresIdentity, 'registr ARES');
+                    $aresData = null;
+                    $icContradicted = true;
+                }
             }
         }
 
@@ -171,7 +247,7 @@ final class ClientResolver
         $viesData = null;
         $viesValid = false;
         $rawDic = trim((string) ($parsedClient['dic'] ?? ''));
-        if ($aresData === null && $ic === null && $rawDic !== '') {
+        if ($aresData === null && ($ic === null || $icContradicted) && $rawDic !== '') {
             try {
                 $viesResp = $this->vies->lookup($rawDic);
                 $viesValid = !empty($viesResp['valid']);
@@ -190,9 +266,9 @@ final class ClientResolver
         // ARES se podle názvu nehledá: platné IČO by se přiřadilo stejnojmenné cizí kartě.
         $registryVerified = $aresData !== null || $viesValid;
         if (!$registryVerified && !$aresUnavailable) {
-            $byName = $this->findByNameKey($supplierId, $companyName);
+            $byName = $this->findByNameKey($supplierId, $companyName, $strict ? $parsed : null);
             if ($byName !== null) {
-                return ['id' => $byName, 'created' => false, 'registry_verified' => false];
+                return ['id' => $byName, 'created' => false, 'registry_verified' => false] + ($strict ? ['warnings' => $warnings] : []);
             }
         }
 
@@ -235,7 +311,27 @@ final class ClientResolver
         // řádek „AT-1230 Wien", do DIČ i s popiskem); na sloupce je upraví repository
         // přes ClientFieldLimits::fit().
         $id = $this->clients->create($data, $supplierId);
-        return ['id' => $id, 'created' => true, 'registry_verified' => $registryVerified];
+        return ['id' => $id, 'created' => true, 'registry_verified' => $registryVerified] + ($strict ? ['warnings' => $warnings] : []);
+    }
+
+    /**
+     * @param array<string,mixed> $parsed
+     * @param array<string,mixed> $found
+     */
+    private static function conflictWarning(array $parsed, string $ic, array $found, string $where): string
+    {
+        return sprintf(
+            'Nesoulad IČO a údajů odběratele: doklad uvádí „%s"%s s IČO %s, ale %s pod tímto IČO vede „%s"%s '
+                . '(liší se %s). Doklad jsme podle IČO nespárovali a odběratele převzali podle dokladu. '
+                . 'Ověřte IČO a DIČ odběratele ve zdrojovém systému.',
+            trim((string) ($parsed['company_name'] ?? '')) ?: '?',
+            trim((string) ($parsed['dic'] ?? '')) !== '' ? ' (DIČ ' . trim((string) $parsed['dic']) . ')' : '',
+            $ic,
+            $where,
+            trim((string) ($found['company_name'] ?? '')) ?: '?',
+            trim((string) ($found['dic'] ?? '')) !== '' ? ' (DIČ ' . trim((string) $found['dic']) . ')' : '',
+            implode(', ', self::identityConflicts($parsed, $found)),
+        );
     }
 
     /**
@@ -243,21 +339,23 @@ final class ClientResolver
      * Kandidáty zúží prefix prvního slova názvu po indexu `company_name` (collation
      * nerozlišuje velikost písmen ani diakritiku), klíč se porovná v PHP.
      */
-    private function findByNameKey(int $supplierId, string $companyName): ?int
+    /** @param array<string,mixed>|null $strictDocument přísný režim: karta, kterou doklad vyvrací, se přeskočí */
+    private function findByNameKey(int $supplierId, string $companyName, ?array $strictDocument = null): ?int
     {
         $key = CompanyIdNormalizer::nameKey($companyName);
         if ($key === null || !preg_match('/^[\p{L}\p{N}]+/u', $companyName, $m)) {
             return null;
         }
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, company_name FROM clients
+            'SELECT id, company_name, dic, ' . self::COUNTRY_SQL . ' FROM clients
               WHERE supplier_id = ? AND company_name LIKE ?
               ORDER BY archived_at IS NULL DESC, id
               LIMIT 200'
         );
         $stmt->execute([$supplierId, $m[0] . '%']);
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            if (CompanyIdNormalizer::nameKey((string) $row['company_name']) === $key) {
+            if (CompanyIdNormalizer::nameKey((string) $row['company_name']) === $key
+                && ($strictDocument === null || self::identityConflicts($strictDocument, $row) === [])) {
                 return (int) $row['id'];
             }
         }

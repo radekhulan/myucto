@@ -38,13 +38,14 @@ use MyInvoice\Service\Invoice\TimeBilling;
  *     'exchange_rate'         => float|null,    // VŽDY za 1 jednotku měny
  *     'exchange_rate_amount'  => int|null,      // deklarovaný <typ:amount>, jen pro report
  *     'reverse_charge'        => bool,
+ *     'vat_classification_ids' => string|null,  // členění DPH ze souboru, jen pro report
  *     'note_above'            => string|null,
  *     'project_number'        => string|null,   // z inv:numberOrder
  *     'client'                => [company_name, ic, dic, street, city, zip, country_iso2, email, phone],
  *     'supplier'              => tentýž tvar — DODAVATEL dokladu
  *     'items'                 => [[description, quantity, unit, unit_price_without_vat,
  *                                  unit_price_with_vat, vat_rate, vat_rate_source, vat_rate_enum,
- *                                  vat_rate_level, prices_included_vat], ...],
+ *                                  vat_rate_level, prices_included_vat, stated_base, stated_vat], ...],
  *     'items_source'          => 'detail'|'summary_recap',
  *     'vat_recap'             => ['21.00' => ['base' => float, 'vat' => float], ...],
  *     'advance_deduction'     => ['gross' => float, 'vat' => float]|null, // odpočet zálohy
@@ -379,7 +380,8 @@ final class PohodaXmlParser
         // v reálném exportu většina — a označit je za přenesenou povinnost by vyrobilo
         // samovyměření k plnění, u kterého žádné není. Samovyměření zakládá teprve původ
         // plnění (služba/zboží z EU, ze třetí země, dovoz) nebo tuzemský § 92a.
-        $vatClass = strtoupper(trim($this->text($xpath, 'inv:classificationVAT/typ:ids', $hdr)));
+        $vatClassRaw = trim($this->text($xpath, 'inv:classificationVAT/typ:ids', $hdr));
+        $vatClass = strtoupper($vatClassRaw);
         $reverseCharge = $vatClass !== '' && (
             str_contains($vatClass, 'REGEU')     // služba/zboží z jiného členského státu
             || str_contains($vatClass, '3ZEME')  // plnění ze třetí země
@@ -456,6 +458,9 @@ final class PohodaXmlParser
             'exchange_rate'         => $rate,
             'exchange_rate_amount'  => $rateAmount,
             'reverse_charge'        => $reverseCharge,
+            // Členění DPH dokladu tak, jak ho soubor uvádí (`typ:ids`) — jen do hlášek
+            // přísného režimu importu, žádná klasifikace se z něj neodvozuje.
+            'vat_classification_ids' => $vatClassRaw !== '' ? $vatClassRaw : null,
             'note_above'            => $noteAbove,
             'project_number'        => $projectNumber,
             'client'                => $client,
@@ -1207,7 +1212,18 @@ final class PohodaXmlParser
             // Doklad byl v souboru vedený v cenách s DPH a cena už je přepočtená —
             // import to má uvést v reportu, ať je haléřový rozdíl proti originálu vysvětlený.
             'prices_included_vat'    => $grossPricing,
+            // Základ a daň ŘÁDKU tak, jak je soubor uvádí (`typ:price` / `typ:priceVAT`),
+            // `null` = soubor je neuvádí. Import podle nich pozná položku, jejíž sazba
+            // a daň si odporují (sazba 21 %, daň 0), viz {@see IssuedImportMode}.
+            'stated_base'            => self::amountOrNull($this->text($xpath, "$blockName/typ:price", $itemEl)),
+            'stated_vat'             => self::amountOrNull($this->text($xpath, "$blockName/typ:priceVAT", $itemEl)),
         ];
+    }
+
+    /** Částka ze souboru, nebo `null`, když element chybí či není číslo. */
+    private static function amountOrNull(string $raw): ?float
+    {
+        return is_numeric($raw) ? (float) $raw : null;
     }
 
     /**

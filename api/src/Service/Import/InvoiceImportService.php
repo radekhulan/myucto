@@ -180,6 +180,7 @@ final class InvoiceImportService
         private readonly PurchaseInvoiceReceiver $purchaseReceiver,
         private readonly ImportedIssuedAccounting $issuedAccounting,
         private readonly DocumentAutoPoster $autoPoster,
+        private readonly ImportedClientIdentity $clientIdentity,
     ) {}
 
     /**
@@ -259,6 +260,10 @@ final class InvoiceImportService
      *        rozparsovaného dokladu před zpracováním pro kanál, který nese údaj jinak než
      *        obecný import (Shoptet: číslo objednávky není číslo zakázky). Import dál
      *        běží celou stejnou cestou, takže sazby, OSS i kontrola duplicit platí beze změny.
+     * @param 'auto'|'strict' $issuedMode Režim převzetí VYDANÝCH dokladů
+     *        ({@see IssuedImportMode}): `auto` dorovná doklad (dopočet daně, odběratel
+     *        podle IČO), `strict` ho převezme přesně podle souboru a neshody nahlásí.
+     *        Přijatých dokladů se netýká.
      * @return array{summary:array<string,int>, results:list<array<string,mixed>>, cancelled:bool, not_processed:int}
      */
     public function importBundle(
@@ -270,8 +275,10 @@ final class InvoiceImportService
         ?\Closure $shouldCancel = null,
         string $purchaseStatus = 'draft',
         ?\Closure $transform = null,
+        string $issuedMode = IssuedImportMode::AUTO,
     ): array
     {
+        $strict = IssuedImportMode::normalize($issuedMode) === IssuedImportMode::STRICT;
         if (!in_array($kind, ['auto', 'issued', 'purchase'], true)) {
             throw new \InvalidArgumentException("Neznámý kind '{$kind}', použij auto|issued|purchase.");
         }
@@ -480,7 +487,7 @@ final class InvoiceImportService
 
                     if ($route === 'issued') {
                         $issuedPeriod ??= $this->issuedAccounting->periodLookup($supplierId);
-                        $r = $this->processOne($inv, $supplierId, $userId, $emailMap, $issuedPeriod);
+                        $r = $this->processOne($inv, $supplierId, $userId, $emailMap, $issuedPeriod, $strict);
                     } elseif ($route === 'purchase') {
                         // Zdrojový artefakt: úsek JEN tohoto dokladu, má-li ho parser
                         // (Pohoda export nese celou agendu v jednom souboru). Teprve
@@ -839,6 +846,12 @@ final class InvoiceImportService
         return rtrim(rtrim(number_format($percent, 2, ',', ' '), '0'), ',');
     }
 
+    /** Částka na dvě desetinná místa, absolutně (dobropis i faktura zní v hlášce stejně). */
+    private static function fmtAmount(float $value): string
+    {
+        return number_format(abs($value), 2, ',', ' ');
+    }
+
     /**
      * Per-soubor detekce: kam (issued / purchase / reject) faktura patří.
      * `$kind='auto'` — směr ze souboru, jinak porovnání tenant IČO s supplier/customer.
@@ -1114,7 +1127,7 @@ final class InvoiceImportService
      * @param (\Closure(string): ?array<string,mixed>)|null $issuedPeriod null = dohledá se pro firmu
      * @return array<string,mixed>
      */
-    private function processOne(array $inv, int $supplierId, int $userId, array $emailMap, ?\Closure $issuedPeriod = null): array
+    private function processOne(array $inv, int $supplierId, int $userId, array $emailMap, ?\Closure $issuedPeriod = null, bool $strict = false): array
     {
         $issuedPeriod ??= $this->issuedAccounting->periodLookup($supplierId);
         $varsymbol = (string) $inv['varsymbol'];
@@ -1355,9 +1368,15 @@ final class InvoiceImportService
         $taxDate   = $dates['tax_date'];
         $dueDate   = $dates['due_date'];
 
-        // Client
-        $clientResult = $this->clientResolver->resolve($inv['client'] ?? [], $supplierId);
+        // Odběratel. Nejdřív kontrola údajů z dokladu ({@see ImportedClientIdentity}): vlastní
+        // firma podle IČO (oba režimy) a země z prefixu DIČ (přísný režim). Upravený odběratel
+        // jde dál do dohledání karty i do derivace sazeb, aby obě viděla totéž.
+        $identity = $this->clientIdentity->review(is_array($inv['client'] ?? null) ? $inv['client'] : [], $supplierId, $strict);
+        $inv['client'] = $identity['client'];
+        $notes = array_merge($notes, $identity['notes']);
+        $clientResult = $this->clientResolver->resolve($inv['client'], $supplierId, $strict);
         $clientId = $clientResult['id'];
+        $clientWarnings = array_merge($identity['warnings'], $clientResult['warnings'] ?? []);
 
         // Vazba opravného dokladu na opravovaný. U dobropisu s ODVOZENÝM symbolem je to
         // jediné, co ho s originálem spojuje: symbol ze souboru už nenese a číslo dokladu
@@ -1411,10 +1430,12 @@ final class InvoiceImportService
             // udělala tuzemské plnění.
             $inv['client'] ?? null,
             (string) ($inv['invoice_type'] ?? 'invoice') === 'credit_note',
+            $strict,
+            (string) ($inv['vat_classification_ids'] ?? ''),
         );
         $header = $this->headerReport($inv);
         $notes = array_merge($notes, $header['notes'], $plan['notes']);
-        $warnings = array_merge($header['warnings'], $plan['warnings']);
+        $warnings = array_merge($clientWarnings, $header['warnings'], $plan['warnings']);
         if ($plan['errors'] !== []) {
             return [
                 'status'   => 'failed',
@@ -1903,6 +1924,8 @@ final class InvoiceImportService
         bool $reverseCharge,
         ?array $documentClient = null,
         bool $isCreditNote = false,
+        bool $strict = false,
+        string $sourceClassification = '',
     ): array {
         $plan = [
             'rows' => [], 'notes' => [], 'warnings' => [], 'errors' => [],
@@ -1925,7 +1948,12 @@ final class InvoiceImportService
             // je z invariantu proti úniku cizí daně vyňatá (bez daně není co unikat),
             // takže by zahraniční plnění prošlo druhou cestou: tiše, bez varování
             // a bez daně vůbec.
-            $rate = $this->itemRate($item, $client, $domestic, $taxDate);
+            // Sazba a daň položky si v souboru odporují (sazba 21 %, daň 0). Přísný režim
+            // převezme doklad tak, jak ho vede původní evidence: bez daně a bez dopočtu.
+            $vatContradiction = !$reverseCharge && self::itemVatContradiction($item);
+            $rate = $strict && $vatContradiction
+                ? 0.0
+                : $this->itemRate($item, $client, $domestic, $taxDate);
             if ($rate === null) {
                 self::addOnce($plan['errors'], $seen, $label,
                     $this->unresolvedRateMessage($item, $client, $domestic, $taxDate));
@@ -1941,7 +1969,7 @@ final class InvoiceImportService
                 'duration_minutes' => $item['duration_minutes'] ?? null,
                 'unit_price_without_vat' => $unitPrice,
             ]);
-            if (($item['vat_rate'] ?? null) === null) {
+            if (($item['vat_rate'] ?? null) === null && !($strict && $vatContradiction)) {
                 // Dosazená sazba do reportu patří: soubor procento neuvedl, takže je to
                 // jediné číslo na dokladu, které nepochází ze zdrojového systému.
                 self::addOnce($plan['notes'], $seen, $label, sprintf(
@@ -2009,6 +2037,11 @@ final class InvoiceImportService
 
             foreach ($report['warnings'] as $warning) {
                 self::addOnce($plan['warnings'], $seen, $label, $warning);
+            }
+            if ($vatContradiction) {
+                self::addOnce($plan['warnings'], $seen, $label, $this->vatContradictionMessage(
+                    $item, $rate, $strict, $code, $client, $sourceClassification,
+                ));
             }
 
             if (!$match->found()) {
@@ -2157,6 +2190,101 @@ final class InvoiceImportService
         }
 
         return null;
+    }
+
+    /**
+     * Položka nese SAZBU (procento nebo sazbovou úroveň), ale její daň je v souboru nulová
+     * při nenulovém základu. Typicky dodání do jiného členského státu, kterému zdrojový
+     * systém nechal výchozí sazbu: doklad je vystavený bez daně, sazba je jen zbytek
+     * nastavení položky.
+     *
+     * Rozpor se pozná jen u souboru, který základ i daň řádku uvádí (Pohoda XML
+     * `typ:price` / `typ:priceVAT`); bez nich se nehlásí nic. Doklad v režimu přenesené
+     * daňové povinnosti volající vynechává — tam je nulová daň u sazby 21 % správně.
+     *
+     * @param array<string,mixed> $item
+     */
+    private static function itemVatContradiction(array $item): bool
+    {
+        $base = $item['stated_base'] ?? null;
+        $vat = $item['stated_vat'] ?? null;
+        if (!is_numeric($base) || !is_numeric($vat) || abs((float) $base) < 0.005 || abs((float) $vat) >= 0.005) {
+            return false;
+        }
+        $rate = $item['vat_rate'] ?? null;
+        if ($rate !== null) {
+            return (float) $rate > OssItemDeriver::EPSILON;
+        }
+
+        return self::rateLevel($item) !== null;
+    }
+
+    /**
+     * Hláška k položce, jejíž sazba a daň si v souboru odporují. V automatickém režimu
+     * říká, že se daň dopočítala; v přísném, že doklad zůstal bez daně, a k tomu, jak se
+     * plnění zařadilo do výkazů (nebo že to z dokladu jednoznačně určit nejde).
+     *
+     * @param array<string,mixed> $item
+     */
+    private function vatContradictionMessage(
+        array $item,
+        float $rate,
+        bool $strict,
+        ?string $code,
+        OssClientContext $client,
+        string $sourceClassification,
+    ): string {
+        $base = (float) $item['stated_base'];
+        $declared = ($item['vat_rate'] ?? null) !== null
+            ? self::fmtPercent((float) $item['vat_rate']) . ' %'
+            : '„' . self::rateLevelLabel($item) . '"';
+
+        if (!$strict) {
+            return sprintf(
+                'Položka nese v souboru sazbu %s, ale daň %s je nulová. Daň jsme dopočítali ze sazby (%s); '
+                    . 'v režimu „Převzít přesně" by se položka převzala bez daně, jak ji vede původní evidence.',
+                $declared,
+                self::fmtAmount($base),
+                self::fmtAmount(round($base * $rate / 100, 2)),
+            );
+        }
+
+        $source = $sourceClassification !== ''
+            ? sprintf(' Členění DPH v souboru: „%s".', $sourceClassification)
+            : '';
+        $country = $client->countryIso2;
+        $classification = match ($code) {
+            '20'  => 'dodání zboží do jiného členského státu (ř. 20 přiznání a souhrnné hlášení)',
+            '22'  => 'poskytnutí služby do jiného členského státu (ř. 21 přiznání a souhrnné hlášení)',
+            '26'  => 'vývoz zboží do třetí země (ř. 22 přiznání)',
+            '26s' => 'služba s místem plnění mimo tuzemsko (ř. 26 přiznání)',
+            default => null,
+        };
+        $outcome = $classification !== null
+            ? sprintf(
+                'Plnění jsme zařadili jako %s podle země odběratele %s a měrné jednotky položky; '
+                    . 'zboží od služby doklad sám nerozlišuje, ověřte zařazení na dokladu.',
+                $classification,
+                (string) $country,
+            )
+            : sprintf(
+                'Zařazení plnění bez daně do přiznání nelze z dokladu jednoznačně určit (%s). '
+                    . 'Doplňte na dokladu klasifikaci DPH, jinak se řádek do přiznání nedostane.',
+                $country === null
+                    ? 'země odběratele chybí'
+                    : ($client->isEu && !$client->hasVatId()
+                        ? 'odběratel z ' . $country . ' nemá DIČ'
+                        : 'odběratel z ' . $country),
+            );
+
+        return sprintf(
+            'Položka nese v souboru sazbu %s, ale daň je nulová (základ %s). Převzali jsme ji přesně podle '
+                . 'souboru bez daně, daň jsme nedopočítávali. %s%s',
+            $declared,
+            self::fmtAmount($base),
+            $outcome,
+            $source,
+        );
     }
 
     /**
