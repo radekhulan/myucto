@@ -4484,6 +4484,32 @@ final class ClosingService
     }
 
     /**
+     * Historické uzavření roku při převodu z jiného systému (Money S3, PREMIER): převod podílu
+     * na výsledku společníkům je součástí převzatého deníku, krok proto nic neúčtuje a označí
+     * se jako přeskočený s poznámkou převodu, stejně jako tam převod přeskakuje daň z příjmů.
+     * Mimo v.o.s. a k.s. nedělá nic. Akce API tuhle cestu nenabízí, běžná uzávěrka v aplikaci
+     * krok vyžaduje dál.
+     *
+     * @param array{user_id?:?int, ip?:?string, user_agent?:?string} $meta
+     */
+    public function skipPartnerShareForConversion(int $supplierId, int $periodId, string $note, int $rowVersion, array $meta = []): bool
+    {
+        if (\MyInvoice\Service\Tax\Return\PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId) === null) {
+            return false;
+        }
+        return $this->tx(function () use ($supplierId, $periodId, $note, $rowVersion, $meta): bool {
+            $this->assertStatus($this->lockPeriod($supplierId, $periodId, $rowVersion), ['closing']);
+            if (in_array($this->stepsMap($supplierId, $periodId, true)['partner_share']['status'], ['done', 'skipped'], true)) {
+                return false;
+            }
+            $this->closing->upsertStep($supplierId, $periodId, 'partner_share', 'skipped', ['skipped_by' => 'conversion'], $note, $meta['user_id'] ?? null);
+            $this->bumpVersion($supplierId, $periodId, $rowVersion);
+            $this->audit($supplierId, 'accounting.closing_step_done', $periodId, ['step' => 'partner_share', 'status' => 'skipped', 'skipped_by' => 'conversion'], $meta);
+            return true;
+        });
+    }
+
+    /**
      * Podklad kroku převodu podílu (náhled i zaúčtování).
      *
      * @param array<string,mixed> $period

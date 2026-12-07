@@ -195,6 +195,30 @@ final class MoneyS3ImportAccountingTest extends MoneyS3ImportTestCase
         self::assertSame([2024], $warning['context']['years']);
     }
 
+    /**
+     * Veřejná obchodní společnost bez převzaté uzávěrky z Money: převod podílu na výsledku
+     * společníkům proběhl (nebo neproběhl) v Money a je v převzatém deníku. Historické
+     * uzavření ho znovu neúčtuje a krok mu uzavření knih neblokuje.
+     */
+    public function testGeneralPartnershipHistoricalYearClosesWithoutPartnerShareStep(): void
+    {
+        $supplierId = $this->supplier();
+        $this->db->pdo()->prepare("UPDATE supplier SET legal_form = '111' WHERE id = ?")->execute([$supplierId]);
+        SyntheticAgenda::writeLzFiles($this->tmp . '/vos.lz', SyntheticAgenda::filesWithoutYearEndClosing());
+        $backup = Ms3Backup::extract($this->tmp . '/vos.lz', $this->tmp . '/vos');
+        $protocol = $this->importer->run($supplierId, $this->userId, $backup, new ImportOptions(ImportOptions::MODE_IMPORT, true));
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame('closed', array_column($protocol->get('closing'), null, 'year')[2024]['status'], $this->explain($protocol));
+
+        $period = $this->container(AccountingPeriodRepository::class)->findByYear($supplierId, 2024);
+        $step = $this->db->pdo()->prepare("SELECT status FROM accounting_closing_steps WHERE supplier_id = ? AND period_id = ? AND step_key = 'partner_share'");
+        $step->execute([$supplierId, (int) $period['id']]);
+        self::assertSame('skipped', $step->fetchColumn());
+        $entries = $this->db->pdo()->prepare("SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ? AND source_type = 'partner_share'");
+        $entries->execute([$supplierId]);
+        self::assertSame(0, (int) $entries->fetchColumn());
+    }
+
     /** Předkontace, kterou doklady posledních dvou let nepoužily, se převede vypnutá. */
     private function assertUnusedPostingRulesAreTransferredInactive(int $supplierId, ImportProtocol $protocol): void
     {
