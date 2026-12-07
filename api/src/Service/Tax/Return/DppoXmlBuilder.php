@@ -630,6 +630,17 @@ final class DppoXmlBuilder
 
         foreach($lossAppendix as$element)$root->appendChild($element);
 
+        // ── VetaL — příloha č. 1 II. oddílu, tabulka G: celková hodnota bezúplatných plnění
+        // podle § 20 odst. 8 (dary alespoň 2 000 Kč), i nad strop odečtu. Ř. 260 je podle pokynů
+        // „skutečně uplatněná částka … z tabulky G"; bez tabulky stojí ř. 260 bez podkladu.
+        // XSD sekvence: za VetaV/VetaI, před VetaM.
+        $donationsTotal = max(0, (int) round((float) ($calc['summary']['donations_total'] ?? 0)));
+        if ($donationsTotal > 0) {
+            $vetaL = $dom->createElement('VetaL');
+            $vetaL->setAttribute('pr1g_1', (string) $donationsTotal);
+            $root->appendChild($vetaL);
+        }
+
         // ── VetaM — příloha č. 1 II. oddílu, tabulka H (rozčlenění slev na dani, ř. 300).
         // Mapování řádků tabulky H (XSD anotace `dppdp9_epo2.xsd` u atributů + Pokyny
         // k tiskopisu 25 5404 MFin 5404 vzor 36, oddíl „K tabulce H"):

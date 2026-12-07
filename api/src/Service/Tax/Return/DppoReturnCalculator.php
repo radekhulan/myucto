@@ -510,6 +510,8 @@ final class DppoReturnCalculator
                 'rnd_applied' => $rndApplied,
                 'education_applied' => $eduApplied,
                 'donation_applied' => $donationApplied,
+                // Celková hodnota darů splňujících minimum § 20 odst. 8 (tabulka G přílohy č. 1).
+                'donations_total' => $donations,
             ],
             'warnings' => $warnings,
         ];
