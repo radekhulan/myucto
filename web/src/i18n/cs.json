@@ -34873,6 +34873,7 @@
     "reconcile_running": "Porovnávám…",
     "reconcile_summary": "Neshoda na {mismatched} řádcích (shoda na {matched}) - zkontrolujte zvýrazněné řádky.",
     "reconcile_all_match": "Všechny řádky sedí s podaným přiznáním.",
+    "reconcile_table_b_title": "Tabulka B přílohy č. 1 II. oddílu – odpisy hmotného a nehmotného majetku",
     "reconcile_col_line": "Řádek",
     "reconcile_col_label": "Význam",
     "reconcile_col_our": "Náš výpočet",

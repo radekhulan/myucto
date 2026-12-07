@@ -275,6 +275,8 @@ export interface ReconcileResult {
   amendment: ReconcileAmendment
   extra: Record<string, ReconcileExtraLine>
   diff: ReconcileDiff
+  /** Tabulka B přílohy č. 1 II. oddílu (odpisy), řádky = čísla řádků tabulky. */
+  table_b?: ReconcileDiff
   warnings: string[]
   variant: TaxReturnVariant
   variant_seq: number

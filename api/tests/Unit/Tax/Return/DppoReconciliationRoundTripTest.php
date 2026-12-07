@@ -70,4 +70,37 @@ final class DppoReconciliationRoundTripTest extends TestCase
         self::assertSame(100000.0, $row['our_value'], 'bez ř. 201 je ř. 220 rovný ř. 200');
         self::assertFalse($row['match']);
     }
+
+    public function testOwnDepreciationTableReconcilesWithoutDifferences(): void
+    {
+        $calc = (new DppoReturnCalculator())->compute(
+            ['vh' => 500000, 'depreciation' => ['tax' => 0, 'accounting' => 0], 'depreciation_by_group' => [
+                'tangible' => [1 => 100.0, 2 => 2000.0, 5 => 700.0], 'solar_30b' => 4000.0,
+                'intangible' => 300.0, 'intangible_from_2021' => 900.0, 'unclassified' => 0.0,
+            ]],
+            ['tax_paid_advances' => 0],
+            TaxConstants::forYear(2025),
+        );
+        $supplier = ['company_name' => 'Ukázková firma s.r.o.', 'street' => 'Zkušební 1', 'city' => 'Vzorov', 'zip' => '100 00',
+            'country_iso2' => 'CZ', 'ic' => '12345678', 'dic' => 'CZ12345678', 'taxpayer_type' => 'po', 'financial_office_code' => '451'];
+        $parsed = (new DppoEpoXmlParser())->parse((new DppoXmlBuilder())->build($supplier, 2025, $calc)['xml']);
+
+        $diff = (new DppoReconciliationDiffBuilder())->buildTableB(DppoXmlBuilder::tableBValues($calc['depreciation_by_group']), $parsed['table_b']);
+
+        self::assertSame(0, $diff['mismatched']);
+        self::assertSame([1, 3, 6, 9, 10, 11, 12], array_column($diff['rows'], 'line'));
+        self::assertSame(7100.0, array_column($diff['rows'], 'our_value', 'line')[11], 'ř. 11 = ř. 1–10 včetně ř. 9, bez ř. 12');
+    }
+
+    public function testDepreciationTableMismatchShowsFiledRow(): void
+    {
+        $diff = (new DppoReconciliationDiffBuilder())->buildTableB(
+            ['kc_dppb2' => 1000, 'kc_dppb6_b8' => 1000],
+            ['kc_dppb2' => 1000, 'kc_dpp_b_ohm_30_6' => 500, 'kc_dppb6_b8' => 1500],
+        );
+        $rows = array_column($diff['rows'], null, 'line');
+        self::assertFalse($rows[9]['match']);
+        self::assertSame(500.0, $rows[9]['filed_value']);
+        self::assertSame(2, $diff['mismatched']);
+    }
 }

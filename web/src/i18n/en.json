@@ -34873,6 +34873,7 @@
     "reconcile_running": "Comparing…",
     "reconcile_summary": "Mismatch on {mismatched} lines (match on {matched}) — check the highlighted rows.",
     "reconcile_all_match": "All lines match the filed return.",
+    "reconcile_table_b_title": "Table B of Annex 1 to Section II – depreciation of tangible and intangible assets",
     "reconcile_col_line": "Line",
     "reconcile_col_label": "Meaning",
     "reconcile_col_our": "Our calculation",

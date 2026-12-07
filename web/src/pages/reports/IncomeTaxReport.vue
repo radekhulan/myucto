@@ -2,7 +2,7 @@
 import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type FiledImportResult, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
+import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
 import { apiErrorMessage } from '@/api/errors'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
@@ -687,6 +687,14 @@ async function confirmAllAdvances() {
 const reconcileFile = ref<File | null>(null)
 const reconcileResult = ref<ReconcileResult | null>(null)
 const reconcileLoading = ref(false)
+// Řádky II. oddílu a zvlášť tabulka B přílohy č. 1 (odpisy), má-li ji výpočet nebo podání.
+const reconcileSections = computed(() => {
+  const r = reconcileResult.value
+  if (!r) return []
+  const sections: { key: string, title: string, diff: ReconcileDiff }[] = [{ key: 'lines', title: '', diff: r.diff }]
+  if (r.table_b && r.table_b.rows.length) sections.push({ key: 'table_b', title: t('taxReturn.reconcile_table_b_title'), diff: r.table_b })
+  return sections
+})
 const reconcileError = ref('')
 function onReconcileFileChange(e: Event) {
   const input = e.target as HTMLInputElement
@@ -1557,9 +1565,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <h3 class="text-sm font-semibold mb-1">{{ t('taxReturn.reconcile_title') }}</h3>
           <p class="text-xs text-neutral-500 mb-3">{{ t('taxReturn.reconcile_hint') }}</p>
           <div class="flex items-center gap-2 flex-wrap">
-            <input type="file" accept=".xml,text/xml,application/xml" @change="onReconcileFileChange"
+            <input type="file" accept=".xml,text/xml,application/xml" data-testid="reconcile-file" @change="onReconcileFileChange"
               class="text-sm file:mr-3 file:h-8 file:px-3 file:rounded-md file:border-0 file:bg-neutral-100 file:text-neutral-700 dark:file:bg-neutral-800 dark:file:text-neutral-200" />
-            <button type="button" @click="runReconcile" :disabled="!reconcileFile || reconcileLoading"
+            <button type="button" @click="runReconcile" data-testid="reconcile-run" :disabled="!reconcileFile || reconcileLoading"
               class="inline-flex items-center gap-2 h-9 px-4 rounded-md bg-primary-600 text-white text-sm disabled:opacity-50">
               {{ reconcileLoading ? t('taxReturn.reconcile_running') : t('taxReturn.reconcile_run') }}
             </button>
@@ -1659,10 +1667,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               <li v-for="w in reconcileResult.warnings" :key="w">{{ w }}</li>
             </ul>
 
+            <template v-for="section in reconcileSections" :key="section.key">
+            <h4 v-if="section.title" class="mt-5 text-xs font-semibold text-neutral-600" :data-testid="`reconcile-section-${section.key}`">{{ section.title }}</h4>
             <div class="mt-3 flex items-center gap-3 text-sm">
-              <span v-if="reconcileResult.diff.mismatched === 0" class="text-success-700 font-medium">{{ t('taxReturn.reconcile_all_match') }}</span>
+              <span v-if="section.diff.mismatched === 0" class="text-success-700 font-medium">{{ t('taxReturn.reconcile_all_match') }}</span>
               <span v-else class="text-danger-600 font-medium">
-                {{ t('taxReturn.reconcile_summary', { matched: reconcileResult.diff.matched, mismatched: reconcileResult.diff.mismatched }) }}
+                {{ t('taxReturn.reconcile_summary', { matched: section.diff.matched, mismatched: section.diff.mismatched }) }}
               </span>
             </div>
 
@@ -1676,7 +1686,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <th class="px-3 text-right whitespace-nowrap">{{ t('taxReturn.reconcile_col_diff') }}</th>
                 </tr></thead>
                 <tbody>
-                  <tr v-for="row in reconcileResult.diff.rows" :key="row.line" class="border-t border-neutral-100"
+                  <tr v-for="row in section.diff.rows" :key="row.line" class="border-t border-neutral-100"
                     :class="row.match ? '' : 'bg-danger-50/60 dark:bg-danger-500/10'">
                     <td class="px-3 py-1.5 text-neutral-500 font-mono">{{ row.code }}</td>
                     <td>{{ row.label }}</td>
@@ -1692,6 +1702,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </tbody>
               </table>
             </div>
+
+            </template>
 
             <div v-if="extraEntries(reconcileResult.extra).length" class="mt-4">
               <div class="text-xs font-semibold text-neutral-600 mb-1">{{ t('taxReturn.reconcile_extra_title') }}</div>

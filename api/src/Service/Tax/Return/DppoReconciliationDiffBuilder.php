@@ -47,6 +47,34 @@ final class DppoReconciliationDiffBuilder
      *   matched: int, mismatched: int, max_abs_diff: float, max_abs_diff_line: ?int,
      * }
      */
+    /**
+     * Tabulka B přílohy č. 1 II. oddílu (odpisy): hodnoty výpočtu ({@see DppoXmlBuilder::tableBValues()})
+     * proti atributům VetaF podaného přiznání. Řádky jsou čísla řádků tabulky B; atribut,
+     * který výpočet nezná, se ukáže s vlastním jménem.
+     *
+     * @param array<string,int> $ours  atribut VetaF → Kč
+     * @param array<string,int> $filed atribut VetaF → Kč
+     * @return array<string,mixed> stejný tvar jako {@see build()}
+     */
+    public function buildTableB(array $ours, array $filed): array
+    {
+        $attrs = array_unique(array_merge(array_keys($ours), array_keys($filed)));
+        $order = array_flip(array_keys(DppoXmlBuilder::TABLE_B_ROWS));
+        usort($attrs, static fn (string $a, string $b): int => [$order[$a] ?? 99, $a] <=> [$order[$b] ?? 99, $b]);
+        $ourLines = [];
+        $filedLines = [];
+        foreach ($attrs as $i => $attr) {
+            // Neznámý atribut dostane číslo za řádky tabulky, aby se nesrazil s jiným řádkem.
+            $line = DppoXmlBuilder::TABLE_B_ROWS[$attr] ?? 100 + $i;
+            $ourLines[] = ['line' => $line, 'code' => (string) (DppoXmlBuilder::TABLE_B_ROWS[$attr] ?? $attr),
+                'label' => DppoXmlBuilder::TABLE_B_LABELS[$attr] ?? $attr, 'value' => (float) ($ours[$attr] ?? 0)];
+            if (array_key_exists($attr, $filed)) {
+                $filedLines[$line] = (float) $filed[$attr];
+            }
+        }
+        return $this->build($ourLines, $filedLines);
+    }
+
     public function build(array $ourLines, array $filedLines): array
     {
         $rows = [];
