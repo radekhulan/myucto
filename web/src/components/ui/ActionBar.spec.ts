@@ -220,3 +220,55 @@ describe('ActionBar — skupina v nabídce', () => {
     wrapper.unmount()
   })
 })
+
+/*
+ * Na nízkém displeji (15" notebook) přesahuje nabídka „…“ s rozbaleným „Pokročilé“
+ * dolní hranu okna. Kdyby ji scroll zavřel, ke spodním položkám se nedá dostat.
+ */
+describe('ActionBar — nabídka „…“ při posouvání stránky', () => {
+  it('zůstane otevřená i s Pokročilými a posouvá se s tlačítkem', async () => {
+    const wrapper = mount(ActionBar, {
+      props: { actions: [
+        { key: 'copy', label: 'Kopírovat', tier: 'overflow', run: () => {} },
+        { key: 'purge', label: 'Vymazat', tier: 'advanced', run: () => {} },
+      ] },
+      global: { plugins: [i18n] },
+      attachTo: document.body,
+    })
+    let triggerTop = window.innerHeight - 80
+    const trigger = wrapper.get('button[aria-expanded]').element as HTMLElement
+    trigger.getBoundingClientRect = () => ({
+      top: triggerTop, bottom: triggerTop + 36, left: 464, right: 500, width: 36, height: 36, x: 464, y: triggerTop, toJSON: () => ({}),
+    })
+    const menu = () => document.querySelector<HTMLElement>('[data-test="action-bar-menu"]')
+
+    await trigger.click()
+    await nextTick()
+    Object.defineProperty(menu(), 'offsetHeight', { value: 120 })
+    const advancedToggle = Array.from(menu()!.querySelectorAll('button')).find(button => button.textContent?.includes(i18n.global.t('common.advanced')))!
+    advancedToggle.click()
+    await nextTick()
+    await nextTick()
+    const offset = parseFloat(menu()!.style.top) - triggerTop
+
+    triggerTop = 200
+    window.dispatchEvent(new Event('scroll'))
+    await nextTick()
+
+    expect(menu()).not.toBeNull()
+    expect(menu()!.textContent).toContain('Vymazat')
+    expect(parseFloat(menu()!.style.top)).toBe(triggerTop + offset)
+
+    triggerTop = 50
+    window.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(parseFloat(menu()!.style.top)).toBe(8)
+
+    triggerTop = -37
+    window.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(menu()).toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+})
