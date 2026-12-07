@@ -120,6 +120,27 @@ final class PohodaImportTest extends TestCase
         self::assertSame(1, $this->rows('chart_of_accounts', $supplierId, "account_code = '518' AND tax_deductibility = 'deductible'"));
     }
 
+    /**
+     * Uzávěrka POHODY zaúčtovaná interním dokladem (převod 5xx/6xx na 710 a VH na 702) se
+     * nepřebírá stejně jako agenda Konečné stavy: převedená jako ruční zápis by vynulovala
+     * výsledovku a VH pro DPPO by vyšel 0.
+     */
+    public function testYearEndClosingPostedAsInternalDocumentIsNotImported(): void
+    {
+        $supplierId = $this->supplier();
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        SyntheticPohodaExport::withYearEndClosingInternalDocument($dir);
+
+        $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame(0, $this->rows('journal_entries', $supplierId, "document_no = 'ZAV0001'"));
+        self::assertSame(0, $this->rows('journal_entry_lines', $supplierId,
+            "account_id IN (SELECT id FROM chart_of_accounts WHERE account_code LIKE '710%' OR account_code LIKE '702%')"));
+        $journal = array_column($protocol->toArray()['steps'], null, 'key')['journal'];
+        self::assertContains('year_end_closing_skipped', array_column($journal['messages'], 'code'));
+        self::assertTrue($protocol->get('reconciliation')[0]['ok'], json_encode($protocol->get('reconciliation'), JSON_UNESCAPED_UNICODE));
+    }
+
     public function testImportReconcilesToTheCentAndIsIdempotent(): void
     {
         $supplierId = $this->supplier();

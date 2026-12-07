@@ -956,6 +956,18 @@ final class SyntheticPohodaExport
         self::withCentreEntry($dir, self::CENTRE_DOCUMENT, 'VYUKA', 'Výuka hry na nástroj', 'Učebny', 500, '518000', '321001');
     }
 
+    /**
+     * Uzávěrka roku zaúčtovaná interním dokladem: převod nákladů a výnosů na 710 a výsledku
+     * na 702. Agenda je „Interní doklady", uzávěrku pozná jen podle účtů.
+     */
+    public static function withYearEndClosingInternalDocument(string $dir): void
+    {
+        self::append($dir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Interní doklady', 'ZAV0001', 'Převod nákladů -> 710', 700, '710000', '518000', '2026-12-31')
+            . self::entry('Interní doklady', 'ZAV0001', 'Převod výnosů -> 710', 1000, '602000', '710000', '2026-12-31')
+            . self::entry('Interní doklady', 'ZAV0001', 'Převod VH -> 702', 300, '710000', '702000', '2026-12-31'));
+    }
+
     /** Interní doklad deníku se střediskem na obou řádcích. */
     public static function withCentreEntry(string $dir, string $number, string $centre, string $centreName, string $text, float $amount, string $debit, string $credit): void
     {
@@ -2412,7 +2424,8 @@ final class SyntheticPohodaExport
     /**
      * Uzávěrka bankovní analytiky na konečný účet rozvažný ke dni posledního výpisu: příjem
      * 100 Kč na BAN 31. 1. (zápis 221001/602000) a zápis „ZAV" 702000/221001 na 5 000 Kč
-     * téhož dne. POHODA uzávěrku vede jako běžný doklad agendy, převod ji vezme jako ruční zápis.
+     * téhož dne. POHODA uzávěrku vede jako běžný doklad agendy, převod ji pozná podle účtu 702
+     * a nepřevezme.
      */
     public static function withYearEndClosingOfBankAnalytic(string $agendaDir): void
     {

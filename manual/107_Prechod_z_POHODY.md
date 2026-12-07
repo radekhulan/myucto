@@ -695,7 +695,8 @@ a doklad jde doplnit ručně.
 **Zaúčtování se nepřepočítává.** Deník je přesná kopie toho, co bylo v POHODĚ,
 a doklady se k němu jen připojí podle čísla dokladu. Z dokladu je proto vidět
 jeho zápis a naopak a automatika už doklad znovu nezaúčtuje. Uzávěrkové zápisy
-se nepřebírají. Agenda POHODY často vede i doklady po konci roku (výpisy
+se nepřebírají: pozná je agenda (konečné stavy, uzávěrka) i řádek na účtu 702
+nebo 710, takže se nepřevezme ani uzávěrka zaúčtovaná interním dokladem. Agenda POHODY často vede i doklady po konci roku (výpisy
 a faktury dalších měsíců). Jejich zápisy převod dá do účetního období podle
 skutečného data; chybějící období následujícího roku založí otevřené. Převáděný
 rok zůstane neuzavřený, uzávěrku a převod zůstatků do dalšího roku provede
