@@ -31768,6 +31768,29 @@ paths:
         '400': { description: 'Není zvolena firma.' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Bank]
+      summary: Smaže jeden pohyb načtený z bankovního API
+      description: |
+        Určeno pro duplicitu, kterou banka poslala znovu (jiné ID nebo datum). Smazat jde jen
+        nespárovaný nebo ignorovaný pohyb z výpisu bankovního API, který není zaúčtovaný a nemá
+        vazbu na úhradu, mzdy, ostatní položku, převod ani GoPay. Pohyb z výpisu GPC, PDF nebo
+        z avíza je součástí dokladu banky a maže se jen celý výpis. Měsíční výpis API se
+        přepočítá. Vyžaduje oprávnění bank.import k zápisu, klient pohyb smazat nesmí.
+      responses:
+        '200':
+          description: Pohyb smazán.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean, const: true }
+                  statement_id: { type: integer, format: int64 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Pohyb nejde smazat (transaction_not_deletable), důvod je v textu chyby.
   /api/v1/bank-transactions/payment-candidates:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'

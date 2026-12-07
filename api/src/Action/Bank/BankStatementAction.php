@@ -4962,6 +4962,34 @@ final class BankStatementAction
         return is_int($code) && $code >= 400 && $code <= 599 ? $code : 409;
     }
 
+    /**
+     * Smaže jeden pohyb načtený z bankovního API (duplicitu po změně systému banky).
+     * Pravidla drží {@see \MyInvoice\Service\Bank\BankTransactionDeletion}; tady je jen
+     * oprávnění (import výpisu, ne klient) a záznam do auditu.
+     */
+    public function deleteTransaction(Request $request, Response $response, array $args): Response
+    {
+        if (RequestAuthorization::isClientType($request)
+            || !RequestAuthorization::allows($request, 'bank.import', AccessLevel::WRITE)) {
+            return Json::error($response, 'forbidden', 'Chybí oprávnění ke smazání pohybu.', 403);
+        }
+        $txId = (int) ($args['id'] ?? 0);
+        $pdo = $this->db->pdo();
+        $own = self::beginAtomic($pdo, 'bank_tx_delete');
+        try {
+            $deleted = (new \MyInvoice\Service\Bank\BankTransactionDeletion($pdo))->delete(SupplierGuard::currentId($request), $txId);
+            $this->logIgnoreChange($request, $txId, 'bank.tx_deleted', $deleted);
+            self::commitAtomic($pdo, $own, 'bank_tx_delete');
+            return Json::ok($response, ['deleted' => true, 'statement_id' => $deleted['statement_id']]);
+        } catch (\Throwable $e) {
+            self::rollbackAtomic($pdo, $own, 'bank_tx_delete', $e);
+            if ($e instanceof \DomainException) {
+                return Json::error($response, $e->getCode() === 404 ? 'not_found' : 'transaction_not_deletable', $e->getMessage(), $e->getCode() === 404 ? 404 : 409);
+            }
+            throw $e;
+        }
+    }
+
     private function logIgnoreChange(Request $request, int $txId, string $event, array $context): void
     {
         $userId = (int) (((array) $request->getAttribute(AuthMiddleware::ATTR_USER, []))['id'] ?? 0);

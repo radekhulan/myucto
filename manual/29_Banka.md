@@ -143,6 +143,13 @@ Stav a poznámka se aktualizují přímo v seznamu a nastavený filtr zůstane z
 > soukromé) v peněžním deníku, nebo si na opakované pohyby založte pravidlo, které pohyb ignoruje i zařadí najednou. Viz
 > [Daňová evidence - postupy](115_Danova_evidence_postupy.md#1156-krok-za-krokem-bankovni-poplatky-prevody-mezi-ucty-vklady-a-vybery).
 
+**Smazání duplicitního pohybu** z bankovního API (banka po změně svého systému poslala tentýž pohyb znovu s jiným ID nebo datem):
+
+1. Pokud je duplicita zaúčtovaná, nejdřív u ní klikněte na **Zrušit zaúčtování**; spárovanou nejdřív rozpárujte.
+2. V nabídce **…** u pohybu zvolte **Smazat pohyb** a potvrďte.
+
+Smazat jde jen nespárovaný nebo ignorovaný pohyb z výpisu bankovního API bez zaúčtování a bez vazby na úhradu, mzdy, ostatní položku, převod nebo GoPay. Pohyb z výpisu GPC, PDF nebo z avíza je součástí dokladu banky, takže smazat jde jen celý výpis. Měsíční výpis se po smazání přepočítá a smazání se zapíše do protokolu činností. Akci mají účetní a administrátoři s oprávněním **Nahrávat výpisy**, klient ne. Před smazáním porovnejte zůstatek: ponechte ten pohyb, jehož datum odpovídá potvrzenému zůstatku výpisu banky.
+
 **Vytvoření přijaté faktury z odchozí platby**, ke které ještě nemáte fakturu:
 
 1. V detailu výpisu najděte odchozí transakci a klikněte na **Vytvořit fakturu**.
