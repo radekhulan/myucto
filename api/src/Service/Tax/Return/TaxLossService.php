@@ -89,6 +89,12 @@ final class TaxLossService
                 'applicable' => $forward,
                 'carryback_applicable' => $backward,
                 'carryback_room' => $carrybackRoom,
+                // Ručně zaevidovaná ztráta (bez přiznání v MyÚčtu) jde v kartě upravit a smazat.
+                'editable' => ($r['source_return_id'] ?? null) === null,
+                'starts_on' => $r['origin_starts_on'] ?? null,
+                'ends_on' => $r['origin_ends_on'] ?? null,
+                'applied_opening' => round((float) ($r['applied_opening'] ?? 0), 2),
+                'applied_opening_year' => isset($r['applied_opening_year']) ? (int) $r['applied_opening_year'] : null,
             ];
         }
 
@@ -120,6 +126,34 @@ final class TaxLossService
             ORDER BY tl.origin_year,tl.id');
         $q->execute([$year,$year,$year,$supplierId,'po',$year-$carryYears,$year+$carrybackYears,$year]);
         return DppoLossAppendix::build($supplierId,'po',$year,$period,$q->fetchAll(\PDO::FETCH_ASSOC),$requested,$yearLoss,$carryYears,$carrybackYears,$carrybackLimit);
+    }
+
+    /**
+     * Tabulka E přiznání DPPO 500 ({@see DppoLossAppendix::buildLedger()}): ztráty uplatnitelné
+     * v roce `$year` s obdobím vzniku z evidence, z účetního období MyÚčta, jinak kalendářní rok.
+     *
+     * @param array{starts_on:string,ends_on:string} $period zdaňovací období přiznání
+     */
+    public function dppoLedgerAppendixCard(int $supplierId, int $year, array $period, float $requested, float $yearLoss): array
+    {
+        $constants = $this->constants->forExactYear($year);
+        $carryYears = (int) ($constants['tax_loss_carry_years'] ?? 5);
+        $carrybackYears = (int) ($constants['tax_loss_carryback_years'] ?? 0);
+        $carrybackLimit = (float) ($constants['tax_loss_carryback_limit'] ?? 0);
+        $q = $this->db->pdo()->prepare('SELECT tl.id, tl.origin_year, tl.amount,
+                COALESCE(tl.origin_starts_on, ap.starts_on, CONCAT(tl.origin_year, \'-01-01\')) AS period_starts_on,
+                COALESCE(tl.origin_ends_on, ap.ends_on, CONCAT(tl.origin_year, \'-12-31\')) AS period_ends_on,
+                COALESCE(SUM(CASE WHEN a.applied_year < ? THEN a.amount ELSE 0 END), 0) AS applied_before_period,
+                COALESCE(SUM(CASE WHEN a.applied_year <> ? THEN a.amount ELSE 0 END), 0) AS applied,
+                COALESCE(SUM(CASE WHEN a.applied_year < tl.origin_year AND a.applied_year <> ? THEN a.amount ELSE 0 END), 0) AS carried_back
+            FROM tax_losses tl
+            LEFT JOIN tax_loss_applications a ON a.loss_id = tl.id
+            LEFT JOIN accounting_periods ap ON ap.supplier_id = tl.supplier_id AND ap.fiscal_year = tl.origin_year
+            WHERE tl.supplier_id = ? AND tl.taxpayer_type = \'po\' AND tl.origin_year >= ? AND tl.origin_year <= ? AND tl.origin_year <> ?
+            GROUP BY tl.id, tl.origin_year, tl.amount, period_starts_on, period_ends_on
+            ORDER BY tl.origin_year, tl.id');
+        $q->execute([$year, $year, $year, $supplierId, $year - $carryYears, $year + $carrybackYears, $year]);
+        return DppoLossAppendix::buildLedger($year, $period, $q->fetchAll(\PDO::FETCH_ASSOC), $requested, $yearLoss, $carryYears, $carrybackYears, $carrybackLimit);
     }
 
     /** Dosud zpětně uplatněná část ztráty daného roku (applied_year < origin_year). */
@@ -310,18 +344,20 @@ final class TaxLossService
         }
     }
 
-    public function allocationPlan(int $supplierId, string $type, int $year, float $requested, ?int $previousOwnerId, ?int $nextOwnerId): array
+    public function allocationPlan(int $supplierId, string $type, int $year, float $requested, ?int $previousOwnerId, ?int $nextOwnerId, bool $lock = true): array
     {
-        $this->lockNativeContext($supplierId, $type);
+        // Bez zámků jen pro náhled ({@see previewAllocationProblem()}): stejná pravidla jako finalizace.
+        if ($lock) $this->lockNativeContext($supplierId, $type);
+        $forUpdate = $lock ? ' FOR UPDATE' : '';
         $pdo = $this->db->pdo();
-        $q = $pdo->prepare('SELECT id,year,status,inputs,computed FROM income_tax_returns WHERE supplier_id=? AND taxpayer_type=? ORDER BY year,id FOR UPDATE');
+        $q = $pdo->prepare('SELECT id,year,status,inputs,computed FROM income_tax_returns WHERE supplier_id=? AND taxpayer_type=? ORDER BY year,id' . $forUpdate);
         $q->execute([$supplierId, $type]); $owners = array_column($q->fetchAll(\PDO::FETCH_ASSOC), null, 'id');
         $effective = (new \MyInvoice\Repository\TaxReturnRepository($this->db))->findLastFinalized($supplierId, $year, $type, null, true);
         if (($effective === null ? null : (int) $effective['id']) !== $previousOwnerId) $this->ownerChanged();
         if ($nextOwnerId !== null && (!isset($owners[$nextOwnerId]) || (int) $owners[$nextOwnerId]['year'] !== $year)) $this->ownerChanged();
-        $q = $pdo->prepare('SELECT id,origin_year,origin_starts_on,origin_ends_on,period_proof_kind,period_proof_hash,amount,source_return_id FROM tax_losses WHERE supplier_id=? AND taxpayer_type=? ORDER BY origin_year,id FOR UPDATE');
+        $q = $pdo->prepare('SELECT id,origin_year,origin_starts_on,origin_ends_on,period_proof_kind,period_proof_hash,amount,source_return_id FROM tax_losses WHERE supplier_id=? AND taxpayer_type=? ORDER BY origin_year,id' . $forUpdate);
         $q->execute([$supplierId, $type]); $losses = $q->fetchAll(\PDO::FETCH_ASSOC);
-        $q = $pdo->prepare('SELECT a.* FROM tax_loss_applications a JOIN tax_losses l ON l.id=a.loss_id WHERE (l.supplier_id=? AND l.taxpayer_type=?) OR (a.supplier_id=? AND a.taxpayer_type=?) ORDER BY a.id FOR UPDATE');
+        $q = $pdo->prepare('SELECT a.* FROM tax_loss_applications a JOIN tax_losses l ON l.id=a.loss_id WHERE (l.supplier_id=? AND l.taxpayer_type=?) OR (a.supplier_id=? AND a.taxpayer_type=?) ORDER BY a.id' . $forUpdate);
         $q->execute([$supplierId, $type, $supplierId, $type]); $applications = $q->fetchAll(\PDO::FETCH_ASSOC);
         $lossById = array_column($losses, null, 'id'); $release = [];
         foreach ($applications as $app) {
@@ -347,7 +383,7 @@ final class TaxLossService
             try { $constants = $this->constants->forExactYear($year, true); }
             catch (\OutOfRangeException $e) { throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422); }
             foreach (['tax_loss_carry_years', 'tax_loss_carryback_years', 'tax_loss_carryback_limit'] as $key) if (!isset($constants[$key]) || !is_numeric($constants[$key]) || (float) $constants[$key] < 0) throw new TaxReturnException('missing_tax_constants', 'Pro přesnou alokaci ztráty chybějí ověřené konstanty.', 422);
-            $q = $pdo->prepare('SELECT id,fiscal_year,starts_on,ends_on FROM accounting_periods WHERE supplier_id=? ORDER BY starts_on,id FOR UPDATE');
+            $q = $pdo->prepare('SELECT id,fiscal_year,starts_on,ends_on FROM accounting_periods WHERE supplier_id=? ORDER BY starts_on,id' . $forUpdate);
             $q->execute([$supplierId]); $periods = $q->fetchAll(\PDO::FETCH_ASSOC);
             foreach ($losses as $loss) {
                 $origin = (int) $loss['origin_year'];
@@ -359,6 +395,23 @@ final class TaxLossService
         $plan = TaxLossAllocationPlan::build($losses, $year, $requested, (int) ($constants['tax_loss_carry_years'] ?? 0), (int) ($constants['tax_loss_carryback_years'] ?? 0), (float) ($constants['tax_loss_carryback_limit'] ?? 0));
         return $plan + ['supplier_id' => $supplierId, 'taxpayer_type' => $type, 'year' => $year, 'previous_owner_id' => $previousOwnerId, 'next_owner_id' => $nextOwnerId, 'release_ids' => $release,
             'proof' => ['losses' => $losses, 'applications' => $applications, 'constants' => $constants, 'periods' => $periods]];
+    }
+
+    /**
+     * Problém, na kterém by finalizace přiznání odmítla zadaný odečet ztráty (nedostatek
+     * evidované ztráty, nedoložené období, neověřený vlastník), nebo null. Předfinalizační
+     * kontrola z něj dělá blokující nález, aby `can_finalize` odpovídalo finalizaci.
+     *
+     * @return array{code:string,message:string}|null
+     */
+    public function previewAllocationProblem(int $supplierId, string $type, int $year, float $requested, ?int $previousOwnerId, ?int $nextOwnerId): ?array
+    {
+        try {
+            $this->assertExact($this->allocationPlan($supplierId, $type, $year, $requested, $previousOwnerId, $nextOwnerId, false));
+            return null;
+        } catch (TaxReturnException $e) {
+            return ['code' => $e->errorCode, 'message' => $e->getMessage()];
+        }
     }
 
     public function currentAllocationPlan(int $supplierId, string $type, int $year, float $requested, ?int $ownerId): array
@@ -435,18 +488,39 @@ final class TaxLossService
         $source = $loss['source_return_id'] === null ? null : ($owners[(int) $loss['source_return_id']] ?? null);
         if ($loss['source_return_id'] !== null && ($source === null || (int) $source['year'] !== $origin || ($source['status'] !== 'final' && !$this->importedOwner($source, $origin)))) $this->ownerChanged();
         if ($type === 'fo') return;
-        if ($source !== null) {
+        // Převzaté podané přiznání (import EPO XML) nemá snapshot výpočtu MyÚčta; období vzniku
+        // dokládá samo podání, stejně jako u ručně zaevidované ztráty.
+        $imported = $source !== null && $source['status'] !== 'final' && $this->importedOwner($source, $origin);
+        if ($source !== null && !$imported) {
             if ($source['status'] !== 'final') $this->unsupportedPeriod();
             $snapshot = json_decode((string) ($source['computed'] ?? ''), true);
             $period = $snapshot['podklady']['period'] ?? null;
-            if (!is_array($period) || ($period['starts_on'] ?? null) !== sprintf('%04d-01-01', $origin) || ($period['ends_on'] ?? null) !== sprintf('%04d-12-31', $origin)) $this->unsupportedPeriod();
+            if (!is_array($period) || !self::wholeYearPeriod($period, $origin)) $this->unsupportedPeriod();
         }
+        // Zdaňovací období před prvním účetním obdobím v MyÚčtu (účetnictví se vedlo jinde)
+        // evidence nezná; počet období mezi vznikem a uplatněním dokládá ručně zaevidovaná nebo
+        // převzatá ztráta. Mezery a zkrácená období UVNITŘ vedení účetnictví v MyÚčtu dál blokují.
+        $first = $periods === [] ? null : min(array_map(static fn (array $p): int => (int) $p['fiscal_year'], $periods));
         for ($item = min($origin, $year); $item <= max($origin, $year); ++$item) {
+            $labelled = array_values(array_filter($periods, static fn (array $p): bool => (int) $p['fiscal_year'] === $item));
+            if (count($labelled) === 1 && self::wholeYearPeriod($labelled[0], $item)) continue;
             $matches = array_values(array_filter($periods, static fn (array $p): bool => (int) $p['fiscal_year'] === $item || ($p['starts_on'] <= sprintf('%04d-12-31', $item) && $p['ends_on'] >= sprintf('%04d-01-01', $item))));
-            // Opening-loss API records a calendar origin_year; it cannot describe a fiscal or shortened period.
-            if ($item === $origin && $source === null && $matches === []) continue;
-            if (count($matches) !== 1 || $matches[0]['starts_on'] !== sprintf('%04d-01-01', $item) || $matches[0]['ends_on'] !== sprintf('%04d-12-31', $item)) $this->unsupportedPeriod();
+            if ($matches === [] && ($item === $origin || ($first !== null && $item < $first))) continue;
+            $this->unsupportedPeriod();
         }
+    }
+
+    /**
+     * Celé dvanáctiměsíční zdaňovací období začínající v roce `$year`: kalendářní rok, nebo
+     * hospodářský rok od prvního dne měsíce (§ 21a ZDP). Zkrácené a prodloužené období ne.
+     *
+     * @param array<string,mixed> $period
+     */
+    private static function wholeYearPeriod(array $period, int $year): bool
+    {
+        $start = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) ($period['starts_on'] ?? ''));
+        if ($start === false || (int) $start->format('Y') !== $year || $start->format('d') !== '01') return false;
+        return ($period['ends_on'] ?? null) === $start->modify('+1 year -1 day')->format('Y-m-d');
     }
 
     private function importedOwner(array $owner, int $year): bool
@@ -466,12 +540,116 @@ final class TaxLossService
         throw new TaxReturnException('loss_allocation_owner_unverified', 'Vlastník nebo stav uplatnění daňové ztráty není průkazný. Evidence se nezměnila.', 409);
     }
 
+    /** Druh dokladu období ztráty zaevidované ručně z podaných přiznání (bez přiznání v MyÚčtu). */
+    public const OPENING_DECLARED = 'opening_declared';
+
+    /**
+     * Ruční zaevidování daňové ztráty z období před vedením účetnictví v MyÚčtu (karta Daňové
+     * ztráty u přiznání). Údaje se přebírají z podaných přiznání: období vzniku (u hospodářského
+     * roku jeho skutečné hranice), výše ztráty v celých Kč a součet uplatněný v přiznáních
+     * podaných mimo MyÚčto do roku `appliedUntilYear` včetně. Uplatnění z přiznání MyÚčta
+     * evidence vlastní sama a ruční zápis je nemění.
+     *
+     * Ztrátu, kterou stanovilo přiznání v MyÚčtu (nebo převzaté podané přiznání), takto přepsat
+     * nejde. Snížit ztrátu pod částku už uplatněnou v přiznáních MyÚčta také ne.
+     *
+     * @return array{origin_year:int,amount:float,applied_before:float,applied_until_year:?int,starts_on:string,ends_on:string}
+     */
+    public function registerOpening(int $supplierId, string $type, int $originYear, float $amount, float $appliedBefore = 0.0, ?int $appliedUntilYear = null, ?string $startsOn = null, ?string $endsOn = null): array
+    {
+        if (!in_array($type, ['fo', 'po'], true)) throw new \InvalidArgumentException('Invalid taxpayer type.');
+        $startsOn ??= sprintf('%04d-01-01', $originYear);
+        $endsOn ??= sprintf('%04d-12-31', $originYear);
+        $amountCents = TaxLossAllocationPlan::cents(round($amount, 2));
+        $beforeCents = TaxLossAllocationPlan::cents(round($appliedBefore, 2));
+        $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $startsOn);
+        $end = \DateTimeImmutable::createFromFormat('!Y-m-d', $endsOn);
+        if ($originYear < 2000 || $originYear > 2100 || $start === false || $end === false
+            || $start->format('Y-m-d') !== $startsOn || $end->format('Y-m-d') !== $endsOn
+            || (int) $start->format('Y') !== $originYear || $end <= $start || $end > $start->modify('+24 months')) {
+            throw new TaxReturnException('loss_opening_invalid', 'Zadejte rok vzniku ztráty a skutečné hranice zdaňovacího období, které v daném roce začalo (nejvýše 24 měsíců).', 422);
+        }
+        if (bccomp($amountCents, '0', 0) <= 0 || bcmod($amountCents, '100', 0) !== '0' || bcmod($beforeCents, '100', 0) !== '0'
+            || bccomp($beforeCents, '0', 0) < 0 || bccomp($beforeCents, $amountCents, 0) > 0) {
+            throw new TaxReturnException('loss_opening_invalid', 'Ztráta i již uplatněná část se zadávají v celých Kč; uplatněná část nesmí převýšit ztrátu.', 422);
+        }
+        if (bccomp($beforeCents, '0', 0) > 0 && ($appliedUntilYear === null || $appliedUntilYear <= $originYear || $appliedUntilYear > $originYear + 5)) {
+            throw new TaxReturnException('loss_opening_invalid', 'U již uplatněné části uveďte poslední rok, ve kterém byla v podaném přiznání uplatněna (1 až 5 let po vzniku).', 422);
+        }
+        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $type, $originYear, $amountCents, $beforeCents, $appliedUntilYear, $startsOn, $endsOn): array {
+            $this->lockNativeContext($supplierId, $type);
+            $pdo = $this->db->pdo();
+            $q = $pdo->prepare('SELECT id, source_return_id FROM tax_losses WHERE supplier_id=? AND taxpayer_type=? AND origin_year=? FOR UPDATE');
+            $q->execute([$supplierId, $type, $originYear]);
+            $existing = $q->fetch(\PDO::FETCH_ASSOC) ?: null;
+            if ($existing !== null && $existing['source_return_id'] !== null) {
+                throw new TaxReturnException('loss_opening_owned', 'Ztrátu roku ' . $originYear . ' stanovilo přiznání evidované v MyÚčtu; opravte ji tímto přiznáním.', 409);
+            }
+            if ($appliedUntilYear !== null && bccomp($beforeCents, '0', 0) > 0) {
+                $q = $pdo->prepare('SELECT MIN(fiscal_year) FROM accounting_periods WHERE supplier_id=?');
+                $q->execute([$supplierId]);
+                $first = $q->fetchColumn();
+                if ($first !== null && $first !== false && $appliedUntilYear >= (int) $first) {
+                    throw new TaxReturnException('loss_opening_invalid', 'Ručně se zadává jen uplatnění v přiznáních za roky před vedením účetnictví v MyÚčtu (do roku ' . ((int) $first - 1) . '); od roku ' . (int) $first . ' ho eviduje přiznání v MyÚčtu.', 422);
+                }
+            }
+            $owned = '0';
+            if ($existing !== null) {
+                $q = $pdo->prepare('SELECT applied_year, amount, applied_return_id FROM tax_loss_applications WHERE loss_id=? FOR UPDATE');
+                $q->execute([(int) $existing['id']]);
+                foreach ($q->fetchAll(\PDO::FETCH_ASSOC) as $app) {
+                    if ($app['applied_return_id'] === null) continue;
+                    $owned = bcadd($owned, TaxLossAllocationPlan::cents($app['amount']), 0);
+                    if ($appliedUntilYear !== null && bccomp($beforeCents, '0', 0) > 0 && (int) $app['applied_year'] <= $appliedUntilYear) {
+                        throw new TaxReturnException('loss_opening_invalid', 'V roce ' . $app['applied_year'] . ' uplatňuje ztrátu přiznání v MyÚčtu; ruční uplatnění zadejte jen za dřívější roky.', 422);
+                    }
+                }
+            }
+            if (bccomp(bcadd($owned, $beforeCents, 0), $amountCents, 0) > 0) {
+                throw new TaxReturnException('loss_already_applied', 'Ztrátu nelze snížit pod částku už uplatněnou v přiznáních (' . number_format((float) TaxLossAllocationPlan::amount(bcadd($owned, $beforeCents, 0)), 0, ',', ' ') . ' Kč).', 409);
+            }
+            $pdo->prepare('INSERT INTO tax_losses (supplier_id, taxpayer_type, origin_year, origin_starts_on, origin_ends_on, period_proof_kind, period_proof_hash, amount, source_return_id)
+                           VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL)
+                           ON DUPLICATE KEY UPDATE origin_starts_on=VALUES(origin_starts_on), origin_ends_on=VALUES(origin_ends_on),
+                                                   period_proof_kind=VALUES(period_proof_kind), period_proof_hash=NULL, amount=VALUES(amount)')
+                ->execute([$supplierId, $type, $originYear, $startsOn, $endsOn, self::OPENING_DECLARED, TaxLossAllocationPlan::amount($amountCents)]);
+            $lossId = $existing !== null ? (int) $existing['id'] : (int) $pdo->lastInsertId();
+            $pdo->prepare('DELETE FROM tax_loss_applications WHERE loss_id=? AND supplier_id=? AND applied_return_id IS NULL')->execute([$lossId, $supplierId]);
+            if (bccomp($beforeCents, '0', 0) > 0) {
+                $pdo->prepare('INSERT INTO tax_loss_applications (supplier_id, taxpayer_type, loss_id, applied_year, applied_return_id, amount) VALUES (?, ?, ?, ?, NULL, ?)')
+                    ->execute([$supplierId, $type, $lossId, $appliedUntilYear, TaxLossAllocationPlan::amount($beforeCents)]);
+            }
+            return ['origin_year' => $originYear, 'amount' => (float) TaxLossAllocationPlan::amount($amountCents),
+                'applied_before' => (float) TaxLossAllocationPlan::amount($beforeCents), 'applied_until_year' => bccomp($beforeCents, '0', 0) > 0 ? $appliedUntilYear : null,
+                'starts_on' => $startsOn, 'ends_on' => $endsOn];
+        });
+    }
+
+    /** Smaže ručně zaevidovanou ztrátu, pokud ji žádné přiznání v MyÚčtu neuplatnilo. */
+    public function deleteOpening(int $supplierId, string $type, int $originYear): void
+    {
+        (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $type, $originYear): void {
+            $this->lockNativeContext($supplierId, $type);
+            $pdo = $this->db->pdo();
+            $q = $pdo->prepare('SELECT tl.id, tl.source_return_id, (SELECT COUNT(*) FROM tax_loss_applications a WHERE a.loss_id = tl.id AND a.applied_return_id IS NOT NULL) AS owned
+                                  FROM tax_losses tl WHERE tl.supplier_id=? AND tl.taxpayer_type=? AND tl.origin_year=? FOR UPDATE');
+            $q->execute([$supplierId, $type, $originYear]);
+            $row = $q->fetch(\PDO::FETCH_ASSOC);
+            if ($row === false) throw new TaxReturnException('not_found', 'Ztráta roku ' . $originYear . ' v evidenci není.', 404);
+            if ($row['source_return_id'] !== null) throw new TaxReturnException('loss_opening_owned', 'Ztrátu roku ' . $originYear . ' stanovilo přiznání evidované v MyÚčtu; opravte ji tímto přiznáním.', 409);
+            if ((int) $row['owned'] > 0) throw new TaxReturnException('loss_already_applied', 'Ztrátu roku ' . $originYear . ' už uplatňuje přiznání v MyÚčtu; nejdřív ho vraťte do rozpracovaného stavu.', 409);
+            $pdo->prepare('DELETE FROM tax_losses WHERE id=? AND supplier_id=?')->execute([(int) $row['id'], $supplierId]);
+        });
+    }
+
     /** @return list<array{origin_year:int,amount:float,applied:float}> */
     private function rows(int $supplierId, string $type): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT tl.origin_year, tl.amount,
-                    COALESCE((SELECT SUM(a.amount) FROM tax_loss_applications a WHERE a.loss_id = tl.id), 0) AS applied
+            'SELECT tl.origin_year, tl.amount, tl.source_return_id, tl.period_proof_kind, tl.origin_starts_on, tl.origin_ends_on,
+                    COALESCE((SELECT SUM(a.amount) FROM tax_loss_applications a WHERE a.loss_id = tl.id), 0) AS applied,
+                    COALESCE((SELECT SUM(a.amount) FROM tax_loss_applications a WHERE a.loss_id = tl.id AND a.applied_return_id IS NULL), 0) AS applied_opening,
+                    (SELECT MAX(a.applied_year) FROM tax_loss_applications a WHERE a.loss_id = tl.id AND a.applied_return_id IS NULL) AS applied_opening_year
                FROM tax_losses tl
               WHERE tl.supplier_id = ? AND tl.taxpayer_type = ?
               ORDER BY tl.origin_year ASC'

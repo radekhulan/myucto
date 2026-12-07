@@ -152,6 +152,8 @@ final class TaxReturnLossAllocationTest extends TestCase
     public function testMissingIntermediatePeriodProofCannotBecomeAStatutoryYearWindow(): void
     {
         $this->losses()->registerOpeningLoss($this->supplierId, 'po', 2046, 100000);
+        // Mezera UVNITŘ vedení účetnictví v MyÚčtu (2047 a 2049 bez 2048) dál blokuje.
+        (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->create($this->supplierId, 2047, '2047-01-01', '2047-12-31');
         $draft = $this->draft(80000);
         try { $this->finish($draft); self::fail('Missing intermediate period evidence is unsupported.'); }
         catch (TaxReturnException $e) { self::assertSame('loss_allocation_period_unsupported', $e->errorCode); }
@@ -187,14 +189,17 @@ final class TaxReturnLossAllocationTest extends TestCase
         self::assertSame($before, $this->state());
     }
 
-    public function testImportedOriginWithoutHistoricalPeriodProofReturnsTypedUnsupported(): void
+    /**
+     * Ztráta z převzatého podaného přiznání za rok před vedením účetnictví v MyÚčtu: období
+     * dokládá samo podání, takže ji přiznání uplatní (dřív `loss_allocation_period_unsupported`
+     * a migrovaná firma ztrátu uplatnit nemohla).
+     */
+    public function testImportedOriginBeforeFirstPeriodIsAppliedFromFiling(): void
     {
         $source = (new TaxReturnRepository($this->db))->create($this->supplierId, 2048, 'po', ['filed_source' => ['forma' => 'B', 'period_to' => '2048-12-31', 'file_sha1' => str_repeat('a', 40)]], $this->userId);
         $this->losses()->reconcileFinalize($this->supplierId, 'po', 2048, 100000, 0, (int) $source['id']);
-        $draft = $this->draft(80000); $before = $this->state();
-        try { $this->finish($draft); self::fail('Imported year-only loss does not prove its original taxable period.'); }
-        catch (TaxReturnException $e) { self::assertSame('loss_allocation_period_unsupported', $e->errorCode); }
-        self::assertSame($before, $this->state());
+        $this->finish($this->draft(80000));
+        self::assertSame([2048 => '80000.00'], $this->amounts());
     }
 
     public function testFutureApplicationDoesNotRewriteHistoricalDppoAppendixCard(): void

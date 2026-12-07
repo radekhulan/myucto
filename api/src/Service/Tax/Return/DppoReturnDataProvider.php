@@ -93,7 +93,7 @@ final class DppoReturnDataProvider
         $bankAccount = $this->pickBankAccount($bankAccounts, $inputs['bank_account_id'] ?? null, $warnings);
         if ($decree === '504') {
             if ($this->nonprofit === null) throw new TaxReturnException('nonprofit_dppo_provider_required', 'Výpočet504 vyžaduje úplný nativní zdroj podkladů.', 422);
-            return $this->nonprofit->gather($supplierId, $year, $inputs) + ['bank_accounts'=>$bankAccounts,'bank_account'=>$bankAccount];
+            return $this->nonprofit->gather($supplierId, $year, $inputs) + ['bank_accounts'=>$bankAccounts,'bank_account'=>$bankAccount,'legal_form'=>LossDeductionEligibility::legalForm($this->db->pdo(), $supplierId)];
         }
         $period = $this->periods->findByYear($supplierId, $year);
         // Osobní společnost (v.o.s., k.s.): část základu daně se daní u společníků ({@see PartnershipTaxShare}).
@@ -102,6 +102,7 @@ final class DppoReturnDataProvider
             return [
                 'accounting_decree' => $decree,
                 'partnership' => $partnership,
+                'legal_form' => LossDeductionEligibility::legalForm($this->db->pdo(), $supplierId),
                 'period' => null,
                 'vh' => 0.0,
                 'non_deductible_costs' => 0.0,
@@ -170,6 +171,7 @@ final class DppoReturnDataProvider
         return [
             'accounting_decree' => $decree,
             'partnership' => $partnership,
+            'legal_form' => LossDeductionEligibility::legalForm($this->db->pdo(), $supplierId),
             'period' => [
                 'id' => (int) $period['id'],
                 'starts_on' => $startsOn,

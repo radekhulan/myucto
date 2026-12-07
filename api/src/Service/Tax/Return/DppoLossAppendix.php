@@ -34,6 +34,59 @@ final class DppoLossAppendix
         return$card+['proof_hash'=>NonprofitTaxRules::hash($card)];
     }
 
+    /**
+     * Tabulka E přílohy č. 1 II. oddílu pro DPPO podle vyhlášky 500 z evidence daňových ztrát.
+     * Řádky a částky dává stejný plán uplatnění od nejstarší ztráty, jaký při finalizaci zapíše
+     * {@see TaxLossService::allocationPlan()}, takže sloupec 4 celkem odpovídá ř. 230. Období
+     * vzniku se bere z evidence (ručně zaevidovaná ztráta), jinak z účetního období MyÚčta
+     * daného roku, jinak kalendářní rok. Na rozdíl od {@see build()} (nativní 504 s neměnným
+     * podkladem) nevyžaduje doklad období podepsaný finálním přiznáním MyÚčta, proto karta
+     * nese `basis: ledger` a smí mít hospodářský rok vzniku.
+     *
+     * @param list<array<string,mixed>> $losses řádky {@see TaxLossService::dppoLedgerAppendixCard()}
+     */
+    public static function buildLedger(int $year, array $period, array $losses, float $requested, float $yearLoss, int $carryYears, int $carrybackYears = 0, float $carrybackLimit = 0.0): array
+    {
+        $requestedCents = TaxLossAllocationPlan::cents($requested);
+        $relevant = array_values(array_filter($losses, static fn (array $loss): bool => TaxLossAllocationPlan::eligibleOrigin((int) ($loss['origin_year'] ?? 0), $year, $carryYears, $carrybackYears)));
+        $rows = [];
+        if ($relevant !== [] || bccomp($requestedCents, '0', 0) !== 0) {
+            foreach ($relevant as &$loss) {
+                $loss['applied'] ??= $loss['applied_before_period'] ?? 0;
+                $loss['carried_back'] ??= 0;
+            }
+            unset($loss);
+            $plan = TaxLossAllocationPlan::build($relevant, $year, $requested, $carryYears, $carrybackYears, $carrybackLimit);
+            if (($plan['unallocated_cents'] ?? null) !== '0') {
+                throw new TaxReturnException('loss_allocation_insufficient', 'Odečet ztráty na ř. 230 převyšuje ztráty evidované k uplatnění v tomto roce. Doplňte ztrátu do evidence daňových ztrát, nebo odečet snižte.', 409);
+            }
+            $chunks = array_column($plan['chunks'], 'amount_cents', 'loss_id');
+            foreach ($relevant as $loss) {
+                $origin = (int) $loss['origin_year'];
+                $amount = TaxLossAllocationPlan::cents($loss['amount'] ?? 0);
+                $prior = TaxLossAllocationPlan::cents($loss['applied_before_period'] ?? 0);
+                $available = bcsub($amount, $prior, 0);
+                $applied = $chunks[(int) $loss['id']] ?? '0';
+                if (bccomp($available, '0', 0) < 0 || bccomp($applied, $available, 0) > 0) self::invalid();
+                $rest = $origin < $year && $origin + $carryYears === $year ? '0' : bcsub($available, $applied, 0);
+                $rows[] = self::row((int) $loss['id'], (string) $loss['period_starts_on'], (string) $loss['period_ends_on'], $amount, $prior, $applied, $rest);
+            }
+        }
+        $yearLossCents = TaxLossAllocationPlan::cents($yearLoss);
+        if (bccomp($yearLossCents, '0', 0) > 0) $rows[] = self::row(null, (string) $period['starts_on'], (string) $period['ends_on'], $yearLossCents, '0', '0', $yearLossCents);
+        usort($rows, static fn (array $a, array $b): int => strcmp($b['starts_on'], $a['starts_on']));
+        if (count($rows) > 40) self::invalid();
+        $applied = '0';
+        $remaining = '0';
+        foreach ($rows as $row) {
+            $applied = bcadd($applied, $row['applied_cents'], 0);
+            $remaining = bcadd($remaining, $row['remaining_cents'], 0);
+        }
+        if ($applied !== $requestedCents) self::invalid();
+        $card = ['version' => 1, 'basis' => 'ledger', 'period' => ['starts_on' => $period['starts_on'] ?? null, 'ends_on' => $period['ends_on'] ?? null], 'rows' => $rows, 'applied_cents' => $applied, 'remaining_cents' => $remaining];
+        return $card + ['proof_hash' => NonprofitTaxRules::hash($card)];
+    }
+
     public static function verify(array $card, float $expectedApplied, float $expectedYearLoss): void
     {
         $hash=$card['proof_hash']??null;unset($card['proof_hash']);if(($card['version']??null)!==1||!is_string($hash)||!hash_equals($hash,NonprofitTaxRules::hash($card))||($card['applied_cents']??null)!==TaxLossAllocationPlan::cents($expectedApplied)||!is_array($card['rows']??null)||count($card['rows'])>40)self::invalid();
@@ -44,7 +97,7 @@ final class DppoLossAppendix
             foreach(['amount_cents','applied_before_cents','applied_cents','remaining_cents']as$key){self::whole($row[$key]??null);if(bccomp($row[$key],'0',0)<0)self::invalid();}
             $used=bcadd($row['applied_before_cents'],$row['applied_cents'],0);if(bccomp($used,$row['amount_cents'],0)>0||bccomp(bcadd($used,$row['remaining_cents'],0),$row['amount_cents'],0)>0)self::invalid();
             if($id===null){if($current||$row['starts_on']!==$period['starts_on']||$row['ends_on']!==$period['ends_on']||$row['applied_before_cents']!=='0'||$row['applied_cents']!=='0'||$row['remaining_cents']!==$row['amount_cents'])self::invalid();$current=true;$currentAmount=$row['amount_cents'];}
-            elseif($row['starts_on']!==substr($row['starts_on'],0,4).'-01-01'||$row['ends_on']!==substr($row['starts_on'],0,4).'-12-31')self::invalid();
+            elseif(($card['basis']??null)!=='ledger'&&($row['starts_on']!==substr($row['starts_on'],0,4).'-01-01'||$row['ends_on']!==substr($row['starts_on'],0,4).'-12-31'))self::invalid();
             $applied=bcadd($applied,$row['applied_cents'],0);$remaining=bcadd($remaining,$row['remaining_cents'],0);
         }
         if($applied!==$card['applied_cents']||$remaining!==($card['remaining_cents']??null)||$currentAmount!==TaxLossAllocationPlan::cents($expectedYearLoss))self::invalid();

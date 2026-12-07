@@ -138,6 +138,17 @@ final class DppoReturnCalculator
         // až v builderu (jediné místo, které zná pravidlo paušálu dopravy).
         $line62Items = $this->line62Items($inputs['manual_increase_items'] ?? []);
         $lossCarry = max(0.0, TaxFormAmount::kc((float) ($inputs['loss_carryforward'] ?? 0)));
+        // § 34 odst. 3: obecně prospěšná společnost (mimo vysoké školy a poskytovatele
+        // zdravotních služeb) daňovou ztrátu neodečítá ani nepřenáší.
+        $lossExcluded = LossDeductionEligibility::excluded(isset($data['legal_form']) ? (string) $data['legal_form'] : null, $inputs);
+        if ($lossExcluded && $lossCarry > 0.0) {
+            $warnings[] = 'Obecně prospěšná společnost nemůže odečíst daňovou ztrátu (§ 34 odst. 3 ZDP); zadaný odečet '
+                . number_format($lossCarry, 0, ',', ' ') . ' Kč se neuplatní. Výjimka platí jen pro o.p.s., která je vysokou školou '
+                . 'nebo poskytovatelem zdravotních služeb; tu označte u odečtu ztráty.';
+        }
+        if ($lossExcluded) {
+            $lossCarry = 0.0;
+        }
         [$donations, $donationWarnings] = $this->resolveDonations($inputs, (float) ($c['donation_min_po'] ?? 2000));
         $donations = TaxFormAmount::kc($donations);
         $warnings = array_merge($warnings, $donationWarnings);
@@ -526,6 +537,7 @@ final class DppoReturnCalculator
                 'total_tax' => $totalTax,
                 'balance_due' => $balanceDue,
                 'loss_applied' => $lossApplied,
+                'loss_deduction_excluded' => $lossExcluded,
                 'rnd_applied' => $rndApplied,
                 'education_applied' => $eduApplied,
                 'donation_applied' => $donationApplied,

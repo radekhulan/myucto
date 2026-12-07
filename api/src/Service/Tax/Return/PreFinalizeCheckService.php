@@ -78,6 +78,10 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkNonDeductibleAccounts($supplierId, $startsOn, $endsOn, $isDoubleEntry);
         $checks[] = $this->checkVatReturnsFiled($supplierId, $startsOn, $endsOn);
         $checks[] = $this->checkExpenseModeTransition((array) ($computation['warnings'] ?? []));
+        $checks[] = $this->checkLossAllocation($podklady);
+        if ($type === 'po') {
+            $checks[] = $this->checkLegalForm($podklady);
+        }
         array_push($checks, ...$this->unsupportedCaseChecks(
             $supplierId, $type, $podklady, (array) ($computation['result'] ?? []), $inputs
         ));
@@ -502,6 +506,46 @@ final class PreFinalizeCheckService
     }
 
     /** @param list<string> $warnings */
+    /**
+     * Odečet daňové ztráty (ř. 230 DPPO, § 34) musí jít přiřadit k evidovaným ztrátám tak,
+     * jak to při finalizaci udělá {@see TaxLossService::allocationPlan()}. Problém zjistí výpočet
+     * přiznání stejnou funkcí ({@see TaxReturnService::compute()}); tady z něj je blokující
+     * nález s cestou do evidence ztrát, aby `can_finalize` neslibovalo finalizaci, která skončí 409.
+     *
+     * @param array<string,mixed> $podklady
+     * @return array<string,mixed>
+     */
+    private function checkLossAllocation(array $podklady): array
+    {
+        $problem = $podklady['loss_allocation_error'] ?? null;
+        if (!is_array($problem)) {
+            return ['key' => 'loss_allocation', 'severity' => 'info', 'ok' => true, 'na' => true, 'value' => null];
+        }
+        return [
+            'key' => 'loss_allocation',
+            'severity' => self::BLOCKING,
+            'ok' => false,
+            'value' => ['code' => (string) ($problem['code'] ?? ''), 'message' => (string) ($problem['message'] ?? '')],
+        ];
+    }
+
+    /**
+     * Právní forma firmy (kód ARES) chybí: DPPO podle ní pozná osobní společnost (ř. 201)
+     * a obecně prospěšnou společnost (§ 34 odst. 3). Bez ní by se v.o.s. a k.s. zdanily jako
+     * kapitálová společnost. Formulář odkáže do nastavení firmy.
+     *
+     * @param array<string,mixed> $podklady
+     * @return array<string,mixed>
+     */
+    private function checkLegalForm(array $podklady): array
+    {
+        if (!array_key_exists('legal_form', $podklady)) {
+            return ['key' => 'legal_form', 'severity' => 'info', 'ok' => true, 'na' => true, 'value' => null];
+        }
+        $legalForm = $podklady['legal_form'];
+        return ['key' => 'legal_form', 'severity' => 'warning', 'ok' => is_string($legalForm) && $legalForm !== '', 'value' => ['legal_form' => $legalForm]];
+    }
+
     private function checkExpenseModeTransition(array $warnings): array
     {
         foreach ($warnings as $warning) {

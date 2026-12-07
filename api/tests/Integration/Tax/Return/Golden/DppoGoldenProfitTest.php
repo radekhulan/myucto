@@ -78,6 +78,20 @@ final class DppoGoldenProfitTest extends DppoGoldenTestCase
         self::assertSame('computed_from_ledger', $preview['suggested_source']);
     }
 
+    /** Chybějící právní forma je nález předfinalizační kontroly (UI z něj odkáže do nastavení firmy). */
+    public function testMissingLegalFormIsReported(): void
+    {
+        $this->company('Kontrolní bez právní formy', null, [[self::YEAR, '2025-01-01', '2025-12-31']]);
+        $this->post('2025-03-31', [['311', '602', 100000]]);
+        $checks = array_column($this->draft(self::YEAR)['prefinalize_check']['checks'], null, 'key');
+        self::assertFalse($checks['legal_form']['ok']);
+        self::assertSame('warning', $checks['legal_form']['severity']);
+
+        $this->company('Kontrolní s právní formou s.r.o.', '112', [[self::YEAR, '2025-01-01', '2025-12-31']]);
+        $checks = array_column($this->draft(self::YEAR)['prefinalize_check']['checks'], null, 'key');
+        self::assertTrue($checks['legal_form']['ok']);
+    }
+
     /**
      * Základ těsně pod tisícem a halíře na obou stranách: zaokrouhlení po řádcích nesmí
      * posunout základ o korunu proti ř. 10 + 70 − 170 a ř. 270 jde vždy dolů.

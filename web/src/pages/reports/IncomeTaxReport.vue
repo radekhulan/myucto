@@ -3,7 +3,7 @@ import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type FiledImportResult, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
-import { apiErrorMessage } from '@/api/errors'
+import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/errors'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
@@ -12,6 +12,7 @@ import { useSupplierStore } from '@/stores/supplier'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
 import { downloadApiFile } from '@/utils/downloadFile'
@@ -83,6 +84,8 @@ const podkladyPeriod = computed<{ starts_on: string; ends_on: string } | null>((
 })
 const saving = ref(false)
 const error = ref('')
+// Kód chyby načtení přiznání: chyby DPPO neziskové organizace (504) mají cestu do sekce DPPO neziskové.
+const errorCode = ref('')
 
 // Editovatelná kopie ručních vstupů (draft) + dirty tracking.
 const inputs = reactive<Record<string, any>>({})
@@ -205,6 +208,20 @@ function caseText(c: PreFinalizeCheck, field: 'message' | 'action'): string {
   return String(c.value?.[field] ?? '')
 }
 
+/** Hranice účetního období přiznání pro prokliky do deníku. */
+function periodBound(key: 'starts_on' | 'ends_on'): string {
+  const period = state.value?.podklady?.period as Record<string, unknown> | null | undefined
+  return typeof period?.[key] === 'string' ? (period[key] as string) : ''
+}
+
+/** Převezme dary z obratu účtu 543 do souhrnné částky darů (položky darů mají přednost). */
+function applyDonations543(amount: number) {
+  if (isFinal.value || (inputs.donation_items || []).length) return
+  inputs.donations = Math.round(amount * 100) / 100
+  dirty.value = true
+  switchTab('upravy')
+}
+
 function applyLossSuggestion() {
   if (isFinal.value) return
   inputs.loss_carryforward = taxLosses.value.suggested || 0
@@ -217,6 +234,8 @@ function blankInputs(): Record<string, any> {
     return {
       manual_increase_items: [], manual_decrease_items: [], donation_items: [],
       loss_carryforward: 0, donations: 0,
+      // § 34 odst. 3 — výjimka o.p.s. z vyloučení odečtu ztráty (null = žádná).
+      loss_exception_34_3: null,
       // § 34/4 — odečty na VaV (ř. 242) a odborné vzdělávání (ř. 243).
       rnd_deduction: 0, education_deduction: 0,
       disabled_employees_avg: 0, disabled_employees_severe_avg: 0,
@@ -335,6 +354,7 @@ async function loadClosing() {
 async function load() {
   loading.value = true
   error.value = ''
+  errorCode.value = ''
   exportWarning.value = ''
   try {
     const s = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
@@ -346,6 +366,7 @@ async function load() {
     await loadClosing()
   } catch (e) {
     error.value = apiErrorMessage(e)
+    errorCode.value = apiErrorCode(e)
     state.value = null
   } finally {
     loading.value = false
@@ -932,12 +953,28 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             </template>
             <template v-else-if="c.key === 'period_status'">
               {{ t('taxReturn.check_period_' + ((c.value?.status as string) || 'na')) }}
+              <div v-if="!c.ok && !c.na" class="mt-1">
+                <RouterLink :to="accountingPeriodRoute(year)" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="period-status-link">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+                  {{ t(c.value?.status === 'missing' ? 'taxReturn.check_period_create' : 'taxReturn.check_period_open_closing') }}
+                </RouterLink>
+              </div>
             </template>
             <template v-else-if="c.key === 'depreciation_551' && !c.na">
               551: {{ formatMoney(Number(c.value?.turnover ?? 0), 'CZK') }} · {{ t('taxReturn.check_dep_entries') }}: {{ formatMoney(Number(c.value?.accounting_entries ?? 0), 'CZK') }}
               <span v-if="!c.ok"> · {{ t('taxReturn.check_diff') }}: {{ formatMoney(Number(c.value?.diff ?? 0), 'CZK') }}</span>
               <div v-if="depreciationDuplicates(c).length">
                 {{ t('taxReturn.check_dep_duplicates') }}: {{ depreciationDuplicates(c).map((d) => d.inventory_number + ' ' + formatMoney(d.amount, 'CZK')).join(', ') }}
+              </div>
+              <div v-if="!c.ok" class="mt-1 flex flex-wrap gap-2">
+                <RouterLink :to="{ name: 'accounting-assets' }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="depreciation-551-assets">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+                  {{ t('taxReturn.check_dep_open_assets') }}
+                </RouterLink>
+                <RouterLink :to="{ name: 'accounting-journal', query: { account_from: '551', account_to: '551', date_from: periodBound('starts_on'), date_to: periodBound('ends_on') } }" :class="[btnOutline('neutral'), 'whitespace-nowrap']" data-testid="depreciation-551-journal">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.table" /></svg>
+                  {{ t('taxReturn.check_dep_open_journal') }}
+                </RouterLink>
               </div>
             </template>
             <template v-else-if="c.key === 'draft_assets_551' && !c.na">
@@ -951,6 +988,16 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <template v-else-if="c.key === 'donations_543' && !c.na">
               543: {{ formatMoney(Number(c.value?.turnover ?? 0), 'CZK') }} · {{ t('taxReturn.donations') }}: {{ formatMoney(Number(c.value?.donations_input ?? 0), 'CZK') }}
               <span v-if="!c.ok"> · {{ t('taxReturn.check_diff') }}: {{ formatMoney(Number(c.value?.diff ?? 0), 'CZK') }}</span>
+              <div v-if="!c.ok && !isFinal" class="mt-1 flex flex-wrap items-center gap-2">
+                <button v-if="!(inputs.donation_items || []).length" type="button" :class="[btnOutline('success'), 'whitespace-nowrap']" data-testid="donations-543-apply" @click="applyDonations543(Number(c.value?.turnover ?? 0))">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+                  {{ t('taxReturn.check_donations_apply') }}
+                </button>
+                <button v-else type="button" :class="[btnOutline('primary'), 'whitespace-nowrap']" @click="switchTab('upravy')">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                  {{ t('taxReturn.check_donations_open_items') }}
+                </button>
+              </div>
             </template>
             <template v-else-if="c.key === 'vh_vs_statement' && !c.na">
               {{ t('taxReturn.po_vh') }}: {{ formatMoney(Number(c.value?.return_vh ?? 0), 'CZK') }} · {{ t('taxReturn.check_statement_vh') }}: {{ formatMoney(Number(c.value?.statement_vh ?? 0), 'CZK') }}
@@ -978,6 +1025,24 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </RouterLink>
               </div>
             </template>
+            <template v-else-if="c.key === 'loss_allocation' && !c.ok">
+              {{ c.value?.message }}
+              <div class="mt-1">
+                <button type="button" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="loss-allocation-open" @click="switchTab('upravy')">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                  {{ t('taxReturn.check_loss_allocation_open') }}
+                </button>
+              </div>
+            </template>
+            <template v-else-if="c.key === 'legal_form' && !c.ok">
+              {{ t('taxReturn.check_legal_form_missing') }}
+              <div class="mt-1">
+                <RouterLink :to="{ name: 'admin-settings', query: { tab: 'company' }, hash: '#settings-legal-form' }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="legal-form-settings">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+                  {{ t('taxReturn.check_legal_form_open_settings') }}
+                </RouterLink>
+              </div>
+            </template>
             <template v-else-if="c.value?.message">{{ c.value.message }}</template>
           </div>
         </li>
@@ -990,7 +1055,15 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
     </div>
 
     <div v-if="loading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-8 text-center text-neutral-400">{{ t('common.loading') }}…</div>
-    <div v-else-if="error" class="bg-danger-50 border border-danger-500/40 text-danger-500 rounded-md p-3 text-sm mb-4">{{ error }}</div>
+    <div v-else-if="error" class="bg-danger-50 border border-danger-500/40 text-danger-500 rounded-md p-3 text-sm mb-4">
+      {{ error }}
+      <div v-if="errorCode.startsWith('nonprofit_dppo')" class="mt-2">
+        <RouterLink :to="{ name: 'accounting-nonprofit-dppo', query: { year: String(year) } }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="nonprofit-dppo-link">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+          {{ t('taxReturn.open_nonprofit_dppo') }}
+        </RouterLink>
+      </div>
+    </div>
 
     <template v-if="state && !loading">
       <!-- Taby -->
@@ -1103,52 +1176,21 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         <div v-if="isFinal" class="text-sm text-neutral-500">{{ t('taxReturn.locked_hint') }}</div>
         <fieldset :disabled="isFinal" class="space-y-4">
           <!-- Evidence daňových ztrát §34 (FO i PO) -->
-          <div class="bg-surface border border-neutral-200 rounded-lg p-4">
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-sm font-semibold">{{ t('taxReturn.tax_losses_title') }}</span>
-              <span class="text-xs text-neutral-500">{{ t('taxReturn.tax_losses_carry', { n: taxLosses.carry_years }) }}</span>
-            </div>
-            <EmptyState v-if="!taxLosses.losses.length" dense accent="neutral" icon="archive"
-              :title="t('taxReturn.tax_losses_empty')" />
-            <div v-else class="overflow-x-auto">
-              <table class="w-full text-sm">
-                <thead>
-                  <tr class="text-left text-xs uppercase text-neutral-500">
-                    <th class="py-1 pr-3">{{ t('taxReturn.tax_losses_origin_year') }}</th>
-                    <th class="py-1 pr-3 text-right">{{ t('taxReturn.tax_losses_amount') }}</th>
-                    <th class="py-1 pr-3 text-right">{{ t('taxReturn.tax_losses_applied') }}</th>
-                    <th class="py-1 pr-3 text-right">{{ t('taxReturn.tax_losses_remaining') }}</th>
-                    <th class="py-1 pr-3 text-right">{{ t('taxReturn.tax_losses_expires') }}</th>
-                    <th class="py-1"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="l in taxLosses.losses" :key="l.origin_year" class="border-t border-neutral-100">
-                    <td class="py-1 pr-3">{{ l.origin_year }}</td>
-                    <td class="py-1 pr-3 text-right font-mono">{{ formatMoney(l.amount, 'CZK') }}</td>
-                    <td class="py-1 pr-3 text-right font-mono text-neutral-500">{{ formatMoney(l.applied, 'CZK') }}</td>
-                    <td class="py-1 pr-3 text-right font-mono font-semibold">{{ formatMoney(l.remaining, 'CZK') }}</td>
-                    <td class="py-1 pr-3 text-right">{{ l.expires_year }}</td>
-                    <td class="py-1">
-                      <span v-if="l.applicable" class="text-[11px] px-1.5 py-0.5 rounded bg-success-50 text-success-700">{{ t('taxReturn.tax_losses_applicable') }}</span>
-                      <span v-else class="text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500">{{ t('taxReturn.tax_losses_not_applicable') }}</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-              <div v-if="taxLosses.suggested > 0" class="flex items-center justify-between mt-3 pt-2 border-t border-neutral-100">
-                <span class="text-sm">{{ t('taxReturn.tax_losses_suggested') }}:
-                  <strong class="font-mono">{{ formatMoney(taxLosses.suggested, 'CZK') }}</strong></span>
-                <button type="button" @click="applyLossSuggestion" :disabled="isFinal"
-                  class="text-xs text-primary-600 disabled:text-neutral-400">{{ t('taxReturn.tax_losses_apply') }}</button>
-              </div>
-            </div>
-          </div>
+          <TaxLossLedger :card="taxLosses" :type="type" :year="year" :disabled="isFinal"
+            @apply-suggestion="applyLossSuggestion" @saved="load" />
           <template v-if="type === 'po'">
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <label class="text-sm">{{ t('taxReturn.loss_carryforward') }}
                   <input type="number" v-model.number="inputs.loss_carryforward" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+                <!-- § 34 odst. 3: o.p.s. ztrátu neodečítá, kromě vysoké školy a poskytovatele zdravotních služeb. -->
+                <label v-if="state?.podklady?.legal_form === '141'" class="text-sm" data-testid="loss-exception-34-3">{{ t('taxReturn.loss_exception_34_3') }}
+                  <select v-model="inputs.loss_exception_34_3" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md">
+                    <option :value="null">{{ t('taxReturn.loss_exception_34_3_none') }}</option>
+                    <option value="university">{{ t('taxReturn.loss_exception_34_3_university') }}</option>
+                    <option value="health_care">{{ t('taxReturn.loss_exception_34_3_health_care') }}</option>
+                  </select>
+                  <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.loss_exception_34_3_hint') }}</span></label>
                 <label class="text-sm">{{ t('taxReturn.donations') }}
                   <input type="number" v-model.number="inputs.donations" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" :disabled="(inputs.donation_items || []).length > 0" />
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.donations_hint_po') }}</span></label>

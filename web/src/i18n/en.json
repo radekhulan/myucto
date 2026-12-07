@@ -31355,7 +31355,10 @@
       "save_error": "Could not save the accounting framework.",
       "saved": "Accounting framework saved.",
       "title": "Accounting framework"
-    }
+    },
+    "legal_form": "Legal form (code)",
+    "legal_form_placeholder": "e.g. 112",
+    "legal_form_hint": "Three-digit code according to ARES (112 limited company, 121 joint-stock company, 111 general partnership, 113 limited partnership, 141 public benefit company). Also loaded by the ARES button next to the register entry."
   },
   "oss_rates": {
     "hint": "VAT rates of EU member states used to verify OSS documents. This is a control codebook, not the rates used on documents — those live under VAT rates.",
@@ -34905,7 +34908,32 @@
     "filed_import_done_replaced": "Draft return inputs were replaced with the filed values.",
     "filed_import_done_kept": "A draft return already exists, inputs were not changed.",
     "filed_import_source": "Inputs imported from the filed return (form {forma}, {date}).",
-    "check_failed": "The check could not be run. Reload it and contact support if it keeps failing."
+    "check_failed": "The check could not be run. Reload it and contact support if it keeps failing.",
+    "tax_losses_add": "Record a loss",
+    "tax_losses_delete_confirm": "Delete the manually recorded loss of {year}?",
+    "tax_losses_form_hint": "Copy a loss from the years before MyÚčto from the filed returns: the year and actual period in which it arose (for a fiscal year its boundaries), the loss amount and the part already deducted in returns filed outside MyÚčto. Deductions in MyÚčto returns are recorded by the application.",
+    "tax_losses_starts_on": "Period of origin from",
+    "tax_losses_ends_on": "Period of origin to",
+    "tax_losses_applied_before": "Already deducted outside MyÚčto",
+    "tax_losses_applied_until": "Last deducted in year",
+    "tax_losses_reason": "Source (filed return the figures come from)",
+    "loss_exception_34_3": "Exception from Section 34(3) (public benefit company)",
+    "loss_exception_34_3_none": "No exception - the loss cannot be deducted",
+    "loss_exception_34_3_university": "University",
+    "loss_exception_34_3_health_care": "Licensed health care provider",
+    "loss_exception_34_3_hint": "A public benefit company neither deducts nor carries forward a tax loss (Section 34(3) of the Income Tax Act) unless it is a university or a health care provider.",
+    "open_nonprofit_dppo": "Open nonprofit corporate income tax",
+    "check_period_create": "Create the accounting period",
+    "check_period_open_closing": "Open the period closing",
+    "check_dep_open_assets": "Open asset cards",
+    "check_dep_open_journal": "Show entries on 551",
+    "check_donations_apply": "Take donations from account 543",
+    "check_donations_open_items": "Edit donation items",
+    "check_loss_allocation": "Loss deduction against the loss register",
+    "check_loss_allocation_open": "Open the tax loss register",
+    "check_legal_form": "Legal form of the company",
+    "check_legal_form_missing": "The company has no legal form. The return uses it to recognise a partnership (line 201) and a public benefit company (Section 34(3)).",
+    "check_legal_form_open_settings": "Fill in company settings"
   },
   "tax": {
     "title": "Tax optimizer",

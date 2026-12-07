@@ -329,7 +329,46 @@ function vsQuery(variant?: TaxReturnVariant, seq?: number): string {
   return s ? `?${s}` : ''
 }
 
+/** Řádek karty Daňové ztráty (§ 34 ZDP). */
+export interface TaxLossRow {
+  origin_year: number
+  amount: number
+  applied: number
+  remaining: number
+  expires_year: number
+  applicable: boolean
+  /** Ručně zaevidovaná ztráta (bez přiznání v MyÚčtu) jde upravit a smazat. */
+  editable?: boolean
+  starts_on?: string | null
+  ends_on?: string | null
+  applied_opening?: number
+  applied_opening_year?: number | null
+}
+
+export interface TaxLossCard {
+  losses: TaxLossRow[]
+  available_total: number
+  suggested: number
+  carry_years: number
+}
+
+/** Ruční zaevidování ztráty z let před MyÚčtem (údaje z podaných přiznání). */
+export interface OpeningLossInput {
+  amount: number
+  applied_before: number
+  applied_until_year: number | null
+  starts_on: string
+  ends_on: string
+  reason: string
+}
+
 export const taxReturnApi = {
+  saveOpeningLoss: (type: TaxpayerType, year: number, originYear: number, body: OpeningLossInput) =>
+    api.put<{ tax_losses: TaxLossCard }>(`/tax-return/${type}/${year}/losses/${originYear}`, body).then(r => r.data.tax_losses),
+
+  deleteOpeningLoss: (type: TaxpayerType, year: number, originYear: number) =>
+    api.delete<{ tax_losses: TaxLossCard }>(`/tax-return/${type}/${year}/losses/${originYear}`).then(r => r.data.tax_losses),
+
   get: (type: TaxpayerType, year: number, variant?: TaxReturnVariant, seq?: number) =>
     api.get<TaxReturnState>(`/tax-return/${type}/${year}${vsQuery(variant, seq)}`).then(r => r.data),
 

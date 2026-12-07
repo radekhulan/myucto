@@ -5195,6 +5195,9 @@ final class Routes
             $g->put('/{type}/{year:[0-9]+}/inputs',    [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'putInputs']);
             $g->post('/{type}/{year:[0-9]+}/finalize', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'finalize']);
             $g->post('/{type}/{year:[0-9]+}/reopen',   [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'reopen']);
+            // Ruční evidence daňových ztrát z let před MyÚčtem (karta Daňové ztráty přiznání).
+            $g->put('/{type}/{year:[0-9]+}/losses/{origin:[0-9]+}',    [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'putOpeningLoss']);
+            $g->delete('/{type}/{year:[0-9]+}/losses/{origin:[0-9]+}', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'deleteOpeningLoss']);
             // E10 (audit 2026-07) — předfinalizační kontrolní checklist („závěrková kontrola").
             $g->get('/{type}/{year:[0-9]+}/prefinalize-check', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'prefinalizeCheck']);
             $g->get('/{type}/{year:[0-9]+}/xml/preview', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'previewXml']);

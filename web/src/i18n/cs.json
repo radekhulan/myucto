@@ -31355,7 +31355,10 @@
       "save_error": "Účetní rámec se nepodařilo uložit.",
       "saved": "Účetní rámec byl uložen.",
       "title": "Účetní rámec"
-    }
+    },
+    "legal_form": "Právní forma (kód)",
+    "legal_form_placeholder": "např. 112",
+    "legal_form_hint": "Třímístný kód podle ARES (112 s.r.o., 121 a.s., 111 v.o.s., 113 k.s., 141 o.p.s.). Načte se i tlačítkem z ARES u spisové značky."
   },
   "oss_rates": {
     "hint": "Sazby DPH členských států, proti kterým se ověřují OSS doklady. Je to kontrolní číselník, ne sazby pro doklad - ty se zakládají v Sazbách DPH.",
@@ -34905,7 +34908,32 @@
     "filed_import_done_replaced": "Vstupy rozpracovaného přiznání byly nahrazeny údaji z podaného přiznání.",
     "filed_import_done_kept": "Rozpracované přiznání už existuje, vstupy se nezměnily.",
     "filed_import_source": "Vstupy převzaty z podaného přiznání (forma {forma}, {date}).",
-    "check_failed": "Kontrolu se nepodařilo provést. Zkuste ji načíst znovu, při opakování kontaktujte podporu."
+    "check_failed": "Kontrolu se nepodařilo provést. Zkuste ji načíst znovu, při opakování kontaktujte podporu.",
+    "tax_losses_add": "Zaevidovat ztrátu",
+    "tax_losses_delete_confirm": "Smazat ručně zaevidovanou ztrátu roku {year}?",
+    "tax_losses_form_hint": "Ztrátu z let před vedením účetnictví v MyÚčtu opište z podaných přiznání: rok a skutečné období vzniku (u hospodářského roku jeho hranice), výši ztráty a část už uplatněnou v přiznáních podaných mimo MyÚčto. Uplatnění v přiznáních MyÚčta eviduje aplikace sama.",
+    "tax_losses_starts_on": "Období vzniku od",
+    "tax_losses_ends_on": "Období vzniku do",
+    "tax_losses_applied_before": "Již uplatněno mimo MyÚčto",
+    "tax_losses_applied_until": "Uplatněno naposledy v roce",
+    "tax_losses_reason": "Podklad (podané přiznání, ze kterého údaje pocházejí)",
+    "loss_exception_34_3": "Výjimka z § 34 odst. 3 (o.p.s.)",
+    "loss_exception_34_3_none": "Bez výjimky - ztrátu nelze odečíst",
+    "loss_exception_34_3_university": "Vysoká škola",
+    "loss_exception_34_3_health_care": "Poskytovatel zdravotních služeb s oprávněním",
+    "loss_exception_34_3_hint": "Obecně prospěšná společnost daňovou ztrátu neodečítá ani nepřenáší (§ 34 odst. 3 ZDP), pokud není vysokou školou nebo poskytovatelem zdravotních služeb.",
+    "open_nonprofit_dppo": "Otevřít DPPO neziskové organizace",
+    "check_period_create": "Založit účetní období",
+    "check_period_open_closing": "Otevřít uzávěrku období",
+    "check_dep_open_assets": "Otevřít karty majetku",
+    "check_dep_open_journal": "Zobrazit zápisy na 551",
+    "check_donations_apply": "Převzít dary z účtu 543",
+    "check_donations_open_items": "Upravit položky darů",
+    "check_loss_allocation": "Odečet daňové ztráty proti evidenci",
+    "check_loss_allocation_open": "Otevřít evidenci daňových ztrát",
+    "check_legal_form": "Právní forma firmy",
+    "check_legal_form_missing": "Firma nemá vyplněnou právní formu. Přiznání podle ní pozná osobní společnost (ř. 201) a obecně prospěšnou společnost (§ 34 odst. 3).",
+    "check_legal_form_open_settings": "Doplnit v nastavení firmy"
   },
   "tax": {
     "title": "Daňový optimalizátor",

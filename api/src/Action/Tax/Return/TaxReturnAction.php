@@ -105,6 +105,59 @@ final class TaxReturnAction
         ));
     }
 
+    /**
+     * Ruční zaevidování (nebo oprava) daňové ztráty z let před MyÚčtem v kartě Daňové ztráty.
+     * Tělo: amount, applied_before, applied_until_year, starts_on, ends_on, reason (povinný,
+     * jde do auditu).
+     */
+    public function putOpeningLoss(Request $request, Response $response, array $args): Response
+    {
+        if (($err = $this->requireAccess($request, $response, AccessLevel::WRITE)) !== null) {
+            return $err;
+        }
+        [$type, $year, $bad] = $this->params($args);
+        if ($bad !== null) {
+            return $bad($response);
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        $reason = trim((string) ($body['reason'] ?? ''));
+        if ($reason === '') {
+            return Json::error($response, 'validation_failed', 'Uveďte, z jakého podaného přiznání ztráta pochází.', 422);
+        }
+        $origin = (int) ($args['origin'] ?? 0);
+        $supplierId = SupplierGuard::currentId($request);
+        $userId = $this->userId($request);
+        return $this->run($response, function () use ($supplierId, $year, $type, $origin, $body, $reason, $userId, $request): array {
+            $card = $this->service->registerOpeningLoss($supplierId, $year, $type, $origin, $body);
+            $this->logger->log('tax_loss.opening_saved', $userId, null, null, [
+                'type' => $type, 'origin_year' => $origin, 'amount' => $body['amount'] ?? null,
+                'applied_before' => $body['applied_before'] ?? null, 'applied_until_year' => $body['applied_until_year'] ?? null,
+                'starts_on' => $body['starts_on'] ?? null, 'ends_on' => $body['ends_on'] ?? null, 'reason' => mb_substr($reason, 0, 500),
+            ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+            return ['tax_losses' => $card];
+        });
+    }
+
+    public function deleteOpeningLoss(Request $request, Response $response, array $args): Response
+    {
+        if (($err = $this->requireAccess($request, $response, AccessLevel::WRITE)) !== null) {
+            return $err;
+        }
+        [$type, $year, $bad] = $this->params($args);
+        if ($bad !== null) {
+            return $bad($response);
+        }
+        $origin = (int) ($args['origin'] ?? 0);
+        $supplierId = SupplierGuard::currentId($request);
+        $userId = $this->userId($request);
+        return $this->run($response, function () use ($supplierId, $year, $type, $origin, $userId, $request): array {
+            $card = $this->service->deleteOpeningLoss($supplierId, $year, $type, $origin);
+            $this->logger->log('tax_loss.opening_deleted', $userId, null, null, ['type' => $type, 'origin_year' => $origin],
+                $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+            return ['tax_losses' => $card];
+        });
+    }
+
     public function finalize(Request $request, Response $response, array $args): Response
     {
         if (($err = $this->requireAccess($request, $response, AccessLevel::WRITE, 'reports.finalize')) !== null) {

@@ -307,12 +307,31 @@ přiznání zůstane rozpracované a archiv ani evidence ztrát se nezmění. Op
 odpočtu nebo doplňte průkazné podklady. Uvolňuje se jen uplatnění nahrazovaného
 účinného přiznání; práce s nižší variantou nemění uplatnění vyšší finální varianty.
 
-Přesná alokace u DPPO podporuje doložený řetězec kalendářních zdaňovacích období.
-Pokud podklady obsahují hospodářské, zkrácené nebo neúplně doložené období, nelze
-přiznání s odpočtem ztráty finalizovat. Přiznání bez odpočtu ztráty tato kontrola
-neblokuje. Počáteční ztrátu přebíranou pouze rokem zadávejte touto cestou jen pro
-kalendářní zdaňovací období. U DPFO není pro kalendářní období vyžadováno založení
-podvojného účetnictví.
+Ztrátu z let, kdy se účetnictví vedlo mimo MyÚčto, zaevidujte tlačítkem **Zaevidovat
+ztrátu** v přehledu ztrát. Údaje opište z podaných přiznání: rok a skutečné období vzniku
+(u hospodářského roku jeho první a poslední den), výši ztráty v celých Kč, část už
+uplatněnou v přiznáních podaných mimo MyÚčto a rok, kdy byla uplatněna naposledy,
+a podklad, ze kterého údaje pocházejí (zapíše se do historie změn). Ručně zaevidovanou
+ztrátu lze upravit nebo smazat, dokud ji neuplatnilo přiznání v MyÚčtu. Ztrátu, kterou
+stanovilo přiznání v MyÚčtu, takto přepsat nejde.
+
+Zdaňovací období před prvním účetním obdobím v MyÚčtu dokládá zaevidovaná nebo převzatá
+ztráta. Uvnitř vedení účetnictví v MyÚčtu musí mít každý rok mezi vznikem a uplatněním
+ztráty právě jedno celé dvanáctiměsíční období (kalendářní nebo hospodářský rok); mezera
+nebo zkrácené období odpočet ztráty zablokuje.
+
+Předfinalizační kontrola ověří odečet ztráty stejně jako finalizace. Nález **Odečet daňové
+ztráty proti evidenci** blokuje finalizaci a tlačítkem otevře evidenci ztrát.
+
+U DPPO se k odečtu ztráty i ke ztrátě roku sestaví **tabulka E** přílohy č. 1 II. oddílu
+(období vzniku, výše ztráty, dříve uplatněno, uplatněno nyní, zbývá); sloupec 4 celkem
+se rovná ř. 230.
+
+**Obecně prospěšná společnost** (právní forma 141) daňovou ztrátu neodečítá ani nepřenáší
+(§ 34 odst. 3 ZDP). Odečet zadaný v přiznání se neuplatní a ztráta roku se do evidence
+nezapíše. Výjimkou je o.p.s., která je vysokou školou nebo poskytovatelem zdravotních
+služeb; vyberte ji v poli **Výjimka z § 34 odst. 3** u odečtu ztráty. Právní formu firmy
+doplníte v **Nastavení → Firma** (kód podle ARES, načte se i tlačítkem z ARES).
 
 ### 43.11.4 Náhled přiznání
 
@@ -543,11 +562,13 @@ kontrol, které dělá zkušená účetní ručně, aby se do XML nedostala tich
 stav **OK / upozornění** (nebo **nerelevantní** tam, kde se netýká daného typu poplatníka),
 u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
 
-- **Účetní období uzavřeno** - období roku má být `uzavřené`/`schválené`, ne otevřené.
+- **Účetní období uzavřeno** - období roku má být `uzavřené`/`schválené`, ne otevřené. Tlačítko
+  otevře uzávěrku, chybí-li období, jeho založení s předvyplněným rokem.
 - **Obrat účtu 551 = účetní odpisy** - obrat účtu 551 musí odpovídat účetním odpisům karet
   majetku, se kterými počítá rozdíl odpisů (ř. 50/150); rozdíl = zápisy na 551 mimo odpisy karet,
   například karty v konceptu, zůstatková cena vyřazeného majetku nebo ruční zápis. Upozorní i na
-  odpis roku, který je v převzatém deníku a modul majetku ho zaúčtoval podruhé.
+  odpis roku, který je v převzatém deníku a modul majetku ho zaúčtoval podruhé. Tlačítka otevřou
+  karty majetku a zápisy na 551 v deníku za období přiznání.
 - **Karty majetku v konceptu bez odpisů na 551** (jen DPPO) - karta v konceptu, k níž jsou v deníku
   roku účetní odpisy, snižuje základ bez daňového odpisu. Jde-li o kladné odpisy v deníku převzatém
   z jiného programu, je kontrola **blokující**: přiznání nejde finalizovat, dokud karty nedoplníte
@@ -555,6 +576,11 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   (kapitola [Majetek](28_Majetek.md), 28.4.1). Ruční zápis se stejným číslem jako karta, záporný zůstatek (storno)
   a nezisková organizace dostanou jen upozornění.
 - **Obrat účtu 543 = zadané dary (§ 20/8)** - dary na účtu 543 musí sedět s dary zadanými do přiznání.
+  Tlačítko **Převzít dary z účtu 543** doplní obrat do souhrnné částky darů (u položkových darů
+  otevře jejich úpravu); dar pod 2 000 Kč se odečíst nedá, proto ho ověřte.
+- **Odečet daňové ztráty proti evidenci** (blokující) - viz [Daňové ztráty](#danove-ztraty-34).
+- **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)
+  ani obecně prospěšnou společnost. Tlačítko otevře **Nastavení → Firma**.
 - **VH přiznání = VH výsledovky** - výsledek hospodaření z přiznání se porovná s výsledovkou
   (nezávislá cesta výpočtu přes výkaz zisku a ztráty); rozdíl signalizuje chybu v mapování osnovy.
 - **Nedaňové účty s obratem (ř. 40)** - informativní výčet nedaňových účtů s nenulovým obratem
@@ -718,7 +744,8 @@ php api/bin/tax-return-import.php --ico=<IČO> --filed=<soubor nebo adresář s 
 který z adresáře vybere za každý rok poslední podání firmy (dodatečné má přednost před
 opravným a řádným) a roky zpracuje vzestupně. Volba `--replace-draft` přepíše existující
 rozpracovaná přiznání, `--loss=RRRR:ČÁSTKA` doplní ztrátu roku, za který podání není,
-a `--dry-run` jen vypíše náhled.
+a `--dry-run` jen vypíše náhled. Jednotlivou ztrátu bez podání lze zaevidovat i v aplikaci
+tlačítkem **Zaevidovat ztrátu** v přehledu daňových ztrát.
 
 ### 43.11.15 Roční uzávěrka daňové evidence a snapshot DPFO
 

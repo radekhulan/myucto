@@ -655,6 +655,9 @@ final class SettingsAction
         $allowed = [
             'company_name', 'display_name', 'street', 'city', 'zip', 'country_id',
             'ic', 'dic', 'is_vat_payer', 'is_identified', 'email', 'phone', 'web', 'tagline', 'commercial_register',
+            // Právní forma (kód ARES, např. 112 s.r.o., 141 o.p.s.): DPPO podle ní určuje osobní
+            // společnost (ř. 201) a vyloučení odečtu ztráty (§ 34 odst. 3 ZDP).
+            'legal_form',
             'default_currency_id', 'default_vat_rate_id', 'default_payment_due_days', 'default_payment_due_unit',
             // logo_path / signature_path se NIKDY nemění přes mass-assignment — jen přes
             // dedikované endpointy EmailBrandingAction::uploadLogo (multipart, processed by
@@ -843,6 +846,13 @@ final class SettingsAction
                 return Json::error($response, 'validation_failed', 'epo_taxpayer_code musí být číslice 0-9 podle číselníku typ_popldpp.', 400);
             }
             $body['epo_taxpayer_code'] = $code === '' ? null : $code;
+        }
+        if (array_key_exists('legal_form', $body)) {
+            $legalForm = trim((string) ($body['legal_form'] ?? ''));
+            if ($legalForm !== '' && preg_match('/^\d{3}$/D', $legalForm) !== 1) {
+                return Json::error($response, 'validation_failed', 'Právní forma je třímístný kód podle číselníku ARES (např. 112 pro s.r.o.).', 400);
+            }
+            $body['legal_form'] = $legalForm === '' ? null : $legalForm;
         }
         if (array_key_exists('tax_entity_status', $body)
             && !array_key_exists((string) $body['tax_entity_status'], TaxpayerTypeCodebook::ENTITY_STATUSES)

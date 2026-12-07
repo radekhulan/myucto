@@ -424,6 +424,44 @@ final class TaxReturnService
      *
      * @return array<string,mixed>
      */
+    /**
+     * Ruční zaevidování daňové ztráty z let před MyÚčtem (karta Daňové ztráty přiznání roku
+     * `$year`). Vrací aktualizovanou kartu ztrát pro tento rok.
+     *
+     * @param array<string,mixed> $body origin_year, amount, applied_before, applied_until_year, starts_on, ends_on
+     * @return array<string,mixed>
+     */
+    public function registerOpeningLoss(int $supplierId, int $year, string $type, int $originYear, array $body): array
+    {
+        $this->assertType($type);
+        $this->assertSupplierType($supplierId, $type);
+        if ($originYear >= $year) {
+            throw new TaxReturnException('loss_opening_invalid', 'Ručně se eviduje ztráta z let před přiznáním (rok vzniku před rokem ' . $year . ').', 422);
+        }
+        $date = fn (mixed $v): ?string => is_string($v) && $v !== '' ? $v : null;
+        $until = $body['applied_until_year'] ?? null;
+        $this->losses->registerOpening(
+            $supplierId,
+            $type,
+            $originYear,
+            (float) ($body['amount'] ?? 0),
+            (float) ($body['applied_before'] ?? 0),
+            is_numeric($until) ? (int) $until : null,
+            $date($body['starts_on'] ?? null),
+            $date($body['ends_on'] ?? null),
+        );
+        return $this->losses->card($supplierId, $year, $type);
+    }
+
+    /** @return array<string,mixed> aktualizovaná karta ztrát roku `$year` */
+    public function deleteOpeningLoss(int $supplierId, int $year, string $type, int $originYear): array
+    {
+        $this->assertType($type);
+        $this->assertSupplierType($supplierId, $type);
+        $this->losses->deleteOpening($supplierId, $type, $originYear);
+        return $this->losses->card($supplierId, $year, $type);
+    }
+
     public function finalize(int $supplierId, int $year, string $type, int $expectedRowVersion, ?int $userId, string $variant = 'radne', int $variantSeq = 1, ?string $expectedNonprofitFilingProofHash = null): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type, Dppo504CapabilityService::FINALIZE);
@@ -923,7 +961,8 @@ final class TaxReturnService
             // Ztráta společnosti: u v.o.s. a k.s. jen část, která nepřipadá společníkům
             // (ř. 220, § 34 odst. 2 ZDP), {@see PartnershipTaxShare}.
             $base = (float) ($summary['base_after_partners'] ?? $summary['base'] ?? 0);
-            $yearLoss = $base < 0 ? round(-$base, 2) : 0.0;
+            // § 34 odst. 3: ztráta o.p.s. (mimo výjimky) se nestanoví k odečtu v dalších letech.
+            $yearLoss = $base < 0 && ($summary['loss_deduction_excluded'] ?? false) !== true ? round(-$base, 2) : 0.0;
         } else {
             $yearLoss = round(max(0.0, (float) ($summary['year_tax_loss'] ?? 0)), 2);
         }
@@ -1297,6 +1336,7 @@ final class TaxReturnService
             $appendix = $this->buildDppoAppendix($supplierId, (array) ($computation['podklady']['period'] ?? []), $year);
             $appendixWarnings = (array) ($appendix['warnings'] ?? []);
             unset($appendix['warnings']);
+            $appendix['loss_appendix'] = $computation['podklady']['loss_appendix'] ?? null;
             $built = $this->dppoXml->build($supplier, $year, $computation['result'], $meta, $appendix);
         }
         $formCode = 'dppdp9';
@@ -1979,6 +2019,9 @@ final class TaxReturnService
             $newTax = (float) ($result['summary']['total_tax'] ?? 0);
             $podklady = [
                 'accounting_decree' => $data['accounting_decree'],
+                // Právní forma: formulář podle ní nabízí výjimku z § 34 odst. 3 (o.p.s.)
+                // a odkaz do nastavení firmy, když chybí.
+                'legal_form' => $data['legal_form'] ?? null,
                 'period' => $data['period'],
                 'vh' => $data['vh'],
                 'non_deductible_costs' => $data['non_deductible_costs'],
@@ -2062,6 +2105,29 @@ final class TaxReturnService
             }
         }
 
+        // Odečet ztráty musí jít přiřadit k evidovaným ztrátám stejně, jako to udělá finalizace
+        // ({@see TaxLossService::allocationPlan()}); jinak by předfinalizační kontrola pustila
+        // přiznání, které finalizace odmítne (409/422).
+        [$yearLossPreview, $appliedLossPreview] = $this->lossFigures($type, $result);
+        if ($appliedLossPreview > 0.0) {
+            $lastFinal = $this->returns->findLastFinalized($supplierId, $year, $type);
+            $owner = $this->returns->find($supplierId, $year, $type, $variant);
+            $problem = $this->losses->previewAllocationProblem($supplierId, $type, $year, $appliedLossPreview,
+                $lastFinal === null ? null : (int) $lastFinal['id'], $owner === null ? null : (int) $owner['id']);
+            if ($problem !== null) {
+                $podklady['loss_allocation_error'] = $problem;
+            }
+        }
+        // Tabulka E přílohy č. 1 (DPPO 500): ř. 230 musí souhlasit se sloupcem 4 celkem (XSD).
+        if ($type === 'po' && ($podklady['accounting_decree'] ?? '500') !== '504' && is_array($podklady['period'] ?? null)
+            && !isset($podklady['loss_allocation_error'])) {
+            try {
+                $podklady['loss_appendix'] = $this->losses->dppoLedgerAppendixCard($supplierId, $year, (array) $podklady['period'], $appliedLossPreview, $yearLossPreview);
+            } catch (TaxReturnException $e) {
+                $podklady['loss_allocation_error'] = ['code' => $e->errorCode, 'message' => $e->getMessage()];
+            }
+        }
+
         // Dodatečné přiznání — rozdílový blok vůči poslední známé dani.
         if ($variant === 'dodatecne') {
             $amend = $this->amendmentBlock($supplierId, $year, $type, $inputs, $newTax);
@@ -2140,6 +2206,12 @@ final class TaxReturnService
             $out['manual_increase_items'] = $this->items($inputs['manual_increase_items'] ?? [], DppoReturnCalculator::INCREASE_ITEM_LINES);
             $out['manual_decrease_items'] = $this->items($inputs['manual_decrease_items'] ?? [], DppoReturnCalculator::DECREASE_ITEM_LINES);
             $out['loss_carryforward'] = $this->money($inputs['loss_carryforward'] ?? 0);
+            // § 34 odst. 3 — výjimka o.p.s. (vysoká škola, poskytovatel zdravotních služeb).
+            $exception = $inputs['loss_exception_34_3'] ?? null;
+            if ($exception !== null && $exception !== '' && !in_array($exception, LossDeductionEligibility::EXCEPTIONS, true)) {
+                throw new TaxReturnException('validation_failed', 'Výjimka z § 34 odst. 3 je jen vysoká škola nebo poskytovatel zdravotních služeb.', 422);
+            }
+            $out['loss_exception_34_3'] = $exception === '' ? null : $exception;
             $out['donations'] = $this->money($inputs['donations'] ?? 0);
             // Položkové dary §20/8 (min. 2 000 Kč/dar) — preferováno před agregátem `donations`.
             $out['donation_items'] = $this->items($inputs['donation_items'] ?? []);

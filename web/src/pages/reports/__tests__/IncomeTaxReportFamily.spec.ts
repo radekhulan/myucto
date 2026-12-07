@@ -31,6 +31,8 @@ vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: m.saveProfile, revealFamily
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/api/errors', () => ({
   apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
+  apiErrorCode: (e: unknown) => String((e as { code?: string })?.code ?? ''),
+  accountingPeriodRoute: (fiscalYear?: number) => ({ name: 'accounting-periods', query: { fiscal_year: String(fiscalYear) } }),
 }))
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: vi.fn() }))
 vi.mock('@/stores/supplier', () => ({

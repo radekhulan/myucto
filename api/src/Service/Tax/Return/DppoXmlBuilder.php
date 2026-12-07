@@ -2278,7 +2278,7 @@ final class DppoXmlBuilder
     private function buildLossAppendix(\DOMDocument $dom,array $calc,mixed $card):array
     {
         if($card===null)return[];if(!is_array($card))throw new TaxReturnException('loss_appendix_proof_invalid','Příloha E nemá platný zmrazený podklad.',409);
-        $base=(float)($calc['summary']['base']??0);DppoLossAppendix::verify($card,(float)($calc['summary']['loss_applied']??0),$base<0?round(-$base,2):0.0);if(($card['rows']??[])===[])return[];$elements=[];
+        $base=(float)($calc['summary']['base_after_partners']??$calc['summary']['base']??0);DppoLossAppendix::verify($card,(float)($calc['summary']['loss_applied']??0),$base<0&&($calc['summary']['loss_deduction_excluded']??false)!==true?round(-$base,2):0.0);if(($card['rows']??[])===[])return[];$elements=[];
         $projection=DppoLossAppendix::xmlProjection($card);foreach($projection['rows']as$row){$v=$dom->createElement('VetaV');foreach($row as$name=>$value)$v->setAttribute($name,$value);$elements[]=$v;}
         $total=$dom->createElement('VetaI');foreach($projection['totals']as$name=>$value)$total->setAttribute($name,$value);$elements[]=$total;return$elements;
     }

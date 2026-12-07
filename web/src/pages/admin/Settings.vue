@@ -168,6 +168,9 @@ async function loadCommercialRegister() {
   crLoading.value = true
   try {
     const r = await clientsApi.lookupAres(ic)
+    if (r.found && /^\d{3}$/.test(String(r.data?.legal_form ?? '')) && supplier.value) {
+      supplier.value.legal_form = String(r.data?.legal_form)
+    }
     if (r.found && r.data?.commercial_register && supplier.value) {
       supplier.value.commercial_register = r.data.commercial_register
       toast.success(t('settings.commercial_register_loaded'))
@@ -571,6 +574,7 @@ async function saveSupplier() {
       web: supplier.value.web,
       tagline: supplier.value.tagline,
       commercial_register: supplier.value.commercial_register,
+      legal_form: supplier.value.legal_form ?? null,
       default_prices_include_vat: supplier.value.default_prices_include_vat,
       default_rounding_mode: supplier.value.default_rounding_mode ?? 'auto',
       allow_refund_invoices: supplier.value.allow_refund_invoices ?? false,
@@ -1166,6 +1170,13 @@ async function confirmTaxRepDelete() {
               :placeholder="t('settings.commercial_register_placeholder')"
               class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
             <p class="text-xs text-neutral-500 mt-1">{{ t('settings.commercial_register_hint') }}</p>
+          </div>
+          <div id="settings-legal-form">
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.legal_form') }}</label>
+            <input v-model="supplier.legal_form" type="text" inputmode="numeric" maxlength="3" pattern="\d{3}"
+              :placeholder="t('settings.legal_form_placeholder')" data-testid="settings-legal-form"
+              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+            <p class="text-xs text-neutral-500 mt-1">{{ t('settings.legal_form_hint') }}</p>
           </div>
           </template>
           <template v-else>
