@@ -186,6 +186,10 @@ if (!empty($totalSummary['details'])) {
 // Normalize details: relative path (skrýt absolute system path), limit na ~50 items pro JSON velikost
 $inboxDirCfg = (string) $config->get('purchase_invoice.inbox_dir', '');
 $inboxReal   = $inboxDirCfg !== '' ? realpath($inboxDirCfg) : false;
+$reportItems = $totalSummary['details'];
+usort($reportItems, static fn (array $a, array $b): int =>
+    in_array($b['status'] ?? '', ['failed', 'rejected'], true) <=> in_array($a['status'] ?? '', ['failed', 'rejected'], true)
+);
 $detailsForReport = array_slice(array_map(static function (array $d) use ($inboxReal): array {
     $file = (string) ($d['file'] ?? '');
     if ($inboxReal !== false && $file !== '' && str_starts_with($file, $inboxReal)) {
@@ -200,7 +204,7 @@ $detailsForReport = array_slice(array_map(static function (array $d) use ($inbox
         'reason'      => (string) ($d['reason'] ?? ''),
         'warning'     => (string) ($d['warning'] ?? ''),
     ];
-}, $totalSummary['details']), 0, 50);
+}, $reportItems), 0, 50);
 
 $run->finish($scanErrors > 0 ? 'error' : 'ok', [
     'suppliers'           => $totalSummary['suppliers'],

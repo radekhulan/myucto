@@ -12,6 +12,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ClientRepository;
+use MyInvoice\Repository\PurchaseInvoiceInboxAiAttemptRepository;
 use MyInvoice\Repository\PurchaseInvoiceInboxDismissalRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Import\AiPdfExtractor;
@@ -86,6 +87,7 @@ final class PurchaseInboxPdfIsdocPairingTest extends TestCase
                 $c->get(PurchaseInvoicePdfArchiver::class),
                 $c->get(InboxPairVerifier::class),
                 $c->get(PurchaseInvoiceInboxDismissalRepository::class),
+                $c->get(PurchaseInvoiceInboxAiAttemptRepository::class),
             );
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
@@ -165,6 +167,29 @@ final class PurchaseInboxPdfIsdocPairingTest extends TestCase
         self::assertNotEmpty($row['pdf_path'], 'doklad nesmí zůstat bez čitelné podoby');
         self::assertSame(hash('sha256', $isdoc), $row['source_hash'], 'strojový originál = ISDOC');
         self::assertSame('isdoc', $row['source_format']);
+    }
+
+    public function testIsdocCanBeAddedAfterAnAiValidationFailure(): void
+    {
+        $vs = $this->vsPrefix . '7';
+        $pdf = $this->pdfBytes("Variabilní symbol: {$vs}<br>Celkem k úhradě 1 210,00 Kč");
+        $sha256 = hash('sha256', $pdf);
+        $attempts = $this->container->get(PurchaseInvoiceInboxAiAttemptRepository::class);
+        $attempts->startAttempt($this->supplierId, $sha256, 1, 30);
+        $attempts->failAttempt($this->supplierId, $sha256, null);
+        try {
+            $this->write('faktura-retry.pdf', $pdf);
+            $this->write('faktura-retry.isdoc', $this->minimalIsdoc($vs, '1210.00'));
+
+            $result = $this->scanner->scan($this->supplierId, $this->userId);
+
+            self::assertSame(1, $result['created']);
+            self::assertSame(0, $result['failed']);
+            self::assertSame('faktura-retry.pdf', $result['details'][0]['paired_pdf'] ?? null);
+            self::assertSame($sha256, $this->loadCreated($vs)['pdf_hash'] ?? null);
+        } finally {
+            $attempts->clear($this->supplierId, $sha256);
+        }
     }
 
     /**

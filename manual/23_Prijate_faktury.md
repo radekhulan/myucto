@@ -1397,6 +1397,11 @@ V seznamu Přijaté faktury klikněte na **Nascanovat inbox**:
   pro náhled, pokud ale vedle leží PDF od dodavatele, použije se to).
 - Prosté PDF (bez ISDOC a bez datového sourozence) jde na AI extrakci, je-li nakonfigurovaná. Jinak se přeskočí
   a doklad nahrajte přes formulář.
+- Selhání AI extrakce se započítá do chyb skenu. Pokud výsledek neprojde validací,
+  nezměněné PDF se při dalších skenech přeskočí i po přejmenování. Opravené PDF
+  nebo doplněný ISDOC může sken zpracovat. Doklad lze také nahrát ručně.
+- Po dočasné chybě poskytovatele se pokus odloží o 30 minut, 2 hodiny, 8 hodin
+  a následně o 24 hodin po každém dalším selhání. Po úspěšném importu přes AI se evidence pokusů vymaže.
 
 Okno po skončení zobrazí přehled: vytvořeno, přeskočeno, chyby a detail po souborech.
 
