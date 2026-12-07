@@ -174,6 +174,8 @@ final class PohodaReconciler
      * analytiky 221 v deníku ke dni výpisu ({@see PohodaContext::$bankBalanceChecks}). Účet
      * v cizí měně se porovná v měně, nesou-li ji všechny řádky analytiky; jinak se nekontroluje.
      * Rozdíl je upozornění (pohyb bez zápisu v deníku, předkontace „Nevím", chybějící výpis).
+     * Uzávěrka roku z POHODY (doklad ZAV na 702) se převádí jako ruční zápis a analytiku
+     * k 31. 12. vynuluje, proto se zápisy s řádkem na 702 do zůstatku nepočítají.
      */
     private function checkBankBalances(PohodaContext $ctx): void
     {
@@ -193,7 +195,12 @@ final class PohodaReconciler
               WHERE l.supplier_id = ? AND l.account_id = ? AND e.period_id IN ({$periodFilter})
                 AND e.entry_date <= ? AND e.posted_at IS NOT NULL
                 AND e.source_type NOT IN ('closing', 'fx_revaluation')
-                AND (e.source_type <> 'opening' OR e.period_id = ?)"
+                AND (e.source_type <> 'opening' OR e.period_id = ?)
+                AND NOT EXISTS (
+                    SELECT 1 FROM journal_entry_lines c
+                      JOIN chart_of_accounts ca ON ca.id = c.account_id
+                     WHERE c.entry_id = e.id AND ca.supplier_id = e.supplier_id AND ca.account_code LIKE '702%'
+                )"
         );
         $money = static fn (float $v): string => number_format($v, 2, ',', ' ');
         foreach ($ctx->bankBalanceChecks as $code => $check) {

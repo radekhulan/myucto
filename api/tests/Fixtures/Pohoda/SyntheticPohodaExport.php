@@ -2409,6 +2409,19 @@ final class SyntheticPohodaExport
         self::append($agendaDir . '/29_banka.xml', '</lst:listBank>', self::bank(self::BANK_WITHOUT_ENTRY, 'expense', '2026-01-25', 300, '', 'Neznámý příjemce'));
     }
 
+    /**
+     * Uzávěrka bankovní analytiky na konečný účet rozvažný ke dni posledního výpisu: příjem
+     * 100 Kč na BAN 31. 1. (zápis 221001/602000) a zápis „ZAV" 702000/221001 na 5 000 Kč
+     * téhož dne. POHODA uzávěrku vede jako běžný doklad agendy, převod ji vezme jako ruční zápis.
+     */
+    public static function withYearEndClosingOfBankAnalytic(string $agendaDir): void
+    {
+        self::append($agendaDir . '/29_banka.xml', '</lst:listBank>', self::bank('BAN0010098', 'receipt', '2026-01-31', 100, '', 'Odběratel Test s.r.o.'));
+        self::append($agendaDir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Banka', 'BAN0010098', 'Příjem', 100, '221001', '602000', '2026-01-31')
+            . self::entry('Agenda POHODA č. 68', 'ZAV', 'Převod 221001 -> 702000', 5000, '702000', '221001', '2026-01-31'));
+    }
+
     public const SHARED_ANALYTIC_ACCOUNT = 'BAN2';
 
     /**
