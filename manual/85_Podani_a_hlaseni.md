@@ -1866,7 +1866,7 @@ Firma, která do MyÚčta přešla z jiného mzdového programu, má na záložc
 s podáními, která za ni podal předchozí program: měsíční hlášení JMHZ
 a registrace zaměstnanců převzaté převodem z PAMICA
 ([§ 108.12](108_Prechod_z_PAMICA.md#108912-odeslana-hlaseni-jmhz-a-registrace))
-a měsíční hlášení nahraná jako XML v `Mzdy → Zaměstnanci → Importy`, záložce **JMHZ**.
+a měsíční hlášení nahraná jako XML v `Mzdy → Podání a hlášení → Import podání ČSSZ`.
 Oddíl je rozdělený na **měsíční hlášení JMHZ** (seskupená po období)
 a **registrace zaměstnanců** (seskupené po měsíci odeslání). U každého
 podání je druh, stav, akce s počtem formulářů (u registrací *A1 přihláška*,

@@ -311,7 +311,7 @@ a protokol to řekne; po zakoupení doplňku převod roku zopakujte a mzdy se do
   něj druh vztahu nemá; protokol ho vypíše.
 - **Registrace ČSSZ.** Přihlášky, dohlášení a odhlášky (REGZEC) a částečná
   přihlášení (PREZEC), které PREMIER odeslal a ČSSZ přijala, převod zapíše
-  stejným importem registrací jako Mzdy → Zaměstnanci → Importy, věty po jedné v pořadí
+  stejným importem registrací jako `Mzdy → Podání a hlášení → Import podání ČSSZ`, věty po jedné v pořadí
   odeslání. Z nich se doplní profil přihlášky A1, OIČ a ID pracovněprávního
   vztahu, rezidence, adresy po složkách, důchodové údaje a další pole, takže
   je nemusíte zadávat ručně. Podání, které ČSSZ odmítla, a věty odmítnuté
@@ -323,7 +323,7 @@ a protokol to řekne; po zakoupení doplňku převod roku zopakujte a mzdy se do
   nepřepisuje.
 - **Podání dávek ČSSZ.** Oznámení o žádosti o dávku (NEMPRI) a hlášení při
   ukončení pracovní neschopnosti (HZUPN), které PREMIER odeslal a ČSSZ přijala,
-  převod zapíše stejným importem jako Mzdy → Zaměstnanci → Importy. K převzatému vztahu
+  převod zapíše stejným importem jako `Mzdy → Podání a hlášení → Import podání ČSSZ`. K převzatému vztahu
   vznikne případ dávky, ve kterém je podání vedené jako vyřízené předchozím
   programem, takže ho hlídač lhůt znovu nepožaduje. HZUPN k neschopnosti,
   ke které ho PREMIER neodeslal, zůstává v hlídači otevřené. Věty jdou po jedné

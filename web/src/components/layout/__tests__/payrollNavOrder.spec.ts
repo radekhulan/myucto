@@ -89,6 +89,19 @@ describe('mzdové menu', () => {
     expect(payrollAgendaForRoute('payroll-components', {})).toBe('inputs')
   })
 
+  it('nabídne import podání ČSSZ pod podáními i roli s přístupem pouze k importům', () => {
+    const importPath = '/payroll/imports?tab=registration'
+    const importer = role('payroll', 'payroll.inputs.write')
+    expect(payrollAgendaTabs('submissions', router, importer, { environment: 'test' }).map(tab => tab.to.fullPath))
+      .toEqual([importPath])
+    expect(payrollMenuItems(router, importer).find(item => item.group === 'submissions')?.to).toBe(importPath)
+    expect(payrollAgendaTabs('people', router, importer).find(tab => tab.name === 'payroll-imports')?.to.query)
+      .toEqual({ tab: 'agreements' })
+    expect(payrollAgendaForRoute('payroll-imports', { tab: 'pohoda_oic' })).toBe('people')
+    expect(payrollAgendaForRoute('payroll-imports', { tab: 'registrations' })).toBe('submissions')
+    expect(payrollAgendaForRoute('payroll-imports', { tab: 'registration' })).toBe('submissions')
+  })
+
   it('nabídne schránku s právem zápisu a bránu jen superadminovi', () => {
     const readOnly = { ...role('payroll.submissions'), can: (key: PermissionKey, level: string) =>
       key === 'payroll.submissions' || (key === 'settings.signing' && level === 'read') }
@@ -99,6 +112,6 @@ describe('mzdové menu', () => {
     expect(payrollAgendaTabs('submissions', router, role('payroll.submissions', 'settings.signing')).map(tab => tab.to.name))
       .toEqual(['payroll-submissions', 'admin-databox'])
     expect(payrollAgendaTabs('submissions', router, admin).map(tab => tab.to.name))
-      .toEqual(['payroll-submissions', 'admin-databox', 'admin-isds-gateway'])
+      .toEqual(['payroll-submissions', 'payroll-imports', 'admin-databox', 'admin-isds-gateway'])
   })
 })

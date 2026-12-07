@@ -29,7 +29,7 @@ Nepřepočítávají se a nic se z nich znovu neúčtuje ani nepodává.
 | při zapnutí mezd | Nastavit první mzdové období | `Mzdy → Přehled mezd` |
 | před první mzdou | Převzít mzdy a počáteční stavy | `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložka **Převzaté mzdy** |
 | před první mzdou | Prohlášení, děti a invalidita od ledna | karta osoby, zákonná evidence |
-| před první mzdou | Identifikátory ČSSZ | karta vztahu; `Mzdy → Zaměstnanci → Importy`, záložky **JMHZ** a **OIČ z POHODY** |
+| před první mzdou | Identifikátory ČSSZ | karta vztahu, `Mzdy → Podání a hlášení → Import podání ČSSZ` nebo `Mzdy → Zaměstnanci → Importy → OIČ z POHODY` |
 | po převzetí a před koncem roku | Zkontrolovat převzetí | `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložka **Kontrola převzetí** |
 
 ## 113.2 Než začnete
@@ -131,7 +131,7 @@ mzda bez počátečního stavu**.
    přechodu.
 2. Na kartě pracovního vztahu doplňte identifikátory JMHZ (OIČ a ID
    pojistného vztahu) z předchozího programu. Hromadně je převezmete
-   v `Mzdy → Zaměstnanci → Importy` na záložce **JMHZ** nebo **OIČ z POHODY**.
+   v `Mzdy → Podání a hlášení → Import podání ČSSZ` nebo v `Mzdy → Zaměstnanci → Importy → OIČ z POHODY`.
 3. Zapište čerpání dovolené za část roku v předchozím programu ručním
    záznamem v knize dovolené (`Mzdy → Absence a dovolená`, záložka
    **Dovolená**), ať zůstatek sedí od prvního měsíce.

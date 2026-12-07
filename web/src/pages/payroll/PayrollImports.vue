@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import TabIcon from '@/components/ui/TabIcon.vue'
+import { btnOutline } from '@/components/ui/buttonStyles'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { payrollQueryValue } from '@/pages/payroll/payrollAgendaLinks'
@@ -105,6 +106,7 @@ const visibleTabs = computed<Tab[]>(() => TABS.filter(tab =>
 const title = computed(() => {
   if (importAgenda.value === 'time') return t('nav.payroll_import_attendance')
   if (importAgenda.value === 'settings') return t('nav.payroll_takeover')
+  if (importAgenda.value === 'submissions') return t('nav.payroll_import_submissions')
   return t('payroll_imports.title')
 })
 const noPostingMap = computed(() => importAgenda.value === 'settings'
@@ -155,9 +157,20 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
-    <header>
-      <h1 class="text-2xl font-semibold text-neutral-900">{{ title }}</h1>
-      <p v-if="!importAgenda" class="mt-1 max-w-3xl text-sm text-neutral-500">{{ t('payroll_imports.subtitle') }}</p>
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold text-neutral-900">{{ title }}</h1>
+        <p v-if="!importAgenda" class="mt-1 max-w-3xl text-sm text-neutral-500">{{ t('payroll_imports.subtitle') }}</p>
+      </div>
+      <RouterLink
+        v-if="importAgenda === 'settings' && canSeeImports"
+        :to="{ name: 'payroll-imports', query: { tab: 'registration' } }"
+        :class="btnOutline('neutral')"
+        class="whitespace-nowrap"
+      >
+        <TabIcon name="download" />
+        {{ t('nav.payroll_import_submissions') }}
+      </RouterLink>
     </header>
 
     <nav v-if="visibleTabs.length > 1" class="flex flex-wrap items-center gap-1 border-b border-neutral-200" :aria-label="t('payroll_imports.tabs.label')">

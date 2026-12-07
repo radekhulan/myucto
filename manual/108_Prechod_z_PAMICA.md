@@ -883,7 +883,7 @@ za který řádné hlášení odešlo, MyÚčto řádné hlášení znovu nepři
 
 **Přijaté registrace jdou importem registrací.** Každá věta registrace, kterou
 ČSSZ přijala, se složí zpátky do formuláře REGZEC a projde stejným importem
-jako soubor nahraný v `Mzdy → Zaměstnanci → Importy`. Z vět tak vznikne profil přihlášky A1
+jako soubor nahraný v `Mzdy → Podání a hlášení → Import podání ČSSZ`. Z vět tak vznikne profil přihlášky A1
 a doplní se údaje, které karty PAMICA nenesou: stát a místo narození, daňová
 rezidence, zdravotní pojišťovna, CZ-ISCO, pracoviště, kontaktní adresa a další.
 Věty jdou v pořadí, v jakém je PAMICA vyplnila, a opakovaný převod je nezdvojí.

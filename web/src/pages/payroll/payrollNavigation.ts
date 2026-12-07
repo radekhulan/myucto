@@ -26,7 +26,7 @@ const TABS: Record<PayrollAgenda, PayrollTab[]> = {
     { name: 'payroll-enforcement', label: 'nav.payroll_enforcement', icon: 'coin', deductions: true },
     { name: 'payroll-insolvency', label: 'nav.payroll_insolvency', icon: 'bell', deductions: true },
     { name: 'payroll-enforcement-cooperation', label: 'nav.payroll_enforcement_cooperation', icon: 'send', deductions: true },
-    { name: 'payroll-imports', label: 'nav.payroll_imports', icon: 'download', query: { tab: 'registration' } },
+    { name: 'payroll-imports', label: 'nav.payroll_imports', icon: 'download', query: { tab: 'agreements' } },
   ],
   time: [
     { name: 'payroll-time', label: 'nav.payroll_time', icon: 'clock' },
@@ -46,6 +46,7 @@ const TABS: Record<PayrollAgenda, PayrollTab[]> = {
   ],
   submissions: [
     { name: 'payroll-submissions', label: 'nav.payroll_submissions', icon: 'paperPlane' },
+    { name: 'payroll-imports', label: 'nav.payroll_import_submissions', icon: 'download', query: { tab: 'registration' } },
     { name: 'admin-databox', label: 'nav.databox', icon: 'inbox', query: { payroll: '1' } },
     { name: 'admin-isds-gateway', label: 'nav.isds_gateway', icon: 'link', query: { payroll: '1' } },
   ],
@@ -71,7 +72,7 @@ const MENU = [
   { agenda: 'inputs', tab: 'payroll-components', label: 'nav.payroll_components', icon: 'codebooks' },
   { agenda: 'outputs', tab: 'payroll-payments', label: 'nav.payroll_payments', icon: 'payment_orders', block: 2 },
   { agenda: 'outputs', tab: 'payroll-documents', label: 'nav.payroll_documents', icon: 'documents' },
-  { agenda: 'submissions', tab: 'payroll-submissions', label: 'nav.payroll_submissions', icon: 'exports' },
+  { agenda: 'submissions', tab: 'payroll-submissions', fallbackTab: 'payroll-imports', label: 'nav.payroll_submissions', icon: 'exports' },
   { agenda: 'submissions', tab: 'admin-databox', label: 'nav.databox', icon: 'documents' },
   { agenda: 'settings', label: 'nav.payroll_settings', icon: 'settings', block: 3 },
 ] as const
@@ -88,7 +89,8 @@ export function payrollAgendaForRoute(name: unknown, query: LocationQuery): Payr
     const tab = Array.isArray(query.tab) ? query.tab[0] : query.tab
     if (tab === 'takeover' || tab === 'reconciliation' || tab === 'posting_map') return 'settings'
     if (tab === 'attendance' || tab === 'mapping') return 'time'
-    return 'people'
+    if (tab === 'agreements' || tab === 'pohoda_oic') return 'people'
+    return 'submissions'
   }
   if ((name === 'admin-databox' || name === 'admin-isds-gateway') && query.payroll !== '1') return undefined
   return AGENDAS.find(agenda => TABS[agenda].some(tab => tab.name === name))
@@ -123,7 +125,7 @@ export function payrollAgendaTabs(agenda: PayrollAgenda, router: Router, context
       query: {
         ...(period ? { period } : {}),
         ...(agenda === 'outputs' && typeof query.year === 'string' ? { year: query.year } : {}),
-        ...(agenda === 'submissions' && query.environment === 'test' ? { environment: 'test' } : {}),
+        ...(agenda === 'submissions' && tab.name !== 'payroll-imports' && query.environment === 'test' ? { environment: 'test' } : {}),
         ...(tab.takeover ? { tab: canReadReports ? 'takeover' : 'posting_map' } : {}),
         ...tab.query,
       },
@@ -141,7 +143,9 @@ export function payrollMenuItems(router: Router, context: PayrollNavigationConte
     if ('block' in item && item.block !== undefined) block = item.block
     const route = 'name' in item
       ? router.resolve({ name: item.name })
-      : payrollAgendaTabs(item.agenda, router, context).find(tab => !('tab' in item) || item.tab === tab.name)?.to
+      : payrollAgendaTabs(item.agenda, router, context).find(tab =>
+          !('tab' in item) || item.tab === tab.name || ('fallbackTab' in item && item.fallbackTab === tab.name),
+        )?.to
     if (!route || !payrollNavigationAllowed(route, context)) return []
     const dividerBefore = lastVisibleBlock !== undefined && block !== lastVisibleBlock
     lastVisibleBlock = block

@@ -22,7 +22,7 @@
 |---|---|---|
 | jednou při zavádění | Zaměstnavatel, účtárny, VS ČSSZ, účty institucí, předkontace | `Mzdy → Nastavení mezd`, [§ 90.3](#903-krok-za-krokem-zamestnavatel-a-mzdove-uctarny) až [§ 90.7](#907-krok-za-krokem-automaticke-uctovani) |
 | jednou při zavádění | Potvrdit profil REGZEL | záložka **Podání**, [§ 90.9](#909-krok-za-krokem-profil-regzel-a-rocni-udaje-pro-jmhz) |
-| jednou při přechodu | Převzít zaměstnance a historii z JMHZ a registrací | `Mzdy → Zaměstnanci → Importy`, záložka **JMHZ**, [§ 90.10](#9010-krok-za-krokem-import-zamestnancu-z-jmhz-a-registraci) |
+| jednou při přechodu | Převzít zaměstnance a historii z JMHZ a registrací | `Mzdy → Podání a hlášení → Import podání ČSSZ`, [§ 90.10](#9010-krok-za-krokem-import-zamestnancu-z-jmhz-a-registraci) |
 | každý měsíc | Nahrát docházku | záložka **Docházka**, [§ 90.11](#9011-krok-za-krokem-mesicni-import-dochazky) |
 | před akcí, hromadně | Uzavřít dohody bez docházky | záložka **Dohody**, [§ 90.11.1](#90111-krok-za-krokem-import-dohod-bez-dochazky) |
 | před prosincovým JMHZ | Vyplnit roční údaje zaměstnavatele | záložka **Podání**, **Roční údaje zaměstnavatele pro JMHZ** |
@@ -222,7 +222,8 @@ s datem, u ročních údajů nová **Revize**.
 Použijte při přechodu z jiného programu, nebo když registraci podal někdo
 jiný. Potřebujete oprávnění **Spravovat zaměstnance**.
 
-1. Otevřete `Mzdy → Zaměstnanci → Importy`, záložku **JMHZ**.
+1. Otevřete `Mzdy → Podání a hlášení → Import podání ČSSZ`. Stejný odkaz najdete
+   v `Mzdy → Nastavení mezd → Přechod z jiného programu`.
 2. Nahrajte soubory XML najednou: přihlášky REGZEC a PREZEC, export
    zaměstnanců z ePortálu ČSSZ, měsíční hlášení JMHZ, případně NEMPRI, HZUPN
    a OZUSPOJ.
@@ -624,7 +625,7 @@ uživatel s právem schvalovat mzdové běhy.
 
 ### 90.14.10 Import JMHZ: registrace a měsíční hlášení
 
-V `Mzdy → Zaměstnanci → Importy` jsou záložky **JMHZ**, **Dohody** a **OIČ z POHODY**.
+V `Mzdy → Zaměstnanci → Importy` jsou záložky **Dohody** a **OIČ z POHODY**.
 Měsíční podklady a mapování sloupců najdete v `Mzdy → Docházka a směny → Import docházky z Excelu`.
 Po nahrání souboru zkontrolujte náhled a import potvrďte tlačítkem **Použít**. Soubory se na serveru
 neukládají, při použití se náhled spočítá znovu. Záložky přechodu z jiného
@@ -632,7 +633,7 @@ programu (**Převzaté mzdy**, **Kontrola převzetí**, **Kontace z převzetí**
 nabízejí jen při převodu a popisují je kapitoly o přechodu (např.
 [Přechod z PAMICA](108_Prechod_z_PAMICA.md)).
 
-Záložka **JMHZ** načte XML registrací (REGZEC, PREZEC), export zaměstnanců
+`Mzdy → Podání a hlášení → Import podání ČSSZ` načte XML registrací (REGZEC, PREZEC), export zaměstnanců
 z ePortálu ČSSZ, měsíční hlášení JMHZ a podání NEMPRI, HZUPN a OZUSPOJ odeslaná
 předchozím programem. Soubory může vytvořit i jiný program. Vyžaduje oprávnění
 `payroll.person.write`. Soubor XML smí mít nejvýš 20 MB (celá dávka 20 MB), takže

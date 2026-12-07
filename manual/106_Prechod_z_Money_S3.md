@@ -172,7 +172,7 @@ jedné firmy běží vždy jen jeden, druhý se do jeho konce nespustí.
    nesedí na počáteční stavy dalšího roku, zůstává otevřený (viz
    [§ 106.10.6](#106106-uzaverka-historickych-let)).
 7. Doplňte, co se nepřevádí: skeny dokladů v `Dokumenty → Skeny k dokladům`,
-   zaměstnance importem podání JMHZ v `Mzdy → Zaměstnanci → Importy`.
+   zaměstnance importem podání JMHZ v `Mzdy → Podání a hlášení → Import podání ČSSZ`.
 8. Spusťte [Kontrolu dat po převodu](126_Kontrola_dat_po_prevodu.md#1262-krok-za-krokem-kontrola-a-oprava)
    (tlačítko **Zkontrolovat data po převodu** na konci průvodce): zápočty a úhrady bez dokladu úhrady,
    krytí přijatých dokladů, stavy převzatých výpisů, saldokonto a DPH ze zálohy podruhé.
@@ -237,7 +237,7 @@ Pravidla dávky včetně příkazové řádky jsou v
 | Rok se neuzavřel | Konečné stavy nesedí na počáteční stavy dalšího roku | Rok zůstává otevřený; důvod je v protokolu, rozdíl opravte a převod zopakujte |
 | Doklad je koncept | Zálohová faktura, dobropis, stornovaný doklad nebo členění DPH mimo tuzemské řádky | Opravte druh dokladu nebo klasifikaci DPH a potvrďte ho |
 | Číslo dokladu má příponu roku (např. `FP001/2025`) | Číslo už ve firmě existuje; Money čísluje řady každý rok od začátku | Není chyba |
-| Chybí zaměstnanci | Převod osoby a mzdy zaměstnanců nepřebírá | Importujte podání JMHZ v `Mzdy → Zaměstnanci → Importy` |
+| Chybí zaměstnanci | Převod osoby a mzdy zaměstnanců nepřebírá | Importujte podání JMHZ v `Mzdy → Podání a hlášení → Import podání ČSSZ` |
 | Chybí přílohy a archiv dokumentů | Money je ukládá šifrovaně | Připojte skeny v `Dokumenty → Skeny k dokladům` |
 | Kontrola K1 hlásí rozdíl pod 1,00 Kč | Zaokrouhlení dokladů ve zdroji | Je to upozornění, kontrola platí |
 | Je potřeba převést znovu od začátku | Firma byla smazána | Před smazáním stáhněte profil firmy a po převodu ho nahrajte zpět ([§ 106.10.8](#106108-opakovany-prevod)) |
@@ -389,7 +389,7 @@ jednotlivých zaměstnanců v šifrované databázi agendy, kterou převod pře�
 nemůže. Starší čitelné tabulky mzdového modulu v záloze (u agend vedených dlouho
 končí typicky rokem 2020) převod také nepřebírá: historie osob se nepřevádí.
 Zaměstnance i historii jejich mezd převezměte importem přijatých podání JMHZ a registrací
-v Mzdy → Zaměstnanci → Importy, viz [§ 90.14.10](90_Nastaveni_mezd.md#901410-import-jmhz-registrace-a-mesicni-hlaseni).
+v `Mzdy → Podání a hlášení → Import podání ČSSZ`, viz [§ 90.14.10](90_Nastaveni_mezd.md#901410-import-jmhz-registrace-a-mesicni-hlaseni).
 
 **Zaúčtování se nepřepočítává.** Deník je přesná kopie toho, co bylo v Money,
 a doklady se k němu jen připojí. Z dokladu je proto vidět jeho zápis a naopak,
