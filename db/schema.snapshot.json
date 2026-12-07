@@ -1298,7 +1298,8 @@
         "2392_nonprofit_tax_fund_decreases.sql",
         "2393_payroll_workflow_reason_text.sql",
         "2394_eet_invoice_pdf_opt_in.sql",
-        "2395_api_token_roles.sql"
+        "2395_api_token_roles.sql",
+        "2396_purchase_invoice_inbox_ai_attempts.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24931,6 +24932,25 @@
             },
             "foreign_keys": {
                 "fk_pic_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+            },
+            "checks": []
+        },
+        "purchase_invoice_inbox_ai_attempts": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "attempts": "int(10) unsigned NOT NULL",
+                "last_attempt_at": "datetime NOT NULL",
+                "retry_after": "datetime NULL DEFAULT NULL",
+                "sha256": "char(64) NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, sha256)"
+            },
+            "foreign_keys": {
+                "fk_piia_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },

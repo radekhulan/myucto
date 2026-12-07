@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Import;
 
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Repository\ClientRepository;
+use MyInvoice\Repository\PurchaseInvoiceInboxAiAttemptRepository;
 use MyInvoice\Repository\PurchaseInvoiceInboxDismissalRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Invoice\PurchaseInvoiceCalculator;
@@ -49,6 +50,7 @@ final class PurchaseInvoiceInboxScanner
 {
     private const MAX_FILE_SIZE = 20 * 1024 * 1024;
     private const MAX_FILES_PER_RUN = 500;
+    private const AI_RETRY_DELAYS_MINUTES = [30, 120, 480, 1440];
 
     /** Mapa `source_format` pro strojový originál podle přípony datového souboru. */
     private const SOURCE_FORMAT = ['isdoc' => 'isdoc', 'xml' => 'isdoc', 'isdocx' => 'isdocx'];
@@ -65,6 +67,7 @@ final class PurchaseInvoiceInboxScanner
         private readonly PurchaseInvoicePdfArchiver $pdfArchiver,
         private readonly InboxPairVerifier $pairVerifier,
         private readonly PurchaseInvoiceInboxDismissalRepository $dismissals,
+        private readonly PurchaseInvoiceInboxAiAttemptRepository $aiAttempts,
     ) {}
 
     /**
@@ -429,26 +432,7 @@ final class PurchaseInvoiceInboxScanner
         // AI fallback jde jen pro nakonfigurovaného tenanta a mimo dry-run.
         if ($decision->useLlm) {
             if (!$dryRun && $this->isAiConfigured($supplierId)) {
-                $aiResult = $this->aiExtractor->extractAndCreate(
-                    $supplierId, $userId, $bytes, null, basename($real),
-                );
-                if (!empty($aiResult['ok']) && !empty($aiResult['purchase_invoice_id'])) {
-                    $emit([
-                        'file'   => $real,
-                        'status' => 'imported',
-                        'reason' => $reasonPrefix . 'AI extract',
-                        'purchase_invoice_id' => $aiResult['purchase_invoice_id'],
-                        'vendor_id'           => $aiResult['vendor_id'] ?? null,
-                        'source'              => $aiResult['source'] ?? 'ai',
-                    ]);
-                    return;
-                }
-                // AI selhalo — pokračujeme do skipped s AI error msg.
-                $emit([
-                    'file'   => $real,
-                    'status' => 'skipped',
-                    'reason' => $reasonPrefix . 'AI extrakce selhala: ' . ($aiResult['error'] ?? 'unknown'),
-                ]);
+                $this->processAiPdf($real, $pdf['sha'], $bytes, $supplierId, $userId, $emit, $reasonPrefix);
                 return;
             }
 
@@ -501,6 +485,67 @@ final class PurchaseInvoiceInboxScanner
             } catch (\Throwable $e) {
                 $emit(['file' => $real, 'status' => 'failed', 'reason' => $reasonPrefix . 'Mapper error: ' . $e->getMessage()]);
             }
+        }
+    }
+
+    private function processAiPdf(
+        string $file,
+        string $sha256,
+        string $bytes,
+        int $supplierId,
+        int $userId,
+        callable $emit,
+        string $reasonPrefix,
+    ): void {
+        if (hash('sha256', $bytes) !== $sha256) {
+            $emit(['file' => $file, 'status' => 'skipped', 'reason' => $reasonPrefix . 'Soubor se během skenu změnil']);
+            return;
+        }
+
+        $lock = $this->aiAttempts->tryLock($supplierId, $sha256);
+        if ($lock === null) {
+            $emit(['file' => $file, 'status' => 'skipped', 'reason' => $reasonPrefix . 'AI extrakci už zpracovává jiný sken']);
+            return;
+        }
+
+        try {
+            $previous = $this->aiAttempts->find($supplierId, $sha256);
+            if ($previous !== null && $previous['blocked']) {
+                $reason = $previous['retry_after'] === null
+                    ? 'AI extrakce neprošla validací, nezměněné PDF se znovu nezkouší'
+                    : 'AI extrakce odložena po chybě (další pokus nejdříve ' . $previous['retry_after'] . ' UTC)';
+                $emit(['file' => $file, 'status' => 'skipped', 'reason' => $reasonPrefix . $reason]);
+                return;
+            }
+
+            $attempts = ($previous['attempts'] ?? 0) + 1;
+            $delay = self::AI_RETRY_DELAYS_MINUTES[min($attempts - 1, count(self::AI_RETRY_DELAYS_MINUTES) - 1)];
+            // Odklad přežije i pád procesu během volání poskytovatele.
+            $this->aiAttempts->startAttempt($supplierId, $sha256, $attempts, $delay);
+            $result = $this->aiExtractor->extractAndCreate($supplierId, $userId, $bytes, null, basename($file));
+
+            if (!empty($result['ok']) && !empty($result['purchase_invoice_id'])) {
+                $this->aiAttempts->clear($supplierId, $sha256);
+                $emit([
+                    'file' => $file,
+                    'status' => 'imported',
+                    'reason' => $reasonPrefix . 'AI extract',
+                    'purchase_invoice_id' => $result['purchase_invoice_id'],
+                    'vendor_id' => $result['vendor_id'] ?? null,
+                    'source' => $result['source'] ?? 'ai',
+                ]);
+                return;
+            }
+
+            $retryDelay = ($result['source'] ?? null) === 'ai_invalid' ? null : $delay;
+            $this->aiAttempts->failAttempt($supplierId, $sha256, $retryDelay);
+            $emit([
+                'file' => $file,
+                'status' => 'failed',
+                'reason' => $reasonPrefix . 'AI extrakce selhala: ' . ($result['error'] ?? 'neznámá chyba'),
+            ]);
+        } finally {
+            $this->aiAttempts->releaseLock($lock);
         }
     }
 

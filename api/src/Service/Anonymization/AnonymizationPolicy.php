@@ -114,6 +114,7 @@ final class AnonymizationPolicy
         'payroll_period_export_download_grants' => 'jednorázová oprávnění ke stažení',
         'payroll_submission_artifact_download_grants' => 'jednorázová oprávnění ke stažení',
         'purchase_invoice_cloud_items' => 'identifikátory souborů a stav synchronizace původní instance',
+        'purchase_invoice_inbox_ai_attempts' => 'časování pokusů a otisky původních souborů podatelny',
         'purchase_invoice_cloud_settings' => 'nastavení připojení, identifikátory složek a šifrované přihlašovací údaje původní instance',
         'purchase_invoice_cloud_tokens' => 'obnovovací tokeny původní instance',
         'rate_limit_counters' => 'technické čítače s IP adresami',
