@@ -31,6 +31,63 @@ final class PohodaAssetAccountResolverTest extends TestCase
         yield 'bez účtu oprávek' => [['021000' => 2500.0], 750.0, null, null];
     }
 
+    /**
+     * @param array<string,float> $opening
+     * @param list<array{number:string,kind:?string,price:float,account:?string}> $cards
+     * @param array<string,string> $expected
+     */
+    #[DataProvider('remainders')]
+    public function testResolvesAccountFromRemainingOpening(array $opening, array $cards, array $expected): void
+    {
+        self::assertSame($expected, PohodaAssetAccountResolver::resolveByRemainder($opening, $cards));
+    }
+
+    public static function remainders(): iterable
+    {
+        $card = static fn (string $number, float $price, ?string $account, ?string $kind = 'tangible'): array => ['number' => $number, 'kind' => $kind, 'price' => $price, 'account' => $account];
+        yield 'plně odepsaná karta dostane účet, na kterém zbyl její počáteční stav' => [
+            ['022000' => 2197514.67],
+            [$card('A1', 65875.0, '022000'), $card('A2', 100000.0, '022000'), $card('A3', 522039.67, '022000'), $card('A4', 1509600.0, null)],
+            ['A4' => '022000'],
+        ];
+        yield 'dvě neurčené karty pokryjí zbytek společně' => [
+            ['022001' => 300.0, '013000' => 50.0],
+            [$card('A1', 100.0, '022001'), $card('A2', 120.0, null), $card('A3', 80.0, null), $card('N1', 50.0, '013000', 'intangible')],
+            ['A2' => '022001', 'A3' => '022001'],
+        ];
+        yield 'nehmotná karta jen na nehmotný účet' => [
+            ['013000' => 500.0, '022000' => 700.0],
+            [$card('A1', 700.0, '022000'), $card('N1', 500.0, null, 'intangible')],
+            ['N1' => '013000'],
+        ];
+        yield 'zaokrouhlení vstupní ceny do 1 Kč' => [
+            ['022000' => 1000.4],
+            [$card('A1', 400.0, '022000'), $card('A2', 600.0, null)],
+            ['A2' => '022000'],
+        ];
+        yield 'zbytek na dvou účtech je nejednoznačný' => [
+            ['022000' => 1000.0, '022001' => 600.0],
+            [$card('A1', 400.0, '022000'), $card('A2', 600.0, null)],
+            [],
+        ];
+        yield 'součet neurčených karet zbytek nepokryje' => [
+            ['022000' => 1000.0],
+            [$card('A1', 400.0, '022000'), $card('A2', 500.0, null)],
+            [],
+        ];
+        yield 'karty přečerpaly počáteční stav' => [
+            ['022000' => 1000.0, '021000' => 200.0],
+            [$card('A1', 1200.0, '022000'), $card('A2', 200.0, null)],
+            [],
+        ];
+        yield 'karta neznámého typu brání odvození' => [
+            ['022000' => 1000.0],
+            [$card('A1', 400.0, '022000'), $card('A2', 600.0, null), $card('X1', 10.0, null, null)],
+            [],
+        ];
+        yield 'všechny karty určené' => [['022000' => 1000.0], [$card('A1', 1000.0, '022000')], []];
+    }
+
     #[DataProvider('analytics')]
     public function testResolvesAnalyticAccount(string $synthetic, array $opening, array $journalAccounts, ?string $expected): void
     {

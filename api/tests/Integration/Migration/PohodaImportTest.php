@@ -2088,6 +2088,10 @@ final class PohodaImportTest extends TestCase
         $unknown = $this->assetCard($supplierId, SyntheticPohodaExport::UNKNOWN_MOVEMENT_ASSET);
         self::assertSame('draft', $unknown['status']);
         self::assertStringContainsString('pohyb majetku druhu 16 (5 000,00 Kč) převod nezná, doplňte ho na kartě', (string) $unknown['description']);
+        // Vozík odpisy v roce nemá: účet je zbytek počátečního stavu 022002 po lince (314 000 - 264 000).
+        self::assertSame(['022.002', '082.002'], [$unknown['asset_account_code'], $unknown['accumulated_account_code']], (string) $unknown['description']);
+        self::assertStringNotContainsString('nepodařilo určit', (string) $unknown['description']);
+        self::assertSame(1, self::stepCounts($protocol, 'assets')['account_by_remainder'] ?? 0);
         $reviews = array_column(array_filter($this->messages($protocol, 'asset_review'),
             static fn (array $m): bool => ($m['context']['document_no'] ?? '') === SyntheticPohodaExport::UNKNOWN_MOVEMENT_ASSET), 'text');
         self::assertCount(1, $reviews, $this->explain($protocol));

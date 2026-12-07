@@ -85,6 +85,7 @@ final class DocumentLinker
         $year = $ctx->year();
         $yearStart = $ctx->calendar->periodStart($year);
         $orphans = [];
+        $orphanCandidates = [];
         $openingAdvances = [];
         $renumbered = [
             PohodaJournal::COMMITMENT => ['table' => 'purchase_invoices'],
@@ -148,10 +149,7 @@ final class DocumentLinker
                         // Pohyb s předkontací „Nevím" - řeší ho krok úhrad ({@see UnbookedBankPayments}).
                         $p->count(self::STEP_LINK, 'unbooked_bank');
                     } else {
-                        if (count($orphans) < ImportProtocol::LIST_LIMIT) {
-                            $orphans[] = ['type' => $docType, 'document_no' => $number, 'id' => $docId];
-                        }
-                        $p->count(self::STEP_LINK, 'orphans');
+                        $orphanCandidates[] = ['type' => $docType, 'document_no' => $number, 'id' => $docId];
                     }
                     continue;
                 }
@@ -167,6 +165,33 @@ final class DocumentLinker
             if ($this->linkOpening($ctx, 'cash', (int) $cashId)) {
                 $p->count(self::STEP_LINK, 'opening_cash');
             }
+        }
+        // Doklad s nulovou částkou bez zápisu (v POHODĚ opravený „omyl", prázdný doklad) není
+        // co zaúčtovat: protokol ho vypíše zvlášť, mezi doklady k doúčtování nepatří.
+        $zero = $this->zeroTotalDocuments($ctx->supplierId, $orphanCandidates);
+        $zeroDocuments = [];
+        $zeroCount = 0;
+        foreach ($orphanCandidates as $candidate) {
+            if (isset($zero[$candidate['type'] . '|' . $candidate['id']])) {
+                if (count($zeroDocuments) < ImportProtocol::LIST_LIMIT) {
+                    $zeroDocuments[] = $candidate;
+                }
+                $zeroCount++;
+                $p->count(self::STEP_LINK, 'zero_without_entry');
+                continue;
+            }
+            if (count($orphans) < ImportProtocol::LIST_LIMIT) {
+                $orphans[] = $candidate;
+            }
+            $p->count(self::STEP_LINK, 'orphans');
+        }
+        if ($zeroDocuments !== []) {
+            $shown = array_slice(array_column($zeroDocuments, 'document_no'), 0, 20);
+            $p->info(self::STEP_LINK, 'zero_documents_without_entry', sprintf(
+                'Vynechané nulové doklady: %d dokladů s nulovou částkou nemá v deníku Pohody zápis (typicky opravený omyl nebo prázdný doklad). '
+                . 'Převedené jsou, zaúčtovat u nich nic není: %s%s.',
+                $zeroCount, implode(', ', $shown), $zeroCount > count($shown) ? ', …' : '',
+            ), ['documents' => array_slice($zeroDocuments, 0, 50)]);
         }
         $p->set('orphans', $orphans);
         if ($orphans !== []) {
@@ -2133,6 +2158,40 @@ final class DocumentLinker
      *
      * @return array<int,true>
      */
+    /**
+     * Doklady s nulovou celkovou částkou (bez DPH i s DPH, u pokladny částka dokladu).
+     *
+     * @param list<array{type:string,document_no:string,id:int|string}> $documents
+     * @return array<string,true> typ|id
+     */
+    private function zeroTotalDocuments(int $supplierId, array $documents): array
+    {
+        $byType = [];
+        foreach ($documents as $d) {
+            $byType[$d['type']][] = (int) $d['id'];
+        }
+        $out = [];
+        foreach ($byType as $type => $ids) {
+            $sql = match ($type) {
+                'invoice' => 'SELECT id FROM invoices WHERE supplier_id = ? AND total_with_vat = 0 AND total_without_vat = 0 AND id IN ',
+                'purchase_invoice' => 'SELECT id FROM purchase_invoices WHERE supplier_id = ? AND total_with_vat = 0 AND total_without_vat = 0 AND id IN ',
+                'cash' => 'SELECT id FROM cash_documents WHERE supplier_id = ? AND total_amount = 0 AND id IN ',
+                default => null,
+            };
+            if ($sql === null) {
+                continue;
+            }
+            foreach (array_chunk(array_values(array_unique($ids)), 1000) as $chunk) {
+                $stmt = $this->db->pdo()->prepare($sql . '(' . implode(',', array_fill(0, count($chunk), '?')) . ')');
+                $stmt->execute([$supplierId, ...$chunk]);
+                foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                    $out[$type . '|' . (int) $id] = true;
+                }
+            }
+        }
+        return $out;
+    }
+
     private function unbookedIds(string $table, int $supplierId): array
     {
         $advance = $table === 'invoices' ? "invoice_type = 'proforma'" : "document_kind = 'advance'";

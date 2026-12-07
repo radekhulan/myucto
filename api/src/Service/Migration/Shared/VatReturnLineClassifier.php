@@ -136,6 +136,24 @@ final class VatReturnLineClassifier
         return $country === '' || $country === 'CZ' ? self::DOMESTIC_EXEMPT_WITH_CREDIT_CODE : $code;
     }
 
+    /**
+     * Plnění s nárokem na odpočet mimo tuzemský ř. 1/2, které zdroj zároveň vylučuje
+     * z koeficientu § 76 odst. 4 (řádek plnění + ř. 51, v POHODĚ např. `UKSregEU` „služby do
+     * EU - nezapočítat do koeficientu"). Číselník MyÚčta má kód s ř. 51 jen pro tuzemský prodej
+     * majetku (`1m`/`2m`) a pro osvobozené plnění (`3m`), proto se plnění zařadí kódem svého
+     * řádku ({@see saleCode()}) a ř. 51 zůstane nevyplněný. Volající to má v protokolu ohlásit.
+     *
+     * @param list<int> $lines seřazené, bez duplicit
+     * @return int|null řádek plnění, null = jiná sada řádků
+     */
+    public static function outsideCoefficientSaleLine(array $lines): ?int
+    {
+        if (count($lines) !== 2 || $lines[1] !== self::OUTSIDE_COEFFICIENT || $lines[0] === self::EXEMPT) {
+            return null;
+        }
+        return isset(self::SALE_CODES[$lines[0]]) ? $lines[0] : null;
+    }
+
     /** Prodej majetku mimo koeficient (ř. 1/2 + 51) podle sazby: jen aktuální 21 % / 12 %. */
     public static function assetSaleCode(float $rate): ?string
     {
@@ -259,6 +277,9 @@ final class VatReturnLineClassifier
         if (count($lines) === 1 && isset(self::SALE_CODES[$lines[0]])) {
             return ['in_return' => true, 'code' => self::saleCode($lines[0]), 'domestic' => false, 'asset_sale' => false];
         }
+        // Řádek plnění + ř. 51 ({@see outsideCoefficientSaleLine()}) zařazuje zatím jen POHODA,
+        // kde je to standardní členění (`UKSregEU`); PREMIER a Stereo NX ho nechávají k ruční
+        // kontrole, dokud se neověří na jejich datech.
         return null;
     }
 

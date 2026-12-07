@@ -28,6 +28,52 @@ final class PohodaAssetAccountResolver
     }
 
     /**
+     * Majetkový účet karet, které {@see resolve()} neurčí (typicky plně odepsaná karta bez
+     * odpisů v roce, takže ani účet oprávek z deníku nemá), ze zbytku počátečních stavů:
+     * od počátečního stavu každého účtu se odečtou vstupní ceny karet, které na něm už jsou.
+     * Účet se přiřadí jen jednoznačně, pro každou třídu účtů zvlášť (nehmotný 01x, hmotný
+     * 02x a 03x): zbytek zůstal na jediném účtu třídy a součet vstupních cen neurčených karet
+     * třídy ho přesně pokryje (do 1 Kč). Karta neznámého typu brání odvození u všech karet.
+     *
+     * @param array<string,float> $opening počáteční stavy 01x-03x (MD)
+     * @param list<array{number:string,kind:?string,price:float,account:?string}> $cards karty
+     *        zařazené před obdobím (jejich cena je v počátečních stavech), `account` z {@see resolve()}
+     * @return array<string,string> číslo karty => majetkový účet
+     */
+    public static function resolveByRemainder(array $opening, array $cards): array
+    {
+        $remaining = $opening;
+        $unresolved = [];
+        foreach ($cards as $card) {
+            if ($card['account'] !== null) {
+                $remaining[$card['account']] = ($remaining[$card['account']] ?? 0.0) - $card['price'];
+                continue;
+            }
+            if ($card['kind'] === null) {
+                return [];
+            }
+            $unresolved[$card['kind'] === 'intangible' ? '01' : '0[23]'][] = $card;
+        }
+        $out = [];
+        foreach ($unresolved as $class => $group) {
+            $candidates = array_keys(array_filter($remaining, static fn (float $amount, string $code): bool =>
+                abs($amount) >= 1.0 && preg_match('/^' . $class . '/', $code) === 1, ARRAY_FILTER_USE_BOTH));
+            if (count($candidates) !== 1) {
+                continue;
+            }
+            $account = (string) $candidates[0];
+            $sum = array_sum(array_column($group, 'price'));
+            if ($remaining[$account] <= 0.0 || abs($sum - $remaining[$account]) >= 1.0) {
+                continue;
+            }
+            foreach ($group as $card) {
+                $out[$card['number']] = $account;
+            }
+        }
+        return $out;
+    }
+
+    /**
      * @param array<string,float> $opening zůstatky ve směru účtu (MD u majetku, Dal u oprávek)
      * @param list<string> $journalAccounts účty ze zápisů přiřazených ke kartě
      */

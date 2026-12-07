@@ -96,8 +96,10 @@ final class PohodaReconciler
             }
             $checks[] = ['key' => 'documents_' . $d['key'], 'ok' => $d['ok']];
         }
+        $rawBalanceSheet = null;
         try {
-            $balanceSheet = TrialBalanceReconciliation::balanceSheet($this->statements->balanceSheet($ctx->supplierId, $periodId, null, 'full'), $ctx->export->hasNonprofitChart());
+            $rawBalanceSheet = $this->statements->balanceSheet($ctx->supplierId, $periodId, null, 'full');
+            $balanceSheet = TrialBalanceReconciliation::balanceSheet($rawBalanceSheet, $ctx->export->hasNonprofitChart());
         } catch (ReportException $e) {
             if (!$ctx->export->hasNonprofitChart()) {
                 throw $e;
@@ -108,6 +110,10 @@ final class PohodaReconciler
         }
         $unmapped = $balanceSheet['unmapped'];
         $checks[] = $balanceSheet['check'];
+        if (!$balanceSheet['check']['ok'] && $rawBalanceSheet !== null) {
+            $this->warnIncompleteOpening($ctx, $year, (array) ($rawBalanceSheet['checks'] ?? []), $mine, $pohoda);
+        }
+        $this->checkBankBalances($ctx);
 
         $ok = TrialBalanceReconciliation::allOk($checks);
         if ($derived['entries'] > 0) {
@@ -132,6 +138,89 @@ final class PohodaReconciler
             $p->warn(self::STEP, 'negative_net_rows', $warning, ['year' => $year, 'rows' => $balanceSheet['negative_net_rows']]);
         }
         $p->finish(self::STEP);
+    }
+
+    /**
+     * Nevyrovnaná rozvaha (K3), jejíž rozdíl aktiv a pasiv je přesně zůstatek počátečního účtu
+     * rozvažného 701: zdroj nemá počáteční stavy všech účtů (typicky jen bankovní účty bez
+     * vlastního kapitálu a závazků). Jen upozornění, výsledek K3 se nemění.
+     *
+     * @param array<string,mixed> $checks `checks` rozvahy ({@see FinancialStatementService::balanceSheet()})
+     * @param array<string,array{0:float,1:float,2:float}> $mine předvaha MyÚčta po syntetických účtech
+     * @param array<string,array{0:float,1:float,2:float}> $source předvaha zdroje (PS = počáteční stavy z deníku)
+     */
+    private function warnIncompleteOpening(PohodaContext $ctx, int $year, array $checks, array $mine, array $source): void
+    {
+        if (!isset($checks['assets_net'], $checks['liabilities_total'])) {
+            return;
+        }
+        $difference = round((float) $checks['assets_net'] - (float) $checks['liabilities_total'], 2);
+        $balance = round((float) ($mine['701'][2] ?? 0.0), 2);
+        if (abs($balance) < 0.005 || abs($difference + $balance) >= 0.005) {
+            return;
+        }
+        $withOpening = array_keys(array_filter($source, static fn (array $row, string $syn): bool =>
+            abs($row[0]) >= 0.005 && !str_starts_with($syn, '70'), ARRAY_FILTER_USE_BOTH));
+        sort($withOpening, SORT_STRING);
+        $ctx->protocol->warn(self::STEP, 'opening_balances_incomplete', sprintf(
+            'Rok %d: počáteční stavy ve zdroji jsou neúplné: účet 701 má zůstatek %s Kč a o tolik se liší aktiva a pasiva. PS jsou jen u účtů %s. '
+            . 'Doplňte v POHODĚ počáteční stavy ostatních účtů (vlastní kapitál, závazky, pohledávky) a převod opakujte.',
+            $year, number_format($balance, 2, ',', ' '), $withOpening === [] ? '(žádný)' : implode(', ', $withOpening),
+        ), ['year' => $year, 'balance_701' => $balance, 'accounts' => $withOpening]);
+    }
+
+    /**
+     * Konečný stav posledního převedeného výpisu každého bankovního účtu proti zůstatku jeho
+     * analytiky 221 v deníku ke dni výpisu ({@see PohodaContext::$bankBalanceChecks}). Účet
+     * v cizí měně se porovná v měně, nesou-li ji všechny řádky analytiky; jinak se nekontroluje.
+     * Rozdíl je upozornění (pohyb bez zápisu v deníku, předkontace „Nevím", chybějící výpis).
+     */
+    private function checkBankBalances(PohodaContext $ctx): void
+    {
+        $periodIds = $ctx->periodIds();
+        if ($ctx->bankBalanceChecks === [] || $periodIds === [] || $ctx->period === null) {
+            return;
+        }
+        $pdo = $this->db->pdo();
+        $statement = $pdo->prepare('SELECT statement_number, statement_date, curr_balance FROM bank_statements WHERE id = ? AND supplier_id = ?');
+        $periodFilter = implode(',', array_fill(0, count($periodIds), '?'));
+        $ledger = $pdo->prepare(
+            "SELECT COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS czk,
+                    COALESCE(SUM(CASE WHEN l.currency_code = ? THEN (CASE WHEN l.side = 'debit' THEN l.signed_amount_foreign ELSE -l.signed_amount_foreign END) ELSE 0 END), 0) AS foreign_amount,
+                    COALESCE(SUM(CASE WHEN l.currency_code = ? AND l.signed_amount_foreign IS NOT NULL THEN 0 ELSE 1 END), 0) AS without_currency
+               FROM journal_entry_lines l
+               JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
+              WHERE l.supplier_id = ? AND l.account_id = ? AND e.period_id IN ({$periodFilter})
+                AND e.entry_date <= ? AND e.posted_at IS NOT NULL
+                AND e.source_type NOT IN ('closing', 'fx_revaluation')
+                AND (e.source_type <> 'opening' OR e.period_id = ?)"
+        );
+        $money = static fn (float $v): string => number_format($v, 2, ',', ' ');
+        foreach ($ctx->bankBalanceChecks as $code => $check) {
+            $statement->execute([end($check['statement_ids']), $ctx->supplierId]);
+            $last = $statement->fetch(\PDO::FETCH_ASSOC);
+            if ($last === false || $last['curr_balance'] === null || $last['statement_date'] === null) {
+                continue;
+            }
+            $date = (string) $last['statement_date'];
+            $ledger->execute([$check['currency'], $check['currency'], $ctx->supplierId, $check['account_id'], ...$periodIds, ...[$date, (int) $ctx->period['id']]]);
+            $row = (array) $ledger->fetch(\PDO::FETCH_ASSOC);
+            $foreign = $check['currency'] !== 'CZK';
+            if ($foreign && (int) ($row['without_currency'] ?? 1) > 0) {
+                continue;
+            }
+            $book = round((float) ($foreign ? $row['foreign_amount'] : $row['czk']), 2);
+            $closing = round((float) $last['curr_balance'], 2);
+            if (abs($book - $closing) < 0.005) {
+                continue;
+            }
+            $unit = $foreign ? $check['currency'] : 'Kč';
+            $ctx->protocol->warn(self::STEP, 'bank_balance_mismatch', sprintf(
+                'Bankovní účet %s (analytika %s): konečný stav posledního výpisu %s k %s je %s %s, zůstatek analytiky v deníku ke stejnému dni %s %s, rozdíl %s %s. '
+                . 'Typicky jde o pohyb bez zápisu v deníku POHODY (předkontace „Nevím"), zápis na analytice bez pohybu v bance nebo chybějící výpis.',
+                $code, $check['analytic'], (string) $last['statement_number'], self::saldoDay($date), $money($closing), $unit, $money($book), $unit, $money(round($closing - $book, 2)), $unit,
+            ), ['account' => (string) $code, 'analytic' => $check['analytic'], 'date' => $date, 'statement_balance' => $closing, 'ledger_balance' => $book, 'currency' => $check['currency']]);
+        }
     }
 
     /**

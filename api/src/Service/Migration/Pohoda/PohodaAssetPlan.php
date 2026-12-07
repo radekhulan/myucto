@@ -30,7 +30,7 @@ use MyInvoice\Service\Migration\Shared\MigratedDepreciation;
 final class PohodaAssetPlan
 {
     /** `IM.RelTpIM` - typ majetku (1 hmotný, 3 nehmotný; ověřeno na datech POHODY). */
-    private const KINDS = [1 => 'tangible', 3 => 'intangible'];
+    public const KINDS = [1 => 'tangible', 3 => 'intangible'];
 
     /**
      * `IM.RelTpOdp` - způsob daňového odpisu, ověřeno podle sazeb v `IModpis`:

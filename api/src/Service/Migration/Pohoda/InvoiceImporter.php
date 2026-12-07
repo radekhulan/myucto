@@ -81,6 +81,9 @@ final class InvoiceImporter
 
     private const UNPAID = ['paid' => 0.0, 'settled' => false, 'paid_at' => null];
 
+    /** @var \WeakMap<\MyInvoice\Service\Migration\MoneyS3\ImportProtocol,array<string,true>>|null členění ohlášená {@see noteOutsideCoefficient()} */
+    private ?\WeakMap $coefficientNoted = null;
+
     /**
      * Ostatní pohledávka či závazek POHODY v přiznání DPH vstupuje do evidence DPH a KH jen
      * jako faktura; agenda Ostatní pohledávky a závazky řádky DPH nevede. Poznámka dokladu
@@ -371,6 +374,9 @@ final class InvoiceImporter
         }
         $amounts = $this->amounts($ctx, $step, $doc, $r, $prefix);
         $class = $this->classifyIssued($ctx, $kind, $doc['vat_class'], $amounts);
+        if ($class['code'] !== null) {
+            $this->noteOutsideCoefficient($ctx, $step, $doc['vat_class'], $doc['number']);
+        }
         if (OtherItemImporter::outsideReturnWithoutVatClass($agenda, $doc['vat_class'], $amounts['vat'])) {
             $class['in_return'] = false;
         }
@@ -1276,6 +1282,33 @@ final class InvoiceImporter
             unset($item);
         }
         return ['reasons' => [], 'code' => $res['code'], 'in_return' => true];
+    }
+
+    /**
+     * Členění s řádkem plnění a ř. 51 (`UKSregEU` „nezapočítat do koeficientu") převod zařadí
+     * na řádek plnění ({@see PohodaVat::sale()}), ř. 51 ale nevyplní: MyÚčto pro taková plnění
+     * kód nemá a koeficient § 76 je započte. Protokol to řekne jednou za členění.
+     */
+    private function noteOutsideCoefficient(PohodaContext $ctx, string $step, string $code, string $docNo): void
+    {
+        $line = $ctx->vat->outsideCoefficientLine($code);
+        if ($line === null) {
+            return;
+        }
+        $p = $ctx->protocol;
+        $p->count($step, 'outside_coefficient_not_filled');
+        $this->coefficientNoted ??= new \WeakMap();
+        $noted = $this->coefficientNoted[$p] ?? [];
+        if (isset($noted[$code])) {
+            return;
+        }
+        $noted[$code] = true;
+        $this->coefficientNoted[$p] = $noted;
+        $p->info($step, 'vat_outside_coefficient_not_filled', sprintf(
+            'Členění DPH „%s“ (%s) převod zařadil na ř. %d přiznání, ř. 51 (plnění nezapočítávaná do koeficientu) ale nevyplní: '
+            . 'MyÚčto pro tato plnění samostatný kód nemá. Krátíte-li odpočet koeficientem, upravte ř. 51 a výpočet koeficientu ručně. Poprvé u dokladu %s.',
+            $code, $ctx->vat->name($code), $line, $docNo,
+        ), ['vat_class' => $code, 'line' => $line, 'document_no' => $docNo]);
     }
 
     /**

@@ -25,7 +25,8 @@ use MyInvoice\Service\Migration\Shared\MigratedDisposal;
  * Účty karta v POHODĚ nenese, bere je převod z deníku: oprávky z odpisových zápisů karty
  * (zdroj „Dlouhodobý majetek", číslo karty), majetkový účet z počátečního stavu účtu
  * 01x-03x ve výši vstupní ceny (při shodě více účtů podle analytiky oprávek, u účtu více
- * karet podle analytiky oprávek karty).
+ * karet podle analytiky oprávek karty). Karta bez odpisů v roce (plně odepsaná) dostane účet,
+ * na kterém po ostatních kartách zbyl počáteční stav právě v součtu jejích cen.
  *
  * Po založení se zůstatky karty ke konci roku agendy porovnají s POHODOU; rozdíl je
  * varování v protokolu a karta zůstane koncept ke kontrole.
@@ -57,6 +58,7 @@ final class AssetImporter
         $movements = self::byCard($ctx->export->records('assets', 'IMpohyb'));
         $journal = $this->journalFacts($ctx);
         $existing = $this->map->all($ctx->supplierId, PohodaImportRepository::KIND_ASSET);
+        $byRemainder = $this->remainderAccounts($ctx, $journal, $taxRows, $ownPlan, $spreadPlan, $movements, $defaultLastBooked);
 
         foreach ($ctx->export->records('assets', 'IM') as $row) {
             $id = PohodaXml::text($row, 'ID');
@@ -109,6 +111,10 @@ final class AssetImporter
 
             $accumulated = $journal['accumulated'][$number] ?? null;
             $assetAccount = PohodaAssetAccountResolver::resolve($journal['opening'], round($openingPrice, 2), $accumulated);
+            if ($assetAccount === null && isset($byRemainder[$number])) {
+                $assetAccount = $byRemainder[$number];
+                $p->count(self::STEP, 'account_by_remainder');
+            }
             if ($assetAccount === null) {
                 $review[] = PohodaAssetAccountResolver::UNDETERMINED_NOTE;
                 $card['status'] = 'draft';
@@ -167,6 +173,50 @@ final class AssetImporter
                 $this->disposeMigrated($ctx, $assetId, (string) $disposal, $number);
             }
         }
+    }
+
+    /**
+     * Majetkový účet karet, které počáteční stavy neurčí přímo, ze zbytku počátečních stavů
+     * po kartách s určeným účtem ({@see PohodaAssetAccountResolver::resolveByRemainder()}).
+     * Počítá se přes všechny karty zařazené před obdobím agendy, i ty z dřívějšího převodu,
+     * protože počáteční stav účtu nese všechny.
+     *
+     * @param array{booked:array<string,array{last:string,amount:float}>, accumulated:array<string,string>, opening:array<string,float>} $journal
+     * @param array<string,list<array<string,mixed>>> $taxRows
+     * @param array<string,list<array<string,mixed>>> $ownPlan
+     * @param array<string,list<array<string,mixed>>> $spreadPlan
+     * @param array<string,list<array<string,mixed>>> $movements
+     * @return array<string,string> číslo karty => majetkový účet
+     */
+    private function remainderAccounts(PohodaContext $ctx, array $journal, array $taxRows, array $ownPlan, array $spreadPlan, array $movements, string $defaultLastBooked): array
+    {
+        $periodStart = $ctx->periodStart();
+        $cards = [];
+        foreach ($ctx->export->records('assets', 'IM') as $row) {
+            $id = PohodaXml::text($row, 'ID');
+            $number = PohodaXml::text($row, 'Cislo');
+            $inUse = PohodaXml::date($row, 'DatZar') ?? PohodaXml::date($row, 'Datum');
+            $disposal = PohodaXml::date($row, 'DatLikv');
+            if ($number === '' || $inUse === null || $inUse >= $periodStart || ($disposal !== null && $disposal < $periodStart)) {
+                continue;
+            }
+            $plan = PohodaAssetPlan::build($row, $taxRows[$id] ?? [], $ownPlan[$id] ?? $spreadPlan[$id] ?? [], $ctx->export->year,
+                $journal['booked'][$number]['last'] ?? $defaultLastBooked, $movements[$id] ?? []);
+            $price = (float) $plan['card']['input_price'];
+            foreach ($plan['improvements'] as $imp) {
+                if ($imp['completed_on'] < $periodStart) {
+                    $price += $imp['amount'];
+                }
+            }
+            $price = round($price, 2);
+            $cards[] = [
+                'number' => $number,
+                'kind' => PohodaAssetPlan::KINDS[(int) PohodaXml::text($row, 'RelTpIM')] ?? null,
+                'price' => $price,
+                'account' => PohodaAssetAccountResolver::resolve($journal['opening'], $price, $journal['accumulated'][$number] ?? null),
+            ];
+        }
+        return PohodaAssetAccountResolver::resolveByRemainder($journal['opening'], $cards);
     }
 
     /**

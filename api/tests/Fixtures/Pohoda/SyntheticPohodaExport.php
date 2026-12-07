@@ -2332,6 +2332,131 @@ final class SyntheticPohodaExport
             . self::entry('Počáteční stavy účtů', 'ZAV', 'Počáteční stav účtu', 1900, '411000', '701000', '2026-01-01'));
     }
 
+    /** Vydaná faktura za službu do EU v členění „nezapočítat do koeficientu" ({@see withEuServiceOutsideCoefficient()}). */
+    public const EU_SERVICE_OUTSIDE_COEFFICIENT = '26FV0301';
+    public const EU_CUSTOMER_VAT_ID = 'SK2020000001';
+
+    /**
+     * Standardní členění POHODY `UKSregEU` „Poskytnutí služeb do jiného členského státu EU -
+     * nezapočítat do koeficientu" (ř. 21, 51) a vydaná faktura 26FV0301 na 2 000 Kč bez daně
+     * slovenskému plátci se zápisem 311/602 v deníku.
+     */
+    public static function withEuServiceOutsideCoefficient(string $agendaDir): void
+    {
+        self::append($agendaDir . '/06_cleneni_dph.xml', '</lst:listClassificationVAT>',
+            '<lst:classificationVAT version="2.0"><vat:classificationVATHeader><vat:code>UKSregEU</vat:code>'
+            . '<vat:name>Poskytnutí služeb do jiného členského státu EU - nezapočítat do koeficientu</vat:name>'
+            . '<vat:lineInVATReturn>21, 51</vat:lineInVATReturn><vat:sectionInVATLedgerStatement>Nezahrnovat</vat:sectionInVATLedgerStatement></vat:classificationVATHeader></lst:classificationVAT>');
+        $partner = '<inv:partnerIdentity><typ:address><typ:company>Slovenské služby Test s.r.o.</typ:company><typ:city>Bratislava</typ:city><typ:street>Testovacia 2</typ:street>'
+            . '<typ:zip>81102</typ:zip><typ:country><typ:ids>SK</typ:ids></typ:country><typ:dic>' . self::EU_CUSTOMER_VAT_ID . '</typ:dic></typ:address></inv:partnerIdentity>';
+        $invoice = (string) preg_replace('~<inv:partnerIdentity>.*?</inv:partnerIdentity>~s', $partner,
+            str_replace('<typ:ids>UD</typ:ids>', '<typ:ids>UKSregEU</typ:ids>', self::invoice('issuedInvoice', self::EU_SERVICE_OUTSIDE_COEFFICIENT, '260301', '2026-02-12', 2000, 0)));
+        self::append($agendaDir . '/12_faktury_issuedInvoice.xml', '</lst:listInvoice>', $invoice);
+        self::append($agendaDir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Vydané faktury', self::EU_SERVICE_OUTSIDE_COEFFICIENT, 'Konzultace', 2000, '311001', '602000', '2026-02-12'));
+    }
+
+    /** Nulové doklady bez zápisu v deníku ({@see withZeroDocuments()}). */
+    public const ZERO_PURCHASE = '26PF0300';
+    public const ZERO_COMMITMENT = '26OZ0300';
+
+    /**
+     * Opravený „omyl", jak ho nechá POHODA: přijatá faktura 26PF0300 s nulovou částkou
+     * (členění PD, bez položek) a ostatní závazek 26OZ0300 „Mzdy 2026/03" na 0 Kč, oba bez
+     * zápisu v deníku.
+     */
+    public static function withZeroDocuments(string $agendaDir): void
+    {
+        self::append($agendaDir . '/20_faktury_receivedInvoice.xml', '</lst:listInvoice>',
+            str_replace('<inv:text>Služby</inv:text>', '<inv:text>-omyl zálohová faktura</inv:text>',
+                self::invoice('receivedInvoice', self::ZERO_PURCHASE, '2026300', '2026-03-05', 0, 0)));
+        $item = '<lst:invoice version="2.0"><inv:invoiceHeader>'
+            . '<inv:number><typ:numberRequested>' . self::ZERO_COMMITMENT . '</typ:numberRequested></inv:number>'
+            . '<inv:date>2026-03-31</inv:date><inv:dateAccounting>2026-03-31</inv:dateAccounting><inv:dateDue>2026-04-15</inv:dateDue>'
+            . '<inv:text>Mzdy 2026/03</inv:text><inv:classificationVAT><typ:ids>PN</typ:ids></inv:classificationVAT>'
+            . '<inv:liquidation><typ:amountHome>0</typ:amountHome></inv:liquidation>'
+            . '</inv:invoiceHeader><inv:invoiceSummary><inv:homeCurrency>'
+            . '<typ:priceNone>0</typ:priceNone><typ:priceLow>0</typ:priceLow><typ:priceLowVAT>0</typ:priceLowVAT>'
+            . '<typ:priceHigh>0</typ:priceHigh><typ:priceHighVAT>0</typ:priceHighVAT></inv:homeCurrency></inv:invoiceSummary></lst:invoice>';
+        $items = $agendaDir . '/26_faktury_commitment.xml';
+        if (is_file($items)) {
+            self::append($items, '</lst:listInvoice>', $item);
+        } else {
+            self::file($items, '<lst:listInvoice version="2.0" state="ok">' . $item . '</lst:listInvoice>');
+        }
+    }
+
+    /** Počáteční stav pokladny bez protistrany ({@see withIncompleteOpening()}). */
+    public const INCOMPLETE_OPENING = 5000.0;
+
+    /**
+     * Neúplné počáteční stavy: pokladna 211000 má počáteční stav 5 000 Kč proti 701, vlastní
+     * kapitál ani závazek k němu ve zdroji není, 701 zůstane se zůstatkem na straně Dal.
+     */
+    public static function withIncompleteOpening(string $agendaDir): void
+    {
+        self::append($agendaDir . '/02_uctova_osnova.xml', '</lst:listAccount>', '<lst:itemAccount id="211000" code="211000" name="Pokladna"/>');
+        self::append($agendaDir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Počáteční stavy účtů', 'ZAV', 'Počáteční stav účtu', self::INCOMPLETE_OPENING, '211000', '701000', '2026-01-01'));
+    }
+
+    /** Výdaj z banky bez zápisu v deníku ({@see withBankMovementWithoutEntry()}). */
+    public const BANK_WITHOUT_ENTRY = 'BAN0010099';
+
+    /** Výdaj 300 Kč s předkontací „Nevím": ve výpisu je, v deníku na 221001 chybí. */
+    public static function withBankMovementWithoutEntry(string $agendaDir): void
+    {
+        self::append($agendaDir . '/29_banka.xml', '</lst:listBank>', self::bank(self::BANK_WITHOUT_ENTRY, 'expense', '2026-01-25', 300, '', 'Neznámý příjemce'));
+    }
+
+    public const SHARED_ANALYTIC_ACCOUNT = 'BAN2';
+
+    /**
+     * Druhý korunový bankovní účet BAN2 se stejnou analytikou 221001 jako BAN a příjem
+     * 500 Kč na něm (zápis 221001/602000).
+     */
+    public static function withSharedAnalyticAccount(string $agendaDir): void
+    {
+        self::append($agendaDir . '/31_bankovni_ucty.xml', '</lst:listBankAccount>',
+            '<lst:bankAccount version="2.0"><bka:bankAccountHeader><bka:ids>' . self::SHARED_ANALYTIC_ACCOUNT . '</bka:ids>'
+            . '<bka:numberAccount>2606000004</bka:numberAccount><bka:codeBank>' . self::BANK_CODE . '</bka:codeBank><bka:nameBank>Testovací banka</bka:nameBank>'
+            . '<bka:analyticAccount><typ:ids>221001</typ:ids></bka:analyticAccount></bka:bankAccountHeader></lst:bankAccount>');
+        self::append($agendaDir . '/29_banka.xml', '</lst:listBank>',
+            str_replace('<typ:ids>BAN</typ:ids>', '<typ:ids>' . self::SHARED_ANALYTIC_ACCOUNT . '</typ:ids>', self::bank('BAN0020099', 'receipt', '2026-02-02', 500, '', 'Odběratel Test s.r.o.')));
+        self::append($agendaDir . '/01_ucetni_denik.xml', '</lst:accountancy>',
+            self::entry('Banka', 'BAN0020099', 'Příjem', 500, '221001', '602000', '2026-02-02'));
+    }
+
+    /**
+     * Účet v EUR z {@see withEurBankAccount()} bez dokladu počátečního stavu v měně: počáteční
+     * stav analytiky je jen 242,45 Kč (10 EUR kurzem 24,245 k 31. 12.) a v lednu z účtu odejde
+     * 100 EUR (2 420 Kč, výpis 000). Výpis skončí záporně.
+     */
+    public static function withEurAccountOpeningFromLedger(string $agendaDir): void
+    {
+        self::withEurBankAccount($agendaDir);
+        $bank = $agendaDir . '/29_banka.xml';
+        $content = (string) file_get_contents($bank);
+        $content = (string) preg_replace('~<lst:bank version="2\.0"><bnk:bankHeader><bnk:bankType>receipt</bnk:bankType><bnk:account><typ:ids>' . self::EUR_ACCOUNT
+            . '</typ:ids></bnk:account><bnk:symVar></bnk:symVar><bnk:dateStatement>2026-01-01</bnk:dateStatement>.*?</lst:bank>~s', '', $content, 1, $removed);
+        if ($removed !== 1) {
+            throw new \LogicException('Doklad počátečního stavu účtu v EUR v exportu chybí.');
+        }
+        file_put_contents($bank, $content);
+        $journal = $agendaDir . '/01_ucetni_denik.xml';
+        file_put_contents($journal, str_replace('<typ:priceSum>24245</typ:priceSum>', '<typ:priceSum>242.45</typ:priceSum>', (string) file_get_contents($journal)));
+        self::append($bank, '</lst:listBank>',
+            '<lst:bank version="2.0"><bnk:bankHeader><bnk:id>' . abs(crc32('BANE0000')) . '</bnk:id><bnk:bankType>expense</bnk:bankType><bnk:account><typ:ids>' . self::EUR_ACCOUNT . '</typ:ids></bnk:account>'
+            . '<bnk:number>BANE0000</bnk:number><bnk:statementNumber><bnk:statementNumber>000</bnk:statementNumber></bnk:statementNumber>'
+            . '<bnk:symVar></bnk:symVar><bnk:dateStatement>2026-01-20</bnk:dateStatement><bnk:datePayment>2026-01-20</bnk:datePayment>'
+            . '<bnk:text>Platba dodavateli</bnk:text><bnk:partnerIdentity><typ:address><typ:company>Dodavatel Test s.r.o.</typ:company></typ:address></bnk:partnerIdentity></bnk:bankHeader>'
+            . '<bnk:bankSummary><bnk:homeCurrency><typ:priceNone>2420</typ:priceNone><typ:priceLowSum>0</typ:priceLowSum><typ:priceHighSum>0</typ:priceHighSum>'
+            . '<typ:round><typ:priceRound>0</typ:priceRound></typ:round></bnk:homeCurrency>'
+            . '<bnk:foreignCurrency><typ:currency><typ:ids>EUR</typ:ids></typ:currency><typ:rate>24.2</typ:rate><typ:amount>1</typ:amount>'
+            . '<typ:priceSum>100</typ:priceSum></bnk:foreignCurrency></bnk:bankSummary></lst:bank>');
+        self::append($journal, '</lst:accountancy>', self::entry('Banka', 'BANE0000', 'Platba dodavateli', 2420, '518000', self::EUR_ANALYTIC, '2026-01-20'));
+    }
+
     private static function append(string $file, string $closing, string $xml): void
     {
         $content = (string) file_get_contents($file);

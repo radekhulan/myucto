@@ -662,7 +662,12 @@ převáděným rokem se převezmou jako počáteční stav. Účetní odpisy nav
 poslední měsíc, který POHODA zaúčtovala; plán skončí ve stejném měsíci jako
 v POHODĚ a odpis roku v MyÚčtu je jen za zbytek roku. Majetkový účet se
 určí z počátečního stavu účtu 01x až 03x ve výši vstupní ceny, účet oprávek
-z odpisových zápisů karty. Kartu, u které něco z toho nejde spolehlivě určit
+z odpisových zápisů karty. Karta bez odpisů v roce (typicky plně odepsaná) dostane
+účet, na kterém po ostatních kartách zbyl počáteční stav, jen když je jednoznačný:
+zbytek zůstal na jediném účtu nehmotného (01x), resp. hmotného (02x, 03x) majetku
+a součet vstupních cen takových karet ho přesně pokryje. Účet oprávek je pak účet
+se stejnou analytikou (k 022.001 účet 082.001), je-li v osnově. Kartu, u které něco
+z toho nejde spolehlivě určit
 (neznámý typ majetku nebo odpisu, jiná daňová vstupní cena, chybějící plán,
 účet), převod založí jako koncept a protokol uvede důvod. Majetek vyřazený
 před převáděným rokem se nepřevádí.
@@ -695,6 +700,15 @@ převod popisy přeskládá do tvaru **doklad - protistrana - obsah**, aby se z�
 v deníku daly rozlišit; v protokolu to uvidíte jako *„U N převedených zápisů se popis
 doplnil o číslo dokladu a protistranu."* Částek, účtů ani dat se to nedotýká a jde
 to kdykoli zopakovat - viz [§ 52.14.13.1](52_Ucetni_denik.md#5214131-dogenerovani-popisu-u-prevzatych-zapisu).
+
+**Členění „nezapočítat do koeficientu".** Členění, které vedle řádku plnění
+uvádí i ř. 51 (standardní `UKSregEU` „Poskytnutí služeb do jiného členského státu
+EU - nezapočítat do koeficientu", řádky 21, 51, a obdobně dodání zboží do EU,
+vývoz a další plnění s nárokem na odpočet), převod zařadí jako plnění jeho řádku
+(u `UKSregEU` služba do EU na ř. 21, i do souhrnného hlášení). Doklad tak není
+koncept k ruční kontrole. Ř. 51 ale převod nevyplní, MyÚčto pro tato plnění vlastní
+kód nemá a výpočet koeficientu je započte. Protokol to u každého takového členění
+uvede. Krátíte-li odpočet koeficientem, upravte ř. 51 ručně.
 
 **Doklady v režimu OSS.** Vydaná faktura, jejíž členění DPH stojí mimo přiznání
 a přesto nese daň, je typicky prodej koncovému zákazníkovi do jiného členského
@@ -994,7 +1008,25 @@ s počty, upozornění a chyby a rekonciliaci převáděného roku:
 
 Doklad, ke kterému v deníku POHODY není zápis se stejným číslem, protokol
 vypíše jako doklad bez zápisu. Takový doklad není zaúčtovaný. Zaúčtujte ho
-ručně nebo hromadně v Účetnictví → Doúčtovat doklady.
+ručně nebo hromadně v Účetnictví → Doúčtovat doklady. Doklad s nulovou částkou
+bez zápisu (v POHODĚ typicky opravený omyl nebo prázdný doklad) mezi ně nepatří,
+není co zaúčtovat: převod ho převezme a protokol ho uvede jen jako informaci
+„Vynechané nulové doklady". Stejně jen informací je ostatní pohledávka nebo
+závazek s nulovou částkou, který převod do agendy nepřevezme.
+
+Rekonciliace navíc upozorní (výsledek kontrol se tím nemění):
+
+- když rozvaha nesedí přesně o zůstatek účtu 701 (počáteční účet rozvažný):
+  počáteční stavy v POHODĚ jsou neúplné, protokol vypíše účty, které počáteční
+  stav mají; chybějící doplňte v POHODĚ a převod opakujte,
+- když konečný stav posledního převedeného výpisu bankovního účtu nesedí se
+  zůstatkem jeho analytiky 221 v deníku ke dni výpisu (u účtu v cizí měně
+  v měně účtu, nese-li ji deník). Typicky jde o pohyb bez zápisu v deníku
+  (předkontace „Nevím"), zápis na analytice bez pohybu v bance nebo chybějící výpis,
+- když dva bankovní účty POHODY sdílejí stejnou analytiku 221: zůstatek analytiky
+  je pak součtem účtů a výpisy obou navazují na celý její počáteční stav,
+- když výpis účtu v cizí měně, jehož počáteční stav v měně převod dopočetl
+  z korun kurzem ČNB, skončí se záporným zůstatkem v měně.
 
 Co je v protokolu chyba, upozornění a rozdíl k přijetí (například doklad se
 sazbou DPH, kterou číselník nezná, nebo zápis bez data) a jak rozdíly přijmout

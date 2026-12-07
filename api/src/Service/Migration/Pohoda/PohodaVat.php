@@ -17,7 +17,8 @@ use MyInvoice\Service\Migration\Shared\VatReturnLineClassifier as Lines;
  *                        mimo koeficient, 20 dodání zboží do EU, 21 služba do EU, 22 vývoz,
  *                        23 nový dopravní prostředek, 24 zasílání zboží, 25 tuzemský
  *                        přenos (dodavatel), 26 plnění s místem mimo tuzemsko, 31 třístranný
- *                        obchod, 50 osvobozené bez nároku, 50,51 osvobozené mimo koeficient
+ *                        obchod, 50 osvobozené bez nároku, 50,51 osvobozené mimo koeficient;
+ *                        řádek 20-31 + 51 (`UKSregEU`…) kódem řádku plnění, ř. 51 nevyplní
  *   přijatá plnění       ř. 40,41 tuzemský odpočet (`PK…` krácený podle § 76), 40,41,47
  *                        pořízení majetku, 43,44 odpočet ze samovyměření - daň na výstupu
  *                        nese interní doklad s členěním `DD…`
@@ -90,11 +91,23 @@ final class PohodaVat
             // Pohoda prodej majetku nevede sazbou číselníku: kód jen u aktuální sazby.
             $lines === [...Lines::DOMESTIC_OUTPUT, Lines::OUTSIDE_COEFFICIENT] => Lines::assetSaleCode($rate),
             $lines === [Lines::EXEMPT, Lines::OUTSIDE_COEFFICIENT] => Lines::EXEMPT_OUTSIDE_COEFFICIENT_CODE,
+            // Ř. 51 u plnění mimo tuzemsko MyÚčto kódem nevede ({@see outsideCoefficientLine()}).
+            Lines::outsideCoefficientSaleLine($lines) !== null => Lines::saleCode((int) Lines::outsideCoefficientSaleLine($lines)),
             // Členění Pohody předmět plnění ř. 25 nenese - platí výchozí 4 (stavební práce).
             count($lines) === 1 => Lines::saleCode($lines[0]),
             default => null,
         };
         return $target === null ? null : ['in_return' => true, 'code' => $target];
+    }
+
+    /**
+     * Řádek plnění členění, které zároveň vylučuje plnění z koeficientu (řádek + ř. 51, např.
+     * `UKSregEU`). {@see sale()} ho zařadí kódem řádku plnění a ř. 51 převod nevyplní.
+     */
+    public function outsideCoefficientLine(string $code): ?int
+    {
+        $lines = $this->classes[$code]['lines'] ?? null;
+        return $lines === null ? null : Lines::outsideCoefficientSaleLine($lines);
     }
 
     /**

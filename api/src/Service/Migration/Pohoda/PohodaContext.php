@@ -131,6 +131,15 @@ final class PohodaContext
     public array $foreignBankOpenings = [];
 
     /**
+     * Převedené bankovní účty pro kontrolu konečného stavu proti deníku v rekonciliaci
+     * ({@see PohodaReconciler}): účet POHODY => analytika 221, měna a výpisy v pořadí.
+     * Účty se sdílenou analytikou tu nejsou (zůstatek analytiky je součtem účtů).
+     *
+     * @var array<string,array{account_id:int,analytic:string,currency:string,statement_ids:list<int>}>
+     */
+    public array $bankBalanceChecks = [];
+
+    /**
      * Řádky deníku POHODY ze zdroje Banka po číslech dokladu ({@see PohodaBankJournal::row()}).
      * Podle nich {@see PohodaBankJournal} rozhoduje, kterým pohybům se stejným číslem zápis patří.
      *

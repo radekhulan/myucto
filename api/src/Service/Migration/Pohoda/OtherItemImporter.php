@@ -42,6 +42,9 @@ final class OtherItemImporter
 {
     public const STEP = 'other_items';
 
+    /** Důvod odmítnutí dokladu s nulovou částkou ({@see assess()}); protokol ho vede jako info. */
+    public const ZERO_AMOUNT = 'nulová částka';
+
     /** Účet záloh na daň z příjmů: evidenční závazek na něm je předpis zálohy. */
     private const TAX_ADVANCE_ACCOUNT = '341';
 
@@ -114,6 +117,13 @@ final class OtherItemImporter
                     case 'invoice':
                         break; // faktura z kroku dokladů
                     case 'review':
+                        if (($plan['rejection'] ?? null) === self::ZERO_AMOUNT) {
+                            // Nulový doklad (opravený omyl, prázdný předpis) není co převzít ani kontrolovat.
+                            $p->count(self::STEP, 'zero_amount');
+                            $p->info(self::STEP, 'other_item_zero_amount', $plan['message'],
+                                ['document_no' => $plan['number'], 'reason' => $plan['rejection']]);
+                            break;
+                        }
                         $p->count(self::STEP, 'requires_review');
                         $p->warn(self::STEP, 'other_item_review', $plan['message'],
                             ['document_no' => $plan['number']] + (isset($plan['rejection']) ? ['reason' => $plan['rejection']] : []));
@@ -1081,7 +1091,8 @@ final class OtherItemImporter
         if ($details !== [] && abs($detailAmount - $amount) >= 0.005) return $no('součet položek nesedí na souhrn');
         $remaining = PohodaXml::text($header, 'liquidation/amountHome');
         $remaining = $remaining === '' ? 0.0 : (is_numeric($remaining) ? round((float) $remaining, 2) : null);
-        if ($amount <= 0) return $no('nulová nebo záporná částka');
+        if (abs($amount) < 0.005) return $no(self::ZERO_AMOUNT);
+        if ($amount < 0) return $no('nulová nebo záporná částka');
         if ($remaining === null || $remaining < -0.005 || $remaining - $amount >= 0.005) return $no('zbývá uhradit víc než částka dokladu, nebo záporně');
         $due = PohodaXml::date($header, 'dateDue') ?? PohodaXml::date($header, 'date');
         if ($due === null) return $no('chybí datum splatnosti i vystavení');

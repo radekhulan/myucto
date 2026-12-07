@@ -400,6 +400,16 @@ final class CashBankImporter
             }
         }
 
+        foreach ($analyticUse as $analytic => $codes) {
+            if (count($codes) > 1) {
+                $p->warn(self::STEP_BANK, 'bank_accounts_shared_analytic', sprintf(
+                    'Bankovní účty %s mají v POHODĚ stejnou analytiku %s. Zůstatek analytiky v deníku je součtem účtů a stav žádného z nich neukazuje; '
+                    . 'výpisy každého účtu navazují na celý počáteční stav analytiky. Přiřaďte v POHODĚ každému účtu vlastní analytiku a převod opakujte, nebo stavy výpisů zkontrolujte ručně.',
+                    implode(', ', $codes), $analytic,
+                ), ['accounts' => $codes, 'analytic' => $analytic]);
+            }
+        }
+
         $done = 0;
         $seenKeys = [];
         ksort($byStatement);
@@ -429,8 +439,9 @@ final class CashBankImporter
                 ), ['account' => $code]);
                 $accountId = null;
             }
+            $openingFromLedger = false;
             if ($foreignAccount) {
-                $running = $this->foreignOpening($ctx, (string) $code, $currency, $openingDocs[$code] ?? null, $accountId, $writer);
+                $running = $this->foreignOpening($ctx, (string) $code, $currency, $openingDocs[$code] ?? null, $accountId, $writer, $openingFromLedger);
             } elseif ($accountId !== null && $ctx->period !== null) {
                 $running = StatementBalanceService::cents(number_format($writer->ledgerOpening($ctx->supplierId, (int) $ctx->period['id'], $accountId), 2, '.', ''));
                 if (isset($openingDocs[$code]) && $openingDocs[$code]['czk'] !== $running) {
@@ -453,6 +464,7 @@ final class CashBankImporter
             $legacy = [];
             $legacyTx = [];
             $chain = [];
+            $negative = null;
             // Stavy převzatých výpisů mohl dorovnat výpis banky ({@see \MyInvoice\Service\Bank\ImportedStatementRebase}):
             // nové výpisy navazují na první už převzatý, ne na deník.
             $firstExisting = $existingStatements['stmt|' . $code . '|' . $ctx->year() . '|' . array_key_first($statements)] ?? null;
@@ -578,6 +590,21 @@ final class CashBankImporter
                 } elseif ($running !== null) {
                     $running += $credit - $debit;
                 }
+                if ($running !== null && $running < 0 && $negative === null) {
+                    $negative = ['statement' => (string) $statementNo, 'date' => $lastDate, 'balance' => $running];
+                }
+            }
+            if ($openingFromLedger && $negative !== null) {
+                // Počáteční stav v měně dopočtený z korun kurzem ČNB: záporný stav účtu v měně
+                // obvykle znamená, že kurz POHODY byl jiný nebo počáteční stav v měně chybí.
+                $p->warn(self::STEP_BANK, 'foreign_negative_balance', sprintf(
+                    'Bankovní účet %s v %s: počáteční stav v měně převod dopočetl z deníku v Kč a výpis %s k %s končí záporným zůstatkem %s %s. '
+                    . 'Ověřte počáteční stav účtu v měně (doklad počátečního stavu v POHODĚ) a stavy výpisů.',
+                    $code, $currency, $negative['statement'], $negative['date'], number_format($negative['balance'] / 100, 2, ',', ' '), $currency,
+                ), ['account' => (string) $code, 'currency' => $currency, 'statement' => $negative['statement'], 'date' => $negative['date'], 'balance' => $negative['balance'] / 100]);
+            }
+            if ($accountId !== null && $meta['analytic'] !== null && count($analyticUse[$meta['analytic']] ?? []) === 1 && $chain !== []) {
+                $ctx->bankBalanceChecks[(string) $code] = ['account_id' => $accountId, 'analytic' => $meta['analytic'], 'currency' => $currency, 'statement_ids' => $chain];
             }
             if ($legacy !== []) {
                 $converted = $this->foreign->convertStatements($ctx->supplierId, $currency, array_keys($legacy), $legacyTx, null);
@@ -662,7 +689,7 @@ final class CashBankImporter
      *
      * @param array{czk:int,foreign:array<string,int>,rate:?float}|null $doc
      */
-    private function foreignOpening(PohodaContext $ctx, string $code, string $currency, ?array $doc, ?int $accountId, BankStatementImportWriter $writer): ?int
+    private function foreignOpening(PohodaContext $ctx, string $code, string $currency, ?array $doc, ?int $accountId, BankStatementImportWriter $writer, bool &$fromLedger = false): ?int
     {
         $p = $ctx->protocol;
         $ledger = $accountId !== null && $ctx->period !== null
@@ -692,6 +719,7 @@ final class CashBankImporter
                     return null;
                 }
                 $foreign = (int) round($ledger / $rate);
+                $fromLedger = true;
                 $p->info(self::STEP_BANK, 'foreign_opening_from_ledger', sprintf(
                     'Bankovní účet %s: počáteční stav %s %s spočten z deníku (%s Kč) kurzem ČNB %s k %s.',
                     $code, number_format($foreign / 100, 2, ',', ' '), $currency, number_format($ledger / 100, 2, ',', ' '), number_format($rate, 3, ',', ' '), $day,
