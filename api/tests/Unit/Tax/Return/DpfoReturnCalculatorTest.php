@@ -52,10 +52,28 @@ final class DpfoReturnCalculatorTest extends TestCase
         $r = $this->calcRun(['s7_income' => 1000000, 's7_expenses' => 600000, 's7_base' => 400000]);
         self::assertSame(400000.0, self::line($r['lines'], '42'));
         self::assertSame(60000.0, self::line($r['lines'], '57'));
-        self::assertSame(29160.0, self::line($r['lines'], '64')); // 60000 − 30840
+        self::assertSame(29160.0, self::line($r['lines'], '71')); // 60000 − 30840
         self::assertSame(29160.0, (float) $r['tax']);
         self::assertSame(29160.0, (float) $r['balance_due']);
         self::assertSame(60000.0, (float) $r['fields']['da_dan16']);
+    }
+
+    /**
+     * Kódy řádků výpočtu odpovídají číslům tiskopisu DPFDP7 (pokyny 2025/2026): úhrn slev
+     * § 35ba je ř. 70, daň po slevách ř. 71, daňový bonus ř. 76 (ř. 60 je daň zaokrouhlená
+     * nahoru, ř. 64 sleva na poplatníka, ř. 75 daň celkem).
+     */
+    public function testLineCodesFollowTaxFormNumbering(): void
+    {
+        $r = $this->calcRun(['s7_base' => 400000]);
+        $codes = array_column($r['lines'], 'label', 'line');
+
+        self::assertStringContainsString('§35ba', $codes['70'] ?? '');
+        self::assertSame(30840.0, self::line($r['lines'], '70'));
+        self::assertSame(29160.0, self::line($r['lines'], '71'));
+        self::assertArrayHasKey('76', $codes);
+        self::assertArrayNotHasKey('64', $codes);
+        self::assertArrayNotHasKey('75', $codes);
     }
 
     public function testProgressiveRate23(): void
@@ -96,7 +114,7 @@ final class DpfoReturnCalculatorTest extends TestCase
         );
         // Daň 30 000 − slevy (30 840 + 24 840) → 0. Příjem ale nedosahuje minima
         // pro výplatu bonusu, proto se zvýhodnění nevyplatí jako vratitelný bonus.
-        self::assertSame(0.0, self::line($r['lines'], '64'));
+        self::assertSame(0.0, self::line($r['lines'], '71'));
         self::assertSame(0.0, (float) $r['summary']['child_bonus']);
         self::assertSame(0.0, (float) $r['balance_due']);
         self::assertNotEmpty(array_filter(

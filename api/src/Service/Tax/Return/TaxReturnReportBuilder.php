@@ -40,9 +40,11 @@ final class TaxReturnReportBuilder
         '31' => 'kc_prij6', '34' => 'kc_zd6', '37' => 'kc_zd7', '38' => 'kc_zakldan8',
         '39' => 'kc_zd9', '40' => 'kc_zd10', '41' => 'kc_uhrn', '42' => 'kc_zakldan23',
         '44' => 'kc_ztrata2', '45' => 'kc_zakldan', '54' => 'kc_odcelk', '55' => 'kc_zdsniz',
-        '56' => 'kc_zdzaokr', '57' => 'da_dan16', '60' => 'uhrn_slevy35ba', '64' => 'da_slevy35ba',
-        '72' => 'kc_dazvyhod', '74' => 'da_slevy35c', '75' => 'kc_danbonus', '84' => 'kc_zalzavc',
+        '56' => 'kc_zdzaokr', '57' => 'da_dan16', '70' => 'uhrn_slevy35ba', '71' => 'da_slevy35ba',
+        '72' => 'kc_dazvyhod', '74' => 'da_slevy35c', '76' => 'kc_danbonus', '84' => 'kc_zalzavc',
         '85' => 'kc_zalpred', '91' => 'kc_zbyvpred',
+        // Starší uložené výpočty nesly kódy 60/64/75 místo čísel tiskopisu 70/71/76.
+        '60' => 'uhrn_slevy35ba', '64' => 'da_slevy35ba', '75' => 'kc_danbonus',
     ];
 
     private const FORMA_LABELS = [
