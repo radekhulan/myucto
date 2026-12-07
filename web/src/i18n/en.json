@@ -38611,6 +38611,7 @@
       "payout_accounts": "payout accounts",
       "health_coverage": "health insurance records added",
       "institution_accounts": "health insurer accounts",
+      "institution_accounts_from_tax_office": "tax office accounts filled from the company tax office code",
       "monthly_wage_ended": "ended relations without a wage transfer",
       "absences_overlap": "absences skipped due to overlap",
       "absences_rejected": "absences rejected by the register",

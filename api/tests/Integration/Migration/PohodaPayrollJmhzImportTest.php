@@ -326,6 +326,69 @@ final class PohodaPayrollJmhzImportTest extends TestCase
         self::assertArrayNotHasKey('employer_identifier_filled', $messages);
     }
 
+    /**
+     * Účet FÚ pro srážkovou daň PAMICA nenese (bez závazku s předčíslím 7720): převod
+     * ho doplní z kódu FÚ firmy podle seznamu účtů Finanční správy, k ověření.
+     * Účet zálohové daně, který PAMICA doložila platbami, zůstává z PAMICA.
+     */
+    public function testMissingTaxOfficeAccountIsFilledFromCompanyTaxOfficeCode(): void
+    {
+        $supplierId = $this->payrollSupplier();
+        $this->db->pdo()->prepare("UPDATE supplier SET financial_office_code = '451', dic = 'CZ12345679' WHERE id = ?")->execute([$supplierId]);
+        $file = $this->withoutWithholdingAccount(SyntheticPohodaPayroll::writeWithReports($this->tmp));
+
+        $protocol = $this->importer->run($supplierId, $this->userId, $file, SyntheticPohodaPayroll::YEAR, false, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame([
+            ['code' => 'ADVANCE_TAX', 'kind' => 'user_verified', 'vs' => '12345679', 'official' => '0'],
+            ['code' => 'WITHHOLDING_TAX', 'kind' => 'imported', 'vs' => '12345679', 'official' => '1'],
+        ], array_map(static fn (array $r): array => array_map('strval', $r), $this->taxOfficeAccounts($supplierId)), $this->explain($protocol));
+        $messages = self::messages($protocol, PohodaPayrollImporter::STEP_PEOPLE);
+        self::assertStringContainsString('7720-77628031/0710', $messages['institution_accounts_from_tax_office'] ?? '', $this->explain($protocol));
+        self::assertStringNotContainsString('daň vybíraná srážkou', $messages['institution_accounts_missing'] ?? '');
+
+        // Opakovaný převod účet nezdvojí ani nepřepíše.
+        $again = $this->importer->run($supplierId, $this->userId, $file, SyntheticPohodaPayroll::YEAR, false, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($again->hasErrors(), $this->explain($again));
+        self::assertCount(2, $this->taxOfficeAccounts($supplierId));
+        self::assertArrayNotHasKey('institution_accounts_from_tax_office', self::messages($again, PohodaPayrollImporter::STEP_PEOPLE));
+    }
+
+    /** Bez kódu FÚ firmy zůstává dnešní upozornění na chybějící účet. */
+    public function testMissingTaxOfficeAccountWithoutTaxOfficeCodeStaysAGap(): void
+    {
+        $supplierId = $this->payrollSupplier();
+        $this->db->pdo()->prepare('UPDATE supplier SET financial_office_code = NULL WHERE id = ?')->execute([$supplierId]);
+        $file = $this->withoutWithholdingAccount(SyntheticPohodaPayroll::writeWithReports($this->tmp));
+
+        $protocol = $this->importer->run($supplierId, $this->userId, $file, SyntheticPohodaPayroll::YEAR, false, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame(['ADVANCE_TAX'], array_column($this->taxOfficeAccounts($supplierId), 'code'));
+        $messages = self::messages($protocol, PohodaPayrollImporter::STEP_PEOPLE);
+        self::assertStringContainsString('daň vybíraná srážkou', $messages['institution_accounts_missing'] ?? '', $this->explain($protocol));
+        self::assertArrayNotHasKey('institution_accounts_from_tax_office', $messages);
+    }
+
+    private function withoutWithholdingAccount(string $file): string
+    {
+        file_put_contents($file, (string) preg_replace('~<Doklady>(?:(?!</Doklady>).)*7720-1000000005(?:(?!</Doklady>).)*</Doklady>~s', '', (string) file_get_contents($file)));
+        self::assertStringNotContainsString('7720-', (string) file_get_contents($file));
+
+        return $file;
+    }
+
+    /** @return list<array{code:string,kind:string,vs:?string,official:int}> */
+    private function taxOfficeAccounts(int $supplierId): array
+    {
+        return $this->all(
+            "SELECT i.institution_code AS code, a.source_kind AS kind, a.variable_symbol AS vs,
+                    a.source_reference LIKE 'Doplněno z kódu finančního úřadu firmy (451)%' AS official
+               FROM payroll_institution_accounts a JOIN payroll_institutions i ON i.id = a.institution_id
+              WHERE a.supplier_id = ? AND i.institution_type = 'tax_office' ORDER BY i.institution_code",
+            [$supplierId],
+        );
+    }
+
     private function payrollSupplier(bool $identifiers = true): int
     {
         $pdo = $this->db->pdo();

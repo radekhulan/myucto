@@ -259,7 +259,16 @@ final class PohodaPayrollPeopleWriter
         }
         if ($institutions !== []) {
             $this->part($protocol, $step, '-', 'Účty institucí', fn (): array => $this->institutions->institutionAccounts(
-                $supplierId, $institutions, $year, $userId, $policy, $state, self::INSTITUTION_ACCOUNT_MISSING,
+                $supplierId, $institutions, $year, $userId, $policy, $state, self::INSTITUTION_ACCOUNT_MISSING, true,
+            ));
+        }
+        if ($state->institutionsFromTaxOffice !== []) {
+            $protocol->count($step, 'institution_accounts_from_tax_office', count($state->institutionsFromTaxOffice));
+            $protocol->warn($step, 'institution_accounts_from_tax_office', sprintf(
+                'Účet finančního úřadu export PAMICA nenese, převod ho doplnil z kódu finančního úřadu firmy podle seznamu účtů '
+                . 'Finanční správy: %s. Ověřte ho v Nastavení mezd → Účty institucí (kód FÚ firmy je v Nastavení firmy) a uložte '
+                . 'jako ověřený; do té doby ho platební dávka odmítne.',
+                implode('; ', $state->institutionsFromTaxOffice),
             ));
         }
         if ($state->institutionsToConfirm > 0) {

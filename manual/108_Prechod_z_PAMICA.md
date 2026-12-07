@@ -461,6 +461,11 @@ firmy, převezme do Mezd a k variabilnímu symbolu založí registraci účtárn
 s účinností od začátku vedení mezd
 (viz [§ 90.14.1](90_Nastaveni_mezd.md#90141-mzdove-uctarny-a-registrace-u-cssz));
 co chybí, včetně účtů institucí, vypíše protokol k doplnění v Mzdy → Nastavení.
+Variabilní symbol ČSSZ a kód OSSZ, které Mzdy ještě nemají, doplní převod také
+z registrací zaměstnanců v PAMICA, když je všechny věty uvádějí shodně. Přednost
+mají registrace, které ČSSZ podle PAMICA dostala. Nenesou-li údaj, vezme ho převod
+i z registrací, které PAMICA vede s datem podání, ale bez záznamu o odeslání
+(podané mimo PAMICA, například na ePortálu ČSSZ), a protokol ho uvede k ověření.
 Když k začátku vedení mezd neplatí žádná zaměstnavatelská mzdová politika,
 založí převod výchozí (výplatní termín 10. den následujícího měsíce, doplatek
 zaokrouhlený na celé koruny, zákonné příplatky); bez ní mzdový běh nejde.
@@ -648,6 +653,13 @@ dávka ho použije. Účet doložený jediným závazkem se zakládá jako
 mezd. Protokol vypíše, kolik účtů čeká na potvrzení. Když závazek pod daným předčíslím v exportu není, nebo jsou pod ním
 dva různé účty, převod mezi nimi nevybírá a účet nezaloží; protokol řekne,
 co doplnit.
+
+Účet finančního úřadu, pro který export žádný závazek nenese, doplní převod
+z kódu finančního úřadu firmy (Nastavení firmy) podle seznamu účtů Finanční
+správy: předčíslí `713` nebo `7720` a matrika úřadu u ČNB. I takový účet se
+zakládá jako **nepotvrzený** a protokol ho vypíše k ověření. Účet, který už
+v Nastavení mezd je, převod nepřepíše. Bez kódu finančního úřadu zůstane
+v protokolu upozornění, že účet je potřeba zadat ručně.
 
 Kód územního pracoviště finančního úřadu export nenese vůbec, pro podání
 REGZEL ho zadejte ručně. Penzijní a životní pojištění, DIP a dlouhodobá péče

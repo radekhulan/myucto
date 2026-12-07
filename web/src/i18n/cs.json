@@ -38611,6 +38611,7 @@
       "payout_accounts": "výplatních účtů",
       "health_coverage": "doplněných zdravotních pojištění",
       "institution_accounts": "účtů zdravotních pojišťoven",
+      "institution_accounts_from_tax_office": "účtů finančního úřadu doplněných z kódu FÚ firmy",
       "monthly_wage_ended": "ukončených vztahů bez přenosu mzdy",
       "absences_overlap": "nepřítomností vynechaných pro překryv",
       "absences_rejected": "nepřítomností odmítnutých evidencí",

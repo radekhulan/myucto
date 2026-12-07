@@ -34,6 +34,8 @@ final class PayrollTakeoverRunState
     public array $institutionGaps = [];
     /** Účty institucí převzaté ze zdroje, které čekají na potvrzení účetní. */
     public int $institutionsToConfirm = 0;
+    /** @var list<string> účty FÚ doplněné z kódu FÚ firmy (zdroj je nenesl); čekají na ověření */
+    public array $institutionsFromTaxOffice = [];
     public int $leaveTransferred = 0;
     public int $leaveTakenHours = 0;
     /** Osoby se souběžnými vztahy, u kterých nejde určit, komu zůstatek dovolené patří. */
