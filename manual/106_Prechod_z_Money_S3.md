@@ -335,6 +335,9 @@ i vyřazení jsou už v převedeném deníku, karta proto vzniká bez zápisu v 
   z parametrů karty. Převod je stejně spočte podle zákona o daních z příjmů
   a uzavřené roky zapíše jako potvrzené. Otevřený rok dostane daňový odpis až
   uzávěrkou. Nehmotný majetek se daňově odpisuje podle účetních odpisů.
+- Při doplnění staršího roku do dříve převedené karty se doložený odpis roku
+  přesune z počátečního stavu do ročního řádku. Pokud přesun nelze doložit podle
+  zdrojových dat nebo je řádek změněný v MyÚčtu, protokol označí kartu a rok ke kontrole.
 - **Neodpisovaný majetek** (pozemky, skupina N) se převede bez odpisů.
 - **Vyřazená karta** z převedených let se převede jako vyřazená. Karta vyřazená
   před prvním převáděným rokem se nepřevádí.

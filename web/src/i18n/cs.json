@@ -37924,6 +37924,7 @@
       "tax_computed": "karet s dopočteným daňovým plánem",
       "accounting_depreciation_booked": "účetních odpisů z deníku",
       "tax_depreciation_confirmed": "potvrzených daňových odpisů",
+      "depreciation_moved_from_opening": "odpisů přesunutých z počátečního stavu",
       "accounts_checked": "zkontrolovaných účtů",
       "payroll_lines": "mzdových řádků deníku",
       "payroll_months": "měsíců kontrolních úhrnů",

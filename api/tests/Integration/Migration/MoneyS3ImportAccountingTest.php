@@ -556,6 +556,69 @@ final class MoneyS3ImportAccountingTest extends MoneyS3ImportTestCase
         self::assertSame(2, (int) $global->fetchColumn(), 'ZAK01 a ZAK02 jsou hodnoty skupiny.');
     }
 
+    public function testAddingAnOlderYearMovesAssetDepreciationOutOfOpeningBalances(): void
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/agenda.lz', SyntheticAgenda::filesWithAssets());
+        $supplierId = $this->supplier();
+        $first = $this->importer->run($supplierId, $this->userId, $this->backup(), new ImportOptions(ImportOptions::MODE_IMPORT, true, fromYear: 2025));
+        self::assertFalse($first->hasErrors(), $this->explain($first));
+        $initial = $this->assetsByInventory($supplierId)['DM-001'];
+        self::assertSame(['34000.00', '39900.00'], [$initial['opening_acc_amount'], $initial['opening_tax_amount']]);
+        self::assertSame(['accounting' => [2025 => 24000.0]], $this->entries((int) $initial['id']));
+
+        $directSupplierId = $this->supplier();
+        $direct = $this->import($directSupplierId);
+        self::assertFalse($direct->hasErrors(), $this->explain($direct));
+        $directCard = $this->assetsByInventory($directSupplierId)['DM-001'];
+        $openingFields = array_flip(['opening_acc_amount', 'opening_acc_months', 'opening_tax_amount', 'opening_tax_years']);
+        $expectedEntries = $this->entries((int) $directCard['id']);
+        $expectedOpening = array_intersect_key($directCard, $openingFields);
+
+        foreach ([2024, 2024, 2025] as $fromYear) {
+            $again = $this->importer->run($supplierId, $this->userId, $this->backup(), new ImportOptions(ImportOptions::MODE_IMPORT, true, fromYear: $fromYear));
+            self::assertFalse($again->hasErrors(), $this->explain($again));
+            $updated = $this->assetsByInventory($supplierId)['DM-001'];
+            self::assertSame($initial['id'], $updated['id']);
+            self::assertSame($expectedOpening, array_intersect_key($updated, $openingFields));
+            self::assertSame($expectedEntries, $this->entries((int) $updated['id']));
+            self::assertSame(0, $this->rowCount('journal_entries', $supplierId, "source_type = 'depreciation'"));
+        }
+    }
+
+    public function testAddingAnOlderYearPreservesNativeAndVoidedDepreciation(): void
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/agenda.lz', SyntheticAgenda::filesWithAssets());
+        $supplierId = $this->supplier();
+        $first = $this->importer->run($supplierId, $this->userId, $this->backup(), new ImportOptions(ImportOptions::MODE_IMPORT, true, fromYear: 2025));
+        self::assertFalse($first->hasErrors(), $this->explain($first));
+        $asset = $this->assetsByInventory($supplierId)['DM-001'];
+        $entries = $this->container(\MyInvoice\Repository\DepreciationEntryRepository::class);
+        $accountingId = $entries->upsert([
+            'supplier_id' => $supplierId, 'asset_id' => (int) $asset['id'], 'fiscal_year' => 2024,
+            'kind' => 'accounting', 'amount' => 24000.0, 'full_amount' => 24000.0, 'residual_value_end' => 86000.0,
+            'status' => 'posted', 'months_count' => 12,
+        ]);
+        $taxId = $entries->upsert([
+            'supplier_id' => $supplierId, 'asset_id' => (int) $asset['id'], 'fiscal_year' => 2024,
+            'kind' => 'tax', 'amount' => 26700.0, 'full_amount' => 26700.0, 'residual_value_end' => 80100.0,
+            'status' => 'confirmed', 'detail' => '{"source":"migration","program":"Money S3"}',
+        ]);
+        $entries->void($supplierId, $taxId);
+        $nativeRow = $entries->find($supplierId, $accountingId);
+
+        $protocol = $this->import($supplierId);
+
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        $steps = array_column($protocol->toArray()['steps'], null, 'key');
+        $conflicts = array_filter($steps['assets']['messages'], static fn (array $message): bool => $message['code'] === 'depreciation_opening_overlap');
+        self::assertSame(['accounting', 'tax'], array_values(array_map(static fn (array $message): string => $message['context']['kind'], $conflicts)));
+        $updated = $this->assetsByInventory($supplierId)['DM-001'];
+        $fields = array_flip(['opening_acc_amount', 'opening_acc_months', 'opening_tax_amount', 'opening_tax_years']);
+        self::assertSame(array_intersect_key($asset, $fields), array_intersect_key($updated, $fields));
+        self::assertSame($nativeRow, $entries->find($supplierId, $accountingId));
+        self::assertNull($entries->findYear((int) $asset['id'], 'tax', 2024));
+    }
+
     public function testAssetRegisterBecomesAssetCardsWithMigratedDepreciation(): void
     {
         SyntheticAgenda::writeLzFiles($this->tmp . '/agenda.lz', SyntheticAgenda::filesWithAssets());

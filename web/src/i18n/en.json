@@ -37924,6 +37924,7 @@
       "tax_computed": "cards with computed tax plan",
       "accounting_depreciation_booked": "accounting depreciation from the journal",
       "tax_depreciation_confirmed": "confirmed tax depreciation",
+      "depreciation_moved_from_opening": "depreciation entries moved from opening balances",
       "accounts_checked": "accounts checked",
       "payroll_lines": "payroll journal lines",
       "payroll_months": "months of control totals",

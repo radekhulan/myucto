@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\MoneyS3;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AssetRepository;
 use MyInvoice\Repository\DepreciationEntryRepository;
 use MyInvoice\Repository\MoneyS3ImportRepository;
 use MyInvoice\Service\Accounting\Assets\AssetException;
@@ -15,6 +16,7 @@ use MyInvoice\Service\Accounting\SmallAsset\SmallAssetService;
 use MyInvoice\Service\Migration\Shared\MigratedDepreciation;
 use MyInvoice\Service\Migration\Shared\MigratedDisposal;
 use MyInvoice\Service\Migration\Shared\SmallAssetCard;
+use MyInvoice\Service\Nonprofit\Capital\CapitalService;
 
 /**
  * Evidence majetku Money (`MajInv` karty, `MjInvPoh` pohyby): dlouhodobý majetek
@@ -62,6 +64,7 @@ final class AssetImporter
         private readonly Connection $db,
         private readonly MoneyS3ImportRepository $map,
         private readonly AssetService $assets,
+        private readonly AssetRepository $assetCards,
         private readonly SmallAssetService $smallAssets,
         private readonly DepreciationEntryRepository $entries,
         private readonly DepreciationCalculator $calculator,
@@ -285,7 +288,7 @@ final class AssetImporter
         $plan = $this->taxPlan($ctx, $tax, $helper['card'] ?? $card, $helper['moves'] ?? $list, $inUse, $disposal, $helper !== null, $review);
         $this->reportResidualWriteOffs($ctx, $no, $name, $list, $disposal, $start, $end);
         if (isset($existing[$key])) {
-            $this->depreciation($ctx, $existing[$key], $years, $list, $inUse, $disposal, $plan, $tax['equal']);
+            $this->depreciation($ctx, $existing[$key], $years, $list, $inUse, $disposal, $plan, $tax['equal'], $taxMethod);
             $p->count(self::STEP, 'existing');
             if ($disposal !== null && $disposal <= $end && $this->unlinkedMigratedDisposal($ctx, $existing[$key])) {
                 // Karta vyřazená dřívějším převodem bez vazby na zápis vyřazení: doplní se
@@ -339,15 +342,9 @@ final class AssetImporter
         if ($depreciable && $accumulated === null) {
             $review[] = 'oprávkový účet karty v osnově není';
         }
-        // Účetní odpisy před prvním převedeným rokem jsou počáteční stav karty.
-        $before = array_values(array_filter($accMoves, static fn (array $m): bool => $m['Datum'] < $start));
-        $openingAcc = round(array_sum(array_column($before, 'Castka')), 2);
+        $openingAcc = self::accountingOpening($accMoves, $inUse, $start);
+        $openingTax = self::taxOpening($plan, $first);
         $inUseMonth = substr($inUse, 0, 7);
-        $openingMonths = $before === [] ? 0 : max(0, self::monthsBetween($inUseMonth, substr((string) end($before)['Datum'], 0, 7)));
-        // Daňové odpisy let před převodem jsou počáteční stav karty.
-        $taxBefore = array_filter($plan, static fn (array $r): bool => $r['fiscal_year'] < $first);
-        $taxYears = count($taxBefore);
-        $taxAmount = round(array_sum(array_column($taxBefore, 'full_amount')), 2);
         $planned = in_array($taxMethod, ['straight', 'accelerated', 'extraordinary'], true);
 
         $card0 = [
@@ -362,10 +359,10 @@ final class AssetImporter
             'tax_group' => in_array($taxMethod, ['straight', 'accelerated'], true) ? $tax['group'] : null,
             'is_first_owner' => $taxMethod === 'extraordinary',
             'is_zero_emission' => $tax['zero_emission'],
-            'opening_tax_years' => $planned ? $taxYears : 0,
-            'opening_tax_amount' => $planned ? min($taxAmount, $inputPrice) : 0.0,
-            'opening_acc_months' => $depreciable ? $openingMonths : 0,
-            'opening_acc_amount' => $depreciable ? min($openingAcc, $inputPrice) : 0.0,
+            'opening_tax_years' => $planned ? $openingTax['opening_tax_years'] : 0,
+            'opening_tax_amount' => $planned ? min($openingTax['opening_tax_amount'], $inputPrice) : 0.0,
+            'opening_acc_months' => $openingAcc['opening_acc_months'],
+            'opening_acc_amount' => $depreciable ? min($openingAcc['opening_acc_amount'], $inputPrice) : 0.0,
             'acc_useful_life_months' => $depreciable ? self::usefulLife($inUseMonth, $accMoves) : null,
             'acc_method' => 'straight_line',
             'acc_residual_value' => 0.0,
@@ -435,32 +432,49 @@ final class AssetImporter
      * @param array<int,array<string,mixed>> $plan daňový plán karty podle roku
      * @param bool $taxEqualsAccounting hmotný majetek s daňovým odpisem rovným účetnímu (`UcRovnyDan`)
      */
-    private function depreciation(ImportContext $ctx, int $assetId, array $years, array $list, string $inUse, ?string $disposal, array $plan, bool $taxEqualsAccounting = false): void
+    private function depreciation(ImportContext $ctx, int $assetId, array $years, array $list, string $inUse, ?string $disposal, array $plan, bool $taxEqualsAccounting = false, ?string $backfillTaxMethod = null): void
     {
-        $asset = $this->db->pdo()->prepare('SELECT status, tax_method FROM assets WHERE id = ? AND supplier_id = ?');
-        $asset->execute([$assetId, $ctx->supplierId]);
-        $row = $asset->fetch(\PDO::FETCH_ASSOC);
-        if ($row === false) {
+        $backfill = $backfillTaxMethod !== null;
+        $asset = $backfill && !$ctx->options->isDryRun()
+            ? $this->assetCards->findForUpdate($ctx->supplierId, $assetId)
+            : $this->assetCards->find($ctx->supplierId, $assetId);
+        if ($asset === null) {
             return;
         }
+        $openingChanges = [];
+        $sameBasis = $asset['put_into_use_date'] === $inUse && $asset['imported_depreciation_plan'] === null;
         $accMoves = self::accountingMoves($list, $disposal);
-        foreach ($years as $year) {
+        $last = max($years);
+        foreach ($backfill ? array_reverse($years) : $years as $year) {
             $from = $ctx->calendar->periodStart($year);
             $to = $ctx->calendar->periodEnd($year);
             if ($inUse > $to || ($disposal !== null && $disposal < $from)) {
                 continue;
             }
             $inYear = array_values(array_filter($accMoves, static fn (array $m): bool => $m['Datum'] >= $from && $m['Datum'] <= $to));
+            $sameBasisForYear = $sameBasis && (!$backfill || !array_any($list, static fn (array $move): bool =>
+                $move['Datum'] > $inUse && $move['Datum'] >= $from && $move['Datum'] <= $to && isset(self::PRICE_MOVES[$move['Typ']])));
             $booked = round(array_sum(array_column($inYear, 'Castka')), 2);
+            $residual = $inYear === [] ? 0.0 : round((float) end($inYear)['ZustCena'], 2);
             if ($booked > 0.0) {
-                $this->upsertMigrated($ctx, $assetId, 'accounting', $year, $booked, $booked, round((float) end($inYear)['ZustCena'], 2), self::monthCount($inYear), false, 'posted');
+                $months = self::monthCount($inYear);
+                $current = $openingChanges + $asset;
+                $overlap = $backfill && ($current['opening_acc_amount'] > 0.0 || $current['opening_acc_months'] > 0)
+                    && self::monthsBetween($asset['put_into_use_date'] ?? $inUse, $inYear[0]['Datum']) <= $current['opening_acc_months'];
+                if ($overlap) {
+                    $shift = $this->moveOpeningDepreciation($ctx, $current, 'accounting', $year, $booked, $booked, $residual, $months, false,
+                        $sameBasisForYear ? self::accountingOpening($accMoves, $inUse, $ctx->calendar->periodStart($year + 1)) : [],
+                        self::accountingOpening($accMoves, $inUse, $from));
+                    $openingChanges = $shift + $openingChanges;
+                } else {
+                    $this->upsertMigrated($ctx, $assetId, 'accounting', $year, $booked, $booked, $residual, $months, false, 'posted');
+                }
             }
-            $closed = $ctx->isLocked($year) || ($disposal !== null && $disposal <= $to) || $year < max($years);
+            $closed = $ctx->isLocked($year) || ($disposal !== null && $disposal <= $to) || $year < $last;
             if (!$closed) {
                 continue;
             }
-            if ($row['tax_method'] === 'by_accounting') {
-                $residual = $inYear !== [] ? round((float) end($inYear)['ZustCena'], 2) : 0.0;
+            if ($asset['tax_method'] === 'by_accounting') {
                 $this->upsertMigrated($ctx, $assetId, 'tax', $year, $booked, $booked, $residual, null, false, 'confirmed');
             } elseif ($taxEqualsAccounting) {
                 $r = self::equalTaxRow($list, $inYear, $to);
@@ -469,10 +483,73 @@ final class AssetImporter
                 }
             } elseif (isset($plan[$year])) {
                 $r = $plan[$year];
-                $this->upsertMigrated($ctx, $assetId, 'tax', $year, (float) $r['amount'], (float) $r['full_amount'],
-                    (float) $r['residual_end'], null, (bool) $r['is_half'], 'confirmed');
+                $current = $openingChanges + $asset;
+                $remaining = self::taxOpening($plan, $year);
+                if ($backfill && $remaining['opening_tax_years'] < $current['opening_tax_years']) {
+                    $shift = $this->moveOpeningDepreciation($ctx, $current, 'tax', $year, (float) $r['amount'], (float) $r['full_amount'],
+                        (float) $r['residual_end'], null, (bool) $r['is_half'],
+                        $sameBasisForYear && $asset['tax_method'] === $backfillTaxMethod ? self::taxOpening($plan, $year + 1) : [], $remaining);
+                    $openingChanges = $shift + $openingChanges;
+                } else {
+                    $this->upsertMigrated($ctx, $assetId, 'tax', $year, (float) $r['amount'], (float) $r['full_amount'],
+                        (float) $r['residual_end'], null, (bool) $r['is_half'], 'confirmed');
+                }
             }
         }
+        $this->assetCards->update($ctx->supplierId, $assetId, $openingChanges);
+    }
+
+    /** @return array{opening_acc_months:int,opening_acc_amount:float} */
+    private static function accountingOpening(array $moves, string $inUse, string $start): array
+    {
+        $before = array_values(array_filter($moves, static fn (array $m): bool => $m['Datum'] < $start));
+        return [
+            'opening_acc_months' => $before === [] ? 0 : max(0, self::monthsBetween($inUse, (string) end($before)['Datum'])),
+            'opening_acc_amount' => round(array_sum(array_column($before, 'Castka')), 2),
+        ];
+    }
+
+    /** @return array{opening_tax_years:int,opening_tax_amount:float} */
+    private static function taxOpening(array $plan, int $firstYear): array
+    {
+        $before = array_filter($plan, static fn (array $r): bool => $r['fiscal_year'] < $firstYear);
+        return ['opening_tax_years' => count($before), 'opening_tax_amount' => round(array_sum(array_column($before, 'full_amount')), 2)];
+    }
+
+    /** Přesun nejnovějšího roku z počátečního stavu do ročního řádku, v transakci kroku majetku. */
+    private function moveOpeningDepreciation(ImportContext $ctx, array $asset, string $kind, int $year, float $amount,
+        float $full, float $residual, ?int $months, bool $half, array $expected, array $remaining): array
+    {
+        $accounting = $kind === 'accounting';
+        $amountField = $accounting ? 'opening_acc_amount' : 'opening_tax_amount';
+        if ($ctx->yearWritable($year) && $expected !== [] && array_intersect_key($asset, $expected) == $expected && $remaining[$amountField] >= 0.0
+            && round($expected[$amountField] - $remaining[$amountField], 2) === round($full, 2)
+            && (!$accounting || !(new CapitalService($this->db))->hasAssetSources($ctx->supplierId, $asset['id']))) {
+            $query = $this->db->pdo()->prepare(
+                'SELECT kind, amount, full_amount, residual_value_end, months_count, is_half, detail, status, voided_at, override_reason, is_paused
+                   FROM depreciation_entries WHERE supplier_id = ? AND asset_id = ? AND kind = ? AND fiscal_year = ?'
+            );
+            $query->execute([$ctx->supplierId, $asset['id'], $kind, $year]);
+            $entry = $query->fetch(\PDO::FETCH_ASSOC);
+            $detail = $entry === false ? [] : json_decode((string) $entry['detail'], true);
+            $matches = $entry !== false && $entry['voided_at'] === null && ($detail['program'] ?? null) === 'Money S3'
+                && MigratedDepreciation::isMigratedRow($entry) && $entry['status'] === ($accounting ? 'posted' : 'confirmed')
+                && (float) $entry['amount'] === round($amount, 2) && (float) $entry['full_amount'] === round($full, 2)
+                && (float) $entry['residual_value_end'] === max(0.0, round($residual, 2))
+                && ($entry['months_count'] === null ? null : (int) $entry['months_count']) === $months
+                && (bool) $entry['is_half'] === $half && (bool) $entry['is_paused'] === ($full < 0.005);
+            if ($matches || ($entry === false && $this->upsertMigrated($ctx, $asset['id'], $kind, $year, $amount, $full,
+                $residual, $months, $half, $accounting ? 'posted' : 'confirmed'))) {
+                $ctx->protocol->count(self::STEP, 'depreciation_moved_from_opening');
+                return $remaining;
+            }
+        }
+        $number = $asset['inventory_number'];
+        $ctx->protocol->warn(self::STEP, 'depreciation_opening_overlap', sprintf(
+            'Majetek %s: %s odpis za rok %d se překrývá s počátečním stavem karty. Přesun do ročního řádku se nepodařilo bezpečně doložit, zkontrolujte počáteční stav a odpisy karty.',
+            $number, $accounting ? 'účetní' : 'daňový', $year,
+        ), ['document_no' => $number, 'year' => $year, 'kind' => $kind]);
+        return [];
     }
 
     /**
@@ -765,7 +842,7 @@ final class AssetImporter
      * Řádek odpisů převedeného roku. Řádek, který mezitím zaúčtovalo nebo potvrdilo MyÚčto
      * (ne převod), se nepřepisuje; převodem vzniklý se po opakovaném převodu srovná s Money.
      */
-    private function upsertMigrated(ImportContext $ctx, int $assetId, string $kind, int $year, float $amount, float $full, float $residual, ?int $months, bool $half, string $status): void
+    private function upsertMigrated(ImportContext $ctx, int $assetId, string $kind, int $year, float $amount, float $full, float $residual, ?int $months, bool $half, string $status): bool
     {
         $result = (new MigratedDepreciation($this->entries, $this->db))->confirm(
             $ctx->supplierId, $assetId, $kind, $year, $amount, $full, $residual, $full < 0.005, $half, $months,
@@ -778,6 +855,7 @@ final class AssetImporter
             $number->execute([$assetId, $ctx->supplierId]);
             MigratedDepreciation::reportKept($ctx->protocol, self::STEP, (string) $number->fetchColumn(), $kind, $year, $amount, $result['kept'], 'Money S3');
         }
+        return $result['written'];
     }
 
     /**
