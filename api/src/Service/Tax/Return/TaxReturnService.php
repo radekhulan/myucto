@@ -1955,7 +1955,13 @@ final class TaxReturnService
                     (int) ($value['assets'] ?? 0),
                     number_format((float) ($value['amount'] ?? 0), 2, ',', ' '),
                 )
-                : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.';
+                : ($check['key'] === \MyInvoice\Service\Accounting\Closing\MisclassifiedClosingEntries::CHECK_KEY
+                    ? sprintf(
+                        'Deník roku obsahuje %d ručních zápisů, které převádějí výsledkové účty na 710/702 (uzávěrka původního programu). '
+                        . 'Výsledek hospodaření je bez nich nulový. Přeznačte je na převzatou uzávěrku nebo je stornujte, pak přiznání finalizujte.',
+                        (int) ($value['transfers_pl'] ?? 0),
+                    )
+                    : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.');
         }
         return 'Přiznání nejde finalizovat. ' . implode(' ', $parts);
     }
