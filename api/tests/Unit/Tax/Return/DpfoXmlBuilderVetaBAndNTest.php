@@ -304,6 +304,24 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
         self::assertStringNotContainsString('m_uroky=', $without);
     }
 
+    /**
+     * Dítě v tabulce č. 2 bez uplatněného zvýhodnění (např. kvůli slevě na manžela/ku):
+     * ř. 72, 73 a 76 musí jít výslovně jako nula. Zkušební EPO 8. 12. 2026 jinak hlásí
+     * „ř.72 neodpovídá výpočtu (0)", po doplnění ř. 72 totéž u ř. 73 a 76.
+     */
+    public function testChildTableWithoutCreditSendsZeroCreditLines(): void
+    {
+        $calc = $this->calc(profile: ['children' => [[
+            'first_name' => 'Ema', 'last_name' => 'Testová', 'birth_date' => '2024-05-10', 'months' => [],
+        ]]]);
+        $xml = $this->build($calc)['xml'];
+
+        self::assertStringContainsString('vyzdite_pocmes="0"', $xml);
+        self::assertStringContainsString('kc_dazvyhod="0"', $xml);
+        self::assertStringContainsString('kc_slevy35c="0"', $xml);
+        self::assertStringContainsString('kc_danbonus="0"', $xml);
+    }
+
     public function testWarnsWhenEpoStructureDoesNotAcceptYear(): void
     {
         $supported = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2025, $this->calc());

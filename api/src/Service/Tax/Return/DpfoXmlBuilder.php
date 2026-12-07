@@ -145,21 +145,19 @@ final class DpfoXmlBuilder
             }
             $vetaD->setAttribute($f, $f === 'da_slezap' ? $this->decimal2($fields[$f]) : $this->int($fields[$f]));
         }
-        // kc_slevy35c (ř.73) — výjimka z pravidla „nulu při chybějícím kontextu vynech"
-        // těsně nad: je-li kc_dazvyhod > 0 (skutečný nárok na zvýhodnění, tedy i výše
-        // opravdu vzniklo VetaD.kc_dazvyhod), EPO na ř.73 = min(ř.71, ř.72) provádí
-        // cross-check a vyžaduje výslovnou nulu, i když ji vlastní hodnota zrovna vyjde
-        // (typicky u skutečného dětského bonusu, kdy celou daň pohltí sleva na
-        // poplatníka a na ř.73 nezbyde nic) — viz komentář u VETA_D_OMIT_WHEN_ZERO výše.
-        // Beze VŠECH dětí (kc_dazvyhod=0) zůstává vynechané jako ostatní páry výše.
-        if (!$vetaD->hasAttribute('kc_slevy35c') && (float) ($fields['kc_dazvyhod'] ?? 0) > 0.0) {
-            $vetaD->setAttribute('kc_slevy35c', $this->int($fields['kc_slevy35c'] ?? 0));
-        }
-        // ř. 76 (kc_danbonus) — stejná výjimka: při nároku na zvýhodnění EPO počítá
-        // ř. 76 = ř. 72 − ř. 73 a chybějící nulový bonus hlásí jako „ř.76 neodpovídá
-        // výpočtu (0)" (zkušební EPO 8. 12. 2026, zvýhodnění plně pokryté daní).
-        if (!$vetaD->hasAttribute('kc_danbonus') && (float) ($fields['kc_dazvyhod'] ?? 0) > 0.0) {
-            $vetaD->setAttribute('kc_danbonus', $this->int($fields['kc_danbonus'] ?? 0));
+        // ř. 72, 73 a 76 (kc_dazvyhod, kc_slevy35c, kc_danbonus) — výjimka z pravidla
+        // „nulu vynech" těsně nad: jakmile je vyplněná tabulka dětí nebo vzniklo
+        // zvýhodnění, EPO počítá ř. 73 = min(ř. 71, ř. 72) a ř. 76 = ř. 72 − ř. 73 a chybějící
+        // nulu hlásí jako „neodpovídá výpočtu (0)" (zkušební EPO 31. 8. a 8. 12. 2026 —
+        // bonus pohlcený daní, dítě v tabulce jen kvůli slevě na manžela/ku). Bez dětí
+        // a bez nároku zůstávají vynechané jako ostatní nulové páry.
+        $childTable = (array) (((array) ($calc['family'] ?? []))['children'] ?? []);
+        if ($childTable !== [] || (float) ($fields['kc_dazvyhod'] ?? 0) > 0.0) {
+            foreach (['kc_dazvyhod', 'kc_slevy35c', 'kc_danbonus'] as $creditLine) {
+                if (!$vetaD->hasAttribute($creditLine)) {
+                    $vetaD->setAttribute($creditLine, $this->int($fields[$creditLine] ?? 0));
+                }
+            }
         }
         $family = (array) ($calc['family'] ?? []);
         $spouse = is_array($family['spouse'] ?? null) ? $family['spouse'] : null;
