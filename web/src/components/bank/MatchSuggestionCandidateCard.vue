@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { MatchSuggestionCandidate } from '@/api/bank'
-import { formatMoney } from '@/composables/useFormat'
+import { formatDate, formatMoney } from '@/composables/useFormat'
 import { candidateSignals, candidateFlags } from '@/utils/matchSignals'
 import ConfidenceLabel from '@/components/automation/ConfidenceLabel.vue'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
@@ -38,6 +38,7 @@ function flagLabel(flag: string): string {
         <div class="font-mono text-sm text-neutral-800">{{ candidate.display.ref || '—' }}</div>
         <div v-if="candidate.display.party" class="text-xs text-neutral-500 truncate">{{ candidate.display.party }}</div>
         <div class="mt-1 font-mono text-sm">{{ formatMoney(candidate.display.amount, candidate.display.currency) }}</div>
+        <div v-if="candidate.display.due_date" class="text-xs text-neutral-500">{{ t('bank.match_v2.due_date', { date: formatDate(candidate.display.due_date) }) }}</div>
       </div>
       <div v-if="!dense" class="flex flex-col items-end gap-2">
         <ConfidenceLabel :confidence="candidate.score" />

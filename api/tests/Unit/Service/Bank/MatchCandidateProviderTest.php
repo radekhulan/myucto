@@ -70,6 +70,70 @@ final class MatchCandidateProviderTest extends TestCase
         foreach ($exact as $candidate) self::assertFalse($candidate['deterministic_core']);
     }
 
+    public function testRepeatedCardPaymentSuggestsOnlyReceiptsUpToPostingOldestFirst(): void
+    {
+        $candidates = [
+            $this->cardCandidate(17, '2026-12-05', 1),
+            $this->cardCandidate(16, '2026-12-03', 1),
+            $this->cardCandidate(18, '2026-12-06', 2),
+            $this->cardCandidate(15, '2026-12-01', 3),
+        ];
+
+        $kept = $this->invokeStatic('withoutLaterCardReceipts', [$candidates, '2026-12-04']);
+        usort($kept, static fn (array $a, array $b): int => self::compare($a, $b));
+
+        self::assertSame([15, 16], array_column($kept, 'purchase_invoice_id'));
+    }
+
+    public function testLaterCardReceiptStaysCandidateWithoutEarlierOne(): void
+    {
+        $candidates = [$this->cardCandidate(21, '2026-12-05', 1), $this->cardCandidate(22, '2026-12-06', 2)];
+
+        $kept = $this->invokeStatic('withoutLaterCardReceipts', [$candidates, '2026-12-04']);
+
+        self::assertSame([21, 22], array_column($kept, 'purchase_invoice_id'));
+    }
+
+    public function testLaterCardReceiptWithMatchingSymbolIsKept(): void
+    {
+        $later = $this->cardCandidate(31, '2026-12-05', 1);
+        $later['signals']['vs_exact'] = MatchScorer::W_VS_EXACT;
+
+        $kept = $this->invokeStatic('withoutLaterCardReceipts', [[$this->cardCandidate(30, '2026-12-03', 1), $later], '2026-12-04']);
+
+        self::assertSame([30, 31], array_column($kept, 'purchase_invoice_id'));
+    }
+
+    public function testNonCardTieKeepsNearestDateFirst(): void
+    {
+        $near = ['score' => 0.35, '_date_distance' => 1, 'purchase_invoice_id' => 2];
+        $older = ['score' => 0.35, '_date_distance' => 9, 'purchase_invoice_id' => 1];
+
+        self::assertLessThan(0, self::compare($near, $older));
+    }
+
+    /** @return array<string,mixed> */
+    private function cardCandidate(int $id, string $issued, int $distance): array
+    {
+        return [
+            'type' => 'purchase_invoice', 'invoice_id' => null, 'purchase_invoice_id' => $id,
+            'signals' => ['amount_remaining' => MatchScorer::W_AMOUNT_REMAINING, 'due_proximity' => MatchScorer::W_DUE_PROXIMITY],
+            'flags' => [], 'score' => 0.35, '_date_distance' => $distance, '_card_issue_date' => $issued,
+        ];
+    }
+
+    /** @param array<string,mixed> $a @param array<string,mixed> $b */
+    private static function compare(array $a, array $b): int
+    {
+        return (new \ReflectionMethod(MatchCandidateProvider::class, 'compareRanked'))->invoke(null, $a, $b);
+    }
+
+    /** @param list<mixed> $args */
+    private function invokeStatic(string $method, array $args): mixed
+    {
+        return (new \ReflectionMethod(MatchCandidateProvider::class, $method))->invokeArgs(null, $args);
+    }
+
     /** @param list<mixed> $args */
     private function invoke(string $method, array $args): mixed
     {

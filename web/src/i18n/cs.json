@@ -28780,6 +28780,7 @@
       "badge": "Návrh k párování",
       "title": "Proč automat navrhuje toto párování",
       "accept": "Spárovat",
+      "due_date": "Splatnost {date}",
       "reject": "Odmítnout",
       "accepted": "Spárováno podle návrhu",
       "rejected": "Návrh odmítnut"

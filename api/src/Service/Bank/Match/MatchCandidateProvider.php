@@ -81,9 +81,14 @@ final class MatchCandidateProvider
                 continue;
             }
             $candidate = $this->singleCandidate($tx, $row, $amount, $currency, $posted, $accountMap, $incoming);
-            if ($candidate !== null) $base[] = $candidate;
+            if ($candidate === null) continue;
+            if (!$incoming && $txCard !== null && ($row['issue_date'] ?? null) !== null) {
+                $candidate['_card_issue_date'] = substr((string) $row['issue_date'], 0, 10);
+            }
+            $base[] = $candidate;
         }
 
+        $base = self::withoutLaterCardReceipts($base, $posted);
         $this->addUniqueVsTypoSignals($base, (string) ($tx['variable_symbol'] ?? ''));
         $ranked = [];
         foreach ($base as $candidate) {
@@ -92,15 +97,57 @@ final class MatchCandidateProvider
         if ($incoming) {
             $ranked = array_merge($ranked, $this->splitCandidates($base, $tx, $amount, $currency, $accountMap));
         }
-        usort($ranked, static function (array $a, array $b): int {
-            return ((float) $b['score'] <=> (float) $a['score'])
-                ?: ((int) ($a['_date_distance'] ?? 9999) <=> (int) ($b['_date_distance'] ?? 9999))
-                ?: ((int) ($a['invoice_id'] ?? $a['purchase_invoice_id'] ?? 0) <=> (int) ($b['invoice_id'] ?? $b['purchase_invoice_id'] ?? 0));
-        });
+        usort($ranked, self::compareRanked(...));
         $ranked = array_slice($ranked, 0, 8);
-        foreach ($ranked as &$candidate) unset($candidate['_client_id'], $candidate['_remaining'], $candidate['_converted'], $candidate['_ref_digits'], $candidate['_date_distance'], $candidate['_promoted']);
+        foreach ($ranked as &$candidate) unset($candidate['_client_id'], $candidate['_remaining'], $candidate['_converted'], $candidate['_ref_digits'], $candidate['_date_distance'], $candidate['_promoted'], $candidate['_card_issue_date']);
         unset($candidate);
         return $ranked;
+    }
+
+    /**
+     * Opakované platby kartou stejné částky (např. denní reklama Meta po 373 Kč): má-li
+     * platba kandidáta s účtenkou vystavenou nejpozději v den zaúčtování, účtenky z dalších
+     * dnů patří k pozdějším platbám a nenavrhují se. Bez dřívější účtenky zůstávají,
+     * protože doklad může nést datum o den až dva pozdější než platba
+     * ({@see \MyInvoice\Service\Bank\Card\CardPaymentCandidates::DAYS_AFTER_POSTING}).
+     *
+     * @param list<array<string,mixed>> $candidates
+     * @return list<array<string,mixed>>
+     */
+    private static function withoutLaterCardReceipts(array $candidates, string $posted): array
+    {
+        $day = substr($posted, 0, 10);
+        $hasEarlier = false;
+        foreach ($candidates as $candidate) {
+            if (isset($candidate['_card_issue_date'], $candidate['signals']['amount_remaining']) && $candidate['_card_issue_date'] <= $day) {
+                $hasEarlier = true;
+                break;
+            }
+        }
+        if (!$hasEarlier) return $candidates;
+        return array_values(array_filter($candidates, static fn (array $candidate): bool =>
+            !isset($candidate['_card_issue_date']) || $candidate['_card_issue_date'] <= $day
+            || isset($candidate['signals']['vs_exact']) || isset($candidate['signals']['invoice_no_in_message'])
+        ));
+    }
+
+    /**
+     * Pořadí návrhů: skóre, u platby kartou při stejném skóre nejstarší neuhrazený doklad
+     * (platby jdou v pořadí účtenek), jinak blízkost data a ID.
+     *
+     * @param array<string,mixed> $a
+     * @param array<string,mixed> $b
+     */
+    private static function compareRanked(array $a, array $b): int
+    {
+        $score = (float) $b['score'] <=> (float) $a['score'];
+        if ($score !== 0) return $score;
+        if (isset($a['_card_issue_date'], $b['_card_issue_date'])) {
+            $fifo = strcmp((string) $a['_card_issue_date'], (string) $b['_card_issue_date']);
+            if ($fifo !== 0) return $fifo;
+        }
+        return ((int) ($a['_date_distance'] ?? 9999) <=> (int) ($b['_date_distance'] ?? 9999))
+            ?: ((int) ($a['invoice_id'] ?? $a['purchase_invoice_id'] ?? 0) <=> (int) ($b['invoice_id'] ?? $b['purchase_invoice_id'] ?? 0));
     }
 
     /** Otevřené stavy vydaného dokladu, ze kterých se berou kandidáti. */
