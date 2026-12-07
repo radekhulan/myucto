@@ -64,7 +64,7 @@ final class NonDeductibleCostsService
     public function provisionReleases(int $supplierId, string $startsOn, string $endsOn): float
     {
         $stmt = $this->db->pdo()->prepare(
-            "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT LEFT(a.account_code, 3) AS grp,
+            "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT SUBSTR(a.account_code, 1, 3) AS grp,
                     COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS c
                FROM journal_entry_lines l
                JOIN journal_entries e   ON e.id = l.entry_id
@@ -79,7 +79,7 @@ final class NonDeductibleCostsService
                 AND a.account_type = 'expense'
                 AND (a.account_code LIKE '554%' OR a.account_code LIKE '559%')
                 AND " . self::predicate() . "
-           GROUP BY LEFT(a.account_code, 3)"
+           GROUP BY SUBSTR(a.account_code, 1, 3)"
         );
         $stmt->execute([$supplierId, $startsOn, $endsOn, ClosingSourceId::STOCK_SLOT_BASE]);
         $release = 0.0;
