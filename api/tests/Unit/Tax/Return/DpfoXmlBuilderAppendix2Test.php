@@ -87,10 +87,14 @@ final class DpfoXmlBuilderAppendix2Test extends TestCase
         self::assertStringContainsString('priloha2="1"', $xml);
         self::assertStringContainsString('<VetaV', $xml);
         self::assertStringContainsString('kc_prij10="175000"', $xml);
-        // kc_vyd10 MUSÍ být doslovný součet sloupce 3 (90000+40000=130000, nekrácené),
-        // NE součet krácený na výši příjmu položky (90000+25000=115000) — zkušební EPO
-        // 31. 8. 2026 s kráceným součtem odmítalo (viz DpfoXmlBuilder::buildAppendix2).
-        self::assertStringContainsString('kc_vyd10="130000"', $xml);
+        // ř. 208 (kc_vyd10) jsou výdaje uplatněné nejvýše do výše příjmu položky
+        // (§ 10 odst. 4: 90000 + min(40000, 25000) = 115000), aby ř. 209 = ř. 207 − ř. 208.
+        // Úhrn sloupce 3 tabulky (uhrn_vydaje10) je naopak doslovný součet sloupce
+        // (90000 + 40000 = 130000). Zkušební EPO 8. 12. 2026: nekrácené kc_vyd10 vrací
+        // kritickou výtku „ř. 208 neodpovídá vzorci (115000)" a „ř. 209 se nerovná
+        // součtu kladných rozdílů", krácené uhrn_vydaje10 upozornění „úhrn výdajů …
+        // neodpovídá součtu hodnot sloupce (130000)".
+        self::assertStringContainsString('kc_vyd10="115000"', $xml);
         self::assertStringContainsString('uhrn_vydaje10="130000"', $xml);
         // kc_zd10p (ř.40, konečný dílčí základ) je naopak součet jen KLADNÝCH rozdílů:
         // 150000-90000=60000 (kladný), 25000-40000=-15000 (záporný, nezapočítá se) → 60000.

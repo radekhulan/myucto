@@ -770,14 +770,14 @@ final class DpfoXmlBuilder
 
         if ($hasOther) {
             $vetaV->setAttribute('kc_prij10', $this->int($itemsIncome));
-            // kc_vyd10/uhrn_vydaje10 MUSÍ být doslovný součet sloupce 3 (VetaJ.vydaje10),
-            // NE součet krácený na výši příjmu jednotlivé položky. XSD dokumentace textově
-            // popisuje krácení při součtu ("zahrňte do součtu výdaje maximálně do výše
-            // příjmů"), ale skutečná křížová kontrola zkušebního EPO (31. 8. 2026, bisekce)
-            // to nedělá — s kráceným součtem hlásila "hodnota úhrnu výdajů dle § 10 ...
-            // neodpovídá součtu hodnot uvedeného sloupce". $s10Expenses z
-            // DpfoReturnCalculator (krácený) se proto NEpoužívá.
-            $vetaV->setAttribute('kc_vyd10', $this->int($itemsExpensesClaimed));
+            // ř. 208 (kc_vyd10) a úhrn sloupce 3 tabulky (uhrn_vydaje10) jsou dvě různé
+            // veličiny. ř. 208 zahrnuje výdaje každé položky nejvýše do výše jejího příjmu
+            // (§ 10 odst. 4), tedy krácený $s10Expenses z DpfoReturnCalculator, aby platilo
+            // ř. 209 = ř. 207 − ř. 208. Úhrn sloupce 3 je doslovný součet VetaJ.vydaje10.
+            // Zkušební EPO 8. 12. 2026 (bisekce): nekrácené kc_vyd10 vrací kritické výtky
+            // „ř. 208 neodpovídá vzorci" a „ř. 209 se nerovná součtu kladných rozdílů",
+            // krácené uhrn_vydaje10 upozornění „úhrn výdajů … neodpovídá součtu sloupce".
+            $vetaV->setAttribute('kc_vyd10', $this->int($s10Expenses));
             // kc_zd10p (ř.40, konečný dílčí základ) NAOPAK je součet jen KLADNÝCH rozdílů
             // (§10 odst. 4 zákona) — matematicky shodné s DpfoReturnCalculator's $s10
             // (sum(max(0, income_i − expenses_i))), tuhle hodnotu EPO nerozporovalo.
