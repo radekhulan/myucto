@@ -6,12 +6,14 @@ namespace MyInvoice\Service\Bank\Connector;
 
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\CreditasTransactionParser;
+use Psr\Log\LoggerInterface;
 
 final class CreditasBankConnector implements StructuredBankConnector
 {
     public function __construct(
         private readonly CreditasPremiumClient $client,
         private readonly CreditasTransactionParser $parser,
+        private readonly ?LoggerInterface $diagnostics = null,
     ) {}
 
     public function provider(): string
@@ -65,13 +67,13 @@ final class CreditasBankConnector implements StructuredBankConnector
     {
         $data = $this->credentialData($token);
         $bankAccount = $this->loadAccount($data);
-        $this->verifyAccount($bankAccount, $data);
+        $accountNumber = $this->verifyAccount($bankAccount, $data);
         $transactions = $this->client->transactions($this->transport($data), $data['account_id'], $from, $to);
         $this->verifyTransactions($transactions, $data['currency'], $from, $to);
         return json_encode([
             'provider' => $this->provider(),
             'account_id' => $data['account_id'],
-            'account_number' => $bankAccount['bban'],
+            'account_number' => $accountNumber,
             'iban' => $bankAccount['iban'],
             'currency' => $bankAccount['currency'],
             'account_info' => $bankAccount,
@@ -118,7 +120,7 @@ final class CreditasBankConnector implements StructuredBankConnector
      * @param array<string,mixed> $bankAccount
      * @param array<string,mixed> $data
      */
-    private function verifyAccount(array $bankAccount, #[\SensitiveParameter] array $data): void
+    private function verifyAccount(array $bankAccount, #[\SensitiveParameter] array $data): string
     {
         $id = $bankAccount['accountId'] ?? null;
         $iban = $bankAccount['iban'] ?? null;
@@ -136,14 +138,52 @@ final class CreditasBankConnector implements StructuredBankConnector
         }
         $storedIban = strtoupper((string) preg_replace('/\s+/', '', $data['iban']));
         $returnedIban = strtoupper((string) preg_replace('/\s+/', '', $iban));
+        $accountNumber = $this->canonicalAccountNumber($returnedIban, $bban, true);
         if (
-            AccountNumberNormalizer::czechIbanBankCode($returnedIban) !== $bankCode
-            || !AccountNumberNormalizer::equalsCzech($returnedIban, $bban)
+            $accountNumber === null
+            || AccountNumberNormalizer::czechIbanBankCode($returnedIban) !== $bankCode
             || ($storedIban !== '' && !hash_equals($storedIban, $returnedIban))
-            || ($data['account_number'] !== '' && !AccountNumberNormalizer::equalsCzech($data['account_number'], $bban))
+            || ($data['account_number'] !== '' && !AccountNumberNormalizer::equalsCzech($data['account_number'], $returnedIban))
         ) {
             throw new BankConnectorOperationException('statement_account_mismatch');
         }
+        return $accountNumber;
+    }
+
+    /**
+     * Domácí číslo účtu (`předčíslí-číslo`) z IBANu, který banka vrátila, pokud bban
+     * popisuje tentýž účet: národní zápis bez kódu banky nebo s kódem 2250, případně
+     * celý dvacetimístný BBAN (kód banky + 16 číslic) přesně shodný s IBANem za `CZkk`.
+     */
+    private function canonicalAccountNumber(string $iban, string $bban, bool $diagnose): ?string
+    {
+        $ibanBban = preg_match('/^CZ\d{2}(2250\d{16})$/D', $iban, $m) === 1 ? $m[1] : null;
+        if ($ibanBban === null) {
+            return null;
+        }
+        $national = AccountNumberNormalizer::czechNational(substr($ibanBban, 4));
+        if ($national === null) {
+            return null;
+        }
+        if (
+            preg_match('#/(?!2250$)\d{4}$#D', trim($bban)) !== 1
+            && AccountNumberNormalizer::equalsCzech($iban, $bban)
+        ) {
+            return $national;
+        }
+        $accepted = hash_equals($ibanBban, $bban);
+        if ($diagnose) {
+            $digits = (string) preg_replace('/[\s\-\/.]/', '', $bban);
+            $this->diagnostics?->warning('creditas_account_identity_format', [
+                'bban_length' => strlen($bban),
+                'bban_digits_only' => preg_match('/^\d+$/D', $bban) === 1,
+                'bban_equals_iban_bban' => $accepted,
+                'bban_digits_equal_iban_bban' => hash_equals($ibanBban, $digits),
+                'bban_digits_equal_iban_account' => hash_equals(substr($ibanBban, 4), $digits),
+                'accepted' => $accepted,
+            ]);
+        }
+        return $accepted ? $national : null;
     }
 
     /**
@@ -267,15 +307,21 @@ final class CreditasBankConnector implements StructuredBankConnector
         ) {
             throw new BankConnectorOperationException('statement_invalid');
         }
+        $bban = $data['account_info']['bban'] ?? null;
+        $accountNumber = is_string($bban)
+            ? $this->canonicalAccountNumber(strtoupper((string) preg_replace('/\s+/', '', $data['iban'])), $bban, false)
+            : null;
         if (
-            ($data['account_info']['accountId'] ?? null) !== $data['account_id']
-            || ($data['account_info']['bban'] ?? null) !== $data['account_number']
+            $accountNumber === null
+            || ($data['account_info']['accountId'] ?? null) !== $data['account_id']
+            || ($data['account_number'] !== $bban && $data['account_number'] !== $accountNumber)
             || ($data['account_info']['iban'] ?? null) !== $data['iban']
             || ($data['account_info']['currency'] ?? null) !== $data['currency']
             || ($data['account_info']['bankCode'] ?? null) !== '2250'
         ) {
             throw new BankConnectorOperationException('statement_account_mismatch');
         }
+        $data['account_number'] = $accountNumber;
         return $data;
     }
 

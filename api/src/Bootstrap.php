@@ -1333,6 +1333,12 @@ final class Bootstrap
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('creditas', new \GuzzleHttp\Handler\CurlHandler([
                         'handle_factory' => new \MyInvoice\Service\Bank\Connector\BankCertificateCurlFactory(allowTokenOnly: true),
                     ])), $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->diagnosticLogger()),
+            \MyInvoice\Service\Bank\Connector\CreditasBankConnector::class => fn (ContainerInterface $c)
+                => new \MyInvoice\Service\Bank\Connector\CreditasBankConnector(
+                    $c->get(\MyInvoice\Service\Bank\Connector\CreditasPremiumClient::class),
+                    $c->get(\MyInvoice\Service\Bank\CreditasTransactionParser::class),
+                    $c->get(LoggerInterface::class),
+                ),
             \MyInvoice\Service\Bank\Connector\MonetaApiClient::class => fn (ContainerInterface $c)
                 => new \MyInvoice\Service\Bank\Connector\MonetaApiClient(
                     $c->get(\MyInvoice\Service\Bank\Connector\BankHttpClientFactory::class)->create('moneta')),

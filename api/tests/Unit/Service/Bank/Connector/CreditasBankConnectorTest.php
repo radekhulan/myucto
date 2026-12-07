@@ -16,6 +16,8 @@ use MyInvoice\Service\Bank\CreditasTransactionParser;
 use MyInvoice\Service\Payment\AboPaymentOrderWriter;
 use MyInvoice\Tests\Support\OpensslConfigTrait;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
 
 final class CreditasBankConnectorTest extends TestCase
 {
@@ -151,12 +153,154 @@ final class CreditasBankConnectorTest extends TestCase
         self::assertMatchesRegularExpression('/^[a-f0-9-]{36}$/D', $payload['reference']);
     }
 
+    public function testDownloadAcceptsTwentyDigitBbanOfVerifiedIbanAndUsesCanonicalDomesticNumber(): void
+    {
+        $today = date('Y-m-d');
+        $account = $this->account();
+        $account['bban'] = '22500000001000000005';
+        $logger = $this->logger();
+        $connector = $this->connector([
+            $this->response(['currentAccount' => $account]),
+            $this->response(['transactions' => [$this->transaction($today)], 'itemCount' => 1]),
+        ], $history, $logger);
+        $token = $connector->credentials($this->input(), $this->configuredAccount(), null);
+
+        $content = $connector->downloadStatement($token, $today, $today);
+        $statement = json_decode($content, true, 64, JSON_THROW_ON_ERROR);
+        self::assertSame('1000000005', $statement['account_number']);
+        self::assertSame($account, $statement['account_info']);
+        self::assertSame('1000000005', $connector->parseStatement($content)['header']['account_number']);
+        self::assertSame([[
+            'level' => 'warning',
+            'message' => 'creditas_account_identity_format',
+            'context' => [
+                'bban_length' => 20,
+                'bban_digits_only' => true,
+                'bban_equals_iban_bban' => true,
+                'bban_digits_equal_iban_bban' => true,
+                'bban_digits_equal_iban_account' => false,
+                'accepted' => true,
+            ],
+        ]], $logger->records);
+        self::assertStringNotContainsString('22500000001000000005', json_encode($logger->records, JSON_THROW_ON_ERROR));
+    }
+
+    public function testDownloadRejectsTwentyDigitBbanThatDescribesAnotherAccountOrBank(): void
+    {
+        foreach (['22500000002000000018', '08000000001000000005', '2250 0000 0010 0000 0005', '2250-000000-1000000005'] as $bban) {
+            $account = $this->account();
+            $account['bban'] = $bban;
+            $history = [];
+            $logger = $this->logger();
+            $connector = $this->connector([$this->response(['currentAccount' => $account])], $history, $logger);
+            $token = $connector->credentials($this->input(), $this->configuredAccount(), null);
+            try {
+                $connector->downloadStatement($token, date('Y-m-d'), date('Y-m-d'));
+                self::fail('Foreign BBAN must be rejected: ' . strlen($bban));
+            } catch (BankConnectorOperationException $e) {
+                self::assertSame('statement_account_mismatch', $e->errorCode);
+            }
+            self::assertCount(1, $history);
+            self::assertFalse($logger->records[0]['context']['accepted']);
+            self::assertStringNotContainsString($bban, json_encode($logger->records, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    public function testDownloadRejectsDomesticBbanWithForeignBankCode(): void
+    {
+        $account = $this->account();
+        $account['bban'] = '1000000005/0800';
+        $history = [];
+        $connector = $this->connector([$this->response(['currentAccount' => $account])], $history);
+        $token = $connector->credentials($this->input(), $this->configuredAccount(), null);
+        $this->expectException(BankConnectorOperationException::class);
+        $this->expectExceptionMessage('statement_account_mismatch');
+        $connector->downloadStatement($token, date('Y-m-d'), date('Y-m-d'));
+    }
+
+    public function testParseStatementReadsStatementStoredBeforeCanonicalNumber(): void
+    {
+        $today = date('Y-m-d');
+        $account = $this->account();
+        $account['bban'] = '0000001000000005';
+        $legacy = json_encode([
+            'provider' => 'creditas',
+            'account_id' => self::ACCOUNT_ID,
+            'account_number' => $account['bban'],
+            'iban' => $account['iban'],
+            'currency' => 'CZK',
+            'account_info' => $account,
+            'from' => $today,
+            'to' => $today,
+            'transactions' => [$this->transaction($today)],
+        ], JSON_THROW_ON_ERROR);
+
+        $parsed = $this->connector([])->parseStatement($legacy);
+        self::assertSame('1000000005', $parsed['header']['account_number']);
+        self::assertSame(125.25, $parsed['transactions'][0]['amount']);
+    }
+
+    public function testParseStatementRejectsStoredStatementWithForeignAccountNumber(): void
+    {
+        $today = date('Y-m-d');
+        $content = json_encode([
+            'provider' => 'creditas',
+            'account_id' => self::ACCOUNT_ID,
+            'account_number' => '2000000018',
+            'iban' => self::IBAN,
+            'currency' => 'CZK',
+            'account_info' => $this->account(),
+            'from' => $today,
+            'to' => $today,
+            'transactions' => [],
+        ], JSON_THROW_ON_ERROR);
+        $this->expectException(BankConnectorOperationException::class);
+        $this->expectExceptionMessage('statement_account_mismatch');
+        $this->connector([])->parseStatement($content);
+    }
+
+    public function testSubmitAcceptsTwentyDigitBbanOfVerifiedIban(): void
+    {
+        $history = [];
+        $account = $this->account();
+        $account['bban'] = '22500000001000000005';
+        $connector = $this->connector([
+            $this->response(['currentAccount' => $account]),
+            $this->response(['importId' => 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb']),
+        ], $history);
+        $token = $connector->credentials($this->input(), $this->configuredAccount(), null);
+        self::assertTrue($connector->submitPaymentOrder($token, $this->abo())['accepted']);
+        self::assertCount(2, $history);
+    }
+
+    public function testSubmitRejectsAccountMismatchBeforePaymentImport(): void
+    {
+        foreach (['2000000018', '22500000002000000018'] as $bban) {
+            $history = [];
+            $account = $this->account();
+            $account['bban'] = $bban;
+            $connector = $this->connector([
+                $this->response(['currentAccount' => $account]),
+                $this->response(['importId' => 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb']),
+            ], $history);
+            $token = $connector->credentials($this->input(), $this->configuredAccount(), null);
+            try {
+                $connector->submitPaymentOrder($token, $this->abo());
+                self::fail('Payment must not be sent from a mismatched account.');
+            } catch (BankConnectorOperationException $e) {
+                self::assertSame('statement_account_mismatch', $e->errorCode);
+            }
+            self::assertCount(1, $history);
+        }
+    }
+
     /**
      * @param list<Response> $responses
      * @param list<\Psr\Http\Message\RequestInterface> $history
      */
-    private function connector(array $responses, array &$history = []): CreditasBankConnector
+    private function connector(array $responses, ?array &$history = [], ?LoggerInterface $logger = null): CreditasBankConnector
     {
+        $history ??= [];
         $handler = HandlerStack::create(new MockHandler($responses));
         $handler->push(Middleware::tap(static function (\Psr\Http\Message\RequestInterface $request) use (&$history): void {
             $history[] = $request;
@@ -164,7 +308,21 @@ final class CreditasBankConnectorTest extends TestCase
         return new CreditasBankConnector(
             new CreditasPremiumClient(new Client(['handler' => $handler])),
             new CreditasTransactionParser(),
+            $logger,
         );
+    }
+
+    private function logger(): AbstractLogger
+    {
+        return new class extends AbstractLogger {
+            /** @var list<array{level:mixed,message:string,context:array<string,mixed>}> */
+            public array $records = [];
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->records[] = ['level' => $level, 'message' => (string) $message, 'context' => $context];
+            }
+        };
     }
 
     /** @return array<string,mixed> */
