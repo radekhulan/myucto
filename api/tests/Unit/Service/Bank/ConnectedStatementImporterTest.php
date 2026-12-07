@@ -857,6 +857,78 @@ final class ConnectedStatementImporterTest extends TestCase
         self::assertSame(2, (int) $this->pdo->query('SELECT COUNT(*) FROM bank_transactions')->fetchColumn());
     }
 
+    /**
+     * CREDITAS po přechodu na nové bankovnictví: tentýž pohyb vrací API s novým ID,
+     * protiúčtem bez předčíslí a bez jména protistrany. Stažení přes už načtené dny
+     * ho musí spárovat s uloženým pohybem, ne založit podruhé.
+     */
+    public function testCreditasNewBankingWithoutCounterpartyPrefixReusesStoredMovement(): void
+    {
+        $this->pdo->exec("INSERT INTO currencies VALUES (4, 10, '1000000005', 'CZ3022500000001000000005', '2250', 'CZK', 1)");
+        $this->matcher->expects(self::atLeastOnce())->method('matchBatch')->willReturn([]);
+        $old = $this->creditas([
+            $this->creditasTx('RLZ-0000000001', '2026-12-02', '1500.25', ['number' => '115-2000000018', 'bankCode' => '0100', 'partnerName' => 'SYNTETICKA PROTISTRANA'], '1234567890', 'Vyuctovani - 1234567890'),
+            $this->creditasTx('RLZ-0000000002', '2026-12-01', '800.00', ['number' => '107-3000000002', 'bankCode' => '0100', 'partnerName' => 'DRUHA PROTISTRANA'], '555', 'Platba'),
+        ]);
+        $this->importer->importConnectedParsed($old, '{"synthetic":"creditas-old"}', 'creditas-old.json', null, 4, 10, 'bank_api');
+
+        $new = $this->creditas([
+            $this->creditasTx('1000000001', '2026-12-02', '1500.25', ['number' => '2000000018', 'bankCode' => '0100'], '1234567890', 'Vyuctovani - 1234567890'),
+            $this->creditasTx('1000000002', '2026-12-01', '800.00', ['number' => '3000000002', 'bankCode' => '0100'], '555', null),
+            $this->creditasTx('1000000003', '2026-12-04', '-373.00', ['number' => '321003', 'bankCode' => '0300'], null, 'FACEBK *SYNTHETIC'),
+        ]);
+        $result = $this->importer->importConnectedParsed($new, '{"synthetic":"creditas-new"}', 'creditas-new.json', null, 4, 10, 'bank_api');
+
+        self::assertSame(1, $result['transactions']);
+        self::assertSame(2, $result['skipped_duplicates']);
+        self::assertSame(3, (int) $this->pdo->query('SELECT COUNT(*) FROM bank_transactions')->fetchColumn());
+    }
+
+    public function testCreditasDifferentCounterpartyPrefixOrSymbolStaysSeparateMovement(): void
+    {
+        $this->pdo->exec("INSERT INTO currencies VALUES (4, 10, '1000000005', 'CZ3022500000001000000005', '2250', 'CZK', 1)");
+        $this->matcher->expects(self::atLeastOnce())->method('matchBatch')->willReturn([]);
+        $old = $this->creditas([
+            $this->creditasTx('RLZ-0000000011', '2026-12-02', '1500.25', ['number' => '115-2000000018', 'bankCode' => '0100'], '1234567890', 'Prvni platba'),
+            $this->creditasTx('RLZ-0000000012', '2026-12-03', '900.00', ['number' => '115-2000000018', 'bankCode' => '0100'], '111', 'Treti platba'),
+        ]);
+        $this->importer->importConnectedParsed($old, '{"synthetic":"creditas-old-2"}', 'creditas-old-2.json', null, 4, 10, 'bank_api');
+
+        $new = $this->creditas([
+            $this->creditasTx('1000000011', '2026-12-02', '1500.25', ['number' => '19-2000000018', 'bankCode' => '0100'], '1234567890', 'Druha platba'),
+            $this->creditasTx('1000000012', '2026-12-03', '900.00', ['number' => '2000000018', 'bankCode' => '0100'], '222', 'Ctvrta platba'),
+        ]);
+        $result = $this->importer->importConnectedParsed($new, '{"synthetic":"creditas-new-2"}', 'creditas-new-2.json', null, 4, 10, 'bank_api');
+
+        self::assertSame(2, $result['transactions']);
+        self::assertSame(4, (int) $this->pdo->query('SELECT COUNT(*) FROM bank_transactions')->fetchColumn());
+    }
+
+    /** @param list<array<string,mixed>> $transactions */
+    private function creditas(array $transactions): array
+    {
+        return (new \MyInvoice\Service\Bank\CreditasTransactionParser())->parse($transactions, '1000000005', '2026-12-07');
+    }
+
+    /**
+     * @param array<string,string> $partner
+     * @return array<string,mixed>
+     */
+    private function creditasTx(string $id, string $date, string $amount, array $partner, ?string $vs, ?string $info): array
+    {
+        return array_filter([
+            'transactionId' => $id,
+            'category' => 'DOMESTIC',
+            'type' => str_starts_with($amount, '-') ? 'DEBIT' : 'CREDIT',
+            'code' => '76',
+            'partnerAccount' => $partner,
+            'amount' => ['value' => ltrim($amount, '-'), 'currency' => 'CZK'],
+            'effectiveDate' => $date,
+            'variableSymbol' => $vs,
+            'remittanceInfo' => $info,
+        ], static fn (mixed $value): bool => $value !== null);
+    }
+
     private function gpc(): string
     {
         $account = str_pad('1000000005', 16, '0', STR_PAD_LEFT);

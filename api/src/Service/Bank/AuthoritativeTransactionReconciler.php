@@ -204,8 +204,25 @@ final class AuthoritativeTransactionReconciler
         }
         $accountA = self::account((string) ($a['counterparty_account'] ?? ''), (string) ($a['counterparty_bank'] ?? ''));
         $accountB = self::account((string) ($b['counterparty_account'] ?? ''), (string) ($b['counterparty_bank'] ?? ''));
-        if ($accountA !== null && $accountB !== null) return $accountA === $accountB;
+        if ($accountA !== null && $accountB !== null) return self::sameAccount($accountA, $accountB);
         return true;
+    }
+
+    /**
+     * Shoda protiúčtu ve tvaru z {@see account()}. CREDITAS po přechodu na nové
+     * bankovnictví posílá protiúčet bez předčíslí (`1391640287` místo
+     * `115-1391640287`), proto se účet bez předčíslí shoduje s účtem téže banky
+     * a téhož základního čísla s předčíslím. Dvě různá předčíslí shodu nedávají.
+     */
+    private static function sameAccount(?string $a, ?string $b): bool
+    {
+        if ($a === null || $b === null) return false;
+        if ($a === $b) return true;
+        [$bankA, $numberA] = explode(':', $a, 2);
+        [$bankB, $numberB] = explode(':', $b, 2);
+        return $bankA === $bankB
+            && substr($numberA, 6) === substr($numberB, 6)
+            && (str_starts_with($numberA, '000000') || str_starts_with($numberB, '000000'));
     }
 
     private static function dateAmount(array $tx): string
@@ -216,8 +233,7 @@ final class AuthoritativeTransactionReconciler
     private static function sameCounterparty(array $a, array $b): bool
     {
         $account = self::account((string) ($a['counterparty_account'] ?? ''), (string) ($a['counterparty_bank'] ?? ''));
-        return $account !== null
-            && $account === self::account((string) ($b['counterparty_account'] ?? ''), (string) ($b['counterparty_bank'] ?? ''));
+        return self::sameAccount($account, self::account((string) ($b['counterparty_account'] ?? ''), (string) ($b['counterparty_bank'] ?? '')));
     }
 
     private static function strong(array $a, array $b): bool
@@ -229,7 +245,7 @@ final class AuthoritativeTransactionReconciler
         $accountB = self::account((string) ($b['counterparty_account'] ?? ''), (string) ($b['counterparty_bank'] ?? ''));
         $symbolA = ltrim(trim((string) ($a['variable_symbol'] ?? '')), '0');
         $symbolB = ltrim(trim((string) ($b['variable_symbol'] ?? '')), '0');
-        if ($accountA !== null && $accountA === $accountB && $symbolA !== '' && $symbolA === $symbolB) return true;
+        if (self::sameAccount($accountA, $accountB) && $symbolA !== '' && $symbolA === $symbolB) return true;
         $descriptionA = self::descriptionParts((string) ($a['description'] ?? ''));
         $descriptionB = self::descriptionParts((string) ($b['description'] ?? ''));
         return isset($descriptionA[0], $descriptionB[0])
