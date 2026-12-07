@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Repository\JournalEntryRepository;
+use MyInvoice\Service\Accounting\AccountingDocument\AccountingDocumentService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Closing\AccrualDeferralService;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
@@ -187,6 +188,35 @@ final class ClosingOtherItemPrepaidExpenseTest extends TestCase
         self::assertEqualsWithDelta(18200.00, $this->sideAmount($lines, '381', 'credit'), 0.001);
         self::assertSame((self::YEAR + 1) . '-01-01', (string) $release['entry_date']);
         self::assertEqualsWithDelta(0.0, $this->balance381AsOf('2092-12-31'), 0.005);
+    }
+
+    /**
+     * Účetní doklad ostatního závazku po skutečné uzávěrce a otevření dalšího roku: tranše
+     * odpovídají zaúčtovanému odkladu a rozpuštění a stav nese jejich zápisy.
+     */
+    public function testAccountingDocumentMatchesRealClosingEntries(): void
+    {
+        $id = $this->payable(36600.00, self::YEAR . '-07-01', '2091-07-01', '2092-06-30');
+        $this->driveCloseWithAccrual();
+        $this->closing->closeBooks($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        $this->closing->openNext($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+
+        $accrual = $this->journal->findBySource($this->supplierId, 'prepaid_expense_accrual', ClosingSourceId::prepaidExpenseAccrual($this->periodId));
+        $release = $this->journal->findBySource($this->supplierId, 'prepaid_expense_accrual', ClosingSourceId::prepaidExpenseAccrualRelease($this->periodId));
+        self::assertNotNull($accrual);
+        self::assertNotNull($release);
+        $deferred = $this->sideAmount($this->entryLines((int) $accrual['id']), '381', 'debit');
+        $released = $this->sideAmount($this->entryLines((int) $release['id']), '381', 'credit');
+
+        $row = Bootstrap::buildContainer()->get(AccountingDocumentService::class)
+            ->build($this->supplierId, 'other_item', $id)['accruals']['rows'][0];
+        self::assertSame(36600.0, $row['basis']);
+        self::assertSame([18400.0, 18200.0], array_column($row['tranches'], 'amount'));
+        self::assertEqualsWithDelta($deferred, 36600.0 - $row['tranches'][0]['amount'], 0.001);
+        self::assertEqualsWithDelta($released, $row['tranches'][1]['amount'], 0.001);
+        $date = static fn (string $d): string => (new \DateTimeImmutable($d))->format('d.m.Y');
+        self::assertSame('zbytek 18 200,00 Kč odložen na 381 zápisem ' . $accrual['document_no'] . ' z ' . $date((string) $accrual['entry_date']), $row['tranches'][0]['state']);
+        self::assertSame('rozpuštěno zápisem ' . $release['document_no'] . ' z ' . $date((string) $release['entry_date']), $row['tranches'][1]['state']);
     }
 
     /**

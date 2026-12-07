@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({ source: vi.fn(), preview: vi.fn() }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { getJournalSource: mocks.source } }))
 vi.mock('@/api/purchaseInvoices', () => ({ purchaseInvoicesApi: { preview: mocks.preview } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'tax_evidence' } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn() }) }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),

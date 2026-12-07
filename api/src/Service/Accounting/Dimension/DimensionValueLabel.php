@@ -23,12 +23,17 @@ final class DimensionValueLabel
         return self::isSystem($value) || $code === '' ? (string) ($value['name'] ?? '') : $code;
     }
 
-    /** @param array{code?: mixed, name?: mixed, semantic_key?: mixed} $value Kód a název. */
+    /**
+     * Kód a název. Kód shodný s názvem se neopakuje (projekt „BHCO2026“, ne „BHCO2026 BHCO2026“),
+     * stejně jako `withDimensionCode` ve frontendu (server navíc porovnává bez mezer na krajích).
+     *
+     * @param array{code?: mixed, name?: mixed, semantic_key?: mixed} $value
+     */
     public static function full(array $value): string
     {
-        $name = (string) ($value['name'] ?? '');
+        $name = trim((string) ($value['name'] ?? ''));
         $code = trim((string) ($value['code'] ?? ''));
-        return self::isSystem($value) || $code === '' ? $name : trim($code . ' ' . $name);
+        return self::isSystem($value) || $code === '' || $code === $name ? $name : trim($code . ' ' . $name);
     }
 
     /**

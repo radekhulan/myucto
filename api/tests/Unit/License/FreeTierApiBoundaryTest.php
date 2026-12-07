@@ -48,6 +48,8 @@ final class FreeTierApiBoundaryTest extends TestCase
         yield 'OSS přiznání'        => ['/api/reports/oss'];
         yield 'OSS — hromadné zařazení' => ['/api/invoices/bulk-oss'];
         yield 'deník'               => ['/api/accounting/journal'];
+        // Účetní doklad pokladního dokladu: pokladna je zdarma, ale strana nese předkontaci.
+        yield 'účetní doklad pokladny' => ['/api/accounting/journal/for-document/cash-documents/12/accounting-document.pdf'];
         yield 'zaúčtování faktury'  => ['/api/invoices/12/book'];
         yield 'výdejka k faktuře'   => ['/api/invoices/12/stock-documents'];
         yield 'zaúčtování banky'    => ['/api/bank-transactions/5/post'];

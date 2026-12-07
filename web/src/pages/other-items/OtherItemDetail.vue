@@ -688,6 +688,9 @@ const actions = computed<ActionItem[]>(() => {
       show: (current.status === 'posted' || current.status === 'confirmed') && current.currency === 'CZK' && Number(current.remaining_amount) > 0
         && (canOffsetPost.value || canOffsetAttach.value),
       disabled: busy.value, run: () => { offsetOpen.value = true } },
+    { key: 'accounting_document', label: t('accounting.accounting_document.print'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+      show: auth.hasCommercialFeatures && isDoubleEntry.value && auth.canRead('accounting') && current.status !== 'draft',
+      href: accountingApi.accountingDocumentPdfUrl('other-items', id.value) },
     { key: 'reverse', label: t(isDoubleEntry.value ? 'other_items.reverse' : 'other_items.cancel'), icon: 'uturn', tier: 'overflow', variant: 'warning',
       show: (current.status === 'posted' || current.status === 'confirmed') && canPost.value,
       disabled: busy.value || Number(current.paid_amount) > 0,

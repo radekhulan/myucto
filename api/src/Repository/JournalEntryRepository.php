@@ -2068,20 +2068,72 @@ final class JournalEntryRepository
               ORDER BY line_no ASC, id ASC' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$entryId, $supplierId]);
-        return array_map(static function (array $r): array {
-            $r = self::castPairColumns($r);
-            $r['id'] = (int) $r['id'];
-            $r['entry_id'] = (int) $r['entry_id'];
-            $r['supplier_id'] = (int) $r['supplier_id'];
-            $r['account_id'] = (int) $r['account_id'];
-            $r['amount'] = (float) $r['amount'];
-            $r['is_red_storno'] = (bool) $r['is_red_storno'];
-            $r['fx_rate'] = $r['fx_rate'] === null ? null : (float) $r['fx_rate'];
-            $r['amount_foreign'] = $r['amount_foreign'] === null ? null : (float) $r['amount_foreign'];
-            $r['project_id'] = $r['project_id'] === null ? null : (int) $r['project_id'];
-            $r['line_no'] = (int) $r['line_no'];
-            return $r;
-        }, $stmt->fetchAll(PDO::FETCH_ASSOC));
+        return array_map(self::castLine(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Zápisy podle id i s řádky dvěma dotazy (hlavičky a řádky), bez dotazu na každý zápis.
+     * Pořadí výsledku sleduje `$ids`; cizí a neexistující id se vynechá. Na rozdíl od
+     * {@see find()} nevrací `reverses_entry_id` (co zápis stornuje); kdo ho potřebuje, volá find().
+     *
+     * @param list<int> $ids
+     * @return list<array<string,mixed>>
+     */
+    public function findMany(array $ids, int $supplierId): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if ($ids === []) {
+            return [];
+        }
+        $place = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id, supplier_id, period_id, entry_date, document_date, document_no, description,
+                    source_type, source_id, posted_at, posted_by, reversed_by, row_version,
+                    created_at, updated_at
+               FROM journal_entries
+              WHERE supplier_id = ? AND id IN ({$place})"
+        );
+        $stmt->execute([$supplierId, ...$ids]);
+        $headers = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $headers[(int) $row['id']] = $this->cast($row) + ['lines' => []];
+        }
+        if ($headers === []) {
+            return [];
+        }
+        $place = implode(',', array_fill(0, count($headers), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id, entry_id, supplier_id, account_id, side, amount, is_red_storno, currency_code, fx_rate,
+                    amount_foreign, cost_center, project_id, line_no, pair_no, line_text
+               FROM journal_entry_lines
+              WHERE supplier_id = ? AND entry_id IN ({$place})
+              ORDER BY entry_id ASC, line_no ASC, id ASC"
+        );
+        $stmt->execute([$supplierId, ...array_keys($headers)]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $headers[(int) $r['entry_id']]['lines'][] = self::castLine($r);
+        }
+        return array_values(array_filter(array_map(static fn (int $id): ?array => $headers[$id] ?? null, $ids)));
+    }
+
+    /**
+     * @param array<string,mixed> $r
+     * @return array<string,mixed>
+     */
+    private static function castLine(array $r): array
+    {
+        $r = self::castPairColumns($r);
+        $r['id'] = (int) $r['id'];
+        $r['entry_id'] = (int) $r['entry_id'];
+        $r['supplier_id'] = (int) $r['supplier_id'];
+        $r['account_id'] = (int) $r['account_id'];
+        $r['amount'] = (float) $r['amount'];
+        $r['is_red_storno'] = (bool) $r['is_red_storno'];
+        $r['fx_rate'] = $r['fx_rate'] === null ? null : (float) $r['fx_rate'];
+        $r['amount_foreign'] = $r['amount_foreign'] === null ? null : (float) $r['amount_foreign'];
+        $r['project_id'] = $r['project_id'] === null ? null : (int) $r['project_id'];
+        $r['line_no'] = (int) $r['line_no'];
+        return $r;
     }
 
     /**

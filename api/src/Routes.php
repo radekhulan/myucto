@@ -3060,6 +3060,9 @@ final class Routes
             // KONKRÉTNÍ cesta PŘED generickým /journal/{id} (segment 'for-document' není číselný).
             $g->get   ('/journal/for-document/{source:invoices|purchase-invoices|other-items}/{id:[0-9]+}',
                                                              JournalForDocumentAction::class);
+            // Strana „Účetní doklad" (souhrn s předkontací a dimenzemi) jako PDF.
+            $g->get   ('/journal/for-document/{source:purchase-invoices|internal-documents|cash-documents|other-items}/{id:[0-9]+}/accounting-document.pdf',
+                                                             \MyInvoice\Action\Accounting\AccountingDocumentPdfAction::class);
             // Protějšky zápisu (doklad ↔ úhrada) — KONKRÉTNÍ cesta PŘED generickým /journal/{id}.
             $g->get   ('/journal/{id:[0-9]+}/related',        JournalRelatedAction::class);
             // Měkká vazba zápisu na doklad (migrace 1514) — KONKRÉTNÍ cesty PŘED generickým /journal/{id}.

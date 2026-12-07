@@ -35940,6 +35940,58 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+  /api/v1/accounting/journal/for-document/{source}/{id}/accounting-document.pdf:
+    get:
+      tags:
+      - Accounting
+      summary: Účetní doklad (PDF) se souhrnem dokladu, předkontací s dimenzemi a úhradami
+      description: |
+        Strana „Účetní doklad" k přijaté faktuře, internímu či pokladnímu dokladu nebo ostatní
+        pohledávce či závazku: typ, naše číslo, číslo dokladu protistrany, protistrana, data,
+        částky, platné zaúčtování v deníku (MD/D, účet, text, dimenze, částka; bez stornovaných
+        zápisů, jejich storen a konceptů) a souhrn úhrad.
+        Jen v podvojném účetnictví a s licencí modulu Účetnictví. `?download=1` vrátí přílohu místo zobrazení.
+        403 vrací chybějící licence, firma mimo podvojné účetnictví (`wrong_accounting_mode`)
+        a chybějící právo číst účetnictví nebo modul dokladu (`forbidden`).
+      parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: source
+        required: true
+        schema:
+          type: string
+          enum:
+          - purchase-invoices
+          - internal-documents
+          - cash-documents
+          - other-items
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - in: query
+        name: download
+        required: false
+        schema:
+          type: integer
+          enum:
+          - 1
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
   /api/v1/accounting/journal/{id}/related:
     get:
       tags:

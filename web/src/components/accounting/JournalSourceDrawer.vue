@@ -3,9 +3,10 @@ import { requestSupplierId } from '@/workspace/supplierContext'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatMoney } from '@/composables/useFormat'
-import { accountingApi, type JournalSourceSummary, type SourceAction, type SourceFieldFormat } from '@/api/accounting'
+import { accountingApi, type AccountingDocumentSource, type JournalSourceSummary, type SourceAction, type SourceFieldFormat } from '@/api/accounting'
 import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
 import type { PermissionKey } from '@/security/permissions'
 import Drawer from '@/components/ui/Drawer.vue'
@@ -33,6 +34,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const supplierStore = useSupplierStore()
 const toast = useToast()
 
 const loading = ref(false)
@@ -118,7 +120,7 @@ const unavailableText = computed(() => {
  */
 const actions = computed<ActionItem[]>(() => {
   const list = summary.value?.actions ?? []
-  return list
+  const items = list
     .filter((a: SourceAction) => auth.canRead(a.permission as PermissionKey))
     .map((a: SourceAction, i): ActionItem => ({
       key: a.key,
@@ -129,6 +131,32 @@ const actions = computed<ActionItem[]>(() => {
       ...(a.href ? { href: withSupplierScope(a.href) } : {}),
       ...(a.route ? { to: { name: a.route.name, params: a.route.params, query: a.route.query } } : {}),
     }))
+  const docUrl = accountingDocumentUrl.value
+  if (docUrl) {
+    items.push({ key: 'accounting_document', label: t('accounting.accounting_document.print'), icon: 'doc',
+      tier: items.length === 0 ? 'primary' : 'secondary', variant: items.length === 0 ? 'primary' : 'neutral', href: docUrl })
+  }
+  return items
+})
+
+/** Typy náhledu, ke kterým existuje účetní doklad (PDF), a právo modulu dokladu, které route vyžaduje. */
+const ACCOUNTING_DOCUMENT_SOURCES: Record<string, { source: AccountingDocumentSource; permission: PermissionKey }> = {
+  purchase_invoice: { source: 'purchase-invoices', permission: 'purchase_invoices' },
+  cash:             { source: 'cash-documents', permission: 'cash' },
+  other_item:       { source: 'other-items', permission: 'other_items' },
+}
+
+/**
+ * Účetní doklad přímo z náhledu, bez otevírání detailu. Stejné podmínky jako server
+ * (canPrintAccountingDocument + podvojné účetnictví + licence) a jako akce na detailech.
+ */
+const accountingDocumentUrl = computed<string | null>(() => {
+  const s = summary.value
+  const target = s?.available && s.source_id ? ACCOUNTING_DOCUMENT_SOURCES[s.source_type] : undefined
+  if (!s?.source_id || !target) return null
+  if (!auth.hasCommercialFeatures || !auth.canRead('accounting') || !auth.canRead(target.permission)) return null
+  if (supplierStore.currentSupplier?.accounting_mode !== 'double_entry') return null
+  return accountingApi.accountingDocumentPdfUrl(target.source, s.source_id)
 })
 
 /**

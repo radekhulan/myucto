@@ -89,7 +89,7 @@ vi.mock('@/stores/supplier', () => ({
 }))
 
 vi.mock('@/api/accounting', () => ({
-  accountingApi: { postPurchase: vi.fn() },
+  accountingApi: { postPurchase: vi.fn(), accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) },
   postingErrorI18nKey: () => 'error',
   postingErrorMessage: () => 'error',
 }))
