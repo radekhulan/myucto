@@ -28,6 +28,15 @@ describe('file import upload chunks', () => {
     expect(progress.mock.calls).toEqual([[20, 21], [21, 21]])
   })
 
+  it('sends the issued take-over mode with every part, auto when not given', async () => {
+    const files = [new File(['<dataPack/>'], 'synthetic.xml')]
+    post.mockResolvedValue({ data: { job_id: 1, status: 'queued', files: 1, kind: 'issued' } })
+    await startImportJob(files, 'issued', 'received', undefined, 'strict')
+    expect(new URL(post.mock.calls[0]![0], 'https://example.invalid').searchParams.get('mode')).toBe('strict')
+    await startImportJob(files, 'issued')
+    expect(new URL(post.mock.calls[1]![0], 'https://example.invalid').searchParams.get('mode')).toBe('auto')
+  })
+
   it('does not finalize after a failed intermediate chunk', async () => {
     const files = Array.from({ length: 41 }, (_, i) => new File(['x'], `synthetic-${i}.xml`))
     const error = new Error('synthetic upload failure')

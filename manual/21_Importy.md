@@ -56,19 +56,39 @@ Existují tři cesty. Zvolte podle zdroje dat:
 3. Přetáhněte soubory do rámečku, nebo na něj klikněte a vyberte je. Přijímá se
    `.xml` (Pohoda dataPack), `.isdoc`, `.isdocx`, `.pdf` (PDF/A-3 s vloženým
    ISDOC) a `.zip` s exportovanými doklady.
-4. Zkontrolujte seznam **Vybrané soubory** a klikněte na **Importovat**.
-5. Počkejte, až se soubory nahrají. Import pak běží na pozadí a ukazuje
+4. V rámečku **Režim převzetí dokladů** zvolte, jak se má import zachovat
+   k dokladu, který si odporuje nebo nesedí na data v MyÚčtu. Výchozí je
+   **Převzít přesně a upozornit na neshody** (viz níže).
+5. Zkontrolujte seznam **Vybrané soubory** a klikněte na **Importovat**.
+6. Počkejte, až se soubory nahrají. Import pak běží na pozadí a ukazuje
    průběh (zpracováno *n* z *N* dokladů a počty vytvořeno, přeskočeno, chyb).
-6. Stránku můžete zavřít, import doběhne i bez ní. Chcete-li ho přerušit,
+7. Stránku můžete zavřít, import doběhne i bez ní. Chcete-li ho přerušit,
    klikněte na **Zastavit import**.
-7. Po dokončení projděte **Souhrn importu** a tabulku výsledků. Přepínač
+8. Po dokončení projděte **Souhrn importu** a tabulku výsledků. Přepínač
    **Jen problémové** ukáže jen doklady, které potřebují pozornost.
-8. Doklady, které je potřeba dopracovat, otevřete přes odkaz v posledním sloupci
+9. Doklady, které je potřeba dopracovat, otevřete přes odkaz v posledním sloupci
    tabulky.
 
 **Jak poznáte, že je hotovo:** V reportu mají doklady stav **vytvořeno**
 (nebo **už existoval**, pokud je import opakujete), v souhrnu nezbývá žádná
 **chyba** a nad tabulkou není varování o zastaveném importu.
+
+**Režim převzetí dokladů** rozhoduje, co import udělá s dokladem, který si
+odporuje sám se sebou nebo s údaji v MyÚčtu:
+
+<!-- cols: 26 37 37 -->
+| Situace v souboru | Převzít přesně a upozornit na neshody | Automaticky opravovat |
+|---|---|---|
+| Položka má sazbu DPH (např. 21 %), ale daň je nulová | Položka se převezme bez daně, celkem sedí na původní doklad. Varování řekne, jak se plnění zařadilo do přiznání (např. dodání zboží do jiného členského státu), nebo že to z dokladu určit nejde. | Daň se dopočítá ze sazby, varování na rozpor upozorní. |
+| Odběratel má IČO, pod kterým karta v MyÚčtu nebo ARES vede jinou firmu (jiné DIČ, zemi nebo název) | Doklad se s touto kartou nespáruje, odběratel se převezme podle dokladu. Varování ukáže obě sady údajů. | Doklad se spáruje podle IČO. |
+| Doklad neuvádí zemi odběratele | Země se převezme z prefixu DIČ odběratele (např. SK). | Země zůstane Česká republika. |
+| Odběratel má IČO vaší vlastní firmy, ale jiné DIČ nebo název | V obou režimech se IČO u odběratele vynechá a odběratel se převezme podle jména, adresy a DIČ z dokladu. Odběratelem nikdy nebude vaše firma jen kvůli IČO. Varování vás vyzve k opravě ve zdrojovém systému. | Stejně jako vlevo. |
+
+Při převodu firmy z jiného systému nechte přísný režim: doklady pak odpovídají
+původní evidenci a podaným přiznáním a neshody najdete jmenovitě ve varováních
+u dokladů. Automatické opravy se hodí spíš pro jednorázový import vlastních
+dokladů, u kterého víte, že zdrojový soubor je neúplný. V obou režimech projděte
+po importu doklady s varováním a opravte je ve zdrojovém systému nebo na dokladu.
 
 Netrefili jste se s exportem? Tlačítkem **Zahodit tuto dávku** smažete právě
 naimportované doklady a můžete nahrát opravený soubor. Zaúčtované, zamčené nebo

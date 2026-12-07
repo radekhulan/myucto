@@ -9,6 +9,7 @@ import {
   type FileImportJob,
   type ImportKind,
   type ImportReport,
+  type IssuedImportMode,
   type PurchaseImportStatus,
 } from '@/api/imports'
 
@@ -27,6 +28,9 @@ import {
 export function useFileImportJob(kind: ImportKind) {
   const { t } = useI18n()
   const purchaseStatus = ref<PurchaseImportStatus>('received')
+  // Převzetí z jiného systému má odpovídat původní evidenci (podaná přiznání), proto je
+  // výchozí přísný režim; automatické dorovnání si uživatel zvolí výslovně.
+  const issuedMode = ref<IssuedImportMode>('strict')
   const files = ref<File[]>([])
   const running = ref(false)
   const error = ref('')
@@ -83,7 +87,7 @@ export function useFileImportJob(kind: ImportKind) {
       uploaded.value = { done: 0, total: files.value.length }
       const started = await startImportJob(files.value, kind, purchaseStatus.value, (done, total) => {
         uploaded.value = { done, total }
-      })
+      }, issuedMode.value)
       uploaded.value = null
       poll(started.job_id, onError)
     } catch (e) {
@@ -153,5 +157,5 @@ export function useFileImportJob(kind: ImportKind) {
 
   onUnmounted(stopPolling)
 
-  return { files, running, cancelling, error, report, job, percent, purchaseStatus, uploaded, pick, start, cancel, reset }
+  return { files, running, cancelling, error, report, job, percent, purchaseStatus, issuedMode, uploaded, pick, start, cancel, reset }
 }

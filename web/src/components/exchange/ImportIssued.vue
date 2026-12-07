@@ -11,7 +11,7 @@ const { t } = useI18n()
 // Import běží na pozadí — dávka z jiného systému má běžně tisíce dokladů a synchronní
 // request na ni nestačí. Průběh i zrušení řeší sdílený composable, aby vydaná a přijatá
 // strana nesledovaly tentýž job dvěma různými způsoby.
-const { files, running, cancelling, error, report, job, percent, uploaded, pick, start, cancel, reset } =
+const { files, running, cancelling, error, report, job, percent, issuedMode, uploaded, pick, start, cancel, reset } =
   useFileImportJob('issued')
 
 // `e.message` je u axiosu jen „Request failed with status code 500". Backend přitom
@@ -70,6 +70,24 @@ const clear = reset
             </li>
           </ul>
         </div>
+
+        <fieldset class="border border-neutral-200 rounded-md px-3 py-2 space-y-2" :disabled="running">
+          <legend class="px-1 text-xs font-medium text-neutral-700">{{ t('imports.issued_mode_legend') }}</legend>
+          <label class="flex items-start gap-2 text-sm text-neutral-700 cursor-pointer">
+            <input v-model="issuedMode" type="radio" value="strict" name="issued-import-mode" class="mt-0.5 border-neutral-300 text-primary-600" />
+            <span>
+              {{ t('imports.issued_mode_strict') }}
+              <span class="block text-xs text-neutral-500">{{ t('imports.issued_mode_strict_hint') }}</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-2 text-sm text-neutral-700 cursor-pointer">
+            <input v-model="issuedMode" type="radio" value="auto" name="issued-import-mode" class="mt-0.5 border-neutral-300 text-primary-600" />
+            <span>
+              {{ t('imports.issued_mode_auto') }}
+              <span class="block text-xs text-neutral-500">{{ t('imports.issued_mode_auto_hint') }}</span>
+            </span>
+          </label>
+        </fieldset>
 
         <ImportJobProgress :job="job" :percent="percent" :cancelling="cancelling" @cancel="cancel" />
 
