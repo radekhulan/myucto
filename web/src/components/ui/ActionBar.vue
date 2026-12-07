@@ -14,8 +14,8 @@ import { useIsPhone } from '@/composables/useIsPhone'
  *  - secondary  → outline tlačítko (podpůrné akce, na mobilu spadnou do „…")
  *  - overflow   → vždy jen v „…" dropdownu (utility, destruktivní akce)
  *
- * Dropdown je teleportovaný do <body> (neořezává overflow), zavírá se na Esc / scroll /
- * resize / klik mimo. Položky jsou data-driven (pole `actions`), takže přidání akce =
+ * Dropdown je teleportovaný do <body> (neořezává overflow), zavírá se na Esc / resize /
+ * klik mimo; při scrollu se posouvá spolu s tlačítkem „…“. Položky jsou data-driven (pole `actions`), takže přidání akce =
  * jeden řádek v poli, ne další tlačítko do tří různých toolbarů.
  *
  * Mobil: inline zůstanou jen primary; secondary + overflow jsou v „…" menu.
@@ -166,6 +166,9 @@ const open = ref(false)
 const triggerRef = ref<HTMLElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const pos = ref({ top: 0, left: 0 })
+// Svislý odstup nabídky od tlačítka „…“ zvolený při umístění. Při posouvání se drží,
+// takže nabídka jede se stránkou a dolní položky odkryje další scroll.
+let anchorOffset = 0
 
 function reposition() {
   const tr = triggerRef.value?.getBoundingClientRect()
@@ -176,12 +179,26 @@ function reposition() {
   let top = tr.bottom + 4
   if (left < 8) left = 8
   if (top + mh > window.innerHeight - 8) top = Math.max(8, tr.top - mh - 4)
+  anchorOffset = top - tr.top
   pos.value = { top, left }
+}
+function followTrigger() {
+  const tr = triggerRef.value?.getBoundingClientRect()
+  if (!tr) return
+  const mw = menuRef.value?.offsetWidth ?? 224
+  pos.value = { top: tr.top + anchorOffset, left: Math.max(8, tr.right - mw) }
 }
 async function toggle() {
   if (open.value) { open.value = false; return }
   if (isPhone.value) { open.value = true; return }
   reposition(); open.value = true; await nextTick(); reposition()
+}
+// Rozbalené „Pokročilé“ nabídku prodlouží: znovu ji umístit podle nové výšky.
+async function toggleAdvanced() {
+  advancedOpen.value = !advancedOpen.value
+  if (isPhone.value) return
+  await nextTick()
+  reposition()
 }
 function close() { open.value = false; advancedOpen.value = false }
 function runItem(a: ActionItem) {
@@ -202,9 +219,13 @@ const overflowSegments = computed(() => {
   return segments
 })
 
-// Nabídka zespodu na telefonu se při posouvání jejího obsahu zavírat nesmí.
-function closeOnScroll(e: Event) {
-  if (isPhone.value && menuRef.value && e.target instanceof Node && menuRef.value.contains(e.target)) return
+// Na desktopu nabídka scroll přečká a jede s tlačítkem „…“; jinak by se na nízkém displeji
+// nedalo dostat k položkám pod dolní hranou okna. Nabídka zespodu na telefonu se při
+// posouvání svého obsahu nezavírá, posun stránky pod ní ji zavře.
+function onScroll(e: Event) {
+  if (!open.value) return
+  if (!isPhone.value) { followTrigger(); return }
+  if (menuRef.value && e.target instanceof Node && menuRef.value.contains(e.target)) return
   close()
 }
 // Capture na dokumentu: rozbalenou nabídku zavře dřív, než Escape dojde k oknu (Modal), a okno tak zůstane.
@@ -215,12 +236,12 @@ function onKey(e: KeyboardEvent) {
 }
 onMounted(() => {
   document.addEventListener('keydown', onKey, true)
-  window.addEventListener('scroll', closeOnScroll, true)
+  window.addEventListener('scroll', onScroll, true)
   window.addEventListener('resize', close)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey, true)
-  window.removeEventListener('scroll', closeOnScroll, true)
+  window.removeEventListener('scroll', onScroll, true)
   window.removeEventListener('resize', close)
 })
 </script>
@@ -279,7 +300,7 @@ onBeforeUnmount(() => {
         <div ref="menuRef"
           :class="isPhone
             ? 'phone-action-sheet fixed inset-x-0 bottom-0 z-[61] max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl border-t border-neutral-200 bg-surface pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[15px] shadow-2xl'
-            : 'fixed z-[61] w-60 max-w-[calc(100vw-16px)] bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm'"
+            : 'fixed z-[61] w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm'"
           :style="isPhone ? undefined : { top: pos.top + 'px', left: pos.left + 'px' }"
           data-test="action-bar-menu">
           <div class="px-3 py-2 text-xs font-semibold text-neutral-500 text-center border-b border-neutral-100 truncate">
@@ -354,7 +375,7 @@ onBeforeUnmount(() => {
           <template v-if="hasAdvanced">
             <div v-if="hasOverflow || hasSecondaryOverflow || hasSecondaryDesktop"
               :class="['my-1 border-t border-neutral-100', (hasOverflow || hasSecondaryOverflow) ? '' : 'sm:hidden']"></div>
-            <button type="button" @click.stop="advancedOpen = !advancedOpen"
+            <button type="button" @click.stop="toggleAdvanced"
               class="w-full flex items-center justify-between gap-2 px-3 py-2 text-neutral-500 hover:bg-neutral-50 cursor-pointer text-left">
               <span class="inline-flex items-center gap-2.5">
                 <svg class="w-4 h-4 shrink-0 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
