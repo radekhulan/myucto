@@ -423,7 +423,7 @@ final class DocumentRepostService
         }
         $traceIds = array_column($plan['posting_entries'], 'id') ?: [(int) $plan['entry_id']];
         $entryId = $this->posting->postDocument($supplierId, $sourceType, $docId,
-            $this->withCurrentDimensions($supplierId, array_map('intval', $traceIds), $targetDate, $lines), $postMeta);
+            $this->withCurrentDimensions($supplierId, $sourceType, array_map('intval', $traceIds), $targetDate, $lines), $postMeta);
         // Přeúčtování stornem vytvoří nový zápis — poznámky případu jdou s ním.
         (new \MyInvoice\Repository\JournalEntryNoteRepository($this->db))
             ->copyToEntry((int) $plan['entry_id'], $entryId, $supplierId);
@@ -676,26 +676,27 @@ final class DocumentRepostService
     }
 
     /**
-     * Přeúčtování ve formě single: řádek, který se shoduje s původním (účet, strana, částka,
+     * Přeúčtování přijaté faktury nebo zápisu ve formě single: řádek, který se shoduje s původním (účet, strana, částka,
      * červené storno), nese jeho stávající dimenze. Razítko dimenzí ho pak znovu nerozdělí
      * podle položek dokladu ({@see Dimension\DimensionStamper::assign()}), takže opakované
-     * zaúčtování dá tytéž dvojice a díly si dimenze ponechají. Řádek s rozpadem dimenze
-     * a složená forma jdou beze změny dosavadní cestou.
+     * zaúčtování dá tytéž díly s původem dimenze. Řádek s rozpadem dimenze se vyhodnotí z dokladu.
      *
      * @param list<int> $entryIds původní zápisy dokladu
      * @param list<array<string,mixed>> $lines opravené řádky
      * @return list<array<string,mixed>>
      */
-    private function withCurrentDimensions(int $supplierId, array $entryIds, string $entryDate, array $lines): array
+    private function withCurrentDimensions(int $supplierId, string $sourceType, array $entryIds, string $entryDate, array $lines): array
     {
-        if ($entryIds === [] || !$this->entryForms->formAt($supplierId, $entryDate, true)->isSingle()) {
+        if ($entryIds === [] || ($sourceType !== 'purchase_invoice' && !$this->entryForms->formAt($supplierId, $entryDate, true)->isSingle())) {
             return $lines;
         }
         $assignments = new DimensionAssignmentRepository($this->db);
         $dims = [];
+        $origins = [];
         $splits = [];
         foreach ($entryIds as $entryId) {
             $dims += $assignments->entryLineDimensions($supplierId, $entryId, true);
+            $origins += $assignments->entryLineOrigins($supplierId, $entryId, true);
             $splits += $assignments->entryLineSplits($supplierId, $entryId, true);
         }
         if ($dims === []) {
@@ -707,10 +708,11 @@ final class DocumentRepostService
             $key = $o['account_code'] . '|' . $o['side'];
             $siblings[$key] = ($siblings[$key] ?? 0) + 1;
         }
-        $carry = function (int $i, array $o) use (&$lines, $dims, $splits, $siblings): void {
+        $carry = function (int $i, array $o) use (&$lines, $dims, $origins, $splits, $siblings): void {
             $lineId = (int) $o['id'];
             if (isset($dims[$lineId]) && !isset($splits[$lineId])) {
                 $lines[$i]['current_dimensions'] = $dims[$lineId];
+                $lines[$i]['current_dimension_origins'] = $origins[$lineId] ?? [];
                 $lines[$i]['split_siblings'] = $siblings[$o['account_code'] . '|' . $o['side']];
             }
         };

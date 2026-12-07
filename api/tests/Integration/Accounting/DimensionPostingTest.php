@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting;
 
+use MyInvoice\Action\Accounting\DimensionAction;
+use MyInvoice\Action\Accounting\JournalAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Repository\JournalEntryRepository;
@@ -17,6 +21,10 @@ use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Service\Accounting\Reports\TrialBalanceService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 
 /**
  * Dimenze dokladu → řádky deníku → sestavy (Firma → Dimenze).
@@ -194,6 +202,63 @@ final class DimensionPostingTest extends TestCase
         self::assertEqualsWithDelta(0.0, $this->costOf($from), 0.01, 'Storno nese stejnou dimenzi a náklad vyruší.');
     }
 
+    public function testHeaderRestampKeepsItemDimensionsOnTheirExpenseAccounts(): void
+    {
+        [$purchaseId, $entryId, $header, $item] = $this->purchaseWithItemCentres();
+        self::assertSame([
+            ['501', 10_001, $item, 'explicit'],
+            ['518', 76_543, $header, 'explicit'],
+            ['518', 123_456, $item, 'explicit'],
+        ], $this->expenseLinesWithCentres($entryId));
+
+        $newHeader = $this->value($this->centerType, 'DIM-NEW-HDR');
+        $response = $this->requestContainer()->get(DimensionAction::class)->saveDocument(
+            $this->accountingRequest('PUT', '/api/accounting/dimensions/documents/purchase-invoices/' . $purchaseId)
+                ->withParsedBody(['header' => [$this->centerType => $newHeader]]),
+            new Response(),
+            ['doc' => 'purchase-invoices', 'id' => (string) $purchaseId],
+        );
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $saved = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            ['501', 10_001, $item, 'explicit'],
+            ['518', 76_543, $newHeader, 'explicit'],
+            ['518', 123_456, $item, 'explicit'],
+        ], $this->expenseLinesWithCentres($entryId));
+        self::assertFalse($saved['restamp']['needs_repost']);
+    }
+
+    public function testUnchangedRepostKeepsItemDimensionsAndTheirOriginOnEachExpenseAccount(): void
+    {
+        [$purchaseId, $entryId, $header, $item] = $this->purchaseWithItemCentres();
+        $before = [
+            ['501', 10_001, $item, 'explicit'],
+            ['518', 76_543, $header, 'explicit'],
+            ['518', 123_456, $item, 'explicit'],
+        ];
+        self::assertSame($before, $this->expenseLinesWithCentres($entryId));
+        $args = ['source' => 'purchase-invoices', 'id' => (string) $purchaseId];
+        $preview = $this->requestContainer()->get(JournalAction::class)->repostPlan(
+            $this->accountingRequest('GET', '/api/accounting/journal/repost-plan/purchase-invoices/' . $purchaseId),
+            new Response(),
+            $args,
+        );
+        self::assertSame(200, $preview->getStatusCode(), (string) $preview->getBody());
+        $plan = json_decode((string) $preview->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('replace', $plan['strategy']);
+
+        $response = $this->requestContainer()->get(JournalAction::class)->repost(
+            $this->accountingRequest('POST', '/api/accounting/journal/repost/purchase-invoices/' . $purchaseId)
+                ->withParsedBody(['lines' => $plan['lines']]),
+            new Response(),
+            $args,
+        );
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $reposted = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame($entryId, $reposted['repost']['entry_id']);
+        self::assertSame($before, $this->expenseLinesWithCentres($entryId));
+    }
+
     public function testIncomeStatementAndTrialBalanceFilterIncludeDescendants(): void
     {
         $parent = $this->value($this->projectType, 'P-ROOT');
@@ -304,6 +369,51 @@ final class DimensionPostingTest extends TestCase
         ])['id'];
     }
 
+    /** @return array{int,int,int,int} */
+    private function purchaseWithItemCentres(): array
+    {
+        $header = $this->value($this->centerType, 'DIM-HDR-505');
+        $item = $this->value($this->centerType, 'DIM-ITEM-505');
+        $purchaseId = $this->purchase('DIM-505', [[1_234.56, 0.0, '518'], [765.43, 0.0, '518'], [100.01, 0.0, '501']]);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $purchaseId,
+            [$this->centerType => $header], [1 => [$this->centerType => $item], 3 => [$this->centerType => $item]]);
+
+        return [$purchaseId, $this->postPurchase($purchaseId), $header, $item];
+    }
+
+    private function accountingRequest(string $method, string $path): ServerRequestInterface
+    {
+        return (new ServerRequestFactory())->createServerRequest($method, $path)
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin']);
+    }
+
+    private function requestContainer(): ContainerInterface
+    {
+        $container = Bootstrap::buildContainer();
+        self::assertInstanceOf(\DI\Container::class, $container);
+        $container->set(Connection::class, $this->db);
+        return $container;
+    }
+
+    /** @return list<array{string,int,?int,?string}> */
+    private function expenseLinesWithCentres(int $entryId): array
+    {
+        $rows = [];
+        $dimensions = $this->assignments->entryLineDimensions($this->supplierId, $entryId);
+        $origins = $this->assignments->entryLineOrigins($this->supplierId, $entryId);
+        foreach ($this->journal->linesForEntry($entryId, $this->supplierId) as $line) {
+            $code = $this->accountCode((int) $line['account_id']);
+            if ($line['side'] === 'debit' && in_array($code, ['501', '518'], true)) {
+                $rows[] = [$code, (int) round($line['amount'] * 100),
+                    $dimensions[$line['id']][$this->centerType] ?? null,
+                    $origins[$line['id']][$this->centerType]['origin'] ?? null];
+            }
+        }
+        sort($rows);
+        return $rows;
+    }
+
     private function costOf(int $valueId): float
     {
         $filter = $this->dimensions->filter($this->supplierId, $valueId);
@@ -328,7 +438,7 @@ final class DimensionPostingTest extends TestCase
         );
     }
 
-    /** @param list<array{0:float,1:float}> $items základ a DPH položek */
+    /** @param list<array{0:float,1:float,2?:string}> $items základ, DPH a případný účet položek */
     private function purchase(string $number, array $items): int
     {
         $pdo = $this->db->pdo();
@@ -352,13 +462,14 @@ final class DimensionPostingTest extends TestCase
             $base, $vat, $base + $vat, $this->userId,
         ]);
         $id = (int) $pdo->lastInsertId();
-        foreach ($items as $i => [$itemBase, $itemVat]) {
+        foreach ($items as $i => $item) {
+            [$itemBase, $itemVat] = $item;
             $pdo->prepare(
                 "INSERT INTO purchase_invoice_items
                     (purchase_invoice_id, description, quantity, unit, unit_price_without_vat, vat_rate_id,
-                     vat_rate_snapshot, total_without_vat, total_vat, total_with_vat, order_index)
-                 VALUES (?, 'Položka', 1, 'ks', ?, ?, 21.00, ?, ?, ?, ?)"
-            )->execute([$id, $itemBase, $this->vatRateId, $itemBase, $itemVat, $itemBase + $itemVat, $i]);
+                     vat_rate_snapshot, total_without_vat, total_vat, total_with_vat, order_index, expense_account_code)
+                 VALUES (?, 'Položka', 1, 'ks', ?, ?, ?, ?, ?, ?, ?, ?)"
+            )->execute([$id, $itemBase, $this->vatRateId, $itemVat === 0.0 ? 0 : 21, $itemBase, $itemVat, $itemBase + $itemVat, $i, $item[2] ?? null]);
         }
         return $id;
     }

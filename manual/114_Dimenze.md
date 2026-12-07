@@ -91,6 +91,10 @@ se objeví na dokladech.
    hodnotách: hledání „Morava“ najde i hodnotu Brno, která pod Moravou leží.
 4. Uložte. Změna se promítne i do již zaúčtovaných řádků deníku.
 
+U přijaté faktury s více nákladovými účty se dimenze položek promítají na
+řádky jejich účtů. Změnou hlavičky se aktualizují řádky, které hodnotu dědí.
+Při přeúčtování se stejnými řádky se zachová jejich rozdělení mezi dimenze.
+
 **Bankovní pohyb:**
 
 1. V detailu bankovního výpisu otevřete u pohybu nabídku **…** a zvolte **Dimenze** (nebo klikněte na štítky dimenzí pod protistranou).

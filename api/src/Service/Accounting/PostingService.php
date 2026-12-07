@@ -280,7 +280,7 @@ final class PostingService
     }
 
     /** @return list<array<string,mixed>> */
-    public function prepareDocumentLines(int $supplierId, string $sourceType, ?int $sourceId, array $lines, string $entryDate, bool $currentRead = false, bool $keepComposite = false): array
+    public function prepareDocumentLines(int $supplierId, string $sourceType, ?int $sourceId, array $lines, string $entryDate, bool $currentRead = false, bool $keepComposite = false, bool $repost = false): array
     {
         $this->pairOutcome = null;
         // 1) překlad CODE → account_id (v rámci osnovy firmy) + kontrola vyváženosti.
@@ -289,17 +289,22 @@ final class PostingService
         $codeMap = $this->accounts->codeToIdMap($supplierId, $entryDate, $currentRead);
         $resolved = $this->resolveLines($supplierId, $lines, $codeMap, $sourceType, $entryDate, $currentRead);
         $resolved = $this->stampProjectDimension($supplierId, $sourceType, $sourceId, $resolved);
-        $resolved = $this->dimensionStamper()->stamp(
+        $stamper = $this->dimensionStamper();
+        $itemAccounts = $this->itemAccountIds($supplierId, $sourceType, $sourceId, $codeMap, $entryDate, $currentRead);
+        if ($repost && $sourceType === 'purchase_invoice' && $sourceId !== null && $itemAccounts === null && $stamper->enabled($supplierId)) {
+            $itemAccounts = $this->purchaseDimensionAccountIds($supplierId, $sourceId, $codeMap, $entryDate, $currentRead);
+        }
+        $resolved = $stamper->stamp(
             $supplierId,
             $sourceType,
             $sourceId,
             $resolved,
-            $this->itemAccountIds($supplierId, $sourceType, $sourceId, $codeMap, $entryDate, $currentRead),
+            $itemAccounts,
             $entryDate,
         );
         foreach ($resolved as $i => $line) {
             if (isset($line['split_siblings'])) {
-                unset($resolved[$i]['current_dimensions'], $resolved[$i]['split_siblings']);
+                unset($resolved[$i]['current_dimensions'], $resolved[$i]['current_dimension_origins'], $resolved[$i]['split_siblings']);
             }
         }
         // Účtotvorná dimenze (migrace 1952): hodnota dimenze přepíše výsledkovou syntetiku
@@ -690,7 +695,8 @@ final class PostingService
                     throw self::automaticPairingFailed($sourceType, JournalPairer::REASON_MANY_TO_MANY);
                 }
             } else {
-                $resolved = $this->prepareDocumentLines($supplierId, $sourceType, $sourceId, $lines, $entryDate, true, $keepComposite);
+                $resolved = $this->prepareDocumentLines($supplierId, $sourceType, $sourceId, $lines, $entryDate, true, $keepComposite,
+                    repost: !empty($meta['explicit_repost']));
                 $pairOutcome = $this->pairOutcome;
             }
 
@@ -5406,7 +5412,7 @@ final class PostingService
      * @param list<int> $releaseDefaultLines viz {@see DimensionStamper::restamp()}
      * @return array{lines:int, needs_repost:bool, account_change:bool}
      */
-    public function restampDimensions(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $releaseDefaultLines = []): array
+    public function restampDimensions(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $releaseDefaultLines = [], ?array $previousHeader = null): array
     {
         return $this->dimensionStamper()->restamp(
             $supplierId,
@@ -5416,6 +5422,12 @@ final class PostingService
             $released,
             $this->singleAnalyticMap($supplierId),
             $releaseDefaultLines,
+            $sourceType === 'purchase_invoice'
+                ? fn (string $date): array => $this->purchaseDimensionAccountIds(
+                    $supplierId, $sourceId, $this->accounts->codeToIdMap($supplierId, $date, true), $date, true,
+                )
+                : null,
+            $previousHeader,
         );
     }
 
@@ -5605,11 +5617,24 @@ final class PostingService
     private function itemAccountIds(int $supplierId, string $sourceType, ?int $sourceId, array $codeMap, string $entryDate, bool $currentRead = false): ?array
     {
         $trace = $sourceId !== null ? ($this->itemAccountTrace[$sourceType . '|' . $sourceId] ?? null) : null;
-        if ($trace === null) {
-            return null;
+        return $trace === null ? null : $this->dimensionAccountIds($supplierId, $trace, $codeMap, $entryDate, $currentRead);
+    }
+
+    private function purchaseDimensionAccountIds(int $supplierId, int $invoiceId, array $codeMap, string $entryDate, bool $currentRead): array
+    {
+        try {
+            $accounts = $this->purchaseItemExpenseAccounts($supplierId, $invoiceId, $entryDate, $currentRead);
+        } catch (PostingException) {
+            return [];
         }
+
+        return $this->dimensionAccountIds($supplierId, $accounts, $codeMap, $entryDate, $currentRead);
+    }
+
+    private function dimensionAccountIds(int $supplierId, array $accounts, array $codeMap, string $entryDate, bool $currentRead): array
+    {
         $out = [];
-        foreach ($trace as $itemId => $code) {
+        foreach ($accounts as $itemId => $code) {
             $code = $this->redirectedAccountCode($supplierId, (string) $code, $entryDate, $currentRead);
             if (isset($codeMap[$code])) {
                 $out[(int) $itemId] = (int) $codeMap[$code]['id'];
@@ -5777,10 +5802,11 @@ final class PostingService
             if (isset($line['line_text']) && trim((string) $line['line_text']) !== '') {
                 $resolvedLine['line_text'] = mb_substr(trim((string) $line['line_text']), 0, 255);
             }
-            // Přeúčtování ve formě single: dimenze shodného původního řádku, které razítko
+            // Přeúčtování: dimenze shodného původního řádku, které razítko
             // ponechá místo nového rozdělení podle položek ({@see DocumentRepostService}).
             if (isset($line['current_dimensions'], $line['split_siblings']) && is_array($line['current_dimensions'])) {
                 $resolvedLine['current_dimensions'] = array_map('intval', $line['current_dimensions']);
+                $resolvedLine['current_dimension_origins'] = (array) ($line['current_dimension_origins'] ?? []);
                 $resolvedLine['split_siblings'] = (int) $line['split_siblings'];
             }
             $out[] = $resolvedLine;
