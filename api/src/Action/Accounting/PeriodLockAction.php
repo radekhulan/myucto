@@ -38,7 +38,6 @@ final class PeriodLockAction
     use AccountingActionSupport;
     use GuardsAccountingMode;
 
-    private const MIN_REASON_LEN = 5;
 
     public function __construct(
         private readonly AccountingSupplierSettingsRepository $settings,
@@ -78,9 +77,9 @@ final class PeriodLockAction
             }
         }
 
-        $reason = trim((string) ($body['reason'] ?? ''));
-        if (mb_strlen($reason) < self::MIN_REASON_LEN) {
-            return Json::error($response, 'validation_failed', 'Zdůvodnění změny zámku je povinné (min. ' . self::MIN_REASON_LEN . ' znaků).', 422);
+        $reason = mb_trim((string) ($body['reason'] ?? ''));
+        if ($reason === '') {
+            return Json::error($response, 'validation_failed', 'Zdůvodnění změny zámku je povinné.', 422);
         }
 
         $before = $this->settings->getLockedUntil($supplierId);

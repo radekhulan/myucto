@@ -143,6 +143,15 @@ final class ApiScopeMiddlewareTest extends TestCase
         self::assertSame(403, $this->middleware()->process($this->bearer('POST', '/api/stock/intrastat/export/other', 'read'), $this->okHandler())->getStatusCode());
     }
 
+    public function testTaxEetOffProjectionHasExactReadScopeException(): void
+    {
+        $middleware = $this->middleware();
+        $handler = $this->okHandler();
+        self::assertSame(204, $middleware->process($this->bearer('POST', '/api/tax/eet-off/projection', 'read'), $handler)->getStatusCode());
+        self::assertSame(403, $middleware->process($this->bearer('POST', '/api/tax/eet-off/projection/apply', 'read'), $handler)->getStatusCode());
+        self::assertSame(403, $middleware->process($this->bearer('PUT', '/api/tax/profile', 'read_write'), $handler)->getStatusCode());
+    }
+
     /**
      * Import už vystaveného dokladu (issue #145) je zápis do veřejného API faktur:
      * `read_write` token projde, `read` dostane 403 a nedostane se ani k akci.
@@ -847,6 +856,7 @@ final class ApiScopeMiddlewareTest extends TestCase
             '/api/eet/payment-intents/' . $uuid . '/confirm', '/api/eet/payment-intents/' . $uuid . '/cancel',
             '/api/eet/records/7/retry', '/api/eet/records/7/corrections', '/api/eet/records/7/corrections/preview',
             '/api/mobile/receipts',
+            '/api/mobile/receipts/12/cancel',
         ] as $path) {
             $denied = $this->middleware()->process($this->bearer('POST', $path, 'read'), $this->okHandler());
             self::assertSame(403, $denied->getStatusCode(), $path);

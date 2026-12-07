@@ -27,6 +27,7 @@ const m = vi.hoisted(() => ({
   realWindowRefresh: false,
   panelReload: vi.fn(),
   noRead: [] as string[],
+  commercial: true,
   listPath: null as string | null,
   navOptions: null as any,
   push: vi.fn(),
@@ -39,7 +40,7 @@ vi.mock('@/api/otherItems', () => ({
     allocate: m.allocate, matchBankTransaction: m.matchBankTransaction, unallocate: m.unallocate,
     updateCounterpartyAccount: m.updateCounterpartyAccount, updateText: m.updateText, updateAccrual: m.updateAccrual, removePosted: m.removePosted, post: m.post, list: m.list, remove: m.remove },
 }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.listAccounts } }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.listAccounts, accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) } }))
 vi.mock('@/composables/useWindowRefresh', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/composables/useWindowRefresh')>()
   return {
@@ -61,7 +62,7 @@ vi.mock('@/api/otherItemSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/otherItemSettings')>()),
   otherItemSettingsApi: { get: vi.fn().mockResolvedValue({ document_folder: 'Smlouvy/{YYYY}', document_folder_default: 'Ostatní pohledávky a závazky/{YYYY}/{MM}', is_default: false }), update: vi.fn() },
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: (key: string) => !m.noWrite.includes(key) && (key !== 'other_items' || m.canWriteOtherItems), canRead: (key: string) => !m.noRead.includes(key) }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: (key: string) => !m.noWrite.includes(key) && (key !== 'other_items' || m.canWriteOtherItems), canRead: (key: string) => !m.noRead.includes(key), get hasCommercialFeatures() { return m.commercial } }) }))
 vi.mock('@/composables/useIsPhone', () => ({ useIsPhone: () => ({ get value() { return m.phone } }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { accounting_mode: m.mode } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: m.toastError, success: m.toastSuccess }) }))
@@ -103,6 +104,7 @@ describe('OtherItemDetail', () => {
     m.phone = false
     m.noRead = []
     m.noWrite = []
+    m.commercial = true
     m.route = reactive({ params: { id: '9' } })
     m.listAccounts.mockResolvedValue([])
     m.get.mockResolvedValue({
@@ -762,6 +764,30 @@ describe('OtherItemDetail', () => {
     ])
   })
 
+  it('účetní doklad (PDF) jen v podvojném účetnictví, s právem číst účetnictví a mimo koncept', async () => {
+    const itemOf = async (status: string) => {
+      m.get.mockResolvedValue({ id: 9, side: 'payable', kind: 'loan', title: 'Syntetický úvěr', partner_name: null, issued_on: '2099-01-01',
+        due_on: '2099-03-10', currency: 'CZK', amount: 3000, paid_amount: 0, remaining_amount: 3000, status })
+      const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+      await flushPromises()
+      return (wrapper.findComponent({ name: 'ActionBar' }).props('actions') as Array<{ key: string; show?: unknown; href?: string; tier?: string }>)
+        .find(action => action.key === 'accounting_document')!
+    }
+    expect((await itemOf('posted')).show).toBe(false) // daňová evidence
+    m.mode = 'double_entry'
+    const posted = await itemOf('posted')
+    expect(posted.show).toBe(true)
+    expect(posted.href).toBe('/pdf/other-items/9')
+    expect(posted.tier).toBe('overflow')
+    expect((await itemOf('reversed')).show).toBe(true)
+    expect((await itemOf('draft')).show).toBe(false)
+    m.noRead = ['accounting']
+    expect((await itemOf('posted')).show).toBe(false)
+    m.noRead = []
+    m.commercial = false // bez licence účetnictví by odkaz vrátil 403
+    expect((await itemOf('posted')).show).toBe(false)
+  })
+
   it('Upravit je u nekonceptu vidět, zamčené s důvodem a bez odkazu na editor', async () => {
     const actionOf = async (status: string) => {
       m.get.mockResolvedValue({ id: 9, side: 'payable', kind: 'loan', title: 'Syntetický úvěr', partner_name: null, issued_on: '2099-01-01',
@@ -882,6 +908,53 @@ describe('OtherItemDetail', () => {
     wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
     await flushPromises()
     expect(wrapper.findComponent(DocumentPostingPanel).props('externalRepost')).toEqual({ disabled: true, reason: 'other_items.repost_paid' })
+  })
+
+  it('přeúčtování pohledávky nabídne i oboustranný účet bez normální strany', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ id: 9, side: 'receivable', kind: 'claim', title: 'Syntetický nárok', partner_name: null,
+      issued_on: '2099-01-01', due_on: '2099-03-10', currency: 'CZK', amount: 3000, paid_amount: 0, remaining_amount: 3000,
+      status: 'posted', journal_entry_id: 55, document_no: 'OP-2099-0001', account_code: '378', counter_account_code: '691' })
+    m.listAccounts.mockResolvedValue([
+      { id: 1, account_code: '346', name: 'Dotace', account_type: 'liability', normal_side: null, is_active: true },
+      { id: 2, account_code: '378', name: 'Jiné pohledávky', account_type: 'asset', normal_side: 'debit', is_active: true },
+      { id: 3, account_code: '379', name: 'Jiné závazky', account_type: 'liability', normal_side: 'credit', is_active: true },
+    ])
+    const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+    await flushPromises()
+    wrapper.findComponent(DocumentPostingPanel).vm.$emit('repost')
+    await flushPromises()
+    const balance = wrapper.findAllComponents({ name: 'ChartAccountSelect' })[0]!
+    expect(balance.props('accounts').map((account: { account_code: string }) => account.account_code)).toEqual(['346', '378'])
+  })
+
+  it('přeúčtování při rychlé změně data ponechá nabídku účtů pro poslední datum', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ id: 9, side: 'receivable', kind: 'claim', title: 'Syntetický nárok', partner_name: null,
+      issued_on: '2099-01-01', due_on: '2099-03-10', currency: 'CZK', amount: 3000, paid_amount: 0, remaining_amount: 3000,
+      status: 'posted', journal_entry_id: 55, document_no: 'OP-2099-0001', account_code: '378', counter_account_code: '691' })
+    let finishJune!: (accounts: unknown[]) => void
+    const june = new Promise<unknown[]>(resolve => { finishJune = resolve })
+    const subsidy = { id: 1, account_code: '346', name: 'Dotace', account_type: 'liability', normal_side: null, is_active: true }
+    m.listAccounts.mockImplementation((options?: { asOf?: string }) => {
+      if (options?.asOf === '2099-06-15') return june
+      return Promise.resolve(options?.asOf === '2099-07-15' ? [subsidy] : [])
+    })
+    const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+    await flushPromises()
+    wrapper.findComponent(DocumentPostingPanel).vm.$emit('repost')
+    await flushPromises()
+    const date = wrapper.get('#other-item-repost').findComponent({ name: 'DateInput' })
+    date.vm.$emit('update:modelValue', '2099-06-15')
+    await flushPromises()
+    expect(m.listAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ asOf: '2099-06-15' }))
+    expect(wrapper.get('[form="other-item-repost"]').attributes('disabled')).toBeDefined()
+    date.vm.$emit('update:modelValue', '2099-07-15')
+    await flushPromises()
+    finishJune([{ ...subsidy, normal_side: 'credit' }])
+    await flushPromises()
+    expect(m.listAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ asOf: '2099-07-15' }))
+    expect(wrapper.findAllComponents({ name: 'ChartAccountSelect' })[0]!.props('accounts')).toEqual([subsidy])
   })
 
   it('zaúčtování konceptu potvrdí dialog s náhledem kontace', async () => {

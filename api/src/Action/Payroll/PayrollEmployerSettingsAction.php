@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Payroll;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerSettingsConflictException;
 use MyInvoice\Repository\Payroll\PayrollEmployerSettingsRepository;
 use MyInvoice\Security\AccessLevel;
@@ -32,6 +33,7 @@ final class PayrollEmployerSettingsAction
         private readonly IpMatcher $ipMatcher,
         private readonly PayrollEmployerLegacyIdentifierCarryOver $legacyIdentifiers,
         private readonly SicknessCaseFromAbsenceService $sicknessCases,
+        private readonly AccountingModeRepository $accountingModes,
     ) {}
 
     public function get(Request $request, Response $response): Response
@@ -47,8 +49,38 @@ final class PayrollEmployerSettingsAction
             return $this->errorResponse($error);
         }
 
+        $supplierId = $this->currentSupplierId($request);
+        return Json::ok($response, ['settings' => $this->settings->get($supplierId) + [
+            'posting_accounts_required' => $this->requiresPostingAccounts($supplierId),
+        ]]);
+    }
+
+    public function onboardingDefaults(Request $request, Response $response): Response
+    {
+        $error = null;
+        if (!$this->requireSession($request, $response, $error)
+            || !$this->requirePermission($request, $response, 'payroll', AccessLevel::READ, $error)
+            || !$this->requirePayrollEnabled($request, $response, $this->access, $error)) {
+            return $this->errorResponse($error);
+        }
+
+        $settings = $this->settings->get($this->currentSupplierId($request));
+        $offices = [];
+        $defaultOfficeId = null;
+        foreach ($settings['offices'] as $office) {
+            if (!$office['is_active']) {
+                continue;
+            }
+            $offices[] = ['id' => $office['id'], 'code' => $office['code'], 'name' => $office['name']];
+            if ($office['code'] === $settings['default_office_code']) {
+                $defaultOfficeId = $office['id'];
+            }
+        }
+
         return Json::ok($response, [
-            'settings' => $this->settings->get($this->currentSupplierId($request)),
+            'default_office_id' => $defaultOfficeId,
+            'default_health_insurer_code' => $settings['default_health_insurer_code'],
+            'offices' => $offices,
         ]);
     }
 
@@ -79,8 +111,9 @@ final class PayrollEmployerSettingsAction
         }
 
         $supplierId = $this->currentSupplierId($request);
+        $postingRequired = $this->requiresPostingAccounts($supplierId);
         try {
-            $normalized = $this->validator->validate($supplierId, $body);
+            $normalized = $this->validator->validate($supplierId, $body, $postingRequired);
             $this->validator->assertChangedTestVariableSymbols(
                 $normalized['offices'],
                 $this->settings->get($supplierId)['offices'],
@@ -123,7 +156,12 @@ final class PayrollEmployerSettingsAction
             $supplierId,
         );
 
-        return Json::ok($response, ['settings' => $settings]);
+        return Json::ok($response, ['settings' => $settings + ['posting_accounts_required' => $postingRequired]]);
+    }
+
+    private function requiresPostingAccounts(int $supplierId): bool
+    {
+        return $this->accountingModes->forDate($supplierId, date('Y-m-d')) === 'double_entry';
     }
 
     private function requireSession(

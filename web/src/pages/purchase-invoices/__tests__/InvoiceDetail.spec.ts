@@ -18,6 +18,8 @@ const m = vi.hoisted(() => ({
   offsetsWrite: true,
   journalPost: true,
   accountingMode: 'double_entry',
+  accountingRead: true,
+  commercial: true,
   isClientRole: false,
   openingBalance: vi.fn(),
   markOpeningBalance: vi.fn(),
@@ -79,10 +81,10 @@ vi.mock('@/api/errors', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    canRead: (permission: string) => permission === 'stock' ? m.stockRead : true,
+    canRead: (permission: string) => permission === 'stock' ? m.stockRead : permission === 'accounting' ? m.accountingRead : true,
     canWrite: (permission: string) => permission === 'stock' ? m.stockWrite : permission === 'accounting.offsets' ? m.offsetsWrite
       : permission === 'accounting.journal.post' ? m.journalPost : true,
-    hasCommercialFeatures: true,
+    get hasCommercialFeatures() { return m.commercial },
     get isClientRole() { return m.isClientRole },
     isSuperadmin: false,
     user: { id: 1 },
@@ -99,7 +101,7 @@ vi.mock('@/stores/supplier', () => ({
 }))
 
 vi.mock('@/api/accounting', () => ({
-  accountingApi: { postPurchase: vi.fn() },
+  accountingApi: { postPurchase: vi.fn(), accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) },
   postingErrorI18nKey: () => 'error',
   postingErrorMessage: () => 'error',
 }))
@@ -604,11 +606,40 @@ describe('InvoiceDetail.vue — převzato z počátečních stavů', () => {
     m.stockEnabled = false
     m.journalPost = true
     m.accountingMode = 'double_entry'
+    m.accountingRead = true
+    m.commercial = true
     m.isClientRole = false
     m.openingBalance.mockReset().mockResolvedValue(opening(false))
     m.markOpeningBalance.mockReset().mockResolvedValue(opening(true))
     m.unmarkOpeningBalance.mockReset().mockResolvedValue(opening(false))
     if (m.route) m.route.params.id = '258'
+  })
+
+  it('účetní doklad (PDF) v „…“ jen v podvojném účetnictví a s právem číst účetnictví', async () => {
+    const itemOf = async () => {
+      const wrapper = mount(InvoiceDetail, { global: { stubs: confirmStubs } })
+      await flushPromises()
+      const item = (actionsOf(wrapper) as Array<{ key: string; show?: boolean; tier?: string; href?: string }>)
+        .find(a => a.key === 'accounting-document')!
+      wrapper.unmount()
+      return item
+    }
+    const shown = await itemOf()
+    expect(shown.show).toBe(true)
+    expect(shown.tier).toBe('overflow')
+    expect(shown.href).toBe('/pdf/purchase-invoices/258')
+    m.accountingRead = false
+    expect((await itemOf()).show).toBe(false)
+    m.accountingRead = true
+    m.accountingMode = 'tax_evidence'
+    expect((await itemOf()).show).toBe(false)
+    m.accountingMode = 'double_entry'
+    m.commercial = false
+    expect((await itemOf()).show).toBe(false)
+    m.commercial = true
+    // Koncept zápis nemá; stejně jako u pokladny, interního dokladu a ostatní položky se akce nenabízí.
+    m.get.mockResolvedValue(makeInvoice({ status: 'draft', issue_date: '2025-12-01', tax_date: '2025-12-01' }))
+    expect((await itemOf()).show).toBe(false)
   })
 
   it('označí doklad po potvrzení v dialogu (PUT) a ukáže štítek', async () => {

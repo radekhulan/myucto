@@ -8,13 +8,13 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Eet\EetReceiptRecords;
 use MyInvoice\Service\Invoice\InvoicePublicLinkFeature;
 use MyInvoice\Service\Invoice\ReceiptLinkService;
 use MyInvoice\Service\Invoice\SimplifiedDocumentPolicy;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Service\Tenant\PublicTenantGuard;
-use PDO;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Psr7\Stream;
@@ -55,7 +55,7 @@ final class PublicReceiptAction
             $invoice,
             $this->renderer->resolveSupplier($invoice),
             $this->renderer->resolveClient($invoice),
-            $this->eetRecords($supplierId, (int) $invoice['id']),
+            (new EetReceiptRecords($this->db))->forInvoice($supplierId, (int) $invoice['id']),
             $link['expires_at'],
         ));
     }
@@ -103,7 +103,7 @@ final class PublicReceiptAction
      * @param array<string,mixed> $invoice  řádek z InvoiceRepository::find()
      * @param array<string,mixed> $supplier z InvoicePdfRenderer::resolveSupplier()
      * @param array<string,mixed> $client   z InvoicePdfRenderer::resolveClient()
-     * @param list<array<string,mixed>> $eet záznamy EET dokladu
+     * @param list<array<string,mixed>> $eet z EetReceiptRecords::forInvoice()
      * @return array<string,mixed>
      */
     public static function buildPayload(array $invoice, array $supplier, array $client, array $eet, string $expiresAt): array
@@ -139,19 +139,7 @@ final class PublicReceiptAction
                 'company_name', 'street', 'city', 'zip', 'ic', 'dic', 'is_vat_payer', 'commercial_register', 'web',
             ]),
             'client' => $hideClient ? null : $pick($client, ['company_name', 'first_name', 'last_name', 'ic', 'dic']),
-            'eet' => array_map(static fn (array $r): array => [
-                'kind' => (string) $r['kind'],
-                'eic' => (string) $r['eic'],
-                'premises' => $r['unit_number'] !== null ? (int) $r['unit_number'] : null,
-                'cash_register' => $r['device_code'],
-                'sequence_number' => $r['sequence_number'],
-                'sale_at' => (new \DateTimeImmutable((string) $r['sale_at'] . (string) $r['sale_at_offset']))->format(DATE_ATOM),
-                'total_amount' => (string) $r['total_amount'],
-                // POK na účtence povinný není; ukáže se, jakmile ho FS potvrdí.
-                'pok' => $r['pok'] ?? null,
-                'confirmed' => in_array((string) $r['status'], ['confirmed', 'confirmed_warning'], true),
-                'playground' => (string) $r['environment'] === 'playground',
-            ], $eet),
+            'eet' => $eet,
         ];
     }
 
@@ -173,26 +161,6 @@ final class PublicReceiptAction
             return null;
         }
         return [$link, $invoice];
-    }
-
-    /**
-     * Tržby EET dokladu (prodej i opravy) přes alokace platebních událostí na doklad;
-     * index (supplier_id, invoice_id) alokací, žádný průchod celou evidencí.
-     *
-     * @return list<array<string,mixed>>
-     */
-    private function eetRecords(int $supplierId, int $invoiceId): array
-    {
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT DISTINCT r.id, r.kind, r.environment, r.eic, r.unit_number, r.device_code, r.sequence_number,
-                    r.sale_at, r.sale_at_offset, r.total_amount, r.pok, r.status
-               FROM payment_event_allocations a
-               JOIN eet_records r ON r.payment_event_id = a.payment_event_id AND r.supplier_id = a.supplier_id
-              WHERE a.supplier_id = ? AND a.invoice_id = ? AND r.kind IN ('sale', 'correction')
-              ORDER BY r.id"
-        );
-        $stmt->execute([$supplierId, $invoiceId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
     private static function notFound(Response $response): Response

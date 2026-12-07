@@ -38,9 +38,7 @@ final class PayrollRegistrationEmploymentStatusCodebookTest extends TestCase
     }
 
     /**
-     * Nabídka 2027 = nabídka 2026 (EDV REGZEC27 1.5.0.3, list „CIS Klasif.
-     * postavení v zaměst", řádek 41: 2119). Od exportu ČSÚ se liší jen
-     * tiskovou chybou 2219 za 2119.
+     * Obě vydání používají stejné kódy EDV (2119). ČSÚ mění jen popisky.
      */
     public function testOptions2027EqualEdvListAndDifferFromCsuOnlyByTypo(): void
     {
@@ -58,12 +56,24 @@ final class PayrollRegistrationEmploymentStatusCodebookTest extends TestCase
         fclose($handle);
 
         $options2027 = PayrollRegistrationEmploymentStatusCodebook::options(JmhzSpecVersion::V2027);
-        self::assertSame(PayrollRegistrationEmploymentStatusCodebook::options(JmhzSpecVersion::V2026), $options2027);
         self::assertCount(34, $options2027);
         $codes = array_column($options2027, 'code');
+        self::assertSame(array_column(PayrollRegistrationEmploymentStatusCodebook::options(), 'code'), $codes);
         self::assertSame(['2119'], array_values(array_diff($codes, $csu)));
         self::assertSame(['2219'], array_values(array_diff($csu, $codes)));
         self::assertCount(34, PayrollRegistrationNkpzClassification::leaves());
+    }
+
+    public function testOptionsUseRevisedNamesFromDecemberWithoutChangingCodes(): void
+    {
+        $before = array_column(PayrollRegistrationEmploymentStatusCodebook::options(effectiveOn: '2026-11-30'), 'label', 'code');
+        $after = array_column(PayrollRegistrationEmploymentStatusCodebook::options(effectiveOn: '2026-12-01'), 'label', 'code');
+        self::assertSame(array_keys($before), array_keys($after));
+        self::assertNotSame($before[1321], $after[1321]);
+        self::assertSame('Státní zaměstnanci podle zákona o státních zaměstnancích na dobu neurčitou', $after[1321]);
+        self::assertSame([1321, 1322], array_keys(array_diff_assoc($after, $before)));
+        self::assertArrayHasKey(2119, $after);
+        self::assertArrayNotHasKey(2219, $after);
     }
 
     public function testBothVintagesUse2119AndNormalizeTheCsuTypo(): void
@@ -125,6 +135,6 @@ final class PayrollRegistrationEmploymentStatusCodebookTest extends TestCase
             $seen[] = basename($m[2]);
         }
         sort($seen);
-        self::assertSame(['CIS80145_CS_2026-11-03.csv', 'manifest.json'], $seen);
+        self::assertSame(['CIS80145_CS_2026-11-03.csv', 'CIS80155_CS_2026-12-01.csv', 'manifest.json', 'manifest.json'], $seen);
     }
 }

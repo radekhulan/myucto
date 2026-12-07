@@ -27,7 +27,7 @@ final class PayrollMonthGuideActionTest extends TestCase
     use IsolatedSupplierTrait;
 
     private const PERIOD = '2026-03';
-    private const STEPS = ['inputs', 'people', 'registrations', 'check', 'run', 'submissions', 'payments'];
+    private const STEPS = ['inputs', 'people', 'registrations', 'check', 'run', 'submissions', 'payments', 'closure'];
 
     private Connection $db;
     private PayrollMonthGuideAction $action;
@@ -89,6 +89,7 @@ final class PayrollMonthGuideActionTest extends TestCase
         self::assertContains($steps['run']['state'], ['todo', 'waiting']);
         self::assertSame('waiting', $steps['submissions']['state']);
         self::assertSame('waiting', $steps['payments']['state']);
+        self::assertSame('waiting', $steps['closure']['state']);
 
         $readiness = $this->runsList()['readiness'];
         self::assertIsArray($readiness);
@@ -130,7 +131,7 @@ final class PayrollMonthGuideActionTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
         $summary = $this->json($response)['summary'];
         self::assertSame($summary, $steps['submissions']['facts']['summary']);
-        self::assertSame($summary['total'] - $summary['done'], $steps['submissions']['remaining']);
+        self::assertSame($summary['total'] - $summary['done'] - $summary['await'] - $steps['submissions']['facts']['not_open'], $steps['submissions']['remaining']);
     }
 
     public function testSectionsWithoutPermissionAreUnavailable(): void

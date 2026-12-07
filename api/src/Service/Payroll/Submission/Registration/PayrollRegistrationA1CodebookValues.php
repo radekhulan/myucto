@@ -59,9 +59,9 @@ final class PayrollRegistrationA1CodebookValues
     }
 
     /** Stav kódu CZ-ISCO: `null` = aktivní, jinak `unknown` nebo `retired`. */
-    public static function professionProblem(string $code): ?string
+    public static function professionProblem(string $code, string $effectiveOn): ?string
     {
-        $status = (self::$professions ??= new CzIscoCodebook())->status($code);
+        $status = (self::$professions ??= new CzIscoCodebook())->status($code, $effectiveOn);
 
         return $status === CzIscoCodebook::STATUS_ACTIVE ? null : $status;
     }

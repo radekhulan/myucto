@@ -1,0 +1,15 @@
+{% extends '_layout.txt.twig' %}
+
+{% block content %}
+{{ subject }}
+
+{% if overdue_on %}
+Ve firmě {{ company_name }} se stále čeká na Vaši odpověď v tématu {{ topic_title }}. Termín byl {{ overdue_on }}.
+{% else %}
+Ve firmě {{ company_name }} máte novou zprávu v tématu {{ topic_title }}.
+{% if expects_reply %}Účetní Vás požádala o odpověď.
+{% endif %}
+{% endif %}
+Otevřít konverzaci
+{{ topic_url }}
+{% endblock %}

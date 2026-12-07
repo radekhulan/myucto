@@ -211,6 +211,22 @@ final class MailOutbox
         );
     }
 
+    public function postpone(int $id, DateTimeImmutable $notBefore): void
+    {
+        $this->update(
+            'UPDATE mail_outbox SET not_before = :not_before WHERE id = :id AND status = :status',
+            ['not_before' => $notBefore->format(MailSendCounter::SQL_FORMAT), 'id' => $id, 'status' => self::STATUS_PENDING],
+        );
+    }
+
+    public function cancelPending(int $id): void
+    {
+        $this->update(
+            'DELETE FROM mail_outbox WHERE id = :id AND status = :status',
+            ['id' => $id, 'status' => self::STATUS_PENDING],
+        );
+    }
+
     /** Kolik zpráv čeká — pro diagnostiku a pro upozornění správci. */
     public function pendingCount(): int
     {

@@ -269,6 +269,38 @@ final readonly class PayrollRegistrationXmlValidator
             $this->validateEventSnapshot($payload);
         }
         PayrollRegistrationSpecVersionRules::assert($payload);
+        $this->validateProfession($payload);
+    }
+
+    private function validateProfession(PayrollRegistrationXmlPayload $payload): void
+    {
+        if ($payload->interaction->documentType !== 'REGZEC25') {
+            return;
+        }
+        $action = $payload->interaction->actionCode;
+        if ($action === 1) {
+            $employment = $payload->identity->regzecA1?->employment ?? [];
+            $effectiveOn = $employment['actual_start_on'] ?? $payload->actualStartOn;
+        } elseif ($action === 3 || $action === 4) {
+            $data = $payload->eventSnapshot['data'] ?? [];
+            $employment = $data['delta']['employment'] ?? [];
+            $effectiveOn = $payload->eventSnapshot['effective_on'] ?? null;
+            if (is_string($effectiveOn)) {
+                $effectiveOn = min($effectiveOn, PayrollRegistrationSchemaCatalog::decisiveDate($action, $effectiveOn, $data));
+            }
+        } else {
+            return;
+        }
+        $code = $employment['profession_code'] ?? null;
+        if (is_string($code) && is_string($effectiveOn)
+            && PayrollRegistrationA1CodebookValues::professionProblem($code, $effectiveOn) !== null
+        ) {
+            $this->invalid(
+                'registration_cz_isco_unavailable_on_date',
+                "Profese CZ-ISCO {$code} není platná k datu {$effectiveOn}. "
+                    . 'Vyberte v pracovním vztahu platný pětimístný kód.',
+            );
+        }
     }
 
     private function validateEventSnapshot(

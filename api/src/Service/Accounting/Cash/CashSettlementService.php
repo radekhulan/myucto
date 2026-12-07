@@ -294,7 +294,15 @@ final class CashSettlementService
      * @param ?int $eetDeviceId pokladní zařízení EET pro tržbu z dokladu (rychlá účtenka
      *                          ho zná); bez něj rozhodne mapování pokladny / výchozí zařízení
      */
-    public function syncInvoice(int $supplierId, int $invoiceId, ?int $userId, ?int $eetDeviceId = null): array
+    public function syncInvoice(
+        int $supplierId,
+        int $invoiceId,
+        ?int $userId,
+        ?int $eetDeviceId = null,
+        ?string $receivedAt = null,
+        ?int $existingEventId = null,
+        ?string $receiptContactContext = null,
+    ): array
     {
         $invoice = $this->invoices->find($invoiceId, includeImportedCzk: true);
         if ($invoice === null || (int) $invoice['supplier_id'] !== $supplierId) {
@@ -379,7 +387,7 @@ final class CashSettlementService
             'total_amount' => $remaining,
             'invoice_id'   => $invoiceId,
             'post'         => true,
-        ] + ($eetDeviceId !== null ? ['eet_device_id' => $eetDeviceId] : []), $userId);
+        ] + ($eetDeviceId !== null ? ['eet_device_id' => $eetDeviceId] : []), $userId, $receivedAt, $existingEventId, $receiptContactContext);
         $this->markAuto($supplierId, (int) $created['id']);
 
         return self::result(self::CREATED, (int) $created['id'], $created['doc_number'] ?? null);

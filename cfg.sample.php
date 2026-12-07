@@ -308,6 +308,10 @@ return [
             // nejpozději po něm (ENV MYINVOICE_OIDC_TOKENS_FOLLOW_IDENTITY=1).
             // false = tokeny platí do své vlastní expirace, přístup ukončí deaktivace účtu.
             'tokens_follow_identity' => false,
+            // true = první přihlášení přes Google nebo Apple propojí existující interní účet
+            // se shodným ověřeným e-mailem (ne superadmina). Jen pro instalace, kde e-mail
+            // účtu patří jeho uživateli, například eet.myucto.online.
+            'autolink_verified_email' => false,
             'providers' => [
                 'entra' => [
                     'enabled'       => false,
@@ -645,15 +649,14 @@ return [
     // odkaz: přílohu nelze vzít zpět, odkaz umí expirovat, jde zneplatnit a jeho
     // převzetí je doložitelné.
     //
-    // `enabled` je VYPNUTÉ a musí zůstat vypnuté všude, kde nechcete, aby se
-    // skutečným lidem odcházely skutečné e-maily — typicky na vývojové instanci
-    // nad kopií ostrých dat. Je to jen jedna z pěti nezávislých podmínek; dál musí
-    // mít firma dokončené nastavení mezd, zaměstnavatelská politika
+    // Doručování je výchozím nastavením povolené. Hodnotou `enabled` => false ho
+    // vypnete pro celou instalaci, například při práci s kopií ostrých dat.
+    // Odeslání vyžaduje dokončené nastavení mezd, zaměstnavatelskou politiku
     // `delivery_channel = 'employee_portal'` s potvrzeným `delivery_verified_on`,
-    // volba osoby `secure_delivery_channel = 'portal'` a existující primární e-mail.
+    // volbu osoby `secure_delivery_channel = 'portal'` a aktivní primární e-mail.
     'payroll' => [
         'secure_delivery' => [
-            'enabled'                      => false,  // hlavní vypínač odchozí cesty k zaměstnanci
+            // 'enabled'                   => false,
             'link_ttl_days'                => 30,     // jak dlouho odkaz žije (1–90)
             'code_ttl_seconds'             => 600,    // platnost jednorázového kódu (60–3600)
             'code_resend_cooldown_seconds' => 60,     // pauza mezi vyžádáními kódu (15–600)

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { documentsApi, type DocItem } from '@/api/documents'
 import { payrollQueryId } from '@/pages/payroll/payrollAgendaLinks'
+import { payrollQueryPeriod } from './payrollComponentsUi'
 import {
   payrollApi,
   type PayrollInstitutionAccount,
@@ -85,9 +86,10 @@ const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
  * Sedí do stávajícího filtru osob, takže je zúžení vidět a jde ho zrušit tam,
  * kde ho uživatel čeká. Neplatné id nic nezúží.
  */
-const employeeFilter = ref<number | null>(payrollQueryId(useRoute().query, 'person'))
+const route = useRoute()
+const employeeFilter = ref<number | null>(payrollQueryId(route.query, 'person'))
 /** Proklik z varování mzdového běhu (`&case=12`) rovnou otevře detail případu. */
-const initialCaseId = payrollQueryId(useRoute().query, 'case')
+const initialCaseId = payrollQueryId(route.query, 'case')
 const statusFilter = ref<EnforcementCaseStatus | ''>('')
 const detail = ref<EnforcementCaseDetail | null>(null)
 const expandedId = ref<number | null>(null)
@@ -167,7 +169,8 @@ function recipientAccountLabel(account: PayrollInstitutionAccount): string {
   ].join(' · ')
 }
 const today = appIsoDate()
-const evidencePeriod = ref(today.slice(0, 7))
+const evidencePeriod = ref(payrollQueryPeriod(route.query))
+watch(() => route.query.period, () => { evidencePeriod.value = payrollQueryPeriod(route.query, evidencePeriod.value) })
 const monthEvidence = ref<EnforcementMonthEvidence | null>(null)
 const dependants = ref<EnforcementDependant[]>([])
 /*

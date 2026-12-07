@@ -37,6 +37,7 @@ use MyInvoice\Service\Currency\CnbRateDeviationChecker;
 use MyInvoice\Service\Eet\EetCashDocumentRecorder;
 use MyInvoice\Service\Eet\EetCommandException;
 use MyInvoice\Service\Eet\EetHistoryGuard;
+use MyInvoice\Service\Eet\EetReceiptRecords;
 use MyInvoice\Service\Vat\VatStatusService;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use DateTimeImmutable;
@@ -102,19 +103,28 @@ final class CashDocumentService
      *
      * @return array{id:int, doc_number:?string, journal_entry_id:?int, status:string, warnings:list<string>}
      */
-    public function create(int $supplierId, array $data, ?int $userId): array
+    public function create(
+        int $supplierId,
+        array $data,
+        ?int $userId,
+        ?string $receivedAt = null,
+        ?int $existingEventId = null,
+        ?string $receiptContactContext = null,
+    ): array
     {
         // Výdej čísla zamyká horký řádek řady PPD/VPD (firma × řada × rok). Souběžný doklad
         // ho pod REPEATABLE READ posune a zámek skončí chybou 1020; vlastní transakce se
         // proto při odvolání zopakuje celá. V cizí transakci chybu dostane její vlastník.
         return TransactionFailure::retrying(
             $this->db->pdo(),
-            fn (): array => $this->createOnce($supplierId, $data, $userId),
+            fn (): array => $this->createOnce($supplierId, $data, $userId, $receivedAt, $existingEventId, $receiptContactContext),
         );
     }
 
     /** @return array<string,mixed> */
-    private function createOnce(int $supplierId, array $data, ?int $userId): array
+    private function createOnce(
+        int $supplierId, array $data, ?int $userId, ?string $receivedAt, ?int $existingEventId, ?string $receiptContactContext,
+    ): array
     {
         $doc = $this->fillPartnerFromLinkedDocument($supplierId, $this->normalize($data));
         $register = $this->requireActiveRegister($supplierId, $doc['register_id']);
@@ -129,6 +139,12 @@ final class CashDocumentService
             $pdo->beginTransaction();
         }
         try {
+            if ($existingEventId !== null) {
+                if (!$post) {
+                    throw new \LogicException('Přiřazení původní platby vyžaduje zaúčtování pokladního dokladu.');
+                }
+                $this->eet->lockQuickReceiptPayment($supplierId, $existingEventId, $doc);
+            }
             $docId = $this->documents->insert($supplierId, $doc, $userId);
             $this->documents->replaceVatLines($docId, $doc['vat_mode'] === 'vat' ? $doc['vat_lines'] : []);
             // Řada z číselníku: volba z hlavičky, jinak výchozí řada uživatele pro pokladnu.
@@ -138,7 +154,7 @@ final class CashDocumentService
             ));
 
             if ($post) {
-                $result = $this->doPost($supplierId, $docId, $userId, self::eetDeviceId($data));
+                $result = $this->doPost($supplierId, $docId, $userId, self::eetDeviceId($data), $receivedAt, $existingEventId, $receiptContactContext);
             } else {
                 $result = ['doc_number' => null, 'journal_entry_id' => null, 'status' => 'draft', 'warnings' => []];
             }
@@ -338,10 +354,7 @@ final class CashDocumentService
             }
 
             // Vazba na fakturu: úhradu zrušit dřív, než zmizí sám doklad.
-            if ($doc['invoice_payment_id'] !== null) {
-                $this->invoicePayments->deletePayment((int) $doc['invoice_payment_id']);
-                $this->documents->setInvoicePaymentId($supplierId, $id, null);
-            }
+            $this->releaseInvoicePayment($supplierId, $id, $doc);
             $this->reopenRefund($supplierId, $doc);
             if ($doc['purpose'] === 'purchase_payment' && $doc['purchase_invoice_id'] !== null && $doc['doc_type'] !== 'in') {
                 // Stejné pravidlo jako u storna: PF zpět do stavu před úhradou dle
@@ -543,9 +556,9 @@ final class CashDocumentService
      */
     public function reverse(int $supplierId, int $id, array $meta, ?int $userId): array
     {
-        $reason = trim((string) ($meta['reason'] ?? ''));
-        if (mb_strlen($reason) < 3) {
-            throw new CashException('reason_required', 'Důvod storna je povinný (min. 3 znaky).');
+        $reason = mb_trim((string) ($meta['reason'] ?? ''));
+        if ($reason === '') {
+            throw new CashException('reason_required', 'Důvod storna je povinný.');
         }
         $entryDate = isset($meta['entry_date']) && $meta['entry_date'] !== null && $meta['entry_date'] !== ''
             ? (string) $meta['entry_date'] : null;
@@ -615,10 +628,7 @@ final class CashDocumentService
                 throw new CashException($e->errorCode, $e->getMessage(), $e->httpStatus, $e->extra);
             }
 
-            if ($doc['invoice_payment_id'] !== null) {
-                $this->invoicePayments->deletePayment((int) $doc['invoice_payment_id']);
-                $this->documents->setInvoicePaymentId($supplierId, $id, null);
-            }
+            $this->releaseInvoicePayment($supplierId, $id, $doc);
             $this->reopenRefund($supplierId, $doc);
             if ($doc['purpose'] === 'purchase_payment' && $doc['purchase_invoice_id'] !== null && $doc['doc_type'] !== 'in') {
                 // PF vrátit do stavu PŘED úhradou dle tvaru dokladu: zaúčtovaný (journal) byl
@@ -912,7 +922,15 @@ final class CashDocumentService
     /**
      * @return array{doc_number:string, journal_entry_id:?int, status:string, warnings:list<string>}
      */
-    private function doPost(int $supplierId, int $id, ?int $userId, ?int $eetDeviceId = null): array
+    private function doPost(
+        int $supplierId,
+        int $id,
+        ?int $userId,
+        ?int $eetDeviceId = null,
+        ?string $receivedAt = null,
+        ?int $existingEventId = null,
+        ?string $receiptContactContext = null,
+    ): array
     {
         $doc = $this->documents->lockForPost($supplierId, $id);
         if ($doc === null) {
@@ -992,7 +1010,7 @@ final class CashDocumentService
         // Side-effecty úhrad FV/PF (anotace pro peněžní deník, noha A) zůstávají shodné.
         if ($taxEvidence) {
             $invoicePaymentId = $this->applySideEffects($supplierId, $id, $doc, $docNumber, $userId);
-            $eetRefund = $this->recordEetSale($supplierId, $doc, $docNumber, $invoicePaymentId, $eetDeviceId, $userId);
+            $eetRefund = $this->recordEetSale($supplierId, $doc, $docNumber, $invoicePaymentId, $eetDeviceId, $userId, $receivedAt, $existingEventId, $receiptContactContext);
             $this->documents->markPostedNoJournal($supplierId, $id, $docNumber);
             $this->syncAdvanceCoveredStatus($supplierId, $doc);
 
@@ -1024,7 +1042,7 @@ final class CashDocumentService
         ]);
 
         $invoicePaymentId = $this->applySideEffects($supplierId, $id, $doc, $docNumber, $userId);
-        $eetRefund = $this->recordEetSale($supplierId, $doc, $docNumber, $invoicePaymentId, $eetDeviceId, $userId);
+        $eetRefund = $this->recordEetSale($supplierId, $doc, $docNumber, $invoicePaymentId, $eetDeviceId, $userId, $receivedAt, $existingEventId, $receiptContactContext);
         $this->documents->markPosted($supplierId, $id, $docNumber, $entryId);
         $this->syncAdvanceCoveredStatus($supplierId, $doc);
         // Hotovostní úhrada zálohy po zaúčtování konečné faktury → doplnit její zúčtování.
@@ -1136,13 +1154,24 @@ final class CashDocumentService
      * @param array<string,mixed> $doc
      * @return array<string,mixed>|null
      */
-    private function recordEetSale(int $supplierId, array $doc, string $docNumber, ?int $invoicePaymentId, ?int $eetDeviceId, ?int $userId): ?array
+    private function recordEetSale(
+        int $supplierId,
+        array $doc,
+        string $docNumber,
+        ?int $invoicePaymentId,
+        ?int $eetDeviceId,
+        ?int $userId,
+        ?string $receivedAt,
+        ?int $existingEventId,
+        ?string $receiptContactContext,
+    ): ?array
     {
         try {
             if (($doc['doc_type'] ?? null) === 'out') {
                 return $this->eet->afterRefundPost($supplierId, ['doc_number' => $docNumber] + $doc, $eetDeviceId, $userId);
             }
-            $this->eet->afterPost($supplierId, ['doc_number' => $docNumber] + $doc, $invoicePaymentId, $eetDeviceId, $userId);
+            $this->eet->afterPost($supplierId, ['doc_number' => $docNumber] + $doc, $invoicePaymentId, $eetDeviceId, $userId,
+                $receivedAt, $existingEventId, $receiptContactContext);
             return null;
         } catch (EetCommandException $e) {
             throw new CashException($e->errorCode, $e->getMessage(), $e->httpStatus, $e->extra);
@@ -1938,6 +1967,26 @@ final class CashDocumentService
     }
 
     /**
+     * Storno i smazání dokladu ruší jeho úhradu faktury. Doklad ji nejdřív odpojí, jinak by
+     * ji InvoicePaymentService odmítl smazat jako platbu ze živého pokladního dokladu.
+     * Platbu, která už neexistuje (smazaná mimo doklad), přeskočí: peníze z faktury už
+     * zmizely a doklad musí jít stornovat i smazat.
+     *
+     * @param array<string,mixed> $doc
+     */
+    private function releaseInvoicePayment(int $supplierId, int $id, array $doc): void
+    {
+        if ($doc['invoice_payment_id'] === null) {
+            return;
+        }
+        $paymentId = (int) $doc['invoice_payment_id'];
+        $this->documents->setInvoicePaymentId($supplierId, $id, null);
+        if ($this->invoicePayments->findPayment($paymentId) !== null) {
+            $this->invoicePayments->deletePayment($paymentId);
+        }
+    }
+
+    /**
      * Storno nebo smazání výplaty dokladu k vyplacení vrátí doklad mezi otevřené,
      * stejně jako smazaná úhrada vrací fakturu u příjmového dokladu.
      *
@@ -2295,7 +2344,7 @@ final class CashDocumentService
      *
      * @return array{document:array<string,mixed>, supplier:array<string,mixed>,
      *   posting:list<array{side:string, amount:float, account_code:string, account_name:string}>,
-     *   generated_at:string}
+     *   eet:list<array<string,mixed>>, generated_at:string}
      */
     public function pdfData(int $supplierId, int $id): array
     {
@@ -2312,6 +2361,8 @@ final class CashDocumentService
             'document'     => $this->fillPartnerFromLinkedDocument($supplierId, $doc),
             'supplier'     => $this->loadSupplier($supplierId, (string) $doc['issue_date']),
             'posting'      => $posting,
+            // Údaje evidence tržby jako na účtence pro zákazníka; bez tržby prázdné.
+            'eet'          => (new EetReceiptRecords($this->db))->forCashDocument($supplierId, $id),
             'generated_at' => date('Y-m-d'),
         ];
     }

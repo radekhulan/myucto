@@ -576,15 +576,18 @@ const a1InsurerOptions = computed(() => {
  * Postavení v zaměstnání — jen čtyřmístné kódy NKPZ (ČSSZ kratší odmítá).
  * U druhu činnosti 15 a 16 číselník podle EDV zužuje na 1341 a 1342. Uložený
  * kód mimo nabídku (dřív se ukládaly dva znaky) se ukáže označený, aby ho
- * první uložení tiše nesmazalo. Nástup od 1. 1. 2027 bere nabídku `from_2027`
- * (REGZEC 2027); podle EDV 1.5.0.3 je shodná s dřívější (list 2119).
+ * první uložení tiše nesmazalo. U dřívějšího nástupu se zobrazí tehdy platný název.
  */
 const a1EmploymentStatusOptions = computed(() => {
   const activity = a1Form.value.employment.activity_code
   const restricted = activity === '15' || activity === '16' ? ['1341', '1342'] : null
+  const start = a1Form.value.employment.actual_start_on
+  const revision = jmhzOptions.value?.employment_status_revision
   const source = a1FromNextVintage.value
     ? jmhzOptions.value?.from_2027?.employment_status_codes
-    : jmhzOptions.value?.employment_status_codes
+    : revision && isIsoDate(start) && start >= revision.effective_from
+      ? revision.options
+      : jmhzOptions.value?.employment_status_codes
   const options = (source ?? [])
     .filter(option => restricted === null || restricted.includes(option.code))
     .map(option => ({ code: option.code, label: `${option.code} · ${option.label}` }))
@@ -1842,7 +1845,7 @@ function eventPayload(): PayrollRegistrationEventInput {
   if (eventInteraction.value === 'termination' && identifiersVerifiedInCsszList.value) {
     payload.identifiers_verified_in_cssz_list = true
   }
-  if (eventInteraction.value === 'termination' && a2OverrideReason.value.trim().length >= 10) {
+  if (eventInteraction.value === 'termination' && a2OverrideReason.value.trim() !== '') {
     payload.jmhz_corrections_override_reason = a2OverrideReason.value.trim()
   }
   return payload
@@ -3379,6 +3382,7 @@ async function copyXml(): Promise<void> {
               </span>
               <CzIscoPicker
                 v-model="a1Form.employment.profession_code"
+                :effective-on="a1Form.employment.actual_start_on"
                 :class="a1FieldRing('employment.profession_code')"
                 :data-a1-field="'employment.profession_code'"
                 :disabled="a1Busy"
@@ -4898,7 +4902,7 @@ async function copyXml(): Promise<void> {
             type="button"
             :class="btnFilled('warning')"
             class="mt-2"
-            :disabled="eventSaving || a2OverrideReason.trim().length < 10"
+            :disabled="eventSaving || !a2OverrideReason.trim()"
             data-test="registration-a2-override-save"
             @click="saveEvent"
           >

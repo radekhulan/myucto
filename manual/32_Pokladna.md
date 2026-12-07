@@ -124,7 +124,7 @@ Přijatý cizoměnový doklad (faktura i účtenka) se hradí vždy celý a jen 
 Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 
 1. Na stránce `Peníze → Pokladna` najděte doklad a klikněte na ikonu **Storno dokladu**.
-2. Vyplňte **Důvod storna** (nejméně 3 znaky). Pole **Datum** můžete nechat prázdné.
+2. Vyplňte **Důvod storna**. Pole **Datum** můžete nechat prázdné.
 3. Klikněte na **Stornovat**.
 
 **Jak poznáte, že je hotovo:** Doklad je v seznamu přeškrtnutý, má stav **Stornován** a číslo zůstává v řadě obsazené. Zůstatek pokladny se vrátil. Šlo-li o úhradu faktury, faktura se vrátila do předchozího stavu.
@@ -134,7 +134,7 @@ Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 
 ## 32.8 Krok za krokem: pokladní kniha a tisk
 
-1. Pro tisk dokladu klikněte u zaúčtovaného nebo stornovaného dokladu na ikonu **Tisk PDF**.
+1. Pro tisk dokladu klikněte u zaúčtovaného nebo stornovaného dokladu na ikonu **Tisk PDF**. V podvojném účetnictví je vedle ikona **Účetní doklad (PDF)**: strana s předkontací a dimenzemi, viz [Účetní doklad k dokladu](52_Ucetni_denik.md#52101-krok-za-krokem-ucetni-doklad-k-dokladu-pdf).
 2. Pro knihu klikněte na `Peníze → Pokladna` na **Pokladní kniha**.
 3. Zvolte pokladnu a rozsah **Datum od** a **Datum do** (výchozí je od začátku roku do dneška).
 4. Kliknutím na **PDF knihy** vygenerujete tiskovou sestavu.
@@ -272,7 +272,7 @@ Doklad uložíte dvojím způsobem. **Vystavit** doklad rovnou zaúčtuje a při
 
 Ručně vystavený zaúčtovaný doklad nelze opravit ani smazat; jedinou cestou k opravě je **storno** (ikona zpětné šipky u řádku v seznamu). Storno vyžaduje:
 
-- **Důvod storna**: povinné textové pole (minimálně 3 znaky), vloží se do popisu protizápisu.
+- **Důvod storna**: povinné textové pole, vloží se do popisu protizápisu.
 - **Datum**: volitelné. Necháte-li je prázdné, protizápis se zaúčtuje **k datu původního zápisu**, takže oprava zůstane ve stejném období jako doklad. Na dnešní datum se posune jen tehdy, když je původní období uzamčené.
 
 Po potvrzení systém vytvoří zrcadlový protizápis, doklad se označí jako stornovaný (v seznamu přeškrtnutý a ztlumený) a číslo dokladu zůstává v řadě obsazené (nedorovnává se). Pokud šlo o úhradu faktury, storno zruší i příslušný záznam úhrady a stav faktury/přijaté faktury se vrátí do předchozího stavu.
@@ -309,6 +309,8 @@ Hotovostní vyrovnání **nefunguje** u zálohových (proforma) faktur, u pravid
 
 Ikona **Tisk PDF** u řádku v seznamu otevře PDF verzi dokladu (příjmový/výdajový pokladní doklad s označením PPD/VPD, číslem, údaji firmy, partnerem, datem vystavení a DUZP, částkou, účelem platby, rozpadem DPH u daňových dokladů a podpisovými bloky Vystavil/Schválil/Pokladník/Příjemce). Tisk je dostupný jen u dokladů, které už byly zaúčtovány (případně stornovány); u rozpracovaného dokladu nedává tisk smysl. Tisk je dostupný v obou účetních režimech.
 
+Zaúčtovaný doklad k vydané faktuře vytisknete i přímo z jejího detailu tlačítkem **Tisk PDF** v rámečku **Uhrazeno pokladním dokladem** (u dobropisu **Vyplaceno pokladním dokladem**); tlačítko vidí jen uživatel s právem k pokladně.
+
 U úhrady faktury uloženého bez partnera uvede PDF jako partnera odběratele, resp. dodavatele placené faktury. Uložený doklad se tím nemění.
 
 U valutového dokladu PDF uvádí původní částku a měnu, korunový ekvivalent i použitý kurz. Tyto údaje před archivací zkontrolujte.
@@ -331,7 +333,7 @@ Nahoře lze zvolit pokladnu (pokud jich firma má víc), rozsah data (výchozí 
 
 U valutové pokladny jsou souhrnné karty a deníkové pohyby v korunové účetní hodnotě. Množstevní zůstatek v měně pokladny je vidět v přehledu pokladen; PPD/VPD a jejich PDF nesou obě hodnoty. Pokud je zůstatek kdekoli v zobrazeném období záporný, nad tabulkou se zobrazí výstražný pruh.
 
-Řádky obsahují datum, číslo dokladu (proklik zpět na doklad v seznamu), typ (P/V), partnera, popis, účel (skrytý ve výchozím zobrazení), DUZP (skrytý), odkaz na zápis v deníku (skrytý, jen podvojné účetnictví), příjem, výdej a průběžný zůstatek po každém řádku. První řádek tabulky vždy zobrazuje počáteční zůstatek období. Sloupce a hustotu řádků lze upravit stejně jako u ostatních tabulek v aplikaci.
+Řádky obsahují datum, číslo dokladu (proklik zpět na doklad v seznamu), typ (P/V), partnera, popis, účel (skrytý ve výchozím zobrazení), DUZP (skrytý), odkaz na zápis v deníku (skrytý, jen podvojné účetnictví), příjem, výdej a průběžný zůstatek po každém řádku. První řádek tabulky zobrazuje počáteční zůstatek období. Tlačítkem **Nejnovější nahoře** se pořadí otočí: nejnovější pohyb je nahoře, počáteční zůstatek se přesune na konec tabulky a zůstatek u řádku zůstává zůstatkem po tomto pohybu; aplikace si volbu pamatuje a PDF knihy zůstává chronologické. Sloupce a hustotu řádků lze upravit stejně jako u ostatních tabulek v aplikaci.
 
 Zdrojem pravdy pro zůstatek je vždy **účetní kniha** (zaúčtované obraty na analytice pokladny), nikoli součet pokladních dokladů. Pokud by na účet pokladny vznikl i ruční zápis mimo pokladní doklady, projeví se v knize s prázdným popisem vazby, ale zůstatek zůstává konzistentní.
 

@@ -8,6 +8,7 @@ export const LOCATABLE: Record<string, { type: string, query?: string }> = {
   'purchase-invoice-detail': { type: 'purchase_invoice' },
   'purchase-invoice-edit': { type: 'purchase_invoice' },
   'document-detail': { type: 'document' },
+  'documents-messages': { type: 'company_message_topic', query: 'topic' },
   'documents-collection': { type: 'client_document_collection', query: 'period' },
   'other-item-detail': { type: 'other_item' },
   'other-item-edit': { type: 'other_item' },

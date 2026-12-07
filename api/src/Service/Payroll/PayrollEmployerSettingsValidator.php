@@ -84,7 +84,7 @@ final class PayrollEmployerSettingsValidator
      *   payroll_contact_phone:?string,
      *   wage_rounding:?string,
      *   posting_granularity:?string,
-     *   accounts:array<string,string>,
+     *   accounts:?array<string,string>,
      *   offices:list<array{
      *     code:string,
      *     name:string,
@@ -95,7 +95,7 @@ final class PayrollEmployerSettingsValidator
      *   }>
      * }
      */
-    public function validate(int $supplierId, array $input): array
+    public function validate(int $supplierId, array $input, bool $postingRequired = true): array
     {
         $normalized = [];
         foreach (self::OPTIONAL_FIELDS as $field => $maxLength) {
@@ -136,7 +136,7 @@ final class PayrollEmployerSettingsValidator
 
         // Zaúčtování předpisu souhrnně, nebo po zaměstnancích; chybějící volba
         // nemění uloženou stejně jako u zaokrouhlení.
-        $granularity = $input['posting_granularity'] ?? null;
+        $granularity = $postingRequired ? ($input['posting_granularity'] ?? null) : null;
         if ($granularity !== null && !in_array($granularity, self::POSTING_GRANULARITIES, true)) {
             throw new \InvalidArgumentException('Zaúčtování mezd musí být summary nebo employee.');
         }
@@ -151,7 +151,7 @@ final class PayrollEmployerSettingsValidator
 
         $normalized['default_office_code'] = $defaultOfficeCode;
         $normalized['offices'] = $offices;
-        $normalized['accounts'] = $this->accountCodes($supplierId, $input['accounts'] ?? null);
+        $normalized['accounts'] = $postingRequired ? $this->accountCodes($supplierId, $input['accounts'] ?? null) : null;
 
         return $normalized;
     }

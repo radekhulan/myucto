@@ -10,13 +10,14 @@ const m = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(),
   tokens: [] as Array<Record<string, unknown>>,
+  roles: [] as Array<{ id: number; name: string }>,
   available: true,
 }))
 
 vi.mock('@/api/tokens', () => ({
   tokensApi: {
     list: m.list,
-    overview: async () => ({ tokens: await m.list(), systemWriteAvailable: m.available }),
+    overview: async () => ({ tokens: await m.list(), systemWriteAvailable: m.available, roles: m.roles }),
     create: m.create,
     revoke: vi.fn(),
     purge: vi.fn(),
@@ -74,12 +75,30 @@ async function openForm() {
 beforeEach(() => {
   vi.clearAllMocks()
   m.tokens = []
+  m.roles = []
   m.available = true
   m.list.mockImplementation(async () => m.tokens)
   m.create.mockResolvedValue({ token: 'mi_pat_x', id: 1, prefix: 'mi_pat_x', warning: '' })
 })
 
 describe('ApiTokens — plný zápis přes API', () => {
+  it('vybraná role nahradí scope a dříve zaškrtnutý plný zápis', async () => {
+    m.roles = [{ id: 8, name: 'Příjem faktur' }]
+    const wrapper = await openForm()
+    await wrapper.get('input[type="radio"][value="read_write"]').setValue(true)
+    await wrapper.get('[data-token-system-write]').setValue(true)
+    await wrapper.get('[data-token-role]').setValue('8')
+    expect(wrapper.find('[data-token-system-write]').exists()).toBe(false)
+    expect(wrapper.find('input[name="token-scope"]').exists()).toBe(false)
+
+    await wrapper.get('[data-token-submit]').trigger('click')
+    await flushPromises()
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ role_id: 8 }))
+    expect(m.create.mock.calls[0][0]).not.toHaveProperty('scope')
+    expect(m.create.mock.calls[0][0]).not.toHaveProperty('allow_system_write')
+    wrapper.unmount()
+  })
+
   it('bez povolení instance zaškrtávátko vůbec neukáže', async () => {
     m.available = false
     const wrapper = await openForm()

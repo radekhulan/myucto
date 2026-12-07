@@ -5,6 +5,7 @@ import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
 import { internalDocumentsApi, type InternalDocument, type InternalDocumentLink } from '@/api/internalDocuments'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { formatDate, formatMoney } from '@/composables/useFormat'
@@ -23,6 +24,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const supplierStore = useSupplierStore()
 const toast = useToast()
 const { blockDemoMutation } = useDemoMode()
 const id = computed(() => Number(route.params.id))
@@ -112,7 +114,7 @@ async function post() {
 
 async function reverse() {
   if (!doc.value || busy.value || blockDemoMutation()) return
-  if (reverseReason.value.trim().length < 3) {
+  if (!reverseReason.value.trim()) {
     toast.error(t('internal_documents.reason_required'))
     return
   }
@@ -200,6 +202,11 @@ const actions = computed<ActionItem[]>(() => {
       show: current.status === 'draft' && canWrite.value, to: { name: 'accounting-internal-document-edit', params: { id: id.value } } },
     { key: 'journal', label: t('internal_documents.open_journal'), icon: 'doc', tier: 'secondary', variant: 'primary',
       show: !!current.journal_entry_id, to: { name: 'accounting-journal', query: { entry_id: String(current.journal_entry_id) } } },
+    { key: 'accounting_document', label: t('accounting.accounting_document.print'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+      // Stejné podmínky jako server; v otevřené záložce se firma mezitím mohla přepnout na daňovou evidenci.
+      show: current.status !== 'draft' && auth.hasCommercialFeatures && auth.canRead('accounting')
+        && supplierStore.currentSupplier?.accounting_mode === 'double_entry',
+      href: accountingApi.accountingDocumentPdfUrl('internal-documents', current.id) },
     { key: 'edit_text', label: t('internal_documents.edit_text'), icon: 'edit', tier: 'secondary', variant: 'neutral',
       show: current.status !== 'draft' && canWrite.value, disabled: busy.value, run: openText },
     { key: 'reverse', label: t('internal_documents.reverse'), icon: 'uturn', tier: 'overflow', variant: 'warning',
@@ -376,7 +383,7 @@ onMounted(load)
       <form id="internal-document-reverse" class="space-y-4" @submit.prevent="reverse">
         <p class="text-sm text-neutral-600">{{ t('internal_documents.confirm_reverse') }}</p>
         <label class="block text-sm font-medium">{{ t('internal_documents.reverse_reason') }}
-          <textarea v-model="reverseReason" required minlength="3" maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
+          <textarea v-model="reverseReason" required maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>
         <label class="block text-sm font-medium">{{ t('internal_documents.reverse_date') }}
           <DateInput v-model="reverseDate" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />

@@ -201,7 +201,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       {
         path: 'payroll/people/:id(\\d+)',
         name: 'payroll-person',
-        redirect: to => ({ name: 'payroll-people', query: { person: String(to.params.id) } }),
+        redirect: to => ({ name: 'payroll-people', query: { ...to.query, person: String(to.params.id) } }),
       },
       { path: 'payroll/quick-inputs', name: 'payroll-quick-inputs', component: () => import('@/pages/payroll/PayrollQuickInputs.vue'), meta: { requiresSupplier: true, requiresPayroll: true } },
       { path: 'payroll/components', name: 'payroll-components', component: () => import('@/pages/payroll/PayrollComponents.vue'), meta: { requiresSupplier: true, requiresPayroll: true } },

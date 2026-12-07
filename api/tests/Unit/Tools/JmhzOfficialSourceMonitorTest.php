@@ -552,6 +552,20 @@ final class JmhzOfficialSourceMonitorTest extends TestCase
         new JmhzOfficialSourceMonitor($sources, static fn (): string => throw new \LogicException('Bez sítě.'));
     }
 
+    public function testProductionEportalSourceReadsCmsDocumentsAtTheCanonicalAddress(): void
+    {
+        $sources = require dirname(__DIR__, 4) . '/tools/jmhz-official-source-monitor-sources.php';
+        $index = 'https://eportal.cssz.gov.cz/sluzba-jednotne-mesicni-hlaseni-zamestnavatele';
+        $document = '/cms/documents/cd81d787-26d6-b7b9-9a92-583a392bb331/Pokyny.pdf';
+        $report = $this->monitorWith(['cssz-jmhz-eportal' => $sources['cssz-jmhz-eportal']], [
+            $index => "<a href=\"{$document}\">Pokyny</a>",
+            'https://eportal.cssz.gov.cz' . $document => '%PDF test',
+        ])->monitor($this->statePath());
+
+        self::assertSame($index, $report['sources'][0]['index_url']);
+        self::assertSame(1, $report['sources'][0]['document_count']);
+    }
+
     /**
      * Index `https://developers.mpsv.cz/jmhz/2027/` odkazuje relativně
      * (`mh/…`, `pozadavky/…`). Základní cesta končí lomítkem, takže je to

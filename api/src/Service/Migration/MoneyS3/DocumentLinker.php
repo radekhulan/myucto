@@ -9,6 +9,7 @@ use MyInvoice\Repository\MoneyS3ImportRepository;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Migration\Shared\ForeignCurrencyTakeover;
+use MyInvoice\Service\Migration\Shared\ImportedTaxDocumentSettlement;
 use MyInvoice\Service\Migration\Shared\JournalEntryLinker;
 use MyInvoice\Service\Migration\Shared\ReconciliationTolerance;
 use PDO;
@@ -39,6 +40,7 @@ final class DocumentLinker
     public function __construct(
         private readonly Connection $db,
         private readonly MoneyS3ImportRepository $map,
+        private readonly ImportedTaxDocumentSettlement $taxDocumentSettlement,
     ) {
         $this->entries = new JournalEntryLinker($db, 'Money S3');
     }
@@ -369,6 +371,14 @@ final class DocumentLinker
         }
         $this->restorePurchaseSettlements($ctx);
         (new AdvanceLinker($this->db, $this->map))->linkTaxDocumentPayments($ctx->supplierId, $ctx->protocol);
+        if (!$ctx->options->relinkOnly) {
+            $settled = $this->taxDocumentSettlement->settle($ctx->supplierId, array_values($ctx->issuedInvoices));
+            if ($settled !== []) {
+                $ctx->refreshedInvoices = array_merge($ctx->refreshedInvoices, array_keys($settled));
+                $ctx->statsClients = array_merge($ctx->statsClients, array_values($settled));
+                $p->count(self::STEP_PAYMENTS, 'tax_documents_settled_by_advance', count($settled));
+            }
+        }
         if ($cashMulti !== []) {
             $p->info(self::STEP_PAYMENTS, 'cash_multi_invoice', count($cashMulti) . ' pokladních dokladů hradí víc faktur; pokladní doklad ukazuje vazbu jen na první, faktury jsou uhrazené podle Money.',
                 ['documents' => array_slice(array_keys($cashMulti), 0, 50)]);

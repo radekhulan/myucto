@@ -109,10 +109,10 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/eet/(summary|queue|capabilities)$#',
         '#^/api/eet/records(/[0-9]+)?$#',
         '#^/api/eet/records/[0-9]+/(retry|corrections(/preview)?)$#',
-        '#^/api/eet/payments(/preview)?$#',
+        '#^/api/eet/payments(/preview|/summary)?$#',
         '#^/api/eet/payments/[0-9a-f-]{36}$#',
         '#^/api/eet/payment-intents(/[0-9a-f-]{36}/(confirm|cancel))?$#',
-        '#^/api/mobile/receipts$#',
+        '#^/api/mobile/receipts(?:/[0-9]+/cancel)?$#',
         // Mzdy - pouze úzký personální a vstupní kontrakt. Uzávěrky, schválení
         // běhů, platby, dokumenty a podání nemají v allowlistu žádnou cestu.
         '#^/api/payroll/people$#',
@@ -409,7 +409,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
             // ve frontě není business mutace. Že tutéž cestu vyjímá i
             // DemoReadOnlyMiddleware, tenhle závěr nemění — tam jde o to, aby veřejná
             // ukázka nezakládala úlohy na pozadí, ne o úroveň oprávnění.
-            || ($method === 'POST' && (in_array($path, ['/api/catalog/products/batch', '/api/catalog/prices/batch', '/api/catalog/exports', '/api/stock/items/quote'], true)
+            || ($method === 'POST' && (in_array($path, ['/api/catalog/products/batch', '/api/catalog/prices/batch', '/api/catalog/exports', '/api/stock/items/quote', '/api/tax/eet-off/projection'], true)
                 || preg_match('#^/api/stock/items/[0-9]+/neighbors$#', $path) === 1
                 || preg_match('#^/api/stock/intrastat/(preview|export)$#', $path) === 1))) {
             return $handler->handle($request);

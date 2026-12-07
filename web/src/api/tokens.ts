@@ -8,6 +8,8 @@ export interface ApiToken {
   name: string
   prefix: string
   scope: 'read' | 'read_write'
+  role_id?: number | null
+  role_name?: string | null
   /** Smí v Dokumentech vidět evidenci mzdových podání (doručenky, protokoly). */
   allow_payroll_submission_docs: boolean
   /** Smí vynuceně upravit vystavenou vydanou fakturu (PUT ?force=1), přísněji než správce. */
@@ -25,6 +27,11 @@ export interface ApiToken {
   is_expired: boolean
   /** Počet pravidel IP allowlistu. 0 = token funguje z libovolné adresy. */
   ip_rule_count: number
+}
+
+export interface TokenRole {
+  id: number
+  name: string
 }
 
 export interface TokenIpRule {
@@ -84,7 +91,8 @@ export interface CreateTokenPayload {
    */
   password?: string
   supplier_id?: number | null
-  scope: 'read' | 'read_write'
+  scope?: 'read' | 'read_write'
+  role_id?: number
   expires_at?: string | null
   /** Bez expirace — jen vědomá volba, pro read_write navíc jen superadmin. */
   never_expires?: boolean
@@ -120,8 +128,12 @@ export const tokensApi = {
   list: () => api.get<{ tokens: ApiToken[] }>('/auth/tokens').then((r) => r.data.tokens),
 
   /** Tokeny a to, zda instance povoluje plný zápis (`api.allow_system_write_tokens`). */
-  overview: () => api.get<{ tokens: ApiToken[]; system_write_available?: boolean }>('/auth/tokens')
-    .then((r) => ({ tokens: r.data.tokens, systemWriteAvailable: r.data.system_write_available === true })),
+  overview: () => api.get<{ tokens: ApiToken[]; system_write_available?: boolean; roles?: TokenRole[] }>('/auth/tokens')
+    .then((r) => ({
+      tokens: r.data.tokens,
+      systemWriteAvailable: r.data.system_write_available === true,
+      roles: r.data.roles ?? [],
+    })),
 
   create: (payload: CreateTokenPayload) =>
     api.post<CreateTokenResult>('/auth/tokens', payload).then((r) => r.data),

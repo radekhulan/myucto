@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Migration;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerSettingsRepository;
 use MyInvoice\Repository\Payroll\PayrollModuleStateRepository;
@@ -457,19 +458,14 @@ final class PayrollMigrationModuleSetup
     }
 
     /**
-     * Proč první mzdové období NEjde při nastavení mezd změnit na `$target`
-     * (`YYYY-MM`), nebo `null`, když jde.
-     *
-     * Volně se dá měnit jen během nastavení (stav `setup`). Pak už ho jde jen
-     * posunout dopředu za měsíce zpracované předchozím programem
-     * ({@see advanceStartProblem()}). Ani během nastavení nesmí změna schovat
-     * existující běh: posun zpět nesmí přesunout převzatý běh mezi měsíce, které
-     * počítá MyÚčto, posun dopředu nesmí odsunout spočítaný běh do převzaté části.
+     * Změna prvního mzdového období (`YYYY-MM`): během nastavení oběma směry,
+     * po aktivaci dozadu do prvního zpracování. Posun vpřed po aktivaci má
+     * samostatná pravidla v {@see advanceStartProblem()}.
      */
-    public function startChangeProblem(int $supplierId, string $target): ?string
+    public function startChangeProblem(int $supplierId, string $target, bool $forUpdate = false): ?string
     {
         $target = self::period($target);
-        $state = $this->state->get($supplierId);
+        $state = $this->state->get($supplierId, $forUpdate);
         $current = $state['start_period'];
         if (!is_string($current) || $current === '' || $state['status'] === 'disabled') {
             return null;
@@ -478,24 +474,32 @@ final class PayrollMigrationModuleSetup
         if ($target === $from) {
             return null;
         }
-        if ($state['status'] !== 'setup') {
-            return 'První mzdové období jde měnit jen během nastavení mezd. Teď už ho jde jen posunout '
-                . 'dopředu za měsíce zpracované předchozím programem (Mzdy → Mzdové běhy).';
+        if ($state['status'] === 'active') {
+            if ($target > $from) {
+                return 'Tady jde u aktivních mezd posunout první období jen dozadu. Posun dopředu za převzaté měsíce '
+                    . 'je v Mzdy → Mzdové běhy.';
+            }
+            $problem = $this->activeMoveEarlierProblem($supplierId, $target, $from, $forUpdate);
+            if ($problem !== null) {
+                return $problem;
+            }
+        } elseif ($state['status'] !== 'setup') {
+            return 'V aktuálním stavu mezd první mzdové období nelze změnit.';
         }
         [$low, $high, $kind] = $target < $from
             ? [$target, $from, '= "takeover"']
             : [$from, $target, '<> "takeover"'];
         $runs = $this->db->pdo()->prepare(
-            'SELECT DISTINCT DATE_FORMAT(period_start, "%Y-%m")
+            'SELECT DATE_FORMAT(period_start, "%Y-%m")
                FROM payroll_runs
               WHERE supplier_id = ?
                 AND run_kind ' . $kind . '
                 AND status <> "cancelled"
                 AND period_start >= ? AND period_start < ?
-              ORDER BY 1'
+              ORDER BY period_start' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $runs->execute([$supplierId, $low . '-01', $high . '-01']);
-        $blocking = array_map(static fn (mixed $p): string => (string) $p, $runs->fetchAll(PDO::FETCH_COLUMN));
+        $blocking = array_unique($runs->fetchAll(PDO::FETCH_COLUMN));
         if ($blocking === []) {
             return null;
         }
@@ -505,6 +509,81 @@ final class PayrollMigrationModuleSetup
             ? sprintf('Za %s je převzatý mzdový běh z předchozího programu. Zrušte ho v Mzdy → Mzdové běhy, '
                 . 'jinak by se měsíc vedl dvakrát.', $months)
             : sprintf('MyÚčto už má vlastní mzdové běhy za %s. Zrušte je, nebo první období neposouvejte.', $months);
+    }
+
+    public function canMoveStartEarlier(int $supplierId, ?string $target = null): bool
+    {
+        $current = $this->state->get($supplierId)['start_period'];
+        if ($current === null) {
+            return false;
+        }
+        $target ??= self::previous($current);
+        return $target < $current && $this->support->supportsYear((int) substr($target, 0, 4))
+            && $this->startChangeProblem($supplierId, $target) === null;
+    }
+
+    /** @return array<string,mixed> */
+    public function saveActivation(int $supplierId, bool $enabled, ?string $period, int $version, ?int $userId): array
+    {
+        $pdo = $this->db->pdo();
+        return TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $enabled, $period, $version, $userId): array {
+            $ownsTransaction = !$pdo->inTransaction();
+            if ($ownsTransaction) {
+                $pdo->beginTransaction();
+            }
+            try {
+                if ($period !== null && ($problem = $this->startChangeProblem($supplierId, $period, true)) !== null) {
+                    throw new \DomainException($problem);
+                }
+                $state = $this->state->setActivation($supplierId, $enabled, $period === null ? null : $period . '-01', $version, $userId);
+                if ($ownsTransaction) {
+                    $pdo->commit();
+                }
+                return $state;
+            } catch (\Throwable $e) {
+                if ($ownsTransaction && $pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+        });
+    }
+
+    private function activeMoveEarlierProblem(int $supplierId, string $target, string $from, bool $forUpdate): ?string
+    {
+        $pdo = $this->db->pdo();
+        $lock = $forUpdate ? ' FOR UPDATE' : '';
+        $runs = $pdo->prepare(
+            "SELECT r.status, r.current_revision_no,
+                    EXISTS (SELECT 1 FROM payroll_run_revisions rev WHERE rev.supplier_id = r.supplier_id AND rev.run_id = r.id) AS has_revision
+               FROM payroll_runs r WHERE r.supplier_id = ? AND r.run_kind = 'calculated'" . $lock
+        );
+        $runs->execute([$supplierId]);
+        foreach ($runs->fetchAll(PDO::FETCH_ASSOC) as $run) {
+            if (!in_array($run['status'], ['draft', 'cancelled'], true) || (int) $run['current_revision_no'] > 0 || (bool) $run['has_revision']) {
+                return 'První období lze u aktivních mezd posunout dozadu jen před zahájením zpracování mezd. '
+                    . 'V MyÚčtu už existuje běh se zpracovanými nebo uzamčenými podklady.';
+            }
+        }
+
+        $years = $pdo->prepare(
+            "SELECT calendar_year FROM payroll_year_closures
+              WHERE supplier_id = ? AND calendar_year BETWEEN ? AND ? AND status = 'closed' LIMIT 1" . $lock
+        );
+        $years->execute([$supplierId, (int) substr($target, 0, 4), (int) substr(self::previous($from), 0, 4)]);
+        $year = $years->fetchColumn();
+        if ($year !== false) {
+            return sprintf('Posun by zasáhl do uzavřeného mzdového roku %s.', $year);
+        }
+
+        $ownership = $pdo->prepare(
+            "SELECT period_start FROM payroll_period_ownership
+              WHERE supplier_id = ? AND period_start >= ? AND period_start < ? AND processor = 'legacy'
+              ORDER BY period_start LIMIT 1" . $lock
+        );
+        $ownership->execute([$supplierId, $target . '-01', $from . '-01']);
+        $period = $ownership->fetchColumn();
+        return $period === false ? null : sprintf('Období %s už drží původní mzdová rekapitulace.', self::monthLabel(self::period($period)));
     }
 
     /**

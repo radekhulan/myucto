@@ -13,6 +13,7 @@ import { useAuthStore } from '@/stores/auth'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ImapOAuthFields from '@/components/settings/ImapOAuthFields.vue'
+import { imapFolderDisplayName } from '@/utils/imapFolderDisplayName'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -595,7 +596,7 @@ async function testImapSettings() {
   testingImapSettings.value = true
   try {
     await settingsApi.testEmailProfileImapSettings(imapBrowsePayload(), editingId.value, props.clientScoped)
-    toast.success(t('settings.email_profile_imap_test_ok', { folder: draft.imap_folder || 'Sent' }))
+    toast.success(t('settings.email_profile_imap_test_ok', { folder: imapFolderDisplayName(draft.imap_folder || 'Sent') }))
   } catch (e: any) {
     toast.error(
       e?.response?.data?.message
@@ -617,7 +618,7 @@ function imapFolderLabel(folder: EmailProfileImapFolder): string {
   if (folder.sent) labels.push(t('settings.email_profile_imap_folder_sent_badge'))
   if (!folder.writable) labels.push(t('settings.email_profile_imap_folder_readonly_badge'))
   const suffix = labels.length > 0 ? ` (${labels.join(', ')})` : ''
-  return `${folder.full_name || folder.path}${suffix}`
+  return `${folder.full_name || imapFolderDisplayName(folder.path)}${suffix}`
 }
 
 function smtpResponseText(value: string | null | undefined): string {
@@ -630,7 +631,7 @@ function imapAppendText(value: { status: 'skipped' | 'saved' | 'failed'; folder:
     return t('settings.email_profile_test_imap_skipped')
   }
   if (value.status === 'saved') {
-    return t('settings.email_profile_test_imap_saved', { folder: value.folder || 'Sent' })
+    return t('settings.email_profile_test_imap_saved', { folder: imapFolderDisplayName(value.folder || 'Sent') })
   }
   return t('settings.email_profile_test_imap_failed', { error: value.error || t('common.error') })
 }
@@ -991,7 +992,8 @@ function certificateCommonName(subject: string | null | undefined): string | nul
                 <span class="sr-only">{{ t('common.required') }}</span>
               </label>
               <div class="mt-1 flex flex-col gap-2 sm:flex-row">
-                <input :id="`${pageId}-email-profile-imap-folder`" v-model="draft.imap_folder" required class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" />
+                <input :id="`${pageId}-email-profile-imap-folder`" :value="imapFolderDisplayName(draft.imap_folder ?? '')"
+                  @input="draft.imap_folder = ($event.target as HTMLInputElement).value" required class="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" />
                 <button type="button" @click="browseImapFolders" :disabled="browsingImapFolders || testingImapSettings"
                   :class="[btnOutline('neutral'), 'shrink-0']">
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.inbox" /></svg>
@@ -1158,7 +1160,7 @@ function certificateCommonName(subject: string | null | undefined): string | nul
               </td>
               <td class="px-3 py-2">
                 <template v-if="profile.imap_sent_enabled">
-                  <div>{{ profile.imap_folder || 'Sent' }}</div>
+                  <div>{{ imapFolderDisplayName(profile.imap_folder || 'Sent') }}</div>
                   <div class="text-neutral-500">{{ profile.imap_host }}:{{ profile.imap_port || 993 }}</div>
                 </template>
                 <span v-else class="text-neutral-400">{{ t('settings.email_profile_imap_sent_disabled') }}</span>

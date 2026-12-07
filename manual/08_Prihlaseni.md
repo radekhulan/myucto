@@ -197,6 +197,11 @@ Výchozí podobu sekcí a přepínačů na stránkách si nastavíte jednou a pl
 1. Klikněte na své jméno vpravo nahoře a zvolte **Předvolby zobrazení**.
 2. Zapněte nebo vypněte požadované volby. Změny se ukládají automaticky.
 
+Bez vlastní předvolby zůstanou sekce Zaúčtování a Dimenze sbalené a náhled PDF se
+otevře vedle formuláře. Výkazy se otevřou v Kč se skrytými nulovými účty,
+zobrazenými analytikami, průběžným časovým rozlišením a odpisy a rozbaleným
+rozpadem odhadu do konce roku.
+
 | Volba | Co ovlivní |
 |---|---|
 | Rozbalovat sekci Zaúčtování v detailu dokladů | Kontace se na detailu vydané a přijaté faktury a ostatní položky ukáže hned, bez rozkliknutí. Výchozí stav je sbalená sekce. |
@@ -205,6 +210,7 @@ Výchozí podobu sekcí a přepínačů na stránkách si nastavíte jednou a pl
 | Umístění náhledu | **Vedle formuláře**, nebo **Pod formulářem**. Když se náhled vedle formuláře nevejde, ukáže se pod ním. |
 | Jednotky výkazu | V jakých jednotkách (**Kč**, nebo **tis. Kč**) se otevře rozvaha a výsledovka. |
 | Skrýt nulové účty, Zobrazit analytiky | Výchozí stav přepínačů v pohledu **Po účtech** rozvahy a výsledovky. |
+| Průběžné časové rozlišení a odpisy | Výchozí stav přepínače ve výkazu a v pohledu **Po účtech**. |
 | Rozbalovat rozpad odhadu do konce roku | Blok **Odhad do konce roku** ve výkazech ukáže rovnou podrobný rozpad. |
 
 Předvolba určuje jen to, jak se stránka otevře. Když sekci na detailu rozbalíte

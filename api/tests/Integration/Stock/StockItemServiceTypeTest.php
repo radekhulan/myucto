@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Stock;
 
+use MyInvoice\Action\Stock\StockItemAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\StockItemRepository;
 use MyInvoice\Service\Stock\PurchaseOrderService;
 use MyInvoice\Service\Stock\StockDocumentService;
@@ -15,6 +18,8 @@ use MyInvoice\Service\Stock\StockReceiptService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 
 /**
  * Karta typu služba zásobu nevede: faktura z ní nic nevydá, příjemka ji nenabídne, skladový
@@ -102,6 +107,13 @@ final class StockItemServiceTypeTest extends TestCase
         $this->items->update($this->supplierId, $id, ['item_type' => 'goods', 'sku' => $item['sku'], 'name' => $item['name']]);
 
         self::assertFalse((bool) $this->items->find($this->supplierId, $id)['is_stocked'], 'Dnešní neskladová karta zůstává.');
+    }
+
+    public function testNewCardKeepsChosenStockFlagButServiceNeverStocks(): void
+    {
+        self::assertFalse($this->createdIsStocked(['item_type' => 'goods', 'is_stocked' => false]), 'Neskladová karta zůstane neskladová.');
+        self::assertTrue($this->createdIsStocked(['item_type' => 'goods']), 'Bez volby vznikne skladová karta jako dosud.');
+        self::assertFalse($this->createdIsStocked(['item_type' => 'service', 'is_stocked' => true]), 'Služba zásobu nevede ani na přání.');
     }
 
     public function testInvoiceWithServiceNeedsNoStockAndIssuesNothing(): void
@@ -203,6 +215,26 @@ final class StockItemServiceTypeTest extends TestCase
             'name' => 'Karta ' . $type,
             'item_type' => $type,
         ]);
+    }
+
+    /**
+     * Založí kartu přes POST /api/stock/items a vrátí uložený příznak skladovosti.
+     *
+     * @param array<string,mixed> $body
+     */
+    private function createdIsStocked(array $body): bool
+    {
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('POST', '/api/stock/items')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant'])
+            ->withParsedBody($body + ['sku' => 'T' . bin2hex(random_bytes(5)), 'name' => 'Nová karta (PHPUnit)']);
+        $response = $this->container->get(StockItemAction::class)->create($request, new Response());
+        $response->getBody()->rewind();
+        $created = json_decode((string) $response->getBody(), true);
+        self::assertSame(201, $response->getStatusCode());
+
+        return (bool) $this->items->find($this->supplierId, (int) $created['id'])['is_stocked'];
     }
 
     /** @return array<string,mixed> */

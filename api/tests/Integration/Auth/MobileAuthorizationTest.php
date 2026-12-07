@@ -87,6 +87,7 @@ final class MobileAuthorizationTest extends TestCase
         if (!isset($this->pdo) || $this->user === 0) return;
         $this->pdo->prepare('DELETE FROM mobile_oidc_authorizations WHERE user_id = ?')->execute([$this->user]);
         $this->pdo->prepare('DELETE FROM mobile_oidc_codes WHERE user_id = ?')->execute([$this->user]);
+        $this->pdo->prepare('DELETE FROM myeet_checkouts WHERE user_id = ?')->execute([$this->user]);
         $this->pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$this->user]);
         $this->pdo->prepare('DELETE FROM roles WHERE id = ?')->execute([$this->role]);
         $this->pdo->prepare('DELETE FROM supplier WHERE id IN (?, ?)')->execute([$this->company, $this->other]);
@@ -132,6 +133,29 @@ final class MobileAuthorizationTest extends TestCase
         $token = $this->pdo->prepare('SELECT supplier_id FROM api_tokens WHERE user_id = ?');
         $token->execute([$this->user]);
         self::assertSame($this->company, (int) $token->fetchColumn());
+    }
+
+    public function testCompanyAfterMyeetGracePeriodIsNotOffered(): void
+    {
+        $this->pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$this->user, $this->other]);
+        $license = $this->pdo->prepare(
+            'INSERT INTO myeet_checkouts (order_id, payment_id, payload_hash, user_id, supplier_id, sale_managed, license_valid_until, license_readonly_until)
+             VALUES (?, ?, ?, ?, ?, 1, ?, ?)'
+        );
+        $license->execute(['ME' . bin2hex(random_bytes(12)), (string) random_int(1000000000, 9999999999), str_repeat('a', 64),
+            $this->user, $this->company, time() - 120, time() - 60]);
+        $license->execute(['ME' . bin2hex(random_bytes(12)), (string) random_int(1000000000, 9999999999), str_repeat('b', 64),
+            $this->user, $this->other, time() - 120, time() + 600]);
+        $action = $this->action();
+
+        $companyIds = array_column($this->body($this->authorize($action, 'GET', $this->authorizationParams()))['companies'], 'id');
+        self::assertNotContains($this->company, $companyIds, 'Po lhůtě jen pro čtení se firma do mobilu nepřipojí.');
+        self::assertContains($this->other, $companyIds, 'Ve lhůtě jen pro čtení zůstává čtení a export z mobilu.');
+
+        $this->pdo->prepare('DELETE FROM user_suppliers WHERE user_id = ? AND supplier_id = ?')->execute([$this->user, $this->other]);
+        $ended = $this->authorize($action, 'GET', $this->authorizationParams());
+        self::assertSame(402, $ended->getStatusCode());
+        self::assertSame('myeet_license_expired', $this->body($ended)['error']['code'] ?? null);
     }
 
     public function testPasswordConfirmationIsOptInAndBoundToAuthorization(): void
@@ -200,6 +224,10 @@ final class MobileAuthorizationTest extends TestCase
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->company);
         self::assertSame(204, $middleware->process($request, $handler)->getStatusCode());
         self::assertSame(204, $middleware->process($request->withMethod('GET'), $handler)->getStatusCode());
+        $cancelReceipt = $request->withUri($request->getUri()->withPath('/api/mobile/receipts/12/cancel'));
+        $cancelDenied = $middleware->process($cancelReceipt, $handler);
+        self::assertSame(403, $cancelDenied->getStatusCode());
+        self::assertSame('app_demo_read_only', $this->body($cancelDenied)['error']['code']);
         $passwordChange = $request->withUri($request->getUri()->withPath('/api/auth/change-password'));
         self::assertSame(403, $middleware->process($passwordChange, $handler)->getStatusCode());
         self::assertSame(403, $middleware->process($request->withMethod('GET')->withoutAttribute(AuthMiddleware::ATTR_API_TOKEN), $handler)->getStatusCode());

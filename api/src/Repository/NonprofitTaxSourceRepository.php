@@ -6,9 +6,11 @@ namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Return\JournalTaxOrigin;
 use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
 use PDO;
@@ -32,19 +34,30 @@ final class NonprofitTaxSourceRepository
         return $period;
     }
 
-    public function snapshot(int $supplierId, int $periodId, bool $currentRead = false): array
+    private ?\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules $revisionRules = null;
+
+    /** Pravidla, ve kterých se ověřuje aktuálnost revize ({@see \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::forRevision()}). */
+    public function revisionRules(?array $revision, bool $currentRead = false): string
+    {
+        $this->revisionRules ??= \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::create($this->db, $this->frameworks, $this->joint);
+        return $this->revisionRules->forRevision($revision, $currentRead);
+    }
+
+    /** @param string $rules verze pravidel čtečky ({@see J6SourceRules}); potvrzená revize se ověřuje ve své verzi */
+    public function snapshot(int $supplierId, int $periodId, bool $currentRead = false, string $rules = J6SourceRules::LATEST): array
     {
         $guard = new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db);
-        return $guard->transaction(function () use ($guard, $supplierId, $periodId): array {
+        return $guard->transaction(function () use ($guard, $supplierId, $periodId, $rules): array {
             $guard->lockPeriods($supplierId);
             $memo = [];
-            return $this->buildSnapshot($supplierId, $periodId, true, $memo);
+            return $this->buildSnapshot($supplierId, $periodId, true, $memo, $rules);
         });
     }
 
-    private function buildSnapshot(int $supplierId, int $periodId, bool $currentRead, array &$memo): array
+    private function buildSnapshot(int $supplierId, int $periodId, bool $currentRead, array &$memo, string $rules): array
     {
-        if (isset($memo[$periodId])) return $memo[$periodId];
+        $memoKey = $periodId . '|' . $rules;
+        if (isset($memo[$memoKey])) return $memo[$memoKey];
         $period = $this->period($supplierId, $periodId, $currentRead);
         $frameworks = $this->frameworks->forInterval($supplierId, $period['starts_on'], $period['ends_on'], $currentRead);
         if (array_values(array_unique($frameworks)) !== [AccountingFrameworkService::CZ_504]) {
@@ -132,6 +145,13 @@ final class NonprofitTaxSourceRepository
                 'mandatory_non_deductible' => (bool) $line['mandatory_non_deductible'] || (bool) $origin['mandatory_non_deductible'], 'axes' => $axes, 'provenance' => $provenance,
                 'origin' => ['type' => $origin['origin_type'], 'id' => $origin['origin_id'], 'line_id' => (int) $origin['id']]];
         }
+        // Přijetí na fond a čerpání modulu fondů posuzuje jen stránkovaná cesta (rozhodnutí v roce přijetí
+        // a jeho převzetí při čerpání); tato cesta je nezná, proto posouzení s nimi odmítne. Pravidla BASE
+        // (posouzení potvrzená před nimi) je neznají vůbec.
+        foreach (J6SourceRules::fundGifts($rules) ? $this->fundLines($supplierId, $period, $currentRead) : [] as $line) {
+            $findings[] = ['line_id' => (int) $line['id'], 'code' => (bool) $line['is_release'] ? 'fund_release_requires_paged'
+                : ($line['side'] === 'debit' && !(bool) $line['is_reversal'] ? 'fund_debit_requires_paged' : 'fund_receipt_requires_paged')];
+        }
         [$historical, $fundingReferences] = $this->fundingHistory($supplierId, $periodId, $period['starts_on'], $period['ends_on'], $currentRead, $memo);
         $snapshot = ['supplier_id' => $supplierId, 'period' => $period, 'frameworks' => $frameworks,
             'ruleset' => NonprofitTaxRules::VERSION,
@@ -143,8 +163,9 @@ final class NonprofitTaxSourceRepository
             'funding_history' => $historical, 'funding_reference_sources' => $fundingReferences];
         $snapshot += (new \MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService($this->db))->assessmentContext($supplierId, $periodId, $currentRead);
         $snapshot = (new \MyInvoice\Service\Tax\Nonprofit\NonprofitSvjSourceFacts($this->db))->attach($supplierId, $snapshot);
+        $snapshot = J6SourceRules::stamp($snapshot, $rules);
         $snapshot['input_hash'] = NonprofitTaxRules::hash($snapshot);
-        return $memo[$periodId] = $snapshot;
+        return $memo[$memoKey] = $snapshot;
     }
 
     private function fundingHistory(int $supplierId, int $periodId, string $startsOn, string $endsOn, bool $currentRead, array &$memo): array
@@ -162,14 +183,14 @@ final class NonprofitTaxSourceRepository
             }
             if ($revision['snapshot']['period']['ends_on'] >= $startsOn) continue;
             try {
-                $priorSnapshot = $this->buildSnapshot($supplierId, $revision['period_id'], $currentRead, $memo);
+                $priorSnapshot = $this->buildSnapshot($supplierId, $revision['period_id'], $currentRead, $memo, $this->revisionRules($revision, $currentRead));
                 $current = hash_equals($revision['input_hash'], $priorSnapshot['input_hash']);
             } catch (NonprofitTaxAssessmentException) { $current = false; }
             $history[] = ['assessment_id' => $revision['id'], 'period_id' => $revision['period_id'], 'status' => $revision['status'],
                 'input_hash' => $revision['input_hash'], 'current' => $current, 'usage' => $revision['result']['funding_usage'] ?? []];
             foreach (array_merge($revision['result']['rows'], array_values($revision['snapshot']['funding_reference_sources'] ?? [])) as $row) {
                 if ($row['kind'] !== 'revenue' || ($row['date'] ?? '') > $endsOn
-                    || !in_array($row['decision']['title'] ?? '', ['gift', 'public_operating_grant', 'public_investment_grant'], true)) continue;
+                    || !in_array($row['decision']['title'] ?? '', \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)) continue;
                 $references[$row['id']] = $row;
                 $references[$row['id']]['reference_assessment_id'] = $revision['id'];
                 $references[$row['id']]['reference_current'] = false;
@@ -225,6 +246,66 @@ final class NonprofitTaxSourceRepository
             || self::cents($actual['signed_amount']) !== (int) $projected['signed_amount_cents']) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Deník nesouhlasí s neměnnou společnou alokací.', 409);
         }
+    }
+
+    /**
+     * Řádky, které stránkovaná cesta čte jako přijetí na fond nebo zúčtování fondu (viz NonprofitTaxSnapshotBatchReader):
+     * výnos 648 v zápisu s řádkem fondu (modul fondů i ruční zápis) a kredit fondu mimo systémové zápisy, vrácení
+     * zúčtování (debet 648) a převody z třídy 9 (příděl 931/932, převod mezi fondy; složený zápis bez dvojic s dalším
+     * debetem se za převod nepovažuje, stránkovaná cesta ho vrátí jako zjištění), případně debet fondu ve stornu
+     * takového přijetí (i storno dvojice). Řádek s dvojicí (`pair_no`) se posuzuje podle protistrany své dvojice.
+     *
+     * @return list<array{id:int|string,is_release:int|string}>
+     */
+    private function fundLines(int $supplierId, array $period, bool $currentRead): array
+    {
+        $fund = AccountRoleResolver::fromConnection($this->db)
+            ->forDate($supplierId, $period['starts_on'])->account('result.funds');
+        $stmt = $this->db->pdo()->prepare("SELECT l.id, a.account_code LIKE '648%' AS is_release, l.side,
+                EXISTS (SELECT 1 FROM journal_entries ro WHERE ro.supplier_id=e.supplier_id AND ro.reversed_by=e.id)
+                    OR EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id=e.supplier_id AND rp.reversal_entry_id=e.id) AS is_reversal
+            FROM journal_entries e
+            JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
+            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE e.supplier_id=? AND e.entry_date>=? AND e.entry_date<=? AND e.posted_at IS NOT NULL
+              AND (a.account_code LIKE '648%' AND EXISTS (SELECT 1 FROM journal_entry_lines f
+                      JOIN chart_of_accounts fa ON fa.supplier_id=f.supplier_id AND fa.id=f.account_id
+                      WHERE f.supplier_id=e.supplier_id AND f.entry_id=e.id AND fa.account_code LIKE ?
+                        AND (l.pair_no IS NULL OR f.pair_no=l.pair_no))
+                OR a.account_code LIKE ? AND e.source_type NOT IN ('closing','profit_distribution','nonprofit_capital')
+                  AND NOT " . \MyInvoice\Service\Tax\Nonprofit\NonprofitFundOpening::entrySql('e') . "
+                  AND (l.side='credit' AND (NOT EXISTS (SELECT 1 FROM journal_entry_lines r
+                      JOIN chart_of_accounts ra ON ra.supplier_id=r.supplier_id AND ra.id=r.account_id
+                      WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit' AND (l.pair_no IS NULL OR r.pair_no=l.pair_no)
+                        AND (ra.account_code LIKE '648%' OR ra.account_code LIKE '9%'))
+                    OR l.pair_no IS NULL AND EXISTS (SELECT 1 FROM journal_entry_lines r
+                      JOIN chart_of_accounts ra ON ra.supplier_id=r.supplier_id AND ra.id=r.account_id
+                      WHERE r.supplier_id=e.supplier_id AND r.entry_id=e.id AND r.side='debit'
+                        AND ra.account_code NOT LIKE '648%' AND ra.account_code NOT LIKE '9%'))
+                    OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_entries o
+                      JOIN journal_entry_lines ol ON ol.supplier_id=o.supplier_id AND ol.entry_id=o.id AND ol.side='credit'
+                      JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id
+                      WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id AND oa.account_code LIKE ?
+                        AND NOT EXISTS (SELECT 1 FROM journal_entry_lines od
+                          JOIN chart_of_accounts oda ON oda.supplier_id=od.supplier_id AND oda.id=od.account_id
+                          WHERE od.supplier_id=o.supplier_id AND od.entry_id=o.id AND od.side='debit'
+                            AND (ol.pair_no IS NULL OR od.pair_no=ol.pair_no)
+                            AND (oda.account_code LIKE '648%' OR oda.account_code LIKE '9%')))
+                    OR l.side='debit' AND e.reversed_by IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM journal_entries o WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id)
+                      AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr WHERE pr.supplier_id=e.supplier_id
+                          AND pr.reversal_entry_id=e.id AND pr.reversal_pair_no=l.pair_no)
+                      AND EXISTS (SELECT 1 FROM journal_entry_lines c
+                          JOIN chart_of_accounts ca ON ca.supplier_id=c.supplier_id AND ca.id=c.account_id
+                          WHERE c.supplier_id=e.supplier_id AND c.entry_id=e.id AND c.side='credit' AND (l.pair_no IS NULL OR c.pair_no=l.pair_no)
+                            AND ca.account_code NOT LIKE '648%' AND ca.account_code NOT LIKE '9%')
+                    OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_pair_reversals pr
+                      JOIN journal_entry_lines pl ON pl.supplier_id=pr.supplier_id AND pl.entry_id=pr.entry_id AND pl.pair_no=pr.pair_no AND pl.side='credit'
+                      JOIN chart_of_accounts pa ON pa.supplier_id=pl.supplier_id AND pa.id=pl.account_id
+                      WHERE pr.supplier_id=e.supplier_id AND pr.reversal_entry_id=e.id AND pr.reversal_pair_no=l.pair_no AND pa.account_code LIKE ?)))
+            ORDER BY l.id" . $this->lock($currentRead));
+        $stmt->execute([$supplierId, $period['starts_on'], $period['ends_on'], $fund . '%', $fund . '%', $fund . '%', $fund . '%']);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     private function ledgerRows(int $supplierId, string $filter, array $params, bool $currentRead): array

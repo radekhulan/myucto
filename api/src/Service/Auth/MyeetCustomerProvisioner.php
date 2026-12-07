@@ -31,10 +31,23 @@ final class MyeetCustomerProvisioner
 
     public function canRegister(string $email, string $ico, ?ExternalIdentity $identity, bool $saleManaged = false): bool
     {
+        return $this->registrationConflict($email, $ico, $identity, $saleManaged) === null;
+    }
+
+    /** @return 'company'|'account'|'subscription'|'capacity'|null */
+    public function registrationConflict(string $email, string $ico, ?ExternalIdentity $identity, bool $saleManaged = false): ?string
+    {
+        if ($this->companyExists($ico)) {
+            return 'company';
+        }
         $account = $this->account($email, $identity);
-        return $account !== false && !$this->companyExists($ico)
-            && (!$saleManaged || $account === null || !$this->hasSubscription($account))
-            && $this->hasCapacity($account);
+        if ($account === false) {
+            return 'account';
+        }
+        if ($saleManaged && $account !== null && $this->hasSubscription($account)) {
+            return 'subscription';
+        }
+        return $this->hasCapacity($account) ? null : 'capacity';
     }
 
     public function provision(array $order, ?ExternalIdentity $identity, bool $saleManaged = false): ?array

@@ -1,0 +1,15 @@
+{% extends '_layout.txt.twig' %}
+
+{% block content %}
+{{ subject }}
+
+{% if overdue_on %}
+Your reply in {{ topic_title }} at {{ company_name }} was due on {{ overdue_on }}.
+{% else %}
+You have a new message in {{ topic_title }} at {{ company_name }}.
+{% if expects_reply %}Your accountant has requested a reply.
+{% endif %}
+{% endif %}
+Open conversation
+{{ topic_url }}
+{% endblock %}

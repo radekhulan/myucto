@@ -40,6 +40,12 @@ const m = vi.hoisted(() => ({
       bank_transaction_id: null, tax_document_invoice_id: null, created_at: '2026-01-05 10:00:00',
       taken_over: true, taken_over_locked: true, prior_year: false, tax_declared_by_origin: false, money_s3_filler: true,
     },
+    {
+      id: 75, invoice_id: 9, paid_on: '2026-02-02', amount: 30, currency: 'CZK', variable_symbol: null,
+      bank_reference: null, note: 'PPD-2099-0001', source: 'cash',
+      bank_transaction_id: null, tax_document_invoice_id: null, created_at: '2026-02-02 10:00:00',
+      taken_over: false, taken_over_locked: false, prior_year: false, cash_document_number: 'PPD-2099-0001',
+    },
   ],
 }))
 
@@ -132,6 +138,15 @@ describe('převzatá úhrada v detailu faktury', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].text()).toContain('✕')
     expect(rows[0].find('[data-test="payment-locked-taken-over"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('platbu z pokladního dokladu nenabídne smazat, ruší ji storno dokladu', async () => {
+    const wrapper = await mountDetail()
+    const lock = wrapper.find('[data-test="payment-locked-cash"]')
+    expect(lock.exists()).toBe(true)
+    expect(lock.attributes('title')).toBe('invoice.payments.locked_cash')
+    expect(lock.element.closest('tr')!.textContent).not.toContain('✕')
     wrapper.unmount()
   })
 

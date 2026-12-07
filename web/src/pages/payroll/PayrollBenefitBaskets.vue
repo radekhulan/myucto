@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
+import type { ActionIcon } from '@/components/ui/buttonStyles'
 /**
  * Přehled čerpání košů osvobození za firmu (§ 6 odst. 9 ZDP).
  *
@@ -23,6 +25,7 @@
  */
 import { computed, onMounted, ref, watch, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import {
   BENEFIT_EXEMPTION_BASKETS,
   MONTHLY_BENEFIT_EXEMPTION_BASKETS,
@@ -40,19 +43,15 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import PayrollFoodServiceTipsPanel from '@/pages/payroll/PayrollFoodServiceTipsPanel.vue'
 import { formatMoneyMinor as money } from '@/composables/useFormat'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
+import { payrollQueryPeriod } from './payrollComponentsUi'
 
 const { t } = useI18n()
+const route = useRoute()
 const pageId = useId()
 
 const PAGE_SIZE = 50
 
 type BasketTab = 'annual' | 'monthly'
-
-/** Aktuální měsíc jako `YYYY-MM`; `toISOString` by posunul lednový začátek o TZ. */
-function thisMonth(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-}
 
 const items = ref<BenefitBasketUsage[]>([])
 const years = ref<number[]>([])
@@ -65,7 +64,8 @@ const error = ref('')
 
 const tab = ref<BasketTab>('annual')
 const year = ref(new Date().getFullYear())
-const period = ref(thisMonth())
+const period = ref(payrollQueryPeriod(route.query))
+watch(() => route.query.period, () => { period.value = payrollQueryPeriod(route.query, period.value) })
 const basket = ref<PayrollBenefitExemptionBasket | ''>('')
 const search = ref('')
 
@@ -73,9 +73,9 @@ const monthly = computed(() => tab.value === 'monthly')
 // Popisky se skládají z LITERÁLNÍCH klíčů, ne z `${tab}` — statická i18n brána
 // (`web/scripts/check-i18n.mjs`) na složený klíč nedosáhne a chybějící překlad
 // by se projevil až syrovým kódem na obrazovce.
-const tabs = computed<{ key: BasketTab; label: string }[]>(() => [
-  { key: 'annual', label: t('payroll.benefit_baskets.tab_annual') },
-  { key: 'monthly', label: t('payroll.benefit_baskets.tab_monthly') },
+const tabs = computed<{ key: BasketTab; label: string; icon: ActionIcon }[]>(() => [
+  { key: 'annual', icon: 'calendar', label: t('payroll.benefit_baskets.tab_annual') },
+  { key: 'monthly', icon: 'clock', label: t('payroll.benefit_baskets.tab_monthly') },
 ])
 const basketOptions = computed(() =>
   monthly.value ? MONTHLY_BENEFIT_EXEMPTION_BASKETS : BENEFIT_EXEMPTION_BASKETS,
@@ -165,7 +165,7 @@ function resetFilters() {
   basket.value = ''
   search.value = ''
   year.value = new Date().getFullYear()
-  period.value = thisMonth()
+  period.value = payrollQueryPeriod(route.query)
 }
 
 /**
@@ -245,12 +245,15 @@ onMounted(load)
         role="tab"
         :aria-selected="tab === item.key"
         :data-test="`basket-tab-${item.key}`"
-        class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+        class="-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
         :class="tab === item.key
           ? 'border-payroll-600 text-payroll-600'
           : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
         @click="selectTab(item.key)"
-      >{{ item.label }}</button>
+      >
+        <TabIcon :name="item.icon" />
+        {{ item.label }}
+      </button>
     </div>
 
     <div class="bg-primary-50 border border-primary-200 rounded-lg p-4 mb-4 text-sm text-neutral-700">

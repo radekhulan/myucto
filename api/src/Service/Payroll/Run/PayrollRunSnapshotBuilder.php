@@ -460,12 +460,11 @@ final class PayrollRunSnapshotBuilder
                     'employment',
                     $employmentId,
                     // Jméno vpředu (Q15-11): 187 stejných vět bez osoby nešlo
-                    // v kontrolách běhu přiřadit. Varování schválení nezastaví,
-                    // text proto neříká „nejdřív", jen co to znamená pro JMHZ.
+                    // v kontrolách běhu přiřadit.
                     sprintf(
                         '%s: pracovní vztah nemá za období založenou a schválenou pracovní dobu. '
-                        . 'Běh jde schválit i tak, ale zamknutím vstupů se stav zmrazí '
-                        . 'a měsíční hlášení ČSSZ ji neuvidí — schvalte ji před přípravou hlášení.',
+                        . 'Doplňte a schvalte docházku před výpočtem mezd, aby se uložila do podkladů pro JMHZ. '
+                        . 'Po výpočtu můžete před schválením běhu použít Obnovit podklady a přepočítat.',
                         (string) $row['full_name'],
                     ),
                     "/payroll/time?employment={$employmentId}&period=" . substr($periodStart, 0, 7),
@@ -605,10 +604,14 @@ final class PayrollRunSnapshotBuilder
                 && ($hourlyPreview['complete'] ?? false) === true
                 && ($hourlyPreview['settlement_only'] ?? true) === false
                 && (int) ($hourlyPreview['payable_total_minor'] ?? 0) > 0;
+            $pendingRecurring = $pendingRecurringCounts[$employmentId] ?? 0;
+            $hourlyEvidenceMissing = isset($hourlyTerms[$employmentId]) && !($hourlyPreview['complete'] ?? false);
             // Neschválené vstupy už hlásí `draft_inputs_present`; vztah, kterému
             // chybí jen jejich schválení, „bez vstupu" není a druhá hláška by
             // tentýž problém jen opakovala.
-            if ($inputs === [] && $draftCount === 0 && !$deferredWithoutIncome && !$hourlyWagePending) {
+            if ($inputs === [] && $draftCount === 0 && !$deferredWithoutIncome && !$hourlyWagePending
+                && (!$hourlyEvidenceMissing || $pendingRecurring > 0)
+            ) {
                 // Vztah bez složky je většinou chyba zadání (zapomenutá mzda).
                 // Výjimku (override) tu NEnabízíme: když měsíc bez vstupu
                 // nevysvětluje schválená nepřítomnost, zastaví vztah zákonný
@@ -617,7 +620,6 @@ final class PayrollRunSnapshotBuilder
                 // a schválená výjimka by se po přepočtu vrátila jako blokátor.
                 // Dřív ji šlo „schválit u všech", běh přesto neprošel a výjimka
                 // jen klamala. Náprava je vstup, ne podpis — proto proklik.
-                $pendingRecurring = $pendingRecurringCounts[$employmentId] ?? 0;
                 $validations[] = new PayrollRunValidation(
                     'warning',
                     'employment_without_inputs',
@@ -649,7 +651,7 @@ final class PayrollRunSnapshotBuilder
                             . '&employment=' . $employmentId,
                     false,
                 );
-            } elseif (($pendingRecurringCounts[$employmentId] ?? 0) > 0) {
+            } elseif ($pendingRecurring > 0) {
                 // Vztah má jiné vstupy (náhradu, příplatek), ale pravidelná složka
                 // — typicky měsíční mzda — za měsíc vstup nemá: předpis skončil
                 // v ručním posouzení. Bez téhle kontroly se mzda tiše nevyplatila.
@@ -1663,7 +1665,7 @@ final class PayrollRunSnapshotBuilder
             $periodEnd,
             $starts,
         ) as $assessment) {
-            foreach ($this->overtimeLimits->validations($assessment) as $validation) {
+            foreach ($this->overtimeLimits->validations($assessment, $periodStart) as $validation) {
                 $validations[] = $validation;
             }
         }
@@ -2450,12 +2452,9 @@ final class PayrollRunSnapshotBuilder
                 'employment',
                 $employmentId,
                 sprintf(
-                    '%s: k pracovnímu vztahu chybí registrace zaměstnance '
-                    . 'u ČSSZ (JMHZ). Registruje se i každá DPP a DPČ bez '
-                    . 'účasti na pojištění. Podejte ji v Mzdy → Podání → '
-                    . 'Registrace zaměstnance, nebo — byla-li podána mimo '
-                    . 'aplikaci — odškrtněte v checklistu vztahu položku '
-                    . '„Registrace ČSSZ / JMHZ".',
+                    '%s: Chybí registrace u ČSSZ. Podejte ji v Mzdy → Podání a hlášení. '
+                    . 'U DPP a DPČ se registrace podává i bez účasti na pojištění. '
+                    . 'Pokud jste ji podali jinde, na kartě pracovního vztahu označte „Registrace ČSSZ / JMHZ“ jako splněnou.',
                     (string) $row['full_name'],
                 ),
                 "/payroll/people?person={$employeeId}&employment={$employmentId}&panel=employment_checklist&field=social_jmhz_registration",
@@ -2479,11 +2478,8 @@ final class PayrollRunSnapshotBuilder
                 'employment',
                 $employmentId,
                 sprintf(
-                    '%s: k pracovnímu vztahu chybí oznámení nástupu zdravotní '
-                    . 'pojišťovně. Podejte je v Mzdy → Podání → Zdravotní '
-                    . 'pojišťovny, nebo — bylo-li podáno mimo aplikaci — '
-                    . 'odškrtněte v checklistu vztahu položku „Registrace '
-                    . 'zdravotní pojišťovny".',
+                    '%s: Chybí oznámení nástupu zdravotní pojišťovně. Podejte ho v Mzdy → Podání a hlášení → Zdravotní pojišťovny. '
+                    . 'Pokud jste ho oznámili jinde, na kartě pracovního vztahu označte „Registrace zdravotní pojišťovny“ jako splněnou.',
                     (string) $row['full_name'],
                 ),
                 "/payroll/people?person={$employeeId}&employment={$employmentId}&panel=employment_checklist&field=health_insurance_registration",

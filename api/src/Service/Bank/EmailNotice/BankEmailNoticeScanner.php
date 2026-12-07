@@ -194,10 +194,16 @@ final class BankEmailNoticeScanner
         ];
 
         try {
-            $messages = $this->imap->latest($settings, $limit);
-            $summary['fetched'] = count($messages);
-            foreach ($messages as $message) {
+            foreach ($this->imap->latest($settings, $limit) as $message) {
+                if ($message instanceof ImapMessageReadFailure) {
+                    $summary['errors']++;
+                    $summary['error'] ??= $message->reason;
+                    $summary['details'][] = ['status' => 'read_failed', 'uid' => $message->uid, 'reason' => $message->reason];
+                    continue;
+                }
+                $summary['fetched']++;
                 $result = $this->processMessage($supplierId, $settings, $message, $scope);
+                unset($message);
                 $summary['details'][] = $result;
                 $attachments = (array) ($result['attachments'] ?? []);
                 $summary['attachments_considered'] += (int) ($attachments['considered'] ?? 0);
@@ -231,7 +237,8 @@ final class BankEmailNoticeScanner
                     $summary['postprocess_errors']++;
                 }
             }
-            $this->repo->updateScanStatus($supplierId, $accountId, 'ok', null);
+            $scanError = $summary['error'] ?? null;
+            $this->repo->updateScanStatus($supplierId, $accountId, $scanError === null ? 'ok' : 'error', $scanError);
         } catch (\Throwable $e) {
             $summary['errors']++;
             $summary['error'] = $e->getMessage();

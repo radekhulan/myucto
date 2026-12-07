@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 import type { DimensionOverview } from '@/api/dimensions'
 
 const m = vi.hoisted(() => ({
@@ -39,6 +39,11 @@ function overview(): DimensionOverview {
   }
 }
 
+/** Nabídka je teleportovaná na <body>, proto se hledá v celém dokumentu. */
+function menuOptions() {
+  return [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].map(el => new DOMWrapper(el))
+}
+
 describe('DimensionPicker', () => {
   beforeEach(async () => {
     m.overview.mockReset()
@@ -54,7 +59,7 @@ describe('DimensionPicker', () => {
   it('nabízí hodnoty ve stromovém pořadí s cestou nadřízených a bez uzavřených', async () => {
     const wrapper = mount(DimensionPicker, { props: { typeId: 7, modelValue: null }, attachTo: document.body })
     await wrapper.get('input[role="combobox"]').trigger('focus')
-    const options = wrapper.findAll('[role="option"]').map(o => o.text())
+    const options = menuOptions().map(o => o.text())
     expect(options).toEqual(['CZ – Česko', 'BRNO – BrnoČesko', 'SK – Slovensko'])
     wrapper.unmount()
   })
@@ -70,7 +75,7 @@ describe('DimensionPicker', () => {
     const input = wrapper.get('input[role="combobox"]')
     await input.trigger('focus')
     await input.setValue('česko')
-    const options = wrapper.findAll('[role="option"]')
+    const options = menuOptions()
     expect(options.map(o => o.text())).toEqual(['CZ – Česko', 'BRNO – BrnoČesko'])
     await options[1].trigger('click')
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([3])
@@ -83,8 +88,34 @@ describe('DimensionPicker', () => {
     expect(wrapper.findAll('[data-test="dimension-picker"]')).toHaveLength(1)
     const input = wrapper.get('input[role="combobox"]')
     await input.trigger('focus')
-    await wrapper.findAll('[role="option"]')[2].trigger('click')
+    await menuOptions()[2].trigger('click')
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([{ 7: 4 }])
+    wrapper.unmount()
+  })
+
+  // Přímí uživatelé DimensionPicker (hromadné akce, filtry výkazů) i DimensionFields bez atributu `teleport`.
+  it.each([
+    ['DimensionPicker', () => ({ component: DimensionPicker, props: { typeId: 7, modelValue: null }, emitted: 4 })],
+    ['DimensionFields', () => ({ component: DimensionFields, props: { modelValue: { 7: null } }, emitted: { 7: 4 } })],
+  ] as const)('nabídka %s se ve výchozím stavu teleportuje mimo box s overflow, který by ji ořízl', async (_name, setup) => {
+    const host = document.createElement('section')
+    host.style.overflow = 'hidden'
+    document.body.appendChild(host)
+    const { component, props, emitted } = setup()
+    const wrapper = mount(component as never, { props: props as never, attachTo: host })
+    await flushPromises()
+    await wrapper.get('input[role="combobox"]').trigger('focus')
+    const listbox = document.body.querySelector<HTMLElement>('[role="listbox"]')
+    expect(listbox).not.toBeNull()
+    expect(host.contains(listbox)).toBe(false)
+    expect(listbox!.style.position).toBe('fixed')
+    // Volba mimo komponentu: mousedown nesmí nabídku zavřít dřív, než klik vybere hodnotu.
+    await menuOptions()[2].trigger('mousedown')
+    // Klik dopadne na volbu, která je po mousedown pořád v dokumentu (zavřená nabídka by ji odstranila).
+    const option = menuOptions()[2]
+    expect(option).toBeDefined()
+    await option.trigger('click')
+    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([emitted])
     wrapper.unmount()
   })
 

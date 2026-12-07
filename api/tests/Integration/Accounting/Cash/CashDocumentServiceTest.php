@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting\Cash;
 
+use MyInvoice\Action\Invoice\DeletePaymentAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\JournalEntryRepository;
@@ -19,12 +22,15 @@ use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Invoice\InvoicePaymentService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use MyInvoice\Tests\Support\AnalyticAccountFixture;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response as Psr7Response;
 
 /**
  * Integrační testy CashDocumentService (mini-epic POKLADNA #14, §7.2). Podvojnost
@@ -49,6 +55,8 @@ final class CashDocumentServiceTest extends TestCase
     private DocumentLockService $documentLocks;
     private PostingService $posting;
     private DocumentSeriesService $documentSeries;
+    private InvoicePaymentService $invoicePayments;
+    private DeletePaymentAction $deletePaymentAction;
 
     private int $supplierId = 0;
     private int $currencyId = 0;
@@ -74,6 +82,8 @@ final class CashDocumentServiceTest extends TestCase
             $this->documentLocks = $container->get(DocumentLockService::class);
             $this->posting   = $container->get(PostingService::class);
             $this->documentSeries = $container->get(DocumentSeriesService::class);
+            $this->invoicePayments = $container->get(InvoicePaymentService::class);
+            $this->deletePaymentAction = $container->get(DeletePaymentAction::class);
             $seeder          = $container->get(ChartOfAccountsSeeder::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
@@ -931,11 +941,79 @@ final class CashDocumentServiceTest extends TestCase
         // (e) bez reason → chyba.
         $sale2 = $this->service->create($this->supplierId, $this->sale($reg, 100.00), $this->userId);
         try {
-            $this->service->reverse($this->supplierId, $sale2['id'], ['reason' => 'ab'], $this->userId);
+            $this->service->reverse($this->supplierId, $sale2['id'], ['reason' => ' '], $this->userId);
             self::fail('Storno bez důvodu musí selhat.');
         } catch (CashException $e) {
             self::assertSame('reason_required', $e->errorCode);
         }
+    }
+
+    /**
+     * Úhradu faktury ze zaúčtovaného PPD ruší jen storno dokladu. Smazání samotné platby
+     * (detail faktury, „Zrušit úhradu“) by doklad nechalo v pokladně i v pokladní knize.
+     */
+    public function testInvoicePaymentFromCashDocumentIsCancelledOnlyByReversal(): void
+    {
+        $reg = $this->makeRegister();
+        $invoiceId = $this->saleInvoice('FV-2099-400', $this->client('Odběratel', true, false), 1000.00, $this->currencyId);
+        $pay = $this->service->create($this->supplierId, $this->doc([
+            'purpose' => 'invoice_payment', 'doc_type' => 'in', 'total_amount' => 1000.00, 'invoice_id' => $invoiceId,
+        ], $reg), $this->userId);
+        $paymentId = (int) $this->paymentRows($invoiceId)[0]['id'];
+        $docNumber = (string) $this->service->get($this->supplierId, $pay['id'])['doc_number'];
+        self::assertSame($docNumber, $this->invoicePayments->listFor($invoiceId)[0]['cash_document_number']);
+
+        foreach ([fn () => $this->invoicePayments->deletePayment($paymentId), fn () => $this->invoicePayments->deleteAllForInvoice($invoiceId)] as $delete) {
+            $message = null;
+            try {
+                $delete();
+            } catch (\RuntimeException $e) {
+                $message = $e->getMessage();
+            }
+            self::assertNotNull($message, 'Platba z pokladního dokladu se smazala bez storna dokladu.');
+            self::assertStringContainsString('pokladního dokladu ' . $docNumber, $message);
+            self::assertStringContainsString('stornem dokladu v Pokladně', $message);
+        }
+        $request = (new ServerRequestFactory())->createServerRequest('DELETE', '/api/invoices')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session');
+        $response = ($this->deletePaymentAction)($request, new Psr7Response(), ['id' => (string) $invoiceId, 'paymentId' => (string) $paymentId]);
+        $response->getBody()->rewind();
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('payment_locked', json_decode((string) $response->getBody(), true)['error']['code'] ?? null);
+        self::assertCount(1, $this->paymentRows($invoiceId));
+        self::assertSame('paid', $this->invoiceRow($invoiceId)['status']);
+
+        $this->service->reverse($this->supplierId, $pay['id'], ['reason' => 'Storno úhrady', 'entry_date' => self::YEAR . '-06-30'], $this->userId);
+        self::assertSame('reversed', $this->docStatus($pay['id']));
+        self::assertCount(0, $this->paymentRows($invoiceId));
+        self::assertNotSame('paid', $this->invoiceRow($invoiceId)['status']);
+    }
+
+    /**
+     * Doklad, jehož úhradu faktury někdo smazal mimo doklad (platba už neexistuje), jde
+     * stornovat i smazat. Krok s platbou se přeskočí, zbytek storna proběhne.
+     */
+    public function testReverseAndDeleteSkipInvoicePaymentDeletedOutsideDocument(): void
+    {
+        $reg = $this->makeRegister();
+        $invoiceId = $this->saleInvoice('FV-2099-401', $this->client('Odběratel', true, false), 1000.00, $this->currencyId);
+        $first = $this->service->create($this->supplierId, $this->doc([
+            'purpose' => 'invoice_payment', 'doc_type' => 'in', 'total_amount' => 400.00, 'invoice_id' => $invoiceId,
+        ], $reg), $this->userId);
+        $second = $this->service->create($this->supplierId, $this->doc([
+            'purpose' => 'invoice_payment', 'doc_type' => 'in', 'total_amount' => 600.00, 'invoice_id' => $invoiceId,
+        ], $reg), $this->userId);
+        $this->db->pdo()->prepare('DELETE FROM invoice_payments WHERE invoice_id = ?')->execute([$invoiceId]);
+
+        $rev = $this->service->reverse($this->supplierId, $first['id'], ['reason' => 'Storno úhrady', 'entry_date' => self::YEAR . '-06-30'], $this->userId);
+        self::assertGreaterThan(0, $rev['reversal_entry_id']);
+        self::assertSame('reversed', $this->docStatus($first['id']));
+        self::assertNull($this->service->get($this->supplierId, $first['id'])['invoice_payment_id']);
+
+        $this->service->deleteDocument($this->supplierId, $second['id']);
+        self::assertSame(1, $this->countDocuments($reg), 'Zbývá jen stornovaný první doklad.');
     }
 
     public function testDeleteDocumentRemovesJournalEntries(): void

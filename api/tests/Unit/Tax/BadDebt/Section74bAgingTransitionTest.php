@@ -28,6 +28,7 @@ final class Section74bAgingTransitionTest extends TestCase
             'advance_paid_amount' => 0,
             'bank_paid' => 0,
             'cash_paid' => 0,
+            'offset_paid' => 0,
             'vat_deduction_percent' => 100,
             'status' => 'received',
             'vendor_dic' => null,

@@ -22,7 +22,7 @@ const auth = useAuthStore()
 const toast = useToast()
 const supplier = useSupplierStore()
 const paneActive = usePaneActivity()
-const messageWorkload = ref({ unread_topics: 0, action_required: 0 })
+const messageWorkload = ref({ unread_topics: 0, action_required: 0, overdue: 0 })
 let workloadRevision = 0
 
 async function loadMessageWorkload() {
@@ -41,7 +41,7 @@ function refreshMessageWorkload() {
 }
 
 watch([() => supplier.currentSupplierId, () => auth.canRead('documents.messages')], () => {
-  messageWorkload.value = { unread_topics: 0, action_required: 0 }
+  messageWorkload.value = { unread_topics: 0, action_required: 0, overdue: 0 }
   void loadMessageWorkload()
 }, { immediate: true })
 watch(paneActive, active => { if (active) refreshMessageWorkload() })
@@ -110,8 +110,16 @@ const pwaItem = computed<ActionItem | null>(() => {
   return { type: PWA_INSTALL_ITEM_TYPE, severity: 'low', title: '', hint: '', link: '', dismissible: true }
 })
 const messageItems = computed<ActionItem[]>(() => {
-  const { unread_topics, action_required } = messageWorkload.value
+  const { unread_topics, action_required, overdue } = messageWorkload.value
   const items: ActionItem[] = []
+  if (overdue > 0) items.push({
+    type: 'company_message_overdue',
+    severity: 'high',
+    title: t('company_messages.overdue_title'),
+    hint: t('company_messages.overdue_count', overdue),
+    link: companyMessageWorkloadPath('overdue'),
+    dismissible: false,
+  })
   if (unread_topics > 0) items.push({
     type: 'company_messages',
     severity: 'medium',

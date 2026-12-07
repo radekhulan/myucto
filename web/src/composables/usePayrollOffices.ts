@@ -1,48 +1,28 @@
-import { payrollApi, type PayrollOffice } from '@/api/payroll'
+import { payrollApi, type PayrollOnboardingDefaults, type PayrollOfficeOption } from '@/api/payroll'
+import { requestSupplierIdNumber } from '@/workspace/supplierContext'
 
-/**
- * Mzdové účtárny zaměstnavatele pro výběr na kartě pracovního vztahu.
- *
- * Načte se NEJVÝŠ JEDNOU za běh aplikace, ne při každém otevření karty —
- * účtáren je hrstka a nastavení zaměstnavatele je jedno. Stejný vzor jako
- * `usePayrollDefaultInsurer`.
- *
- * Selhání se schválně polyká: nastavení zaměstnavatele je za právem
- * `payroll.settings`, které mzdová účetní s právem jen na kartu osoby mít
- * nemusí. Prázdná nabídka je nepříjemnost, zablokovaná karta chyba — proto
- * i synchronní pád (např. chybějící metoda v testovací atrapě) končí prázdným
- * seznamem, ne výjimkou.
- */
-let cached: PayrollOffice[] | undefined
-let pending: Promise<PayrollOffice[]> | null = null
+const emptyDefaults: PayrollOnboardingDefaults = { offices: [], default_office_id: null, default_health_insurer_code: null }
+const pendingOrLoaded = new Map<number, Promise<PayrollOnboardingDefaults>>()
 
-export function loadPayrollOffices(): Promise<PayrollOffice[]> {
-  if (cached !== undefined) return Promise.resolve(cached)
-  if (pending === null) {
-    try {
-      pending = payrollApi.employerSettings()
-        .then((settings) => {
-          cached = (settings.offices ?? []).filter(office => office.is_active)
-          return cached
-        })
-        .catch(() => {
-          cached = []
-          return cached
-        })
-        .finally(() => {
-          pending = null
-        })
-    } catch {
-      cached = []
-      return Promise.resolve(cached)
-    }
-  }
+export function loadPayrollOnboardingDefaults(): Promise<PayrollOnboardingDefaults> {
+  const supplierId = requestSupplierIdNumber()
+  const existing = pendingOrLoaded.get(supplierId)
+  if (existing) return existing
 
-  return pending
+  const loading = Promise.resolve()
+    .then(() => payrollApi.onboardingDefaults())
+    .catch(() => {
+      if (pendingOrLoaded.get(supplierId) === loading) pendingOrLoaded.delete(supplierId)
+      return emptyDefaults
+    })
+  pendingOrLoaded.set(supplierId, loading)
+  return loading
 }
 
-/** Jen pro testy — vyprázdní paměť mezi případy. */
+export function loadPayrollOffices(): Promise<PayrollOfficeOption[]> {
+  return loadPayrollOnboardingDefaults().then(defaults => defaults.offices)
+}
+
 export function resetPayrollOffices(): void {
-  cached = undefined
-  pending = null
+  pendingOrLoaded.clear()
 }

@@ -297,8 +297,8 @@ final class PeriodGuardTest extends TestCase
         // reason je povinný i po revertu
         $this->closing->revertStep($this->supplierId, $this->periodId, 'close_books', $this->rv(), $this->meta());
         $this->setStatusRaw('closed'); // revert vrátil closing; guard testujeme z closed
-        $res = $this->postStatus(['status' => 'open', 'row_version' => $this->rv(), 'reason' => 'krátký']);
-        self::assertSame(422, $res['status'], 'reason < 10 znaků → validation_failed.');
+        $res = $this->postStatus(['status' => 'open', 'row_version' => $this->rv(), 'reason' => ' ']);
+        self::assertSame(422, $res['status'], 'Prázdný důvod musí být odmítnut.');
         self::assertSame('validation_failed', $res['body']['error']['code']);
 
         // po revertu (closing zápis smazán) reopen projde + audit s reason

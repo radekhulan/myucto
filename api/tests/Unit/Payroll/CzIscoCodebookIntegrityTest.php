@@ -76,10 +76,15 @@ final class CzIscoCodebookIntegrityTest extends TestCase
             $path = $root . '/' . str_replace('\\', '/', $m[2]);
             self::assertFileExists($path);
             self::assertSame($m[1], hash_file('sha256', $path), "Otisk {$m[2]} nesedí.");
-            $seen[basename($m[2])] = true;
+            $seen[] = $m[2];
         }
-        self::assertArrayHasKey('manifest.json', $seen);
-        self::assertArrayHasKey('klasifikace_zamestnani_systematicka_cast_2026_02_01.xlsx', $seen);
+        sort($seen);
+        self::assertSame([
+            'classification-2026-02-01/klasifikace_zamestnani_systematicka_cast_2026_02_01.xlsx',
+            'classification-2026-02-01/manifest.json',
+            'classification-2027-01-01/CIS80156_CS_2027-01-01.csv',
+            'classification-2027-01-01/manifest.json',
+        ], $seen);
     }
 
     public function testTamperedManifestIsRejected(): void

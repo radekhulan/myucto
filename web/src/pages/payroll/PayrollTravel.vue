@@ -9,7 +9,7 @@ import { apiErrorMessage } from '@/api/errors'
 import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatMoneyMinor as money } from '@/composables/useFormat'
-import { payrollWorkingPeriod } from './payrollComponentsUi'
+import { payrollQueryPeriod } from './payrollComponentsUi'
 import { payrollWallTimeToIso } from './payrollTime'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
@@ -89,10 +89,7 @@ const employments = ref<PayrollAbsenceEmployment[]>([])
  * (`?period=2026-09&trip=12`): stránka otevře rovnou její editor, kde se
  * zapisuje den předložení dokladů.
  */
-const queryPeriod = typeof route.query.period === 'string' && /^\d{4}-\d{2}$/.test(route.query.period)
-  ? route.query.period
-  : null
-const period = ref(queryPeriod ?? payrollWorkingPeriod())
+const period = ref(payrollQueryPeriod(route.query))
 const editorOpen = ref(false)
 const editingTrip = ref<TravelTrip | null>(null)
 const formError = ref('')
@@ -536,10 +533,12 @@ function removeMeal(index: number) {
 }
 
 watch(period, () => {
+  if (route.query.period !== period.value) void router.replace({ query: { ...route.query, period: period.value } })
   // Jiné období = jiná množina cest; zůstat na třetí stránce by ukázalo prázdno.
   offset.value = 0
   void load()
 })
+watch(() => route.query.period, () => { period.value = payrollQueryPeriod(route.query, period.value) })
 onMounted(load)
 </script>
 

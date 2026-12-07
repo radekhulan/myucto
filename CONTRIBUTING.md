@@ -27,6 +27,12 @@ funkčnost, podstatné opravy nebo dlouhodobou údržbu. Připomenout se můžet
 
 ## Jak poslat pull request
 
+Před implementací větší změny, například nové agendy nebo zásahu do zavedeného
+pracovního postupu, založte na GitHubu issue jako **FR (Feature Request)**. Popište,
+jaký problém má změna řešit, koho se dotkne a jaký má mít rozsah. S implementací
+začněte po odsouhlasení návrhu a schválené issue odkažte z pull requestu. Běžné
+opravy chyb lze poslat přímo jako pull request.
+
 1. Forkněte repozitář a založte tematickou větev; posílejte menší, zaměřené PR.
 2. Dodržujte konvence repozitáře:
    - databázové změny výhradně idempotentními migracemi přes

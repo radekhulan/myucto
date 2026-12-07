@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import type { PayrollRun, PayrollRunReadiness, PayrollRunValidation } from '@/api/payroll'
 
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   runs: vi.fn(),
   runDetail: vi.fn(),
@@ -16,6 +18,7 @@ const m = vi.hoisted(() => ({
   overrideBulk: vi.fn(),
   revokeOverride: vi.fn(),
   approveInputsBatch: vi.fn(),
+  canRead: vi.fn(),
   canWrite: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
@@ -34,6 +37,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({
+  RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
   useRouter: () => ({ push: m.push, replace: m.replace }),
   // Období si stránka drží v URL, ať přežije obnovení i sdílený odkaz.
   useRoute: () => ({ query: {}, fullPath: '/payroll/runs?period=2026-02' }),
@@ -80,7 +84,7 @@ vi.mock('@/api/payrollAbsences', () => ({
   payrollAbsenceApi: { fillProbableFromRate: m.fillProbable, compensationRecalculationPreview: m.compensationPreview },
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canWrite: m.canWrite }),
+  useAuthStore: () => ({ canRead: m.canRead, canWrite: m.canWrite }),
 }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: m.success, error: m.error }),
@@ -148,6 +152,7 @@ describe('PayrollRuns', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    m.canRead.mockReturnValue(true)
     m.canWrite.mockReturnValue(true)
     m.runs.mockResolvedValue([run()])
     m.total.mockReturnValue(undefined)
@@ -177,6 +182,27 @@ describe('PayrollRuns', () => {
    * Prázdný seznam běhů a nenačtený seznam běhů vedou uživatele k opačnému
    * jednání (založ běh vs. zkus to znovu), takže je nesmí kreslit stejně.
    */
+  it('nabídne další období až po uzavření všech běhů vybraného měsíce', async () => {
+    m.runs.mockResolvedValue([
+      run({ id: 15, period_start: '2026-08-01', status: 'closed', available_commands: [] }),
+      run({ id: 16, period_start: '2026-08-01', status: 'cancelled', available_commands: [] }),
+    ])
+    const closed = mount(PayrollRuns, {
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await flushPromises()
+    expect(JSON.parse(closed.get('[data-test="payroll-month-rollover-next"]').attributes('data-to')!)).toEqual({
+      name: 'payroll-month-guide', query: { period: '2026-09' },
+    })
+
+    m.runs.mockResolvedValue([
+      run({ id: 15, period_start: '2026-08-01', status: 'closed', available_commands: [] }),
+      run({ id: 16, period_start: '2026-08-01', status: 'paid', available_commands: [] }),
+    ])
+    const active = mount(PayrollRuns)
+    await flushPromises()
+    expect(active.find('[data-test="payroll-month-rollover"]').exists()).toBe(false)
+  })
   it('offers a retry instead of an empty state when the runs fail to load', async () => {
     m.runs.mockRejectedValue(new Error('network'))
 
@@ -246,6 +272,21 @@ describe('PayrollRuns', () => {
       expect(secondary.classes().join(' ')).not.toContain('bg-primary-600')
     },
   )
+
+  it.each([false, true])('použije účetní režim daného mzdového roku (%s)', async (postingRequired) => {
+    m.runs.mockResolvedValue([run({
+      status: 'approved',
+      posting_required: postingRequired,
+      available_commands: ['post'],
+    })])
+
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+
+    const label = postingRequired ? 'post' : 'post_tax_evidence'
+    expect(wrapper.get('[data-testid="payroll-run-15-post"]').text()).toBe(`payroll.runs.commands.${label}`)
+    expect(wrapper.get('[data-testid="payroll-run-15-hint"]').text()).toBe(`payroll.runs.command_hint.${label}`)
+  })
 
   it('drží blokující důvod plateb u běhu místo mizejícího toastu', async () => {
     m.runs.mockResolvedValue([run({
@@ -725,6 +766,22 @@ describe('PayrollRuns', () => {
     expect(finding.findAll('a').map(link => link.attributes('href'))).toEqual(['/payroll/time?employment=3&period=2026-08', '/payroll/time?employment=4&period=2026-08'])
   })
 
+  it('při chybějící politice nabídne opravu a jména nechá v rozpisu nálezu', async () => {
+    m.runs.mockResolvedValue([run({ status: 'draft', available_commands: ['lock_inputs'] })])
+    m.readiness.mockReturnValue({ period_start: '2026-08-01', payment_date: '2026-09-15', office_id: null, ready: false, has_findings: true, findings: [
+      { code: 'employer_policy_missing', severity: 'blocker', impact: 'blocking', scope: 'setup', message: 'Chybí mzdová politika.', count: 1, entities: [], remediation_path: '/payroll/settings?tab=policies' },
+      { code: 'person_data_gap', severity: 'warning', impact: 'anytime', scope: 'monthly', message: 'Původní dlouhý výčet osob', count: 100, entity_total: 100, entities: [{ entity_type: 'employee', entity_id: 3, label: 'Syntetická osoba 3', message: 'Chybí pojišťovna.', remediation_path: '/payroll/people?person=3' }] },
+    ] })
+    const wrapper = mount(PayrollRuns, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    await wrapper.get('button[data-testid$="-lock_and_calculate"], button[data-testid$="-lock_inputs"]').trigger('click')
+    const dialog = wrapper.get('[data-test="run-readiness-dialog"]')
+    expect(dialog.find('[data-test="confirm-run-readiness"]').exists()).toBe(false)
+    expect(dialog.text()).toContain('payroll.runs.readiness.fix_before_start')
+    expect(dialog.text()).not.toContain('Původní dlouhý výčet osob')
+    expect(dialog.get('[data-test="run-readiness-dialog-group-anytime"]').element).toHaveProperty('open', false)
+  })
+
   it('chybějící výplatní pravidlo ukáže jako přeložené varování s odkazem na výplatní údaje', async () => {
     m.runs.mockResolvedValue([run({ status: 'draft' })])
     m.readiness.mockReturnValue({ period_start: '2026-08-01', payment_date: '2026-09-15', office_id: null, ready: true, has_findings: true, findings: [{
@@ -822,6 +879,8 @@ describe('PayrollRuns', () => {
     await flushPromises()
 
     const finding = wrapper.get('[data-testid="run-readiness-time_month_not_approved"]')
+    expect(wrapper.get('[data-test="run-readiness-group-revision"]').element).toHaveProperty('open', false)
+    expect(finding.get('details').element).toHaveProperty('open', false)
     expect(finding.get('[data-test="run-readiness-count-time_month_not_approved"]').text()).toContain('225×')
     expect(finding.findAll('a')).toHaveLength(8)
     expect(finding.find('[data-test="run-readiness-entities-time_month_not_approved-not-listed"]').exists()).toBe(true)
@@ -1460,7 +1519,6 @@ describe('PayrollRuns', () => {
       .toContain('payroll.runs.override.reason_required')
   })
 
-  /* Serverová věta o minimu odůvodnění je konkrétnější — musí zůstat v dialogu. */
   it('keeps the server rejection inside the dialog', async () => {
     m.runs.mockResolvedValue([run({
       status: 'calculated',
@@ -1470,7 +1528,7 @@ describe('PayrollRuns', () => {
     m.overrideValidation.mockRejectedValue({
       response: {
         status: 422,
-        data: { error: { message: 'Důvod výjimky musí mít alespoň 20 znaků.' } },
+        data: { error: { message: 'Tento nález již nelze schválit jako výjimku.' } },
       },
     })
 
@@ -1486,7 +1544,7 @@ describe('PayrollRuns', () => {
 
     expect(m.error).not.toHaveBeenCalled()
     expect(document.body.querySelector('[data-test="run-override-error"]')?.textContent)
-      .toContain('alespoň 20 znaků')
+      .toContain('již nelze schválit')
   })
 
   it('shows who approved the exception and why, and lets it be taken back', async () => {
@@ -1657,6 +1715,7 @@ describe('PayrollRuns', () => {
    */
   it.each([
     ['calculated', false],
+    ['approved', true],
     ['posted', true],
     ['closed', true],
   ] as const)('rozcestník na podání u běhu ve stavu %s: %s', async (status, visible) => {
@@ -1850,6 +1909,27 @@ describe('PayrollRuns', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['approved', true, false],
+    ['posted', false, false],
+    ['posted', true, true],
+  ] as const)('odkaz na shodu účtování pro %s s přístupem %s: %s', async (status, canRead, visible) => {
+    m.canRead.mockImplementation(permission => permission === 'payroll.post' && canRead)
+    m.runs.mockResolvedValue([run({ status, can_delete: false, available_commands: [] })])
+    const wrapper = mount(PayrollRuns, {
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    const link = wrapper.find('[data-test="payroll-run-15-posting-reconciliation"]')
+    expect(link.exists()).toBe(visible)
+    if (visible) {
+      expect(JSON.parse(link.attributes('data-to')!))
+        .toEqual({ name: 'payroll-posting-reconciliation', query: { period: '2026-08' } })
+    }
+    wrapper.unmount()
+  })
+
   it('rozpracovaný běh odkazy po schválení nenabízí', async () => {
     m.runs.mockResolvedValue([run({
       status: 'calculated',
@@ -1955,6 +2035,9 @@ describe('PayrollRuns', () => {
 
     const box = wrapper.get('[data-testid="payroll-run-15-source-drift"]')
     expect(box.text()).toContain('payroll.runs.source_drift.title')
+    expect(box.get('[data-test="payroll-run-source-drift-details"]').attributes('open')).toBeUndefined()
+    expect(wrapper.get('[data-testid="payroll-run-15-approve"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="payroll-run-15-approve-blocker-count"]').exists()).toBe(false)
     expect(box.find('[data-test="payroll-run-source-drift-inputs_added"]').exists()).toBe(true)
     expect(box.find('[data-test="payroll-run-source-drift-statutory_evidence_changed"]').exists()).toBe(true)
     expect(box.find('[data-test="payroll-run-source-drift-remuneration_changed"]').exists()).toBe(true)
@@ -2385,12 +2468,15 @@ describe('PayrollRuns', () => {
       can_delete: false,
       available_commands: ['calculate', 'refresh_inputs', 'cancel'],
       source_drift: drift,
+      validations: [validation({ severity: 'blocker', code: 'time_month_not_approved' })],
     })])
 
     const wrapper = mount(PayrollRuns)
     await flushPromises()
 
     expect(wrapper.find('[data-testid="payroll-run-15-refresh_inputs"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="payroll-run-15-next-step-time"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="payroll-run-15-next-step-refresh"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="payroll-run-15-source-drift"]').text())
       .toContain('payroll.runs.source_drift.action_forbidden')
 
@@ -2450,6 +2536,49 @@ describe('PayrollRuns', () => {
     wrapper.unmount()
   })
 
+  it('nechá opravitelné kontroly otevřené, informace sbalí a při chybě obnovy neohlásí čistý stav', async () => {
+    const readiness: PayrollRunReadiness = {
+      period_start: '2026-08-01', payment_date: '2026-09-15', office_id: null, ready: false, has_findings: true,
+      findings: [
+        { code: 'employer_policy_missing', severity: 'blocker', impact: 'blocking', scope: 'setup',
+          message: 'Chybí nastavení firmy.', remediation_path: '/payroll/settings', count: 1, entities: [] },
+        { code: 'technical_note', severity: 'info', impact: 'anytime', scope: 'monthly',
+          message: 'Podrobnost kontroly.', remediation_path: null, count: 1, entities: [] },
+        { code: 'registration_to_complete', severity: 'info', impact: 'anytime', scope: 'monthly',
+          message: 'Otevřete registraci.', remediation_path: '/payroll/submissions', count: 1, entities: [] },
+      ],
+    }
+    m.readiness.mockReturnValue(readiness)
+    m.runs.mockResolvedValue([run({ status: 'draft', available_commands: ['lock_and_calculate'] })])
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+    const details = wrapper.get('details[data-test="run-readiness-group-information"]')
+    expect(details.attributes('open')).toBeUndefined()
+    expect(details.text()).toContain('Podrobnost kontroly.')
+    expect(details.text()).not.toContain('Otevřete registraci.')
+    expect(wrapper.get('[data-testid="run-readiness-employer_policy_missing"] a').attributes('href')).toBe('/payroll/settings')
+    expect(wrapper.get('[data-testid="run-readiness-registration_to_complete"] a').attributes('href')).toBe('/payroll/submissions?period=2026-08')
+
+    await wrapper.get('[data-testid="payroll-run-15-lock_and_calculate"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('details[data-test="run-readiness-dialog-group-information"]')?.hasAttribute('open')).toBe(false)
+    m.runs.mockRejectedValueOnce(new Error('network'))
+    document.body.querySelector<HTMLButtonElement>('[data-test="run-readiness-recheck"]')?.click()
+    await flushPromises()
+    expect(m.error).toHaveBeenCalledWith('payroll.runs.readiness.recheck_failed')
+    expect(m.success).not.toHaveBeenCalledWith('payroll.runs.readiness.all_clear')
+    expect(document.body.querySelector('[data-test="run-readiness-dialog"]')?.textContent).toContain('Chybí nastavení firmy.')
+    expect(m.commandRun).not.toHaveBeenCalled()
+
+    m.readiness.mockReturnValue({ ...readiness, ready: true, has_findings: false, findings: [] })
+    document.body.querySelector<HTMLButtonElement>('[data-test="run-readiness-recheck"]')?.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-test="run-readiness-dialog"]')).toBeNull()
+    expect(wrapper.find('[data-test="run-readiness-clear"]').exists()).toBe(true)
+    expect(m.commandRun).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('bez nálezů se sloučený krok odešle rovnou, bez dialogu', async () => {
     m.readiness.mockReturnValue({
       period_start: '2026-08-01',
@@ -2475,6 +2604,25 @@ describe('PayrollRuns', () => {
     expect(document.body.querySelector('[data-test="run-readiness-dialog"]')).toBeNull()
     expect(m.commandRun).toHaveBeenCalledTimes(1)
 
+    wrapper.unmount()
+  })
+
+  it('evidované nepodepsané prohlášení zůstane v přehledu a nevyžaduje potvrzení před výpočtem', async () => {
+    m.readiness.mockReturnValue({
+      period_start: '2026-08-01', payment_date: '2026-09-15', office_id: null, ready: true, has_findings: true,
+      findings: [{ code: 'tax_declaration_not_signed_summary', severity: 'warning', impact: 'revision', scope: 'monthly',
+        message: 'Prohlášení není podepsáno.', remediation_path: null, count: 3, entities: [] }],
+    } satisfies PayrollRunReadiness)
+    m.runs.mockResolvedValue([run({ status: 'draft', available_commands: ['lock_and_calculate'] })])
+    m.commandRun.mockResolvedValue({ outcome: null })
+
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="run-readiness-tax_declaration_not_signed_summary"]').text()).toContain('Prohlášení není podepsáno.')
+    await wrapper.get('[data-testid="payroll-run-15-lock_and_calculate"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-test="run-readiness-dialog"]')).toBeNull()
+    expect(m.commandRun).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 

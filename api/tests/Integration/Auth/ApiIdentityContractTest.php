@@ -12,6 +12,7 @@ use MyInvoice\Middleware\ApiVersionRewriteMiddleware;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\PermissionMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\ClientRepository;
 use MyInvoice\Routes;
 use MyInvoice\Service\Auth\ApiTokenService;
 use MyInvoice\Service\Auth\SecurityClock;
@@ -143,6 +144,61 @@ final class ApiIdentityContractTest extends TestCase
         self::assertNull($me['token']);
     }
 
+    public function testRoleTokenCreatesDraftWithoutReadAccessAndRespectsCompanyPermissions(): void
+    {
+        $roleId = $this->createInvoiceTokenRole();
+        $accountant = (int) $this->pdo->query("SELECT id FROM roles WHERE system_key = 'accountant'")->fetchColumn();
+        $this->pdo->prepare('UPDATE user_suppliers SET role_id = ? WHERE user_id = ? AND supplier_id = ?')
+            ->execute([$accountant, $this->user, $this->company]);
+        $this->pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')
+            ->execute([$this->user, $this->otherCompany]);
+        $token = $this->issueToken(null, $roleId);
+        $legacy = $this->issueToken(null);
+
+        $me = $this->get('/api/v1/auth/api-me', $token, $this->company);
+        self::assertSame($roleId, $me['token']['role_id']);
+        self::assertSame('Synthetic invoice intake', $me['token']['role_name']);
+        self::assertNull($this->get('/api/v1/auth/api-me', $legacy)['token']['role_id']);
+
+        $this->pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, is_default)
+                             VALUES (?, 'CZK', 'CZK', 'Kč', 'Česká koruna', 'Czech Koruna', 1)")
+            ->execute([$this->company]);
+        $this->pdo->prepare('UPDATE supplier SET default_currency_id = ? WHERE id = ?')
+            ->execute([(int) $this->pdo->lastInsertId(), $this->company]);
+        $client = $this->container->get(ClientRepository::class)->create(
+            ['company_name' => 'Synthetic customer'],
+            $this->company,
+        );
+        $body = ['client_id' => $client, 'issue_date' => '2026-02-01', 'items' => []];
+        $draft = $this->call('/api/v1/invoices', $token, $this->company, expectedStatus: 201, method: 'POST', body: $body);
+        self::assertSame('draft', $draft['status']);
+        foreach (['/api/v1/invoices', '/api/v1/invoices/' . $draft['id']] as $path) {
+            self::assertSame('forbidden_permission', $this->get($path, $token, $this->company, expectedStatus: 403)['error']['code']);
+            $this->get($path, $legacy, $this->company);
+        }
+        $this->call('/api/v1/invoices/' . $draft['id'], $token, $this->company, expectedStatus: 403, method: 'HEAD');
+        self::assertSame('forbidden_permission', $this->call('/api/v1/invoices', $token, $this->otherCompany,
+            expectedStatus: 403, method: 'POST', body: $body)['error']['code']);
+        self::assertSame('insufficient_scope', $this->call('/api/v1/invoices', $legacy, $this->company,
+            expectedStatus: 403, method: 'POST', body: $body)['error']['code']);
+
+        $this->pdo->prepare("UPDATE role_permissions SET access_level = 0 WHERE role_id = ? AND permission_key = 'invoices.create'")
+            ->execute([$roleId]);
+        self::assertSame('forbidden_permission', $this->call('/api/v1/invoices', $token, $this->company,
+            expectedStatus: 403, method: 'POST', body: $body)['error']['code']);
+    }
+
+    public function testTokenFailsWhenItsRoleIsDisabledOrDeleted(): void
+    {
+        $roleId = $this->createInvoiceTokenRole();
+        $token = $this->issueToken($this->company, $roleId);
+        $this->pdo->prepare('UPDATE roles SET is_active = 0 WHERE id = ?')->execute([$roleId]);
+        self::assertSame('invalid_token', $this->get('/api/v1/auth/api-me', $token, expectedStatus: 401)['error']['code']);
+
+        $this->pdo->prepare('DELETE FROM roles WHERE id = ?')->execute([$roleId]);
+        self::assertSame('invalid_token', $this->get('/api/v1/auth/api-me', $token, expectedStatus: 401)['error']['code']);
+    }
+
     public function testVersionAndAuthenticationErrorShapes(): void
     {
         $version = $this->get('/api/v1/version');
@@ -160,10 +216,19 @@ final class ApiIdentityContractTest extends TestCase
         }
     }
 
-    private function issueToken(?int $company): string
+    private function createInvoiceTokenRole(): int
+    {
+        $this->pdo->exec("INSERT INTO roles (name, role_type) VALUES ('Synthetic invoice intake', 'staff')");
+        $roleId = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare("INSERT INTO role_permissions (role_id, permission_key, access_level)
+                             VALUES (?, 'invoices.create', 2)")->execute([$roleId]);
+        return $roleId;
+    }
+
+    private function issueToken(?int $company, ?int $roleId = null): string
     {
         return $this->container->get(ApiTokenService::class)->generateInTransaction(
-            $this->pdo, $this->user, $company, 'API contract test', 'read', seatGate: false,
+            $this->pdo, $this->user, $company, 'API contract test', 'read', seatGate: false, roleId: $roleId,
         )['plaintext'];
     }
 
@@ -174,8 +239,23 @@ final class ApiIdentityContractTest extends TestCase
         array $cookies = [],
         int $expectedStatus = 200,
     ): array {
-        $request = (new ServerRequestFactory())->createServerRequest('GET', 'https://example.test' . $path, ['REMOTE_ADDR' => '127.0.0.1'])
+        return $this->call($path, $token, $supplierId, $cookies, $expectedStatus);
+    }
+
+    private function call(
+        string $path,
+        ?string $token = null,
+        ?int $supplierId = null,
+        array $cookies = [],
+        int $expectedStatus = 200,
+        string $method = 'GET',
+        ?array $body = null,
+    ): array {
+        $request = (new ServerRequestFactory())->createServerRequest($method, 'https://example.test' . $path, ['REMOTE_ADDR' => '127.0.0.1'])
             ->withCookieParams($cookies);
+        if ($body !== null) {
+            $request = $request->withParsedBody($body);
+        }
         if ($token !== null) {
             $request = $request->withHeader('Authorization', 'Bearer ' . $token);
         }
@@ -185,6 +265,6 @@ final class ApiIdentityContractTest extends TestCase
         $response = $this->app->handle($request);
         $raw = (string) $response->getBody();
         self::assertSame($expectedStatus, $response->getStatusCode(), $raw);
-        return json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        return $method === 'HEAD' ? [] : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
     }
 }

@@ -96,6 +96,26 @@ final class PurchaseInvoiceValidationTest extends TestCase
         self::assertArrayHasKey('due_date', $err);
     }
 
+    public function testInvalidOptionalDatesAreRejectedBeforeWriting(): void
+    {
+        foreach (['tax_date', 'delivery_date', 'received_at', 'exchange_rate_date'] as $field) {
+            foreach (['2026-02-31', 0, '0', false, []] as $value) {
+                $data = [$field => $value] + $this->validBase();
+                self::assertArrayHasKey($field, PurchaseInvoiceValidation::invoice($data));
+            }
+        }
+    }
+
+    public function testPaymentFieldsRejectValuesWiderThanTheirColumns(): void
+    {
+        foreach (['account_number' => 34, 'bank_code' => 10, 'iban' => 34, 'bic' => 11, 'variable_symbol' => 20] as $field => $limit) {
+            $data = ['payment' => [$field => str_repeat('1', $limit)]] + $this->validBase();
+            self::assertSame([], PurchaseInvoiceValidation::invoice($data));
+            $data['payment'][$field] .= '1';
+            self::assertArrayHasKey("payment.{$field}", PurchaseInvoiceValidation::invoice($data));
+        }
+    }
+
     public function testVarsymbolTooLongRejected(): void
     {
         $data = $this->validBase();

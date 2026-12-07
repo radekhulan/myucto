@@ -64,7 +64,7 @@ final class PayrollRunStuckExitTest extends TestCase
         $blockedEmployee = (int) $setup['blocked']['employee_id'];
 
         try {
-            $this->runs->excludeEmployee($this->supplierId, $runId, (int) $calculated->run['row_version'], 'excl-short', $this->actors[0], $blockedEmployee, 'chybí');
+            $this->runs->excludeEmployee($this->supplierId, $runId, (int) $calculated->run['row_version'], 'excl-empty', $this->actors[0], $blockedEmployee, ' ');
             self::fail('Vyřazení bez důvodu nesmí projít.');
         } catch (\DomainException $e) {
             self::assertStringContainsString('důvod', $e->getMessage());

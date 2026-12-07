@@ -33,11 +33,16 @@ uložené provenience s touto identitou se dál ověřují proti období.
 ## Balík specifikace pro rok 2027
 
 Vedle balíku 2026 leží balík `dictionary-1.5.0.3` pro vykazovaná období od
-1. 1. 2027. Jde o finální návrh MPSV (připomínkové řízení stále probíhá), stav
-dokumentace k 14. 10. 2026. Klíč balíku je
+1. 1. 2027. Právním podkladem je vyhlášené [nařízení vlády č. 235/2026 Sb.](https://e-sbirka.gov.cz/sb/2026/235),
+které mění nařízení vlády č. 417/2025 Sb. Technické přílohy v tabulce jsou
+verze zveřejněné MPSV k 14. 10. 2026. Klíč balíku je
 `jmhz-xsd-1.5.0.3_dictionary-1.5.0.3_controls-source-1.5.0.4_manifest-v1`,
 otisk manifestu slovníku
 `fc244e34b74117cfc332b62d787738754562b91c61f33ee29370197967f8e5b0`.
+
+Pro REGZEC27 lze v údaji o občanství (10067) uvést `XX` u osoby bez státní
+příslušnosti. Toto rozšíření se řídí [odpovědí MPSV č. 27 k NV2027](https://developers.mpsv.cz/api-list/jednotne-mesicni-hlaseni-zamestnavatelu/documentation/c44a3b8d-fb04-4c28-acf6-01bd06a7a88a?version=31f3dce2-a6c8-4ee2-86d5-2ce88133b0b8).
+Číselník států pro jiné atributy a hodnoty pro REGZEC25 se řídí svými původními pravidly.
 
 | Zdroj | Soubor | Původ | SHA-256 |
 |---|---|---|---|

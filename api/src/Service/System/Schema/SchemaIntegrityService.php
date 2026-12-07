@@ -246,7 +246,9 @@ final class SchemaIntegrityService
                 $current = $have['columns'][$column] ?? null;
                 if ($current === null) {
                     $findings[] = self::finding(self::STATUS_FAIL, 'column_missing', $object, (string) $definition, '');
-                } elseif ($current !== $definition) {
+                } elseif ($current !== $definition && !self::equivalentCompressedJsonDefault(
+                    (string) $column, (string) $definition, (string) $current, $want['checks'], $have['checks'],
+                )) {
                     $core = self::columnCore((string) $definition) !== self::columnCore((string) $current);
                     $findings[] = self::finding(
                         $core ? self::STATUS_FAIL : self::STATUS_WARN,
@@ -392,6 +394,20 @@ final class SchemaIntegrityService
     private static function columnCore(string $definition): string
     {
         return preg_match('/^(.*?) (NOT NULL|NULL)(?: |$)/', $definition, $m) === 1 ? $m[1] . ' ' . $m[2] : $definition;
+    }
+
+    private static function equivalentCompressedJsonDefault(string $column, string $expected, string $actual,
+        array $expectedChecks, array $actualChecks): bool
+    {
+        $definition = 'longtext /*M!100301 COMPRESSED*/ NOT NULL';
+        $withDefault = $definition . " DEFAULT ''";
+        if (!(($expected === $definition && $actual === $withDefault)
+            || ($expected === $withDefault && $actual === $definition))) {
+            return false;
+        }
+
+        $jsonCheck = 'json_valid(`' . $column . '`)';
+        return in_array($jsonCheck, $expectedChecks, true) && in_array($jsonCheck, $actualChecks, true);
     }
 
     /** @return array{severity:string,code:string,object:string,expected:string,actual:string} */

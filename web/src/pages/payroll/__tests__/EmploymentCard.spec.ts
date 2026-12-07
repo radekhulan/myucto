@@ -4,6 +4,10 @@ import { payrollApi, type PayrollEmployment } from '@/api/payroll'
 import DateInput from '@/components/ui/DateInput.vue'
 import { revealField } from '@/utils/revealField'
 
+vi.mock('@/api/payrollAgreementTemplates', () => ({
+  payrollAgreementTemplatesApi: { list: vi.fn().mockResolvedValue([]) },
+}))
+
 vi.mock('@/utils/revealField', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/revealField')>()
   return { ...actual, revealField: vi.fn(actual.revealField) }
@@ -76,11 +80,10 @@ vi.mock('@/api/payroll', () => ({
     searchJmhzMunicipalities: vi.fn().mockResolvedValue([
       { code: '554782', label: 'Hlavní město Praha' },
     ]),
-    // Nabídku mzdových účtáren bere karta z nastavení zaměstnavatele.
-    employerSettings: vi.fn().mockResolvedValue({
+    // Personální formulář dostane pouze údaje aktivních mzdových účtáren.
+    onboardingDefaults: vi.fn().mockResolvedValue({
       offices: [
         { id: 7, code: 'PHA', name: 'Praha', social_security_variable_symbol: null, is_active: true, row_version: 1 },
-        { id: 8, code: 'OLD', name: 'Zrušená', social_security_variable_symbol: null, is_active: false, row_version: 1 },
       ],
     }),
   },
@@ -393,6 +396,40 @@ describe('EmploymentCard', () => {
     // `clearAllMocks` maže jen historii volání, ne návratové hodnoty z továrny.
     vi.clearAllMocks()
     vi.mocked(payrollApi.remunerationOptions).mockResolvedValue({ minimum_hourly_40h_minor: null, ruleset_id: null })
+  })
+
+  it('použije šablonu dohody až v nové účinné verzi a nepřenese starý podklad sazby', async () => {
+    const stored = { ...employment(), relation_type: 'dpp' as const, status: 'active' as const }
+    Object.assign(stored.terms[0]!, { remuneration_type: 'hourly', hourly_rate_minor: 18050, remuneration_basis: 'Stará dohoda', remuneration_basis_kind: 'agreement' })
+    vi.mocked(payrollApi.addEmploymentTerms).mockResolvedValue({ employment: stored, warnings: [] })
+    const wrapper = await mountCard(stored, {
+      global: { stubs: { PayrollAgreementTemplatePicker: { name: 'PayrollAgreementTemplatePicker', template: '<div />' } } },
+    })
+    const picker = wrapper.getComponent({ name: 'PayrollAgreementTemplatePicker' })
+    picker.vm.$emit('apply', {
+      id: 21, row_version: 1, name: 'Sklad DPP', active: true, relation_type: 'dpp',
+      remuneration_type: 'hourly', hourly_rate_minor: 35025, monthly_gross_minor: null,
+      weekly_hours: '12.50', work_place: null, regular_workplace: null,
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-test="terms-hourly-rate"]').element).toHaveProperty('value', '350.25')
+    expect(wrapper.get('[data-test="terms-remuneration-basis"]').element).toHaveProperty('value', '')
+    expect(wrapper.find('[data-test="save-mode-correct"]').exists()).toBe(false)
+    expect(payrollApi.addEmploymentTerms).not.toHaveBeenCalled()
+    const date = wrapper.get('[data-test="agreement-template-effective-from"]').element.closest('label')
+    expect(date).not.toBeNull()
+    const dateInput = wrapper.findAllComponents(DateInput).find(component =>
+      component.element.contains(date?.querySelector('input') ?? null))
+    expect(dateInput).toBeDefined()
+    dateInput!.vm.$emit('update:modelValue', '2099-01-19')
+    await wrapper.get('[data-test="terms-remuneration-basis"]').setValue('Dodatek k dohodě č. 2')
+    await wrapper.get('form[data-test="employment-terms"]').trigger('submit')
+
+    expect(payrollApi.addEmploymentTerms).toHaveBeenCalledWith(10, 1, expect.objectContaining({
+      effective_from: '2099-01-19', remuneration_type: 'hourly', hourly_rate_minor: 35025,
+      remuneration_basis: 'Dodatek k dohodě č. 2', weekly_hours: '12.50',
+    }))
+    expect(payrollApi.correctEmploymentTerms).not.toHaveBeenCalled()
   })
 
   /**
@@ -954,6 +991,8 @@ describe('EmploymentCard', () => {
       const offer = wrapper.get('[data-test="terms-imported-wage"]')
       expect(offer.text()).toContain('payroll.people.remuneration.imported_wage_hint')
       expect(offer.text()).toContain('payroll.people.remuneration.imported_wage_keep')
+      expect(offer.element.parentElement?.querySelector('[data-test="terms-remuneration-type"]')).not.toBeNull()
+      expect(wrapper.find('[data-test="terms-save-error"]').exists()).toBe(false)
 
       await wrapper.get('[data-test="terms-imported-wage-confirm"]').trigger('click')
       await flushPromises()
@@ -2605,18 +2644,23 @@ describe('EmploymentCard', () => {
     expect(rail.classes()).toContain('xl:overflow-y-auto')
   })
 
-  /**
-   * Podrobnosti se u běžného pracovního poměru sbalí a otevřou se samy jen tam,
-   * kde je někdo vyplnil — jinak by karta začínala dvaceti poli, ze kterých pět
-   * lidí ze šesti nepotřebuje ani jedno.
-   */
-  it('sbalí podrobnosti podmínek, dokud v nich něco není', async () => {
+  it('sbalí podrobnosti běžného vztahu i po vyplnění pracoviště a ověření záporných stavů', async () => {
     const plain = await mountCard()
     expect(plain.get('[data-test="terms-advanced"]').attributes('open')).toBeUndefined()
 
     const filled = employment()
     filled.terms[0]!.regular_workplace = 'Dílna'
+    filled.terms[0]!.jmhz_workplace_municipality_code = '554782'
+    filled.terms[0]!.jmhz_functional_benefits_status = 'no'
     const withDetail = await mountCard(filled)
-    expect(withDetail.get('[data-test="terms-advanced"]').attributes('open')).toBeDefined()
+    expect(withDetail.get('[data-test="terms-advanced"]').attributes('open')).toBeUndefined()
+
+    filled.terms[0]!.jmhz_functional_benefits_status = 'yes'
+    const withException = await mountCard(filled)
+    expect(withException.get('[data-test="terms-advanced"]').attributes('open')).toBeDefined()
+
+    await withException.get('[data-test="jmhz-functional-benefits"]').setValue('no')
+    expect(withException.get('[data-test="terms-advanced"]').attributes('open')).toBeDefined()
+    expect(withException.find('[data-test="terms-save-bar"]').exists()).toBe(true)
   })
 })

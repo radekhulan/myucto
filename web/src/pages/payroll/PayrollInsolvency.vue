@@ -14,18 +14,15 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { btnFilled, btnOutline, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { appIsoDate } from '@/utils/date'
-import { payrollQueryId, payrollQueryValue } from '@/pages/payroll/payrollAgendaLinks'
+import { payrollQueryId } from '@/pages/payroll/payrollAgendaLinks'
+import { payrollQueryPeriod } from './payrollComponentsUi'
 
 const { t } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
 const toast = useToast()
 const employeeId = ref<number | null>(payrollQueryId(route.query, 'person'))
-const requestedPeriod = payrollQueryValue(route.query, 'period')
-const period = ref(requestedPeriod !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedPeriod)
-  ? requestedPeriod
-  : appIsoDate().slice(0, 7))
+const period = ref(payrollQueryPeriod(route.query))
 const evidence = ref<EnforcementMonthEvidence | null>(null)
 const options = ref<InsolvencyOptions>({ employments: [], recipient_accounts: [] })
 const employmentId = ref<number | null>(null)
@@ -296,6 +293,7 @@ function selectDocument(document: DocItem) {
 }
 
 watch([employeeId, period], load, { immediate: true })
+watch(() => route.query.period, () => { period.value = payrollQueryPeriod(route.query, period.value) })
 </script>
 
 <template>

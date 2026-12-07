@@ -39,6 +39,7 @@ use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use MyInvoice\Service\Payroll\Time\PayrollAgreementAnnualHours;
 use MyInvoice\Service\Payroll\Time\PayrollTimeImportApprovalService;
+use MyInvoice\Service\Payroll\Time\PayrollTimeImportHourlyAgreementService;
 use MyInvoice\Service\Payroll\Time\PayrollTimeImportSummaryWriter;
 
 /**
@@ -120,6 +121,7 @@ final class AttendanceImportService
         private readonly PayrollEmploymentValidator $employmentValidator,
         private readonly PayrollTimeImportSummaryWriter $timeSummaries,
         private readonly PayrollTimeImportApprovalService $timeApprovals,
+        private readonly PayrollTimeImportHourlyAgreementService $hourlyAgreementHours,
         private readonly PayrollImportAbsenceCompensationMaterializer $absenceCompensations,
         private readonly PayrollDeductionAgreementRepository $deductions,
         private readonly PayrollPersonProfileValidator $profileValidator,
@@ -271,6 +273,8 @@ final class AttendanceImportService
          * skripty), dostane částky beze změny; obrazovka ji u měsíců JMHZ zapíná.
          */
         bool $roundWholeCrowns = false,
+        bool $adoptHourlyAgreementHours = false,
+        bool $confirmOrdinaryAgreementMonths = false,
     ): array {
         if ($approveCleanTimeMonths && !$writeTimeSummary) {
             throw new \InvalidArgumentException(
@@ -281,6 +285,12 @@ final class AttendanceImportService
             throw new \InvalidArgumentException(
                 'Výpočet náhrad mzdy z hodin nepřítomnosti vyžaduje zápis souhrnu docházky do pracovních měsíců.',
             );
+        }
+        if ($adoptHourlyAgreementHours && !$writeTimeSummary) {
+            throw new \InvalidArgumentException('Převzetí hodin dohod vyžaduje zápis souhrnu docházky do pracovních měsíců.');
+        }
+        if ($confirmOrdinaryAgreementMonths && !$adoptHourlyAgreementHours) {
+            throw new \InvalidArgumentException('Schválení běžných dohod vyžaduje převzetí jejich hodin.');
         }
         $periodStart = $this->period($period);
         $read = $this->readFiles($files);
@@ -395,18 +405,29 @@ final class AttendanceImportService
          * téže dávky. Zápis je idempotentní a volba není v otisku dávky, takže
          * zapnutí nad už použitými podklady souhrn jen doplní.
          */
-        $timeSteps = function (int $importId) use ($supplierId, $userId, $writeTimeSummary, $approveCleanTimeMonths, $materializeAbsenceCompensations, $computed): array {
+        $timeSteps = function (int $importId) use ($supplierId, $userId, $writeTimeSummary, $approveCleanTimeMonths, $materializeAbsenceCompensations, $computed, $adoptHourlyAgreementHours, $confirmOrdinaryAgreementMonths): array {
             if (!$writeTimeSummary) {
                 return ['time_summary' => null, 'time_approval' => null, 'absence_compensation' => null];
             }
             $summary = $this->timeSummaries->writeFromBatch($supplierId, $importId, $userId);
+            $hourly = $adoptHourlyAgreementHours
+                ? $this->hourlyAgreementHours->adopt($supplierId, $importId, $userId, $confirmOrdinaryAgreementMonths) : null;
+            $hourlyIds = $hourly['employment_ids'] ?? [];
+            if ($hourly !== null) {
+                $already = array_fill_keys($hourly['already_adopted_ids'], true);
+                $summary['exceptions'] = array_values(array_filter(
+                    $summary['exceptions'],
+                    static fn (array $issue): bool => !isset($already[$issue['employment_id']]),
+                ));
+                unset($hourly['employment_ids'], $hourly['already_adopted_ids']);
+            }
 
             return [
                 'time_summary' => $summary,
                 // Hromadné schválení čistých měsíců stojí na právě zapsaných
                 // souhrnech; výjimky se vracejí seznamem, nic nezastaví import.
                 'time_approval' => $approveCleanTimeMonths
-                    ? $this->timeApprovals->approveWritten($supplierId, $importId, $summary, true, $userId)
+                    ? $this->timeApprovals->approveWritten($supplierId, $importId, $summary, true, $userId, $hourlyIds)
                     : null,
                 'absence_compensation' => $materializeAbsenceCompensations
                     ? $this->absenceCompensations->materializeFromBatch(
@@ -416,7 +437,7 @@ final class AttendanceImportService
                         self::compensationRates($computed['rules']),
                     )
                     : null,
-            ];
+            ] + ($hourly === null ? [] : ['hourly_agreement_hours' => $hourly]);
         };
 
         $assignedEmployments = array_fill_keys(
@@ -2892,7 +2913,7 @@ final class AttendanceImportService
     }
 
     /** Složka mzdy dopočtené ze sazby a hodin; tatáž jako hodinová mzda šablony Vzor MyÚčto. */
-    private const RATE_WAGE_COMPONENT = ['code' => 'MZDA_HODINOVA_DOCH', 'name' => 'Hodinová mzda podle docházky', 'kind' => 'hourly_wage'];
+    private const RATE_WAGE_COMPONENT = ['code' => AttendanceProfileComponents::RATE_WAGE_CODE, 'name' => 'Hodinová mzda podle docházky', 'kind' => 'hourly_wage'];
 
     /**
      * Mzda ze sjednané hodinové sazby a odpracovaných hodin podkladů.
@@ -2907,9 +2928,8 @@ final class AttendanceImportService
      *
      * Vztah s hodinovým odměňováním na kartě mzdu z importu nedostane: tu
      * počítá mzdový běh ze schválené docházky a hotová částka by se s ním
-     * srazila. Z importovaného souhrnu hodin ji ale běh nespočítá, proto
-     * osoba dostane vysvětlení, jak se vrátit k mzdě z importu (návrat do
-     * neurčeného režimu karta záměrně nedovolí, cesta vede přes měsíční).
+     * srazila. Z importovaného souhrnu hodin ji běh přímo nespočítá. Osoba
+     * dostane pokyn, jak skutečnou dobu převést do ručního souhrnu.
      *
      * Každá osoba se sazbou nese `rate_wage` se stavem, aby náhled i výsledek
      * importu řekly, jaká mzda vznikne, nebo proč nevznikne.
@@ -2949,9 +2969,9 @@ final class AttendanceImportService
             $employmentId = $person['match']['employment_id'] ?? null;
             if (in_array($person['match']['status'] ?? null, ['linked', 'matched'], true) && isset($hourly[$employmentId])) {
                 $person['rate_wage'] = ['status' => 'hourly_terms'];
-                $person['warnings'][] = 'Vztah má na kartě hodinové odměňování, mzdu z importovaného souhrnu hodin proto import nevytvoří '
-                    . 'a mzdový běh ji z něj nespočítá. Na kartě vztahu přepněte způsob odměňování na měsíční '
-                    . '(u dohody stačí 0 Kč) a načtěte náhled znovu; import pak mzdu dopočte ze sazby a hodin.';
+                $person['warnings'][] = 'U DPP a DPČ zvolte v souhrnu importu „Převzít hodiny DPP a DPČ pro výpočet ze sjednané sazby“. '
+                    . 'Pokud v měsíci platí více sazeb nebo jde o jiný druh vztahu, použijte Mzdy → Rychlý měsíční vstup. '
+                    . 'Po schválení podkladů mzdový běh použije sjednanou sazbu z karty vztahu.';
                 continue;
             }
             $amount = intdiv(2 * $rate * $millihours + 1000, 2000);

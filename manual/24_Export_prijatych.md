@@ -58,6 +58,8 @@ Co které volby udělají:
 
 **Jak poznáte, že je hotovo:** prohlížeč stáhne PDF nebo XML soubor s číslem faktury.
 
+Stranu s předkontací a úhradami, která se přikládá ke skenu, vytisknete v nabídce **…** volbou **Účetní doklad (PDF)**. Viz [Účetní doklad k dokladu](52_Ucetni_denik.md#52101-krok-za-krokem-ucetni-doklad-k-dokladu-pdf).
+
 ## 24.5 Když něco nejde
 
 <!-- cols: 34 33 33 -->

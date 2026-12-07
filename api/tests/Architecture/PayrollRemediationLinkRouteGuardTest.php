@@ -220,7 +220,17 @@ final class PayrollRemediationLinkRouteGuardTest extends TestCase
 
     private static function peoplePanels(string $source): string
     {
-        return preg_match('~const FOCUSABLE_PANELS = \\[(.*?)\\] as const~s', $source, $match) === 1 ? $match[1] : '';
+        if (preg_match('~const FOCUSABLE_PANELS = \\[(.*?)\\] as const~s', $source, $match) !== 1) {
+            return '';
+        }
+        $panels = $match[1];
+        preg_match_all('~\\.\\.\\.([A-Z][A-Z_]+)\\b~', $panels, $spreads);
+        foreach ($spreads[1] as $constant) {
+            if (preg_match('~const ' . $constant . ' = \\[(.*?)\\] as const~s', $source, $list) === 1) {
+                $panels .= "\n" . $list[1];
+            }
+        }
+        return $panels;
     }
 
     private static function anchorExists(string $anchor): bool

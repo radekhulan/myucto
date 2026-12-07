@@ -149,6 +149,17 @@ final class MyeetCustomerProvisionerTest extends TestCase
         self::assertFalse($this->provisioner->canRegister($order['email'], $order['company']['ico'], null, true));
     }
 
+    public function testConflictReasonNamesTakenCompanyAndExistingAccount(): void
+    {
+        $this->setToken(['users' => 100000, 'max_companies' => 100000]);
+        $order = $this->order();
+        $this->provisioner->provision($order, null, true);
+
+        self::assertSame('company', $this->provisioner->registrationConflict('jiny-' . $order['email'], $order['company']['ico'], null, true));
+        self::assertSame('account', $this->provisioner->registrationConflict($order['email'], $this->order()['company']['ico'], null, true));
+        self::assertNull($this->provisioner->registrationConflict('jiny-' . $order['email'], $this->order()['company']['ico'], null, true));
+    }
+
     public function testFreeCapacityAllowsRegistration(): void
     {
         $this->setToken(['users' => 100000, 'max_companies' => 100000]);

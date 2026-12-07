@@ -19,6 +19,8 @@ interface CompanyMessageWorkflow {
   assignee_user_id?: number | null
   assignee_name?: string | null
   due_on: string | null
+  is_overdue: boolean
+  notify_by_email?: boolean
 }
 
 export interface CompanyMessageAssignee {
@@ -26,11 +28,20 @@ export interface CompanyMessageAssignee {
   name: string
 }
 
+export interface CompanyMessageDeadlineCalendar {
+  month: string | null
+  today: string
+  previous_month: string | null
+  next_month: string | null
+  items: { id: number; title: string; due_on: string }[]
+}
+
 export interface CompanyMessageWorkflowUpdate {
   workflow_version: number
   workflow_status?: CompanyMessageStatus
   assignee_user_id?: number | null
   due_on?: string | null
+  notify_by_email?: boolean
 }
 
 export interface CompanyMessageTopic extends CompanyMessageWorkflow {
@@ -62,6 +73,12 @@ export const companyMessagesApi = {
   async unread() {
     return (await api.get<{ unread_topics: number }>(endpoint + '/unread')).data.unread_topics
   },
+  async latestOpen() {
+    return (await api.get<{ topic_id: number | null }>(endpoint + '/latest-open')).data.topic_id
+  },
+  async deadlines(month?: string) {
+    return (await api.get<CompanyMessageDeadlineCalendar>(endpoint + '/deadlines', { params: { month } })).data
+  },
   async list(view: CompanyMessageList, before?: number, workflow?: CompanyMessageFilter, search?: string) {
     return (await api.get<{ items: CompanyMessageTopic[]; next_before: number | null }>(endpoint, {
       params: { unread: view === 'unread' ? '1' : undefined, archived: view === 'archived' ? '1' : undefined, before, workflow, search },
@@ -71,11 +88,13 @@ export const companyMessagesApi = {
     return (await api.get<Conversation>(endpoint + '/' + id, { params: { before } })).data
   },
   async send(topic: number | null, title: string, body: string, file: File | null,
-    options: { expectsReply?: boolean; internal?: boolean; context?: CompanyMessageContextRef | null } = {}) {
+    options: { expectsReply?: boolean; internal?: boolean; context?: CompanyMessageContextRef | null; notifyByEmail?: boolean; dueOn?: string } = {}) {
     const url = topic === null ? endpoint : endpoint + '/' + topic + '/replies'
     const values: Record<string, string> = topic === null ? { title, body } : { body }
     if (options.expectsReply) values.expects_reply = '1'
     if (options.internal) values.internal = '1'
+    if (topic === null && options.notifyByEmail !== undefined) values.notify_by_email = options.notifyByEmail ? '1' : '0'
+    if (topic === null && options.dueOn) values.due_on = options.dueOn
     if (topic === null && options.context) {
       values.context_type = options.context.kind
       values.context_id = String(options.context.target_id)

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { formatPeriod } from '@/composables/useFormat'
 
+vi.mock('@/components/workspace/WorkspaceTeleport.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+
 const m = vi.hoisted(() => ({
   routeQuery: {} as Record<string, string | string[]>,
   routerReplace: vi.fn(),
@@ -159,7 +161,7 @@ afterEach(() => {
 })
 
 describe('TimeAttendance', () => {
-  it('posune editor přidání času z řádku do zobrazení', async () => {
+  it('otevře editor docházky u řádku v panelu bez posunutí seznamu', async () => {
     m.timeMonth.mockResolvedValue({ items: [row(12, 'Syntetická Osoba')], total: 1, limit: 25, offset: 0 })
     const wrapper = mount(TimeAttendance, { global: { stubs: { teleport: true } } })
     await flushPromises()
@@ -168,10 +170,8 @@ describe('TimeAttendance', () => {
     HTMLElement.prototype.scrollIntoView = scrollIntoView
     try {
       await openRowEditor(wrapper)
-      const editor = wrapper.get('[data-test="time-editor-timezone"]').element.closest('section')
-      expect(scrollIntoView).toHaveBeenCalledTimes(1)
-      expect(scrollIntoView.mock.contexts[0]).toBe(editor)
-      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
+      expect(wrapper.get('[role="dialog"]').find('[data-test="time-editor-timezone"]').exists()).toBe(true)
+      expect(scrollIntoView).not.toHaveBeenCalled()
     } finally {
       HTMLElement.prototype.scrollIntoView = original
       wrapper.unmount()
@@ -465,6 +465,32 @@ describe('TimeAttendance', () => {
     wrapper.unmount()
   })
 
+  it('pozdní odpověď za starý měsíc nepřepíše načtené řádky nového měsíce', async () => {
+    m.routeQuery = { period: '2026-09' }
+    let releaseOriginal = () => {}
+    m.timeMonth.mockImplementation((period: string) => period === '2026-09'
+      ? new Promise(resolve => { releaseOriginal = () => resolve({ items: [row(12, 'Starší syntetická osoba')], total: 1 }) })
+      : Promise.resolve({ items: [row(13, 'Aktuální syntetická osoba')], total: 1 }))
+    const wrapper = mount(TimeAttendance)
+    await wrapper.get('input[type="month"]').setValue('2026-10')
+    await flushPromises()
+    releaseOriginal()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Aktuální syntetická osoba')
+    expect(wrapper.text()).not.toContain('Starší syntetická osoba')
+    wrapper.unmount()
+  })
+
+  it('v otevřeném měsíci bez práva schvalovat ukáže čekající docházku', async () => {
+    m.canWrite.mockImplementation((permission: string) => permission !== 'payroll.approve')
+    m.timeMonth.mockResolvedValue({ items: [row(12, 'Syntetická osoba')], total: 1, open_total: 1 })
+    const wrapper = mount(TimeAttendance)
+    await flushPromises()
+    expect(wrapper.get('[data-test="payroll-time-approval-pending"]').text()).toContain('payroll.time.guide.open_count')
+    expect(wrapper.find('[data-test="payroll-time-guide-runs"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   /* Q8-17: proklik z karty u budoucího nástupu otevřel měsíc, kdy vztah ještě nebyl. */
   it('zúžení na vztah, který nastoupí později, otevře měsíc nástupu', async () => {
     m.routeQuery = { employment: '236' }
@@ -590,9 +616,7 @@ describe('TimeAttendance', () => {
     await openRowEditor(wrapper)
     await wrapper.get('[data-test="time-record-shift-5"] [data-test="time-record-cancel"]').trigger('click')
     await flushPromises()
-    const confirm = document.body.querySelector<HTMLButtonElement>('[data-test="time-record-cancel-confirm"]')
-    expect(confirm).not.toBeNull()
-    confirm!.click()
+    await wrapper.get('[data-test="time-record-cancel-confirm"]').trigger('click')
     await flushPromises()
     expect(m.cancelTimeRecord).toHaveBeenCalledWith('shifts', 5, {
       employment_id: 12,

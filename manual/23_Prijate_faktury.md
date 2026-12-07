@@ -655,14 +655,16 @@ editor ho pod položkou rovnou nabídne: **Použít jako časové rozlišení** 
 dokladu přes AI i při importu ISDOC se období položky doplní samo, pokud ho doklad u položky uvádí. Zkontrolujte ho
 v editoru před přijetím dokladu.
 
-**Datum přijetí a období odpočtu DPH.** U ručně založené (tedy **ne** importované) tuzemské přijaté faktury se datum
+**Datum přijetí a období odpočtu DPH.** U tuzemské přijaté faktury se ručně zadané datum
 přijetí počítá i do určení **období, ve kterém uplatníte nárok na odpočet DPH** (§ 73 odst. 1 písm. a ZDPH, nárok nelze
 uplatnit dřív, než doklad fyzicky držíte). Období odpočtu je pozdější z trojice **DUZP, datum vystavení, datum přijetí**.
 Typický případ: dodavatel pošle doklad s prosincovým DUZP až v lednu. Pokud datum přijetí ručně nastavíte na leden,
 faktura spadne do lednové [Knihy DPH](42_Kniha_DPH.md) i přiznání, ne do prosincové. U faktur **importovaných**
 (AI extrakce, ISDOC, iDoklad, Fakturoid, bankovní avízo, scan inboxu) se datum přijetí do tohoto výpočtu nepočítá,
 import ho přebírá z dokladu (datum vystavení, jinak DUZP), což není totéž co vědomé posouzení účetní, kdy jste doklad
-opravdu drželi. Jakmile na poli něco změníte, stane se z něj vědomé zadání a do výpočtu období odpočtu vstoupí.
+opravdu drželi. Pokud zadáte jiné platné datum, jde o vědomé zadání a do výpočtu období odpočtu vstoupí.
+Při založení s prázdným polem se jako evidenční datum použije datum vystavení. Při úpravě s prázdným polem se zachová
+uložené datum přijetí i jeho zdroj.
 
 **Číslo v účetním deníku.** Nový nebo přeúčtovaný zápis přijaté faktury nese **Naše číslo**, a když chybí, **Číslo dokladu
 dodavatele**. Starší zápisy si nechávají své číslo. Kontrolní hlášení dál uvádí číslo dodavatele a Kniha DPH obě čísla.

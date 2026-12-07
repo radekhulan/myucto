@@ -214,6 +214,32 @@ final class CreateTokenStepUpTest extends TestCase
             'Token bez zadané expirace nesmí být věčný — musí dostat výchozí expiraci');
     }
 
+    public function testRoleReplacesScopeAndSpecialCapabilities(): void
+    {
+        $pdo = $this->db->pdo();
+        $superadmin = (int) $pdo->query("SELECT id FROM roles WHERE system_key = 'superadmin'")->fetchColumn();
+        $readonly = (int) $pdo->query("SELECT id FROM roles WHERE system_key = 'readonly'")->fetchColumn();
+        $body = [
+            'name' => 'Synthetic role token',
+            'password' => self::PASSWORD,
+            'scope' => 'read',
+            'allow_payroll_submission_docs' => true,
+            'allow_issued_invoice_edit' => true,
+            'allow_system_write' => true,
+        ];
+        self::assertSame(400, $this->invoke($body + ['role_id' => $superadmin])->getStatusCode());
+
+        $res = $this->invoke($body + ['role_id' => $readonly]);
+        self::assertSame(201, $res->getStatusCode(), (string) $res->getBody());
+        $token = (new ApiTokenService($this->db, new RedisFactory($this->config)))
+            ->validate($this->decode($res)['token']);
+        self::assertSame($readonly, $token['role_id']);
+        self::assertSame('read_write', $token['scope']);
+        self::assertFalse((bool) $token['allow_payroll_submission_docs']);
+        self::assertFalse($token['allow_issued_invoice_edit']);
+        self::assertFalse($token['allow_system_write']);
+    }
+
     /** Věčný read_write token je privilegovaná volba, běžný uživatel na něj nemá. */
     public function testNeverExpiringWriteTokenIsRejectedForNonSuperadmin(): void
     {

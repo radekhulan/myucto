@@ -195,15 +195,15 @@ final class InternalDocumentTest extends TestCase
         self::assertSame('internal_document_use_detail', $this->error($blocked));
 
         try {
-            $this->service->reverse($this->supplierId, (int) $posted['id'], 'x', null, $this->audit());
+            $this->service->reverse($this->supplierId, (int) $posted['id'], ' ', null, $this->audit());
             self::fail('Storno bez důvodu musí být odmítnuto.');
         } catch (InternalDocumentException $e) {
             self::assertSame('reason_required', $e->errorCode);
         }
 
-        $reversed = $this->service->reverse($this->supplierId, (int) $posted['id'], 'Chybný zápočet', self::YEAR . '-04-15', $this->audit());
+        $reversed = $this->service->reverse($this->supplierId, (int) $posted['id'], 'x', self::YEAR . '-04-15', $this->audit());
         self::assertSame('reversed', $reversed['status']);
-        self::assertSame('Chybný zápočet', $reversed['reversal_reason']);
+        self::assertSame('x', $reversed['reversal_reason']);
         $reversalId = (int) $reversed['reversal_entry_id'];
         self::assertSame($reversalId, (int) $this->entry($entryId)['reversed_by']);
         self::assertSame(self::YEAR . '-04-15', $this->entry($reversalId)['entry_date']);

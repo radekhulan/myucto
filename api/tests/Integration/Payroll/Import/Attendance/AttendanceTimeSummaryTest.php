@@ -221,6 +221,15 @@ final class AttendanceTimeSummaryTest extends TestCase
             self::assertSame('import_summary', $this->time->monthState($this->supplierId, $employmentId, self::JULY)['work_source']);
         }
         $input['replace_source'] = true;
+        $input['import_source_sha256'] = str_repeat('0', 64);
+        try {
+            $service->saveManualSummary($this->supplierId, '2026-07', $input, $this->userId);
+            self::fail('Převzetí ze změněného podkladu importu se musí odmítnout.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringContainsString('Podklad importu se změnil', $e->getMessage());
+            self::assertSame($month['row_version'], $this->time->monthState($this->supplierId, $employmentId, self::JULY)['row_version']);
+        }
+        $input['import_source_sha256'] = $original['content_sha256'];
         $manual = $service->saveManualSummary($this->supplierId, '2026-07', $input, $this->userId);
         self::assertSame('manual_summary', $manual['month']['work_source']);
         // Opuštěný souhrn importu patří předchozí revizi měsíce.

@@ -909,9 +909,8 @@ final readonly class PayrollDeadlineOverviewService
 
     /**
      * Hlášení JMHZ za měsíc vedení mezd, který ještě nemá schválený běh
-     * ({@see PayrollAwaitingRunDutyService}). Na rozdíl od podání z evidence
-     * se ukazuje i před otevřením lhůty: nejdřív se musí spočítat a schválit
-     * běh, a to je práce, na kterou hlídač upozorňuje.
+     * ({@see PayrollAwaitingRunDutyService}). Hlídač je zobrazí od otevření
+     * lhůty. Termín budoucí povinnosti ukazuje Měsíční přehled pro zvolené období.
      *
      * @return list<array<string,mixed>>
      */
@@ -922,7 +921,7 @@ final readonly class PayrollDeadlineOverviewService
         }
         $items = [];
         foreach ($this->awaitingRuns->missing($supplierId) as $gap) {
-            if ($gap['due_on'] < $from || $gap['due_on'] > $to) {
+            if ($gap['phase'] === 'not_open' || $gap['due_on'] < $from || $gap['due_on'] > $to) {
                 continue;
             }
             $items[] = [
@@ -932,7 +931,7 @@ final readonly class PayrollDeadlineOverviewService
                 'subject' => 'čeká na schválený mzdový běh',
                 'period' => $gap['period'],
                 'due_on' => $gap['due_on'],
-                'phase' => $gap['phase'] === 'not_open' ? 'due_soon' : $gap['phase'],
+                'phase' => $gap['phase'],
                 'days_to_due' => $gap['days_to_due'],
                 'is_overdue' => $gap['is_overdue'],
                 'status' => 'open',

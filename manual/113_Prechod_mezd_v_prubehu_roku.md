@@ -27,18 +27,19 @@ Nepřepočítávají se a nic se z nich znovu neúčtuje ani nepodává.
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
 | při zapnutí mezd | Nastavit první mzdové období | `Mzdy → Přehled mezd` |
-| před první mzdou | Převzít mzdy a počáteční stavy | `Mzdy → Importy`, záložka **Převzaté mzdy** |
+| před první mzdou | Převzít mzdy a počáteční stavy | `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložka **Převzaté mzdy** |
 | před první mzdou | Prohlášení, děti a invalidita od ledna | karta osoby, zákonná evidence |
-| před první mzdou | Identifikátory ČSSZ | karta vztahu; `Mzdy → Importy`, záložky **JMHZ** a **OIČ z POHODY** |
-| po převzetí a před koncem roku | Zkontrolovat převzetí | `Mzdy → Importy`, záložka **Kontrola převzetí** |
+| před první mzdou | Identifikátory ČSSZ | karta vztahu; `Mzdy → Zaměstnanci → Importy`, záložky **JMHZ** a **OIČ z POHODY** |
+| po převzetí a před koncem roku | Zkontrolovat převzetí | `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložka **Kontrola převzetí** |
 
 ## 113.2 Než začnete
 
 1. **První mzdové období** je nastavené při zapnutí mezd na
    `Mzdy → Přehled mezd`. Za převzaté se považují měsíce roku zahájení před
    tímto obdobím. Když mzdy začínají lednem, převzatá část roku neexistuje
-   a nic z této kapitoly se neukáže. Během nastavení mezd jde období změnit
-   volbou **Změnit první mzdové období** v nabídce „…" na téže stránce
+   a nic z této kapitoly se neukáže. První období jde změnit volbou
+   **Změnit první mzdové období** v nabídce „…" na téže stránce. Po aktivaci
+   lze volbou posunout začátek dozadu jen před prvním zpracováním mezd
    (viz [75.7](75_Uplne_mzdy.md)).
 2. **Zaměstnanci a pracovní vztahy** jsou založené (ručně nebo převodem).
    Převod z [PAMICA](108_Prechod_z_PAMICA.md), [PREMIER](109_Prechod_z_PREMIER.md)
@@ -52,7 +53,7 @@ Nepřepočítávají se a nic se z nich znovu neúčtuje ani nepodává.
 
 Použijte pro měsíce, ze kterých nemáte export ani hlášení.
 
-1. Otevřete `Mzdy → Importy`, záložku **Převzaté mzdy**, blok **Ruční
+1. Otevřete `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložku **Převzaté mzdy**, blok **Ruční
    zadání převzatých mezd**.
 2. Vyberte zaměstnance. Formulář nabídne jeho vztahy, které v převzatých
    měsících trvaly, a měsíce, za které se převzetí čeká.
@@ -130,7 +131,7 @@ mzda bez počátečního stavu**.
    přechodu.
 2. Na kartě pracovního vztahu doplňte identifikátory JMHZ (OIČ a ID
    pojistného vztahu) z předchozího programu. Hromadně je převezmete
-   v `Mzdy → Importy` na záložce **JMHZ** nebo **OIČ z POHODY**.
+   v `Mzdy → Zaměstnanci → Importy` na záložce **JMHZ** nebo **OIČ z POHODY**.
 3. Zapište čerpání dovolené za část roku v předchozím programu ručním
    záznamem v knize dovolené (`Mzdy → Absence a dovolená`, záložka
    **Dovolená**), ať zůstatek sedí od prvního měsíce.
@@ -143,7 +144,7 @@ a první měsíční hlášení z MyÚčta navazuje na převzaté identifikátor
 
 ## 113.7 Krok za krokem: kontrola převzaté části roku
 
-1. Otevřete `Mzdy → Importy`, záložku **Kontrola převzetí** (stejná
+1. Otevřete `Mzdy → Nastavení mezd → Přechod z jiného programu`, záložku **Kontrola převzetí** (stejná
    kontrola je i pod záložkou **Převzaté mzdy**) a zvolte rok.
 2. Projděte sekce **Kontrola převzaté části roku**: chybějící počáteční
    stavy, rozpory mezi vrstvami, měsíce jen s jednou vrstvou, odhadnutý
@@ -321,7 +322,7 @@ Ručně nebo tabulkou převzatý měsíc, kterému v rozdílných veličinách j
 Hlášení JMHZ nese u srážek ze mzdy jen příznak, ne jejich druh ani výši.
 Vykazuje-li je poslední převzaté hlášení, převzetí založí na vztahu úkol
 **Zaevidovat srážky ze mzdy** s termínem prvního měsíce vedení mezd v MyÚčtu
-a tlačítkem do `Mzdy → Srážky a exekuce`. Úkol se splní sám, jakmile je
+a tlačítkem do `Mzdy → Zaměstnanci → Srážky → Srážky a exekuce`. Úkol se splní sám, jakmile je
 u osoby zaevidovaná exekuce, insolvence nebo dohoda o srážce. Zdravotní
 pojišťovnu hlášení nenese vůbec; doplňte ji hromadně.
 

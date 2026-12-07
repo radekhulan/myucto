@@ -199,7 +199,7 @@ final class JmhzBlockerRemediationPath
             ),
             'runs' => self::withQuery('/payroll/runs', $periodQuery),
             'components' => self::componentPath($code, $entityType === 'component' ? $entityId : null),
-            'ordinary_evidence' => self::withQuery('/payroll/submissions', $periodQuery) . '#jmhz-ordinary-evidence',
+            'ordinary_evidence' => self::withQuery('/payroll/submissions/jmhz', $periodQuery) . '#jmhz-ordinary-evidence',
             // Roční údaje zaměstnavatele se vedou po letech: odkaz nese rok
             // HLÁŠENÉHO období, jinak formulář otevřel výchozí (už vyplněný) rok.
             'employer_annual' => self::withQuery(

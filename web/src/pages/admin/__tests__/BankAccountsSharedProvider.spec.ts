@@ -349,6 +349,40 @@ describe('BankAccounts — společný parser provider', () => {
     wrapper.unmount()
   })
 
+  it('zobrazí české názvy IMAP složek a uloží původní cestu ze serveru', async () => {
+    const savedPath = 'Z&AOE-vazky'
+    const newPath = 'Faktury/P&AVk-ijat&AOk- &- PDF'
+    const wrapper = await mountWith([], [], [{
+      id: 8, name: 'Syntetická schránka', auth_mode: 'password', host: 'imap.example.test', port: 993,
+      encryption: 'ssl', username: 'test@example.test', has_password: true, require_email_auth: false,
+      folder: savedPath,
+    }])
+    const button = (key: string) => wrapper.findAll('button').find(item => item.text() === key)!
+    expect(wrapper.text()).toContain('Závazky')
+    await button('common.edit').trigger('click')
+    const browse = button('bank_accounts.browse')
+    const input = browse.element.parentElement!.querySelector('input')!
+    expect(input.value).toBe('Závazky')
+
+    m.browseBankEmailImapFolders.mockResolvedValueOnce({ folders: [savedPath, newPath, 'INBOX', 'Účtenky', 'A&mail-B'] })
+    await browse.trigger('click')
+    await flushPromises()
+    const options = wrapper.findAll('option')
+    expect(options.find(option => option.attributes('value') === newPath)?.text()).toBe('Faktury/Přijaté & PDF')
+    expect(options.find(option => option.attributes('value') === 'INBOX')?.text()).toBe('INBOX')
+    expect(options.find(option => option.attributes('value') === 'Účtenky')?.text()).toBe('Účtenky')
+    expect(options.find(option => option.attributes('value') === 'A&mail-B')?.text()).toBe('A&mail-B')
+    const select = wrapper.findAll('select').find(item => item.find(`option[value="${newPath}"]`).exists())!
+    await select.setValue(newPath)
+    expect(input.value).toBe('Faktury/Přijaté & PDF')
+
+    m.updateBankEmailImapAccount.mockResolvedValueOnce({})
+    await button('bank_accounts.save_imap').trigger('click')
+    await flushPromises()
+    expect(m.updateBankEmailImapAccount).toHaveBeenCalledWith(8, expect.objectContaining({ folder: newPath }))
+    wrapper.unmount()
+  })
+
   it('nová schránka nabízí označení po načtení vypnuté a uloží jeho zapnutí nezávisle na akci po úspěchu', async () => {
     let saved: unknown
     m.createBankEmailImapAccount.mockImplementationOnce(async payload => { saved = { ...payload }; return {} })

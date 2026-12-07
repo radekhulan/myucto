@@ -578,7 +578,25 @@ final class PayrollPersonProfileApiTest extends TestCase
             'RČ, EČP nebo VČP',
             (string) $this->json($response)['error']['message'],
         );
+        self::assertSame(['identifiers'], $this->json($response)['error']['profile_missing_sections']);
         self::assertSame(0, $this->profileRowCount($this->employeeId));
+    }
+
+    public function testIncompleteReadyProfileCanBeSavedAsSetupWithoutDiscardingTheAddress(): void
+    {
+        $payload = $this->completePayload();
+        $payload['profile_status'] = 'ready';
+        $payload['contacts'] = [];
+        $response = $this->put($this->supplierId, $this->employeeId, $payload);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame(['contacts'], $this->json($response)['error']['profile_missing_sections']);
+        self::assertSame(0, $this->profileRowCount($this->employeeId));
+
+        $payload['profile_status'] = 'setup';
+        $saved = $this->put($this->supplierId, $this->employeeId, $payload);
+        self::assertSame(200, $saved->getStatusCode());
+        self::assertSame('setup', $this->json($saved)['profile']['profile_status']);
+        self::assertCount(1, $this->json($saved)['profile']['addresses']);
     }
 
     #[DataProvider('supportedCzechPersonalIdentifiers')]
@@ -954,6 +972,10 @@ final class PayrollPersonProfileApiTest extends TestCase
             $this->employeeId,
             'HIST-' . bin2hex(random_bytes(4)),
         ]);
+
+        $profileBeforeSave = $this->json($this->get($this->supplierId, $this->employeeId))['profile'];
+        self::assertNull($profileBeforeSave['payout_effective_on']);
+        self::assertSame('2024-03-01', $profileBeforeSave['payout_default_effective_on']);
 
         // Karta se vyplňuje až dnes; formulář pošle dnešní datum.
         $payload = $this->completePayload();

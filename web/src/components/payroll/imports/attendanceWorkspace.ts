@@ -55,10 +55,11 @@ function sortProfiles(profiles: AttendanceProfile[]): AttendanceProfile[] {
 }
 
 export function createAttendanceWorkspace(options: {
+  initialPeriod?: string
   onOpenMapping: () => void
   errorMessage: (error: unknown) => string
 }): AttendanceWorkspace {
-  const period = ref(payrollWorkingPeriod())
+  const period = ref(options.initialPeriod || payrollWorkingPeriod())
   const files = ref<File[]>([])
   const profiles = ref<AttendanceProfile[]>([])
   const profilesLoading = ref(false)

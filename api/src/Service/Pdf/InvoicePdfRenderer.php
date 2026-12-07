@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Codebook\UnitLabels;
 use MyInvoice\Service\Codebook\UnitPrecision;
+use MyInvoice\Service\Eet\EetReceiptRecords;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Repository\SupplierPaymentQrSettingsRepository;
 use MyInvoice\Repository\WorkReportRepository;
@@ -94,6 +95,12 @@ final class InvoicePdfRenderer
             $invoiceId,
         );
 
+        $eetRecords = new EetReceiptRecords($this->db);
+        $eetSupplierId = (int) ($invoice['supplier_id'] ?? 0);
+        $eetInvoiceId = (int) $invoice['id'];
+        $eetVisibility = $eetRecords->invoicePdfVisibility($eetSupplierId);
+        $eetChangedAt = $eetVisibility['show'] ? $eetRecords->lastChangeForInvoice($eetSupplierId, $eetInvoiceId) : 0.0;
+
         // Cache je validní jen když je novější než šablona, CSS a kód renderu
         $tplMtime = max(
             @filemtime(Bootstrap::rootDir() . '/styles/invoice.css') ?: 0,
@@ -102,6 +109,9 @@ final class InvoicePdfRenderer
             @filemtime(Bootstrap::rootDir() . '/api/templates/invoice/work_report_items.twig') ?: 0,
             @filemtime(__DIR__ . '/TimeBillingPdfPresenter.php') ?: 0,
             @filemtime(__FILE__) ?: 0,
+            // Údaje EET se mění i bez změny faktury (POK z fronty, oprava tržby).
+            $eetChangedAt,
+            $eetVisibility['changed_at'],
         );
         $isFresh = static fn (string $p): bool =>
             is_file($p) && (@filemtime($p) ?: 0) >= $tplMtime;
@@ -165,7 +175,7 @@ final class InvoicePdfRenderer
             }
         }
 
-        $rendered = $this->renderHtmlAndCss($invoice, $isdocXml !== null);
+        $rendered = $this->renderHtmlAndCss($invoice, $isdocXml !== null, showEet: $eetVisibility['show']);
 
         $mpdf = $this->newMpdf($tmpDir, $this->bankInFooter($invoice));
         // PDF metadata — bez Title/Author, aby Chrome viewer nezobrazoval text nad PDF.
@@ -208,6 +218,12 @@ final class InvoicePdfRenderer
             $invoiceId,
             $userId,
         );
+
+        if ($eetVisibility !== $eetRecords->invoicePdfVisibility($eetSupplierId)
+            || ($eetVisibility['show'] && $eetChangedAt !== $eetRecords->lastChangeForInvoice($eetSupplierId, $eetInvoiceId))
+        ) {
+            touch($tmpPath, 0);
+        }
 
         if (is_file($cachedPath)) {
             @unlink($cachedPath); // pokud locked, fail silently
@@ -279,6 +295,7 @@ final class InvoicePdfRenderer
         array $invoice,
         bool $hasIsdocAttachment = false,
         bool $includeWorkReport = true,
+        ?bool $showEet = null,
     ): array
     {
         $cssPath = Bootstrap::rootDir() . '/styles/invoice.css';
@@ -291,6 +308,7 @@ final class InvoicePdfRenderer
             includeCss: false,
             hasIsdocAttachment: $hasIsdocAttachment,
             includeWorkReport: $includeWorkReport,
+            showEet: $showEet,
         );
         return ['body' => $body, 'css' => $css];
     }
@@ -300,6 +318,7 @@ final class InvoicePdfRenderer
         bool $includeCss = true,
         bool $hasIsdocAttachment = false,
         bool $includeWorkReport = true,
+        ?bool $showEet = null,
     ): string
     {
         // Použij snapshots pokud jsou (issued+), jinak živá data
@@ -309,6 +328,9 @@ final class InvoicePdfRenderer
         }
         $clientData   = $this->resolveClient($invoice);
         $bankData     = $this->resolveBank($invoice);
+        $eetRecords = new EetReceiptRecords($this->db);
+        $eetSupplierId = (int) ($invoice['supplier_id'] ?? 0);
+        $showEet ??= $eetRecords->invoicePdfVisibility($eetSupplierId)['show'];
 
         // QR generování:
         //   CZK SPAYD vyžaduje VS jako mandatory pole → bez varsymbolu skip
@@ -341,6 +363,10 @@ final class InvoicePdfRenderer
                 $bankData,
                 (string) ($supplierData['display_name'] ?? $supplierData['company_name'] ?? 'MyÚčto.cz'),
                 PaymentQrDueDate::parse($invoice['due_date'] ?? null),
+                message: QrPaymentGenerator::invoiceMessage(
+                    VariableSymbolNormalizer::forInvoicePayment($invoice),
+                    $invoice['language'] ?? null,
+                ),
                 includeDueDate: (bool) ($qrSettings[SupplierPaymentQrSettingsRepository::INVOICE_FIELD] ?? false),
             );
         }
@@ -387,6 +413,9 @@ final class InvoicePdfRenderer
             $this->withTrackingLines($this->withBaseQuantity($invoice), (int) ($invoice['supplier_id'] ?? 0), (string) $locale, $unitLabels),
             !empty($invoice['prices_include_vat']),
         )), $unitLabels);
+        if (!empty($supplierData['invoice_pdf_show_item_code'])) {
+            $invoice['items'] = $this->withCardCodeFallback($invoice['items'], (int) ($invoice['supplier_id'] ?? 0));
+        }
         $lineDiscountColumns = false;
         if (self::hasLineDiscount($invoice['items']) && $this->showsLineDiscount((int) ($invoice['supplier_id'] ?? 0))) {
             $invoice['items'] = self::withLineDiscount(
@@ -455,6 +484,8 @@ final class InvoicePdfRenderer
                 : [],
             // Sloupce „Cena/j před slevou | Sleva | Cena/j po slevě" (migrace 2035).
             'line_discount_columns' => $lineDiscountColumns,
+            // Tržby EET přijatých plateb, stejné údaje jako účtenka pro zákazníka.
+            'eet_records'       => $showEet ? $eetRecords->forInvoice($eetSupplierId, (int) ($invoice['id'] ?? 0)) : [],
         ];
         return $twig->render('invoice.twig', $vars);
     }
@@ -904,6 +935,38 @@ final class InvoicePdfRenderer
         }
         unset($row);
         return $rows;
+    }
+
+    /**
+     * Sloupec Kód (migrace 2385) tiskne kód z importu, jinak snímek kódu karty. Řádek
+     * s kartou, který snímek nemá (uložený před zavedením snímku nebo vložený jinou cestou),
+     * dostane dnešní kód karty.
+     *
+     * @param array<int|string,mixed> $items
+     * @return array<int|string,mixed>
+     */
+    private function withCardCodeFallback(array $items, int $supplierId): array
+    {
+        $missing = [];
+        foreach ($items as $i => $item) {
+            if (is_array($item) && !empty($item['stock_item_id'])
+                && trim((string) ($item['seller_item_code'] ?? '')) === '' && trim((string) ($item['stock_item_code'] ?? '')) === '') {
+                $missing[$i] = (int) $item['stock_item_id'];
+            }
+        }
+        if ($missing === [] || $supplierId <= 0) {
+            return $items;
+        }
+        $ids = array_values(array_unique($missing));
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id, sku FROM stock_items WHERE supplier_id = ? AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $stmt->execute([$supplierId, ...$ids]);
+        $codes = $stmt->fetchAll(\PDO::FETCH_KEY_PAIR);
+        foreach ($missing as $i => $cardId) {
+            $items[$i]['stock_item_code'] = isset($codes[$cardId]) ? (string) $codes[$cardId] : null;
+        }
+        return $items;
     }
 
     /**

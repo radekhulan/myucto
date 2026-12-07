@@ -18,7 +18,7 @@ import {
   type PayrollEmploymentTermsPayload,
   type PayrollTerminationOverview,
 } from '@/api/payroll'
-import type { PayrollOffice } from '@/api/payroll'
+import type { PayrollOfficeOption } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import WorkplaceAddressLookup from '@/components/payroll/WorkplaceAddressLookup.vue'
 import CzIscoPicker from '@/components/payroll/CzIscoPicker.vue'
@@ -33,6 +33,8 @@ import { loadPayrollOffices } from '@/composables/usePayrollOffices'
 import { loadPayrollJmhzOptions } from '@/composables/usePayrollJmhzOptions'
 import { useToast } from '@/composables/useToast'
 import EmploymentAgendaPanel from './EmploymentAgendaPanel.vue'
+import PayrollAgreementTemplatePicker from './PayrollAgreementTemplatePicker.vue'
+import type { PayrollAgreementTemplate } from '@/api/payrollAgreementTemplates'
 import EmploymentDimensionsPanel from './EmploymentDimensionsPanel.vue'
 import EmploymentDeferredIncomePanel from './EmploymentDeferredIncomePanel.vue'
 import EmploymentSurchargePolicyPanel from './EmploymentSurchargePolicyPanel.vue'
@@ -63,6 +65,7 @@ import { apiErrorDetailCode, apiErrorDetails, apiErrorField, previousCalendarDay
 const props = defineProps<{
   employment: PayrollEmployment
   canWrite: boolean
+  canOpenAgreementTemplates?: boolean
   canWritePerson?: boolean
   canReadSensitive?: boolean
   canReadDocuments?: boolean
@@ -102,7 +105,7 @@ const jmhzOptions = ref<PayrollEmploymentJmhzEvidenceOptions | null>(null)
 const jmhzOptionsFailed = ref(false)
 const municipalityOptions = ref<PayrollJmhzMunicipalityOption[]>([])
 const municipalitiesLoading = ref(false)
-const offices = ref<PayrollOffice[]>([])
+const offices = ref<PayrollOfficeOption[]>([])
 const ordinaryProfileFields = [
   { key: 'jmhz_orchard_discount_eligible', label: 'orchard_discount_eligible' },
   { key: 'jmhz_specific_legal_fact_applies', label: 'specific_legal_fact_applies' },
@@ -258,23 +261,21 @@ const workplaceMissing = computed(() => termsForm.value !== null
 
 /**
  * Podrobnosti (JMHZ evidence, režimy pojištění a daně, sazbové kategorie § 5a
- * a slevy § 7a) se otevřou samy jen tam, kde je někdo vyplnil. Běžný pracovní
+ * a slevy § 7a) se otevřou samy jen u nestandardního režimu. Běžný pracovní
  * poměr je nechá sbalené — bez toho měl formulář přes dvacet polí, ze kterých
  * pět lidí ze šesti nepotřebuje ani jedno.
  */
 const advancedTermsPrefilled = computed(() => {
-  const terms = termsForm.value
+  const terms = currentTerms.value
   if (terms === null) return false
-  return terms.jmhz_workplace_municipality_code !== null
-    || terms.jmhz_apz_contribution_status !== 'unverified'
-    || terms.jmhz_functional_benefits_status !== 'unverified'
-    || terms.jmhz_temporary_assignment_status !== 'unverified'
+  return terms.jmhz_apz_contribution_status === 'yes'
+    || terms.jmhz_functional_benefits_status === 'yes'
+    || terms.jmhz_temporary_assignment_status === 'yes'
+    || terms.jmhz_state_prosecutor === true
     || terms.jmhz_orchard_discount_eligible === true
     || terms.jmhz_specific_legal_fact_applies === true
     || terms.jmhz_ozp_employment_support_applies === true
     || terms.jmhz_deep_mining_work_applies === true
-    || terms.regular_workplace !== null
-    || terms.cz_isco_code !== null
     || terms.social_insurance_participation !== 'automatic'
     || terms.health_insurance_participation !== 'automatic'
     || terms.health_association_member === true
@@ -420,6 +421,8 @@ const probableEarningOpen = ref(false)
 const mealBasis = ref<PayrollMealEntitlementBasis>('shift')
 const statutoryPartner = ref(false)
 const saveMode = ref<TermsSaveMode>('correct')
+const agreementTemplateApplied = ref(false)
+const agreementTemplatePickerKey = ref(0)
 const versionEffectiveFrom = ref(todayIso())
 /**
  * Oprava účinnosti PLATNÉ verze (ne nová verze). Ručně založená dohoda
@@ -503,7 +506,7 @@ watch(() => [termsForm.value?.remuneration_type, hourlyRateInput.value, termsFor
 
 // Oprava účinnosti platné verze dává smysl jen jako oprava.
 watch(correctedEffectiveFrom, () => {
-  if (effectiveFromCorrected.value) saveMode.value = 'correct'
+  if (effectiveFromCorrected.value && !agreementTemplateApplied.value) saveMode.value = 'correct'
 })
 
 /**
@@ -538,7 +541,7 @@ function defaultBasisText(): string | null {
 }
 watch(() => [termsForm.value?.remuneration_type, minimumEffectiveFrom.value] as const, ([type]) => {
   const form = termsForm.value
-  if (!form || type !== 'hourly' || !supportsHourly.value || !dirty.value) return
+  if (!form || type !== 'hourly' || !supportsHourly.value || !dirty.value || agreementTemplateApplied.value) return
   if (!form.remuneration_basis_kind) {
     form.remuneration_basis_kind = ['dpp', 'dpc'].includes(props.employment.relation_type) ? 'agreement' : 'wage_statement'
   }
@@ -670,6 +673,11 @@ const endRecurringOffer = ref<{ name: string | null; date: string } | null>(null
  * výslovného potvrzení odmítne a karta nabídne pravděpodobný výdělek.
  */
 const importedWageOffer = ref(false)
+watch(() => termsForm.value?.remuneration_type, () => {
+  if (!importedWageOffer.value) return
+  importedWageOffer.value = false
+  saveError.value = ''
+})
 const endRecurringLabel = computed(() => {
   const offer = endRecurringOffer.value
   if (offer === null) return ''
@@ -718,6 +726,10 @@ const workloadPercent = computed<string>({
 })
 
 function hydrate(employment: PayrollEmployment) {
+  if (agreementTemplateApplied.value) {
+    agreementTemplateApplied.value = false
+    agreementTemplatePickerKey.value++
+  }
   const terms = employment.terms[0]
   if (!terms) {
     termsForm.value = null
@@ -960,6 +972,30 @@ function discardChanges() {
   hydrate(props.employment)
 }
 
+function applyAgreementTemplate(template: PayrollAgreementTemplate) {
+  const form = termsForm.value
+  if (!form || !canEditTerms.value || busy.value || template.relation_type !== props.employment.relation_type) return
+  const hourly = template.remuneration_type === 'hourly'
+  form.remuneration_type = template.remuneration_type
+  form.remuneration_basis_kind = hourly ? 'agreement' : null
+  form.remuneration_basis = null
+  hourlyRateInput.value = minorToInput(template.hourly_rate_minor)
+  grossInput.value = minorToInput(template.monthly_gross_minor)
+  if (template.weekly_hours !== null) form.weekly_hours = template.weekly_hours
+  if (template.work_place !== null && template.work_place !== form.work_place) {
+    selectMunicipality(null)
+    form.work_place = template.work_place
+  }
+  if (template.regular_workplace !== null) form.regular_workplace = template.regular_workplace
+  if (!dirty.value) return
+  if (!agreementTemplateApplied.value) versionEffectiveFrom.value = ''
+  agreementTemplateApplied.value = true
+  correctedEffectiveFrom.value = currentTerms.value?.effective_from ?? ''
+  saveMode.value = 'version'
+  saveError.value = ''
+  invalidField.value = null
+}
+
 /**
  * Jedno společné Uložit pro celou kartu.
  *
@@ -995,6 +1031,10 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
   }
   if (saveMode.value === 'version' && versionEffectiveFrom.value === '') {
     saveError.value = t('payroll.people.new_terms_date_required')
+    return false
+  }
+  if (agreementTemplateApplied.value && (saveMode.value !== 'version' || versionEffectiveFrom.value < minimumNewTermsDate.value)) {
+    saveError.value = t('payroll.agreement_templates.effective_invalid')
     return false
   }
   if (saveMode.value === 'version' && effectiveFromCorrected.value) {
@@ -1105,10 +1145,12 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
       const field = apiErrorField(error)
       if (field !== null) {
         invalidField.value = canonicalField(field)
-        void revealTermsField(invalidField.value)
       }
       if (apiErrorDetailCode(error) === 'hourly_rate_imported_wage' && !options.confirmImportedWageSwitch) {
         importedWageOffer.value = true
+        void nextTick(() => revealField('[data-test="terms-imported-wage-confirm"]', cardRoot.value ?? document))
+      } else if (invalidField.value !== null) {
+        void revealTermsField(invalidField.value)
       }
       if (apiErrorDetailCode(error) === 'recurring_base_wage_active' && !options.endRecurringBase) {
         const details = apiErrorDetails(error)
@@ -1205,7 +1247,9 @@ const { managed } = usePersonCardSaveSection({
   dirty: () => canEditJmhzTerms.value && dirty.value,
   save: () => save(),
   discard: discardChanges,
-  focus: () => saveBar.value?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }),
+  focus: () => {
+    if (!importedWageOffer.value) saveBar.value?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  },
 })
 
 /**
@@ -1922,9 +1966,8 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       se mřížka polí vejde nanejvýš dvousloupcově — editace by se tím zúžila,
       aby se uvolnilo místo na navigaci, což je špatný obchod. Teprve od 1536 px
       zbývá přes 900 px, tedy pořád tři sloupce polí, a pruh nic nebere.
-      Pod zlomem je mřížka jednosloupcová, takže pruh spadne zpátky do toku
-      přesně tam, kde rozcestník stál dosud — žádné dvojí vykreslení, jen jiný
-      tvar mřížky.
+      V jednosloupcovém rozvržení se nejdřív zobrazí údaje vztahu a pod nimi
+      rozcestník agend.
 
       `items-start`: bez něj by se buňka pruhu roztáhla na výšku celé karty
       a `sticky` by nemělo kam ujíždět.
@@ -1934,80 +1977,8 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       horší, ne lepší. 1800 px je maximum, na 2000px monitoru se ještě neprojeví.
     -->
     <div class="mx-auto grid w-full grid-cols-1 items-start gap-3 xl:grid-cols-[16rem_minmax(0,1fr)] 2xl:max-w-[1800px] 2xl:grid-cols-[20rem_minmax(0,1fr)]">
-      <!--
-        POSTRANNÍ PRUH — kam s tímhle člověkem jít dál a co o vztahu platí.
-        Patří ke KONKRÉTNÍMU vztahu, ne k osobě: u člověka se souběhy má každá
-        karta svůj pruh se svými počty. Sticky proto drží jen v rámci své karty
-        a při rolování na další vztah se vystřídá — což je správně, čísla
-        v něm platí pro ten vztah nad ním.
-
-        `sticky` + vlastní scroll: u vztahu s třinácti agendami je pruh vyšší
-        než okno. Bez `max-h`/`overflow` by se ukotvil vršek a spodek dlaždic
-        by nešel zobrazit vůbec.
-      -->
-      <aside
-        class="space-y-3 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:pr-1"
-        data-test="employment-rail"
-      >
-        <EmploymentAgendaPanel
-          :employment-id="employment.id"
-          :employee-id="employment.employee_id"
-          :compact="wideRail"
-        />
-
-        <!--
-          ZE ZÁKONNÉ EVIDENCE OSOBY — zrcadlo, ne druhé zadávací místo.
-          Prohlášení k dani rozhoduje o měsíční slevě na poplatníka a zdravotní
-          pojišťovna o odvodu; na kartě je uživatel hledal a nenašel, protože se
-          oba nastavují u osoby. V pruhu stojí schválně: je to údaj, který se
-          čte a ověřuje, ne mění — v hlavním sloupci mezi vstupními poli budil
-          dojem, že se odsud dá přepsat.
-        -->
-        <section :class="GROUP" data-test="employment-person-evidence">
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h4 :class="GROUP_TITLE">{{ t('payroll.people.person_evidence_title') }}</h4>
-            <button
-              type="button"
-              class="cursor-pointer text-xs font-medium text-payroll-700 underline underline-offset-2"
-              data-test="employment-tax-declaration-link"
-              @click="emit('focusStatutoryEvidence')"
-            >{{ t('payroll.people.tax_declaration_edit') }}</button>
-          </div>
-          <dl class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
-            <div data-test="employment-tax-declaration">
-              <dt :class="READ_LABEL">{{ t('payroll.people.tax_declaration') }}</dt>
-              <dd class="mt-1">
-                <span
-                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
-                  :class="taxDeclarationSigned
-                    ? 'bg-success-50 text-success-800'
-                    : 'bg-warning-100 text-warning-800'"
-                >{{ taxDeclarationLabel }}</span>
-                <span :class="HINT">{{ t('payroll.people.tax_declaration_hint') }}</span>
-              </dd>
-            </div>
-            <div data-test="employment-health-insurer">
-              <dt :class="READ_LABEL">{{ t('payroll.people.health_insurer') }}</dt>
-              <dd class="mt-1">
-                <span
-                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
-                  :class="healthInsurerVerified
-                    ? 'bg-success-50 text-success-800'
-                    : 'bg-warning-100 text-warning-800'"
-                >{{ healthInsurerLabel }}</span>
-                <span :class="HINT">{{ t('payroll.people.health_insurer_hint') }}</span>
-              </dd>
-            </div>
-            <div>
-              <dt :class="READ_LABEL">{{ t('payroll.people.accounting') }}</dt>
-              <dd :class="READ_VALUE">{{ employment.accounting.gross_debit }}/{{ employment.accounting.gross_credit }} · {{ employment.accounting.employer_insurance_debit }}/{{ employment.accounting.employer_insurance_credit }}</dd>
-            </div>
-          </dl>
-        </section>
-      </aside>
-
       <!-- HLAVNÍ SLOUPEC — to, co účetní edituje. -->
-      <div class="min-w-0">
+      <div class="min-w-0 xl:col-start-2 xl:row-start-1">
     <form v-if="termsForm" data-test="employment-terms" @submit.prevent="save()">
       <!--
         ZÁKLADNÍ ÚDAJE — editovatelné rovnou, bez vstupu do formuláře.
@@ -2022,6 +1993,31 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
           <p class="text-xs text-neutral-500">{{ t('payroll.people.essentials_hint') }}</p>
         </div>
 
+        <PayrollAgreementTemplatePicker
+          v-if="canEditTerms && (employment.relation_type === 'dpp' || employment.relation_type === 'dpc')"
+          :key="agreementTemplatePickerKey"
+          class="mt-3"
+          :relation-type="employment.relation_type"
+          :disabled="busy"
+          :can-open-catalog="canOpenAgreementTemplates"
+          existing
+          @apply="applyAgreementTemplate"
+        />
+        <label v-if="agreementTemplateApplied" :class="[FIELD, 'mt-3 inline-block']">
+          {{ t('payroll.people.effective_from') }} <RequiredMark />
+          <DateInput
+            v-model="versionEffectiveFrom"
+            :min="minimumNewTermsDate"
+            required
+            :class="[INPUT, 'w-44']"
+            data-test="agreement-template-effective-from"
+          />
+        </label>
+        <p v-if="agreementTemplateApplied && termsForm.work_place && !termsForm.jmhz_workplace_municipality_code"
+           class="mt-2 text-xs text-neutral-600">
+          {{ t('payroll.agreement_templates.verify_workplace', { place: termsForm.work_place }) }}
+        </p>
+
         <div :class="GRID">
           <label :class="FIELD">
             {{ t('payroll.people.remuneration.type') }}
@@ -2030,7 +2026,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
               <option value="monthly">{{ t(`payroll.people.remuneration.monthly_${remunerationNoun}`) }}</option>
               <option v-if="supportsHourly" value="hourly">{{ t(`payroll.people.remuneration.hourly_${remunerationNoun}`) }}</option>
             </select>
-            <FieldNote :error="fieldError('remuneration_type')" :warning="fieldWarning('remuneration_type')" />
+            <FieldNote :error="importedWageOffer ? undefined : fieldError('remuneration_type')" :warning="fieldWarning('remuneration_type')" />
           </label>
           <label v-if="hourlyRemuneration" :class="FIELD">
             {{ t('payroll.people.remuneration.hourly_rate') }} <RequiredMark />
@@ -2061,6 +2057,23 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
             </select>
             <FieldNote :error="fieldError('remuneration_basis_kind')" :warning="fieldWarning('remuneration_basis_kind')" />
           </label>
+          <div
+            v-if="importedWageOffer"
+            class="col-span-full space-y-2 rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-xs text-warning-800"
+            data-test="terms-imported-wage"
+          >
+            <p role="alert">{{ t('payroll.people.remuneration.imported_wage_hint') }}</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" :class="btnFilledSm('primary')" :disabled="busy" data-test="terms-imported-wage-probable" @click="keepImportedWage">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
+                {{ t('payroll.people.remuneration.imported_wage_keep') }}
+              </button>
+              <button type="button" :class="btnOutlineSm('warning')" :disabled="busy" data-test="terms-imported-wage-confirm" @click="confirmImportedWageSwitch">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
+                {{ t('payroll.people.remuneration.imported_wage_switch') }}
+              </button>
+            </div>
+          </div>
           <label :class="[FIELD, 'sm:col-span-2 lg:col-span-3']">
             {{ t('payroll.people.remuneration.basis') }} <RequiredMark v-if="hourlyRemuneration" />
             <input v-model="termsForm.remuneration_basis" maxlength="255" :disabled="!canEditTerms || busy" :class="[INPUT, fieldClass('remuneration_basis')]" :aria-invalid="fieldInvalid('remuneration_basis')" data-test="terms-remuneration-basis">
@@ -2450,7 +2463,11 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
               </label>
               <div :class="[FIELD, 'sm:col-span-2']" data-test="terms-cz-isco">
                 {{ t('payroll.people.cz_isco_code') }}
-                <CzIscoPicker v-model="termsForm.cz_isco_code" class="mt-1" />
+                <CzIscoPicker
+                  v-model="termsForm.cz_isco_code"
+                  :effective-on="effectiveFromCorrected && saveMode === 'correct' ? correctedEffectiveFrom : minimumEffectiveFrom"
+                  class="mt-1"
+                />
                 <FieldNote :error="fieldError('cz_isco_code')" :warning="fieldWarning('cz_isco_code')" />
               </div>
             </div>
@@ -2710,7 +2727,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
         data-test="terms-save-bar"
       >
         <p
-          v-if="saveError"
+          v-if="saveError && !importedWageOffer"
           class="mb-3 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700"
           data-test="terms-save-error"
           role="alert"
@@ -2726,31 +2743,13 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
             {{ endRecurringLabel }}
           </button>
         </div>
-        <div
-          v-if="importedWageOffer"
-          class="mb-3 space-y-2 rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-xs text-warning-800"
-          data-test="terms-imported-wage"
-        >
-          <p>{{ t('payroll.people.remuneration.imported_wage_hint') }}</p>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" :class="[btnFilledSm('primary'), 'whitespace-nowrap']" :disabled="busy" data-test="terms-imported-wage-probable" @click="keepImportedWage">
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
-              {{ t('payroll.people.remuneration.imported_wage_keep') }}
-            </button>
-            <button type="button" :class="[btnOutlineSm('warning'), 'whitespace-nowrap']" :disabled="busy" data-test="terms-imported-wage-confirm" @click="confirmImportedWageSwitch">
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
-              {{ t('payroll.people.remuneration.imported_wage_switch') }}
-            </button>
-          </div>
-        </div>
-
         <p class="mb-2 text-xs font-medium text-neutral-900" data-test="terms-save-mode-summary">{{ saveModeSummary }}</p>
         <p v-if="endedJmhzOnly" class="mb-2 text-xs text-neutral-600" data-test="terms-ended-jmhz-only">{{ t('payroll.people.save_mode.ended_jmhz_only') }}</p>
         <div class="flex flex-wrap items-end justify-between gap-3">
           <fieldset v-if="!endedJmhzOnly" class="min-w-0">
             <legend class="text-xs font-medium text-neutral-600">{{ t('payroll.people.save_mode.title') }}</legend>
             <div class="mt-1 flex flex-wrap items-start gap-x-4 gap-y-2">
-              <label class="flex max-w-xs items-start gap-2 text-xs text-neutral-700">
+              <label v-if="!agreementTemplateApplied" class="flex max-w-xs items-start gap-2 text-xs text-neutral-700">
                 <input v-model="saveMode" type="radio" value="correct" class="mt-0.5 border-neutral-300 text-payroll-600" data-test="save-mode-correct">
                 <span class="min-w-0">
                   <span class="block font-medium text-neutral-900">{{ t('payroll.people.save_mode.correct') }}</span>
@@ -2770,7 +2769,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
 
           <div class="flex flex-wrap items-end justify-end gap-2">
             <!-- Datum účinnosti se ptá jen ta cesta, které na něm záleží. -->
-            <label v-if="saveMode === 'version'" :class="FIELD" data-test="terms-effective-from-field">
+            <label v-if="saveMode === 'version' && !agreementTemplateApplied" :class="FIELD" data-test="terms-effective-from-field">
               {{ t('payroll.people.effective_from') }} <RequiredMark />
               <DateInput
                 v-model="versionEffectiveFrom"
@@ -3212,6 +3211,78 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       :employee-stated-reason="terminationOverview?.termination?.employee_stated_reason ?? null"
     />
       </div>
+      <!--
+        POSTRANNÍ PRUH — kam s tímhle člověkem jít dál a co o vztahu platí.
+        Patří ke KONKRÉTNÍMU vztahu, ne k osobě: u člověka se souběhy má každá
+        karta svůj pruh se svými počty. Sticky proto drží jen v rámci své karty
+        a při rolování na další vztah se vystřídá — což je správně, čísla
+        v něm platí pro ten vztah nad ním.
+
+        `sticky` + vlastní scroll: u vztahu s třinácti agendami je pruh vyšší
+        než okno. Bez `max-h`/`overflow` by se ukotvil vršek a spodek dlaždic
+        by nešel zobrazit vůbec.
+      -->
+      <aside
+        class="space-y-3 xl:col-start-1 xl:row-start-1 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:pr-1"
+        data-test="employment-rail"
+      >
+        <EmploymentAgendaPanel
+          :employment-id="employment.id"
+          :employee-id="employment.employee_id"
+          :compact="wideRail"
+        />
+
+        <!--
+          ZE ZÁKONNÉ EVIDENCE OSOBY — zrcadlo, ne druhé zadávací místo.
+          Prohlášení k dani rozhoduje o měsíční slevě na poplatníka a zdravotní
+          pojišťovna o odvodu; na kartě je uživatel hledal a nenašel, protože se
+          oba nastavují u osoby. V pruhu stojí schválně: je to údaj, který se
+          čte a ověřuje, ne mění — v hlavním sloupci mezi vstupními poli budil
+          dojem, že se odsud dá přepsat.
+        -->
+        <section :class="GROUP" data-test="employment-person-evidence">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h4 :class="GROUP_TITLE">{{ t('payroll.people.person_evidence_title') }}</h4>
+            <button
+              type="button"
+              class="cursor-pointer text-xs font-medium text-payroll-700 underline underline-offset-2"
+              data-test="employment-tax-declaration-link"
+              @click="emit('focusStatutoryEvidence')"
+            >{{ t('payroll.people.tax_declaration_edit') }}</button>
+          </div>
+          <dl class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
+            <div data-test="employment-tax-declaration">
+              <dt :class="READ_LABEL">{{ t('payroll.people.tax_declaration') }}</dt>
+              <dd class="mt-1">
+                <span
+                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
+                  :class="taxDeclarationSigned
+                    ? 'bg-success-50 text-success-800'
+                    : 'bg-warning-100 text-warning-800'"
+                >{{ taxDeclarationLabel }}</span>
+                <span :class="HINT">{{ t('payroll.people.tax_declaration_hint') }}</span>
+              </dd>
+            </div>
+            <div data-test="employment-health-insurer">
+              <dt :class="READ_LABEL">{{ t('payroll.people.health_insurer') }}</dt>
+              <dd class="mt-1">
+                <span
+                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
+                  :class="healthInsurerVerified
+                    ? 'bg-success-50 text-success-800'
+                    : 'bg-warning-100 text-warning-800'"
+                >{{ healthInsurerLabel }}</span>
+                <span :class="HINT">{{ t('payroll.people.health_insurer_hint') }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt :class="READ_LABEL">{{ t('payroll.people.accounting') }}</dt>
+              <dd :class="READ_VALUE">{{ employment.accounting.gross_debit }}/{{ employment.accounting.gross_credit }} · {{ employment.accounting.employer_insurance_debit }}/{{ employment.accounting.employer_insurance_credit }}</dd>
+            </div>
+          </dl>
+        </section>
+      </aside>
+
     </div>
     </template>
 

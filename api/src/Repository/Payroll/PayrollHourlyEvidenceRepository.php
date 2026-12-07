@@ -78,7 +78,7 @@ final class PayrollHourlyEvidenceRepository
     public function save(int $supplierId, int $employmentId, string $periodStart, array $input, ?int $userId, callable $validateSelections): array
     {
         $version = PayrollHourlyEvidenceBody::integer($input['row_version'] ?? null, 0, PHP_INT_MAX);
-        $reason = $version === 0 && trim((string) ($input['reason'] ?? '')) === '' ? self::INITIAL_REASON : PayrollHourlyEvidenceBody::text($input['reason'] ?? null);
+        $reason = $version === 0 && trim((string) ($input['reason'] ?? '')) === '' ? self::INITIAL_REASON : PayrollHourlyEvidenceBody::reason($input['reason'] ?? null);
         $payload = PayrollHourlyEvidenceBody::normalize($input, $periodStart);
         $sourceHash = $input['work_source_hash'] ?? null;
         if (!is_string($sourceHash) || preg_match('/^[a-f0-9]{64}$/D', $sourceHash) !== 1) throw new \InvalidArgumentException('Chybí platný otisk zdroje hodin.');

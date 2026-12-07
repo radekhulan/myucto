@@ -200,6 +200,10 @@ final class PaymentQrProductionWiringTest extends TestCase
         $pdo->exec("INSERT INTO supplier VALUES (41, 1, 'Syntetický dodavatel s.r.o.', 'Syntetický dodavatel')");
         // PDF čte desetinná místa množství a popisky z číselníku jednotek.
         $pdo->exec('CREATE TABLE units (id INTEGER PRIMARY KEY, code TEXT, label_cs TEXT, label_en TEXT, quantity_decimals INTEGER NULL)');
+        // PDF čte tržby EET dokladu; prázdné tabulky = doklad bez bloku EET.
+        $pdo->exec('CREATE TABLE payment_event_allocations (payment_event_id INTEGER, supplier_id INTEGER, invoice_id INTEGER, cash_document_id INTEGER)');
+        $pdo->exec('CREATE TABLE eet_records (id INTEGER PRIMARY KEY, payment_event_id INTEGER, supplier_id INTEGER, kind TEXT, environment TEXT, eic TEXT,
+            unit_number INTEGER, device_code TEXT, sequence_number TEXT, sale_at TEXT, sale_at_offset TEXT, total_amount TEXT, pok TEXT, status TEXT)');
 
         $connection = new Connection($this->createStub(Config::class));
         (new \ReflectionProperty(Connection::class, 'pdo'))->setValue($connection, $pdo);

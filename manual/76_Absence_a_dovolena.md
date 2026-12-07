@@ -59,6 +59,10 @@ Kapitolu otevřete, když:
 > **Zaměstnanec**, **Pracovní vztah** a období **Od** a **Do**. Průměr a knihu
 > dovolené uvidíte jen pro jednoho vybraného zaměstnance.
 
+Tlačítko **Vybrat čekající na této stránce** označí čekající nepřítomnosti
+na právě otevřené stránce. Dialog hromadného schválení vypíše případy, které
+vyžadují samostatné posouzení.
+
 ## 76.3 Krok za krokem: zapsat a schválit nepřítomnost
 
 1. Otevřete `Mzdy → Absence a dovolená`, záložku **Absence**.
@@ -300,8 +304,8 @@ po schválení upozorní, že náhrada nevznikla.
    a klikněte na **Uložit den porodu**. Jde to jen jednou.
 3. U **Ošetřovné** zaškrtněte **Osamělý zaměstnanec pečující o dítě do
    16 let**, pokud o dítě pečuje sám.
-4. Schvalte nepřítomnost. Případ dávky se založí sám; otevřete ho odkazem
-   **Otevřít případy dávek** a pokračujte podle
+4. Schvalte nepřítomnost. Případ dávky se založí sám. U schválené
+   nepřítomnosti klikněte na **Podání k nepřítomnosti** a pokračujte podle
    [§ 85.6](85_Podani_a_hlaseni.md#856-krok-za-krokem-nemoc-osetrovani-materska-a-otcovska).
 
 **Jak poznáte, že je hotovo:** Nepřítomnost je **Schváleno**, u mateřské je

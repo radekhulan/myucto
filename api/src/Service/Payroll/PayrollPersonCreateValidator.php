@@ -122,6 +122,16 @@ final class PayrollPersonCreateValidator
         }
 
         $relationType = $this->string($input['relation_type'] ?? null);
+        $agreement = $relationType === 'dpp' || $relationType === 'dpc';
+        $remuneration = $input['remuneration_type'] ?? null;
+        if (!$agreement && ($remuneration !== null || isset($input['hourly_rate_minor']) || isset($input['monthly_gross_minor']))) {
+            throw new \InvalidArgumentException('Odměnu při tomto způsobu založení lze zadat jen pro DPP nebo DPČ.');
+        }
+        $grossMinor = $this->employmentValidator->optionalMonthlyGrossMinor($input);
+        if ($grossMinor !== null && ($monthlyGross !== null || $grossMinor > PayrollEmploymentValidator::MAX_AGREEMENT_MONTHLY_GROSS_MINOR)) {
+            throw new \InvalidArgumentException('Zadejte jednu měsíční odměnu v rozsahu 0 až 10 000 000 Kč.');
+        }
+        $grossMinor ??= $monthlyGross === null ? null : $monthlyGross * 100;
         $plannedStart = $this->string($input['planned_start_on'] ?? null);
         $officeId = $input['office_id'] ?? null;
         /*
@@ -134,6 +144,9 @@ final class PayrollPersonCreateValidator
         $weeklyHours = $input['weekly_hours'] ?? null;
         if ($weeklyHours === '') {
             $weeklyHours = null;
+        }
+        if (!$agreement || ($remuneration === null && !array_key_exists('weekly_hours', $input))) {
+            $weeklyHours ??= '40.00';
         }
         /*
          * Kód zdravotní pojišťovny je nepovinný a jen se převezme. Jeho platnost
@@ -173,7 +186,7 @@ final class PayrollPersonCreateValidator
         $employment = $this->employmentValidator->create([
             'code' => $employmentCode === '' ? 'ZAM-PENDING' : $employmentCode,
             'relation_type' => $relationType,
-            'monthly_gross_minor' => $monthlyGross === null ? null : $monthlyGross * 100,
+            'monthly_gross_minor' => $grossMinor,
             'terms' => [
                 'office_id' => $officeId,
                 'effective_from' => $plannedStart,
@@ -189,7 +202,11 @@ final class PayrollPersonCreateValidator
                 'fixed_term_end_on' => $input['fixed_term_end_on'] ?? null,
                 'probable_hourly_earning_minor' => $input['probable_hourly_earning_minor'] ?? null,
                 'probable_earning_rationale' => $input['probable_earning_rationale'] ?? null,
-                'weekly_hours' => $weeklyHours ?? '40.00',
+                'remuneration_type' => $remuneration,
+                'hourly_rate_minor' => $input['hourly_rate_minor'] ?? null,
+                'remuneration_basis_kind' => $input['remuneration_basis_kind'] ?? null,
+                'remuneration_basis' => $input['remuneration_basis'] ?? null,
+                'weekly_hours' => $weeklyHours,
                 /*
                  * Úvazek se dosazoval natvrdo na 10 000 bazických bodů, takže
                  * dvacetihodinový úvazek platil hned po založení za plný. Na tom
@@ -197,9 +214,9 @@ final class PayrollPersonCreateValidator
                  * doby podle § 78 odst. 1 písm. i) ZP — viz
                  * {@see \MyInvoice\Service\Payroll\Time\Overtime\OvertimeEmploymentProfile::partTimeOn()}.
                  */
-                'workload_basis_points' => self::workloadBasisPoints($weeklyHours ?? '40.00'),
-                'work_place' => null,
-                'regular_workplace' => null,
+                'workload_basis_points' => self::workloadBasisPoints($weeklyHours),
+                'work_place' => $input['work_place'] ?? null,
+                'regular_workplace' => $input['regular_workplace'] ?? null,
                 'jmhz_workplace_municipality_code' => null,
                 'jmhz_workplace_country_code' => null,
                 /*
@@ -263,7 +280,7 @@ final class PayrollPersonCreateValidator
                 'tax_credit_taxpayer' => true,
                 'child_count' => 0,
                 'net_settlement_account_code' => null,
-                'monthly_gross' => $monthlyGross,
+                'monthly_gross' => $grossMinor !== null && $grossMinor % 100 === 0 ? intdiv($grossMinor, 100) : null,
                 'auto_post' => false,
                 'is_active' => true,
             ],

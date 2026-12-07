@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
 import {
   payrollApi,
@@ -245,6 +247,11 @@ const cardClass = 'rounded-lg border border-neutral-200 bg-surface p-3 sm:p-4'
 const sectionBoxClass = 'scroll-mt-24 rounded-lg border border-neutral-200'
   + ' bg-neutral-50/60 p-3 sm:p-4'
 
+const tabIcons = {
+  identity: 'user',
+  contacts: 'send',
+  payout: 'coin',
+} as const
 const tabs: Tab[] = ['identity', 'contacts', 'payout']
 
 /**
@@ -296,6 +303,23 @@ const SECTION_TABS: Record<ProfileSection, Tab> = {
   identifiers: 'contacts',
   accounts: 'payout',
 }
+const readyChecklistLabels = {
+  registration_identity: 'ready_check_identity',
+  addresses: 'ready_check_address',
+  contacts: 'ready_check_contact',
+  identifiers: 'ready_check_identifier',
+} as const
+type ReadyChecklistSection = keyof typeof readyChecklistLabels
+const missingReadySections = ref<ReadyChecklistSection[]>([])
+
+function showProfileError(error: unknown) {
+  const sections: unknown = isAxiosError(error) ? error.response?.data?.error?.profile_missing_sections : null
+  missingReadySections.value = Array.isArray(sections)
+    ? sections.filter((section): section is ReadyChecklistSection =>
+      typeof section === 'string' && Object.hasOwn(readyChecklistLabels, section))
+    : []
+  if (missingReadySections.value.length === 0) toast.error(apiErrorMessage(error, t('payroll.people.profile.save_failed')))
+}
 
 /**
  * Prázdná sekce = nadpis a tlačítko Přidat, žádné pole. Hláška přitom tvrdí, že
@@ -345,7 +369,14 @@ async function focusSection(
   revealField(`[data-panel-anchor="${section}"]`)
 }
 
-defineExpose({ focusSection })
+async function focusPayout(): Promise<void> {
+  tab.value = 'payout'
+  await untilLoaded()
+  await nextTick()
+  root.value?.scrollIntoView?.({ block: 'start' })
+}
+
+defineExpose({ focusSection, focusPayout })
 // „Převzatá evidence" (`legacy`) si uživatel vybrat nemůže: je to značka
 // jednorázového převodu ze starší agendy, ne stav, do kterého se dá přepnout.
 // U profilů, které tu hodnotu v databázi mají, ji ale ukázat musíme — jinak by
@@ -920,7 +951,7 @@ function hydrate(value: PayrollPersonProfile) {
   form.payout_method = value.payout_method
   form.partner_settlement_account_code = value.partner_settlement_account_code ?? ''
   form.cash_allocation_basis_points = value.cash_allocation_basis_points
-  form.payout_effective_on = value.payout_effective_on ?? todayIso()
+  form.payout_effective_on = value.payout_effective_on ?? value.payout_default_effective_on ?? todayIso()
   form.secure_delivery_channel = value.secure_delivery_channel
   form.row_version = value.row_version
   form.identity_history = value.identity_history.map(row => ({
@@ -1175,12 +1206,13 @@ function payload(): PayrollPersonProfilePayload {
 async function check() {
   if (checking.value || saving.value) return
   checking.value = true
+  missingReadySections.value = []
   try {
     const rehearsal = await payrollApi.checkPersonProfile(props.personId, payload())
     payoutWarnings.value = rehearsal.payout_warnings ?? []
     if (payoutWarnings.value.length === 0) toast.success(t('common.success'))
   } catch (error) {
-    toast.error(apiErrorMessage(error, t('payroll.people.profile.save_failed')))
+    showProfileError(error)
   } finally {
     checking.value = false
   }
@@ -1189,6 +1221,7 @@ async function check() {
 async function save(): Promise<boolean> {
   if (saving.value) return false
   saving.value = true
+  missingReadySections.value = []
   let succeeded = false
   try {
     const previousAccountIds = new Set(
@@ -1224,13 +1257,20 @@ async function save(): Promise<boolean> {
     await syncPayoutRules()
     succeeded = true
   } catch (error) {
-    toast.error(apiErrorMessage(error, t('payroll.people.profile.save_failed')))
+    showProfileError(error)
   } finally {
-    clearPlaintextInputs()
-    if (succeeded) formBaseline.value = formFingerprint()
+    if (succeeded) {
+      clearPlaintextInputs()
+      formBaseline.value = formFingerprint()
+    }
     saving.value = false
   }
   return succeeded
+}
+
+async function saveIncompleteProfile() {
+  form.profile_status = 'setup'
+  await save()
 }
 
 /** Ověření nového účtu zadané rovnou ve formuláři; chyba nezahazuje uloženou kartu. */
@@ -1384,11 +1424,12 @@ function addAddress() {
 }
 
 function addContact() {
+  const hasPrimaryContact = form.contacts.some(row => row.is_active && row.is_primary && !row.deleted)
   form.contacts.unshift({
     contact_type: 'email',
     value_masked: '',
     value: '',
-    is_primary: false,
+    is_primary: !hasPrimaryContact,
     is_active: true,
   })
 }
@@ -1448,7 +1489,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section ref="root" class="scroll-mt-24 rounded-xl border border-neutral-200 bg-surface shadow-sm" data-test="person-profile">
+  <section ref="root" class="scroll-mt-40 rounded-xl border border-neutral-200 bg-surface shadow-sm" data-test="person-profile">
     <header class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 px-4 py-4 sm:px-6">
       <div>
         <h2 class="text-base font-semibold text-neutral-900">{{ t('payroll.people.profile.title') }}</h2>
@@ -1495,6 +1536,19 @@ onMounted(load)
         <p v-if="!managed" class="mt-1 text-xs text-neutral-500">{{ t('payroll.people.profile.save_scope') }}</p>
       </div>
     </header>
+    <div v-if="missingReadySections.length > 0" role="alert" class="mx-4 mt-4 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-900" data-test="profile-missing-sections">
+      <p class="font-medium">{{ t('payroll.people.profile.ready_check_title') }}</p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <button v-for="section in missingReadySections" :key="section" type="button" :class="btnOutlineSm('warning')" @click="focusSection(section)">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+          {{ t(`payroll.people.profile.${readyChecklistLabels[section]}`) }}
+        </button>
+        <button type="button" :class="btnOutlineSm('primary')" :disabled="saving" data-test="save-profile-incomplete" @click="saveIncompleteProfile">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+          {{ t('payroll.people.profile.save_incomplete') }}
+        </button>
+      </div>
+    </div>
 
     <!--
       Nesrovnané rozdělení výplaty se dřív hlásilo tak, že se NEULOŽILA celá
@@ -1542,7 +1596,7 @@ onMounted(load)
           v-for="name in tabs"
           :key="name"
           type="button"
-          class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+          class="-mb-px inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
           :class="tab === name
             ? 'border-payroll-600 text-payroll-600'
             : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
@@ -1550,6 +1604,7 @@ onMounted(load)
           role="tab"
           @click="tab = name"
         >
+          <TabIcon :name="tabIcons[name]" />
           {{ t(`payroll.people.profile.tabs.${name}`) }}
         </button>
       </nav>
@@ -1670,6 +1725,7 @@ onMounted(load)
                       :disabled="!canWrite"
                       accent="payroll"
                       data-test="identity-citizenship-country"
+                      :additional-options="[{ value: 'XX', label: t('payroll.people.profile.stateless_citizenship'), secondary: 'XX' }]"
                       :data-a1-field="index === 0 ? 'identity.citizenship_country_code' : undefined"
                     />
                   </label>

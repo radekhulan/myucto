@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import type { PayrollRun, PayrollRunValidation } from '@/api/payroll'
 
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   runs: vi.fn(),
   runDetail: vi.fn(),

@@ -8,8 +8,7 @@ import { useDisplayPrefs } from '@/composables/useDisplayPrefs'
  * měsíce k rozvahovému dni, mimo deník).
  * Zapamatuje se jako lepkavý přepínač pohledu v preferencích uživatele a sdílí ji
  * výsledovka v obou členěních i rozvaha, aby obě sestavy pro klienta seděly k sobě.
- * Dokud uživatel přepínač na výkazu nepřepnul, platí výchozí stav z Předvoleb zobrazení
- * (bez předvolby vypnuto: výkaz z deníku beze změny).
+ * Dokud uživatel přepínač na výkazu nepřepnul, platí stav z Předvoleb zobrazení.
  */
 export function useAccrualSpread() {
   const prefs = useTablePrefs('financial_statements', [])

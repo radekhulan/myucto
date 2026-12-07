@@ -11,6 +11,7 @@ use MyInvoice\Action\Invoice\HandlesVarsymbolDuplicate;
 use MyInvoice\Infrastructure\Database\AfterCommit;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Http\GuardsDocumentLock;
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Http\TenantReferenceGuard;
@@ -76,6 +77,10 @@ final class CreatePurchaseInvoiceAction
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
+        unset($body['effective_cost_date']);
+        if (IsoDate::isBlank($body['received_at'] ?? null)) {
+            unset($body['received_at'], $body['received_at_source']);
+        }
         // Doklad vzniká vždy jako koncept. `status: received` z těla se provede až po
         // založení stejným přechodem jako tlačítko Přijmout ({@see TransitionPurchaseInvoiceStatusAction}):
         // schvalování, interní číslo, automatické zaúčtování i pokladní doklad. Dřív se
@@ -183,7 +188,7 @@ final class CreatePurchaseInvoiceAction
         // NEPRÁZDNÁ hodnota (issue #9): `received_at: null/""` znamená „nevím, kdy dorazil",
         // ne vědomé zadání — repo takový doklad stejně dopadne datem vystavení, takže by
         // příznak 'manual' jen předstíral informaci, kterou nikdo nezadal.
-        if (array_key_exists('received_at', $body) && trim((string) ($body['received_at'] ?? '')) !== '') {
+        if (isset($body['received_at'])) {
             $body['received_at_source'] = 'manual';
         }
 

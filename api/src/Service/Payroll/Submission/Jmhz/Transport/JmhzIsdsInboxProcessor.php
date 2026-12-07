@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission\Jmhz\Transport;
 
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
+use MyInvoice\Repository\Submission\SubmissionInboxRepository;
 use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
 use MyInvoice\Service\Document\ZfoExtractor;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
@@ -54,6 +55,7 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
         private JmhzMonthCompletionService $months,
         private ZfoExtractor $zfo,
         private JmhzProtocolSignatureVerifierInterface $signatures,
+        private SubmissionInboxRepository $inbox,
         private JmhzProtocolParser $parser = new JmhzProtocolParser(),
     ) {}
 
@@ -86,6 +88,22 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
         [$report, $bytes] = $candidates[0];
 
         $binding = $this->bind($supplierId, $environment, $header, $verdict, $report);
+        if ($verdict['matched_outbox_id'] === null
+            && $report->kind === JmhzProtocolKind::Completeness
+            && ($report->correlationReference !== null || $report->submissionGuid !== null)
+        ) {
+            $vrepSubmissionId = $this->vrepProtocolTarget($supplierId, $environment, $header, $report);
+            if ($vrepSubmissionId !== null && $binding !== 'jmhz_isds_response_unmatched') {
+                return self::result('manual_review', 'jmhz_isds_cross_channel_ambiguous');
+            }
+            if (is_int($vrepSubmissionId) && $this->inbox->linkJmhzVrepProtocol(
+                $supplierId, $environment, $inboxMessageId, $header->externalMessageId,
+                JmhzIsdsRecipientCatalog::forEnvironment($environment)->boxId, hash('sha256', $zfoBytes), $vrepSubmissionId,
+            )) {
+                return self::result('processed', 'inbox_payroll_vrep_linked', $vrepSubmissionId);
+            }
+        }
+
         if (is_string($binding)) {
             return self::result('manual_review', $binding);
         }
@@ -196,6 +214,43 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
         );
     }
 
+    private function vrepProtocolTarget(
+        int $supplierId,
+        string $environment,
+        InboxMessageHeader $header,
+        JmhzProtocolReport $report,
+    ): int|false|null {
+        $sender = JmhzIsdsRecipientCatalog::forEnvironment($environment)->boxId;
+        if (strtolower(trim((string) $header->senderBoxId)) !== $sender
+            || $report->periodYear === null || $report->periodMonth === null || $report->variableSymbol === null
+        ) {
+            return null;
+        }
+        $roots = $this->payrollRepository->vrepJmhzInboxChainRoots(
+            $supplierId,
+            $environment,
+            sprintf('%04d-%02d-01', $report->periodYear, $report->periodMonth),
+            self::AGENDA_CODES,
+            $report->correlationReference,
+        );
+        if ($roots === []) {
+            return null;
+        }
+        if (count($roots) > 1) {
+            return false;
+        }
+        [$submissionId] = $roots;
+        $identity = $this->frozen->identity($supplierId, $environment, $submissionId);
+        if ($report->variableSymbol !== $identity->variableSymbol
+            || $report->periodMonth !== $identity->month || $report->periodYear !== $identity->year
+            || ($report->submissionGuid !== null && strtoupper($report->submissionGuid) !== $identity->submissionGuid)
+        ) {
+            return null;
+        }
+
+        return $submissionId;
+    }
+
     /**
      * Kdo protokol ověří.
      *
@@ -249,7 +304,7 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
         }
 
         $matches = [];
-        foreach ($this->candidateOutboxRows($supplierId, $environment, $verdict) as $row) {
+        foreach ($this->candidateOutboxRows($supplierId, $environment, $verdict, $report) as $row) {
             $artifact = $this->payrollRepository->findArtifact(
                 $supplierId,
                 (int) $row['artifact_id'],
@@ -299,7 +354,7 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
             $exact = array_values(array_filter(
                 $matches,
                 static fn (array $match): bool
-                    => self::utcTimestamp($match[0]['sent_at'] ?? null) === $submittedAt,
+                    => self::utcTimestamp($match[0]['sent_at'] ?? null, date_default_timezone_get()) === $submittedAt,
             ));
             if (count($exact) === 1) {
                 return $exact[0];
@@ -312,16 +367,15 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
     /**
      * Čas v UTC na vteřinu, nebo `null`, když se přečíst nedá.
      *
-     * Protokol píše čas s posunem (`2026-09-04T13:38:18+02:00`), odchozí fronta
-     * ho drží v UTC. Porovnávat je jako řetězce by neshodlo nikdy nic.
+     * Protokol píše čas s posunem, odchozí fronta ho drží v časové zóně aplikace.
      */
-    private static function utcTimestamp(mixed $value): ?string
+    private static function utcTimestamp(mixed $value, string $sourceTimezone = 'UTC'): ?string
     {
         if (!is_string($value) || trim($value) === '') {
             return null;
         }
         try {
-            return (new \DateTimeImmutable($value, new \DateTimeZone('UTC')))
+            return (new \DateTimeImmutable($value, new \DateTimeZone($sourceTimezone)))
                 ->setTimezone(new \DateTimeZone('UTC'))
                 ->format('Y-m-d H:i:s');
         } catch (\Throwable) {
@@ -341,6 +395,7 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
         int $supplierId,
         string $environment,
         array $verdict,
+        JmhzProtocolReport $report,
     ): array {
         if ($verdict['matched_outbox_id'] !== null) {
             $row = $this->outbox->find($supplierId, (int) $verdict['matched_outbox_id']);
@@ -348,14 +403,16 @@ final readonly class JmhzIsdsInboxProcessor implements SubmissionInboxMessagePro
             return $row !== null && self::isJmhzIsdsRow($row, $environment) ? [$row] : [];
         }
 
-        $rows = [];
-        foreach ($this->outbox->listForSupplier($supplierId, $environment) as $row) {
-            if (self::isJmhzIsdsRow($row, $environment)) {
-                $rows[] = $row;
-            }
+        if ($report->periodYear === null || $report->periodMonth === null) {
+            return [];
         }
 
-        return $rows;
+        return $this->outbox->sentPayrollIsdsCandidates(
+            $supplierId,
+            $environment,
+            sprintf('%04d-%02d-01', $report->periodYear, $report->periodMonth),
+            self::AGENDA_CODES,
+        );
     }
 
     /** @param array<string,mixed> $row */

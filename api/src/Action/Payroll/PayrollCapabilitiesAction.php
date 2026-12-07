@@ -7,6 +7,7 @@ namespace MyInvoice\Action\Payroll;
 use MyInvoice\Http\Json;
 use MyInvoice\Repository\Payroll\PayrollModuleStateRepository;
 use MyInvoice\Security\AccessLevel;
+use MyInvoice\Service\Payroll\Migration\PayrollMigrationModuleSetup;
 use MyInvoice\Service\Payroll\PayrollCompanyCapabilityService;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use MyInvoice\Service\Payroll\PayrollModuleActivationService;
@@ -26,6 +27,7 @@ final class PayrollCapabilitiesAction
         private readonly PayrollModuleActivationService $activation,
         private readonly PayrollCompanyCapabilityService $companyCapability,
         private readonly PayrollOnboardingStatusService $onboarding,
+        private readonly PayrollMigrationModuleSetup $migrationSetup,
         // Rozpracovaný mzdový měsíc firmy jako výchozí období mzdových obrazovek.
         private readonly \MyInvoice\Service\Payroll\PayrollWorkingPeriodResolver $workingPeriods,
         private readonly \Psr\Clock\ClockInterface $clock,
@@ -61,6 +63,7 @@ final class PayrollCapabilitiesAction
             // tak, takže příznak jede s ní a nestojí další request.
             'onboarding' => [
                 'has_settled_payroll' => $this->onboarding->hasSettledPayroll($supplierId),
+                'can_move_start_earlier' => $this->migrationSetup->canMoveStartEarlier($supplierId),
             ],
             /*
              * Na kterém měsíci firma pracuje: první nezpracovaný (neschválený)

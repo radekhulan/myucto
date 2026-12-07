@@ -21,12 +21,6 @@ use MyInvoice\Service\Payroll\Time\Overtime\PayrollOvertimeLimitService;
 
 final class PayrollTimeService
 {
-    /**
-     * Důvod se v událostech měsíce ukládá i s popisem změny zdroje
-     * (nejvýše 39 znaků) a sloupec má 500 znaků; ořez by text tiše ztratil.
-     */
-    public const SOURCE_REASON_MAX_LENGTH = 450;
-
     /** @param array<string,mixed> $input @return array<string,mixed> */
     public function saveManualSummary(int $supplierId, string $period, array $input, ?int $userId): array
     {
@@ -34,13 +28,17 @@ final class PayrollTimeService
         // Důvod je nepovinný jen u prvního zadání; zda jde o první, ví až
         // repozitář pod zámkem měsíce.
         $reason = $input['reason'] ?? null;
-        if (($reason !== null && !is_string($reason)) || (is_string($reason) && mb_strlen(trim($reason)) > self::SOURCE_REASON_MAX_LENGTH)) {
-            throw new \InvalidArgumentException('Uveďte důvod zadání hodin (nejvýše ' . self::SOURCE_REASON_MAX_LENGTH . ' znaků).');
+        if ($reason !== null && !is_string($reason)) {
+            throw new \InvalidArgumentException('Důvod zadání hodin uveďte jako text.');
         }
-        $reason = is_string($reason) && trim($reason) !== '' ? trim($reason) : null;
+        $reason = is_string($reason) && mb_trim($reason) !== '' ? mb_trim($reason) : null;
         $replace = $input['replace_source'] ?? false;
         if (!is_bool($replace)) {
             throw new \InvalidArgumentException('Potvrzení nahrazení zdroje musí být boolean.');
+        }
+        $importHash = $input['import_source_sha256'] ?? null;
+        if ($importHash !== null && (!is_string($importHash) || preg_match('/^[a-f0-9]{64}$/D', $importHash) !== 1 || !$replace)) {
+            throw new \InvalidArgumentException('Převzetí importu vyžaduje platný otisk a potvrzení nahrazení zdroje.');
         }
         $segments = $input['segments'] ?? null;
         if (!is_array($segments) || !array_is_list($segments) || $segments === [] || count($segments) > 31) {
@@ -78,7 +76,7 @@ final class PayrollTimeService
         }
         return $this->repository->saveManualSummary(
             $supplierId, $this->positiveInt($input, 'employment_id'), $periodStart,
-            $this->nonNegativeInt($input, 'row_version'), $reason, $replace, $normalized, $userId,
+            $this->nonNegativeInt($input, 'row_version'), $reason, $replace, $normalized, $userId, $importHash,
         );
     }
 
@@ -87,14 +85,14 @@ final class PayrollTimeService
     {
         [$periodStart] = $this->periodBounds($period);
         $reason = $input['reason'] ?? null;
-        if (!is_string($reason) || trim($reason) === '' || mb_strlen(trim($reason)) > self::SOURCE_REASON_MAX_LENGTH || ($input['replace_source'] ?? null) !== true) {
-            throw new \InvalidArgumentException('Změna zdroje vyžaduje potvrzení a důvod (nejvýše ' . self::SOURCE_REASON_MAX_LENGTH . ' znaků).');
+        if (!is_string($reason) || mb_trim($reason) === '' || ($input['replace_source'] ?? null) !== true) {
+            throw new \InvalidArgumentException('Změna zdroje vyžaduje potvrzení a důvod.');
         }
         $source = $input['source'] ?? 'entries';
         if (!in_array($source, ['entries', 'import_summary'], true)) {
             throw new \InvalidArgumentException('Vyberte předchozí zdroj docházky nebo importu.');
         }
-        return $this->repository->restoreEntries($supplierId, $this->positiveInt($input, 'employment_id'), $periodStart, $this->nonNegativeInt($input, 'row_version'), trim($reason), $source, $userId);
+        return $this->repository->restoreEntries($supplierId, $this->positiveInt($input, 'employment_id'), $periodStart, $this->nonNegativeInt($input, 'row_version'), mb_trim($reason), $source, $userId);
     }
 
     /**
@@ -127,13 +125,13 @@ final class PayrollTimeService
     ): array {
         [$periodStart] = $this->periodBounds($period);
         $note = $input['reason'] ?? null;
-        if ($note !== null && (!is_string($note) || mb_strlen(trim($note)) > self::SOURCE_REASON_MAX_LENGTH)) {
-            throw new \InvalidArgumentException('Důvod může mít nejvýše ' . self::SOURCE_REASON_MAX_LENGTH . ' znaků.');
+        if ($note !== null && !is_string($note)) {
+            throw new \InvalidArgumentException('Důvod uveďte jako text.');
         }
         $keep = self::optionalFlag($input, 'keep_import_inputs');
         $takeOver = self::optionalFlag($input, 'take_over_shifts');
-        $reason = is_string($note) && trim($note) !== ''
-            ? trim($note)
+        $reason = is_string($note) && mb_trim($note) !== ''
+            ? mb_trim($note)
             : ($keep
                 ? 'Zapisovat směny, částky ponechat: importované vstupy zůstávají, zdroj přepnut na docházku'
                 : 'Počítat ze směn: importované vstupy zrušeny, zdroj přepnut na docházku');
@@ -1643,9 +1641,9 @@ final class PayrollTimeService
         ?int $userId,
     ): array {
         [$periodStart] = $this->periodBounds($period);
-        $reason = $this->requiredString($input, 'reason', 500);
-        if (mb_strlen($reason) < 5) {
-            throw new \InvalidArgumentException('Důvod znovuotevření musí mít alespoň 5 znaků.');
+        $reason = $input['reason'] ?? null;
+        if (!is_string($reason) || ($reason = mb_trim($reason)) === '') {
+            throw new \InvalidArgumentException('Uveďte důvod znovuotevření.');
         }
         return $this->repository->reopenMonth(
             $supplierId,

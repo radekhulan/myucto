@@ -5,20 +5,37 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Mobile;
 
 use DI\Container;
+use MyInvoice\Action\Eet\EetCapabilitiesAction;
+use MyInvoice\Action\Eet\EetPaymentHistoryAction;
 use MyInvoice\Action\Eet\EetRecordAction;
 use MyInvoice\Action\Invoice\PublicReceiptAction;
 use MyInvoice\Action\Invoice\ReceiptLinkAction;
+use MyInvoice\Action\Mobile\CancelQuickReceiptAction;
 use MyInvoice\Action\Mobile\QuickReceiptAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\InvoiceRepository;
+use MyInvoice\Repository\StockItemRepository;
+use MyInvoice\Repository\WarehouseRepository;
+use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Eet\EetCorrectionService;
 use MyInvoice\Service\Eet\EetCredentialProvider;
+use MyInvoice\Service\Eet\EetPaymentCommand;
+use MyInvoice\Service\Eet\EetSettingsService;
 use MyInvoice\Service\Eet\Transport\EetTransportInterface;
+use MyInvoice\Service\Invoice\InvoicePaymentService;
 use MyInvoice\Service\Mobile\QuickReceiptException;
 use MyInvoice\Service\Mobile\QuickReceiptService;
+use MyInvoice\Service\Pdf\CashDocumentPdfRenderer;
+use MyInvoice\Service\Pdf\InvoicePdfRenderer;
+use MyInvoice\Service\Pdf\ReportPdfRendererBase;
+use MyInvoice\Service\Stock\StockDocumentService;
+use MyInvoice\Service\Stock\StockLevelService;
 use MyInvoice\Tests\Support\ScriptedEetTransport;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -31,9 +48,10 @@ use Slim\Psr7\Response as Psr7Response;
 use Symfony\Component\Clock\MockClock;
 
 /**
- * Rychlá účtenka (POST /api/mobile/receipts), veřejná účtenka /r/{token} a souhrn
- * EET pro Domů. Skutečné akce a služby nad izolovanou firmou plátce DPH, transport
- * EET skriptovaný, čas z MockClocku. Syntetická data.
+ * Rychlá účtenka (POST /api/mobile/receipts), veřejná účtenka /r/{token}, údaje EET
+ * na PDF dokladu a pokladního dokladu a souhrn EET pro Domů. Skutečné akce a služby
+ * nad izolovanou firmou plátce DPH, transport EET skriptovaný, čas z MockClocku.
+ * Syntetická data.
  */
 #[Group('integration')]
 final class QuickReceiptTest extends TestCase
@@ -240,6 +258,25 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(201, $card->getStatusCode(), (string) $card->getBody());
         self::assertSame('inactive', $this->json($card)['eet']['decision']);
         self::assertSame(0, $this->rows('eet_records'));
+        self::assertSame(2, $this->rows('invoice_payments'));
+        self::assertSame(2, $this->rows('payment_events'));
+
+        $history = $this->container->get(EetPaymentHistoryAction::class);
+        $request = $this->request('GET');
+        $list = $history->list($request, new Psr7Response());
+        self::assertSame(200, $list->getStatusCode());
+        $items = $this->json($list)['items'];
+        self::assertEqualsCanonicalizing(['cash', 'card_terminal'], array_column($items, 'channel'));
+        self::assertSame([null, null], array_column($items, 'eet'));
+        self::assertSame(['inactive', 'inactive'], array_column($items, 'eet_decision'));
+        $summary = $history->summary($request, new Psr7Response());
+        self::assertSame(200, $summary->getStatusCode());
+        self::assertEquals([['currency' => 'CZK', 'count' => 2, 'total' => '596.00']], $this->json($summary)['totals']);
+
+        $this->container->get(CashDocumentService::class)->reverse(
+            $this->supplierId, $json['cash_document']['id'], ['reason' => 'Storno chybného příjmu', 'entry_date' => '2026-11-02'], $this->userId,
+        );
+        self::assertSame(['card_terminal'], array_column($this->json($history->list($request, new Psr7Response()))['items'], 'channel'));
     }
 
     public function testForeignDeviceIsNotFoundAndWritesNothing(): void
@@ -308,6 +345,391 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(0, $this->rows('invoices'));
     }
 
+    public function testQrReceiptCancelsAndChangesMethodOnSameInvoice(): void
+    {
+        $this->db->pdo()->prepare("UPDATE currencies SET account_number = '1000000005', bank_code = '0100' WHERE id = ?")
+            ->execute([$this->currencyId]);
+        $body = ['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false);
+        $prepared = $this->post($body, 'rcpt-qr-mobile');
+        self::assertSame(201, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $created = $this->json($prepared);
+        self::assertSame('issued', $created['states']['document']);
+        self::assertSame('initiated', $created['payment']['intent']['status']);
+        self::assertSame('298.00', $created['payment']['intent']['qr']['amount']);
+        self::assertStringStartsWith('SPD*1.0*', $created['payment']['intent']['qr']['spd']);
+        self::assertSame(0, $this->rows('invoice_payments'));
+        self::assertSame(0, $this->rows('eet_records'));
+
+        $replay = $this->post($body, 'rcpt-qr-mobile');
+        self::assertSame(200, $replay->getStatusCode(), (string) $replay->getBody());
+        self::assertSame($created['payment']['intent']['public_id'], $this->json($replay)['payment']['intent']['public_id']);
+
+        $cash = ['resume_receipt_id' => $created['receipt_id']] + $this->cashBody();
+        $blocked = $this->post($cash, 'rcpt-qr-switch');
+        self::assertSame(409, $blocked->getStatusCode(), (string) $blocked->getBody());
+        self::assertSame('receipt_qr_active', $this->json($blocked)['error']['code']);
+
+        $this->container->get(\MyInvoice\Service\Eet\EetPaymentCommand::class)
+            ->cancelIntent($this->supplierId, $this->userId, $created['payment']['intent']['public_id']);
+        self::assertSame('issued', $this->scalar('SELECT status FROM invoices WHERE supplier_id = ?', [$this->supplierId]));
+        $paid = $this->post($cash, 'rcpt-qr-switch');
+        self::assertSame(201, $paid->getStatusCode(), (string) $paid->getBody());
+        $out = $this->json($paid);
+        self::assertSame($created['receipt_id'], $out['receipt_id']);
+        self::assertSame($created['invoice']['id'], $out['invoice']['id']);
+        self::assertSame('paid', $out['states']['document']);
+        self::assertSame(1, $this->rows('invoices'));
+        self::assertSame(1, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(200, $this->post($cash, 'rcpt-qr-switch')->getStatusCode());
+        self::assertSame(409, $this->post($cash, 'rcpt-qr-switch-again')->getStatusCode());
+    }
+
+    public function testQrReceiptConfirmationKeepsBankSettlementPending(): void
+    {
+        $this->db->pdo()->prepare("UPDATE currencies SET account_number = '1000000005', bank_code = '0100' WHERE id = ?")
+            ->execute([$this->currencyId]);
+        $body = ['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false);
+        $prepared = $this->post($body, 'rcpt-qr-ordered');
+        self::assertSame(201, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $created = $this->json($prepared);
+        $command = $this->container->get(\MyInvoice\Service\Eet\EetPaymentCommand::class);
+        $publicId = $created['payment']['intent']['public_id'];
+        $confirmed = $command->confirmIntent($this->supplierId, $this->userId, $publicId, 'rcpt-qr-confirm', []);
+        self::assertSame('operator_confirmed', $confirmed['payment_order_status']);
+        self::assertSame('pending', $confirmed['bank_verification_status']);
+        self::assertSame(0, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('eet_records'));
+        $paid = $this->post(['resume_receipt_id' => $created['receipt_id']] + $this->cashBody(), 'rcpt-qr-can-not-switch');
+        self::assertSame(409, $paid->getStatusCode(), (string) $paid->getBody());
+        self::assertSame(1, $this->rows('eet_records'));
+    }
+
+    public function testMobileQrCapabilitiesRequireUsableDefaultCzkAccount(): void
+    {
+        $pdo = $this->db->pdo();
+        self::assertSame(['cash', 'card_terminal', 'stored_value'], $this->capabilities()['mobile_receipt_channels']);
+        $pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, account_number, bank_code)
+                        VALUES (?, 'EUR', 'EUR', 'EUR', 'Euro', 'Euro', '1000000005', '0100')")
+            ->execute([$this->supplierId]);
+        self::assertNotContains('qr_in_person', $this->capabilities()['mobile_receipt_channels']);
+
+        $pdo->prepare("UPDATE currencies SET iban = 'invalid' WHERE id = ?")->execute([$this->currencyId]);
+        self::assertNotContains('qr_in_person', $this->capabilities()['mobile_receipt_channels']);
+        $this->setQrBankAccount();
+        $capabilities = $this->capabilities();
+        self::assertContains('qr_in_person', $capabilities['mobile_receipt_channels']);
+        self::assertTrue($capabilities['mobile_receipt_cancel']);
+
+        $pdo->prepare('UPDATE currencies SET account_number = NULL, bank_code = NULL, iban = NULL WHERE id = ?')->execute([$this->currencyId]);
+        $response = $this->post(['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false), 'qr-without-bank');
+        self::assertSame(422, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('qr_bank_account_missing', $this->json($response)['error']['code']);
+        self::assertSame(0, $this->rows('quick_receipts'));
+        self::assertSame(0, $this->rows('invoices'));
+        self::assertSame(0, $this->rows('payment_events'));
+        $this->setQrBankAccount();
+        self::assertSame(201, $this->post(['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false), 'qr-without-bank')->getStatusCode());
+    }
+
+    public function testAbandoningQrCancelsOriginalNumberOnceAndRemovesItFromOpenInvoices(): void
+    {
+        $created = $this->prepareQrReceipt();
+        $receiptId = $created['receipt_id'];
+        $invoiceId = $created['invoice']['id'];
+        $pdo = $this->db->pdo();
+        $filters = ['supplier_id' => $this->supplierId, 'unpaid_only' => true];
+        $invoices = $this->container->get(InvoiceRepository::class);
+        self::assertNotEmpty($invoices->listGroupedByMonth($filters, 1, 25)['data']);
+
+        $pdo->prepare('UPDATE currencies SET account_number = NULL, bank_code = NULL WHERE id = ?')->execute([$this->currencyId]);
+        self::assertNotContains('qr_in_person', $this->capabilities()['mobile_receipt_channels']);
+        self::assertTrue($this->capabilities()['mobile_receipt_cancel']);
+        $first = $this->cancelReceipt($receiptId, 'cancel-qr-first');
+        self::assertSame(200, $first->getStatusCode(), (string) $first->getBody());
+        $expected = ['receipt_id' => $receiptId, 'invoice_id' => $invoiceId, 'invoice_status' => 'cancelled', 'payment_order_status' => 'cancelled'];
+        self::assertSame($expected, $this->json($first));
+        self::assertSame($expected, $this->json($this->cancelReceipt($receiptId, 'cancel-qr-first')));
+        self::assertSame($expected, $this->json($this->cancelReceipt($receiptId, 'cancel-qr-retry')));
+        $invoice = $this->row('SELECT status, varsymbol, cancelled_at FROM invoices WHERE id = ?', [$invoiceId]);
+        self::assertSame('cancelled', $invoice['status']);
+        self::assertSame($created['invoice']['number'], $invoice['varsymbol']);
+        self::assertNotNull($invoice['cancelled_at']);
+        self::assertSame(1, (int) $this->scalar("SELECT COUNT(*) FROM invoices WHERE parent_invoice_id = ? AND invoice_type = 'cancellation'", [$invoiceId]));
+        self::assertSame('cancelled', $this->scalar('SELECT payment_order_status FROM payment_events WHERE invoice_id = ?', [$invoiceId]));
+        self::assertSame(0, $this->rows('invoice_payments'));
+        self::assertSame(0, $this->rows('eet_records'));
+        self::assertSame([], $invoices->listGroupedByMonth($filters, 1, 25)['data']);
+
+        $replay = $this->post(['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false), 'qr-fixture-0001');
+        self::assertSame('cancelled', $this->json($replay)['states']['document']);
+        self::assertArrayNotHasKey('qr', $this->json($replay)['payment']['intent']);
+        $second = $this->prepareQrReceipt('qr-fixture-0002');
+        self::assertNotSame($created['invoice']['number'], $second['invoice']['number']);
+        $conflict = $this->cancelReceipt($second['receipt_id'], 'cancel-qr-first');
+        self::assertSame(409, $conflict->getStatusCode());
+        self::assertSame('idempotency_conflict', $this->json($conflict)['error']['code']);
+        self::assertSame('initiated', $this->scalar('SELECT payment_order_status FROM payment_events WHERE invoice_id = ?', [$second['invoice']['id']]));
+    }
+
+    public function testAbandoningQrRejectsConfirmedIntentAndPartiallyPaidInvoice(): void
+    {
+        $confirmed = $this->prepareQrReceipt();
+        $command = $this->container->get(EetPaymentCommand::class);
+        $command->confirmIntent($this->supplierId, $this->userId, $confirmed['payment']['intent']['public_id'], 'cancel-test-confirm', []);
+        $response = $this->cancelReceipt($confirmed['receipt_id'], 'paid-qr-confirmed');
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('receipt_already_paid', $this->json($response)['error']['code']);
+        self::assertSame(1, $this->rows('eet_records'));
+
+        $partial = $this->prepareQrReceipt('qr-fixture-partial');
+        $this->container->get(InvoicePaymentService::class)->recordPayment($partial['invoice']['id'], 1.0, '2026-11-02');
+        $response = $this->cancelReceipt($partial['receipt_id'], 'paid-qr-partial');
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('receipt_already_paid', $this->json($response)['error']['code']);
+        self::assertSame('issued', $this->scalar('SELECT status FROM invoices WHERE id = ?', [$partial['invoice']['id']]));
+        self::assertSame('initiated', $this->scalar('SELECT payment_order_status FROM payment_events WHERE invoice_id = ?', [$partial['invoice']['id']]));
+    }
+
+    public function testAbandoningQrReversesAnAutomaticallyPostedInvoice(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry', auto_post_invoices = 1 WHERE id = ?")->execute([$this->supplierId]);
+        $this->container->get(AccountingPeriodRepository::class)->create($this->supplierId, 2026, '2026-01-01', '2026-12-31');
+        $created = $this->prepareQrReceipt();
+        $invoiceId = $created['invoice']['id'];
+        $posting = $this->row("SELECT id, reversed_by FROM journal_entries WHERE source_type = 'invoice' AND source_id = ? AND posted_at IS NOT NULL", [$invoiceId]);
+        self::assertArrayHasKey('id', $posting);
+        self::assertNull($posting['reversed_by']);
+        $response = $this->cancelReceipt($created['receipt_id'], 'cancel-qr-posted');
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertGreaterThan(0, (int) $this->scalar('SELECT reversed_by FROM journal_entries WHERE id = ?', [$posting['id']]));
+        self::assertSame(0, $this->rows('invoice_payments'));
+        self::assertSame(0, $this->rows('eet_records'));
+    }
+
+    public function testAbandoningQrReturnsTheStockIssuedForTheReceipt(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1, stock_auto_issue = 1 WHERE id = ?')
+            ->execute([$this->supplierId]);
+        $warehouse = $this->container->get(WarehouseRepository::class)->insert($this->supplierId, [
+            'code' => 'QR-TEST', 'name' => 'Syntetický sklad', 'is_default' => true, 'is_active' => true,
+        ]);
+        $item = $this->container->get(StockItemRepository::class)->insert($this->supplierId, [
+            'sku' => 'QR-TEST', 'name' => 'Syntetické zboží', 'item_type' => 'goods', 'unit' => 'ks', 'is_active' => true,
+        ]);
+        $documents = $this->container->get(StockDocumentService::class);
+        $source = $documents->create($this->supplierId, [
+            'doc_type' => 'receipt', 'origin' => 'manual', 'warehouse_id' => $warehouse, 'doc_date' => '2026-11-01',
+            'description' => 'Syntetický příjem na sklad',
+            'lines' => [['stock_item_id' => $item, 'qty' => '10.000', 'unit_cost' => '20.000000']],
+        ], $this->userId);
+        $documents->post($this->supplierId, (int) $source['id'], $this->userId);
+        $this->setQrBankAccount();
+        $prepared = $this->post(['channel' => 'qr_in_person', 'items' => [[
+            'stock_item_id' => $item, 'quantity' => 4, 'unit_price' => '100', 'vat_rate' => 21,
+        ]]], 'qr-fixture-stock');
+        self::assertSame(201, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $levels = $this->container->get(StockLevelService::class);
+        self::assertSame(6000, $levels->current($this->supplierId, $warehouse, $item)['qtyT']);
+        $receiptId = $this->json($prepared)['receipt_id'];
+        $cancelled = $this->cancelReceipt($receiptId, 'cancel-qr-stock');
+        self::assertSame(200, $cancelled->getStatusCode(), (string) $cancelled->getBody());
+        self::assertSame(200, $this->cancelReceipt($receiptId, 'cancel-qr-stock')->getStatusCode());
+        self::assertSame(10000, $levels->current($this->supplierId, $warehouse, $item)['qtyT']);
+    }
+
+    public function testAbandoningQrRejectsClosedPeriodAndOtherChannel(): void
+    {
+        $cash = $this->json($this->post($this->cashBody(), 'cancel-cash-reject'));
+        $created = $this->prepareQrReceipt();
+        $response = $this->cancelReceipt($cash['receipt_id'], 'cannot-cancel-cash');
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('receipt_channel_not_cancellable', $this->json($response)['error']['code']);
+
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $period = $this->container->get(AccountingPeriodRepository::class)->create($this->supplierId, 2026, '2026-01-01', '2026-12-31');
+        $pdo->prepare("UPDATE accounting_periods SET status = 'closed' WHERE id = ?")->execute([$period]);
+        $response = $this->cancelReceipt($created['receipt_id'], 'cancel-qr-closed-period');
+        self::assertSame(409, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('period_closed', $this->json($response)['error']['code']);
+        self::assertSame('issued', $this->scalar('SELECT status FROM invoices WHERE id = ?', [$created['invoice']['id']]));
+        self::assertSame('initiated', $this->scalar('SELECT payment_order_status FROM payment_events WHERE invoice_id = ?', [$created['invoice']['id']]));
+    }
+
+    public function testAbandoningQrRequiresIdempotencyKeyAndRespectsFirmAndRole(): void
+    {
+        $created = $this->prepareQrReceipt();
+        $receiptId = $created['receipt_id'];
+        $response = $this->cancelReceipt($receiptId, '');
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('idempotency_key_required', $this->json($response)['error']['code']);
+
+        $action = $this->container->get(CancelQuickReceiptAction::class);
+        $request = $this->request('POST', headers: ['Idempotency-Key' => 'cancel-qr-scope']);
+        $outsideFirm = $request->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->otherSupplierId);
+        self::assertSame(404, $action($outsideFirm, new Psr7Response(), ['id' => (string) $receiptId])->getStatusCode());
+        $client = $request->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'client']);
+        self::assertSame(403, $action($client, new Psr7Response(), ['id' => (string) $receiptId])->getStatusCode());
+        self::assertSame('initiated', $this->scalar('SELECT payment_order_status FROM payment_events WHERE invoice_id = ?', [$created['invoice']['id']]));
+    }
+
+    public function testActualCardPaymentSurvivesDocumentFailureAndCanBeAttachedOnce(): void
+    {
+        $body = ['channel' => 'card_terminal', 'payment_received' => true, 'confirmed_amount' => '12100',
+            'received_at' => '2026-11-02T09:55:00+01:00',
+            'items' => [['description' => 'Kolo', 'quantity' => 1, 'unit_price' => '12100', 'vat_rate' => 21]]];
+        $paid = $this->post($body, 'rcpt-confirmed-paid');
+        self::assertSame(201, $paid->getStatusCode(), (string) $paid->getBody());
+        $pending = $this->json($paid);
+        self::assertNull($pending['invoice']);
+        self::assertSame('action_required', $pending['states']['document']);
+        self::assertSame('client_required', $pending['document_issue']['code']);
+        self::assertSame('12100.00', $pending['payment']['amount']);
+        self::assertSame(1, $this->rows('payment_events'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(0, $this->rows('invoices'));
+        self::assertStringStartsWith('2026-11-02 09:55:00', (string) $this->scalar('SELECT sale_at FROM eet_records WHERE supplier_id = ?', [$this->supplierId]));
+
+        $replay = $this->post($body, 'rcpt-confirmed-paid');
+        self::assertSame(200, $replay->getStatusCode());
+        self::assertSame($pending['receipt_id'], $this->json($replay)['receipt_id']);
+        self::assertSame(409, $this->post(['confirmed_amount' => '12101'] + $body, 'rcpt-confirmed-paid')->getStatusCode());
+
+        $completion = ['resume_receipt_id' => $pending['receipt_id'], 'client_id' => $this->client(),
+            'channel' => $body['channel'], 'items' => $body['items']];
+        $completed = $this->post($completion, 'rcpt-confirmed-doc');
+        self::assertSame(201, $completed->getStatusCode(), (string) $completed->getBody());
+        self::assertSame('paid', $this->json($completed)['invoice']['status']);
+        self::assertSame(1, $this->rows('invoices'));
+        self::assertSame(1, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('payment_events'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(200, $this->post($completion, 'rcpt-confirmed-doc')->getStatusCode());
+        self::assertSame(409, $this->post($completion, 'rcpt-confirmed-doc-2')->getStatusCode());
+    }
+
+    public function testDocumentRollbackKeepsSearchableItemsOnExistingReceipts(): void
+    {
+        $prior = $this->post($this->cashBody(), 'rcpt-index-baseline');
+        self::assertSame(201, $prior->getStatusCode(), (string) $prior->getBody());
+        $original = $this->json($prior);
+        $paid = $this->post(['channel' => 'card_terminal', 'payment_received' => true, 'confirmed_amount' => '12100',
+            'received_at' => '2026-11-02T09:55:00+01:00',
+            'items' => [['description' => 'Rollbackmarker', 'quantity' => 1, 'unit_price' => '12100', 'vat_rate' => 21]]],
+            'rcpt-index-rollback');
+        self::assertSame(201, $paid->getStatusCode(), (string) $paid->getBody());
+        self::assertSame('action_required', $this->json($paid)['states']['document']);
+        $search = 'SELECT ii.invoice_id FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
+            WHERE i.supplier_id = ? AND MATCH(ii.description) AGAINST (? IN BOOLEAN MODE)';
+        self::assertSame($original['invoice']['id'], (int) $this->scalar($search, [$this->supplierId, '+Koláč']));
+        self::assertFalse($this->scalar($search, [$this->supplierId, '+Rollbackmarker']));
+    }
+
+    public function testKnownPaymentAfterQrCancellationCanBeRecoveredOnOriginalInvoice(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $pdo->prepare("UPDATE currencies SET account_number = '1000000005', bank_code = '0100' WHERE id = ?")
+            ->execute([$this->currencyId]);
+        $pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2026, '2026-01-01', '2026-12-31', 'open')")->execute([$this->supplierId]);
+        $first = $this->post(['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false), 'rcpt-qr-recovery');
+        self::assertSame(201, $first->getStatusCode(), (string) $first->getBody());
+        $original = $this->json($first);
+        $this->container->get(\MyInvoice\Service\Eet\EetPaymentCommand::class)
+            ->cancelIntent($this->supplierId, $this->userId, $original['payment']['intent']['public_id']);
+
+        $locks = $this->container->get(\MyInvoice\Service\Accounting\DocumentLockService::class);
+        $pdo->prepare("UPDATE accounting_periods SET status = 'closed' WHERE supplier_id = ?")->execute([$this->supplierId]);
+        $locks->reset();
+        $resume = ['resume_receipt_id' => $original['receipt_id']] + $this->cashBody();
+        $asserted = ['payment_received' => true, 'confirmed_amount' => '298.00', 'received_at' => '2026-11-02T09:50:00+01:00'] + $resume;
+        $payment = $this->post($asserted, 'rcpt-qr-cash-pending');
+        self::assertSame(201, $payment->getStatusCode(), (string) $payment->getBody());
+        $pending = $this->json($payment);
+        self::assertSame($original['receipt_id'], $pending['receipt_id']);
+        self::assertSame('period_closed', $pending['document_issue']['code']);
+        self::assertSame(1, $this->rows('invoices'));
+        self::assertSame(0, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('eet_records'));
+
+        $pdo->prepare("UPDATE accounting_periods SET status = 'open' WHERE supplier_id = ?")->execute([$this->supplierId]);
+        $locks->reset();
+        $completion = $this->post($resume, 'rcpt-qr-cash-complete');
+        self::assertSame(201, $completion->getStatusCode(), (string) $completion->getBody());
+        self::assertSame($original['invoice']['id'], $this->json($completion)['invoice']['id']);
+        self::assertSame(1, $this->rows('invoices'));
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(2, $this->rows('payment_events'), 'Zrušený QR záměr a jedna skutečná platba.');
+    }
+
+    public function testActualCashPaymentKeepsOriginalTimeAndSurvivesClosedPeriod(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $this->db->pdo()->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2026, '2026-01-01', '2026-12-31', 'closed')")->execute([$this->supplierId]);
+        $body = $this->cashBody();
+        $closed = $this->post($body, 'rcpt-legacy-closed');
+        self::assertSame(409, $closed->getStatusCode(), (string) $closed->getBody());
+        self::assertSame(0, $this->rows('eet_records'));
+        $confirmed = ['payment_received' => true, 'confirmed_amount' => '298.00', 'received_at' => '2026-11-02T09:50:00+01:00'] + $body;
+        $payment = $this->post($confirmed, 'rcpt-actual-closed');
+        self::assertSame(201, $payment->getStatusCode(), (string) $payment->getBody());
+        $pending = $this->json($payment);
+        self::assertSame('period_closed', $pending['document_issue']['code']);
+        self::assertSame(0, $this->rows('invoices'));
+        self::assertSame(0, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(200, $this->post($confirmed, 'rcpt-actual-closed')->getStatusCode());
+
+        $this->db->pdo()->prepare("UPDATE accounting_periods SET status = 'open' WHERE supplier_id = ?")->execute([$this->supplierId]);
+        $this->container->get(\MyInvoice\Service\Accounting\DocumentLockService::class)->reset();
+        $done = $this->post(['resume_receipt_id' => $pending['receipt_id']] + $body, 'rcpt-actual-closed-doc');
+        self::assertSame(201, $done->getStatusCode(), (string) $done->getBody());
+        self::assertSame('paid', $this->json($done)['states']['document']);
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('invoice_payments'));
+        self::assertSame(1, $this->rows('payment_events'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertStringStartsWith('2026-11-02 09:50:00', (string) $this->scalar('SELECT sale_at FROM eet_records WHERE supplier_id = ?', [$this->supplierId]));
+    }
+
+    public function testActualPaymentKeepsVoucherTopupWhileTheDocumentIsBlocked(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $this->db->pdo()->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2026, '2026-01-01', '2026-12-31', 'closed')")->execute([$this->supplierId]);
+        $this->db->pdo()->prepare("INSERT INTO stock_items (supplier_id, sku, name, unit, eet_item_kind)
+            VALUES (?, 'VOUCHER', 'Dárkový kredit', 'ks', 'stored_value')")->execute([$this->supplierId]);
+        $stockItemId = (int) $this->db->pdo()->lastInsertId();
+        $body = [
+            'channel' => 'card_terminal', 'payment_received' => true, 'confirmed_amount' => '621.00',
+            'received_at' => '2026-11-02T09:50:00+01:00',
+            'items' => [
+                ['stock_item_id' => $stockItemId, 'quantity' => 1, 'unit_price' => '500', 'vat_rate' => 0, 'prices_include_vat' => false],
+                ['description' => 'Káva', 'quantity' => 1, 'unit_price' => '100', 'vat_rate' => 21, 'prices_include_vat' => false],
+            ],
+        ];
+        $this->db->pdo()->prepare("INSERT INTO stock_items (supplier_id, sku, name, unit, eet_item_kind)
+            VALUES (?, 'OTHER-VOUCHER', 'Cizí kredit', 'ks', 'stored_value')")->execute([$this->otherSupplierId]);
+        $foreign = $body;
+        $foreign['items'][0]['stock_item_id'] = (int) $this->db->pdo()->lastInsertId();
+        $rejected = $this->post($foreign, 'rcpt-closed-foreign');
+        self::assertSame(422, $rejected->getStatusCode(), (string) $rejected->getBody());
+        self::assertSame(0, $this->rows('payment_events'));
+
+        $response = $this->post($body, 'rcpt-closed-topup');
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('period_closed', $this->json($response)['document_issue']['code']);
+        self::assertSame(0, $this->rows('invoices'));
+        $record = $this->row('SELECT total_amount, credit_topup_amount FROM eet_records WHERE supplier_id = ?', [$this->supplierId]);
+        self::assertSame(['621.00', '500.00'], [$record['total_amount'], $record['credit_topup_amount']]);
+    }
+
     public function testMissingIdempotencyKeyIsRejected(): void
     {
         $response = $this->post($this->cashBody(), null);
@@ -369,6 +791,206 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(404, $show($second));
     }
 
+    /**
+     * PDF dokladu i příjmového pokladního dokladu nese údaje EET jako účtenka pro zákazníka:
+     * POK po potvrzení, štítek Playground jen u testovací evidence.
+     */
+    public function testInvoiceAndCashDocumentPdfShowEetData(): void
+    {
+        $this->enableInvoicePdfEet();
+        $json = $this->json($this->post($this->cashBody(), 'rcpt-pdf-eet-01'));
+        $invoiceId = (int) $json['invoice']['id'];
+        $cashDocumentId = (int) $this->scalar('SELECT id FROM cash_documents WHERE supplier_id = ?', [$this->supplierId]);
+        $device = (string) $this->scalar('SELECT code FROM eet_devices WHERE id = ?', [$this->deviceId]);
+        $sequence = (string) $this->scalar('SELECT sequence_number FROM eet_records WHERE supplier_id = ?', [$this->supplierId]);
+        $expected = [
+            'kind' => 'sale', 'eic' => 'CZ00000019', 'premises' => 11, 'cash_register' => $device, 'sequence_number' => $sequence,
+            'sale_at' => '2026-11-02T10:00:00+01:00', 'total_amount' => '298.00', 'pok' => 'TEST-POK-0001-ff',
+            'confirmed' => true, 'playground' => true,
+        ];
+
+        self::assertSame([$expected], $this->cashPdfData($cashDocumentId)['eet']);
+        $cashHtml = $this->cashDocumentHtml($cashDocumentId);
+        foreach (['Evidence tržby (EET) · Testovací evidence (Playground)', 'CZ00000019', $device, $sequence, '02.11.2026 10:00:00', '298,00 CZK', 'TEST-POK-0001-ff'] as $text) {
+            self::assertStringContainsString($text, $cashHtml);
+        }
+        self::assertStringNotContainsString('zatím není k dispozici', $cashHtml);
+        self::assertStringStartsWith('%PDF', $this->container->get(CashDocumentPdfRenderer::class)->render($this->cashPdfData($cashDocumentId)));
+
+        $html = $this->invoiceHtml($invoiceId);
+        foreach (['Evidence tržby (EET)', 'Testovací evidence (Playground)', 'CZ00000019', $device, $sequence, '2. 11. 2026 10:00:00', '298,00 CZK', 'TEST-POK-0001-ff'] as $text) {
+            self::assertStringContainsString($text, $html);
+        }
+        self::assertStringNotContainsString('zatím není k dispozici', $html);
+        $en = $this->invoiceHtml($invoiceId, 'en');
+        self::assertStringContainsString('Sales record (EET)', $en);
+        self::assertStringContainsString('Nov 2, 2026 10:00:00', $en);
+
+        // Odmítnutá oprava v produkci: bez POK a bez štítku Playground.
+        $this->db->pdo()->prepare("UPDATE eet_records SET kind = 'correction', status = 'action_required', pok = NULL, environment = 'production' WHERE supplier_id = ?")
+            ->execute([$this->supplierId]);
+        self::assertSame(array_replace($expected, ['kind' => 'correction', 'pok' => null, 'confirmed' => false, 'playground' => false]), $this->cashPdfData($cashDocumentId)['eet'][0]);
+        foreach ([$this->cashDocumentHtml($cashDocumentId), $this->invoiceHtml($invoiceId)] as $pending) {
+            self::assertStringContainsString('Oprava evidované tržby (EET)', $pending);
+            self::assertStringContainsString('Potvrzení finanční správou zatím není k dispozici.', $pending);
+            self::assertStringNotContainsString('TEST-POK', $pending);
+            self::assertStringNotContainsString('Playground', $pending);
+        }
+    }
+
+    public function testInvoicePdfEetIsOptInAndStoredPdfFollowsTheSetting(): void
+    {
+        $receipt = $this->json($this->post($this->cashBody(), 'rcpt-pdf-eet-opt-in-01'));
+        $invoiceId = (int) $receipt['invoice']['id'];
+        self::assertStringNotContainsString('eet-table', $this->invoiceHtml($invoiceId));
+
+        $settings = $this->container->get(EetSettingsService::class);
+        self::assertFalse($settings->get($this->supplierId)['show_on_invoice_pdf']);
+        $renderer = $this->container->get(InvoicePdfRenderer::class);
+        $parser = new \Smalot\PdfParser\Parser();
+        $path = $renderer->render($invoiceId);
+
+        try {
+            self::assertStringNotContainsString('TEST-POK-0001-ff', $parser->parseFile($path)->getText());
+
+            self::assertTrue($settings->update($this->supplierId, ['show_on_invoice_pdf' => true], $this->userId)['show_on_invoice_pdf']);
+            $path = $renderer->render($invoiceId);
+            self::assertStringContainsString('TEST-POK-0001-ff', $parser->parseFile($path)->getText());
+
+            self::assertFalse($settings->update($this->supplierId, ['show_on_invoice_pdf' => false], $this->userId)['show_on_invoice_pdf']);
+            $path = $renderer->render($invoiceId);
+            self::assertStringNotContainsString('TEST-POK-0001-ff', $parser->parseFile($path)->getText());
+            self::assertStringContainsString('TEST-POK-0001-ff', $this->cashDocumentHtml((int) $receipt['cash_document']['id']));
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testPdfWithoutEetRecordHasNoEetBlock(): void
+    {
+        $this->enableInvoicePdfEet();
+        $this->db->pdo()->prepare('UPDATE eet_settings SET enabled = 0 WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $invoiceId = (int) $this->json($this->post($this->cashBody(), 'rcpt-pdf-noeet-01'))['invoice']['id'];
+        $cashDocumentId = (int) $this->scalar('SELECT id FROM cash_documents WHERE supplier_id = ?', [$this->supplierId]);
+
+        self::assertSame([], $this->cashPdfData($cashDocumentId)['eet']);
+        self::assertStringNotContainsString('EET', $this->cashDocumentHtml($cashDocumentId));
+        self::assertStringNotContainsString('eet-table', $this->invoiceHtml($invoiceId));
+    }
+
+    public function testCashReversalCorrectionAppearsOnInvoiceAndOriginalCashDocument(): void
+    {
+        $this->enableInvoicePdfEet();
+        $receipt = $this->json($this->post($this->cashBody(), 'rcpt-pdf-reversal-01'));
+        $invoiceId = (int) $receipt['invoice']['id'];
+        $cashDocumentId = (int) $receipt['cash_document']['id'];
+        $this->container->get(CashDocumentService::class)->reverse(
+            $this->supplierId,
+            $cashDocumentId,
+            ['reason' => 'Storno chybného příjmu', 'entry_date' => '2026-11-02'],
+            $this->userId,
+        );
+
+        foreach ([$this->cashDocumentHtml($cashDocumentId), $this->invoiceHtml($invoiceId)] as $html) {
+            self::assertSame(1, substr_count($html, 'Oprava evidované tržby (EET)'));
+            self::assertStringContainsString('-298,00 CZK', $html);
+        }
+    }
+
+    public function testManualEetCorrectionAppearsOnOriginalDocumentsAndInvalidatesCachedInvoicePdf(): void
+    {
+        $this->enableInvoicePdfEet();
+        $invoiceId = (int) $this->json($this->post($this->cashBody(), 'rcpt-pdf-manual-01'))['invoice']['id'];
+        $cashDocumentId = (int) $this->scalar('SELECT id FROM cash_documents WHERE supplier_id = ?', [$this->supplierId]);
+        $saleId = (int) $this->scalar("SELECT id FROM eet_records WHERE supplier_id = ? AND kind = 'sale'", [$this->supplierId]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE eet_records SET updated_at = NOW(6) - INTERVAL 1 MINUTE WHERE id = ?')->execute([$saleId]);
+        $renderer = $this->container->get(InvoicePdfRenderer::class);
+        $path = $renderer->render($invoiceId);
+
+        try {
+            $first = sha1_file($path);
+            $this->container->get(EetCorrectionService::class)->create(
+                $this->supplierId,
+                $this->userId,
+                $saleId,
+                'rcpt-pdf-correction-01',
+                ['amount' => '100.00', 'reason' => 'wrong_data'],
+            );
+            $pdo->prepare('UPDATE eet_records SET updated_at = NOW(6) + INTERVAL 2 SECOND WHERE corrects_record_id = ?')->execute([$saleId]);
+
+            foreach ([$this->cashDocumentHtml($cashDocumentId), $this->invoiceHtml($invoiceId)] as $html) {
+                self::assertStringContainsString('Oprava evidované tržby (EET)', $html);
+                self::assertStringContainsString('-100,00 CZK', $html);
+            }
+            $path = $renderer->render($invoiceId);
+            self::assertNotSame($first, sha1_file($path));
+            self::assertStringContainsString('Oprava evidované tržby (EET)', (new \Smalot\PdfParser\Parser())->parseFile($path)->getText());
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    /** Uložené PDF faktury neplatí, když se tržba mezitím změnila (POK z fronty, oprava). */
+    public function testCachedInvoicePdfIsRenderedAgainAfterEetRecordChange(): void
+    {
+        $this->enableInvoicePdfEet();
+        $invoiceId = (int) $this->json($this->post($this->cashBody(), 'rcpt-pdf-cache-01'))['invoice']['id'];
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE eet_settings SET invoice_pdf_visibility_changed_at = NOW(6) - INTERVAL 1 MINUTE WHERE supplier_id = ?')
+            ->execute([$this->supplierId]);
+        $pdo->prepare('UPDATE eet_records SET updated_at = NOW(6) - INTERVAL 1 MINUTE WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $renderer = $this->container->get(InvoicePdfRenderer::class);
+
+        $path = $renderer->render($invoiceId);
+        $first = (string) sha1_file($path);
+        self::assertSame($first, sha1_file($renderer->render($invoiceId)), 'Beze změny tržby jde PDF z uložené kopie.');
+
+        $pdo->prepare("UPDATE eet_records SET status = 'retry_wait', pok = NULL, updated_at = NOW(6) + INTERVAL 2 SECOND WHERE supplier_id = ?")
+            ->execute([$this->supplierId]);
+        $path = $renderer->render($invoiceId);
+        self::assertNotSame($first, sha1_file($path));
+        self::assertStringContainsString('zatím není k dispozici', (new \Smalot\PdfParser\Parser())->parseFile($path)->getText());
+        @unlink($path);
+    }
+
+    public function testInvoicePdfGeneratedDuringEetUpdateIsNotReused(): void
+    {
+        $this->enableInvoicePdfEet();
+        $invoiceId = (int) $this->json($this->post($this->cashBody(), 'rcpt-pdf-cache-race-01'))['invoice']['id'];
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE eet_records SET updated_at = NOW(6) - INTERVAL 1 MINUTE WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $renderer = $this->container->get(InvoicePdfRenderer::class);
+        $twig = $this->createMock(\Twig\Environment::class);
+        $twig->expects(self::once())->method('render')->willReturnCallback(function (string $name, array $context) use ($pdo): string {
+            $pdo->prepare("UPDATE eet_records SET pok = 'TEST-POK-NEW', updated_at = NOW(6) - INTERVAL 1 SECOND WHERE supplier_id = ?")
+                ->execute([$this->supplierId]);
+            return '<html><body>' . $context['eet_records'][0]['pok'] . '</body></html>';
+        });
+        $twigProperty = new \ReflectionProperty(InvoicePdfRenderer::class, 'twig');
+        $twigProperty->setValue($renderer, $twig);
+        $path = $renderer->render($invoiceId);
+
+        try {
+            $parser = new \Smalot\PdfParser\Parser();
+            self::assertStringContainsString('TEST-POK-0001-ff', $parser->parseFile($path)->getText());
+            $twigProperty->setValue($renderer, null);
+            $path = $renderer->render($invoiceId);
+            self::assertStringContainsString('TEST-POK-NEW', $parser->parseFile($path)->getText());
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    private function enableInvoicePdfEet(): void
+    {
+        $this->container->get(EetSettingsService::class)->update(
+            $this->supplierId,
+            ['show_on_invoice_pdf' => true],
+            $this->userId,
+        );
+    }
+
     public function testReceiptLinkRequiresPaidInvoice(): void
     {
         $pdo = $this->db->pdo();
@@ -428,6 +1050,60 @@ final class QuickReceiptTest extends TestCase
             $this->request('POST', $body, $key !== null ? ['Idempotency-Key' => $key] : []),
             new Psr7Response(),
         );
+    }
+
+    private function setQrBankAccount(): void
+    {
+        $this->db->pdo()->prepare("UPDATE currencies SET account_number = '1000000005', bank_code = '0100', iban = NULL WHERE id = ?")
+            ->execute([$this->currencyId]);
+    }
+
+    /** @return array<string,mixed> */
+    private function prepareQrReceipt(string $key = 'qr-fixture-0001'): array
+    {
+        $this->setQrBankAccount();
+        $response = $this->post(['channel' => 'qr_in_person'] + $this->cashBody(withReceived: false), $key);
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        return $this->json($response);
+    }
+
+    /** @return array<string,mixed> */
+    private function capabilities(): array
+    {
+        $response = $this->container->get(EetCapabilitiesAction::class)($this->request('GET'), new Psr7Response());
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        return $this->json($response);
+    }
+
+    private function cancelReceipt(int $receiptId, string $key): ResponseInterface
+    {
+        return $this->container->get(CancelQuickReceiptAction::class)(
+            $this->request('POST', headers: ['Idempotency-Key' => $key]), new Psr7Response(), ['id' => (string) $receiptId],
+        );
+    }
+
+    /** @return array<string,mixed> */
+    private function cashPdfData(int $cashDocumentId): array
+    {
+        return $this->container->get(CashDocumentService::class)->pdfData($this->supplierId, $cashDocumentId);
+    }
+
+    private function cashDocumentHtml(int $cashDocumentId): string
+    {
+        $renderer = new class extends ReportPdfRendererBase {
+            public function render(array $data): string
+            {
+                return $this->renderTemplate('cash_document.twig', $data);
+            }
+        };
+        return $renderer->render($this->cashPdfData($cashDocumentId));
+    }
+
+    private function invoiceHtml(int $invoiceId, string $language = 'cs'): string
+    {
+        $invoice = $this->container->get(InvoiceRepository::class)->find($invoiceId);
+        self::assertNotNull($invoice);
+        return $this->container->get(InvoicePdfRenderer::class)->renderHtml(['language' => $language] + $invoice, includeCss: false);
     }
 
     private function supplier(string $name): int

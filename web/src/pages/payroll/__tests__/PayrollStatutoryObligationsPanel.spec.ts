@@ -106,7 +106,7 @@ describe('PayrollStatutoryObligationsPanel', () => {
 
   it('shows partial NEMPRI, standalone HZUPN and manual accident workflow without transport', async () => {
     const wrapper = mount(PayrollStatutoryObligationsPanel, {
-      props: { environment: 'production' },
+      props: { environment: 'production', period: '2026-11' },
       global: { stubs: { SearchableSelect: SearchableSelectStub } },
     })
     await flushPromises()
@@ -129,7 +129,7 @@ describe('PayrollStatutoryObligationsPanel', () => {
     m.overview.mockResolvedValue(data)
 
     const wrapper = mount(PayrollStatutoryObligationsPanel, {
-      props: { environment: 'production' },
+      props: { environment: 'production', period: '2026-11' },
       global: { stubs: { SearchableSelect: SearchableSelectStub } },
     })
     await flushPromises()
@@ -148,7 +148,7 @@ describe('PayrollStatutoryObligationsPanel', () => {
   it('po neúspěšném načtení nabídne opakování', async () => {
     m.overview.mockRejectedValueOnce(new Error('boom'))
     const wrapper = mount(PayrollStatutoryObligationsPanel, {
-      props: { environment: 'production' },
+      props: { environment: 'production', period: '2026-11' },
       global: { stubs: { SearchableSelect: SearchableSelectStub } },
     })
     await flushPromises()
@@ -163,7 +163,7 @@ describe('PayrollStatutoryObligationsPanel', () => {
   /** Otisk matice je údaj pro podporu, ne nadpis pro účetní. */
   it('verzi a otisk matice schová do technického detailu', async () => {
     const wrapper = mount(PayrollStatutoryObligationsPanel, {
-      props: { environment: 'production' },
+      props: { environment: 'production', period: '2026-11' },
       global: { stubs: { SearchableSelect: SearchableSelectStub } },
     })
     await flushPromises()
@@ -174,7 +174,7 @@ describe('PayrollStatutoryObligationsPanel', () => {
 
   it('records evidence only after explicit confirmation', async () => {
     const wrapper = mount(PayrollStatutoryObligationsPanel, {
-      props: { environment: 'production' },
+      props: { environment: 'production', period: '2026-11' },
       global: { stubs: { SearchableSelect: SearchableSelectStub } },
     })
     await flushPromises()
@@ -211,7 +211,7 @@ describe('PayrollStatutoryObligationsPanel', () => {
 
   it('records accident-insurance payment without inventing an employee or calculation', async () => {
     const wrapper = mount(PayrollStatutoryObligationsPanel, {
-      props: { environment: 'production' },
+      props: { environment: 'production', period: '2026-11' },
       global: { stubs: { SearchableSelect: SearchableSelectStub } },
     })
     await flushPromises()

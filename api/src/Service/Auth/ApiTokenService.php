@@ -35,6 +35,8 @@ final class ApiTokenService
     private const PLAINTEXT_PREFIX = 'mi_pat_';
     private const RANDOM_BYTES = 32;
     private const TOUCH_INTERVAL_SEC = 300;
+    private const TOKEN_ROLE_FILTER = "tr.is_active = 1 AND tr.role_type = 'staff'
+        AND (tr.system_key IS NULL OR tr.system_key IN ('accountant', 'readonly'))";
 
     public function __construct(
         private readonly Connection $db,
@@ -65,6 +67,7 @@ final class ApiTokenService
         bool $allowPayrollSubmissionDocs = false,
         bool $allowIssuedInvoiceEdit = false,
         bool $allowSystemWrite = false,
+        ?int $roleId = null,
     ): array {
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
@@ -79,6 +82,7 @@ final class ApiTokenService
                 $allowPayrollSubmissionDocs,
                 allowIssuedInvoiceEdit: $allowIssuedInvoiceEdit,
                 allowSystemWrite: $allowSystemWrite,
+                roleId: $roleId,
             );
             $pdo->commit();
             return $token;
@@ -104,9 +108,14 @@ final class ApiTokenService
         bool $seatGate = true,
         bool $allowIssuedInvoiceEdit = false,
         bool $allowSystemWrite = false,
+        ?int $roleId = null,
     ): array {
         if (!$pdo->inTransaction() || $userId < 1) {
             throw new \LogicException('Vytvoření API tokenu vyžaduje aktivní transakci a uživatele.');
+        }
+        if ($roleId !== null) {
+            $scope = 'read_write';
+            $allowPayrollSubmissionDocs = $allowIssuedInvoiceEdit = $allowSystemWrite = false;
         }
         if (!in_array($scope, ['read', 'read_write'], true)) {
             throw new \InvalidArgumentException('Invalid scope: ' . $scope);
@@ -130,9 +139,9 @@ final class ApiTokenService
 
         $expiresSql = $expiresAt !== null ? 'FROM_UNIXTIME(?)' : 'NULL';
         $stmt = $pdo->prepare(
-            'INSERT INTO api_tokens (user_id, supplier_id, name, token_hash, prefix, scope,
+            'INSERT INTO api_tokens (user_id, supplier_id, name, token_hash, prefix, scope, role_id,
                                      allow_payroll_submission_docs, allow_issued_invoice_edit, allow_system_write, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ' . $expiresSql . ')'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' . $expiresSql . ')'
         );
         $params = [
             $userId,
@@ -141,6 +150,7 @@ final class ApiTokenService
             $hash,
             $prefix,
             $scope,
+            $roleId,
             $allowPayrollSubmissionDocs ? 1 : 0,
             $allowIssuedInvoiceEdit ? 1 : 0,
             $allowSystemWrite ? 1 : 0,
@@ -181,7 +191,8 @@ final class ApiTokenService
         $hash = hash('sha256', $plaintext);
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT t.id, t.user_id, t.supplier_id, t.name, t.prefix, t.scope, t.audience,
+            'SELECT t.id, t.user_id, t.supplier_id, t.name, t.prefix, t.scope, t.audience, t.role_id,
+                    tr.name AS role_name,
                     t.allow_payroll_submission_docs, t.allow_issued_invoice_edit, t.allow_system_write, t.eet_external_by_default,
                     t.expires_at, t.revoked_at, t.issued_auth_method, t.issued_external_identity_id,
                     u.email AS user_email, u.name AS user_name, u.role_id AS user_role_id,
@@ -192,9 +203,11 @@ final class ApiTokenService
              FROM api_tokens t
              JOIN users u ON u.id = t.user_id
              JOIN roles r ON r.id = u.role_id
+             LEFT JOIN roles tr ON tr.id = t.role_id AND ' . self::TOKEN_ROLE_FILTER . '
              WHERE t.token_hash = ?
                AND t.revoked_at IS NULL
                AND (t.expires_at IS NULL OR t.expires_at > NOW())
+               AND (t.role_id IS NULL OR (tr.id IS NOT NULL AND r.role_type IN (\'staff\', \'superadmin\')))
                AND (t.issued_external_identity_id IS NULL OR EXISTS (
                    SELECT 1 FROM user_external_identities i
                    WHERE i.id = t.issued_external_identity_id AND i.user_id = t.user_id
@@ -223,11 +236,15 @@ final class ApiTokenService
         $row['user_role_id']      = (int) $row['user_role_id'];
         $row['user_role_active']  = true;
         $row['supplier_id']       = $row['supplier_id'] !== null ? (int) $row['supplier_id'] : null;
+        $row['role_id']           = $row['role_id'] !== null ? (int) $row['role_id'] : null;
         $row['user_is_active']    = true;
         $row['user_totp_enabled'] = (int) ($row['user_totp_enabled'] ?? 0) === 1;
         $row['eet_external_by_default'] = (int) ($row['eet_external_by_default'] ?? 0) === 1;
         $row['allow_issued_invoice_edit'] = (int) ($row['allow_issued_invoice_edit'] ?? 0) === 1;
         $row['allow_system_write'] = (int) ($row['allow_system_write'] ?? 0) === 1;
+        if ($row['role_id'] !== null) {
+            $row['allow_payroll_submission_docs'] = $row['allow_issued_invoice_edit'] = $row['allow_system_write'] = false;
+        }
         return $row;
     }
 
@@ -294,12 +311,14 @@ final class ApiTokenService
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT t.id, t.supplier_id, s.display_name AS supplier_name, s.company_name AS supplier_company,
-                    t.name, t.prefix, t.scope, t.allow_payroll_submission_docs, t.allow_issued_invoice_edit,
+                    t.name, t.prefix, t.scope, t.role_id, tr.name AS role_name,
+                    t.allow_payroll_submission_docs, t.allow_issued_invoice_edit,
                     t.allow_system_write, t.eet_external_by_default, t.last_used_at, t.last_used_ip,
                     t.expires_at, t.revoked_at, t.created_at,
                     (SELECT COUNT(*) FROM api_token_ips ip WHERE ip.token_id = t.id) AS ip_rule_count
              FROM api_tokens t
              LEFT JOIN supplier s ON s.id = t.supplier_id
+             LEFT JOIN roles tr ON tr.id = t.role_id AND ' . self::TOKEN_ROLE_FILTER . '
              WHERE t.user_id = ?
              ORDER BY t.revoked_at IS NOT NULL, t.created_at DESC'
         );
@@ -308,6 +327,7 @@ final class ApiTokenService
         foreach ($rows as &$r) {
             $r['id']            = (int) $r['id'];
             $r['supplier_id']   = $r['supplier_id'] !== null ? (int) $r['supplier_id'] : null;
+            $r['role_id']       = $r['role_id'] !== null ? (int) $r['role_id'] : null;
             $r['ip_rule_count'] = (int) $r['ip_rule_count'];
             // PDO vrací TINYINT jako řetězec, a "0" je v JS pravdivé — bez tohohle
             // přetypování by štítek schopnosti svítil i u tokenů, které ji nemají.
@@ -322,6 +342,15 @@ final class ApiTokenService
             $r['is_expired'] = $r['expires_at'] !== null && strtotime((string) $r['expires_at']) < time();
         }
         return $rows;
+    }
+
+    /** @return list<array{id: int, name: string}> */
+    public function assignableRoles(): array
+    {
+        $rows = $this->db->pdo()->query(
+            'SELECT tr.id, tr.name FROM roles tr WHERE ' . self::TOKEN_ROLE_FILTER . ' ORDER BY tr.name, tr.id'
+        )->fetchAll(PDO::FETCH_ASSOC);
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'name' => $row['name']], $rows);
     }
 
     /**

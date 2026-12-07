@@ -46,6 +46,7 @@ class OidcLoginService
         private readonly ActivityLogger $activity,
         private readonly \MyInvoice\Service\Auth\SessionLockService $sessionLocks,
         private readonly \MyInvoice\Service\Auth\SecurityClock $securityClock,
+        private readonly \MyInvoice\Infrastructure\Config\Config $config,
     ) {}
 
     public function provider(string $id): OidcProvider
@@ -234,6 +235,9 @@ class OidcLoginService
             $row = $this->acceptInvite($flow->inviteId, $identity, $ip, $userAgent);
         }
         if ($row === null) {
+            $row = $this->linkByVerifiedEmail($identity, $ip, $userAgent);
+        }
+        if ($row === null) {
             throw new OidcException(OidcException::NOT_LINKED, 'Účet není propojený, požádejte správce o pozvánku.');
         }
         $userId = (int) $row['user_id'];
@@ -392,6 +396,52 @@ class OidcLoginService
     }
 
     /** Zamkne řádek uživatele v aktivní transakci, vrátí jeho e-mail. */
+    /**
+     * Automatické propojení podle ověřeného e-mailu (auth.oidc.autolink_verified_email).
+     * Jen Google a Apple, které e-mail předají jen ověřený, a jen běžný aktivní účet
+     * bez jiné identity téhož poskytovatele. Superadmin ani správce instance se tak
+     * nepropojí nikdy.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function linkByVerifiedEmail(ExternalIdentity $identity, string $ip, string $userAgent): ?array
+    {
+        if ($this->config->get('auth.oidc.autolink_verified_email', false) !== true
+            || !in_array($identity->provider, ['google', 'apple'], true)
+            || $identity->isGuest || $identity->email === null || trim($identity->email) === '') {
+            return null;
+        }
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                "SELECT u.id, u.email FROM users u
+                   JOIN roles r ON r.id = u.role_id
+                  WHERE u.email = ? AND u.is_active = 1 AND r.is_active = 1 AND r.role_type = 'staff'
+                  FOR UPDATE"
+            );
+            $stmt->execute([mb_strtolower(trim($identity->email))]);
+            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            if (count($rows) !== 1 || !$this->emailMatches((string) $rows[0]['email'], $identity)
+                || $this->identities->countForUser((int) $rows[0]['id'], $identity->provider) > 0) {
+                $pdo->rollBack();
+                return null;
+            }
+            $userId = (int) $rows[0]['id'];
+            $this->identities->link($userId, $identity, 'self');
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        $this->activity->log('auth.oidc_linked', $userId, 'user', $userId, [
+            'provider' => $identity->provider, 'linked_by' => 'email_match', 'email' => $identity->email,
+        ], $ip, $userAgent);
+        return $this->identities->findBySubject($identity);
+    }
+
     private function lockUser(int $userId): ?string
     {
         $stmt = $this->db->pdo()->prepare('SELECT email FROM users WHERE id = ? FOR UPDATE');

@@ -402,13 +402,15 @@ final class OtherItemPostingProfileService
         return $out;
     }
 
+    /** Definice účtu k dnešku; k datu zápisu ji znovu posoudí zaúčtování položky. */
     private function assertItemAccount(int $supplierId, string $code, string $side): void
     {
         $account = $this->accounts->findByCode($supplierId, $code);
         if ($account === null || !$account['is_active']
-            || $account['account_type'] !== ($side === 'receivable' ? 'asset' : 'liability')) {
+            || !OtherItemBalanceAccount::fitsSide($code, (string) $account['account_type'], $account['normal_side'], $side)) {
             throw new OtherItemException('invalid_account_side',
-                'Účet položky musí být aktivní rozvahový účet ' . ($side === 'receivable' ? 'aktiv (pohledávka).' : 'pasiv (závazek).'));
+                'Účet položky musí být aktivní rozvahový účet ' . ($side === 'receivable' ? 'aktiv (pohledávka)' : 'pasiv (závazek)')
+                . ' nebo oboustranný účet.');
         }
         $this->assertPostingLevel($supplierId, $account);
     }

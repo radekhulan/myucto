@@ -76,7 +76,7 @@ final class PayrollHourlyEvidenceBody
             $allocations[] = ['work_date' => self::date($row['work_date'] ?? null, '1900-01-01', $granted),
                 'granted_on' => $granted, 'duration_units' => self::integer($row['duration_units'] ?? null, 1, 72_000),
                 'absence_id' => self::integer($row['absence_id'] ?? null, 1, PHP_INT_MAX),
-                'reference' => self::text($row['reference'] ?? null)];
+                'reference' => self::reference($row['reference'] ?? null)];
         }
         return ['premium_segments' => $premiums, 'nonworked_holidays' => $assessed('nonworked_holidays') ? $nonworked : null,
             'holiday_time_off_grants' => $assessed('holiday_time_off_grants') ? $grants : null,
@@ -89,10 +89,17 @@ final class PayrollHourlyEvidenceBody
         return $value;
     }
 
-    public static function text(mixed $value): string
+    public static function reason(mixed $value): string
     {
-        if (!is_string($value) || trim($value) === '' || mb_strlen(trim($value)) > 500) throw new \InvalidArgumentException('Důvod nebo označení podkladu musí mít 1 až 500 znaků.');
-        return trim($value);
+        if (!is_string($value) || mb_trim($value) === '') throw new \InvalidArgumentException('Uveďte důvod nebo označení podkladu.');
+        return mb_trim($value);
+    }
+
+    private static function reference(mixed $value): string
+    {
+        $reference = self::reason($value);
+        if (mb_strlen($reference) > 500) throw new \InvalidArgumentException('Označení podkladu musí mít nejvýše 500 znaků.');
+        return $reference;
     }
 
     /** @return list<array<string,mixed>> */

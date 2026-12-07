@@ -47,7 +47,7 @@ final readonly class J6LegacyAssessmentInputProvider
             'supplier_id', 'period', 'frameworks', 'ruleset', 'assessment_support', 'sources', 'findings',
             'accounting_result_cents', 'ledger', 'dimensions', 'joint_projections', 'source_references',
             'neutral_line_ids', 'funding_history', 'funding_reference_sources', 'legal_profile',
-            'svj_module_proof', 'source_fact_schemas', 'input_hash',
+            'svj_module_proof', 'source_fact_schemas', 'source_rules', 'input_hash',
         ]);
         $this->assertRootKeys(FinancialArchiveJsonColumn::ASSESSMENT_FACTS, [
             'profile', 'method', 'activities', 'decisions', 'funding_sources', 'funding_costs', 'funding',

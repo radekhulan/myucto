@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>Účetní doklad</title>
+<style>
+    /* mPDF: jednoduché selektory, odsazení v buňkách tabulek, ne v <div> */
+    body { font-family: montserrat, dejavusans, sans-serif; font-size: 9pt; color: #15131D; }
+    table.head { width: 100%; border-collapse: collapse; margin-bottom: 5mm; border-bottom: 0.8pt solid #15131D; }
+    table.head td { vertical-align: bottom; padding: 0 0 2.5mm 0; }
+    td.head-right { text-align: right; }
+    .doc-kicker { font-size: 8pt; color: #777; margin-bottom: 0.8mm; }
+    .doc-title { font-size: 17pt; font-weight: bold; }
+    .doc-subtitle { font-size: 8.5pt; color: #555; margin-top: 0.5mm; }
+    .doc-number { font-size: 15pt; font-weight: bold; }
+    .doc-status { font-size: 9pt; font-weight: bold; color: #B42318; margin-top: 0.8mm; }
+    table.boxes { width: 100%; border-collapse: collapse; margin-bottom: 3mm; }
+    table.boxes td.box { width: 48%; vertical-align: top; border: 0.3pt solid #ccc; padding: 2.5mm 3mm; }
+    table.boxes td.plain { width: 48%; vertical-align: top; padding: 0 3mm; }
+    table.boxes td.gap { width: 4%; }
+    .label { font-size: 7.5pt; color: #777; margin-bottom: 1mm; }
+    .party-name { font-size: 10.5pt; font-weight: bold; margin-bottom: 0.5mm; }
+    table.kv { width: 100%; border-collapse: collapse; }
+    table.kv td { padding: 0.7mm 0; font-size: 9pt; vertical-align: top; }
+    table.kv td.k { color: #777; width: 40mm; }
+    table.kv td.v { text-align: right; }
+    table.kv td.total { font-size: 11pt; font-weight: bold; border-top: 0.5pt solid #15131D; padding-top: 1.5mm; }
+    .section-title { font-size: 8.5pt; font-weight: bold; color: #15131D; border-bottom: 0.6pt solid #15131D; padding-bottom: 1mm; margin: 5mm 0 2mm 0; }
+    table.list { width: 100%; border-collapse: collapse; margin-bottom: 3mm; }
+    table.list th { font-size: 7.5pt; font-weight: normal; color: #777; text-align: left; padding: 1mm 2mm; border-bottom: 0.3pt solid #ccc; }
+    table.list td { font-size: 9pt; padding: 1.2mm 2mm; border-bottom: 0.2pt solid #eee; vertical-align: top; }
+    table.list td.sub { font-size: 8.5pt; padding-top: 0.6mm; padding-bottom: 0.6mm; }
+    table.list tfoot td { font-weight: bold; border-top: 0.5pt solid #15131D; border-bottom: none; }
+    .entry-head { font-size: 8.5pt; margin: 2mm 0 1mm 0; }
+    .entry-label { color: #B42318; font-weight: bold; }
+    .dims { font-size: 7.5pt; color: #555; }
+    /* Dimenze řádku: vlastní řádek pod položkou přes sloupce Účet a Text, typ šedě, hodnota tmavě.
+       Vnořená tabulka by v mPDF dostala šířku jen jednoho sloupce. */
+    table.list td.has-dims { border-bottom: none; }
+    table.list td.dims-cell { font-size: 8pt; line-height: 1.45; padding: 0 2mm 1.8mm 2mm; }
+    .dk { color: #777; }
+    .dv { color: #15131D; }
+    .muted { color: #777; }
+    .strong { font-weight: bold; }
+    .num { text-align: right; white-space: nowrap; }
+    .note-box { border-left: 1.2pt solid #B42318; background: #FBF3F2; padding: 2mm 3mm; margin-bottom: 3mm; font-size: 8.5pt; }
+    .info-box { border-left: 1.2pt solid #999; background: #F4F4F6; padding: 2mm 3mm; margin-bottom: 3mm; font-size: 8.5pt; }
+</style>
+</head>
+<body>
+
+<table class="head">
+    <tr>
+        <td style="width:62%;">
+            <div class="doc-kicker">Účetní doklad · {{ company.name }}{% if company.ic %} · IČ {{ company.ic }}{% endif %}</div>
+            <div class="doc-title">{{ title }}</div>
+            {% if subtitle is defined and subtitle %}<div class="doc-subtitle">{{ subtitle }}</div>{% endif %}
+        </td>
+        <td class="head-right" style="width:38%;">
+            <div class="label">Naše číslo</div>
+            <div class="doc-number">{{ our_number ?: '—' }}</div>
+            {% if state %}<div class="doc-status">{{ state }}</div>{% endif %}
+        </td>
+    </tr>
+</table>
+
+{% set doc_note = note is defined ? note : null %}
+<table class="boxes">
+    <tr>
+        <td class="box">
+            <div class="label">Protistrana</div>
+            {% if partner %}
+                <div class="party-name">{{ partner.name }}</div>
+                {% if partner.ic %}<div>IČ: {{ partner.ic }}</div>{% endif %}
+                {% if partner.dic %}<div>DIČ: {{ partner.dic }}</div>{% endif %}
+            {% else %}
+                <div class="muted">—</div>
+            {% endif %}
+        </td>
+        <td class="gap"></td>
+        <td class="box">
+            <table class="kv">
+                {% if counterparty_number %}<tr><td class="k">Číslo dokladu protistrany</td><td class="v">{{ counterparty_number }}</td></tr>{% endif %}
+                {% if variable_symbol %}<tr><td class="k">Variabilní symbol</td><td class="v">{{ variable_symbol }}</td></tr>{% endif %}
+                {% for d in dates %}
+                    <tr><td class="k">{{ d.label }}</td><td class="v">{{ d.date|cz_date }}</td></tr>
+                {% endfor %}
+            </table>
+        </td>
+    </tr>
+</table>
+
+<table class="boxes">
+    <tr>
+        <td class="plain">
+            {% if description %}<div class="label">Popis</div><div style="margin-bottom:2mm;">{{ description }}</div>{% endif %}
+            {% if doc_note %}<div class="label">Poznámka</div><div>{{ doc_note }}</div>{% endif %}
+        </td>
+        <td class="gap"></td>
+        <td class="box">
+            <div class="label">Částky ({{ currency }})</div>
+            <table class="kv">
+            {% for a in amounts %}
+                {% set strong = a.strong is defined and a.strong %}
+                <tr>
+                    <td class="k{{ strong ? ' total' : '' }}"{% if strong %} style="color:#15131D;"{% endif %}>{{ a.label }}</td>
+                    <td class="v{{ strong ? ' total' : '' }}">{% if a.format is defined and a.format == 'rate' %}{{ a.amount|number_format(4, ',', ' ') }}{% else %}{{ a.amount|cz_money }}{% if a.currency is defined %} {{ a.currency }}{% endif %}{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </table>
+        </td>
+    </tr>
+</table>
+
+<div class="section-title">Předkontace (CZK)</div>
+{% if entries is not empty and origin_mismatch is defined and origin_mismatch %}
+    <div class="note-box">Část předpisu převzatého ze zůstatku už nesouhlasí s řádkem zápisu původu (účet nebo strana se změnily) a není vytištěná. Zkontrolujte rozpad saldokonta v deníku.</div>
+{% endif %}
+{% if entries is empty and opening_entry %}
+    <div class="note-box">Doklad je zastoupený v počátečních stavech: otevírací zápis {{ opening_entry.document_no ?: ('#' ~ opening_entry.id) }} ze dne {{ opening_entry.entry_date|cz_date }}. Vlastní zápis nemá, jeho částka je v počátečním stavu účtu.</div>
+{% elseif entries is empty and origin_mismatch is defined and origin_mismatch %}
+    <div class="note-box">Doklad je převzatý ze zůstatku, ale jeho předpis už nesouhlasí s řádkem zápisu původu (účet nebo strana se změnily). Zkontrolujte rozpad saldokonta v deníku.</div>
+{% elseif entries is empty and state %}
+    <div class="note-box">Doklad je stornovaný a v deníku nemá platný zápis.</div>
+{% elseif entries is empty and advance_finals is empty %}
+    <div class="note-box">Doklad není zaúčtován v deníku.</div>
+{% endif %}
+{% if advance_finals is not empty %}
+    <div class="note-box">Záloha vlastní zápis nemá. Náklad zaúčtovala konečná faktura (zápis {{ advance_finals|join(', ') }}); její předkontace je na jejím účetním dokladu.</div>
+{% endif %}
+{% for e in entries %}
+    <div class="entry-head">
+        <span class="strong">Zápis {{ e.document_no ?: '—' }}</span>
+        <span class="muted"> · {{ e.entry_date|cz_date }}{% if e.description %} · {{ e.description }}{% endif %}</span>
+        {% if e.label %} · <span class="entry-label">{{ e.label }}</span>{% endif %}
+    </div>
+    {% if e.shared_with is not empty %}
+    <div class="note-box">Platba hradí i další doklady ({{ e.shared_with|join(', ') }}). Zápis je uvedený celý, řádky a součty patří celé platbě.</div>
+    {% endif %}
+    <table class="list">
+        <thead>
+            <tr>
+                <th style="width:12mm;">Strana</th>
+                <th style="width:60mm;">Účet</th>
+                <th>Text</th>
+                <th class="num" style="width:28mm; text-align:right;">Částka</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for l in e.lines %}
+            {% set hd = l.dimensions is not empty ? 'has-dims' : '' %}
+            <tr>
+                <td class="{{ hd }}">{{ l.side }}</td>
+                <td class="{{ hd }}"><span class="strong">{{ l.account_code }}</span>{% if l.account_name %} {{ l.account_name }}{% endif %}</td>
+                <td class="{{ hd }}">{{ l.text }}</td>
+                <td class="num {{ hd }}">{{ l.amount|cz_money }}</td>
+            </tr>
+            {% if l.dimensions is not empty %}
+            <tr>
+                <td class="dims-cell"></td>
+                <td colspan="2" class="dims-cell">
+                    {#- Krátká dvojice typ–hodnota se nezalomí uvnitř, řádek se láme mezi dvojicemi.
+                        Dlouhá hodnota (nad 40 znaků) se zalamovat smí, jinak by mPDF zmenšil celou tabulku.
+                        Typ s rozpadem vypíše hodnoty s procentem a dílem částky řádku, oddělené čárkou. -#}
+                    {%- for d in l.dimensions -%}
+                        {%- if not loop.first %}&emsp; {% endif -%}
+                        <span class="dk">{% for w in d.type|split(' ') %}{{ w }}{% if not loop.last %}&nbsp;{% endif %}{% endfor %}:</span>&nbsp;
+                        {%- for p in d.parts ?? [{label: d.value}] -%}
+                            {%- set glue = p.label|length > 40 ? ' ' : '&nbsp;' -%}
+                            {%- if not loop.first %}, {% endif -%}
+                            <span class="dv">{% for w in p.label|split(' ') %}{{ w }}{% if not loop.last %}{{ glue|raw }}{% endif %}{% endfor %}
+                            {%- if p.share is defined %}&nbsp;{{ p.share }}&nbsp;%&nbsp;({{ p.amount|cz_money|replace({' ': '&nbsp;'})|raw }}){% endif %}</span>
+                        {%- endfor -%}
+                    {%- endfor -%}
+                </td>
+                <td class="dims-cell"></td>
+            </tr>
+            {% endif %}
+        {% endfor %}
+        </tbody>
+        {% if not e.partial %}
+        <tfoot>
+            <tr>
+                <td colspan="3">Součet MD / D</td>
+                <td class="num">{{ e.debit|cz_money }} / {{ e.credit|cz_money }}</td>
+            </tr>
+        </tfoot>
+        {% endif %}
+    </table>
+{% endfor %}
+
+{% if accruals is defined and accruals %}
+    <div class="section-title">Časové rozlišení (CZK) <span class="muted" style="font-weight:normal;">· {{ accruals.title }}</span></div>
+    {% if accruals.note %}<div class="info-box">{{ accruals.note }}</div>{% endif %}
+    <table class="list">
+        <thead>
+            <tr>
+                <th>Řádek dokladu</th>
+                <th style="width:42mm;">Období</th>
+                <th>Účetní období a stav</th>
+                <th class="num" style="width:28mm; text-align:right;">Částka</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in accruals.rows %}
+            <tr>
+                <td>
+                    <div class="strong">{{ r.text ?: '—' }}</div>
+                    {% if r.accounts is not empty %}<div class="dims">Účet {{ r.accounts|join(', ') }}</div>{% endif %}
+                </td>
+                <td>{{ r.from|cz_date }} – {{ r.to|cz_date }}</td>
+                <td class="muted">Základ rozlišení</td>
+                <td class="num strong">{{ r.basis is null ? '—' : r.basis|cz_money }}</td>
+            </tr>
+            {% if r.error %}
+                <tr><td></td><td colspan="3" class="sub muted">Ocenění nelze určit: {{ r.error }}</td></tr>
+            {% endif %}
+            {% if r.note %}
+                <tr><td></td><td colspan="3" class="sub muted">{{ r.note }}</td></tr>
+            {% endif %}
+            {% for t in r.tranches %}
+                <tr>
+                    <td></td>
+                    <td class="sub">{{ t.from|cz_date }} – {{ t.to|cz_date }}</td>
+                    <td class="sub">{% if t.origin %}období dokladu{% endif %}{% if t.origin and t.state %} · {% endif %}{% if t.state %}<span class="muted">{{ t.state }}</span>{% endif %}</td>
+                    <td class="sub num">{{ t.amount|cz_money }}</td>
+                </tr>
+            {% endfor %}
+            {% if r.agenda %}
+                <tr><td></td><td colspan="3" class="sub">Spravuje agenda Časové rozlišení, položka {{ r.agenda.item_no }}{% if r.agenda.title %} ({{ r.agenda.title }}){% endif %}. Plán:</td></tr>
+                {% for s in r.agenda.schedule %}
+                    <tr><td></td><td class="sub">{{ s.date|cz_date }}</td><td class="sub muted">{{ s.state }}</td><td class="sub num">{{ s.amount|cz_money }}</td></tr>
+                {% endfor %}
+            {% endif %}
+        {% endfor %}
+        </tbody>
+    </table>
+{% endif %}
+
+{% if payments %}
+    <div class="section-title">Úhrady ({{ payments.currency }})</div>
+    <table class="list">
+        <thead>
+            <tr>
+                <th style="width:24mm;">Datum</th>
+                <th style="width:32mm;">Způsob</th>
+                <th>Doklad</th>
+                <th class="num" style="width:28mm; text-align:right;">Částka</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for p in payments.rows %}
+            <tr>
+                <td>{{ p.date ? p.date|cz_date : '—' }}</td>
+                <td>{{ p.channel }}</td>
+                <td>{{ p.reference ?: '' }}</td>
+                <td class="num">{{ p.amount|cz_money }}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="4" class="muted">Bez úhrady.</td></tr>
+        {% endfor %}
+        </tbody>
+        <tfoot>
+            {% if payments.advance is defined and payments.advance != 0 %}
+                <tr><td colspan="3">Uhrazeno zálohou (odečteno z částky k úhradě)</td><td class="num">{{ payments.advance|cz_money }}</td></tr>
+            {% endif %}
+            <tr><td colspan="3">Uhrazeno</td><td class="num">{{ payments.paid|cz_money }}</td></tr>
+            <tr><td colspan="3">Zbývá uhradit</td><td class="num">{{ payments.remaining|cz_money }}</td></tr>
+        </tfoot>
+    </table>
+{% endif %}
+
+</body>
+</html>

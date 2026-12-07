@@ -203,6 +203,85 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame(200, $status, json_encode($body));
     }
 
+    public function testPagedGiftElectionBindsOnlyPublicBenefitStatus(): void
+    {
+        // § 19b odst. 3 ZDP: nezměnitelné je rozhodnutí veřejně prospěšného poplatníka. Po opravě
+        // postavení na non_vpp jde stránkované posouzení potvrdit s neosvobozeným darem a při návratu
+        // k VPP platí původní rozhodnutí VPP.
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-status-vpp'), $this->actor);
+        $vpp = $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-status-1-' . $this->supplier);
+
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-status-non-vpp', 1, 'non_vpp'), $this->actor);
+        $nonVpp = $this->confirmPaged($this->period, $this->giftAssessment('non_vpp', false), 'tj-status-2-' . $this->supplier, (int) $vpp['assessment_id'], true);
+
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-status-vpp-again', 2), $this->actor);
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->giftAssessment('narrow_vpp', false), 'tj-status-3-' . $this->supplier, (int) $nonVpp['assessment_id'], true);
+        self::assertSame(409, $status, json_encode($body));
+        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+        $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-status-4-' . $this->supplier, (int) $nonVpp['assessment_id'], true);
+    }
+
+    public function testPagedNonPublicBenefitStatusMustMatchTheCurrentLegalProfile(): void
+    {
+        // Postavení potvrzovaného stránkovaného posouzení dokládá jen platný právní profil;
+        // dřívější, už opravená revize profilu non_vpp volbu VPP neuvolní.
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-vpp'), $this->actor);
+        $vpp = $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-stale-1-' . $this->supplier);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-non-vpp', 1, 'non_vpp'), $this->actor);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-vpp-again', 2), $this->actor);
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->giftAssessment('non_vpp', false), 'tj-stale-2-' . $this->supplier, (int) $vpp['assessment_id'], true);
+        self::assertSame(409, $status, json_encode($body));
+        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+    }
+
+    public function testStoredPagedNonPublicBenefitRevisionKeepsItsElectionWithoutPinnedProfile(): void
+    {
+        // Uložená stránkovaná revize nenese profil, pod kterým vznikla: i doložená revize non_vpp
+        // nese volbu konzervativně jako VPP, takže pozdější VPP dar osvobodit nemůže.
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-free-non-vpp', 0, 'non_vpp'), $this->actor);
+        $nonVpp = $this->confirmPaged($this->period, $this->giftAssessment('non_vpp', false), 'tj-free-1-' . $this->supplier);
+
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-free-vpp', 1), $this->actor);
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->referenceAssessment(), 'tj-free-2-' . $this->supplier, (int) $nonVpp['assessment_id'], true);
+        self::assertSame(409, $status, json_encode($body));
+        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+        // Stejná volba projde.
+        $this->confirmPaged($this->period, $this->giftAssessment('narrow_vpp', false), 'tj-free-3-' . $this->supplier, (int) $nonVpp['assessment_id'], true);
+    }
+
+    public function testPagedRevisionConfirmedAgainstPublicBenefitProfileKeepsElection(): void
+    {
+        // Revize non_vpp potvrzená při platném profilu VPP nic nedokládá, i když období dřív mělo
+        // profil non_vpp; pozdější VPP proto její volbu změnit nesmí. Dnes zamyká už konzervativní
+        // volba uložené stránkované revize; test je pojistkou pro doložení připnutým profilem.
+        $this->postReferenceYear();
+        $legal = new NonprofitLegalProfileService($this->db);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-old-non-vpp', 0, 'non_vpp'), $this->actor);
+        $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-old-vpp', 1), $this->actor);
+        $declared = $this->confirmPaged($this->period, $this->giftAssessment('non_vpp', false), 'tj-old-1-' . $this->supplier, null, true);
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->referenceAssessment(), 'tj-old-2-' . $this->supplier, (int) $declared['assessment_id'], true);
+        self::assertSame(409, $status, json_encode($body));
+        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+    }
+
+    /** Etalon s daným postavením a volbou daru O-05 (neosvobozený dar = samostatný zdanitelný příjem). */
+    private function giftAssessment(string $profile, bool $claim): array
+    {
+        $assessment = $this->referenceAssessment();
+        $assessment['profile']['kind'] = $profile;
+        if (!$claim) {
+            $assessment['decisions'][$this->lines['O-05']]['facts'] = ['claim_exemption' => false,
+                'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetický zdanitelný dar'];
+        }
+        return $assessment;
+    }
+
     public function testStockSlotsTakeRuleDefaultsAndDoNotFreezeDimensions(): void
     {
         // #398: zápis zásob (slot `closing`) dostane výchozí dimenze pravidel na 5xx a dimenze
@@ -586,6 +665,114 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame('1050000', $savings->context($this->supplier)['sources'][0]['remaining_cents']);
     }
 
+    /** @return array<string,array{0:bool,1:list<string>,2:string}> */
+    public static function addbackAppendixCases(): array
+    {
+        $addback = \MyInvoice\Service\Tax\Return\DppoReturnCalculator::UNUSED_REDUCTION_TEXT . ' (50 000 Kč)';
+        return [
+            'jen přičtení' => [false, [$addback], '50000'],
+            'dar přes fond s haléři a přičtení' => [true, ['Neosvobozený dar přijatý na fond (§ 23/3/a/14) (10 001 Kč)', $addback], '60001'],
+        ];
+    }
+
+    /**
+     * Přičtené nevyužité snížení (§ 20 odst. 7) jde na ř. 30 a zvláštní příloha XML ho rozvede položkou s celým textem;
+     * s neosvobozeným darem přijatým na fond (s haléři) jsou k ř. 30 dvě položky a jejich součet se rovná ř. 30.
+     * Finální přiznání, jehož uložené XML položku nemá (finalizované před sestavováním přílohy), aplikace označí.
+     *
+     * @param list<string> $expected
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('addbackAppendixCases')]
+    public function testPagedSecondPeriodXmlAppendixItemizesUnusedReductionAddbackOnLine30(bool $fundGift, array $expected, string $line30): void
+    {
+        $service = $this->finalSecondPeriodWithAddback($fundGift);
+        $dom = new \DOMDocument();
+        $dom->loadXML($service->buildXml($this->supplier, 2025, 'po')['xml']);
+        $items = [];
+        foreach ($dom->getElementsByTagName('VetaR') as $row) {
+            if ($row->getAttribute('c_radku') === '30') $items[] = $row->getAttribute('t_prilohy');
+        }
+        self::assertSame($expected, $items);
+        self::assertSame($line30, $dom->getElementsByTagName('VetaO')->item(0)?->getAttribute('kc_ii40_30'), 'Součet položek přílohy k ř. 30 se rovná ř. 30.');
+        $missing = \MyInvoice\Service\Tax\Return\DppoReturnCalculator::UNUSED_REDUCTION_APPENDIX_MISSING;
+        self::assertNotContains($missing, $service->getReturn($this->supplier, 2025, 'po', $this->actor)['warnings']);
+
+        // Přiznání finalizované dřív, než aplikace přílohu sestavovala: uložené XML položku přičtení nemá. Ověření
+        // důkazu ji nehlídá a XML se nepřepočítává, proto aplikace upozorní a vede k nové finalizaci.
+        $this->dropStoredAddbackAppendix();
+        self::assertContains($missing, $service->getReturn($this->supplier, 2025, 'po', $this->actor)['warnings']);
+        self::assertContains($missing, $service->buildXml($this->supplier, 2025, 'po')['warnings']);
+
+        // Návod upozornění jde provést: vrácení do rozpracovaného stavu a nová finalizace sestaví XML s přílohou.
+        $read = $service->getReturn($this->supplier, 2025, 'po', $this->actor);
+        $service->reopen($this->supplier, 2025, 'po', $read['return']['row_version'], $this->actor);
+        $draft = $service->getReturn($this->supplier, 2025, 'po', $this->actor);
+        $service->finalize($this->supplier, 2025, 'po', $draft['return']['row_version'], $this->actor,
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        self::assertNotContains($missing, $service->getReturn($this->supplier, 2025, 'po', $this->actor)['warnings']);
+        $refinalized = $service->buildXml($this->supplier, 2025, 'po');
+        self::assertNotContains($missing, $refinalized['warnings']);
+        self::assertStringContainsString(\MyInvoice\Service\Tax\Return\DppoReturnCalculator::UNUSED_REDUCTION_TEXT, $refinalized['xml']);
+    }
+
+    /**
+     * Finální DPPO 2025 etalonu s polovičním použitím úspory 2024 (přičtení 50 000 Kč na ř. 30), volitelně
+     * s neosvobozeným darem 10 000,50 Kč přijatým na fond. Používá i test kopie archivu (anonymizace).
+     */
+    private function finalSecondPeriodWithAddback(bool $fundGift, bool $legacy = false): TaxReturnService
+    {
+        $next = $this->period;
+        $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks(supplier_id,effective_from,accounting_framework) VALUES(?,'2024-01-01','cz_504')")
+            ->execute([$this->supplier]);
+        $this->year = 2024;
+        $this->period = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2024, '2024-01-01', '2024-12-31');
+        $this->pagedReferenceYearFinal($legacy);
+        $opening = $this->entry('OPEN-2025', '2025-01-01', [['022', 'debit', '120000.00'], ['221', 'debit', '392000.00'],
+            ['082', 'credit', '24000.00'], ['901', 'credit', '357600.00'], ['931', 'credit', '130400.00']], $next);
+        $this->pdo->prepare("UPDATE journal_entries SET source_type='opening' WHERE id=?")->execute([$opening]);
+        $this->entry('SETTLE-2024', '2025-06-30', [['931', 'debit', '130400.00'], ['932', 'credit', '130400.00']], $next);
+        $decisions = [];
+        if ($fundGift) {
+            $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')
+                ->execute([$this->supplier, '911', 'Syntetický fond 911', 'equity']);
+            $this->accounts['911'] = (int) $this->pdo->lastInsertId();
+            $this->entry('FUND-1', '2025-03-01', [['221', 'debit', '10000.50'], ['911', 'credit', '10000.50',
+                [$this->catalog['activity']['values']['main'], $this->kinds['sport'], $this->catalog['tax_regime']['values']['subject']]]], $next);
+            $evidence = 'Syntetická darovací smlouva';
+            $decisions[$this->lines['FUND-1']] = ['title' => 'gift', 'evidence' => $evidence, 'facts' => ['claim_exemption' => false,
+                'asset_purpose' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => $evidence]];
+        }
+        $second = $legacy ? $this->nextPeriodWithCost($next, 2025) : $this->nextPeriodPaged($next, $decisions);
+        $savings = new NonprofitTaxSavingsService($this->db);
+        $this->useSaving($savings, $savings->context($this->supplier)['sources'][0], $second['line'], '1050000', 'tj-paged-use-half-second');
+
+        $this->saveStatementNotes(2025, $next);
+        $service = $this->container->get(TaxReturnService::class);
+        $read = $service->getReturn($this->supplier, 2025, 'po', $this->actor);
+        $draft = $service->saveInputs($this->supplier, 2025, 'po', ['nonprofit' => []], $read['return']['row_version'], $this->actor, partial: true);
+        self::assertSame(50000, $draft['podklady']['nonprofit']['unused_reduction_addback_kc']);
+        $draft = $service->getReturn($this->supplier, 2025, 'po', $this->actor);
+        $service->finalize($this->supplier, 2025, 'po', $draft['return']['row_version'], $this->actor,
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        return $service;
+    }
+
+    /** Z uloženého XML posledního finálního přiznání odebere položku přílohy za přičtení (stav před sestavováním přílohy). */
+    private function dropStoredAddbackAppendix(): void
+    {
+        $snapshot = $this->pdo->prepare('SELECT id, xml_content FROM income_tax_return_snapshots WHERE supplier_id=? ORDER BY id DESC LIMIT 1');
+        $snapshot->execute([$this->supplier]);
+        $stored = $snapshot->fetch(\PDO::FETCH_ASSOC);
+        $dom = new \DOMDocument();
+        $dom->loadXML((string) $stored['xml_content']);
+        foreach (iterator_to_array($dom->getElementsByTagName('VetaR')) as $row) {
+            if (str_starts_with($row->getAttribute('t_prilohy'), \MyInvoice\Service\Tax\Return\DppoReturnCalculator::UNUSED_REDUCTION_TEXT)) $row->parentNode->removeChild($row);
+        }
+        $old = (string) $dom->saveXML();
+        self::assertNotSame($stored['xml_content'], $old);
+        $this->pdo->prepare('UPDATE income_tax_return_snapshots SET xml_content=?, xml_sha256=? WHERE id=?')->execute([$old, hash('sha256', $old), $stored['id']]);
+    }
+
     /**
      * Obě období potvrzená stránkovanou cestou: DPPO druhého období spočítá, finalizuje
      * a vygeneruje XML včetně použití úspory z prvního období. Formulář DPPDP9 05.01.01
@@ -647,8 +834,12 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         return $savings->confirmUse($this->supplier, $source['source']['id'], $input, $preview['preview_hash'], $preview['head_hash'], $key, $this->actor);
     }
 
-    /** Následující období potvrzené stránkovanou cestou přes HTTP. */
-    private function nextPeriodPaged(?int $period = null): array
+    /**
+     * Následující období potvrzené stránkovanou cestou přes HTTP.
+     *
+     * @param array<string,array<string,mixed>> $decisions další rozhodnutí posouzení podle zdroje (např. přijetí na fond)
+     */
+    private function nextPeriodPaged(?int $period = null, array $decisions = []): array
     {
         $year = $this->year + 1;
         $period ??= (new AccountingPeriodRepository($this->db))->create($this->supplier, $year, $year . '-01-01', $year . '-12-31');
@@ -660,20 +851,28 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         $assessment = ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy spolku TJ Příklad'],
             'activities' => [(string) $this->kinds['sport'] => ['evidence' => 'Syntetická sportovní činnost']],
             'decisions' => [$this->lines['N-01'] => ['title' => 'nonbusiness_cost', 'deductible_cents' => 0,
-                'evidence' => 'Syntetický nepodnikatelský náklad hrazený z úspory', 'legal_basis' => 'zdp_20_7']], 'funding' => []];
+                'evidence' => 'Syntetický nepodnikatelský náklad hrazený z úspory', 'legal_basis' => 'zdp_20_7']] + $decisions, 'funding' => []];
         $confirmed = $this->confirmPaged($period, $assessment, 'tj-paged-' . $year . '-' . $this->supplier);
         self::assertSame(0, $confirmed['receipt']['summary']['assessed_result_cents']);
         return ['period' => $period, 'entry' => $entry, 'line' => (int) substr($this->lines['N-01'], 5)];
     }
-    private function pagedReferenceYearFinal(): void
+    /** @param bool $legacy posouzení J6 původní (nestránkovanou) cestou */
+    private function pagedReferenceYearFinal(bool $legacy = false): void
     {
         $this->postReferenceYear();
         (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $this->period, $this->legalRequest('tj-legal-paged'), $this->actor);
-        $confirmed = $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-paged-confirm-' . $this->supplier);
-        self::assertSame(10000000, $confirmed['receipt']['summary']['assessed_result_cents']);
-        $stored = $this->pdo->prepare('SELECT storage_version,legacy_input_hash FROM nonprofit_tax_assessments WHERE supplier_id=? AND id=?');
-        $stored->execute([$this->supplier, $confirmed['assessment_id']]);
-        self::assertSame(['storage_version' => 'paged_v2', 'legacy_input_hash' => null], $stored->fetch(PDO::FETCH_ASSOC));
+        if ($legacy) {
+            $j6 = $this->container->get(NonprofitTaxAssessmentService::class);
+            $confirmed = $j6->confirm($this->supplier, $this->period, $this->referenceAssessment(), $j6->read($this->supplier, $this->period)['snapshot']['input_hash'],
+                'Syntetické posouzení TJ Příklad', 'tj-j6-legacy-' . $this->supplier, $this->actor);
+            self::assertSame(10000000, $confirmed['result']['assessed_result_cents']);
+        } else {
+            $confirmed = $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-paged-confirm-' . $this->supplier);
+            self::assertSame(10000000, $confirmed['receipt']['summary']['assessed_result_cents']);
+            $stored = $this->pdo->prepare('SELECT storage_version,legacy_input_hash FROM nonprofit_tax_assessments WHERE supplier_id=? AND id=?');
+            $stored->execute([$this->supplier, $confirmed['assessment_id']]);
+            self::assertSame(['storage_version' => 'paged_v2', 'legacy_input_hash' => null], $stored->fetch(PDO::FETCH_ASSOC));
+        }
 
         $this->saveStatementNotes($this->year, $this->period);
         $service = $this->container->get(TaxReturnService::class);
@@ -686,7 +885,7 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame(0, $saving['tax_with_reduction_kc']);
         self::assertSame(21000, $saving['saving_kc']);
         self::assertSame(0, (int) $draftReturn['computed']['tax']);
-        self::assertSame(2, $draftReturn['podklady']['nonprofit_calculation']['data']['j6_receipt']['version']);
+        if (!$legacy) self::assertSame(2, $draftReturn['podklady']['nonprofit_calculation']['data']['j6_receipt']['version']);
 
         (new NonprofitDppoAcceptanceService($this->db))->change($this->supplier, NonprofitDppoAcceptanceService::ACCEPT, true,
             'Syntetický protokol porovnání s etalonem TJ Příklad', 'Syntetická akceptace výpočtu', 'tj-paged-accept', null, $this->actor);
@@ -700,15 +899,15 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame('2100000', $source['source']['saving_cents']);
     }
 
-    private function confirmPaged(int $period, array $assessment, string $key): array
+    private function confirmPaged(int $period, array $assessment, string $key, ?int $expectedAssessmentId = null, bool $resetProfile = false): array
     {
-        [$status, $confirmed] = $this->confirmPagedRaw($period, $assessment, $key, null);
+        [$status, $confirmed] = $this->confirmPagedRaw($period, $assessment, $key, $expectedAssessmentId, $resetProfile);
         self::assertSame(200, $status, json_encode($confirmed));
         return $confirmed;
     }
 
     /** @return array{0:int, 1:array<string,mixed>} */
-    private function confirmPagedRaw(int $period, array $assessment, string $key, ?int $expectedAssessmentId): array
+    private function confirmPagedRaw(int $period, array $assessment, string $key, ?int $expectedAssessmentId, bool $resetProfile = false): array
     {
         $base = '/periods/' . $period . '/nonprofit-tax';
         [$status, $opened] = $this->http('POST', $base . '/draft', ['profile' => $assessment['profile']]);
@@ -717,6 +916,12 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertTrue($opened['capabilities']['source_complete']);
         $path = $base . '/drafts/' . $draft['id'];
         $revision = $draft['revision_no'];
+        if ($resetProfile) {
+            // Otevřený koncept drží postavení, se kterým vznikl; změnu postavení nese reset konceptu.
+            [$status, $reset] = $this->http('POST', $path . '/reset', ['expected_revision' => $revision, 'profile' => $assessment['profile']]);
+            self::assertSame(200, $status, json_encode($reset));
+            $revision = $reset['draft']['revision_no'];
+        }
         $patches = [
             'activities' => array_map(static fn (string $id, array $payload): array => ['activity_kind_id' => $id, 'payload' => $payload],
                 array_map('strval', array_keys($assessment['activities'])), array_values($assessment['activities'])),
@@ -855,20 +1060,20 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
             ]];
     }
 
-    private function legalRequest(string $key, int $revision = 0): array
+    private function legalRequest(string $key, int $revision = 0, string $kind = 'narrow_vpp'): array
     {
         return ['expected_revision' => $revision, 'idempotency_key' => $key, 'reason' => 'Syntetické právní posouzení spolku',
-            'profile' => ['kind' => 'narrow_vpp', 'entity_type' => 'association', 'main_activity_nonbusiness' => true,
+            'profile' => ['kind' => $kind, 'entity_type' => $kind === 'non_vpp' ? 'other_non_vpp' : 'association', 'main_activity_nonbusiness' => true,
                 'legal_basis' => 'zdp_17a', 'evidence' => 'Syntetické stanovy spolku TJ Příklad']];
     }
 
-    private function nextPeriodWithCost(): array
+    private function nextPeriodWithCost(?int $period = null, int $year = 2026): array
     {
-        $period = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2026, '2026-01-01', '2026-12-31');
-        (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $period, $this->legalRequest('tj-legal-2026'), $this->actor);
+        $period ??= (new AccountingPeriodRepository($this->db))->create($this->supplier, $year, $year . '-01-01', $year . '-12-31');
+        (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $period, $this->legalRequest('tj-legal-' . $year), $this->actor);
         $main = $this->catalog['activity']['values']['main'];
         $subject = $this->catalog['tax_regime']['values']['subject'];
-        $entry = $this->entry('N-01', '2026-02-01', [['518', 'debit', '25000.00', [$main, $this->kinds['sport'], $subject]],
+        $entry = $this->entry('N-01', $year . '-02-01', [['518', 'debit', '25000.00', [$main, $this->kinds['sport'], $subject]],
             ['221', 'credit', '25000.00']], $period);
         $j6 = $this->container->get(NonprofitTaxAssessmentService::class);
         $snapshot = $j6->read($this->supplier, $period)['snapshot'];
@@ -879,7 +1084,7 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
             $assessment['decisions'][$row['id']] = ['title' => 'nonbusiness_cost', 'deductible_cents' => 0,
                 'evidence' => 'Syntetický nepodnikatelský náklad hrazený z úspory', 'legal_basis' => 'zdp_20_7'];
         }
-        $j6->confirm($this->supplier, $period, $assessment, $snapshot['input_hash'], 'Syntetické posouzení dalšího období', 'tj-j6-2026', $this->actor);
+        $j6->confirm($this->supplier, $period, $assessment, $snapshot['input_hash'], 'Syntetické posouzení dalšího období', 'tj-j6-' . $year, $this->actor);
         return ['period' => $period, 'entry' => $entry, 'line' => (int) substr($this->lines['N-01'], 5)];
     }
 

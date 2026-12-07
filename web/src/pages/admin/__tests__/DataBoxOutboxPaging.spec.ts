@@ -39,6 +39,8 @@ vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { company_name: 'Testovací firma' } }),
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => false, submissionTestEnvironmentAllowed: false }) }))
+
 import DataBox from '../DataBox.vue'
 
 /** Odchozí podání č. `id` — jen tolik polí, kolik obrazovka k vykreslení potřebuje. */

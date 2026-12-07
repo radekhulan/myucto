@@ -50,13 +50,29 @@ final readonly class J6FundingProjection
         return $row;
     }
 
+    /**
+     * Postavení poplatníka, se kterým revizi spočítal kalkulátor (`profile` souhrnu výsledku:
+     * legacy `result`, stránkovaná účtenka grafu). Ruční metoda vrací `documented`, revize bez
+     * uloženého postavení null.
+     */
+    public function profile(array $revision): ?string
+    {
+        if (self::isPaged($revision)) {
+            $profile = $this->pagedRow($revision)['graph_receipt']->summary['profile'] ?? null;
+        } else {
+            $result = array_key_exists('result', $revision) ? $revision['result'] : $this->legacy->find($revision['supplier_id'], $revision['id'])['result'];
+            $profile = $result['profile'] ?? null;
+        }
+        return is_string($profile) ? $profile : null;
+    }
+
     /** Stránkovaná revize je potvrzená a odpovídá dnešním účetním podkladům období. */
     public function pagedCurrent(array $revision, bool $lock): bool
     {
         $row = $this->pagedRow($revision);
         $graph = $row['graph_receipt'];
         if ($row['status'] !== 'confirmed' || $graph->ruleset !== NonprofitTaxRules::VERSION) return false;
-        $fingerprint = $this->current->fingerprint($row['supplier_id'], $row['period_id'], $lock);
+        $fingerprint = $this->current->revisionFingerprint($row, $lock);
         return $fingerprint->findingCount === 0 && hash_equals($fingerprint->inputHash, $graph->snapshotInputHash);
     }
 

@@ -94,7 +94,9 @@ final class EetCorrectionService
             }
         }
         return [
-            'original' => EetRecordPresenter::record($original),
+            'original' => EetRecordPresenter::record($original, $original['payment_event_id'] !== null
+                ? $this->events->find($supplierId, (int) $original['payment_event_id'])
+                : null),
             'corrected_total' => EetValues::fromCents(EetValues::toCents((string) $original['total_amount']) - $remaining),
             'remaining' => EetValues::fromCents($remaining),
             'foreign' => self::foreignSummary($state),
@@ -747,7 +749,7 @@ final class EetCorrectionService
         $stmt->execute([$supplierId, (int) $event['id']]);
         $record = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
         $out = EetRecordPresenter::event($event, $record);
-        $out['correction'] = $record !== null ? EetRecordPresenter::record($record) : null;
+        $out['correction'] = $record !== null ? EetRecordPresenter::record($record, $event) : null;
         if ($record !== null && $record['corrects_record_id'] !== null) {
             $original = $this->original($supplierId, (int) $record['corrects_record_id'], false);
             $out['original_remaining'] = EetValues::fromCents($this->remainingCents($supplierId, $original));

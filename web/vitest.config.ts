@@ -18,7 +18,7 @@ const nodeTests = [
   'src/utils/__tests__/{accountingSetupDependencies,bankConnectionAccount,bankConnectionError,chartAccountOptions,clientPlatform,date,dateInput,epoAttemptState,epoHandoffCache,healthInsurers,navigationLayout,periodDefaultYear,returnPath,safeUrl,slugifyCode,varsymbol}.spec.ts',
   'src/pages/payroll/__tests__/{employmentLifecycleUi,enforcementEvidenceScope,payrollAgendaLinks,payrollComponentsUi,payrollEmployerAccounts,payrollTime,payrollTimeGrid,statutoryEvidenceForm}.spec.ts',
   'src/api/__tests__/{hostingActions,instanceAlert,instanceHealth,instancePreview,payrollYearClosed,storageQuota,storageQuotaSticky}.spec.ts',
-  'src/components/layout/__tests__/{dataBoxNav,hostingNavGating,payrollNavOrder,permissionNav,quickCreateEmployee}.spec.ts',
+  'src/components/layout/__tests__/{dataBoxNav,hostingNavGating,permissionNav,quickCreateEmployee}.spec.ts',
   'src/components/settings/__tests__/bankRuleTemplatePermissions.spec.ts',
   'src/pages/admin/__tests__/{DataBoxAccessAndTheme,rolesFixedPresets}.spec.ts',
   'src/pages/hosting/__tests__/HostingEnvironmentGuard.spec.ts',

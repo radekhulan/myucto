@@ -15,6 +15,9 @@ const m = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastWarning: vi.fn(),
   canWrite: vi.fn((_permission: string) => true),
+  canRead: vi.fn((_permission: string) => false),
+  commercial: true,
+  supplier: { currentSupplier: { accounting_mode: 'tax_evidence' } as { accounting_mode: string } },
 }))
 
 vi.mock('@/api/cash', () => ({
@@ -28,7 +31,11 @@ vi.mock('@/api/cash', () => ({
     documentPdfUrl: (id: number) => `/pdf/${id}`,
   },
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: m.canWrite, canRead: () => false }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: m.canWrite, canRead: m.canRead, get hasCommercialFeatures() { return m.commercial } }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => m.supplier }))
+vi.mock('@/api/accounting', () => ({
+  accountingApi: { accountingDocumentPdfUrl: (source: string, id: number) => `/pdf/${source}/${id}` },
+}))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: m.toastSuccess, error: m.toastError, warning: m.toastWarning }),
 }))
@@ -120,6 +127,9 @@ describe('CashRegister.vue', () => {
       documents_count: 1, balance: 100, balance_date: '2093-03-01', created_at: '2093-01-01',
     }])
     m.canWrite.mockImplementation((_p: string) => true)
+    m.canRead.mockImplementation((_p: string) => false)
+    m.commercial = true
+    m.supplier.currentSupplier = { accounting_mode: 'tax_evidence' }
     m.deleteDocument.mockResolvedValue({ deleted: true, warnings: [] })
     m.postDocument.mockResolvedValue({ doc_number: 'PPD-2093-0002', journal_entry_id: 5, warnings: [] })
   })
@@ -206,6 +216,34 @@ describe('CashRegister.vue', () => {
     expect(options).toContain('draft')
   })
 
+  it('účetní doklad nabízí jen u vystaveného dokladu v podvojném účetnictví s právem číst účetnictví', async () => {
+    const label = '[aria-label="accounting.accounting_document.print"]'
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    // Daňová evidence: deník a předkontace neexistují.
+    m.canRead.mockImplementation((p: string) => p === 'accounting')
+    expect((await mountList([doc('posted', 1)])).find(label).exists()).toBe(false)
+
+    // Podvojné účetnictví bez práva číst účetnictví.
+    m.supplier.currentSupplier = { accounting_mode: 'double_entry' }
+    m.canRead.mockImplementation(() => false)
+    expect((await mountList([doc('posted', 1)])).find(label).exists()).toBe(false)
+
+    // Pokladna je i bez licence, účetní doklad (placené účetnictví) ne.
+    m.canRead.mockImplementation((p: string) => p === 'accounting')
+    m.commercial = false
+    expect((await mountList([doc('posted', 1)])).find(label).exists()).toBe(false)
+
+    m.commercial = true
+    const wrapper = await mountList([doc('posted', 7), doc('draft', 8)])
+    // Tabulka i mobilní karty jsou v DOM (přepíná je CSS): dvě tlačítka = jen vystavený doklad, koncept žádné.
+    const buttons = wrapper.findAll(label)
+    expect(buttons).toHaveLength(2)
+    await buttons[0].trigger('click')
+    expect(open).toHaveBeenCalledWith('/pdf/cash-documents/7', '_blank', 'noopener')
+    open.mockRestore()
+  })
+
   it('rozpracovaný doklad jde vystavit ze seznamu', async () => {
     const wrapper = await mountList([doc('draft', 3)])
     const vm = wrapper.vm as any
@@ -228,7 +266,7 @@ describe('CashRegister.vue', () => {
     const wrapper = await mountList([doc('posted', 1)])
     const vm = wrapper.vm as any
     vm.openReverse(doc('posted', 1))
-    vm.reverseReason = 'ab'
+    vm.reverseReason = ' '
     await vm.submitReverse()
 
     expect(vm.reverseError).toBe('cash.validation.reason')

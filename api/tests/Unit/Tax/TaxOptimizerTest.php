@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Unit\Tax;
 
 use MyInvoice\Service\Tax\TaxConstants;
 use MyInvoice\Service\Tax\TaxOptimizer;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -329,5 +330,48 @@ final class TaxOptimizerTest extends TestCase
         self::assertSame(8716, $p['monthly']);
         self::assertNull($p['rate_change']);
         self::assertCount(1, $p['monthly_periods']);
+    }
+
+    public function testEetOffAddsSurchargeOnlyForSelectedMonths(): void
+    {
+        $constants = TaxConstants::forYear(2027);
+        $ordinary = $this->opt->compare($this->profile(), 900000, $constants)['pausal'];
+        $projection = $this->opt->eetOffProjection(2027, 'band1', false, 4, 1000000.0, $constants);
+
+        self::assertSame(9661, $ordinary['monthly']);
+        self::assertSame(115932.0, $ordinary['total']);
+        self::assertSame([
+            'months' => 4,
+            'monthly_base_advance' => 9661.0,
+            'monthly_with_surcharge' => 11061.0,
+            'monthly_surcharge' => 1400,
+            'total_surcharge' => 5600,
+        ], $projection);
+    }
+
+    #[DataProvider('ineligibleEetOffScenarios')]
+    public function testEetOffRejectsIneligibleScenarios(
+        int $year,
+        string $band,
+        bool $vatPayer,
+        int $months,
+        float $priorIncome,
+    ): void {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->opt->eetOffProjection($year, $band, $vatPayer, $months, $priorIncome, TaxConstants::forYear(2027));
+    }
+
+    public static function ineligibleEetOffScenarios(): array
+    {
+        return [
+            'before 2027' => [2026, 'band1', false, 12, 0],
+            'unconfirmed future year' => [2028, 'band1', false, 12, 0],
+            'second band' => [2027, 'band2', false, 12, 0],
+            'VAT payer' => [2027, 'band1', true, 12, 0],
+            'over the limit' => [2027, 'band1', false, 12, 1000000.01],
+            'negative income' => [2027, 'band1', false, 12, -1],
+            'zero months' => [2027, 'band1', false, 0, 0],
+            'over twelve months' => [2027, 'band1', false, 13, 0],
+        ];
     }
 }

@@ -207,6 +207,67 @@ final class PaymentEventService
         return $row === false ? null : $row;
     }
 
+    public function lockQuickReceiptPayment(int $supplierId, int $eventId, string $channel, string $amount): void
+    {
+        $pdo = $this->db->pdo();
+        if (!$pdo->inTransaction()) {
+            throw new \LogicException('Přiřazení původní platby vyžaduje transakci.');
+        }
+        $sale = $pdo->prepare("SELECT id FROM eet_records WHERE supplier_id = ? AND payment_event_id = ? AND kind = 'sale' FOR UPDATE");
+        $sale->execute([$supplierId, $eventId]);
+        $sale->closeCursor();
+        $event = $this->find($supplierId, $eventId, true);
+        if ($event === null || $event['kind'] !== 'payment' || $event['origin'] !== 'quick_sale'
+            || !str_starts_with((string) $event['idempotency_key'], 'sys:quick-receipt-recovery:')
+            || $event['invoice_id'] !== null || $event['accounting_settlement_status'] !== 'pending'
+            || $event['payment_order_status'] !== ($channel === 'card_terminal' ? 'operator_confirmed' : 'settled')
+            || $event['currency'] !== 'CZK'
+            || $event['channel'] !== $channel || EetValues::toCents((string) $event['amount']) !== EetValues::toCents($amount)) {
+            throw EetCommandException::stateConflict('Původní přijatá platba není k dispozici nebo neodpovídá účtence.');
+        }
+        $allocated = $pdo->prepare('SELECT id FROM payment_event_allocations WHERE supplier_id = ? AND payment_event_id = ? LIMIT 1 FOR UPDATE');
+        $allocated->execute([$supplierId, $eventId]);
+        $corrected = $pdo->prepare('SELECT id FROM payment_events WHERE supplier_id = ? AND corrects_event_id = ? LIMIT 1 FOR UPDATE');
+        $corrected->execute([$supplierId, $eventId]);
+        if ($allocated->fetchColumn() !== false || $corrected->fetchColumn() !== false) {
+            throw EetCommandException::stateConflict('Původní přijatá platba již byla přiřazena nebo opravena.');
+        }
+    }
+
+    public function attachQuickReceiptPayment(
+        int $supplierId,
+        int $eventId,
+        string $channel,
+        string $amount,
+        int $invoiceId,
+        int $invoicePaymentId,
+        ?int $cashDocumentId = null,
+    ): void {
+        $this->lockQuickReceiptPayment($supplierId, $eventId, $channel, $amount);
+        $pdo = $this->db->pdo();
+        $payment = $pdo->prepare('SELECT amount, currency FROM invoice_payments WHERE supplier_id = ? AND id = ? AND invoice_id = ?');
+        $payment->execute([$supplierId, $invoicePaymentId, $invoiceId]);
+        $row = $payment->fetch(PDO::FETCH_ASSOC);
+        if ($row === false || $row['currency'] !== 'CZK' || EetValues::toCents((string) $row['amount']) !== EetValues::toCents($amount)) {
+            throw EetCommandException::stateConflict('Úhrada nevznikla u odpovídajícího dokladu.');
+        }
+        if ($cashDocumentId !== null) {
+            $document = $pdo->prepare('SELECT 1 FROM cash_documents WHERE supplier_id = ? AND id = ? AND invoice_id = ? AND invoice_payment_id = ?');
+            $document->execute([$supplierId, $cashDocumentId, $invoiceId, $invoicePaymentId]);
+            if ($document->fetchColumn() === false) {
+                throw EetCommandException::stateConflict('Pokladní doklad neodpovídá úhradě.');
+            }
+        }
+
+        $this->allocate($supplierId, $eventId, $amount, [
+            'invoice_id' => $invoiceId,
+            'invoice_payment_id' => $invoicePaymentId,
+            'cash_document_id' => $cashDocumentId,
+        ]);
+        $pdo->prepare("UPDATE payment_events SET invoice_id = ?, accounting_settlement_status = 'settled' WHERE supplier_id = ? AND id = ?")
+            ->execute([$invoiceId, $supplierId, $eventId]);
+    }
+
     /**
      * Založí událost. Volá se v transakci příkazu jako PRVNÍ zápis, aby souběžný
      * požadavek se stejným klíčem čekal na unikátním indexu dřív, než cokoli zapíše.

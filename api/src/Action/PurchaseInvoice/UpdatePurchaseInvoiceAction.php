@@ -12,6 +12,7 @@ use MyInvoice\Infrastructure\Database\AfterCommit;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Http\GuardsDocumentLock;
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SessionOnlyAccountingAct;
 use MyInvoice\Http\SupplierGuard;
@@ -106,7 +107,7 @@ final class UpdatePurchaseInvoiceAction
      */
     private const STORED_HEADER_FIELDS = [
         'vendor_id', 'vendor_invoice_number', 'issue_date', 'tax_date', 'delivery_date',
-        'due_date', 'received_at', 'currency_id', 'reverse_charge', 'prices_include_vat',
+        'due_date', 'currency_id', 'reverse_charge', 'prices_include_vat',
         'language', 'note_above_items', 'note_below_items', 'advance_paid_amount',
         'payment_currency_id', 'payment_exchange_rate', 'paid_amount_payment_ccy',
         'paid_amount_invoice_ccy', 'exchange_diff_base', 'vat_classification_code',
@@ -132,6 +133,10 @@ final class UpdatePurchaseInvoiceAction
         $isForce = !empty($request->getQueryParams()['force']);
 
         $sent = (array) ($request->getParsedBody() ?? []);
+        unset($sent['effective_cost_date']);
+        if (IsoDate::isBlank($sent['received_at'] ?? null)) {
+            unset($sent['received_at'], $sent['received_at_source']);
+        }
         $body = $sent;
         foreach (self::STORED_HEADER_FIELDS as $col) {
             if (!array_key_exists($col, $body) && array_key_exists($col, $existing)) {
@@ -155,6 +160,10 @@ final class UpdatePurchaseInvoiceAction
         $lock = $this->locks->forPurchaseInvoice($existing);
         if ($deny = $this->denyIfLocked($request, $response, $lock, 'purchase_invoice', $id)) {
             return $deny;
+        }
+        $dateErrors = PurchaseInvoiceValidation::headerDates($body);
+        if ($dateErrors !== []) {
+            return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $dateErrors]);
         }
         $newRefDate = DocumentLockService::purchaseRefDate($body) ?? DocumentLockService::purchaseRefDate($existing);
         if ($newRefDate !== null) {
@@ -308,9 +317,9 @@ final class UpdatePurchaseInvoiceAction
             if (self::dateOnly($body['received_at']) !== self::dateOnly($existing['received_at'] ?? null)) {
                 $body['received_at_source'] = 'manual';
             } else {
-                // Beze změny → sloupec vůbec nepřepisovat (repo ho bez klíče nechá být),
+                // Beze změny → datum ani zdroj nepřepisovat (repo je bez klíčů nechá být),
                 // ať se dřívější vědomé 'manual' nedegraduje ani otisk 'import' nepovýší.
-                unset($body['received_at_source']);
+                unset($body['received_at'], $body['received_at_source']);
             }
         }
 

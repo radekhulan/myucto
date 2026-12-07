@@ -6,13 +6,17 @@ const m = vi.hoisted(() => ({
   updateText: vi.fn(),
   removePosted: vi.fn(),
   push: vi.fn(),
+  mode: 'double_entry',
+  commercial: true,
+  accountingRead: true,
 }))
 
 vi.mock('@/api/internalDocuments', () => ({
   internalDocumentsApi: { get: m.get, updateText: m.updateText, removePosted: m.removePosted },
 }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: vi.fn().mockResolvedValue([]) } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, canRead: () => false }) }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: vi.fn().mockResolvedValue([]), accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) } }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, canRead: (p: string) => p === 'accounting' && m.accountingRead, get hasCommercialFeatures() { return m.commercial } }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ get currentSupplier() { return { accounting_mode: m.mode } } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/composables/useDemoMode', () => ({ useDemoMode: () => ({ blockDemoMutation: () => false }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number) => `${v} Kč` }))
@@ -49,6 +53,33 @@ describe('InternalDocumentDetail', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     m.get.mockResolvedValue(doc())
+    m.mode = 'double_entry'
+    m.commercial = true
+    m.accountingRead = true
+  })
+
+  it('účetní doklad (PDF) nabídne u zaúčtovaného i stornovaného dokladu, u konceptu ne', async () => {
+    for (const [status, shown] of [['posted', true], ['reversed', true], ['draft', false]] as const) {
+      m.get.mockResolvedValue(doc({ status }))
+      const wrapper = shallowMount(InternalDocumentDetail, { global: { stubs: { Modal: ModalStub } } })
+      await flushPromises()
+      const item = actions(wrapper).find(a => a.key === 'accounting_document')!
+      expect(item.show, status).toBe(shown)
+      expect(item.href).toBe('/pdf/internal-documents/7')
+      expect(item.tier).toBe('overflow')
+    }
+    for (const [setup, label] of [
+      [() => { m.mode = 'tax_evidence' }, 'daňová evidence'],
+      [() => { m.commercial = false }, 'bez licence'],
+      [() => { m.accountingRead = false }, 'bez práva číst účetnictví'],
+    ] as const) {
+      m.mode = 'double_entry'; m.commercial = true; m.accountingRead = true
+      setup()
+      m.get.mockResolvedValue(doc({ status: 'posted' }))
+      const wrapper = shallowMount(InternalDocumentDetail, { global: { stubs: { Modal: ModalStub } } })
+      await flushPromises()
+      expect(actions(wrapper).find(a => a.key === 'accounting_document')!.show, label).toBe(false)
+    }
   })
 
   it('u zaúčtovaného dokladu uloží jen změněnou poznámku a popis', async () => {

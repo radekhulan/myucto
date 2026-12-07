@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Shared;
 
+use MyInvoice\Service\Accounting\OtherItemBalanceAccount;
+
 /**
  * Společná pravidla převodu ostatních pohledávek a závazků z cizích programů do agendy
  * Ostatní pohledávky a závazky (`other_items`).
@@ -18,7 +20,7 @@ namespace MyInvoice\Service\Migration\Shared;
 final class MigratedOtherItemPolicy
 {
     /** Saldokontní účty, jejichž předpisy vlastní DPH a daň z příjmů. */
-    private const MODULE_ACCOUNTS = ['341', '343'];
+    private const MODULE_ACCOUNTS = OtherItemBalanceAccount::TAX_MODULE_ACCOUNTS;
 
     /** Saldokontní účty mzdových závazků (zaměstnanci, pojistné, daň ze mzdy). */
     public const PAYROLL_ACCOUNTS = ['331', '336', '342'];
@@ -69,6 +71,10 @@ final class MigratedOtherItemPolicy
             $cents = (int) round((float) $row['amount'] * 100);
             if ($row['side'] === $balanceSide) {
                 if ($balance !== null && $balance !== $code) return null;
+                // Záměrně jen podle typu, ne {@see OtherItemBalanceAccount::fitsSide()}: pohledávka na
+                // oboustranném účtu (336, 342 jsou mzdové) či závazek na 373 zůstává v převzatém deníku
+                // jako dřív. Jinak by opakovaný převod u už převedené firmy založil nové položky.
+                // Ručně založenou položku na oboustranném účtu fitsSide připouští.
                 if (($row['account_type'] ?? $balanceType) !== $balanceType) return null;
                 $balance = $code;
                 $balanceSum += $cents;

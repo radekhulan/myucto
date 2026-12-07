@@ -7,7 +7,13 @@ final class CapitalPolicy
     public static function normalize(array $data):array
     {
         $fields=['kind','source_line_id','asset_id','provider_id','revenue_tax_regime_id','title','purpose','evidence','decision_authority','valid_from','valid_to','activity_kind_ids','account_prefixes'];
-        if(array_diff(array_keys($data),$fields)!==[]||array_diff($fields,array_keys($data))!==[])self::invalid('Zdroj vyžaduje právě podporovaná pole.');
+        // Fond kapitálového dovybavení (§ 19b odst. 2 písm. b) bod 1): u VPP se na jeho použití nevztahuje § 25 odst. 1 písm. i).
+        // Volitelný klíč se ukládá jen jako true, otisk ostatních zdrojů se tím nemění.
+        if(array_key_exists('capital_endowment',$data)){
+            if(!is_bool($data['capital_endowment'])||($data['capital_endowment']&&($data['kind']??null)!=='fund'))self::invalid('Kapitálové dovybavení lze vyznačit jen u fondu.');
+            if(!$data['capital_endowment'])unset($data['capital_endowment']);
+        }
+        if(array_diff(array_keys($data),[...$fields,'capital_endowment'])!==[]||array_diff($fields,array_keys($data))!==[])self::invalid('Zdroj vyžaduje právě podporovaná pole.');
         if(!in_array($data['kind'],['investment','fund'],true)||!is_int($data['source_line_id'])||$data['source_line_id']<=0)self::invalid('Neplatný druh nebo účetní řádek zdroje.');
         if(!is_int($data['revenue_tax_regime_id'])||$data['revenue_tax_regime_id']<=0)self::invalid('Výnos vyžaduje výslovné zařazení daňového režimu.');
         foreach(['asset_id','provider_id']as$key)if($data[$key]!==null&&(!is_int($data[$key])||$data[$key]<=0))self::invalid('Neplatná vazba zdroje.');

@@ -99,6 +99,18 @@ final class GeneralLedgerAction
         if ($includeDocuments === '1' && $format !== 'pdf') {
             return Json::error($response, 'validation_failed', 'Rozpis včetně dokladů je zatím jen v PDF.', 422);
         }
+        $withoutReversed = $request->getQueryParams()['without_reversed'] ?? '0';
+        if (!is_string($withoutReversed) || !in_array(trim($withoutReversed), ['0', '1'], true)) {
+            return Json::error($response, 'validation_failed', 'without_reversed musí být 0 nebo 1.', 422);
+        }
+        if (trim($withoutReversed) === '1') {
+            // Souhrnná kniha bez stornovaných párů by se lišila od knihy na obrazovce a od výkazů
+            // jen v obratech; volba proto patří k rozpisu, kde páry zabírají řádky.
+            if ($includeDocuments !== '1') {
+                return Json::error($response, 'validation_failed', 'Stornované zápisy jde vynechat jen v rozpisu včetně dokladů.', 422);
+            }
+            $params['filters']['without_reversed'] = true;
+        }
         try {
             // Souhrn a dávky dokladů musí číst tentýž snímek i při souběžném účtování
             // a i na serveru, jehož výchozí izolace je READ COMMITTED.
@@ -115,6 +127,7 @@ final class GeneralLedgerAction
                     $data['supplier_name'] = $supplier['name'];
                     $data['supplier_ic'] = $supplier['ic'];
                     $data['after_closing'] = $params['after_closing'];
+                    $data['without_reversed'] = !empty($params['filters']['without_reversed']);
                     // Ve snímku se řádky jen načtou (a ověří proti souhrnu) do dočasného souboru.
                     // Sazba PDF trvá desítky sekund a nesmí po tu dobu držet transakci se zámkem
                     // metadat deníku: migrace za provozu by na ni čekala a za ní celá aplikace.
@@ -122,7 +135,7 @@ final class GeneralLedgerAction
                     foreach ($this->details->events($supplierId, $data, $params['filters'], $params['after_closing']) as $event) {
                         $spool->fwrite(json_encode($event, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION) . "\n");
                     }
-                    return [$data, ['spool' => $spool, 'filename' => 'hlavni-kniha-doklady-' . $periodLabel . '.pdf', 'mime' => 'application/pdf']];
+                    return [$data, ['spool' => $spool, 'filename' => 'hlavni-kniha-doklady-' . $periodLabel . (empty($params['filters']['without_reversed']) ? '' : '-bez-storna') . '.pdf', 'mime' => 'application/pdf']];
                 }
                 return [$data, $format === 'pdf'
                     ? [
@@ -148,7 +161,7 @@ final class GeneralLedgerAction
         }
 
         $this->logger->log('report.accounting_export', $this->userId($request), 'report', null,
-            ['report' => 'general_ledger', 'format' => $format, 'include_documents' => $includeDocuments === '1', 'account_from' => $data['account_from'], 'account_to' => $data['account_to']],
+            ['report' => 'general_ledger', 'format' => $format, 'include_documents' => $includeDocuments === '1', 'without_reversed' => !empty($params['filters']['without_reversed']), 'account_from' => $data['account_from'], 'account_to' => $data['account_to']],
             $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
             $request->getHeaderLine('User-Agent'), $supplierId);
 

@@ -57,6 +57,8 @@ export interface InvoicePayment {
   tax_document_invoice_id: number | null
   tax_document_varsymbol?: string | null
   tax_document_status?: InvoiceStatus | null
+  /** Nestornovaný pokladní doklad, ze kterého platba vznikla: ruší ji jen storno dokladu v Pokladně. */
+  cash_document_number?: string | null
   /** Platbu založil převod z jiného systému (POHODA, Money S3). */
   taken_over?: boolean
   /** Převzatá platba bez protějšku v MyÚčtu: server ji nesmaže. */
@@ -251,6 +253,8 @@ export interface InvoiceItem {
   posting_rule_key?: string | null
   /** Kód položky prodávajícího z importu (ISDOC SellersItemIdentification), páruje podle něj pravidla výnosů. */
   seller_item_code?: string | null
+  /** Snímek kódu skladové karty z uložení řádku (read-only, migrace 2385); PDF ho tiskne ve sloupci Kód, když chybí seller_item_code. */
+  readonly stock_item_code?: string | null
   /** Záloha, ze které odpočtový řádek § 37a čerpá. Round-trip, jinak replaceItems vazbu zahodí. */
   advance_invoice_id?: number | null
   /** Název karty z JOINu (read-only) — našeptávač jím zobrazí vybranou položku bez dalšího dotazu. */

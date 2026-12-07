@@ -64,14 +64,14 @@ const advisory = computed(
       </ul>
     </div>
 
-    <div
+    <details
       v-if="advisory.length > 0"
       class="rounded-md border border-warning-200 bg-warning-50 p-3"
       data-test="person-data-gap-advisory"
     >
-      <h3 class="text-xs font-semibold text-warning-800">
+      <summary class="cursor-pointer text-xs font-semibold text-warning-800">
         {{ t('payroll.people.data_gap_summary.advisory_title', { count: advisory.length }, advisory.length) }}
-      </h3>
+      </summary>
       <p class="mt-1 text-xs text-warning-800">
         {{ t('payroll.people.data_gap_summary.advisory_hint') }}
       </p>
@@ -89,6 +89,6 @@ const advisory = computed(
           </button>
         </li>
       </ul>
-    </div>
+    </details>
   </div>
 </template>

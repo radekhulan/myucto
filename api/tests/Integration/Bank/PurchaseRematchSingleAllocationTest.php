@@ -12,6 +12,7 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Service\Bank\StatementMatcher;
 use MyInvoice\Service\Invoice\FinalFromProformaCreator;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -35,6 +36,7 @@ final class PurchaseRematchSingleAllocationTest extends TestCase
 {
     private const FILE_MARKER = '__purchase_rematch_single2099__';
     private const VS = '20998131';
+    private const OTHER_VS = '20998132';
     private const PAYMENT = 1000.00;
 
     private Connection $db;
@@ -142,6 +144,64 @@ final class PurchaseRematchSingleAllocationTest extends TestCase
         ]], $this->pairRows($piId), 'Ruční párování převezme auto řádek, nepřidá druhý.');
     }
 
+    #[DataProvider('equivalentReferences')]
+    public function testMatchesEndToEndReferenceExactlyOnce(string $reference, bool $alreadyPaid): void
+    {
+        $piId = $this->seedPurchase(self::PAYMENT);
+        $this->setEndToEndReference($reference);
+        if ($alreadyPaid) {
+            $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = '2099-06-15' WHERE id = ?")->execute([$piId]);
+        }
+
+        self::assertSame('auto_exact', $this->matcher->match($this->transactionId)['status']);
+        self::assertSame('auto_exact', $this->matcher->match($this->transactionId)['status']);
+        self::assertCount(1, $this->pairRows($piId));
+        self::assertSame('paid', $this->scalar("SELECT status FROM purchase_invoices WHERE id = {$piId}"));
+        self::assertSame('2099-06-15', $this->scalar("SELECT paid_at FROM purchase_invoices WHERE id = {$piId}"));
+    }
+
+    public static function equivalentReferences(): iterable
+    {
+        yield 'číselná reference' => ['20998131', false];
+        yield 'plná reference k evidenčně uhrazenému dokladu' => ['FV-2099-8131', true];
+    }
+
+    #[DataProvider('unsafeReferences')]
+    public function testUncertainEndToEndReferenceIsNotMatched(string $reference, float $amount, ?string $paidAt): void
+    {
+        $piId = $this->seedPurchase($amount);
+        $this->setEndToEndReference($reference);
+        if ($paidAt !== null) {
+            $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = ? WHERE id = ?")->execute([$paidAt, $piId]);
+        }
+
+        $result = $this->matcher->matchBatch([$this->transactionId])[$this->transactionId];
+        self::assertSame('unmatched', $result['status']);
+        self::assertSame($paidAt === null ? 'no_purchase_with_end_to_end' : 'already_paid_verify', $result['reason']);
+        self::assertSame([], $this->pairRows($piId));
+    }
+
+    public static function unsafeReferences(): iterable
+    {
+        yield 'jiný prefix plné reference' => ['FP-2099-8131', self::PAYMENT, null];
+        yield 'jiná částka i v běžné toleranci VS' => ['20998131', self::PAYMENT + 0.01, null];
+        yield 'evidenční úhrada v jiný den' => ['20998131', self::PAYMENT, '2099-06-14'];
+    }
+
+    public function testAmbiguousNumericEndToEndReferenceIsNotMatched(): void
+    {
+        $firstId = $this->seedPurchase(self::PAYMENT);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET vendor_invoice_number = ? WHERE id = ?')
+            ->execute(['FP-2099-8131', $firstId]);
+        $secondId = $this->seedPurchase(self::PAYMENT, self::OTHER_VS);
+        $this->setEndToEndReference('20998131');
+
+        $result = $this->matcher->match($this->transactionId);
+        self::assertSame('ambiguous_end_to_end', $result['reason']);
+        self::assertSame([], $this->pairRows($firstId));
+        self::assertSame([], $this->pairRows($secondId));
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     /** @return list<array<string,mixed>> */
@@ -157,6 +217,12 @@ final class PurchaseRematchSingleAllocationTest extends TestCase
     private function scalar(string $sql): mixed
     {
         return $this->db->pdo()->query($sql)->fetchColumn();
+    }
+
+    private function setEndToEndReference(string $reference): void
+    {
+        $this->db->pdo()->prepare('UPDATE bank_transactions SET variable_symbol = NULL, end_to_end_reference = ? WHERE id = ?')
+            ->execute([$reference, $this->transactionId]);
     }
 
     private function setDocumentTotal(int $piId, float $total): void
@@ -175,12 +241,12 @@ final class PurchaseRematchSingleAllocationTest extends TestCase
               WHERE pi.supplier_id = ? AND pi.varsymbol = ?"
         )->execute([$this->supplierId, self::VS]);
         $pdo->prepare('DELETE FROM bank_statements WHERE file_name LIKE ?')->execute(['%' . self::FILE_MARKER . '%']);
-        $pdo->prepare('DELETE FROM purchase_invoices WHERE supplier_id = ? AND varsymbol = ?')
-            ->execute([$this->supplierId, self::VS]);
+        $pdo->prepare('DELETE FROM purchase_invoices WHERE supplier_id = ? AND varsymbol IN (?, ?)')
+            ->execute([$this->supplierId, self::VS, self::OTHER_VS]);
         $this->transactionId = 0;
     }
 
-    private function seedPurchase(float $amount): int
+    private function seedPurchase(float $amount, string $varsymbol = self::VS): int
     {
         $d = '2099-06-15';
         $this->db->pdo()->prepare(
@@ -190,7 +256,7 @@ final class PurchaseRematchSingleAllocationTest extends TestCase
                  total_without_vat, total_with_vat, status, created_by)
              VALUES (?, ?, ?, 'FV-2099-8131', 'invoice', ?, ?, ?, ?, ?, '{}', ?, ?, 'received', ?)"
         )->execute([
-            $this->supplierId, $this->vendorId, self::VS,
+            $this->supplierId, $this->vendorId, $varsymbol,
             $d, $d, $d, $d, $this->currencyId, $amount, $amount, $this->userId,
         ]);
         return (int) $this->db->pdo()->lastInsertId();

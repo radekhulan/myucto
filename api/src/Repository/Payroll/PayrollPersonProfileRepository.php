@@ -1481,13 +1481,23 @@ final class PayrollPersonProfileRepository
             $supplierId, $employeeId,
         ]);
         $row = $this->normalizeRow($stmt->fetch(PDO::FETCH_ASSOC));
-        foreach (['has_identity', 'has_residence', 'has_contact', 'has_supported_identifier'] as $key) {
+        $requirements = [
+            'has_identity' => ['registration_identity', 'účinné jméno a příjmení'],
+            'has_residence' => ['addresses', 'účinná adresa bydliště'],
+            'has_contact' => ['contacts', 'aktivní hlavní kontakt'],
+            'has_supported_identifier' => ['identifiers', 'osobní identifikátor (RČ, EČP nebo VČP)'],
+        ];
+        $missing = [];
+        foreach ($requirements as $key => [$section, $label]) {
             if ($this->intValue($row, $key) !== 1) {
-                throw new \InvalidArgumentException(
-                    'Profil nelze označit ready bez strukturovaného jména, adresy, kontaktu'
-                    . ' a ověřeného osobního identifikátoru (RČ, EČP nebo VČP).'
-                );
+                $missing[$section] = $label;
             }
+        }
+        if ($missing !== []) {
+            throw new PayrollPersonProfileIncompleteException(
+                array_keys($missing),
+                'Karta není úplná. Chybí ' . implode(', ', $missing) . '.',
+            );
         }
     }
 

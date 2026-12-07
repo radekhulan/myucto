@@ -66,6 +66,7 @@ use MyInvoice\Action\Settings\BrandingProfilesAction;
 use MyInvoice\Action\Settings\ClientBrandingSettingsAction;
 use MyInvoice\Action\Settings\ClientInvoiceDefaultsSettingsAction;
 use MyInvoice\Action\Settings\ClientPaymentQrSettingsAction;
+use MyInvoice\Action\Settings\DownloadMicrosoft365ImapSetupAction;
 use MyInvoice\Action\Settings\EmailProfilesAction;
 use MyInvoice\Action\Settings\SupplierEmailTemplateAction;
 use MyInvoice\Action\Settings\PdfSigningDiagnosticsAction;
@@ -113,6 +114,7 @@ use MyInvoice\Action\Payroll\PayrollAccidentInsuranceRateAction;
 use MyInvoice\Action\Payroll\PayrollOperationalHealthAction;
 use MyInvoice\Action\Payroll\PayrollOperationalReconciliationAction;
 use MyInvoice\Action\Payroll\PayrollJmhzEmployerAnnualEvidenceAction;
+use MyInvoice\Action\Payroll\PayrollAgreementTemplateAction;
 use MyInvoice\Action\Payroll\PayrollEmploymentAction;
 use MyInvoice\Action\Payroll\PayrollDeferredIncomeAction;
 use MyInvoice\Action\Payroll\PayrollDependantAction;
@@ -180,6 +182,7 @@ use MyInvoice\Action\Payroll\PayrollSubmissionQueueAction;
 use MyInvoice\Action\Payroll\PayrollSubmissionSettlementAction;
 use MyInvoice\Action\Payroll\PayrollStatutoryObligationAction;
 use MyInvoice\Action\Payroll\PayrollTimeAction;
+use MyInvoice\Action\Payroll\PayrollImportedHoursAction;
 use MyInvoice\Action\Payroll\PayrollTravelAction;
 use MyInvoice\Action\Settings\SignatureDocumentSelectionAction;
 use MyInvoice\Action\Settings\SigningProfilesAction;
@@ -398,6 +401,7 @@ final class Routes
         \MyInvoice\Routes\EetPaymentRoutes::register($app);
         $app->get('/api/health',  HealthAction::class);
         $app->get('/api/version', VersionAction::class);
+        $app->get('/api/public/microsoft365-imap-setup', DownloadMicrosoft365ImapSetupAction::class);
 
         $app->get   ('/api/mcp/settings', [HostedMcpSettingsAction::class, 'show']);
         $app->put   ('/api/mcp/settings', [HostedMcpSettingsAction::class, 'update']);
@@ -1003,6 +1007,7 @@ final class Routes
 
         // Rychlá účtenka z mobilní aplikace: doklad + úhrada + pokladna + EET v jedné transakci
         $app->post   ('/api/mobile/receipts',                             \MyInvoice\Action\Mobile\QuickReceiptAction::class);
+        $app->post   ('/api/mobile/receipts/{id:[0-9]+}/cancel',            \MyInvoice\Action\Mobile\CancelQuickReceiptAction::class);
 
         // Public schvalovací endpointy (bez auth, jen token)
         $app->get    ('/api/public/approval/{token:[a-f0-9]{32,128}}',          PublicApprovalGetAction::class);
@@ -1247,6 +1252,7 @@ final class Routes
             $g->get('/imports/agreements/template', [\MyInvoice\Action\Payroll\PayrollAgreementImportAction::class, 'template']);
             // Dodatečné hromadné schválení pracovních měsíců z použité dávky docházky.
             $g->post('/time/imports/attendance/{id:[0-9]+}/apply', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'approveTimeMonths']);
+            $g->post('/time/imports/attendance/{id:[0-9]+}/adopt-hourly-agreement-hours', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'adoptHourlyAgreementHours']);
             $g->get('/payments/liabilities', [PayrollPaymentAction::class, 'listLiabilities']);
             $g->get('/payments/payer-options', [PayrollPaymentAction::class, 'listPayerOptions']);
             $g->get('/payments/batches', [PayrollPaymentAction::class, 'listBatches']);
@@ -1697,6 +1703,10 @@ final class Routes
             $g->post('/people/{id:[0-9]+}/employments', [PayrollEmploymentAction::class, 'create']);
             $g->delete('/employments/{id:[0-9]+}', [PayrollEmploymentAction::class, 'delete']);
             $g->get('/employments/remuneration-options', [PayrollEmploymentAction::class, 'remunerationOptions']);
+            $g->get('/agreement-templates', [PayrollAgreementTemplateAction::class, 'list']);
+            $g->post('/agreement-templates', [PayrollAgreementTemplateAction::class, 'create']);
+            $g->put('/agreement-templates/{id:[0-9]+}', [PayrollAgreementTemplateAction::class, 'update']);
+            $g->delete('/agreement-templates/{id:[0-9]+}', [PayrollAgreementTemplateAction::class, 'delete']);
             $g->get(
                 '/jmhz/employment-evidence-options',
                 [PayrollEmploymentAction::class, 'jmhzEvidenceOptions'],
@@ -2623,6 +2633,7 @@ final class Routes
             $g->post('/time/imports', [PayrollTimeAction::class, 'import']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/approve', [PayrollTimeAction::class, 'approve']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/manual-summary', [PayrollTimeAction::class, 'saveManualSummary']);
+            $g->map(['GET', 'POST'], '/time/months/{period:[0-9]{4}-[0-9]{2}}/imported-hours/{employmentId:[0-9]+}/convert', PayrollImportedHoursAction::class);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/work-source', [PayrollTimeAction::class, 'restoreEntries']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/switch-to-entries', [PayrollTimeAction::class, 'switchToEntries']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/reopen', [PayrollTimeAction::class, 'reopen']);
@@ -2631,6 +2642,7 @@ final class Routes
             $g->post('/settings/activation/advance-start', [PayrollActivationAction::class, 'advanceStart']);
             $g->get('/settings/account-options', PayrollAccountOptionsAction::class);
             $g->get('/settings/employer', [PayrollEmployerSettingsAction::class, 'get']);
+            $g->get('/onboarding-defaults', [PayrollEmployerSettingsAction::class, 'onboardingDefaults']);
             $g->put('/settings/employer', [PayrollEmployerSettingsAction::class, 'put']);
             // Návrh předkontací z převzatého zaúčtování (PAM-16). Potvrzení jde
             // dovnitř přes tutéž cestu jako `/settings/employer`, jen s účty,
@@ -3048,6 +3060,9 @@ final class Routes
             // KONKRÉTNÍ cesta PŘED generickým /journal/{id} (segment 'for-document' není číselný).
             $g->get   ('/journal/for-document/{source:invoices|purchase-invoices|other-items}/{id:[0-9]+}',
                                                              JournalForDocumentAction::class);
+            // Strana „Účetní doklad" (souhrn s předkontací a dimenzemi) jako PDF.
+            $g->get   ('/journal/for-document/{source:purchase-invoices|internal-documents|cash-documents|other-items}/{id:[0-9]+}/accounting-document.pdf',
+                                                             \MyInvoice\Action\Accounting\AccountingDocumentPdfAction::class);
             // Protějšky zápisu (doklad ↔ úhrada) — KONKRÉTNÍ cesta PŘED generickým /journal/{id}.
             $g->get   ('/journal/{id:[0-9]+}/related',        JournalRelatedAction::class);
             // Měkká vazba zápisu na doklad (migrace 1514) — KONKRÉTNÍ cesty PŘED generickým /journal/{id}.
@@ -3420,6 +3435,7 @@ final class Routes
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/draft', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'currentDraft']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'getDraft']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/reset', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'reset']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/refresh', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'refresh']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/source', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'draftSource']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/{collection:decisions|activities|funding-pools|funding-links}', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'collection']);
             $g->patch('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/{collection:decisions|activities|funding-pools|funding-links}', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'patch']);
@@ -3910,6 +3926,8 @@ final class Routes
         //   účetní pohled (accountant|admin CRUD, readonly GET) — PermissionMiddleware níže.
         $app->get('/api/document-messages', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'list']);
         $app->get('/api/document-messages/unread', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'unread']);
+        $app->get('/api/document-messages/latest-open', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'latestOpen']);
+        $app->get('/api/document-messages/deadlines', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'deadlines']);
         $app->get('/api/document-messages/workload', \MyInvoice\Action\Document\CompanyMessageWorkloadAction::class);
         $app->get('/api/document-messages/assignees', [\MyInvoice\Action\Document\CompanyMessageAction::class, 'assignees']);
         $app->get('/api/document-messages/context/{kind:[a-z_]+}/{targetId:[0-9]+}', [\MyInvoice\Action\Document\CompanyMessageContextAction::class, 'find']);
@@ -4484,6 +4502,7 @@ final class Routes
 
         // Tax optimizer — daňový optimalizátor (srovnání režimů + predikce limitů)
         $app->get ('/api/tax/analysis',  [\MyInvoice\Action\Tax\TaxAction::class, 'analysis']);
+        $app->post('/api/tax/eet-off/projection', [\MyInvoice\Action\Tax\TaxAction::class, 'projectEetOff']);
         $app->put ('/api/tax/profile',   [\MyInvoice\Action\Tax\TaxAction::class, 'updateProfile']);
         $app->post('/api/tax/profile/family-reveal', [\MyInvoice\Action\Tax\TaxAction::class, 'revealFamily']);
 
@@ -4723,6 +4742,7 @@ final class Routes
         $app->delete('/api/user/favorites/{id:[0-9]+}',       [\MyInvoice\Action\UserSettings\FavoriteAction::class, 'delete']);
 
         $app->get   ('/api/user/preferences',                 [\MyInvoice\Action\UserSettings\UserPreferenceAction::class, 'list']);
+        $app->get   ('/api/user/preferences/notifications.company_messages_email', [\MyInvoice\Action\UserSettings\UserPreferenceAction::class, 'companyMessageEmail']);
         $app->put   ('/api/user/preferences/{key:[a-z0-9_.-]+}', [\MyInvoice\Action\UserSettings\UserPreferenceAction::class, 'put']);
         $app->delete('/api/user/preferences/{key:[a-z0-9_.-]+}', [\MyInvoice\Action\UserSettings\UserPreferenceAction::class, 'delete']);
 

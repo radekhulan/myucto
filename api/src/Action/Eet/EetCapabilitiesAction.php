@@ -7,10 +7,13 @@ namespace MyInvoice\Action\Eet;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Security\AccessLevel;
+use MyInvoice\Service\Demo\AppDemoAccess;
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Eet\EetCertificateVault;
 use MyInvoice\Service\Eet\EetDeviceRepository;
 use MyInvoice\Service\Eet\EetSettingsService;
 use MyInvoice\Service\License\CommercialFeatureAccess;
+use MyInvoice\Service\Mobile\QuickReceiptService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -21,7 +24,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 final class EetCapabilitiesAction
 {
-    public const CONTRACT_VERSION = '2026-10.4';
+    public const CONTRACT_VERSION = '2026-10.7';
     public const SUPPORTED_SCENARIOS = ['cash', 'card_terminal_confirmed', 'qr_in_person', 'refund', 'correction', 'foreign_currency', 'credit_note_refund',
         'credit', 'external_recording', 'delegation'];
     public const UNSUPPORTED_SCENARIOS = ['security_deposit'];
@@ -31,6 +34,8 @@ final class EetCapabilitiesAction
         private readonly EetCertificateVault $certificates,
         private readonly CommercialFeatureAccess $commercial,
         private readonly EetDeviceRepository $devices,
+        private readonly AppDemoAccess $appDemo,
+        private readonly QuickReceiptService $receipts,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -46,6 +51,16 @@ final class EetCapabilitiesAction
             is_string($settings['eic']) ? $settings['eic'] : null,
         );
 
+        $active = array_values(array_filter($this->devices->listFor($supplierId), static fn (array $d): bool => $d['active']));
+        $lastSales = $this->devices->lastSales($supplierId, array_map(static fn (array $d): int => (int) $d['id'], $active));
+        $isAppDemo = EetActionSupport::userId($request) === $this->appDemo->accountId();
+        $canIssueReceipt = RequestAuthorization::canIssueQuickReceipt($request);
+        $canManageReceiptQr = !$isAppDemo && RequestAuthorization::canManageQuickReceiptQr($request);
+        $canOfferReceiptQr = $canManageReceiptQr && $this->receipts->hasQrBankAccount($supplierId);
+        $receiptChannels = $canIssueReceipt ? array_values(array_filter(QuickReceiptService::CHANNELS,
+            static fn (string $channel): bool => $channel !== QuickReceiptService::QR_CHANNEL || $canOfferReceiptQr,
+        )) : [];
+
         return Json::ok($response, [
             'contract_version' => self::CONTRACT_VERSION,
             'enabled' => $settings['enabled'],
@@ -54,19 +69,26 @@ final class EetCapabilitiesAction
             'eic' => $settings['eic'],
             'active_from' => $settings['active_from'],
             'supported_scenarios' => self::SUPPORTED_SCENARIOS,
+            'mobile_receipt_channels' => $receiptChannels,
+            'mobile_receipt_cancel' => $canManageReceiptQr,
+            'mobile_receipt_recovery' => true,
             'unsupported_scenarios' => self::UNSUPPORTED_SCENARIOS,
             'permissions' => EetActionSupport::permissions($request),
             'default_device_id' => $settings['default_device_id'],
-            // Výběr zařízení pro obsluhu bez práva `eet.settings`: jen aktivní a bez čítače řady.
-            'devices' => array_values(array_map(
+            // Výběr zařízení pro obsluhu bez práva `eet.settings`: jen aktivní a bez čítače řady
+            // (`next_sequence`). Poslední přidělené číslo a čas té tržby vidí tentýž uživatel
+            // i v seznamu tržeb (`GET /api/eet/records`, stejné právo `eet` ke čtení).
+            'devices' => array_map(
                 static fn (array $d): array => [
                     'id' => $d['id'], 'code' => $d['code'], 'name' => $d['name'],
                     'unit_id' => $d['unit_id'], 'unit_number' => $d['unit_number'], 'unit_name' => $d['unit_name'],
                     'cash_register_id' => $d['cash_register_id'],
                     'delegation' => $d['delegation'], 'delegating_eic' => $d['delegating_eic'],
+                    'last_sequence_number' => $lastSales[$d['id']]['sequence_number'] ?? null,
+                    'last_sale_at' => $lastSales[$d['id']]['sale_at'] ?? null,
                 ],
-                array_filter($this->devices->listFor($supplierId), static fn (array $d): bool => $d['active']),
-            )),
+                $active,
+            ),
             'has_active_certificate' => $certificate !== null,
             'certificate_expires_at' => $certificate['not_after'] ?? null,
             'commercial_license' => $this->commercial->isAvailable(),

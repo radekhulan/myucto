@@ -54,27 +54,33 @@ dolů:
 <!-- cols: 34 66 -->
 | Část karty | Co v ní je |
 |---|---|
-| Hlavička | Jméno, stav, počet vztahů, štítek chybějících údajů, **Zpět na seznam** a akce (**Přidat pracovní vztah**, **Smazat zaměstnance**) |
-| Souhrn chybějících údajů | Co chybí a jestli to brání podání; **Doplnit →** skočí na místo opravy |
+| Hlavička | Jméno, stav, počet vztahů, štítek chybějících údajů a rychlé odkazy na běžné údaje, **Výplatu**, zákonnou evidenci a pracovní vztahy |
+| Souhrn chybějících údajů | Blokující údaje vidíte rovnou, doporučení si můžete rozbalit. **Doplnit →** otevře místo opravy. |
 | **Běžné údaje zaměstnance** | Jméno, rodné číslo, bydliště, kontakt, osobní číslo, pracovní doba, mzda |
 | **Zákonná evidence osoby** | Prohlášení k dani, rezidence, slevy, sociální a zdravotní pojištění, důchod, výjimky z minima |
 | **Úplná osobní evidence a historie** (sbalená) | Historie jmen, adres, kontaktů a identifikátorů, výplatní účty, **Vyživované osoby a daňové zvýhodnění**, **Pobytová a pracovní oprávnění**, **Žádosti o potvrzení o zdanitelných příjmech**, **Výzvy a žádosti v důchodovém pojištění** |
-| **Pracovní vztahy** | Karta každého vztahu: podmínky, registrace na ČSSZ, identifikátory, skončení, dokumenty, navazující agendy |
+| **Pracovní vztahy** | Podmínky, registrace na ČSSZ, skončení a dokumenty. Docházka, nepřítomnosti a měsíční zadání jsou po ruce, další odkazy rozbalíte přes **Další agendy**. |
 
 ## 86.3 Krok za krokem: nový zaměstnanec
 
 1. Otevřete `Mzdy → Zaměstnanci` a klikněte na **Přidat zaměstnance**
    (rychle také přes nabídku **Nový zaměstnanec**).
-2. Vyplňte jméno a příjmení, druh vztahu a plánovaný nástup. Jen tato pole
-   mají hvězdičku. **Osobní číslo** je nepovinné, bez něj ho aplikace přidělí
-   sama.
-3. Rozbalte **Další údaje** a vyplňte, co máte: rodné číslo, datum narození,
-   základní mzdu, týdenní pracovní dobu, mzdovou účtárnu a zdravotní
-   pojišťovnu.
+2. Vyplňte jméno, příjmení, druh vztahu a plánovaný nástup. **Osobní číslo**
+   je nepovinné, bez něj ho aplikace přidělí sama. Pokud je vztah sjednaný
+   na dobu určitou, zadejte sjednaný konec. U pracovního poměru zkontrolujte
+   výchozí týdenní dobu 40 hodin a doplňte mzdu, pokud ji znáte. U DPP nebo
+   DPČ můžete odměnu zadat přímo nebo převzít ze šablony. Při hodinové odměně
+   doplňte sjednanou sazbu a označení skutečného smluvního podkladu. Pokud
+   týdenní doba dohody není sjednaná, ponechte pole prázdné.
+3. V **Dalších údajích** můžete doplnit rodné číslo, datum narození, mzdovou
+   účtárnu a zdravotní pojišťovnu.
 4. Odpovězte na tři otázky pro ČSSZ (příspěvek od úřadu práce, funkční
    požitky, dočasné přidělení). Předvybrané **Ne** platí pro většinu firem.
 5. Klikněte na **Uložit**. Vznikne karta osoby i první pracovní vztah a karta se
-   otevře k doplnění.
+   otevře k doplnění. Při zadávání více osob použijte **Uložit a přidat dalšího**.
+   Formulář zachová druh pracovního vztahu, plánovaný nástup, účtárnu a použité
+   výchozí podmínky ze šablony dohody. Osobní údaje, konec vztahu a označení
+   individuálního smluvního podkladu zadejte pro každého zvlášť.
 6. Projděte souhrn chybějících údajů nahoře a u každé položky klikněte na
    **Doplnit →**. Typicky jde o adresu, daňovou rezidenci, prohlášení
    poplatníka, ověřenou pojišťovnu a výplatní účet.
@@ -83,7 +89,7 @@ dolů:
    zaměstnance stačí tlačítko **Doplnit běžné údaje (rezident ČR)**.
 8. Na kartě vztahu zkontrolujte **Druh činnosti**, případně **Bližší určení
    pracovněprávního vztahu**, a místo výkonu práce v **Další údaje**.
-9. Rozbalte **Úplná osobní evidence a historie** a založte výplatní účet.
+9. V hlavičce karty otevřete **Výplata** a založte výplatní účet.
    Zvolte **Na účet** a zaškrtněte **Účet mám ověřený - ověření zapsat při
    uložení karty**.
 10. Dole na kartě klikněte na **Uložit vše**.
@@ -109,6 +115,17 @@ má stav **Aktivní** a v checklistu nástupu jsou registrace splněné.
 > je přímo nad seznamem s jejich počtem, jinak v **Další funkce**.
 > Jak hromadné akce použít v měsíci se stovkami lidí, popisuje kapitola
 > [Mzdy pro stovky zaměstnanců a brigádníků](122_Mzdy_pro_stovky_zamestnancu.md).
+
+### Šablony dohod DPP a DPČ
+
+Opakující se podmínky si připravte v **Mzdy → Nastavení mezd → Šablony dohod**.
+Pro každou šablonu zvolte DPP nebo DPČ, hodinovou či měsíční odměnu a její
+výši. Podle potřeby doplňte týdenní rozsah a místo výkonu práce.
+
+Při založení zaměstnance nebo dalšího pracovního vztahu vyberte šablonu,
+zkontrolujte náhled a převzaté hodnoty podle potřeby upravte. U existující
+dohody se převzaté hodnoty uloží jako nová verze podmínek od zvoleného data.
+Pozdější úprava nebo deaktivace šablony se projeví při jejím dalším použití.
 
 ### 86.3.1 Další DPP osoby, která má otevřenou dohodu
 
@@ -1381,7 +1398,7 @@ podniku); bez volby se příprava hlášení zastaví.
 osobu blízkou, příprava na povolání do 26 let, rekvalifikace uchazeče
 o zaměstnání, osoba se zdravotním postižením, věk do 21 let). Sleva se uplatní,
 jen když ČSSZ přijala oznámení záměru slevu uplatňovat (§ 7a odst. 5); to se
-podává v `Mzdy → Podání a hlášení` přes **Mimořádná podání ▾ → Záměr slevy**
+podává v `Mzdy → Podání a hlášení` přes **Další ▾ → Záměr slevy**
 (OZUSPOJ). Pole **Odkaz na podklad k nároku** je nepovinná dohledávka (například
 číslo rozhodnutí o invaliditě); za ověření nároku odpovídá uživatel. Za měsíc,
 ve kterém je zaměstnanec uveden v přehledu pro příspěvek v době částečné práce,
@@ -1517,18 +1534,14 @@ a je nutné načíst aktuální verzi.
 
 ### 86.12.15 Navazující agendy
 
-Sekce **Navazující agendy** na kartě vztahu vede jedním kliknutím do agend:
-docházka a směny, nepřítomnosti, mzdové vstupy, pracovní cesty, opakované
-složky, průměrný výdělek, dohody o srážkách, exekuce, insolvence, zákonná
-evidence, vyživované osoby, personální spis, dokumenty a roční zúčtování.
-Cílová obrazovka se otevře zúžená na zaměstnance; zúžení je vidět v horní liště
-a jedním tlačítkem se ruší. Zužuje server, takže se člověk najde i tehdy, když
-by ležel na několikáté straně, a počty mluví o zúženém seznamu. Nedá-li zúžení
-žádný záznam, lišta to řekne větou.
+V sekci **Navazující agendy** na kartě vztahu jsou přímo vidět nepřítomnosti,
+docházka a směny, mzdové vstupy a **Zákonná evidence**. Zákonná evidence otevře
+příslušnou sekci na kartě zaměstnance. Rozbalením **Další agendy** se zobrazí
+například vyživované osoby, opakované složky, pracovní cesty a personální spis.
+Odkazy do samostatných agend otevřou seznam filtrovaný na zaměstnance či vztah.
 
-Souhrn pod tlačítky ukazuje u agend se záznamy jejich počet, datum posledního
-a případně částku; prázdné agendy jmenuje jedna věta. Agenda bez oprávnění se
-nenabízí ani nezapočítává.
+U každé agendy je počet záznamů, u některých také datum posledního záznamu
+nebo částka. Agenda bez oprávnění se zobrazí bez odkazu a bez počtu.
 
 ### 86.12.16 Personální spis
 

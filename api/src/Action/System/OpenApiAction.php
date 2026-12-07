@@ -194,7 +194,7 @@ final class OpenApiAction
   </header>
 
   <div id="redoc-container"></div>
-  <script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/redoc@2.5.4/bundles/redoc.standalone.js"></script>
   <script>
     Redoc.init('/api/openapi.yaml', {
       scrollYOffset: '.site-header',
@@ -745,7 +745,7 @@ HTML;
       `
     };
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.87.0/dist/browser/standalone.js"></script>
   <script>
     Scalar.createApiReference('#scalar-app', scalarConfig);
 

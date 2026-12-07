@@ -36,13 +36,13 @@ mzdové složky.
 3. Vstup schvalte. Nadlimitní část se při schválení oddělí jako zdanitelná.
 4. Spočítejte mzdový běh.
 
-**Jak poznáte, že je hotovo:** V `Mzdy → Koše benefitů` je u zaměstnance řádek
+**Jak poznáte, že je hotovo:** V `Mzdy → Mzdové složky a vstupy → Koše benefitů` je u zaměstnance řádek
 koše s vyčerpanou částkou a stavem **V limitu**, **Blíží se limitu** nebo
 **Nad limitem**.
 
 ## 89.4 Krok za krokem: kontrola čerpání za firmu
 
-1. Otevřete `Mzdy → Koše benefitů` (nadpis stránky je **Koše osvobození
+1. Otevřete `Mzdy → Mzdové složky a vstupy → Koše benefitů` (nadpis stránky je **Koše osvobození
    benefitů**).
 2. Zvolte záložku **Roční koše** (vyberte **Zdaňovací období**), nebo
    **Měsíční koše** (vyberte **Měsíc**).

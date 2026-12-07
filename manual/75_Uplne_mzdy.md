@@ -41,12 +41,12 @@ Kapitolu otevřete, když:
 | Pořadí | Co udělat | Kde v aplikaci |
 |---:|---|---|
 | 1 | Otevřít správnou firmu a měsíc, zkontrolovat nástupy, výstupy a změny podmínek | `Mzdy → Zaměstnanci`, viz [Zaměstnanci](86_Zamestnanci.md) |
-| 2 | Doplnit absence, dovolenou a pracovní cesty a **schválit vybraný podklad pracovní doby** (docházku nebo doložený ruční souhrn) | `Mzdy → Absence a dovolená`, `Mzdy → Docházka a směny`, `Mzdy → Cestovní náhrady` |
+| 2 | Doplnit absence, dovolenou a pracovní cesty a **schválit vybraný podklad pracovní doby** (docházku nebo doložený ruční souhrn) | `Mzdy → Absence a dovolená`, `Mzdy → Docházka a směny`, `Mzdy → Docházka a směny → Cestovní náhrady` |
 | 3 | Zadat mzdy, odměny, náhrady a srážky; pro víc lidí hromadně | `Mzdy → Rychlý měsíční vstup`, `Mzdy → Mzdové složky a vstupy` |
 | 4 | Založit mzdový běh, uzamknout vstupy, spočítat mzdy a projít blokace i varování | `Mzdy → Mzdové běhy` |
 | 5 | Zkontrolovat čisté mzdy, odvody, daně, rozpad po zaměstnancích, srážky a exekuce | `Mzdy → Mzdové běhy`, [Srážky a exekuce](88_Srazky_a_exekuce.md) |
 | 6 | Schválit revizi. Při chybě opravit zdrojový údaj a vytvořit novou revizi | `Mzdy → Mzdové běhy` |
-| 7 | Zaúčtovat mzdy a porovnat mzdovou revizi, deník a platby | karta běhu, `Mzdy → Shoda účtování mezd` |
+| 7 | Zaúčtovat mzdy a porovnat mzdovou revizi, deník a platby | karta běhu, `Mzdy → Mzdové běhy → Shoda účtování mezd` |
 | 8 | Připravit závazky, vytvořit mzdové příkazy a po výpisu spárovat úhrady | `Mzdy → Mzdové příkazy a úhrady` |
 | 9 | Vygenerovat výplatní pásky a měsíční balíček | `Mzdy → Dokumenty a výstupy` |
 | 10 | Připravit a odeslat JMHZ a přehledy zdravotním pojišťovnám, nakonec měsíc uzavřít | `Mzdy → Podání a hlášení`, viz [§ 85.3](85_Podani_a_hlaseni.md#853-krok-za-krokem-mesicni-hlaseni-jmhz) |
@@ -100,8 +100,8 @@ s docházkovým systémem), projděte měsíc podle kapitoly
 Nastavení projděte v tomto pořadí. Údaje z předchozího kroku používají další
 obrazovky; přeskočený krok obvykle skončí blokací při výpočtu nebo podání.
 
-1. V `Firma → Nastavení` zaškrtněte **Vést mzdy** a uložte. V menu se objeví
-   sekce **Mzdy**.
+1. V `Firma → Nastavení → Daně a účetnictví` zaškrtněte **Vést mzdy** a uložte.
+   V menu se objeví sekce **Mzdy** včetně položky **Nastavení mezd**.
 2. Otevřete `Mzdy → Přehled mezd`. V panelu **Aktivovat mzdovou agendu**
    vyberte **První mzdové období** a klikněte na **Zahájit nastavení**.
 3. Na přehledu se objeví **Průvodce prvním nastavením mezd** (nadpis
@@ -122,7 +122,7 @@ obrazovky; přeskočený krok obvykle skončí blokací při výpočtu nebo pod�
    a [Datová schránka](97_Datova_schranka.md)).
 6. **Certifikát pro podání ČSSZ.** Nahrajte a vyberte certifikát podle
    [§ 85.2.2](85_Podani_a_hlaseni.md#8522-nastaveni-v-myuctu).
-7. **Legislativní pravidla.** V `Mzdy → Legislativní pravidla mezd` ověřte,
+7. **Legislativní pravidla.** V `Mzdy → Nastavení mezd → Legislativní pravidla mezd` ověřte,
    že je pro první měsíc dostupná účinná sada (viz
    [Legislativní pravidla mezd](92_Legislativni_pravidla_mezd.md)).
 8. **Zaměstnanci a vztahy.** V `Mzdy → Zaměstnanci` založte osoby s osobními,
@@ -151,9 +151,11 @@ prvním vypořádaném mzdovém běhu průvodce sám zmizí.
 ## 75.4 Krok za krokem: zpracování mzdového měsíce
 
 Mzdový měsíc má tři fáze: zapíšou se vstupy, z nich se spočítá mzdový běh
-a z hotového běhu se platí, účtuje, tisknou doklady a podává. Položky menu
-**Mzdy** jsou seřazené v pořadí kroků, takže stačí jít shora dolů. Stejný sled
-ukazuje na `Mzdy → Přehled mezd` rozcestník **Jak to funguje**.
+a z hotového běhu se platí, účtuje, tisknou doklady a podává. V horním bloku
+menu **Mzdy** najdete přehled, průvodce a běhy. Následuje blok zaměstnanců
+a podkladů, poslední blok obsahuje výstupy, podání a nastavení.
+**Průvodce měsícem** za vybrané období zvýrazní další krok a ukáže,
+která podání ještě čekají na výsledek od úřadu.
 
 **Vstupy**
 
@@ -163,7 +165,7 @@ ukazuje na `Mzdy → Přehled mezd` rozcestník **Jak to funguje**.
 2. V `Mzdy → Absence a dovolená` zapište dovolenou, nemoc a ostatní překážky.
 3. V `Mzdy → Docházka a směny` doplňte odpracovanou dobu a přesčasy a klikněte
    na **Schválit měsíc**.
-4. V `Mzdy → Cestovní náhrady` zapište pracovní cesty a vyúčtování.
+4. V `Mzdy → Docházka a směny → Cestovní náhrady` zapište pracovní cesty a vyúčtování.
 5. V `Mzdy → Rychlý měsíční vstup` zadejte hrubé mzdy, odměny a jednorázové
    položky (viz [Rychlý měsíční vstup](79_Rychly_mesicni_vstup.md)).
    S právem schvalovat mzdové vstupy se řádky ukládají rovnou jako schválené.
@@ -323,11 +325,13 @@ aby nezmizely vazby na běhy, platby, dokumenty a podání. Vypnutí **Vést mzd
 skryje mzdy z menu, mzdová data se ale nemažou a po opětovném zapnutí zůstanou
 dostupná.
 
-Dokud jsou mzdy ve stavu nastavení, jde první mzdové období změnit na
-`Mzdy → Přehled mezd` volbou **Změnit první mzdové období** v nabídce „…".
-Posun zpět se hodí, když má rozpracovaný měsíc z předchozího programu spočítat
-MyÚčto. Nejde ho posunout přes převzatý mzdový běh a dopředu přes běh, který už
-MyÚčto spočítalo. Po posunu zpět zkontrolujte počáteční stavy kumulací: smějí
+První mzdové období změňte v `Mzdy → Přehled mezd` volbou **Změnit první
+mzdové období** v nabídce „…". Během nastavení ho lze měnit oběma směry.
+Po aktivaci ho lze touto volbou posunout jen na dřívější měsíc, dokud jste
+v MyÚčtu neuzamkli podklady ani nespustili výpočet. Rozpracované koncepty
+zůstanou v původních měsících. Posun nemůže zasáhnout převzatý mzdový běh,
+období obsazené původní mzdovou rekapitulací ani uzavřený mzdový rok.
+Po posunu zpět zkontrolujte počáteční stavy kumulací: smějí
 končit měsícem před novým prvním obdobím. Převod z předchozího programu je po
 zopakování srovná sám, ručně zadané stavy upravte na kartě pracovního vztahu.
 Dokud počáteční stav pokrývá počítaný měsíc, výpočet běhu skončí chybou, aby se
@@ -457,8 +461,7 @@ neupravuje ručně.
 
 **Schválit vše** u blokace schválí najednou až 500 vstupů; už schválený
 přeskočí, takže je bezpečné ho použít znovu. **Schválit výjimku** vyžaduje
-odůvodnění celou větou (nejméně 20 znaků a tři slova) a zapíše se do auditní
-stopy. Bez převzetí odpovědnosti běh schválit nejde.
+důvod, který se zapíše do historie běhu. Bez převzetí odpovědnosti běh schválit nejde.
 
 **Výsledek.** Rozpad podle zaměstnanců obsahuje čísla po osobách, **Rozklad
 čisté mzdy**, **Rozklad sociálního a zdravotního pojištění** a **Rozpad daně
@@ -630,7 +633,7 @@ akce je proto nejčastěji chybějící oprávnění, ne chyba.
 | Změna osoby a ověření výplatního účtu | `payroll.person.write` |
 | Odhalení citlivých osobních údajů | `payroll.person.read_sensitive` |
 | Vztahy, podmínky a životní cyklus | `payroll.employment.write` |
-| Docházka a absence | `payroll.time.write` |
+| Docházka a směny, Absence a dovolená | `payroll.time.write` |
 | Mzdové vstupy (založení běhu, smazání prázdného běhu) | `payroll.inputs.write` |
 | Výpočet mezd | `payroll.calculate` |
 | Kontrola běhu a vyžádání opravy | `payroll.review` |

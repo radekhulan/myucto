@@ -832,6 +832,44 @@ final class AccrualDeferralService
     }
 
     /**
+     * Zdroje jedné ostatní položky tak, jak je odkládá uzávěrka ({@see otherItemAccrualRows()}):
+     * zdrojový zápis, jeho datum, čistý obrat po výsledkových účtech strany a příznak, že zdroj
+     * nese s nenulovým obratem účet odkladu (uzávěrka ho přeskočí). Zdroj s nulovým obratem
+     * (zrušený stornem ve stejném období) se vynechá. Pro výpis k jednomu dokladu, jen čte.
+     *
+     * @param 'receivable'|'payable' $side
+     * @return list<array{journal_entry_id:int, entry_date:string, accounts:array<string,float>, deferred_on_source:bool}>
+     */
+    public function otherItemDocumentSources(int $supplierId, int $itemId, string $side): array
+    {
+        $sources = self::otherItemSources($this->db, $supplierId, '9999-12-31', $itemId);
+        $deferAccount = $this->deferralAccount($supplierId, $side === 'payable' ? self::RULE_PREPAID_EXPENSE : self::RULE_DEFERRED_REVENUE);
+        $nets = self::otherItemSourceNets($this->db, $supplierId, $sources['members'], $side, addcslashes($deferAccount, '%_\\') . '%');
+        $out = [];
+        foreach ($sources['roots'] as $rootId => $root) {
+            $accounts = [];
+            $onSource = false;
+            foreach ($nets[$rootId] ?? [] as $code => $net) {
+                if ((int) round($net * 100) === 0) {
+                    continue;
+                }
+                if (str_starts_with((string) $code, $deferAccount)) {
+                    $onSource = true;
+                } else {
+                    $accounts[(string) $code] = round($net, 2);
+                }
+            }
+            if ($accounts === [] && !$onSource) {
+                continue;
+            }
+            ksort($accounts, SORT_STRING);
+            $out[] = ['journal_entry_id' => $rootId, 'entry_date' => $root['entry_date'], 'accounts' => $accounts, 'deferred_on_source' => $onSource];
+        }
+        usort($out, static fn (array $a, array $b): int => [$a['entry_date'], $a['journal_entry_id']] <=> [$b['entry_date'], $b['journal_entry_id']]);
+        return $out;
+    }
+
+    /**
      * Patří zápis (opravný zápis dvojice, storno) ke zdroji posuzovanému ke dni `$asOfSql`?
      * Jen když leží v témže účetním období a nejpozději k tomu dni. Oprava či storno v jiném
      * období, pozdějším i zpětně datovaném, je samostatný zdroj ve svém roce.

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { otherItemsApi, type OtherItem, type OtherItemAllocation, type OtherItemPaymentCandidate, type OtherItemPostingLine } from '@/api/otherItems'
-import { isEuroOtherItemBalanceAccount, otherItemKindLabel } from '@/utils/otherItemKind'
+import { fitsOtherItemSide, isEuroOtherItemBalanceAccount, otherItemKindLabel } from '@/utils/otherItemKind'
 import { emptyPaymentComponents, parsePaymentComponents, paymentComponents } from '@/utils/otherItemPaymentSplit'
 import { isOtherItemOverdue, otherItemDisplayStatus, otherItemRemainingPayment, otherItemStatusClass } from '@/utils/otherItemStatus'
 import { OTHER_ITEM_DEFAULT_FOLDER, otherItemSettingsApi, resolveOtherItemFolder } from '@/api/otherItemSettings'
@@ -11,6 +11,7 @@ import { accountingApi, type ChartAccount } from '@/api/accounting'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
+import { useChartAccountsForDate } from '@/composables/useChartAccountsForDate'
 import { formatDate, formatMoney, formatNumber } from '@/composables/useFormat'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useWindowTitle } from '@/composables/useWindowTitle'
@@ -63,13 +64,16 @@ const reverseOpen = ref(false)
 const reverseReason = ref('')
 const reverseDate = ref(appIsoDate())
 const repostOpen = ref(false)
-const repostLoading = ref(false)
-const repostAccounts = ref<ChartAccount[]>([])
 const repostAccountCode = ref('')
 const repostCounterAccountCode = ref('')
 const repostSplit = ref(false)
 const repostLines = ref<OtherItemPostingLine[]>([])
 const repostDate = ref(appIsoDate())
+const { accounts: repostAccounts, loading: repostLoading, failed: repostAccountsFailed, retry: retryRepostAccounts } = useChartAccountsForDate(
+  () => repostOpen.value ? (repostDate.value || null) : null,
+  () => supplier.currentSupplierId,
+)
+const repostAccountsUnavailable = computed(() => repostLoading.value || repostAccountsFailed.value || !repostDate.value)
 const repostReason = ref('')
 const postingAccounts = ref<ChartAccount[]>([])
 // Telefon jako u přijaté faktury: souhrn nahoře, karty a účetní panely za tlačítkem Podrobnosti.
@@ -122,14 +126,14 @@ const canRepost = computed(() => !euroItem.value && isDoubleEntry.value && item.
 const externalRepost = computed(() => {
   if (!canRepost.value) return null
   const paid = Number(item.value?.paid_amount || 0) > 0
-  return { disabled: paid || busy.value || repostLoading.value, reason: paid ? t('other_items.repost_paid') : undefined }
+  return { disabled: paid || busy.value || repostOpen.value, reason: paid ? t('other_items.repost_paid') : undefined }
 })
 const folderTemplate = ref(OTHER_ITEM_DEFAULT_FOLDER)
 const documentFolderPath = computed(() => resolveOtherItemFolder(folderTemplate.value, item.value?.issued_on))
 if (auth.canRead('documents')) otherItemSettingsApi.get().then(s => { folderTemplate.value = s.document_folder }, () => {})
 const repostAccountChoices = computed(() => repostAccounts.value.filter(account => account.is_active).sort((a, b) => a.account_code.localeCompare(b.account_code)))
 const repostBalanceAccounts = computed(() => repostAccountChoices.value.filter(account =>
-  account.account_type === (item.value?.side === 'receivable' ? 'asset' : 'liability'),
+  !!item.value && fitsOtherItemSide(account, item.value.side),
 ))
 const paymentQuery = ref('')
 const paymentInput = ref<HTMLInputElement | null>(null)
@@ -554,7 +558,7 @@ async function post() {
 
 async function reverse() {
   if (!item.value || busy.value) return
-  if (reverseReason.value.trim().length < 3) {
+  if (!reverseReason.value.trim()) {
     toast.error(t('other_items.reason_required'))
     return
   }
@@ -571,25 +575,17 @@ async function reverse() {
   }
 }
 
-async function openRepost() {
-  if (!canRepost.value || !item.value || Number(item.value.paid_amount) > 0 || repostLoading.value) return
-  repostLoading.value = true
-  try {
-    repostAccounts.value = await accountingApi.listAccounts()
-    repostAccountCode.value = item.value.account_code || (item.value.side === 'receivable' ? '315' : '325')
-    repostCounterAccountCode.value = item.value.counter_account_code || ''
-    const lines = item.value.posting_lines || []
-    repostSplit.value = lines.length > 1
-    repostLines.value = repostSplit.value ? lines.map(line => ({ account_code: line.account_code, amount: Number(line.amount) })) : []
-    if (!repostSplit.value && lines.length === 1) repostCounterAccountCode.value = lines[0].account_code
-    repostDate.value = appIsoDate()
-    repostReason.value = ''
-    repostOpen.value = true
-  } catch (error: any) {
-    toast.error(error?.response?.data?.error?.message || t('common.error'))
-  } finally {
-    repostLoading.value = false
-  }
+function openRepost() {
+  if (!canRepost.value || !item.value || Number(item.value.paid_amount) > 0 || repostOpen.value) return
+  repostAccountCode.value = item.value.account_code || (item.value.side === 'receivable' ? '315' : '325')
+  repostCounterAccountCode.value = item.value.counter_account_code || ''
+  const lines = item.value.posting_lines || []
+  repostSplit.value = lines.length > 1
+  repostLines.value = repostSplit.value ? lines.map(line => ({ account_code: line.account_code, amount: Number(line.amount) })) : []
+  if (!repostSplit.value && lines.length === 1) repostCounterAccountCode.value = lines[0].account_code
+  repostDate.value = appIsoDate()
+  repostReason.value = ''
+  repostOpen.value = true
 }
 
 function startRepostSplit() {
@@ -607,9 +603,9 @@ function stopRepostSplit() {
 }
 
 async function repost() {
-  if (!canRepost.value || !item.value || postingAmountCzk.value == null || busy.value) return
+  if (!canRepost.value || !item.value || postingAmountCzk.value == null || busy.value || repostAccountsUnavailable.value) return
   if (!repostAccountCode.value || (!repostSplit.value && !repostCounterAccountCode.value)
-    || !repostDate.value || repostReason.value.trim().length < 3) {
+    || !repostDate.value || !repostReason.value.trim()) {
     toast.error(t('other_items.repost_required'))
     return
   }
@@ -692,6 +688,9 @@ const actions = computed<ActionItem[]>(() => {
       show: (current.status === 'posted' || current.status === 'confirmed') && current.currency === 'CZK' && Number(current.remaining_amount) > 0
         && (canOffsetPost.value || canOffsetAttach.value),
       disabled: busy.value, run: () => { offsetOpen.value = true } },
+    { key: 'accounting_document', label: t('accounting.accounting_document.print'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+      show: auth.hasCommercialFeatures && isDoubleEntry.value && auth.canRead('accounting') && current.status !== 'draft',
+      href: accountingApi.accountingDocumentPdfUrl('other-items', id.value) },
     { key: 'reverse', label: t(isDoubleEntry.value ? 'other_items.reverse' : 'other_items.cancel'), icon: 'uturn', tier: 'overflow', variant: 'warning',
       show: (current.status === 'posted' || current.status === 'confirmed') && canPost.value,
       disabled: busy.value || Number(current.paid_amount) > 0,
@@ -1137,7 +1136,7 @@ onMounted(load)
       <form id="other-item-offset-cancel" class="space-y-4" data-test="offset-cancel-form" @submit.prevent="cancelOffset">
         <p class="text-sm text-neutral-600">{{ t('other_items.offset.cancel_intro', { number: offsetCancel.offset_document_no || '' }) }}</p>
         <label class="block text-sm font-medium">{{ t('other_items.reverse_reason') }}
-          <textarea v-model="offsetCancelReason" required minlength="3" maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
+          <textarea v-model="offsetCancelReason" required maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>
         <label class="block text-sm font-medium">{{ t('other_items.reverse_date') }}
           <DateInput v-model="offsetCancelDate" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />
@@ -1160,7 +1159,7 @@ onMounted(load)
       <form id="other-item-reverse" class="space-y-4" @submit.prevent="reverse">
         <p class="text-sm text-neutral-600">{{ t(isDoubleEntry ? 'other_items.confirm_reverse' : 'other_items.confirm_cancel') }}</p>
         <label class="block text-sm font-medium">{{ t('other_items.reverse_reason') }}
-          <textarea v-model="reverseReason" required minlength="3" maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
+          <textarea v-model="reverseReason" required maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>
         <label v-if="isDoubleEntry" class="block text-sm font-medium">{{ t('other_items.reverse_date') }}
           <DateInput v-model="reverseDate" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />
@@ -1189,13 +1188,21 @@ onMounted(load)
             <li v-for="(line, index) in item.posting_lines" :key="index" class="flex justify-between gap-3"><span>{{ line.account_code }}</span><span class="tabular-nums">{{ formatMoney(line.amount, 'CZK') }}</span></li>
           </ul>
         </div>
+        <label class="block text-sm font-medium">{{ t('other_items.repost_date') }}
+          <DateInput v-model="repostDate" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />
+        </label>
+        <p v-if="repostLoading" class="text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
+        <div v-if="repostAccountsFailed" class="flex items-center gap-2" role="alert">
+          <FieldNote :error="t('common.error')" />
+          <button type="button" class="text-sm text-primary-700 hover:underline" @click="retryRepostAccounts">{{ t('common.retry') }}</button>
+        </div>
         <label class="block text-sm font-medium">{{ t('other_items.account_code') }}
-          <ChartAccountSelect v-model="repostAccountCode" :accounts="repostBalanceAccounts" :placeholder="t('other_items.choose_account')" class="mt-1 block" />
+          <ChartAccountSelect v-model="repostAccountCode" :accounts="repostBalanceAccounts" :placeholder="t('other_items.choose_account')" :disabled="repostAccountsUnavailable" class="mt-1 block" />
         </label>
         <label v-if="!repostSplit" class="block text-sm font-medium">{{ t('other_items.counter_account_code') }}
-          <ChartAccountSelect v-model="repostCounterAccountCode" :accounts="repostAccountChoices" :placeholder="t('other_items.choose_account')" class="mt-1 block" />
+          <ChartAccountSelect v-model="repostCounterAccountCode" :accounts="repostAccountChoices" :placeholder="t('other_items.choose_account')" :disabled="repostAccountsUnavailable" class="mt-1 block" />
         </label>
-        <OtherItemPostingLines v-else v-model="repostLines" :accounts="repostAccountChoices" :total="Number(postingAmountCzk ?? 0)" />
+        <OtherItemPostingLines v-else v-model="repostLines" :accounts="repostAccountChoices" :total="Number(postingAmountCzk ?? 0)" :accounts-unavailable="repostAccountsUnavailable" />
         <button v-if="!repostSplit" type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" @click="startRepostSplit">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('other_items.split_posting') }}
@@ -1204,11 +1211,8 @@ onMounted(load)
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
           {{ t('other_items.single_posting') }}
         </button>
-        <label class="block text-sm font-medium">{{ t('other_items.repost_date') }}
-          <DateInput v-model="repostDate" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />
-        </label>
         <label class="block text-sm font-medium">{{ t('other_items.repost_reason') }}
-          <textarea v-model="repostReason" required minlength="3" maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
+          <textarea v-model="repostReason" required maxlength="500" rows="3" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>
       </form>
       <template #footer>
@@ -1217,7 +1221,7 @@ onMounted(load)
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
-          <button type="submit" form="other-item-repost" :disabled="busy" :class="btnFilled('warning')">
+          <button type="submit" form="other-item-repost" :disabled="busy || repostAccountsUnavailable" :class="btnFilled('warning')">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
             {{ t('other_items.repost') }}
           </button>

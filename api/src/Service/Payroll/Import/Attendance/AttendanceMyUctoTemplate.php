@@ -127,11 +127,13 @@ final class AttendanceMyUctoTemplate
             ['Jak na to', 'Do listu „' . AttendanceMyUctoSampleProfile::SHEET . '“ zapište jeden řádek za každou osobu a měsíc. '
                 . 'Dva ukázkové řádky smyšlených osob před importem smažte. Název listu ani hlavičky sloupců neměňte; '
                 . 'sloupce, které nepotřebujete, nechte prázdné. Vlastní sloupce navíc import ignoruje.', ''],
-            ['Import', 'V MyÚčtu otevřete Mzdy → Importy → Docházka, vyberte měsíc, nahrajte soubor a zvolte profil '
+            ['Import', 'V MyÚčtu otevřete Mzdy → Docházka a směny → Import docházky z Excelu, vyberte měsíc, nahrajte soubor a zvolte profil '
                 . '„' . AttendanceMyUctoSampleProfile::NAME . '“. Osoby, které v evidenci chybí, import nabídne založit.', ''],
             ['Datum', 'Jako datum v Excelu nebo text ve tvaru den. měsíc. rok, např. 1. 6. 2026.', ''],
             ['Hodiny', 'Desetinné číslo (7,5 = sedm a půl hodiny) nebo čas v Excelu (7:30), v jednom sloupci vždy stejně. Hodiny noci, víkendu, '
                 . 'svátku a přesčasu jsou část odpracovaných hodin, nepřičítají se k nim.', ''],
+            ['Hodinové dohody', 'U již evidované DPP nebo DPČ vyplňte jméno, druh vztahu, odpracované hodiny a případně dny. '
+                . 'Sjednanou sazbu ponechte na kartě vztahu. V souhrnu importu zvolte „Převzít hodiny DPP a DPČ pro výpočet ze sjednané sazby“.', ''],
             ['Částky', 'V Kč za celý měsíc, bez měny (např. 7650 nebo 7 650,50).', ''],
             ['Druh vztahu', 'HPP = pracovní poměr, DPP = dohoda o provedení práce, DPČ = dohoda o pracovní činnosti.', ''],
             ['Registrace ČSSZ', 'Sloupce od Ulice po Postavení v zaměstnání jsou nepovinné. Nové osobě se zapíšou při založení '

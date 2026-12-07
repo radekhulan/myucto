@@ -2163,7 +2163,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
           <button @click="showUnpostedOverride = false" :class="btnOutline('neutral')">
             {{ t('common.cancel') }}
           </button>
-          <button @click="closeBooks(true)" :disabled="busy || overrideReason.trim().length < 3" :class="btnFilled('danger')">
+          <button @click="closeBooks(true)" :disabled="busy || !overrideReason.trim()" :class="btnFilled('danger')">
             {{ t('accounting.closing.close.override_button') }}
           </button>
         </div>
@@ -2202,7 +2202,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
           <button @click="showReplaceOpening = false" :class="[btnOutline('neutral'), 'whitespace-nowrap']">
             {{ t('common.cancel') }}
           </button>
-          <button @click="replaceTakenOverOpening" :disabled="busy || replaceOpeningReason.trim().length < 3" :class="[btnFilled('danger'), 'whitespace-nowrap']">
+          <button @click="replaceTakenOverOpening" :disabled="busy || !replaceOpeningReason.trim()" :class="[btnFilled('danger'), 'whitespace-nowrap']">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.uturn" /></svg>
             {{ t('accounting.closing.opening_takeover.replace_confirm') }}
           </button>

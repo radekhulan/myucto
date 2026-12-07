@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Repository;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Service\Integration\WebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Dimension\DraftItemDimensionRealign;
@@ -387,6 +388,79 @@ final class PurchaseInvoiceRepository
             }
         }
         return (int) date('Y');
+    }
+
+    /** Součet {@see PurchaseSettledExpr::settled()} dokladu (bez zvláštních případů paidAmount()). */
+    public function settledAmount(int $invoiceId, int $supplierId): float
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT ' . PurchaseSettledExpr::settled('pi') . ' FROM purchase_invoices pi WHERE pi.id = ? AND pi.supplier_id = ?');
+        $stmt->execute([$invoiceId, $supplierId]);
+        return (float) $stmt->fetchColumn();
+    }
+
+    /**
+     * Úhrady přijaté faktury po jednotlivých řádcích, ze stejných kanálů, se stejnými filtry
+     * a ve stejné měně a znaménku jako součet {@see PurchaseSettledExpr::settled()}: bankovní
+     * párování (přepočet {@see PurchaseSettledExpr::bankAmountSql()}), vystavené pokladní doklady
+     * ({@see PurchaseSettledExpr::cashAmountSql()}, příjmový záporně), potvrzené zápočtové dohody,
+     * potvrzené zápočty proti účtu, zápočty dobropisu a úhrada mimo evidenci. Součet těchto řádků
+     * je `settled()`. Navíc u dobropisu řádek `credit_note_applied`: zápočet dobropisu proti
+     * faktuře `settled()` dobropisu nezvedá, ale {@see \MyInvoice\Service\Invoice\CreditNoteOffsetService}
+     * mu nastaví stav `paid`, takže `paidAmount()` vrátí jeho `amount_to_pay`. Zbylý rozdíl proti
+     * `paidAmount()` má jen DDKP a ruční „uhrazeno" bez úhrady. Hlídá to AccountingDocumentTest.
+     *
+     * @return list<array{channel:string, date:?string, reference:?string, amount:float}>
+     */
+    public function settlementRows(int $invoiceId, int $supplierId): array
+    {
+        $sql = "SELECT 'bank' AS channel, DATE(pmbt.posted_at) AS paid_on,
+                       CONCAT('výpis ', COALESCE(NULLIF(pmbs.statement_number, ''), CONCAT('#', pmbt.statement_id))) AS reference,
+                       " . PurchaseSettledExpr::bankAmountSql('pm', 'pmbt', 'pmbs', 'pi', 'pmdc') . " AS amount
+                  FROM purchase_invoices pi
+                  JOIN payment_matches pm ON pm.supplier_id = pi.supplier_id AND pm.purchase_invoice_id = pi.id
+             LEFT JOIN bank_transactions pmbt ON pmbt.id = pm.bank_transaction_id
+             LEFT JOIN bank_statements pmbs ON pmbs.id = pmbt.statement_id
+             LEFT JOIN currencies pmdc ON pmdc.id = pi.currency_id
+                 WHERE pi.id = ? AND pi.supplier_id = ?
+             UNION ALL
+                SELECT 'cash', pcd.issue_date, pcd.doc_number, " . PurchaseSettledExpr::cashAmountSql('pcd', 'pi', 'pcdc') . "
+                  FROM purchase_invoices pi
+                  JOIN cash_documents pcd ON pcd.supplier_id = pi.supplier_id AND pcd.purchase_invoice_id = pi.id AND pcd.status = 'posted'
+             LEFT JOIN currencies pcdc ON pcdc.id = pi.currency_id
+                 WHERE pi.id = ? AND pi.supplier_id = ?
+             UNION ALL
+                SELECT 'offset', oa.agreement_date, oa.document_no, oi.amount
+                  FROM offset_agreement_items oi
+                  JOIN offset_agreements oa ON oa.id = oi.agreement_id AND oa.status = 'confirmed'
+                 WHERE oi.doc_id = ? AND oi.supplier_id = ? AND oi.doc_type = 'purchase_invoice'
+             UNION ALL
+                SELECT 'settlement', s.settled_on, TRIM(CONCAT(COALESCE(coa.account_code, ''), ' ', COALESCE(coa.name, ''))), s.amount
+                  FROM invoice_settlements s
+             LEFT JOIN chart_of_accounts coa ON coa.id = s.account_id AND coa.supplier_id = s.supplier_id
+                 WHERE s.doc_id = ? AND s.supplier_id = ? AND s.doc_type = 'purchase_invoice' AND s.status = 'confirmed'
+             UNION ALL
+                SELECT 'credit_note', cno.offset_on, COALESCE(cn.varsymbol, cn.vendor_invoice_number), cno.amount
+                  FROM credit_note_offsets cno
+             LEFT JOIN purchase_invoices cn ON cn.id = cno.credit_note_id AND cn.supplier_id = cno.supplier_id
+                 WHERE cno.invoice_id = ? AND cno.supplier_id = ? AND cno.doc_type = 'purchase_invoice'
+             UNION ALL
+                SELECT 'credit_note_applied', cno.offset_on, COALESCE(inv.varsymbol, inv.vendor_invoice_number), -cno.amount
+                  FROM credit_note_offsets cno
+             LEFT JOIN purchase_invoices inv ON inv.id = cno.invoice_id AND inv.supplier_id = cno.supplier_id
+                 WHERE cno.credit_note_id = ? AND cno.supplier_id = ? AND cno.doc_type = 'purchase_invoice'
+             UNION ALL
+                SELECT 'outside', NULL, NULL, pi.settled_outside_amount
+                  FROM purchase_invoices pi
+                 WHERE pi.id = ? AND pi.supplier_id = ? AND pi.settled_outside_amount <> 0
+              ORDER BY paid_on IS NULL, paid_on";
+        $stmt = $this->db->pdo()->prepare($sql);
+        $stmt->execute(array_merge(...array_fill(0, 7, [$invoiceId, $supplierId])));
+        return array_map(static fn (array $r): array => [
+            'channel'   => (string) $r['channel'],
+            'date'      => $r['paid_on'] !== null ? substr((string) $r['paid_on'], 0, 10) : null,
+            'reference' => $r['reference'] !== null && trim((string) $r['reference']) !== '' ? (string) $r['reference'] : null,
+            'amount'    => round((float) $r['amount'], 2),
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /**
@@ -1636,7 +1710,9 @@ final class PurchaseInvoiceRepository
 
         // C6 (§ 73/1/a): 'manual' = účetní vědomě zadala datum přijetí ve formuláři,
         // 'import' = otisk data importu. Rozhoduje o období odpočtu ve VatLedgerService.
-        $receivedAtSource = (($data['received_at_source'] ?? null) === 'manual') ? 'manual' : 'import';
+        $hasReceivedAt = !IsoDate::isBlank($data['received_at'] ?? null);
+        $receivedAt = $hasReceivedAt ? (string) $data['received_at'] : (string) $data['issue_date'];
+        $receivedAtSource = $hasReceivedAt && ($data['received_at_source'] ?? null) === 'manual' ? 'manual' : 'import';
 
         // Forma úhrady (migrace 1128). Pořadí: co poslal volající (editor / AI import)
         // → předvolba dodavatele (`clients.default_payment_method`) → 'bank_transfer'.
@@ -1689,7 +1765,7 @@ final class PurchaseInvoiceRepository
             // Datum dodání (§ 25 vstup) je evidenční — zákonné DUZP zůstává v tax_date.
             empty($data['delivery_date']) ? null : (string) $data['delivery_date'],
             (string) $data['due_date'],
-            (string) ($data['received_at'] ?? $data['issue_date']),
+            $receivedAt,
             $receivedAtSource,
             (int) $data['currency_id'],
             $exchangeRate,
@@ -2171,7 +2247,8 @@ final class PurchaseInvoiceRepository
 
         // C6 (§ 73/1/a): zdroj data přijetí přepisujeme jen když ho volající poslal —
         // jinak by manuální update bez received_at otisk 'manual' degradoval zpět na 'import'.
-        $hasReceivedAtSource = array_key_exists('received_at_source', $data);
+        $receivedAt = IsoDate::isBlank($data['received_at'] ?? null) ? null : (string) $data['received_at'];
+        $hasReceivedAtSource = $receivedAt !== null && array_key_exists('received_at_source', $data);
         $receivedAtSourceParam = null;
         $receivedAtSourceSet = '';
         if ($hasReceivedAtSource) {
@@ -2248,7 +2325,7 @@ final class PurchaseInvoiceRepository
 
         $sql = 'UPDATE purchase_invoices SET
                 vendor_id = ?, vendor_invoice_number = ?, document_kind = ?,
-                issue_date = ?, tax_date = ?, delivery_date = ?, due_date = ?, received_at = ?,
+                issue_date = ?, tax_date = ?, delivery_date = ?, due_date = ?, received_at = COALESCE(?, received_at),
                 currency_id = ?'
               . $rateSet . ',
                 reverse_charge = ?, prices_include_vat = ?, language = ?,
@@ -2276,7 +2353,7 @@ final class PurchaseInvoiceRepository
             // Datum dodání (§ 25 vstup) je evidenční — zákonné DUZP zůstává v tax_date.
             empty($data['delivery_date']) ? null : (string) $data['delivery_date'],
             (string) $data['due_date'],
-            (string) ($data['received_at'] ?? $data['issue_date']),
+            $receivedAt,
             (int) $data['currency_id'],
             ...$rateParams,
             !empty($data['reverse_charge']) ? 1 : 0,

@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref, type ComponentPublicInstance } from 'vue'
 type SelectInstance = ComponentPublicInstance<{ modelValue: unknown }>
 
+vi.mock('@/components/workspace/WorkspaceTeleport.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+
 const m = vi.hoisted(() => ({
   approveInputsBatch: vi.fn(),
   roundInputsWholeCrowns: vi.fn(),
@@ -504,6 +506,34 @@ describe('PayrollComponents', () => {
     wrapper.unmount()
   })
 
+  it('scopes the embedded recurring editor to the selected relationship and month', async () => {
+    m.routeQuery = { employment: '999', tab: 'inputs', period: '2026-10' }
+    m.components.mockResolvedValue([{ id: 5, name: 'Syntetický pravidelný předpis', is_active: true, frequency_kind: 'regular' }])
+    const wrapper = mount(PayrollComponents, {
+      props: { inlineRecurring: { employmentId: 12, period: '2027-01', formId: 'recurring-form' } },
+    })
+    await flushPromises()
+    expect(m.recurringComponents).toHaveBeenCalledWith(12, { limit: 25, offset: 0 })
+    expect(m.inputs).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="payroll-recurring-list"]').findAll('button')
+      .find(button => button.text() === 'payroll.components.recurring.add')!.trigger('click')
+
+    const form = wrapper.get('[data-test="payroll-recurring-editor"]')
+    expect(form.attributes('id')).toBe('recurring-form')
+    expect(form.find('[data-test="payroll-recurring-person"]').exists()).toBe(false)
+    expect(form.find('[data-test="payroll-recurring-employment"]').exists()).toBe(false)
+    await form.get('input[inputmode="decimal"]').setValue('150')
+    expect(wrapper.vm.dirty).toBe(true)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(m.createRecurringComponent).toHaveBeenCalledWith(expect.objectContaining({
+      employment_id: 12, component_id: 5, amount_minor: 15000, valid_from: '2027-01-01',
+    }))
+    expect(wrapper.emitted('recurringChanged')).toHaveLength(1)
+    expect(wrapper.vm.dirty).toBe(false)
+    wrapper.unmount()
+  })
+
   /**
    * Rozsah se nabízí jen při zúžení na jeden vztah a mění DOTAZ, ne jen pohled:
    * server dostane `period_to`, jinak by přepínač jen přebarvil tlačítko.
@@ -866,7 +896,7 @@ describe('PayrollComponents', () => {
     wrapper.unmount()
   })
 
-  it('posune editor vstupu do zorného pole, protože stojí nad dlouhým seznamem', async () => {
+  it('otevře editor vstupu v bočním panelu a neposune seznam', async () => {
     const scrollIntoView = vi.fn()
     const original = HTMLElement.prototype.scrollIntoView
     HTMLElement.prototype.scrollIntoView = scrollIntoView
@@ -877,9 +907,8 @@ describe('PayrollComponents', () => {
       await wrapper.get('[data-layout="desktop"]').get('[data-testid="payroll-input-edit"]').trigger('click')
       await flushPromises()
 
-      const editor = wrapper.get('[data-testid="payroll-input-editor"]')
-      expect(scrollIntoView).toHaveBeenCalledTimes(1)
-      expect(scrollIntoView.mock.contexts[0]).toBe(editor.element)
+      expect(wrapper.get('[role="dialog"]').find('[data-testid="payroll-input-editor"]').exists()).toBe(true)
+      expect(scrollIntoView).not.toHaveBeenCalled()
       wrapper.unmount()
     } finally {
       HTMLElement.prototype.scrollIntoView = original
@@ -1430,7 +1459,7 @@ describe('PayrollComponents', () => {
       .find(option => option.text() === 'payroll.components.calculation.employment_gross_basis_points')!
       .trigger('click')
     await wrapper.get('[data-testid="payroll-recurring-rate"]').setValue('12.5')
-    await wrapper.findAll('button').find(button => button.text() === 'common.save')!.trigger('click')
+    await wrapper.get('[data-test="payroll-recurring-editor"]').trigger('submit')
     await flushPromises()
     expect(m.createRecurringComponent).toHaveBeenCalledWith(expect.objectContaining({
       rate_basis_points: 1250,

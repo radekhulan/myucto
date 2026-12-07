@@ -21,6 +21,33 @@ final class PayrollPersonProfileValidatorTest extends TestCase
         );
     }
 
+    public function testStatelessCodeIsAcceptedForCitizenshipAndRejectedForCountryOfBirth(): void
+    {
+        $identity = [
+            'full_name' => 'Jana Testovací',
+            'first_name' => 'Jana',
+            'last_name' => 'Testovací',
+            'effective_from' => '2027-01-01',
+            'citizenship_country_code' => 'xx',
+            'birth_country_code' => 'CZ',
+        ];
+
+        $profileInput = [
+            'profile_status' => 'setup',
+            'payout_method' => 'cash',
+            'cash_allocation_basis_points' => 10000,
+            'payout_effective_on' => '2027-01-01',
+            'secure_delivery_channel' => 'portal',
+        ];
+        $profile = $this->validator->validate($profileInput + ['identity_history' => [$identity]]);
+        self::assertSame('XX', $profile['identity_history'][0]['citizenship_country_code']);
+        self::assertSame('CZ', $profile['identity_history'][0]['birth_country_code']);
+
+        $identity['birth_country_code'] = 'XX';
+        $this->expectExceptionMessage('kód státu „XX');
+        $this->validator->validate($profileInput + ['identity_history' => [$identity]]);
+    }
+
     public function testNormalizesCompleteSyntheticProfile(): void
     {
         $data = $this->validator->validate([

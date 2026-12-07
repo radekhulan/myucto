@@ -1,21 +1,29 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { payrollPostingApi, type PayrollPostingDetailReport } from '@/api/payrollPosting'
 import { apiErrorMessage } from '@/api/errors'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formatMoneyMinor as formatMoney } from '@/composables/useFormat'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { payrollWorkingPeriod } from './payrollComponentsUi'
+import { payrollQueryPeriod } from './payrollComponentsUi'
 
 const { t } = useI18n()
-const period = ref(payrollWorkingPeriod())
+const route = useRoute()
+const router = useRouter()
+const period = ref(payrollQueryPeriod(route.query))
 const loading = ref(true)
 const loadError = ref('')
 const exporting = ref<'xlsx' | 'csv' | null>(null)
 const exportError = ref('')
 const report = ref<PayrollPostingDetailReport | null>(null)
 let loadSequence = 0
+
+function changePeriod(): void {
+  void router.replace({ query: { ...route.query, period: period.value } })
+  void load()
+}
 
 async function load(): Promise<void> {
   const sequence = ++loadSequence
@@ -84,7 +92,7 @@ onMounted(load)
             min="2024-01"
             class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm focus:border-payroll-500 focus:ring-payroll-500/20"
             data-test="posting-detail-period"
-            @change="load"
+            @change="changePeriod"
           >
         </label>
         <button

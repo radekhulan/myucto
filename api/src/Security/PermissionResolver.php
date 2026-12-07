@@ -23,6 +23,26 @@ final class PermissionResolver
 
     public function resolve(Request $request): EffectiveRole
     {
+        $roleId = $request->getAttribute(AuthMiddleware::ATTR_API_TOKEN)['role_id'] ?? null;
+        $owner = $this->resolveOwner($request);
+        if ($roleId === null) {
+            return $owner;
+        }
+
+        $role = $this->forRoleId($roleId);
+        if (!$owner->isActive || (!$owner->isSuperadmin() && $owner->type !== 'staff')
+            || !$role->isActive || $role->type !== 'staff' || $role->isCompanyAdmin()) {
+            return EffectiveRole::denied();
+        }
+        $permissions = [];
+        foreach ($role->permissions as $key => $level) {
+            $permissions[$key] = min($level, $owner->level($key)->value);
+        }
+        return new EffectiveRole($role->id, $role->name, $role->type, true, $permissions, $role->systemKey);
+    }
+
+    private function resolveOwner(Request $request): EffectiveRole
+    {
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $userId = (int) ($user['id'] ?? 0);
         if ($userId <= 0) return EffectiveRole::denied();
@@ -70,6 +90,9 @@ final class PermissionResolver
 
     public function resolveDefault(Request $request): EffectiveRole
     {
+        if (($request->getAttribute(AuthMiddleware::ATTR_API_TOKEN)['role_id'] ?? null) !== null) {
+            return EffectiveRole::denied();
+        }
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $userId = (int) ($user['id'] ?? 0);
         if ($userId <= 0) return EffectiveRole::denied();

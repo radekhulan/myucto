@@ -79,6 +79,8 @@ final class PayrollEnumContractTest extends TestCase
             => 'const:MyInvoice\Service\Payroll\Run\PayrollMonthGuide::STEP_KEYS',
         'payroll.ts::PayrollMonthGuideStepState'
             => 'const:MyInvoice\Service\Payroll\Run\PayrollMonthGuide::STATES',
+        'payroll.ts::PayrollQuickHoursStatus'
+            => 'const:MyInvoice\Repository\Payroll\PayrollQuickInputRepository::HOURS_STATUSES',
         // Skupiny hodinové evidence, které server umí posoudit automatickou nulou
         'payroll.ts::PayrollHourlyAutomaticKey'
             => 'const:MyInvoice\Service\Payroll\PayrollHourlyEntitlementContextLoader::SELECTION_KEYS',

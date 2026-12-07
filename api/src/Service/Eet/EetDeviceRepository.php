@@ -46,6 +46,66 @@ final class EetDeviceRepository
         return array_map(self::present(...), $stmt->fetchAll(\PDO::FETCH_ASSOC));
     }
 
+    /**
+     * Poslední tržba zadaných zařízení firmy: pořadové číslo a čas téže tržby.
+     * Alokace čísla a vložení tržby jsou v jedné transakci, takže běžná cesta vyhledá
+     * poslední přidělené číslo po unikátním indexu (device_id, sequence_number).
+     * Pokud odpovídající řádek chybí, seřadí se jen záznamy dotčeného zařízení podle
+     * roku a číselné části. Číslo má nejméně šest číslic a může být i delší.
+     *
+     * @param list<int> $deviceIds
+     * @return array<int, array{sequence_number:string, sale_at:string}> podle id zařízení; bez tržby chybí
+     */
+    public function lastSales(int $supplierId, array $deviceIds): array
+    {
+        if ($deviceIds === []) {
+            return [];
+        }
+        $devices = implode(', ', array_fill(0, count($deviceIds), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT d.id AS device_id, r.sequence_number, r.sale_at, r.sale_at_offset
+               FROM eet_devices d
+               LEFT JOIN eet_records r ON r.device_id = d.id AND r.supplier_id = d.supplier_id
+                AND d.next_sequence > 1 AND r.status <> 'external'
+                AND r.sequence_number = CONVERT(CONCAT(d.sequence_year, '/',
+                    CASE WHEN d.next_sequence <= 1000000 THEN LPAD(CAST(d.next_sequence AS SIGNED) - 1, 6, '0')
+                         ELSE CAST(d.next_sequence AS SIGNED) - 1 END) USING ascii) COLLATE ascii_bin
+              WHERE d.supplier_id = ? AND d.id IN ({$devices})"
+        );
+        $stmt->execute([$supplierId, ...$deviceIds]);
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $missing = [];
+        foreach ($rows as $row) {
+            if ($row['sequence_number'] === null) {
+                $missing[] = (int) $row['device_id'];
+            }
+        }
+        if ($missing !== []) {
+            $branch = "(SELECT device_id, sequence_number, sale_at, sale_at_offset FROM eet_records
+                          WHERE supplier_id = ? AND device_id = ? AND sequence_number IS NOT NULL AND status <> 'external'
+                          ORDER BY CAST(SUBSTRING_INDEX(sequence_number, '/', 1) AS UNSIGNED) DESC,
+                                   CAST(SUBSTRING_INDEX(sequence_number, '/', -1) AS UNSIGNED) DESC LIMIT 1)";
+            $params = [];
+            foreach ($missing as $deviceId) {
+                array_push($params, $supplierId, $deviceId);
+            }
+            $stmt = $this->db->pdo()->prepare(implode(' UNION ALL ', array_fill(0, count($missing), $branch)));
+            $stmt->execute($params);
+            array_push($rows, ...$stmt->fetchAll(\PDO::FETCH_ASSOC));
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            if ($row['sequence_number'] === null) {
+                continue;
+            }
+            $out[(int) $row['device_id']] = [
+                'sequence_number' => (string) $row['sequence_number'],
+                'sale_at' => (new \DateTimeImmutable((string) $row['sale_at'] . (string) $row['sale_at_offset']))->format(DATE_ATOM),
+            ];
+        }
+        return $out;
+    }
+
     /** Počet aktivních zařízení na jednotce účinné k danému dni. */
     public function countActiveOn(int $supplierId, string $date): int
     {

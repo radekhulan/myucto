@@ -101,7 +101,7 @@ Konstanty zahrnují zejména:
 
 Mzdové hodnoty na této stránce používá především základní **Mzdová
 rekapitulace**. Plný modul **Mzdy** má oddělené, auditovatelné
-legislativní sady v **Mzdy → Legislativní pravidla mezd**; jejich stav a schvalování
+legislativní sady v **Mzdy → Nastavení mezd → Legislativní pravidla mezd**; jejich stav a schvalování
 popisuje kapitola [Legislativní pravidla mezd](92_Legislativni_pravidla_mezd.md).
 
 ### 100.7.2 Vlastní přepis

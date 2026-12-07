@@ -62,13 +62,24 @@ describe('CzIscoPicker', () => {
     await select(wrapper).vm.$emit('search', 'ucetni')
     await flushPromises()
 
-    expect(m.searchCzIsco).toHaveBeenCalledWith('ucetni', 20)
+    expect(m.searchCzIsco).toHaveBeenCalledWith('ucetni', 20, undefined)
     const options = select(wrapper).props('options')
     expect(options).toEqual([{
       value: '43111',
       label: '43111 - Účetní všeobecní',
       secondary: 'Úředníci v oblasti účetnictví',
     }])
+  })
+
+  it('používá účinnost smlouvy pro hledání i popisek vybrané profese', async () => {
+    const wrapper = mount(CzIscoPicker, { props: { modelValue: '21527', effectiveOn: '2027-01-01' } })
+    await flushPromises()
+    expect(m.searchCzIsco).toHaveBeenCalledWith('21527', 5, '2027-01-01')
+    await wrapper.setProps({ effectiveOn: '2026-12-31' })
+    await select(wrapper).vm.$emit('search', '21527')
+    await flushPromises()
+    expect(m.searchCzIsco).toHaveBeenCalledWith('21527', 5, '2026-12-31')
+    expect(m.searchCzIsco).toHaveBeenCalledWith('21527', 20, '2026-12-31')
   })
 
   it('krátký dotaz vůbec neposílá a vysvětlí proč', async () => {

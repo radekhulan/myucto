@@ -89,6 +89,14 @@ final class TaxConstants
         throw new \OutOfRangeException('Pro rok ' . $year . ' nejsou ověřené daňové konstanty.');
     }
 
+    /** @return array{monthly_surcharge:int,prior_income_limit:int}|null */
+    public static function eetOffTerms(int $year): ?array
+    {
+        return $year === 2027
+            ? ['monthly_surcharge' => 1400, 'prior_income_limit' => 1000000]
+            : null;
+    }
+
     /**
      * Doplní odvozené klíče (`pausal_annual` z `pausal_monthly`, mzdové sazby
      * a měsíční hranice z mzdového rulesetu). Voláno i repository po sloučení
@@ -1697,9 +1705,9 @@ final class TaxConstants
             // zvýšený o 15 % = 20 795,45 → 20 796 Kč; 29,2 % = 6 072,43 → 6 073 Kč.
             // Zdravotní záloha je 13,5 % z dvanáctiny minimálního VZ § 3a odst. 2 a 5 písm. a)
             // z. č. 592/1992 Sb. (50 % × 51 663 = 25 831,50 Kč) = 3 487,25 → 3 488 Kč.
-            // 100 + 6 073 + 3 488 = 9 661 Kč. Tisk uvádí 9 662 Kč, protože zvyšuje o 15 %
-            // až zálohu (5 281 × 1,15), ne vyměřovací základ, jak říká zákon. Finanční
-            // správa částku k 3. 11. 2026 nezveřejnila; liší-li se, opraví ji override.
+            // 100 + 6 073 + 3 488 = 9 661 Kč. Finanční správa potvrdila částky
+            // všech tří pásem 3. 12. 2026:
+            // https://financnisprava.gov.cz/cs/financni-sprava/media-a-verejnost/tiskove-zpravy-gfr/tiskove-zpravy-2026/pausalni-dan-2027-nove-zalohy-a-moznost-eet-off
             // 2. a 3. pásmo mají vyměřovací základy pevně v zákoně (§ 14 odst. 3 písm. b), c)
             // z. č. 589/1992 Sb.: 28 050 / 42 900 Kč, § 3a odst. 5 z. č. 592/1992 Sb.:
             // 319 200 / 470 400 Kč ročně), proto se nemění.

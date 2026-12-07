@@ -34,6 +34,7 @@ const SKIP_CODES = ['id_ppv', 'live_registration', 'predecessor', 'profile_incom
 const { t } = useI18n()
 const auth = useAuthStore()
 const route = useRoute()
+const props = withDefaults(defineProps<{ useRouteRange?: boolean }>(), { useRouteRange: true })
 const environment = defineModel<PayrollRegzelEnvironment>('environment', {
   default: 'production',
 })
@@ -45,6 +46,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const ISO_MONTH = /^(\d{4})-(\d{2})$/
 
 function periodFromQuery(): { from: string, to: string } {
+  if (!props.useRouteRange) return { from: '', to: '' }
   const queryFrom = payrollQueryValue(route.query, 'from')
   const queryTo = payrollQueryValue(route.query, 'to')
   const month = ISO_MONTH.exec(payrollQueryValue(route.query, 'period') ?? '')
@@ -58,9 +60,9 @@ function periodFromQuery(): { from: string, to: string } {
   }
 }
 
-const initialPeriod = periodFromQuery()
-const from = ref(initialPeriod.from)
-const to = ref(initialPeriod.to)
+const routeRange = computed(periodFromQuery)
+const from = ref(routeRange.value.from)
+const to = ref(routeRange.value.to)
 const selected = ref<number[]>([])
 const results = ref<Array<BatchResult & { employee_id: number, employee_name: string }>>([])
 const error = ref('')
@@ -197,7 +199,9 @@ function toggleAll(): void {
     : selectable.value.map(item => item.employment_id)
 }
 
+let loadSequence = 0
 async function load(): Promise<void> {
+  const sequence = ++loadSequence
   loading.value = true
   error.value = ''
   try {
@@ -205,15 +209,16 @@ async function load(): Promise<void> {
       ...(from.value !== '' ? { from: from.value } : {}),
       ...(to.value !== '' ? { to: to.value } : {}),
     })
+    if (sequence !== loadSequence) return
     items.value = data.items
     from.value = data.from
     to.value = data.to
     selected.value = selected.value.filter(id =>
       data.items.some(item => item.employment_id === id && preparable(item)))
   } catch (exception) {
-    error.value = apiErrorMessage(exception, t('payroll.registrationA1.load_failed'))
+    if (sequence === loadSequence) error.value = apiErrorMessage(exception, t('payroll.registrationA1.load_failed'))
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) loading.value = false
   }
 }
 
@@ -247,9 +252,13 @@ async function submit(): Promise<void> {
   }
 }
 
-watch(environment, () => {
+watch([environment, () => routeRange.value.from, () => routeRange.value.to], ([, nextFrom, nextTo], [, previousFrom, previousTo]) => {
   results.value = []
   selected.value = []
+  if (nextFrom !== previousFrom || nextTo !== previousTo) {
+    from.value = nextFrom
+    to.value = nextTo
+  }
   void load()
 })
 

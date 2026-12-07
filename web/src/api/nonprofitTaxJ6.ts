@@ -48,6 +48,7 @@ export const nonprofitTaxJ6Api = {
   openDraft: (supplier: number, period: number, body: J6DraftOpenRequest) => api.post<J6DraftEnvelope>(`${base(period)}/draft`, body, options(supplier)).then(r => r.data),
   getDraft: (supplier: number, period: number, id: number) => api.get<J6DraftEnvelope>(draft(period, id), options(supplier)).then(r => r.data),
   resetDraft: (supplier: number, period: number, id: number, body: J6DraftResetRequest) => api.post<J6DraftEnvelope>(`${draft(period, id)}/reset`, body, options(supplier)).then(r => r.data),
+  refreshDraft: (supplier: number, period: number, id: number, body: { expected_revision: number }) => api.post<J6DraftEnvelope>(`${draft(period, id)}/refresh`, body, options(supplier)).then(r => r.data),
   draftSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => api.get<J6DraftSourcePage>(`${draft(period, id)}/source`, { ...options(supplier), params: params(after, limit) }).then(r => r.data),
   decisions: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6DecisionRow>(supplier, period, id, 'decisions', after, limit),
   activities: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6ActivityRow>(supplier, period, id, 'activities', after, limit),

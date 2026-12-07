@@ -30,6 +30,12 @@ final class EetCommandException extends \RuntimeException
         return new self('eet_not_configured', $message, 422);
     }
 
+    public static function qrBankAccountMissing(): self
+    {
+        return new self('qr_bank_account_missing',
+            'Firma nemá použitelný bankovní účet v Kč pro QR platbu. Doplňte ho ve webové aplikaci.');
+    }
+
     public static function unsupported(string $message, string $reasonCode): self
     {
         return new self('eet_unsupported_scenario', $message, 422, ['reason_code' => $reasonCode]);

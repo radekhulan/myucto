@@ -230,6 +230,138 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     wrapper.unmount()
   })
 
+  it('links a fund release to its receipt line and offers receipt methods only for a fund receipt', async () => {
+    const release = { ...sourcePage.rows[0], account_code: '648', fund_release: { mode: 'capital', capital_source_id: 5, event_id: 9,
+      operation: 'release', receipt_line_id: 40, cost_line_id: 41 } }
+    const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release, receipt] })
+    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReleaseCapital')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReceiptRow')
+    await assessFirstSource(wrapper, 'gift')
+    const line = wrapper.get('[data-test="receipt-line"]').element as HTMLInputElement
+    expect([line.value, line.readOnly]).toEqual(['40', true])
+    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value')))
+      .toEqual(['', 'return', 'none', 'final_withholding'])
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:1',
+      payload: expect.objectContaining({ title: 'gift', facts: { receipt: { line_id: 40 } } }) })
+    wrapper.unmount()
+  })
+
+  it('sends the fund line of a manual release for another title and the receipt-year test result only for a gift', async () => {
+    const release = { ...sourcePage.rows[0], account_code: '648', fund_release: { mode: 'manual', fund_line_id: 77, prior_period_reversal: true } }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release] })
+    mocks.patchDecisions.mockResolvedValue(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReleaseManual')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundPriorPeriodReversal')
+    await assessFirstSource(wrapper, 'other_taxable')
+    await wrapper.get('[data-test="receipt-line"]').setValue('40')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundLine')
+    expect(wrapper.find('[data-test="receipt-regime"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="receipt-evidence"]').exists()).toBe(false)
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].payload.facts).toEqual({ receipt: { line_id: 40 } })
+    wrapper.unmount()
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release] })
+    const gift = render()
+    await flushPromises()
+    await openNewDraft(gift)
+    await assessFirstSource(gift, 'gift')
+    await gift.get('[data-test="receipt-line"]').setValue('40')
+    // Storno daru mimo majetek: výsledek testu dál za rok přijetí.
+    expect(gift.text()).toMatch(/nonprofitTaxJ6\.receiptRegime(?!Subject|OutOfScope)/)
+    expect(gift.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
+    // Storno daru na majetek: pole i volba „zdaněno“ mluví o roce stornovaného zúčtování a „zdaněno“ se posílá výslovně.
+    for (const [key, value] of [['asset_purpose', 'true'], ['claim_exemption', 'false']] as const) {
+      await button(gift, 'addFact').trigger('click')
+      await flushPromises()
+      const fact = gift.findAll('div.grid').filter(row => row.find('input[placeholder="nonprofitTaxJ6.factKey"]').exists()).at(-1)!
+      await fact.get('input[placeholder="nonprofitTaxJ6.factKey"]').setValue(key)
+      await fact.findAll('select')[0]!.setValue('boolean')
+      await fact.findAll('select')[1]!.setValue(value)
+    }
+    // Povinný výběr: zástupná volba bez hodnoty, kterou nejde vybrat.
+    expect(gift.get('[data-test="receipt-regime"] option[disabled]').attributes('value')).toBe('')
+    expect(gift.find('[data-test="receipt-regime"] option[value="subject"]').exists()).toBe(true)
+    expect(gift.text()).toMatch(/nonprofitTaxJ6\.reversedReleaseRegime(?!Subject)/)
+    expect(gift.text()).toContain('nonprofitTaxJ6.reversedReleaseRegimeSubject')
+    expect(gift.text()).not.toMatch(/nonprofitTaxJ6\.receiptRegime(?!OutOfScope)/)
+    await gift.get('[data-test="receipt-regime"]').setValue('subject')
+    // Osvobozený dar: výsledek testu se neuvádí a dříve zvolené „zdaněno“ se vynuluje (neodešle se skrytě).
+    const exemption = gift.findAll('div.grid').filter(row => {
+      const key = row.find('input[placeholder="nonprofitTaxJ6.factKey"]')
+      return key.exists() && (key.element as HTMLInputElement).value === 'claim_exemption'
+    }).at(0)!
+    await exemption.findAll('select')[1]!.setValue('true')
+    expect(gift.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
+    expect(gift.find('[data-test="receipt-regime"] option[disabled]').exists()).toBe(false)
+    await button(gift, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[1]![3].upserts[0].payload.facts).toEqual({ asset_purpose: true, claim_exemption: true, receipt: { line_id: 40 } })
+    gift.unmount()
+  })
+
+  it('assesses a fund decrease with its own hint, only the none method and an optional receipt reference', async () => {
+    const decrease = { ...sourcePage.rows[0], id: 'line:45', line_id: 45, account_code: '911', kind: 'fund_decrease', tax_regime: null }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [decrease] })
+    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    expect(wrapper.get('[data-test="fund-decrease-row"]').text()).toBe('nonprofitTaxJ6.fundDecreaseRow')
+    await assessFirstSource(wrapper, 'gift_returned')
+    expect(wrapper.find('[data-test="fund-decrease-hint"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="receipt-hint"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.receiptLine')
+    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value'))).toEqual(['', 'none'])
+    await wrapper.get('[data-test="receipt-line"]').setValue('40')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:45',
+      payload: expect.objectContaining({ title: 'gift_returned', facts: { receipt: { line_id: 40 } } }) })
+    wrapper.unmount()
+  })
+
+  it('offers receipt treatment methods for a fund receipt row', async () => {
+    const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [receipt] })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await assessFirstSource(wrapper, 'gift')
+    expect(wrapper.find('[data-test="receipt-line"]').exists()).toBe(false)
+    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value')))
+      .toEqual(['', 'none', 'unbooked_addition', 'deferred'])
+    wrapper.unmount()
+  })
+
+  it('restores a stored receipt reference with documented treatment and keeps other facts flat', async () => {
+    const row = { source_id: 'line:81', payload: { title: 'gift', evidence: 'Stored evidence',
+      facts: { claim_exemption: false, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in receipt year' } } }, record_hash: 'a'.repeat(64) }
+    mocks.decisions.mockResolvedValueOnce({ draft, rows: [row], after: null })
+    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await button(wrapper, 'tabs.decisions').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'edit').trigger('click')
+    expect((wrapper.get('[data-test="receipt-evidence"]').element as HTMLTextAreaElement).value).toBe('Synthetic taxed in receipt year')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload: row.payload })
+    wrapper.unmount()
+  })
+
   it('saves a revenue decision without an expense field and displays the specific preview error', async () => {
     mocks.patchDecisions.mockResolvedValueOnce(envelope)
     const message = 'Čistý bankovní úrok musí souhlasit s doloženým hrubým úrokem a sraženou daní.'
@@ -268,6 +400,39 @@ describe('bounded nonprofit J6 assessment workspace', () => {
       idempotency_key: expect.any(String),
     }))
     expect(mocks.confirm.mock.calls[0]![3]).not.toHaveProperty('preview_token')
+    wrapper.unmount()
+  })
+
+  it('shows the periods to withdraw when the gift election lock refuses confirmation', async () => {
+    const message = 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích 2026-01-01 – 2026-12-31. '
+      + 'Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.'
+    mocks.confirm.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_gift_election_locked', message } } } })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await wrapper.get('[data-action="preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="confirm-reason"]').setValue('Reviewed evidence')
+    await wrapper.get('[data-test="confirm-ack"]').setValue(true)
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe(message)
+    wrapper.unmount()
+  })
+
+  it('keeps the translated gift election lock message when the server lists no periods', async () => {
+    mocks.confirm.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_gift_election_locked',
+      message: 'Potvrzenou volbu osvobození daru nelze zpětně změnit.' } } } })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await wrapper.get('[data-action="preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="confirm-reason"]').setValue('Reviewed evidence')
+    await wrapper.get('[data-test="confirm-ack"]').setValue(true)
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('nonprofitTaxJ6.errors.nonprofit_tax_gift_election_locked')
     wrapper.unmount()
   })
 

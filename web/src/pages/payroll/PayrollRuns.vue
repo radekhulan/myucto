@@ -25,6 +25,8 @@ import type { PermissionKey } from '@/security/permissions'
 import { payrollAbsenceApi } from '@/api/payrollAbsences'
 import { usePayrollYearClosedToast } from '@/composables/usePayrollYearClosedToast'
 import PayrollRunPeopleTable from '@/components/payroll/PayrollRunPeopleTable.vue'
+import PayrollRunReadinessFindingRow from '@/components/payroll/PayrollRunReadinessFinding.vue'
+import PayrollMonthRollover from '@/components/payroll/PayrollMonthRollover.vue'
 import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatDate, formatDateTime, formatMoneyMinor as money, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
@@ -79,7 +81,8 @@ const COMMANDS_WITH_PROGRESS_TEXT = new Set<PayrollRunCommand>([
   'lock_and_calculate', 'calculate', 'refresh_inputs', 'approve', 'reopen', 'post', 'prepare_payments',
 ])
 
-function commandProgressLabel(command: PayrollRunCommand): string {
+function commandProgressLabel(command: PayrollRunCommand, run: PayrollRun): string {
+  if (command === 'post' && run.posting_required === false) return t('payroll.runs.command_progress.post_tax_evidence')
   return t(`payroll.runs.command_progress.${COMMANDS_WITH_PROGRESS_TEXT.has(command) ? command : 'other'}`)
 }
 /*
@@ -105,8 +108,7 @@ const missingPreviousPeriods = ref<string[]>([])
 
 function openMissingPeriod(next: string) {
   period.value = next
-  offset.value = 0
-  void load()
+  changePeriod()
 }
 
 /*
@@ -155,6 +157,10 @@ const total = ref(0)
 const pageSize = 12
 const offset = ref(0)
 const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
+const monthClosed = computed(() => !loading.value && !loadFailed.value && total.value === runs.value.length
+  && runs.value.some(run => run.status === 'closed')
+  && runs.value.every(run => run.period_start.startsWith(`${period.value}-`)
+    && (run.status === 'closed' || run.status === 'cancelled')))
 type CommandTarget = { employee_id?: number, employment_id?: number, label: string }
 const pendingCommand = ref<{ run: PayrollRun, command: PayrollRunCommand, target?: CommandTarget } | null>(null)
 const commandPaymentDate = ref('')
@@ -185,6 +191,10 @@ const readiness = ref<PayrollRunReadiness | null>(null)
 const pendingStart = ref<{ run: PayrollRun, command: PayrollRunCommand } | null>(null)
 
 const readinessFindings = computed(() => readiness.value?.findings ?? [])
+const recheckingReadiness = ref(false)
+const requiresStartConfirmation = computed(() => readinessFindings.value.some(finding =>
+  finding.requires_override || (finding.impact !== 'anytime' && finding.code !== 'tax_declaration_not_signed_summary')))
+const readinessPreventsStart = computed(() => readinessFindings.value.some(finding => finding.code === 'employer_policy_missing'))
 
 /*
  * Chybějící průměrný výdělek hodinového vztahu (příplatek za noc a víkend,
@@ -210,7 +220,7 @@ async function fillProbableAverages(): Promise<void> {
 
 const canWrite = computed(() => auth.canWrite('payroll.inputs.write'))
 const checklistEnvironment = ref<PayrollRegzelEnvironment>('production')
-const preparationOpen = ref(true)
+const preparationOpen = ref(false)
 
 /**
  * Běh zvoleného období, pokud existuje. Seznam je stránkovaný přes všechna
@@ -236,7 +246,7 @@ const takeoverYear = computed(() => Number(period.value.slice(0, 4)))
  * Po zamknutí blok mizí: odkazy na pořizování by v tu chvíli lhaly.
  */
 const showPreparation = computed(
-  () => periodRun.value === null || periodRun.value.status === 'draft',
+  () => total.value === 0 || runs.value.some(run => run.status === 'draft'),
 )
 /*
  * Schválení výjimky je věcně část schválení mzdy („vím o vadě a přesto se
@@ -607,12 +617,9 @@ function overrideEditable(run: PayrollRun): boolean {
 }
 
 /**
- * Stavy, od kterých má smysl ukazovat, co po běhu následuje.
- *
- * Zaúčtováním se čísla přestávají hýbat, takže od té chvíle je podání reálný
- * další krok. Dřív by rozcestník byl šum — účetní ještě počítá.
+ * Stavy běhu po zaúčtování.
  */
-const NEXT_STEP_STATUSES: PayrollRun['status'][] = [
+const POSTED_RUN_STATUSES: PayrollRun['status'][] = [
   'posted',
   'payment_ready',
   'paid',
@@ -620,7 +627,7 @@ const NEXT_STEP_STATUSES: PayrollRun['status'][] = [
 ]
 
 function showsNextSteps(run: PayrollRun): boolean {
-  return NEXT_STEP_STATUSES.includes(run.status)
+  return run.status === 'approved' || POSTED_RUN_STATUSES.includes(run.status)
 }
 
 /**
@@ -630,7 +637,7 @@ function showsNextSteps(run: PayrollRun): boolean {
  */
 const AFTER_APPROVAL_STATUSES: PayrollRun['status'][] = [
   'approved',
-  ...NEXT_STEP_STATUSES,
+  ...POSTED_RUN_STATUSES,
 ]
 
 function showsAfterApprovalLinks(run: PayrollRun): boolean {
@@ -740,6 +747,10 @@ const KNOWN_COMMANDS: PayrollRunCommand[] = [
 ]
 
 function commandLabel(command: PayrollRunCommand, run?: PayrollRun): string {
+  if (command === 'post' && run?.posting_required === false) return t('payroll.runs.commands.post_tax_evidence')
+  if (command === 'refresh_inputs' && run && (hasSourceDrift(run) || sourceBlockerSteps(run).length > 0)) {
+    return t('payroll.runs.continue_steps.refresh_action')
+  }
   if (command === 'reopen' && run?.status === 'cancelled') {
     return t('payroll.runs.commands.reopen_cancelled')
   }
@@ -838,9 +849,7 @@ async function fixAverageChange(run: PayrollRun) {
 }
 
 function primaryCommand(run: PayrollRun): PayrollRunCommand | undefined {
-  if ((hasSourceDrift(run) || sourceBlockerSteps(run).length > 0)
-    && run.available_commands.includes('refresh_inputs')
-  ) {
+  if ((hasSourceDrift(run) || sourceBlockerSteps(run).length > 0) && sourceRefreshCommand(run) === 'refresh_inputs') {
     return 'refresh_inputs'
   }
   return PRIMARY_COMMAND[run.status]
@@ -909,7 +918,8 @@ function coverageLabel(run: PayrollRun): string {
 function commandHint(run: PayrollRun): string {
   const primary = primaryCommand(run)
   if (!primary || !COMMAND_HINTS.includes(primary)) return ''
-  if (!visibleCommands(run).includes(primary)) return ''
+  if (!visibleCommands(run).includes(primary) || commandDisabled(run, primary)) return ''
+  if (primary === 'post' && run.posting_required === false) return t('payroll.runs.command_hint.post_tax_evidence')
   return t(`payroll.runs.command_hint.${primary}`)
 }
 
@@ -1066,8 +1076,8 @@ function sourceBlockerSteps(run: PayrollRun): SourceStep[] {
 
 /** Krok, který opravené podklady do běhu přenese — a hned přepočítá. */
 function sourceRefreshCommand(run: PayrollRun): PayrollRunCommand | null {
-  if (run.available_commands.includes('refresh_inputs')) return 'refresh_inputs'
-  if (run.status === 'cancelled' && run.available_commands.includes('reopen')) return 'reopen'
+  if (run.available_commands.includes('refresh_inputs') && commandPermitted('refresh_inputs')) return 'refresh_inputs'
+  if (run.status === 'cancelled' && run.available_commands.includes('reopen') && commandPermitted('reopen')) return 'reopen'
   return null
 }
 
@@ -1089,7 +1099,7 @@ function approveBlockerCount(run: PayrollRun): number {
 }
 
 function commandDisabled(run: PayrollRun, command: PayrollRunCommand): boolean {
-  return command === 'approve' && approveBlockerCount(run) > 0
+  return command === 'approve' && (approveBlockerCount(run) > 0 || hasSourceDrift(run))
 }
 
 /*
@@ -1174,15 +1184,17 @@ let loadSequence = 0
  * bez skeletonu a bez toastu, rozbalené osoby a historie zůstanou otevřené.
  * Chyba se vyhodí, obnova pak počká na další příležitost.
  */
-async function load(options?: { silent?: boolean }) {
+async function load(options?: { silent?: boolean, preserveView?: boolean }) {
   const silent = options?.silent === true
   const sequence = ++loadSequence
   const requestedPeriod = period.value
-  if (!silent) {
+  const preserveView = options?.preserveView === true && runs.value.length > 0
+    && runs.value.every(run => run.period_start.startsWith(`${requestedPeriod}-`))
+  if (!silent && !preserveView) {
     loading.value = true
     loadFailed.value = false
   }
-  const openHistories = silent
+  const openHistories = silent || preserveView
     ? Object.keys(historyOpen.value).map(Number).filter(id => historyOpen.value[id])
     : []
   try {
@@ -1241,8 +1253,10 @@ async function load(options?: { silent?: boolean }) {
     if (sequence !== loadSequence) return
     // Seznam běhů se nechává být: „za období nebyl spuštěn žádný běh" je
     // závěr, na který po výpadku sítě nemáme právo.
-    readiness.value = null
-    loadFailed.value = true
+    if (!preserveView) {
+      readiness.value = null
+      loadFailed.value = true
+    }
     toast.error(t('payroll.runs.load_failed'))
   } finally {
     if (!silent && sequence === loadSequence) loading.value = false
@@ -1334,7 +1348,7 @@ async function createRun() {
     // jen o něm účetní musí něco vědět. Mlčky ho spolknout by znamenalo, že
     // se na duplicitní měsíc přijde až u roční uzávěrky.
     for (const warning of created.warnings ?? []) toast.warning(warning.message)
-    await load()
+    await load({ preserveView: true })
   } catch (error: any) {
     showPayrollError(error, t('payroll.runs.save_failed'))
   } finally {
@@ -1371,6 +1385,7 @@ function commandNeedsReason(run: PayrollRun, command: PayrollRunCommand): boolea
 }
 
 async function runCommand(run: PayrollRun, command: PayrollRunCommand) {
+  if (saving.value || commandDisabled(run, command)) return
   averageCorrectionRunId.value = null
   if (['request_correction', 'cancel', 'withdraw_correction', 'discard_correction', 'change_payment_date'].includes(command)) {
     pendingCommand.value = { run, command }
@@ -1386,7 +1401,7 @@ async function runCommand(run: PayrollRun, command: PayrollRunCommand) {
    * protože nálezy jsou často věci, o kterých se ví a přesto se počítá.
    * Prázdný nález = žádný dialog, klik projde rovnou.
    */
-  if (startsTheRun(command) && readinessFindings.value.length > 0) {
+  if (startsTheRun(command) && requiresStartConfirmation.value) {
     pendingStart.value = { run, command }
     return
   }
@@ -1435,7 +1450,7 @@ function startsTheRun(command: PayrollRunCommand): boolean {
 
 async function confirmStart() {
   const pending = pendingStart.value
-  if (pending === null) return
+  if (pending === null || readinessPreventsStart.value) return
   pendingStart.value = null
   await submitCommand(pending.run, pending.command)
 }
@@ -1446,16 +1461,30 @@ async function confirmStart() {
  * celou stránku, aby se dialog přestal ptát na něco, co už vyřešila.
  */
 async function recheckReadiness() {
+  if (recheckingReadiness.value || saving.value || loading.value) return
   const pending = pendingStart.value
-  await load()
-  if (pending === null) return
-  if (readinessFindings.value.length === 0) {
-    pendingStart.value = null
-    toast.success(t('payroll.runs.readiness.all_clear'))
-    return
+  const sequence = loadSequence + 1
+  const requestedPeriod = period.value
+  recheckingReadiness.value = true
+  try {
+    await load({ silent: true })
+    if (sequence !== loadSequence || requestedPeriod !== period.value || pending !== pendingStart.value) return
+    const fresh = pending === null ? null : reloadedRun(pending.run)
+    if (pending !== null && !fresh?.available_commands.includes(pending.command)) {
+      pendingStart.value = null
+      return
+    }
+    if (!requiresStartConfirmation.value) {
+      pendingStart.value = null
+      if (readiness.value !== null) toast.success(t('payroll.runs.readiness.all_clear'))
+    } else if (pending !== null && fresh !== null) {
+      pendingStart.value = { run: fresh, command: pending.command }
+    }
+  } catch {
+    if (sequence === loadSequence && requestedPeriod === period.value) toast.error(t('payroll.runs.readiness.recheck_failed'))
+  } finally {
+    recheckingReadiness.value = false
   }
-  const fresh = reloadedRun(pending.run)
-  pendingStart.value = fresh === null ? null : { run: fresh, command: pending.command }
 }
 
 /**
@@ -1524,9 +1553,27 @@ function readinessEntitySearchText(entity: ReadinessEntity): string {
 }
 
 function readinessFindingMessage(finding: PayrollRunReadinessFinding): string {
-  return finding.code === 'payout_rule_missing'
-    ? t('payroll.runs.readiness.payout_rule_missing')
-    : finding.message
+  if (finding.code === 'payout_rule_missing') return t('payroll.runs.readiness.payout_rule_missing')
+  if (finding.code === 'person_data_gap' && finding.entities.length > 0) return t('payroll.runs.readiness.person_data_summary')
+  return finding.message
+}
+
+const SHORT_READINESS_TITLES = new Set([
+  'employer_policy_missing', 'time_month_missing', 'time_month_not_approved',
+  'hourly_time_evidence_invalid', 'hourly_minimum_time_missing', 'hourly_import_source_unsupported',
+  'employment_social_registration_missing', 'employment_health_registration_missing',
+  'enforcement_case_received', 'payout_rule_missing', 'person_data_gap',
+])
+
+function readinessFindingTitle(finding: PayrollRunReadinessFinding): string {
+  return SHORT_READINESS_TITLES.has(finding.code)
+    ? t(`payroll.runs.readiness.finding_title.${finding.code}`)
+    : readinessFindingMessage(finding)
+}
+
+function readinessGroupTitle(impact: PayrollRunReadinessFinding['impact'] | 'information', count: number): string {
+  if (impact === 'information') return t('payroll.runs.readiness.information', { count })
+  return t('payroll.runs.readiness.group_title', { label: t(`payroll.runs.readiness.impact.${impact}`), count })
 }
 
 /** Skutečný počet dotčených — `entities` server ořezává, `entity_total` ne. */
@@ -1540,7 +1587,7 @@ function findingNotListed(finding: PayrollRunReadinessFinding): number {
 }
 
 function findingClass(finding: PayrollRunReadinessFinding): string {
-  if (finding.impact === 'blocking' || finding.impact === 'approval') {
+  if (finding.impact === 'blocking' || finding.impact === 'approval' || finding.severity === 'blocker') {
     return 'border-danger-500/30 bg-danger-50 text-danger-700'
   }
 
@@ -1556,12 +1603,23 @@ function findingClass(finding: PayrollRunReadinessFinding): string {
  * cenu opravné revize, a co se doplní kdykoli. Bez toho vypadá chybějící
  * identifikátor od ČSSZ stejně naléhavě jako chybějící mzdová politika.
  */
-const readinessGroups = computed(() => ([
-  { impact: 'blocking' as const, findings: readinessFindings.value.filter(f => f.impact === 'blocking') },
-  { impact: 'approval' as const, findings: readinessFindings.value.filter(f => f.impact === 'approval') },
-  { impact: 'revision' as const, findings: readinessFindings.value.filter(f => f.impact === 'revision') },
-  { impact: 'anytime' as const, findings: readinessFindings.value.filter(f => f.impact === 'anytime') },
-]).filter(group => group.findings.length > 0))
+function informationalFinding(finding: PayrollRunReadinessFinding): boolean {
+  return finding.severity !== 'blocker' && !finding.requires_override
+    && (finding.impact === 'anytime' || finding.code === 'tax_declaration_not_signed_summary')
+    && !finding.remediation_path && !finding.people_list_path && !finding.bulk_actions?.length
+    && !finding.entities.some(entity => entity.remediation_path)
+    && !PROBABLE_AVERAGE_CODES.includes(finding.code)
+}
+
+const readinessGroups = computed(() => {
+  const informational = readinessFindings.value.filter(informationalFinding)
+  const actionable = readinessFindings.value.filter(finding => !informationalFinding(finding))
+  return [
+    ...(['blocking', 'approval', 'revision', 'anytime'] as const)
+      .map(impact => ({ impact, findings: actionable.filter(finding => finding.impact === impact) })),
+    { impact: 'information' as const, findings: informational },
+  ].filter(group => group.findings.length > 0)
+})
 
 /**
  * Co z předběžné kontroly zablokuje schválení — stejné kroky, jaké karta
@@ -1571,7 +1629,7 @@ const readinessGroups = computed(() => ([
 const readinessSourceSteps = computed<SourceStep[]>(() => {
   const steps = new Set<SourceStep>()
   for (const finding of readinessFindings.value) {
-    if (finding.impact !== 'approval') continue
+    if (finding.impact !== 'approval' && !['time_month_missing', 'time_month_not_approved'].includes(finding.code)) continue
     const paths = finding.entities.length > 0
       ? finding.entities.map(entity => entity.remediation_path)
       : [finding.remediation_path]
@@ -1639,7 +1697,7 @@ async function submitCommand(
     pendingCommand.value = null
     commandReason.value = ''
     commandError.value = ''
-    await load()
+    await load({ preserveView: true })
     if (command === 'request_correction' && averageCorrectionRunId.value === run.id) {
       averageCorrectionRunId.value = null
       const fresh = reloadedRun(run)
@@ -2045,11 +2103,17 @@ function changePeriod() {
   // opouští, takže padá s ním. Přesnější návrh dorazí z `load()`.
   paymentDateTouched.value = false
   paymentDate.value = fallbackPaymentDate(period.value)
-  void router.replace({ query: { ...route.query, period: period.value } })
+  if (route.query.period !== period.value) void router.replace({ query: { ...route.query, period: period.value } })
   // Jiné období = jiná množina běhů; zůstat na třetí stránce by ukázalo prázdno.
   offset.value = 0
   void load()
 }
+watch(() => route.query.period, () => {
+  const next = payrollQueryPeriod(route.query, period.value)
+  if (period.value === next) return
+  period.value = next
+  changePeriod()
+})
 
 /*
  * Kontrola před během se mění akcemi jinde (hromadné ukončení dohod
@@ -2138,6 +2202,13 @@ onMounted(() => { void load() })
       </div>
     </header>
 
+    <PayrollMonthRollover
+      v-if="monthClosed"
+      :period="period"
+      :environment="route.query.environment === 'test' ? 'test' : undefined"
+      primary
+    />
+
     <!--
       Příprava vstupů. Stojí NAD seznamem běhů schválně: je to práce, která
       musí být hotová dřív, než se zamkne, a účetní ji nemá hledat v menu.
@@ -2171,60 +2242,53 @@ onMounted(() => { void load() })
         </button>
       </div>
 
-      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <nav class="mt-3 flex flex-wrap gap-2" :aria-label="t('payroll.runs.preparation.shortcuts')">
         <RouterLink
           :to="{ name: 'payroll-quick-inputs', query: { period } }"
-          class="group rounded-lg border border-payroll-500/40 bg-surface p-4 transition hover:border-payroll-500 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-quick-inputs"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.quick_inputs') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.quick_inputs_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
+          {{ t('payroll.runs.preparation.quick_inputs') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'payroll-time', query: { period } }"
-          class="group rounded-lg border border-neutral-200 bg-surface p-4 transition hover:border-payroll-500/60 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-time"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.time') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.time_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>
+          {{ t('payroll.runs.preparation.time') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'payroll-absences', query: { period } }"
-          class="group rounded-lg border border-neutral-200 bg-surface p-4 transition hover:border-payroll-500/60 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-absences"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.absences') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.absences_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+          {{ t('payroll.runs.preparation.absences') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'payroll-components' }"
-          class="group rounded-lg border border-neutral-200 bg-surface p-4 transition hover:border-payroll-500/60 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-components"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.tag" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.components') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.components_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.tag" /></svg>
+          {{ t('payroll.runs.preparation.components') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'payroll-people' }"
-          class="group rounded-lg border border-neutral-200 bg-surface p-4 transition hover:border-payroll-500/60 hover:shadow-sm"
+          :class="btnOutlineSm('neutral')"
           data-test="prepare-people"
         >
-          <svg class="h-5 w-5 text-payroll-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.user" /></svg>
-          <h3 class="mt-3 font-semibold text-neutral-900">{{ t('payroll.runs.preparation.people') }}</h3>
-          <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.runs.preparation.people_hint') }}</p>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.user" /></svg>
+          {{ t('payroll.runs.preparation.people') }}
         </RouterLink>
-      </div>
+      </nav>
 
-      <p class="mt-4 flex items-start gap-2 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-700">
-        <svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path :d="ICONS.lock" />
-        </svg>
-        <span data-test="run-preparation-freeze">{{ t('payroll.runs.preparation.freeze_warning') }}</span>
-      </p>
+      <details class="mt-3 text-xs text-neutral-600">
+        <summary class="cursor-pointer font-medium">{{ t('payroll.runs.preparation.freeze_title') }}</summary>
+        <p class="mt-1 max-w-3xl" data-test="run-preparation-freeze">{{ t('payroll.runs.preparation.freeze_warning') }}</p>
+      </details>
 
       <!--
         KONTROLA PŘED ZAHÁJENÍM. Tytéž kontroly, které běh hlásil až po
@@ -2243,12 +2307,19 @@ onMounted(() => { void load() })
           <span>{{ t('payroll.runs.readiness.clear') }}</span>
         </div>
         <template v-else>
-          <h3 class="text-sm font-semibold text-neutral-900">
-            {{ t('payroll.runs.readiness.title') }}
-          </h3>
-          <p class="mt-1 max-w-3xl text-sm text-neutral-600">
-            {{ t('payroll.runs.readiness.subtitle') }}
-          </p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold text-neutral-900">{{ t('payroll.runs.readiness.title') }}</h3>
+            <button
+              type="button"
+              :class="btnOutlineSm('neutral')"
+              :disabled="saving || loading || recheckingReadiness"
+              data-test="run-readiness-check-again"
+              @click="recheckReadiness"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
+              {{ t(recheckingReadiness ? 'common.loading' : 'payroll.runs.readiness.recheck') }}
+            </button>
+          </div>
           <div
             v-if="readinessSourceSteps.length"
             class="mt-3 flex flex-wrap gap-2"
@@ -2288,29 +2359,32 @@ onMounted(() => { void load() })
               {{ t('payroll.runs.continue_steps.statutory_people_action') }}
             </RouterLink>
           </div>
-          <div
+          <details
             v-for="group in readinessGroups"
             :key="group.impact"
-            class="mt-3"
+            :open="group.impact === 'blocking' || group.impact === 'approval' ? true : undefined"
+            class="mt-2 rounded-md border border-neutral-200 bg-surface px-2"
             :data-test="`run-readiness-group-${group.impact}`"
           >
-            <h4 class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              {{ t(`payroll.runs.readiness.impact.${group.impact}`) }}
-            </h4>
-            <p class="mt-0.5 text-xs text-neutral-500">
+            <summary class="cursor-pointer px-1 py-2 text-sm font-semibold text-neutral-800">
+              {{ readinessGroupTitle(group.impact, group.findings.length) }}
+            </summary>
+            <p v-if="group.impact !== 'information'" class="px-1 text-xs text-neutral-600">
               {{ t(`payroll.runs.readiness.impact_hint.${group.impact}`) }}
             </p>
-            <ul class="mt-2 space-y-2">
-              <li
+            <ul class="mt-2 space-y-1 pb-2">
+              <PayrollRunReadinessFindingRow
                 v-for="finding in group.findings"
                 :key="finding.code"
-                class="rounded-lg border p-3 text-sm"
+                :code="finding.code"
+                :title="readinessFindingTitle(finding)"
+                :count="findingCount(finding)"
+                :decision-label="finding.requires_override ? t('payroll.runs.readiness.manual_decision') : undefined"
+                :initially-open="group.impact === 'blocking' && group.findings.length === 1 ? true : undefined"
                 :class="findingClass(finding)"
                 :data-testid="`run-readiness-${finding.code}`"
               >
-                <p>
-                  <span v-if="findingCount(finding) > 1" class="font-semibold" :data-test="`run-readiness-count-${finding.code}`">{{ findingCount(finding) }}× </span>{{ readinessFindingMessage(finding) }}
-                </p>
+                <p v-if="readinessFindingTitle(finding) !== readinessFindingMessage(finding)">{{ readinessFindingMessage(finding) }}</p>
                 <p v-if="finding.requires_override" class="mt-1 text-xs" :data-test="`run-readiness-override-${finding.code}`">
                   {{ t('payroll.runs.override.awaiting') }}
                 </p>
@@ -2431,9 +2505,9 @@ onMounted(() => { void load() })
                     {{ t('payroll.runs.hide_warning_type') }}
                   </button>
                 </div>
-              </li>
+              </PayrollRunReadinessFindingRow>
             </ul>
-          </div>
+          </details>
         </template>
       </div>
 
@@ -2554,7 +2628,7 @@ onMounted(() => { void load() })
                 {{ t('payroll.runs.run_label', { period: formatPeriod(run.period_start.slice(0, 7)) }) }}
               </h2>
               <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="statusClass(run.status)">
-                {{ t(`payroll.runs.status.${run.status}`) }}
+                {{ t(run.status === 'posted' && run.posting_required === false ? 'payroll.runs.status.posted_tax_evidence' : `payroll.runs.status.${run.status}`) }}
               </span>
               <!--
                 Převzatý běh musí jít odlišit na první pohled. Je to zrcadlo
@@ -2584,7 +2658,7 @@ onMounted(() => { void load() })
               class="cursor-pointer"
               :class="commandClass(run, command)"
               :disabled="saving || commandDisabled(run, command)"
-              :title="commandDisabled(run, command) ? t('payroll.runs.approve_blocked.title', { count: approveBlockerCount(run) }) : undefined"
+              :title="commandDisabled(run, command) ? t(hasSourceDrift(run) ? 'payroll.runs.source_drift.approve_blocked' : 'payroll.runs.approve_blocked.title', { count: approveBlockerCount(run) }) : undefined"
               @click="runCommand(run, command)"
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -2592,7 +2666,7 @@ onMounted(() => { void load() })
               </svg>
               {{ commandLabel(command, run) }}
               <span
-                v-if="commandDisabled(run, command)"
+                v-if="command === 'approve' && approveBlockerCount(run) > 0"
                 :data-testid="`payroll-run-${run.id}-approve-blocker-count`"
               >({{ approveBlockerCount(run) }})</span>
             </button>
@@ -2637,7 +2711,7 @@ onMounted(() => { void load() })
           {{ forbiddenCommandHint(run) }}
         </p>
         <p
-          v-if="visibleCommands(run).includes('approve') && commandDisabled(run, 'approve')"
+          v-if="visibleCommands(run).includes('approve') && approveBlockerCount(run) > 0"
           :data-testid="`payroll-run-${run.id}-approve-blocked`"
           class="mt-2 flex max-w-3xl flex-wrap items-center gap-x-2 gap-y-1 text-sm text-warning-800"
         >
@@ -2669,13 +2743,16 @@ onMounted(() => { void load() })
             <p class="font-medium">
               {{ t('payroll.runs.source_drift.title', { count: run.source_drift?.total ?? 0, date: formatDateTime(run.source_drift?.snapshot_created_at ?? '') }) }}
             </p>
-            <ul class="list-disc pl-5">
-              <li
-                v-for="line in sourceDriftLines(run)"
-                :key="line.key"
-                :data-test="`payroll-run-source-drift-${line.key}`"
-              >{{ line.text }}</li>
-            </ul>
+            <details class="text-xs" data-test="payroll-run-source-drift-details">
+              <summary class="cursor-pointer font-medium">{{ t('payroll.runs.source_drift.details') }}</summary>
+              <ul class="mt-1 list-disc pl-5">
+                <li
+                  v-for="line in sourceDriftLines(run)"
+                  :key="line.key"
+                  :data-test="`payroll-run-source-drift-${line.key}`"
+                >{{ line.text }}</li>
+              </ul>
+            </details>
             <p>
               {{ t(visibleCommands(run).includes('refresh_inputs') ? 'payroll.runs.source_drift.action' : 'payroll.runs.source_drift.action_forbidden') }}
             </p>
@@ -2842,7 +2919,7 @@ onMounted(() => { void load() })
             <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
           </svg>
           <span>
-            <span class="font-medium">{{ commandProgressLabel(runningCommand.command) }}</span>
+            <span class="font-medium">{{ commandProgressLabel(runningCommand.command, run) }}</span>
             {{ t('payroll.runs.command_progress.hint') }}
           </span>
         </p>
@@ -2977,9 +3054,19 @@ onMounted(() => { void load() })
             {{ t('payroll.runs.after_approval.title') }}
           </h4>
           <p class="mb-3 max-w-3xl text-sm text-neutral-600">
-            {{ t(run.status === 'approved' ? 'payroll.runs.after_approval.subtitle_approved' : 'payroll.runs.after_approval.subtitle') }}
+            {{ t(run.status === 'approved' && run.posting_required !== false ? 'payroll.runs.after_approval.subtitle_approved' : 'payroll.runs.after_approval.subtitle') }}
           </p>
           <div class="flex flex-wrap gap-2">
+            <RouterLink
+              v-if="POSTED_RUN_STATUSES.includes(run.status) && auth.canRead('payroll.post')"
+              :to="{ name: 'payroll-posting-reconciliation', query: { period: run.period_start.slice(0, 7) } }"
+              :class="[btnOutline('neutral'), 'whitespace-nowrap']"
+              :data-test="`payroll-run-${run.id}-posting-reconciliation`"
+              data-payroll-agenda-tab
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.checkCircle" /></svg>
+              {{ t('nav.payroll_posting_reconciliation') }}
+            </RouterLink>
             <RouterLink
               :to="{ name: 'payroll-documents', query: { period: run.period_start.slice(0, 7) } }"
               :class="[btnOutline('neutral'), 'whitespace-nowrap']"
@@ -3011,9 +3098,6 @@ onMounted(() => { void load() })
           <h4 class="mb-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">
             {{ t('payroll.runs.next_steps.title') }}
           </h4>
-          <p class="mb-3 max-w-3xl text-sm text-neutral-600">
-            {{ t('payroll.runs.next_steps.subtitle') }}
-          </p>
           <PayrollMonthlyChecklistPanel
             v-model:environment="checklistEnvironment"
             :period="run.period_start.slice(0, 7)"
@@ -3275,6 +3359,14 @@ onMounted(() => { void load() })
               >
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
                 {{ t('payroll.runs.continue_steps.components_action') }}
+              </RouterLink>
+              <RouterLink
+                v-else-if="step === 'inputs'"
+                :to="{ name: 'payroll-components', query: { tab: 'inputs', status: 'draft', period: runPeriod(run) } }"
+                :class="[btnOutlineSm('primary'), 'whitespace-nowrap']"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+                {{ t('payroll.runs.continue_steps.open_inputs') }}
               </RouterLink>
               <button
                 v-else-if="step === 'statutory'"
@@ -3751,7 +3843,7 @@ onMounted(() => { void load() })
     >
       <div class="space-y-4" data-test="run-readiness-dialog">
         <p class="text-sm text-neutral-700">
-          {{ t('payroll.runs.readiness.confirm_intro') }}
+          {{ t(readinessPreventsStart ? 'payroll.runs.readiness.fix_before_start' : 'payroll.runs.readiness.confirm_intro') }}
         </p>
         <div
           v-if="readinessSourceSteps.length"
@@ -3779,6 +3871,14 @@ onMounted(() => { void load() })
               {{ t('payroll.runs.continue_steps.inputs_action') }}
             </button>
             <RouterLink
+              v-else-if="readinessSourceSteps.includes('inputs')"
+              :to="{ name: 'payroll-components', query: { tab: 'inputs', status: 'draft', period: runPeriod(pendingStart.run) } }"
+              :class="[btnOutlineSm('primary'), 'whitespace-nowrap']"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+              {{ t('payroll.runs.continue_steps.open_inputs') }}
+            </RouterLink>
+            <RouterLink
               v-if="readinessSourceSteps.includes('components')"
               :to="{ name: 'payroll-quick-inputs', query: { period: runPeriod(pendingStart.run) } }"
               :class="[btnOutlineSm('primary'), 'whitespace-nowrap']"
@@ -3801,24 +3901,32 @@ onMounted(() => { void load() })
           co po zamknutí vstupů půjde opravit jen přes opravnou revizi — jen
           u toho má rozhodnutí „zahájit teď" následek.
         -->
-        <div v-for="group in readinessGroups" :key="group.impact" class="space-y-2">
-          <h4 class="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-            {{ t(`payroll.runs.readiness.impact.${group.impact}`) }}
-          </h4>
-          <ul class="space-y-2">
-            <li
+        <details
+          v-for="group in readinessGroups"
+          :key="group.impact"
+          :open="group.impact === 'blocking' || group.impact === 'approval' ? true : undefined"
+          class="rounded-md border border-neutral-200 px-2"
+          :data-test="`run-readiness-dialog-group-${group.impact}`"
+        >
+          <summary class="cursor-pointer px-1 py-2 text-sm font-semibold text-neutral-800">
+            {{ readinessGroupTitle(group.impact, group.findings.length) }}
+          </summary>
+          <ul class="space-y-1 pb-2">
+            <PayrollRunReadinessFindingRow
               v-for="finding in group.findings"
               :key="finding.code"
-              class="rounded-lg border p-3 text-sm"
+              :code="finding.code"
+              :title="readinessFindingTitle(finding)"
+              :count="findingCount(finding)"
+              :decision-label="finding.requires_override ? t('payroll.runs.readiness.manual_decision') : undefined"
+              :initially-open="group.impact === 'blocking' && group.findings.length === 1 ? true : undefined"
               :class="findingClass(finding)"
             >
-              <p>
-                <span v-if="findingCount(finding) > 1" class="font-semibold">{{ findingCount(finding) }}× </span>{{ readinessFindingMessage(finding) }}
-              </p>
+              <p v-if="readinessFindingTitle(finding) !== readinessFindingMessage(finding)">{{ readinessFindingMessage(finding) }}</p>
               <p v-if="finding.requires_override" class="mt-1 text-xs">
                 {{ t('payroll.runs.override.awaiting') }}
               </p>
-              <p v-if="findingEntityLabels(finding).length" class="mt-1 text-xs font-semibold">
+              <p v-if="finding.code !== 'person_data_gap' && findingEntityLabels(finding).length" class="mt-1 text-xs font-semibold">
                 {{ t('payroll.runs.readiness.affected', {
                   names: entityLabelSummary(findingEntityLabels(finding), findingNotListed(finding)),
                 }) }}
@@ -3844,10 +3952,10 @@ onMounted(() => { void load() })
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
                 {{ t('payroll.runs.validation.open_remediation') }}
               </a>
-            </li>
+            </PayrollRunReadinessFindingRow>
           </ul>
-        </div>
-        <p class="text-sm text-neutral-500">
+        </details>
+        <p v-if="!readinessPreventsStart" class="text-sm text-neutral-500">
           {{ t('payroll.runs.readiness.confirm_note') }}
         </p>
         <div class="flex flex-wrap justify-end gap-2">
@@ -3858,8 +3966,8 @@ onMounted(() => { void load() })
           <button
             type="button"
             class="cursor-pointer"
-            :class="btnOutline('neutral')"
-            :disabled="saving || loading"
+            :class="readinessPreventsStart ? btnFilled('primary') : btnOutline('neutral')"
+            :disabled="saving || loading || recheckingReadiness"
             data-test="run-readiness-recheck"
             @click="recheckReadiness()"
           >
@@ -3867,10 +3975,11 @@ onMounted(() => { void load() })
             {{ t('payroll.runs.readiness.recheck') }}
           </button>
           <button
+            v-if="!readinessPreventsStart"
             type="button"
             class="cursor-pointer"
             :class="readinessSourceSteps.length ? btnOutline('primary') : btnFilled('primary')"
-            :disabled="saving"
+            :disabled="saving || loading || recheckingReadiness"
             data-test="confirm-run-readiness"
             @click="confirmStart()"
           >

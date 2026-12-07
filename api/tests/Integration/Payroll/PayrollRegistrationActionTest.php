@@ -501,17 +501,17 @@ final class PayrollRegistrationActionTest extends TestCase
             'effective_on' => '2026-08-25',
         ];
 
-        $short = ($this->action)->approveEvent(
-            $this->request('POST')->withParsedBody($body + ['jmhz_corrections_override_reason' => 'krátce']),
+        $empty = ($this->action)->approveEvent(
+            $this->request('POST')->withParsedBody($body + ['jmhz_corrections_override_reason' => ' ']),
             new Response(),
             ['employmentId' => (string) $this->employmentId],
         );
-        self::assertSame(422, $short->getStatusCode());
-        self::assertStringContainsString('schvalte ji s výjimkou', (string) $this->json($short)['error']['message']);
+        self::assertSame(422, $empty->getStatusCode());
+        self::assertStringContainsString('schvalte ji s výjimkou', (string) $this->json($empty)['error']['message']);
 
         $approved = ($this->action)->approveEvent(
             $this->request('POST')->withParsedBody($body + [
-                'jmhz_corrections_override_reason' => 'Brigádník končí, opravné JMHZ za 07 pošleme do pátku.',
+                'jmhz_corrections_override_reason' => 'x',
             ]),
             new Response(),
             ['employmentId' => (string) $this->employmentId],

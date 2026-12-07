@@ -293,6 +293,7 @@ final class GlobalSeedTables
         'payroll_offices', 'payroll_office_registration_versions', 'payroll_regzel_employer_profiles',
         'payroll_institutions', 'payroll_institution_accounts', 'payroll_accident_insurance_rates',
         'payroll_component_definitions', 'payroll_component_jmhz_mappings',
+        'payroll_agreement_templates',
         'payroll_posting_map_proposals', 'payroll_dimensions', 'payroll_agenda_matrix',
         'payroll_retention_policies', 'payroll_import_profiles', 'payroll_submission_signing_profiles',
         // Trvale skrytá varování mzdových běhů — rozhodnutí účetní o tom, co je
@@ -347,6 +348,7 @@ final class GlobalSeedTables
         'nonprofit_membership_batch_members', 'nonprofit_membership_batches',
         'nonprofit_membership_erasure_items', 'nonprofit_membership_erasure_proposals',
         'nonprofit_tax_assessment_gift_elections', 'nonprofit_tax_assessment_funding_usage', 'nonprofit_tax_assessment_funding_members',
+        'nonprofit_tax_fund_decreases',
         'nonprofit_tax_snapshot_chunks', 'nonprofit_tax_snapshot_manifests', 'nonprofit_tax_snapshot_manifest_chunks',
         'nonprofit_tax_drafts', 'nonprofit_tax_draft_activities', 'nonprofit_tax_draft_decisions',
         'nonprofit_tax_draft_funding_pools', 'nonprofit_tax_draft_funding_members', 'nonprofit_tax_draft_funding_links',

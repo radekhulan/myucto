@@ -39,6 +39,7 @@ Kapitolu otevřete, když:
 | po kontrole | Spočítat a schválit běh, případně vyřadit osobu | [§ 122.8](#1228-krok-za-krokem-vypocet-a-schvaleni) |
 | do 20. dne následujícího měsíce | JMHZ, přehledy pojišťovnám, odložení a doplnění | [§ 122.9](#1229-krok-za-krokem-jmhz-a-dalsi-podani) |
 | k datu výplaty | Platby a výplatní pásky | [§ 122.10](#12210-krok-za-krokem-platby-a-vyplatni-pasky) |
+| po přípravě plateb | Uzavřít běhy a otevřít další měsíc | [§ 80.2a](80_Mzdove_behy.md#802a-pruvodce-mesicem-mezd) |
 
 ### 122.1.1 Mapa celého měsíce
 
@@ -54,7 +55,8 @@ flowchart TB
   H --> I[Zaúčtovat a připravit platby]
   I --> J[JMHZ: test XML, odložení, připravit a odeslat]
   J --> K[Přehledy pojišťovnám, výplatní pásky]
-  K --> L[Spárovat úhrady a uzavřít běh]
+  K --> L[Spárovat úhrady]
+  K --> M[Uzavřít běh a otevřít další měsíc]
 ```
 
 Vlevo nahoře jsou kroky, které se dělají průběžně během měsíce (dohody
@@ -113,9 +115,11 @@ Tohle uděláte jednou. Každý krok ušetří práci se stovkami lidí každý 
    nebo pravděpodobný výdělek, nastavte je najednou v **Další funkce →
    Upravit podmínky vybraných vztahů**
    ([§ 86.6.1](86_Zamestnanci.md#8661-hromadna-uprava-podminek-vybranych-vztahu)).
-   Vztahům se mzdou z importu nenastavujte sjednanou hodinovou sazbu; mzdu
-   ze sazby a hodin dopočte import docházky.
-6. **Šablona importu.** V `Mzdy → Importy` si stáhněte šablonu
+   U sjednané hodinové odměny ponechte hodinovou sazbu na kartě. Verzi
+   podmínek účinnou v měsíci ověřte v rychlém měsíčním vstupu. Platí-li
+   jediná verze po celý měsíc, lze do něj převzít samotné hodiny ze souhrnu
+   importu a potvrdit podklady pro výpočet ze sjednané sazby.
+6. **Šablona importu.** V `Mzdy → Zaměstnanci → Importy` si stáhněte šablonu
    ([§ 122.3.1](#12231-sablona-importu-vzor-myucto)) a domluvte s tím, kdo
    podklady připravuje, které sloupce bude vyplňovat.
 
@@ -138,8 +142,8 @@ Existují dvě šablony se stejnými názvy sloupců:
 <!-- cols: 24 38 38 -->
 | Šablona | Kde ji stáhnete | Jeden řádek je |
 |---|---|---|
-| **Docházka** (list **Podklady**) | `Mzdy → Importy`, záložka **Docházka**, **Stáhnout šablonu XLSX** | jedna osoba za měsíc: hodiny, dny, odměny a údaje osoby |
-| **Dohody** (list **Dohody**) | `Mzdy → Importy`, záložka **Dohody**, **Stáhnout šablonu XLSX** | jedna dohoda nebo pracovní poměr bez vazby na měsíc |
+| **Docházka** (list **Podklady**) | `Mzdy → Docházka a směny → Import docházky z Excelu`, **Stáhnout šablonu XLSX** | jedna osoba za měsíc: hodiny, dny, odměny a údaje osoby |
+| **Dohody** (list **Dohody**) | `Mzdy → Zaměstnanci → Importy`, záložka **Dohody**, **Stáhnout šablonu XLSX** | jedna dohoda nebo pracovní poměr bez vazby na měsíc |
 
 Obě mají list **Návod** s popisem sloupců, formátů a kódů pojišťoven a dva
 ukázkové řádky smyšlených osob, které před importem smažte. Název listu ani
@@ -206,7 +210,7 @@ importem dohod hned, jak je máte podepsané.
 Postup je v [§ 90.11.1](90_Nastaveni_mezd.md#90111-krok-za-krokem-import-dohod-bez-dochazky).
 Ve zkratce pro agenturu, která před sezónou uzavírá 120 nových DPP:
 
-1. Otevřete `Mzdy → Importy`, záložku **Dohody**, a klikněte na **Stáhnout
+1. Otevřete `Mzdy → Zaměstnanci → Importy`, záložku **Dohody**, a klikněte na **Stáhnout
    šablonu XLSX**.
 2. Vyplňte **Příjmení**, **Jméno** (nebo **Příjmení a jméno**), **Druh
    vztahu**, **Nástup**, **Rodné číslo** jako text, **Konec dohody**,
@@ -296,8 +300,7 @@ nezapíše.
 pozici, obec pracoviště a vedoucí pozici má firma obvykle u všech brigádníků
 stejné:
 
-1. Otevřete `Mzdy → Podání a hlášení → Mimořádná podání ▾ → Přihlášky
-   k podání (A1)` a nastavte **Období od** a **Období do**.
+1. Otevřete `Mzdy → Podání a hlášení → Přihlášky zaměstnanců (A1)` a nastavte **Období od** a **Období do**.
 2. Klikněte na **Nastavit společné údaje A1**. Dialog uvede, kolik vztahů
    v období má neúplný profil.
 3. Vyplňte společné hodnoty. Vyplněné údaje se nepřepisují, pokud
@@ -313,7 +316,7 @@ nic nemění. Podrobnosti jsou v
 
 ### 122.4.4 Hromadná příprava přihlášek A1
 
-1. V **Přihlášky k podání (A1)** zkontrolujte období. Odkaz z Průvodce
+1. V **Přihlášky zaměstnanců (A1)** zkontrolujte období. Odkaz z Průvodce
    měsícem i z výsledku importu dohod nese zvolený měsíc v adrese.
 2. Seznam ukáže u každého vztahu stav profilu (**Úplný**, **Neúplný**
    s výčtem chybějících údajů, **Chybí**), lhůtu přihlášky a varování, má-li
@@ -379,7 +382,7 @@ označte podle [§ 122.4.5](#12245-registrace-podane-mimo-aplikaci).
 Postup je v [§ 90.11](90_Nastaveni_mezd.md#9011-krok-za-krokem-mesicni-import-dochazky).
 Pro 300 brigádníků ze šablony Vzor MyÚčto:
 
-1. Otevřete `Mzdy → Importy`, záložku **Docházka**, zvolte měsíc a nahrajte
+1. Otevřete `Mzdy → Docházka a směny → Import docházky z Excelu`, zvolte měsíc a nahrajte
    sešit. Profil mapování se vybere sám; pod výběrem vidíte, kolik sloupců
    rozpoznal.
 2. Klikněte na **Načíst náhled**. Import upozorní, když název souboru nebo
@@ -405,8 +408,10 @@ Volby v kroku **Souhrn a použití**:
 |---|---|
 | **Chybějící osoby založit automaticky (N)** | Vždy, když soubor nese rodná nebo osobní čísla. Osoby bez čísel import sám nezaloží. |
 | **Zapsat souhrn docházky do pracovních měsíců** | Vždy, když podklady nesou hodiny nebo dny (je výchozí). Bez ní chybí hodiny a dny pro průměr i pro JMHZ. |
+| **Převzít hodiny DPP a DPČ pro výpočet ze sjednané sazby** | U dohod se sjednanou hodinovou odměnou na kartě vztahu. Jednoznačně přiřazené hodiny se uloží jako podklad pro mzdový běh. |
+| **U dohod v této dávce potvrzuji řádně odpracované hodiny bez příplatků a nepřítomností** | Po kontrole celé dávky. Aplikace rovnou schválí převzaté hodiny dohod, u kterých další evidence potvrzení nebrání. |
 | **Bezchybné měsíce rovnou schválit** | Když nechcete pracovní měsíce schvalovat zvlášť. Schválí se jen měsíce bez výjimky, ostatní se vypíšou s důvodem. |
-| **Vytvořit mzdové vstupy (návrhy ke schválení)** | Vždy, když soubor nese částky nebo sazbu a hodiny. |
+| **Vytvořit mzdové vstupy (návrhy ke schválení)** | Když chcete použít částky z docházkového systému nebo jeho sazbu a hodiny u vztahů bez sjednané hodinové odměny. |
 | **Doplnit pravděpodobný výdělek z podkladů (N vztahů)** | U nových lidí bez průměru. |
 | **Doplnit chybějící údaje pro registraci ČSSZ (N osob)** | Když soubor nese adresy a údaje A1; přepisuje jen prázdné. |
 | **Zaokrouhlit částky s haléři nahoru na celé koruny (N)** | Vždy, když se nabídne ([§ 122.5.4](#12254-zaokrouhleni-na-koruny)). |
@@ -414,12 +419,24 @@ Volby v kroku **Souhrn a použití**:
 | **Založit srážky ze mzdy (N)** | Když soubor nese srážky a máte uzavřené dohody o srážkách. |
 
 **Co import udělá sám:** spáruje osoby, založí nové osoby a vztahy, zapíše
-souhrn hodin a odpracovaných dnů do pracovních měsíců, dopočte mzdu sazba ×
-hodiny, založí návrhy vstupů (hodinová mzda, odměna, mimořádná odměna),
-doplní pravděpodobný výdělek, údaje pro registraci a dohody o srážkách.
+souhrn hodin a odpracovaných dnů do pracovních měsíců, založí návrhy vstupů
+(hodinová mzda, odměna, mimořádná odměna), doplní pravděpodobný výdělek,
+údaje pro registraci a dohody o srážkách. U vztahů bez sjednané hodinové
+odměny může návrh vstupu spočítat ze sazby a hodin v souboru.
 Opakované použití týchž souborů nic nezdvojí (**Tytéž soubory už byly za
 toto období použity**). U DPP sečte hodiny za kalendářní rok včetně jiných
 DPP osoby a od 240 h upozorní na blížící se limit 300 h.
+
+U převzatých hodin DPP a DPČ se sjednanou sazbou spočítá odměnu mzdový běh ze
+sazby na kartě vztahu. Ve výsledku **Hodinové dohody DPP a DPČ** uvidíte převzaté,
+schválené a nedořešené dohody s odkazy k nápravě. Změnu sazby uprostřed měsíce,
+příplatky, nepřítomnost nebo rozpor se stávající evidencí řešte u jednotlivých
+dohod. U už uložené dávky se stejná akce nabízí v jejím detailu v historii importů.
+
+Jestliže už import uložil částku a chcete odměnu nově počítat ze sjednané
+sazby, použijte v měsíčním vstupu filtr **Dohody z importu docházky**.
+Akce **Schválit a další dohoda** otevře další dohodu z filtrovaného výběru
+([Přepočet importované odměny](79_Rychly_mesicni_vstup.md#7931-prepocet-importovane-odmeny-ze-sjednane-sazby)).
 
 **Co zůstává na vás:** kontrola náhledu, vyřešení nejasných osob a rozporů,
 schválení vstupů a mzdového běhu.
@@ -481,12 +498,13 @@ Vstupy uzamčené během uvolní až zrušení běhu nebo obnova podkladů.
 
 ## 122.6 Krok za krokem: Průvodce měsícem a kontrola před během
 
-### 122.6.1 Sedm kroků průvodce
+### 122.6.1 Kroky průvodce
 
 `Mzdy → Průvodce měsícem` (odkaz **Průvodce měsícem** je i v hlavičce
-Mzdových běhů) ukáže celý měsíc na jedné obrazovce. Nahoře zvolte **Období**,
-pod ním je sedm kroků se stavem, počtem a jedním hlavním tlačítkem. Průvodce
-nic nepočítá ani neukládá, jen posílá na místo práce
+Mzdových běhů) ukáže celý měsíc na jedné obrazovce. Nahoře zvolte **Období**
+a hlavním tlačítkem přejděte k práci, která je právě na řadě. U osmi
+kroků uvidíte stav, počet položek a odkazy na podrobnosti. Průvodce
+nic nepočítá ani neukládá
 ([§ 80.2a](80_Mzdove_behy.md#802a-pruvodce-mesicem-mezd)).
 
 Měsíc před začátkem vedení mezd ukáže vysvětlení a tlačítko
@@ -505,10 +523,11 @@ zkontrolujete a upravíte.
 | 5. Výpočet a schválení | Stav běhu, počet kontrol, které brání schválení | **Založit a spočítat běh**, **Otevřít mzdový běh** |
 | 6. JMHZ a další měsíční podání | **Splněno X z Y**, z toho JMHZ | **Otevřít měsíční přehled podání** |
 | 7. Platby a výplatní pásky | **Doložené úhrady: X z Y**, počet dokumentů | **Otevřít platby mezd** |
+| 8. Uzavření mzdových běhů | Jestli jsou všechny běhy uzavřené | **Přejít k uzavření běhu** |
 
-Krok, na který je řada, je označený **Teď na řadě**. Nahoře je průběh
-**Hotovo X z 7 kroků**; po dokončení všeho **Měsíc je kompletní**.
-Tlačítko **Obnovit stav** načte počty znovu po práci v jiném okně.
+Krok, na který je řada, je označený **Teď na řadě**. Odeslaná podání,
+u kterých čekáte na výsledek nebo doručenku, mají vlastní stav. Tlačítko
+**Obnovit stav** znovu načte přehled.
 
 ### 122.6.2 Jak číst kontrolu před během
 
@@ -797,8 +816,14 @@ a [§ 83.4](83_Dokumenty_a_vystupy.md#834-krok-za-krokem-rozeslat-vyplatni-pasky
    jinak.
 
 **Jak poznáte, že je hotovo:** Na kartě běhu je **Úhrady doložené výpisem:
-všech N závazků**, souhrn rozeslání ukazuje počet pásek a běh můžete
-**Uzavřít**.
+všech N závazků** a souhrn rozeslání ukazuje počet pásek.
+
+**Uzavření a další měsíc:** Běh můžete uzavřít už po přípravě plateb.
+Čekající podání a nedoložené úhrady zůstávají dohledatelné u původního
+období. Jakmile jsou všechny běhy uzavřené, otevřete si příští měsíc
+z Průvodce nebo z Mzdových běhů. Platné pracovní vztahy, sazby a výplatní
+pravidla už máte nastavené. Pro nový měsíc doplňte jeho skutečné podklady
+a v rychlém vstupu hromadně založte pravidelné složky, které tam mají být.
 
 ## 122.11 Automatizace přes API a MCP
 

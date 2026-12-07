@@ -30,7 +30,7 @@ const isSelf = computed(() => auth.user?.id === props.userId)
 const mfaMethods = computed(() => auth.user?.mfa_methods || [])
 const canPasskey = computed(() => mfaMethods.value.includes('passkey') && isWebAuthnAvailable())
 const canTotp = computed(() => mfaMethods.value.includes('totp'))
-const reasonValid = computed(() => reason.value.trim().length >= 10 && reason.value.trim().length <= 500)
+const reasonValid = computed(() => reason.value.trim() !== '')
 const operation = computed(() => `user.mfa_reset:${props.userId}`)
 
 function start() {
@@ -107,7 +107,7 @@ async function confirmWithSso(proof: string) {
       <p class="text-warning-800">{{ t('users.mfa_reset_hint') }}</p>
       <label class="block">
         <span class="block font-medium mb-1">{{ t('users.mfa_reset_reason') }}</span>
-        <input v-model="reason" maxlength="500" :placeholder="t('users.mfa_reset_reason_placeholder')" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface" data-user-mfa-reset-reason>
+        <input v-model="reason" :placeholder="t('users.mfa_reset_reason_placeholder')" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface" data-user-mfa-reset-reason>
         <span class="mt-1 block text-xs text-neutral-500">{{ t('users.mfa_reset_reason_hint') }}</span>
       </label>
       <p class="text-neutral-700">{{ t('users.mfa_reset_confirm_hint') }}</p>

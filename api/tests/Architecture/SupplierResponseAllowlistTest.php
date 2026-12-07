@@ -33,7 +33,7 @@ final class SupplierResponseAllowlistTest extends TestCase
      * nové pole v allowlistu musí přibýt buď do openapi, nebo sem (vědomě).
      */
     private const UNDOCUMENTED = [
-        'country_name_cs', 'country_name_en', 'default_vat_rate_id', 'auto_generate_recurring', 'embed_isdoc',
+        'country_name_cs', 'country_name_en', 'auto_generate_recurring', 'embed_isdoc',
         'proforma_payment_document', 'pohoda_account_code', 'pohoda_centre_code', 'pohoda_activity_code',
         'pohoda_contract_code', 'pohoda_accounting_code', 'pdf_logo_show_name', 'branding_profiles_enabled',
         'default_branding_profile_id', 'payment_thanks_enabled', 'payment_thanks_auto_send',

@@ -100,6 +100,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/eet/diagnostics$#', 'eet.settings', AccessLevel::WRITE],
         ['POST', '#^/api/eet/payments/preview$#', 'eet.accept_payment', AccessLevel::READ],
         ['POST', '#^/api/eet/payments$#', 'eet.accept_payment', AccessLevel::WRITE],
+        ['GET', '#^/api/eet/payments(/summary)?$#', 'eet', AccessLevel::READ],
         ['GET', '#^/api/eet/payments/[^/]+$#', 'eet', AccessLevel::READ],
         ['POST', '#^/api/eet/payment-intents(/[^/]+/(confirm|cancel))?$#', 'eet.accept_payment', AccessLevel::WRITE],
         ['POST', '#^/api/eet/records/[^/]+/retry$#', 'eet.correct', AccessLevel::WRITE],
@@ -112,7 +113,7 @@ final class RoutePermissionMap
 
         // Rychlá účtenka: route hlídá založení faktury; vystavení, úhradu a evidenci tržby
         // ověřuje akce (RequestAuthorization::canIssueQuickReceipt, eet.accept_payment).
-        ['POST', '#^/api/mobile/receipts$#', 'invoices.create', AccessLevel::WRITE],
+        ['POST', '#^/api/mobile/receipts(?:/[0-9]+/cancel)?$#', 'invoices.create', AccessLevel::WRITE],
 
         ['GET', '#^/api/invoices/[0-9]+/stock-documents(/|$)#', 'stock', AccessLevel::READ],
         ['*', '#^/api/invoices/[0-9]+/stock-documents(/|$)#', 'stock', AccessLevel::WRITE],
@@ -318,6 +319,10 @@ final class RoutePermissionMap
         ['POST', '#^/api/payroll/people/[0-9]+/sensitive-reveal$#', 'payroll.person.read_sensitive', AccessLevel::READ],
         ['POST', '#^/api/payroll/people/[0-9]+/employments$#', 'payroll.employment.write', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/employments/remuneration-options$#', 'payroll', AccessLevel::READ],
+        ['GET', '#^/api/payroll/agreement-templates$#', 'payroll', AccessLevel::READ],
+        ['POST', '#^/api/payroll/agreement-templates$#', 'payroll.employment.write', AccessLevel::WRITE],
+        ['PUT', '#^/api/payroll/agreement-templates/[0-9]+$#', 'payroll.employment.write', AccessLevel::WRITE],
+        ['DELETE', '#^/api/payroll/agreement-templates/[0-9]+$#', 'payroll.employment.write', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/jmhz/employment-evidence-options$#', 'payroll', AccessLevel::READ],
         ['GET', '#^/api/payroll/jmhz/municipalities$#', 'payroll', AccessLevel::READ],
         ['GET', '#^/api/payroll/jmhz/identities/[0-9]+$#', 'payroll', AccessLevel::READ],
@@ -352,12 +357,14 @@ final class RoutePermissionMap
         ['*', '#^/api/payroll/time/(shifts|entries(?:/batch)?|imports(?:/preview)?)$#', 'payroll.time.write', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/approve$#', 'payroll.approve', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/manual-summary$#', 'payroll.time.write', AccessLevel::WRITE],
+        ['*', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/imported-hours/[0-9]+/convert$#', 'payroll.time.write', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/work-source$#', 'payroll.time.write', AccessLevel::WRITE],
         // Ruší i mzdové vstupy z importu; akce navíc vyžaduje payroll.inputs.write.
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/switch-to-entries$#', 'payroll.time.write', AccessLevel::WRITE],
         // Hromadné schválení měsíců z dávky importu docházky — totéž právo jako
         // schválení měsíce po jednom. Musí stát před obecným `/payroll/time(/|$)`.
         ['POST', '#^/api/payroll/time/imports/attendance/[0-9]+/apply$#', 'payroll.approve', AccessLevel::WRITE],
+        ['POST', '#^/api/payroll/time/imports/attendance/[0-9]+/adopt-hourly-agreement-hours$#', 'payroll.time.write', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/reopen$#', 'payroll.reopen', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/year-close/[0-9]{4}$#', 'payroll', AccessLevel::READ],
         ['POST', '#^/api/payroll/year-close/[0-9]{4}/close$#', 'payroll.approve', AccessLevel::WRITE],
@@ -690,6 +697,7 @@ final class RoutePermissionMap
         ['*', '#^/api/payroll/settings/activation$#', 'payroll.settings', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/settings/account-options$#', 'payroll.settings', AccessLevel::READ],
         ['GET', '#^/api/payroll/settings/employer$#', 'payroll.settings', AccessLevel::READ],
+        ['GET', '#^/api/payroll/onboarding-defaults$#', 'payroll', AccessLevel::READ],
         ['*', '#^/api/payroll/settings/employer$#', 'payroll.settings', AccessLevel::WRITE],
         // Jen příznaky „je co převzatého": rozhodnout o viditelnosti záložky musí
         // i ten, kdo nesmí otevřít sestavu za ní, proto základní právo modulu.
@@ -1018,6 +1026,7 @@ final class RoutePermissionMap
         // modulový fallback `reports`.
         ['GET', '#^/api/tax/foreign-income/catalog$#', 'reports', AccessLevel::READ],
         ['POST', '#^/api/tax/foreign-income/[a-z0-9]+/xml$#', 'reports.export', AccessLevel::WRITE],
+        ['POST', '#^/api/tax/eet-off/projection$#', 'reports', AccessLevel::READ],
         ['GET', '#^/api/(reports|tax-return)(/|$).*(xml|export|pdf|download)#', 'reports.export', AccessLevel::READ],
         ['GET', '#^/api/(reports|tax-return|tax)(/|$)#', 'reports', AccessLevel::READ],
         ['*', '#^/api/(reports|tax-return|tax)(/|$)#', 'reports', AccessLevel::WRITE],
@@ -1273,6 +1282,12 @@ final class RoutePermissionMap
             return new RoutePermission(self::PUBLIC);
         }
         if (in_array($path, self::SELF_PATHS, true)) {
+            return new RoutePermission(self::SELF_SERVICE);
+        }
+        if (in_array($method, ['GET', 'HEAD', 'PUT'], true) && $path === '/api/user/preferences/notifications.company_messages_email') {
+            return new RoutePermission(self::SELF_SERVICE);
+        }
+        if (in_array($method, ['GET', 'HEAD'], true) && preg_match('#^/api/locate/company_message_topic/[0-9]+$#D', $path) === 1) {
             return new RoutePermission(self::SELF_SERVICE);
         }
         // Správa vlastních přístupových klíčů (přejmenování, smazání, zkušební ověření)

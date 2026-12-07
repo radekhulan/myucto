@@ -26,9 +26,9 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
  * aktualizace 9. 9. 2026), na
  * který odkazují Pokyny k vyplnění REGZEC (ID 10249), a systematická část
  * NKPZ ČSÚ (nkpz_systematicka_cast.xlsx, řádek 42). Kód 2219 v příloze
- * sdělení ČSÚ č. 401/2024 Sb. je tisková chyba, kterou převzala iSMS ČSÚ
- * (číselník 80145) a zařadila ji pod 221; aplikace ji proto nepoužívá
- * ({@see PayrollRegistrationNkpzClassification} zůstává jen referencí).
+ * sdělení ČSÚ č. 401/2024 Sb. je tisková chyba, kterou převzala iSMS ČSÚ.
+ * Sdělení č. 228/2026 Sb. mění názvy k 1. 12. 2026, nabídka použije nové
+ * popisky jen u stávajících kódů EDV, nikoli odlišný výčet ČSÚ.
  * Výčet EDV 1.4.0.6 a 1.5.0.3 je řádek po řádku shodný.
  */
 final class PayrollRegistrationEmploymentStatusCodebook
@@ -45,16 +45,37 @@ final class PayrollRegistrationEmploymentStatusCodebook
     private static ?array $entries = null;
 
     /** @return list<array{code:string,label:string}> */
-    public static function options(JmhzSpecVersion $version = JmhzSpecVersion::V2026): array
+    public static function options(
+        JmhzSpecVersion $version = JmhzSpecVersion::V2026,
+        ?string $effectiveOn = null,
+    ): array
     {
+        $effectiveOn ??= $version === JmhzSpecVersion::V2027 ? JmhzSpecVersion::FIRST_2027_EVENT_DATE : null;
+        $revisedLabels = $effectiveOn !== null && $effectiveOn >= PayrollRegistrationNkpzClassification::REVISION_EFFECTIVE_FROM
+            ? array_diff_assoc(
+                PayrollRegistrationNkpzClassification::leaves(effectiveOn: $effectiveOn),
+                PayrollRegistrationNkpzClassification::leaves(effectiveOn: '2026-11-30'),
+            )
+            : [];
         $options = [];
         foreach (self::entriesFor($version) as $code => $label) {
             // Čtyřmístný klíč PHP drží jako int; bez přetypování by šel do JSON
             // jako číslo a formulář by uložený kód „1111" v nabídce nenašel.
-            $options[] = ['code' => (string) $code, 'label' => $label];
+            $options[] = ['code' => (string) $code, 'label' => $revisedLabels[$code] ?? $label];
         }
 
         return $options;
+    }
+
+    /** @return array{effective_from:string,options:list<array{code:string,label:string}>} */
+    public static function revisedOptions(): array
+    {
+        $effectiveFrom = PayrollRegistrationNkpzClassification::REVISION_EFFECTIVE_FROM;
+
+        return [
+            'effective_from' => $effectiveFrom,
+            'options' => self::options(effectiveOn: $effectiveFrom),
+        ];
     }
 
     public static function isKnown(string $code, JmhzSpecVersion $version = JmhzSpecVersion::V2026): bool

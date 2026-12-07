@@ -134,6 +134,7 @@ vi.mock('@/stores/supplier', () => ({
 
 import InvoiceEditor from '@/pages/purchase-invoices/InvoiceEditor.vue'
 import { stubSplitWidth } from '@/components/documents/__tests__/previewSplitTestUtils'
+import { setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
 
 function makeInvoice(overrides: Partial<PurchaseInvoice> = {}): PurchaseInvoice {
   return {
@@ -256,10 +257,12 @@ describe('InvoiceEditor.vue — výchozí stav PDF náhledu (FR5)', () => {
     m.get.mockReset()
     m.expenseSuggestions.mockReset()
     m.expenseSuggestions.mockResolvedValue({ items: {} })
+    setLoadedDisplayPrefs({ preview_open: false })
     stubSplitWidth(976)
   })
 
   afterEach(() => {
+    setLoadedDisplayPrefs({})
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -280,20 +283,21 @@ describe('InvoiceEditor.vue — výchozí stav PDF náhledu (FR5)', () => {
     expect(wrapper.find('iframe').exists()).toBe(true)
   })
 
-  it('koncept ze strukturovaného ISDOC (source_format=isdoc) → náhled zůstává zavřený', async () => {
-    m.get.mockResolvedValue(makeInvoice({ status: 'draft', source_format: 'isdoc' }))
+  it.each(['isdoc', 'isdocx'] as const)('u konceptu z %s respektuje uložené vypnutí náhledu', async (source_format) => {
+    m.get.mockResolvedValue(makeInvoice({ status: 'draft', source_format }))
     const wrapper = mount(InvoiceEditor, { global: { stubs } })
     await flushPromises()
 
     expect(wrapper.find('iframe').exists()).toBe(false)
   })
 
-  it('koncept z ISDOCX balíčku → náhled taky zůstává zavřený (taky strukturovaný, ne AI)', async () => {
-    m.get.mockResolvedValue(makeInvoice({ status: 'draft', source_format: 'isdocx' }))
+  it.each(['isdoc', 'isdocx'] as const)('u konceptu z %s otevře náhled podle výchozí předvolby', async (source_format) => {
+    setLoadedDisplayPrefs({})
+    m.get.mockResolvedValue(makeInvoice({ status: 'draft', source_format }))
     const wrapper = mount(InvoiceEditor, { global: { stubs } })
     await flushPromises()
 
-    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(wrapper.find('iframe').exists()).toBe(true)
   })
 
   it('doklad už přijatý (status=received) z AI extrakce → náhled se nevnucuje (uživatel ho už zkontroloval)', async () => {

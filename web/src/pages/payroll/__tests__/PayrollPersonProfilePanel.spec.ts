@@ -293,6 +293,30 @@ describe('PayrollPersonProfilePanel', () => {
     expect(mocks.error).not.toHaveBeenCalled()
   })
 
+  it('po neúspěšné kontrole hotové karty zachová rozepsanou adresu a nabídne opravu nebo koncept', async () => {
+    mocks.personProfile.mockResolvedValue({ ...profile(), profile_status: 'ready' })
+    mocks.savePersonProfile.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { data: { error: { profile_missing_sections: ['contacts'] } } },
+    })
+    const wrapper = await mountedPanel()
+    const street = wrapper.get('[data-panel-anchor="addresses"]').findAll('label')
+      .find(label => label.text().includes('payroll.people.profile.street'))!.get('input')
+    await street.setValue('Zkušební 12')
+    await wrapper.get('[data-test="save-profile"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="profile-missing-sections"]').text())
+      .toContain('payroll.people.profile.ready_check_contact')
+    expect((street.element as HTMLInputElement).value).toBe('Zkušební 12')
+    await wrapper.get('[data-test="save-profile-incomplete"]').trigger('click')
+    await flushPromises()
+    expect(mocks.savePersonProfile).toHaveBeenLastCalledWith(17, expect.objectContaining({
+      profile_status: 'setup',
+      addresses: [expect.objectContaining({ street_line: 'Zkušební 12' })],
+    }))
+  })
+
   it('zobrazuje pouze maskované citlivé hodnoty', async () => {
     const wrapper = await mountedPanel()
 
@@ -303,6 +327,16 @@ describe('PayrollPersonProfilePanel', () => {
     await openPayout(wrapper)
     expect(wrapper.text()).toContain('••••••0005/0100')
     expect(wrapper.get<HTMLInputElement>('[data-test="bank-account-plaintext"]').element.value).toBe('')
+  })
+
+  it('otevře výplatu z přehledu osoby bez založení účtu nebo odkrytí údajů', async () => {
+    const wrapper = await mountedPanel()
+
+    await wrapper.vm.focusPayout()
+    expect(wrapper.get('[data-test="profile-account-value"]').text()).toBe('••••••0005/0100')
+    expect(wrapper.findAll('[data-test="profile-account-value"]')).toHaveLength(1)
+    expect(mocks.revealPersonSensitive).not.toHaveBeenCalled()
+    expect(mocks.savePersonProfile).not.toHaveBeenCalled()
   })
 
   /**

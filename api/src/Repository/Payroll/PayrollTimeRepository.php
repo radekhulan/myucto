@@ -1146,6 +1146,19 @@ final class PayrollTimeRepository
                 $copy = $pdo->prepare('INSERT INTO payroll_time_month_manual_segments (supplier_id, summary_id, sequence_no, date_from, date_to, worked_duration_units, overtime_duration_units, worked_days) SELECT supplier_id, ?, sequence_no, date_from, date_to, worked_duration_units, overtime_duration_units, worked_days FROM payroll_time_month_manual_segments WHERE supplier_id = ? AND summary_id = ?');
                 $copy->execute([$newSummaryId, $supplierId, $previousManual['id']]);
             }
+            if (($month['work_source'] ?? 'entries') === 'import_summary') {
+                $pdo->prepare(
+                    'INSERT INTO payroll_time_month_import_summaries
+                        (supplier_id, time_month_id, time_month_revision_no, employment_id, period_start,
+                         attendance_import_id, values_json, worked_days, sources_json, content_sha256, created_by)
+                     SELECT supplier_id, time_month_id, ?, employment_id, period_start,
+                            attendance_import_id, values_json, worked_days, sources_json, content_sha256, ?
+                       FROM payroll_time_month_import_summaries
+                      WHERE supplier_id = ? AND time_month_id = ? AND time_month_revision_no < ?
+                      ORDER BY time_month_revision_no DESC
+                      LIMIT 1',
+                )->execute([$nextRevision, $userId, $supplierId, $month['id'], $nextRevision]);
+            }
             $this->insertMonthEvent($month, 'reopened', $reason, $userId);
             $this->commitTransactionScope($scope);
         } catch (\Throwable $e) {
@@ -1341,8 +1354,17 @@ final class PayrollTimeRepository
     }
 
     /** @param list<array<string,mixed>> $segments @return array<string,mixed> */
-    public function saveManualSummary(int $supplierId, int $employmentId, string $periodStart, int $expectedVersion, ?string $reason, bool $replaceSource, array $segments, ?int $userId): array
-    {
+    public function saveManualSummary(
+        int $supplierId,
+        int $employmentId,
+        string $periodStart,
+        int $expectedVersion,
+        ?string $reason,
+        bool $replaceSource,
+        array $segments,
+        ?int $userId,
+        ?string $importSourceHash = null,
+    ): array {
         $pdo = $this->db->pdo();
         $scope = $this->beginTransactionScope();
         try {
@@ -1353,6 +1375,10 @@ final class PayrollTimeRepository
             if ($source !== 'manual_summary' && !$replaceSource
                 && ($source === 'import_summary' || $this->hasEntriesInPeriod($supplierId, $employmentId, $periodStart))) {
                 throw new \InvalidArgumentException('Měsíc již má jiný zdroj hodin; jeho nahrazení je nutné výslovně potvrdit.');
+            }
+            $import = $importSourceHash === null ? null : $this->importSummary($supplierId, $employmentId, $periodStart);
+            if ($importSourceHash !== null && ($import === null || !hash_equals($import['content_sha256'], $importSourceHash))) {
+                throw new \InvalidArgumentException('Podklad importu se změnil. Obnovte seznam a znovu zkontrolujte hodiny.');
             }
             if ($source === 'import_summary') {
                 $this->assertNoActiveImportInputs($supplierId, $employmentId, $periodStart);
@@ -1402,7 +1428,7 @@ final class PayrollTimeRepository
                 // jiného zdroje. První zadání do prázdného měsíce ho nemá.
                 if ($existing !== null || $source === 'import_summary'
                     || ($source !== 'manual_summary' && $this->hasEntriesInPeriod($supplierId, $employmentId, $periodStart))) {
-                    throw new \InvalidArgumentException('Uveďte důvod změny hodin (nejvýše ' . \MyInvoice\Service\Payroll\Time\PayrollTimeService::SOURCE_REASON_MAX_LENGTH . ' znaků).');
+                    throw new \InvalidArgumentException('Uveďte důvod změny hodin.');
                 }
                 $reason = self::MANUAL_SUMMARY_INITIAL_REASON;
             }
@@ -1426,6 +1452,10 @@ final class PayrollTimeRepository
                 $insert->execute([$supplierId, $summaryId, $index + 1, $segment['date_from'], $segment['date_to'], $segment['worked_duration_units'], $segment['overtime_duration_units'], $segment['worked_days']]);
             }
             $eventReason = $source === 'manual_summary' ? $reason : "Zdroj {$source} → manual_summary: {$reason}";
+            if ($import !== null) {
+                $provenance = sprintf('Import docházky #%d, podklad #%d. ', $import['attendance_import_id'], $import['id']);
+                $eventReason = $provenance . $eventReason;
+            }
             $this->insertMonthEvent($month, 'changed', $eventReason, $userId);
             $this->commitTransactionScope($scope);
         } catch (\Throwable $e) {

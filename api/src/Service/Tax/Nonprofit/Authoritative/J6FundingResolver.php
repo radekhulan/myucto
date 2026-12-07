@@ -167,6 +167,26 @@ final readonly class J6FundingResolver
         }
     }
 
+    /**
+     * Konečný režim vybraných zdrojových řádků po ročním testu činnosti (čerpání fondu, které krátí náklad až podle testu).
+     *
+     * @param list<string> $sourceIds
+     * @return array<string,string>
+     */
+    public function resolvedRegimes(array $sourceIds): array
+    {
+        if ($sourceIds === []) return [];
+        $marks = implode(',', array_fill(0, count($sourceIds), '?'));
+        $out = [];
+        foreach ($this->store->stream("SELECT s.source_id, CASE WHEN s.regime='pending' THEN g.regime ELSE s.regime END AS regime
+            FROM {sources} s LEFT JOIN {activity_group_results} g ON g.group_id=s.group_id
+            WHERE s.current_row=1 AND s.source_id IN ($marks)", array_values($sourceIds), 'source_id') as $row) {
+            if (!is_string($row['regime'])) throw new \UnexpectedValueException('J6 activity result is missing.');
+            $out[(string) $row['source_id']] = $row['regime'];
+        }
+        return $out;
+    }
+
     public function usageRows(): iterable
     {
         $id = self::ID;
@@ -247,7 +267,7 @@ final readonly class J6FundingResolver
     {
         $negative = $this->store->scalar("SELECT 1 FROM {sources} s LEFT JOIN {funding_members} m
             ON m.pool_kind=s.kind AND m.member_id=s.source_id
-            WHERE m.member_id IS NULL AND s.amount_cents<0 AND (s.kind='revenue' OR ?=1) LIMIT 1", [$hasFunding ? 1 : 0]);
+            WHERE m.member_id IS NULL AND s.amount_cents<0 AND s.kind<>'receipt' AND (s.kind='revenue' OR ?=1) LIMIT 1", [$hasFunding ? 1 : 0]);
         if ($negative !== false) {
             $this->review('Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování.');
         }
@@ -255,7 +275,7 @@ final readonly class J6FundingResolver
             SELECT s.kind,s.source_id,s.amount_cents,s.deductible_cents,'{}'
             FROM {sources} s LEFT JOIN {funding_members} m ON m.pool_kind=s.kind AND m.member_id=s.source_id
             WHERE m.member_id IS NULL AND s.current_row=1 AND s.amount_cents>0
-                AND (s.kind='expense' OR s.title IN ('gift','public_operating_grant','public_investment_grant'))");
+                AND (s.kind='expense' OR s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant'))");
         $this->store->exec('INSERT INTO {resolved_pool_members}(pool_kind,anchor,member_id)
             SELECT r.pool_kind,r.anchor,r.anchor FROM {resolved_pools} r
             WHERE NOT EXISTS(SELECT 1 FROM {funding_members} m WHERE m.pool_kind=r.pool_kind AND m.anchor=r.anchor)');
@@ -354,14 +374,14 @@ final readonly class J6FundingResolver
         $this->store->exec("INSERT INTO {" . $table . "}(cost_id,excluded_cents)
             SELECT e.cost_id,SUM(e.overlap_cents)
             FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
-            WHERE src.regime IN ('exempt','out_of_scope') GROUP BY e.cost_id");
+            WHERE src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") GROUP BY e.cost_id");
     }
 
     private function resolveActivity(string $activity): int
     {
         $this->materializeExclusions('activity_exclusions');
         $stmt = $this->store->prepare("SELECT s.group_id,s.cohort,
-                SUM(CASE WHEN s.kind='revenue' THEN s.amount_cents ELSE 0 END) AS revenue_cents,
+                SUM(CASE WHEN s.kind IN ('revenue','receipt') THEN s.amount_cents ELSE 0 END) AS revenue_cents,
                 SUM(CASE WHEN s.kind='expense' THEN s.deductible_cents-COALESCE(x.excluded_cents,0) ELSE 0 END) AS cost_cents
             FROM {sources} s LEFT JOIN {activity_exclusions} x ON x.cost_id=s.source_id
             WHERE s.current_row=1 AND s.activity_kind_id=? AND s.regime='pending'
@@ -378,7 +398,7 @@ final readonly class J6FundingResolver
         $mixed = $positive && $nonpositive;
         $insert = $this->store->prepare('INSERT INTO {activity_group_results}(group_id,activity_kind_id,cohort,revenue_cents,cost_cents,regime,contribution_cents)
             VALUES(?,?,?,?,?,?,?)');
-        $update = $this->store->prepare("UPDATE {sources} SET regime=?,method=? WHERE current_row=1 AND kind='revenue' AND group_id=? AND regime='pending'");
+        $update = $this->store->prepare("UPDATE {sources} SET regime=?,method=? WHERE current_row=1 AND kind IN ('revenue','receipt') AND group_id=? AND regime='pending'");
         $count = 0;
         foreach ($groups as $group) {
             $revenue = (int) $group['revenue_cents'];
@@ -409,7 +429,7 @@ final readonly class J6FundingResolver
         $this->store->exec("CREATE TEMPORARY TABLE {cycle_revenues} (source_id $id PRIMARY KEY, group_id {$this->label()}) ENGINE=InnoDB");
         $this->store->exec("INSERT INTO {cycle_revenues}(source_id,group_id)
             SELECT s.source_id,s.group_id FROM {sources} s JOIN {cycle_groups} g ON g.group_id=s.group_id
-            WHERE s.current_row=1 AND s.kind='revenue' AND s.regime='pending'");
+            WHERE s.current_row=1 AND s.kind IN ('revenue','receipt') AND s.regime='pending'");
         $this->store->exec($this->groupResultSchema('cycle_solution'));
         $count = (int) $this->store->scalar('SELECT COUNT(*) FROM {cycle_groups}');
         if ($count === 0 || $count > 10) $this->cycleReview();
@@ -420,7 +440,7 @@ final readonly class J6FundingResolver
         $groups->closeCursor();
         $reset = $this->store->prepare("UPDATE {sources} s JOIN {cycle_revenues} c ON c.source_id=s.source_id
             SET s.regime='pending',s.method='return'");
-        $assume = $this->store->prepare("UPDATE {sources} SET regime=?,method=? WHERE current_row=1 AND kind='revenue' AND group_id=?");
+        $assume = $this->store->prepare("UPDATE {sources} SET regime=?,method=? WHERE current_row=1 AND kind IN ('revenue','receipt') AND group_id=?");
         $solution = false;
         $uncertain = false;
         for ($state = 0; $state < (1 << $count); ++$state) {
@@ -460,7 +480,7 @@ final readonly class J6FundingResolver
         $this->store->exec('INSERT INTO {activity_group_results} SELECT * FROM {cycle_solution}');
         $this->store->exec("UPDATE {sources} s JOIN {cycle_solution} c ON c.group_id=s.group_id
             SET s.regime=c.regime,s.method=CASE c.regime WHEN 'subject' THEN 'return' ELSE 'none' END
-            WHERE s.current_row=1 AND s.kind='revenue' AND s.regime='pending'");
+            WHERE s.current_row=1 AND s.kind IN ('revenue','receipt') AND s.regime='pending'");
         $this->store->exec('UPDATE {activity_nodes} n JOIN (SELECT DISTINCT activity_kind_id FROM {cycle_solution}) c
             ON c.activity_kind_id=n.activity_kind_id SET n.resolved=1');
         $this->resolvedFunding();
@@ -498,7 +518,7 @@ final readonly class J6FundingResolver
         ) ENGINE=InnoDB");
         $this->store->exec("INSERT INTO {candidate_group_totals}(group_id,activity_kind_id,cohort,revenue_cents,cost_cents)
             SELECT s.group_id,s.activity_kind_id,s.cohort,
-                SUM(CASE WHEN s.kind='revenue' THEN s.amount_cents ELSE 0 END),
+                SUM(CASE WHEN s.kind IN ('revenue','receipt') THEN s.amount_cents ELSE 0 END),
                 SUM(CASE WHEN s.kind='expense' THEN s.deductible_cents-COALESCE(x.excluded_cents,0) ELSE 0 END)
             FROM {sources} s LEFT JOIN {candidate_exclusions} x ON x.cost_id=s.source_id
             WHERE s.current_row=1 AND EXISTS(SELECT 1 FROM {cycle_groups} c WHERE c.group_id=s.group_id)
@@ -528,15 +548,15 @@ final readonly class J6FundingResolver
     private function resolvedFunding(): void
     {
         $costs = $this->store->stream("SELECT s.source_id,s.amount_cents,s.deductible_cents,
-                COALESCE(SUM(CASE WHEN src.regime IN ('exempt','out_of_scope') THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
-                COALESCE(SUM(CASE WHEN src.regime IN ('exempt','out_of_scope') THEN e.overlap_cents ELSE 0 END),0) AS excluded_total
+                COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
+                COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.overlap_cents ELSE 0 END),0) AS excluded_total
             FROM {sources} s JOIN {funding_link_eval} e ON e.cost_id=s.source_id
             JOIN {sources} src ON src.source_id=e.source_anchor GROUP BY s.source_id,s.amount_cents,s.deductible_cents", [], 'source_id');
         foreach ($costs as $row) NonprofitTaxRules::cumulativeFundingOverlap(
             (int) $row['exempt_total'], (int) $row['excluded_total'], (int) $row['amount_cents'], (int) $row['deductible_cents']);
         $pools = $this->store->stream("SELECT p.anchor,p.amount_cents,p.deductible_cents,
-                COALESCE(SUM(CASE WHEN src.regime IN ('exempt','out_of_scope') THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
-                COALESCE(SUM(CASE WHEN src.regime IN ('exempt','out_of_scope') THEN e.overlap_cents ELSE 0 END),0) AS excluded_total
+                COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
+                COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.overlap_cents ELSE 0 END),0) AS excluded_total
             FROM {resolved_pools} p JOIN {funding_link_eval} e ON e.cost_anchor=p.anchor
             JOIN {sources} src ON src.source_id=e.source_anchor WHERE p.pool_kind='expense'
             GROUP BY p.anchor,p.amount_cents,p.deductible_cents", [], 'anchor');

@@ -51,7 +51,9 @@ měsíční ZIP**. Neběží-li na instalaci zpracování na pozadí, nabídne a
 **Spustit zpracování**.
 
 1. Otevřete `Mzdy → Dokumenty a výstupy`, záložku **Měsíční výstupy**,
-   a zvolte období.
+   a zkontrolujte období. Při otevření z menu má poslední zpracovaný měsíc
+   přednost před novějším rozpracovaným měsícem zapamatovaným z jiné agendy.
+   Období můžete změnit v horní části stránky.
 2. Zkontrolujte seznam: zaměstnanec, mzdová účtárna, číslo revize, čas
    vytvoření a velikost.
 3. Otevřete náhled a ověřte identifikaci zaměstnavatele, vztah, částky
@@ -86,9 +88,14 @@ archivu dokumentů se neukládá.
 
 ## 83.4 Krok za krokem: rozeslat výplatní pásky
 
-1. Ověřte jednou nastavení: v `Mzdy → Nastavení mezd`, záložce **Politiky
-   a připravenost**, má zaměstnavatelská politika kanál **Portál
-   zaměstnance** s vyplněným datem ověření.
+Zabezpečené doručování je na instalaci ve výchozím stavu povolené. Správce ho
+může vypnout nastavením `payroll → secure_delivery → enabled` na `false`
+v `cfg.local.php`. U Dockeru je soubor v datovém svazku, obvykle
+`/data/cfg.local.php`.
+
+1. V `Mzdy → Nastavení mezd → Politiky a připravenost` v politice platné
+   pro období dokladu zvolte **Bezpečný kanál doručení → Portál zaměstnance**
+   a vyplňte **Kanál ověřen dne**.
 2. Na kartě zaměstnance musí být zvolené elektronické doručení a aktivní
    primární e-mail.
 3. V `Mzdy → Dokumenty a výstupy`, záložce **Měsíční výstupy**, klikněte
@@ -170,7 +177,7 @@ vydat do 8 dnů):
 4. Potvrzení předejte a žádost označte jako **Vyřízeno**.
 
 **Stejnopis evidenčního listu pro zaměstnance:** na obrazovce evidenčního
-listu (`Mzdy → Podání a hlášení`, **Mimořádná podání ▾ → Evidenční list DP**)
+listu (`Mzdy → Podání a hlášení`, **Další ▾ → Evidenční list DP**)
 klikněte na **Stejnopis pro zaměstnance (PDF)**. Tiskne se ze zmrazeného
 listu, takže říká přesně to, co jde na ČSSZ. Stejnopis nese identifikaci
 zaměstnance (jméno, příjmení, rodné příjmení, rodné číslo, datum a místo

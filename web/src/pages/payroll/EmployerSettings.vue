@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import TabIcon from '@/components/ui/TabIcon.vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -14,6 +15,7 @@ import {
 } from '@/api/payroll'
 import { useAuthStore } from '@/stores/auth'
 import { formatDate } from '@/composables/useFormat'
+import { resetPayrollOffices } from '@/composables/usePayrollOffices'
 import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
 import { btnFilled, btnIconSm, btnOutline, btnOutlineSm, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
@@ -24,6 +26,7 @@ import { healthInsurerOptions, isHealthInsurerCode } from '@/utils/healthInsurer
 import HealthInsurerAccounts from './HealthInsurerAccounts.vue'
 import AccidentInsuranceRateSettings from './AccidentInsuranceRateSettings.vue'
 import EmployerPolicies from './EmployerPolicies.vue'
+import PayrollAgreementTemplateSettings from './PayrollAgreementTemplateSettings.vue'
 import PayrollDimensions from './PayrollDimensions.vue'
 import RegzelProfileSettings from './RegzelProfileSettings.vue'
 import JmhzEmployerAnnualEvidenceSettings from './JmhzEmployerAnnualEvidenceSettings.vue'
@@ -50,8 +53,20 @@ const loadFailed = ref(false)
 const conflict = ref(false)
 const settings = ref<PayrollEmployerSettings | null>(null)
 const chartAccounts = ref<PayrollAccountOption[]>([])
-type SettingsTab = 'employer' | 'institutions' | 'accounting' | 'policies' | 'dimensions' | 'submissions' | 'warnings'
-const tabs: SettingsTab[] = ['employer', 'institutions', 'accounting', 'policies', 'dimensions', 'submissions', 'warnings']
+type SettingsTab = 'employer' | 'institutions' | 'accounting' | 'policies' | 'agreement_templates' | 'dimensions' | 'submissions' | 'warnings'
+const tabIcons = {
+  employer: 'user',
+  institutions: 'warehouse',
+  accounting: 'book',
+  policies: 'settings',
+  dimensions: 'table',
+  submissions: 'paperPlane',
+  warnings: 'bell',
+  agreement_templates: 'copy',
+} as const
+const tabs: SettingsTab[] = ['employer', 'institutions', 'accounting', 'policies', 'dimensions', 'submissions', 'warnings', 'agreement_templates']
+const postingRequired = computed(() => settings.value?.posting_accounts_required !== false)
+const availableTabs = computed(() => tabs.filter(tab => tab !== 'accounting' || postingRequired.value))
 /* Skrývat a obnovovat varování smí ten, kdo schvaluje běhy — stejně jako server. */
 const canManageWarnings = computed(() => auth.canWrite('payroll.approve'))
 // `?tab=` musí platit pro KAŽDOU záložku, ne jen pro `submissions`. Dokud se
@@ -62,6 +77,9 @@ const initialTab = String(route.query.tab ?? '')
 const activeTab = ref<SettingsTab>(
   (tabs as string[]).includes(initialTab) ? initialTab as SettingsTab : 'employer',
 )
+watch(() => route.query.tab, value => {
+  if (typeof value === 'string' && availableTabs.value.some(tab => tab === value)) activeTab.value = value as SettingsTab
+})
 
 type AccountKey = PayrollAccountKey
 type FormOffice = PayrollEmployerSettings['offices'][number] & {
@@ -69,7 +87,7 @@ type FormOffice = PayrollEmployerSettings['offices'][number] & {
   /** true = uživatel do kódu sáhl ručně, přestaň ho odvozovat z názvu */
   code_manual?: boolean
 }
-type EmployerSettingsForm = Omit<PayrollEmployerSettingsPayload, 'offices'>
+type EmployerSettingsForm = Omit<PayrollEmployerSettingsPayload, 'offices' | 'accounts'> & { accounts: PayrollEmployerAccounts }
 
 const accountRows: Array<{
   key: string
@@ -189,6 +207,7 @@ function clearTestVsServerError(office: FormOffice): void {
 }
 
 const canWrite = computed(() => auth.canWrite('payroll.settings'))
+const canWriteAgreementTemplates = computed(() => auth.canWrite('payroll.employment.write'))
 const canWriteSubmissions = computed(() => auth.canWrite('payroll.submissions'))
 const activeOffices = computed(() => formOffices.value.filter(office => office.is_active))
 const officeOptions = computed(() => activeOffices.value
@@ -228,7 +247,7 @@ const emailValid = computed(() => {
   return email === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 })
 const accountsValid = computed(() =>
-  (Object.keys(form.accounts) as AccountKey[])
+  !postingRequired.value || (Object.keys(form.accounts) as AccountKey[])
     .every(key => payrollAccountError(chartAccounts.value, key, form.accounts[key]) === null),
 )
 const officesValid = computed(() =>
@@ -282,13 +301,11 @@ async function load() {
   loading.value = true
   loadFailed.value = false
   try {
-    const [value, accounts] = await Promise.all([
-      payrollApi.employerSettings(),
-      payrollApi.accountOptions(),
-    ])
-    chartAccounts.value = accounts
+    const value = await payrollApi.employerSettings()
+    chartAccounts.value = value.posting_accounts_required === false ? [] : await payrollApi.accountOptions()
     settings.value = value
     fillForm(value)
+    if (!postingRequired.value && activeTab.value === 'accounting') activeTab.value = 'employer'
     conflict.value = false
   } catch {
     loadFailed.value = true
@@ -314,8 +331,7 @@ async function save() {
       payroll_contact_email: nullable(form.payroll_contact_email),
       payroll_contact_phone: nullable(form.payroll_contact_phone),
       wage_rounding: form.wage_rounding,
-      posting_granularity: form.posting_granularity,
-      accounts: normalizedAccounts(),
+      ...(postingRequired.value ? { posting_granularity: form.posting_granularity, accounts: normalizedAccounts() } : {}),
       offices: formOffices.value.map(office => ({
         code: office.code.trim().toUpperCase(),
         name: office.name.trim(),
@@ -331,6 +347,7 @@ async function save() {
     settings.value = value
     fillForm(value)
     testVsServerErrors.value = {}
+    resetPayrollOffices()
     toast.success(t('payroll.employer.saved'))
   } catch (error: unknown) {
     const vsError = csszVariableSymbolError(error)
@@ -662,17 +679,18 @@ onMounted(async () => {
       :aria-label="t('payroll.employer.tabs.label')"
     >
       <button
-        v-for="tab in tabs"
+        v-for="tab in availableTabs"
         :key="tab"
         type="button"
         role="tab"
         :aria-selected="activeTab === tab"
-        class="-mb-px cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+        class="-mb-px inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
         :class="activeTab === tab
           ? 'border-payroll-600 text-payroll-600'
           : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
         @click="activeTab = tab"
       >
+        <TabIcon :name="tabIcons[tab]" />
         {{ t(`payroll.employer.tabs.${tab}`) }}
       </button>
     </nav>
@@ -1115,7 +1133,9 @@ onMounted(async () => {
         </label>
       </section>
 
-      <EmployerPolicies v-if="activeTab === 'policies'" :can-write="canWrite" />
+      <EmployerPolicies v-if="activeTab === 'policies'" :can-write="canWrite" :period="String(route.query.period ?? '')" />
+
+      <PayrollAgreementTemplateSettings v-if="activeTab === 'agreement_templates'" :can-write="canWriteAgreementTemplates" />
 
       <PayrollDimensions v-if="activeTab === 'dimensions'" :can-write="canWrite" />
 

@@ -66,6 +66,11 @@ final class PayrollHistoricalPeriodService
         return $this->startPeriods[$supplierId] = $normalized;
     }
 
+    public function startPeriodForUpdate(int $supplierId): ?string
+    {
+        return self::normalize($this->moduleState->get($supplierId, true)['start_period']);
+    }
+
     /**
      * Předchází období prvnímu mzdovému období firmy?
      *

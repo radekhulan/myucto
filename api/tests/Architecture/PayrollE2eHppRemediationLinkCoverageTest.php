@@ -71,6 +71,7 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
      */
     private const DYNAMIC_PATHS = [
         'count($entities)===1?$entities[0][\'remediation_path\']:$guidance[\'remediation_path\']' => 'PayrollRunIssueGuidance::describe(payout_rule_missing): kryje testDynamicPathHelpersLeadToExistingPages přes katalog návodů',
+        '$guidance[\'remediation_path\']' => 'testDynamicPathHelpersLeadToExistingPages ověřuje odkaz k doplnění výplatního pravidla',
         '$blocker[\'remediation\']' => 'PayrollHourlyWageMaterializer: literály kryje testEveryPathLiteralLeadsToAnExistingPage',
         '$hourlyLink' => 'literály v PayrollRunSnapshotBuilder',
         'self::hourlyBlockerLink((string) $blocker[\'code\'], $periodStart, $employmentId, $hourlyLink, (array) ($blocker[\'context\'] ?? []))' => 'testDynamicPathHelpersLeadToExistingPages',
@@ -305,6 +306,10 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
     public function testDynamicPathHelpersLeadToExistingPages(): void
     {
         $problems = [];
+        foreach ([null, 11] as $employeeId) {
+            $payout = PayrollRunIssueGuidance::describe('payout_rule_missing', $employeeId);
+            $this->checkLink('payout_rule_missing ' . ($employeeId ?? 'all'), $payout['remediation_path'], $problems);
+        }
         $hourly = new \ReflectionMethod(PayrollRunSnapshotBuilder::class, 'hourlyBlockerLink');
         foreach (['hourly_average_earning_missing', 'hourly_time_missing', 'hourly_premium_evidence_missing', 'hourly_other'] as $code) {
             $path = $hourly->invoke(null, $code, self::PERIOD_START, 22, '/payroll/people?person=11&employment=22&panel=employment_terms', []);

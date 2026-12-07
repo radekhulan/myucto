@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Migration;
 
+use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
 use MyInvoice\Service\Bank\StatementMatcher;
 use MyInvoice\Service\Invoice\InvoicePaymentService;
@@ -12,6 +13,7 @@ use MyInvoice\Service\Invoice\PaymentTaxDocumentNotApplicableException;
 use MyInvoice\Service\Invoice\TakenOverPayment;
 use MyInvoice\Service\Migration\MoneyS3\MoneyS3SettledPaymentRepair;
 use MyInvoice\Service\Migration\MoneyS3\MoneyS3SettledPayments;
+use MyInvoice\Service\Migration\Shared\ImportedTaxDocumentSettlement;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use PDO;
 
@@ -122,6 +124,15 @@ final class MoneyS3SettledPaymentsTest extends MoneyS3ImportTestCase
         $payment = (int) $this->scalar("SELECT id FROM invoice_payments WHERE invoice_id = ? AND source = 'bank'", [$proforma]);
         self::assertGreaterThan(0, $payment);
         self::assertSame($taxDocument, (int) $this->scalar('SELECT tax_document_invoice_id FROM invoice_payments WHERE id = ?', [$payment]));
+        $stmt = $this->db->pdo()->prepare('SELECT status, paid_at, amount_to_pay, advance_paid_amount, paid_total FROM invoices WHERE id = ?');
+        $stmt->execute([$taxDocument]);
+        self::assertSame([
+            'status' => 'paid', 'paid_at' => '2025-09-05', 'amount_to_pay' => '0.00',
+            'advance_paid_amount' => '1210.00', 'paid_total' => '0.00',
+        ], $stmt->fetch(PDO::FETCH_ASSOC));
+        self::assertSame(0, $this->rowCount('invoice_payments', $this->supplierId, "invoice_id = {$taxDocument}"));
+        self::assertSame(1, $this->rowCount('journal_entries', $this->supplierId,
+            "source_type = 'invoice' AND source_id = {$taxDocument} AND reversed_by IS NULL"));
 
         // Úhrada zálohy zápočtem (platba bez dokladu úhrady) se naváže na svůj DDKP stejně.
         $settled = $this->invoice('ZV25051');
@@ -132,6 +143,25 @@ final class MoneyS3SettledPaymentsTest extends MoneyS3ImportTestCase
         $before = $count();
         self::assertSame($taxDocument, $this->container(PaymentTaxDocumentCreator::class)->createForPayment($payment));
         self::assertSame($before, $count());
+    }
+
+    public function testTaxDocumentStaysUnchangedWithDifferentPaymentAmountOrDateLock(): void
+    {
+        $taxDocument = $this->invoice('DD25050');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE invoices SET advance_paid_amount = 0, status = 'sent', paid_at = NULL WHERE id = ?")
+            ->execute([$taxDocument]);
+        $amount = $pdo->prepare('UPDATE invoice_payments SET amount = ? WHERE tax_document_invoice_id = ?');
+        $amount->execute(['1209.99', $taxDocument]);
+        $repair = $this->container(ImportedTaxDocumentSettlement::class);
+        self::assertSame([], $repair->settle($this->supplierId, [$taxDocument]));
+        self::assertSame(1210.0, (float) $this->scalar('SELECT amount_to_pay FROM invoices WHERE id = ?', [$taxDocument]));
+
+        $amount->execute(['1210.00', $taxDocument]);
+        $this->container(AccountingSupplierSettingsRepository::class)->setLockedUntil($this->supplierId, '2025-09-05');
+        self::assertSame([], $repair->settle($this->supplierId, [$taxDocument]));
+        self::assertSame(1210.0, (float) $this->scalar('SELECT amount_to_pay FROM invoices WHERE id = ?', [$taxDocument]));
+        self::assertSame('sent', $this->scalar('SELECT status FROM invoices WHERE id = ?', [$taxDocument]));
     }
 
     /** Platba zálohy z Money, ke které převod DDKP nenašel, nový DDKP nedostane (daň přiznala Money). */

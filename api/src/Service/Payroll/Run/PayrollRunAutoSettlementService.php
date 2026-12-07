@@ -151,7 +151,7 @@ final class PayrollRunAutoSettlementService
      *   incoming_unsettled_count:int
      * }|null
      */
-    public function coverageSummary(int $supplierId, ?int $revisionId): ?array
+    public function coverageSummary(int $supplierId, ?int $revisionId, bool $includeEmpty = false): ?array
     {
         if ($supplierId <= 0 || $revisionId === null || $revisionId <= 0) {
             return null;
@@ -161,7 +161,7 @@ final class PayrollRunAutoSettlementService
         } catch (\Throwable) {
             return null;
         }
-        if ($coverage['liability_count'] === 0) {
+        if (!$includeEmpty && $coverage['liability_count'] === 0) {
             return null;
         }
         $uncoveredCount = count($coverage['uncovered']);

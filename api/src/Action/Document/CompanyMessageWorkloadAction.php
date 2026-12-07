@@ -29,10 +29,11 @@ final class CompanyMessageWorkloadAction
         $userId = (int) ($user['id'] ?? 0);
         $client = RequestAuthorization::isClientType($request);
         $unread = $this->messages->unreadCounts([$supplierId], $userId, $client);
-        $workflow = $this->workload->counts([$supplierId], $userId);
+        $workflow = $this->workload->counts([$supplierId], $userId, $client);
         return Json::ok($response, [
             'unread_topics' => $unread[$supplierId] ?? 0,
             'action_required' => $workflow[$supplierId][$client ? 'waiting_client' : 'staff_action'] ?? 0,
+            'overdue' => $workflow[$supplierId]['overdue'] ?? 0,
         ]);
     }
 }

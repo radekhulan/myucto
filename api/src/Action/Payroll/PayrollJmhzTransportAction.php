@@ -8,6 +8,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\Payroll\PayrollImportedJmhzProtocolRepository;
 use MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository;
+use MyInvoice\Repository\Submission\SubmissionInboxRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
@@ -63,6 +64,7 @@ final class PayrollJmhzTransportAction
         // v nabídce chyběl a protokol by se nedal najít.
         private readonly PayrollImportedJmhzProtocolRepository $protocols,
         private readonly PayrollSubmissionManualAcceptanceReader $manualAcceptances,
+        private readonly SubmissionInboxRepository $inbox,
     ) {}
 
     /** @param array{submissionId:string} $args */
@@ -200,6 +202,9 @@ final class PayrollJmhzTransportAction
         $manualAcceptances = array_values(
             $this->manualAcceptances->summaries($supplierId, $environment, $submissionIds),
         );
+        $inboxProtocols = RequestAuthorization::allows($request, 'settings.signing', AccessLevel::READ)
+            ? $this->inbox->jmhzProtocolMessages($supplierId, $environment, $submissionIds)
+            : [];
 
         return $this->noStore(Json::ok($response, [
             'environment' => $environment,
@@ -207,6 +212,7 @@ final class PayrollJmhzTransportAction
             'ready_submissions' => $readySubmissions,
             'dispatched_submissions' => $dispatchedSubmissions,
             'manual_acceptances' => $manualAcceptances,
+            'inbox_protocols' => $inboxProtocols,
             'total' => $page['total'],
             'years' => $this->availableYears($supplierId, $environment),
             'limit' => $limit,
@@ -247,7 +253,7 @@ final class PayrollJmhzTransportAction
             return $denied;
         }
         $variableSymbol = $this->queryVariableSymbol($request);
-        if ($variableSymbol === null) {
+        if ($variableSymbol === null && array_key_exists('variable_symbol', $request->getQueryParams())) {
             return $this->invalid(
                 $response,
                 'Variabilní symbol zaměstnavatele musí mít nejvýše deset číslic.',
@@ -275,7 +281,7 @@ final class PayrollJmhzTransportAction
             return $denied;
         }
         $variableSymbol = $this->queryVariableSymbol($request);
-        if ($variableSymbol === null) {
+        if ($variableSymbol === null && array_key_exists('variable_symbol', $request->getQueryParams())) {
             return $this->invalid(
                 $response,
                 'Variabilní symbol zaměstnavatele musí mít nejvýše deset číslic.',

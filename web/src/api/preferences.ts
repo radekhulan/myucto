@@ -69,6 +69,7 @@ export const preferencesApi = {
   getPreferences: () => api.get<Record<string, TablePrefs>>('/user/preferences').then(r => r.data),
   getPreferenceKey: <T>(key: string) =>
                     api.get<Record<string, T>>('/user/preferences', { params: { keys: key } }).then(r => r.data[key]),
+  getCompanyMessageEmail: () => api.get<{ enabled: boolean }>('/user/preferences/notifications.company_messages_email').then(r => r.data),
   putPreference:  (pageKey: string, prefs: TablePrefs) =>
                     api.put<TablePrefs>(`/user/preferences/table.${pageKey}`, prefs).then(r => r.data),
   deletePreference: (pageKey: string) =>

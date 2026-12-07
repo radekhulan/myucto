@@ -190,7 +190,7 @@ final class PayrollJmhzIdentifierRevealServiceTest extends TestCase
     {
         $this->assignIdentifiers();
 
-        foreach (['', '   ', 'krátké'] as $reason) {
+        foreach (['', '   ', "\u{00a0}"] as $reason) {
             try {
                 $this->service->reveal(
                     $this->supplierId,

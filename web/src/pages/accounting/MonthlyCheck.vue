@@ -246,7 +246,7 @@ function openLockDialog() {
 }
 async function saveLock() {
   const date = lockDialog.date || null
-  if (lockDialog.reason.trim().length < 5) {
+  if (!lockDialog.reason.trim()) {
     toast.warning(t('accounting.monthly_check.lock_reason_label'))
     return
   }

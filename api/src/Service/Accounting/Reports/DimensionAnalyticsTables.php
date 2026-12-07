@@ -18,10 +18,9 @@ final class DimensionAnalyticsTables
             if ($row['depth'] !== 0) continue;
             $roots[(string) $row['value_id']] = $row;
         }
-        $labels = DimensionValueLabel::fullAll($roots);
         $values = [];
-        foreach ($roots as $key => $row) {
-            $values[(string) $key] = $row['code'] === $row['name'] && empty($row['semantic_key']) ? $row['name'] : $labels[$key];
+        foreach (DimensionValueLabel::fullAll($roots) as $key => $label) {
+            $values[(string) $key] = $label;
         }
         $values['unassigned'] = 'Bez hodnoty';
         if ($valueId !== 'total' && !array_key_exists($valueId, $values)) {

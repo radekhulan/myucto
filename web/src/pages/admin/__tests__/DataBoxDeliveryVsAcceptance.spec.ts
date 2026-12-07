@@ -72,6 +72,8 @@ vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { company_name: 'Testovací firma' } }),
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => false, submissionTestEnvironmentAllowed: false }) }))
+
 import DataBox from '../DataBox.vue'
 
 const credential: DataBoxCredential = {
@@ -181,6 +183,10 @@ describe('DataBox — doručeno vs. zpracováno', () => {
     const wrapper = await mountWith([])
     await wrapper.findAll('nav button')[2].trigger('click')
     await flushPromises()
+    const fetch = wrapper.get('[data-test="inbox-fetch-details"]')
+    expect(fetch.element).toHaveProperty('open', false)
+    expect(m.pollInboxWithPassword).not.toHaveBeenCalled()
+    ;(fetch.element as HTMLDetailsElement).open = true
     await wrapper.get('input[type="radio"][value="saved"]').setValue(true)
     await wrapper.get('[data-test="isds-saved-access-select"]').setValue('83')
     const submit = wrapper.get('[data-test="inbox-poll-submit"]')

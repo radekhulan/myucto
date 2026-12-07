@@ -501,7 +501,7 @@ final class PayrollEmploymentTermsBulkEdit
         $czIsco = $this->optionalText($changes, 'cz_isco_code', 16);
         if ($czIsco !== null) {
             if (preg_match('/^[0-9]{4,5}$/D', $czIsco) !== 1
-                || $this->czIsco->status($czIsco) !== CzIscoCodebook::STATUS_ACTIVE
+                || $this->czIsco->status($czIsco, $monthStart) !== CzIscoCodebook::STATUS_ACTIVE
             ) {
                 throw new \InvalidArgumentException("Kód CZ-ISCO {$czIsco} není v platné klasifikaci zaměstnání ČSÚ.");
             }

@@ -1058,6 +1058,9 @@ const purchaseActions = computed<ActionItem[]>(() => {
     show: !!inv.source_format, href: purchaseInvoicesApi.sourceUrl(inv.id) })
   items.push({ key: 'exp-pdf', label: t('purchase_invoice.export.our_pdf'), icon: 'doc', tier: 'overflow', variant: 'neutral',
     href: purchaseInvoicesApi.ourPdfUrl(inv.id) })
+  items.push({ key: 'accounting-document', label: t('accounting.accounting_document.print'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+    show: isDoubleEntry.value && auth.canRead('accounting') && inv.status !== 'draft',
+    href: accountingApi.accountingDocumentPdfUrl('purchase-invoices', inv.id) })
   items.push({ key: 'exp-isdoc', label: t('purchase_invoice.export.isdoc'), icon: 'inbox', tier: 'overflow', variant: 'primary',
     href: purchaseInvoicesApi.isdocUrl(inv.id) })
   items.push({ key: 'exp-pohoda', label: t('purchase_invoice.export.pohoda'), icon: 'doc', tier: 'overflow', variant: 'warning',

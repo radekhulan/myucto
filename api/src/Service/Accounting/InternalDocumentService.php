@@ -346,9 +346,9 @@ final class InternalDocumentService
      */
     public function reverse(int $supplierId, int $id, string $reason, ?string $entryDate, array $audit): array
     {
-        $reason = trim($reason);
-        if (mb_strlen($reason) < 3 || mb_strlen($reason) > 500) {
-            throw new InternalDocumentException('reason_required', 'Uveďte důvod storna (3 až 500 znaků).');
+        $reason = mb_trim($reason);
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw new InternalDocumentException('reason_required', 'Uveďte důvod storna.');
         }
         if ($entryDate !== null && !IsoDate::isValid($entryDate)) {
             throw new InternalDocumentException('invalid_date', 'Neplatné datum storna.');

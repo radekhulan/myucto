@@ -111,6 +111,14 @@ Postup je určený administrátorovi.
 záloh a při snížení sazby upozornění s přeplatkem a částkou, o kterou lze
 snížit nejbližší zálohu.
 
+### Odhad přirážky EET OFF
+
+V **Daňovém optimalizátoru** vyberte rok 2027 a u prvního pásma otevřete
+**Odhad EET OFF**. Zadejte rozhodné příjmy ze samostatné činnosti za
+předchozí rok a počet měsíců přihlášení k přirážce. Výsledek ukáže běžnou
+měsíční zálohu, zvýšenou zálohu a součet přirážek za zadané měsíce.
+Daňový profil ani rozvrh záloh se výpočtem nemění.
+
 ## 47.7 Když něco nejde
 
 <!-- cols: 30 34 36 -->

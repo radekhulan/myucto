@@ -58,7 +58,7 @@ vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'double_entry', stock_enabled: false } }),
 }))
 vi.mock('@/api/accounting', () => ({
-  accountingApi: { postPurchase: vi.fn() },
+  accountingApi: { postPurchase: vi.fn(), accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) },
   postingErrorI18nKey: () => 'error',
   postingErrorMessage: () => 'error',
 }))

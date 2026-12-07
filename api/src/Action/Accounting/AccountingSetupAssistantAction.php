@@ -20,6 +20,8 @@ use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
+use MyInvoice\Service\Accounting\Expense\ExpenseRuleText;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\Setup\AccountingSetupApprovalService;
 use MyInvoice\Service\Accounting\Setup\AccountingSetupAiEnricherInterface;
 use MyInvoice\Service\ActivityLogger;
@@ -159,6 +161,8 @@ final class AccountingSetupAssistantAction
                 (array) $existing['proposal_json'],
                 (array) ($request->getParsedBody() ?? []),
             );
+        } catch (PostingException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, $e->getMessage(), 'Návrh obsahuje neplatné údaje.', 422);
         }
@@ -202,6 +206,8 @@ final class AccountingSetupAssistantAction
             return Json::ok($response, [
                 'bundle' => $this->approval->approve($supplierId, $runId, $ids, self::userId($request)),
             ], 201);
+        } catch (PostingException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         } catch (\Throwable $e) {
             return Json::error($response, $e->getMessage(), 'Návrhy nelze schválit.', 409);
         }
@@ -516,9 +522,11 @@ final class AccountingSetupAssistantAction
             $proposal['name'] = self::requiredText($body['name'] ?? null, 120);
             // Pravidlo z historie může stát jen na dodavateli; bez dodavatele by holé
             // pravidlo bez klíčového slova chytlo každou položku.
-            $proposal['description_contains'] = (int) ($proposal['vendor_client_id'] ?? 0) > 0
-                ? self::optionalText($body['description_contains'] ?? null, 190)
-                : self::requiredText($body['description_contains'] ?? null, 190);
+            $description = ExpenseRuleText::normalize('description_contains', $body['description_contains'] ?? null);
+            if ($description === null && (int) ($proposal['vendor_client_id'] ?? 0) <= 0) {
+                throw new \InvalidArgumentException('required_field_missing');
+            }
+            $proposal['description_contains'] = $description;
             $proposal['expense_kind'] = $kind->value;
             $proposal['target_account_code'] = self::accountCode($body['target_account_code'] ?? null);
             // Ruční změna účtu nebo druhu už není to, co doložila historie.

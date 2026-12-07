@@ -59,9 +59,19 @@ final class RequestAuthorization
         }
         return match ($board) {
             'home' => !$role->isClientType() && self::allows($request, 'dashboard'),
-            'portal' => self::allows($request, 'profile'),
+            'portal' => self::allows($request, 'profile') && self::canReadCompanyOverview($request),
             default => false,
         };
+    }
+
+    /**
+     * Přehled firmy (portál) ukazuje obrat celé firmy. Nad `profile` z mapy rout chce po
+     * interní roli i právo Přehled: `profile` má každý uživatel (přepínač firem, hledání),
+     * takže by jinak obrat nešlo vlastní roli skrýt. Klientovi stačí `profile` jako dosud.
+     */
+    public static function canReadCompanyOverview(Request $request): bool
+    {
+        return self::isClientType($request) || self::allows($request, 'dashboard');
     }
 
     /**
@@ -524,6 +534,25 @@ final class RequestAuthorization
     }
 
     /**
+     * Tisk strany „Účetní doklad": čtení účetnictví (předkontace) a zároveň čtení modulu
+     * dokladu. Strana nese i hlavičku dokladu a úhrady, takže role s účetnictvím, ale bez
+     * pokladny nebo ostatních položek, nesmí přes ni číst doklad, který jinak nevidí.
+     *
+     * @param 'purchase_invoice'|'internal_document'|'cash_document'|'other_item' $docType
+     */
+    public static function canPrintAccountingDocument(Request $request, string $docType): bool
+    {
+        $module = match ($docType) {
+            'purchase_invoice'  => 'purchase_invoices',
+            'cash_document'     => 'cash',
+            'other_item'        => 'other_items',
+            'internal_document' => 'accounting',
+        };
+        return self::allows($request, 'accounting', AccessLevel::READ)
+            && self::allows($request, $module, AccessLevel::READ);
+    }
+
+    /**
      * Hromadné doúčtování bankovních pohybů podle filtru: správce firmy, nebo interní role
      * s právem zaúčtovat (`accounting.journal.post`) a zároveň s vlastním právem
      * `accounting.journal.bulk_repost`. Jedním krokem zaúčtuje stovky pohybů, proto ho
@@ -733,6 +762,12 @@ final class RequestAuthorization
             && self::allows($request, 'invoices.create', AccessLevel::WRITE)
             && self::allows($request, 'invoices.issue', AccessLevel::WRITE)
             && self::allows($request, 'invoices.mark_paid', AccessLevel::WRITE);
+    }
+
+    public static function canManageQuickReceiptQr(Request $request): bool
+    {
+        return self::canIssueQuickReceipt($request)
+            && self::allows($request, 'eet.accept_payment', AccessLevel::WRITE);
     }
 
     /**

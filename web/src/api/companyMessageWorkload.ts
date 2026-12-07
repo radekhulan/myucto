@@ -15,5 +15,5 @@ export function companyMessageWorkloadPath(filter: CompanyMessageWorkloadFilter)
 }
 
 export async function fetchCompanyMessageWorkload() {
-  return (await api.get<{ unread_topics: number; action_required: number }>('/document-messages/workload')).data
+  return (await api.get<{ unread_topics: number; action_required: number; overdue: number }>('/document-messages/workload')).data
 }

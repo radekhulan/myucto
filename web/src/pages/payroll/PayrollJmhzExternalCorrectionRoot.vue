@@ -50,7 +50,7 @@ const filledForms = computed(() => Object.entries(formGuids.value)
   .filter(([, guid]) => guid.trim() !== '')
   .map(([employmentId, guid]) => ({ employment_id: Number(employmentId), form_guid: guid.trim() })))
 const canSubmit = computed(() => {
-  if (selectedRun.value === null || note.value.trim().length < 10 || saving.value) return false
+  if (selectedRun.value === null || !note.value.trim() || saving.value) return false
   if (mode.value === 'original_xml') return xmlBase64.value !== ''
   return submissionGuid.value.trim() !== '' && filledForms.value.length > 0 && formsConfirmed.value
 })

@@ -191,6 +191,20 @@ final class PayrollRegistrationSpecVersionRules
     private static function assertNoValuesFrom2027(PayrollRegistrationXmlPayload $payload): void
     {
         $data = self::eventData($payload);
+        $delta = self::array($data['delta'] ?? null);
+        $action = $payload->interaction->actionCode;
+        $citizenship = match ($action) {
+            1 => self::citizenship($payload->identity->identity),
+            3, 4 => self::citizenship(self::array($delta['identity'] ?? null))
+                ?? (is_array($delta['foreign_worker'] ?? null) ? self::citizenship($payload->identity->identity) : null),
+            default => null,
+        };
+        if ($citizenship === PayrollRegistrationCodebooks::STATELESS_CITIZENSHIP) {
+            self::fail(
+                'registration_regzec25_value_from_2027',
+                'Bez státní příslušnosti (XX) se v údaji o občanství uvádí až ve formuláři REGZEC27.',
+            );
+        }
         $a1 = $payload->identity->regzecA1;
         $employments = [
             $a1?->employment,

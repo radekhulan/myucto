@@ -188,8 +188,8 @@ final class PayrollYearCloseService
     ): array {
         self::assertYear($year);
         self::assertExpectedVersion($expectedRowVersion);
-        if (mb_strlen(trim($reason)) < 10) {
-            throw new \InvalidArgumentException('Důvod znovuotevření musí mít alespoň 10 znaků.');
+        if (mb_trim($reason) === '') {
+            throw new \InvalidArgumentException('Uveďte důvod znovuotevření.');
         }
         $pdo = $this->db->pdo();
         $ownsTransaction = !$pdo->inTransaction();

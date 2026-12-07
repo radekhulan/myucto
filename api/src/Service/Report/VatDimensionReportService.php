@@ -168,7 +168,7 @@ final class VatDimensionReportService
                 'value_id'  => $value === null ? null : (int) $value['id'],
                 'code'      => $value === null ? null : (string) $value['code'],
                 'name'      => $value === null ? self::ROW_LABELS[$spec['kind']] : (string) $value['name'],
-                'label'     => $value === null ? self::ROW_LABELS[$spec['kind']] : self::label($value),
+                'label'     => $value === null ? self::ROW_LABELS[$spec['kind']] : DimensionValueLabel::full($value),
                 'depth'     => $value === null ? 0 : (int) $value['depth'],
                 'is_active' => $value === null ? true : (bool) $value['is_active'],
                 'documents' => count($documents[$spec['key']] ?? []),
@@ -481,7 +481,7 @@ final class VatDimensionReportService
         if ($extra !== []) {
             foreach ($this->dimensionRepo->valuesByIds($supplierId, array_map('intval', $extra)) as $value) {
                 $labels[(string) $value['id']] = ['value_id' => (int) $value['id'], 'code' => (string) $value['code'],
-                    'name' => (string) $value['name'], 'label' => self::label($value), 'vat_result' => 0.0];
+                    'name' => (string) $value['name'], 'label' => DimensionValueLabel::full($value), 'vat_result' => 0.0];
             }
         }
         $order = [...array_values(array_filter(array_keys($labels), static fn ($k): bool => $k !== '')), ''];
@@ -522,18 +522,6 @@ final class VatDimensionReportService
             'comparison' => $comparison,
             'note' => self::ACCOUNT_343_NOTE,
         ], null];
-    }
-
-    /**
-     * Popisek hodnoty: kód a název, u hodnoty s názvem shodným s kódem jen název.
-     *
-     * @param array<string,mixed> $value
-     */
-    private static function label(array $value): string
-    {
-        return trim((string) $value['code']) === trim((string) $value['name'])
-            ? (string) $value['name']
-            : DimensionValueLabel::full($value);
     }
 
     /** @return array{company_name:string, ic:string, dic:string} */

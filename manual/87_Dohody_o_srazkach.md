@@ -25,7 +25,7 @@
 
 ## 87.3 Krok za krokem: nová dohoda o srážce
 
-1. Otevřete `Mzdy → Dohody o srážkách` a klikněte na **Nová dohoda**.
+1. Otevřete `Mzdy → Zaměstnanci → Srážky → Dohody o srážkách` a klikněte na **Nová dohoda**.
 2. Vyberte **Zaměstnanec** a vyplňte **Titul dohody**. Pod tímto názvem se
    srážka objeví na výplatní pásce.
 3. Zvolte **Právní titul srážky**:

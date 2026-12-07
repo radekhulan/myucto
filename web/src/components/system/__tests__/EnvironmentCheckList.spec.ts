@@ -113,6 +113,22 @@ describe('EnvironmentCheckList', () => {
     expect(affected[0].classes()).not.toContain('text-danger-600')
   })
 
+  it('samostatně ukáže úlohu, jejíž poslední běh skončil chybou', () => {
+    const wrapper = mount(EnvironmentCheckList, {
+      props: {
+        checks: [check({
+          id: 'cron_health',
+          status: 'fail',
+          actual: 'cron-backup',
+          meta: { failing: ['cron-bank-connections'] },
+        })],
+      },
+    })
+
+    expect(wrapper.findAll('dt').map((dt) => dt.text())).toContain('diagnostics.checks.cron_health.failing_label:')
+    expect(wrapper.findAll('dd').map((dd) => dd.text())).toContain('cron-bank-connections')
+  })
+
   it('u neaktivní úlohy ukáže konkrétní důvod, jinak obecný', () => {
     const wrapper = mount(EnvironmentCheckList, {
       props: {

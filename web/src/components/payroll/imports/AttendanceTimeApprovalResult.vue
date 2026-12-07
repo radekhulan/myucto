@@ -6,6 +6,7 @@ import {
   groupTimeIssues,
   summaryTimeIssues,
   timeIssueFixLinks,
+  type AttendanceHourlyAgreementResult,
   type AttendanceTimeApproval,
   type AttendanceTimeIssue,
   type AttendanceTimeSummaryResult,
@@ -22,6 +23,7 @@ import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
  */
 const props = withDefaults(defineProps<{
   approval: AttendanceTimeApproval | null
+  hourly?: AttendanceHourlyAgreementResult | null
   summary?: AttendanceTimeSummaryResult | null
   /** YYYY-MM dávky */
   period: string
@@ -35,6 +37,7 @@ const props = withDefaults(defineProps<{
 const { t, te } = useI18n()
 
 const issues = computed(() => {
+  if (props.hourly) return { exceptions: props.hourly.exceptions, warnings: [] }
   if (props.approval) return { exceptions: props.approval.exceptions, warnings: props.approval.warnings }
   if (props.summary) return summaryTimeIssues(props.summary, props.labels)
   return { exceptions: [], warnings: [] }
@@ -59,7 +62,7 @@ const issueSearch = (item: AttendanceTimeIssue) => `${item.name} ${item.employme
 
 <template>
   <section class="mt-3 space-y-3 rounded-lg border border-neutral-200 bg-surface p-3" data-testid="attendance-time-result">
-    <h5 class="font-semibold text-neutral-900">{{ t('payroll_imports.attendance_time.result.title') }}</h5>
+    <h5 class="font-semibold text-neutral-900">{{ t(hourly ? 'payroll_imports.attendance_time.hourly.title' : 'payroll_imports.attendance_time.result.title') }}</h5>
 
     <div class="flex flex-wrap gap-2">
       <article v-if="approval" class="min-w-28 rounded-lg bg-success-50 px-3 py-2" data-testid="attendance-time-approved">
@@ -70,7 +73,19 @@ const issueSearch = (item: AttendanceTimeIssue) => `${item.name} ${item.employme
         <p class="text-xs text-neutral-500">{{ t('payroll_imports.attendance_time.result.already_approved') }}</p>
         <p class="text-lg font-semibold tabular-nums">{{ approval.already_approved }}</p>
       </article>
-      <article class="min-w-28 rounded-lg bg-neutral-50 px-3 py-2" data-testid="attendance-time-written">
+      <article v-if="hourly" class="min-w-28 rounded-lg bg-success-50 px-3 py-2" data-testid="attendance-hourly-adopted">
+        <p class="text-xs text-success-700">{{ t('payroll_imports.attendance_time.hourly.adopted') }}</p>
+        <p class="text-lg font-semibold tabular-nums text-success-700">{{ hourly.adopted }}</p>
+      </article>
+      <article v-if="hourly?.already_adopted" class="min-w-28 rounded-lg bg-neutral-50 px-3 py-2" data-testid="attendance-hourly-already-adopted">
+        <p class="text-xs text-neutral-500">{{ t('payroll_imports.attendance_time.hourly.already_adopted') }}</p>
+        <p class="text-lg font-semibold tabular-nums text-neutral-600">{{ hourly.already_adopted }}</p>
+      </article>
+      <article v-if="hourly?.approved || hourly?.already_approved" class="min-w-28 rounded-lg bg-success-50 px-3 py-2" data-testid="attendance-hourly-approved">
+        <p class="text-xs text-success-700">{{ t('payroll_imports.attendance_time.result.approved') }}</p>
+        <p class="text-lg font-semibold tabular-nums text-success-700">{{ hourly.approved + hourly.already_approved }}</p>
+      </article>
+      <article v-if="!hourly" class="min-w-28 rounded-lg bg-neutral-50 px-3 py-2" data-testid="attendance-time-written">
         <p class="text-xs text-neutral-500">{{ t('payroll_imports.attendance_time.result.written') }}</p>
         <p class="text-lg font-semibold tabular-nums">{{ written }}</p>
       </article>
@@ -84,15 +99,25 @@ const issueSearch = (item: AttendanceTimeIssue) => `${item.name} ${item.employme
       </article>
     </div>
 
-    <p v-if="approval && issues.exceptions.length === 0" class="text-sm text-success-700" data-testid="attendance-time-all-approved">
+    <p v-if="hourly && hourly.adopted + hourly.already_adopted > hourly.approved + hourly.already_approved" class="text-xs text-neutral-600">
+      {{ t('payroll_imports.attendance_time.hourly.adopted_hint') }}
+      <RouterLink :to="{ name: 'payroll-quick-inputs', query: { period } }" class="font-medium text-payroll-700 underline">{{ t('payroll_imports.attendance_time.fix.quick_inputs') }}</RouterLink>
+    </p>
+    <p v-else-if="hourly && hourly.adopted === 0 && hourly.already_adopted === 0 && !issues.exceptions.length" class="text-xs text-neutral-600">
+      {{ t('payroll_imports.attendance_time.hourly.empty') }}
+    </p>
+    <p v-else-if="approval?.excluded_hourly" class="text-xs text-neutral-600">
+      {{ t('payroll_imports.attendance_time.hourly.separate', { count: approval.excluded_hourly }) }}
+    </p>
+    <p v-else-if="approval && issues.exceptions.length === 0" class="text-sm text-success-700" data-testid="attendance-time-all-approved">
       {{ t('payroll_imports.attendance_time.result.all_approved') }}
     </p>
-    <p v-else-if="!approval" class="text-xs text-neutral-600" data-testid="attendance-time-not-approved">
+    <p v-else-if="!approval && !hourly" class="text-xs text-neutral-600" data-testid="attendance-time-not-approved">
       {{ t('payroll_imports.attendance_time.result.not_approved') }}
     </p>
 
     <div v-if="exceptionGroups.length" class="space-y-2" data-testid="attendance-time-exceptions">
-      <p class="text-sm font-medium text-neutral-900">{{ t('payroll_imports.attendance_time.result.exceptions_title') }}</p>
+      <p class="text-sm font-medium text-neutral-900">{{ t(hourly ? 'payroll_imports.attendance_time.hourly.exceptions_title' : 'payroll_imports.attendance_time.result.exceptions_title') }}</p>
       <div v-for="group in exceptionGroups" :key="group.code" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3" data-testid="attendance-time-exception-group">
         <p class="font-medium text-warning-700">{{ t('payroll_imports.attendance_time.result.group', { title: codeTitle(group.code), count: group.items.length }) }}</p>
         <p v-if="group.message" class="mt-0.5 max-w-3xl text-xs text-warning-700" data-testid="attendance-time-group-message">{{ group.message }}</p>

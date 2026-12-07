@@ -27,7 +27,6 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 
 final class AccountingActivationAction
 {
-    private const FORCE_REASON_MIN = 5;
     private const FORCE_REASON_MAX = 500;
 
     public function __construct(
@@ -341,8 +340,8 @@ final class AccountingActivationAction
         if (!$this->forceRequested($request, $body) || !filter_var($body['confirm'] ?? false, FILTER_VALIDATE_BOOL)) {
             return Json::error($response, 'force_confirmation_required', 'Vynucené dokončení vyžaduje výslovné potvrzení.', 422);
         }
-        $reason = trim((string) ($body['reason'] ?? ''));
-        if (mb_strlen($reason) < self::FORCE_REASON_MIN) {
+        $reason = mb_trim((string) ($body['reason'] ?? ''));
+        if ($reason === '') {
             return Json::error($response, 'force_reason_required', 'Uveďte důvod vynuceného dokončení.', 422);
         }
         return ['reason' => mb_substr($reason, 0, self::FORCE_REASON_MAX)];

@@ -11,7 +11,6 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 
 final readonly class J6FundingDependencyGuard
 {
-    private const array FUNDED_TITLES = ['gift', 'public_operating_grant', 'public_investment_grant'];
 
     public function __construct(
         private Connection $db,
@@ -50,7 +49,7 @@ final readonly class J6FundingDependencyGuard
                 foreach ($this->funding->resultPages($revision) as $rows) {
                     foreach ($rows as $row) {
                         if (($row['kind'] ?? null) === 'revenue'
-                            && in_array($row['decision']['title'] ?? null, self::FUNDED_TITLES, true)) {
+                            && in_array($row['decision']['title'] ?? null, \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)) {
                             $this->member($target, $row['id'] ?? null);
                         }
                     }

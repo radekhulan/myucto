@@ -7,6 +7,7 @@ import { otherItemKindsApi, type OtherItemKind, type OtherItemPostingEvent, type
 import { useToast } from '@/composables/useToast'
 import { ICONS, btnFilledSm, btnOutlineSm } from '@/components/ui/buttonStyles'
 import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
+import { fitsOtherItemSide } from '@/utils/otherItemKind'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 
 /**
@@ -56,7 +57,7 @@ const form = reactive<Record<OtherItemPostingEvent, EventForm>>(Object.fromEntri
 const activeAccounts = computed(() => props.accounts.filter(account => account.is_active)
   .sort((a, b) => a.account_code.localeCompare(b.account_code)))
 const balanceAccounts = computed(() => activeAccounts.value.filter(account =>
-  account.account_type === (receivable.value ? 'asset' : 'liability')))
+  fitsOtherItemSide(account, receivable.value ? 'receivable' : 'payable')))
 const moneyAccounts = (event: OtherItemPostingEvent) => activeAccounts.value.filter(account =>
   account.account_code.startsWith(MONEY_PREFIX[event]))
 const componentAccounts = computed(() => activeAccounts.value.filter(account =>

@@ -893,7 +893,7 @@ onBeforeUnmount(stopPolling)
         <template v-if="editingProposal.proposal_type === 'expense_rule'">
           <label class="block text-sm">
             {{ t('accounting.setup_assistant.fields.keyword') }}
-            <input v-model="editForm.description_contains" :required="!editingProposal.proposal_json.vendor_client_id" maxlength="190" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2" />
+            <input v-model="editForm.description_contains" :required="!editingProposal.proposal_json.vendor_client_id" maxlength="120" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2" />
           </label>
           <label class="block text-sm">
             {{ t('accounting.setup_assistant.fields.expense_kind') }}

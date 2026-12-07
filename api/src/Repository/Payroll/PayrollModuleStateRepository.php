@@ -58,13 +58,13 @@ final class PayrollModuleStateRepository implements PayrollRegistrationSweepTarg
      *   activated_at:?string,suspended_at:?string,created_at:?string,updated_at:?string
      * }
      */
-    public function get(int $supplierId): array
+    public function get(int $supplierId, bool $forUpdate = false): array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT supplier_id, status, start_period, row_version, activated_at,
                     suspended_at, created_at, updated_at
                FROM payroll_module_state
-              WHERE supplier_id = ?'
+              WHERE supplier_id = ?' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);

@@ -433,6 +433,25 @@ describe('Nastavení — sdílená podoba PDF', () => {
     wrapper.unmount()
   })
 
+  it('vypnuté volby kódu a ceny s DPH jsou ve specifických vzhledech a lze je uložit', async () => {
+    const wrapper = await mountSettings('documents')
+    const heading = wrapper.findAll('h3').find(h => h.text() === 'settings.pdf_specific_title')!
+    const code = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-show-item-code"]')
+    const hideVat = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-hide-item-with-vat"]')
+    for (const option of [code, hideVat]) {
+      expect(heading.element.parentElement).toBe(option.element.parentElement?.parentElement?.parentElement)
+      expect(heading.element.compareDocumentPosition(option.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(option.element.checked).toBe(false)
+      await option.setValue(true)
+    }
+    await wrapper.findAll('button').find(b => b.text() === 'settings.save_supplier')!.trigger('click')
+    await flushPromises()
+    expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({
+      invoice_pdf_show_item_code: true, invoice_pdf_hide_item_with_vat: true,
+    }))
+    wrapper.unmount()
+  })
+
   it('po odebrání práva neodešle rozpracované volby PDF', async () => {
     const wrapper = await mountSettings('documents')
     await wrapper.get('[data-test="invoice-pdf-compact-items"]').setValue(true)
@@ -441,7 +460,7 @@ describe('Nastavení — sdílená podoba PDF', () => {
     await flushPromises()
     const payload = m.updateSupplier.mock.calls[0]![0]
     for (const key of ['invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_monochrome', 'invoice_pdf_show_issued_by',
-      'invoice_pdf_show_line_discount', 'invoice_pdf_show_base_qty', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always',
+      'invoice_pdf_show_line_discount', 'invoice_pdf_show_base_qty', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
       'work_report_display_options']) {
       expect(payload).not.toHaveProperty(key)
     }

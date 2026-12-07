@@ -52,11 +52,15 @@ v importu docházky znamená pravděpodobný výdělek, nikoli sjednanou sazbu.
 Nemá-li řádek podkladů žádnou částku mzdy, jen odpracované hodiny a sazbu,
 import z nich mzdu dopočte (sazba × odpracované hodiny, na haléře) a vytvoří
 mzdový vstup složky **Hodinová mzda podle docházky**. Souhrn importu ukáže,
-komu a za kolik mzda vznikne a komu ne: bez hodin v podkladech mzda nevznikne
-a vztahu s hodinovým odměňováním na kartě ji import nevytvoří, protože
-z importovaného souhrnu hodin ho mzdový běh nespočítá. Takovému vztahu
-přepněte na kartě způsob odměňování na měsíční (u dohody stačí 0 Kč)
-a načtěte náhled znovu. Proto karta i hromadná úprava podmínek nedovolí
+komu a za kolik mzda vznikne. Bez hodin v podkladech mzda nevznikne.
+Pro DPP a DPČ se sjednanou hodinovou odměnou zaškrtněte **Převzít hodiny
+DPP a DPČ pro výpočet ze sjednané sazby**. Pokud jste ověřili, že vykázané
+hodiny celé dávky jsou bez příplatků a nepřítomností, můžete v souhrnu importu
+potvrdit i jejich schválení. MyÚčto schválí pouze jednoznačné řádky a ostatní
+vypíše s důvodem. Stejná akce je dostupná u dříve uložené dávky v historii.
+Mzdový běh použije účinnou sazbu z karty. U výjimek rozdělte nebo doplňte
+skutečné hodiny a související podklady v **Rychlém měsíčním vstupu**.
+Karta i hromadná úprava podmínek nedovolí
 přepnout vztah s hodinami z importu na hodinové odměňování bez výslovného
 potvrzení.
 Podrobnosti jsou v [Zaměstnancích](86_Zamestnanci.md#866-krok-za-krokem-zmena-mzdy-uvazku-nebo-podminek-vztahu).
@@ -80,8 +84,9 @@ odpracovaný čas, nepřítomnosti a schválení měsíce všem.
    naplánované směny: u řádku **Další → Rozvrhnout směny podle kalendáře**.
    Směny potřebuje náhrada mzdy při nemoci a za dovolenou.
 3. Doplňte skutečně odpracovaný čas (**Skutečně odpracovaný čas**). V měsíční
-   mřížce můžete použít **Vyplnit pracovní dny**, **Zkopírovat minulý měsíc**
-   nebo **Import z CSV nebo XLSX** a změny uložit tlačítkem **Uložit mřížku**.
+   mřížce můžete použít **Vyplnit pracovní dny** nebo **Import z CSV nebo XLSX**.
+   Volba **Načíst návrh z minulého měsíce** vyplní prázdné dny podle čísla dne
+   v měsíci. Před **Uložit mřížku** zkontrolujte hodiny i data podle skutečnosti.
    Noční,
    víkendovou, svátkovou práci a ztížené prostředí zapište jako příznak
    **k** odpracované době, ne místo ní. Noc a víkend zapisovat nemusíte:
@@ -89,8 +94,9 @@ odpracovaný čas, nepřítomnosti a schválení měsíce všem.
    [Noc a víkend odvozené ze směn](#noc-a-vikend-odvozene-ze-smen)).
 4. U směny s pracovní pohotovostí vyplňte **Pohotovost (min)**.
 5. Porovnejte docházku s absencemi, svátky a změnami vztahu.
-6. Klikněte na **Schválit měsíc všem**. Dialog hromadného schválení předvyplní
-   souhrn pro každý vztah. Pokud pracovnímu poměru nepokryje fond odpracovaná
+6. Klikněte na **Schválit měsíc všem**. Akce zahrnuje otevřené vztahy podle
+   aktuálního filtru i z dalších stránek. Dialog předvyplní souhrn pro každý
+   vztah. Pokud pracovnímu poměru nepokryje fond odpracovaná
    doba spolu se svátky v pracovní dny, dialog to ukáže a nabídne **Doplnit
    chybějící pracovní dny podle kalendáře**. Vztahy s nepřítomností schválíte tlačítkem
    **Schválit jednotlivě** přímo z dialogu. Jednotlivý měsíc schválíte také

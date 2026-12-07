@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll;
 
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use MyInvoice\Service\Payroll\Submission\PayrollSubmissionCalendar;
 
 /**
  * Klasifikace zaměstnání CZ-ISCO (ČSÚ) — jediná čtecí cesta k připnutému
@@ -32,6 +33,7 @@ final class CzIscoCodebook
 
     public const SCHEMA_VERSION = 'cz-isco-classification.v1';
     public const CLASSIFICATION_VERSION = '2026-02-01';
+    public const CLASSIFICATION_2027 = '2027-01-01';
 
     /** Kód je v platné verzi klasifikace. */
     public const STATUS_ACTIVE = 'active';
@@ -50,16 +52,21 @@ final class CzIscoCodebook
     public const MAX_SEARCH_LIMIT = 50;
     public const DEFAULT_SEARCH_LIMIT = 20;
 
-    private const DIRECTORY = 'classification-2026-02-01';
+    private const PACKAGES = [
+        self::CLASSIFICATION_VERSION => [self::PACKAGE_KEY, self::DEFAULT_MANIFEST_SHA256],
+        self::CLASSIFICATION_2027 => [
+            'cz-isco-2027-01-01-v1', '54299d14e3a1c6660308c9fcfcb3193d3844da1491683c068e8df28962032316',
+        ],
+    ];
 
-    /** @var array{manifest_sha256:string,payload:array<string,mixed>}|null */
-    private ?array $manifest = null;
-
-    /** @var array<string,array{code:string,level:int,parent_code:?string,label:string,status:string,haystack:string}>|null */
-    private ?array $entries = null;
-
-    /** @var list<array{code:string,level:int,parent_code:?string,label:string,status:string,haystack:string}>|null */
-    private ?array $selectable = null;
+    /**
+     * @var array<string,array{
+     *     manifest:array{manifest_sha256:string,payload:array<string,mixed>},
+     *     entries:array<string,array{code:string,level:int,parent_code:?string,label:string,status:string,haystack:string}>,
+     *     selectable:list<array{code:string,level:int,parent_code:?string,label:string,status:string,haystack:string}>
+     * }>
+     */
+    private array $catalogs = [];
 
     public function __construct(private readonly ?string $resourceRoot = null) {}
 
@@ -67,19 +74,17 @@ final class CzIscoCodebook
      * Stav kódu v číselníku. Vstup se nijak nenormalizuje — kód se ukládá přesně
      * tak, jak přišel, a leading zero („03101") je jeho součástí.
      */
-    public function status(string $code): string
+    public function status(string $code, ?string $effectiveOn = null): string
     {
-        $this->load();
-        $entries = $this->entries ?? [];
+        $entries = $this->load($effectiveOn)['entries'];
 
         return $entries[$code]['status'] ?? self::STATUS_UNKNOWN;
     }
 
     /** @return array{code:string,level:int,parent_code:?string,label:string,status:string}|null */
-    public function find(string $code): ?array
+    public function find(string $code, ?string $effectiveOn = null): ?array
     {
-        $this->load();
-        $entry = ($this->entries ?? [])[$code] ?? null;
+        $entry = $this->load($effectiveOn)['entries'][$code] ?? null;
         if ($entry === null) {
             return null;
         }
@@ -95,7 +100,7 @@ final class CzIscoCodebook
      * @return list<array{code:string,label:string,level:int,parent_code:?string,parent_label:?string}>
      * @throws \InvalidArgumentException Prázdný / příliš krátký dotaz nebo limit mimo rozsah.
      */
-    public function search(string $query, int $limit = self::DEFAULT_SEARCH_LIMIT): array
+    public function search(string $query, int $limit = self::DEFAULT_SEARCH_LIMIT, ?string $effectiveOn = null): array
     {
         if ($limit < 1 || $limit > self::MAX_SEARCH_LIMIT) {
             throw new \InvalidArgumentException(
@@ -109,7 +114,7 @@ final class CzIscoCodebook
                 . self::MIN_QUERY_LENGTH . ' znaky — část kódu nebo názvu profese.',
             );
         }
-        $this->load();
+        $catalog = $this->load($effectiveOn);
 
         $digits = preg_replace('/\D/', '', $query) ?? '';
         $exact = [];
@@ -117,7 +122,7 @@ final class CzIscoCodebook
         $labelPrefix = [];
         $labelAnywhere = [];
 
-        foreach ($this->selectable ?? [] as $entry) {
+        foreach ($catalog['selectable'] as $entry) {
             if ($digits !== '' && $entry['code'] === $digits) {
                 $exact[] = $entry;
                 continue;
@@ -145,7 +150,7 @@ final class CzIscoCodebook
                     'parent_code' => $entry['parent_code'],
                     'parent_label' => $entry['parent_code'] === null
                         ? null
-                        : (($this->entries ?? [])[$entry['parent_code']]['label'] ?? null),
+                        : ($catalog['entries'][$entry['parent_code']]['label'] ?? null),
                 ];
                 if (count($result) >= $limit) {
                     return $result;
@@ -157,10 +162,10 @@ final class CzIscoCodebook
     }
 
     /** @return array{package_key:string,manifest_sha256:string,classification_version:string,effective_from:string,legal_basis:string,licence:string,licence_url:string,source_url:string,entry_count:int} */
-    public function provenance(): array
+    public function provenance(?string $effectiveOn = null): array
     {
-        $this->load();
-        $payload = $this->payload();
+        $manifest = $this->load($effectiveOn)['manifest'];
+        $payload = $manifest['payload'];
         /** @var array<string,mixed> $classification */
         $classification = $payload['classification'];
         /** @var array<string,mixed> $source */
@@ -170,7 +175,7 @@ final class CzIscoCodebook
 
         return [
             'package_key' => (string) $payload['package_key'],
-            'manifest_sha256' => (string) ($this->manifest['manifest_sha256'] ?? ''),
+            'manifest_sha256' => $manifest['manifest_sha256'],
             'classification_version' => (string) $classification['version'],
             'effective_from' => (string) $classification['effective_from'],
             'legal_basis' => (string) $classification['legal_basis'],
@@ -195,13 +200,28 @@ final class CzIscoCodebook
         return trim(preg_replace('/\s+/u', ' ', $folded) ?? $folded);
     }
 
-    private function load(): void
+    public static function versionForDate(?string $effectiveOn = null): string
     {
-        if ($this->manifest !== null) {
-            return;
+        $effectiveOn ??= PayrollSubmissionCalendar::today();
+
+        return $effectiveOn >= self::CLASSIFICATION_2027 ? self::CLASSIFICATION_2027 : self::CLASSIFICATION_VERSION;
+    }
+
+    /**
+     * @return array{
+     *     manifest:array{manifest_sha256:string,payload:array<string,mixed>},
+     *     entries:array<string,array{code:string,level:int,parent_code:?string,label:string,status:string,haystack:string}>,
+     *     selectable:list<array{code:string,level:int,parent_code:?string,label:string,status:string,haystack:string}>
+     * }
+     */
+    private function load(?string $effectiveOn): array
+    {
+        $version = self::versionForDate($effectiveOn);
+        if (isset($this->catalogs[$version])) {
+            return $this->catalogs[$version];
         }
         $root = $this->resourceRoot ?? dirname(__DIR__, 3) . '/resources/payroll/cz-isco';
-        $path = $root . DIRECTORY_SEPARATOR . self::DIRECTORY . DIRECTORY_SEPARATOR . 'manifest.json';
+        $path = $root . DIRECTORY_SEPARATOR . 'classification-' . $version . DIRECTORY_SEPARATOR . 'manifest.json';
         $json = @file_get_contents($path);
         if ($json === false || $json === '') {
             throw new \RuntimeException('Manifest klasifikace CZ-ISCO nelze načíst.');
@@ -215,7 +235,7 @@ final class CzIscoCodebook
             throw new \UnexpectedValueException('Manifest klasifikace CZ-ISCO nemá očekávanou strukturu.');
         }
         /** @var array{manifest_sha256:string,payload:array<string,mixed>} $decoded */
-        self::validateManifest($decoded, true);
+        self::validateManifest($decoded, true, $version);
 
         $entries = [];
         $selectable = [];
@@ -250,19 +270,11 @@ final class CzIscoCodebook
             ];
         }
 
-        $this->entries = $entries;
-        $this->selectable = $selectable;
-        $this->manifest = $decoded;
-    }
-
-    /** @return array<string,mixed> */
-    private function payload(): array
-    {
-        if ($this->manifest === null) {
-            throw new \LogicException('Manifest klasifikace CZ-ISCO nebyl načten.');
-        }
-
-        return $this->manifest['payload'];
+        return $this->catalogs[$version] = [
+            'manifest' => $decoded,
+            'entries' => $entries,
+            'selectable' => $selectable,
+        ];
     }
 
     /**
@@ -273,24 +285,31 @@ final class CzIscoCodebook
      *
      * @param array{manifest_sha256:string,payload:array<string,mixed>} $manifest
      */
-    public static function validateManifest(array $manifest, bool $requirePinnedHash = false): void
+    public static function validateManifest(
+        array $manifest,
+        bool $requirePinnedHash = false,
+        string $version = self::CLASSIFICATION_VERSION,
+    ): void
     {
+        [$packageKey, $pinnedHash] = self::PACKAGES[$version]
+            ?? throw new \UnexpectedValueException('Neznámá verze klasifikace CZ-ISCO.');
         $payload = $manifest['payload'];
         $actual = hash('sha256', CanonicalJson::encode($payload));
         if (!hash_equals($manifest['manifest_sha256'], $actual)
-            || ($requirePinnedHash && !hash_equals(self::DEFAULT_MANIFEST_SHA256, $actual))
+            || ($requirePinnedHash && !hash_equals($pinnedHash, $actual))
         ) {
             throw new \UnexpectedValueException('Manifest klasifikace CZ-ISCO nemá připnutý SHA-256.');
         }
         if (($payload['schema_version'] ?? null) !== self::SCHEMA_VERSION
-            || ($payload['package_key'] ?? null) !== self::PACKAGE_KEY
+            || ($payload['package_key'] ?? null) !== $packageKey
             || ($payload['parser_version'] ?? null) !== 1
         ) {
             throw new \UnexpectedValueException('Manifest klasifikace CZ-ISCO má neznámou identitu.');
         }
         $classification = $payload['classification'] ?? null;
         if (!is_array($classification)
-            || ($classification['version'] ?? null) !== self::CLASSIFICATION_VERSION
+            || ($classification['version'] ?? null) !== $version
+            || ($classification['effective_from'] ?? null) !== $version
         ) {
             throw new \UnexpectedValueException('Manifest klasifikace CZ-ISCO má neznámou verzi klasifikace.');
         }

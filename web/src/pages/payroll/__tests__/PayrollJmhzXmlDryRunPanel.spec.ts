@@ -78,6 +78,29 @@ const run = {
 const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<jmhz verze="1.4.3"/>'
 
 describe('PayrollJmhzXmlDryRunPanel', () => {
+  it('vede z chybějících podkladů přímo do podkladů JMHZ vykazovaného měsíce', async () => {
+    m.dryRun.mockResolvedValue({
+      status: 'blocked',
+      preparation_id: 77,
+      official_submission: { supported: false, reason: 'Lokální test.' },
+      blockers: [{ code: 'jmhz_ordinary_evidence_missing', entity_type: 'run', entity_id: null, attribute_ids: [] }],
+    })
+    const wrapper = mount(PayrollJmhzXmlDryRunPanel, {
+      props: { runs: [run] as never[] },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await wrapper.get('[data-test="jmhz-dry-run-start-18"]').trigger('click')
+    await flushPromises()
+
+    const links = wrapper.findAll('a[data-to]').map(link => JSON.parse(link.attributes('data-to')!))
+    expect(links).toContainEqual({
+      name: 'payroll-submissions-tab',
+      params: { tab: 'jmhz' },
+      query: { period: '2026-08' },
+      hash: '#jmhz-ordinary-evidence',
+    })
+  })
+
   it('vede z kontroly do správného měsíce docházky a platné záložky účtáren', async () => {
     m.dryRun.mockResolvedValue({ status: 'blocked', preparation_id: 77, official_submission: { supported: false, reason: 'Lokální test.' }, blockers: [
       { code: 'jmhz_work_month_not_approved', entity_type: 'employment', entity_id: 12, attribute_ids: [] },
@@ -240,7 +263,7 @@ describe('PayrollJmhzXmlDryRunPanel', () => {
     await start.trigger('click')
     await flushPromises()
 
-    expect(m.dryRun).toHaveBeenCalledWith(77, 'test', 5)
+    expect(m.dryRun).toHaveBeenCalledWith(77, 'production', 5)
   })
 
   it('zmrazí přípravu a ukáže XML ověřené proti připnutému schématu', async () => {
@@ -277,13 +300,31 @@ describe('PayrollJmhzXmlDryRunPanel', () => {
     await wrapper.get('[data-test="jmhz-dry-run-start-18"]').trigger('click')
     await flushPromises()
 
-    expect(m.freeze).toHaveBeenCalledWith(18, expect.any(String), 'test')
-    expect(m.dryRun).toHaveBeenCalledWith(77, 'test', 4)
+    expect(m.freeze).toHaveBeenCalledWith(18, expect.any(String), 'production')
+    expect(m.dryRun).toHaveBeenCalledWith(77, 'production', 4)
     expect(wrapper.text()).toContain('jmhz_dry_run_valid')
     expect(wrapper.find('pre').exists()).toBe(false)
 
     await wrapper.findAll('button')[1].trigger('click')
     expect(wrapper.get('pre').text()).toContain('jmhz')
+  })
+
+  it('nepřenese rozpracovanou kontrolu z testu do ostrého prostředí', async () => {
+    let finishPreparation: (preparation: { id: number }) => void = () => {}
+    m.freeze.mockImplementationOnce(() => new Promise(resolve => { finishPreparation = resolve }))
+    const wrapper = mount(PayrollJmhzXmlDryRunPanel, {
+      props: { runs: [run] as never[], environment: 'test' },
+    })
+    await wrapper.get('[data-test="jmhz-dry-run-start-18"]').trigger('click')
+    await flushPromises()
+    expect(m.freeze).toHaveBeenCalledWith(18, expect.any(String), 'test')
+
+    await wrapper.setProps({ environment: 'production' })
+    finishPreparation({ id: 77 })
+    await flushPromises()
+
+    expect(m.dryRun).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="jmhz-dry-run-start-18"]').attributes('disabled')).toBeUndefined()
   })
 
   it('blokovaný dokument vypíše důvody a nenabídne XML', async () => {
@@ -632,15 +673,15 @@ describe('PayrollJmhzXmlDryRunPanel', () => {
     await flushPromises()
 
     expect(m.defer).toHaveBeenCalledWith({
-      environment: 'test',
+      environment: 'production',
       preparationId: 77,
       employmentId: 12,
       officeId: 4,
       reason: 'Průměr se doplní do konce měsíce.',
     })
     expect(m.freeze).toHaveBeenCalledTimes(2)
-    expect(m.freeze).toHaveBeenLastCalledWith(18, expect.any(String), 'test')
-    expect(m.dryRun).toHaveBeenLastCalledWith(77, 'test', 4)
+    expect(m.freeze).toHaveBeenLastCalledWith(18, expect.any(String), 'production')
+    expect(m.dryRun).toHaveBeenLastCalledWith(77, 'production', 4)
     expect(m.deferrals).toHaveBeenLastCalledWith(18, 'production')
     expect(wrapper.find('[data-test="jmhz-defer-form"]').exists()).toBe(false)
   })

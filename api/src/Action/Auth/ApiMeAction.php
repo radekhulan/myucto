@@ -22,6 +22,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   - token: { id, name, prefix, scope, supplier_id, allow_payroll_submission_docs, allow_issued_invoice_edit,
  *              system_write, expires_at } | null
  *     (jen pro bearer)
+ *   - myeet_license: { state, valid_until, readonly_until } | null — licence MyEET aktuální firmy
  */
 final class ApiMeAction
 {
@@ -59,6 +60,8 @@ final class ApiMeAction
                 'prefix'     => $tok['prefix'] ?? null,
                 'scope'      => $tok['scope'] ?? null,
                 'supplier_id' => $tok['supplier_id'] ?? null,
+                'role_id'    => $tok['role_id'] ?? null,
+                'role_name'  => $tok['role_name'] ?? null,
                 // Volitelné schopnosti musí být vidět zvenčí. Bez nich se skript,
                 // kterému chybí přístup, nemá čeho chytit — vypadá to jako prázdná
                 // data, ne jako zavřený kanál.
@@ -83,6 +86,18 @@ final class ApiMeAction
             'supplier'    => $supplier,
             'auth_method' => $method,
             'token'       => $tokenOut,
+            'myeet_license' => $this->myeetLicense($request),
         ]);
+    }
+
+    /** @return array{state: string, valid_until: int, readonly_until: int}|null */
+    private function myeetLicense(Request $request): ?array
+    {
+        $license = $request->getAttribute(SupplierScopeMiddleware::ATTR_MYEET_LICENSE);
+        return is_array($license) ? [
+            'state' => (string) $license['state'],
+            'valid_until' => (int) $license['valid_until'],
+            'readonly_until' => (int) $license['readonly_until'],
+        ] : null;
     }
 }

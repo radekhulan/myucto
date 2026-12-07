@@ -29,6 +29,15 @@ final class DimensionValueLabelTest extends TestCase
         self::assertSame('BRNO Brno', DimensionValueLabel::full($brno));
         self::assertSame('Brno', DimensionValueLabel::short(['code' => '', 'name' => 'Brno']));
         self::assertSame('Brno', DimensionValueLabel::full(['code' => ' ', 'name' => 'Brno', 'semantic_key' => '']));
+        // Kód shodný s názvem se neopakuje, jako ve frontendu (withDimensionCode).
+        self::assertSame('BHCO2026', DimensionValueLabel::full(['code' => 'BHCO2026', 'name' => 'BHCO2026', 'semantic_key' => null]));
+        self::assertSame('bhco2026 BHCO2026', DimensionValueLabel::full(['code' => 'bhco2026', 'name' => 'BHCO2026', 'semantic_key' => null]));
+        self::assertSame('BHCO2026', DimensionValueLabel::full(['code' => 'BHCO2026', 'name' => ' BHCO2026 ', 'semantic_key' => null]));
+        // Holý název se nesmí splést se systémovou hodnotou stejného jména: ta dostane kód.
+        self::assertSame([1 => 'X', 2 => 'X (unit:1)'], DimensionValueLabel::fullAll([
+            1 => ['code' => 'X', 'name' => 'X', 'semantic_key' => null],
+            2 => ['code' => 'unit:1', 'name' => 'X', 'semantic_key' => 'unit:1'],
+        ]));
     }
 
     /**

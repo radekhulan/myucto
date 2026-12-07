@@ -683,7 +683,8 @@ final class OtherItemService
                 }
                 $account = $origin['account_code'];
                 $this->assertPostingAccounts($account, $postingLines);
-                $this->assertBalanceAccount($supplierId, $account, (string) $item['side']);
+                $this->assertBalanceAccount($supplierId, $account, (string) $item['side'],
+                    (string) ($item['accounting_on'] ?: $item['issued_on']));
                 $lines = $this->originLines($item, $account, $postingLines);
                 $entryId = $this->posting->postDocument($supplierId, 'other_item', $id, $lines, [
                     'entry_date' => (string) ($item['accounting_on'] ?: $item['issued_on']),
@@ -747,9 +748,9 @@ final class OtherItemService
 
     public function reverse(int $supplierId, int $id, string $reason, ?int $userId, ?string $entryDate = null): array
     {
-        $reason = trim($reason);
-        if (mb_strlen($reason) < 3) {
-            throw new OtherItemException('reason_required', 'Uveďte důvod storna (alespoň 3 znaky).');
+        $reason = mb_trim($reason);
+        if ($reason === '') {
+            throw new OtherItemException('reason_required', 'Uveďte důvod storna.');
         }
         if ($entryDate !== null) self::assertDate($entryDate, 'entry_date');
         $pdo = $this->db->pdo();
@@ -806,8 +807,8 @@ final class OtherItemService
         $date = (string) ($input['entry_date'] ?? '');
         $account = trim((string) ($input['account_code'] ?? ''));
         $counter = trim((string) ($input['counter_account_code'] ?? ''));
-        if (mb_strlen($reason) < 3) {
-            throw new OtherItemException('reason_required', 'Uveďte důvod přeúčtování (alespoň 3 znaky).');
+        if ($reason === '') {
+            throw new OtherItemException('reason_required', 'Uveďte důvod přeúčtování.');
         }
         self::assertDate($date, 'entry_date');
         if (strlen($counter) > 20 || strlen($account) > 20) {
@@ -838,7 +839,7 @@ final class OtherItemService
                 throw new OtherItemException('counter_account_required', 'Před přeúčtováním vyberte protiúčet.');
             }
             $this->assertPostingAccounts($account, $postingLines);
-            $this->assertBalanceAccount($supplierId, $account, (string) $item['side']);
+            $this->assertBalanceAccount($supplierId, $account, (string) $item['side'], $date);
             if ($account === (string) ($item['account_code'] ?: ($item['side'] === 'receivable' ? '315' : '325'))
                 && $postingLines === $item['posting_lines']) {
                 throw new OtherItemException('unchanged_accounts', 'Změňte alespoň jeden účet.');
@@ -1797,14 +1798,14 @@ final class OtherItemService
         ], null, null, $supplierId);
     }
 
-    private function assertBalanceAccount(int $supplierId, string $code, string $side): void
+    /** Definice účtu (typ, normální strana) platná k datu zápisu. */
+    private function assertBalanceAccount(int $supplierId, string $code, string $side, string $entryDate): void
     {
-        $account = $this->accounts->findByCode($supplierId, $code);
+        $account = $this->accounts->findByCode($supplierId, $code, $entryDate);
         if ($account === null || !$account['is_active'] || $account['account_type'] !== 'asset' && $account['account_type'] !== 'liability') {
             throw new OtherItemException('invalid_account', 'Pohledávka nebo závazek musí být veden na aktivním rozvahovém účtu.');
         }
-        if ($side === 'receivable' && $account['account_type'] !== 'asset'
-            || $side === 'payable' && $account['account_type'] !== 'liability') {
+        if (!OtherItemBalanceAccount::fitsSide($code, (string) $account['account_type'], $account['normal_side'], $side)) {
             throw new OtherItemException('invalid_account_side', 'Vybraný účet neodpovídá typu dokladu.');
         }
     }

@@ -470,6 +470,7 @@ final readonly class PayrollMonthlyChecklistService
                     (string) $row['subject_reference'],
                 ),
                 'period' => substr($row['period_start'], 0, 7),
+                'earliest_submission_on' => $row['earliest_submission_on'],
                 'due_on' => $row['due_on'],
                 'phase' => $assessment->phase,
                 'days_to_due' => $assessment->daysToDue,
@@ -525,6 +526,7 @@ final readonly class PayrollMonthlyChecklistService
                 'agenda_label' => JmhzSubmissionBridgeService::AGENDA_CODE,
                 'subject' => 'převzatý měsíc – hlášení nebylo podáno',
                 'period' => $gap['period'],
+                'earliest_submission_on' => $gap['earliest_submission_on'],
                 'due_on' => $gap['due_on'],
                 'phase' => $gap['phase'],
                 'days_to_due' => $gap['days_to_due'],
@@ -544,7 +546,7 @@ final readonly class PayrollMonthlyChecklistService
                     'reason' => sprintf(
                         'Hlášení za %s nebylo podáno. Měsíc zpracoval předchozí mzdový program a MyÚčto ho '
                         . 'nepočítá, takže hlášení nepřipraví. Podejte ho z předchozího programu%s. Když už '
-                        . 'odešlo, nahrajte odeslané hlášení (XML) v Mzdy → Importy nebo zopakujte převod '
+                        . 'odešlo, nahrajte odeslané hlášení (XML) v Mzdy → Zaměstnanci → Importy → JMHZ nebo zopakujte převod '
                         . 's novým exportem; MyÚčto ho pak bude evidovat jako podané.',
                         $label,
                         $gap['prepared_not_sent'] ? ' (hlášení tam je připravené, jen neodeslané)' : '',
@@ -592,6 +594,7 @@ final readonly class PayrollMonthlyChecklistService
                 'agenda_label' => PayrollAwaitingRunDutyService::agendaCode(),
                 'subject' => sprintf('čeká na schválený mzdový běh (%d vztahů)', $gap['employment_count']),
                 'period' => $gap['period'],
+                'earliest_submission_on' => $gap['earliest_submission_on'],
                 'due_on' => $gap['due_on'],
                 'phase' => $gap['phase'],
                 'days_to_due' => $gap['days_to_due'],
@@ -607,9 +610,10 @@ final readonly class PayrollMonthlyChecklistService
                     'path' => '/payroll/runs?period=' . $gap['period'],
                     'reason' => sprintf(
                         'Za %d/%s ještě není schválený mzdový běh. Hlášení JMHZ i přehledy o platbě pojistného '
-                        . 'pro zdravotní pojišťovny vzniknou z jeho schválení; lhůta hlášení JMHZ je %s.',
+                        . 'pro zdravotní pojišťovny vzniknou z jeho schválení. Lhůta pro JMHZ je od %s do %s.',
                         (int) $month,
                         $year,
+                        (new \DateTimeImmutable($gap['earliest_submission_on']))->format('j. n. Y'),
                         (new \DateTimeImmutable($gap['due_on']))->format('j. n. Y'),
                     ),
                     'prepare' => null,
@@ -694,6 +698,7 @@ final readonly class PayrollMonthlyChecklistService
                 'agenda_label' => $agendaCode,
                 'subject' => $duty['subject'],
                 'period' => $duty['period'],
+                'earliest_submission_on' => $duty['earliest_submission_on'],
                 'due_on' => $duty['due_on'],
                 'phase' => $duty['phase'],
                 'days_to_due' => $duty['days_to_due'],

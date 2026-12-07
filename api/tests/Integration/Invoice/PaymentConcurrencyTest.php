@@ -183,6 +183,27 @@ final class PaymentConcurrencyTest extends TestCase
         self::assertTrue($result['became_paid']);
     }
 
+    public function testPaymentRejectsInvoiceCancelledWhileWaitingForItsLock(): void
+    {
+        $invoiceId = $this->issuedInvoice();
+        $this->background($this->dbB, implode('; ', [
+            'START TRANSACTION',
+            "UPDATE invoices SET status = 'cancelled', cancelled_at = NOW() WHERE id = {$invoiceId}",
+            'DO SLEEP(1)',
+            'COMMIT',
+        ]));
+        $this->waitUntilSleeping($this->threadB);
+
+        try {
+            $this->payments->recordPayment($invoiceId, 100, '2099-06-20', ['source' => 'manual']);
+            self::fail('Souběžné storno musí zabránit zápisu úhrady.');
+        } catch (\RuntimeException $e) {
+            self::assertSame('Platby lze evidovat jen u vystaveného dokladu.', $e->getMessage());
+        }
+        self::assertNull($this->drainPending());
+        self::assertSame(0, $this->paymentCount($invoiceId));
+    }
+
     private function background(Connection $db, string $sql): PDOStatement
     {
         $pdo = $db->pdo();

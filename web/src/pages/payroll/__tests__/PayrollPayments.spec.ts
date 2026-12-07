@@ -23,10 +23,12 @@ const m = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   routeQuery: {} as Record<string, string>,
+  routerReplace: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: m.routeQuery }),
+  useRouter: () => ({ replace: m.routerReplace }),
   // Věta pod zašedlým tlačítkem odkazuje na mzdové běhy; bez routeru by
   // `RouterLink` spadl na `router.resolve`, tak se nahrazuje kotvou.
   RouterLink: {
@@ -390,8 +392,7 @@ describe('PayrollPayments', () => {
       '2026-08',
       { limit: 50, offset: 0 },
     )
-    expect(wrapper.get('[data-test="run-payment-shortcut"]').text())
-      .toContain('payroll.payments.run_shortcut.ready')
+    expect(wrapper.findComponent({ name: 'Modal' }).exists()).toBe(true)
     expect(wrapper.get('[data-test="batch-selection-summary"]').text())
       .toContain('"count":2')
   })
@@ -421,6 +422,26 @@ describe('PayrollPayments', () => {
 
     expect(wrapper.get('[data-test="batch-selection-summary"]').text())
       .toContain('"count":120')
+  })
+
+  it('keeps the selection controls and table in place until the editor is explicitly opened', async () => {
+    const wrapper = mount(PayrollPayments)
+    await flushPromises()
+    const table = wrapper.get('[data-layout="desktop"] table').element
+    const bar = wrapper.get('[data-test="payment-selection-bar"]').element
+    const openEditor = wrapper.get('[data-test="open-payment-batch-editor"]')
+    expect(openEditor.attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-layout="desktop"] tbody input[type="checkbox"]').setValue(true)
+    expect(wrapper.findComponent({ name: 'Modal' }).exists()).toBe(false)
+    expect(wrapper.get('[data-layout="desktop"] table').element).toBe(table)
+    expect(wrapper.get('[data-test="payment-selection-bar"]').element).toBe(bar)
+    expect(wrapper.get('[data-test="batch-selection-summary"]').text()).toContain('"count":1')
+    await openEditor.trigger('click')
+    const modal = wrapper.getComponent({ name: 'Modal' })
+    modal.vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.get('[data-test="batch-selection-summary"]').text()).toContain('"count":1')
+    expect(wrapper.get('[data-layout="desktop"] table').element).toBe(table)
   })
 
   /*
@@ -845,19 +866,13 @@ describe('PayrollPayments', () => {
   })
 
   it('creates an ABO batch from a selected liability with the automatic payer option', async () => {
-    const wrapper = mount(PayrollPayments)
+    const wrapper = mountPaymentsWithEditor()
     await flushPromises()
 
-    const desktop = wrapper.get('[data-layout="desktop"]')
-    const rowCheckbox = desktop.findAll('input[type="checkbox"]')[1]
-    await rowCheckbox.setValue(true)
-    await flushPromises()
-
-    const createButton = wrapper.findAll('button')
-      .find(button => button.text().includes('payroll.payments.batch.create'))
-    expect(createButton).toBeDefined()
-    expect(createButton!.attributes('disabled')).toBeUndefined()
-    await createButton!.trigger('click')
+    await selectFirstLiability(wrapper)
+    const createButton = createButtonOf(wrapper)
+    expect(createButton.attributes('disabled')).toBeUndefined()
+    await createButton.trigger('click')
     await flushPromises()
 
     expect(m.createBatch).toHaveBeenCalledOnce()
@@ -880,15 +895,11 @@ describe('PayrollPayments', () => {
       created: false,
       replayed: true,
     })
-    const wrapper = mount(PayrollPayments)
+    const wrapper = mountPaymentsWithEditor()
     await flushPromises()
 
-    const desktop = wrapper.get('[data-layout="desktop"]')
-    await desktop.findAll('input[type="checkbox"]')[1].setValue(true)
-    await flushPromises()
-    const createButton = wrapper.findAll('button')
-      .find(button => button.text().includes('payroll.payments.batch.create'))
-    await createButton!.trigger('click')
+    await selectFirstLiability(wrapper)
+    await createButtonOf(wrapper).trigger('click')
     await flushPromises()
 
     expect(m.success).toHaveBeenCalledWith(
@@ -1580,17 +1591,12 @@ describe('PayrollPayments', () => {
    * čtyřikrát totéž kliknutí navíc.
    */
   it('vygeneruje bankovní soubor rovnou po založení dávky', async () => {
-    const wrapper = mount(PayrollPayments)
+    const wrapper = mountPaymentsWithEditor()
     await flushPromises()
 
-    const desktop = wrapper.get('[data-layout="desktop"]')
-    await desktop.findAll('input[type="checkbox"]')[1].setValue(true)
-    await flushPromises()
-
+    await selectFirstLiability(wrapper)
     m.generateExport.mockClear()
-    const createButton = wrapper.findAll('button')
-      .find(button => button.text().includes('payroll.payments.batch.create'))
-    await createButton!.trigger('click')
+    await createButtonOf(wrapper).trigger('click')
     await flushPromises()
 
     expect(m.createBatch).toHaveBeenCalledOnce()
@@ -1601,12 +1607,16 @@ describe('PayrollPayments', () => {
 
   async function selectFirstLiability(wrapper: ReturnType<typeof mount>): Promise<void> {
     await wrapper.get('[data-layout="desktop"]').findAll('input[type="checkbox"]')[1].setValue(true)
+    await wrapper.get('[data-test="open-payment-batch-editor"]').trigger('click')
     await flushPromises()
   }
 
+  function mountPaymentsWithEditor() {
+    return mount(PayrollPayments, { global: { stubs: { teleport: true } } })
+  }
+
   function createButtonOf(wrapper: ReturnType<typeof mount>) {
-    return wrapper.findAll('button')
-      .find(button => button.text().includes('payroll.payments.batch.create'))!
+    return wrapper.get('[data-test="create-payroll-payment-batch"]')
   }
 
   /*
@@ -1619,7 +1629,7 @@ describe('PayrollPayments', () => {
       due_on: '2026-10-20',
       payment_on: '2026-10-19',
     }]))
-    const wrapper = mount(PayrollPayments)
+    const wrapper = mountPaymentsWithEditor()
     await flushPromises()
     await selectFirstLiability(wrapper)
 
@@ -1640,7 +1650,7 @@ describe('PayrollPayments', () => {
   })
 
   it('datum po splatnosti pustí jen s výslovným potvrzením', async () => {
-    const wrapper = mount(PayrollPayments)
+    const wrapper = mountPaymentsWithEditor()
     await flushPromises()
     await selectFirstLiability(wrapper)
 

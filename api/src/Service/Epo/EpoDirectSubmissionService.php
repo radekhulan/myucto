@@ -1217,8 +1217,8 @@ final class EpoDirectSubmissionService
         int $attemptId,
         string $note,
     ): array {
-        $note = trim($note);
-        if (mb_strlen($note) < 10) {
+        $note = mb_trim($note);
+        if ($note === '') {
             throw new EpoSubmissionException(
                 'resolution_note_required',
                 'Popište, jak jste ověřili, že podání nebylo přijato.',

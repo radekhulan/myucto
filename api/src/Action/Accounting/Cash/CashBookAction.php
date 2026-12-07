@@ -74,12 +74,14 @@ final class CashBookAction
         $page = max(1, (int) ($q['page'] ?? 1));
         $perPage = max(1, min(self::MAX_PER_PAGE, (int) ($q['per_page'] ?? 50)));
         $filters = $this->bookFilters($q);
+        // Od nejnovějšího jen na obrazovce: zůstatek řádku je dál chronologický, PDF řadí od nejstaršího.
+        $newestFirst = ($q['sort_dir'] ?? '') === 'desc';
 
         try {
             $register = $this->registers->get($supplierId, $registerId, $to);
 
             if ($this->isTaxEvidence($supplierId)) {
-                return Json::ok($response, $this->buildTaxEvidenceBook($supplierId, $register, $from, $to, $page, $perPage, $filters));
+                return Json::ok($response, $this->buildTaxEvidenceBook($supplierId, $register, $from, $to, $page, $perPage, $filters, $newestFirst));
             }
 
             $accountId = $register['account_id'] ?? null;
@@ -98,6 +100,7 @@ final class CashBookAction
                 $to,
                 $filtering ? 1 : $page,
                 $filtering ? self::PDF_MAX_ROWS : $perPage,
+                newestFirst: $newestFirst,
             );
             $docMap = $this->cashDocumentMap($supplierId, $stmt['items']);
 
@@ -369,7 +372,7 @@ final class CashBookAction
      * @param array<string,string> $filters
      * @return array<string,mixed>
      */
-    private function buildTaxEvidenceBook(int $supplierId, array $register, string $from, string $to, int $page, int $perPage, array $filters = []): array
+    private function buildTaxEvidenceBook(int $supplierId, array $register, string $from, string $to, int $page, int $perPage, array $filters = [], bool $newestFirst = false): array
     {
         $registerId = (int) $register['id'];
         $dayBeforeFrom = date('Y-m-d', strtotime($from . ' -1 day'));
@@ -436,6 +439,7 @@ final class CashBookAction
         $total = (int) $countStmt->fetchColumn();
 
         $offset = max(0, ($page - 1) * $perPage);
+        $dir = $newestFirst ? ' DESC' : '';
         $sql = "SELECT t.* FROM (
                     SELECT id, doc_type, doc_number, issue_date, tax_date, description, partner_name, purpose, total_amount,
                            SUM(CASE WHEN doc_type = 'in' THEN total_amount ELSE -total_amount END)
@@ -443,7 +447,7 @@ final class CashBookAction
                       FROM cash_documents WHERE {$window}
                 ) t
                 WHERE 1 = 1{$filterSql}
-                ORDER BY t.issue_date, t.id
+                ORDER BY t.issue_date{$dir}, t.id{$dir}
                 LIMIT ? OFFSET ?";
         $stmt = $this->db->pdo()->prepare($sql);
         $idx = 1;

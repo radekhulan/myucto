@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorCode, apiErrorMessage, externalJmhzSubmissionTarget } from '@/api/errors'
 import { PAYROLL_JMHZ_LATE_DISCOUNT_CONFIRMATION, PAYROLL_JMHZ_REGISTRATION_SETTLING } from '@/api/payrollTransportCodes'
@@ -33,8 +33,11 @@ import { usePayrollLabels } from '@/composables/usePayrollLabels'
 import { useProductionSendConfirm } from '@/composables/useProductionSendConfirm'
 import { useReceiptFollowUp } from '@/composables/useReceiptFollowUp'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
+import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
+import { windowContextKey } from '@/workspace/windowContext'
 import { payrollWorkingPeriod } from './payrollComponentsUi'
 import JmhzFreezeBlockerList from './JmhzFreezeBlockerList.vue'
+import PayrollOutsideFilingLinks from '@/components/payroll/PayrollOutsideFilingLinks.vue'
 import JmhzRegistrationSettlingConfirm from './JmhzRegistrationSettlingConfirm.vue'
 import { deferralContextFromError, freezeBlockersFromError } from './jmhzFreezeBlockers'
 
@@ -101,8 +104,13 @@ const period = computed({
   },
 })
 const loading = ref(true)
+const refreshing = ref(false)
 const error = ref('')
 const response = ref<PayrollMonthlyChecklistResponse | null>(null)
+const windowContext = inject(windowContextKey, null)
+const visibleWindow = windowContext?.visible ?? windowContext?.active
+let loadSequence = 0
+let scopeVersion = 0
 /** Klíč položky, jejíž podání se právě zakládá — ať nejde kliknout dvakrát. */
 const preparing = ref('')
 const prepareError = ref<Record<string, string>>({})
@@ -130,8 +138,11 @@ const flowBusy = ref(false)
 const flowKind = ref<'prepare' | 'send' | null>(null)
 /** Chyba odeslání u konkrétního řádku (klíčováno klíčem položky). */
 const sendError = ref<Record<string, string>>({})
+const sendProgress = ref<Record<string, 'forwarded' | 'databox_ready' | 'databox_sent'>>({})
 /** Shrnutí posledního odeslání pod hlavičkou. */
 const sendSummary = ref('')
+const receiptSummary = ref('')
+const dispatchTotals = ref<{ sent: number, databoxSent: number, failed: number } | null>(null)
 /** Zprávy zařazené do odchozí fronty datové schránky, čekající na přihlášení. */
 const databoxOutboxIds = ref<number[]>([])
 /** Doporučení transportu ze zařazení (u jedné zprávy rozhoduje o bráně). */
@@ -140,6 +151,9 @@ const databoxTransport = ref<{ automatic: boolean; channel: string; reason: stri
 const modeChoice = ref<Record<string, PayrollSubmissionDispatchMode>>({})
 
 function modeOf(item: PayrollMonthlyChecklistItem): PayrollSubmissionDispatchMode | null {
+  if (item.dispatch?.dispatch_state === 'ready') {
+    return item.dispatch_modes?.find(mode => mode.startsWith('isds_')) ?? item.dispatch_mode
+  }
   return modeChoice.value[item.key] ?? item.dispatch_mode
 }
 
@@ -168,6 +182,7 @@ function matchesAgenda(code: string | null): boolean {
 }
 
 const items = computed(() => (response.value?.items ?? []).filter(item => matchesAgenda(item.agenda_code)))
+const singleJmhz = computed(() => props.compact && items.value.length === 1 && isJmhz(items.value[0]!))
 
 const unpreparedOverdueCount = computed(() => items.value
   .filter(item => !item.done && item.is_overdue && item.submission_id === null)
@@ -180,15 +195,17 @@ const unpreparedOverdueCount = computed(() => items.value
  */
 const receiptStats = computed(() => {
   const sent = items.value.filter(item =>
-    item.dispatch !== null && item.dispatch !== undefined
+    !isJmhz(item) && item.dispatch !== null && item.dispatch !== undefined
     && ['sent', 'delivered'].includes(item.dispatch.dispatch_state),
   )
   const delivered = sent.filter(item => item.dispatch?.delivery_proof !== null).length
-  return { total: sent.length, delivered, pending: sent.length - delivered }
+  return { total: sent.length, delivered, pending: sent.filter(awaitsReceipt).length }
 })
 const summary = computed(() => response.value?.summary ?? {
   total: 0, send: 0, generate: 0, manual: 0, await: 0, done: 0,
 })
+const summaryEntries = computed(() => (['total', 'send', 'generate', 'manual', 'await', 'done'] as const)
+  .filter(entry => summary.value[entry] > 0))
 
 function isPreparable(item: PayrollMonthlyChecklistItem): boolean {
   return !item.done && item.action.prepare !== null && item.action.prepare !== undefined
@@ -224,15 +241,52 @@ function isDispatchable(item: PayrollMonthlyChecklistItem): boolean {
 const bulkItems = computed(() => items.value.filter(item =>
   (isPreparable(item) && !prepareBlocked(item)) || isDispatchable(item)))
 const bulkNeedsPreparation = computed(() => bulkItems.value.some(isPreparable))
+const otherActionsCount = computed(() => {
+  const bulkKeys = new Set(bulkItems.value.map(item => item.key))
+  return items.value.filter(item => !item.done && item.action.kind !== 'await' && !bulkKeys.has(item.key)
+    && !(item.phase === 'not_open' && isJmhz(item))).length
+})
+const awaitingCount = computed(() => items.value.filter(item => !item.done && item.action.kind === 'await').length)
+const canStartSend = computed(() => !flowBusy.value && databoxOutboxIds.value.length === 0)
 
 function actionPath(item: PayrollMonthlyChecklistItem): string {
-  const path = item.action.path ?? ''
-  if (item.submission_id === null || item.submission_id === undefined) return path
+  const path = jmhzResultLink(item) ? '/payroll/submissions/transport' : item.action.path ?? ''
+  const levyPeriod = item.source === 'levy' ? item.period : null
+  if (item.submission_id == null && (!levyPeriod || !path)) return path
   const target = new URL(path, window.location.origin)
-  target.searchParams.set('submission', String(item.submission_id))
-  target.searchParams.set('period', item.period ?? period.value)
-  target.searchParams.set('environment', props.environment)
+  if (item.submission_id != null) {
+    target.searchParams.set('submission', String(item.submission_id))
+    target.searchParams.set('period', item.period ?? period.value)
+    target.searchParams.set('environment', props.environment)
+  } else if (levyPeriod) {
+    target.searchParams.set('period', levyPeriod)
+    target.searchParams.set('remember', '0')
+  }
   return `${target.pathname}${target.search}${target.hash}`
+}
+
+function isJmhz(item: PayrollMonthlyChecklistItem): boolean {
+  return ['JMHZ', 'JMHZ25', 'JMHZ27'].includes(item.agenda_code ?? '')
+}
+
+function awaitsJmhzResult(item: PayrollMonthlyChecklistItem): boolean {
+  return !item.done && item.action.kind === 'await' && item.submission_id != null && isJmhz(item)
+}
+
+function jmhzResultLink(item: PayrollMonthlyChecklistItem): boolean {
+  return awaitsJmhzResult(item) || (item.done && item.submission_id != null && isJmhz(item))
+}
+
+function jmhzWaitingHint(item: PayrollMonthlyChecklistItem): string {
+  if (!awaitsJmhzResult(item)) return ''
+  if (item.dispatch) return t('payroll.submissions.monthly_checklist.jmhz_wait_isds')
+  if (item.channel.label?.includes('VREP')) return t('payroll.submissions.monthly_checklist.jmhz_wait_vrep')
+  return ''
+}
+
+function actionLabel(item: PayrollMonthlyChecklistItem): string {
+  if (isDispatchable(item)) return t('payroll.submissions.monthly_checklist.send.open')
+  return awaitsJmhzResult(item) ? t('payroll.submissions.transport.open_result') : item.action.label
 }
 
 /** Nepřipravené podání případu dávky; připraví se stejně jako v Nemocenských případech. */
@@ -256,6 +310,9 @@ function phaseClass(phase: string): string {
 }
 
 function phaseLabel(item: PayrollMonthlyChecklistItem): string {
+  if (item.phase === 'not_open' && item.earliest_submission_on) {
+    return t('payroll.submissions.monthly_checklist.filing_opens_on', { date: formatDate(item.earliest_submission_on) })
+  }
   return t(`payroll.submissions.overview.deadline_phase.${item.phase}`, {
     count: Math.abs(item.days_to_due),
   })
@@ -318,6 +375,12 @@ function statusLabel(item: PayrollMonthlyChecklistItem): string {
   return t(CUSTOM_STATUS_KEYS[item.status] ?? 'payroll.submissions.monthly_checklist.status.unknown')
 }
 
+function progressLabel(item: PayrollMonthlyChecklistItem): string {
+  if (item.done || awaitsJmhzResult(item) || sendError.value[item.key] || item.phase === 'action_required') return ''
+  const progress = item.dispatch?.dispatch_state === 'ready' ? 'databox_ready' : sendProgress.value[item.key]
+  return progress ? t(`payroll.submissions.monthly_checklist.send.progress.${progress}`) : ''
+}
+
 /*
  * Příprava povinnosti je HLAVNÍ krok toho řádku (bez ní se nedá nic dalšího
  * udělat), takže plná primární barva — stejně jako „Odeslat" u povinnosti,
@@ -341,6 +404,7 @@ function actionIcon(item: PayrollMonthlyChecklistItem): string {
 /** Zpráva odešla datovkou a dodání ještě není doložené — má smysl hledat doručenku. */
 function awaitsReceipt(item: PayrollMonthlyChecklistItem): boolean {
   return !item.done
+    && !isJmhz(item)
     && item.dispatch !== null
     && item.dispatch !== undefined
     && item.dispatch.delivery_proof === null
@@ -376,6 +440,7 @@ async function prepareOne(
 ): Promise<number[] | null> {
   const request = item.action.prepare
   if (!request || prepareBlocked(item)) return null
+  const scope = scopeVersion
   const errorKey = prepareKey(item)
   preparing.value = item.key
   prepareError.value = { ...prepareError.value, [errorKey]: '' }
@@ -393,9 +458,11 @@ async function prepareOne(
         ...(confirmSettling ? { confirm_registration_settling: true } : {}),
       },
     )
+    if (scope !== scopeVersion) return null
     if (result.warning) prepareWarnings.value = [...prepareWarnings.value, result.warning]
     return result.submission_ids ?? []
   } catch (exception) {
+    if (scope !== scopeVersion) return null
     // Kontrola 290: hlášení po splatnosti se slevou. Nezakazuje, ale chce
     // vědomé potvrzení účetní, a to přímo u položky.
     if (apiErrorCode(exception) === PAYROLL_JMHZ_LATE_DISCOUNT_CONFIRMATION) {
@@ -436,6 +503,7 @@ async function prepareOne(
  */
 async function prepareAll() {
   if (flowBusy.value) return
+  const scope = scopeVersion
   flowBusy.value = true
   flowKind.value = 'prepare'
   prepareAllSummary.value = ''
@@ -444,6 +512,7 @@ async function prepareAll() {
   let failed = 0
   try {
     for (const item of [...prepareAllItems.value]) {
+      if (scope !== scopeVersion) return
       const sickness = item.action.sickness ?? null
       if (sickness === null) {
         if ((await prepareOne(item)) === null) failed++
@@ -456,6 +525,7 @@ async function prepareAll() {
         await payrollSicknessCasesApi.prepare(props.environment, sickness.case_id, sickness.document)
         prepared++
       } catch (exception) {
+        if (scope !== scopeVersion) return
         failed++
         prepareError.value = {
           ...prepareError.value,
@@ -465,6 +535,7 @@ async function prepareAll() {
         preparing.value = ''
       }
     }
+    if (scope !== scopeVersion) return
     prepareAllSummary.value = t('payroll.submissions.monthly_checklist.send.prepare_all_summary', { prepared, failed })
     await load(true)
   } finally {
@@ -476,12 +547,14 @@ async function prepareAll() {
 /** „Jen připravit" a potvrzení kontroly 290: připraví a zůstane na místě. */
 async function prepare(item: PayrollMonthlyChecklistItem, confirmLateDiscount = false, confirmSettling = false) {
   if (flowBusy.value) return
+  const scope = scopeVersion
   flowBusy.value = true
   flowKind.value = 'prepare'
   prepareAllSummary.value = ''
   prepareWarnings.value = []
   try {
     const ids = await prepareOne(item, confirmLateDiscount, confirmSettling)
+    if (scope !== scopeVersion) return
     // Příprava podání už zmrazí: ať je vidět, že vzniklo a že nic neodešlo.
     if (ids !== null) {
       prepareAllSummary.value = t('payroll.submissions.monthly_checklist.send.prepared_one')
@@ -499,7 +572,9 @@ async function prepare(item: PayrollMonthlyChecklistItem, confirmLateDiscount = 
  * cestou a odeslání frontou podání.
  */
 async function prepareAndSend(targets: PayrollMonthlyChecklistItem[]) {
-  if (flowBusy.value || targets.length === 0) return
+  if (!canStartSend.value || targets.length === 0) return
+  const scope = scopeVersion
+  const environment = props.environment
   flowBusy.value = true
   flowKind.value = 'send'
   sendSummary.value = ''
@@ -509,27 +584,44 @@ async function prepareAndSend(targets: PayrollMonthlyChecklistItem[]) {
     for (const item of targets) {
       if (isDispatchable(item)) submissionIds.add(item.submission_id as number)
     }
-    let prepared = false
-    for (const item of targets.filter(isPreparable)) {
+    const preparedIds = new Set<number>()
+    const preparationTargets = targets.filter(isPreparable)
+    let preparationFailed = 0
+    for (const item of preparationTargets) {
+      if (scope !== scopeVersion) return
       const ids = await prepareOne(item)
-      ids?.forEach(id => submissionIds.add(id))
-      prepared = true
+      if (scope !== scopeVersion) return
+      if (ids === null) preparationFailed += 1
+      ids?.forEach(id => {
+        preparedIds.add(id)
+        submissionIds.add(id)
+      })
     }
-    if (prepared) await load(true)
+    if (preparationTargets.length > 0) await load(true)
+    if (scope !== scopeVersion) return
     const sendable = items.value.filter(item =>
       isDispatchable(item) && submissionIds.has(item.submission_id as number),
     )
-    if (sendable.length > 0) await sendItems(sendable)
+    const confirmed = sendable.length > 0 && await sendItems(sendable, environment, scope)
+    if (scope !== scopeVersion) return
+    if (preparationFailed > 0 && confirmed) {
+      prepareAllSummary.value = t('payroll.submissions.monthly_checklist.send.preparation_needs_attention', { count: preparationFailed })
+    } else if (!confirmed) {
+      sendSummary.value = t('payroll.submissions.monthly_checklist.send.not_sent', {
+        prepared: preparedIds.size, failed: preparationFailed,
+      })
+    }
   } finally {
     flowBusy.value = false
     flowKind.value = null
   }
 }
 
-async function sendItems(rows: PayrollMonthlyChecklistItem[]) {
+async function sendItems(rows: PayrollMonthlyChecklistItem[], environment: PayrollRegzelEnvironment, scope: number): Promise<boolean> {
+  const databox = rows.filter(item => modeOf(item)?.startsWith('isds_')).length
   const confirmed = await confirmProductionSend(
-    props.environment,
-    t('payroll.submissions.monthly_checklist.send.confirm', { count: rows.length }),
+    environment,
+    t('payroll.submissions.monthly_checklist.send.confirm', { count: rows.length, databox }),
     rows.map(item => ({
       what: [agendaLabel(item), item.period ? formatPeriod(item.period) : '']
         .filter(part => part !== '').join(' · '),
@@ -537,20 +629,18 @@ async function sendItems(rows: PayrollMonthlyChecklistItem[]) {
       channel: channelLabel(item),
     })),
   )
-  if (!confirmed) return
+  if (!confirmed || scope !== scopeVersion) return false
 
   const byKey = new Map(rows.map(item => [item.submission_id as number, item.key]))
-  sendError.value = {}
-  databoxOutboxIds.value = []
-  databoxTransport.value = null
-  outboxItemKey.clear()
-  let delivered = 0
+  sendError.value = Object.fromEntries(Object.entries(sendError.value).filter(([key]) => !rows.some(item => item.key === key)))
+  let sent = 0
   let failed = 0
   for (let index = 0; index < rows.length; index += PAYROLL_QUEUE_BATCH_SIZE) {
+    if (scope !== scopeVersion) return false
     const part = rows.slice(index, index + PAYROLL_QUEUE_BATCH_SIZE)
     try {
       const result = await payrollApi.dispatchSubmissionBatch(
-        props.environment,
+        environment,
         part.map(item => {
           const mode = modeOf(item)
           return {
@@ -561,6 +651,7 @@ async function sendItems(rows: PayrollMonthlyChecklistItem[]) {
           }
         }),
       )
+      if (scope !== scopeVersion) return false
       for (const entry of result.results) {
         const key = byKey.get(entry.submission_id) ?? ''
         if (!entry.ok) {
@@ -570,14 +661,17 @@ async function sendItems(rows: PayrollMonthlyChecklistItem[]) {
         }
         const outbox = entry.outbox ?? null
         if (outbox === null) {
-          delivered += 1
+          sent += 1
+          sendProgress.value = { ...sendProgress.value, [key]: 'forwarded' }
           continue
         }
         outboxItemKey.set(outbox.id, key)
-        databoxOutboxIds.value = [...databoxOutboxIds.value, outbox.id]
+        if (!databoxOutboxIds.value.includes(outbox.id)) databoxOutboxIds.value.push(outbox.id)
         databoxTransport.value = outbox.transport
+        sendProgress.value = { ...sendProgress.value, [key]: 'databox_ready' }
       }
     } catch (exception) {
+      if (scope !== scopeVersion) return false
       // Spadlá PORCE nesmí zastavit zbytek. Její řádky dostanou hlášku.
       const message = apiErrorMessage(exception, t('payroll.submissions.queue.send_failed'))
       for (const item of part) {
@@ -587,12 +681,18 @@ async function sendItems(rows: PayrollMonthlyChecklistItem[]) {
     }
   }
   modeChoice.value = {}
-  sendSummary.value = t('payroll.submissions.monthly_checklist.send.summary', {
-    sent: delivered,
-    databox: databoxOutboxIds.value.length,
-    failed,
-  })
+  dispatchTotals.value = { sent, databoxSent: 0, failed }
+  updateDispatchSummary()
   await load(true)
+  return true
+}
+
+function updateDispatchSummary(): void {
+  const totals = dispatchTotals.value
+  if (totals === null) return
+  sendSummary.value = t('payroll.submissions.monthly_checklist.send.summary', {
+    ...totals, databox: databoxOutboxIds.value.length,
+  })
 }
 
 /**
@@ -604,32 +704,39 @@ async function onDataboxSent(
   results: MobileKeyBatchItemResult[],
   receiptSession: MobileKeyReceiptSession | null,
 ) {
+  const relevantResults = results.filter(result => outboxItemKey.has(result.id))
+  if (relevantResults.length === 0) return
   databoxOutboxIds.value = []
   let sent = 0
-  for (const result of results) {
+  for (const result of relevantResults) {
+    const key = outboxItemKey.get(result.id)
+    if (key === undefined) continue
     if (result.dispatched) {
       sent += 1
+      sendProgress.value = { ...sendProgress.value, [key]: 'databox_sent' }
       continue
     }
-    const key = outboxItemKey.get(result.id)
-    if (key) {
-      sendError.value = {
-        ...sendError.value,
-        [key]: result.error_message ?? t('payroll.submissions.queue.send_failed'),
-      }
+    const remaining = { ...sendProgress.value }
+    delete remaining[key]
+    sendProgress.value = remaining
+    sendError.value = {
+      ...sendError.value,
+      [key]: result.error_message ?? t('payroll.submissions.queue.send_failed'),
     }
   }
-  sendSummary.value = t('payroll.submissions.monthly_checklist.send.databox_sent', {
-    sent,
-    failed: results.length - sent,
-  })
+  if (dispatchTotals.value) {
+    dispatchTotals.value.databoxSent += sent
+    dispatchTotals.value.failed += relevantResults.length - sent
+  }
+  updateDispatchSummary()
+  outboxItemKey.clear()
   receiptFollowUp.start(receiptSession)
   await load(true)
 }
 
 /** Doručenky stažené jedním přihlášením Mobilním klíčem (bez otevřené relace). */
 async function onReceiptsLoaded(result: ReceiptBatchResult) {
-  sendSummary.value = t('payroll.submissions.monthly_checklist.send.receipts_loaded', {
+  receiptSummary.value = t('payroll.submissions.monthly_checklist.send.receipts_loaded', {
     attached: result.attached,
     pending: result.pending,
   })
@@ -649,11 +756,17 @@ async function loadReceipts(item: PayrollMonthlyChecklistItem): Promise<boolean>
   }
 }
 
-async function load(silent = false) {
+async function load(silent = false, signal?: AbortSignal) {
+  const sequence = ++loadSequence
+  const scope = scopeVersion
   if (!silent) loading.value = true
-  error.value = ''
+  if (!silent) error.value = ''
+  refreshing.value = true
   try {
-    const loaded = await payrollApi.monthlyChecklist(props.environment, period.value)
+    const loaded = await (signal
+      ? payrollApi.monthlyChecklist(props.environment, period.value, signal)
+      : payrollApi.monthlyChecklist(props.environment, period.value))
+    if (sequence !== loadSequence || scope !== scopeVersion || signal?.aborted) return
     const suggested = loaded.suggested_period
     if (!embedded.value && !periodChosen && suggested && suggested !== ownPeriod.value) {
       // Jednou: návrh serveru přebije výchozí měsíc a načte se znovu.
@@ -663,22 +776,57 @@ async function load(silent = false) {
     }
     periodChosen = true
     response.value = loaded
+    error.value = ''
   } catch (exception) {
+    if (sequence !== loadSequence || scope !== scopeVersion || signal?.aborted || silent) return
     response.value = null
     error.value = apiErrorMessage(
       exception,
       t('payroll.submissions.monthly_checklist.load_failed'),
     )
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) {
+      refreshing.value = false
+      loading.value = false
+    }
   }
 }
 
+watch([environmentModel, period], () => {
+  scopeVersion += 1
+  settleProductionSend(false)
+  sendError.value = {}
+  sendProgress.value = {}
+  sendSummary.value = ''
+  prepareAllSummary.value = ''
+  prepareWarnings.value = []
+  prepareError.value = {}
+  prepareBlockers.value = {}
+  prepareDeferral.value = {}
+  prepareErrorTarget.value = {}
+  lateDiscount.value = {}
+  settling.value = {}
+  receiptSummary.value = ''
+  databoxOutboxIds.value = []
+  databoxTransport.value = null
+  dispatchTotals.value = null
+  modeChoice.value = {}
+  outboxItemKey.clear()
+  receiptFollowUp.stop()
+}, { flush: 'sync' })
 watch([environmentModel, period], () => { void load() })
 onMounted(() => { void load() })
+onBeforeUnmount(() => {
+  scopeVersion += 1
+  settleProductionSend(false)
+})
 // Podání odeslané nebo doručenka stažená v jiném okně mění stav položek měsíce.
-useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && preparing.value === '' && receiptsBusy.value === ''
-  && databoxOutboxIds.value.length === 0, { partial: true })
+const canRefresh = () => !refreshing.value && !flowBusy.value && preparing.value === '' && receiptsBusy.value === ''
+  && databoxOutboxIds.value.length === 0
+useWindowRefresh(() => load(true), canRefresh, { partial: true })
+useSessionAwarePolling(async signal => {
+  if (canRefresh()) await load(true, signal)
+}, 60_000, () => (visibleWindow?.value ?? true) && awaitingCount.value > 0 && !followUpActive.value)
 </script>
 
 <template>
@@ -769,27 +917,34 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
       <span>{{ t('payroll.submissions.monthly_checklist.preparing_progress') }}</span>
     </p>
 
-    <div v-if="loading" class="grid grid-cols-2 gap-3 lg:grid-cols-5">
-      <div v-for="index in 5" :key="index" class="h-20 animate-pulse rounded-xl bg-neutral-100" />
-    </div>
+    <div v-if="loading" class="h-16 animate-pulse rounded-xl bg-neutral-100" />
 
     <template v-else-if="response">
+      <PayrollOutsideFilingLinks v-if="!compact" :period="period" :environment="environment" />
       <div
-        v-if="bulkItems.length || prepareAllItems.length || prepareAllSummary || prepareWarnings.length || databoxOutboxIds.length || sendSummary || followUpActive || receiptStats.pending"
+        v-if="(!singleJmhz && (bulkItems.length || prepareAllItems.length || awaitingCount || otherActionsCount)) || prepareAllSummary || prepareWarnings.length || databoxOutboxIds.length || sendSummary || receiptSummary || followUpActive || receiptStats.pending"
         class="rounded-xl border border-primary-500/30 bg-primary-50 p-4 text-sm shadow-sm"
         data-test="monthly-checklist-send-bar"
       >
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="max-w-2xl text-neutral-700">
-            {{ bulkItems.length
-              ? t('payroll.submissions.monthly_checklist.send.bar_hint', { count: bulkItems.length })
-              : t('payroll.submissions.monthly_checklist.send.bar_nothing') }}
-          </p>
+        <div v-if="!singleJmhz" class="flex flex-wrap items-center justify-between gap-3">
+          <div class="max-w-2xl space-y-1 text-neutral-700">
+            <p v-if="bulkItems.length || otherActionsCount">
+              {{ bulkItems.length
+                ? t('payroll.submissions.monthly_checklist.send.bar_hint', { count: bulkItems.length })
+                : t('payroll.submissions.monthly_checklist.send.bar_nothing') }}
+            </p>
+            <p v-if="otherActionsCount" data-test="monthly-checklist-outside-batch">
+              {{ t('payroll.submissions.monthly_checklist.send.outside_batch', { count: otherActionsCount }) }}
+            </p>
+            <p v-if="awaitingCount" data-test="monthly-checklist-awaiting">
+              {{ t('payroll.submissions.monthly_checklist.send.awaiting', { count: awaitingCount }) }}
+            </p>
+          </div>
           <button
             v-if="bulkItems.length"
             type="button"
             :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
-            :disabled="flowBusy"
+            :disabled="!canStartSend"
             data-test="monthly-checklist-send-all"
             @click="prepareAndSend(bulkItems)"
           >
@@ -824,7 +979,7 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
           jako nezávazný náhled.
         -->
         <p
-          v-if="bulkItems.length || prepareAllItems.length"
+          v-if="!singleJmhz && (bulkItems.length || prepareAllItems.length)"
           class="mt-2 max-w-3xl text-xs text-neutral-600"
           data-test="monthly-checklist-steps-hint"
         >
@@ -842,11 +997,12 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
         >
           {{ warning }}
         </p>
-        <p v-if="sendSummary" class="mt-2 text-neutral-800" data-test="monthly-checklist-send-summary">
+        <p v-if="sendSummary" class="mt-2 text-neutral-800" role="status" data-test="monthly-checklist-send-summary">
           {{ sendSummary }}
         </p>
+        <p v-if="receiptSummary" class="mt-2 text-neutral-800" role="status">{{ receiptSummary }}</p>
         <div
-          v-if="databoxOutboxIds.length"
+          v-if="databoxOutboxIds.length && !flowBusy"
           class="mt-3 rounded-lg border border-primary-200 bg-surface p-3"
           data-test="monthly-checklist-databox"
         >
@@ -860,7 +1016,7 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
           />
         </div>
         <p v-if="followUpActive" class="mt-3 text-neutral-600" data-test="monthly-checklist-receipts-following">
-          {{ t('payroll.submissions.monthly_checklist.send.receipts_following') }}
+          {{ t(receiptStats.total ? 'payroll.submissions.monthly_checklist.send.receipts_following' : 'payroll.submissions.monthly_checklist.send.receipts_following_generic') }}
         </p>
         <div
           v-else-if="receiptStats.pending"
@@ -885,16 +1041,20 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
         </div>
       </div>
 
-      <dl v-if="!compact" class="grid grid-cols-2 gap-3 lg:grid-cols-6" data-test="monthly-checklist-summary">
+      <dl
+        v-if="!compact && items.length > 0 && summaryEntries.length > 0"
+        class="flex flex-wrap gap-x-4 gap-y-2 text-sm"
+        data-test="monthly-checklist-summary"
+      >
         <div
-          v-for="entry in (['total', 'send', 'generate', 'manual', 'await', 'done'] as const)"
+          v-for="entry in summaryEntries"
           :key="entry"
-          class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm"
+          class="flex items-baseline gap-1.5"
         >
-          <dt class="text-xs font-medium text-neutral-500">
+          <dt class="text-neutral-600">
             {{ t(`payroll.submissions.monthly_checklist.summary.${entry}`) }}
           </dt>
-          <dd class="mt-1 text-2xl font-semibold text-neutral-900">
+          <dd class="font-semibold tabular-nums text-neutral-900">
             {{ summary[entry] }}
           </dd>
         </div>
@@ -977,10 +1137,25 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
                 </td>
                 <td class="px-4 py-3 text-neutral-700" data-test="monthly-checklist-status">
                   {{ statusLabel(item) }}
+                  <p v-if="jmhzWaitingHint(item)" class="mt-1 text-xs text-neutral-600" data-test="monthly-checklist-jmhz-waiting">
+                    {{ jmhzWaitingHint(item) }}
+                  </p>
+                  <p v-if="progressLabel(item)" class="mt-1 text-xs text-primary-700" data-test="monthly-checklist-dispatch-progress">
+                    {{ progressLabel(item) }}
+                  </p>
                 </td>
                 <td class="px-4 py-3 text-right">
+                  <RouterLink
+                    v-if="item.done && jmhzResultLink(item)"
+                    :to="actionPath(item)"
+                    :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                    data-test="monthly-checklist-jmhz-result"
+                  >
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.eye" /></svg>
+                    {{ t('payroll.submissions.transport.view_result') }}
+                  </RouterLink>
                   <span
-                    v-if="item.done"
+                    v-else-if="item.done"
                     class="inline-flex items-center gap-1 rounded-full bg-success-50 px-2.5 py-1 text-xs font-medium text-success-700"
                     data-test="monthly-checklist-done"
                   >
@@ -1004,7 +1179,7 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
                         v-if="isPreparable(item)"
                         type="button"
                         :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
-                        :disabled="flowBusy || prepareBlocked(item)"
+                        :disabled="!canStartSend || prepareBlocked(item)"
                         :title="t('payroll.submissions.monthly_checklist.send.prepare_and_send_hint')"
                         data-test="monthly-checklist-prepare-send"
                         @click="prepareAndSend([item])"
@@ -1037,14 +1212,14 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
                         :model-value="modeOf(item)"
                         :modes="item.dispatch_modes ?? []"
                         :primary-mode="null"
-                        :disabled="flowBusy"
+                        :disabled="flowBusy || item.dispatch?.dispatch_state === 'ready'"
                         @update:model-value="mode => setMode(item, mode)"
                       />
                       <button
                         v-if="!isPreparable(item) && isDispatchable(item)"
                         type="button"
                         :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
-                        :disabled="flowBusy"
+                        :disabled="!canStartSend"
                         data-test="monthly-checklist-send"
                         @click="prepareAndSend([item])"
                       >
@@ -1054,7 +1229,7 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
                         {{ t('payroll.submissions.monthly_checklist.send.send') }}
                       </button>
                       <RouterLink
-                        v-if="!isPreparable(item) && item.action.path"
+                        v-if="!isPreparable(item) && (item.action.path || awaitsJmhzResult(item))"
                         :to="actionPath(item)"
                         :class="[isDispatchable(item) ? btnOutlineSm('neutral') : actionClass(item), 'whitespace-nowrap']"
                         data-test="monthly-checklist-action"
@@ -1062,7 +1237,7 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
                         <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                           <path :d="isDispatchable(item) ? ICONS.eye : actionIcon(item)" />
                         </svg>
-                        {{ isDispatchable(item) ? t('payroll.submissions.monthly_checklist.send.open') : item.action.label }}
+                        {{ actionLabel(item) }}
                       </RouterLink>
                       <span v-else-if="!isPreparable(item)" class="text-xs text-neutral-500" data-test="monthly-checklist-action">
                         {{ item.action.label }}
@@ -1182,12 +1357,29 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
               </div>
               <div>
                 <dt class="text-neutral-500">{{ t('payroll.submissions.monthly_checklist.col_status') }}</dt>
-                <dd class="mt-0.5 text-neutral-800" data-test="monthly-checklist-status">{{ statusLabel(item) }}</dd>
+                <dd class="mt-0.5 text-neutral-800" data-test="monthly-checklist-status">
+                  {{ statusLabel(item) }}
+                  <p v-if="jmhzWaitingHint(item)" class="mt-1 text-xs text-neutral-600" data-test="monthly-checklist-jmhz-waiting">
+                    {{ jmhzWaitingHint(item) }}
+                  </p>
+                  <p v-if="progressLabel(item)" class="mt-1 text-xs text-primary-700" data-test="monthly-checklist-dispatch-progress">
+                    {{ progressLabel(item) }}
+                  </p>
+                </dd>
               </div>
             </dl>
             <div class="mt-4">
+              <RouterLink
+                v-if="item.done && jmhzResultLink(item)"
+                :to="actionPath(item)"
+                :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                data-test="monthly-checklist-jmhz-result"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.eye" /></svg>
+                {{ t('payroll.submissions.transport.view_result') }}
+              </RouterLink>
               <span
-                v-if="item.done"
+                v-else-if="item.done"
                 class="inline-flex items-center gap-1 rounded-full bg-success-50 px-2.5 py-1 text-xs font-medium text-success-700"
               >
                 {{ item.fulfilled_by_delivery
@@ -1200,7 +1392,7 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
                     v-if="isPreparable(item)"
                     type="button"
                     :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
-                    :disabled="flowBusy || prepareBlocked(item)"
+                    :disabled="!canStartSend || prepareBlocked(item)"
                     @click="prepareAndSend([item])"
                   >
                     {{ preparing === item.key && flowKind === 'send'
@@ -1223,24 +1415,24 @@ useWindowRefresh(() => load(true), () => !loading.value && !flowBusy.value && pr
                     :model-value="modeOf(item)"
                     :modes="item.dispatch_modes ?? []"
                     :primary-mode="null"
-                    :disabled="flowBusy"
+                    :disabled="flowBusy || item.dispatch?.dispatch_state === 'ready'"
                     @update:model-value="mode => setMode(item, mode)"
                   />
                   <button
                     v-if="!isPreparable(item) && isDispatchable(item)"
                     type="button"
                     :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
-                    :disabled="flowBusy"
+                    :disabled="!canStartSend"
                     @click="prepareAndSend([item])"
                   >
                     {{ t('payroll.submissions.monthly_checklist.send.send') }}
                   </button>
                   <RouterLink
-                    v-if="!isPreparable(item) && item.action.path"
+                    v-if="!isPreparable(item) && (item.action.path || awaitsJmhzResult(item))"
                     :to="actionPath(item)"
                     :class="[isDispatchable(item) ? btnOutlineSm('neutral') : actionClass(item), 'whitespace-nowrap']"
                   >
-                    {{ isDispatchable(item) ? t('payroll.submissions.monthly_checklist.send.open') : item.action.label }}
+                    {{ actionLabel(item) }}
                   </RouterLink>
                   <span v-else-if="!isPreparable(item)" class="text-xs text-neutral-500">{{ item.action.label }}</span>
                   <button

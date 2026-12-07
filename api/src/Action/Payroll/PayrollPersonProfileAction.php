@@ -11,6 +11,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\Payroll\PayrollPersonNotFoundException;
 use MyInvoice\Repository\Payroll\PayrollPersonIdentifierCollisionException;
 use MyInvoice\Repository\Payroll\PayrollPersonProfileConflictException;
+use MyInvoice\Repository\Payroll\PayrollPersonProfileIncompleteException;
 use MyInvoice\Repository\Payroll\PayrollPersonProfileRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
@@ -55,12 +56,14 @@ final class PayrollPersonProfileAction
             return $this->errorResponse($error);
         }
 
-        $profile = $this->profiles->get(
-            $this->currentSupplierId($request),
-            (int) $args['id'],
-        );
+        $supplierId = $this->currentSupplierId($request);
+        $employeeId = (int) $args['id'];
+        $profile = $this->profiles->get($supplierId, $employeeId);
         if ($profile === null) {
             return Json::error($response, 'not_found', 'Zaměstnanec nenalezen.', 404);
+        }
+        if ($profile['payout_effective_on'] === null) {
+            $profile['payout_default_effective_on'] = $this->defaultPayoutEffectiveOn($supplierId, $employeeId);
         }
 
         return Json::ok($response, ['profile' => $profile]);
@@ -188,6 +191,11 @@ final class PayrollPersonProfileAction
             $this->rollBackRehearsal($rehearsal, $rehearsalOwnsTransaction);
             return Json::error($response, 'row_version_conflict', $e->getMessage(), 409, [
                 'current_row_version' => $e->currentVersion,
+            ]);
+        } catch (PayrollPersonProfileIncompleteException $e) {
+            $this->rollBackRehearsal($rehearsal, $rehearsalOwnsTransaction);
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422, [
+                'profile_missing_sections' => $e->missingSections,
             ]);
         } catch (PayrollPersonIdentifierCollisionException $e) {
             $this->rollBackRehearsal($rehearsal, $rehearsalOwnsTransaction);

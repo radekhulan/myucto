@@ -22,7 +22,7 @@
 |---|---|---|
 | jednou při zavádění | Zaměstnavatel, účtárny, VS ČSSZ, účty institucí, předkontace | `Mzdy → Nastavení mezd`, [§ 90.3](#903-krok-za-krokem-zamestnavatel-a-mzdove-uctarny) až [§ 90.7](#907-krok-za-krokem-automaticke-uctovani) |
 | jednou při zavádění | Potvrdit profil REGZEL | záložka **Podání**, [§ 90.9](#909-krok-za-krokem-profil-regzel-a-rocni-udaje-pro-jmhz) |
-| jednou při přechodu | Převzít zaměstnance a historii z JMHZ a registrací | `Mzdy → Importy`, záložka **JMHZ**, [§ 90.10](#9010-krok-za-krokem-import-zamestnancu-z-jmhz-a-registraci) |
+| jednou při přechodu | Převzít zaměstnance a historii z JMHZ a registrací | `Mzdy → Zaměstnanci → Importy`, záložka **JMHZ**, [§ 90.10](#9010-krok-za-krokem-import-zamestnancu-z-jmhz-a-registraci) |
 | každý měsíc | Nahrát docházku | záložka **Docházka**, [§ 90.11](#9011-krok-za-krokem-mesicni-import-dochazky) |
 | před akcí, hromadně | Uzavřít dohody bez docházky | záložka **Dohody**, [§ 90.11.1](#90111-krok-za-krokem-import-dohod-bez-dochazky) |
 | před prosincovým JMHZ | Vyplnit roční údaje zaměstnavatele | záložka **Podání**, **Roční údaje zaměstnavatele pro JMHZ** |
@@ -47,8 +47,10 @@
 
 ### 90.2.1 Jak je stránka uspořádaná
 
-`Mzdy → Nastavení mezd` (nadpis stránky je **Nastavení zaměstnavatele**) má
-sedm záložek:
+V `Mzdy → Nastavení mezd` jsou podle oprávnění záložky **Přechod z jiného
+programu**, **Legislativní pravidla mezd**, **Retenční lhůty** a **Výmaz
+osobních údajů**. Firemní nastavení je na záložce **Nastavení mezd**
+(nadpis **Nastavení zaměstnavatele**):
 
 <!-- cols: 30 70 -->
 | Záložka | K čemu slouží |
@@ -60,10 +62,15 @@ sedm záložek:
 | **Podání** | REGZEL profil zaměstnavatele a roční údaje zaměstnavatele pro JMHZ |
 | **Dimenze** | Mzdová střediska, zakázky a činnosti |
 | **Skrytá varování** | Varování mzdového běhu, která jste trvale skryli |
+| **Šablony dohod** | Opakovaně použitelné podmínky DPP a DPČ |
 
 Záložky **Zaměstnavatel a účtárny** a **Automatické účtování** se ukládají
 tlačítkem **Uložit** nahoře nebo dole (**Zahodit změny** vrátí uložený stav).
 Ostatní záložky mají vlastní tlačítka u každého záznamu.
+
+U firmy v daňové evidenci nastavte zaměstnavatele a mzdovou účtárnu na záložce
+**Zaměstnavatel a účtárny**. Nastavení uložíte bez účetních předkontací. Záložka
+**Automatické účtování** je dostupná firmám v podvojném účetnictví.
 
 ## 90.3 Krok za krokem: zaměstnavatel a mzdové účtárny
 
@@ -153,6 +160,8 @@ platí od …".
 
 ## 90.7 Krok za krokem: automatické účtování
 
+Tento postup platí pro firmy v podvojném účetnictví.
+
 1. Otevřete záložku **Automatické účtování**.
 2. U každé mzdové položky vyberte účet **Má dáti** a **Dal**. Nabídka obsahuje
    jen aktivní účty vhodného typu z vaší osnovy.
@@ -213,7 +222,7 @@ s datem, u ročních údajů nová **Revize**.
 Použijte při přechodu z jiného programu, nebo když registraci podal někdo
 jiný. Potřebujete oprávnění **Spravovat zaměstnance**.
 
-1. Otevřete `Mzdy → Importy`, záložku **JMHZ**.
+1. Otevřete `Mzdy → Zaměstnanci → Importy`, záložku **JMHZ**.
 2. Nahrajte soubory XML najednou: přihlášky REGZEC a PREZEC, export
    zaměstnanců z ePortálu ČSSZ, měsíční hlášení JMHZ, případně NEMPRI, HZUPN
    a OZUSPOJ.
@@ -242,7 +251,7 @@ způsob odměňování. U výslovně hodinového vztahu nelze převzít měsíč
 mzdu z podkladů — aplikace toto převzetí odmítne. Sjednanou sazbu upravte
 na kartě pracovního vztahu.
 
-1. Otevřete `Mzdy → Importy`, záložku **Docházka**.
+1. Otevřete `Mzdy → Docházka a směny → Import docházky z Excelu`.
 2. Zvolte měsíc mezd a nahrajte všechny soubory (XLSX, CSV) najednou. Profil
    mapování se vybere sám; jinak ho zvolte ručně nebo otevřete **Upravit
    mapování**.
@@ -267,7 +276,7 @@ vstupech jsou návrhy z ní.
 Hromadné uzavření dohod (typicky DPP před akcí) a příprava přihlášek ČSSZ bez
 vazby na měsíc. Potřebujete oprávnění k zápisu osob.
 
-1. Otevřete `Mzdy → Importy`, záložku **Dohody**, a klikněte na **Stáhnout
+1. Otevřete `Mzdy → Zaměstnanci → Importy`, záložku **Dohody**, a klikněte na **Stáhnout
    šablonu XLSX**. List **Dohody** má jeden řádek na jednu dohodu nebo pracovní
    poměr, list **Návod** popisuje sloupce. Dva ukázkové řádky smažte.
 2. Vyplňte povinné **Příjmení**, **Jméno** (nebo jeden sloupec **Příjmení
@@ -298,7 +307,7 @@ znovu. Řádek, který v souboru opakuje dřívější dohodu téže osoby, se p
 
 **Jak poznáte, že je hotovo:** Výsledek nehlásí chyby a v náhledu načteném
 znovu jsou všechny dohody **Už existuje**. Pak připravte přihlášky v
-`Mzdy → Podání a hlášení → Mimořádná podání ▾ → Přihlášky k podání (A1)`.
+`Mzdy → Podání a hlášení → Přihlášky zaměstnanců (A1)`.
 
 ## 90.12 Krok za krokem: OIČ z POHODY
 
@@ -306,7 +315,7 @@ Potřebujete oprávnění spravovat zaměstnance i pracovní vztahy.
 
 1. V POHODĚ vyexportujte **Tabulka agendy Personalistika** do XLSX (nebo CSV se
    stejnými sloupci).
-2. Otevřete `Mzdy → Importy`, záložku **OIČ z POHODY**, a soubor nahrajte.
+2. Otevřete `Mzdy → Zaměstnanci → Importy`, záložku **OIČ z POHODY**, a soubor nahrajte.
 3. Projděte stavy řádků. Vybrat jdou jen řádky **Připraveno**.
 4. Zvolte prostředí (ostré nebo testovací), potvrďte, že jste čísla ověřili
    proti ePortálu ČSSZ nebo registracím, a import použijte.
@@ -615,10 +624,9 @@ uživatel s právem schvalovat mzdové běhy.
 
 ### 90.14.10 Import JMHZ: registrace a měsíční hlášení
 
-`Mzdy → Importy` leží v menu za Nastavením mezd a slouží k převzetí dat při
-zavádění mezd i v běžném měsíci. Záložky **JMHZ**, **Dohody**, **Docházka**,
-**Mapování sloupců** a **OIČ z POHODY** pracují stejně: nahrajete soubory, prohlédnete
-náhled a teprve tlačítkem **Použít** se něco zapíše. Soubory se na serveru
+V `Mzdy → Zaměstnanci → Importy` jsou záložky **JMHZ**, **Dohody** a **OIČ z POHODY**.
+Měsíční podklady a mapování sloupců najdete v `Mzdy → Docházka a směny → Import docházky z Excelu`.
+Po nahrání souboru zkontrolujte náhled a import potvrďte tlačítkem **Použít**. Soubory se na serveru
 neukládají, při použití se náhled spočítá znovu. Záložky přechodu z jiného
 programu (**Převzaté mzdy**, **Kontrola převzetí**, **Kontace z převzetí**) se
 nabízejí jen při převodu a popisují je kapitoly o přechodu (např.
@@ -826,7 +834,7 @@ neodesílají; import zapíše, že je vyřídil předchozí program, aby je hl�
 termínů nepožadoval podruhé.
 
 - **Případ dávky.** NEMPRI a HZUPN se přiřadí k případu dávky
-  v `Mzdy → Podání a hlášení` (**Mimořádná podání ▾ → Dávky nemocenského**)
+  v `Mzdy → Podání a hlášení` (**Další ▾ → Dávky nemocenského**)
   podle čísla rozhodnutí, jinak podle dne vzniku nebo konce neschopnosti, nebo
   ho import založí jako převzatý. NEMPRI nemocenského den vzniku nenese (zná ho ČSSZ z eNeschopenky),
   proto se přiřadí k případu nebo schválené nepřítomnosti v měsíci události;

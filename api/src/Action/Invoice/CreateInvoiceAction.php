@@ -77,6 +77,10 @@ final class CreateInvoiceAction
         // Generický `note` → `note_below_items` (issue #38). Musí být nad vším ostatním:
         // pod klíčem `note` není sloupec, takže by ho repository jinak tiše zahodila.
         $body = InvoiceNoteAlias::normalize($body);
+        $dateErrors = InvoiceValidation::headerDates($body, forNewInvoice: true);
+        if ($dateErrors !== []) {
+            return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $dateErrors]);
+        }
 
         // Textový řádek (InvoiceItemKind::TEXT) hned v kanonickém tvaru: jen popis a sazba.
         // Derivace OSS, klasifikace DPH, sklad ani kontrola soudržnosti ho pak neuvidí jako

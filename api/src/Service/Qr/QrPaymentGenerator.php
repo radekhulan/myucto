@@ -38,6 +38,18 @@ final class QrPaymentGenerator
      * @param string $supplierName   pro SEPA QR
      * @return string|null  data URI nebo null pokud nelze vygenerovat
      */
+    /**
+     * Zpráva pro příjemce v QR platbě vydané faktury podle jazyka dokladu.
+     * Anglická faktura odchází zahraničnímu odběrateli — do jeho bankovní aplikace
+     * nemá přijít česká „Faktura …", ale „Invoice …". Ostatní jazyky (cs) beze změny.
+     */
+    public static function invoiceMessage(string $varsymbol, ?string $language): string
+    {
+        $label = $language === 'en' ? 'Invoice' : 'Faktura';
+
+        return $varsymbol !== '' ? $label . ' ' . $varsymbol : $label;
+    }
+
     public function generate(
         string $currency,
         float $amount,

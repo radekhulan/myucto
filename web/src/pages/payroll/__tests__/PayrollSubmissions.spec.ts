@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   employerSettings: vi.fn(),
   profile: vi.fn(),
@@ -30,6 +32,7 @@ const m = vi.hoisted(() => ({
   jmhzExternalSubmissions: vi.fn(() => Promise.resolve({ environment: 'production', items: [] })),
   routeParams: {} as Record<string, string>,
   routeQuery: {} as Record<string, string>,
+  routeHash: '',
   testAllowed: true,
   routerReplace: vi.fn(),
 }))
@@ -39,7 +42,8 @@ const m = vi.hoisted(() => ({
 // exporty (RouterLink).
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRoute: () => ({ name: 'payroll-submissions', params: m.routeParams, query: m.routeQuery }),
+  RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
+  useRoute: () => ({ name: 'payroll-submissions', params: m.routeParams, query: m.routeQuery, hash: m.routeHash }),
   useRouter: () => ({ replace: m.routerReplace }),
 }))
 
@@ -514,8 +518,26 @@ describe('PayrollSubmissions', () => {
     sessionStorage.clear()
     m.routeParams = {}
     m.routeQuery = {}
+    m.routeHash = ''
     m.testAllowed = true
     setup()
+  })
+
+  it('lets transport history own its own filters and loads REGZEL only on that tab', async () => {
+    m.routeParams = { tab: 'transport' }
+    const wrapper = mount(PayrollSubmissions, { global: { stubs: { PayrollTransportHistoryPanel: true, RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="submissions-period-bar"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="submissions-refresh-regzel"]').exists()).toBe(false)
+    expect(m.profile).not.toHaveBeenCalled()
+    expect(m.monthlyChecklist).not.toHaveBeenCalled()
+
+    await clickTab(wrapper, 'regzel')
+    expect(m.profile).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-test="submissions-refresh-regzel"]').trigger('click')
+    await flushPromises()
+    expect(m.profile).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   /*
@@ -546,7 +568,7 @@ describe('PayrollSubmissions', () => {
    * a účetní ji nenašla. Viditelné jsou záložky každého měsíce, mimořádná
    * podání mají vlastní nabídku a „Další" drží jen správu.
    */
-  it('ukáže měsíční rutinu jako hlavní záložky, mimořádná podání a správu v nabídkách', async () => {
+  it('ukáže měsíční rutinu i přihlášky zaměstnanců přímo a občasná podání v jedné nabídce', async () => {
     const wrapper = mount(PayrollSubmissions)
     await flushPromises()
 
@@ -557,31 +579,26 @@ describe('PayrollSubmissions', () => {
       'payroll.submissions.tabs.monthly',
       'payroll.submissions.tabs.jmhz',
       'payroll.submissions.tabs.health',
-      'payroll.submissions.tabs.tax_statements',
+      'payroll.submissions.tabs.registration_a1',
       'payroll.submissions.tabs.queue',
       'payroll.submissions.tabs.transport',
     ])
     const groups = nav.findAll(':scope > div > button[aria-haspopup]').map(button => button.text())
-    expect(groups[0]).toContain('payroll.submissions.tabs_extraordinary')
-    expect(groups[1]).toContain('payroll.submissions.tabs_more')
-    const extraordinary = wrapper.get('[data-test="submissions-extraordinary-menu"]')
-      .findAll('[role="tab"]').map(tab => tab.text())
-    expect(extraordinary).toEqual([
-      'payroll.submissions.tabs.statutory',
-      'payroll.submissions.tabs.regzel',
-      'payroll.submissions.tabs.registration_a1',
-      'payroll.submissions.tabs.registration_completion',
-      'payroll.submissions.tabs.discount_intents',
-      'payroll.submissions.tabs.sickness',
-      'payroll.submissions.tabs.eldp',
-      'payroll.submissions.tabs.other',
-    ])
+    expect(groups).toEqual(['payroll.submissions.tabs_more'])
     const more = wrapper.get('[data-test="submissions-more-menu"]')
       .findAll('[role="tab"]').map(tab => tab.text())
     expect(more).toEqual([
+      'payroll.submissions.tabs.sickness',
+      'payroll.submissions.tabs.registration_completion',
+      'payroll.submissions.tabs.regzel',
+      'payroll.submissions.tabs.discount_intents',
+      'payroll.submissions.tabs.eldp',
+      'payroll.submissions.tabs.tax_statements',
+      'payroll.submissions.tabs.other',
       'payroll.submissions.tabs.inbox',
       'payroll.submissions.tabs.certificate',
     ])
+    expect(wrapper.get('[data-test="submissions-open-statutory"]').text()).toBe('payroll.submissions.tabs.statutory')
   })
 
   /* Jedno období pro celou stránku: návrh serveru, v adrese, sdílené záložkami. */
@@ -644,6 +661,27 @@ describe('PayrollSubmissions', () => {
     expect(panel.props('environment')).toBe('test')
   })
 
+  it('odkaz na podklady JMHZ otevře i u staré adresy správnou záložku a vybraný měsíc', async () => {
+    m.routeQuery = { period: '2026-04' }
+    m.routeHash = '#jmhz-ordinary-evidence'
+    const wrapper = mount(PayrollSubmissions, {
+      global: {
+        stubs: { PayrollSubmissionOverviewPanel: {
+          name: 'PayrollSubmissionOverviewPanel',
+          props: ['period', 'focusOrdinaryEvidence'],
+          template: '<div />',
+        } },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text())
+      .toContain('payroll.submissions.tabs.jmhz')
+    expect(wrapper.get('[data-test="submissions-details-jmhz"]').attributes('open')).toBeDefined()
+    expect(wrapper.getComponent({ name: 'PayrollSubmissionOverviewPanel' }).props())
+      .toMatchObject({ period: '2026-04', focusOrdinaryEvidence: true })
+  })
+
   it('oddělí test a produkci, používá standardní záložky a SearchableSelect', async () => {
     const wrapper = mount(PayrollSubmissions)
     await flushPromises()
@@ -659,9 +697,9 @@ describe('PayrollSubmissions', () => {
     // a mezi daňová přiznání nepatří.
     // Šestnáctá jsou přihlášky k podání (REGZEC A1) připravované hromadně.
     const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs).toHaveLength(16)
+    expect(tabs).toHaveLength(15)
     expect(tabs.some(tab => tab.text().includes('payroll.submissions.tabs.registration_a1'))).toBe(true)
-    expect(tabs.some(tab => tab.text().includes('payroll.submissions.tabs.statutory'))).toBe(true)
+    expect(wrapper.find('[data-test="submissions-open-statutory"]').exists()).toBe(true)
     expect(tabs.some(tab => tab.text().includes('payroll.submissions.tabs.registration_completion'))).toBe(true)
     await clickTab(wrapper, 'regzel')
     await flushPromises()

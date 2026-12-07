@@ -197,7 +197,7 @@ final class PayrollEmployerSettingsRepository
      *   payroll_contact_phone:?string,
      *   wage_rounding?:?string,
      *   posting_granularity?:?string,
-     *   accounts:array<string,string>,
+     *   accounts:?array<string,string>,
      *   offices:list<array{
      *     code:string,
      *     name:string,
@@ -473,8 +473,9 @@ final class PayrollEmployerSettingsRepository
         foreach (self::STRING_COLUMNS as $column) {
             $values[] = $data[$column];
         }
+        $accounts = $data['accounts'] ?? $this->defaultAccounts($supplierId);
         foreach (self::ACCOUNT_COLUMNS as $key => $_column) {
-            $values[] = $data['accounts'][$key];
+            $values[] = $accounts[$key];
         }
 
         $this->db->pdo()->prepare(
@@ -504,9 +505,11 @@ final class PayrollEmployerSettingsRepository
             $assignments[] = "{$column} = ?";
             $values[] = $data[$column];
         }
-        foreach (self::ACCOUNT_COLUMNS as $key => $column) {
-            $assignments[] = "{$column} = ?";
-            $values[] = $data['accounts'][$key];
+        if ($data['accounts'] !== null) {
+            foreach (self::ACCOUNT_COLUMNS as $key => $column) {
+                $assignments[] = "{$column} = ?";
+                $values[] = $data['accounts'][$key];
+            }
         }
         $assignments[] = 'row_version = row_version + 1';
         $values[] = $supplierId;

@@ -76,7 +76,7 @@ vi.mock('@/stores/supplier', () => ({
 }))
 
 vi.mock('@/api/accounting', () => ({
-  accountingApi: { postPurchase: vi.fn() },
+  accountingApi: { postPurchase: vi.fn(), accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) },
   postingErrorI18nKey: () => 'error',
   postingErrorMessage: () => 'error',
 }))
@@ -219,14 +219,14 @@ describe('InvoiceDetail.vue — náhled originálu vedle dokladu', () => {
     expect(wrapper.findAll('iframe')).toHaveLength(0)
   })
 
-  it('bez uložené volby je náhled zavřený (dosavadní výchozí stav)', async () => {
+  it('bez uložené volby otevře náhled právě jednou vedle dokladu', async () => {
     stubViewport(true)
     m.store.flags = null
     m.get.mockResolvedValue(makeInvoice())
     const wrapper = await mountDetail()
 
-    expect(wrapper.find(SIDE).exists()).toBe(false)
-    expect(wrapper.findAll('iframe')).toHaveLength(0)
+    expect(wrapper.find(SIDE).exists()).toBe(true)
+    expect(wrapper.findAll('iframe')).toHaveLength(1)
   })
 
   it('zavření bočního náhledu se uloží do preferencí, aby další doklad věděl', async () => {

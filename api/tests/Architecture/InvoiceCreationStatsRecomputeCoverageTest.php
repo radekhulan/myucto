@@ -56,6 +56,7 @@ final class InvoiceCreationStatsRecomputeCoverageTest extends TestCase
 {
     private const NEEDLE_RAW_INSERT = 'INSERT INTO invoices';
     private const NEEDLE_CREATE_DRAFT = '$this->invoices->createDraft(';
+    private const NEEDLE_CANCELLATION_WRITER = 'InvoiceCancellationRecord::create(';
 
     /**
      * Převody z cizích účetních programů zapisují vydané doklady přes sdílený
@@ -102,6 +103,9 @@ final class InvoiceCreationStatsRecomputeCoverageTest extends TestCase
         // metoda kontext hromadné operace (dávkování) ani cílový stav nezná.
         'Repository/InvoiceRepository.php' => [
             'createDraft' => 'vždy status=draft (mimo agregaci cache) — přepočet patří volajícímu',
+        ],
+        'Service/Invoice/InvoiceCancellationRecord.php' => [
+            'create' => 'interní záznam storna se zapisuje uvnitř transakce — přepočet po commitu musí zajistit volající',
         ],
         // Nízkoúrovňový zapisovač převodů (Money S3, POHODA, PREMIER, Stereo NX). Přepočet
         // dělá importér dávkově po celém běhu mimo transakci; jeho volání hlídá
@@ -222,6 +226,7 @@ final class InvoiceCreationStatsRecomputeCoverageTest extends TestCase
     {
         return str_contains($code, self::NEEDLE_RAW_INSERT)
             || str_contains($code, self::NEEDLE_CREATE_DRAFT)
+            || str_contains($code, self::NEEDLE_CANCELLATION_WRITER)
             || str_contains($code, self::NEEDLE_MIGRATION_WRITER);
     }
 

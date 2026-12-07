@@ -16,7 +16,11 @@ use MyInvoice\Service\Bank\GpcParser;
 use MyInvoice\Service\Bank\StatementReconciliationException;
 use MyInvoice\Service\Bank\StatementImporter;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\NativeClock;
 
 #[AllowMockObjectsWithoutExpectations]
 final class BankConnectionServiceTest extends TestCase
@@ -218,6 +222,49 @@ final class BankConnectionServiceTest extends TestCase
         self::assertSame(801, $result['imported_statement_id']);
     }
 
+    #[DataProvider('automaticBankDayProvider')]
+    public function testAutomaticSyncUsesOnlyTheDateAvailableAtTheBank(string $provider, string $at, string $end): void
+    {
+        $connector = new SyncConnector(static function (string $from, string $to) use ($end): string {
+            self::assertSame($end, $to);
+            return 'SYNTHETIC-GPC';
+        });
+        $connection = array_replace($this->connection(), ['provider' => $provider]);
+        $importer = new RecordingStatementImporter(static fn (): array => self::importResult());
+        $h = $this->harness($connector, $importer, $connection, clock: new MockClock($at));
+        $h['connections']->expects(self::once())->method('recordSyncSuccess')->with(1, 101, $end);
+
+        self::assertSame($end, $h['service']->sync(1, 11)['period']['to']);
+    }
+
+    public static function automaticBankDayProvider(): array
+    {
+        return [
+            'zimní čas před půlnocí UTC' => ['csas', '2026-12-05 00:30:00 Europe/Prague', '2026-12-04'],
+            'letní čas před půlnocí UTC' => ['csas', '2026-07-05 01:45:00 Europe/Prague', '2026-07-04'],
+            'po půlnoci UTC' => ['csas', '2026-12-05 01:00:00 Europe/Prague', '2026-12-05'],
+            'Fio zachová český den' => ['fio', '2026-12-05 00:30:00 Europe/Prague', '2026-12-05'],
+        ];
+    }
+
+    public function testExplicitCsasPeriodCannotAdvancePastBanksAvailableDay(): void
+    {
+        $connector = new SyncConnector();
+        $connection = array_replace($this->connection(), ['provider' => 'csas']);
+        $clock = new MockClock('2026-12-05 00:30:00 Europe/Prague');
+        $importer = new RecordingStatementImporter(static fn (): array => self::importResult());
+        $h = $this->harness($connector, $importer, $connection, clock: $clock);
+        $h['connections']->expects(self::never())->method('recordSyncSuccess');
+
+        try {
+            $h['service']->sync(1, 11, '2026-12-04', '2026-12-05');
+            self::fail('Ruční požadavek musí zachovat zadané období.');
+        } catch (BankConnectorOperationException $e) {
+            self::assertSame('period_invalid', $e->errorCode);
+        }
+        self::assertSame(0, $connector->downloadCalls);
+    }
+
     public function testConnectorErrorRecordsSafeCodeAndDoesNotImportOrAdvanceCursor(): void
     {
         $connector = new SyncConnector(static function (): string {
@@ -317,6 +364,19 @@ final class BankConnectionServiceTest extends TestCase
 
         self::assertSame(1, $summary['skipped']);
         self::assertSame(0, $summary['errors']);
+    }
+
+    public function testCronRetainsBankHttpStatusWithoutLoggingTheResponse(): void
+    {
+        $connector = new SyncConnector(static function (): string {
+            throw new BankConnectorException(BankConnectorException::REMOTE_HTTP_ERROR, 'Obsah odpovědi banky.', remoteHttpStatus: 400);
+        });
+        $h = $this->harness($connector, new RecordingStatementImporter(static fn (): array => self::importResult()), $this->connection());
+        $h['connections']->method('enabledWithCredentials')->willReturn([$this->connection()]);
+
+        $report = $h['service']->syncAll();
+        self::assertSame(1, $report['errors']);
+        self::assertSame([['connection_id' => 101, 'provider' => 'fio', 'error_code' => 'remote_http_error', 'remote_http_status' => 400]], $report['details']);
     }
 
     /**
@@ -511,6 +571,7 @@ final class BankConnectionServiceTest extends TestCase
         RecordingStatementImporter $importer,
         array $connection,
         string $statementAccount = '1000000005',
+        ?ClockInterface $clock = null,
     ): array {
         $connections = $this->createMock(BankConnectionRepository::class);
         $connections->method('findWithCredentialByCurrency')->willReturn($connection);
@@ -543,6 +604,7 @@ final class BankConnectionServiceTest extends TestCase
                 $secrets,
                 $parser,
                 $importer,
+                $clock ?? new NativeClock(),
             ),
         ];
     }

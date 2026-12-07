@@ -1284,7 +1284,21 @@
         "2378_company_message_contexts.sql",
         "2379_purchase_approval_workflow_settings.sql",
         "2380_purchase_approval_workflow_runs.sql",
-        "2381_company_message_sales_invoice_context.sql"
+        "2381_company_message_sales_invoice_context.sql",
+        "2382_company_message_email_notifications.sql",
+        "2383_company_message_deadline_reminders.sql",
+        "2384_quick_receipt_payment_recovery.sql",
+        "2385_supplier_invoice_pdf_item_code.sql",
+        "2386_bank_end_to_end_reference.sql",
+        "2387_payment_event_sale_time.sql",
+        "2388_backfill_quick_receipt_cash_payment_events.sql",
+        "2389_jmhz_vrep_inbox_link.sql",
+        "2390_payroll_agreement_templates.sql",
+        "2391_quick_receipt_cancellation.sql",
+        "2392_nonprofit_tax_fund_decreases.sql",
+        "2393_payroll_workflow_reason_text.sql",
+        "2394_eet_invoice_pdf_opt_in.sql",
+        "2395_api_token_roles.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -2816,6 +2830,7 @@
                 "name": "varchar(100) NOT NULL",
                 "prefix": "varchar(16) NOT NULL",
                 "revoked_at": "datetime NULL DEFAULT NULL",
+                "role_id": "int(10) unsigned NULL DEFAULT NULL",
                 "scope": "enum('read','read_write') NOT NULL DEFAULT 'read_write'",
                 "supplier_id": "int(10) unsigned NULL DEFAULT NULL",
                 "token_hash": "char(64) NOT NULL",
@@ -4051,6 +4066,7 @@
                 "counterparty_name": "varchar(190) NULL DEFAULT NULL",
                 "currency": "char(3) NULL DEFAULT NULL",
                 "description": "varchar(255) NULL DEFAULT NULL",
+                "end_to_end_reference": "varchar(35) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "ignore_note": "varchar(1000) NULL DEFAULT NULL",
                 "ignore_origin": "varchar(20) NULL DEFAULT NULL",
@@ -4914,7 +4930,9 @@
                 "last_activity_at": "datetime NOT NULL",
                 "last_client_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
                 "last_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "last_overdue_notice_on": "date NULL DEFAULT NULL",
                 "last_staff_message_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "notify_by_email": "tinyint(1) NOT NULL DEFAULT 1",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "title": "varchar(180) NOT NULL",
                 "workflow_status": "enum('open','waiting_accountant','waiting_client','resolved') NOT NULL DEFAULT 'open'",
@@ -4926,6 +4944,7 @@
                 "idx_message_topic_archive_activity": "BTREE (supplier_id, is_archived, last_message_id)",
                 "idx_message_topic_assignee": "BTREE (supplier_id, is_archived, assignee_user_id, last_message_id)",
                 "idx_message_topic_due": "BTREE (supplier_id, is_archived, due_on, last_message_id)",
+                "idx_message_topic_overdue_notice": "BTREE (is_archived, workflow_status, notify_by_email, due_on)",
                 "idx_message_topic_workflow": "BTREE (supplier_id, is_archived, workflow_status, last_message_id)",
                 "uq_message_topic_supplier": "UNIQUE BTREE (supplier_id, id)"
             },
@@ -6245,9 +6264,11 @@
                 "enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "environment": "enum('playground','production') NOT NULL DEFAULT 'playground'",
                 "exemption_reason": "varchar(255) NULL DEFAULT NULL",
+                "invoice_pdf_visibility_changed_at": "timestamp(6) NULL DEFAULT NULL",
                 "regime": "enum('standard','exempt','eet_off') NOT NULL DEFAULT 'standard'",
                 "response_timeout_ms": "int(10) unsigned NOT NULL DEFAULT 3000",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "show_on_invoice_pdf": "tinyint(1) NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
                 "updated_by": "bigint(20) unsigned NULL DEFAULT NULL"
@@ -7849,6 +7870,7 @@
                 "sales_quote_item_key": "char(36) NULL DEFAULT NULL COLLATE ascii_general_ci",
                 "seller_item_code": "varchar(64) NULL DEFAULT NULL",
                 "small_asset_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "stock_item_code": "varchar(64) NULL DEFAULT NULL",
                 "stock_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "total_vat": "decimal(12,2) NOT NULL",
                 "total_with_vat": "decimal(12,2) NOT NULL",
@@ -10904,6 +10926,32 @@
                 "header_json": "json_valid(`header_json`)"
             }
         },
+        "nonprofit_tax_fund_decreases": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "amount_cents": "bigint(20) NOT NULL",
+                "assessment_id": "bigint(20) unsigned NOT NULL",
+                "decrease_line_id": "bigint(20) unsigned NOT NULL",
+                "kind": "enum('decrease','manual_release') NOT NULL DEFAULT 'decrease'",
+                "period_id": "bigint(20) unsigned NOT NULL",
+                "receipt_line_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, assessment_id, decrease_line_id, receipt_line_id, kind)",
+                "fk_ntfd_assessment": "BTREE (supplier_id, period_id, assessment_id)",
+                "ix_ntfd_receipt": "BTREE (supplier_id, receipt_line_id)"
+            },
+            "foreign_keys": {
+                "fk_ntfd_assessment": "(supplier_id, period_id, assessment_id) -> nonprofit_tax_assessments (supplier_id, period_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntfd_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_ntfd_amount": "`amount_cents` > 0"
+            }
+        },
         "nonprofit_tax_saving_commands": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -12207,6 +12255,7 @@
                 "received_at": "datetime(6) NULL DEFAULT NULL",
                 "recorded_at": "datetime(6) NOT NULL",
                 "request_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
+                "sale_payment_at": "datetime(6) NULL DEFAULT NULL VIRTUAL GENERATED AS (coalesce(`received_at`,`ordered_at`,`recorded_at`))",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "unit_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "updated_at": "datetime(6) NOT NULL DEFAULT current_timestamp(6) ON UPDATE CURRENT_TIMESTAMP(6)"
@@ -12214,8 +12263,10 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "ix_payment_events_corrects": "BTREE (supplier_id, corrects_event_id)",
+                "ix_payment_events_device_sale_payment": "BTREE (supplier_id, device_id, sale_payment_at, id)",
                 "ix_payment_events_invoice": "BTREE (supplier_id, invoice_id)",
                 "ix_payment_events_recorded": "BTREE (supplier_id, recorded_at, id)",
+                "ix_payment_events_sale_payment": "BTREE (supplier_id, sale_payment_at, id)",
                 "uq_payment_events_confirm_idempotency": "UNIQUE BTREE (supplier_id, confirm_idempotency_key)",
                 "uq_payment_events_idempotency": "UNIQUE BTREE (supplier_id, idempotency_key)",
                 "uq_payment_events_public": "UNIQUE BTREE (public_id)"
@@ -12461,6 +12512,38 @@
                 "chk_payroll_agenda_matrix_hash": "`ruleset_hash` regexp '^[0-9a-f]{64}$'",
                 "chk_payroll_agenda_matrix_interval": "`valid_to` is null or `valid_to` >= `valid_from`",
                 "chk_payroll_agenda_matrix_version": "`row_version` > 0"
+            }
+        },
+        "payroll_agreement_templates": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "active": "tinyint(1) NOT NULL DEFAULT 1",
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "hourly_rate_minor": "int(10) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "monthly_gross_minor": "int(10) unsigned NULL DEFAULT NULL",
+                "name": "varchar(120) NOT NULL",
+                "regular_workplace": "varchar(255) NULL DEFAULT NULL",
+                "relation_type": "enum('dpp','dpc') NOT NULL",
+                "remuneration_type": "enum('hourly','monthly') NOT NULL",
+                "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "weekly_hours": "decimal(5,2) NULL DEFAULT NULL",
+                "work_place": "varchar(255) NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "uq_payroll_agreement_template_name": "UNIQUE BTREE (supplier_id, relation_type, name)"
+            },
+            "foreign_keys": {
+                "fk_payroll_agreement_template_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_payroll_agreement_template_hours": "`weekly_hours` is null or `weekly_hours` between 0.01 and 168.00",
+                "chk_payroll_agreement_template_pay": "`remuneration_type` = 'hourly' and `hourly_rate_minor` is not null and `hourly_rate_minor` between 1 and 1000000000 and `monthly_gross_minor` is null or `remuneration_type` = 'monthly' and `hourly_rate_minor` is null and `monthly_gross_minor` is not null and `monthly_gross_minor` <= 1000000000"
             }
         },
         "payroll_annual_document_batch_attempts": {
@@ -15862,7 +15945,7 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "payload_json": "longtext NOT NULL",
                 "period_start": "date NOT NULL",
-                "reason": "varchar(500) NOT NULL",
+                "reason": "longtext NOT NULL",
                 "revision_no": "int(10) unsigned NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "work_source_hash": "char(64) NOT NULL COLLATE ascii_bin"
@@ -16793,8 +16876,8 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "office_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "period_start": "date NOT NULL",
-                "reason": "varchar(500) NOT NULL",
-                "revoke_reason": "varchar(500) NULL DEFAULT NULL",
+                "reason": "longtext NOT NULL",
+                "revoke_reason": "longtext NULL DEFAULT NULL",
                 "revoked_at": "datetime(6) NULL DEFAULT NULL",
                 "revoked_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
@@ -16830,8 +16913,8 @@
                 "blocker_codes_json": "json_valid(`blocker_codes_json`)",
                 "chk_payroll_jmhz_deferral_fingerprint": "`decided_snapshot_fingerprint` regexp '^[0-9a-f]{64}$'",
                 "chk_payroll_jmhz_deferral_period": "dayofmonth(`period_start`) = 1",
-                "chk_payroll_jmhz_deferral_reason": "char_length(trim(`reason`)) >= 3",
-                "chk_payroll_jmhz_deferral_revocation": "`status` = 'active' and `revoked_at` is null and `revoked_by` is null and `revoke_reason` is null or `status` = 'revoked' and `revoked_at` is not null and `revoked_by` is not null and `revoke_reason` is not null and char_length(trim(`revoke_reason`)) >= 3"
+                "chk_payroll_jmhz_deferral_reason": "trim(`reason`) <> ''",
+                "chk_payroll_jmhz_deferral_revocation": "`status` = 'active' and `revoked_at` is null and `revoked_by` is null and `revoke_reason` is null or `status` = 'revoked' and `revoked_at` is not null and `revoked_by` is not null and `revoke_reason` is not null and trim(`revoke_reason`) <> ''"
             }
         },
         "payroll_jmhz_dictionary_attributes": {
@@ -17987,6 +18070,7 @@
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_payroll_obligations_creator": "BTREE (created_by)",
                 "fk_payroll_obligations_responsible": "BTREE (responsible_user_id)",
+                "idx_payroll_obligations_agenda_period": "BTREE (supplier_id, environment, agenda_code, period_start)",
                 "idx_payroll_obligations_queue": "BTREE (supplier_id, status, period_end, agenda_code)",
                 "idx_payroll_obligations_subject": "BTREE (supplier_id, subject_type, subject_reference, period_end)",
                 "uq_payroll_obligations_environment_id": "UNIQUE BTREE (supplier_id, environment, id)",
@@ -20929,7 +21013,7 @@
                 "message": "varchar(500) NOT NULL",
                 "overridden_at": "datetime NULL DEFAULT NULL",
                 "overridden_by": "bigint(20) unsigned NULL DEFAULT NULL",
-                "override_reason": "varchar(500) NULL DEFAULT NULL",
+                "override_reason": "longtext NULL DEFAULT NULL",
                 "remediation_path": "varchar(500) NULL DEFAULT NULL",
                 "requires_override": "tinyint(1) NOT NULL DEFAULT 0",
                 "revision_id": "bigint(20) unsigned NOT NULL",
@@ -21862,7 +21946,7 @@
                 "environment": "enum('production','test') NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "idempotency_key_hash": "binary(32) NOT NULL",
-                "note": "varchar(1000) NOT NULL",
+                "note": "longtext NOT NULL",
                 "obligation_id": "bigint(20) unsigned NOT NULL",
                 "recorded_at": "datetime NOT NULL",
                 "recorded_by": "bigint(20) unsigned NOT NULL",
@@ -21890,7 +21974,7 @@
                 "fk_payroll_submission_manual_acceptance_user": "(recorded_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
-                "chk_payroll_submission_manual_acceptance_shape": "`submission_row_version_before` > 0 and `superseded_predecessor` in (0,1) and char_length(trim(`note`)) between 10 and 1000 and `request_fingerprint` regexp '^[0-9a-f]{64}$'"
+                "chk_payroll_submission_manual_acceptance_shape": "`submission_row_version_before` > 0 and `superseded_predecessor` in (0,1) and trim(`note`) <> '' and `request_fingerprint` regexp '^[0-9a-f]{64}$'"
             }
         },
         "payroll_submission_parts": {
@@ -22483,7 +22567,7 @@
                 "jmhz_work_summary_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
                 "jmhz_work_summary_revision_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "occurred_at": "timestamp NOT NULL DEFAULT current_timestamp()",
-                "reason": "varchar(500) NULL DEFAULT NULL",
+                "reason": "longtext NULL DEFAULT NULL",
                 "revision_no": "smallint(5) unsigned NOT NULL",
                 "snapshot_hash": "binary(32) NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
@@ -22584,7 +22668,7 @@
                 "employment_id": "bigint(20) unsigned NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "period_start": "date NOT NULL",
-                "reason": "varchar(500) NOT NULL",
+                "reason": "longtext NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "time_month_id": "bigint(20) unsigned NOT NULL",
                 "time_month_revision_no": "smallint(5) unsigned NOT NULL"
@@ -22618,7 +22702,7 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "last_changed_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "period_start": "date NOT NULL",
-                "reopen_reason": "varchar(500) NULL DEFAULT NULL",
+                "reopen_reason": "longtext NULL DEFAULT NULL",
                 "reopened_at": "datetime NULL DEFAULT NULL",
                 "reopened_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "revision_no": "smallint(5) unsigned NOT NULL DEFAULT 1",
@@ -25332,24 +25416,31 @@
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
+                "cancel_idempotency_key": "varchar(80) NULL DEFAULT NULL COLLATE ascii_bin",
                 "cash_document_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "channel": "varchar(20) NOT NULL COLLATE ascii_bin",
                 "created_at": "datetime(6) NOT NULL DEFAULT current_timestamp(6)",
                 "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "device_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "document_issue_code": "varchar(80) NULL DEFAULT NULL COLLATE ascii_bin",
+                "document_issue_message": "varchar(500) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "idempotency_key": "varchar(80) NOT NULL COLLATE ascii_bin",
                 "invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "note": "varchar(255) NULL DEFAULT NULL",
+                "parent_receipt_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "payment_event_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "received_amount": "decimal(14,2) NULL DEFAULT NULL",
                 "request_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "sale_content_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_quick_receipts_user": "BTREE (created_by)",
                 "ix_quick_receipts_created": "BTREE (supplier_id, created_at, id)",
+                "ix_quick_receipts_parent_issue": "BTREE (supplier_id, parent_receipt_id, document_issue_code)",
+                "uq_quick_receipts_cancel_key": "UNIQUE BTREE (supplier_id, cancel_idempotency_key)",
                 "uq_quick_receipts_idempotency": "UNIQUE BTREE (supplier_id, idempotency_key)",
                 "uq_quick_receipts_invoice": "UNIQUE BTREE (invoice_id)"
             },
@@ -28489,6 +28580,7 @@
                 "delivery_resolved_at": "datetime NULL DEFAULT NULL",
                 "direction": "enum('received','sent') NULL DEFAULT NULL",
                 "document_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "downloaded_via_isds": "tinyint(1) NOT NULL DEFAULT 0",
                 "environment": "enum('production','test') NOT NULL",
                 "external_message_id": "varchar(64) NOT NULL COLLATE ascii_bin",
                 "fetched_at": "timestamp NOT NULL DEFAULT current_timestamp()",
@@ -28504,6 +28596,7 @@
                 "local_content_purged_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "local_content_state": "enum('available','purging','purged') NOT NULL DEFAULT 'available'",
                 "matched_outbox_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "matched_payroll_submission_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "processed_at": "datetime NULL DEFAULT NULL",
                 "raw_sha256": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
                 "read_at": "datetime NULL DEFAULT NULL",
@@ -28528,6 +28621,7 @@
                 "idx_submission_inbox_delivery": "BTREE (supplier_id, environment, delivery_basis, fiction_due_on)",
                 "idx_submission_inbox_list": "BTREE (supplier_id, environment, delivered_at)",
                 "idx_submission_inbox_match": "BTREE (matched_outbox_id)",
+                "idx_submission_inbox_payroll_match": "BTREE (matched_payroll_submission_id)",
                 "idx_submission_inbox_sender": "BTREE (supplier_id, environment, sender_box_id)",
                 "idx_submission_inbox_visibility": "BTREE (supplier_id, environment, hidden_at, fetched_at)",
                 "uq_submission_inbox_message": "UNIQUE BTREE (supplier_id, channel, environment, external_message_id)",
@@ -28538,6 +28632,7 @@
                 "fk_submission_inbox_document": "(document_id) -> documents (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_hidden_by": "(hidden_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_outbox": "(matched_outbox_id) -> submission_outbox (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_submission_inbox_payroll_match": "(matched_payroll_submission_id) -> payroll_submissions (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_purged_by": "(local_content_purged_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_read_by": "(read_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
                 "fk_submission_inbox_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
@@ -28969,9 +29064,11 @@
                 "invoice_pdf_bank_in_footer": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_compact_header": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_compact_items": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_hide_item_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_monochrome": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_base_qty": "tinyint(1) NOT NULL DEFAULT 1",
                 "invoice_pdf_show_issued_by": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_show_item_code": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_line_discount": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_qr_include_due_date": "tinyint(1) NOT NULL DEFAULT 0",
                 "is_identified": "tinyint(1) NOT NULL DEFAULT 0",

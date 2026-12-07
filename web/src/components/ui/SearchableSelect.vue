@@ -46,6 +46,8 @@ const props = withDefaults(defineProps<{
    * seznam oříznul — stejný důvod i řešení jako ve StockDescriptionField.
    */
   teleport?: boolean
+  closeWhenHidden?: boolean
+  wrapOptions?: boolean
 }>(), {
   placeholder: '',
   emptyLabel: '',
@@ -66,6 +68,7 @@ const props = withDefaults(defineProps<{
   inputId: undefined,
   clearLabel: 'Zrušit výběr',
   teleport: false,
+  closeWhenHidden: false,
 })
 
 const emit = defineEmits<{
@@ -187,6 +190,12 @@ function closeWithQuery() {
   query.value = custom === undefined ? label : String(custom ?? '')
 }
 
+function dismissMenu() {
+  open.value = false
+  query.value = selected.value?.label ?? ''
+  input.value?.blur()
+}
+
 function onBlur(e: FocusEvent) {
   if (!props.parseCustomValue) return
   const target = e.relatedTarget as Node | null
@@ -226,10 +235,7 @@ function onKey(e: KeyboardEvent) {
   } else if (e.key === 'Escape') {
     // Zavření rozbaleného výběru Escape spotřebuje; okno, ve kterém výběr je, se tím nezavře.
     if (open.value) e.preventDefault()
-    open.value = false
-    // resetuj query na vybraný label, kdyby uživatel měnil text bez výběru
-    query.value = selected.value?.label ?? ''
-    input.value?.blur()
+    dismissMenu()
   } else if (e.key === 'Tab') {
     closeWithQuery()
   }
@@ -278,6 +284,20 @@ watch(open, (o) => {
   if (o && props.teleport) nextTick(updateMenuPosition)
 })
 
+watch(() => open.value && props.teleport && props.closeWhenHidden, (observeAnchor, _previous, onCleanup) => {
+  if (!observeAnchor || !root.value || typeof IntersectionObserver === 'undefined') return
+
+  let observing = true
+  const observer = new IntersectionObserver(([entry]) => {
+    if (observing && open.value && entry?.intersectionRatio === 0) dismissMenu()
+  }, { threshold: [0, Number.EPSILON] })
+  observer.observe(root.value)
+  onCleanup(() => {
+    observing = false
+    observer.disconnect()
+  })
+})
+
 onMounted(() => {
   document.addEventListener('mousedown', onClickOutside)
   window.addEventListener('scroll', updateMenuPosition, true)
@@ -314,7 +334,8 @@ onUnmounted(() => {
         :required="required"
         autocomplete="off"
         :class="[
-          'w-full h-10 pl-3 pr-16 border border-neutral-300 rounded-md text-sm bg-surface',
+          'w-full h-10 pl-3 border border-neutral-300 rounded-md text-sm bg-surface',
+          clearable ? 'pr-16' : 'pr-8',
           `focus:ring-2 outline-none ${focusClass}`,
           'disabled:bg-neutral-50 disabled:text-neutral-400',
           invalid ? 'border-danger-500' : '',
@@ -370,8 +391,8 @@ onUnmounted(() => {
             : 'text-neutral-900',
         ]"
       >
-        <div class="truncate">{{ o.label }}</div>
-        <div v-if="o.secondary" class="text-xs text-neutral-500 truncate">{{ o.secondary }}</div>
+        <div :class="wrapOptions ? 'break-words' : 'truncate'">{{ o.label }}</div>
+        <div v-if="o.secondary" class="text-xs text-neutral-500" :class="wrapOptions ? 'break-words' : 'truncate'">{{ o.secondary }}</div>
       </button>
       <!-- Oříznutí se PŘIZNÁVÁ. Bez téhle věty by uživatel četl neúplnou
            nabídku jako úplnou a hledanou položku považoval za neexistující. -->

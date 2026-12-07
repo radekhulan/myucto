@@ -109,7 +109,9 @@ nebo Zaplaceno a v sumaci jsou řádky **Uhrazeno** a **Zbývá uhradit**.
 > [!WARNING]
 > Platbu navázanou na bankovní transakci nesmažete křížkem. Použijte **Zrušit
 > spárování** v detailu výpisu. Platbu s vystaveným daňovým dokladem smažete až po
-> smazání nebo stornu tohoto dokladu. Úhrada se zdrojem **Převzato**, která nese
+> smazání nebo stornu tohoto dokladu. Platba ze zaúčtovaného pokladního dokladu (zdroj
+> **Pokladna**) má místo křížku zámek a zrušíte ji stornem dokladu v **Pokladně**,
+> storno smaže i platbu. Úhrada se zdrojem **Převzato**, která nese
 > uhrazenou část z doby před převodem z POHODY (úhrada v minulém roce, dorovnání
 > úhrady), má místo křížku zámek a nesmaže ji ani **Zrušit úhradu**. Opravuje ji
 > opakovaný převod.
@@ -291,7 +293,8 @@ Box **Platby** zobrazuje datum, částku, zdroj (ručně, banka, označeno zapla
 referenci a u záloh odkaz na daňový doklad k platbě. Po smazání platby, která
 přestala doklad pokrývat, se faktura vrátí ze stavu Zaplaceno mezi pohledávky.
 Platba navázaná na bankovní transakci se maže přes **Zrušit spárování** v detailu
-výpisu, platba s vystaveným daňovým dokladem až po jeho smazání nebo stornu.
+výpisu, platba s vystaveným daňovým dokladem až po jeho smazání nebo stornu
+a platba z pokladního dokladu stornem dokladu v Pokladně.
 
 Pokud iDoklad importoval související bankovní pohyb, ale nevytvořil z něj
 samostatnou platbu, zobrazí se pod platbami jako **Související bankovní pohyb**
@@ -446,6 +449,19 @@ Vygenerované PDF obsahuje:
    Volba mění jen vzhled tabulky, částky ani ostatní části dokladu ne. Projeví se na
    konceptech a na PDF vytvořených po zapnutí. Již uložená PDF vystavených dokladů
    zůstávají zachována. PDF může také zobrazit rozpis základního množství a počtu balení.
+   Volba **Kód položky na PDF faktury** v sekci **Specifické vzhledy PDF dokladů**
+   (interně `Firma → Nastavení → Doklady`, klientsky `Firma → Nastavení firmy → Branding`,
+   výchozí vypnuto) přidá tabulce první sloupec **Kód**. U převzatých faktur (import ISDOC
+   a POHODA XML) je to kód položky z importu. U položky se skladovou kartou je to kód karty,
+   který se uloží s řádkem při prvním uložení s kartou a drží se, dokud se karta na řádku
+   nezmění: pozdější přejmenování karty doklad nezmění, po výměně karty platí kód nové
+   karty. Dobropis, kopie faktury a konečná faktura ze zálohy přebírají kód z původního
+   dokladu. Řádek s kartou, u kterého kód uložený není, dostane dnešní kód karty. Položka bez
+   karty a bez kódu má sloupec prázdný. Dlouhý kód se v buňce zalomí na další řádek.
+   I v kompaktních řádcích se název položky tiskne celý, včetně ručních zalomení.
+   Volba **Bez ceny s DPH u položek PDF faktury (nestandardní vzhled)** (výchozí vypnuto) u plátce DPH
+   netiskne u jednotlivých položek sloupec **S DPH**, jeho šířku dostane popis. Součty
+   a rekapitulace DPH zůstávají. U neplátce se nic nemění.
 7. **Sumář** - mezisoučet, sleva, rozpis DPH, **CELKEM**.
 8. **Přepočet do CZK** (EUR a cizí měna) - u českého odběratele kurz ČNB a tabulka
    základů a DPH v CZK; u zahraničního odběratele pouze česká DPH v CZK, pokud na
@@ -539,7 +555,7 @@ QR obsahuje:
 - částku v měně faktury,
 - variabilní symbol (jen CZK SPAYD; SEPA EPC ho používá jen v poznámce),
 - měnu,
-- zprávu pro příjemce (variabilní symbol a jméno odběratele),
+- zprávu pro příjemce „Faktura <číslo dokladu>“, u dokladu v angličtině „Invoice <číslo dokladu>“,
 - datum splatnosti (volitelné pole `DT`, jen CZK SPAYD).
 
 Volba **Vystavené doklady: zahrnout datum splatnosti** (`Firma → Nastavení`, záložka

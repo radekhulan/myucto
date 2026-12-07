@@ -21,6 +21,8 @@ use MyInvoice\Service\Accounting\Product\ProductPostingDefaults;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Eshop\Pricing\EffectivePriceResolver;
 use MyInvoice\Service\Eshop\CatalogFilter;
+use MyInvoice\Service\Eshop\EshopException;
+use MyInvoice\Service\Eshop\ProductCardService;
 use MyInvoice\Service\Invoice\UnitPricePrecision;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\StockItemMovementsPdfRenderer;
@@ -54,6 +56,9 @@ final class StockItemAction
     use AccountingActionSupport;
     use GuardsStockEnabled;
 
+    /** E-shop parametry z formuláře nové karty, které při založení ukládá {@see ProductCardService::updateForEditor()}. */
+    private const CREATE_ESHOP_FIELDS = ['manufacturer_id', 'warranty_months', 'delivery_days', 'weight_g', 'pricing_base', 'export_eshop'];
+
     public function __construct(
         private readonly Connection $db,
         private readonly StockItemRepository $items,
@@ -70,6 +75,7 @@ final class StockItemAction
         private readonly StockTrackingRepository $tracking,
         private readonly StockPackagingUnitRepository $packagingUnits,
         private readonly StockItemCustomerPriceRepository $customerPrices,
+        private readonly ProductCardService $productCards,
     ) {}
 
     /**
@@ -303,10 +309,17 @@ final class StockItemAction
         if (RequestAuthorization::isClientType($request) && ClientStockItemPolicy::forbiddenFields($body) !== []) {
             return Json::error($response, 'forbidden_fields', 'Klientská role může měnit pouze provozní údaje skladové karty.', 403);
         }
+        // E-shop parametry z formuláře nové karty zapisuje editor produktu, proto se stejným právem.
+        $eshop = array_intersect_key($body, array_flip(self::CREATE_ESHOP_FIELDS));
+        if ($eshop !== [] && !$this->requirePermission($request, $response, 'eshop.write', AccessLevel::WRITE, $err)) {
+            return $err;
+        }
         [$data, $validationErr] = $this->validate($response, $body);
         if ($validationErr !== null) {
             return $validationErr;
         }
+        // Volba Skladová položka z formuláře nové karty; hotové kartě ji mění editor produktu.
+        $data['is_stocked'] = (bool) ($body['is_stocked'] ?? true);
         if ($this->items->findBySku($supplierId, $data['sku']) !== null) {
             return Json::error($response, 'sku_taken', 'Skladová karta s tímto SKU už existuje.', 409);
         }
@@ -318,9 +331,33 @@ final class StockItemAction
         if ($eetKindErr !== null) {
             return $eetKindErr;
         }
-        $id = $this->items->insert($supplierId, $data);
-        if (!RequestAuthorization::isClientType($request)) $this->items->updatePostingAccounts($supplierId, $id, $accounts);
-        if ($eetKind !== null) $this->items->updateEetItemKind($supplierId, $id, $eetKind);
+        $pdo = $this->db->pdo();
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $id = $this->items->insert($supplierId, $data);
+            if ($eshop !== []) {
+                $base = $this->items->find($supplierId, $id) ?? throw new \LogicException('Nová skladová karta chybí.');
+                $this->productCards->updateForEditor($supplierId, $id, $base, $eshop);
+            }
+            if (!RequestAuthorization::isClientType($request)) $this->items->updatePostingAccounts($supplierId, $id, $accounts);
+            if ($eetKind !== null) $this->items->updateEetItemKind($supplierId, $id, $eetKind);
+            if ($ownTx) {
+                $pdo->commit();
+            }
+        } catch (EshopException $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->details);
+        } catch (\Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
         $this->log($request, 'stock.item_created', $id, ['sku' => $data['sku']]);
         return Json::ok($response, $this->visibleItem($request, $this->items->find($supplierId, $id)), 201);
     }

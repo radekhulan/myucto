@@ -79,10 +79,8 @@ try {
         $annual = $annualWorker->processAvailable(
             max(1, $limit - (int) $monthly['processed']),
         );
-        // Rozesílka zabezpečených odkazů běží až POSLEDNÍ a vždycky: nemá smysl
-        // posílat odkaz na pásku, která se ještě nevyrenderovala. Sama se drží
-        // zavřená, dokud není zapnutý `payroll.secure_delivery.enabled` — na instanci
-        // bez toho přepínače se nic neodešle, i kdyby ve frontě něco leželo.
+        // Rozesílka zabezpečených odkazů následuje po vykreslení dokumentů.
+        // Worker respektuje vypnutí instance i u položek, které už jsou ve frontě.
         $deliveryWorker = $container->get(PayrollSecureDeliveryService::class);
         if (!$deliveryWorker instanceof PayrollSecureDeliveryService) {
             throw new RuntimeException('Worker doručení mzdových dokumentů není dostupný.');

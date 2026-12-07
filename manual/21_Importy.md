@@ -1087,7 +1087,7 @@ Budoucí odpisy pokračují přesnými částkami zdrojového plánu, včetně o
 a protokol vysvětlí důvod.
 
 Ověřené historické mzdy standardního hlavního pracovního poměru se přebírají do
-`Mzdy → Importy → Převzaté mzdy` se zdrojem Stereo NX. Přenáší se měsíční hrubá
+`Mzdy → Nastavení mezd → Přechod z jiného programu → Převzaté mzdy` se zdrojem Stereo NX. Přenáší se měsíční hrubá
 a čistá mzda, základy a pojistné, zálohová daň, odpracovaná doba, sražené částky
 a dobírka. Odvody zaměstnavatele se rekonstruují podle historických sazeb
 přiložených v záloze a protokol na to upozorní. Převod nevytváří nový mzdový
@@ -1101,7 +1101,7 @@ Chybějící sazby, neúplné údaje nebo nepodporované varianty mezd se označ
 v protokolu a nepřevezmou jako úplné historické mzdy. Převzatá srážka je částka
 již sražená v daném měsíci, nezakládá exekuci ani dohodu pro budoucí výpočty.
 Počáteční roční kumulace se zatím nedoplňují. Z ověřených mzdových kontací
-a parametrů zálohy vzniká návrh předkontací v `Mzdy → Importy`; použije se
+a parametrů zálohy vzniká návrh předkontací v `Mzdy → Nastavení mezd → Přechod z jiného programu`; použije se
 a nastavení teprve po potvrzení účetní. Již potvrzený návrh převod nepřepisuje.
 
 Neúplné údaje dětí, mzdové daňové údaje, dovolené a průměry se bez ověřeného

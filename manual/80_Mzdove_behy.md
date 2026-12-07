@@ -75,16 +75,15 @@ a již uzavřenou revizi nepřepíše.
    účetní s příslušným oprávněním; kontrola další osobou je dobrovolné pravidlo
    firmy.
 5. **Aktivní legislativní pravidla.** Pro období musí být odborně schválená
-   a aktivní legislativní pravidla mezd (`Mzdy → Legislativní pravidla mezd`).
+   a aktivní legislativní pravidla mezd (`Mzdy → Nastavení mezd → Legislativní pravidla mezd`).
 
 ## 80.2a Průvodce měsícem mezd
 
-Průvodce v `Mzdy → Průvodce měsícem` (odkaz je i v hlavičce Mzdových
-běhů) vede celou měsíční uzávěrku jedním postupem. Hodí se malé firmě
-s několika zaměstnanci na HPP stejně jako agentuře s desítkami až stovkami
-dohod. Nahoře zvolíte období, pod ním je sedm kroků. U každého uvidíte
-stav, počet věcí, které zbývají, a jedno hlavní tlačítko. To vás pošle na
-obrazovku nebo do hromadného dialogu, kde se věc udělá. Průvodce sám nic
+Průvodce otevřete z `Mzdy → Průvodce měsícem`, z hlavičky Přehledu mezd nebo z hlavičky
+Mzdových běhů. Zvolte období. V části **Teď na řadě** přejdete tlačítkem ke kroku,
+který od vás potřebuje akci. Pod tlačítkem jsou podrobnosti a odkazy k nápravě.
+Samostatně vidíte kroky, u nichž se čeká na výsledek.
+Hotové a zatím nedostupné kroky si můžete rozbalit podle potřeby. Průvodce sám nic
 nepočítá, neukládá ani neodesílá.
 
 Zvolíte-li měsíc **před začátkem vedení mezd**, průvodce místo kroků
@@ -95,13 +94,14 @@ hranici vedení měňte v aktivaci mzdové agendy.
 <!-- cols: 26 40 34 -->
 | Krok | Co ukazuje | Kam vede |
 |---|---|---|
-| 1. Podklady měsíce | Neschválenou nebo chybějící docházku, koncepty a haléřové částky vstupů, lidi bez mzdy, nerozhodnuté nepřítomnosti a počet importů docházky za měsíc | Docházka, import docházky (`Mzdy → Importy`, záložka Docházka), rychlý měsíční vstup |
+| 1. Podklady měsíce | Neschválenou nebo chybějící docházku, koncepty a haléřové částky vstupů, lidi bez mzdy, nerozhodnuté nepřítomnosti a počet importů docházky za měsíc | Docházka, `Mzdy → Docházka a směny → Import docházky z Excelu`, rychlý měsíční vstup |
 | 2. Noví lidé a dohody | Chybějící údaje lidí: pojišťovna, prohlášení, způsob výplaty, příslušnost k pojištění, dohody po sjednaném konci | Zaměstnanci zúžení na blokující údaje, založení lidí z importu docházky |
 | 3. Registrace ČSSZ a oznámení ZP | Přihlášky A1 za měsíc (kolik jde připravit, kolik je neúplných a po termínu) a otevřená oznámení zdravotním pojišťovnám | Hromadná příprava přihlášek, fronta K odeslání, hromadné označení „podáno mimo aplikaci“ v Zákonných termínech |
 | 4. Kontrola před během | Nálezy podle dopadu: co zastaví, co stojí opravnou revizi, co se doplní kdykoli; hromadné opravy | Kontrola v Mzdových bězích, hromadné dialogy v seznamu zaměstnanců |
 | 5. Výpočet a schválení | Stav běhu a počet kontrol, které brání schválení | Mzdové běhy |
 | 6. JMHZ a další měsíční podání | Splněné a zbývající povinnosti měsíčního přehledu podání, z toho JMHZ | Měsíční přehled podání, záložka JMHZ (test XML, odložení) |
 | 7. Platby a výplatní pásky | Doložené úhrady a počet dokumentů za měsíc | Platby mezd, Dokumenty a výstupy |
+| 8. Uzavření mzdových běhů | Jestli jsou běhy uzavřené | Mzdové běhy |
 
 U haléřových částek vede akce **Zaokrouhlit vstupy na celé koruny**
 na `Mzdy → Mzdové složky a vstupy`, záložku **Měsíční vstupy** ve stejném měsíci.
@@ -114,7 +114,27 @@ Stavy kroků:
   Krok, na který je řada, je zvýrazněný jako **Teď na řadě**.
 - **Zatím nelze**: krok navazuje na dřívější. Podání, platby a pásky
   vznikají ze schváleného běhu, běh nejde založit při blokujícím nálezu.
+- **Čeká na výsledek nebo doručenku**: odeslané podání se ještě zpracovává
+  nebo zatím chybí doklad o doručení. Přehled se během čekání obnovuje sám.
 - **Bez oprávnění**: k údajům kroku nemáte přístup (například k podáním).
+
+Pokud na doručenku čeká například přehled pro zdravotní pojišťovnu, v
+Průvodci i u schváleného běhu použijte **Načíst doručenky**. U JMHZ
+použijte **Sledovat výsledek JMHZ** v přehledu podání. Pokud jste odeslali
+hlášení jinde, použijte **Podáno mimo MyÚčto** a vyberte příslušnou agendu.
+Jednotlivé druhy dokladů a potvrzení popisuje
+[§ 85.12](85_Podani_a_hlaseni.md#8512-krok-za-krokem-podano-mimo-aplikaci).
+
+Uzavření běhu je samostatný krok. Podání a doklady o úhradách můžete
+sledovat i po uzavření; nesplněné položky zůstanou v přehledu otevřené.
+
+Po uzavření všech běhů za měsíc použijte **Otevřít měsíc MM/RRRR** nebo
+**Měsíční vstupy MM/RRRR**. Přejdete přímo do následujícího období, kde
+platí účinné smlouvy, dohody, sazby, výplatní pravidla a přiřazené
+pravidelné složky. Pravidelné složky založíte hromadně v rychlém měsíčním
+vstupu. Kumulace a zůstatky se opírají o dosavadní schválenou evidenci.
+Hodiny, nepřítomnosti, příplatky a jednorázové odměny patří vždy do svého
+měsíce. Platby i podání se připraví ze schváleného běhu za nové období.
 
 Počty jsou tytéž, jaké ukazují cílové obrazovky. Kroky 1, 2 a 4 čtou
 kontrolu před během z [§ 80.3](#803-krok-za-krokem-spocitat-a-schvalit-mzdy);
@@ -140,8 +160,11 @@ orientačních časů a kontrolního seznamu, popisuje kapitola
    měsíce.
 3. Klikněte na **Spočítat mzdy**. Jedno tlačítko uzamkne vstupy a spustí
    výpočet.
-4. Zobrazí se **Kontrola před zahájením**. Projděte ji a potvrďte volbou
-   **Přesto zahájit**. Kontrola hlásí i pracovní vztahy, které mají za
+4. Pokud kontrola vyžaduje pozornost, otevře se **Kontrola před zahájením**.
+   Odkazy u nálezů vedou přímo k opravě. Po opravě klikněte na **Zkontrolovat
+   znovu**. Upozornění bez kroku k opravě najdete pod **Informace k běhu**.
+   Pokud chcete počítat i s nálezy, použijte **Přesto zahájit**.
+   Kontrola hlásí i pracovní vztahy, které mají za
    období nezrušené mzdové vstupy, ale do běhu nevstoupí (nepotvrzený
    nástup, podmínky účinné až po období). Takové vstupy by se nevyplatily;
    na kartě vztahu potvrďte nástup (**Potvrdit nástup**), případně opravte
@@ -261,7 +284,7 @@ mzdový běh“.
 
 Když **Otevřít opravu** odmítne dohoda o srážce ze mzdy, jejíž sražená částka
 se od schválení změnila, karta běhu jmenuje osobu a dohodu a nabídne odkaz do
-`Mzdy → Dohody o srážkách`. Vraťte u dohody stav sražené částky, nebo žádost
+`Mzdy → Zaměstnanci → Srážky → Dohody o srážkách`. Vraťte u dohody stav sražené částky, nebo žádost
 o opravu vezměte zpět.
 
 > [!IMPORTANT]
@@ -298,8 +321,9 @@ změnu zákonné evidence (typicky doplatek, opravu nebo zapomenutý příplatek
 
 1. Otevřete kartu rozpracovaného běhu. Varování ukáže datum snímku a počet
    změn podle druhu.
-2. Klikněte na **Obnovit podklady**.
-3. Klikněte na **Přepočítat** a znovu schvalte výjimky u varování.
+2. Klikněte na **Obnovit podklady a přepočítat**. U běhu bez upozornění na změnu
+   může být tlačítko v nabídce **…** pod názvem **Obnovit podklady**.
+3. Zkontrolujte výsledek a podle potřeby znovu potvrďte výjimky u varování.
 4. Klikněte na **Schválit**.
 
 **Jak poznáte, že je hotovo:** Varování o změněných podkladech zmizí a
@@ -467,10 +491,10 @@ hlášením najdete v [Přechodu mezd v průběhu roku](113_Prechod_mezd_v_prube
 | Rozpad daně ukazuje **Vyžaduje ruční kontrolu** | Prohlášení je vedené jako neověřené, u podepsaného chybí rezidence, nebo chybí nárok na dítě | Opravte podklad na kartě osoby a vytvořte novou revizi výpočtu. Chybějící záznam o prohlášení výpočet nezastaví ([§ 80.11.13](#801113-zakonne-vychozi-stavy-ve-vypoctu)). |
 | Nedokončený zákonný výpočet u většiny lidí po importu | Osoby nemají rezidenci ani příslušnost k pojištění | **Doplnit výchozí údaje (N osob)** ([§ 80.7](#807-krok-za-krokem-doplneni-zakonnych-udaju-po-importu)). |
 | Výpočet zdravotního pojištění skončí chybou | Osoba nemá zdravotní pojišťovnu (hlášení JMHZ ji nenese) a v měsíci jí vzniká účast na pojištění | U nálezu klikněte na **Zdravotní pojišťovny hromadně**. Dohodu bez účasti výpočet bez pojišťovny spočítá. |
-| Varování o chybějících počátečních ročních úhrnech | Mzdy roku jste převzali v jeho průběhu | Naimportujte počáteční stavy v `Mzdy → Importy → JMHZ`. Výpočet zatím pokračuje od nuly ([§ 80.11.13](#801113-zakonne-vychozi-stavy-ve-vypoctu)). |
+| Varování o chybějících počátečních ročních úhrnech | Mzdy roku jste převzali v jeho průběhu | Naimportujte počáteční stavy v `Mzdy → Zaměstnanci → Importy → JMHZ`. Výpočet zatím pokračuje od nuly ([§ 80.11.13](#801113-zakonne-vychozi-stavy-ve-vypoctu)). |
 | Varování, že příspěvek na stravování je celý zdaněný | Stravné MPSV na nový rok ještě nevyšlo | Po vyhlášení vyhlášky dorovnejte osvobozenou část opravou vstupu. |
 | Test JMHZ hlásí **Chybí ověřené číselníkové údaje pracoviště.** | Vztah nemá místo výkonu práce z číselníku ČSSZ | **Doplnit pracoviště**, pak nová revize běhu. |
-| Schválení zablokováno kvůli pravidlům | Legislativní pravidla pro období nejsou aktivní nebo úplná | Nechte aktivovat pravidla v `Mzdy → Legislativní pravidla mezd`. |
+| Schválení zablokováno kvůli pravidlům | Legislativní pravidla pro období nejsou aktivní nebo úplná | Nechte aktivovat pravidla v `Mzdy → Nastavení mezd → Legislativní pravidla mezd`. |
 | Čistá mzda jedné osoby vyšla záporně | Typicky doplatek zdravotního pojištění v měsíci bez peněžního příjmu | Nejde o chybu, vznikla pohledávka za zaměstnancem ([§ 80.11.4](#80114-zaporna-cista-mzda)). |
 | Varování nejde skrýt | Jde o blokující chybu, varování s výjimkou nebo překročení zákonného limitu | Vyřešte příčinu, nebo schvalte výjimku. |
 
@@ -628,7 +652,7 @@ schválená mzda.
 > aplikace neodhaduje.
 
 V podvojném účetnictví pak pro schválenou revizi porovnáte mzdy, deník
-a platební závazky na stránce `Mzdy → Shoda účtování mezd` (viz
+a platební závazky na stránce `Mzdy → Mzdové běhy → Shoda účtování mezd` (viz
 [Shoda účtování mezd](81_Shoda_uctovani_mezd.md)). Stránka je jen informační
 a nic nezapisuje.
 

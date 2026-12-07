@@ -20,7 +20,7 @@ const busy = ref(false)
 const error = ref('')
 const done = ref<PayrollJmhzBulkDeferral | null>(null)
 
-const reasonValid = computed(() => reason.value.trim().length >= 3)
+const reasonValid = computed(() => reason.value.trim() !== '')
 
 async function confirm() {
   if (!props.canWrite || busy.value) return

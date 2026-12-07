@@ -115,7 +115,7 @@ final class PayrollRunReadinessImpactTest extends TestCase
             $described = PayrollRunReadinessImpact::describeValidation($code, 'warning', true);
             self::assertSame(PayrollRunReadinessImpact::IMPACT_APPROVAL, $described['impact'], $code);
             self::assertSame('warning', $described['severity'], $code);
-            self::assertSame(PayrollRunReadinessImpact::SCOPE_SETUP, $described['scope'], $code);
+            self::assertSame(PayrollRunReadinessImpact::SCOPE_PERSON, $described['scope'], $code);
         }
         $missing = PayrollRunReadinessImpact::describeValidation('time_month_missing', 'warning');
         self::assertSame(PayrollRunReadinessImpact::IMPACT_REVISION, $missing['impact']);

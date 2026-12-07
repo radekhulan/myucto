@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Validation;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Oss\OssItemDecision;
 use MyInvoice\Service\Oss\OssPeriod;
 use MyInvoice\Support\PaymentMethods;
+use MyInvoice\Service\Invoice\InvoiceCalendar;
 use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Invoice\InvoiceRounding;
 
@@ -75,25 +77,17 @@ final class InvoiceValidation
             $err['currency_id'][] = 'Neplatné currency_id';
         }
 
-        if (!empty($data['issue_date']) && !self::isValidDate((string) $data['issue_date'])) {
-            $err['issue_date'][] = 'Neplatné datum vystavení';
-        }
-        if (!empty($data['due_date']) && !self::isValidDate((string) $data['due_date'])) {
-            $err['due_date'][] = 'Neplatné datum splatnosti';
-        }
-        if ($type !== 'proforma' && !empty($data['tax_date']) && !self::isValidDate((string) $data['tax_date'])) {
-            $err['tax_date'][] = 'Neplatné DUZP';
-        }
+        $err += self::headerDates($data);
         if (isset($data['payment_schedule']) && is_array($data['payment_schedule'])) {
             foreach (array_values($data['payment_schedule']) as $i => $row) {
                 if (!is_array($row)) {
                     $err["payment_schedule.{$i}"][] = 'Neplatná splátka';
                     continue;
                 }
-                if (!empty($row['due_on']) && !self::isValidDate((string) $row['due_on'])) {
+                if (!IsoDate::isValidOptional($row['due_on'] ?? null)) {
                     $err["payment_schedule.{$i}.due_on"][] = 'Neplatné datum splatnosti';
                 }
-                if (!empty($row['tax_date']) && !self::isValidDate((string) $row['tax_date'])) {
+                if (!IsoDate::isValidOptional($row['tax_date'] ?? null)) {
                     $err["payment_schedule.{$i}.tax_date"][] = 'Neplatné DUZP';
                 }
             }
@@ -119,7 +113,7 @@ final class InvoiceValidation
                 $accrualFrom = trim((string) ($item['accrual_from'] ?? ''));
                 $accrualTo = trim((string) ($item['accrual_to'] ?? ''));
                 if ($accrualFrom !== '' || $accrualTo !== '') {
-                    if (!self::isValidDate($accrualFrom) || !self::isValidDate($accrualTo)) {
+                    if (!IsoDate::isValid($accrualFrom) || !IsoDate::isValid($accrualTo)) {
                         $err["items.{$i}.accrual_from"][] = 'Období časového rozlišení potřebuje obě data ve formátu RRRR-MM-DD';
                     } elseif ($accrualFrom > $accrualTo) {
                         $err["items.{$i}.accrual_to"][] = 'Konec období časového rozlišení nesmí předcházet jeho začátku';
@@ -181,7 +175,7 @@ final class InvoiceValidation
                         }
                     }
                     $rateDate = (string) ($item['oss_exchange_rate_date'] ?? '');
-                    if ($rateDate !== '' && !self::isValidDate($rateDate)) {
+                    if ($rateDate !== '' && !IsoDate::isValid($rateDate)) {
                         $err["items.{$i}.oss_exchange_rate_date"][] = 'Neplatné datum OSS kurzu';
                     }
 
@@ -305,9 +299,23 @@ final class InvoiceValidation
         return preg_match('/^[A-Z]{2}$/', $value) === 1 ? $value : null;
     }
 
-    private static function isValidDate(string $date): bool
+    /** @return array<string, string[]> */
+    public static function headerDates(array $data, string $fallbackType = 'invoice', bool $forNewInvoice = false): array
     {
-        $d = \DateTimeImmutable::createFromFormat('Y-m-d', $date);
-        return $d !== false && $d->format('Y-m-d') === $date;
+        $err = [];
+        $type = $data['invoice_type'] ?? $fallbackType;
+        $issue = $data['issue_date'] ?? null;
+        if ($issue === '' || !IsoDate::isValidOptional($issue)) {
+            $err['issue_date'][] = 'Neplatné datum vystavení';
+        }
+        if (!IsoDate::isValidOptional($data['due_date'] ?? null)) {
+            $err['due_date'][] = 'Neplatné datum splatnosti';
+        }
+        $tax = $data['tax_date'] ?? null;
+        if ($type !== 'proforma'
+            && (!IsoDate::isValidOptional($tax) || ($forNewInvoice && $tax === '' && !in_array($type, InvoiceCalendar::TYPES, true)))) {
+            $err['tax_date'][] = 'Neplatné DUZP';
+        }
+        return $err;
     }
 }

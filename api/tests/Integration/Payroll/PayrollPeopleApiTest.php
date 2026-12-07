@@ -412,6 +412,38 @@ final class PayrollPeopleApiTest extends TestCase
         ], $employee->fetch(\PDO::FETCH_ASSOC));
     }
 
+    public function testCreateAgreementRetainsEditableHourlyTermsAndExactMonthlyAmount(): void
+    {
+        $payload = array_replace($this->validCreatePayload('Syntetická hodinová Osoba'), [
+            'relation_type' => 'dpp', 'monthly_gross' => null, 'remuneration_type' => 'hourly',
+            'hourly_rate_minor' => 35000, 'remuneration_basis_kind' => 'agreement',
+            'remuneration_basis' => 'Syntetická dohoda', 'weekly_hours' => null,
+            'work_place' => 'Testovací obec', 'regular_workplace' => 'Testovací dílna',
+        ]);
+        $invalid = $this->action->create($this->request('POST', '/api/payroll/people', 'accountant', body:
+            array_replace($payload, ['remuneration_basis' => null])), new Response());
+        self::assertSame(422, $invalid->getStatusCode());
+        $created = $this->action->create($this->request('POST', '/api/payroll/people', 'accountant', body: $payload), new Response());
+        self::assertSame(201, $created->getStatusCode(), (string) $created->getBody());
+        $terms = $this->json($created)['person']['employments'][0]['terms'][0];
+        self::assertSame('hourly', $terms['remuneration_type']);
+        self::assertSame(35000, $terms['hourly_rate_minor']);
+        self::assertNull($terms['monthly_gross_minor']);
+        self::assertNull($terms['weekly_hours']);
+        self::assertSame('Testovací dílna', $terms['regular_workplace']);
+
+        $monthly = array_replace($this->validCreatePayload('Syntetická měsíční Osoba'), [
+            'relation_type' => 'dpc', 'monthly_gross' => null, 'monthly_gross_minor' => 625005,
+            'remuneration_type' => 'monthly', 'weekly_hours' => '12.50',
+        ]);
+        $created = $this->action->create($this->request('POST', '/api/payroll/people', 'accountant', body: $monthly), new Response());
+        self::assertSame(201, $created->getStatusCode(), (string) $created->getBody());
+        $terms = $this->json($created)['person']['employments'][0]['terms'][0];
+        self::assertSame('monthly', $terms['remuneration_type']);
+        self::assertSame(625005, $terms['monthly_gross_minor']);
+        self::assertSame('12.50', $terms['weekly_hours']);
+    }
+
     /**
      * Rodné číslo zadané při založení se dřív zahodilo: validátor ho vrátil, ale
      * `PayrollEmployeeRepository::insert()` ho (správně) nezná a nikdo jiný ho

@@ -11,7 +11,7 @@ import { useAutomationStore } from '@/stores/automation'
 import { useFavoritesStore } from '@/stores/favorites'
 import { updateApi, type PublicVersion } from '@/api/update'
 import { settingsApi } from '@/api/settings'
-import { CHROME_FILLED_PRIMARY } from '@/components/ui/buttonStyles'
+import { CHROME_FILLED_PRIMARY, ICONS as ACTION_ICONS } from '@/components/ui/buttonStyles'
 import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { useNavOrder } from '@/composables/useNavOrder'
 import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
@@ -60,6 +60,7 @@ import { useWorkspaceNavigation } from '@/composables/useWorkspaceNavigation'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { resolveIntegrationTab } from '@/config/integrationTabs'
 import { manualHelpHref } from '@/config/manualChapters'
+import { payrollMenuGroupForRoute, payrollMenuItems, type PayrollMenuGroup } from '@/pages/payroll/payrollNavigation'
 import {
   canFitCompactNavigation,
   NAV_COMPACT_SIDE,
@@ -170,6 +171,7 @@ interface NavItem {
   newTo?: string
   permission?: PermissionKey
   additionalPermissions?: PermissionKey[]
+  payrollMenuGroup?: PayrollMenuGroup
   access?: AccessLevel
   newPermission?: PermissionKey
   badge?: number
@@ -275,7 +277,7 @@ const ICONS = {
   reports:    'M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2zM9 7h1',
   clients:    'M17 20h5v-2a4 4 0 0 0-3-3.87M9 20H4v-2a3 3 0 0 1 5.356-1.857M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   projects:   'M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4',
-  settings:   'M10.325 4.317a1 1 0 0 1 1.94 0l.31 1.241a7.5 7.5 0 0 1 2.106.873l1.097-.633a1 1 0 0 1 1.371.366l.97 1.683a1 1 0 0 1-.366 1.366l-1.094.632a7.5 7.5 0 0 1 0 2.428l1.094.632a1 1 0 0 1 .366 1.366l-.97 1.683a1 1 0 0 1-1.371.366l-1.097-.633a7.5 7.5 0 0 1-2.106.873l-.31 1.241a1 1 0 0 1-1.94 0l-.31-1.241a7.5 7.5 0 0 1-2.106-.873l-1.097.633a1 1 0 0 1-1.371-.366l-.97-1.683a1 1 0 0 1 .366-1.366l1.094-.632a7.5 7.5 0 0 1 0-2.428l-1.094-.632a1 1 0 0 1-.366-1.366l.97-1.683a1 1 0 0 1 1.371-.366l1.097.633a7.5 7.5 0 0 1 2.106-.873l.31-1.241zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  settings: ACTION_ICONS.settings,
   branding:   'M4 16l4.586-4.586a2 2 0 0 1 2.828 0L16 16m-2-2 1.586-1.586a2 2 0 0 1 2.828 0L20 14m-6-6h.01M6 20h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z',
   suppliers:  'M17 20h5v-2a4 4 0 0 0-3-3.87M9 20H4v-2a3 3 0 0 1 5.356-1.857M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM23 11a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   codebooks:  'M19 11H5m14 0a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2m14 0V9a2 2 0 0 0-2-2M5 11V9a2 2 0 0 1 2-2m0 0V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2M7 7h10',
@@ -285,19 +287,20 @@ const ICONS = {
   renumber:   'M7 20V4m0 0L3 8m4-4l4 4m6-4v16m0 0l-4-4m4 4l4-4',
   users:     'M17 20h5v-2a4 4 0 0 0-3-3.87M9 20H4v-2a3 3 0 0 1 5.356-1.857M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   email:      'M3 8l7.89 5.26a2 2 0 0 0 2.22 0L21 8M5 19h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2z',
-  sent_email: 'M6 12L3.269 3.126A59.768 59.768 0 0 1 21.485 12 59.77 59.77 0 0 1 3.27 20.876L5.999 12Zm0 0h7.5',
+  sent_email: ACTION_ICONS.paperPlane,
   approvals:  'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0 1 12 2.944a11.955 11.955 0 0 1-8.618 3.04A12.02 12.02 0 0 0 3 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z',
   log:        'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 12h6m-6 4h4',
-  cron:       'M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+  cron: ACTION_ICONS.clock,
+  calendar: ACTION_ICONS.calendar,
   updates:    'M4 4v5h5M4 9a8 8 0 0 1 14.13-4.06M20 20v-5h-5M20 15a8 8 0 0 1-14.13 4.06',
-  api_tokens: 'M15 7a2 2 0 0 1 2 2m4 0a6 6 0 0 1-7.743 5.743L11 17H9v2H7v2H4a1 1 0 0 1-1-1v-2.586a1 1 0 0 1 .293-.707l5.964-5.964A6 6 0 1 1 21 9z',
+  api_tokens: ACTION_ICONS.key,
   mcp:        'M9.75 3.104v5.714a2.25 2.25 0 0 1-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 0 1 4.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.8 15.3l-1.57.393A9.065 9.065 0 0 1 12 15a9.065 9.065 0 0 0-6.23-.693L5 14.5m14.8.8 1.402 1.402c1.232 1.232.65 3.318-1.067 3.611A48.309 48.309 0 0 1 12 21c-2.773 0-5.491-.235-8.135-.687-1.718-.293-2.3-2.379-1.067-3.61L5 14.5',
   help:       'M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827V14m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
   diagnostics: 'M3 12h4l2-7 4 14 2-7h6',
   ai:         'M13 10V3L4 14h7v7l9-11h-7z',
   documents:  'M7 21h10a2 2 0 0 0 2-2V9.414a1 1 0 0 0-.293-.707l-5.414-5.414A1 1 0 0 0 12.586 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2zM9 13h6m-6 4h6',
   messages:   'M7 8h10M7 12h6m-7 7 3-3h9a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3v3z',
-  logbook:    'M5 13l1.4-4.2A2 2 0 0 1 8.3 7.5h7.4a2 2 0 0 1 1.9 1.3L19 13m-14 0h14m-14 0v4a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-4M7.5 16h.01M16.5 16h.01',
+  logbook: ACTION_ICONS.car,
   fuel:       'M4 21h9M6 21V5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v16M6 11h7M15 7l2.5 2.5a2 2 0 0 1 .5 1.4V17a1.5 1.5 0 0 0 3 0V10l-2-2',
   // Daně sekce — různé ikony pro každý report
   tax_dph:    'M3 10h18M3 14h18M5 21V3a1 1 0 011-1h12a1 1 0 011 1v18M9 7h6M9 11h6M9 15h6',
@@ -305,7 +308,7 @@ const ICONS = {
   tax_shv:    'M12 21l-8-8 8-8m0 0l8 8-8 8M3 12h18',
   tax_income: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
   tax_archive: 'M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4',
-  tax_book:   'M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25',
+  tax_book: ACTION_ICONS.book,
   tax_optimizer: 'M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z',
   // Účetnictví (podvojné) — kniha / deník
   accounting: 'M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25M9 8.25h.008M9 11.25h.008',
@@ -468,8 +471,9 @@ const navSections = computed<NavSection[]>(() => {
       items: [
         { to: '/', label: t('crm.action_items.title'), icon: ICONS.dashboard },
         // Náhled klientského portálu (Epic F6) — i pro admina/účetní, ne jen roli client
-        // (ta má vlastní samostatnou nav větev výše a sem se nedostane).
-        { to: '/portal',          label: t('nav.portal'),         icon: ICONS.dashboard },
+        // (ta má vlastní samostatnou nav větev výše a sem se nedostane). Ukazuje obrat
+        // celé firmy, proto stejné právo jako Akce pro vás a Tržby, ne `profile`.
+        { to: '/portal',          label: t('nav.portal'),         icon: ICONS.dashboard, permission: 'dashboard' as PermissionKey },
         { to: '/crm',             label: t('nav.crm'),            icon: ICONS.crm },
         { to: '/stats',           label: t('nav.stats'),          icon: ICONS.stats },
         { to: '/purchase-stats',  label: t('nav.purchase_stats'), icon: ICONS.purchase },
@@ -810,73 +814,22 @@ const navSections = computed<NavSection[]>(() => {
     })
   }
 
-  // Mzdy stojí za Nástroji, tedy až za účetními sekcemi a těsně před Firmou.
-  if (payrollEnabled) {
-    sections.push({
-      key: 'payroll',
-      title: t('nav.section_payroll'),
-      accent: 'payroll',
-      // Pořadí = pořadí měsíčního mzdového kroku, ne abeceda ani historie vzniku
-      // stránek. Sled drží `PayrollGuide.vue` („Jak to funguje" na přehledu):
-      // nepřítomnosti → docházka → rychlé vstupy → běh → platby → doklady →
-      // podání. Menu do teď začínalo Běhy a Platbami, tedy prostředkem měsíce, a
-      // vstupy, bez kterých běh nespočítá správně, měl uživatel až pod nimi.
-      items: [
-        // 1) Měsíční sled — přehled je rozcestník, zbytek jde v pořadí kroků.
-        { to: '/payroll', label: t('nav.payroll_overview'), icon: ICONS.users, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/month-guide', label: t('nav.payroll_month_guide'), icon: ICONS.approvals, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/absences', label: t('nav.payroll_absences'), icon: ICONS.log, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/time', label: t('nav.payroll_time'), icon: ICONS.approvals, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/travel', label: t('nav.payroll_travel'), icon: ICONS.logbook, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/quick-inputs', label: t('nav.payroll_quick_inputs'), icon: ICONS.log, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/runs', label: t('nav.payroll_runs'), icon: ICONS.approvals, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/posting-reconciliation', label: t('nav.payroll_posting_reconciliation'), icon: ICONS.accounting, permission: 'payroll.post' as PermissionKey },
-        { to: '/payroll/posting-detail', label: t('nav.payroll_posting_detail'), icon: ICONS.reports, permission: 'payroll.reports' as PermissionKey },
-        { to: '/payroll/payments', label: t('nav.payroll_payments'), icon: ICONS.payment_orders, permission: 'payroll.payments' as PermissionKey },
-        { to: '/payroll/documents', label: t('nav.payroll_documents'), icon: ICONS.documents, permission: 'payroll.documents' as PermissionKey },
-        // Roční zúčtování stojí hned za dokumenty, protože je to jejich roční
-        // protějšek — nepatří do měsíčního sledu, běží jen v lednu až březnu.
-        { to: '/payroll/annual-settlement', label: t('nav.payroll_annual_settlement'), icon: ICONS.accounting, permission: 'payroll.documents' as PermissionKey },
-        { to: '/payroll/submissions', label: t('nav.payroll_submissions'), icon: ICONS.exports, permission: 'payroll.submissions' as PermissionKey },
-        // Datová schránka hned za podáními: odeslané zprávy, doručenky a koncepty
-        // jsou pokračování téhož kroku, ne nastavení. Adresa i právo zůstávají.
-        { to: '/admin/databox', label: t('nav.databox'), icon: ICONS.documents, permission: 'settings.signing' as PermissionKey },
-        // 2) Kmenová evidence zaměstnance — nemá měsíční takt, udržuje se průběžně.
-        { to: '/payroll/people', label: t('nav.payroll_people'), icon: ICONS.clients, permission: 'payroll' as PermissionKey, dividerBefore: true },
-        { to: '/payroll/deduction-agreements', label: t('nav.payroll_deduction_agreements'), icon: ICONS.tag, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/enforcement', label: t('nav.payroll_enforcement'), icon: ICONS.coin, permission: 'payroll.enforcement' as PermissionKey },
-        { to: '/payroll/enforcement/cooperation', label: t('nav.payroll_enforcement_cooperation'), icon: ICONS.requestDoc, permission: 'payroll.enforcement.cooperation' as PermissionKey },
-        { to: '/payroll/insolvency', label: t('nav.payroll_insolvency'), icon: ICONS.documents, permission: 'payroll.insolvency' as PermissionKey, additionalPermissions: ['payroll.enforcement'] },
-        // Roční koše osvobození benefitů se sledují průběžně, ne v měsíčním
-        // taktu: kdo se dozví o překročení až u prosincového vstupu, dozví se to
-        // pozdě.
-        { to: '/payroll/benefit-baskets', label: t('nav.payroll_benefit_baskets'), icon: ICONS.stats, permission: 'payroll' as PermissionKey },
-        // 3) Jednorázové nastavení — sáhne se do něj při zavádění a pak výjimečně.
-        { to: '/payroll/settings', label: t('nav.payroll_settings'), icon: ICONS.settings, permission: 'payroll.settings' as PermissionKey, dividerBefore: true },
-        // Importy patří k zavádění: převzetí zaměstnanců z registrací ČSSZ
-        // a měsíčních podkladů z docházkového systému. Od přesunu agendy
-        // přechodu sem patří i převzaté mzdy, kontrola přepočtu a kontace
-        // z převzatého zaúčtování — jako záložky, které se nabízí jen firmě,
-        // která opravdu něco převzala. Právo je proto základní `payroll`,
-        // jednotlivé záložky si svoje hlídají samy.
-        { to: '/payroll/imports', label: t('nav.payroll_imports'), icon: ICONS.exports, permission: 'payroll' as PermissionKey },
-        { to: '/payroll/components', label: t('nav.payroll_components'), icon: ICONS.tag, permission: 'payroll' as PermissionKey },
-        // Legislativní pravidla: stránka existovala od commitu 88853785, ale
-        // nevedl na ni jediný odkaz — dalo se tam jen ručně napsanou URL.
-        { to: '/payroll/rulesets', label: t('nav.payroll_rulesets'), icon: ICONS.codebooks, permission: 'payroll.rulesets' as PermissionKey },
-        // Retenční lhůty patří k nastavení: sáhne se do nich při zavádění
-        // (odchylka firmy) a pak už jen když se někdo ptá, jak dlouho co držíme.
-        { to: '/payroll/retention', label: t('nav.payroll_retention'), icon: ICONS.tax_archive, permission: 'payroll.retention' as PermissionKey },
-        // Výmaz stojí hned za lhůtami — bez nich nedává smysl —, ale má vlastní
-        // právo: číst lhůty smí i ten, kdo nesmí odklepnout nevratné smazání.
-        { to: '/payroll/erasure', label: t('nav.payroll_erasure'), icon: ICONS.erasure, permission: 'payroll.erasure' as PermissionKey },
-        // 4) Odesílací brána (jen superadmin). Datová schránka firmy stojí
-        // hned za Podáními a hlášeními; přes ISDS chodí prakticky jen mzdová
-        // podání (přehledy a hlášení pojišťovnám, JMHZ jako alternativa k VREP,
-        // součinnost exekutorům).
-        ...(isAdmin ? [{ to: '/admin/isds-gateway', label: t('nav.isds_gateway'), icon: ICONS.documents, dividerBefore: true }] : []),
-      ],
-    } as NavSection)
+  if (supplierStore.hasSupplier) {
+    const items = payrollMenuItems(router, { can: auth.can, isSuperadmin: isAdmin, payrollEnabled })
+    if (items.length) {
+      sections.push({
+        key: 'payroll',
+        title: t('nav.section_payroll'),
+        accent: 'payroll',
+        items: items.map(item => ({
+          to: item.to,
+          label: t(item.label),
+          icon: ICONS[item.icon],
+          payrollMenuGroup: item.group,
+          dividerBefore: item.dividerBefore,
+        })),
+      })
+    }
   }
 
   // Firma se sestaví pro každou interní roli. Jednotlivé odkazy následně projdou
@@ -1043,7 +996,7 @@ function navPermission(item: NavItem): PermissionKey | null {
 function filterNavigation(sections: NavSection[]): NavSection[] {
   return sections.map(section => ({
     ...section,
-    items: section.items.filter(item => {
+    items: section.key === 'payroll' ? section.items : section.items.filter(item => {
       if (item.external) return true
       if (item.to.startsWith('/portal/settings')) {
         const allowed = OPERATIONAL_SETTINGS_KEYS.some(permission => auth.canWrite(permission))
@@ -1584,6 +1537,8 @@ function itemUrls(item: { to: string; newTo?: string }): string[] {
 function isActive(item: NavItem, resolved = activeRoute.value): boolean {
   const to = item.to
   if (to === '/') return resolved.path === '/'
+  if (to === '/payroll') return resolved.path === '/payroll'
+  if (item.payrollMenuGroup) return payrollMenuGroupForRoute(resolved.name, resolved.query) === item.payrollMenuGroup
 
   const [toPath] = to.split('?', 2)
 

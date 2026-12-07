@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitGiftElectionGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 
@@ -15,6 +16,7 @@ final readonly class J6AssessmentWithdrawalService
         private DimensionPeriodGuard $periods,
         private NonprofitTaxPagedAssessmentRepository $assessments,
         private J6FundingDependencyGuard $funding,
+        private NonprofitGiftElectionGuard $giftElections,
     ) {}
 
     public function withdraw(int $supplierId, int $periodId, int $expectedAssessmentId, string $reason,
@@ -52,6 +54,7 @@ final readonly class J6AssessmentWithdrawalService
                     'Potvrzené posouzení se změnilo nebo již bylo odvoláno.', 409);
             }
             $this->funding->assertNoLaterUsage($supplierId, $periodId, $current);
+            $this->giftElections->assertWithdrawable($supplierId, $current);
             return $this->completion($this->assessments->appendWithdrawn($supplierId, $periodId, $current,
                 $reason, $idempotencyKey, $requestHash, $actor));
         });

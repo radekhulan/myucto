@@ -106,6 +106,28 @@ final class SchemaIntegrityServiceTest extends TestCase
         );
     }
 
+    public function testImplicitCompressedJsonDefaultMatchesOnlyWhenBothChecksRejectIt(): void
+    {
+        $expected = self::snapshot();
+        $table = $expected['tables']['journal_entries'];
+        $type = 'longtext /*M!100301 COMPRESSED*/';
+        $table['columns']['payload'] = SchemaSnapshot::column($type, false, null);
+        $table['checks']['payload'] = 'json_valid(`payload`)';
+        $expected['tables']['journal_entries'] = $table;
+        $actual = $expected;
+        $actual['tables']['journal_entries']['columns']['payload'] = SchemaSnapshot::column($type, false, "''");
+
+        self::assertSame([], SchemaIntegrityService::compare($expected, $actual));
+        self::assertSame([], SchemaIntegrityService::compare($actual, $expected));
+
+        unset($actual['tables']['journal_entries']['checks']['payload']);
+        self::assertContains('warn column_attributes journal_entries.payload',
+            self::codes(SchemaIntegrityService::compare($expected, $actual)));
+        $actual = $expected;
+        $actual['tables']['journal_entries']['columns']['payload'] = SchemaSnapshot::column($type, false, "'{}'");
+        self::assertSame(['warn column_attributes journal_entries.payload'], self::codes(SchemaIntegrityService::compare($expected, $actual)));
+    }
+
     public function testMissingUniqueIndexFailsAndPlainIndexOnlyWarns(): void
     {
         $actual = self::snapshot();

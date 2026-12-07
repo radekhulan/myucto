@@ -440,7 +440,7 @@ onMounted(async () => {
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="block">
             <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.terms_bulk.cz_isco') }}</span>
-            <CzIscoPicker v-model="czIscoCode" :disabled="applying" />
+            <CzIscoPicker v-model="czIscoCode" :disabled="applying" :effective-on="periodStart" />
           </div>
           <label class="block">
             <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.terms_bulk.activity_code') }}</span>

@@ -41,7 +41,7 @@ final class CronHealth
 {
     /** Poslední úspěšný běh je v limitu `max_age_hours`. */
     public const OK = 'ok';
-    /** Poslední úspěšný běh je starší, než by měl být. */
+    /** Poslední běh je starší, než by měl být. */
     public const OVERDUE = 'overdue';
     /** Poslední běh skončil chybou. */
     public const FAILING = 'failing';
@@ -71,6 +71,7 @@ final class CronHealth
      * @param bool $dispatcherAlive Žije sám dispatcher (jeho vlastní heartbeat je čerstvý)?
      * @param int|null $installAgeSec Stáří instalace (od první migrace). Null = neznámé —
      *                                chová se jako dřív (bez PENDING relaxace).
+     * @param int|null $ageSecSinceTick Stáří posledního doběhu včetně chyb.
      *
      * @return array{0:string,1:string} [health, source]
      */
@@ -81,6 +82,7 @@ final class CronHealth
         bool $dispatcherGated = false,
         bool $dispatcherAlive = false,
         ?int $installAgeSec = null,
+        ?int $ageSecSinceTick = null,
     ): array {
         $health = self::NEVER_RAN;
         if ($ageSecSinceOk !== null) {
@@ -95,10 +97,9 @@ final class CronHealth
         // níž. Když úloha spadla, není „nečinná", ale rozbitá — bez ohledu na to,
         // jak čerstvá je instalace.
         if ($lastStatus === 'error') {
+            $age = $ageSecSinceTick ?? $ageSecSinceOk;
             return [
-                $health === self::OK || $health === self::NEVER_RAN || $health === self::PENDING
-                    ? self::FAILING
-                    : self::OVERDUE_AND_FAILING,
+                $age !== null && $age > $maxAgeSec ? self::OVERDUE_AND_FAILING : self::FAILING,
                 self::SOURCE_SELF,
             ];
         }

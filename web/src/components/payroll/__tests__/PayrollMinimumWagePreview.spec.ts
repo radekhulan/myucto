@@ -30,6 +30,9 @@ describe('PayrollMinimumWagePreview', () => {
     value.assessment_evidence.excluded = []
     value.assessment_evidence.parts[0] = { ...value.assessment_evidence.parts[0]!, regular_worked_duration_units: 0, minimum_hourly_minor: null, minimum_base40_minor: null, stated_weekly_minutes: null }
     const wrapper = mount(PayrollMinimumWagePreviewView, { props: { value } })
+    expect(wrapper.find('[data-test="minimum-no-top-up"]').exists()).toBe(true)
+    expect(wrapper.get('details').element).toHaveProperty('open', false)
+    expect(wrapper.text()).not.toContain('rounding_hint')
     expect(wrapper.get('[data-test="minimum-top-up"]').text()).toBe('money:0')
     expect(wrapper.find('[data-test="minimum-confirmed-zero"]').exists()).toBe(true)
     expect(wrapper.get('[data-test="minimum-part"]').text()).toContain('0:00')

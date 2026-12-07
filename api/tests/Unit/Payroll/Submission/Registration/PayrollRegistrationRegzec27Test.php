@@ -66,6 +66,38 @@ final class PayrollRegistrationRegzec27Test extends TestCase
         self::assertCode('registration_regzec27_stay_validity_missing', $payload);
     }
 
+    public function testStatelessCitizenshipIsPermittedOnlyInRegzec27(): void
+    {
+        $identity = self::identity('UA');
+        $identity['citizenship_country_code'] = 'XX';
+        $source = self::foreignSource('UA');
+        $source['foreign_worker']['stay_valid_from'] = '2026-06-01';
+        $source['foreign_worker']['stay_valid_to'] = '2028-05-31';
+        $a1 = (new PayrollRegistrationA1SnapshotBuilder())->build(
+            $source,
+            $identity,
+            ['supplier_id' => 11, 'employee_id' => 41, 'employment_id' => 51, 'effective_on' => self::START],
+        );
+        $xpath = self::xpath(self::validated(self::a1Payload($a1, $identity)));
+        self::assertSame('XX', $xpath->evaluate('string(//r:client/r:stat/@cnt)'));
+
+        $change = [
+            'activity_code' => '1',
+            'relationship_detail_code' => '1',
+            'birth_number' => '9152031234',
+            'delta' => ['identity' => ['citizenship_country_code' => 'XX']],
+        ];
+        $xpath = self::xpath(self::validated(self::eventPayload(3, $change)));
+        self::assertSame('XX', $xpath->evaluate('string(//r:client/r:stat/@cnt)'));
+        self::assertCode('registration_regzec25_value_from_2027', self::eventPayload(
+            3,
+            $change,
+            preparedOn: '2026-12-12',
+            version: JmhzSpecVersion::V2026,
+            effectiveOn: '2026-12-10',
+        ));
+    }
+
     public function testEuCitizenNeedsNoStayValidityButMustHaveReasonOne(): void
     {
         $source = self::foreignSource('SK');
@@ -331,6 +363,24 @@ final class PayrollRegistrationRegzec27Test extends TestCase
             'delta' => ['employment' => ['profession_code' => '23596', 'workplace_municipality_code' => '111111']],
         ]));
         self::assertStringContainsString('clas="23596"', $xml);
+    }
+
+    public function testNewCzIscoProfessionCanBeReportedFromItsEffectiveDate(): void
+    {
+        $data = [
+            'activity_code' => '1',
+            'relationship_detail_code' => '1',
+            'birth_number' => '9152031234',
+            'delta' => ['employment' => ['profession_code' => '21527']],
+        ];
+        self::assertCode('registration_cz_isco_unavailable_on_date', self::eventPayload(
+            3,
+            $data,
+            preparedOn: '2026-12-31',
+            version: JmhzSpecVersion::V2027,
+            effectiveOn: '2026-12-31',
+        ));
+        self::assertStringContainsString('clas="21527"', self::validated(self::eventPayload(3, $data)));
     }
 
     /** Hranice verzí (EDV 1.5.0.3, Slovník): ročník musí odpovídat rozhodnému datu. */

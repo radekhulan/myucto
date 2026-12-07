@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   jmhzTransportHistory: vi.fn(),
   pollJmhzTransportAttempt: vi.fn(),
@@ -251,6 +253,7 @@ describe('PayrollTransportHistoryPanel', () => {
       { limit: 25, offset: 0 },
       // Rychlý filtr období; nevyplněný znamená „bez omezení".
       { year: null, month: null },
+      undefined,
     )
     const group = wrapper.get('[data-test="transport-group-70"]')
     expect(group.text()).toContain('payroll.submissions.transport.group.attempts 2')
@@ -476,6 +479,7 @@ describe('PayrollTransportHistoryPanel', () => {
       attempts: [attempt({
         id: 5,
         status: 'failed',
+        submission_status: 'ready',
         error_code: 'jmhz_vrep_unavailable',
         error_message: 'Brána VREP odpověděla chybou 503.',
         response_http_status: 503,
@@ -489,6 +493,7 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(failure.text()).toContain('jmhz_vrep_unavailable')
     expect(failure.text()).toContain('Brána VREP odpověděla chybou 503.')
     expect(wrapper.get('[data-test="transport-attempt-5"]').text()).toContain('503')
+    expect(wrapper.get('[data-test="transport-result-70"]').text()).toContain('result.check_transport')
   })
 
   /**
@@ -517,6 +522,7 @@ describe('PayrollTransportHistoryPanel', () => {
     await flushPromises()
 
     const notice = wrapper.get('[data-test="possibly-delivered-71"]')
+    expect(wrapper.get('[data-test="transport-result-71"]').text()).toContain('result.check_delivery')
     expect(notice.text()).toContain('payroll.transport_delivery.possibly_where')
     expect(notice.find('[data-test="possibly-delivered-confirm-open-71"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="transport-delete-6"]').exists()).toBe(false)
@@ -558,22 +564,21 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(empty.find('[data-test="transport-load-error"]').exists()).toBe(false)
   })
 
-  it('bez variabilního symbolu se nedoptá a řekne proč', async () => {
+  it('dotáže se na výsledek i bez variabilního symbolu v současném nastavení', async () => {
     m.employerSettings.mockResolvedValue({ offices: [] })
+    m.pollJmhzTransportAttempt.mockResolvedValue({ attempt: attempt(), report: null, settled: false })
 
     const wrapper = mount(PayrollTransportHistoryPanel)
     await flushPromises()
 
-    expect(wrapper.get('[data-test="transport-vs-missing"]').text())
-      .toContain('payroll.submissions.transport.vs.missing')
-    expect(wrapper.get('[data-test="transport-vs-required"]').text())
-      .toContain('payroll.submissions.transport.vs.required')
+    expect(wrapper.find('[data-test="transport-vs-missing"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="transport-vs-required"]').exists()).toBe(false)
     await wrapper.get('[data-test="transport-poll-1"]').trigger('click')
     await flushPromises()
-    expect(m.pollJmhzTransportAttempt).not.toHaveBeenCalled()
+    expect(m.pollJmhzTransportAttempt).toHaveBeenCalledWith(1, undefined, 'production')
   })
 
-  it('jednoznačný variabilní symbol převezme z nastavení a pošle ho při doptání', async () => {
+  it('pro dotaz na stav použije identitu zmrazeného hlášení a obnoví stavy podání', async () => {
     m.pollJmhzTransportAttempt.mockResolvedValue({
       attempt: attempt(),
       acknowledgement: {
@@ -588,14 +593,13 @@ describe('PayrollTransportHistoryPanel', () => {
     const wrapper = mount(PayrollTransportHistoryPanel)
     await flushPromises()
 
-    expect(
-      (wrapper.get('[data-test="transport-variable-symbol"]').element as HTMLInputElement).value,
-    ).toBe('1234567890')
+    expect(wrapper.find('[data-test="transport-variable-symbol"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="transport-poll-1"]').trigger('click')
     await flushPromises()
 
-    expect(m.pollJmhzTransportAttempt).toHaveBeenCalledWith(1, '1234567890', 'production')
+    expect(m.pollJmhzTransportAttempt).toHaveBeenCalledWith(1, undefined, 'production')
+    expect(m.jmhzTransportHistory.mock.calls.length).toBeGreaterThan(1)
     // Potvrzení o převzetí není výsledek — text o běžícím zpracování, ne o přijetí.
     expect(wrapper.get('[data-test="transport-acknowledgement-1"]').text())
       .toContain('payroll.submissions.transport.acknowledged 60')
@@ -711,7 +715,7 @@ describe('PayrollTransportHistoryPanel', () => {
     await wrapper.get('[data-test="transport-close-8"]').trigger('click')
     await flushPromises()
 
-    expect(m.closeJmhzTransportAttempt).toHaveBeenCalledWith(8, '1234567890', 'production')
+    expect(m.closeJmhzTransportAttempt).toHaveBeenCalledWith(8, undefined, 'production')
     expect(wrapper.get('[data-test="transport-success"]').text())
       .toContain('payroll.submissions.transport.closed 8')
   })
@@ -799,6 +803,7 @@ describe('PayrollTransportHistoryPanel', () => {
       'test',
       { limit: 25, offset: 0 },
       { year: null, month: null },
+      undefined,
     )
     expect(wrapper.get('[data-test="transport-environment-note"]').text())
       .toContain('payroll.submissions.transport.environment.test_note')
@@ -857,6 +862,7 @@ describe('PayrollTransportHistoryPanel', () => {
       'production',
       { limit: 25, offset: 0 },
       { year: null, month: null },
+      undefined,
     )
     expect(wrapper.find('[data-test="transport-load-error"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('ABC-123-XYZ')
@@ -880,6 +886,10 @@ describe('PayrollTransportHistoryPanel', () => {
   })
 
   it('N-2: v testu s ostrým VS varuje, ale nezablokuje odeslání', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({ attempts: [], ready_submissions: [{
+      submission_id: 91, submission_kind: 'regular', submission_status: 'ready', corrects_submission_id: null,
+      period_start: '2026-07-01', period_end: '2026-07-31', outbox_id: null,
+    }] })
     m.employerSettings.mockResolvedValue({
       offices: [{
         id: 42,
@@ -929,6 +939,58 @@ describe('PayrollTransportHistoryPanel', () => {
       .toContain('Brána VREP neodpovídá.')
     expect(wrapper.find('[data-test="transport-attempt-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="transport-empty"]').exists()).toBe(false)
+  })
+
+  it('po souběhu s cronem načte dokončený výsledek bez chybové hlášky', async () => {
+    m.pollJmhzTransportAttempt.mockRejectedValueOnce({
+      response: { data: { error: { code: 'jmhz_dispatch_attempt_closed', message: 'Uzavřený pokus.' } } },
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+    m.jmhzTransportHistory.mockResolvedValueOnce({ attempts: [attempt({ status: 'completed', submission_status: 'accepted' })] })
+    await wrapper.get('[data-test="transport-poll-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="transport-error"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="transport-success"]').text()).toContain('result_refreshed')
+    expect(wrapper.find('[data-test="transport-poll-1"]').exists()).toBe(false)
+  })
+
+  it('přijetí nechá viditelné a uzavřený přenos schová pod podrobnosti', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({ attempts: [attempt({
+      status: 'completed', submission_status: 'accepted', closed_at: '2026-08-11 10:05:00',
+    })] })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+    expect(wrapper.get('[data-test="transport-result-70"]').text()).toContain('result.accepted')
+    const details = wrapper.get('[data-test="transport-automation-1"]')
+    expect(details.element.tagName).toBe('DETAILS')
+    expect(details.attributes('open')).toBeUndefined()
+    expect(details.find('[data-test="transport-closed-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="transport-awaiting-note-1"]').exists()).toBe(false)
+  })
+
+  it('odkaz nastaví období a rozliší čekání na datovku a archivní protokol VREP', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'test',
+      attempts: [attempt()],
+      dispatched_submissions: [dispatched({ submission_id: 71, submission_status: 'submitted' })],
+      inbox_protocols: [{ submission_id: 70, message_id: 88, external_message_id: '1234567890', received_at: '2026-08-15 09:00:00' }],
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel, {
+      props: { environment: 'test', targetPeriod: '2026-07', targetSubmission: 70 },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-target="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    expect(m.jmhzTransportHistory).toHaveBeenCalledWith('test', expect.any(Object), { year: 2026, month: 7 }, undefined)
+    const archive = wrapper.get('[data-test="transport-inbox-protocols-70"]')
+    expect(archive.text()).toContain('inbox_vrep_copy')
+    expect(JSON.parse(archive.get('a').attributes('data-target')!).query).toMatchObject({ environment: 'test', q: '1234567890' })
+    const waiting = wrapper.get('[data-test="transport-awaiting-inbox-71"]')
+    expect(waiting.text()).toContain('inbox_waiting')
+    expect(JSON.parse(waiting.get('a').attributes('data-target')!).query).toMatchObject({ environment: 'test', tab: 'inbox' })
+    expect(m.pollJmhzTransportAttempt).not.toHaveBeenCalled()
   })
 
   it('nedohledané období nezabrání zobrazení stavů', async () => {

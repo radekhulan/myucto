@@ -128,6 +128,7 @@ final class GeneralLedgerDetailService
     {
         $accounts = $data['accounts'];
         if ($accounts === []) return;
+        $filters = GeneralLedgerService::ledgerFilters($filters, $supplierId, (string) $data['from'], (string) $data['to']);
         $rows = $this->ledger->generalLedgerLineBatches($supplierId, $data, $filters, $afterClosing, $batchSize);
         $index = 0;
         $started = false;

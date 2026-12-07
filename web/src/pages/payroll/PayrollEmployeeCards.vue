@@ -147,14 +147,14 @@ function absenceLabel(item: PayrollEmployeeCardAbsence): string {
 function vacationLink(row: PayrollEmployeeCardRow) {
   return {
     name: 'payroll-absences',
-    query: { employment: String(row.employment_id), type: 'vacation' },
+    query: { employment: String(row.employment_id), period: props.period, type: 'vacation' },
   }
 }
 
 function absenceLink(row: PayrollEmployeeCardRow) {
   return {
     name: 'payroll-absences',
-    query: { employment: String(row.employment_id) },
+    query: { employment: String(row.employment_id), period: props.period },
   }
 }
 

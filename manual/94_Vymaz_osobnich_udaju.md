@@ -23,7 +23,7 @@
 
 ## 94.3 Krok za krokem: výmaz
 
-1. Otevřete `Mzdy → Výmaz osobních údajů`.
+1. Otevřete `Mzdy → Nastavení mezd → Výmaz osobních údajů`.
 2. Zadejte **Sestavit návrh k datu** a klikněte na **Sestavit návrh**.
    Aplikace vezme jen osoby, kterým k tomu dni uplynula lhůta a nic je nedrží.
 3. Otevřete návrh a projděte u každé osoby **Rozsah**, **Podle ustanovení**,
@@ -60,7 +60,7 @@ přeskočilo kvůli zadržení nebo změně podmínek.
 
 ### 94.5.1 Tři kroky výmazu
 
-Obrazovka `Mzdy → Výmaz osobních údajů` je jediné místo, odkud se mzdová
+Obrazovka `Mzdy → Nastavení mezd → Výmaz osobních údajů` je jediné místo, odkud se mzdová
 osobní data mažou. Výmaz je **nevratný**, proto je rozdělený do tří kroků, které
 lze zkontrolovat každý zvlášť.
 

@@ -955,9 +955,9 @@ final readonly class JmhzDeferralService
 
     private static function reason(string $reason): string
     {
-        $reason = trim($reason);
-        if (mb_strlen($reason) < 3 || mb_strlen($reason) > 500) {
-            throw new \InvalidArgumentException('Důvod musí mít 3 až 500 znaků.');
+        $reason = mb_trim($reason);
+        if ($reason === '') {
+            throw new \InvalidArgumentException('Uveďte důvod.');
         }
 
         return $reason;

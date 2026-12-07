@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Service\Bank\Pdf;
 
+use Mpdf\Mpdf;
+use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Service\Bank\Pdf\BankStatementPdfParserRegistry;
 use MyInvoice\Service\Bank\Pdf\KbStatementPdfParser;
+use MyInvoice\Service\Pdf\MpdfFontConfig;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -345,6 +349,92 @@ final class KbStatementPdfParserTest extends TestCase
         self::assertNull($rowsOut[0]['variable_symbol']);
         self::assertNull($rowsOut[0]['constant_symbol']);
         self::assertNull($rowsOut[0]['specific_symbol']);
+    }
+
+    public function testReadsEndToEndReferenceFromItsPdfColumnWithoutChangingExistingFields(): void
+    {
+        $registry = new BankStatementPdfParserRegistry([$this->parser()]);
+        $pdf = $this->pdfWithEndToEndCells([
+            [[0, 0, 'EndToEnd Reference:'], [0, 1, '9912345'], [52, 1, '5555555555'], [52, 2, '7777777777']],
+            [[0, 0, 'EndToEnd Reference: REF-2099/01'], [52, 1, '8888888888']],
+        ]);
+        $original = $this->parser()->parseTransactionsFromText($registry->extractText($pdf));
+        $parsed = $registry->parse($pdf)['transactions'];
+
+        self::assertCount(2, $parsed);
+        self::assertSame(['9912345', 'REF-2099/01'], array_column($parsed, 'end_to_end_reference'));
+        foreach ($parsed as $i => $movement) {
+            unset($movement['end_to_end_reference'], $movement['currency']);
+            self::assertSame($original[$i], $movement);
+            self::assertNull($movement['variable_symbol']);
+            self::assertNull($movement['bank_ref']);
+        }
+    }
+
+    public function testDoesNotGuessAnAbsentAmbiguousOrPlaceholderEndToEndReference(): void
+    {
+        $registry = new BankStatementPdfParserRegistry([$this->parser()]);
+        $pdf = $this->pdfWithEndToEndCells([
+            [[0, 0, 'EndToEnd Reference:'], [52, 1, '5555555555']],
+            [[0, 0, 'EndToEnd Reference:'], [0, 1, '9912345'], [0.2, 1, '9998765']],
+            [[0, 0, 'EndToEnd Reference:'], [0, 1, 'NOTPROVIDED']],
+            [[0, 0, 'EndToEnd Reference:'], [0, 1, str_repeat('1', 36)]],
+        ]);
+        $parsed = $registry->parse($pdf)['transactions'];
+
+        self::assertCount(4, $parsed);
+        self::assertSame([null, null, null, null], array_map(static fn (array $row) => $row['end_to_end_reference'] ?? null, $parsed));
+    }
+
+    public function testDoesNotAttributeReferenceFromAnotherTransactionOrWithoutMatchingLabelCount(): void
+    {
+        $registry = new BankStatementPdfParserRegistry([$this->parser()]);
+        $pdf = $this->pdfWithEndToEndCells([
+            [[0, 0, 'EndToEnd Reference:'], [0, 1, '9912345']],
+            [[0, 0, 'EndToEnd Reference:'], [0, 1, '9998765']],
+        ]);
+        $text = $registry->extractText($pdf);
+        $changed = $this->parser()->parse($pdf, strtr($text, ['9912345' => '9998765', '9998765' => '9912345']))['transactions'];
+        $missingLabel = $this->parser()->parse($pdf, (string) preg_replace('/EndToEnd Reference:/', '', $text, 1))['transactions'];
+
+        self::assertCount(2, $changed);
+        self::assertCount(2, $missingLabel);
+        self::assertSame([], array_column($changed, 'end_to_end_reference'));
+        self::assertSame([], array_column($missingLabel, 'end_to_end_reference'));
+    }
+
+    /** @param list<list<array{float, int, string}>> $references */
+    private function pdfWithEndToEndCells(array $references): string
+    {
+        $total = (count($references) * 10) . ',00';
+        $text = str_replace('měna:CZK', 'měna:EUR', $this->statement('0,00', $total, $total, '0,00', ''));
+        [$header, $footer] = explode('KONEČNÝ ZŮSTATEK', $text, 2);
+
+        $tmpDir = RuntimePaths::storage('cache/mpdf');
+        if (!is_dir($tmpDir)) @mkdir($tmpDir, 0755, true);
+        $mpdf = new Mpdf(['mode' => 'utf-8', 'format' => 'A4', 'tempDir' => $tmpDir, ...MpdfFontConfig::options()]);
+        $mpdf->AddPage();
+        $mpdf->SetFont('dejavusans', '', 8);
+        $step = 9.2 * 25.4 / 72;
+        $y = 14.0;
+        foreach (explode("\n", trim($header)) as $line) {
+            $mpdf->WriteText(12, $y, $line);
+            $y += $step;
+        }
+        foreach ($references as $cells) {
+            $mpdf->WriteText(12, $y, '01.06.2026PŘÍCHOZÍ SEPA PLATBA');
+            $mpdf->WriteText(65, $y + $step, 'AT000000000000000000');
+            foreach ($cells as [$dx, $row, $cell]) {
+                $mpdf->WriteText(94.7 + $dx, $y + (2 + $row) * $step, $cell);
+            }
+            $mpdf->WriteText(180, $y + 5 * $step, '10,00');
+            $y += 7 * $step;
+        }
+        foreach (explode("\n", trim('KONEČNÝ ZŮSTATEK' . $footer)) as $line) {
+            $mpdf->WriteText(12, $y, $line);
+            $y += $step;
+        }
+        return (string) $mpdf->Output('', 'S');
     }
 
     public function testDailyStatementRejectsMovementFromAnotherDay(): void

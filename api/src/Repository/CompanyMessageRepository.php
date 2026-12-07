@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace MyInvoice\Repository;
 
+use DateTimeImmutable;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Mail\CompanyMessageEmailNotifications;
 use PDO;
 
 final class CompanyMessageRepository
@@ -17,6 +19,7 @@ final class CompanyMessageRepository
     public function __construct(
         private readonly Connection $db,
         private readonly ActivityLogger $logger,
+        private readonly CompanyMessageEmailNotifications $emailNotifications,
     ) {}
 
     /** @param list<int> $supplierIds @return array<int, int> */
@@ -35,6 +38,65 @@ final class CompanyMessageRepository
         );
         $stmt->execute([$userId, ...$supplierIds]);
         return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
+    public function deadlineCalendar(int $supplierId, bool $isClient, ?string $month): array
+    {
+        $today = new DateTimeImmutable('today');
+        if ($month === null) {
+            $currentMonthStart = $today->format('Y-m-01');
+            $month = $this->nearestDeadlineMonth($supplierId, $isClient, $currentMonthStart, true)
+                ?? $this->nearestDeadlineMonth($supplierId, $isClient, $currentMonthStart, false);
+        }
+        if ($month === null) {
+            return ['month' => null, 'today' => $today->format('Y-m-d'), 'previous_month' => null, 'next_month' => null, 'items' => []];
+        }
+
+        $firstDate = new DateTimeImmutable($month . '-01');
+        $first = $firstDate->format('Y-m-d');
+        $last = $firstDate->format('Y-m-t');
+        $state = $this->activeDeadlineState($isClient);
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT t.id, t.title, t.due_on FROM company_message_topics t
+             WHERE t.supplier_id = ? AND t.is_archived = 0 AND t.due_on BETWEEN ? AND ? AND $state
+             ORDER BY t.due_on, t.id",
+        );
+        $stmt->execute([$supplierId, $first, $last]);
+
+        return [
+            'month' => $month,
+            'today' => $today->format('Y-m-d'),
+            'previous_month' => $this->nearestDeadlineMonth($supplierId, $isClient, $first, false),
+            'next_month' => $this->nearestDeadlineMonth($supplierId, $isClient, $firstDate->modify('+1 month')->format('Y-m-d'), true),
+            'items' => $stmt->fetchAll(PDO::FETCH_ASSOC),
+        ];
+    }
+
+    public function latestOpenTopic(int $supplierId): ?int
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id FROM company_message_topics
+             WHERE supplier_id = ? AND is_archived = 0 AND workflow_status <> 'resolved' AND last_message_id > 0
+             ORDER BY last_message_id DESC LIMIT 1",
+        );
+        $stmt->execute([$supplierId]);
+        $id = $stmt->fetchColumn();
+        return $id === false ? null : (int) $id;
+    }
+
+    private function nearestDeadlineMonth(int $supplierId, bool $isClient, string $boundary, bool $forward): ?string
+    {
+        if (strlen($boundary) !== 10) return null;
+        [$comparison, $order] = $forward ? ['>=', 'ASC'] : ['<', 'DESC'];
+        $state = $this->activeDeadlineState($isClient);
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT t.due_on FROM company_message_topics t
+             WHERE t.supplier_id = ? AND t.is_archived = 0 AND t.due_on $comparison ? AND $state
+             ORDER BY t.due_on $order LIMIT 1",
+        );
+        $stmt->execute([$supplierId, $boundary]);
+        $date = $stmt->fetchColumn();
+        return is_string($date) ? substr($date, 0, 7) : null;
     }
 
     public function topics(
@@ -80,6 +142,8 @@ final class CompanyMessageRepository
         foreach ($rows as &$row) {
             $row['unread'] = (bool) $row['unread'];
             $row['last_activity_at'] = $this->isoTime($row['last_activity_at']);
+            $row['is_overdue'] = (bool) $row['is_overdue'];
+            if (!$isClient) $row['notify_by_email'] = (bool) $row['notify_by_email'];
         }
         unset($row);
         return ['items' => $rows, 'next_before' => $more ? (int) end($rows)['last_message_id'] : null];
@@ -97,6 +161,8 @@ final class CompanyMessageRepository
         $result = $topic->fetch();
         if ($result === false) return null;
         $result['is_archived'] = (bool) $result['is_archived'];
+        $result['is_overdue'] = (bool) $result['is_overdue'];
+        if (!$isClient) $result['notify_by_email'] = (bool) $result['notify_by_email'];
 
         $cursor = $before > 0 ? ' AND m.id < ?' : '';
         $visibility = $isClient ? ' AND m.is_internal = 0' : '';
@@ -134,14 +200,16 @@ final class CompanyMessageRepository
         bool $expectsReply = false,
         bool $isInternal = false,
         ?array $context = null,
+        bool $notifyByEmail = true,
+        ?string $dueOn = null,
     ): ?array {
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
         try {
             $previousState = 'open';
             if ($topicId === null) {
-                $stmt = $pdo->prepare('INSERT INTO company_message_topics (supplier_id, title, last_activity_at) VALUES (?, ?, UTC_TIMESTAMP())');
-                $stmt->execute([$supplierId, $title]);
+                $stmt = $pdo->prepare('INSERT INTO company_message_topics (supplier_id, title, notify_by_email, due_on, last_activity_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())');
+                $stmt->execute([$supplierId, $title, (int) $notifyByEmail, $dueOn]);
                 $topicId = (int) $pdo->lastInsertId();
                 if ($context !== null) {
                     CompanyMessageContextRepository::link($pdo, $supplierId, $topicId, $context['kind'], $context['target_id']);
@@ -153,6 +221,7 @@ final class CompanyMessageRepository
                     return $topic === null ? null : ['archived' => true];
                 }
                 $previousState = $topic['workflow_status'];
+                $notifyByEmail = (bool) $topic['notify_by_email'];
             }
 
             $stmt = $pdo->prepare(
@@ -176,6 +245,9 @@ final class CompanyMessageRepository
                 if ($state !== $previousState) {
                     $this->logWorkflow($supplierId, $topicId, $userId, ['workflow_status' => $previousState], ['workflow_status' => $state]);
                 }
+                if (!$isClient && $notifyByEmail) {
+                    $this->emailNotifications->enqueue($supplierId, $topicId, $messageId, $userId, $expectsReply);
+                }
             }
             $pdo->commit();
         } catch (\Throwable $e) {
@@ -185,7 +257,7 @@ final class CompanyMessageRepository
         return ['topic_id' => $topicId, 'message_id' => $messageId];
     }
 
-    /** @param array{workflow_status?:string,assignee_user_id?:?int,due_on?:?string} $patch */
+    /** @param array{workflow_status?:string,assignee_user_id?:?int,due_on?:?string,notify_by_email?:bool} $patch */
     public function updateWorkflow(int $supplierId, int $topicId, int $userId, int $version, array $patch): string
     {
         $pdo = $this->db->pdo();
@@ -208,15 +280,16 @@ final class CompanyMessageRepository
                 'workflow_status' => $topic['workflow_status'],
                 'assignee_user_id' => $topic['assignee_user_id'] === null ? null : (int) $topic['assignee_user_id'],
                 'due_on' => $topic['due_on'],
+                'notify_by_email' => (bool) $topic['notify_by_email'],
             ];
             $after = array_replace($before, $patch);
             if ($before !== $after) {
                 $stmt = $pdo->prepare(
-                    'UPDATE company_message_topics SET workflow_status = ?, assignee_user_id = ?, due_on = ?,
+                    'UPDATE company_message_topics SET workflow_status = ?, assignee_user_id = ?, due_on = ?, notify_by_email = ?,
                          workflow_version = workflow_version + 1
                      WHERE supplier_id = ? AND id = ?'
                 );
-                $stmt->execute([$after['workflow_status'], $after['assignee_user_id'], $after['due_on'], $supplierId, $topicId]);
+                $stmt->execute([$after['workflow_status'], $after['assignee_user_id'], $after['due_on'], (int) $after['notify_by_email'], $supplierId, $topicId]);
                 $this->logWorkflow($supplierId, $topicId, $userId, $before, $after);
             }
             $pdo->commit();
@@ -308,7 +381,7 @@ final class CompanyMessageRepository
     private function lockTopic(PDO $pdo, int $supplierId, int $topicId): ?array
     {
         $stmt = $pdo->prepare(
-            'SELECT is_archived, workflow_status, workflow_version, assignee_user_id, due_on
+            'SELECT is_archived, workflow_status, workflow_version, assignee_user_id, due_on, notify_by_email
              FROM company_message_topics WHERE supplier_id = ? AND id = ? FOR UPDATE'
         );
         $stmt->execute([$supplierId, $topicId]);
@@ -334,9 +407,10 @@ final class CompanyMessageRepository
     /** @return array{string,string} */
     private function workflowProjection(bool $isClient): array
     {
+        $overdue = $this->overdueCondition($isClient);
         return $isClient
-            ? ["t.workflow_status, CASE WHEN t.workflow_status = 'waiting_client' THEN t.due_on END AS due_on", '']
-            : ['t.workflow_status, t.workflow_version, t.assignee_user_id, u_assignee.name AS assignee_name, t.due_on',
+            ? ["t.workflow_status, CASE WHEN t.workflow_status = 'waiting_client' THEN t.due_on END AS due_on, ($overdue) AS is_overdue", '']
+            : ["t.workflow_status, t.workflow_version, t.assignee_user_id, u_assignee.name AS assignee_name, t.due_on, t.notify_by_email, ($overdue) AS is_overdue",
                 'LEFT JOIN users u_assignee ON u_assignee.id = t.assignee_user_id'];
     }
 
@@ -351,15 +425,28 @@ final class CompanyMessageRepository
                 ? [" AND t.workflow_status = 'waiting_client'", []]
                 : [" AND t.workflow_status = 'waiting_accountant' AND (t.assignee_user_id IS NULL OR t.assignee_user_id = ?)", [$userId]];
         }
+        if ($filter === 'overdue') {
+            return [' AND ' . $this->overdueCondition($isClient), []];
+        }
         if ($isClient) {
             return ['', []];
         }
         return match ($filter) {
             'mine' => [" AND t.assignee_user_id = ? AND t.workflow_status <> 'resolved'", [$userId]],
             'unassigned' => [" AND t.assignee_user_id IS NULL AND t.workflow_status <> 'resolved'", []],
-            'overdue' => [" AND t.due_on < CURRENT_DATE() AND t.workflow_status <> 'resolved'", []],
             default => ['', []],
         };
+    }
+
+    private function overdueCondition(bool $isClient): string
+    {
+        $state = $this->activeDeadlineState($isClient);
+        return "t.is_archived = 0 AND t.due_on < CURRENT_DATE() AND $state";
+    }
+
+    private function activeDeadlineState(bool $isClient): string
+    {
+        return $isClient ? "t.workflow_status = 'waiting_client'" : "t.workflow_status <> 'resolved'";
     }
 
     private function logWorkflow(int $supplierId, int $topicId, int $userId, array $before, array $after): void

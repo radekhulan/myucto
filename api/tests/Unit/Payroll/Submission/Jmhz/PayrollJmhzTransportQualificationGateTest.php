@@ -11,6 +11,7 @@ use MyInvoice\Repository\Payroll\PayrollImportedJmhzProtocolRepository;
 use MyInvoice\Repository\Payroll\PayrollSubmissionManualAcceptanceRepository;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionManualAcceptanceReader;
 use MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository;
+use MyInvoice\Repository\Submission\SubmissionInboxRepository;
 use MyInvoice\Repository\Payroll\PayrollModuleStateRepository;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use MyInvoice\Service\Payroll\PayrollProductionGate;
@@ -72,6 +73,7 @@ final class PayrollJmhzTransportQualificationGateTest extends TestCase
             new PayrollSubmissionManualAcceptanceReader(
                 new PayrollSubmissionManualAcceptanceRepository($this->createStub(Connection::class)),
             ),
+            new SubmissionInboxRepository($this->createStub(Connection::class)),
         );
 
         $response = $action->send(
@@ -119,6 +121,7 @@ final class PayrollJmhzTransportQualificationGateTest extends TestCase
             new PayrollSubmissionManualAcceptanceReader(
                 new PayrollSubmissionManualAcceptanceRepository($this->createStub(Connection::class)),
             ),
+            new SubmissionInboxRepository($this->createStub(Connection::class)),
         );
 
         $response = $action->send($request, new Response(), ['submissionId' => '42']);

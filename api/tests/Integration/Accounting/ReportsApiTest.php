@@ -440,6 +440,38 @@ final class ReportsApiTest extends TestCase
         self::assertStringContainsString('602', $text);
         self::assertStringContainsString('15.06.' . self::YEAR, $text, 'Rozpis obsahuje řádek dokladu.');
         self::assertStringNotContainsString('311 -', $text, 'Účet mimo rozsah v rozpisu není.');
+        self::assertStringNotContainsString('Bez stornovaných', $text);
+        // Stornovaný pár na 602 je v rozpisu bez volby, s volbou ne.
+        $posting = Bootstrap::buildContainer()->get(PostingService::class);
+        $pair = $posting->postDocument($this->supplierId, 'manual', null, [
+            ['account_code' => '311', 'side' => 'debit', 'amount' => 500.00],
+            ['account_code' => '602', 'side' => 'credit', 'amount' => 500.00],
+        ], ['entry_date' => self::YEAR . '-07-01', 'posted_by' => $this->userId]);
+        $posting->reverse($this->supplierId, $pair, ['entry_date' => self::YEAR . '-07-10', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $plain = $this->raw($this->generalLedgerAction, 'export', 'GET', 'readonly',
+            $query + ['format' => 'pdf', 'account_from' => '6', 'account_to' => '6']);
+        $text = (new PdfParser())->parseContent((string) $plain->getBody())->getText();
+        self::assertStringContainsString('01.07.' . self::YEAR, $text);
+        self::assertStringContainsString('10.07.' . self::YEAR, $text);
+        $withoutReversed = $this->raw($this->generalLedgerAction, 'export', 'GET', 'readonly',
+            $query + ['format' => 'pdf', 'account_from' => '6', 'account_to' => '6', 'without_reversed' => '1']);
+        self::assertSame(200, $withoutReversed->getStatusCode());
+        $text = (new PdfParser())->parseContent((string) $withoutReversed->getBody())->getText();
+        self::assertStringContainsString('Bez stornovaných zápisů', $text, 'Hlavička uvádí volbu.');
+        self::assertStringContainsString('15.06.' . self::YEAR, $text, 'Nestornovaný zápis zůstává.');
+        self::assertStringNotContainsString('01.07.' . self::YEAR, $text, 'Stornovaný zápis chybí.');
+        self::assertStringNotContainsString('10.07.' . self::YEAR, $text, 'Storno chybí.');
+        self::assertStringContainsString('hlavni-kniha-doklady-' . self::YEAR . '-bez-storna.pdf', $withoutReversed->getHeaderLine('Content-Disposition'));
+        $audit = $this->db->pdo()->prepare("SELECT payload FROM activity_log WHERE supplier_id = ? AND action = 'report.accounting_export' ORDER BY id DESC LIMIT 1");
+        $audit->execute([$this->supplierId]);
+        self::assertTrue(json_decode((string) $audit->fetchColumn(), true)['without_reversed'] ?? null, 'Audit exportu volbu zaznamená.');
+        // S filtrem protistrany storno v knize není: hlavička netvrdí, že se něco vynechalo.
+        $byItem = $this->raw($this->generalLedgerAction, 'export', 'GET', 'readonly',
+            $query + ['format' => 'pdf', 'item' => 'neexistující položka', 'without_reversed' => '1']);
+        self::assertSame(200, $byItem->getStatusCode());
+        $text = (new PdfParser())->parseContent((string) $byItem->getBody())->getText();
+        self::assertStringContainsString('se nevynechává nic', $text);
+        self::assertStringNotContainsString('vynechány zápisy se stornem', $text);
         // Rozpis do XLSX se zatím nenabízí (součty a kontingenční tabulky by sečetly PS a obraty dvakrát).
         $xlsx = $this->call($this->generalLedgerAction, 'export', 'GET', 'readonly', $query + ['format' => 'xlsx']);
         self::assertSame(422, $xlsx['status']);
@@ -455,6 +487,10 @@ final class ReportsApiTest extends TestCase
             ['account_from' => '6', 'account_to' => '5'],
             ['account_from' => '5%'],
             ['account_from' => ['5']],
+            ['without_reversed' => '2'],
+            ['without_reversed' => ['1']],
+            // Vynechání storen patří jen k rozpisu dokladů.
+            ['include_documents' => '0', 'without_reversed' => '1'],
             ['include_documents' => ['1']],
         ] as $bad) {
             $res = $this->call($this->generalLedgerAction, 'export', 'GET', 'readonly', $bad + $query + ['format' => 'pdf']);

@@ -1819,16 +1819,7 @@ final class PayrollRunReadinessService
 
         return self::finding(
             'period_before_module_start',
-            sprintf(
-                'Období %s předchází prvnímu mzdovému období, které vedete v MyÚčtu (%s). '
-                . 'Mzdový běh za něj nejde založit. Měsíce zpracované v předchozím programu '
-                . 'patří do počátečních stavů kumulací u zaměstnanců, ne do mzdových běhů. '
-                . 'Pokud má tenhle měsíc spočítat MyÚčto, změňte první mzdové období '
-                . 'na přehledu Mezd (nabídka … → Změnit první mzdové období). Jde to jen během '
-                . 'nastavení mezd.',
-                PayrollPeriodLabel::monthYear($periodStart),
-                PayrollPeriodLabel::monthYear((string) $startPeriod),
-            ),
+            PayrollModuleAvailabilityMessage::periodBeforeStart($periodStart, (string) $startPeriod),
             '/payroll',
             1,
             [],
@@ -1866,7 +1857,7 @@ final class PayrollRunReadinessService
         return self::finding(
             'employer_policy_missing',
             $message,
-            '/payroll/settings?tab=policies',
+            '/payroll/settings?tab=policies&period=' . substr($periodStart, 0, 7),
             1,
             [],
         );
