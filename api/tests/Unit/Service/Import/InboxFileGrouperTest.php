@@ -163,6 +163,55 @@ final class InboxFileGrouperTest extends TestCase
         $this->assertSame($files, $seen);
     }
 
+    /**
+     * Fotka účtenky je ČITELNÝ OBRAZ, ne data. V datovém slotu by na ni scanner pustil
+     * ISDOC parser a celá zásilka by skončila na „soubor nelze parsovat jako ISDOC".
+     */
+    public function testStandalonePhotoIsTreatedAsReadableImage(): void
+    {
+        $groups = InboxFileGrouper::group([self::DIR . '/uctenka.jpg']);
+
+        $this->assertCount(1, $groups);
+        $this->assertNull($groups[0]->data, 'fotka nikdy není datový soubor');
+        $this->assertSame(self::DIR . '/uctenka.jpg', $groups[0]->pdf);
+    }
+
+    public function testPhotoPairsWithIsdocSibling(): void
+    {
+        $groups = InboxFileGrouper::group([
+            self::DIR . '/faktura.isdoc',
+            self::DIR . '/faktura.jpg',
+        ]);
+
+        $this->assertCount(1, $groups);
+        $this->assertTrue($groups[0]->isPaired());
+        $this->assertSame(self::DIR . '/faktura.isdoc', $groups[0]->data);
+        $this->assertSame(self::DIR . '/faktura.jpg', $groups[0]->pdf);
+    }
+
+    /** Dodavatelovo PDF je originál, fotka jen snímek téhož — PDF vyhrává. */
+    public function testPdfWinsOverPhotoOfTheSameStem(): void
+    {
+        $groups = InboxFileGrouper::group([
+            self::DIR . '/faktura.jpg',
+            self::DIR . '/faktura.pdf',
+        ]);
+
+        $this->assertCount(1, $groups);
+        $this->assertSame(self::DIR . '/faktura.pdf', $groups[0]->pdf);
+        $this->assertSame([self::DIR . '/faktura.jpg'], $groups[0]->extras);
+    }
+
+    /** HEIC z iPhonu se chová stejně jako JPG — rozhoduje role, ne formát. */
+    public function testHeicIsAlsoAReadableImage(): void
+    {
+        $groups = InboxFileGrouper::group([self::DIR . '/IMG_4211.HEIC']);
+
+        $this->assertCount(1, $groups);
+        $this->assertNull($groups[0]->data);
+        $this->assertSame(self::DIR . '/IMG_4211.HEIC', $groups[0]->pdf);
+    }
+
     public function testGroupRequiresAtLeastOneFile(): void
     {
         $this->expectException(\InvalidArgumentException::class);

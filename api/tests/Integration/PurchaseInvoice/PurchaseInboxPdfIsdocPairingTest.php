@@ -15,6 +15,7 @@ use MyInvoice\Repository\ClientRepository;
 use MyInvoice\Repository\PurchaseInvoiceInboxDismissalRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Import\AiPdfExtractor;
+use MyInvoice\Service\Import\ImageToPdfConverter;
 use MyInvoice\Service\Import\InboxPairVerifier;
 use MyInvoice\Service\Import\InvoiceExtractionRouter;
 use MyInvoice\Service\Import\IsdocToPurchaseInvoiceMapper;
@@ -86,6 +87,7 @@ final class PurchaseInboxPdfIsdocPairingTest extends TestCase
                 $c->get(PurchaseInvoicePdfArchiver::class),
                 $c->get(InboxPairVerifier::class),
                 $c->get(PurchaseInvoiceInboxDismissalRepository::class),
+                $c->get(ImageToPdfConverter::class),
             );
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
@@ -281,6 +283,76 @@ final class PurchaseInboxPdfIsdocPairingTest extends TestCase
         self::assertNull($this->loadCreated($vs));
         self::assertSame(1, $second['skipped']);
         self::assertSame('Koncept z tohoto souboru byl smazán', $second['details'][0]['reason'] ?? '');
+    }
+
+    /**
+     * Fotka účtenky v podatelně: dřív se mlčky přeskočila (nebyla v `allowed_exts`),
+     * takže doklad nikam nedošel a v reportu po něm nezůstala ani zmínka. Teď je to
+     * ČITELNÝ OBRAZ, který se na vstupu převede na PDF — ne datový soubor, na který
+     * by scanner pustil ISDOC parser.
+     */
+    public function testPhotoInInboxIsPickedUpAsReadableImage(): void
+    {
+        if (!function_exists('imagecreatetruecolor') || !function_exists('imagejpeg')) {
+            self::markTestSkipped('GD není dostupné — fotku nelze vyrobit ani převést.');
+        }
+        $this->write('uctenka-foto.jpg', $this->jpegBytes());
+
+        $result = $this->scanner->scan($this->supplierId, $this->userId);
+
+        self::assertCount(1, $result['details'], 'fotka se nesmí mlčky přeskočit');
+        self::assertSame(0, $result['failed'], 'nesmí spadnout na ISDOC parseru: '
+            . json_encode($result['details'], JSON_UNESCAPED_UNICODE));
+        self::assertContains($result['details'][0]['status'], ['skipped', 'imported'],
+            'bez AI klíče skipped, s nakonfigurovanou AI imported — nikdy tichý propad');
+        self::assertStringNotContainsString('ISDOC', (string) ($result['details'][0]['reason'] ?? ''),
+            'fotka není strojová data, ISDOC se v ní hledat nemá');
+    }
+
+    /**
+     * `faktura.isdoc` + `faktura.jpg`: data z ISDOC (0 AI), fotka připojená jako
+     * čitelný obraz. Do archivu jde PŘEVEDENÉ PDF (syrový JPEG archiver odmítne na
+     * `%PDF` kontrole), ale `pdf_hash` zůstává hash souboru z inboxu — na něm stojí
+     * dedup příštího běhu.
+     */
+    public function testPhotoPairsWithIsdocSiblingAndIsArchivedAsPdf(): void
+    {
+        if (!function_exists('imagecreatetruecolor') || !function_exists('imagejpeg')) {
+            self::markTestSkipped('GD není dostupné — fotku nelze vyrobit ani převést.');
+        }
+        $vs   = $this->vsPrefix . '6';
+        $jpeg = $this->jpegBytes();
+        $this->write('faktura-foto.isdoc', $this->minimalIsdoc($vs, '1210.00'));
+        $this->write('faktura-foto.jpg', $jpeg);
+
+        $result = $this->scanner->scan($this->supplierId, $this->userId);
+
+        self::assertSame(1, $result['created'], 'z dvojice vznikne jeden doklad: '
+            . json_encode($result['details'], JSON_UNESCAPED_UNICODE));
+        self::assertCount(1, $result['details'], 'dvojice je JEDNA položka reportu');
+        self::assertSame('faktura-foto.jpg', $result['details'][0]['paired_pdf'] ?? null);
+
+        $row = $this->loadCreated($vs);
+        self::assertNotNull($row);
+        self::assertNotEmpty($row['pdf_path'], 'doklad nesmí zůstat bez čitelné podoby');
+        self::assertSame(hash('sha256', $jpeg), $row['pdf_hash'], 'pdf_hash = soubor z inboxu (klíč dedupu)');
+        self::assertSame('isdoc', $row['source_format'], 'data pořád z ISDOC, ne z fotky');
+
+        $second = $this->scanner->scan($this->supplierId, $this->userId);
+        self::assertSame(0, $second['created'], 'druhý běh fotku nenaimportuje znovu');
+        self::assertSame('Již importováno', $second['details'][0]['reason'] ?? '');
+    }
+
+    /** Maličké JPEG v paměti — fotka dokladu, jen bez telefonu. */
+    private function jpegBytes(): string
+    {
+        $img = imagecreatetruecolor(16, 24);
+        imagefill($img, 0, 0, imagecolorallocate($img, 255, 255, 255));
+        ob_start();
+        imagejpeg($img, null, 85);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($img);
+        return $bytes;
     }
 
     private function write(string $name, string $bytes): void

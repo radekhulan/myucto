@@ -21,6 +21,10 @@ namespace MyInvoice\Service\Import;
  *     `faktura.isdoc` patří k sobě i na case-sensitive FS).
  *   - Datový sourozenec se vybírá dle priority {@see DATA_PRIORITY}: `.isdocx` jde
  *     první, protože jako jediný nese čitelné PDF uvnitř sebe.
+ *   - Fotka dokladu ({@see IMAGE_EXTS}) je ČITELNÝ OBRAZ, ne data — patří tedy do
+ *     stejné role jako PDF. Kdyby skončila v datovém slotu, pustil by na ni scanner
+ *     ISDOC parser a celá zásilka by spadla na „soubor nelze parsovat jako ISDOC".
+ *     Vlastní PDF dodavatele má před fotkou přednost (originál > snímek téhož).
  *   - Kdyby v jednom koši byly DVĚ soubory téže přípony (na case-sensitive FS možné:
  *     `X.pdf` + `x.pdf`), nepáruje se nic — každý soubor dostane vlastní skupinu
  *     a chová se jako dřív. Hádat, který obraz patří ke kterým datům, do importu nepatří.
@@ -29,6 +33,12 @@ final class InboxFileGrouper
 {
     /** Přípony strojově čitelného originálu, od nejužitečnější. */
     private const DATA_PRIORITY = ['isdocx', 'isdoc', 'xml'];
+
+    /**
+     * Přípony fotky dokladu. Shodné s tím, co umí {@see ImageToPdfConverter}, kterým
+     * si scanner obraz před importem normalizuje na PDF.
+     */
+    private const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif', 'bmp'];
 
     /**
      * @param  list<string>         $files Absolutní cesty (typicky už seřazené).
@@ -79,7 +89,7 @@ final class InboxFileGrouper
                 break;
             }
         }
-        $pdf = $byExt['pdf'][0] ?? null;
+        $pdf = $byExt['pdf'][0] ?? self::firstImage($byExt);
 
         if ($data === null && $pdf === null) {
             return self::standalone($paths);
@@ -101,10 +111,32 @@ final class InboxFileGrouper
     {
         $out = [];
         foreach ($paths as $p) {
-            $isPdf = strtolower(pathinfo($p, PATHINFO_EXTENSION)) === 'pdf';
-            $out[] = $isPdf ? new InboxFileGroup(null, $p) : new InboxFileGroup($p, null);
+            $out[] = self::isReadableImage($p) ? new InboxFileGroup(null, $p) : new InboxFileGroup($p, null);
         }
         return $out;
+    }
+
+    /** Je soubor čitelným obrazem dokladu (PDF nebo fotka), ne strojovými daty? */
+    private static function isReadableImage(string $path): bool
+    {
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        return $ext === 'pdf' || in_array($ext, self::IMAGE_EXTS, true);
+    }
+
+    /**
+     * První fotka v koši podle pořadí {@see IMAGE_EXTS} — použije se jako čitelný
+     * obraz jen tehdy, když v zásilce není PDF.
+     *
+     * @param array<string, list<string>> $byExt
+     */
+    private static function firstImage(array $byExt): ?string
+    {
+        foreach (self::IMAGE_EXTS as $ext) {
+            if (isset($byExt[$ext][0])) {
+                return $byExt[$ext][0];
+            }
+        }
+        return null;
     }
 
     /** Case-fold pro klíč koše — `mb_strtolower` kvůli diakritice v názvech. */
