@@ -40,7 +40,7 @@ function row(status: BankTransaction['match_status'] = 'unmatched') {
   return reactive({ id: 7, amount: -25, posted_at: '2099-01-01', currency: 'CZK', match_status: status, ignore_origin: status === 'ignored' ? 'manual' : null } as BankTransaction)
 }
 function close(actions: BankTransactionActions, action: BankDetailAction) {
-  const handlers = { match: actions.closeMatch, payout: actions.closePayout, create: actions.closeCreate, request: actions.closeRequestDoc, ignore: actions.closeIgnore, unmatch: actions.closeUnmatch }
+  const handlers: Record<BankDetailAction, () => void> = { match: actions.closeMatch, payout: actions.closePayout, create: actions.closeCreate, request: actions.closeRequestDoc, ignore: actions.closeIgnore, unmatch: actions.closeUnmatch, delete: actions.closeDelete }
   handlers[action]()
 }
 function payoutRow() {

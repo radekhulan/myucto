@@ -155,6 +155,17 @@ final class PremierClosingImportTest extends TestCase
         self::assertSame(['closed', 1], [$this->periodStatus($supplierId, self::Y1), $this->entries($supplierId, self::Y1, 'closing')]);
     }
 
+    /** V.o.s. bez převzaté uzávěrky: převod podílu je v deníku PREMIER, uzavření ho nevyžaduje. */
+    public function testGeneralPartnershipYearClosesWithoutPartnerShareStep(): void
+    {
+        $supplierId = $this->supplier();
+        $this->db->pdo()->prepare("UPDATE supplier SET legal_form = '111' WHERE id = ?")->execute([$supplierId]);
+        $protocol = $this->convert($supplierId, $this->backup(['periody' => true]), self::Y1);
+        self::assertSame(1, self::stepCounts($protocol, 'closing')['closed'] ?? 0, $this->explain($protocol));
+        self::assertSame('closed', $this->periodStatus($supplierId, self::Y1));
+        self::assertSame(0, $this->entries($supplierId, self::Y1, 'partner_share'));
+    }
+
     public function testElevenLockedMonthsLeaveTheYearOpen(): void
     {
         $supplierId = $this->supplier();

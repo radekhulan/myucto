@@ -112,12 +112,16 @@ final class ClosingService
 
     /** Názvy kroků do chybových hlášek (shodně s průvodcem). */
     private const STEP_LABELS = [
+        'precheck' => 'Kontroly',
         'depreciation' => 'Odpisy majetku',
         'fx_revaluation' => 'Kurzové rozdíly',
         'estimates' => 'Dohadné položky',
         'deferrals' => 'Časové rozlišení',
         'provisions' => 'Opravné položky',
         'stock' => 'Zásoby',
+        'income_tax' => 'Daň z příjmů',
+        'deferred_tax' => 'Odložená daň',
+        'partner_share' => 'Převod podílu společníkům',
     ];
 
     /**
@@ -295,9 +299,9 @@ final class ClosingService
      * @see ClosingSteps::order()
      * @return list<string>
      */
-    public static function stepOrder(?string $framework): array
+    public static function stepOrder(?string $framework, bool $partnership = false): array
     {
-        return ClosingSteps::order($framework);
+        return ClosingSteps::order($framework, $partnership);
     }
 
     // ── stav pro FE ───────────────────────────────────────────────────────────
@@ -349,8 +353,14 @@ final class ClosingService
                 $closeBlockers[] = 'closing_taken_over_residual';
             }
         }
+        $partnership = \MyInvoice\Service\Tax\Return\PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId);
+        if ($partnership !== null && $period['status'] === 'closing' && $this->partnerShareStale($supplierId, $period) !== null) {
+            $closeBlockers[] = 'partner_share_stale';
+        }
         return ($framework === AccountingFrameworkService::CZ_504 ? ['accounting_framework' => $framework] : []) + [
-            'step_order' => self::stepOrder($framework),
+            'step_order' => self::stepOrder($framework, $partnership !== null),
+            // Veřejná obchodní (`vos`) nebo komanditní (`ks`) společnost: krok Převod podílu společníkům.
+            'partnership' => $partnership,
             'period' => $period,
             'row_version' => (int) $period['row_version'],
             'steps' => $stepList,
@@ -4337,6 +4347,475 @@ final class ClosingService
         });
     }
 
+    // ── krok „převod podílu na VH společníkům" (v.o.s. a k.s., ČÚS 002, 596/364) ──
+
+    /**
+     * Náhled převodu podílu na výsledku hospodaření společníkům (GET). U veřejné obchodní
+     * společnosti celý výsledek po zdanění, u komanditní podíl komplementářů ze stejného
+     * procenta jako přiznání ({@see PartnerProfitShare}). Rozpis na společníky podle
+     * zadaného seznamu; bez něj uložený seznam kroku, jinak seznam z minulého roku.
+     * Nezaúčtovává nic.
+     *
+     * @param list<array{name:string, share_pct:?float}>|null $partners
+     * @return array<string,mixed>
+     */
+    public function partnerSharePreview(int $supplierId, int $periodId, ?array $partners = null): array
+    {
+        $period = $this->periods->findById($supplierId, $periodId);
+        if ($period === null) {
+            throw new ClosingException('not_found', 'Účetní období #' . $periodId . ' neexistuje.', 404);
+        }
+        $form = \MyInvoice\Service\Tax\Return\PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId);
+        if ($form === null) {
+            return [
+                'as_of' => (string) $period['ends_on'],
+                'period' => ['id' => (int) $period['id'], 'fiscal_year' => (int) $period['fiscal_year']],
+                'applicable' => false,
+                'not_applicable_reason' => 'legal_form',
+            ];
+        }
+        return $this->partnerShareData($supplierId, $period, $form, $partners === null ? null : PartnerProfitShare::normalizePartners($partners));
+    }
+
+    /**
+     * Zaúčtuje převod podílu na výsledku hospodaření společníkům k poslednímu dni období:
+     * zisk MD 596 / D 364.xxx po společnících, ztrátu MD 355.xxx / D 596 (kontace
+     * `partner_share.profit` / `partner_share.loss`). Analytiky společníků zakládá v osnově,
+     * existující (podle jména) použije znovu. Idempotence přes source ('partner_share',
+     * period_id): opakované spuštění zápis přepíše. Výsledek nulový po odečtení převodu
+     * zaúčtovaného mimo průvodce = krok hotový bez zápisu.
+     *
+     * Převádí konečný výsledek, proto jde až po všech krocích, které ho mění; uzavření knih
+     * pak odmítne převod, který už výsledku neodpovídá ({@see assertPartnerShareCurrent}).
+     *
+     * @param array{user_id?:?int, posted_by?:?int, ip?:?string, user_agent?:?string} $meta
+     * @return array<string,mixed>
+     */
+    public function runPartnerShare(int $supplierId, int $periodId, mixed $partnersRaw, int $rowVersion, array $meta = []): array
+    {
+        $partners = PartnerProfitShare::normalizePartners($partnersRaw);
+        $form = \MyInvoice\Service\Tax\Return\PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId);
+        if ($form === null) {
+            throw new ClosingException('partner_share_not_applicable',
+                'Převod podílu na výsledku hospodaření společníkům se účtuje jen u veřejné obchodní a komanditní společnosti.', 422);
+        }
+        return $this->tx(function () use ($supplierId, $periodId, $partners, $form, $rowVersion, $meta): array {
+            $period = $this->lockPeriod($supplierId, $periodId, $rowVersion);
+            $this->assertStatus($period, ['closing']);
+            $endsOn = (string) $period['ends_on'];
+            $fiscalYear = (int) $period['fiscal_year'];
+            $data = $this->partnerShareData($supplierId, $period, $form, $partners);
+            foreach ($data['blockers'] as $blocker) {
+                throw new ClosingException('partner_share_' . $blocker['code'], (string) $blocker['message'], 409);
+            }
+
+            $amount = (float) $data['to_book'];
+            $lines = [];
+            $rows = [];
+            if (abs($amount) >= 0.005) {
+                $resultAccount = $amount > 0 ? $data['debit_account'] : $data['credit_account'];
+                $partnerSide = $amount > 0 ? 'credit' : 'debit';
+                $lines[] = ['account_code' => $resultAccount, 'side' => $amount > 0 ? 'debit' : 'credit', 'amount' => round(abs($amount), 2)];
+                foreach ($data['partners'] as $row) {
+                    $code = $this->ensurePartnerAccount($supplierId, (string) $data['partner_account'], (string) $row['name'], (string) $period['starts_on'], $meta['user_id'] ?? null);
+                    $rows[] = ['name' => $row['name'], 'share_pct' => $row['share_pct'], 'amount' => $row['amount'], 'account_code' => $code];
+                    if (abs((float) $row['amount']) >= 0.005) {
+                        $lines[] = ['account_code' => $code, 'side' => $partnerSide, 'amount' => round(abs((float) $row['amount']), 2)];
+                    }
+                }
+                if ($data['partners'] === []) {
+                    $lines[] = ['account_code' => (string) $data['partner_account'], 'side' => $partnerSide, 'amount' => round(abs($amount), 2)];
+                }
+                $this->assertKnownCodes($supplierId, $lines);
+            }
+
+            $existing = $this->journal->findBySource($supplierId, 'partner_share', $periodId);
+            $entryId = null;
+            $docNo = null;
+            if ($lines !== []) {
+                $docNo = $existing !== null && $existing['document_no'] !== null
+                    ? (string) $existing['document_no']
+                    : $this->series->next($supplierId, 'closing', $fiscalYear);
+                $entryId = $this->posting->postDocument($supplierId, 'partner_share', $periodId, $lines, [
+                    'entry_date' => $endsOn,
+                    'document_no' => $docNo,
+                    'description' => 'Převod podílu na výsledku hospodaření společníkům ' . $fiscalYear,
+                    'posted' => true,
+                    'posted_by' => $meta['posted_by'] ?? null,
+                    'user_id' => $meta['user_id'] ?? null,
+                    'ip' => $meta['ip'] ?? null,
+                    'user_agent' => $meta['user_agent'] ?? null,
+                    'allow_closing_period' => true,
+                ]);
+            } elseif ($existing !== null) {
+                $this->closing->deleteClosingEntry($supplierId, 'partner_share', $periodId, $periodId);
+            }
+
+            $payload = [
+                'entry_id' => $entryId,
+                'amount' => round($amount, 2),
+                'document_no' => $docNo,
+                'form' => $form,
+                'basis' => $data['basis'],
+                'basis_amount' => $data['basis_amount'],
+                'share' => $data['share'],
+                'share_explicit' => $data['share_explicit'],
+                'required_amount' => $data['required_amount'],
+                'booked_outside' => $data['booked_outside'],
+                'partners' => $partners,
+                'rows' => $rows,
+                'equal_split' => $data['equal_split'],
+                'ran_at' => date('Y-m-d H:i:s'),
+            ];
+            $this->closing->upsertStep($supplierId, $periodId, 'partner_share', 'done', $payload, null, $meta['user_id'] ?? null);
+            $this->bumpVersion($supplierId, $periodId, $rowVersion);
+            $this->audit($supplierId, 'accounting.closing_step_done', $periodId, [
+                'step' => 'partner_share',
+                'status' => 'done',
+                'amount' => round($amount, 2),
+                'form' => $form,
+                'share' => $data['share'],
+                'share_explicit' => $data['share_explicit'],
+                'booked_outside' => $data['booked_outside'],
+                'rows' => $rows,
+            ], $meta);
+            return ['step' => 'partner_share', 'status' => 'done', 'entry_id' => $entryId, 'amount' => round($amount, 2), 'document_no' => $docNo, 'rows' => $rows];
+        });
+    }
+
+    /**
+     * Historické uzavření roku při převodu z jiného systému (Money S3, PREMIER): převod podílu
+     * na výsledku společníkům je součástí převzatého deníku, krok proto nic neúčtuje a označí
+     * se jako přeskočený s poznámkou převodu, stejně jako tam převod přeskakuje daň z příjmů.
+     * Mimo v.o.s. a k.s. nedělá nic. Akce API tuhle cestu nenabízí, běžná uzávěrka v aplikaci
+     * krok vyžaduje dál.
+     *
+     * @param array{user_id?:?int, ip?:?string, user_agent?:?string} $meta
+     */
+    public function skipPartnerShareForConversion(int $supplierId, int $periodId, string $note, int $rowVersion, array $meta = []): bool
+    {
+        if (\MyInvoice\Service\Tax\Return\PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId) === null) {
+            return false;
+        }
+        return $this->tx(function () use ($supplierId, $periodId, $note, $rowVersion, $meta): bool {
+            $this->assertStatus($this->lockPeriod($supplierId, $periodId, $rowVersion), ['closing']);
+            if (in_array($this->stepsMap($supplierId, $periodId, true)['partner_share']['status'], ['done', 'skipped'], true)) {
+                return false;
+            }
+            $this->closing->upsertStep($supplierId, $periodId, 'partner_share', 'skipped', ['skipped_by' => 'conversion'], $note, $meta['user_id'] ?? null);
+            $this->bumpVersion($supplierId, $periodId, $rowVersion);
+            $this->audit($supplierId, 'accounting.closing_step_done', $periodId, ['step' => 'partner_share', 'status' => 'skipped', 'skipped_by' => 'conversion'], $meta);
+            return true;
+        });
+    }
+
+    /**
+     * Podklad kroku převodu podílu (náhled i zaúčtování).
+     *
+     * @param array<string,mixed> $period
+     * @param list<array{name:string, share_pct:?float}>|null $partners
+     * @return array<string,mixed>
+     */
+    private function partnerShareData(int $supplierId, array $period, string $form, ?array $partners): array
+    {
+        $periodId = (int) $period['id'];
+        $fiscalYear = (int) $period['fiscal_year'];
+        $startsOn = (string) $period['starts_on'];
+        $endsOn = (string) $period['ends_on'];
+        $steps = $this->stepsMap($supplierId, $periodId);
+        $step = $steps['partner_share'];
+        $takenOver = $this->closing->takenOverClosingEntryIds($supplierId, $periodId);
+        $own = $this->journal->findBySource($supplierId, 'partner_share', $periodId);
+        $ownId = $own !== null && $own['posted_at'] !== null ? (int) $own['id'] : null;
+
+        $basis = $this->partnerShareBasis($supplierId, $period, $ownId !== null ? [...$takenOver, $ownId] : $takenOver);
+        $draft = $this->taxReturns->find($supplierId, $fiscalYear, 'po');
+        $total = PartnerProfitShare::transferTotal($form, $basis['before_tax'], $basis['after_tax'], (array) ($draft['inputs'] ?? []));
+        $toBook = round($total['amount'] - $basis['outside'], 2);
+
+        $rule = $this->rules->resolve($supplierId, $toBook < 0 ? 'partner_share.loss' : 'partner_share.profit');
+        $defaults = $toBook < 0 ? ['355', '596'] : ['596', '364'];
+        $debit = $rule !== null && $rule['debit_account_code'] !== null ? (string) $rule['debit_account_code'] : $defaults[0];
+        $credit = $rule !== null && $rule['credit_account_code'] !== null ? (string) $rule['credit_account_code'] : $defaults[1];
+        $partnerAccount = $toBook < 0 ? $debit : $credit;
+
+        $partnersSource = 'request';
+        if ($partners === null) {
+            [$partners, $partnersSource] = $this->savedPartnerList($supplierId, $period, $step);
+        }
+        $split = PartnerProfitShare::split($toBook, $partners);
+        $planned = $this->plannedPartnerAccounts($supplierId, $partnerAccount, array_column($split['rows'], 'name'));
+        foreach ($split['rows'] as $i => &$row) {
+            $row += $planned[$i];
+        }
+        unset($row);
+
+        // Zaúčtovaný převod kroku v témže znaménku jako `to_book` (MD účtu převodu = zisk).
+        $bookedOwn = $ownId !== null ? $this->entryAccountNet($supplierId, $ownId, $toBook < 0 ? $credit : $debit) : 0.0;
+        $blockers = [];
+        if ($period['status'] !== 'closing') {
+            $blockers[] = ['code' => 'not_closing', 'message' => 'Převod podílu jde zaúčtovat jen v období, jehož uzávěrka probíhá.'];
+        }
+        if ($takenOver !== []) {
+            $blockers[] = ['code' => 'closing_taken_over', 'message' => 'Rok už uzavřel původní systém i s převodem výsledku společníkům. Průvodce ho znovu neúčtuje.'];
+        }
+        $pending = array_values(array_filter(
+            array_diff($this->preCloseStepKeys($supplierId, $period), ['partner_share']),
+            static fn (string $key): bool => !in_array($steps[$key]['status'] ?? 'pending', ['done', 'skipped'], true),
+        ));
+        if ($pending !== []) {
+            $blockers[] = ['code' => 'steps_first', 'steps' => $pending,
+                'message' => 'Převod podílu převádí konečný výsledek hospodaření. Nejdřív dokončete kroky: '
+                    . implode(', ', array_map(fn (string $k): string => self::STEP_LABELS[$k] ?? $k, $pending)) . '.'];
+        }
+        if (($stale = $this->incomeTaxStale($steps)) !== null) {
+            $blockers[] = ['code' => 'income_tax_stale', 'steps' => ['income_tax'],
+                'message' => 'Daň z příjmů je potřeba přepočítat, výsledek po zdanění ještě není konečný. Spusťte krok Daň z příjmů znovu.'];
+        }
+        $codeMap = $this->accounts->codeToIdMap($supplierId);
+        $missing = array_values(array_filter(array_unique([$toBook < 0 ? $credit : $debit, $partnerAccount]), static fn (string $c): bool => !isset($codeMap[$c])));
+        if ($missing !== [] && abs($toBook) >= 0.005) {
+            $blockers[] = ['code' => 'missing_account', 'accounts' => $missing,
+                'message' => 'V účtové osnově chybí účet ' . implode(', ', $missing) . '. Doplňte ho v Účtové osnově.'];
+        }
+
+        $warnings = [];
+        if ($form === \MyInvoice\Service\Tax\Return\PartnershipTaxShare::KS && !$total['share_explicit']) {
+            $warnings[] = 'statutory_share';
+        }
+        if ($partners === [] && abs($toBook) >= 0.005) {
+            $warnings[] = 'partners_missing';
+        }
+        if ($split['equal_split']) {
+            $warnings[] = 'equal_split';
+        }
+        if ($form === \MyInvoice\Service\Tax\Return\PartnershipTaxShare::KS && $toBook < 0) {
+            $warnings[] = 'ks_loss';
+        }
+        if (abs($basis['outside']) >= 0.005) {
+            $warnings[] = 'booked_outside';
+        }
+
+        return [
+            'as_of' => $endsOn,
+            'period' => ['id' => $periodId, 'fiscal_year' => $fiscalYear],
+            'applicable' => true,
+            'not_applicable_reason' => null,
+            'form' => $form,
+            'profit_before_tax' => $basis['before_tax'],
+            'profit_after_tax' => $basis['after_tax'],
+            'basis' => $total['basis'],
+            'basis_amount' => $total['basis_amount'],
+            'share' => $total['share'],
+            'share_explicit' => $total['share_explicit'],
+            'has_tax_return' => $draft !== null,
+            'required_amount' => $total['amount'],
+            'booked_outside' => $basis['outside'],
+            'booked_outside_entries' => abs($basis['outside']) >= 0.005
+                ? $this->closing->entriesWithoutCloseBooks($supplierId, '596', $startsOn, $endsOn, 'partner_share', $periodId)
+                : [],
+            'to_book' => $toBook,
+            'kind' => abs($toBook) < 0.005 ? 'zero' : ($toBook > 0 ? 'profit' : 'loss'),
+            'debit_account' => $debit,
+            'credit_account' => $credit,
+            'partner_account' => $partnerAccount,
+            'partners' => $split['rows'],
+            'partners_input' => $partners,
+            'partners_source' => $partnersSource,
+            'equal_split' => $split['equal_split'],
+            'warnings' => $warnings,
+            'blockers' => $blockers,
+            'closing_taken_over' => $takenOver !== [],
+            'existing_entry_id' => $ownId,
+            'existing_amount' => $step['payload']['amount'] ?? null,
+            'existing_document_no' => $step['payload']['document_no'] ?? null,
+            'booked_own' => round($bookedOwn, 2),
+            'stale' => $step['status'] === 'done' && (int) round($bookedOwn * 100) !== (int) round($toBook * 100),
+        ];
+    }
+
+    /**
+     * Výsledek hospodaření období pro převod podílu: před zdaněním (bez skupiny 59), po
+     * zdanění (bez převodu 596) a převod 596 zaúčtovaný jiným zápisem než krokem průvodce.
+     * Bez zápisu uzavření knih a bez vyloučených zápisů (převzatá uzávěrka, vlastní zápis kroku).
+     *
+     * @param array<string,mixed> $period
+     * @param list<int> $exclude
+     * @return array{before_tax: float, after_tax: float, outside: float}
+     */
+    private function partnerShareBasis(int $supplierId, array $period, array $exclude): array
+    {
+        $before = 0;
+        $after = 0;
+        $outside = 0;
+        foreach ($this->closing->plBalances($supplierId, (int) $period['id'], (string) $period['starts_on'], (string) $period['ends_on'], false, $exclude) as $row) {
+            $cents = (int) round((float) $row['bal'] * 100);
+            $code = (string) $row['account_code'];
+            if (str_starts_with($code, '596')) {
+                $outside += $cents;
+                continue;
+            }
+            $after -= $cents;
+            if (!str_starts_with($code, '59')) {
+                $before -= $cents;
+            }
+        }
+        return ['before_tax' => round($before / 100, 2), 'after_tax' => round($after / 100, 2), 'outside' => round($outside / 100, 2)];
+    }
+
+    /** Netto obrat účtu (prefix, MD kladně) v jednom zápisu. */
+    private function entryAccountNet(int $supplierId, int $entryId, string $accountCode): float
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0)
+               FROM journal_entry_lines l
+               JOIN chart_of_accounts a ON a.id = l.account_id
+              WHERE l.supplier_id = ? AND l.entry_id = ? AND a.account_code LIKE CONCAT(?, '%')"
+        );
+        $stmt->execute([$supplierId, $entryId, $accountCode]);
+        return round((float) $stmt->fetchColumn(), 2);
+    }
+
+    /**
+     * Seznam společníků, když ho požadavek neposlal: uložený v kroku, jinak z posledního
+     * hotového převodu minulých let.
+     *
+     * @param array<string,mixed> $period
+     * @param array<string,mixed> $step
+     * @return array{0: list<array{name:string, share_pct:?float}>, 1: string}
+     */
+    private function savedPartnerList(int $supplierId, array $period, array $step): array
+    {
+        if (is_array($step['payload']['partners'] ?? null)) {
+            return [PartnerProfitShare::normalizePartners(array_values($step['payload']['partners'])), 'step'];
+        }
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT s.payload FROM accounting_closing_steps s
+               JOIN accounting_periods p ON p.id = s.period_id AND p.supplier_id = s.supplier_id
+              WHERE s.supplier_id = ? AND s.step_key = 'partner_share' AND s.status = 'done' AND p.ends_on < ?
+              ORDER BY p.ends_on DESC LIMIT 1"
+        );
+        $stmt->execute([$supplierId, (string) $period['starts_on']]);
+        $payload = json_decode((string) ($stmt->fetchColumn() ?: 'null'), true);
+        if (is_array($payload['partners'] ?? null)) {
+            try {
+                return [PartnerProfitShare::normalizePartners(array_values($payload['partners'])), 'previous_period'];
+            } catch (ClosingException) {
+            }
+        }
+        return [[], 'none'];
+    }
+
+    /**
+     * Analytiky společníků pod účtem `$synthetic` pro náhled: existující podle jména, jinak
+     * kód, který krok založí. Nic nezakládá.
+     *
+     * @param list<string> $names
+     * @return list<array{account_code: string, account_exists: bool}>
+     */
+    private function plannedPartnerAccounts(int $supplierId, string $synthetic, array $names): array
+    {
+        $children = $this->partnerAccountChildren($supplierId, $synthetic);
+        $taken = array_fill_keys(array_column($children, 'account_code'), true);
+        $out = [];
+        foreach ($names as $name) {
+            $hit = $children[mb_strtolower($name)] ?? null;
+            if ($hit !== null) {
+                $out[] = ['account_code' => $hit['account_code'], 'account_exists' => true];
+                continue;
+            }
+            $code = $this->nextPartnerAccountCode($supplierId, $synthetic, $taken);
+            $taken[$code] = true;
+            $out[] = ['account_code' => $code, 'account_exists' => false];
+        }
+        return $out;
+    }
+
+    /** Analytika společníka pod `$synthetic` (podle jména); chybějící založí v osnově. */
+    private function ensurePartnerAccount(int $supplierId, string $synthetic, string $name, string $effectiveFrom, ?int $userId): string
+    {
+        $children = $this->partnerAccountChildren($supplierId, $synthetic);
+        if (isset($children[mb_strtolower($name)])) {
+            return $children[mb_strtolower($name)]['account_code'];
+        }
+        $parent = $this->accounts->findByCode($supplierId, $synthetic);
+        if ($parent === null) {
+            throw new ClosingException('missing_account', 'Účet ' . $synthetic . ' není v účtové osnově firmy — doplň ho před uzávěrkou.');
+        }
+        $code = $this->nextPartnerAccountCode($supplierId, $synthetic, array_fill_keys(array_column($children, 'account_code'), true));
+        $this->accounts->insert($supplierId, [
+            'account_code' => $code,
+            'name' => mb_substr($name, 0, 190),
+            'account_type' => (string) $parent['account_type'],
+            'normal_side' => $parent['normal_side'] !== null ? (string) $parent['normal_side'] : null,
+            'is_synthetic' => false,
+            'parent_id' => (int) $parent['id'],
+            'is_active' => true,
+        ], $effectiveFrom, $userId);
+        return $code;
+    }
+
+    /** @return array<string, array{account_code: string, name: string}> klíč = jméno malými písmeny */
+    private function partnerAccountChildren(int $supplierId, string $synthetic): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT account_code, name FROM chart_of_accounts
+              WHERE supplier_id = ? AND account_code LIKE CONCAT(?, '.%') ORDER BY account_code"
+        );
+        $stmt->execute([$supplierId, $synthetic]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[mb_strtolower(trim((string) $row['name']))] ??= ['account_code' => (string) $row['account_code'], 'name' => (string) $row['name']];
+        }
+        return $out;
+    }
+
+    /** @param array<string,true> $taken */
+    private function nextPartnerAccountCode(int $supplierId, string $synthetic, array $taken): string
+    {
+        for ($i = 1; $i <= 999; $i++) {
+            $code = $synthetic . '.' . str_pad((string) $i, 3, '0', STR_PAD_LEFT);
+            if (!isset($taken[$code]) && !$this->accounts->codeExists($supplierId, $code)) {
+                return $code;
+            }
+        }
+        throw new ClosingException('partner_share_no_free_account', 'Pod účtem ' . $synthetic . ' už není volné číslo analytiky.', 422);
+    }
+
+    /**
+     * Uzavření knih nesmí projít s převodem podílu, který neodpovídá konečnému výsledku
+     * (po převodu se vrátil krok nebo přibyl zápis, který výsledek mění).
+     *
+     * @param array<string,mixed> $period
+     */
+    private function assertPartnerShareCurrent(int $supplierId, array $period): void
+    {
+        $stale = $this->partnerShareStale($supplierId, $period);
+        if ($stale !== null) {
+            throw new ClosingException('partner_share_stale',
+                'Převod podílu na výsledku hospodaření společníkům neodpovídá aktuálnímu výsledku: zaúčtováno '
+                . number_format($stale['booked'], 2, ',', ' ') . ' Kč, podle výsledku ' . number_format($stale['expected'], 2, ',', ' ')
+                . ' Kč. Výsledek se po převodu změnil. Spusťte krok Převod podílu společníkům znovu.', 422);
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $period
+     * @return array{booked: float, expected: float}|null null = převod je aktuální nebo se netýká
+     */
+    private function partnerShareStale(int $supplierId, array $period): ?array
+    {
+        $form = \MyInvoice\Service\Tax\Return\PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId);
+        if ($form === null || $this->closing->takenOverClosingEntryIds($supplierId, (int) $period['id']) !== []) {
+            return null;
+        }
+        if ($this->stepsMap($supplierId, (int) $period['id'])['partner_share']['status'] !== 'done') {
+            return null;
+        }
+        $data = $this->partnerShareData($supplierId, $period, $form, []);
+        return $data['stale'] ? ['booked' => (float) $data['booked_own'], 'expected' => (float) $data['to_book']] : null;
+    }
+
     // ── krok „odložená daň" (ČÚS 003, § 59 vyhl. 500/2002, 592/481) ───────────
 
     /**
@@ -5201,6 +5680,7 @@ final class ClosingService
                 );
             }
             $this->assertAccrualDeferralsCurrent($supplierId, $periodId, $steps['deferrals']);
+            $this->assertPartnerShareCurrent($supplierId, $period);
             // Agenda Časové rozlišení: rok se nesmí uzavřít s nezaúčtovaným rozpuštěním, které
             // do něj patří (náklad či výnos by chyběl ve výsledku i v daňovém přiznání).
             $agendaPending = (new AccrualAgendaGuard($this->db))->pendingRowsCount($supplierId, (string) $period['starts_on'], (string) $period['ends_on']);
@@ -6070,6 +6550,7 @@ final class ClosingService
 
                 case 'income_tax':
                 case 'deferred_tax':
+                case 'partner_share':
                     $this->assertStatus($period, ['closing']);
                     if ($steps['close_books']['status'] === 'done'
                         || $this->journal->findBySource($supplierId, 'closing', $periodId) !== null) {
@@ -8044,6 +8525,12 @@ final class ClosingService
         }
         if ($this->stockStepRequired($supplierId)) {
             $keys[] = 'stock';
+        }
+        // Převod podílu společníkům: v.o.s. a k.s., ne v roce, který uzavřel původní systém
+        // (převod výsledku je součástí převzaté uzávěrky).
+        if (\MyInvoice\Service\Tax\Return\PartnershipTaxShare::forSupplier($this->db->pdo(), $supplierId) !== null
+            && $this->closing->takenOverClosingEntryIds($supplierId, (int) $period['id']) === []) {
+            $keys[] = 'partner_share';
         }
         return $keys;
     }

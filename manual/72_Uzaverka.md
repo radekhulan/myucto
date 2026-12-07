@@ -115,7 +115,8 @@ zelenou fajfku, přeskočený pomlčku a popisek „přeskočeno".
 | 7 | Daň z příjmů | volitelný (u fyzické osoby se přeskočí) |
 | 8 | Odložená daň | volitelný, uzavření knih neblokuje |
 | 9 | Zásoby | podmíněný: jen firma se skladem účtovaným způsobem B, jinak se přeskočí sám |
-| 10 | Uzavření knih | až po dokončení nebo přeskočení kroků 1 až 7 a 9 |
+| 9a | Převod podílu společníkům | jen veřejná obchodní a komanditní společnost, pro ně povinný |
+| 10 | Uzavření knih | až po dokončení nebo přeskočení kroků 1 až 7, 9 a 9a |
 | 11 | Otevření nového roku | až po Uzavření knih |
 
 U neziskové organizace (vyhláška 504) jde krok Zásoby před Daň z příjmů a Odložená daň má vlastní doloženou metodu
@@ -400,6 +401,8 @@ přeskočit a uživatel s právem uzávěrky ho může vzít zpět. U fyzické o
 označí jako nepoužitelný a vyžaduje jeho vědomé přeskočení. Stejně u veřejné obchodní společnosti: daň ze zisku jí nevzniká,
 základ daně se celý daní u společníků (§ 18b odst. 1 a § 7 odst. 4 ZDP), krok Daň z příjmů i Odložená daň proto přeskočte.
 Komanditní společnost daň účtuje jen z části základu, která nepřipadá komplementářům (viz kapitola Daň z příjmů).
+Výsledek hospodaření obě společnosti převedou na společníky v kroku
+[Převod podílu společníkům](#7249-krok-9a-prevod-podilu-spolecnikum).
 
 > [!TIP]
 > Kroky Opravné položky a Daň z příjmů musí být před uzavřením knih dokončené nebo vědomě přeskočené, protože
@@ -451,6 +454,46 @@ materiálu **112/501**, zboží **132/504** a výrobků **123/583**, reklasifika
 přebytky na **648**. Při otevření dalšího roku se konečný stav zrcadlově rozpustí. Výpočet vychází ze skladových
 dokladů a inventur, ale účetní musí před spuštěním doložit fyzickou inventuru, ocenění, neidentifikované doklady
 a posouzení mank a přebytků.
+
+### 72.4.9 Krok 9a: Převod podílu společníkům
+
+Krok mají jen **veřejná obchodní společnost** a **komanditní společnost** (právní forma v nastavení firmy). Při
+uzavírání knih zaúčtují nárok společníků na podíl na výsledku hospodaření (ČÚS 002 body 2.2.4 a 2.2.5, ČÚS 017).
+Ve výkazu zisku a ztráty jde převod na řádek **M. Převod podílu na výsledku hospodaření společníkům** (v účelovém
+členění **K.**), v rozvaze na **Závazky ke společníkům** (C.II.8.1), u ztráty na **Pohledávky za společníky** (C.II.2.4.1).
+Ostatním firmám se krok v průvodci nezobrazí.
+
+| Společnost | Co se převádí | Zápis |
+|---|---|---|
+| Veřejná obchodní | celý výsledek hospodaření po zdanění, zisk i ztráta (§ 112 ZOK) | zisk MD 596 / D 364, ztráta MD 355 / D 596 |
+| Komanditní | podíl komplementářů na výsledku před zdaněním, zisk i ztráta (§ 126 odst. 1 ZOK) | stejně, jen podíl komplementářů |
+
+Krok převádí konečný výsledek hospodaření, proto jde až po všech krocích, které ho mění (Daň z příjmů, Odložená daň,
+Zásoby). Dokud nejsou hotové nebo přeskočené, panel je vyjmenuje a tlačítkem otevře.
+
+1. Otevřete krok **Převod podílu společníkům**. Panel ukáže výsledek hospodaření před zdaněním a po zdanění, u komanditní společnosti podíl komplementářů a částku převodu.
+2. V části **Společníci** zadejte jména a podíly v procentech podle společenské smlouvy. Podíl zadejte všem, nebo nikomu, pak se převod dělí rovným dílem. U komanditní společnosti uvádějte jen komplementáře. Seznam se pamatuje pro další roky.
+3. Klikněte na **Přepočítat náhled** a zkontrolujte rozpis po společnících a **Předpis**. Každý společník dostane vlastní analytiku (například 364.001), krok ji při zaúčtování založí v účtové osnově. Existující analytiku se stejným názvem použije znovu.
+4. Klikněte na **Zaúčtovat převod**. Zápis dostane číslo z řady UZ.
+
+**Jak poznáte, že je hotovo:** Aplikace ohlásí **Převod podílu společníkům zaúčtován** a krok má zelenou fajfku.
+U veřejné obchodní společnosti pak uzavření knih vykáže nulový výsledek hospodaření za účetní období.
+
+Upozornění v panelu:
+
+- **Podíl komplementářů není zadaný**: počítá se zákonná polovina (§ 126 odst. 1 ZOK). Jiný podíl ze společenské smlouvy zadejte v přiznání k dani z příjmů právnických osob (odkaz **Otevřít přiznání k dani z příjmů**). Krok i přiznání (ř. 201) pak počítají se stejným procentem.
+- **Podíly společníků nejsou zadané**: převod se dělí rovným dílem (§ 112 odst. 1 ZOK). Zákonné rozdělení zisku přiznává každému společníkovi nejdřív 25 % ze splacených vkladů (§ 112 odst. 2 ZOK). Vklady aplikace neeviduje, proto při rozdílných vkladech zadejte podíly v procentech.
+- **Ztráta komanditní společnosti**: na komplementáře se převede jen jejich část. Zbytek ztráty zůstává ve společnosti, komanditisté ztrátu nenesou (§ 126 odst. 3 ZOK).
+- **Převod zaúčtovaný mimo průvodce**: je-li na účtu 596 jiný zápis, krok zaúčtuje jen rozdíl do celkového převodu. Zápisy jsou v panelu s odkazem do deníku.
+
+Opakované zaúčtování přepíše týž zápis. Uživatel s právem uzávěrky může krok vzít zpět, zápis se smaže s auditní
+stopou, založené analytiky v osnově zůstanou. Změní-li se výsledek hospodaření po zaúčtování převodu (vrácený krok,
+nový zápis), uzavření knih se zablokuje a panel ukáže rozdíl. Převod zaúčtujte znovu. Rozdělení zisku komanditistům
+po schválení závěrky do kroku nepatří, účtuje se v rozdělení výsledku hospodaření
+([§ 72.7](#727-krok-za-krokem-rozdeleni-vysledku-hospodareni)).
+
+Výsledek hospodaření v přiznání k dani z příjmů (ř. 10) se bere před převodem podílu, účtová skupina 59 se do něj
+nepočítá.
 
 ## 72.5 Krok za krokem: uzavření knih a otevření nového roku
 
@@ -831,6 +874,7 @@ kontroly zaměřené na **inventarizaci zůstatků**:
 | Výsledky kontrol jsou zastaralé | Od uložení se změnila data (typicky uzavření předchozího období) | Spusťte kontroly znovu. |
 | Uzavřít knihy nejde | Některý krok není potvrzený ani přeskočený, kontroly hlásí chybu, nebo období není ve stavu Uzavírá se | Dokončete nebo přeskočte předchozí kroky, nebo zahajte uzávěrku. |
 | Nezaúčtované doklady blokují uzavření | V období jsou nezaúčtované aktivní doklady | Zaúčtujte je, nebo uzavřete přes ně s doloženým důvodem. |
+| Uzavřít knihy nejde, převod podílu neodpovídá výsledku | U veřejné obchodní nebo komanditní společnosti se výsledek hospodaření změnil po zaúčtování převodu podílu | Otevřete krok **Převod podílu společníkům** a převod zaúčtujte znovu. |
 | Krok je dostupný až po zahájení uzávěrky | Období je ještě Otevřené | Klikněte na **Zahájit uzávěrku**. |
 | Znovuotevření odmítnuto, existují uzávěrkové zápisy | Zaúčtovaná uzavření a otevírací zápisy | Nejdřív vezměte zpět kroky **Otevření nového roku** a **Uzavření knih**. |
 | Schválení odmítnuto: *„… automatické sekce přílohy k závěrce nejsou zmražené …“* | Při uzavření knih ani při schválení se nepodařilo zmrazit přílohu, typicky nejde vyhodnotit kategorii účetní jednotky | Doplňte podklady kategorizace (mapování rozvahy, počet zaměstnanců) a schválení zopakujte. |
@@ -921,7 +965,9 @@ z deníku, takže ho tyto zápisy nemění.
 Uzávěrkový průvodce má v rámci 500 jedenáct kroků v pevném, závazném pořadí (viz tabulka v [§ 72.4](#724-krok-za-krokem-uzaverka-roku-pruvodce)). Odložená daň jde hned po splatné dani z příjmů a je volitelná: § 59 vyhlášky 500/2002 Sb. ji ukládá jen účetním jednotkám s povinným auditem a konsolidačním celkům, proto uzavření knih neblokuje. V rámci 504 jde krok Zásoby před daň z příjmů a Odložená daň se řídí výslovně zvolenou vlastní metodou.
 Každý jiný krok musí být před uzavřením knih buď dokončený, nebo vědomě přeskočený. Krok Zásoby je podmíněný: jen firma
 se skladem účtovaným způsobem B, jinak se automaticky přeskočí. Kroky Opravné položky a Daň z příjmů musí být před
-uzavřením knih dokončené nebo vědomě přeskočené, protože ovlivňují výsledek hospodaření.
+uzavřením knih dokončené nebo vědomě přeskočené, protože ovlivňují výsledek hospodaření. Veřejná obchodní a komanditní
+společnost mají navíc krok Převod podílu společníkům těsně před uzavřením knih. Převádí konečný výsledek, jde proto až po
+dani z příjmů (komanditní společnost ji platí ze své části), odložené dani a zásobách.
 
 ### 72.12.5 Kontrolní mapa K1 až K10 a její interpretace
 

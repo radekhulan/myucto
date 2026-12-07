@@ -20,6 +20,7 @@ import {
   type LegalProvisionSection,
   type ProvisionsPreview,
   type IncomeTaxPreview,
+  type PartnerShareInput,
   type ProfitDistribution500Preview as ProfitDistributionPreview,
   type ProfitDistribution504Preview,
   type ProfitDistributionAllocation,
@@ -49,6 +50,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import ResultDecision504 from '@/components/accounting/ResultDecision504.vue'
 import DeferredTax504Panel from '@/components/accounting/DeferredTax504Panel.vue'
 import DeferredTax500Panel from '@/components/accounting/DeferredTax500Panel.vue'
+import PartnerSharePanel from '@/components/accounting/PartnerSharePanel.vue'
 import AssetReserve504 from '@/components/accounting/AssetReserve504.vue'
 import LegalProvisions504 from '@/components/accounting/LegalProvisions504.vue'
 import FxRevaluation504 from '@/components/accounting/FxRevaluation504.vue'
@@ -260,6 +262,7 @@ const closeBlockedReason = computed<string | null>(() => {
       accounts: (state.value.taken_over_residual_accounts ?? []).slice(0, 5).join(', '),
     })
   }
+  if (blockers.includes('partner_share_stale')) return t('accounting.closing.close.blocked_partner_share_stale')
   if (blockers.length) {
     return t('accounting.closing.close.blocked_assessment', { items: blockers.map(k => checkLabel(k)).join(', ') })
   }
@@ -919,6 +922,15 @@ function takeoverBadge(status: string): string {
   if (status === 'mismatch') return 'bg-danger-50 text-danger-600'
   if (status === 'unavailable') return 'bg-warning-50 text-warning-600'
   return 'bg-neutral-100 text-neutral-500'
+}
+
+/** Převod podílu (v.o.s., k.s.) brání uzavření knih: krok čeká, nebo už neodpovídá výsledku. */
+const partnerShareBlocksClose = computed(() => !!state.value?.partnership && isClosing.value
+  && ((state.value.close_blockers ?? []).includes('partner_share_stale') || step('partner_share')?.status === 'pending'))
+
+function bookPartnerShare(partners: PartnerShareInput[]) {
+  mutate(() => closingApi.runStep(periodId, 'partner_share', { row_version: rowVersion.value, partners }),
+    t('accounting.closing.partner_share.booked'))
 }
 
 function bookDeferredTax(body: { amount: number; reason?: string; prudence_confirmed?: boolean }) {
@@ -1720,6 +1732,16 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
             @book="bookDeferredTax" @skip="confirmStep('deferred_tax', 'skipped')" @revert="revertStep('deferred_tax')" />
         </template>
 
+        <!-- Převod podílu na výsledku hospodaření společníkům (v.o.s., k.s.) -->
+        <template v-else-if="selected === 'partner_share'">
+          <div v-if="!isClosing && step('partner_share')?.status === 'pending'" class="text-sm text-neutral-500">
+            {{ t('accounting.closing.assist.needs_closing') }}
+          </div>
+          <PartnerSharePanel v-else :period-id="periodId" :row-version="rowVersion" :step="step('partner_share')"
+            :is-closing="isClosing" :can-write="auth.canWrite('accounting.periods.close')" :busy="busy"
+            @book="bookPartnerShare" @revert="revertStep('partner_share')" @select="k => selected = k" />
+        </template>
+
         <!-- D11) Splatná daň z příjmů -->
         <template v-else-if="selected === 'income_tax'">
           <div v-if="!isClosing && step('income_tax')?.status === 'pending'" class="text-sm text-neutral-500">
@@ -2009,6 +2031,11 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
             <div v-if="auth.canWrite('accounting.periods.close') && closeBlockedReason"
               class="rounded-md border border-warning-500/30 bg-warning-50 px-3 py-2 text-sm text-warning-800">
               {{ closeBlockedReason }}
+              <button v-if="partnerShareBlocksClose" type="button" @click="selected = 'partner_share'"
+                :class="btnOutline('neutral')" class="mt-2 whitespace-nowrap" data-test="close-goto-partner-share">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevronRight" /></svg>
+                {{ t('accounting.closing.steps.partner_share.title') }}
+              </button>
             </div>
             <button v-if="auth.canWrite('accounting.periods.close')" @click="showCloseConfirm = true"
               :disabled="busy || !isClosing || !(state.can_close ?? true) || precheckHasErrors"

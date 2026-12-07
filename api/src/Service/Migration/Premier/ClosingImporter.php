@@ -144,6 +144,8 @@ final class ClosingImporter
                 }
             }
         }
+        // V.o.s. a k.s.: převod podílu společníkům je v deníku PREMIER, znovu se neúčtuje.
+        $this->closing->skipPartnerShareForConversion($ctx->supplierId, $periodId, self::NOTE, $version(), $meta);
         if (!$this->closing->state($ctx->supplierId, $periodId)['can_close']) {
             throw new PremierException('cannot_close', 'průvodce uzávěrky knihy uzavřít nedovolí');
         }

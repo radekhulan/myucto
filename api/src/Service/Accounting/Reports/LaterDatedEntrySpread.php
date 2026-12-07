@@ -39,7 +39,7 @@ final class LaterDatedEntrySpread
     /** Druhy zápisů uzávěrky, otevření roku a vlastních zápisů, které počítá jiná větev. */
     private const EXCLUDED_SOURCE_TYPES = [
         'closing', 'opening', 'deferred_revenue_accrual', 'prepaid_expense_accrual', 'small_asset_accrual',
-        'fx_revaluation', 'income_tax', 'deferred_tax', 'provision', 'profit_distribution',
+        'fx_revaluation', 'income_tax', 'deferred_tax', 'partner_share', 'provision', 'profit_distribution',
         'depreciation', 'asset_disposal', 'accrual_release', 'accrual_termination',
     ];
 

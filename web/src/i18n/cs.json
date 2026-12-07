@@ -23516,6 +23516,10 @@
           "title": "Zásoby",
           "description": "Uzávěrka zásob způsobem B (ČÚS 015) - zaúčtování konečného stavu dle skladové evidence k rozvahovému dni (112/501, 132/504), reklasifikace inventurních mank na 549 a přebytků na 648."
         },
+        "partner_share": {
+          "title": "Převod podílu společníkům",
+          "description": "Převod podílu na výsledku hospodaření společníkům veřejné obchodní společnosti a komplementářům komanditní společnosti (ČÚS 002, 596/364, ztráta 355/596)."
+        },
         "close_books": {
           "title": "Uzavření knih",
           "description": "Uzavření výsledkových účtů přes 710 a rozvahových přes 702, zjištění výsledku hospodaření (ČÚS 002)."
@@ -23848,7 +23852,8 @@
         "unposted_show_list": "Zobrazit seznam v kontrole",
         "blocked_income_tax_stale": "Uzavřít knihy zatím nejde - daň z příjmů je potřeba přepočítat, protože se po jejím zaúčtování vrátil krok, který mění výsledek hospodaření. Otevřete krok Daň z příjmů.",
         "blocked_assessment": "Uzavřít knihy zatím nejde - chybí: {items}. Posouzení potvrďte a pak se sem vraťte.",
-        "blocked_taken_over_residual": "Uzavřít knihy zatím nejde - rok už uzavřel původní systém, ale po jeho uzávěrce zůstaly nenulové zůstatky (účty {accounts}). Zápisy zaúčtované do roku až po převodu přesuňte do dalšího roku, nebo zůstatek vyrovnejte v původní uzávěrce."
+        "blocked_taken_over_residual": "Uzavřít knihy zatím nejde - rok už uzavřel původní systém, ale po jeho uzávěrce zůstaly nenulové zůstatky (účty {accounts}). Zápisy zaúčtované do roku až po převodu přesuňte do dalšího roku, nebo zůstatek vyrovnejte v původní uzávěrce.",
+        "blocked_partner_share_stale": "Uzavřít knihy zatím nejde - převod podílu na výsledku hospodaření společníkům neodpovídá aktuálnímu výsledku. Výsledek se po převodu změnil, krok Převod podílu společníkům spusťte znovu."
       },
       "open": {
         "hint": "Zaúčtuje počáteční stavy rozvahových účtů přes 701 - Počáteční účet rozvažný do následujícího období (založí se automaticky, pokud neexistuje) a převede výsledek hospodaření na 431.",
@@ -24212,6 +24217,48 @@
         "missing_account": "V účtové osnově chybí požadovaný závěrkový účet.",
         "period_not_open": "Účetní období není otevřené.",
         "precheck_errors_exist": "Předběžné kontroly obsahují chyby - knihy nelze uzavřít."
+      },
+      "partner_share": {
+        "hint": "Veřejná obchodní společnost převádí při uzávěrce celý výsledek hospodaření po zdanění na společníky, zisk jako závazek (596/364), ztrátu jako pohledávku za společníky (355/596). Komanditní společnost převádí komplementářům jejich podíl na zisku i ztrátě ze stejného procenta, jaké je v přiznání k dani z příjmů. Krok jde až po všech krocích, které mění výsledek hospodaření.",
+        "not_applicable": "Převod podílu na výsledku hospodaření se účtuje jen u veřejné obchodní a komanditní společnosti.",
+        "stale": "Zaúčtovaný převod ({booked}) už neodpovídá výsledku hospodaření (podle něj {expected}). Výsledek se po převodu změnil, převod zaúčtujte znovu.",
+        "form": "Právní forma",
+        "form_vos": "Veřejná obchodní společnost - převádí se celý výsledek po zdanění",
+        "form_ks": "Komanditní společnost - převádí se podíl komplementářů z výsledku před zdaněním",
+        "profit_before_tax": "Výsledek hospodaření před zdaněním",
+        "profit_after_tax": "Výsledek hospodaření po zdanění",
+        "share": "Podíl komplementářů",
+        "booked_outside": "Převod zaúčtovaný mimo průvodce",
+        "to_book_profit": "Převod zisku společníkům",
+        "to_book_loss": "Úhrada ztráty společníky",
+        "warning": {
+          "statutory_share": "Podíl komplementářů na zisku není zadaný, počítá se zákonná polovina (§ 126 odst. 1 ZOK). Určuje-li společenská smlouva jiný podíl, zadejte ho v přiznání k dani z příjmů právnických osob, krok i přiznání pak počítají se stejným procentem.",
+          "partners_missing": "Není zadaný žádný společník, převod se zaúčtuje na syntetický účet bez rozpisu. Pro rozpis na analytiky zadejte společníky níže.",
+          "equal_split": "Podíly společníků nejsou zadané, převod se dělí rovným dílem (§ 112 odst. 1 ZOK). Zákonné rozdělení zisku přiznává každému společníkovi nejdřív 25 % ze splacených vkladů (§ 112 odst. 2 ZOK) a vklady MyÚčto neeviduje. Neurčuje-li společenská smlouva jinak a vklady nejsou stejné, zadejte podíly v procentech.",
+          "ks_loss": "Ztrátu nesou jen komplementáři, na ně se převádí jejich část. Část ztráty připadající společnosti zůstává ve výsledku hospodaření, komanditisté ji nenesou (§ 126 odst. 3 ZOK).",
+          "booked_outside": "Na účtu převodu jsou zápisy mimo průvodce. Krok zaúčtuje jen rozdíl do celkového převodu."
+        },
+        "open_tax_return": "Otevřít přiznání k dani z příjmů",
+        "open_chart": "Otevřít účtovou osnovu",
+        "partners": "Společníci",
+        "partners_hint": "Podíly v procentech podle společenské smlouvy zadejte všem, nebo nikomu (pak rovným dílem). U komanditní společnosti uvádějte jen komplementáře. Každý společník dostane vlastní analytiku, existující se použije podle jména.",
+        "partner_name": "Jméno společníka",
+        "partner_pct": "Podíl %",
+        "add_partner": "Přidat společníka",
+        "remove_partner": "Odebrat společníka",
+        "recalc": "Přepočítat náhled",
+        "dirty": "Seznam společníků se změnil, před zaúčtováním přepočítejte náhled.",
+        "account": "Účet",
+        "amount": "Částka",
+        "new_account": "nová analytika",
+        "entry": "Předpis",
+        "line_result": "Převod podílu na výsledku hospodaření",
+        "line_partners": "Společníci (bez rozpisu)",
+        "nothing": "Výsledek hospodaření je nulový, není co převádět. Krok zaúčtováním potvrdíte bez zápisu.",
+        "book": "Zaúčtovat převod",
+        "rebook": "Zaúčtovat znovu",
+        "booked": "Převod podílu společníkům zaúčtován.",
+        "done": "Zaúčtováno {amount}, doklad {doc}, {date}."
       },
       "deferred_tax500": {
         "hint": "Podle § 59 vyhlášky 500/2002 Sb. účtují o odložené dani povinně účetní jednotky s povinným auditem a konsolidační celky. Ostatní firmy o ní účtují dobrovolně. Krok je proto volitelný a uzavření knih neblokuje, nepotřebujete-li ho, přeskočte ho.",
