@@ -210,6 +210,13 @@ final class DpfoReturnCalculator
         // se ZTP/P (dvojnásobek 4 140 Kč/měsíc, měsíce v m_manz) — pokyny k ř. 65a/65b,
         // ř. 70 sčítá oba. Mapování měsíců na atributy ověřeno bisekcí proti zkušebnímu
         // EPO 8. 12. 2026: EPO kontroluje ř. 65a = m_vyzmanzl × 2 070 a ř. 65b = m_manz × 4 140.
+        if ($spouseClaim !== null && $spouseMonths > 0 && DpfoCalculator::spouseIncomeExceedsLimit($spouseClaim, $c)) {
+            $warnings[] = 'Sleva na manžela/manželku se neuplatní: vlastní příjem manžela/manželky '
+                . number_format((float) ($spouseClaim['own_income'] ?? 0), 0, ',', ' ') . ' Kč přesahuje '
+                . number_format((float) ($c['spouse_income_limit'] ?? 68000), 0, ',', ' ')
+                . ' Kč ročně (§ 35ba odst. 1 písm. b) ZDP). Opravte údaje v daňovém profilu.';
+            $spouseMonths = 0;
+        }
         $spouseZtpp = !empty($spouseClaim['ztpp'] ?? null);
         $spouseLine65a = $spouseZtpp ? 0.0 : $creditSpouse;
         $spouseLine65b = $spouseZtpp ? $creditSpouse : 0.0;

@@ -143,15 +143,27 @@ final class DpfoCalculator
         return round($sum, 2);
     }
 
-    /** @param array<string,mixed>|null $claim */
+    /**
+     * Sleva na manžela/manželku § 35ba odst. 1 písm. b) ZDP po měsících. Vlastní roční
+     * příjem manžela/ky nad `spouse_income_limit` (68 000 Kč) nárok vylučuje celý.
+     *
+     * @param array<string,mixed>|null $claim
+     */
     public static function spouseCreditFromClaim(?array $claim, array $c): float
     {
-        if ($claim === null || (int) ($claim['eligible_months'] ?? 0) <= 0) {
+        if ($claim === null || (int) ($claim['eligible_months'] ?? 0) <= 0
+            || self::spouseIncomeExceedsLimit($claim, $c)) {
             return 0.0;
         }
         $months = max(0, min(12, (int) $claim['eligible_months']));
         $credit = (float) ($c['credit_spouse'] ?? 0) * $months / 12;
         return round($credit * (!empty($claim['ztpp']) ? 2 : 1), 2);
+    }
+
+    /** @param array<string,mixed> $claim @param array<string,mixed> $c */
+    public static function spouseIncomeExceedsLimit(array $claim, array $c): bool
+    {
+        return round((float) ($claim['own_income'] ?? 0), 2) > (float) ($c['spouse_income_limit'] ?? 68000);
     }
 
     /**

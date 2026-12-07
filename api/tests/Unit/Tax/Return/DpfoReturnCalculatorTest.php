@@ -377,6 +377,27 @@ final class DpfoReturnCalculatorTest extends TestCase
         self::assertSame(0.0, (float) $r3['fields']['kc_manztpp']);
     }
 
+    /**
+     * § 35ba odst. 1 písm. b) ZDP: manžel/ka nesmí mít vlastní příjem přesahující
+     * 68 000 Kč ročně (pokyny k tab. č. 1). Nad limitem sleva nevzniká, i když je
+     * zadán počet měsíců; přesně na limitu ano.
+     */
+    public function testSpouseCreditRequiresOwnIncomeWithinLimit(): void
+    {
+        $over = $this->calcRun(['s7_base' => 500000], [], [
+            'spouse_claim' => ['eligible_months' => 12, 'ztpp' => false, 'own_income' => 68001],
+        ]);
+        self::assertSame(0.0, (float) $over['summary']['spouse_credit']);
+        self::assertSame(0.0, (float) $over['fields']['kc_op15_1c']);
+        self::assertSame(0.0, (float) $over['fields']['m_vyzmanzl']);
+        self::assertNotEmpty(array_filter($over['warnings'], static fn (string $w): bool => str_contains($w, '68 000')));
+
+        $atLimit = $this->calcRun(['s7_base' => 500000], [], [
+            'spouse_claim' => ['eligible_months' => 12, 'ztpp' => false, 'own_income' => 68000],
+        ]);
+        self::assertSame(24840.0, (float) $atLimit['summary']['spouse_credit']);
+    }
+
     /** ř. 61 (kc_dztrata) — ztráta vzniklá v běžném ZO, EPO chce explicitní 0, ne prázdno. */
     public function testKcDztrataReflectsYearLoss(): void
     {
