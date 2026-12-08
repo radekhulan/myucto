@@ -39,6 +39,7 @@ import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import CheckFindings from '@/components/accounting/CheckFindings.vue'
 import PriorPeriodStrayHint from '@/components/accounting/PriorPeriodStrayHint.vue'
 import AccrualAgendaCheckValue from '@/components/accounting/AccrualAgendaCheckValue.vue'
+import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import AccrualClosingBlock from '@/components/accounting/AccrualClosingBlock.vue'
 import FxSettlementWarnings from '@/components/accounting/FxSettlementWarnings.vue'
 import FxSaldoDetails from '@/components/accounting/FxSaldoDetails.vue'
@@ -1034,6 +1035,8 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
       <p class="font-medium">{{ t('accounting.closing.taken_over.title') }}</p>
       <p>{{ t('accounting.closing.taken_over.text') }}</p>
       <p>{{ t('accounting.closing.taken_over.dimensions') }}</p>
+      <ClosingEntriesMisclassified v-if="state?.relabeled_closing_entry_ids?.length" revert hide-list :ok="false"
+        :value="{ period_id: periodId, relabel_ids: state?.relabeled_closing_entry_ids ?? [] }" @changed="load(); loadLiveChecks()" />
     </div>
 
     <div v-if="loading && !state" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
@@ -1115,6 +1118,8 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                       :list-link="docListLink(c.key)" :period-id="periodId" />
                     <span v-else class="font-mono break-all">{{ checkValue(c.value) }}</span>
                     <PriorPeriodStrayHint v-if="c.key === 'prior_period_open' && !c.ok" :value="c.value" />
+                    <ClosingEntriesMisclassified v-if="c.key === 'closing_entries_misclassified' && !c.ok && c.value && typeof c.value === 'object'"
+                      :value="c.value as Record<string, unknown>" :ok="c.ok" hide-list @changed="load(); loadLiveChecks()" />
                     <div v-if="c.key === 'entity_category_unavailable' && c.value && typeof c.value === 'object'
                         && 'mapping_period_id' in c.value && typeof c.value.mapping_period_id === 'number'"
                       class="mt-1 flex flex-wrap justify-end gap-x-3 gap-y-1">

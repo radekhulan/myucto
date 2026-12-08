@@ -575,6 +575,11 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   a nezařadíte do užívání. Tlačítko **Zařadit převzaté karty** otevře hromadné zařazení
   (kapitola [Majetek](28_Majetek.md), 28.4.1). Ruční zápis se stejným číslem jako karta, záporný zůstatek (storno)
   a nezisková organizace dostanou jen upozornění.
+- **Uzávěrkové zápisy mimo uzávěrkový typ** (jen účtující) - ruční zápis s řádky na 701, 702 nebo 710,
+  typicky uzávěrka původního programu převedená jako běžný zápis. Převádí-li výsledkové účty, vynuluje
+  výsledovku a výsledek hospodaření pro přiznání vyjde 0, proto je kontrola **blokující**. Seznam odkazuje
+  na zápisy v deníku, tlačítko **Přeznačit na převzatou uzávěrku** jim s uvedeným důvodem změní typ
+  (zaúčtování zůstane, viz [Uzávěrka](72_Uzaverka.md#prevzata-uzaverka-roku)). Druhou cestou je zápis stornovat.
 - **Obrat účtu 543 = zadané dary (§ 20/8)** - dary na účtu 543 musí sedět s dary zadanými do přiznání.
   Tlačítko **Převzít dary z účtu 543** doplní obrat do souhrnné částky darů (u položkových darů
   otevře jejich úpravu); dar pod 2 000 Kč se odečíst nedá, proto ho ověřte.

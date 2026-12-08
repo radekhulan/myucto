@@ -13,6 +13,7 @@ use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
 use MyInvoice\Service\Accounting\Closing\ClosingSteps;
+use MyInvoice\Service\Accounting\Closing\MisclassifiedClosingEntries;
 use MyInvoice\Service\Accounting\FindingRemedyService;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Bank\Match\PaymentMatchAuditChecker;
@@ -1124,6 +1125,42 @@ final class ClosingAction
             $data = $this->closing->reverseAssistedEntry($supplierId, $periodId, $entryId, $rowVersion, $this->auditMeta($request));
         } catch (\Throwable $e) {
             return $this->mapError($response, $e, 'Storno asistovaného zápisu selhalo');
+        }
+
+        return Json::ok($response, $data);
+    }
+
+    /**
+     * Přeznačení ručních uzávěrkových zápisů na převzatou uzávěrku a zpět (`revert`).
+     * Body: {entry_ids: int[], reason: string, revert?: bool}. Kontrolu a pravidla drží
+     * {@see MisclassifiedClosingEntries}.
+     */
+    public function relabelTakenOverClosing(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requireClose($request, $response, $err)) return $err;
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
+        $periodId = (int) ($args['id'] ?? 0);
+        $body = (array) ($request->getParsedBody() ?? []);
+        $ids = $body['entry_ids'] ?? null;
+        if (!is_array($ids) || $ids === [] || array_filter($ids, static fn (mixed $id): bool => filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) !== []) {
+            return Json::error($response, 'validation_failed', 'entry_ids musí být neprázdný seznam id zápisů.', 422);
+        }
+        $reason = $this->nullableString($body['reason'] ?? null);
+        if ($reason === null) {
+            return Json::error($response, 'validation_failed', 'Důvod přeznačení (reason) je povinný.', 422);
+        }
+        if (mb_strlen($reason) > 500) {
+            return Json::error($response, 'validation_failed', 'Důvod může mít nejvýše 500 znaků.', 422);
+        }
+
+        try {
+            $data = (new MisclassifiedClosingEntries($this->db, $this->logger))->relabel(
+                $supplierId, $periodId, array_map('intval', $ids), $reason,
+                filter_var($body['revert'] ?? false, FILTER_VALIDATE_BOOL), $this->auditMeta($request),
+            );
+        } catch (\Throwable $e) {
+            return $this->mapError($response, $e, 'Přeznačení uzávěrkových zápisů selhalo');
         }
 
         return Json::ok($response, $data);

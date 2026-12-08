@@ -13,6 +13,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
+import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
 import { downloadApiFile } from '@/utils/downloadFile'
@@ -1001,6 +1002,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             </template>
             <template v-else-if="c.key === 'vh_vs_statement' && !c.na">
               {{ t('taxReturn.po_vh') }}: {{ formatMoney(Number(c.value?.return_vh ?? 0), 'CZK') }} · {{ t('taxReturn.check_statement_vh') }}: {{ formatMoney(Number(c.value?.statement_vh ?? 0), 'CZK') }}
+            </template>
+            <template v-else-if="c.key === 'closing_entries_misclassified' && !c.na">
+              <span v-if="!c.ok">{{ t('taxReturn.check_closing_entries_misclassified_detail', { count: Number(c.value?.count ?? 0), amount: formatMoney(Number(c.value?.amount ?? 0), 'CZK') }) }}</span>
+              <ClosingEntriesMisclassified :value="c.value" :ok="c.ok" @changed="load" />
             </template>
             <template v-else-if="c.key === 'non_deductible_accounts' && !c.na">
               <div>{{ t('taxReturn.check_total') }}: {{ formatMoney(Number(c.value?.total ?? 0), 'CZK') }}</div>

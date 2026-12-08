@@ -165,15 +165,19 @@ final class PohodaConversionDiagnosticsTest extends TestCase
         self::assertStringContainsString('rozdíl -300,00 Kč', $warnings[0]['text']);
     }
 
-    /** Uzávěrka analytiky na 702 ke dni výpisu (doklad ZAV z POHODY) není nesoulad banky. */
-    public function testYearEndClosingOfBankAnalyticIsNotReportedAsMismatch(): void
+    /**
+     * Uzávěrka analytiky na 702 ke dni výpisu (doklad ZAV z agendy, kterou převod nezná) se
+     * nepřevede jako ruční zápis a nesoulad banky nevznikne.
+     */
+    public function testYearEndClosingOfBankAnalyticIsSkippedAndNotReportedAsMismatch(): void
     {
         [$protocol] = $this->import(static fn (string $dir) => X::withYearEndClosingOfBankAnalytic($dir), allowErrors: true);
         $closing = (int) $this->db->pdo()->query(
             "SELECT COUNT(*) FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id
               WHERE l.supplier_id = {$this->supplierId} AND a.account_code LIKE '702%'"
         )->fetchColumn();
-        self::assertGreaterThan(0, $closing, 'Uzávěrkový zápis na 702 se musí převést, jinak test nic neověřuje. ' . $this->explain($protocol));
+        self::assertSame(0, $closing, 'Uzávěrkový zápis na 702 se nepřebírá. ' . $this->explain($protocol));
+        self::assertNotSame([], $this->messages($protocol, 'year_end_closing_skipped'), $this->explain($protocol));
         self::assertSame([], $this->messages($protocol, 'bank_balance_mismatch'), $this->explain($protocol));
     }
 

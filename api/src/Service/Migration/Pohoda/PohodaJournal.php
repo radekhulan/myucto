@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Service\Migration\MoneyS3\AccountCode;
+use MyInvoice\Service\Migration\Shared\SourceYearEndClosing;
 
 /**
  * Pravidla čtení účetního deníku Pohody (`01_ucetni_denik.xml`, `act:accountingItem`)
@@ -98,12 +99,18 @@ final class PohodaJournal
 
     /**
      * Uzávěrkové zápisy roku (konečné stavy na 702, převod výsledku přes 710). Převod je
-     * nepřebírá - rok uzavírá průvodce uzávěrkou MyÚčta, stejně jako u Money S3.
+     * nepřebírá - rok uzavírá průvodce uzávěrkou MyÚčta, stejně jako u Money S3. Poznají
+     * se podle agendy, a když ji export nenese (uzávěrka interním dokladem, neznámá agenda
+     * datového souboru), podle účtů ({@see SourceYearEndClosing}). Počáteční stavy ne.
      */
     public static function isYearEndClosing(array $item): bool
     {
         $source = mb_strtolower(self::source($item));
-        return str_contains($source, 'konečné stavy') || str_contains($source, 'uzávěr') || str_contains($source, 'závěrk');
+        if (str_contains($source, 'konečné stavy') || str_contains($source, 'uzávěr') || str_contains($source, 'závěrk')) {
+            return true;
+        }
+        return !self::isOpening($item)
+            && SourceYearEndClosing::touches(PohodaXml::text($item, 'accounting/credit'), PohodaXml::text($item, 'accounting/debit'));
     }
 
     /**

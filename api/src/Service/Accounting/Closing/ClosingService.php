@@ -371,6 +371,9 @@ final class ClosingService
             // Rok uzavřel už původní systém (převod dat s uzávěrkovými zápisy bez source_id).
             // Průvodce pak nic neúčtuje znovu a dimenze roku jsou kvůli převzaté uzávěrce zmrazené.
             'closing_taken_over' => $takenOverClosing,
+            // Převzatá uzávěrka vzniklá přeznačením ručních zápisů - jde vrátit zpět.
+            'relabeled_closing_entry_ids' => $takenOverClosing
+                ? (new MisclassifiedClosingEntries($this->db))->relabeledEntryIds($supplierId, $periodId) : [],
             'can_abort' => $period['status'] === 'closing' && !$hasClosingEntries,
             'can_close' => $period['status'] === 'closing' && $preCloseDone && $incomeTaxStale === null && $closeBlockers === [],
             // Posouzení a stavy, bez kterých uzavření knih odmítne (stejné kontroly jako closeBooks).
@@ -6670,6 +6673,16 @@ final class ClosingService
                 'severity' => 'warning',
                 'ok' => $items === [],
                 'value' => ['items' => $items],
+            ];
+        }
+
+        if ($wants(MisclassifiedClosingEntries::CHECK_KEY)) {
+            $misclassified = (new MisclassifiedClosingEntries($this->db, $this->activity))->check($supplierId, $period);
+            $checks[] = [
+                'key' => MisclassifiedClosingEntries::CHECK_KEY,
+                'severity' => 'warning',
+                'ok' => $misclassified['ok'],
+                'value' => $misclassified['value'],
             ];
         }
 

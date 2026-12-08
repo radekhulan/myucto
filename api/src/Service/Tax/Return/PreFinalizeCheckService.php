@@ -75,6 +75,7 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkDraftAssets551($type, $booked, ($podklady['accounting_decree'] ?? null) === '504');
         $checks[] = $this->checkDonations543($supplierId, $type, $inputs, $startsOn, $endsOn, $year);
         $checks[] = $this->checkVhVsStatement($supplierId, $type, $period, $podklady, $isDoubleEntry);
+        $checks[] = $this->checkClosingEntriesMisclassified($supplierId, $period, $isDoubleEntry);
         $checks[] = $this->checkNonDeductibleAccounts($supplierId, $startsOn, $endsOn, $isDoubleEntry);
         $checks[] = $this->checkVatReturnsFiled($supplierId, $startsOn, $endsOn);
         $checks[] = $this->checkExpenseModeTransition((array) ($computation['warnings'] ?? []));
@@ -252,6 +253,31 @@ final class PreFinalizeCheckService
             'overrideable' => false, 'value' => ['months' => count($months)]];
 
         return $checks;
+    }
+
+    /**
+     * Uzávěrka původního systému převzatá jako ruční zápis (převod výsledkových účtů na
+     * 710/702 se zdrojem `manual`): VH pro DPPO i výsledovka vylučují jen zápisy
+     * `closing`, takže by VH vyšel 0 a obě cesty by se shodly. Zápis, který převádí
+     * výsledkové účty, finalizaci blokuje; nápravu nabízí přeznačení na převzatou
+     * uzávěrku ({@see \MyInvoice\Service\Accounting\Closing\MisclassifiedClosingEntries}).
+     *
+     * @param array<string,mixed>|null $period
+     */
+    private function checkClosingEntriesMisclassified(int $supplierId, ?array $period, bool $isDoubleEntry): array
+    {
+        $key = \MyInvoice\Service\Accounting\Closing\MisclassifiedClosingEntries::CHECK_KEY;
+        if (!$isDoubleEntry || $period === null) {
+            return ['key' => $key, 'severity' => 'info', 'ok' => true, 'na' => true, 'value' => null];
+        }
+        $check = (new \MyInvoice\Service\Accounting\Closing\MisclassifiedClosingEntries($this->db))->check($supplierId, $period);
+        return [
+            'key' => $key,
+            'severity' => $check['blocking'] ? self::BLOCKING : 'warning',
+            'ok' => $check['ok'],
+            'overrideable' => false,
+            'value' => $check['value'],
+        ];
     }
 
     /** @param array<string,mixed>|null $period */

@@ -142,6 +142,7 @@ Kontrolují se mimo jiné:
 - nenulové zůstatky technických účtů: **261** (Peníze na cestě), **395** (Vnitřní zúčtování), **041/042** (nedokončené pořízení majetku),
 - **mezičlen plateb kartou** (378.x): zůstatek každé analytiky karty proti konkrétním nevypořádaným platbám kartou a zvlášť rozdíl, který platbami vysvětlit nejde (viz [Platební karty](31_Platebni_karty.md#31974-kontroly)); analytiky karet se proto nehlásí u 261/395 ani mezi průběžnými účty,
 - **nerozdělený výsledek hospodaření na 431** z minulých let,
+- **uzávěrkové zápisy mimo uzávěrkový typ**: ruční zápisy s řádky na 701, 702 nebo 710 (varování, viz [Převzatá uzávěrka roku](#prevzata-uzaverka-roku)),
 - **majetek v užívání bez zaúčtovaných odpisů** roku,
 - **karty majetku v konceptu s odpisy na 551** v deníku roku (varování; přiznání DPPO by takové karty zablokovaly). Tlačítko **Otevřít v seznamu** v detailu kontroly otevře převzaté karty v konceptu s hromadným zařazením (viz [Majetek § 28.4.1](28_Majetek.md#2841-hromadne-zaradit-prevzate-karty-v-konceptu)),
 - **cizoměnové otevřené doklady** čekající na přecenění,
@@ -617,6 +618,17 @@ Zaúčtujete-li do takového roku něco až po převodu, zůstanou po převzaté
 se odmítne. Průvodce to ukáže už u kroku Uzavření knih i s účty, na kterých zůstatek zůstal, a tlačítko uzavření
 nenabídne. Zápis přesuňte do dalšího roku, nebo zůstatek vyrovnejte v původní uzávěrce. U neziskové organizace
 (vyhláška 504) průvodce převzatou uzávěrku zatím nenavazuje a zahájení uzávěrky odmítne.
+
+Uzávěrka původního systému převedená jako **ruční zápis** (převod nákladů a výnosů na 710 a výsledku na 702,
+například interním dokladem) se jako převzatá uzávěrka nepozná: vynuluje výsledovku a výsledek hospodaření
+pro daňové přiznání vyjde 0. Kontrola **Uzávěrkové zápisy mimo uzávěrkový typ** (předkontrola uzávěrky
+i předfinalizační kontrola DPPO) takové zápisy vypíše s odkazem do deníku. Tlačítko **Přeznačit na
+převzatou uzávěrku** jim po zadání důvodu změní typ na převzatou uzávěrku; zaúčtování se nemění a změna
+se zapíše do auditu. Akce vyžaduje právo uzavírat období a v uzavřeném období ji nelze použít, období nejdřív
+znovu otevřete. V rozpracované uzávěrce nejdřív vraťte kroky Daň z příjmů, Odložená daň a Převod podílu
+společníkům. Rok s přeznačenými zápisy má v průvodci upozornění **Uzávěrka převzatá z původního systému**
+s tlačítkem **Vrátit na ruční zápisy** (také s důvodem); vrátit jde jen zápisy přeznačené touto akcí, uzávěrku
+převzatou převodem dat ne. Ruční zápis jen s počátečním účtem 701 výsledek nemění, kontrola ho jen vypíše.
 
 > [!WARNING]
 > **Vzít zpět otevření roku** převzatý zápis nesmaže, protože patří k dalšímu roku, ne k uzávěrce. Smažou se jen

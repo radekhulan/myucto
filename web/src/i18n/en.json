@@ -23600,7 +23600,8 @@
         "nonprofit_tax_assessment": "Current confirmed tax assessment of activities under Decree 504",
         "property_service_reconciliation": "Property services reconcile to the general ledger",
         "property_funding_reconciliation": "Owner advances and income reconcile to the general ledger",
-        "income_tax_591_mismatch": "Posted income tax (591) does not match the computed tax"
+        "income_tax_591_mismatch": "Posted income tax (591) does not match the computed tax",
+        "closing_entries_misclassified": "Closing entries stored as manual entries (transfer of P&L accounts to 710/702)"
       },
       "payment_match_audit": {
         "currency_mismatch": "Payment currency does not match the document currency",
@@ -24284,6 +24285,19 @@
         "dimensions": "Because of the taken-over closing, dimensions of this year's documents are frozen and cannot be changed.",
         "skip_hint": "The original system already performed this step in the taken-over closing. A new entry would stay unclosed after it, so skip the step.",
         "skip": "Skip (done in the original system)"
+      },
+      "taken_over_relabel": {
+        "hint": "A closing of the previous system converted as a manual entry zeroes the income statement and the profit comes out as 0. Mark it as a taken-over closing, or reverse the entry.",
+        "action": "Mark as taken-over closing",
+        "confirm_text": "{n} manual entries will get the taken-over closing type. Postings do not change; the profit and statements will no longer count them. The change can be reverted and is recorded in the audit log.",
+        "reason": "Reason (required)",
+        "reason_ph": "E.g. closing taken over from the previous accounting software",
+        "done": "Entries marked: {n}",
+        "failed": "Marking failed",
+        "revert_hint": "The taken-over closing of this year was created by marking manual entries. If that was a mistake, return the entries to manual entries.",
+        "revert_action": "Return to manual entries",
+        "revert_confirm_text": "{n} entries marked as taken-over closing will get the manual entry type back. The profit will count them again. The change is recorded in the audit log.",
+        "revert_done": "Entries returned: {n}"
       }
     },
     "monthly_check": {
@@ -34933,7 +34947,9 @@
     "check_loss_allocation_open": "Open the tax loss register",
     "check_legal_form": "Legal form of the company",
     "check_legal_form_missing": "The company has no legal form. The return uses it to recognise a partnership (line 201) and a public benefit company (Section 34(3)).",
-    "check_legal_form_open_settings": "Fill in company settings"
+    "check_legal_form_open_settings": "Fill in company settings",
+    "check_closing_entries_misclassified": "Closing entries outside the closing type",
+    "check_closing_entries_misclassified_detail": "{count} entries with lines on 701/702/710 are neither closing nor opening; entries for {amount} transfer P&L accounts. Without them the profit for corporate income tax is zero."
   },
   "tax": {
     "title": "Tax optimizer",

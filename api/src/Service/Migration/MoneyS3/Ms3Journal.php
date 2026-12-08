@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\MoneyS3;
 
 use MyInvoice\Service\Accounting\FiscalCalendar;
+use MyInvoice\Service\Migration\Shared\SourceYearEndClosing;
 
 /**
  * Pravidla čtení účetního deníku Money (`UcDenik.DAT`) na jednom místě — používá je
@@ -45,7 +46,12 @@ final class Ms3Journal
      */
     public static function isYearEndClosing(array $row): bool
     {
-        return strtoupper(trim((string) ($row['Zdroj'] ?? ''))) === self::YEAR_END_CLOSING_SOURCE;
+        if (strtoupper(trim((string) ($row['Zdroj'] ?? ''))) === self::YEAR_END_CLOSING_SOURCE) {
+            return true;
+        }
+        // Uzávěrka zaúčtovaná jiným zdrojem (interní doklad) se pozná podle účtů 702/710.
+        return !self::isOpening($row)
+            && SourceYearEndClosing::touches((string) ($row['UcMD'] ?? ''), (string) ($row['UcD'] ?? ''));
     }
 
     /**

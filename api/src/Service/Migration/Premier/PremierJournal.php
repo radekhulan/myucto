@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Migration\Premier;
 
 use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Migration\MoneyS3\AccountCode;
+use MyInvoice\Service\Migration\Shared\SourceYearEndClosing;
 
 /**
  * Účetní deník PREMIER (`PUB_UCTO`) přečtený do podoby, se kterou pracují kroky převodu.
@@ -33,7 +34,6 @@ use MyInvoice\Service\Migration\MoneyS3\AccountCode;
 final class PremierJournal
 {
     public const OPENING_ACCOUNT = '701';
-    private const CLOSING_ACCOUNTS = ['702', '710'];
 
     /** Klíče řádku mimo rok převodu, v pořadí úzkého tvaru. */
     public const NARROW_KEYS = ['inter', 'date', 'year', 'kind', 'md', 'dal', 'amount', 'currency', 'amount_foreign', 'line_kind', 'vat_code', 'vat_rate'];
@@ -561,7 +561,7 @@ final class PremierJournal
         $dal = self::account((string) ($r['DAL'] ?? ''));
         $amount = round((float) ($r['CASTKA'] ?? 0), 2);
         $kind = 'regular';
-        if (in_array(substr($md, 0, 3), self::CLOSING_ACCOUNTS, true) || in_array(substr($dal, 0, 3), self::CLOSING_ACCOUNTS, true)) {
+        if (SourceYearEndClosing::touches($md, $dal)) {
             $kind = 'closing';
         } elseif (str_starts_with($md, self::OPENING_ACCOUNT) || str_starts_with($dal, self::OPENING_ACCOUNT)) {
             $kind = 'opening';

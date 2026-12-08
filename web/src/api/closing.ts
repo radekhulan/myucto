@@ -292,6 +292,8 @@ export interface ClosingState {
   /** Rok uzavřel už původní systém (převedené uzávěrkové zápisy bez source_id). Průvodce nic
    *  znovu neúčtuje a dimenze roku jsou kvůli převzaté uzávěrce zmrazené. */
   closing_taken_over?: boolean
+  /** Zápisy převzaté uzávěrky vzniklé přeznačením ručních zápisů; jen tyto jde vrátit na ruční zápis. */
+  relabeled_closing_entry_ids?: number[]
   /** Chybějící posouzení a stavy, se kterými server uzavření knih odmítne (pak can_close = false).
    *  closing_taken_over_residual = po převzaté uzávěrce zůstal na účtech zůstatek. */
   close_blockers?: ('deferred_tax_assessment' | 'nonprofit_tax_assessment' | 'closing_taken_over_residual' | 'partner_share_stale')[]
@@ -1177,6 +1179,10 @@ export const closingApi = {
     api.post(`/accounting/periods/${periodId}/closing/entries`, payload).then(r => r.data),
   reverseEntry: (periodId: number, entryId: number, rowVersion: number) =>
     api.post(`/accounting/periods/${periodId}/closing/entries/${entryId}/reverse`, { row_version: rowVersion }).then(r => r.data),
+  /** Ruční uzávěrkové zápisy → převzatá uzávěrka (`revert` = zpět na ruční zápis). Důvod je povinný. */
+  relabelTakenOverClosing: (periodId: number, entryIds: number[], reason: string, revert = false) =>
+    api.post<{ period_id: number; entry_ids: number[]; revert: boolean }>(`/accounting/periods/${periodId}/closing/taken-over-closing`,
+      { entry_ids: entryIds, reason, revert }).then(r => r.data),
   close: (periodId: number, rowVersion: number, override?: { override_unposted: true; override_reason: string }) =>
     api.post(`/accounting/periods/${periodId}/close`, { row_version: rowVersion, ...(override ?? {}) }).then(r => r.data),
   openNext: (periodId: number, rowVersion: number, replace?: { replace_taken_over_opening: true; replace_reason: string }) =>
