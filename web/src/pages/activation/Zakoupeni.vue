@@ -379,7 +379,7 @@ async function load() {
       await ensureInstanceDunning({ managed: auth.isManagedInstallation })
       return
     }
-    status.value = await licenseApi.status()
+    status.value = await licenseApi.status(undefined, true)
     // Výchozí cílový počet = aktuální aktivní počet uživatelů.
     upgradeUsers.value = Math.max(status.value.users_active, 1)
     targetTier.value = status.value.tier ?? 'single'

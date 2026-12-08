@@ -73,9 +73,7 @@ final class CronCatalog
      * Katalog upravený pro konkrétní instalaci.
      *
      * Liší se jediná úloha: obnova licence. Ve spravovaném provozu běží hodinově,
-     * aby se změna předplatného (zaplaceno / neuhrazeno) projevila v řádu hodin —
-     * `LicenseService::renewScheduled()` stejně síť volá jen kolem platby a při
-     * past_due, takže častější plán neznamená častější volání serveru.
+     * aby se změna stavu předplatného nebo rozsahu licence projevila v řádu hodin.
      *
      * Self-hosted instalace zůstává na denním plánu. Nejde o vlastnost licence,
      * ale o zpětnou kompatibilitu: hodinový plán by u ní znamenal, že `max_age_hours`

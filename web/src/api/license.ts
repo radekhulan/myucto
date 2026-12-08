@@ -588,7 +588,8 @@ export interface SupportLink {
 
 export const licenseApi = {
   /** Admin — kompletní stav licence + počty. */
-  status: (signal?: AbortSignal) => api.get<LicenseStatus>('/license/status', { signal }).then((r) => r.data),
+  status: (signal?: AbortSignal, checkPaidCapacity = false) =>
+    api.get<LicenseStatus>('/license/status', { signal, params: checkPaidCapacity ? { check_paid_capacity: '1' } : undefined }).then((r) => r.data),
 
   /**
    * Dunning stav — dostupný i BĚŽNÉMU adminovi, ne jen superadminovi.

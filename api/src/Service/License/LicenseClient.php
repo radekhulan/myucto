@@ -411,6 +411,16 @@ final class LicenseClient
     }
 
     /** @return array<string,mixed> */
+    public function paidCapacityChanged(string $licenseKey, string $instanceId, array $capacity): array
+    {
+        return $this->post('/api/license/change-status', [
+            'license_key' => $licenseKey,
+            'instance_id' => $instanceId,
+            'capacity_probe' => $capacity,
+        ]);
+    }
+
+    /** @return array<string,mixed> */
     public function changeStatus(string $licenseKey, string $instanceId, ?string $orderId): array
     {
         return $this->post('/api/license/change-status', [

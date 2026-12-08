@@ -62,7 +62,12 @@ final class LicenseStatusAction
             return Json::error($response, 'forbidden', 'Pouze admin.', 403);
         }
 
-        $state = LicenseMiddleware::state($request) ?? $this->license->current();
+        if (($request->getQueryParams()['check_paid_capacity'] ?? null) === '1') {
+            $this->license->refreshPaidCapacityIfChanged();
+            $state = $this->license->current();
+        } else {
+            $state = LicenseMiddleware::state($request) ?? $this->license->current();
+        }
         $payload = $state->toArray($this->license->buyUrl());
         $payload['company'] = $this->company($request);
         $payload['development'] = $this->config->get('app.env') === 'development';

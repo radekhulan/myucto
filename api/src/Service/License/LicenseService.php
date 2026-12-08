@@ -31,7 +31,7 @@ use Psr\Log\NullLogger;
  * - `current()` načte řádek `license`, ověří podpis tokenu a spočítá stav.
  * - `activate()` / `deactivate()` volají licenční server a ukládají klíč+token.
  * - `renewIfDue()` jednou denně obnoví token (chráněno atomickým UPDATE mutexem).
- * - `renewScheduled()` kolem platby zkrátí interval obnovy na jednu hodinu.
+ * - `renewScheduled()` zkrátí interval obnovy kolem platby a ověřuje změny rozsahu.
  *
  * Síťové chyby serveru se tolerují — stav se řídí platností posledního tokenu.
  */
@@ -385,7 +385,7 @@ final class LicenseService
         }
         $quotaPending = ($this->entitlement?->deliveredRaw()['quota_change_pending'] ?? false) === true;
         if (!$quotaPending && !$this->billingWatchActive($row)) {
-            $this->renewIfDue();
+            $this->refreshPaidCapacityIfChanged();
             return;
         }
 
@@ -410,6 +410,37 @@ final class LicenseService
         }
 
         $this->renewIfDue();
+    }
+
+    public function refreshPaidCapacityIfChanged(): void
+    {
+        if (!$this->db->hasTable('license')) return;
+        $row = $this->loadRow();
+        $key = $this->keyOf($row);
+        if ($key === null) return;
+
+        $lastCheck = (string) ($row['last_check_at'] ?? '');
+        if (!str_starts_with($lastCheck, date('Y-m-d'))) {
+            $this->renewIfDue();
+            return;
+        }
+        if (strtotime($lastCheck) >= time() - 60 || $this->subscriptionOf($row) === null) return;
+
+        $instanceId = (string) $row['instance_id'];
+        $token = (string) ($row['token'] ?? '');
+        $payload = $token === '' ? null : $this->verifier->verify($token, $this->publicKeys());
+        if ($payload === null || ($payload['iid'] ?? null) !== $instanceId) return;
+
+        $capacity = array_intersect_key($payload, array_fill_keys(['tier', 'users', 'payroll_tier', 'payroll_users_licensed'], true));
+        try {
+            $response = $this->client->paidCapacityChanged($key, $instanceId, $capacity);
+        } catch (LicenseNetworkException) {
+            return;
+        }
+        if (($response['ok'] ?? false) !== true || ($response['renew_required'] ?? false) !== true) return;
+
+        $released = $this->writeLicense('UPDATE license SET last_check_at = NULL WHERE id = 1 AND last_check_at = ?', [$lastCheck]);
+        if ($released !== 0) $this->renewIfDue();
     }
 
     /**

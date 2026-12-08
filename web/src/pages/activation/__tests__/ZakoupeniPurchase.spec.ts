@@ -96,6 +96,12 @@ beforeEach(() => {
 })
 
 describe('automatický purchase handoff', () => {
+  it('ověří rozsah licence při otevření Zakoupení bez předaného nákupu', async () => {
+    const wrapper = await mountPage('/activation/purchase')
+    expect(api.status).toHaveBeenCalledWith(undefined, true)
+    wrapper.unmount()
+  })
+
   it('dokončí nákup z paměťové routy pracovního okna, ne z bootstrap URL iframe', async () => {
     const purchase = 'c'.repeat(32)
     const state = 'D'.repeat(43)

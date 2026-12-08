@@ -111,7 +111,9 @@ Odkaz k doplacení je také v e-mailu o neúspěšné platbě.
 
 **Jak poznáte, že je hotovo:** Aplikace ukáže hlášku, že licence byla
 navýšena, a údaj **Uživatelé: aktivní … / licencováno …** ukazuje nový počet.
-Nový rozsah se projeví hned po zaplacení. Od dalšího cyklu se účtuje plná nová cena.
+Po zaplacení přes odkaz z e-mailu se rozsah ověří při návratu na stránku
+**Zakoupení** nebo **Hosting**. Rozsah se ověřuje i při pravidelné kontrole
+licence na pozadí. Od dalšího cyklu se účtuje plná nová cena.
 
 **Předplatné placené fakturou** (bez uložené karty): po potvrzení klikněte na
 **Zaplatit kartou**. Kartou se zaplatí jen tato změna, předplatné se dál platí

@@ -109,7 +109,7 @@ async function load(): Promise<void> {
   loading.value = true
   errorMsg.value = null
   try {
-    const result = await licenseApi.status()
+    const result = await licenseApi.status(undefined, true)
     serverDevelopment.value = result.development === true
     receiveStorageStatus(result)
     syncPreviewFromRoute()
