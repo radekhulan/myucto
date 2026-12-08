@@ -103,20 +103,17 @@ final class DppoReconciliationDiffBuilder
             $ours[] = self::LINE_BASE_AFTER_PARTNERS;
         }
 
-        // Ř. 330 výpočet do řádků nedává; dopočítá se stejně, jak ho píše DppoXmlBuilder.
-        // Porovná se, když ho podání nese nebo když by ho neslo naše podání.
-        if (!in_array(self::LINE_CONTROL_TAX, $ours, true)) {
+        // Ř. 330 výpočet do řádků nedává; dopočítá se stejně, jak ho píše DppoXmlBuilder,
+        // a porovná se, když ho podání nese (stejně jako ř. 220 výše).
+        if (array_key_exists(self::LINE_CONTROL_TAX, $filedLines) && !in_array(self::LINE_CONTROL_TAX, $ours, true)) {
             $byLine = array_map('floatval', array_column($ourLines, 'value', 'line'));
-            $ourControlTax = DppoXmlBuilder::controlTaxLine330($byLine);
-            if (array_key_exists(self::LINE_CONTROL_TAX, $filedLines) || ($ourControlTax ?? 0) !== 0) {
-                $ourLines[] = [
-                    'line' => self::LINE_CONTROL_TAX,
-                    'code' => (string) self::LINE_CONTROL_TAX,
-                    'label' => TaxReturnLineCatalog::PO[self::LINE_CONTROL_TAX] ?? 'ř. 330',
-                    'value' => (float) ($ourControlTax ?? 0),
-                ];
-                $ours[] = self::LINE_CONTROL_TAX;
-            }
+            $ourLines[] = [
+                'line' => self::LINE_CONTROL_TAX,
+                'code' => (string) self::LINE_CONTROL_TAX,
+                'label' => TaxReturnLineCatalog::PO[self::LINE_CONTROL_TAX] ?? 'ř. 330',
+                'value' => (float) (DppoXmlBuilder::controlTaxLine330($byLine) ?? 0),
+            ];
+            $ours[] = self::LINE_CONTROL_TAX;
         }
 
         // Řádek, který náš výpočet nevykazuje (řádky ručních položek s explicitním řádkem

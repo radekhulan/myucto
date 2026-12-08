@@ -99,21 +99,15 @@ final class DppoReconciliationDiffBuilderTest extends TestCase
         self::assertSame(1, $diff['mismatched']);
     }
 
-    /** Ř. 330 chybí v podání, náš výpočet by ho nesl → rozdíl; ztráta (ř. 200 < 0) ř. 330 nemá. */
-    public function testControlTaxLine330MissingInFiledReturn(): void
+    /** Ztráta (ř. 200 < 0): naše podání ř. 330 nenese, podání s nulou sedí, s daní nesedí. */
+    public function testControlTaxLine330ForLoss(): void
     {
-        $diff = (new DppoReconciliationDiffBuilder())->build(
-            [$this->line(200, 100000.0), $this->line(310, 21000.0)],
-            [200 => 100000.0, 310 => 21000.0],
-        );
-        self::assertFalse(self::rowFor($diff['rows'], 330)['match']);
+        $ourLines = [$this->line(200, -5000.0), $this->line(310, 0.0)];
+        $zero = (new DppoReconciliationDiffBuilder())->build($ourLines, [200 => -5000.0, 330 => 0.0]);
+        self::assertTrue(self::rowFor($zero['rows'], 330)['match']);
 
-        $loss = (new DppoReconciliationDiffBuilder())->build(
-            [$this->line(200, -5000.0), $this->line(310, 0.0)],
-            [200 => -5000.0],
-        );
-        self::assertNotContains(330, array_column($loss['rows'], 'line'));
-        self::assertSame(0, $loss['mismatched']);
+        $taxed = (new DppoReconciliationDiffBuilder())->build($ourLines, [200 => -5000.0, 330 => 1050.0]);
+        self::assertFalse(self::rowFor($taxed['rows'], 330)['match']);
     }
 
     /** @param list<array<string,mixed>> $rows */
