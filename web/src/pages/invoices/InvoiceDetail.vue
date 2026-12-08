@@ -43,6 +43,7 @@ import { insufficientStockItems, type InsufficientStockItem } from '@/components
 import { useHotkey } from '@/composables/useHotkey'
 import { useToast } from '@/composables/useToast'
 import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast'
+import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToast'
 import BillingRecap from '@/components/work-reports/BillingRecap.vue'
 import WorkReportModal from '@/components/modals/WorkReportModal.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -85,6 +86,7 @@ const toast = useToast()
 // Chybějící účetní období = nejčastější důvod, proč „Zaúčtovat" neprojde (import
 // historie). Toast k němu nese proklik na Uzávěrku, ne jen konstatování.
 const postingErrorToast = useAccountingPeriodToast()
+const issueErrorToast = useNumberingTemplateToast()
 
 // Telefon: souhrn částky nahoře a sbalené karty nastavení dokladu.
 const isPhone = useIsPhone()
@@ -1208,7 +1210,7 @@ async function issue() {
       const lines = items.map(it => t('invoice.tracking.required_line', { name: [it.sku, it.name].filter(Boolean).join(' '), selected: qty(it.selected), required: qty(it.required) })).join('; ')
       toast.error(`${t('invoice.tracking.required_toast')} ${lines}`)
     } else {
-      toast.error( e?.response?.data?.error?.message || t('invoice.issue_failed'))
+      issueErrorToast(e, t('invoice.issue_failed'))
     }
   } finally {
     busy.value = null

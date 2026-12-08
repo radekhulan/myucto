@@ -63,7 +63,7 @@ import JournalSourceDrawer from '@/components/accounting/JournalSourceDrawer.vue
 import PostingBadge from '@/components/ui/PostingBadge.vue'
 import VatBreakdownCell from '@/components/ui/VatBreakdownCell.vue'
 import { accountingApi, postingErrorI18nKey } from '@/api/accounting'
-import { ACCOUNTING_PERIOD_MISSING_CODES, accountingPeriodRoute } from '@/api/errors'
+import { ACCOUNTING_PERIOD_MISSING_CODES, accountingPeriodRoute, numberingSettingsTarget } from '@/api/errors'
 import WorkspaceDragHandle from '@/components/workspace/WorkspaceDragHandle.vue'
 import { appIsoDate, overdueDays } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -825,19 +825,26 @@ async function bulkIssue() {
   bulkBusy.value = true
   let okCount = 0
   const errors: string[] = []
+  let numberingMissing = false
   try {
     for (const inv of list) {
       try {
         await invoicesApi.issue(inv.id)
         okCount++
       } catch (e: any) {
+        if (numberingSettingsTarget(e) !== null) numberingMissing = true
         errors.push(`#${inv.id}: ${e?.response?.data?.error?.message || 'chyba'}`)
       }
     }
     markRowsTouched('invoice', list.map(i => i.id))
     selectedIds.value = []
     if (errors.length) {
-      toast.warning(t('invoice.bulk_issue_partial', { ok: okCount, err: errors.length }) + '\n' + errors.join('\n'))
+      toast.warning(
+        t('invoice.bulk_issue_partial', { ok: okCount, err: errors.length }) + '\n' + errors.join('\n'),
+        numberingMissing
+          ? { label: t('invoice.numbering_template_missing_action'), handler: () => void router.push({ name: 'admin-settings', query: { tab: 'numbering' } }) }
+          : undefined,
+      )
     } else {
       toast.success(t('invoice.bulk_issue_success', { n: okCount }))
     }

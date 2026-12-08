@@ -109,6 +109,19 @@ export function accountingPeriodTarget(err: any):
   return accountingPeriodRoute(err?.response?.data?.error?.fiscal_year)
 }
 
+/**
+ * Chybějící šablona číselné řady dokladu (`numbering_template_missing`, 422) — kam se jde nastavit.
+ *
+ * Vystavení bez šablony čísla dřív skončilo obecnou chybou serveru. Řešení je jedno:
+ * Nastavení → Číslování faktur, takže hláška k němu rovnou odkáže.
+ */
+export const NUMBERING_TEMPLATE_MISSING_CODE = 'numbering_template_missing'
+
+export function numberingSettingsTarget(err: any): { name: 'admin-settings', query: { tab: 'numbering' } } | null {
+  if (apiErrorCode(err) !== NUMBERING_TEMPLATE_MISSING_CODE) return null
+  return { name: 'admin-settings', query: { tab: 'numbering' } }
+}
+
 export function apiErrorMessage(err: any, fallback = 'Operace selhala'): string {
   const data = err?.response?.data?.error
   if (!data) return err?.message || fallback

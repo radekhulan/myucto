@@ -307,6 +307,16 @@ final class Config
         return [
             'invoices' => ['overdue_includes_today' => false, 'public_links' => true],
             'api' => ['allow_system_write_tokens' => true],
+            // Výchozí šablony čísla dokladu (shodné s cfg.sample.php). Bez nich by ENV-only
+            // instalace s prázdným cfg.php nemohla vystavit první doklad, dokud si firma
+            // číslování sama nenastaví. Šablona firmy, klienta a kategorie má přednost.
+            'varsymbol' => [
+                'templates' => [
+                    'invoice'     => '{YY}{MM}{CCC}',
+                    'proforma'    => '9{YY}{MM}{CCC}',
+                    'credit_note' => '7{YY}{MM}{CCC}',
+                ],
+            ],
             'epo_test' => false,
             'epo' => [
                 // Bundle se nasazuje spolu s aplikací, takže výchozí instalace ověří pečeť

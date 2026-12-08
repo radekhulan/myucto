@@ -42,7 +42,7 @@ import { formatMoney, formatNumber, formatPercent, formatUnitPrice } from '@/com
 import { hasSubCentPrice, roundUnitPrice, unitPriceDecimals, unitPriceText } from '@/utils/unitPrice'
 import { formatAdjustment } from '@/pages/eshop/priceAdjustment'
 import { evalMath } from '@/directives/vMath'
-import { apiErrorMessage } from '@/api/errors'
+import { apiErrorMessage, numberingSettingsTarget } from '@/api/errors'
 import { useEetCapabilities } from '@/composables/useEetCapabilities'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
@@ -74,6 +74,7 @@ import ItemPostingFields from '@/components/accounting/ItemPostingFields.vue'
 import DraftPostingPreviewPanel from '@/components/accounting/DraftPostingPreviewPanel.vue'
 import { partnerCounterAccount, useEditorPosting } from '@/composables/useEditorPosting'
 import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast'
+import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToast'
 import { accountingApi, type PostingRule } from '@/api/accounting'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 import { documentVatInputs, itemVatInputs, loadedItemVatCode, type LoadedItemVat } from './itemVatClassification'
@@ -1093,6 +1094,7 @@ function itemDetailsAvailable(item: InvoiceItem): boolean {
 // ─── ZAÚČTOVÁNÍ UŽ PŘI ZADÁNÍ (předkontace a protiúčet řádku, náhled, Uložit a zaúčtovat) ───
 const editorPosting = useEditorPosting()
 const postingErrorToast = useAccountingPeriodToast()
+const numberingErrorToast = useNumberingTemplateToast()
 onMounted(() => { void editorPosting.load() })
 /** Druhy dokladu, které se účtují do deníku (PostingService::POSTABLE_ISSUED_INVOICE_TYPES). */
 const POSTABLE_TYPES = ['invoice', 'credit_note', 'tax_document', 'penalty']
@@ -3316,7 +3318,8 @@ async function postSavedInvoice(saved: Invoice): Promise<void> {
     await accountingApi.postInvoice(issued.id)
     toast.success(t('accounting.editor_posting.posted_toast'))
   } catch (e: any) {
-    postingErrorToast(e)
+    if (numberingSettingsTarget(e) !== null) numberingErrorToast(e, t('invoice.issue_failed'))
+    else postingErrorToast(e)
   }
 }
 

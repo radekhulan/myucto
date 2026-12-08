@@ -6013,6 +6013,8 @@ paths:
             DUZP splátky spadá do podaného období (`calendar_filed_period`) nebo sazba DPH
             v den DUZP splátky neplatí (`calendar_vat_rate_invalid`). Koncept původního typu
             `payment_calendar` nejde vystavit, je třeba zvolit nový typ (`calendar_type_required`).
+            Pro typ dokladu není nastavená šablona číselné řady (`numbering_template_missing`);
+            řeší se v Nastavení → Číslování faktur.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
