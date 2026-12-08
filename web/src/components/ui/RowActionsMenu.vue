@@ -25,6 +25,8 @@ export interface RowAction {
   label: string
   icon?: ActionIcon
   variant?: ActionVariant   // default 'neutral'
+  /** Nadpis skupiny v nabídce „…“: souvislé akce se stejnou skupinou jsou pod nadpisem, od ostatních je dělí čára. */
+  group?: string
   /** Akce zůstává v nabídce i při volném místě mezi inline tlačítky. */
   menuOnly?: boolean
   /** Zachytí klik před vlastní navigací RouterLinku; preventDefault() ji převezme. */
@@ -71,6 +73,15 @@ const DOTS = 'M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zM12.75 12a.75.75 0 
 const visible = computed(() => props.actions.filter(a => a.show === undefined || !!a.show))
 const inline = computed(() => visible.value.filter(a => !a.menuOnly).slice(0, props.inlineCount))
 const menu = computed(() => visible.value.filter(a => !inline.value.includes(a)))
+const menuSegments = computed(() => {
+  const segments: { group: string | undefined; items: RowAction[] }[] = []
+  for (const a of menu.value) {
+    const last = segments[segments.length - 1]
+    if (last && last.group === a.group) last.items.push(a)
+    else segments.push({ group: a.group, items: [a] })
+  }
+  return segments
+})
 const hasMenu = computed(() => menu.value.length > 0)
 const triggerLabel = computed(() => props.menuLabel || t('common.more_actions'))
 
@@ -265,29 +276,36 @@ onBeforeUnmount(() => {
         <div ref="menuRef" role="menu" :aria-label="triggerLabel" @keydown="onMenuKey"
           class="fixed z-[61] w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain bg-surface border border-neutral-200 rounded-lg shadow-xl py-1 text-sm"
           :style="{ top: pos.top + 'px', left: pos.left + 'px' }">
-          <component :is="menuTagOf(a)" v-for="a in menu" :key="a.key" v-bind="a.disabled ? { 'aria-disabled': 'true' } : attrsOf(a)"
-            data-menu-item role="menuitem" :tabindex="a.disabled ? -1 : 0"
-            :class="['w-full flex items-start gap-2.5 px-3 py-2 max-md:min-h-11 max-md:py-3 text-left',
-                     a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
-                     a.disabled ? 'opacity-70 cursor-default' : 'cursor-pointer']"
-            :title="a.title || undefined" :data-workspace-open="a.workspaceOpen" :data-action="a.key"
-            @click.capture="navigateItem(a, $event)" @click="runItem(a)">
-            <svg v-if="a.icon" :class="['w-4 h-4 mt-0.5 shrink-0', a.variant === 'danger' ? 'text-danger-600' : MENU_ICON[a.variant ?? 'neutral']]"
-              fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-              <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[a.icon]" />
-            </svg>
-            <span class="min-w-0">
-              <span class="block">{{ a.label }}</span>
-              <!--
-                Viditelná věta, PROČ to nejde. Bez ní zůstane zašedlá položka bez
-                vysvětlení — `title` na dotyku neexistuje a čtečka ho u zablokované
-                položky přeskočí.
-              -->
-              <span v-if="a.disabled && a.disabledReason" class="mt-0.5 block text-xs leading-snug text-warning-700">
-                {{ a.disabledReason }}
+          <template v-for="(segment, index) in menuSegments" :key="segment.items[0].key">
+            <div v-if="index > 0 && (segment.group || menuSegments[index - 1].group)" class="my-1 border-t border-neutral-100" data-test="row-actions-group-rule"></div>
+            <div :role="segment.group ? 'group' : undefined" :aria-label="segment.group || undefined">
+              <div v-if="segment.group" data-test="row-actions-group" aria-hidden="true"
+                class="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">{{ segment.group }}</div>
+            <component :is="menuTagOf(a)" v-for="a in segment.items" :key="a.key" v-bind="a.disabled ? { 'aria-disabled': 'true' } : attrsOf(a)"
+              data-menu-item role="menuitem" :tabindex="a.disabled ? -1 : 0"
+              :class="['w-full flex items-start gap-2.5 px-3 py-2 max-md:min-h-11 max-md:py-3 text-left',
+                       a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
+                       a.disabled ? 'opacity-70 cursor-default' : 'cursor-pointer']"
+              :title="a.title || undefined" :data-workspace-open="a.workspaceOpen" :data-action="a.key"
+              @click.capture="navigateItem(a, $event)" @click="runItem(a)">
+              <svg v-if="a.icon" :class="['w-4 h-4 mt-0.5 shrink-0', a.variant === 'danger' ? 'text-danger-600' : MENU_ICON[a.variant ?? 'neutral']]"
+                fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[a.icon]" />
+              </svg>
+              <span class="min-w-0">
+                <span class="block">{{ a.label }}</span>
+                <!--
+                  Viditelná věta, PROČ to nejde. Bez ní zůstane zašedlá položka bez
+                  vysvětlení — `title` na dotyku neexistuje a čtečka ho u zablokované
+                  položky přeskočí.
+                -->
+                <span v-if="a.disabled && a.disabledReason" class="mt-0.5 block text-xs leading-snug text-warning-700">
+                  {{ a.disabledReason }}
+                </span>
               </span>
-            </span>
-          </component>
+            </component>
+            </div>
+          </template>
         </div>
       </template>
     </WorkspaceTeleport>

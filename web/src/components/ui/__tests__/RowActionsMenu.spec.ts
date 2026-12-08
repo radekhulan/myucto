@@ -36,6 +36,22 @@ function mountMenu(props: Record<string, unknown> = {}) {
 }
 
 describe('RowActionsMenu', () => {
+  it('skupinu akcí ukáže pod nadpisem a oddělí čárou od ostatních', async () => {
+    const wrapper = mountMenu({ inlineCount: 0, actions: [
+      { key: 'a', label: 'První' },
+      { key: 'g1', label: 'Konverzace', group: 'Zprávy' },
+      { key: 'g2', label: 'Vyžádat', group: 'Zprávy' },
+    ] })
+    await wrapper.find('button[aria-haspopup="menu"]').trigger('click')
+    await flushPromises()
+    const heads = document.body.querySelectorAll('[data-test="row-actions-group"]')
+    expect(heads).toHaveLength(1)
+    expect(heads[0].textContent).toBe('Zprávy')
+    expect(document.body.querySelectorAll('[data-test="row-actions-group-rule"]')).toHaveLength(1)
+    expect(document.body.querySelectorAll('[role="group"] [data-menu-item]')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('po otevření odkazu v jiném panelu zavře původní nabídku i při návratu', async () => {
     const active = ref(true)
     const portal = document.createElement('div')

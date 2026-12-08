@@ -32,6 +32,7 @@ import type { BankTransactionActions } from '@/composables/useBankTransactionAct
 import { useSupplierStore } from '@/stores/supplier'
 import { hasFrameworkScope } from '@/security/frameworkScope'
 import { usePropertyBankLinks } from './usePropertyBankLinks'
+import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import { useIsPhone } from '@/composables/useIsPhone'
 
 /** Náš zdrojový účet (jen scope='all' u „Všechny pohyby" — viz UnpostedBankTransaction). */
@@ -206,6 +207,12 @@ const {
   reviewingSuggestion, acceptTxSuggestion, rejectTxSuggestion,
   startMatch, openCreate, openRequestDoc, ignoreTx, unmatchTx, deleteTx,
 } = props.actions
+
+const messageActions = useCompanyMessageContextActions('bank_transaction', () => props.tx.id)
+const messageRowActions = computed<RowAction[]>(() => messageActions.value.map(a => ({
+  key: a.key, label: a.label, icon: a.icon, group: a.group, disabled: a.disabled, show: a.show,
+  run: a.run, variant: 'neutral', menuOnly: true,
+})))
 
 function currency(): string {
   return props.tx.currency ?? props.fallbackCurrency ?? 'CZK'
@@ -397,6 +404,7 @@ function matchActions(tx: BankTransaction): RowAction[] {
       run: () => { repostProposal.value = null; repostTx.value = tx },
       show: !tx.posting?.payroll_posting_blocked && props.isDoubleEntry && tx.posting?.status === 'posted' && auth.canWrite('accounting'),
     },
+    ...messageRowActions.value,
   ]
 }
 
