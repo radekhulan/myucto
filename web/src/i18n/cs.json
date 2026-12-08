@@ -20313,6 +20313,7 @@
       "expense_title": "Nová nákladová šablona",
       "account_placeholder": "Prázdné = účet podle firemní předkontace",
       "account_prefix": "Účty začínající na {prefix} ({n})",
+      "account_inactive": "neaktivní",
       "account_prefix_none": "Žádný účet nezačíná na {prefix}",
       "account_search": "Hledat účet podle čísla nebo názvu…",
       "clear_account": "Zrušit výběr účtu",

@@ -43,7 +43,9 @@ function syncBodyScrollLock(active: boolean): void {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (paneActive.value && e.key === 'Escape' && closesOnEscape(stackId, e)) emit('close')
+  if (!paneActive.value || e.key !== 'Escape' || !closesOnEscape(stackId, e)) return
+  e.preventDefault()
+  emit('close')
 }
 
 onMounted(() => {

@@ -58,7 +58,10 @@ function syncBodyScrollLock(active: boolean): void {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (paneActive.value && e.key === 'Escape' && closesOnEscape(stackId, e)) emit('close')
+  if (!paneActive.value || e.key !== 'Escape' || !closesOnEscape(stackId, e)) return
+  // Escape spotřebovalo toto okno: okno pod ním (i ručně psané přes useHotkey) se nezavře.
+  e.preventDefault()
+  emit('close')
 }
 
 onMounted(() => {

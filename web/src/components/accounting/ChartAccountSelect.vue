@@ -50,7 +50,9 @@ const options = computed(() => accountPickerOptions(known.value))
 // Mez rozsahu server porovnává bez ohledu na velikost písmen (221.ka = 221.KA), pole také.
 const selected = computed(() => props.allowPrefix
   ? known.value.find(account => account.account_code.toUpperCase() === (props.modelValue || '').toUpperCase())
-  : options.value.find(account => account.account_code === props.modelValue))
+  : options.value.find(account => account.account_code === props.modelValue)
+    // Neaktivní účet nabídka neukazuje, ale v osnově je: nastavený se pojmenuje, ne ohlásí jako neznámý.
+    ?? known.value.find(account => !account.is_active && account.account_code === props.modelValue))
 const prefixCount = computed(() => {
   const prefix = (props.modelValue || '').toUpperCase()
   return props.allowPrefix && prefix !== '' && !selected.value
@@ -93,7 +95,7 @@ function onCreated(account: ChartAccount): void {
       <option v-for="account in options" :key="account.account_code" :value="account.account_code" :label="account.name">{{ account.account_code }} / {{ account.name }}</option>
     </datalist>
     <template v-if="!(allowPrefix && loading)">
-      <p v-if="selected" class="text-xs text-neutral-500 mt-0.5 truncate">{{ selected.name }}</p>
+      <p v-if="selected" class="text-xs text-neutral-500 mt-0.5 truncate">{{ selected.name }}<template v-if="!selected.is_active && !allowPrefix"> ({{ t('accounting.template.account_inactive') }})</template></p>
       <p v-else-if="prefixCount > 0" class="text-xs text-neutral-500 mt-0.5 truncate">{{ t('accounting.template.account_prefix', { prefix: modelValue, n: prefixCount }) }}</p>
       <p v-else-if="modelValue && allowPrefix" class="text-xs text-neutral-500 mt-0.5 truncate">{{ t('accounting.template.account_prefix_none', { prefix: modelValue }) }}</p>
       <p v-else-if="modelValue && !disabled" class="text-xs text-danger-500 mt-0.5">

@@ -20313,6 +20313,7 @@
       "expense_title": "New expense template",
       "account_placeholder": "Empty = account from company posting rules",
       "account_prefix": "Accounts starting with {prefix} ({n})",
+      "account_inactive": "inactive",
       "account_prefix_none": "No account starts with {prefix}",
       "account_search": "Search accounts by code or name…",
       "clear_account": "Clear selected account",
