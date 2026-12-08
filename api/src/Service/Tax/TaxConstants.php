@@ -1371,7 +1371,7 @@ final class TaxConstants
             'social_assessment_pct' => 0.55, // sociální: 55 % zisku
             'health_assessment_pct' => 0.50, // zdravotní: 50 % zisku
             'social_min_base_main'      => 195540, // 35 % × 46 557 × 12
-            'social_min_base_secondary' => 61476,  // min. roční zákl. vedlejší činnost
+            'social_min_base_secondary' => 61464,  // 5 122 × 12 (11 % × 46 557 nahoru; pokyny ČSSZ k Přehledu OSVČ 2025, ř. 27)
             'social_max_base'           => 2234736, // 48 × průměrná mzda (§15a z. 589/1992 Sb.)
             // Rozhodná částka (daňový základ / zisk) pro povinnou účast na důchodovém
             // pojištění u vedlejší SVČ — pod ní se sociální pojištění neplatí (ČSSZ).
@@ -1587,7 +1587,7 @@ final class TaxConstants
             // minimum § 5b odst. 2 písm. a) za CELÝ rok 2026, i když zálohy do června šly
             // ze 40 %: 17 138,45 → 17 139 × 12.
             'social_min_base_main'      => 205668,
-            'social_min_base_secondary' => 64644,  // min. roční zákl. vedlejší činnost
+            'social_min_base_secondary' => 64644,  // 5 387 × 12 (11 % × 48 967 nahoru)
             'social_max_base'           => 2350416, // 48 × průměrná mzda (§15a z. 589/1992 Sb.)
             'social_secondary_participation_threshold' => 117521, // 2026 (ČSSZ)
             'health_min_base'           => 293802, // 50 % × 48 967 × 12
