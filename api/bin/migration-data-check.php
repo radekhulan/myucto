@@ -22,7 +22,10 @@ declare(strict_types=1);
  * payroll_liabilities, subledger_vs_ledger, purchase_settled_uncovered,
  * tax_document_advance_link, final_invoice_advance_vat, foreign_purchase_in_czk,
  * foreign_issued_in_czk, asset_account_undetermined, asset_activation_missing,
- * tax_evidence_cash_missing.
+ * tax_evidence_cash_missing, imported_foreign_statement_balances.
+ *
+ * S --fix doplní kontrola převzatých výpisů v cizí měně nejdřív chybějící kurzy ČNB
+ * (sdílená příprava kurzů převodů, roční soubory ČNB); aplikace síť nevolá.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -92,6 +95,12 @@ if (!$json) {
 foreach ($ids as $supplierId) {
     $company->execute([$supplierId]);
     $name = (string) ($company->fetchColumn() ?: '');
+    $foreignStatements = $registry->get(\MyInvoice\Service\Migration\Check\Checks\ImportedForeignStatementBalanceCheck::KEY);
+    if ($fix && ($checks === [] || isset($checks[\MyInvoice\Service\Migration\Check\Checks\ImportedForeignStatementBalanceCheck::KEY]))
+        && $foreignStatements instanceof \MyInvoice\Service\Migration\Check\Checks\ImportedForeignStatementBalanceCheck
+        && $foreignStatements->appliesTo($supplierId)) {
+        $foreignStatements->prepareRates($supplierId);
+    }
     $summary = $service->summary($supplierId);
     $row = ['supplier_id' => $supplierId, 'company' => $name, 'sources' => $summary['sources'], 'checks' => [], 'fixes' => []];
     if (!$json) {

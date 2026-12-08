@@ -20,6 +20,7 @@ use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Kontrola souběhu nad firmou převedenou ze syntetické agendy Money S3: měsíc porovnaný
@@ -29,6 +30,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class ParallelRunTest extends TestCase
 {
+    use SyntheticCnbRates;
     private \Psr\Container\ContainerInterface $container;
     private Connection $db;
     private string $tmp = '';
@@ -46,6 +48,7 @@ final class ParallelRunTest extends TestCase
         }
         try {
             $this->container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($this->container);
             $this->db = $this->container->get(Connection::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
@@ -69,6 +72,9 @@ final class ParallelRunTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             if ($this->db->pdo()->inTransaction()) {
                 $this->db->pdo()->rollBack();

@@ -17,6 +17,7 @@ use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport;
 use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Job převodu víc roků (POHODA, PREMIER): roky běží vzestupně, každý má vlastní běh
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class MigrationYearsImportJobTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private ImportJobRepository $jobs;
     private PohodaImportJobService $pohoda;
@@ -46,6 +48,7 @@ final class MigrationYearsImportJobTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->jobs = $container->get(ImportJobRepository::class);
             $this->pohoda = $container->get(PohodaImportJobService::class);
@@ -70,6 +73,9 @@ final class MigrationYearsImportJobTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         foreach ($this->uploads as [$system, $supplierId, $token]) {
             if ($system === 'pohoda') {
                 PohodaUploads::purge($supplierId, $token);

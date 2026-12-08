@@ -13,6 +13,7 @@ use MyInvoice\Service\Migration\Check\Checks\AssetAccountUndeterminedCheck;
 use MyInvoice\Service\Migration\Check\Checks\AssetActivationMissingCheck;
 use MyInvoice\Service\Migration\Check\Checks\FinalInvoiceAdvanceVatCheck;
 use MyInvoice\Service\Migration\Check\Checks\ForeignBankInCzkCheck;
+use MyInvoice\Service\Migration\Check\Checks\ImportedForeignStatementBalanceCheck;
 use MyInvoice\Service\Migration\Check\Checks\ImportedStatementBalanceCheck;
 use MyInvoice\Service\Migration\Check\Checks\PayrollLiabilitiesCheck;
 use MyInvoice\Service\Migration\Check\Checks\PurchaseSettledUncoveredCheck;
@@ -559,6 +560,71 @@ final class MigrationDataCheckTest extends TestCase
         $this->assertNothingToFix(ImportedStatementBalanceCheck::KEY);
     }
 
+    /**
+     * Daňová evidence z POHODY: starší převod přebral doklad počátečního stavu účtu v EUR jako
+     * jediný pohyb výpisu `m01` a výpisy nechal bez stavů. Počáteční stav nese ten pohyb, před
+     * ním je účet prázdný: stavy se spočtou od nuly, opakovaná oprava nic nemění.
+     */
+    public function testForeignStatementsWithOpeningMovementAreChainedFromZero(): void
+    {
+        $opening = $this->foreignStatement('FIOE m01/2025', '2025-01-01', [['2025-01-01', 500.0, '']]);
+        $jan = $this->foreignStatement('FIOE 001/2025', '2025-01-31', [['2025-01-10', -100.0, 'BAN1'], ['2025-01-20', 50.0, 'BAN2']]);
+
+        $detail = $this->service->detail($this->supplierId, ImportedForeignStatementBalanceCheck::KEY);
+        self::assertSame('fixable', $detail['status']);
+        self::assertSame('EUR', $detail['items'][0]['currency']);
+        $preview = $this->service->preview($this->supplierId, ImportedForeignStatementBalanceCheck::KEY);
+        $this->service->fix($this->supplierId, ImportedForeignStatementBalanceCheck::KEY, $this->userId, [], $preview['fingerprint']);
+
+        self::assertSame(['0.00', '500.00'], $this->balances($opening));
+        self::assertSame(['500.00', '450.00'], $this->balances($jan));
+        self::assertSame(['50.00', '100.00'], $this->pdo->query("SELECT credit_total, debit_total FROM bank_statements WHERE id = {$jan}")->fetch(PDO::FETCH_NUM));
+        self::assertSame(1, $this->rows('activity_log', "action = '" . ImportedForeignStatementBalanceCheck::AUDIT_ACTION . "'"));
+        $this->assertNothingToFix(ImportedForeignStatementBalanceCheck::KEY);
+    }
+
+    /**
+     * Podvojné účetnictví: počáteční stav v měně jako při převodu, korunový počáteční stav
+     * analytiky 221 přepočtený kurzem ČNB posledního dne před obdobím. Bez kurzu jen ke kontrole
+     * s postupem (kurz se nesmí nahradit kurzem jiného dne).
+     */
+    public function testForeignStatementsFromLedgerUseCnbRateOrWaitForIt(): void
+    {
+        $this->account('221.002', 'asset');
+        $this->account('701', 'equity');
+        $this->account('518', 'expense');
+        $this->post('2025-01-01', '221.002', '701', 2500.0, 'opening');
+        $this->pdo->exec("DELETE FROM exchange_rates WHERE currency_code = 'EUR' AND rate_date BETWEEN '2024-12-20' AND '2024-12-31'");
+        $jan = $this->foreignStatement('BANE 001/2025', '2025-01-31', [['2025-01-15', -10.0, 'BANE1']], '221.002');
+
+        $item = $this->service->detail($this->supplierId, ImportedForeignStatementBalanceCheck::KEY)['items'][0];
+        self::assertSame('review', $item['state']);
+        self::assertStringContainsString('Chybí kurz ČNB EUR k 2024-12-31', $item['reason']);
+        $this->assertNothingToFix(ImportedForeignStatementBalanceCheck::KEY);
+
+        $this->pdo->exec("INSERT INTO exchange_rates (rate_date, currency_code, rate) VALUES ('2024-12-31', 'EUR', 25)");
+        $preview = $this->service->preview($this->supplierId, ImportedForeignStatementBalanceCheck::KEY);
+        self::assertSame(1, $preview['count']);
+        $this->service->fix($this->supplierId, ImportedForeignStatementBalanceCheck::KEY, $this->userId, [], $preview['fingerprint']);
+        self::assertSame(['100.00', '90.00'], $this->balances($jan));
+        $this->assertNothingToFix(ImportedForeignStatementBalanceCheck::KEY);
+    }
+
+    public function testForeignStatementsWithoutOpeningSourceOrInClosedPeriodAreOnlyReported(): void
+    {
+        $this->foreignStatement('EU2 001/2025', '2025-01-31', [['2025-01-15', -10.0, 'X1']]);
+        $item = $this->service->detail($this->supplierId, ImportedForeignStatementBalanceCheck::KEY)['items'][0];
+        self::assertSame('review', $item['state']);
+        $this->assertNothingToFix(ImportedForeignStatementBalanceCheck::KEY);
+
+        $this->foreignStatement('EU3 m01/2025', '2025-01-01', [['2025-01-01', 80.0, '']], null, '2000000007');
+        $this->pdo->prepare("UPDATE accounting_periods SET status = 'closed' WHERE id = ?")->execute([$this->periodId]);
+        $states = array_column($this->service->detail($this->supplierId, ImportedForeignStatementBalanceCheck::KEY)['items'], 'state');
+        sort($states);
+        self::assertSame(['locked', 'review'], $states);
+        $this->assertNothingToFix(ImportedForeignStatementBalanceCheck::KEY);
+    }
+
     public function testImportedStatementsOfTwoSourceAccountsOrLockedPeriodAreOnlyReported(): void
     {
         $this->account('221.001', 'asset');
@@ -900,6 +966,35 @@ final class MigrationDataCheckTest extends TestCase
         $id = (int) $this->pdo->lastInsertId();
         if ($imported) {
             $this->map('asset', 'asset|' . $number, $id);
+        }
+        return $id;
+    }
+
+    /**
+     * Převzatý výpis účtu v EUR bez stavů a obratů (jak ho nechal převod bez počátečního stavu).
+     *
+     * @param list<array{0:string,1:float,2:string}> $moves [datum, částka v EUR, číslo dokladu]
+     * @param string|null $ledgerAccount analytika 221, na kterou jdou zápisy pohybů (kurz 25)
+     */
+    private function foreignStatement(string $number, string $date, array $moves, ?string $ledgerAccount = null, string $account = '1000000005'): int
+    {
+        $n = ++$this->seq;
+        $this->pdo->prepare("INSERT INTO bank_statements (supplier_id, source, file_name, file_hash, account_number, bank_code, currency, statement_number,
+                statement_date, transaction_count)
+            VALUES (?, 'import', ?, ?, ?, '0100', 'EUR', ?, ?, ?)")
+            ->execute([$this->supplierId, "pohoda-fx-{$n}", hash('sha256', "mchk-fx-{$this->supplierId}-{$n}"), $account, $number, $date, count($moves)]);
+        $id = (int) $this->pdo->lastInsertId();
+        $this->map('bank_statement', "stmt|FX|2025|{$n}", $id);
+        foreach ($moves as $m => [$posted, $amount, $ref]) {
+            $this->pdo->prepare("INSERT INTO bank_transactions (source, statement_id, posted_at, amount, currency, source_ref, description, import_fingerprint)
+                VALUES ('statement', ?, ?, ?, 'EUR', ?, 'Pohyb', ?)")->execute([$id, $posted, number_format($amount, 2, '.', ''), $ref, hash('sha256', "fx{$id}|{$m}|{$amount}")]);
+            $tx = (int) $this->pdo->lastInsertId();
+            if ($ledgerAccount !== null) {
+                $czk = abs($amount) * 25;
+                $entry = $amount < 0 ? $this->post($posted, '518', $ledgerAccount, $czk) : $this->post($posted, $ledgerAccount, '518', $czk);
+                $this->pdo->prepare("INSERT INTO journal_entry_document_links (supplier_id, entry_id, doc_type, doc_id) VALUES (?, ?, 'bank', ?)")
+                    ->execute([$this->supplierId, $entry, $tx]);
+            }
         }
         return $id;
     }

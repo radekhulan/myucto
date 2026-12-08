@@ -415,6 +415,22 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection): voi
             'count'   => static fn (): int => (new \MyInvoice\Service\Accounting\OtherItemInstallmentBackfill($db))->pending(),
             'script'  => 'backfill-other-item-installments.php',
         ],
+        [
+            // Kurzy ČNB aktuálního a předchozího roku u měn, které instance používá: denní
+            // cron je doplňuje jen 30 dní zpět od zřízení instance. Krok běží i po aktualizaci
+            // (nativní update i start Docker kontejneru volají migrate.php), stahuje roční
+            // soubory ČNB a končí vždy kódem 0, výpadek sítě migraci nezastaví.
+            // Viz CnbRateGapFiller.
+            'name'    => 'cnb-rate-history',
+            'reason'  => 'pracovních dnů bez kurzu ČNB za aktuální a předchozí rok',
+            'count'   => static fn (): int => \MyInvoice\Service\Currency\CnbRateGapFiller::missingDayCount(
+                \MyInvoice\Bootstrap::buildApp()->getContainer()
+                    ->get(\MyInvoice\Service\Currency\CnbRateGapFiller::class)
+                    ->coverage()
+            ),
+            'script'  => 'backfill-cnb-rates.php',
+            'args'    => ['--gaps'],
+        ],
     ];
 
     echo "\n=== Auto-backfill check ===\n";
@@ -434,7 +450,8 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection): voi
         }
         $ranAny = true;
         echo "\n→ [{$c['name']}] nalezeno {$count} {$c['reason']}, spouštím {$c['script']} --apply\n";
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($binDir . '/' . $c['script']) . ' --apply';
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($binDir . '/' . $c['script'])
+            . implode('', array_map(static fn (string $a): string => ' ' . escapeshellarg($a), $c['args'] ?? [])) . ' --apply';
         passthru($cmd, $exitCode);
         if ($exitCode !== 0) {
             fwrite(STDERR, "  ✗ {$c['script']} skončil s exit code {$exitCode}\n");

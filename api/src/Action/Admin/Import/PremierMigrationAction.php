@@ -125,7 +125,11 @@ final class PremierMigrationAction extends AbstractMigrationAction
             $year = (int) $agenda['year'];
             $defaultYear = max($defaultYear ?? 0, $year);
             try {
-                $preflight[(string) $year] = $this->importer->preflight($supplierId, $open(), $year);
+                // Kurzy ČNB jen z databáze: stáhl je job nahrání (`fx_rates`), náhled síť nevolá.
+                $preflight[(string) $year] = [...$this->importer->preflight($supplierId, $open(), $year),
+                    ...$this->importer->fxPreflight($supplierId, $open(), $year,
+                        is_array($meta['fx_currencies'] ?? null) ? array_values(array_map('strval', $meta['fx_currencies'])) : null,
+                        is_array($meta['fx_rates'] ?? null))];
             } catch (\Throwable $e) {
                 if (!$e instanceof PremierException) {
                     error_log(sprintf('PREMIER: náhled zálohy %s firmy %d selhal: %s', $token, $supplierId, (string) $e));

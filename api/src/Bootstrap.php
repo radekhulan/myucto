@@ -230,6 +230,15 @@ final class Bootstrap
                 ),
             \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalNotifier::class =>
                 \DI\get(\MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalMailer::class),
+            // Roční soubory ČNB: produkce stahuje z webu ČNB, pod PHPUnitem žádná síť (test, který
+            // kurzy potřebuje, podstrčí vlastní zdroj). MYINVOICE_CNB_OFFLINE=1 vypne síť i CLI
+            // skriptům (test podprocesu, instalace bez odchozího provozu). Konfigurace (demo bez
+            // odchozího provozu) je nepovinný parametr, autowiring ho nedoplní.
+            \MyInvoice\Service\Currency\CnbYearRateSource::class => defined('PHPUNIT_COMPOSER_INSTALL') || getenv('MYINVOICE_CNB_OFFLINE') === '1'
+                ? \DI\get(\MyInvoice\Service\Currency\CnbOfflineYearRateSource::class)
+                : \DI\get(\MyInvoice\Service\Currency\CnbHttpYearRateSource::class),
+            \MyInvoice\Service\Currency\CnbRateHistory::class =>
+                \DI\autowire()->constructorParameter('config', \DI\get(\MyInvoice\Infrastructure\Config\Config::class)),
             \MyInvoice\Action\PurchaseInvoice\PaymentQrAction::class => \DI\autowire()->constructorParameter(
                 'approvals', \DI\get(\MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService::class),
             ),

@@ -19,6 +19,8 @@ use MyInvoice\Service\Accounting\AutoPostingPolicyService;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Reports\TrialBalanceService;
+use MyInvoice\Service\Currency\CnbRateHistory;
+use MyInvoice\Service\Currency\CnbYearRateSource;
 use MyInvoice\Service\Migration\MoneyS3\AgendaInfo;
 use MyInvoice\Service\Migration\MoneyS3\ImportOptions;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
@@ -26,9 +28,11 @@ use MyInvoice\Service\Migration\MoneyS3\MoneyS3Exception;
 use MyInvoice\Service\Migration\MoneyS3\MoneyS3Importer;
 use MyInvoice\Service\Migration\MoneyS3\MoneyS3ImportJobService;
 use MyInvoice\Service\Migration\MoneyS3\Ms3Backup;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
+use MyInvoice\Tests\Support\FakeCnbYearRateSource;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -231,6 +235,85 @@ final class MoneyS3ImportTest extends MoneyS3ImportTestCase
         );
         self::assertSame(1, $this->rowCount('supplier_bank_accounts', $supplierId,
             "account_number = '5000000003' AND analytic_suffix = '003' AND currency = 'EUR' AND label = 'Devizový účet'"));
+    }
+
+    /**
+     * Výsledek převodu nesmí záviset na obsahu cache kurzů: s prázdnou tabulkou kurzů
+     * a dostupnou ČNB dá převod totéž co nad tabulkou s úplnými kurzy.
+     */
+    public function testEmptyRateTableGivesSameResultAsPreparedRates(): void
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/foreign.lz', SyntheticAgenda::filesWithForeignAccount());
+        $backup = Ms3Backup::extract($this->tmp . '/foreign.lz', $this->tmp . '/foreign');
+        $this->clearRates();
+        (new CnbRateHistory($this->db, new FakeCnbYearRateSource()))->ensure(['EUR'], '2023-01-01', date('Y-m-d'));
+        $prepared = $this->supplier();
+        $protocol = $this->importerWith(new FakeCnbYearRateSource(fail: true))->run($prepared, $this->userId, $backup, new ImportOptions(ImportOptions::MODE_IMPORT, true));
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        $expected = $this->foreignState($prepared);
+
+        $this->clearRates();
+        $empty = $this->supplier();
+        $source = new FakeCnbYearRateSource();
+        $protocol = $this->importerWith($source)->run($empty, $this->userId, $backup, new ImportOptions(ImportOptions::MODE_IMPORT, true));
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame($expected, $this->foreignState($empty));
+        self::assertNotSame([], $source->calls, 'prázdná tabulka kurzů: převod kurzy stáhl');
+        self::assertContains(MigrationExchangeRates::CODE_COVERAGE, array_column($protocol->toArray()['steps'][0]['messages'], 'code'));
+    }
+
+    /** Bez kurzů (ČNB nedostupná) převod s cizí měnou nezačne, zkouška nanečisto ani ostrý převod. */
+    public function testMissingRatesStopForeignImportBeforeAnyWrite(): void
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/foreign.lz', SyntheticAgenda::filesWithForeignAccount());
+        $backup = Ms3Backup::extract($this->tmp . '/foreign.lz', $this->tmp . '/foreign');
+        $this->clearRates();
+        $supplierId = $this->supplier();
+        $importer = $this->importerWith(new FakeCnbYearRateSource(fail: true));
+        foreach ([ImportOptions::MODE_DRY_RUN, ImportOptions::MODE_IMPORT] as $mode) {
+            $result = $importer->run($supplierId, $this->userId, $backup, new ImportOptions($mode, true))->toArray();
+            self::assertSame('preflight', $result['failure']);
+            self::assertContains(MigrationExchangeRates::CODE_MISSING, array_column($result['steps'][0]['messages'], 'code'));
+        }
+        self::assertSame(0, $this->rowCount('bank_statements', $supplierId));
+        self::assertSame(0, $this->rowCount('journal_entries', $supplierId));
+    }
+
+    /**
+     * Kurzy se připravují jen pro cizí měny zálohy: koruna zapsaná jako „Kč" (pokladna, účet,
+     * peněžní deník) cizí měnou není, převod by kvůli ní jinak stahoval kurzy zbytečně.
+     */
+    public function testKcWrittenCurrencyIsNotForeignForRatePreparation(): void
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/kc.lz', SyntheticAgenda::filesWithCurrencyWrittenAsKc());
+        $backup = Ms3Backup::extract($this->tmp . '/kc.lz', $this->tmp . '/kc');
+        self::assertSame(['EUR'], MoneyS3Importer::backupCurrencies($backup), 'jen faktura v EUR, „Kč" je koruna');
+    }
+
+    private function importerWith(FakeCnbYearRateSource $source): MoneyS3Importer
+    {
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $container->set(CnbYearRateSource::class, $source);
+        return $container->get(MoneyS3Importer::class);
+    }
+
+    private function clearRates(): void
+    {
+        $this->db->pdo()->exec("DELETE FROM exchange_rates WHERE currency_code IN ('EUR', 'USD', 'JPY') AND rate_date >= '2023-01-01'");
+    }
+
+    /** @return array<string,mixed> výpisy a řádky deníku účtu v EUR, bez id */
+    private function foreignState(int $supplierId): array
+    {
+        $statements = $this->db->pdo()->prepare("SELECT statement_number, statement_date, currency, prev_balance, credit_total, debit_total, curr_balance
+            FROM bank_statements WHERE supplier_id = ? AND statement_number LIKE 'BE/%' ORDER BY statement_date, id");
+        $statements->execute([$supplierId]);
+        $journal = $this->db->pdo()->prepare('SELECT a.account_code, l.side, l.amount, l.currency_code, l.fx_rate, l.amount_foreign
+            FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+            WHERE l.supplier_id = ? AND l.currency_code IS NOT NULL ORDER BY a.account_code, l.side, l.amount');
+        $journal->execute([$supplierId]);
+        return ['statements' => $statements->fetchAll(PDO::FETCH_ASSOC), 'journal' => $journal->fetchAll(PDO::FETCH_ASSOC)];
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use PDO;
 
 /**
@@ -31,22 +32,21 @@ final class PohodaForeignBank
     /** @var array<string,?float> */
     private array $rates = [];
 
-    public function __construct(private readonly Connection $db) {}
+    public function __construct(
+        private readonly Connection $db,
+        private readonly MigrationExchangeRates $fxRates,
+    ) {}
 
     /**
-     * Kurz ČNB měny k datu z uložených kurzů (`exchange_rates`): vyhlášený v ten den, jinak
-     * poslední vyhlášený nejvýš týden před ním (víkend, svátek). Bez dotazu na ČNB.
+     * Kurz ČNB měny k datu z uložených kurzů: vyhlášený v ten den, jinak poslední vyhlášený
+     * nejvýš týden před ním (víkend, svátek). Bez dotazu na ČNB; kurzy převodu doplnila
+     * příprava ({@see MigrationExchangeRates::ensure()}), null je proto skutečně chybějící kurz.
      */
     public function cachedRate(string $currency, string $date): ?float
     {
         $key = $currency . '|' . $date;
         if (!array_key_exists($key, $this->rates)) {
-            $stmt = $this->db->pdo()->prepare(
-                'SELECT rate FROM exchange_rates WHERE currency_code = ? AND rate_date <= ? AND rate_date >= ? ORDER BY rate_date DESC LIMIT 1'
-            );
-            $stmt->execute([$currency, $date, (new \DateTimeImmutable($date))->modify('-7 days')->format('Y-m-d')]);
-            $rate = $stmt->fetchColumn();
-            $this->rates[$key] = $rate !== false && (float) $rate > 0 ? (float) $rate : null;
+            $this->rates[$key] = $this->fxRates->rateOn($currency, $date);
         }
         return $this->rates[$key];
     }

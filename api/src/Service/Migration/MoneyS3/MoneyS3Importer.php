@@ -17,6 +17,7 @@ use MyInvoice\Repository\MoneyS3ImportRepository;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Migration\Shared\FiscalYearMismatchException;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use MyInvoice\Service\Migration\Shared\MigrationPeriods;
 use MyInvoice\Service\Migration\Shared\RecurringSeriesTakeover;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
@@ -75,7 +76,77 @@ final class MoneyS3Importer
         private readonly InvoicePdfRenderer $pdf,
         private readonly PayrollLiabilityImporter $payrollLiabilities,
         private readonly SaldoOpeningCheck $saldoCheck,
+        private readonly MigrationExchangeRates $fxRates,
     ) {}
+
+    /**
+     * Cizí měny zálohy: vydané a přijaté faktury, pokladny a bankovní účty (`SzUcPokl`)
+     * a peněžní deník. Počítá je job nahrání do `meta.json` (`fx_currencies`).
+     *
+     * @return list<string>
+     */
+    public static function backupCurrencies(Ms3Backup $backup): array
+    {
+        $codes = [];
+        foreach (['VFaktury', 'PFaktury', 'SzUcPokl', 'UcPenDen'] as $table) {
+            foreach ($backup->rowsAcrossYears($table, ['Mena']) as $row) {
+                $code = MoneyS3Currency::code($row['Mena'] ?? null);
+                if ($code !== 'CZK' && preg_match('/^[A-Z]{3}$/D', $code) === 1) {
+                    $codes[$code] = true;
+                }
+            }
+        }
+        ksort($codes);
+        return array_keys($codes);
+    }
+
+    /**
+     * Kurzy ČNB, které převod potřebuje ({@see MigrationExchangeRates::requirement()}): měny
+     * zálohy od začátku prvního převáděného roku (rozvrh deníku, u daňové evidence první
+     * datum agendy). `$currencies` z `meta.json`, bez nich se spočítají ze zálohy.
+     *
+     * @param list<string>|null $currencies
+     * @param array{plan:list<array<string,mixed>>,chain_breaks:list<array<string,mixed>>}|null $journalPreview
+     * @return array{currencies:list<string>,from:string,to:string}
+     */
+    public function fxRequirement(int $supplierId, Ms3Backup $backup, AgendaInfo $agenda, ImportOptions $options, ?array $journalPreview, ?array $currencies = null): array
+    {
+        $currencies ??= self::backupCurrencies($backup);
+        $dates = array_column($agenda->years, 'first_date');
+        if ($currencies === []) {
+            return MigrationExchangeRates::requirement([], date('Y-m-d'));
+        }
+        if (!$agenda->taxRecordsOnly()) {
+            $dates = array_column($this->fullPlan($supplierId, $backup, $options, $journalPreview), 'starts_on');
+        }
+        $dates = array_values(array_filter($dates, static fn (mixed $d): bool => is_string($d) && $d !== ''));
+        return MigrationExchangeRates::requirement($currencies, $dates === [] ? date('Y-m-d') : min($dates));
+    }
+
+    /**
+     * Kontrola kurzů pro náhled průvodce (jen databáze, bez sítě).
+     *
+     * @param list<string>|null $currencies
+     * @param array{plan:list<array<string,mixed>>,chain_breaks:list<array<string,mixed>>}|null $journalPreview
+     * @return list<array{level:string,code:string,message:string,context:array<string,mixed>}>
+     */
+    public function fxPreflight(int $supplierId, Ms3Backup $backup, AgendaInfo $agenda, ImportOptions $options, ?array $journalPreview, ?array $currencies, bool $attempted): array
+    {
+        return MigrationExchangeRates::preflight($this->fxRates->check(
+            $this->fxRequirement($supplierId, $backup, $agenda, $options, $journalPreview, $currencies)), $attempted);
+    }
+
+    /**
+     * Doplní kurzy ČNB pro zálohu (síť; job nahrání). Výsledek jde do `meta.json` (`fx_rates`).
+     *
+     * @param list<string> $currencies
+     * @return array<string,mixed>
+     */
+    public function prepareFxRates(int $supplierId, Ms3Backup $backup, AgendaInfo $agenda, ?array $journalPreview, array $currencies): array
+    {
+        return $this->fxRates->ensure($this->fxRequirement($supplierId, $backup, $agenda, new ImportOptions(), $journalPreview, $currencies))->toArray()
+            + ['attempted_at' => date('c')];
+    }
 
     /**
      * Klíče kroků v pořadí, v jakém běží. `$taxRecords` = převod agendy vedené v Money jako
@@ -762,6 +833,7 @@ final class MoneyS3Importer
         ?AgendaInfo $agenda = null,
         ?array $journalPreview = null,
         bool $callerRollsBackPreview = false,
+        ?array $fxCurrencies = null,
     ): ImportProtocol {
         $pdo = $this->db->pdo();
         $dryRun = $options->isDryRun();
@@ -775,7 +847,11 @@ final class MoneyS3Importer
         [$options, $notes, $explicit, $openingOnly] = $this->resolveToYear($supplierId, $backup, $agenda, $options, $journalPreview);
         $protocol->set('options', $options->toArray());
 
-        $preflight = [...$notes, ...$this->checks($supplierId, $backup, $agenda, $options, $journalPreview, $explicit, $openingOnly)];
+        // Kurzy ČNB se doplní před kontrolou a před transakcí zkoušky nanečisto. Bez úplných
+        // kurzů převod nezačne: výsledek nesmí záviset na obsahu cache kurzů.
+        $fxPreflight = MigrationExchangeRates::preflight($this->fxRates->ensure(
+            $this->fxRequirement($supplierId, $backup, $agenda, $options, $journalPreview, $fxCurrencies)));
+        $preflight = [...$notes, ...$this->checks($supplierId, $backup, $agenda, $options, $journalPreview, $explicit, $openingOnly), ...$fxPreflight];
         $protocol->set('preflight', $preflight);
         $protocol->begin(self::STEP_PREFLIGHT);
         foreach ($preflight as $m) {
@@ -783,6 +859,7 @@ final class MoneyS3Importer
                 $protocol->error(self::STEP_PREFLIGHT, $m['code'], $m['message'], $m['context']);
             }
         }
+        MigrationExchangeRates::protocolInfo($protocol, self::STEP_PREFLIGHT, $fxPreflight);
         if ($protocol->hasErrors()) {
             $protocol->fail(self::STEP_PREFLIGHT);
             return $protocol;

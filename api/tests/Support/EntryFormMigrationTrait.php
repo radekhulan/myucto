@@ -35,6 +35,9 @@ trait EntryFormMigrationTrait
         $savepoint = false;
         try {
             $container = Bootstrap::buildContainer();
+            // Převod s cizí měnou potřebuje kurzy ČNB: syntetický lístek, zápis se s během vrátí.
+            assert($container instanceof \DI\Container);
+            $container->set(\MyInvoice\Service\Currency\CnbYearRateSource::class, new FakeCnbYearRateSource());
             $db = $container->get(Connection::class);
             $pdo = $db->pdo();
             // Spojení může být sdílené s transakcí testu: pak běh vrací savepoint.

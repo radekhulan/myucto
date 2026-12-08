@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\Reports\SaldoService;
 use MyInvoice\Service\Migration\Check\MigrationCheckLocks;
 use MyInvoice\Service\Migration\Shared\ForeignCurrencyDecision;
 use MyInvoice\Service\Migration\Shared\ForeignCurrencyTakeover;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use MyInvoice\Service\Report\VatLedgerService;
 use PDO;
 
@@ -70,6 +71,7 @@ final class PohodaForeignPurchaseRepair
         private readonly VatLedgerService $ledger,
         private readonly SaldoService $saldo,
         private readonly CashJournalRepository $cashJournal,
+        private readonly MigrationExchangeRates $fxRates,
     ) {
         $this->currencies = new ForeignCurrencyTakeover($db, createMissingCurrency: true);
     }
@@ -413,6 +415,17 @@ final class PohodaForeignPurchaseRepair
                 }
                 $ids = array_keys($plans);
                 [$from, $to] = $this->range($supplierId, $ids);
+                $gap = $this->fxRates->verificationGap(array_map(static fn (array $plan): string => (string) $plan['doc']['currency'], $plans),
+                    $from, max($to, date('Y-m-d')));
+                if ($gap !== null) {
+                    $pdo->rollBack();
+                    foreach (array_keys($plans) as $id) {
+                        $failed[$id] = ['review', $gap];
+                    }
+                    $plans = [];
+                    $done = true;
+                    break;
+                }
                 $fxLinks->link($supplierId, ['purchase_invoice' => array_map(static fn (array $plan): array => $plan['fx_entries'], $plans)], $userId);
                 $before = $this->snapshot($supplierId, $from, $to, $ids);
                 $decisions = $this->write($supplierId, $plans);

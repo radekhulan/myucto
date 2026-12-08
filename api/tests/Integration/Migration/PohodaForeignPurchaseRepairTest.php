@@ -17,6 +17,7 @@ use MyInvoice\Tests\Support\OwnedSandboxDatabase;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Oprava přijatých dokladů v cizí měně převzatých z POHODY v Kč ({@see PohodaForeignPurchaseRepair}).
@@ -29,6 +30,7 @@ use Psr\Container\ContainerInterface;
 #[Group('integration')]
 final class PohodaForeignPurchaseRepairTest extends TestCase
 {
+    use SyntheticCnbRates;
     use OwnedSandboxDatabase;
 
     private ContainerInterface $container;
@@ -46,6 +48,7 @@ final class PohodaForeignPurchaseRepairTest extends TestCase
             $this->markTestSkipped('cfg.php neexistuje - test vyžaduje DB connection.');
         }
         $container = Bootstrap::buildContainer();
+        $this->useSyntheticCnbRates($container);
         $container->set(Config::class, self::sandboxConfig('pohoda_fx_repair'));
         $container->set(Connection::class, $this->db = self::sandboxConnection('pohoda_fx_repair'));
         $this->container = $container;
@@ -64,6 +67,9 @@ final class PohodaForeignPurchaseRepairTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db)) {
             if ($this->db->pdo()->inTransaction()) {
                 $this->db->pdo()->rollBack();

@@ -17,6 +17,7 @@ use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Agenda POHODY vedená v daňové evidenci ({@see SyntheticPohodaExport::writeTaxEvidence()})
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PohodaTaxEvidenceImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private PohodaImporter $importer;
     private AccountingUnitSwitch $unit;
@@ -46,6 +48,7 @@ final class PohodaTaxEvidenceImportTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PohodaImporter::class);
             $this->unit = $container->get(AccountingUnitSwitch::class);
@@ -72,6 +75,9 @@ final class PohodaTaxEvidenceImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {
@@ -302,7 +308,7 @@ final class PohodaTaxEvidenceImportTest extends TestCase
     {
         [$supplierId, $dir] = $this->convertedWithoutCash();
         $this->recordRun($supplierId, $this->lastConversion);
-        $check = Bootstrap::buildContainer()->get(TaxEvidenceCashMissingCheck::class);
+        $check = $this->syntheticContainer()->get(TaxEvidenceCashMissingCheck::class);
         self::assertTrue($check->appliesTo($supplierId));
 
         $result = $check->detect($supplierId);
@@ -330,7 +336,7 @@ final class PohodaTaxEvidenceImportTest extends TestCase
 
         $this->db->pdo()->prepare("INSERT INTO supplier_accounting_modes (supplier_id, effective_from, accounting_mode) VALUES (?, '2026-01-01', 'double_entry')")->execute([$supplierId]);
         $this->recordRun($supplierId, $this->lastConversion);
-        self::assertSame('ok', Bootstrap::buildContainer()->get(TaxEvidenceCashMissingCheck::class)->detect($supplierId)->status());
+        self::assertSame('ok', $this->syntheticContainer()->get(TaxEvidenceCashMissingCheck::class)->detect($supplierId)->status());
     }
 
     /**
@@ -547,7 +553,7 @@ final class PohodaTaxEvidenceImportTest extends TestCase
         self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
         self::assertCount(ImportProtocol::LIST_LIMIT + 5, $protocol->listOf('cash_payment_missing'));
         $this->recordRun($supplierId, $protocol);
-        $result = Bootstrap::buildContainer()->get(TaxEvidenceCashMissingCheck::class)->detect($supplierId);
+        $result = $this->syntheticContainer()->get(TaxEvidenceCashMissingCheck::class)->detect($supplierId);
         self::assertCount(ImportProtocol::LIST_LIMIT + 5, $result->items);
         self::assertStringContainsString((ImportProtocol::LIST_LIMIT + 5) . ' úhrad z pokladny nenalezeno.', $result->notes[0]);
     }

@@ -125,7 +125,9 @@ final class MoneyS3MigrationAction extends AbstractMigrationAction
             $backup = Ms3Backup::extract($dir . '/backup.lz', MoneyS3Uploads::agendaDir($supplierId, $token));
             @unlink($dir . '/backup.lz');
             $agenda = AgendaInfo::fromBackup($backup);
-            $preflight = $this->importer->preflight($supplierId, $backup, $agenda, new ImportOptions());
+            // Kurzy ČNB tady jen z databáze: stáhne je převod na pozadí, než začne.
+            $preflight = [...$this->importer->preflight($supplierId, $backup, $agenda, new ImportOptions()),
+                ...$this->importer->fxPreflight($supplierId, $backup, $agenda, new ImportOptions(), null, null, false)];
         } catch (MoneyS3Exception $e) {
             MoneyS3Uploads::purge($supplierId, $token);
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->getCode() >= 400 ? $e->getCode() : 422);
@@ -169,8 +171,12 @@ final class MoneyS3MigrationAction extends AbstractMigrationAction
             $meta = MoneyS3Uploads::meta($supplierId, $token);
             $backup = Ms3Backup::open(MoneyS3Uploads::agendaDir($supplierId, $token));
             $meta = $this->currentPreview($supplierId, $token, $meta, $backup);
-            $preflight = $this->importer->preflight($supplierId, $backup, AgendaInfo::fromArray((array) $meta['agenda']), new ImportOptions(),
-                (array) $meta['journal_preview']);
+            $agendaInfo = AgendaInfo::fromArray((array) $meta['agenda']);
+            // Kurzy ČNB jen z databáze: stáhl je job nahrání (`fx_rates`), náhled síť nevolá.
+            $preflight = [...$this->importer->preflight($supplierId, $backup, $agendaInfo, new ImportOptions(), (array) $meta['journal_preview']),
+                ...$this->importer->fxPreflight($supplierId, $backup, $agendaInfo, new ImportOptions(), (array) $meta['journal_preview'],
+                    is_array($meta['fx_currencies'] ?? null) ? array_values(array_map('strval', $meta['fx_currencies'])) : null,
+                    is_array($meta['fx_rates'] ?? null))];
             // Roky průvodce (tabulka let, „Převést od roku", předvahy) = účetní roky firmy.
             $meta['agenda'] = MoneyS3Importer::companyAgenda((array) $meta['agenda'], (array) $meta['journal_preview']);
             unset($meta['journal_preview']);

@@ -15,10 +15,12 @@ use MyInvoice\Service\Migration\Shared\MigratedPurchaseDocument;
 use MyInvoice\Service\Report\VatLedgerService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 #[Group('integration')]
 final class AbraAccountingImporterTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private AbraAccountingImporter $importer;
     private AbraCatalogImporter $catalogImporter;
@@ -27,6 +29,7 @@ final class AbraAccountingImporterTest extends TestCase
     protected function setUp(): void
     {
         $container = Bootstrap::buildContainer();
+        $this->useSyntheticCnbRates($container);
         $this->db = $container->get(Connection::class);
         $this->importer = $container->get(AbraAccountingImporter::class);
         $this->catalogImporter = $container->get(AbraCatalogImporter::class);
@@ -48,6 +51,9 @@ final class AbraAccountingImporterTest extends TestCase
     }
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->db->pdo()->inTransaction()) $this->db->pdo()->rollBack();
     }
     private function transfer(array $snapshot): array
@@ -709,7 +715,7 @@ final class AbraAccountingImporterTest extends TestCase
         self::assertEquals(80.0, (float) $invoice['total_with_vat']);
         self::assertEquals(25.0, (float) $invoice['exchange_rate']);
         $rows = array_values(array_filter(
-            Bootstrap::buildContainer()->get(VatLedgerService::class)->rows($this->supplier, '2025-06-01', '2025-06-30'),
+            $this->syntheticContainer()->get(VatLedgerService::class)->rows($this->supplier, '2025-06-01', '2025-06-30'),
             static fn (array $row): bool => $row['source'] === 'purchase' && (int) $row['invoice_id'] === (int) $invoice['id'],
         ));
         self::assertCount(1, $rows);
@@ -736,7 +742,7 @@ final class AbraAccountingImporterTest extends TestCase
         $stmt->execute([$this->supplier]);
         $target = $stmt->fetch(\PDO::FETCH_ASSOC);
         self::assertSame('cancelled', $target['status']);
-        $vat = Bootstrap::buildContainer()->get(VatLedgerService::class);
+        $vat = $this->syntheticContainer()->get(VatLedgerService::class);
         self::assertSame([], array_values(array_filter($vat->rows($this->supplier, '2025-06-01', '2025-06-30'),
             static fn (array $row): bool => $row['source'] === 'purchase' && $row['invoice_id'] === (int) $target['id'])));
 
@@ -837,7 +843,7 @@ final class AbraAccountingImporterTest extends TestCase
             . $this->supplier)->fetchColumn();
         $this->db->pdo()->prepare('UPDATE purchase_invoice_items SET import_projection_vat_czk = 0
             WHERE purchase_invoice_id = ?')->execute([$id]);
-        $ledger = Bootstrap::buildContainer()->get(VatLedgerService::class);
+        $ledger = $this->syntheticContainer()->get(VatLedgerService::class);
         $rows = array_values(array_filter($ledger->rows($this->supplier, '2025-06-01', '2025-06-30'),
             static fn (array $row): bool => $row['source'] === 'purchase' && $row['invoice_id'] === $id));
         self::assertCount(1, $rows);
@@ -872,7 +878,7 @@ final class AbraAccountingImporterTest extends TestCase
             . $this->supplier)->fetchColumn();
         $this->db->pdo()->prepare('UPDATE invoices SET invoice_type = "credit_note", import_tax_sign = 1
             WHERE id = ?')->execute([$id]);
-        $ledger = Bootstrap::buildContainer()->get(VatLedgerService::class);
+        $ledger = $this->syntheticContainer()->get(VatLedgerService::class);
         $rows = array_values(array_filter($ledger->rows($this->supplier, '2025-06-01', '2025-06-30'),
             static fn (array $row): bool => $row['source'] === 'sale' && $row['invoice_id'] === $id));
         self::assertCount(1, $rows);
@@ -936,7 +942,7 @@ final class AbraAccountingImporterTest extends TestCase
             WHERE supplier_id = ' . $this->supplier)->fetch(\PDO::FETCH_ASSOC);
         self::assertSame('credit_note', $invoice['invoice_type']);
         self::assertSame(1, (int) $invoice['import_tax_sign']);
-        $rows = array_values(array_filter(Bootstrap::buildContainer()->get(VatLedgerService::class)
+        $rows = array_values(array_filter($this->syntheticContainer()->get(VatLedgerService::class)
             ->rows($this->supplier, '2025-06-01', '2025-06-30'),
             static fn (array $row): bool => $row['source'] === 'sale' && $row['invoice_id'] === (int) $invoice['id']));
         self::assertCount(1, $rows);
@@ -977,7 +983,7 @@ final class AbraAccountingImporterTest extends TestCase
             FROM purchase_invoice_items WHERE purchase_invoice_id = ? ORDER BY order_index');
         $items->execute([$id]);
         self::assertSame('-20.90', $items->fetchColumn());
-        $rows = array_values(array_filter(Bootstrap::buildContainer()->get(VatLedgerService::class)
+        $rows = array_values(array_filter($this->syntheticContainer()->get(VatLedgerService::class)
             ->rows($this->supplier, '2025-06-01', '2025-06-30'),
             static fn (array $row): bool => $row['source'] === 'purchase' && $row['invoice_id'] === $id));
         self::assertCount(1, $rows);
@@ -1024,7 +1030,7 @@ final class AbraAccountingImporterTest extends TestCase
         $invoice = $pdo->query('SELECT id, import_tax_sign FROM invoices WHERE supplier_id = '
             . $this->supplier)->fetch(\PDO::FETCH_ASSOC);
         self::assertSame(1, (int) $invoice['import_tax_sign']);
-        $oss = Bootstrap::buildContainer()->get(VatLedgerService::class)
+        $oss = $this->syntheticContainer()->get(VatLedgerService::class)
             ->ossSelectedSupplyRows($this->supplier, '2025-06-01', '2025-06-30');
         self::assertCount(1, $oss);
         self::assertEquals(100.0, $oss[0]['base_czk']);
@@ -1169,7 +1175,7 @@ final class AbraAccountingImporterTest extends TestCase
         self::assertSame(0, (int) $invoice['oss_applicable']);
         self::assertSame('GB', $invoice['rate_country']);
 
-        $ledger = Bootstrap::buildContainer()->get(VatLedgerService::class);
+        $ledger = $this->syntheticContainer()->get(VatLedgerService::class);
         $rows = array_values(array_filter($ledger->rows($this->supplier, '2025-06-01', '2025-06-30'),
             static fn (array $row): bool => $row['source'] === 'sale' && $row['invoice_id'] === (int) $invoice['id']));
         self::assertCount(1, $rows);

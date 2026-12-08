@@ -52,6 +52,12 @@ každého převáděného období. Nesoulad průvodce ohlásí před zápisem.
 5. **Klid ve firmě.** Zkouška nanečisto drží zámky převáděných období,
    spouštějte ji mimo běžnou práci.
 6. **Volné místo na disku** pro zálohu (až 4 GB).
+7. **Kurzy ČNB.** Má-li agenda doklady, bankovní účty nebo pokladny v cizí
+   měně, potřebuje převod kurzy ČNB od posledního dne před prvním převáděným rokem do dneška. Zpracování
+   souboru i převod chybějící roky samy stáhnou z ČNB, server proto potřebuje přístup na
+   `www.cnb.cz`. Bez kurzů kontrola před převodem hlásí chybu a převod se nespustí.
+   Pokrytí kurzů uvede protokol převodu v kroku kontroly před převodem. Převod jen
+   v korunách kurzy nepotřebuje.
 
 > [!TIP]
 > Převod je určen pro menší množství dat. Převody z jiných systémů jejich
@@ -227,6 +233,7 @@ Pravidla dávky včetně příkazové řádky jsou v
 <!-- cols: 30 34 36 -->
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
+| Kontrola před převodem hlásí chybějící kurzy ČNB | Server nemá přístup na `www.cnb.cz` a kurzy cizí měny za převáděné období chybí | Povolte serveru přístup na `www.cnb.cz` a převod spusťte znovu, nebo kurzy doplňte příkazem `php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply` (rok z hlášení) |
 | Kontrola před převodem hlásí chybu | Jiné IČO, zápisy v období, uzavřené období, nebo agenda vede jiný účetní rok než firma | Opravte příčinu a nahrajte zálohu znovu; u účetního roku nastavte ve firmě měsíc z hlášení (**Účetní rok začíná**) a převod spusťte znovu |
 | Kontrola před převodem hlásí, že peněžní deník nesedí s bankou nebo pokladnou | Řádky peněžního deníku Money nesedí s bankovními nebo pokladními doklady, nebo odkazují na doklad, který v záloze není | Opravte doklad v Money, zálohujte agendu znovu a nahrajte ji |
 | Kontrola před převodem hlásí, že firma vede podvojné účetnictví | Agenda vede v Money daňovou evidenci, firma v MyÚčtu převáděné roky jako podvojné účetnictví | Převeďte agendu do firmy v daňové evidenci; převod režim firmy nemění |

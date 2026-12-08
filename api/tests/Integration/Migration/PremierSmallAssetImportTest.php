@@ -13,6 +13,7 @@ use MyInvoice\Service\Migration\Premier\PremierImporter;
 use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Drobný a ostatní majetek z PREMIER nad skutečnou DB: evidence odvozená z účtu položek
@@ -23,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PremierSmallAssetImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private PremierImporter $importer;
     private string $tmp = '';
@@ -39,6 +41,7 @@ final class PremierSmallAssetImportTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PremierImporter::class);
         } catch (\Throwable $e) {
@@ -63,6 +66,9 @@ final class PremierSmallAssetImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {

@@ -15,6 +15,7 @@ use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Převod z PREMIER v instalaci s výchozím jednoduchým zápisem: nová firma dostane formu
@@ -27,6 +28,7 @@ use Psr\Container\ContainerInterface;
 #[Group('pairs-e2e')]
 final class PremierEntryFormImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     use EntryFormMigrationTrait;
 
     private const MAP_KEYS = "SELECT premier_key AS entry_key, target_id AS entry_id FROM premier_import_map WHERE supplier_id = ? AND kind = 'journal_entry'";
@@ -39,7 +41,7 @@ final class PremierEntryFormImportTest extends TestCase
         if (!is_file(dirname(__DIR__, 4) . '/cfg.php')) {
             $this->markTestSkipped('cfg.php neexistuje - test vyžaduje DB connection.');
         }
-        $this->db = Bootstrap::buildContainer()->get(Connection::class);
+        $this->db = $this->syntheticContainer()->get(Connection::class);
         $this->db->pdo()->beginTransaction();
         $this->tmp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'premier_form_' . bin2hex(random_bytes(5));
         mkdir($this->tmp, 0755, true);
@@ -47,6 +49,9 @@ final class PremierEntryFormImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if ($this->db !== null) {
             if ($this->db->pdo()->inTransaction()) {
                 $this->db->pdo()->rollBack();

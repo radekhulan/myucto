@@ -6,14 +6,19 @@ namespace MyInvoice\Tests\Integration\Migration;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Currency\CnbRateHistory;
+use MyInvoice\Service\Currency\CnbYearRateSource;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Pohoda\PohodaExport;
 use MyInvoice\Service\Migration\Pohoda\PohodaForeignBankRepair;
 use MyInvoice\Service\Migration\Pohoda\PohodaImporter;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
+use MyInvoice\Tests\Support\FakeCnbYearRateSource;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Bankovní účet POHODY v cizí měně: převod ho zakládal celý v Kč (výpisy, pohyby, párování,
@@ -26,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PohodaForeignBankImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private PohodaImporter $importer;
     private string $tmp = '';
@@ -42,6 +48,7 @@ final class PohodaForeignBankImportTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PohodaImporter::class);
         } catch (\Throwable $e) {
@@ -68,6 +75,9 @@ final class PohodaForeignBankImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {
@@ -119,6 +129,94 @@ final class PohodaForeignBankImportTest extends TestCase
         self::assertFalse($again->hasErrors(), $this->explain($again));
         $this->assertForeignAccount($supplierId, [SyntheticPohodaExport::EUR_RECEIPT => '500.00', SyntheticPohodaExport::EUR_FEE => '-2.00', SyntheticPohodaExport::EUR_FX_DIFFERENCE => '0.00'], '1498.00');
         self::assertSame(['500.00'], $this->matchAmounts($supplierId, SyntheticPohodaExport::EUR_RECEIPT));
+    }
+
+    /**
+     * Výsledek převodu nesmí záviset na obsahu cache kurzů: s prázdnou tabulkou kurzů
+     * a dostupnou ČNB (falešný roční lístek) dá převod přesně totéž co nad tabulkou
+     * s úplnými kurzy. Dřív převod s kurzem EUR jen od podzimu nedopočítal počáteční stav
+     * účtu v měně (`foreign_opening_unknown`) a výpisy zůstaly bez stavů a obratů.
+     */
+    public function testEmptyRateTableGivesSameResultAsPreparedRates(): void
+    {
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        SyntheticPohodaExport::withEurAccountOpeningFromLedger($dir);
+        $this->clearEurRates();
+        (new CnbRateHistory($this->db, new FakeCnbYearRateSource()))->ensure(['EUR'], '2025-01-01', date('Y-m-d'));
+        $prepared = $this->supplier();
+        $offline = $this->importerWith(new FakeCnbYearRateSource(fail: true));
+        $protocol = $offline->run($prepared, $this->userId, PohodaExport::open($dir), false);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        $expected = $this->foreignState($prepared);
+
+        $this->clearEurRates();
+        $empty = $this->supplier();
+        $source = new FakeCnbYearRateSource();
+        $protocol = $this->importerWith($source)->run($empty, $this->userId, PohodaExport::open($dir), false);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame($expected, $this->foreignState($empty));
+        self::assertNotSame([], $source->calls, 'prázdná tabulka kurzů: převod kurzy stáhl');
+        self::assertNotContains(null, array_column($expected['statements'], 'prev_balance'), json_encode($expected));
+        $codes = array_column($protocol->toArray()['steps'][0]['messages'], 'code');
+        self::assertContains(MigrationExchangeRates::CODE_COVERAGE, $codes);
+        self::assertNotContains('foreign_opening_unknown', array_merge(...array_map(
+            static fn (array $step): array => array_column($step['messages'], 'code'), $protocol->toArray()['steps'])));
+    }
+
+    /** Bez kurzů (ČNB nedostupná) převod s cizí měnou nezačne: blokující chyba kontroly před převodem. */
+    public function testMissingRatesStopForeignImportBeforeAnyWrite(): void
+    {
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        SyntheticPohodaExport::withEurAccountOpeningFromLedger($dir);
+        $this->clearEurRates();
+        $supplierId = $this->supplier();
+        $source = new FakeCnbYearRateSource(fail: true);
+        foreach ([true, false] as $dryRun) {
+            $result = $this->importerWith($source)->run($supplierId, $this->userId, PohodaExport::open($dir), $dryRun)->toArray();
+            self::assertSame('preflight', $result['failure']);
+            self::assertContains(MigrationExchangeRates::CODE_MISSING, array_column($result['steps'][0]['messages'], 'code'));
+        }
+        self::assertStringContainsString('backfill-cnb-rates.php', json_encode($result, JSON_UNESCAPED_UNICODE));
+        self::assertSame(0, (int) $this->db->pdo()->query("SELECT COUNT(*) FROM bank_statements WHERE supplier_id = {$supplierId}")->fetchColumn());
+        self::assertSame(0, (int) $this->db->pdo()->query("SELECT COUNT(*) FROM journal_entries WHERE supplier_id = {$supplierId}")->fetchColumn());
+    }
+
+    /**
+     * Náhled exportu síť nevolá: chybějící kurzy po pokusu přípravy exportu je blokující chyba
+     * (průvodce převod nespustí), před ním jen informace, že je převod stáhne.
+     */
+    public function testPreviewReportsMissingRatesWithoutNetwork(): void
+    {
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        SyntheticPohodaExport::withEurBankAccount($dir);
+        $this->clearEurRates();
+        $export = PohodaExport::open($dir);
+        $source = new FakeCnbYearRateSource();
+        $importer = $this->importerWith($source);
+
+        $attempted = $importer->fxPreflight($export, null, $export->counts(), true);
+        self::assertSame([['error', MigrationExchangeRates::CODE_MISSING]], array_map(static fn (array $m): array => [$m['level'], $m['code']], $attempted));
+        self::assertStringContainsString('EUR', $attempted[0]['message']);
+        self::assertStringContainsString('php api/bin/backfill-cnb-rates.php --from=2025', $attempted[0]['message']);
+        $pending = $importer->fxPreflight($export, null, $export->counts(), false);
+        self::assertSame([['info', MigrationExchangeRates::CODE_PENDING]], array_map(static fn (array $m): array => [$m['level'], $m['code']], $pending));
+        self::assertSame([], $source->calls, 'náhled síť nevolá');
+
+        $importer->prepareFxRates($export, $export->counts());
+        self::assertSame([['info', MigrationExchangeRates::CODE_COVERAGE]],
+            array_map(static fn (array $m): array => [$m['level'], $m['code']], $importer->fxPreflight($export, null, $export->counts(), true)));
+    }
+
+    /** Převod bez cizích měn se kurzy nezabývá: žádné volání ČNB, žádná zpráva o kurzech. */
+    public function testCzkOnlyImportDoesNotTouchRates(): void
+    {
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        $this->clearEurRates();
+        $source = new FakeCnbYearRateSource();
+        $protocol = $this->importerWith($source)->run($this->supplier(), $this->userId, PohodaExport::open($dir), true);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame([], $source->calls);
+        self::assertStringNotContainsString('fx_rates_', json_encode($protocol->toArray()));
     }
 
     /**
@@ -429,6 +527,36 @@ final class PohodaForeignBankImportTest extends TestCase
         $czk = (int) $pdo->query("SELECT id FROM currencies WHERE supplier_id = {$id} AND code = 'CZK'")->fetchColumn();
         $pdo->prepare('UPDATE supplier SET default_currency_id = ? WHERE id = ?')->execute([$czk, $id]);
         return $id;
+    }
+
+    /** Převodce s vlastním zdrojem ročních kurzů ČNB nad spojením testu. */
+    private function importerWith(FakeCnbYearRateSource $source): PohodaImporter
+    {
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $container->set(CnbYearRateSource::class, $source);
+        return $container->get(PohodaImporter::class);
+    }
+
+    /** Kurzy EUR syntetických let pryč (v transakci testu): tabulka kurzů jako na čerstvé instanci. */
+    private function clearEurRates(): void
+    {
+        $this->db->pdo()->exec("DELETE FROM exchange_rates WHERE currency_code = 'EUR' AND rate_date >= '2025-01-01'");
+    }
+
+    /** @return array<string,mixed> výpisy účtu v EUR a jeho řádky deníku, bez id */
+    private function foreignState(int $supplierId): array
+    {
+        $statements = $this->db->pdo()->prepare("SELECT statement_date, currency, prev_balance, credit_total, debit_total, curr_balance
+            FROM bank_statements WHERE supplier_id = ? AND account_number = ? AND source = 'import' ORDER BY statement_date, id");
+        $statements->execute([$supplierId, SyntheticPohodaExport::EUR_ACCOUNT_NUMBER]);
+        $journal = $this->db->pdo()->prepare(
+            "SELECT e.document_no, l.side, l.amount, l.currency_code, l.fx_rate, l.amount_foreign
+               FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
+               JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+              WHERE l.supplier_id = ? AND a.account_code = '221.002' ORDER BY e.document_no IS NULL, e.document_no, l.side");
+        $journal->execute([$supplierId]);
+        return ['statements' => $statements->fetchAll(\PDO::FETCH_ASSOC), 'journal' => $journal->fetchAll(\PDO::FETCH_ASSOC)];
     }
 
     private function explain(ImportProtocol $protocol): string

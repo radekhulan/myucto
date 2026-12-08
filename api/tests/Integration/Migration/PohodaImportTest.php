@@ -32,6 +32,7 @@ use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Převod syntetického XML exportu z POHODY do firmy v MyÚčtu - celý řetěz nad skutečnou
@@ -41,6 +42,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PohodaImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private PohodaImporter $importer;
     private OssLedgerService $ossLedger;
@@ -61,6 +63,7 @@ final class PohodaImportTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PohodaImporter::class);
             $this->ossLedger = $container->get(OssLedgerService::class);
@@ -89,6 +92,9 @@ final class PohodaImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {
@@ -195,7 +201,7 @@ final class PohodaImportTest extends TestCase
 
         // Doklad minulého období je v deníku zastoupený počátečními stavy - Doúčtování
         // dokladů ho nesmí nabízet, jinak by se zaúčtoval podruhé.
-        $pending = Bootstrap::buildContainer()->get(PendingBackfillCounter::class)->count($supplierId);
+        $pending = $this->syntheticContainer()->get(PendingBackfillCounter::class)->count($supplierId);
         self::assertSame(0, $pending['invoices'], json_encode($pending));
         self::assertSame(0, $pending['purchase_invoices'], json_encode($pending));
         self::assertSame(0, $pending['cash_documents'], json_encode($pending));
@@ -739,7 +745,7 @@ final class PohodaImportTest extends TestCase
         self::assertSame(['210.00', '1.00', '1211.00'], array_map('strval', [$doc['total_vat'], $doc['rounding'], $doc['total_with_vat']]));
 
         $deduction = ['base' => 0.0, 'vat' => 0.0];
-        foreach (Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\VatLedgerService::class)->rows($supplierId, '2026-02-01', '2026-02-28') as $row) {
+        foreach ($this->syntheticContainer()->get(\MyInvoice\Service\Report\VatLedgerService::class)->rows($supplierId, '2026-02-01', '2026-02-28') as $row) {
             if ($row['source'] === 'purchase' && (int) $row['invoice_id'] === $id) {
                 $deduction['base'] += $row['deduction_base_czk'];
                 $deduction['vat'] += $row['deduction_vat_czk'];
@@ -807,7 +813,7 @@ final class PohodaImportTest extends TestCase
         // Párování banky platbu minulého roku jako protějšek pohybu nebere.
         self::assertSame(0, $this->rows('invoice_payments', $supplierId, "invoice_id = {$id} AND " . InvoicePaymentService::bankReconcilableSql('invoice_payments')));
 
-        $payments = Bootstrap::buildContainer()->get(InvoicePaymentService::class);
+        $payments = $this->syntheticContainer()->get(InvoicePaymentService::class);
         $new = $payments->recordPayment($id, 100.0, '2026-03-02');
         self::assertSame(['status' => 'sent', 'paid_total' => '700.00'], $state());
         $payments->deletePayment($new['payment_id']);
@@ -839,7 +845,7 @@ final class PohodaImportTest extends TestCase
         // Dokončený převod eviduje úloha převodu, rok agendy určuje datum platby.
         $pdo->prepare("INSERT INTO pohoda_imports (supplier_id, mode, status, agenda_year) VALUES (?, 'import', 'completed', ?)")
             ->execute([$supplierId, SyntheticPohodaExport::YEAR]);
-        $repair = Bootstrap::buildContainer()->get(PohodaPriorYearPaymentRepair::class);
+        $repair = $this->syntheticContainer()->get(PohodaPriorYearPaymentRepair::class);
         self::assertContains($supplierId, $repair->convertedSuppliers());
 
         $dry = $repair->run([$supplierId], false)[0];
@@ -949,7 +955,7 @@ final class PohodaImportTest extends TestCase
         $pdo->exec("UPDATE invoices SET paid_total = 800 WHERE id = {$id}");
         self::assertSame('repaired', $repair->run([$supplierId], true, $this->userId)[0]['status']);
         self::assertSame(['800.00'], $this->paymentAmounts($id));
-        Bootstrap::buildContainer()->get(InvoicePaymentService::class)->recordPayment($id, 200.0, '2026-03-02');
+        $this->syntheticContainer()->get(InvoicePaymentService::class)->recordPayment($id, 200.0, '2026-03-02');
         self::assertSame('paid', $pdo->query("SELECT status FROM invoices WHERE id = {$id}")->fetchColumn());
         $journal = $this->rows('journal_entries', $supplierId);
 
@@ -1004,7 +1010,7 @@ final class PohodaImportTest extends TestCase
         $this->db->pdo()->prepare("INSERT INTO pohoda_imports (supplier_id, mode, status, agenda_year) VALUES (?, 'import', 'completed', ?)")
             ->execute([$supplierId, SyntheticPohodaExport::YEAR]);
         return [$supplierId, $this->documentId('invoices', $supplierId, SyntheticPohodaExport::ISSUED_PAID_EARLIER),
-            Bootstrap::buildContainer()->get(PohodaPriorYearPaymentRepair::class)];
+            $this->syntheticContainer()->get(PohodaPriorYearPaymentRepair::class)];
     }
 
     /**
@@ -1018,7 +1024,7 @@ final class PohodaImportTest extends TestCase
         [$supplierId, $id, $repair] = $this->importedPriorYearPayment();
         $pdo = $this->db->pdo();
         $pdo->exec("DELETE FROM invoice_payments WHERE invoice_id = {$id}");
-        Bootstrap::buildContainer()->get(InvoicePaymentService::class)->recordPayment($id, 100.0, '2026-10-05');
+        $this->syntheticContainer()->get(InvoicePaymentService::class)->recordPayment($id, 100.0, '2026-10-05');
         self::assertSame('100.00', $pdo->query("SELECT paid_total FROM invoices WHERE id = {$id}")->fetchColumn());
         return [$supplierId, $id, $repair];
     }
@@ -1468,7 +1474,7 @@ final class PohodaImportTest extends TestCase
         $coefficient->execute([$supplierId, SyntheticPohodaExport::YEAR]);
         self::assertSame(['100', null], array_values(array_map(static fn ($v) => $v === null ? null : (string) $v, $coefficient->fetch(\PDO::FETCH_ASSOC) ?: [])));
 
-        $return = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 1, 'monthly');
+        $return = $this->syntheticContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 1, 'monthly');
         self::assertEqualsWithDelta(105.0, (float) ($return['summary']['lines']['40k']['vat'] ?? 0), 0.005, 'Krácený odpočet ř. 40 (sloupec krácený).');
     }
 
@@ -1483,7 +1489,7 @@ final class PohodaImportTest extends TestCase
         self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
         self::assertSame(1, $this->rows('purchase_invoices', $supplierId, "vendor_invoice_number = 'D-2026-7' AND is_fixed_asset = 1"));
 
-        $return = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 1, 'monthly');
+        $return = $this->syntheticContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 1, 'monthly');
         self::assertEqualsWithDelta(500.0, (float) ($return['summary']['lines']['47']['base'] ?? 0), 0.005, json_encode($return['summary']['lines']));
         self::assertEqualsWithDelta(105.0, (float) ($return['summary']['lines']['40']['vat'] ?? 0), 0.005);
     }
@@ -1613,6 +1619,8 @@ final class PohodaImportTest extends TestCase
         self::assertSame([['100.00', '0.00', '2500.00']], $items);
 
         $container = Bootstrap::buildContainer();
+
+        $this->useSyntheticCnbRates($container);
         $lines = $container->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 2, 'monthly')['summary']['lines'];
         self::assertEqualsWithDelta(2500.0, (float) ($lines['5']['base'] ?? 0), 0.005, json_encode($lines));
         self::assertEqualsWithDelta(525.0, (float) ($lines['5']['vat'] ?? 0), 0.005, json_encode($lines));
@@ -1675,7 +1683,7 @@ final class PohodaImportTest extends TestCase
         self::assertSame(1, $this->rows('purchase_invoices', $supplierId, sprintf("varsymbol = '%s' AND vat_deduction = 'none'", SyntheticPohodaExport::PAIR_NO_DEDUCTION)));
         self::assertSame(1, $this->rows('purchase_invoices', $supplierId, sprintf("varsymbol = '%s' AND total_with_vat = 11210.00 AND total_vat = 210.00", SyntheticPohodaExport::PAIR_MIXED)));
 
-        $builder = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class);
+        $builder = $this->syntheticContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class);
         $before = $builder->build($base, SyntheticPohodaExport::YEAR, 2, 'monthly')['summary']['lines'];
         $after = $builder->build($supplierId, SyntheticPohodaExport::YEAR, 2, 'monthly')['summary']['lines'];
         $delta = static fn (string $line, string $key): float => (float) ($after[$line][$key] ?? 0) - (float) ($before[$line][$key] ?? 0);
@@ -1739,7 +1747,7 @@ final class PohodaImportTest extends TestCase
             static fn (array $m): bool => $m['code'] === 'claim_before_document'), 'context');
         self::assertSame([SyntheticPohodaExport::EARLY_CLAIM_CURRENT], array_column($warned, 'document_no'));
 
-        $builder = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class);
+        $builder = $this->syntheticContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class);
         $delta = function (int $month, string $line) use ($builder, $base, $supplierId): float {
             $after = $builder->build($supplierId, SyntheticPohodaExport::YEAR, $month, 'monthly')['summary']['lines'];
             $before = $builder->build($base, SyntheticPohodaExport::YEAR, $month, 'monthly')['summary']['lines'];
@@ -1781,7 +1789,7 @@ final class PohodaImportTest extends TestCase
             array_column(array_column($this->messages($protocol, 'foreign_reverse_dppd_kept'), 'context'), 'document_no'));
 
         // Přiznání: únor beze změny, březen nese tuzemský odpočet i obě samovyměření.
-        $dph = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class);
+        $dph = $this->syntheticContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class);
         $lines = static fn (int $sid, int $month): array => $dph->build($sid, SyntheticPohodaExport::YEAR, $month, 'monthly')['summary']['lines'];
         self::assertSame($lines($base, 2), $lines($supplierId, 2));
         $delta = static fn (int $month, string $line, string $col): float
@@ -1792,7 +1800,7 @@ final class PohodaImportTest extends TestCase
         self::assertEqualsWithDelta(1000.0, $delta(1, '40', 'base'), 0.005);
 
         // KH za březen: DPPD je DUZP z dokladu dodavatele, u přenesení v jiném měsíci datum POHODY.
-        $kh = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 3);
+        $kh = $this->syntheticContainer()->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 3);
         self::assertSame('27.02.2026', self::khDppd((string) $kh['xml'], 'VetaB2', 'D-' . SyntheticPohodaExport::SPLIT_DOMESTIC), (string) $kh['xml']);
         self::assertSame('05.03.2026', self::khDppd((string) $kh['xml'], 'VetaA2', 'D-' . SyntheticPohodaExport::SPLIT_FOREIGN_SAME_MONTH));
         self::assertSame('02.03.2026', self::khDppd((string) $kh['xml'], 'VetaA2', 'D-' . SyntheticPohodaExport::SPLIT_FOREIGN_OTHER_MONTH));
@@ -1811,7 +1819,7 @@ final class PohodaImportTest extends TestCase
         SyntheticPohodaExport::withSplitVatDates($dir);
         $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false);
         self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
-        $repair = Bootstrap::buildContainer()->get(\MyInvoice\Service\Migration\Pohoda\PohodaDuzpRepair::class);
+        $repair = $this->syntheticContainer()->get(\MyInvoice\Service\Migration\Pohoda\PohodaDuzpRepair::class);
         self::assertSame([], $repair->run($supplierId, false), 'Převod s opravou nemá co opravovat.');
 
         // Stav po původním převodu: datum odpočtu v DUZP, datum KH DPH jako ruční datum přijetí.
@@ -1828,8 +1836,8 @@ final class PohodaImportTest extends TestCase
             "INSERT INTO tax_submissions (supplier_id, form_code, period_year, period_month, xml_content, xml_size_bytes, xml_sha256, status, submitted_at)
              VALUES (?, 'dphkh1', ?, 1, '<x/>', 4, ?, 'submitted', NOW())"
         )->execute([$supplierId, SyntheticPohodaExport::YEAR, hash('sha256', 'x')]);
-        $dph = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class);
-        $kh = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class);
+        $dph = $this->syntheticContainer()->get(\MyInvoice\Service\Report\DphPriznaniBuilder::class);
+        $kh = $this->syntheticContainer()->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class);
         $returnBefore = $dph->build($supplierId, SyntheticPohodaExport::YEAR, 3, 'monthly')['summary']['lines'];
         self::assertSame('01.03.2026', self::khDppd((string) $kh->build($supplierId, SyntheticPohodaExport::YEAR, 3)['xml'], 'VetaB2', 'D-' . SyntheticPohodaExport::SPLIT_DOMESTIC));
         $before = $this->purchaseDates($supplierId);
@@ -1879,7 +1887,7 @@ final class PohodaImportTest extends TestCase
         $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open(\MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport::writeSplitVatDates($this->tmp)), false);
         self::assertSame(['2026-02-27', '2026-03-01', 'manual'], $this->purchaseDates($supplierId)[\MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport::SPLIT_PURCHASE] ?? null, $this->explain($protocol));
         self::assertSame([], $this->messages($protocol, 'claim_before_document'));
-        $kh = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 3);
+        $kh = $this->syntheticContainer()->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class)->build($supplierId, SyntheticPohodaExport::YEAR, 3);
         self::assertSame('27.02.2026', self::khDppd((string) $kh['xml'], 'VetaB2', 'D-' . \MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport::SPLIT_PURCHASE), (string) $kh['xml']);
     }
 
@@ -2027,7 +2035,7 @@ final class PohodaImportTest extends TestCase
         // Zařazení se neúčtuje - zůstatky 022/082 přišly počátečními stavy.
         self::assertSame(0, $this->rows('journal_entries', $supplierId, "source_type = 'asset'"));
 
-        $plan = Bootstrap::buildContainer()->get(AssetService::class)->plan($supplierId, (int) $asset['id']);
+        $plan = $this->syntheticContainer()->get(AssetService::class)->plan($supplierId, (int) $asset['id']);
         $year = array_values(array_filter($plan['accounting'], static fn (array $row): bool => (int) $row['fiscal_year'] === SyntheticPohodaExport::YEAR))[0] ?? null;
         self::assertNotNull($year, json_encode($plan['accounting']));
         self::assertEqualsWithDelta(45000.0, (float) $year['amount'], 0.005, 'Duben až prosinec 2026 po 5 000 Kč.');
@@ -2099,7 +2107,7 @@ final class PohodaImportTest extends TestCase
         self::assertSame([['completed_on' => '2024-06-15', 'amount' => '84000.00', 'description' => 'Přístavba linky']], $improvements->fetchAll(\PDO::FETCH_ASSOC));
 
         // Odpisy v MyÚčtu navážou na POHODU: daňově sazba pro zvýšenou cenu, účetně 5 000 Kč od dubna.
-        $plan = Bootstrap::buildContainer()->get(AssetService::class)->plan($supplierId, (int) $card['id']);
+        $plan = $this->syntheticContainer()->get(AssetService::class)->plan($supplierId, (int) $card['id']);
         self::assertSame(264000.0, (float) $plan['asset_summary']['increased_input_price']);
         $tax = array_column($plan['tax'], 'full_amount', 'fiscal_year');
         self::assertEqualsWithDelta(52800.0, (float) ($tax[SyntheticPohodaExport::YEAR] ?? 0), 0.005, json_encode($plan['tax']));
@@ -2343,7 +2351,7 @@ final class PohodaImportTest extends TestCase
         self::assertSame(0, $this->rows('purchase_orders', $supplierId, "order_number IN ('" . SyntheticPohodaMdbExport::FULFILLED_ISSUED_ORDER . "', '" . SyntheticPohodaMdbExport::DELIVERED_ISSUED_ORDER . "')"));
 
         // Na skladě zbývá přijmout 6 m kabelu proti objednávce (řádky bez karty se nepřijímají).
-        $detail = Bootstrap::buildContainer()->get(\MyInvoice\Service\Stock\PurchaseOrderService::class)->detail($supplierId, (int) $header['id']);
+        $detail = $this->syntheticContainer()->get(\MyInvoice\Service\Stock\PurchaseOrderService::class)->detail($supplierId, (int) $header['id']);
         self::assertSame(['6.000', '0.000'], [$detail['qty_remaining_total'] ?? null, $detail['qty_received_total'] ?? null]);
 
         $sales = $this->db->pdo()->prepare(
@@ -2388,7 +2396,7 @@ final class PohodaImportTest extends TestCase
         $this->db->pdo()->prepare('UPDATE supplier SET payroll_enabled = 0 WHERE id = ?')->execute([$supplierId]);
         $export = PohodaExport::open(SyntheticPohodaExport::write($this->tmp));
         $payroll = ['employees' => 4, 'months' => 10, 'payslips' => 40, 'first' => '2026-01', 'last' => '2026-10'];
-        $access = Bootstrap::buildContainer()->get(PayrollModuleAccess::class);
+        $access = $this->syntheticContainer()->get(PayrollModuleAccess::class);
         $reason = $access->isLicensed() ? PayrollMigrationNotice::REASON_MODULE_DISABLED : PayrollMigrationNotice::REASON_UNLICENSED;
 
         foreach ([true, false] as $dryRun) {
@@ -2674,7 +2682,7 @@ final class PohodaImportTest extends TestCase
         $broken = $this->saldoOf($supplierId, '311');
         self::assertGreaterThan(0.005, abs($broken['open'] - $fixed['open']), 'Koncept musí ze saldokonta vypadnout.');
 
-        $repair = Bootstrap::buildContainer()->get(PohodaPreviousPeriodDraftRepair::class);
+        $repair = $this->syntheticContainer()->get(PohodaPreviousPeriodDraftRepair::class);
         $dry = $repair->run($supplierId, false);
         self::assertSame([['invoice', (int) $doc['id'], 'would_repair', $doc['status']]],
             array_map(static fn (array $r): array => [$r['doc_type'], $r['id'], $r['status'], $r['new_status']], $dry));
@@ -2891,6 +2899,7 @@ final class PohodaImportTest extends TestCase
             'doc_type' => 'invoice', 'doc_id' => 1, 'doc_no' => '26FV0001', 'issue_date' => '2026-01-01', 'due_date' => '2026-01-15', 'currency_code' => 'CZK',
         ]));
         $container = Bootstrap::buildContainer();
+        $this->useSyntheticCnbRates($container);
         $container->set(Connection::class, $this->db);
         $container->set(SaldoRepository::class, $repository);
         $importer = $container->get(PohodaImporter::class);
@@ -2969,6 +2978,7 @@ final class PohodaImportTest extends TestCase
     public function testForeignCurrencyDocumentsAreTakenOverInTheirCurrencyWithIdenticalVatReturn(): void
     {
         $container = Bootstrap::buildContainer();
+        $this->useSyntheticCnbRates($container);
         $foreign = $this->supplier();
         $this->currency($foreign, 'EUR');
         $dirA = SyntheticPohodaExport::write($this->tmp . '/a');
@@ -3052,7 +3062,7 @@ final class PohodaImportTest extends TestCase
         $this->currency($supplierId, 'EUR');
         $export = PohodaExport::open(SyntheticPohodaMdbExport::writeInvoiceFxClosing($this->tmp, $withPurchasePayment));
         $pdo = $this->db->pdo();
-        $ledger = Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\VatLedgerService::class);
+        $ledger = $this->syntheticContainer()->get(\MyInvoice\Service\Report\VatLedgerService::class);
 
         foreach ([1, 2] as $run) {
             $protocol = $this->importer->run($supplierId, $this->userId, $export, false);
@@ -3873,7 +3883,7 @@ final class PohodaImportTest extends TestCase
 
     private function requireCommercialModules(): void
     {
-        if (!Bootstrap::buildContainer()->get(CommercialFeatureAccess::class)->isAvailable()) {
+        if (!$this->syntheticContainer()->get(CommercialFeatureAccess::class)->isAvailable()) {
             self::markTestSkipped('Licence bez komerčních modulů: sklad převod nezapíná.');
         }
     }

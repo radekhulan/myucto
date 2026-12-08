@@ -10,6 +10,7 @@ use MyInvoice\Service\Migration\Check\Checks\FinalInvoiceAdvanceVatCheck;
 use MyInvoice\Service\Migration\Check\Checks\ForeignBankInCzkCheck;
 use MyInvoice\Service\Migration\Check\Checks\ForeignIssuedInCzkCheck;
 use MyInvoice\Service\Migration\Check\Checks\ForeignPurchaseInCzkCheck;
+use MyInvoice\Service\Migration\Check\Checks\ImportedForeignStatementBalanceCheck;
 use MyInvoice\Service\Migration\Check\Checks\ImportedStatementBalanceCheck;
 use MyInvoice\Service\Migration\Check\Checks\PayrollLiabilitiesCheck;
 use MyInvoice\Service\Migration\Check\Checks\PurchaseSettledUncoveredCheck;
@@ -32,6 +33,7 @@ final class MigrationDataCheckRegistry
         SettledWithoutPaymentCheck $settledWithoutPayment,
         ForeignBankInCzkCheck $foreignBank,
         ImportedStatementBalanceCheck $statementBalances,
+        ImportedForeignStatementBalanceCheck $foreignStatementBalances,
         PayrollLiabilitiesCheck $payrollLiabilities,
         SubledgerLedgerCheck $subledger,
         PurchaseSettledUncoveredCheck $purchaseSettled,

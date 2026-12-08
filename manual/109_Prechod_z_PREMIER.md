@@ -61,6 +61,12 @@ před převodem kontaktuje podporu.
    období. Podle zdaňovacího období v podaném přiznání k DPPO převod ověří, že
    PREMIER vede rok stejně; když ne, zastaví se a navrhne správný měsíc.
 5. **Klid ve firmě** pro zkoušku nanečisto.
+6. **Kurzy ČNB.** Má-li záloha doklady, bankovní účty nebo pokladny v cizí
+   měně, potřebuje převod kurzy ČNB od posledního dne před převáděným rokem do dneška. Zpracování
+   souboru i převod chybějící roky samy stáhnou z ČNB, server proto potřebuje přístup na
+   `www.cnb.cz`. Bez kurzů kontrola před převodem hlásí chybu a převod se nespustí.
+   Pokrytí kurzů uvede protokol převodu v kroku kontroly před převodem. Převod jen
+   v korunách kurzy nepotřebuje.
 
 > [!TIP]
 > Převod je určen pro menší množství dat. Převody z jiných systémů jejich
@@ -159,6 +165,7 @@ v konceptu ani nepřijaté rozdíly a obraty v MyÚčtu odpovídají PREMIERu.
 <!-- cols: 30 34 36 -->
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
+| Kontrola před převodem hlásí chybějící kurzy ČNB | Server nemá přístup na `www.cnb.cz` a kurzy cizí měny za převáděné období chybí | Povolte serveru přístup na `www.cnb.cz` a převod spusťte znovu, nebo kurzy doplňte příkazem `php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply` (rok z hlášení) |
 | **Záloha neobsahuje žádný rok s IČO firmy v MyÚčtu** | IČO v záloze se liší od IČO firmy | Zkontrolujte IČO v nastavení firmy |
 | **Firma ... nemá vyplněné IČO** | Chybí IČO v MyÚčtu | Doplňte IČO a nahrajte zálohu znovu |
 | Kontrola před převodem hlásí chybu | Jiné IČO, chybí deník/osnova/číselník kódů DPH, zápisy v období nebo uzavřené období | Opravte příčinu a nahrajte zálohu znovu |

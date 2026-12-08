@@ -14,6 +14,7 @@ use MyInvoice\Tests\Fixtures\Premier\DbfWriter;
 use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Zaměstnanci a mzdy z PREMIER nad skutečnou DB: osoby a vztahy (jednatelka, skončená
@@ -24,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PremierPayrollImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private PremierImporter $importer;
     private PayrollRegistrationIdentityService $identities;
@@ -41,6 +43,7 @@ final class PremierPayrollImportTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PremierImporter::class);
             $this->identities = $container->get(PayrollRegistrationIdentityService::class);
@@ -68,6 +71,9 @@ final class PremierPayrollImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {

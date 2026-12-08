@@ -36715,6 +36715,19 @@
           }
         }
       },
+      "cnb_rates": {
+        "label": "CNB exchange rates for the current and previous year",
+        "impact": "On working days without a rate, conversion of foreign currency documents, payments and accounting transfers falls back to the last known rate from another day or finds no rate at all.",
+        "fix": "The nightly cron-cnb-rates job downloads missing days of the current and previous year from the CNB yearly rate file. To fill them right away, run {command} on the server.",
+        "actual_label": "Working days without a rate",
+        "expected_label": "Checked period",
+        "info_label": "Checked currencies",
+        "variants": {
+          "no_currency": {
+            "label": "CNB exchange rates (no foreign currencies in use)"
+          }
+        }
+      },
       "oidc_config": {
         "label": "Sign-in via identity provider",
         "impact": "An incompletely configured provider is not enabled and its button is missing. Without the __Host- prefix on the session cookie a sibling subdomain can force a sign-in into a foreign account.",
@@ -38133,6 +38146,7 @@
       "journal_evidence_missing": "The source does not provide an accounting journal.",
       "chart_evidence_missing": "The source does not provide a chart of accounts.",
       "payment_links_evidence_missing": "The source does not provide payment links.",
+      "fx_rates_missing": "Czech National Bank exchange rates for the foreign currencies of the transfer are missing and could not be downloaded. Check that the server can reach www.cnb.cz, or fill the rates with php api/bin/backfill-cnb-rates.php --from=YEAR --to=YEAR --apply and run the transfer again.",
       "journal_unchanged_reconciliation_skipped": "The journal did not change. Repeated reconciliation was not needed.",
       "journal_zero_entries_skipped": "Zero-value technical journal rows were skipped; their count is in the transfer report.",
       "journal_foreign_bank_transfer_ambiguous": "A foreign-currency transfer between bank or cash accounts has ambiguous currency attribution. Review the source posting.",
@@ -48741,6 +48755,11 @@
         "title": "Foreign currency bank account migrated in CZK",
         "hint": "An EUR or other currency account with statements and transactions in CZK, uploaded statements in another currency.",
         "description": "The POHODA migration used to create all bank accounts in CZK. The fix converts the statements, transactions, matches and the account's ledger analytics to its currency; statements uploaded after the migration are switched only with the option."
+      },
+      "imported_foreign_statement_balances": {
+        "title": "Migrated foreign currency statements without balances",
+        "hint": "Statements of an EUR or other currency account without opening and closing balances.",
+        "description": "The migration left statements of a foreign currency account without balances when it could not determine the opening balance in the currency (a Czech National Bank rate was missing, or tax records took the opening balance over as a transaction). The fix computes the balances from an unambiguous opening balance: the closing balance of the previous year, the opening balance transaction, or the ledger converted at the Czech National Bank rate. Other accounts are only listed for review."
       },
       "imported_statement_balances": {
         "title": "Balances of migrated statements against the journal",

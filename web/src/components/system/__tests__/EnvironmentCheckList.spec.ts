@@ -16,12 +16,14 @@ const TRANSLATED = new Set([
   'diagnostics.cron_inactive.feature_off',
   'diagnostics.cron_inactive.not_in_use_by_script.cron-epo-status',
   'diagnostics.schema_findings.table_leftover',
+  'diagnostics.checks.cnb_rates.fix',
 ])
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     locale: ref('cs-CZ'),
-    t: (key: string) => key,
+    t: (key: string, params?: Record<string, unknown>) =>
+      typeof params?.command === 'string' ? `${key}|${params.command}` : key,
     te: (key: string) => TRANSLATED.has(key),
   }),
 }))
@@ -177,6 +179,25 @@ describe('EnvironmentCheckList', () => {
 
     expect(wrapper.find('dd').text()).toBe(
       'diagnostics.checks.app_url.values.app_url_invalid_origin',
+    )
+  })
+
+  it('dosadí do textu nápravy hodnotu z meta (příkaz pro doplnění kurzů)', () => {
+    const wrapper = mount(EnvironmentCheckList, {
+      props: {
+        checks: [
+          check({
+            id: 'cnb_rates',
+            status: 'warn',
+            actual: '3: EUR 2. 1. 2025 - 6. 1. 2025',
+            meta: { command: 'php api/bin/backfill-cnb-rates.php --from=2025 --to=2025 --apply', missing: { EUR: [] } },
+          }),
+        ],
+      },
+    })
+
+    expect(wrapper.text()).toContain(
+      'diagnostics.checks.cnb_rates.fix|php api/bin/backfill-cnb-rates.php --from=2025 --to=2025 --apply',
     )
   })
 })

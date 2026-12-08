@@ -725,7 +725,11 @@ final class PohodaExport
      * vydané a přijaté doklady, interní doklady, pokladna, banka, adresář, zakázky a činnosti. `later_years` =
      * roky po roce agendy, do kterých padají zápisy, doklady nebo úhrady.
      *
-     * @return array{journal:int,opening:int,first_date:?string,last_date:?string,later_years:list<int>,issued:int,purchase:int,internal:int,cash:int,bank:int,partners:int,contracts:int,activities:int}
+     * `currencies` = cizí měny dokladů a bankovních účtů, `first_document_date` = nejstarší
+     * datum dokladu nebo úhrady: podle nich příprava převodu doplní kurzy ČNB
+     * ({@see PohodaImporter::fxRequirement()}).
+     *
+     * @return array{journal:int,opening:int,first_date:?string,last_date:?string,later_years:list<int>,issued:int,purchase:int,internal:int,cash:int,bank:int,partners:int,contracts:int,activities:int,currencies:list<string>,first_document_date:?string}
      */
     public function counts(?FiscalCalendar $calendar = null, ?int $year = null): array
     {
@@ -741,9 +745,20 @@ final class PohodaExport
         $first = null;
         $last = null;
         $later = [];
-        $rememberLaterYear = static function (?string $date) use ($calendar, $year, &$later): void {
+        $firstDocument = null;
+        $rememberLaterYear = static function (?string $date) use ($calendar, $year, &$later, &$firstDocument): void {
+            if ($date !== null && ($firstDocument === null || $date < $firstDocument)) {
+                $firstDocument = $date;
+            }
             if ($date !== null && ($laterYear = $calendar->fiscalYearOfDate($date)) > $year) {
                 $later[$laterYear] = true;
+            }
+        };
+        $currencies = [];
+        $rememberCurrency = static function (string $key, array $record) use (&$currencies): void {
+            $code = self::documentCurrency($key, $record);
+            if ($code !== null) {
+                $currencies[$code] = true;
             }
         };
         $groups = [
@@ -758,13 +773,13 @@ final class PohodaExport
         ];
         // Z MDB převodu se deník i všechny počítané agendy čtou jedním průchodem souborem.
         $tally = [];
-        $journalItems = (function () use ($groups, &$tally, $rememberLaterYear): \Generator {
+        $journalItems = (function () use ($groups, &$tally, $rememberLaterYear, $rememberCurrency): \Generator {
             if ($this->mdb === null) {
                 yield from $this->records('journal', 'accountingItem');
                 return;
             }
             $keys = array_values(array_filter(
-                array_merge(['journal'], ...array_map(static fn (array $group): array => $group[0], array_values($groups))),
+                array_merge(['journal', 'bank_accounts'], ...array_map(static fn (array $group): array => $group[0], array_values($groups))),
                 fn (string $key): bool => $this->mdb->has($key),
             ));
             foreach ($this->mdb->recordsOf($keys) as $key => $record) {
@@ -772,7 +787,12 @@ final class PohodaExport
                     yield $this->correctJournalDate($record);
                     continue;
                 }
+                if ($key === 'bank_accounts') {
+                    $rememberCurrency($key, $record);
+                    continue;
+                }
                 $tally[$key] = ($tally[$key] ?? 0) + 1;
+                $rememberCurrency($key, $record);
                 foreach (self::documentDates($key, $this->correctDocumentDate($key, $record)) as $date) {
                     $rememberLaterYear($date);
                 }
@@ -793,7 +813,7 @@ final class PohodaExport
                 $last = $last === null || $date > $last ? $date : $last;
             }
         }
-        $sum = function (array $keys, string $tag) use (&$tally, $rememberLaterYear): int {
+        $sum = function (array $keys, string $tag) use (&$tally, $rememberLaterYear, $rememberCurrency): int {
             $n = 0;
             foreach ($keys as $key) {
                 if ($this->mdb !== null && $this->mdb->has($key)) {
@@ -803,6 +823,7 @@ final class PohodaExport
                 if (in_array($tag, ['invoice', 'intDoc', 'voucher', 'bank'], true)) {
                     foreach ($this->records($key, $tag) as $record) {
                         $n++;
+                        $rememberCurrency($key, $record);
                         foreach (self::documentDates($key, $record) as $date) {
                             $rememberLaterYear($date);
                         }
@@ -826,7 +847,34 @@ final class PohodaExport
         }
         ksort($later);
         $out['later_years'] = array_keys($later);
+        if ($this->mdb === null || !$this->mdb->has('bank_accounts')) {
+            foreach ($this->records('bank_accounts', 'bankAccount') as $account) {
+                $rememberCurrency('bank_accounts', $account);
+            }
+        }
+        ksort($currencies);
+        $out['currencies'] = array_keys($currencies);
+        $out['first_document_date'] = $firstDocument;
         return $this->countsByPeriod[$periodKey] = $out;
+    }
+
+    /** Cizí měna dokladu (`<hlavička>Summary/foreignCurrency`) nebo bankovního účtu, null u Kč. */
+    private static function documentCurrency(string $key, array $record): ?string
+    {
+        if ($key === 'bank_accounts') {
+            return self::currencyCode(PohodaXml::text(PohodaXml::get($record, 'bankAccountHeader'), 'currency/ids'));
+        }
+        $headerName = self::documentHeaderName($key);
+        if ($headerName === null) {
+            return null;
+        }
+        return self::currencyCode(PohodaXml::text($record, str_replace('Header', 'Summary', $headerName) . '/foreignCurrency/currency/ids'));
+    }
+
+    private static function currencyCode(string $code): ?string
+    {
+        $code = strtoupper(trim($code));
+        return preg_match('/^[A-Z]{3}$/D', $code) === 1 && $code !== 'CZK' ? $code : null;
     }
 
     private static function documentDates(string $key, array $record): \Generator

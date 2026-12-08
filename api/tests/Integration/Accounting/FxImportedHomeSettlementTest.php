@@ -17,10 +17,12 @@ use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 #[Group('integration')]
 final class FxImportedHomeSettlementTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private int $supplierId;
     private int $documentId;
@@ -31,6 +33,7 @@ final class FxImportedHomeSettlementTest extends TestCase
     protected function setUp(): void
     {
         $container = Bootstrap::buildContainer();
+        $this->useSyntheticCnbRates($container);
         $this->db = $container->get(Connection::class);
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
@@ -69,7 +72,7 @@ final class FxImportedHomeSettlementTest extends TestCase
             unset($row);
             DbfWriter::write($this->directory . '/FA_IN.DBF', $fields, $rows);
         }
-        $protocol = Bootstrap::buildContainer()->get(PremierImporter::class)->run($this->supplierId, $this->userId, PremierBackup::open($this->directory), SyntheticPremierBackup::YEAR1, false);
+        $protocol = $this->syntheticContainer()->get(PremierImporter::class)->run($this->supplierId, $this->userId, PremierBackup::open($this->directory), SyntheticPremierBackup::YEAR1, false);
         self::assertFalse($protocol->hasErrors());
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare("SELECT id FROM purchase_invoices WHERE supplier_id=? AND payment_variable_symbol='7004'");
@@ -84,6 +87,9 @@ final class FxImportedHomeSettlementTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db)) {
             if ($this->db->pdo()->inTransaction()) $this->db->pdo()->rollBack();
             $this->db->close();
@@ -115,6 +121,7 @@ final class FxImportedHomeSettlementTest extends TestCase
         if ($case === 'missing_foreign') $pdo->prepare("UPDATE journal_entry_lines l JOIN journal_entries e ON e.id=l.entry_id AND e.supplier_id=l.supplier_id SET l.amount_foreign=NULL WHERE e.supplier_id=? AND e.source_type='purchase_invoice' AND e.source_id=? AND l.currency_code='EUR'")->execute([$this->supplierId, $this->documentId]);
         if ($case === 'reversed') {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $entry = $container->get(\MyInvoice\Repository\JournalEntryRepository::class)->findBySource($this->supplierId, 'bank', $this->bankId);
             $container->get(\MyInvoice\Service\Accounting\PostingService::class)->reverse($this->supplierId, (int) $entry['id'], ['entry_date' => '2025-07-21']);
             foreach (array_filter((new ClosingRepository($this->db))->fxItemsWithSettlement($this->supplierId, '2025-07-20'), fn (array $row): bool => $row['item']['doc_type'] === 'purchase_invoice' && $row['item']['doc_id'] === $this->documentId) as $row) self::assertTrue($row['evidence']['complete']);
@@ -152,6 +159,7 @@ final class FxImportedHomeSettlementTest extends TestCase
     {
         $this->import(true);
         $container = Bootstrap::buildContainer();
+        $this->useSyntheticCnbRates($container);
         $pdo = $this->db->pdo();
         $period = $container->get(AccountingPeriodRepository::class)->findByYear($this->supplierId, SyntheticPremierBackup::YEAR1);
         $rows = array_values(array_filter($container->get(ClosingRepository::class)->fxItemsWithSettlement($this->supplierId, $period['ends_on']),

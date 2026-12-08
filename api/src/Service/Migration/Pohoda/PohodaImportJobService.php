@@ -75,6 +75,7 @@ final class PohodaImportJobService extends AbstractImportJobService
      */
     public const MODE_DESCRIBE = 'describe';
     private const DESCRIBE_STEP = 'Připravuji náhled exportu';
+    private const FX_STEP = 'Doplňuji kurzy ČNB';
 
     public function __construct(
         ImportJobRepository $jobs,
@@ -131,7 +132,8 @@ final class PohodaImportJobService extends AbstractImportJobService
             if ($agendas === []) {
                 throw new PohodaException('no_agenda', 'Rozbalený export neobsahuje žádnou agendu. Nahrajte export znovu.');
             }
-            $meta['agendas'] = $agendas;
+            $this->jobs->updateProgress($jobId, ['current_step' => self::FX_STEP]);
+            $meta['agendas'] = $this->prepareFxRates(PohodaUploads::exportDir($supplierId, $token), $agendas);
             PohodaUploads::writeMeta($supplierId, $token, $meta);
             $this->jobs->updateProgress($jobId, ['total_items' => count($agendas), 'processed' => count($agendas), 'current_step' => 'Hotovo']);
             $this->jobs->appendLog($jobId, 'Náhled exportu z POHODY připraven (' . count($agendas) . ' agend).');
@@ -150,6 +152,32 @@ final class PohodaImportJobService extends AbstractImportJobService
         return PohodaUploads::store();
     }
 
+    /**
+     * Příprava kurzů ČNB pro agendy s účetnictvím: chybějící roky stáhne z ČNB a výsledek
+     * uloží k agendě do `meta.json` (`fx_rates`). Náhled pak chybějící kurz hlásí jako
+     * blokující chybu, převod je před spuštěním zkusí doplnit znovu. Chyba přípravy kurzů
+     * náhled neshodí: agenda zůstane bez `fx_rates` a převod kurzy doplní sám.
+     *
+     * @param list<array<string,mixed>> $agendas přehled agend ({@see PohodaExport::overview()})
+     * @return list<array<string,mixed>>
+     */
+    private function prepareFxRates(string $root, array $agendas): array
+    {
+        foreach ($agendas as &$agenda) {
+            if (!(bool) ($agenda['has_accounting'] ?? false) || !is_array($agenda['counts'] ?? null)) {
+                continue;
+            }
+            try {
+                $agenda['fx_rates'] = $this->importer->prepareFxRates(
+                    PohodaExport::open($root . DIRECTORY_SEPARATOR . $agenda['dir']), $agenda['counts']);
+            } catch (\Throwable $e) {
+                error_log(sprintf('POHODA: příprava kurzů ČNB agendy %s selhala: %s', (string) $agenda['dir'], (string) $e));
+            }
+        }
+        unset($agenda);
+        return $agendas;
+    }
+
     protected function extractUpload(string $part, int $supplierId, string $token): mixed
     {
         $root = PohodaUploads::exportDir($supplierId, $token);
@@ -163,6 +191,7 @@ final class PohodaImportJobService extends AbstractImportJobService
         if ($agendas === []) {
             throw new PohodaException('no_agenda', 'ZIP neobsahuje export agendy z POHODY (složku IČO_rok s účetním deníkem). Nahrajte ZIP, který vytvořil exportní nástroj.');
         }
+        $agendas = $this->prepareFxRates((string) $extracted, $agendas);
         return [
             'meta' => ['agendas' => $agendas],
             'activity' => ['agendas' => array_map(static fn (array $a): string => $a['ico'] . '/' . $a['year'], $agendas)],
@@ -289,7 +318,8 @@ final class PohodaImportJobService extends AbstractImportJobService
                             $relink ? null : self::stockFor($meta, (string) ($params['ico'] ?? ''), $year, $params['stock'] ?? null),
                             relinkOnly: $relink,
                             payroll: !$relink && $agenda['has_payroll'] ? $agenda['payroll'] : null,
-                            selectedYears: PohodaImporter::isTaxEvidenceAgenda($export) ? null : $included),
+                            selectedYears: PohodaImporter::isTaxEvidenceAgenda($export) ? null : $included,
+                            fxCounts: is_array($agenda['counts'] ?? null) ? $agenda['counts'] : null),
                     'journal' => static fn (array $byStep): array => $payroll
                         ? ['entries' => $byStep[PohodaPayrollImporter::STEP_MONTHS]['counts']['months'] ?? 0, 'existing' => $byStep[PohodaPayrollImporter::STEP_MONTHS]['counts']['existing'] ?? 0]
                         : $byStep['journal']['counts'] ?? [],

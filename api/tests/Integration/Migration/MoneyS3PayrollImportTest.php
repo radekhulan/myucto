@@ -15,6 +15,7 @@ use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use MyInvoice\Tests\Support\OwnedSandboxDatabase;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Mzdy z Money S3 nad skutečnou DB: návrh kontací z mzdových dokladů, měsíční kontrolní
@@ -24,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class MoneyS3PayrollImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     use OwnedSandboxDatabase;
     private Connection $db;
     private MoneyS3Importer $importer;
@@ -41,6 +43,7 @@ final class MoneyS3PayrollImportTest extends TestCase
         $ownsTransactions = in_array('fulltext-transactions', $this->groups(), true);
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             if ($ownsTransactions) {
                 $container->set(Config::class, self::sandboxConfig('money_pay_preview'));
                 $container->set(Connection::class, self::sandboxConnection('money_pay_preview'));
@@ -72,6 +75,9 @@ final class MoneyS3PayrollImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db)) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {

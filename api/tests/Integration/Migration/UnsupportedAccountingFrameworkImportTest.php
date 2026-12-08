@@ -23,10 +23,12 @@ use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 #[Group('integration')]
 final class UnsupportedAccountingFrameworkImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private \Psr\Container\ContainerInterface $container;
     private Connection $db;
     private int $supplier = 0;
@@ -39,6 +41,7 @@ final class UnsupportedAccountingFrameworkImportTest extends TestCase
     protected function setUp(): void
     {
         $this->container = Bootstrap::buildContainer();
+        $this->useSyntheticCnbRates($this->container);
         $this->db = $this->container->get(Connection::class);
         $pdo = $this->db->pdo();
         self::assertStringEndsWith('_test', (string) $pdo->query('SELECT DATABASE()')->fetchColumn());
@@ -50,6 +53,9 @@ final class UnsupportedAccountingFrameworkImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         $pdo = $this->db->pdo();
         if ($pdo->inTransaction()) $pdo->rollBack();
         if ($this->otherDb !== null) $this->otherDb->close();

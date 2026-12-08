@@ -14,6 +14,7 @@ use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use MyInvoice\Tests\Unit\Payroll\Import\Registration\RegistrationXmlFixtures;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Registrace ČSSZ odeslané z PREMIER (`MZ_VREP`) a ČSSZ přijaté se při převodu mezd převezmou
@@ -24,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PremierPayrollRegistrationsImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private PremierImporter $importer;
     private string $tmp = '';
@@ -40,6 +42,7 @@ final class PremierPayrollRegistrationsImportTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PremierImporter::class);
         } catch (\Throwable $e) {
@@ -66,6 +69,9 @@ final class PremierPayrollRegistrationsImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {

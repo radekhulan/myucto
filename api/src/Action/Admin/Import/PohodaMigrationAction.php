@@ -176,9 +176,11 @@ final class PohodaMigrationAction extends AbstractMigrationAction
                     $companyYears[$year] = PohodaImportJobService::companyYear($agendaYear);
                 }
                 $laterYears = array_map('intval', (array) $agenda['counts']['later_years']);
-                $preflight[(string) ($agendaYear?->label ?? $year)] = $this->importer->preflight($supplierId, $export, [], $laterYears, $agendaYear);
+                // Kurzy ČNB jen z databáze: stáhla je příprava exportu, náhled síť nevolá.
+                $fx = $this->importer->fxPreflight($export, $agendaYear, (array) $agenda['counts'], is_array($agenda['fx_rates'] ?? null));
+                $preflight[(string) ($agendaYear?->label ?? $year)] = [...$this->importer->preflight($supplierId, $export, [], $laterYears, $agendaYear), ...$fx];
                 if ($converted) {
-                    $relinkPreflight[(string) ($agendaYear?->label ?? $year)] = $this->importer->preflight($supplierId, $export, [], $laterYears, $agendaYear, relinkOnly: true);
+                    $relinkPreflight[(string) ($agendaYear?->label ?? $year)] = [...$this->importer->preflight($supplierId, $export, [], $laterYears, $agendaYear, relinkOnly: true), ...$fx];
                 }
             } catch (\Throwable $e) {
                 if (!$e instanceof PohodaException) {
@@ -232,6 +234,10 @@ final class PohodaMigrationAction extends AbstractMigrationAction
                 return false;
             }
             if ((bool) ($agenda['has_accounting'] ?? true) && (!is_array($agenda['counts']['later_years'] ?? null) || ($agenda['later_years_complete'] ?? false) !== true)) {
+                return false;
+            }
+            // Měny exportu (příprava kurzů ČNB) nese jen přehled nahraný po jejím zavedení.
+            if ((bool) ($agenda['has_accounting'] ?? true) && !array_key_exists('currencies', (array) ($agenda['counts'] ?? []))) {
                 return false;
             }
             // Přehled skladu (sklady k volbě v průvodci) nese jen přehled nahraný po jeho zavedení.

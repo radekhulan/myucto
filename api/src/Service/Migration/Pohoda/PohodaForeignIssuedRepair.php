@@ -16,6 +16,7 @@ use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Migration\Check\MigrationCheckLocks;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Shared\ForeignCurrencyTakeover;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use MyInvoice\Service\Migration\Shared\IssuedCurrencySnapshot;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Report\VatLedgerService;
@@ -49,6 +50,7 @@ final class PohodaForeignIssuedRepair
         private readonly PohodaIssuedPaymentConversion $payments,
         private readonly PohodaIssuedAdvanceGroups $advances,
         private readonly ClosingRepository $closing,
+        private readonly MigrationExchangeRates $fxRates,
     ) {
         $this->currencies = new ForeignCurrencyTakeover($db, createMissingCurrency: true);
     }
@@ -478,6 +480,16 @@ final class PohodaForeignIssuedRepair
                     $pdo->rollBack();
                     break;
                 }
+                $gap = $this->verificationGap($plans);
+                if ($gap !== null) {
+                    $pdo->rollBack();
+                    foreach (self::relatedProblems(array_fill_keys(array_keys($plans), $gap), $groups) as $id => $reason) {
+                        if (isset($pending[$id])) {
+                            $out[$id] = ['status' => 'review', 'reason' => $reason];
+                        }
+                    }
+                    break;
+                }
                 $snapshotPlans = $plans;
                 foreach ($unchanged as $id => $plan) {
                     $snapshotPlans[$id] = $plan + ['payment' => $payments[$id]];
@@ -532,6 +544,27 @@ final class PohodaForeignIssuedRepair
             break;
         }
         return $out;
+    }
+
+    /**
+     * Kurzy ČNB pro porovnání stavu před a po změně měny ({@see snapshot()}): od nejstaršího
+     * data dokladu nebo úhrady do dneška. Bez nich porovnání nic neověří a změna se zamítne.
+     *
+     * @param array<int,array<string,mixed>> $plans
+     */
+    private function verificationGap(array $plans): ?string
+    {
+        $dates = [];
+        foreach ($plans as $plan) {
+            $dates[] = (string) $plan['doc']['issue_date'];
+            $dates[] = (string) ($plan['doc']['effective_tax_date'] ?? $plan['doc']['issue_date']);
+            array_push($dates, ...array_map('strval', $plan['payment']['dates'] ?? []));
+            if ($plan['doc']['paid_at'] !== null) {
+                $dates[] = substr((string) $plan['doc']['paid_at'], 0, 10);
+            }
+        }
+        return $this->fxRates->verificationGap(array_map(static fn (array $plan): string => (string) $plan['doc']['currency'], $plans),
+            min($dates), date('Y-m-d'));
     }
 
     private function revaluationPlan(int $supplierId, array $doc, array $source, bool $doubleEntry, PohodaInvoiceFxLinker $links): array|string

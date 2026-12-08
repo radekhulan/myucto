@@ -254,7 +254,8 @@ php api/bin/migration-data-check.php --supplier=12 --check=tax_document_advance_
 php api/bin/migration-data-check.php --supplier=12 --check=foreign_bank_in_czk --option=include_uploaded --fix
 ```
 
-Bez `--fix` nic nemění. Pojistky jsou stejné jako v aplikaci. AI asistent napojený přes MCP server čte
+Bez `--fix` nic nemění. S `--fix` doplní nejdřív chybějící kurzy ČNB pro přepočet počátečních stavů výpisů
+v cizí měně (§ 126.18). Pojistky jsou stejné jako v aplikaci. AI asistent napojený přes MCP server čte
 kontroly nástrojem `migration_data_checks` (přehled, nebo nálezy jedné kontroly); opravu nespustí.
 
 ## 126.14 Neurčený majetkový účet karty z POHODY
@@ -368,7 +369,26 @@ Pokladní doklad s DPH do období DPH podaného v MyÚčtu převod nepřevezme a
 roční uzávěrkou daňové evidence a za zámek dokladů převod nezapisuje. Opravný převod je jedna transakce:
 když skončí chybou, nezapíše se nic.
 
-## 126.18 Související kapitoly
+## 126.18 Převzaté výpisy v cizí měně bez stavů
+
+**Co kontrola hledá:** převzaté výpisy bankovního účtu v cizí měně, které nemají počáteční nebo konečný
+stav, příjmy nebo výdaje. Převod je takhle nechal, když počáteční stav účtu v měně neuměl určit: chyběl
+kurz ČNB k poslednímu dni před převáděným rokem, nebo starší převod daňové evidence přebral doklad
+„Počáteční stav bankovního účtu“ jako pohyb prvního výpisu. Opakovaný převod existující výpisy nemění.
+
+**Oprava:** stavy výpisů účtu v roce se spočtou od počátečního stavu v měně a příjmy a výdaje z pohybů
+výpisů. Počáteční stav musí být jednoznačný: konečný stav výpisů téhož účtu v předchozím roce, pohyb
+počátečního stavu na začátku roku (před ním je účet prázdný), nebo korunový počáteční stav analytiky 221
+v deníku přepočtený kurzem ČNB posledního dne před obdobím, stejně jako při převodu. Pohyby ani deník se
+nemění, každá oprava je v auditní stopě.
+
+**Jen ke kontrole:** účet bez analytiky 221 i bez pohybu počátečního stavu, pohyby účtu na více
+analytikách a chybějící kurz ČNB. Kurzy aplikace sama nestahuje; doplní je příkazová řádka
+(`php api/bin/migration-data-check.php --supplier=ID --check=imported_foreign_statement_balances --fix`
+nebo `php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply`). Výpisy v uzavřeném nebo
+zamčeném období jsou ve stavu **Chráněné období**.
+
+## 126.19 Související kapitoly
 
 - [Přechod z Money S3](106_Prechod_z_Money_S3.md)
 - [Přechod z POHODY](107_Prechod_z_POHODY.md)

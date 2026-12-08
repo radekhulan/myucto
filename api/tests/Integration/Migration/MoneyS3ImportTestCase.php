@@ -34,6 +34,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Převod syntetické agendy Money S3 do firmy v MyÚčtu — celý řetěz nad skutečnou DB:
@@ -43,6 +44,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 #[Group('integration')]
 abstract class MoneyS3ImportTestCase extends TestCase
 {
+    use SyntheticCnbRates;
     use OwnedSandboxDatabase;
     protected \Psr\Container\ContainerInterface $container;
     protected Connection $db;
@@ -63,6 +65,7 @@ abstract class MoneyS3ImportTestCase extends TestCase
         $ownsTransactions = in_array('fulltext-transactions', $this->groups(), true);
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             if ($ownsTransactions) {
                 $container->set(Config::class, self::sandboxConfig('money_preview'));
                 $container->set(Connection::class, self::sandboxConnection('money_preview'));
@@ -96,6 +99,9 @@ abstract class MoneyS3ImportTestCase extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db)) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {

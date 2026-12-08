@@ -490,7 +490,8 @@ final class PohodaMdbAccountingTest extends TestCase
         $counts = $export->counts();
         self::assertSame(
             ['journal' => 2, 'opening' => 1, 'first_date' => '2026-02-03', 'last_date' => '2026-02-03', 'later_years' => [],
-                'issued' => 1, 'purchase' => 2, 'internal' => 1, 'cash' => 1, 'bank' => 1, 'partners' => 1, 'contracts' => 1, 'activities' => 2],
+                'issued' => 1, 'purchase' => 2, 'internal' => 1, 'cash' => 1, 'bank' => 1, 'partners' => 1, 'contracts' => 1, 'activities' => 2,
+                'currencies' => [], 'first_document_date' => '2026-02-03'],
             $counts,
         );
         // Před opravou: deník + sedm druhů faktur zvlášť + každý číselník a položky zvlášť (přes 20).

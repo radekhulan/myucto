@@ -79,6 +79,12 @@ nástroj přepíše. Jednotlivé změny i souhrn běhu zapisuje do protokolu akt
    souboru MDB a ovladač Microsoft Access Database Engine (cesta 2), síťový
    přístup k SQL Serveru s POHODOU (cesta 3).
 5. **Klid ve firmě** pro zkoušku nanečisto.
+6. **Kurzy ČNB.** Má-li agenda doklady, bankovní účty nebo pokladny v cizí
+   měně, potřebuje převod kurzy ČNB od posledního dne před převáděným rokem do dneška. Zpracování
+   souboru i převod chybějící roky samy stáhnou z ČNB, server proto potřebuje přístup na
+   `www.cnb.cz`. Bez kurzů kontrola před převodem hlásí chybu a převod se nespustí.
+   Pokrytí kurzů uvede protokol převodu v kroku kontroly před převodem. Převod jen
+   v korunách kurzy nepotřebuje.
 
 > [!WARNING]
 > Samotný MDB ani původní zálohu POHODY na server nenahrávejte. Nahrává se
@@ -260,6 +266,7 @@ Pravidla (perioda resetu, zděděná šablona) jsou v
 <!-- cols: 30 34 36 -->
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
+| Kontrola před převodem hlásí chybějící kurzy ČNB | Server nemá přístup na `www.cnb.cz` a kurzy cizí měny za převáděné období chybí | Povolte serveru přístup na `www.cnb.cz` a převod spusťte znovu, nebo kurzy doplňte příkazem `php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply` (rok z hlášení) |
 | Nahrávání se přerušilo | Výpadek spojení | Vyberte soubor a nahrajte ho znovu |
 | Náhled exportu se nenačetl | Zpracování trvá déle, nebo selhalo | Klikněte na **Zkusit znovu** nebo **Načíst stav znovu**; nahraný export zůstává na serveru |
 | Export patří jiné firmě | IČO v exportu se liší | Zvolte správnou firmu, nebo exportujte správnou agendu |

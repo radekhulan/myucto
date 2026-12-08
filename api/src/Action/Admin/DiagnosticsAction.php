@@ -9,6 +9,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Currency\CnbRateDiagnostics;
 use MyInvoice\Service\Payroll\Document\PayrollArchiveDiagnostics;
 use MyInvoice\Service\System\DiagnosticsBundleOptions;
 use MyInvoice\Service\System\DiagnosticsBundleService;
@@ -41,6 +42,7 @@ final class DiagnosticsAction
         private readonly PayrollArchiveDiagnostics $payrollArchive,
         private readonly ImportedPostingDiagnostics $importedPostings,
         private readonly ManagedModeGuard $managed,
+        private readonly CnbRateDiagnostics $cnbRates,
     ) {}
 
     /** GET /api/admin/diagnostics */
@@ -55,6 +57,9 @@ final class DiagnosticsAction
             $environment = EnvironmentCheckService::withoutDiskSpace($environment);
         }
         $report = $this->payrollArchive->appendTo($environment);
+        if (!empty($report['facts']['database']['available'])) {
+            $report = $this->cnbRates->appendTo($report);
+        }
         $supplierId = (int) $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 0);
         $report['imported_posting_ambiguities'] = !empty($report['facts']['database']['available']) ? $this->importedPostings->report(
             $supplierId,

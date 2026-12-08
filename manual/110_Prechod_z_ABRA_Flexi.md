@@ -36,6 +36,10 @@
      firmy. Doporučujeme samostatného uživatele jen pro čtení.
 4. **Rozhodnutí o rozsahu.** Nejdřív se převádí účetnictví. Produkty a stav
    skladu se načítají samostatně až po něm.
+5. **Kurzy ČNB.** Má-li firma v ABRA Flexi doklady, bankovní účty nebo pokladny v cizí měně,
+   potřebuje převod kurzy ČNB od posledního dne před prvním převáděným obdobím do dneška.
+   Převod chybějící roky sám stáhne z ČNB, server proto potřebuje přístup na `www.cnb.cz`.
+   Bez kurzů převod skončí blokujícím důvodem a nic nezapíše.
 
 > [!TIP]
 > Převod je určen pro menší množství dat. Export dat se mezi verzemi i
@@ -144,6 +148,7 @@ a v protokolu nejsou upozornění vyžadující kontrolu.
 <!-- cols: 30 34 36 -->
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
+| Převod hlásí chybějící kurzy ČNB | Server nemá přístup na `www.cnb.cz` a kurzy cizí měny za převáděné období chybí | Povolte serveru přístup na `www.cnb.cz` a převod spusťte znovu, nebo kurzy doplňte příkazem `php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply` (rok z hlášení) |
 | IČO zdrojové a cílové firmy se liší | Připojení míří na jinou firmu | Opravte adresu připojení, nebo vyberte správnou cílovou firmu |
 | Cílová firma musí vést podvojné účetnictví | Cíl vede jiný typ účetnictví | Zvolte firmu s podvojným účetnictvím |
 | Cílové účetní období je uzavřené, nebo datum je v uzamčeném období | Převod nesmí zapisovat do uzavřeného období | Období otevřete, nebo odemkněte datum, a převod spusťte znovu |

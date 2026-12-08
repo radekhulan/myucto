@@ -14,6 +14,7 @@ use MyInvoice\Service\Report\SouhrnneHlaseniBuilder;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport as X;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Slabiny zkušebního převodu z POHODY: členění „nezapočítat do koeficientu" (ř. 21, 51),
@@ -24,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PohodaConversionDiagnosticsTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private PohodaImporter $importer;
     private string $tmp = '';
@@ -41,6 +43,7 @@ final class PohodaConversionDiagnosticsTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PohodaImporter::class);
         } catch (\Throwable $e) {
@@ -62,6 +65,9 @@ final class PohodaConversionDiagnosticsTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {

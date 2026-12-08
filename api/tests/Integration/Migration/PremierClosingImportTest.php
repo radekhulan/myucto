@@ -13,6 +13,7 @@ use MyInvoice\Service\Migration\Premier\PremierImporter;
 use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Uzávěrka převedeného roku z PREMIER (krok `closing`) nad skutečnou DB: rok uzavřený
@@ -23,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PremierClosingImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private const Y1 = SyntheticPremierBackup::YEAR1;
     private const Y2 = SyntheticPremierBackup::YEAR2;
 
@@ -42,6 +44,7 @@ final class PremierClosingImportTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PremierImporter::class);
         } catch (\Throwable $e) {
@@ -66,6 +69,9 @@ final class PremierClosingImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {

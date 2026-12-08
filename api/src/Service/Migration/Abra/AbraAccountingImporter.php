@@ -39,6 +39,7 @@ use MyInvoice\Service\Migration\Shared\MigratedPaymentWriter;
 use MyInvoice\Service\Migration\Shared\MigratedPurchaseDocument;
 use PDO;
 use Throwable;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 
 /**
  * Incrementální převod účetnictví ABRA Flexi.
@@ -71,7 +72,28 @@ final class AbraAccountingImporter
         private readonly AccountingUnitSwitch $accountingUnit,
         private readonly OtherItemService $otherItems,
         private readonly PostingService $posting,
+        private readonly MigrationExchangeRates $fxRates,
     ) {}
+
+    /**
+     * Kurzy ČNB, které převod potřebuje ({@see MigrationExchangeRates::requirement()}): cizí
+     * měny faktur, bankovních a pokladních pohybů a bankovních účtů snímku od začátku prvního
+     * převáděného období.
+     *
+     * @param list<array<string,mixed>> $periods období převodu ({@see preflight()})
+     * @return array{currencies:list<string>,from:string,to:string}
+     */
+    public static function fxRequirement(array $snapshot, array $periods): array
+    {
+        $codes = [];
+        foreach (['faktura-vydana', 'faktura-prijata', 'banka', 'pokladni-pohyb', 'bankovni-ucet'] as $evidence) {
+            foreach (AbraSource::rows($snapshot, $evidence) as $row) {
+                $codes[AbraSource::currency($row['mena'] ?? null)] = true;
+            }
+        }
+        $starts = array_values(array_filter(array_column($periods, 'starts_on'), 'is_string'));
+        return MigrationExchangeRates::requirement(array_keys($codes), $starts === [] ? date('Y-m-d') : min($starts));
+    }
 
     private ?EntryFormService $entryForms = null;
 
@@ -272,6 +294,17 @@ final class AbraAccountingImporter
         if (!$preflight['ok']) {
             $report['blocked'] = true;
             array_push($report['warnings'], ...$preflight['blockers']);
+            return $this->finish($report);
+        }
+        // Kurzy ČNB se doplní před transakcí převodu. Bez úplných kurzů převod nezačne:
+        // výsledek nesmí záviset na obsahu cache kurzů.
+        $fx = $this->fxRates->ensure(self::fxRequirement($snapshot, $preflight['periods']));
+        if (!$fx->isEmpty()) {
+            $report['fx_rates'] = $fx->toArray();
+        }
+        if (!$fx->complete()) {
+            $report['blocked'] = true;
+            $report['warnings'][] = MigrationExchangeRates::CODE_MISSING;
             return $this->finish($report);
         }
         $years = $preflight['years'];

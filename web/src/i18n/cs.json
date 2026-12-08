@@ -36715,6 +36715,19 @@
           }
         }
       },
+      "cnb_rates": {
+        "label": "Kurzy ČNB za aktuální a předchozí rok",
+        "impact": "Pro pracovní dny bez kurzu sáhne přepočet cizoměnových dokladů, úhrad a převodů účetnictví na poslední známý kurz z jiného dne nebo kurz nenajde vůbec.",
+        "fix": "Kurzy doplní noční úloha cron-cnb-rates, která chybějící dny aktuálního a předchozího roku stáhne z ročního kurzovního lístku ČNB. Hned je doplníte na serveru příkazem {command}.",
+        "actual_label": "Pracovních dnů bez kurzu",
+        "expected_label": "Sledované období",
+        "info_label": "Sledované měny",
+        "variants": {
+          "no_currency": {
+            "label": "Kurzy ČNB (instance nepoužívá cizí měny)"
+          }
+        }
+      },
       "oidc_config": {
         "label": "Přihlášení přes poskytovatele identity",
         "impact": "Neúplně nastavený poskytovatel se nezapne a jeho tlačítko chybí. Bez prefixu __Host- u session cookie může sesterská subdoména vnutit prohlížeči přihlášení do cizího účtu.",
@@ -38133,6 +38146,7 @@
       "journal_evidence_missing": "Zdroj neposkytuje účetní deník.",
       "chart_evidence_missing": "Zdroj neposkytuje účetní osnovu.",
       "payment_links_evidence_missing": "Zdroj neposkytuje vazby úhrad.",
+      "fx_rates_missing": "Chybí kurzy ČNB pro cizí měny převodu a nepodařilo se je stáhnout. Ověřte, že server má přístup na www.cnb.cz, nebo kurzy doplňte příkazem php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply a převod spusťte znovu.",
       "journal_unchanged_reconciliation_skipped": "Deník se nezměnil. Opakovaná účetní kontrola nebyla potřebná.",
       "journal_zero_entries_skipped": "Nulové technické řádky zdrojového deníku byly vynechány; jejich počet je v protokolu.",
       "journal_foreign_bank_transfer_ambiguous": "Cizoměnový přesun mezi bankovními nebo pokladními účty nemá jednoznačné přiřazení měny. Zkontrolujte zdrojovou kontaci.",
@@ -48741,6 +48755,11 @@
         "title": "Bankovní účet v cizí měně převedený v Kč",
         "hint": "Účet v EUR či jiné měně s výpisy a pohyby v korunách, nahrané výpisy v jiné měně.",
         "description": "Převod z POHODY dřív zakládal všechny bankovní účty v Kč. Oprava převede výpisy, pohyby, párování a deník analytiky účtu na jeho měnu; výpisy nahrané po převodu přepne jen s volbou."
+      },
+      "imported_foreign_statement_balances": {
+        "title": "Převzaté výpisy v cizí měně bez stavů",
+        "hint": "Výpisy účtu v EUR či jiné měně bez počátečního a konečného stavu.",
+        "description": "Převod nechal výpisy účtu v cizí měně bez stavů, když počáteční stav v měně neuměl určit (chyběl kurz ČNB, nebo daňová evidence převzala počáteční stav jako pohyb). Oprava spočte stavy od jednoznačného počátečního stavu: konečného stavu předchozího roku, pohybu počátečního stavu, nebo deníku přepočteného kurzem ČNB. Ostatní účty jen vypíše ke kontrole."
       },
       "imported_statement_balances": {
         "title": "Stavy převzatých výpisů proti deníku",

@@ -44,12 +44,21 @@ function variantKey(check: DiagnosticCheck, part: string): string | null {
   return te(key) ? key : null
 }
 
+/** Jednoduché hodnoty z `meta` jako parametry textu (příkaz k nápravě, počet dnů). */
+function textParams(check: DiagnosticCheck): Record<string, string | number> {
+  const params: Record<string, string | number> = {}
+  for (const [name, value] of Object.entries(check.meta ?? {})) {
+    if (typeof value === 'string' || typeof value === 'number') params[name] = value
+  }
+  return params
+}
+
 /** Popisek kontroly z i18n; když klíč chybí, ukáže se aspoň `id`. */
 function checkText(check: DiagnosticCheck, part: 'label' | 'impact' | 'fix'): string {
   const variant = variantKey(check, part)
-  if (variant) return t(variant)
+  if (variant) return t(variant, textParams(check))
   const key = `diagnostics.checks.${check.id}.${part}`
-  return te(key) ? t(key) : part === 'label' ? check.id : ''
+  return te(key) ? t(key, textParams(check)) : part === 'label' ? check.id : ''
 }
 
 /** Popisek hodnoty — kontrola i její varianta si ho smí přebít vlastním klíčem. */

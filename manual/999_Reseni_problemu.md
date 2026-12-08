@@ -582,6 +582,28 @@ nedokončili, v detailu snapshotu klikněte na **Vytvořit nový odkaz EPO**. No
 nic neodesílá. Úspěšné otevření formuláře také není důkaz podání, rozhoduje až potvrzení
 podatelny nahrané nebo převzaté do archivu.
 
+#### 999.5.6.10 Diagnostika hlásí chybějící kurzy ČNB
+
+Kontrola **Kurzy ČNB za aktuální a předchozí rok** v `Systém → Diagnostika` hledá
+pracovní dny od 1. ledna předchozího roku do dneška, ke kterým v kurzové historii chybí
+kurz některé cizí měny, kterou instance používá (měny firem a valutových pokladen).
+Víkendy a svátky se nepočítají, ty kryje kurz posledního vyhlášeného dne. Kontrola čte
+jen databázi a ČNB se neptá.
+
+Varování uvádí počet pracovních dnů bez kurzu, chybějící úseky po měnách a sledované
+období. Dokud kurz chybí, přepočet cizoměnového dokladu nebo úhrady sáhne na poslední
+známý kurz z jiného dne a převod účetnictví z jiného programu kurz nenajde. Náprava:
+
+- počkejte na další běh úlohy `cron-cnb-rates`, která chybějící roky doplní z ročního
+  kurzovního lístku ČNB sama, nebo
+- doplňte kurzy hned příkazem, který kontrola uvádí v nápravě, například
+  `php api/bin/backfill-cnb-rates.php --from=2025 --to=2026 --apply`.
+
+Stejné doplnění proběhne i po každé aktualizaci (krok `cnb-rate-history` v `migrate.php`).
+Když ČNB není dostupná, aktualizace doběhne a kurzy doplní až noční úloha. Instalace bez
+odchozího přístupu na internet může stahování ročních kurzovních lístků vypnout proměnnou
+prostředí `MYINVOICE_CNB_OFFLINE=1`. Instance bez cizích měn je v pořádku.
+
 ### 999.5.7 Výkon
 
 #### 999.5.7.1 Dashboard se otevírá pomalu

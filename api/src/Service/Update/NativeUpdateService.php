@@ -30,7 +30,9 @@ use Throwable;
  *   4. extract    — do staging dir, s validací všech cest v archivu
  *   5. backup     — soubory, které swap přepíše, se PŘESUNOU stranou (pro rollback)
  *   6. swap       — nasazení bundlu přes instalaci (bez mazání)
- *   7. migrate    — `php api/bin/migrate.php` už novým kódem
+ *   7. migrate    — `php api/bin/migrate.php` už novým kódem, včetně auto-backfillů
+ *                   (např. doplnění kurzů ČNB aktuálního a předchozího roku); selhání
+ *                   auto-backfillu migrate.php jen vypíše, aktualizaci nezastaví
  *   8. finish     — teprve teď se přepíše `VERSION`
  *
  * ⚠️ **Swap nesmí zvýšit počet souborů na svazku.** Záloha vzniká PŘESUNEM

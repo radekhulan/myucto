@@ -9,6 +9,7 @@ use MyInvoice\Service\Migration\Premier\PremierImporter;
 use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use MyInvoice\Tests\Integration\Migration\Shared\SharedMigrationDbTestCase;
 use PHPUnit\Framework\Attributes\Group;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Vlastní bankový účet firmy z PREMIER patří mezi účty firmy v měnách stejně jako po
@@ -18,10 +19,14 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('integration')]
 final class PremierBankAccountsTest extends SharedMigrationDbTestCase
 {
+    use SyntheticCnbRates;
     private string $tmp = '';
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         parent::tearDown();
         if ($this->tmp !== '' && is_dir($this->tmp)) {
             $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->tmp, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
@@ -45,6 +50,7 @@ final class PremierBankAccountsTest extends SharedMigrationDbTestCase
         mkdir($this->tmp, 0755, true);
         $dir = $this->tmp . DIRECTORY_SEPARATOR . 'backup';
         PremierBackup::extractArchive(SyntheticPremierBackup::writeCab($this->tmp . DIRECTORY_SEPARATOR . 'zaloha.icab', $this->tmp, false, []), $dir);
+        $this->useSyntheticCnbRates($this->container);
         $importer = $this->container->get(PremierImporter::class);
 
         foreach ([SyntheticPremierBackup::YEAR1, SyntheticPremierBackup::YEAR1] as $year) {

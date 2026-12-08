@@ -87,11 +87,21 @@ final class PremierImportJobService extends AbstractImportJobService
             throw new PremierException('no_agenda', 'Záloha neobsahuje žádný účetní zápis.');
         }
         $first = $agendas[0];
+        // Měny zálohy a příprava kurzů ČNB (síť jen tady, v jobu): náhled je pak čte z meta.json.
+        $backup = PremierBackup::open((string) $extracted);
+        $currencies = PremierImporter::backupCurrencies($backup);
+        $fx = null;
+        try {
+            $fx = $this->importer->prepareFxRates($supplierId, $backup, min(array_map(static fn (array $a): int => (int) $a['year'], $agendas)), $currencies);
+        } catch (\Throwable $e) {
+            error_log(sprintf('PREMIER: příprava kurzů ČNB zálohy %s firmy %d selhala: %s', $token, $supplierId, (string) $e));
+        }
         return [
             'meta' => [
                 'company' => ['ico' => (string) $first['ico'], 'dic' => (string) $first['dic'], 'name' => (string) $first['company']],
                 'agendas' => $agendas,
-            ],
+                'fx_currencies' => $currencies,
+            ] + ($fx !== null ? ['fx_rates' => $fx] : []),
             'activity' => ['agendas' => array_map(static fn (array $a): string => $a['ico'] . '/' . $a['year'], $agendas)],
             'log' => 'Záloha PREMIER načtena (' . count($agendas) . ' účetních let).',
         ];
@@ -171,7 +181,8 @@ final class PremierImportJobService extends AbstractImportJobService
                     'log' => ($dryRun ? 'Zkouška nanečisto' : 'Ostrý převod') . " agendy IČO {$agenda['ico']}, rok {$year}.",
                     'kind' => 'accounting',
                     'import' => fn (?callable $progress, ?callable $cancel): object
-                        => $this->importer->run($supplierId, $userId, $backup, $year, $dryRun, $runId, $progress, $cancel, (bool) ($params['accept_differences'] ?? false)),
+                        => $this->importer->run($supplierId, $userId, $backup, $year, $dryRun, $runId, $progress, $cancel, (bool) ($params['accept_differences'] ?? false),
+                            is_array($meta['fx_currencies'] ?? null) ? array_values(array_map('strval', $meta['fx_currencies'])) : null),
                 ];
             });
     }

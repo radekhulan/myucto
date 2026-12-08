@@ -12,9 +12,9 @@ use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\BankLedgerAccount;
 use MyInvoice\Service\Bank\GpcParser;
-use MyInvoice\Service\Currency\CnbExchangeRateClient;
 use MyInvoice\Service\Migration\Shared\BankAccountRegistrar;
 use MyInvoice\Service\Migration\Shared\BankTransactionLinks;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use PDO;
 
 /**
@@ -86,7 +86,7 @@ final class PohodaForeignBankRepair
         private readonly Connection $db,
         private readonly PohodaForeignBank $foreign,
         private readonly SupplierBankAccountRepository $bankAccounts,
-        private readonly CnbExchangeRateClient $cnb,
+        private readonly MigrationExchangeRates $fxRates,
         private readonly DocumentLockService $locks,
         private readonly ActivityLogger $activity,
         private readonly BankLedgerAccount $ledger,
@@ -1011,8 +1011,9 @@ final class PohodaForeignBankRepair
 
     /**
      * Kurzy ČNB měny k datům: z uložených kurzů (víkend a svátek = poslední vyhlášený kurz
-     * nejvýš týden před), chybějící pracovní den z ČNB přes {@see CnbExchangeRateClient}
-     * (uloží se pro všechny), bez `$fetch` zůstane bez kurzu.
+     * nejvýš týden před). S `$fetch` chybějící roky nejdřív doplní sdílená příprava kurzů
+     * převodů ({@see MigrationExchangeRates::ensure()}, roční soubory ČNB), bez `$fetch`
+     * zůstane den bez kurzu.
      *
      * @param list<string> $dates
      * @return array<string,?float>
@@ -1023,16 +1024,11 @@ final class PohodaForeignBankRepair
             return [];
         }
         sort($dates);
-        $load = function () use ($currency, $dates): array {
-            $stmt = $this->db->pdo()->prepare('SELECT rate_date, rate FROM exchange_rates WHERE currency_code = ? AND rate_date >= ? AND rate_date <= ? ORDER BY rate_date');
-            $stmt->execute([$currency, (new \DateTimeImmutable($dates[0]))->modify('-10 days')->format('Y-m-d'), end($dates)]);
-            $out = [];
-            foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$d, $r]) {
-                $out[(string) $d] = (float) $r;
-            }
-            return $out;
-        };
-        $known = $load();
+        $from = (new \DateTimeImmutable($dates[0]))->modify('-10 days')->format('Y-m-d');
+        if ($fetch) {
+            $this->fxRates->ensure(['currencies' => [$currency], 'from' => $from, 'to' => (string) end($dates)]);
+        }
+        $known = $this->fxRates->ratesBetween($currency, $from, (string) end($dates));
         $resolve = static function (array $known, string $date): ?float {
             if (isset($known[$date])) {
                 return $known[$date];
@@ -1058,16 +1054,7 @@ final class PohodaForeignBankRepair
         };
         $out = [];
         foreach ($dates as $date) {
-            $rate = $resolve($known, $date);
-            if ($rate === null && $fetch) {
-                $hit = $this->cnb->getRate($currency, new \DateTimeImmutable($date));
-                if ($hit !== null && $hit['source'] !== 'last_known' && $hit['rate_date'] <= $date
-                    && (new \DateTimeImmutable($hit['rate_date'])) >= (new \DateTimeImmutable($date))->modify('-7 days')) {
-                    $rate = (float) $hit['rate'];
-                    $known[$date] = $rate;
-                }
-            }
-            $out[$date] = $rate;
+            $out[$date] = $resolve($known, $date);
         }
         return $out;
     }

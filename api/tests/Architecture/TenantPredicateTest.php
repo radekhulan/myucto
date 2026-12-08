@@ -447,6 +447,10 @@ final class TenantPredicateTest extends TestCase
 
         // Feature-detekce schématu, data nečte.
         'DemoProvisioner.php::assertSchemaReady' => 'kontrola existence tabulky, bez čtení dat',
+
+        // Kurzovní historie `exchange_rates` je jedna pro celou instanci (cron, aktualizace,
+        // Diagnostika superadmina), proto se hlídají měny všech firem. Vrací jen kódy měn.
+        'CnbRateGapFiller.php::currencies' => 'kódy měn všech firem pro sdílenou historii kurzů ČNB',
     ];
 
     /**

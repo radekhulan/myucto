@@ -18,6 +18,7 @@ use MyInvoice\Service\Migration\MoneyS3\AccountingUnitSwitch;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Shared\FiscalYearMismatchException;
 use MyInvoice\Service\Migration\Shared\ImportedTaxDocumentSettlement;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use MyInvoice\Service\Migration\Shared\PayrollMigrationNotice;
 use MyInvoice\Service\Migration\Shared\VatCoefficientSeeder;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
@@ -76,6 +77,7 @@ final class PohodaImporter
         private readonly PohodaForeignIssuedRepair $foreignIssued,
         private readonly ImportedTaxDocumentSettlement $taxDocumentSettlement,
         private readonly InvoicePdfRenderer $pdf,
+        private readonly MigrationExchangeRates $fxRates,
     ) {}
 
     /**
@@ -135,6 +137,50 @@ final class PohodaImporter
     public function companyCalendar(int $supplierId): FiscalCalendar
     {
         return $this->periods->fiscalCalendar($supplierId);
+    }
+
+    /**
+     * Kurzy ČNB, které převod agendy potřebuje ({@see MigrationExchangeRates::requirement()}):
+     * cizí měny dokladů a bankovních účtů z přehledu exportu (`$counts` z `meta.json`, bez
+     * něj se spočítá průchodem exportem), od začátku období agendy nebo nejstaršího dokladu.
+     *
+     * @param array<string,mixed>|null $counts přehled agendy ({@see PohodaExport::counts()})
+     * @return array{currencies:list<string>,from:string,to:string}
+     */
+    public static function fxRequirement(PohodaExport $export, ?PohodaAgendaYear $agendaYear, ?array $counts = null): array
+    {
+        if (!is_array($counts) || !array_key_exists('currencies', $counts)) {
+            $counts = $export->counts();
+        }
+        $start = sprintf('%04d-01-01', $export->year);
+        if ($agendaYear !== null && $agendaYear->sourceStart < $start) {
+            $start = $agendaYear->sourceStart;
+        }
+        return MigrationExchangeRates::requirement((array) $counts['currencies'], $start,
+            [$counts['first_document_date'] ?? null, $counts['first_date'] ?? null]);
+    }
+
+    /**
+     * Kontrola kurzů pro náhled průvodce: jen z databáze, bez sítě. `$attempted` = příprava
+     * exportu už kurzy zkusila stáhnout (chybějící kurz je pak blokující chyba).
+     *
+     * @param array<string,mixed>|null $counts
+     * @return list<array{level:string,code:string,message:string,context:array<string,mixed>}>
+     */
+    public function fxPreflight(PohodaExport $export, ?PohodaAgendaYear $agendaYear, ?array $counts, bool $attempted): array
+    {
+        return MigrationExchangeRates::preflight($this->fxRates->check(self::fxRequirement($export, $agendaYear, $counts)), $attempted);
+    }
+
+    /**
+     * Doplní kurzy ČNB pro agendu (síť; job zpracování exportu a začátek převodu na pozadí).
+     *
+     * @param array<string,mixed>|null $counts
+     * @return array<string,mixed> výsledek do `meta.json` agendy (`fx_rates`)
+     */
+    public function prepareFxRates(PohodaExport $export, ?array $counts): array
+    {
+        return $this->fxRates->ensure(self::fxRequirement($export, null, $counts))->toArray() + ['attempted_at' => date('c')];
     }
 
     /**
@@ -336,7 +382,7 @@ final class PohodaImporter
      *        mzdy, které firma převzít nemůže, protokol zapíše jako upozornění ({@see PayrollMigrationNotice})
      * @param bool $allowFiledVat daňová evidence převezme pokladní doklady s DPH i do podaného období DPH ({@see PohodaContext::$allowFiledVat})
      */
-    public function run(int $supplierId, int $userId, PohodaExport $export, bool $dryRun, ?int $runId = null, ?callable $progress = null, ?callable $shouldCancel = null, array $skipYears = [], bool $acceptDifferences = false, ?array $stock = null, bool $relinkOnly = false, bool $keepOwnJournal = false, ?array $payroll = null, ?array $selectedYears = null, bool $allowFiledVat = false): ImportProtocol
+    public function run(int $supplierId, int $userId, PohodaExport $export, bool $dryRun, ?int $runId = null, ?callable $progress = null, ?callable $shouldCancel = null, array $skipYears = [], bool $acceptDifferences = false, ?array $stock = null, bool $relinkOnly = false, bool $keepOwnJournal = false, ?array $payroll = null, ?array $selectedYears = null, bool $allowFiledVat = false, ?array $fxCounts = null): ImportProtocol
     {
         // Dorovnání: deník nese i vlastní zápisy, rozdíl proti POHODĚ je očekávaný a hlásí se.
         $acceptDifferences = $acceptDifferences || $keepOwnJournal;
@@ -356,7 +402,10 @@ final class PohodaImporter
             'skipped_years' => $skipYears,
             'relink_only' => $relinkOnly,
         ]);
-        $preflight = $this->preflight($supplierId, $export, $skipYears, null, $agendaYear, $relinkOnly, $keepOwnJournal);
+        // Kurzy ČNB se doplní před kontrolou a před transakcí zkoušky nanečisto (ta se vrací).
+        // Bez úplných kurzů převod nezačne: výsledek nesmí záviset na obsahu cache kurzů.
+        $fxPreflight = MigrationExchangeRates::preflight($this->fxRates->ensure(self::fxRequirement($export, $agendaYear, $fxCounts)));
+        $preflight = [...$this->preflight($supplierId, $export, $skipYears, null, $agendaYear, $relinkOnly, $keepOwnJournal), ...$fxPreflight];
         $protocol->set('preflight', $preflight);
         $protocol->begin(self::STEP_PREFLIGHT);
         foreach ($preflight as $m) {
@@ -371,6 +420,7 @@ final class PohodaImporter
         // v historii převodů. Převod účetnictví nezastaví, zaúčtování mezd nese deník.
         PayrollMigrationNotice::warn($protocol, self::STEP_PREFLIGHT,
             PayrollMigrationNotice::forSupplier($this->payrollAccess, $supplierId, $payroll));
+        MigrationExchangeRates::protocolInfo($protocol, self::STEP_PREFLIGHT, $fxPreflight);
         if ($protocol->hasErrors()) {
             $protocol->fail(self::STEP_PREFLIGHT);
             return $protocol;

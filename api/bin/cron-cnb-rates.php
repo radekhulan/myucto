@@ -22,14 +22,20 @@ declare(strict_types=1);
  * se prostě nevyhlásí — konzumenti mají last-known fallback (§ 4 ZoÚ stejně velí
  * kurz vyhlášený k rozhodnému dni).
  *
+ * Mezery aktuálního a předchozího roku: po denním okně úloha zkontroluje kurzy měn, které
+ * instance používá, od 1. 1. předchozího roku a chybějící roky doplní z ročního souboru ČNB
+ * ({@see \MyInvoice\Service\Currency\CnbRateGapFiller}, jeden request na rok, uložené
+ * kurzy nepřepisuje). Úplná tabulka síť nevolá. Výpadek ČNB skončí v reportu
+ * (`year_failed`, `year_error`), úlohu neshodí.
+ *
  * Idempotentní: INSERT ... ON DUPLICATE KEY UPDATE, opakovaný běh nic neduplikuje.
- * Pro jednorázové doplnění CELÉ historie slouž `api/bin/backfill-cnb-rates.php`
+ * Pro jednorázové doplnění starší historie slouž `api/bin/backfill-cnb-rates.php`
  * (roční export ČNB, jeden request na rok).
  *
  * Použití:
  *   php api/bin/cron-cnb-rates.php
  *   php api/bin/cron-cnb-rates.php --days=90     — širší okno na dohnání mezer
- *   php api/bin/cron-cnb-rates.php --dry-run     — jen vypíše, které dny chybí
+ *   php api/bin/cron-cnb-rates.php --dry-run     — jen vypíše, které dny chybí (i za oba roky)
  */
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -44,6 +50,7 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Cron\CronRun;
 use MyInvoice\Service\Currency\CnbExchangeRateClient;
+use MyInvoice\Service\Currency\CnbRateGapFiller;
 
 /** Kolik dnů zpět se standardně kontroluje. Měsíc pokryje i delší výpadek hostingu. */
 const DEFAULT_DAYS = 30;
@@ -136,6 +143,22 @@ if ($dryRun) {
     $report['days_missing'] = count($missing);
 }
 
+// Mezery aktuálního a předchozího roku z ročních souborů ČNB. fill() výjimku nevyhazuje.
+/** @var CnbRateGapFiller $filler */
+$filler = $container->get(CnbRateGapFiller::class);
+$year = $filler->fill(apply: !$dryRun);
+$report += [
+    'year_from'         => $year['from'],
+    'year_currencies'   => $year['currencies'],
+    'year_gap_days'     => $year['gap_days'],
+    'year_fetched_days' => $year['fetched_days'],
+    'year_missing_days' => $year['missing_days'],
+    'year_failed'       => $year['failed_years'],
+];
+if ($year['error'] !== null) {
+    $report['year_error'] = $year['error'];
+}
+
 $ms = (int) ((microtime(true) - $startedAt) * 1000);
 
 if ($dryRun) {
@@ -157,5 +180,15 @@ if ($dryRun) {
         $report['days_unpublished'],
     );
 }
+printf(
+    "  roky od %s (%s): %d prac. dnů bez kurzu, %d doplněno, %d chybí%s%s\n",
+    $year['from'],
+    $year['currencies'] === [] ? 'bez cizích měn' : implode(', ', $year['currencies']),
+    $year['gap_days'],
+    $year['fetched_days'],
+    $year['missing_days'],
+    $year['failed_years'] === [] ? '' : ', stažení selhalo: ' . implode(', ', $year['failed_years']),
+    $year['error'] === null ? '' : ', chyba: ' . $year['error'],
+);
 
 $run->finish('ok', $report);

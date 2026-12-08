@@ -7,7 +7,10 @@ namespace MyInvoice\Tests\Integration\Migration;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PremierImportRepository;
+use MyInvoice\Service\Currency\CnbYearRateSource;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
+use MyInvoice\Tests\Support\FakeCnbYearRateSource;
 use MyInvoice\Service\Migration\Premier\DocumentLinker;
 use MyInvoice\Service\Migration\Premier\PremierBackup;
 use MyInvoice\Service\Migration\Premier\PremierContext;
@@ -22,6 +25,7 @@ use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Převod syntetické zálohy PREMIER (iCAB) do firmy v MyÚčtu rok po roku - celý řetěz nad
@@ -32,6 +36,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PremierImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     private Connection $db;
     private PremierImporter $importer;
     private PremierReconciler $reconciler;
@@ -52,6 +57,7 @@ final class PremierImportTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(PremierImporter::class);
             $this->reconciler = $container->get(PremierReconciler::class);
@@ -80,6 +86,9 @@ final class PremierImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->inTx) {
             $pdo = $this->db->pdo();
             if ($pdo->inTransaction()) {
@@ -662,6 +671,36 @@ final class PremierImportTest extends TestCase
      * Firma bez eura v číselníku měn převezme tentýž export
      * v Kč (jak to bylo dřív) - přiznání DPH, KH, OSS podání i deník obou firem se shodují.
      */
+    /**
+     * Záloha s doklady v EUR: bez kurzů ČNB (ČNB nedostupná) převod nezačne a nic nezapíše,
+     * s dostupnou ČNB doplní kurzy sám a pokrytí uvede v protokolu.
+     */
+    public function testForeignBackupNeedsCnbRatesBeforeImport(): void
+    {
+        $backup = $this->backup(true, ['oss_eur' => true, 'eur_exact' => true]);
+        self::assertContains('EUR', PremierImporter::backupCurrencies($backup));
+        $this->db->pdo()->exec("DELETE FROM exchange_rates WHERE currency_code IN ('EUR', 'USD', 'JPY') AND rate_date >= '2024-01-01'");
+        $supplierId = $this->supplier();
+        $result = $this->importerWith(new FakeCnbYearRateSource(fail: true))->run($supplierId, $this->userId, $backup, SyntheticPremierBackup::YEAR1, true)->toArray();
+        self::assertSame('preflight', $result['failure']);
+        self::assertContains(MigrationExchangeRates::CODE_MISSING, array_column($result['steps'][0]['messages'], 'code'));
+        self::assertSame(0, $this->rows('journal_entries', $supplierId, '1 = 1'));
+
+        $source = new FakeCnbYearRateSource();
+        $result = $this->importerWith($source)->run($supplierId, $this->userId, $backup, SyntheticPremierBackup::YEAR1, true)->toArray();
+        self::assertNotSame('preflight', $result['failure'] ?? null);
+        self::assertNotSame([], $source->calls);
+        self::assertContains(MigrationExchangeRates::CODE_COVERAGE, array_column($result['steps'][0]['messages'], 'code'));
+    }
+
+    private function importerWith(FakeCnbYearRateSource $source): PremierImporter
+    {
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $container->set(CnbYearRateSource::class, $source);
+        return $container->get(PremierImporter::class);
+    }
+
     public function testForeignCurrencyDocumentsAreTakenOverInTheirCurrencyWithIdenticalReturns(): void
     {
         $container = Bootstrap::buildContainer();

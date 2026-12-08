@@ -16,6 +16,7 @@ use MyInvoice\Tests\Fixtures\MoneyS3\Ms3FixtureWriter;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * EP-1: majetek vyřazený v jiném systému a převzatý převodem (Money S3). Karta je
@@ -30,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class DppoMigratedDisposalTest extends TestCase
 {
+    use SyntheticCnbRates;
     private const JOURNAL_FIELDS = [
         ['Cislo', 'L', 4], ['Zdroj', 'C', 2], ['Doklad', 'C', 10], ['Datum', 'D', 2], ['DatPlnDPH', 'D', 2],
         ['Popis', 'C', 50], ['UcMD', 'C', 6], ['UcD', 'C', 6], ['Castka', 'E', 10], ['Stred', 'C', 10], ['Zakazka', 'C', 10], ['ParICO', 'C', 12], ['Del', 'B', 1],
@@ -52,6 +54,7 @@ final class DppoMigratedDisposalTest extends TestCase
         }
         try {
             $container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($container);
             $this->db = $container->get(Connection::class);
             $this->importer = $container->get(MoneyS3Importer::class);
             $this->provider = $container->get(DppoReturnDataProvider::class);
@@ -73,6 +76,9 @@ final class DppoMigratedDisposalTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db) && $this->db->pdo()->inTransaction()) {
             $this->db->pdo()->rollBack();
         }

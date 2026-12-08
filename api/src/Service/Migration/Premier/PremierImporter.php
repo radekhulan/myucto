@@ -15,6 +15,7 @@ use MyInvoice\Service\Migration\MoneyS3\AccountingUnitSwitch;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Pohoda\PartnerImporter as PohodaPartners;
 use MyInvoice\Service\Migration\Shared\FiscalYearMismatchException;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use MyInvoice\Service\Migration\Shared\MigrationPeriods;
 use MyInvoice\Service\Migration\Shared\VatCoefficientSeeder;
 use MyInvoice\Service\Payroll\Migration\PayrollMigrationModuleSetup;
@@ -62,6 +63,7 @@ final class PremierImporter
         private readonly ClosingImporter $closing,
         private readonly TableStatistics $statistics,
         private readonly VatCoefficientSeeder $coefficients,
+        private readonly MigrationExchangeRates $fxRates,
     ) {}
 
     /** @return list<string> */
@@ -105,6 +107,65 @@ final class PremierImporter
             return PremierBackup::withoutMonths($agendas);
         }
         return $backup()->withOverview($agendas)->companyOverview($agendas, $calendar);
+    }
+
+    /**
+     * Cizí měny zálohy: faktury (`FA_OUT`, `FA_IN`) a bankovní řady (`DOKL_PU`).
+     *
+     * @return list<string>
+     */
+    public static function backupCurrencies(PremierBackup $backup): array
+    {
+        $codes = [];
+        foreach (['FA_OUT', 'FA_IN', 'DOKL_PU'] as $table) {
+            if (!$backup->hasTable($table)) {
+                continue;
+            }
+            foreach ($backup->rows($table) as $row) {
+                $codes[strtoupper(trim((string) ($row['MENA'] ?? '')))] = true;
+            }
+        }
+        $codes = array_keys(array_filter($codes, static fn (bool $v, string $code): bool
+            => preg_match('/^[A-Z]{3}$/D', $code) === 1 && $code !== 'CZK', ARRAY_FILTER_USE_BOTH));
+        sort($codes);
+        return $codes;
+    }
+
+    /**
+     * Kurzy ČNB, které převod roku potřebuje ({@see MigrationExchangeRates::requirement()}):
+     * měny zálohy od začátku účetního roku firmy do dneška.
+     *
+     * @param list<string>|null $currencies
+     * @return array{currencies:list<string>,from:string,to:string}
+     */
+    public function fxRequirement(int $supplierId, PremierBackup $backup, int $year, ?array $currencies = null): array
+    {
+        $currencies ??= self::backupCurrencies($backup);
+        return MigrationExchangeRates::requirement($currencies,
+            (new MigrationPeriods($this->periods))->calendar($supplierId)->periodStart($year));
+    }
+
+    /**
+     * Kontrola kurzů pro náhled průvodce (jen databáze, bez sítě).
+     *
+     * @param list<string>|null $currencies
+     * @return list<array{level:string,code:string,message:string,context:array<string,mixed>}>
+     */
+    public function fxPreflight(int $supplierId, PremierBackup $backup, int $year, ?array $currencies, bool $attempted): array
+    {
+        return MigrationExchangeRates::preflight($this->fxRates->check($this->fxRequirement($supplierId, $backup, $year, $currencies)), $attempted);
+    }
+
+    /**
+     * Doplní kurzy ČNB pro nejstarší rok zálohy (síť; job nahrání). Výsledek jde do `meta.json`.
+     *
+     * @param list<string> $currencies
+     * @return array<string,mixed>
+     */
+    public function prepareFxRates(int $supplierId, PremierBackup $backup, int $firstYear, array $currencies): array
+    {
+        return $this->fxRates->ensure($this->fxRequirement($supplierId, $backup, $firstYear, $currencies))->toArray()
+            + ['attempted_at' => date('c')];
     }
 
     /**
@@ -201,7 +262,7 @@ final class PremierImporter
      * @param (callable():bool)|null $shouldCancel
      * @param bool $acceptDifferences ostrý převod přijme rozdíly k přijetí ({@see ImportProtocol::difference()})
      */
-    public function run(int $supplierId, int $userId, PremierBackup $backup, int $year, bool $dryRun, ?int $runId = null, ?callable $progress = null, ?callable $shouldCancel = null, bool $acceptDifferences = false): ImportProtocol
+    public function run(int $supplierId, int $userId, PremierBackup $backup, int $year, bool $dryRun, ?int $runId = null, ?callable $progress = null, ?callable $shouldCancel = null, bool $acceptDifferences = false, ?array $fxCurrencies = null): ImportProtocol
     {
         $protocol = new ImportProtocol($dryRun ? 'dry_run' : 'import', $acceptDifferences);
         $protocol->set('agenda', [
@@ -210,7 +271,10 @@ final class PremierImporter
             'program' => 'PREMIER',
             'company' => $backup->company,
         ]);
-        $preflight = $this->preflight($supplierId, $backup, $year);
+        // Kurzy ČNB se doplní před kontrolou a před transakcí zkoušky nanečisto. Bez úplných
+        // kurzů převod nezačne: výsledek nesmí záviset na obsahu cache kurzů.
+        $fxPreflight = MigrationExchangeRates::preflight($this->fxRates->ensure($this->fxRequirement($supplierId, $backup, $year, $fxCurrencies)));
+        $preflight = [...$this->preflight($supplierId, $backup, $year), ...$fxPreflight];
         $protocol->set('preflight', $preflight);
         $protocol->begin(self::STEP_PREFLIGHT);
         foreach ($preflight as $m) {
@@ -218,6 +282,7 @@ final class PremierImporter
                 $protocol->error(self::STEP_PREFLIGHT, $m['code'], $m['message'], $m['context']);
             }
         }
+        MigrationExchangeRates::protocolInfo($protocol, self::STEP_PREFLIGHT, $fxPreflight);
         if ($protocol->hasErrors()) {
             $protocol->fail(self::STEP_PREFLIGHT);
             return $protocol;

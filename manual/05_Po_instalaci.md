@@ -228,7 +228,7 @@ viz [§ 95.11](95_Multi_supplier.md#9511-krok-za-krokem-smazat-firmu)); auditní
 | `cron-vat-clearing` | 1× měsíčně 1. dne 04:30; interní doklad zúčtování DPH za skončené období ([§ 84.3.3](66_Ucetni_osnova.md#6686-mesicni-zuctovani-dph)) |
 | `cron-vat-status-apply` | 1× denně 00:30; aplikuje plánované změny plátcovství DPH v den účinnosti |
 | `cron-journal-integrity-check` | 1× denně 02:30; čtecí kontrola integrity deníku |
-| `cron-cnb-rates` | 1× denně 15:00; stahuje kurzovní lístek ČNB do kurzové historie a dohání mezery za posledních 30 dnů. Bez ní se kurzy plní jen náhodně při prvním dotazu a cizoměnová úhrada ke dni bez kurzu se nemá čím ocenit |
+| `cron-cnb-rates` | 1× denně 15:00; stahuje kurzovní lístek ČNB do kurzové historie a dohání mezery za posledních 30 dnů. Pak zkontroluje kurzy měn, které instance používá, za aktuální a předchozí rok a chybějící roky doplní z ročního kurzovního lístku ČNB (jeden požadavek na rok, uložené kurzy nemění). Bez ní se kurzy plní jen náhodně při prvním dotazu a cizoměnová úhrada ke dni bez kurzu se nemá čím ocenit |
 | `cron-license-renew` | každou hodinu v 15. minutě; server se běžně kontroluje 1× denně, kolem platby a při prodlení 1× za hodinu |
 | `cron-maintenance-notice` | každých 15 minut; ohlášení plánované údržby od provozovatele (ve spravovaném provozu povinné, jinak volitelné přes `maintenance_notice.enabled`) |
 | `cron-version-check` | 1× denně 06:00; kontrola dostupné aktualizace |

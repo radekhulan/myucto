@@ -37,6 +37,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 /**
  * Dávkový převod více záloh Money S3 nad skutečnou DB: firmy podle IČO v záloze se
@@ -47,6 +48,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 #[Group('integration')]
 final class MoneyS3BatchImportTest extends TestCase
 {
+    use SyntheticCnbRates;
     use OwnedSandboxDatabase;
     private const ICO_A = '24681351';
     private const ICO_B = '13579240';
@@ -69,6 +71,7 @@ final class MoneyS3BatchImportTest extends TestCase
         $ownsTransactions = in_array('fulltext-transactions', $this->groups(), true);
         try {
             $this->container = Bootstrap::buildContainer();
+            $this->useSyntheticCnbRates($this->container);
             if ($ownsTransactions) {
                 $this->container->set(Config::class, self::sandboxConfig('money_batch_preview'));
                 $this->container->set(Connection::class, self::sandboxConnection('money_batch_preview'));
@@ -110,6 +113,9 @@ final class MoneyS3BatchImportTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if ($this->officeId > 0) {
             foreach (glob(MoneyS3BatchUploads::store()->base($this->officeId) . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
                 MoneyS3BatchUploads::store()->purge($this->officeId, basename($dir));

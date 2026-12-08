@@ -31,10 +31,12 @@ use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use MyInvoice\Tests\Support\SyntheticCnbRates;
 
 #[Group('integration')]
 final class PohodaForeignIssuedRepairTest extends TestCase
 {
+    use SyntheticCnbRates;
     use OwnedSandboxDatabase;
 
     private Connection $db;
@@ -44,6 +46,7 @@ final class PohodaForeignIssuedRepairTest extends TestCase
     protected function setUp(): void
     {
         $container = Bootstrap::buildContainer();
+        $this->useSyntheticCnbRates($container);
         $container->set(Config::class, self::sandboxConfig('pohoda_fx_issued_repair'));
         $container->set(Connection::class, $this->db = self::sandboxConnection('pohoda_fx_issued_repair'));
         $this->container = $container;
@@ -53,6 +56,9 @@ final class PohodaForeignIssuedRepairTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (isset($this->db) && !$this->db->pdo()->inTransaction()) {
+            $this->purgeSyntheticCnbRates($this->db);
+        }
         if (isset($this->db)) {
             $this->db->close();
         }
@@ -114,6 +120,27 @@ final class PohodaForeignIssuedRepairTest extends TestCase
         self::assertSame($journalBefore, $this->journal($supplierId, $id));
         self::assertSame([], $repair->run($supplierId, $export, true));
         self::assertSame([], $check->detect($supplierId)->items);
+    }
+
+    /**
+     * Kontrola změny měny porovnává stav před a po (peněžní deník, saldo, kurzové rozdíly)
+     * v Kč kurzem ČNB. Bez kurzu by obě strany vyšly stejně a změnu by pustila - proto ji
+     * chybějící kurz zamítne a doklad zůstane v Kč.
+     */
+    public function testMissingCnbRatesRejectCurrencyChange(): void
+    {
+        [$supplierId, $id, $export] = $this->legacyInvoice();
+        $before = $this->invoice($id);
+        $this->db->pdo()->exec("DELETE FROM exchange_rates WHERE currency_code = 'EUR' AND rate_date >= '2025-01-01'");
+
+        $repair = $this->container->get(PohodaForeignIssuedRepair::class);
+        foreach ([false, true] as $commit) {
+            $result = $repair->run($supplierId, $export, $commit);
+            self::assertSame(['review'], array_column($result, 'status'), json_encode($result, JSON_UNESCAPED_UNICODE));
+            self::assertStringContainsString('Chybí kurzy ČNB', (string) $result[0]['reason']);
+        }
+        self::assertSame($before, $this->invoice($id));
+        self::assertSame(0, $this->auditCount($supplierId, $id));
     }
 
     public function testIssuedRepairLeavesFiledPeriodUnchanged(): void

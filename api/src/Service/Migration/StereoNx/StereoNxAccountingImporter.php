@@ -16,6 +16,7 @@ use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use PDO;
 use Psr\Log\LoggerInterface;
 use Throwable;
+use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 
 /** Účetní převod: všechny zapisované agendy sdílejí transakci i zkoušku nanečisto. */
 final class StereoNxAccountingImporter
@@ -36,6 +37,7 @@ final class StereoNxAccountingImporter
         private readonly StereoNxReconciler $reconciler,
         private readonly AccountingUnitSwitch $accountingUnit,
         private readonly StereoNxAccountMappingService $accountMapping,
+        private readonly MigrationExchangeRates $fxRates,
     ) {}
 
     public function run(StereoNxBackup $backup, int $supplierId, int $userId, bool $dryRun, bool $blankCountryIsCz = false, ?array $accountMapping = null, array $partnerCountries = []): array
@@ -168,6 +170,22 @@ final class StereoNxAccountingImporter
             $lastData = isset($report['date_bounds']['to']) ? substr($report['date_bounds']['to'], 0, 7) : null;
             if ($lastPayroll !== null) {
                 $report['payroll_setup'] = $this->payrollSetup->plan($supplierId, $lastPayroll, $lastData);
+            }
+            // Kurzy ČNB cizích měn dokladů se doplní před transakcí převodu. Bez úplných kurzů
+            // převod nezačne: výsledek nesmí záviset na obsahu cache kurzů.
+            $currencies = [];
+            foreach (['issued', 'purchases'] as $kind) {
+                foreach ($plans['documents']['records'][$kind] as $document) {
+                    $currencies[] = (string) ($document['currency_code'] ?? 'CZK');
+                }
+            }
+            $fxPreflight = MigrationExchangeRates::preflight($this->fxRates->ensure(MigrationExchangeRates::requirement(
+                $currencies, (string) ($report['date_bounds']['from'] ?? $today))));
+            foreach ($fxPreflight as $m) {
+                $report['preflight'][] = $m;
+                if ($m['level'] === 'error') {
+                    $report['errors'][] = ['level' => 'error', 'code' => $m['code'], 'message' => $m['message']];
+                }
             }
             if ($report['errors'] !== []) return $report;
             $pdo = $this->db->pdo();
