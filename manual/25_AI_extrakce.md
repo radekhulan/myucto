@@ -441,7 +441,8 @@ Podrobnosti k formuláři:
 - **Anthropic, OpenAI, Gemini**: pole **API klíč** (po uložení je vidět pouze stav „uloženo") a volitelně **Model**.
   **OpenAI** má také nepovinné pole **Base URL** pro evropský endpoint. **Azure OpenAI** vyžaduje **Azure endpoint**,
   **Deployment** (název nasazeného modelu v Azure resource)
-  a **API verze**. **Anthropic** má navíc nepovinné pole **ID workspace** (začíná `wrkspc_`), které vyplníte jen u klíče
+  a **API verze**. Uložený Azure klíč platí jen pro endpoint, se kterým byl zadán: při změně pole **Azure endpoint**
+  vyplňte znovu i pole **API klíč**, jinak se změna neuloží. Deployment a API verzi měníte bez nového klíče. **Anthropic** má navíc nepovinné pole **ID workspace** (začíná `wrkspc_`), které vyplníte jen u klíče
   nepřiřazeného k žádnému workspace.
 - **Test připojení** ověří klíč a endpoint reálným voláním a nahlásí, jaký model odpověděl (nebo chybu). Před uložením se
   kontroluje i základní formát klíče (Anthropic musí začínat `sk-ant-`, OpenAI `sk-`, Gemini přijímá podporované standardní

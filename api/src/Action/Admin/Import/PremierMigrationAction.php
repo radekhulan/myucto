@@ -20,6 +20,7 @@ use MyInvoice\Service\Migration\Premier\PremierImporter;
 use MyInvoice\Service\Migration\Premier\PremierImportJobService;
 use MyInvoice\Service\Migration\Premier\PremierUploads;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
+use MyInvoice\Service\Migration\Shared\MigrationImportRights;
 use MyInvoice\Service\Migration\Shared\MigrationUploadLimits;
 use MyInvoice\Service\Migration\Shared\NonprofitMigrationNotice;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -226,7 +227,7 @@ final class PremierMigrationAction extends AbstractMigrationAction
      */
     public static function missingLiveImportRights(Request $request): array
     {
-        return self::missingRights($request, self::LIVE_IMPORT_RIGHTS);
+        return self::missingRights($request, MigrationImportRights::LIVE);
     }
 
     private function supplierIco(int $supplierId): string

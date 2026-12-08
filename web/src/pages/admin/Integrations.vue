@@ -663,7 +663,10 @@ async function saveAiCredentials() {
     if (r.bulk) reportBulk(r.bulk)
     await loadAiCreds(true)
   } catch (e) {
-    const localized = catalogProvider.value ? aiModelErrorMessage(apiErrorCode(e)) : undefined
+    const code = apiErrorCode(e)
+    const localized = code === 'azure_endpoint_key_required'
+      ? t('aiGateway.err_azure_endpoint_key_required')
+      : catalogProvider.value ? aiModelErrorMessage(code) : undefined
     credTestMsg.value = { ok: false, text: localized ?? apiErrorMessage(e) }
   } finally {
     credSaving.value = false
@@ -671,7 +674,9 @@ async function saveAiCredentials() {
 }
 
 function bulkFailureMessage(result: AiBulkResult) {
-  return t(result.reason === 'key_required' ? 'aiGateway.bulk_key_required' : 'aiGateway.bulk_not_applied')
+  if (result.reason === 'key_required') return t('aiGateway.bulk_key_required')
+  if (result.reason === 'forbidden') return t('aiGateway.bulk_forbidden')
+  return t('aiGateway.bulk_not_applied')
 }
 
 function reportBulk(b: AiBulkResult) {

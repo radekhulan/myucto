@@ -12,6 +12,7 @@ use MyInvoice\Service\Migration\Shared\AbstractBatchImportJobService;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
 use MyInvoice\Service\Migration\Shared\MigrationBatchActor;
 use MyInvoice\Service\Migration\Shared\MigrationBatchRunner;
+use MyInvoice\Service\Migration\Shared\MigrationTargetAuthorization;
 
 /**
  * Dávkový převod více záloh Money S3 na pozadí (`import_jobs.source = money_s3_batch`).
@@ -46,6 +47,7 @@ final class MoneyS3BatchJobService extends AbstractBatchImportJobService
         MigrationBatchRunner $runner,
         private readonly MoneyS3BatchImporter $importer,
         private readonly JournalImporter $journal,
+        private readonly MigrationTargetAuthorization $targets,
     ) {
         parent::__construct($jobs, $runs, $logger, $batches, $runner);
     }
@@ -130,6 +132,13 @@ final class MoneyS3BatchJobService extends AbstractBatchImportJobService
                 $jobId,
                 $progress,
                 $cancel,
+                fn (?int $targetId): ?array => $this->targets->verify(
+                    $batch->actor->userId,
+                    $supplierId,
+                    $targetId,
+                    $batch->options->isDryRun(),
+                    $batch->options->closeHistory,
+                ),
             );
         } finally {
             $this->uploads()->releaseJobLock($lock);

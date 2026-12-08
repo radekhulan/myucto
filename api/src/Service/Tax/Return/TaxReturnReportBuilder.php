@@ -298,7 +298,6 @@ final class TaxReturnReportBuilder
             'VetaF' => 'tabulku B (odpisy)',
             'VetaG' => 'tabulku C (opravné položky a rezervy)',
             'VetaM' => 'tabulku H (slevy na dani)',
-            'VetaR' => 'zvláštní přílohu k ř. 62',
             'VetaA' => 'přehled transakcí se spojenými osobami',
             'VetaNP' => 'žádost o vrácení přeplatku',
         ];
@@ -307,6 +306,19 @@ final class TaxReturnReportBuilder
             if ($count > 0) {
                 $parts[] = $count > 1 ? $label . ' (' . $count . '×)' : $label;
             }
+        }
+        // VetaR nese zvláštní přílohy k více řádkům (ř. 62, 109, 110, 112); popis podle skutečných řádků.
+        $rows = [];
+        foreach ($this->all($dom, 'VetaR') as $veta) {
+            $row = trim((string) ($veta['c_radku'] ?? ''));
+            if ($row !== '') {
+                $rows[$row] = true;
+            }
+        }
+        if ($rows !== []) {
+            $numbers = array_keys($rows);
+            sort($numbers, SORT_NATURAL);
+            $parts[] = 'zvláštní přílohu k ř. ' . implode(', ', $numbers);
         }
         foreach ($this->all($dom, 'PredepsanaPriloha') as $attachment) {
             $kod = (string) ($attachment['kod'] ?? '');

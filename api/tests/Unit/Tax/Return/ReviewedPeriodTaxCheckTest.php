@@ -16,6 +16,7 @@ final class ReviewedPeriodTaxCheckTest extends TestCase
             $class->newInstanceWithoutConstructor(),
             ['status' => 'reviewed', 'fiscal_year' => 2025],
             true,
+            false,
         );
         self::assertTrue($check['ok']);
     }

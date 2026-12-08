@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed } from 'vue'
+import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
@@ -116,6 +116,15 @@ const visibleTabs = computed<readonly TabKey[]>(() =>
 
 function switchTab(tab: TabKey) {
   router.replace({ query: { ...route.query, tab } })
+}
+
+// DPPO bez účetního období: druhá cesta z blokujícího nálezu vede k převzetí přiznání podaného jinde (záložka Export).
+const filedImportBox = ref<HTMLElement | null>(null)
+async function goToFiledImport() {
+  activeTab.value = 'export'
+  switchTab('export')
+  await nextTick()
+  filedImportBox.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 }
 
 // Předfinalizační kontroly: každý nález má v UI cestu k opravě. Profil, činnosti, rodina
@@ -983,12 +992,16 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               {{ t('taxReturn.check_failed') }}
             </template>
             <template v-else-if="c.key === 'period_status'">
-              {{ t('taxReturn.check_period_' + ((c.value?.status as string) || 'na')) }}
-              <div v-if="!c.ok && !c.na" class="mt-1">
+              {{ t(c.value?.filed_import ? 'taxReturn.check_period_missing_blocked' : 'taxReturn.check_period_' + ((c.value?.status as string) || 'na')) }}
+              <div v-if="!c.ok && !c.na" class="mt-1 flex flex-wrap gap-2">
                 <RouterLink :to="accountingPeriodRoute(year)" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="period-status-link">
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
                   {{ t(c.value?.status === 'missing' ? 'taxReturn.check_period_create' : 'taxReturn.check_period_open_closing') }}
                 </RouterLink>
+                <button v-if="c.value?.filed_import" type="button" @click="goToFiledImport" :class="[btnOutline('neutral'), 'whitespace-nowrap']" data-testid="period-status-filed-import">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
+                  {{ t('taxReturn.check_period_filed_import') }}
+                </button>
               </div>
             </template>
             <template v-else-if="c.key === 'depreciation_551' && !c.na">
@@ -1666,7 +1679,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         </div>
 
         <!-- Featura A — rekonciliace proti PODANÉMU přiznání (jen DPPO) -->
-        <div v-if="type === 'po'" class="bg-surface border border-neutral-200 rounded-lg p-5">
+        <div v-if="type === 'po'" ref="filedImportBox" class="bg-surface border border-neutral-200 rounded-lg p-5" data-testid="filed-return-box">
           <h3 class="text-sm font-semibold mb-1">{{ t('taxReturn.reconcile_title') }}</h3>
           <p class="text-xs text-neutral-500 mb-3">{{ t('taxReturn.reconcile_hint') }}</p>
           <div class="flex items-center gap-2 flex-wrap">

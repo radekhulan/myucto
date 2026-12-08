@@ -571,7 +571,12 @@ stav **OK / upozornění** (nebo **nerelevantní** tam, kde se netýká daného 
 u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
 
 - **Účetní období uzavřeno** - období roku má být `uzavřené`/`schválené`, ne otevřené. Tlačítko
-  otevře uzávěrku, chybí-li období, jeho založení s předvyplněným rokem.
+  otevře uzávěrku, chybí-li období, jeho založení s předvyplněným rokem. U DPPO firmy s podvojným
+  účetnictvím (včetně neziskové organizace v režimu 504) je chybějící období **blokující**: přiznání
+  by neslo nuly, které účetnictví nepodkládá, a finalizovat ho nejde. Kromě založení období nabídne
+  kontrola tlačítko **Převzít podané přiznání**, které otevře na záložce Export převzetí přiznání
+  podaného jinde. První zkrácený rok nové firmy ani přechodné období hospodářského roku blokaci
+  nespouští, protože mají vlastní účetní období roku. U DPFO zůstává chybějící období upozorněním.
 - **Obrat účtu 551 = účetní odpisy** - obrat účtu 551 musí odpovídat účetním odpisům karet
   majetku, se kterými počítá rozdíl odpisů (ř. 50/150); rozdíl = zápisy na 551 mimo odpisy karet,
   například karty v konceptu, zůstatková cena vyřazeného majetku nebo ruční zápis. Upozorní i na
@@ -1063,6 +1068,14 @@ v poměru nepoužité úspory k celé úspoře: například při snížení 100 
 a aplikace ji rozvede na zvláštní příloze k řádku 30. Finální přiznání, jehož XML tuto přílohu
 nemá, aplikace označí upozorněním. Pokud jste ho ještě nepodali, vraťte ho do rozpracovaného
 stavu a znovu finalizujte.
+
+Osvobozené příjmy na řádcích 109 (§ 19b) a 110 (§ 19) aplikace rozvede na zvláštní příloze
+podle právního základu osvobození z potvrzeného posouzení, například bezúplatné příjmy podle
+§ 19b odst. 2 písm. b) nebo členské příspěvky podle § 19 odst. 1 písm. a) bod 2. Ručně doložené
+osvobození dostane obecný text řádku. Součet položek přílohy se rovná částce řádku. Příloha
+nevstupuje do otisku podkladů ani do důkazu výpočtu, takže dříve finalizované přiznání se kvůli
+ní neukáže jako změněné. Jeho uložené XML ale přílohu nemá a EPO na to upozorní; chcete-li ji
+v podání mít, vraťte přiznání do rozpracovaného stavu a znovu finalizujte.
 
 Pracovní plocha pro posouzení neziskové organizace načítá podklady po stránkách. Nejprve
 zobrazí pouze souhrn zdrojů a potvrzenou historii. Koncept otevřete výslovně po volbě

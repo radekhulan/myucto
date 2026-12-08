@@ -18,6 +18,7 @@ use MyInvoice\Service\BackgroundProcess;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Migration\Shared\AbstractImportJobService;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
+use MyInvoice\Service\Migration\Shared\MigrationImportRights;
 use MyInvoice\Service\Migration\Shared\MigrationUploadLimits;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -73,9 +74,6 @@ abstract class AbstractMigrationAction
     /** Typ entity běhu a událost activity logu po smazání protokolu zkoušky nanečisto. */
     protected const RUN_ENTITY = '';
     protected const DRY_RUN_DELETED_EVENT = '';
-
-    /** Práva, která ostrý převod navíc potřebuje: zapisuje účetní deník a přepíná režim účetnictví a automatiku. */
-    protected const LIVE_IMPORT_RIGHTS = ['accounting.journal.write', 'settings.company.write'];
 
     public function __construct(
         protected readonly ImportJobRepository $jobs,
@@ -405,7 +403,7 @@ abstract class AbstractMigrationAction
 
     protected function deny(Request $request, Response $response, AccessLevel $level): ?Response
     {
-        if (!RequestAuthorization::allows($request, 'utilities.import', $level)) {
+        if (!RequestAuthorization::allows($request, MigrationImportRights::IMPORT, $level)) {
             return Json::error($response, 'forbidden', static::TEXT_DENIED, 403);
         }
         if (SupplierGuard::currentId($request) === 0) {

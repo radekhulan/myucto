@@ -10,6 +10,8 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAcceptanceService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoFilingGate;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoStoredProof;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxSavingsLedger;
@@ -139,6 +141,8 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertStringContainsString('uv_vyhl="504"', $built['xml']);
         // Kategorie ÚJ: bez ní zkušební EPO nativní 504 odmítlo („Kategorie účetní jednotky musí být vyplněna").
         self::assertMatchesRegularExpression('/<VetaD [^>]*kat_uj="[MLSV]"/', $built['xml']);
+        $this->assertExemptAppendixMatchesLines($built['xml']);
+        $this->assertExemptAppendixOutsideStoredProof($service, $built['xml']);
 
         $savings = new NonprofitTaxSavingsService($this->db);
         $source = $savings->context($this->supplier)['sources'][0];
@@ -819,6 +823,73 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         $service->finalize($this->supplier, 2025, 'po', $draft['return']['row_version'], $this->actor,
             expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
         return $service;
+    }
+
+    /**
+     * Zvláštní příloha k ř. 109 a 110: zkušební EPO bez ní hlásilo „Zvláštní příloha ř. 109/110 II. odd. není
+     * vyplněna". Osvobozené příjmy spolku jsou na obou řádcích, rozpis podle právního základu dá součet řádku
+     * a XML projde schématem včetně počtu zvláštních příloh (zvl_pr).
+     */
+    private function assertExemptAppendixMatchesLines(string $xml): void
+    {
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $form = $dom->getElementsByTagName('VetaO')->item(0);
+        $items = [];
+        foreach ($dom->getElementsByTagName('VetaR') as $row) {
+            $items[(int) $row->getAttribute('c_radku')][] = $row->getAttribute('t_prilohy');
+        }
+        foreach ([109 => 'kc_ii_109', 110 => 'kc_ii120_110'] as $line => $attribute) {
+            $value = (int) $form?->getAttribute($attribute);
+            self::assertGreaterThan(0, $value, "Etalon spolku má osvobozené příjmy na ř. {$line}.");
+            self::assertNotEmpty($items[$line] ?? [], "Zvláštní příloha k ř. {$line} chybí.");
+            $sum = 0;
+            foreach ($items[$line] as $text) {
+                self::assertMatchesRegularExpression('/^.+ \(([\d ]+) Kč\)$/u', $text);
+                preg_match('/\(([\d ]+) Kč\)$/u', $text, $m);
+                $sum += (int) str_replace(' ', '', $m[1]);
+            }
+            self::assertSame($value, $sum, "Součet přílohy k ř. {$line} se rovná řádku.");
+        }
+        self::assertSame((string) $dom->getElementsByTagName('VetaR')->length, $dom->getElementsByTagName('VetaD')->item(0)?->getAttribute('zvl_pr'));
+        self::assertSame('passed', (new \MyInvoice\Service\Validation\XmlSchemaValidator())->validate($xml, 'dppdp9')['status']);
+    }
+
+    /**
+     * Rozpis k ř. 109 a 110 nevstupuje do otisku podkladů ani důkazu výpočtu (stejně jako kategorie ÚJ): přiznání
+     * finalizované dřív, jehož uložené XML rozpis nemá, se po nasazení neukáže jako změněné. Uložený záznam výpočtu
+     * rozpis nenese, jeho otisk porovnání se shoduje s dnešními podklady a podání starého XML projde bránou
+     * s kontrolou aktuálnosti podkladů.
+     */
+    private function assertExemptAppendixOutsideStoredProof(TaxReturnService $service, string $xml): void
+    {
+        $stored = $this->pdo->prepare('SELECT id, snapshot_json, source_manifest FROM income_tax_return_snapshots WHERE supplier_id=? ORDER BY id DESC LIMIT 1');
+        $stored->execute([$this->supplier]);
+        $row = $stored->fetch(\PDO::FETCH_ASSOC);
+        $snapshot = json_decode((string) $row['snapshot_json'], true, flags: JSON_THROW_ON_ERROR);
+        $manifest = json_decode((string) $row['source_manifest'], true, flags: JSON_THROW_ON_ERROR);
+        $record = $snapshot['podklady']['nonprofit_calculation'];
+        $encoded = json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        foreach ([...\MyInvoice\Service\Tax\Return\DppoReturnCalculator::EXEMPT_APPENDIX_TEXTS, ...\MyInvoice\Service\Tax\Return\DppoReturnCalculator::EXEMPT_DOCUMENTED_TEXTS] as $text) {
+            self::assertStringNotContainsString($text, $encoded, 'Rozpis k ř. 109/110 nesmí být součástí uloženého důkazu výpočtu.');
+        }
+        $current = $service->currentNonprofitProof($this->supplier, 2025, (array) $service->getReturn($this->supplier, 2025, 'po', $this->actor)['return']['inputs']);
+        self::assertSame(NonprofitDppoStoredProof::comparisonHash($record), NonprofitDppoStoredProof::comparisonHash($current));
+
+        // Stav přiznání finalizovaného před doplněním rozpisu: uložené XML bez vět k ř. 109/110.
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        foreach (iterator_to_array($dom->getElementsByTagName('VetaR')) as $veta) {
+            if (in_array($veta->getAttribute('c_radku'), ['109', '110'], true)) $veta->parentNode->removeChild($veta);
+        }
+        $dom->getElementsByTagName('VetaD')->item(0)?->setAttribute('zvl_pr', (string) $dom->getElementsByTagName('VetaR')->length);
+        $legacy = (string) $dom->saveXML();
+        self::assertNotSame($xml, $legacy);
+        $legacyProof = NonprofitDppoStoredProof::verify($snapshot, $manifest, $legacy);
+        self::assertSame(NonprofitDppoStoredProof::comparisonHash($record), $legacyProof['comparison_hash']);
+        $proof = (new NonprofitDppoFilingGate($this->db))->submission($this->supplier, ['form_code' => 'dppdp9', 'period_year' => 2025, 'xml_content' => $xml], true);
+        self::assertSame($legacyProof['comparison_hash'], $proof['comparison_hash']);
+        self::assertSame($legacyProof['filing_proof_hash'], $proof['filing_proof_hash']);
     }
 
     /** Z uloženého XML posledního finálního přiznání odebere položku přílohy za přičtení (stav před sestavováním přílohy). */

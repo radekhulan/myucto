@@ -237,7 +237,7 @@ export interface AiBulkCompany {
 
 export interface AiBulkResult {
   applied: boolean
-  reason?: 'test_failed' | 'key_required'
+  reason?: 'test_failed' | 'key_required' | 'forbidden'
   updated?: AiBulkCompany[]
   skipped_configured?: AiBulkCompany[]
   skipped_forbidden?: AiBulkCompany[]

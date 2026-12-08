@@ -67,6 +67,22 @@ final class DppoReturnCalculator
     /** Text zvláštní přílohy k ř. 30 za přičtené nevyužité snížení: i s částkou „ (999 999 999 999 Kč)“ se vejde do 72 znaků t_prilohy. */
     public const UNUSED_REDUCTION_TEXT = 'Nevyužité snížení základu z min. let (§ 20/7)';
 
+    /**
+     * Texty zvláštní přílohy k ř. 109 a 110 neziskového přiznání podle právního základu osvobození v posouzení J6.
+     * Sestavení věty připojí „ (částka Kč)“ (až 21 znaků) a t_prilohy připouští 72 znaků: texty mají nejvýš 50 znaků.
+     */
+    public const EXEMPT_APPENDIX_TEXTS = [
+        'zdp_19b_2b_1_3' => 'Bezúplatné příjmy osvobozené (§ 19b/2/b/1-3)',
+        'zdp_19_1a_2' => 'Členské příspěvky osvobozené (§ 19/1/a/2)',
+        'zdp_19_1r' => 'Výnosy nadační jistiny osvobozené (§ 19/1/r)',
+    ];
+
+    /** Text přílohy k ř. 109 a 110 u ručně doloženého posouzení, jehož právní základ je volný text. */
+    public const EXEMPT_DOCUMENTED_TEXTS = [
+        109 => 'Příjmy osvobozené podle § 19b (doložené posouzení)',
+        110 => 'Příjmy osvobozené podle § 19 (doložené posouzení)',
+    ];
+
     /** Upozornění u finálního přiznání, jehož uložené XML přílohu k ř. 30 za přičtené nevyužité snížení nemá. */
     public const UNUSED_REDUCTION_APPENDIX_MISSING = 'XML finálního přiznání neobsahuje zvláštní přílohu k ř. 30 za přičtené nevyužité snížení'
         . ' základu (§ 20 odst. 7). Pokud jste přiznání ještě nepodali, vraťte ho do rozpracovaného stavu a znovu finalizujte.';
@@ -812,6 +828,7 @@ final class DppoReturnCalculator
      * Zvláštní příloha neziskového přiznání: položky ř. 30 a 140 z mostu (dary přes fond) a přičtené nevyužité snížení
      * základu z dřívějších let na ř. 30 (§ 20 odst. 7 ZDP), které pokyny k DPPO chtějí na řádku 30 rozvést stejně.
      * Přičtení je v Kč a jde do průběžného součtu ř. 30 spolu s položkami mostu, takže součet přílohy odpovídá řádku.
+     * Rozpis osvobozených příjmů na ř. 109 a 110 doplní {@see nonprofitExemptAppendix()}.
      *
      * @param array<string,mixed> $nonprofit
      * @return list<array{line:int,text:string,amount:float}>
@@ -819,11 +836,53 @@ final class DppoReturnCalculator
     private static function nonprofitAppendix(array $nonprofit): array
     {
         $items = is_array($nonprofit['bridge']['appendix_items'] ?? null) ? $nonprofit['bridge']['appendix_items'] : [];
+        array_push($items, ...self::nonprofitExemptAppendix($nonprofit));
         $addback = $nonprofit['unused_reduction_addback_kc'] ?? 0;
         if (is_int($addback) && $addback > 0) $items[] = ['line' => 30, 'text' => self::UNUSED_REDUCTION_TEXT, 'amount_cents' => $addback * 100];
         // Položky téhož řádku jdou v příloze za sebou (řazení je stabilní, pořadí mostu zůstane).
         usort($items, static fn (mixed $a, mixed $b): int => (int) (is_array($a) ? ($a['line'] ?? 0) : 0) <=> (int) (is_array($b) ? ($b['line'] ?? 0) : 0));
         return self::nonprofitItems($items);
+    }
+
+    /**
+     * Zvláštní příloha k ř. 109 a 110 neziskového přiznání: pokyny k DPPO chtějí věcnou náplň osvobozených příjmů
+     * (§ 19b a § 19 ZDP) rozvést na zvláštní příloze. Rozpis se skládá z uložených řádků mostu (`source_lines`)
+     * a jejich posouzení J6 podle právního základu osvobození, bez zásahu do mostu: ten je součástí otisku
+     * uložených důkazů 504 a jeho změna by finalizovaná přiznání ukázala jako změněná. Nesedí-li součet skupin
+     * na částku řádku (storno zúčtování z dřívějšího roku přesunuté na ř. 62), jde do přílohy jedna položka řádku.
+     *
+     * @param array<string,mixed> $nonprofit
+     * @return list<array{line:int,text:string,amount_cents:int}>
+     */
+    private static function nonprofitExemptAppendix(array $nonprofit): array
+    {
+        $sourceLines = $nonprofit['bridge']['source_lines'] ?? null;
+        $rows = $nonprofit['assessment']['result']['rows'] ?? null;
+        if (!is_array($sourceLines) || !is_array($rows)) return [];
+        $byId = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && is_string($row['id'] ?? null)) $byId[$row['id']] = $row;
+        }
+        $groups = [];
+        foreach ($sourceLines as $source) {
+            $line = is_array($source) ? ($source['line'] ?? null) : null;
+            if (!in_array($line, [109, 110], true) || !is_int($source['amount_cents'] ?? null)) continue;
+            $basis = $byId[$source['source_id'] ?? '']['classification']['legal_basis'] ?? null;
+            $text = (is_string($basis) ? (self::EXEMPT_APPENDIX_TEXTS[$basis] ?? null) : null) ?? self::EXEMPT_DOCUMENTED_TEXTS[$line];
+            $groups[$line][$text] = ($groups[$line][$text] ?? 0) + $source['amount_cents'];
+        }
+        $out = [];
+        foreach ([109, 110] as $line) {
+            $total = $nonprofit['line_cents'][$line] ?? ($nonprofit['bridge']['line_cents'][$line] ?? null);
+            if (!is_int($total) || $total <= 0) continue;
+            $items = [];
+            foreach ($groups[$line] ?? [] as $text => $cents) {
+                if ($cents > 0) $items[] = ['line' => $line, 'text' => (string) $text, 'amount_cents' => $cents];
+            }
+            $out = [...$out, ...(array_sum(array_column($items, 'amount_cents')) === $total
+                ? $items : [['line' => $line, 'text' => self::ITEM_LINE_LABELS[$line], 'amount_cents' => $total]])];
+        }
+        return $out;
     }
 
     /**

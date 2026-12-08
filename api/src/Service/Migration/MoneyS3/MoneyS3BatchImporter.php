@@ -15,6 +15,8 @@ use MyInvoice\Service\Migration\Shared\MigrationBatchActor;
 use MyInvoice\Service\Migration\Shared\MigrationBatchRunner;
 use MyInvoice\Service\Migration\Shared\MigrationCompanyIdentity;
 use MyInvoice\Service\Migration\Shared\MigrationCompanyResolver;
+use MyInvoice\Service\Migration\Shared\MigrationImportRights;
+use MyInvoice\Service\Migration\Shared\MigrationTargetAuthorization;
 use MyInvoice\Service\Migration\Shared\ReconciliationCriteria;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 
@@ -75,6 +77,9 @@ final class MoneyS3BatchImporter
      * @param list<array{filing:FiledDppoFiling,xml:string,file?:string}> $filings podaná přiznání dávky (všech firem)
      * @param (callable(string,int,int):void)|null $progress průběh kroků převodu
      * @param (callable():bool)|null $cancel požádal uživatel o zrušení?
+     * @param (callable(?int):(array{code:string,rights:list<string>}|null))|null $authorizeTarget ověření
+     *        oprávnění v cílové firmě (null = nová firma) těsně před prvním zápisem; vrací důvod
+     *        odmítnutí, null = smí. Bez něj (příkazová řádka) rozhoduje jen `$actor`.
      * @return array{status:string,target_supplier_id:?int,company_action:?string,from_year:?int,run_id:?int,summary:array<string,mixed>,error:?string}
      */
     public function importCompany(
@@ -86,6 +91,7 @@ final class MoneyS3BatchImporter
         ?int $jobId = null,
         ?callable $progress = null,
         ?callable $cancel = null,
+        ?callable $authorizeTarget = null,
     ): array {
         self::removeTree($workDir);
         try {
@@ -104,7 +110,12 @@ final class MoneyS3BatchImporter
 
             $existing = $this->companies->findExisting($ico, $actor->allowedSupplierIds);
             if ($existing['access'] === MigrationCompanyResolver::ACCESS_FORBIDDEN) {
-                throw new MoneyS3Exception('company_forbidden', "Firma s IČO {$ico} už v MyÚčtu je, ale nemáte k ní přístup. Převod do ní musí spustit její účetní.");
+                if ($options->existing === MoneyS3BatchOptions::EXISTING_SKIP) {
+                    return self::result(MigrationBatchRunner::SKIPPED, null, 'skipped', null, null,
+                        $summary + ['note' => 'Firma už v MyÚčtu je a nemáte do ní oprávnění zapisovat, dávka ji podle volby přeskočila.'], null);
+                }
+                return self::denied($summary, $ico, MigrationTargetAuthorization::TARGET_FORBIDDEN,
+                    array_keys(MigrationImportRights::inTarget($options->isDryRun(), $options->closeHistory)));
             }
             if ($existing['access'] === MigrationCompanyResolver::ACCESS_AMBIGUOUS) {
                 throw new MoneyS3Exception('company_ambiguous', "V MyÚčtu je víc firem s IČO {$ico}. Zálohu převeďte průvodcem jedné firmy v té správné.");
@@ -121,6 +132,12 @@ final class MoneyS3BatchImporter
             }
             if ($targetId === null && !$actor->canCreate) {
                 throw new MoneyS3Exception('create_forbidden', "Firma s IČO {$ico} v MyÚčtu není a zakládat firmy nemáte oprávnění.");
+            }
+            // Práva zafixovaná při spuštění dávky mohla mezitím zaniknout (odebraná role,
+            // členství, deaktivace): poslední slovo má ověření nad aktuálním stavem.
+            $denial = $authorizeTarget !== null ? $authorizeTarget($targetId) : null;
+            if ($denial !== null) {
+                return self::denied($summary, $ico, $denial['code'], $denial['rights']);
             }
 
             $nonprofit = !$agenda->taxRecordsOnly() && $backup->hasNonprofitChart();
@@ -390,6 +407,24 @@ final class MoneyS3BatchImporter
             }
         }
         return false;
+    }
+
+    /**
+     * Položka bez oprávnění k zápisu: nic se nezapíše a protokol dávky řekne, která práva
+     * chybí ({@see MigrationTargetAuthorization}); ostatní firmy dávky běží dál.
+     *
+     * @param array<string,mixed> $summary
+     * @param list<string> $rights
+     * @return array{status:string,target_supplier_id:?int,company_action:?string,from_year:?int,run_id:?int,summary:array<string,mixed>,error:?string}
+     */
+    private static function denied(array $summary, string $ico, string $code, array $rights): array
+    {
+        $error = $code === MigrationTargetAuthorization::CREATE_FORBIDDEN
+            ? "Firma s IČO {$ico} v MyÚčtu není a zakládat firmy nemáte oprávnění."
+            : "Do firmy s IČO {$ico} nemáte oprávnění zapisovat převod (chybí přístup k firmě nebo role s právy: "
+                . implode(', ', $rights) . '). Požádejte správce firmy o přidělení role a dávku spusťte znovu.';
+        return self::result(MigrationBatchRunner::FAILED, null, null, null, null,
+            $summary + ['access_denied' => ['code' => $code, 'rights' => $rights]], $error);
     }
 
     /**

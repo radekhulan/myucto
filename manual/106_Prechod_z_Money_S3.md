@@ -875,14 +875,23 @@ najde nebo založí.
   a firmu v MyÚčtu, do které se převede. Z více záloh téže firmy platí nejnovější
   podle data zálohy. Nahrané zálohy zůstávají týden; zálohu úspěšně převedené
   firmy dávka smaže.
-- **Firma podle IČO.** Firma se stejným IČO, ke které máte přístup, se převede
-  (nebo přeskočí, podle volby *Firma už v MyÚčtu je*). Chybějící firmu dávka
+- **Firma podle IČO.** Firma se stejným IČO, ve které vaše role dovoluje převod,
+  se převede (nebo přeskočí, podle volby *Firma už v MyÚčtu je*). Ostrý převod
+  potřebuje v té firmě oprávnění *Import dat*, *Zápisy v deníku* a *Měnit
+  nastavení firmy* (s uzávěrkou historických let i *Uzavřít období*), zkouška
+  nanečisto *Import dat* a čtení *Účetnictví*. Rozhoduje role, kterou máte právě
+  v té firmě, i když se liší od vaší výchozí role. Firmu, ve které vám práva chybí,
+  průvodce označí *chybí vám práva k převodu*; v dávce skončí jako *bez oprávnění*
+  a nic se do ní nezapíše, ostatní firmy proběhnou. Požádejte správce firmy
+  o roli s těmito oprávněními a dávku spusťte znovu. S volbou přeskočit
+  existující firmy se taková firma jen přeskočí. Oprávnění se ověřuje znovu těsně
+  před převodem každé firmy, takže role odebraná během dávky se projeví hned u další
+  firmy. Chybějící firmu dávka
   založí stejně jako zakládání další firmy v aplikaci: název, sídlo a DIČ ze
   zálohy, co v ní chybí, z posledního podaného přiznání k DPPO a z ARES.
   Plátcovství DPH ověří registr plátců; bez něj rozhodnou obraty na účtu 343
   a protokol vyzve k ověření. Zakládat firmy smí jen uživatel s oprávněním
-  zakládat firmy. Firmu, ke které přístup nemáte, dávka nepřevede a vypíše ji
-  jako chybu. E-mail založené firmy doplňte v nastavení firmy.
+  zakládat firmy. E-mail založené firmy doplňte v nastavení firmy.
 - **Rok „od" automaticky.** U každé firmy začne převod prvním rokem, od kterého
   v Money navazují konečné a počáteční stavy (viz [§ 106.10.6](#106106-uzaverka-historickych-let)). Starší roky zůstanou
   v archivu Money. Volbou *Všechny roky* převedete celou zálohu.

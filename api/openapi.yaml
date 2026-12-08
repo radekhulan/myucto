@@ -33820,7 +33820,8 @@ paths:
         a XML včetně příloh s výsledkem XSD kontroly. Neúspěšné XSD a obsahové
         kontroly se uloží jako varování a finalizaci nezakazují. Nesplněná předfinalizační
         kontrola se severity blocker (DPPO: karta majetku v konceptu s odpisy na 551
-        v převzatém deníku roku) finalizaci zakáže chybou 422 prefinalize_blocked. Nová finalizace
+        v převzatém deníku roku; firma s podvojným účetnictvím bez účetního období roku)
+        finalizaci zakáže chybou 422 prefinalize_blocked. Nová finalizace
         po znovuotevření vytváří další revizi snapshotu. Nativní504 navíc vyžaduje session, shodný nonprofit_filing_proof_hash z posledního výpočtu a úspěšné nativní XSD. Změna jakéhokoli právního či účetního důkazu vrací409. Skutečná úspora§20(7) se ukládá atomicky se snapshotem.
       requestBody:
         required: true
@@ -33880,7 +33881,8 @@ paths:
         blokující kontrola se počítá do summary.blocker a nastaví can_finalize na false
         (finalizace pak vrátí 422 prefinalize_blocked). U DPPO je blokující draft_assets_551
         (karta majetku v konceptu s odpisy na 551 v převzatém deníku roku, mimo neziskové
-        organizace).
+        organizace) a period_status se stavem missing u firmy s podvojným účetnictvím (500 i 504)
+        bez účetního období roku; value.filed_import=true nabízí převzetí podaného přiznání.
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
