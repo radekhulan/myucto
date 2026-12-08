@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Return;
 
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
@@ -68,7 +69,8 @@ final class PreFinalizeCheckService
         }
 
         $checks = [];
-        $checks[] = $this->checkPeriodStatus($period, $isDoubleEntry);
+        $checks[] = $this->checkPeriodStatus($period, $isDoubleEntry,
+            $period === null && $type === 'po' && (new AccountingModeRepository($this->db))->forYear($supplierId, $year) === 'double_entry');
         // Bez účetního období jako dřív v kalendářním roce (hranice výše).
         $booked = $isDoubleEntry
             ? (new BookedAccountingDepreciation($this->db))->forPeriod($supplierId, $year, $startsOn, $endsOn)
@@ -359,11 +361,25 @@ final class PreFinalizeCheckService
         return ['key' => 'corporate_signer', 'severity' => 'warning', 'ok' => !$missing, 'overrideable' => false, 'value' => null];
     }
 
-    /** @param array<string,mixed>|null $period */
-    private function checkPeriodStatus(?array $period, bool $isDoubleEntry): array
+    /**
+     * Účetní období roku přiznání. DPPO bez účetního období (500 i 504) blokuje finalizaci bez možnosti
+     * výjimky: přiznání by neslo nuly, které nejsou podložené daty (podklady DPPO hledají období stejně
+     * podle roku, {@see DppoReturnDataProvider::gather()}). Jiný tvar období (první zkrácený rok, přechodné
+     * období hospodářského roku) má vlastní účetní období svého roku a blokaci nespouští. Cesty z nálezu:
+     * založit účetní období, nebo přiznání podané jinde převzít (FiledDppoImporter). DPFO s podvojným
+     * účetnictvím dostane jen upozornění, daňová evidence období nevede. Stejnou podmínku vynucuje
+     * finalizace ({@see TaxReturnService::finalize()} volá tuto kontrolu a odmítne každý blokující nález).
+     *
+     * @param array<string,mixed>|null $period
+     * @param bool $corporateDoubleEntry DPPO firmy, která v roce přiznání vede podvojné účetnictví
+     */
+    private function checkPeriodStatus(?array $period, bool $isDoubleEntry, bool $corporateDoubleEntry): array
     {
         if ($period === null) {
-            // Účtující jednotka bez období = chyba podkladů; daňová evidence období nemá.
+            if ($corporateDoubleEntry) {
+                return ['key' => 'period_status', 'severity' => self::BLOCKING, 'ok' => false, 'overrideable' => false,
+                    'value' => ['status' => 'missing', 'filed_import' => true]];
+            }
             return $isDoubleEntry
                 ? ['key' => 'period_status', 'severity' => 'warning', 'ok' => false, 'value' => ['status' => 'missing']]
                 : ['key' => 'period_status', 'severity' => 'info', 'ok' => true, 'na' => true, 'value' => ['status' => 'na']];

@@ -147,6 +147,28 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     })
   })
 
+  it('offers creating the period or importing the filed return for a corporate return without an accounting period', async () => {
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: { ...checks([
+      { key: 'period_status', severity: 'blocker', ok: false, value: { status: 'missing', filed_import: true } },
+    ]), summary: { ok: 0, warning: 0, blocker: 1, na: 0 }, can_finalize: false } })
+    expect(w.text()).toContain('taxReturn.check_period_missing_blocked')
+    expect(link(w, 'period-status-link')?.props('to')).toMatchObject({ name: 'accounting-periods', query: { fiscal_year: '2025' } })
+    const importButton = w.find('[data-testid="period-status-filed-import"]')
+    expect(importButton.exists()).toBe(true)
+    await importButton.trigger('click')
+    await flushPromises()
+    expect(m.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ tab: 'export' }) })
+    expect(w.find('[data-testid="filed-return-box"]').isVisible()).toBe(true)
+  })
+
+  it('keeps only the period link for a warning without the filed return import', async () => {
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
+      { key: 'period_status', severity: 'warning', ok: false, value: { status: 'missing' } },
+    ]) })
+    expect(w.text()).toContain('taxReturn.check_period_missing')
+    expect(w.find('[data-testid="period-status-filed-import"]').exists()).toBe(false)
+  })
+
   it('takes donations from account 543 and opens the loss register from a blocked loss deduction', async () => {
     const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
       { key: 'donations_543', severity: 'warning', ok: false, value: { turnover: 25000, donations_input: 0, diff: 25000 } },

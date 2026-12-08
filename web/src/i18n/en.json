@@ -34973,6 +34973,8 @@
     "loss_exception_34_3_hint": "A public benefit company neither deducts nor carries forward a tax loss (Section 34(3) of the Income Tax Act) unless it is a university or a health care provider.",
     "open_nonprofit_dppo": "Open nonprofit corporate income tax",
     "check_period_create": "Create the accounting period",
+    "check_period_filed_import": "Import the filed return",
+    "check_period_missing_blocked": "There is no accounting period for the year. The return would carry zeros not backed by the accounts, so it cannot be finalized. Create the accounting period, or import the return the company filed elsewhere.",
     "check_period_open_closing": "Open the period closing",
     "check_dep_open_assets": "Open asset cards",
     "check_dep_open_journal": "Show entries on 551",

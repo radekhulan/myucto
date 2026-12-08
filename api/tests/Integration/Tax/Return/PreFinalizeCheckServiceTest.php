@@ -381,6 +381,53 @@ final class PreFinalizeCheckServiceTest extends TestCase
         ));
     }
 
+    /**
+     * DPPO firmy s podvojným účetnictvím za rok bez účetního období nese nuly nepodložené daty: blokující nález
+     * bez výjimky (500 i 504) s cestou k převzetí podaného přiznání. Jiný tvar období (první zkrácený rok,
+     * přechodné období hospodářského roku) blokaci nespouští, DPFO a firma bez podvojného účetnictví mají
+     * jen upozornění.
+     */
+    public function testMissingPeriodBlocksCorporateDoubleEntryReturn(): void
+    {
+        $pdo = $this->db->pdo();
+        $periodCheck = function (string $type = 'po'): array {
+            $run = $this->service->run($this->supplierId, self::YEAR, $type, [], $this->computation(0.0));
+            return [array_column($run['checks'], null, 'key')['period_status'], $run['can_finalize']];
+        };
+
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'tax_evidence' WHERE id = ?")->execute([$this->supplierId]);
+        [$check, $canFinalize] = $periodCheck();
+        self::assertSame('warning', $check['severity'], 'Firma bez podvojného účetnictví: jen upozornění.');
+        self::assertTrue($canFinalize);
+
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        [$check, $canFinalize] = $periodCheck();
+        self::assertSame(PreFinalizeCheckService::BLOCKING, $check['severity']);
+        self::assertFalse($check['ok']);
+        self::assertFalse($check['overrideable']);
+        self::assertSame(['status' => 'missing', 'filed_import' => true], $check['value']);
+        self::assertFalse($canFinalize, 'Kontrola i finalizace musí blokaci hlásit stejně.');
+
+        $pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, ?, 'cz_504')")
+            ->execute([$this->supplierId, self::YEAR . '-01-01']);
+        [$check, $canFinalize] = $periodCheck();
+        self::assertSame(PreFinalizeCheckService::BLOCKING, $check['severity'], 'Nezisková organizace (504) jde stejnou blokací.');
+        self::assertFalse($canFinalize);
+
+        [$check, $canFinalize] = $periodCheck('fo');
+        self::assertSame('warning', $check['severity'], 'DPFO s podvojným účetnictvím: jen upozornění.');
+
+        // Přechodné období hospodářského roku i první zkrácený rok mají vlastní účetní období roku.
+        foreach ([[self::YEAR . '-01-01', self::YEAR . '-06-30'], [self::YEAR . '-06-01', self::YEAR . '-12-31']] as [$startsOn, $endsOn]) {
+            $pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, ?, ?, ?, 'closed')")
+                ->execute([$this->supplierId, self::YEAR, $startsOn, $endsOn]);
+            [$check, $canFinalize] = $periodCheck();
+            self::assertTrue($check['ok'], "Období {$startsOn} až {$endsOn} blokaci nespouští.");
+            self::assertNotSame(PreFinalizeCheckService::BLOCKING, $check['severity']);
+            $pdo->prepare('DELETE FROM accounting_periods WHERE supplier_id = ?')->execute([$this->supplierId]);
+        }
+    }
+
     private function computation(float $vh): array
     {
         return [

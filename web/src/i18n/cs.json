@@ -34973,6 +34973,8 @@
     "loss_exception_34_3_hint": "Obecně prospěšná společnost daňovou ztrátu neodečítá ani nepřenáší (§ 34 odst. 3 ZDP), pokud není vysokou školou nebo poskytovatelem zdravotních služeb.",
     "open_nonprofit_dppo": "Otevřít DPPO neziskové organizace",
     "check_period_create": "Založit účetní období",
+    "check_period_filed_import": "Převzít podané přiznání",
+    "check_period_missing_blocked": "Účetní období roku neexistuje. Přiznání by neslo nuly nepodložené účetnictvím, proto ho nejde finalizovat. Založte účetní období, nebo převezměte přiznání, které firma podala jinde.",
     "check_period_open_closing": "Otevřít uzávěrku období",
     "check_dep_open_assets": "Otevřít karty majetku",
     "check_dep_open_journal": "Zobrazit zápisy na 551",

@@ -571,7 +571,12 @@ stav **OK / upozornění** (nebo **nerelevantní** tam, kde se netýká daného 
 u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
 
 - **Účetní období uzavřeno** - období roku má být `uzavřené`/`schválené`, ne otevřené. Tlačítko
-  otevře uzávěrku, chybí-li období, jeho založení s předvyplněným rokem.
+  otevře uzávěrku, chybí-li období, jeho založení s předvyplněným rokem. U DPPO firmy s podvojným
+  účetnictvím (včetně neziskové organizace v režimu 504) je chybějící období **blokující**: přiznání
+  by neslo nuly, které účetnictví nepodkládá, a finalizovat ho nejde. Kromě založení období nabídne
+  kontrola tlačítko **Převzít podané přiznání**, které otevře na záložce Export převzetí přiznání
+  podaného jinde. První zkrácený rok nové firmy ani přechodné období hospodářského roku blokaci
+  nespouští, protože mají vlastní účetní období roku. U DPFO zůstává chybějící období upozorněním.
 - **Obrat účtu 551 = účetní odpisy** - obrat účtu 551 musí odpovídat účetním odpisům karet
   majetku, se kterými počítá rozdíl odpisů (ř. 50/150); rozdíl = zápisy na 551 mimo odpisy karet,
   například karty v konceptu, zůstatková cena vyřazeného majetku nebo ruční zápis. Upozorní i na
