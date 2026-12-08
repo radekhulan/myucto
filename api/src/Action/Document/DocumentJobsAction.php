@@ -309,7 +309,7 @@ final class DocumentJobsAction
         $sid = $this->supplierId($request);
         $job = $this->jobs->find((int) ($args['id'] ?? 0), $sid);
         if ($job === null || ($job['status'] ?? '') !== 'completed' || empty($job['result_path'])
-            || !$this->canAccessJob($job, $request)) {
+            || !in_array($job['source'], self::SOURCES, true) || !$this->canAccessJob($job, $request)) {
             return Json::error($response, 'not_found', 'Výsledek není k dispozici.', 404);
         }
         $base = RuntimePaths::storage('documents');

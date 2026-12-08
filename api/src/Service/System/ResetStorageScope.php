@@ -36,6 +36,8 @@ final class ResetStorageScope
         'payroll-payment-exports',
         'payroll-period-exports',
         'payroll-personnel',
+        // Balíčky podkladů Deníku nesou kopie dokladů a dokumentů firmy.
+        'document-packages',
     ];
 
     /** Loga firem (`sup-N.png` …) se mažou jen s firmou, tedy při úplném resetu. */

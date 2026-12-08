@@ -20846,6 +20846,136 @@ paths:
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '500': { description: "Soupisku se nepodařilo sestavit (build_failed)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  # ── Balíček podkladů k vyúčtování (ZIP z filtru Deníku, #356) ─────────────────
+  /api/v1/accounting/reports/journal/document-package/start:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Accounting]
+      summary: Spustí balíček podkladů z filtru Deníku (background job)
+      description: |
+        ZIP se soupiskou dokladů (stejný výběr jako GET /accounting/reports/journal/document-list,
+        parametry filtru v těle), složkou originálů ke každému řádku soupisky a listem
+        Kontrolní seznam. Do balíčku jdou jen soubory, ke kterým má uživatel při spuštění
+        přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, přílohy zápisů);
+        řádek bez přístupu zůstane se stavem bez souboru. `include_accounting_document`
+        přidá Účetní doklad PDF (jen s právem tisku účetního dokladu). Výběr se ověří hned:
+        prázdný výběr 422 `empty_selection`, nad 1000 dokladů 422 `too_many_rows`, originály nad
+        500 MB 422 `too_large`, pole místo jedné hodnoty v parametru filtru 422 `validation_failed`.
+        Úloha limit velikosti hlídá znovu i s vygenerovanými účetními doklady (pak skončí `failed`).
+        Jeden uživatel má nejvýš jednu rozpracovanou úlohu ve všech firmách (409 `already_running`,
+        v jiné firmě `already_running_other_company`).
+        Zápis, takže token dostane 403 `token_write_forbidden`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_account_from, line_account_to]
+              description: Parametry jako query GET /accounting/reports/journal/document-list (bez `format`).
+              additionalProperties: true
+              properties:
+                line_account_from: { type: string, maxLength: 10 }
+                line_account_to: { type: string, maxLength: 10 }
+                date_from: { type: string, format: date }
+                date_to: { type: string, format: date }
+                period_id: { type: integer }
+                dimension_value_id: { type: string, pattern: '^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,9}$', example: '12,34', description: Jedno id hodnoty dimenze nebo nejvýše 10 id oddělených čárkou (stejně jako parametr `dimension_value_id` soupisky) }
+                dimension_descendants: { type: boolean }
+                include_accounting_document: { type: boolean, default: false }
+      responses:
+        '201':
+          description: Úloha založena
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { type: integer }
+                  status: { type: string, enum: [queued] }
+                  documents: { type: integer, description: Počet řádků soupisky }
+        '403': { description: "Chybí právo, firma mimo podvojné účetnictví (`wrong_accounting_mode`) nebo token (`token_write_forbidden`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: "Hodnota dimenze ve filtru neexistuje nebo patří jiné firmě", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: "Uživatel už má rozpracovaný balíček v této firmě (`already_running`; `existing_job_id` jen u nalezené úlohy, ne při souběžném startu) nebo v jiné firmě (`already_running_other_company`), nebo uchovává nejvýš 10 balíčků (`too_many_packages`, starší je potřeba smazat)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Neplatný filtr (`validation_failed`), prázdný výběr (`empty_selection`) nebo překročený limit (`too_large`, `too_many_rows`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/accounting/reports/journal/document-package/jobs:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Accounting]
+      summary: Balíčky podkladů přihlášeného uživatele (nejvýš 10, víc jich uchovávat nejde)
+      description: Nejvýš 10 posledních úloh, které uživatel spustil v aktuální firmě (úlohy kolegů se nepočítají). Hotové balíčky se uklízí po 7 dnech.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/JournalDocumentPackageJob' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/accounting/reports/journal/document-package/jobs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - { in: path, name: id, required: true, schema: { type: integer, format: int64 } }
+    get:
+      tags: [Accounting]
+      summary: Stav úlohy balíčku podkladů (polling)
+      description: Úlohu jiného uživatele nebo jiné firmy vrací jako 404.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/JournalDocumentPackageJob' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Accounting]
+      summary: Smaže dokončenou úlohu balíčku i jeho soubor
+      description: |
+        Zápis, token dostane 403 `token_write_forbidden`. Úloha se smaže jen spolu se souborem;
+        soubor, který teď nejde smazat (právě se stahuje), vrátí 409 `file_locked` a úloha zůstane.
+      responses:
+        '200':
+          description: Smazáno
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean }, deleted: { type: boolean } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "Úloha ještě běží (`still_running`), nebo soubor nejde teď smazat (`file_locked`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/accounting/reports/journal/document-package/jobs/{id}/download:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - { in: path, name: id, required: true, schema: { type: integer, format: int64 } }
+    get:
+      tags: [Accounting]
+      summary: Stáhne hotový ZIP balíčku podkladů
+      description: |
+        Stahuje jen ten, kdo balíček spustil. Před stažením se znovu ověří, že má uživatel
+        pořád přístupy, se kterými se balíček skládal; jinak 403 `access_changed`.
+      responses:
+        '200':
+          description: ZIP se soupiskou, originály a kontrolním seznamem
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '403': { description: "Chybí právo, od spuštění se změnily přístupy (`access_changed`) nebo balíček připravený s viditelností správce či mzdové evidence stahuje API token (`token_viewer_limited`, stáhnout v aplikaci)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "Balíček ještě není připravený (`not_ready`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '410': { description: "Soubor balíčku už není k dispozici (`file_unavailable`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/accounting/reports/journal/document-package/jobs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - { in: path, name: id, required: true, schema: { type: integer, format: int64 } }
+    post:
+      tags: [Accounting]
+      summary: Zruší čekající nebo běžící úlohu balíčku podkladů
+      description: Zápis, token dostane 403 `token_write_forbidden`. Čekající úloha skončí hned, běžící při nejbližší kontrole.
+      responses:
+        '200':
+          description: Zrušení vyžádáno
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean }, cancel_requested: { type: boolean } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/v1/accounting/journal/{id}/history:
     get:
       tags: [Accounting]
@@ -55736,6 +55866,37 @@ components:
             in_opening: { type: boolean, description: Doklad je převzatý z počátečních stavů. }
             entry_id: { type: [integer, "null"], format: int64, description: Otevírací zápis, na který je doklad navázaný. }
             entry_date: { type: [string, "null"], format: date, description: Datum otevíracího zápisu. }
+    JournalDocumentPackageJob:
+      type: object
+      description: Úloha balíčku podkladů k vyúčtování z filtru Deníku.
+      properties:
+        id: { type: integer }
+        status: { type: string, enum: [queued, running, completed, completed_with_warnings, failed, cancelled] }
+        total_items: { type: [integer, "null"], description: Počet řádků soupisky }
+        processed: { type: integer }
+        created_count: { type: integer, description: Počet souborů v balíčku }
+        failed_count: { type: integer, description: Řádky, u kterých se nepodařilo vytvořit Účetní doklad PDF }
+        current_step: { type: [string, "null"] }
+        last_error: { type: [string, "null"] }
+        cancel_requested: { type: boolean }
+        result_name: { type: [string, "null"] }
+        result_size: { type: [integer, "null"] }
+        created_at: { type: string }
+        finished_at: { type: [string, "null"] }
+        expires_at: { type: [string, "null"], description: Kdy úklid smaže hotový soubor (dokončení + 7 dní) }
+        date_from: { type: [string, "null"], format: date }
+        date_to: { type: [string, "null"], format: date }
+        include_accounting_document: { type: boolean }
+        line_account_from: { type: [string, "null"], description: Rozsah účtů soupisky od }
+        line_account_to: { type: [string, "null"], description: Rozsah účtů soupisky do }
+        other_filters:
+          type: array
+          items: { type: string }
+          description: Další použité parametry filtru Deníku (klíče), kromě období a rozsahu účtů soupisky
+        download_error:
+          type: [string, "null"]
+          enum: [access_changed, token_viewer_limited, file_unavailable, not_ready, null]
+          description: U hotového balíčku důvod, proč ho teď nejde stáhnout (stejný jako odpověď stažení), jinak null
     Error:
       type: object
       required: [error]

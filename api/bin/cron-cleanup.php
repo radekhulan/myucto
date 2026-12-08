@@ -28,6 +28,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\ActivityLogHashChain;
 use MyInvoice\Service\Cron\CronRun;
 use MyInvoice\Service\Document\ScanAttach\ScanStagingCleaner;
+use MyInvoice\Service\Export\RetainedExportCleaner;
 use MyInvoice\Service\Integration\WebhookDeliveryWorker;
 use MyInvoice\Service\System\ManagedModeGuard;
 
@@ -161,39 +162,10 @@ if (is_dir($logDir)) {
 }
 $report['log_files'] = $logDeleted;
 
-// 6) Měsíční exporty — smaž dokončené/neúspěšné/zrušené joby starší 7 dní
-//    vč. jejich ZIP souboru (retence: do ručního smazání, jinak reaper po 7 dnech).
-$exportBase = ($config->dataDir() ?? $rootDir) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'monthly-exports';
-$stmt = $pdo->query(
-    "SELECT id, result_path FROM import_jobs
-      WHERE source = 'monthly_export'
-        AND status IN ('completed', 'failed', 'cancelled')
-        AND COALESCE(finished_at, created_at) < NOW() - INTERVAL 7 DAY"
-);
-if ($stmt === false) {
-    throw new RuntimeException('Monthly export cleanup query failed.');
-}
-$exportRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-$exportFilesDeleted = 0;
-$exportIds = [];
-foreach ($exportRows as $r) {
-    $exportIds[] = (int) $r['id'];
-    $rel = (string) ($r['result_path'] ?? '');
-    if ($rel === '') continue;
-    $abs = realpath($exportBase . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $rel));
-    $baseReal = realpath($exportBase);
-    // Path-traversal guard — maž jen v rámci storage/monthly-exports.
-    if ($abs !== false && $baseReal !== false && is_file($abs)
-        && str_starts_with(strtolower($abs), strtolower($baseReal) . DIRECTORY_SEPARATOR)) {
-        if (@unlink($abs)) $exportFilesDeleted++;
-    }
-}
-if ($exportIds !== []) {
-    $in = implode(',', array_fill(0, count($exportIds), '?'));
-    $pdo->prepare("DELETE FROM import_jobs WHERE id IN ($in)")->execute($exportIds);
-}
-$report['monthly_export_jobs']  = count($exportIds);
-$report['monthly_export_files'] = $exportFilesDeleted;
+// 6) Exporty na pozadí s omezenou dobou uchování (měsíční export, balíček podkladů) —
+//    dokončené/neúspěšné/zrušené joby starší 7 dní vč. jejich ZIP souboru
+//    (retence: do ručního smazání, jinak po 7 dnech; viz RetainedExportCleaner).
+$report += (new RetainedExportCleaner($connection, $config))->purge();
 
 // 7) Nahrané soubory dávek skenů — dávka bez záznamu hned, opuštěné nahrávání
 //    po 48 h bez známky života, skončená dávka po 7 dnech (viz ScanStagingCleaner).

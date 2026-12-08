@@ -1305,7 +1305,8 @@
         "2399_nonprofit_source_classification_batches.sql",
         "2400_accounting_period_avg_employees.sql",
         "2401_closing_partner_share.sql",
-        "2402_asset_solar_30b.sql"
+        "2402_asset_solar_30b.sql",
+        "2403_import_jobs_journal_document_package.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -7247,7 +7248,7 @@
                 "result_path": "varchar(255) NULL DEFAULT NULL",
                 "result_size": "bigint(20) unsigned NULL DEFAULT NULL",
                 "skipped_count": "int(10) unsigned NOT NULL DEFAULT 0",
-                "source": "enum('idoklad','fakturoid','pdf_isdoc_inbox','pdf_ai','monthly_export','document_zip_import','document_zip_export','document_folder_import','closing_package','file_import','document_backfill','accounting_setup_analysis','accounting_history_reclassification','automation_recommendations','scan_attach','money_s3_import','pohoda_import','premier_import','stereo_nx_import','money_s3_batch','abra_flexi_import','myucto_import','journal_rebook','bank_bulk','bulk_action') NOT NULL",
+                "source": "enum('idoklad','fakturoid','pdf_isdoc_inbox','pdf_ai','monthly_export','document_zip_import','document_zip_export','document_folder_import','closing_package','file_import','document_backfill','accounting_setup_analysis','accounting_history_reclassification','automation_recommendations','scan_attach','money_s3_import','pohoda_import','premier_import','stereo_nx_import','money_s3_batch','abra_flexi_import','myucto_import','journal_rebook','bank_bulk','bulk_action','journal_document_package') NOT NULL",
                 "started_at": "timestamp NULL DEFAULT NULL",
                 "status": "enum('queued','running','completed','failed','cancelled','completed_with_warnings') NOT NULL DEFAULT 'queued'",
                 "supplier_id": "int(10) unsigned NOT NULL",
@@ -7256,7 +7257,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
-                "fk_ij_user": "BTREE (created_by)",
+                "idx_import_jobs_creator_source": "BTREE (created_by, source, status)",
                 "idx_import_jobs_source": "BTREE (supplier_id, source, created_at)",
                 "idx_import_jobs_status": "BTREE (supplier_id, status, created_at)",
                 "idx_import_jobs_supplier": "BTREE (supplier_id, created_at)",

@@ -32,7 +32,8 @@ use Slim\Psr7\Factory\ResponseFactory;
  *     přihlašovací tok včetně passkeys a MFA step-upu; kdyby chyběl jeden
  *     krok, uživatel s povinným MFA by uvízl na půl cesty.
  *  3. **Mazání (DELETE)** — jediná cesta ven vlastními silami. Zápis, který
- *     místo UVOLŇUJE, nesmí blokovat pravidlo o nedostatku místa.
+ *     místo UVOLŇUJE, nesmí blokovat pravidlo o nedostatku místa. Stejně tak
+ *     zrušení běžícího balíčku podkladů, který by jinak dál zapisoval ZIP.
  *  4. **Objednání většího prostoru** — druhá cesta ven. Zamknout zákazníkovi
  *     i tlačítko „chci víc místa" znamená, že se odemknout nedá vůbec.
  *  5. **Odeslání exportu** — zákazník musí mít možnost data dostat ven.
@@ -193,6 +194,11 @@ final class StorageQuotaReadOnlyMiddleware implements MiddlewareInterface
 
         // Mazání UVOLŇUJE místo — je to jediná cesta ven vlastními silami.
         if ($method === 'DELETE') {
+            return true;
+        }
+
+        // Zrušení běžícího balíčku podkladů zastaví zápis ZIPu, který by místo dál zabíral.
+        if ($method === 'POST' && preg_match('#^/api/accounting/reports/journal/document-package/jobs/[0-9]+/cancel$#', $path) === 1) {
             return true;
         }
 

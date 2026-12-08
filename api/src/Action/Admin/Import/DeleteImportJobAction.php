@@ -44,6 +44,9 @@ final class DeleteImportJobAction
         if (($job['source'] ?? '') === 'myucto_import') {
             return Json::error($response, 'native_import', 'Nativní obnovu spravujte v průvodci MyÚčto.', 403);
         }
+        if (ImportJobRepository::hasOwnRoute($job)) {
+            return Json::error($response, 'not_found', 'Import job nenalezen.', 404);
+        }
         if (!$this->jobs->delete($id, $supplierId)) {
             return Json::error($response, 'not_found',
                 'Job nelze smazat (neexistuje nebo patří jinému tenantovi).', 404);
