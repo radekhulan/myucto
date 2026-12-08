@@ -58748,6 +58748,16 @@ components:
           type: [array, "null"]
           items: { type: integer, format: int64 }
         purchase_invoice_id: { type: [integer, "null"], format: int64 }
+        index:
+          type: integer
+          minimum: 0
+          description: |
+            Pořadí kandidáta v uloženém návrhu; hodnota pro `candidate_index` při potvrzení.
+            Kandidáti mezitím uhrazení nebo stornovaní se při čtení vynechávají a skóre
+            i signál `amount_remaining` se přepočítávají proti aktuálnímu zůstatku dokladu.
+        recommended:
+          type: boolean
+          description: Po vynechání uhrazených kandidátů zbyl jediný z více, doporučené párování.
         score: { type: number, minimum: 0, maximum: 1 }
         signals:
           type: object

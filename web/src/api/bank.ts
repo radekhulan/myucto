@@ -293,6 +293,10 @@ export interface MatchSignalMap { [signal: string]: number }
 
 export interface MatchSuggestionCandidate {
   type: 'invoice' | 'purchase_invoice' | 'split'
+  /** Pořadí kandidáta v uloženém návrhu (pro potvrzení); chybí u starší odpovědi. */
+  index?: number
+  /** Po vyřazení uhrazených kandidátů zbyl jediný — doporučené párování. */
+  recommended?: boolean
   invoice_id: number | null
   invoice_ids: number[] | null
   purchase_invoice_id: number | null

@@ -29175,6 +29175,8 @@
       "title": "Why this match is suggested",
       "accept": "Match",
       "due_date": "Due {date}",
+      "recommended": "Recommended",
+      "recommended_hint": "The other suggested documents are already paid; only this one remains.",
       "reject": "Reject",
       "accepted": "Matched from suggestion",
       "rejected": "Suggestion rejected"

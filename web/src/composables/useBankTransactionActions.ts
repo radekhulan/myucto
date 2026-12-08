@@ -249,7 +249,8 @@ export function useBankTransactionActions(opts: {
     reviewingSuggestion.value = suggestion.id
     matchError.value = ''
     try {
-      const result = await bankApi.acceptMatchSuggestion(suggestion.id, candidate)
+      // Server vyřazuje uhrazené kandidáty při čtení; potvrzuje se původní pořadí uloženého návrhu.
+      const result = await bankApi.acceptMatchSuggestion(suggestion.id, selected.index ?? candidate)
       detailReturnTarget.value = null
       matchingTx.value = null
       toast.success(t('bank.match_v2.accepted'))

@@ -88,7 +88,7 @@ final class BankMatchSuggestionsBatchTest extends TestCase
         $this->suggestions['b'] = $this->suggestion($this->supplier, 'b', [['type' => 'purchase_invoice', 'purchase_invoice_id' => $this->purchase, 'score' => 0.8]]);
         $this->suggestions['c'] = $this->suggestion($this->supplier, 'c', [['type' => 'invoice', 'invoice_id' => $this->invoice, 'score' => 0.7]]);
         $this->pdo->prepare("UPDATE bank_match_suggestions SET status = 'rejected' WHERE id = ?")->execute([$this->suggestions['c']]);
-        $this->suggestions['foreign'] = $this->suggestion($this->otherSupplier, 'foreign', [['type' => 'invoice', 'invoice_id' => $this->invoice, 'score' => 0.9]]);
+        $this->suggestions['foreign'] = $this->suggestion($this->otherSupplier, 'foreign', []);
 
         $this->bank = $container->get(BankStatementAction::class);
     }
@@ -156,6 +156,64 @@ final class BankMatchSuggestionsBatchTest extends TestCase
         $tooMany = implode(',', range(1, BankStatementAction::MATCH_SUGGESTIONS_BATCH_LIMIT + 1));
         self::assertSame(422, $this->batch($this->staff(), $tooMany)[0]);
         self::assertSame(200, $this->batch($this->staff(), [(string) $this->statements['a']])[0]);
+    }
+
+    /**
+     * Návrh uložený při importu nabízel tři faktury stejné částky; dvě mezitím uhradil
+     * jiný pohyb. Čtení musí vrátit jen tu neuhrazenou jako doporučenou, s indexem
+     * z uloženého návrhu, aby potvrzení spárovalo právě ji.
+     */
+    public function testPaidCandidatesDropOutAndSoleUnpaidIsRecommended(): void
+    {
+        $paidA = $this->issuedInvoice('1700101', 'paid', 1000);
+        $paidB = $this->issuedInvoice('1700102', 'issued', 1000, paidTotal: 1000);
+        $open = $this->issuedInvoice('1700103', 'issued', 1000);
+        $candidate = static fn (int $invoiceId, float $score): array => [
+            'type' => 'invoice', 'invoice_id' => $invoiceId, 'invoice_ids' => null, 'purchase_invoice_id' => null,
+            'score' => $score, 'signals' => ['amount_remaining' => 0.3, 'due_proximity' => 0.05], 'flags' => [],
+            'fee_amount' => null, 'overpayment_amount' => null,
+            'display' => ['ref' => 'SYN-' . $invoiceId, 'party' => null, 'amount' => 1000.0, 'currency' => 'CZK', 'due_date' => '2099-06-15', 'paid' => false],
+        ];
+        $this->pdo->prepare('UPDATE bank_match_suggestions SET candidates_json = ?, top_score = 0.35, margin = 0 WHERE id = ?')->execute([
+            json_encode([$candidate($paidA, 0.35), $candidate($paidB, 0.35), $candidate($open, 0.35)], JSON_THROW_ON_ERROR),
+            $this->suggestions['a'],
+        ]);
+
+        [$status, $body] = $this->batch($this->staff(), (string) $this->statements['a']);
+        self::assertSame(200, $status);
+        $candidates = $body['suggestions'][0]['candidates'];
+        self::assertCount(1, $candidates);
+        self::assertSame($open, $candidates[0]['invoice_id']);
+        self::assertSame(2, $candidates[0]['index']);
+        self::assertTrue($candidates[0]['recommended']);
+        self::assertArrayHasKey('amount_remaining', $candidates[0]['signals']);
+        self::assertNull($body['suggestions'][0]['margin']);
+
+        // Endpoint jednoho výpisu přepočítává stejně.
+        $single = $this->bank->matchSuggestions($this->staff(), new Response(), ['id' => $this->statements['a']]);
+        self::assertSame($body['suggestions'], json_decode((string) $single->getBody(), true, flags: JSON_THROW_ON_ERROR)['suggestions']);
+
+        // Částečná úhrada: zůstatek už pohybu neodpovídá, důvod „částka odpovídá zbývající částce" zmizí.
+        $this->pdo->prepare('UPDATE invoices SET paid_total = 400 WHERE id = ?')->execute([$open]);
+        [, $body] = $this->batch($this->staff(), (string) $this->statements['a']);
+        $candidates = $body['suggestions'][0]['candidates'];
+        self::assertSame(600.0, (float) $candidates[0]['display']['amount']);
+        self::assertArrayNotHasKey('amount_remaining', $candidates[0]['signals']);
+        self::assertSame(0.05, $candidates[0]['score']);
+
+        // Uhrazený poslední kandidát: návrh se nenabízí vůbec.
+        $this->pdo->prepare("UPDATE invoices SET status = 'paid', paid_total = 1000 WHERE id = ?")->execute([$open]);
+        self::assertSame([], $this->batch($this->staff(), (string) $this->statements['a'])[1]['suggestions']);
+    }
+
+    private function issuedInvoice(string $vs, string $status, float $amount, float $paidTotal = 0.0): int
+    {
+        $client = (int) $this->pdo->query('SELECT client_id FROM invoices WHERE id = ' . $this->invoice)->fetchColumn();
+        $currency = (int) $this->pdo->query('SELECT currency_id FROM invoices WHERE id = ' . $this->invoice)->fetchColumn();
+        $this->pdo->prepare("INSERT INTO invoices (supplier_id, client_id, varsymbol, issue_date, tax_date, due_date, currency_id, status, total_without_vat, total_with_vat, paid_total, created_by)
+            VALUES (?, ?, ?, '2099-06-15', '2099-06-15', '2099-06-15', ?, ?, ?, ?, ?, ?)")
+            ->execute([$this->supplier, $client, $vs, $currency, $status, $amount, $amount, $paidTotal, $this->user]);
+        return (int) $this->pdo->lastInsertId();
     }
 
     /** @param string|list<string> $statementIds */
