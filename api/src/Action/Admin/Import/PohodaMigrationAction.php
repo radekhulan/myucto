@@ -25,6 +25,7 @@ use MyInvoice\Service\Migration\Pohoda\PohodaImporter;
 use MyInvoice\Service\Migration\Pohoda\PohodaImportJobService;
 use MyInvoice\Service\Migration\Pohoda\PohodaUploads;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
+use MyInvoice\Service\Migration\Shared\MigrationImportRights;
 use MyInvoice\Service\Migration\Shared\MigrationUploadLimits;
 use MyInvoice\Service\Migration\Shared\NonprofitMigrationNotice;
 use MyInvoice\Service\Migration\Shared\PayrollMigrationNotice;
@@ -506,7 +507,7 @@ final class PohodaMigrationAction extends AbstractMigrationAction
      */
     public static function missingLiveImportRights(Request $request): array
     {
-        return self::missingRights($request, self::LIVE_IMPORT_RIGHTS);
+        return self::missingRights($request, MigrationImportRights::LIVE);
     }
 
     /**

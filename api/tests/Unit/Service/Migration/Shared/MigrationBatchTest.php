@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Service\Migration\Shared;
 
+use MyInvoice\Security\AccessLevel;
 use MyInvoice\Service\Migration\Shared\MigrationBatchActor;
 use MyInvoice\Service\Migration\Shared\MigrationBatchRunner;
+use MyInvoice\Service\Migration\Shared\MigrationImportRights;
 use MyInvoice\Service\Migration\Shared\ReconciliationCriteria;
 use PHPUnit\Framework\TestCase;
 
@@ -119,5 +121,22 @@ final class MigrationBatchTest extends TestCase
         self::assertSame($actor, $actor->withSupplier(2));
         self::assertNull(MigrationBatchActor::cli(1)->withSupplier(5)->allowedSupplierIds);
         self::assertFalse(MigrationBatchActor::fromArray([])->canCreate, 'Bez uložených práv dávka firmy nezakládá.');
+    }
+
+    public function testImportRightsInTargetFollowModeAndClosing(): void
+    {
+        self::assertSame(['accounting.journal.write', 'settings.company.write'], MigrationImportRights::live());
+        self::assertSame(['accounting.journal.write', 'settings.company.write', 'accounting.periods.close'], MigrationImportRights::live(true));
+        self::assertSame([
+            'utilities.import' => AccessLevel::WRITE,
+            'accounting.journal.write' => AccessLevel::WRITE,
+            'settings.company.write' => AccessLevel::WRITE,
+            'accounting.periods.close' => AccessLevel::WRITE,
+        ], MigrationImportRights::inTarget(false, true));
+        self::assertSame(
+            ['utilities.import' => AccessLevel::WRITE, 'accounting' => AccessLevel::READ],
+            MigrationImportRights::inTarget(true, true),
+            'Zkouška nanečisto nic nezapíše, v cílové firmě ale musí smět spustit převod a číst účetnictví.',
+        );
     }
 }

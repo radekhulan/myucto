@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Shared;
 
 /**
- * Kdo dávku spustil a co smí: dávka běží na pozadí bez požadavku, proto se oprávnění
- * uživatele zafixují při spuštění a jdou s jobem.
+ * Kdo dávku spustil a co smí: dávka běží na pozadí bez požadavku, proto se výběr firem
+ * zafixuje při spuštění a jde s jobem. Je to jen horní mez: worker dávky z průvodce před
+ * zápisem do každé firmy ověří práva znovu ({@see MigrationTargetAuthorization::verify()}).
  */
 final class MigrationBatchActor
 {
     /**
-     * @param list<int>|null $allowedSupplierIds firmy, do kterých smí převádět (null = všechny, superadmin a CLI)
+     * @param list<int>|null $allowedSupplierIds firmy, ve kterých měl při spuštění práva převodu
+     *        ({@see MigrationTargetAuthorization::allowedTargets()}); null = všechny, jen příkazová řádka
      * @param bool $canCreate smí zakládat firmy
      * @param bool $assignCreator založenou firmu mu přiřadit (kdo není superadmin, jinak by ji neviděl)
      */

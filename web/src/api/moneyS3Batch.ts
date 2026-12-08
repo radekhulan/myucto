@@ -11,7 +11,8 @@ import type { MoneyS3Agenda, MoneyS3ProtocolData } from './moneyS3'
 
 const BASE = '/admin/imports/money-s3/batch'
 
-export type CompanyAccess = 'none' | 'ok' | 'forbidden' | 'ambiguous'
+/** `no_rights` = firma existuje a uživatel je jejím členem, jeho role v ní ale převod zapsat nedovolí. */
+export type CompanyAccess = 'none' | 'ok' | 'no_rights' | 'forbidden' | 'ambiguous'
 
 export interface BatchUploadReady {
   token: string
@@ -69,6 +70,8 @@ export interface BatchItemSummary {
   converted?: boolean
   note?: string
   protocol?: MoneyS3ProtocolData
+  /** Položka odmítnutá pro chybějící oprávnění (do firmy se nic nezapsalo). */
+  access_denied?: { code: 'target_forbidden' | 'create_forbidden'; rights: string[] }
 }
 
 export type BatchItemStatus = 'queued' | 'running' | 'completed' | 'completed_with_warnings' | 'failed' | 'skipped' | 'cancelled'

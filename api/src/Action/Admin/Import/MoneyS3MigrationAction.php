@@ -22,6 +22,7 @@ use MyInvoice\Service\Migration\MoneyS3\MoneyS3ImportJobService;
 use MyInvoice\Service\Migration\MoneyS3\MoneyS3Uploads;
 use MyInvoice\Service\Migration\MoneyS3\Ms3Backup;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
+use MyInvoice\Service\Migration\Shared\MigrationImportRights;
 use MyInvoice\Service\Migration\Shared\MigrationUploadLimits;
 use MyInvoice\Service\Migration\Shared\NonprofitMigrationNotice;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -343,10 +344,6 @@ final class MoneyS3MigrationAction extends AbstractMigrationAction
      */
     public static function missingLiveImportRights(Request $request, bool $closeHistory): array
     {
-        $required = self::LIVE_IMPORT_RIGHTS;
-        if ($closeHistory) {
-            $required[] = 'accounting.periods.close';
-        }
-        return self::missingRights($request, $required);
+        return self::missingRights($request, MigrationImportRights::live($closeHistory));
     }
 }
