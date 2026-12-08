@@ -59,7 +59,7 @@ final class RateLimitMiddlewareTest extends TestCase
 
     /**
      * 1GB záloha Money S3 je 122 částí po 8 MB; ve sdíleném mutation bucketu
-     * (60–120/min) upload spadl na 429 těsně před koncem.
+     * (120/min) upload spadl na 429 těsně před koncem.
      */
     public function testUploadChunksHaveOwnBucketOutsideMutationLimit(): void
     {
@@ -90,6 +90,57 @@ final class RateLimitMiddlewareTest extends TestCase
             }
         }
         self::assertSame('rl:api:tok:5', $this->rule($this->request('POST', '/api/purchase-invoices/import-structured', str_repeat('a', 64)), 5)[0]);
+    }
+
+    /**
+     * Instalace bez sekce `rate_limits` v cfg.php nesmí mít přísnější limity než
+     * doporučené hodnoty v cfg.sample.php. Výchozí čtení 300/min nestačilo stránce
+     * Banka → Všechny pohyby otevřené ve více oknech plochy a uživatel dostal 429.
+     */
+    public function testGenericReadAndMutationDefaultsMatchSampleConfig(): void
+    {
+        $sample = $this->sampleRateLimits();
+
+        self::assertSame(
+            ['rl:read:user:17', (int) $sample['read_per_min_per_user'], 60],
+            $this->rule($this->request('GET', '/api/bank-statements', str_repeat('a', 64))),
+        );
+        self::assertSame(
+            ['rl:mut:user:17', (int) $sample['mutation_per_min_per_user'], 60],
+            $this->rule($this->request('POST', '/api/bank-transactions/5/match', str_repeat('a', 64))),
+        );
+    }
+
+    /**
+     * Každý fallback `$rl['klíč'] ?? N` v middleware, jehož klíč dokumentuje
+     * cfg.sample.php, musí mít stejnou hodnotu jako ukázková konfigurace.
+     */
+    public function testEveryDocumentedFallbackMatchesSampleConfig(): void
+    {
+        $sample = $this->sampleRateLimits();
+        $source = (string) file_get_contents(dirname(__DIR__, 3) . '/src/Middleware/RateLimitMiddleware.php');
+        preg_match_all("#\\\$rl\\['([a-z0-9_]+)'\\]\\s*\\?\\?\\s*([0-9]+)#", $source, $matches, PREG_SET_ORDER);
+        self::assertNotEmpty($matches);
+
+        $checked = 0;
+        foreach ($matches as [, $key, $fallback]) {
+            if (!array_key_exists($key, $sample)) {
+                continue;
+            }
+            self::assertSame((int) $sample[$key], (int) $fallback, "Fallback rate_limits.$key se liší od cfg.sample.php.");
+            $checked++;
+        }
+        self::assertGreaterThanOrEqual(10, $checked);
+    }
+
+    /** @return array<string,mixed> */
+    private function sampleRateLimits(): array
+    {
+        $sample = require dirname(__DIR__, 4) . '/cfg.sample.php';
+        self::assertIsArray($sample);
+        self::assertIsArray($sample['rate_limits'] ?? null);
+
+        return $sample['rate_limits'];
     }
 
     /**

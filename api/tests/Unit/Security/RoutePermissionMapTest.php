@@ -184,6 +184,7 @@ final class RoutePermissionMapTest extends TestCase
             ['GET', '/api/price-list-items', 'price_list', AccessLevel::READ],
             ['GET', '/api/price-list-items/7/resolve', 'price_list', AccessLevel::READ],
             ['GET', '/api/bank-statements/7/match-suggestions', 'bank', AccessLevel::READ],
+            ['GET', '/api/bank-match-suggestions', 'bank', AccessLevel::READ],
             ['POST', '/api/bank-match-suggestions/7/accept', 'bank.match', AccessLevel::WRITE],
             ['POST', '/api/bank-match-suggestions/7/reject', 'bank.match', AccessLevel::WRITE],
             ['GET', '/api/payroll/capabilities', 'payroll', AccessLevel::READ],

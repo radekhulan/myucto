@@ -215,6 +215,13 @@ export function useBankTransactionActions(opts: {
     matchSuggestions.value = map
     expandedSuggestions.value = new Set([...expandedSuggestions.value].filter(id => map.has(id)))
   }
+  /** Vyřízený návrh hned zmizí; stránka pak nemusí znovu načítat návrhy všech výpisů. */
+  function dropSuggestion(suggestion: MatchSuggestion) {
+    if (matchSuggestions.value.get(suggestion.bank_transaction_id)?.id !== suggestion.id) return
+    const next = new Map(matchSuggestions.value)
+    next.delete(suggestion.bank_transaction_id)
+    setSuggestions(next)
+  }
   function suggestionFor(txId: number): MatchSuggestion | undefined {
     return matchSuggestions.value.get(txId)
   }
@@ -242,11 +249,13 @@ export function useBankTransactionActions(opts: {
     reviewingSuggestion.value = suggestion.id
     matchError.value = ''
     try {
-      const result = await bankApi.acceptMatchSuggestion(suggestion.id, candidate)
+      // Server vyřazuje uhrazené kandidáty při čtení; potvrzuje se původní pořadí uloženého návrhu.
+      const result = await bankApi.acceptMatchSuggestion(suggestion.id, selected.index ?? candidate)
       detailReturnTarget.value = null
       matchingTx.value = null
       toast.success(t('bank.match_v2.accepted'))
       toastPosting(result.posting)
+      dropSuggestion(suggestion)
       await opts.reload()
     } catch (e) {
       const message = bankActionError(e, t('bank.match_failed'))
@@ -266,6 +275,7 @@ export function useBankTransactionActions(opts: {
       detailReturnTarget.value = null
       matchingTx.value = null
       toast.success(t('bank.match_v2.rejected'))
+      dropSuggestion(suggestion)
       await opts.reload()
     } catch (e) {
       const message = bankActionError(e)

@@ -29175,6 +29175,8 @@
       "title": "Proč automat navrhuje toto párování",
       "accept": "Spárovat",
       "due_date": "Splatnost {date}",
+      "recommended": "Doporučeno",
+      "recommended_hint": "Ostatní navržené doklady jsou už uhrazené, zbývá jen tento.",
       "reject": "Odmítnout",
       "accepted": "Spárováno podle návrhu",
       "rejected": "Návrh odmítnut"

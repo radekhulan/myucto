@@ -397,7 +397,10 @@ final class ClientBankAccessTest extends TestCase
         $id = $this->suggestion($candidates);
         self::assertSame([], $this->call('matchSuggestions', ['bank' => 1, 'invoices' => 1])[1]['suggestions']);
         $all = ['bank' => 1, 'bank.match' => 2, 'invoices' => 1, 'invoices.mark_paid' => 2, 'purchase_invoices' => 1];
-        self::assertSame($candidates, $this->call('matchSuggestions', $all)[1]['suggestions'][0]['candidates']);
+        // Čtení přepočítá kandidáty proti stavu dokladů; `index` drží pořadí v uloženém návrhu pro accept.
+        $read = $this->call('matchSuggestions', $all)[1]['suggestions'][0]['candidates'];
+        self::assertSame([[$candidates[0]['purchase_invoice_id'], 0], [$candidates[1]['invoice_id'], 1]],
+            array_map(static fn (array $c): array => [$c['purchase_invoice_id'] ?? $c['invoice_id'], $c['index']], $read));
         $this->pdo->commit();
         $this->committed = true;
         // Při odebrání práva po načtení návrhu nesmí potvrzení propašovat PF.

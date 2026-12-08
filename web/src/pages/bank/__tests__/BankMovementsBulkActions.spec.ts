@@ -31,10 +31,10 @@ vi.mock('@/stores/supplier', () => ({
 vi.mock('@/api/bankPosting', () => ({
   bankPostingApi: { listMovements: m.listMovements, listUnposted: m.listUnposted, unpostedCount: vi.fn() },
 }))
-vi.mock('@/api/bank', () => ({ BANK_BATCH_MATCH_LIMIT: 100, bankApi: { matchSuggestions: m.suggestions } }))
+vi.mock('@/api/bank', () => ({ BANK_BATCH_MATCH_LIMIT: 100, bankApi: { matchSuggestionsBatch: m.suggestions } }))
 vi.mock('@/api/bulkActions', () => ({ bulkActionsApi: { status: m.status } }))
 vi.mock('@/composables/useBankTransactionActions', () => ({
-  useBankTransactionActions: () => ({ setSuggestions: vi.fn() }),
+  useBankTransactionActions: () => ({ setSuggestions: vi.fn(), matchSuggestions: { value: new Map() } }),
 }))
 vi.mock('@/composables/useFillViewportHeight', () => ({ useFillViewportHeight: () => undefined }))
 vi.mock('@/composables/useScrollLoadMore', () => ({ useScrollLoadMore: () => undefined }))

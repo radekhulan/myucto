@@ -92,7 +92,7 @@ function candidateBadgeClass(c: MatchCandidate): string {
     @close="closePurchaseShortfall" @done="onPurchaseShortfallSettled" />
 
   <div v-if="matchingTx" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-    <div class="bg-surface rounded-xl shadow-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-5">
+    <div class="bg-surface rounded-xl shadow-lg max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5" data-test="bank-match-modal">
       <h3 class="text-lg font-semibold mb-1">{{ t('bank.manual_match_title') }}</h3>
       <p v-if="matchCtx" class="text-xs text-neutral-500 mb-3 font-mono">
         {{ matchCtx.amount > 0 ? '+' : '' }}{{ formatMoney(matchCtx.amount, matchCtx.currency ?? fallbackCurrency ?? 'CZK') }}
@@ -154,7 +154,8 @@ function candidateBadgeClass(c: MatchCandidate): string {
         <ul v-else class="border border-neutral-200 rounded-md divide-y divide-neutral-100 max-h-56 overflow-auto">
           <li v-for="c in matchCandidates" :key="`${c.type}-${c.id}`">
             <button type="button" @click="pickCandidate(c)" :disabled="matchingCandidate || !actions.canMatchDocument(c.type)"
-              class="w-full text-left px-3 py-2 hover:bg-primary-50 flex items-center justify-between gap-2 disabled:opacity-50">
+              class="w-full text-left px-3 py-2 hover:bg-primary-50 flex items-center justify-between gap-2 disabled:opacity-50"
+              :class="{ 'bg-neutral-50 text-neutral-500 opacity-70': c.paid }" :data-test="c.paid ? 'match-candidate-row-paid' : 'match-candidate-row'">
               <span class="min-w-0">
                 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold" :class="candidateBadgeClass(c)">
                   {{ candidateLabel(c) }}
@@ -166,7 +167,7 @@ function candidateBadgeClass(c: MatchCandidate): string {
                   class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold bg-danger-50 text-danger-600 ml-1">
                   {{ t('bank.candidate_currency_mismatch') }}
                 </span>
-                <span class="font-mono text-sm ml-1">{{ c.ref || `#${c.id}` }}</span>
+                <span class="font-mono text-sm ml-1 whitespace-nowrap">{{ c.ref || `#${c.id}` }}</span>
                 <span v-if="c.party" class="text-xs text-neutral-500 block truncate">{{ c.party }}</span>
                 <span v-if="c.requires_payment_components" class="text-xs text-neutral-500 block">{{ t('other_items.eur_manual_split') }}</span>
                 <span v-if="otherItemReasons(c).length" class="mt-0.5 flex flex-wrap gap-1" data-testid="other-item-reasons">

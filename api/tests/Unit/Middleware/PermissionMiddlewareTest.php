@@ -102,7 +102,7 @@ final class PermissionMiddlewareTest extends TestCase
             '/api/bank-statements/7', '/api/bank-statements/7/pdf', '/api/bank-statements/7/download',
             '/api/bank-statements/7/export-gpc', '/api/bank-statements/7/match-suggestions',
             '/api/bank-transactions', '/api/bank-transactions/7/match-candidates',
-            '/api/bank-transactions/7/split-suggestions',
+            '/api/bank-transactions/7/split-suggestions', '/api/bank-match-suggestions',
         ] as $path) {
             self::assertSame(204, $middleware->process($this->request('GET', $path), $this->handler())->getStatusCode(), $path);
             self::assertTrue($domainPolicy->allowsApiRequest('GET', $path), $path);

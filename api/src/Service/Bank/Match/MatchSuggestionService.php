@@ -38,6 +38,7 @@ final class MatchSuggestionService
         // Návrh mohl vzniknout dřív, než pohyb spotřebovaly mzdy — `match_status`
         // zůstane 'unmatched', takže samotný zámek níž to nezachytí.
         private readonly ?PayrollBankEvidenceGuard $payrollEvidence = null,
+        private readonly ?MatchSuggestionRevalidator $revalidator = null,
     ) {}
 
     /** @param array<string,mixed> $matchResult @return array<string,mixed> */
@@ -152,19 +153,36 @@ final class MatchSuggestionService
     /** @return list<array<string,mixed>> */
     public function listForStatement(int $statementId, int $supplierId): array
     {
+        return $this->listForStatements([$statementId], $supplierId);
+    }
+
+    /**
+     * Čekající návrhy pro pohyby několika výpisů jedním dotazem (stránka „Všechny
+     * pohyby" zobrazuje pohyby napříč výpisy). Vlastnictví výpisů ověřuje volající.
+     *
+     * @param list<int> $statementIds
+     * @return list<array<string,mixed>>
+     */
+    public function listForStatements(array $statementIds, int $supplierId): array
+    {
+        $statementIds = array_values(array_unique(array_filter($statementIds, static fn (int $id): bool => $id > 0)));
+        if ($statementIds === [] || $supplierId <= 0) {
+            return [];
+        }
         $stmt = $this->db->pdo()->prepare(
             "SELECT s.id, s.bank_transaction_id, s.kind, s.reason, s.candidates_json,
-                    s.top_score, s.margin, s.deterministic_core, s.status, s.created_at
+                    s.top_score, s.margin, s.deterministic_core, s.status, s.created_at,
+                    bt.amount AS tx_amount, COALESCE(NULLIF(bt.currency, ''), bs.currency) AS tx_currency
                FROM bank_match_suggestions s
                JOIN bank_transactions bt ON bt.id = s.bank_transaction_id
                JOIN bank_statements bs ON bs.id = bt.statement_id
-              WHERE " . \MyInvoice\Service\Bank\StatementTransactionScope::sql($statementId) . " AND s.supplier_id = ? AND s.status = 'pending'
+              WHERE " . \MyInvoice\Service\Bank\StatementTransactionScope::sqlForStatements($statementIds) . " AND s.supplier_id = ? AND s.status = 'pending'
                 AND " . BankNoticeLifecycle::activeSql('bt') . "
                 AND " . \MyInvoice\Repository\BankStatementOwnershipResolver::sqlForColumn('s.supplier_id') . "
               ORDER BY s.created_at, s.id"
         );
         $stmt->execute([$supplierId]);
-        return array_map(static function (array $row): array {
+        $suggestions = array_map(static function (array $row): array {
             return [
                 'id' => (int) $row['id'], 'bank_transaction_id' => (int) $row['bank_transaction_id'],
                 'kind' => (string) $row['kind'], 'reason' => (string) $row['reason'],
@@ -173,8 +191,14 @@ final class MatchSuggestionService
                 'deterministic_core' => (bool) $row['deterministic_core'], 'status' => (string) $row['status'],
                 'candidates' => json_decode((string) $row['candidates_json'], true, 512, JSON_THROW_ON_ERROR),
                 'created_at' => (string) $row['created_at'],
+                '_tx_amount' => (float) $row['tx_amount'],
+                '_tx_currency' => (string) ($row['tx_currency'] ?? ''),
             ];
         }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+        // Kandidáty mezitím uhrazené jinak (jiný pohyb, ruční úhrada) vyřadí přepočet proti
+        // aktuálnímu stavu dokladů; uložený návrh by jinak nabízel i zaplacené faktury.
+        $revalidator = $this->revalidator ?? new MatchSuggestionRevalidator($this->db, $this->scorer);
+        return $revalidator->revalidate($supplierId, $suggestions);
     }
 
     /** @return array<string,mixed> */

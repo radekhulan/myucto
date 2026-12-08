@@ -2372,15 +2372,73 @@ final class BankStatementAction
 
         try {
             $suggestions = $this->matchV2->listForStatement($statementId, $supplierId);
-            if (RequestAuthorization::isClientType($request)) {
-                $suggestions = array_values(array_filter($suggestions, static fn (array $suggestion): bool =>
-                    $suggestion['candidates'] !== [] && array_all($suggestion['candidates'], static fn (array $candidate): bool =>
-                        ClientBankAccess::canRead($request, (string) ($candidate['type'] ?? '')))));
-            }
-            return Json::ok($response, ['suggestions' => $suggestions]);
+            return Json::ok($response, ['suggestions' => self::visibleSuggestions($request, $suggestions)]);
         } catch (\Throwable) {
             return Json::error($response, 'match_suggestions_failed', 'Návrhy párování se nepodařilo načíst.', 500);
         }
+    }
+
+    /** Nejvyšší počet výpisů v jednom dávkovém dotazu na návrhy párování. */
+    public const MATCH_SUGGESTIONS_BATCH_LIMIT = 200;
+
+    /**
+     * GET /api/bank-match-suggestions?statement_ids=1,2,3
+     *
+     * Čekající návrhy párování pro více výpisů jedním požadavkem (stránka „Všechny
+     * pohyby" zobrazuje pohyby napříč výpisy a dřív se ptala po jednom výpisu).
+     * Stejný tvar dat, oprávnění i filtr klientské role jako návrhy jednoho výpisu;
+     * cizí a neexistující výpisy se tiše vynechají.
+     */
+    public function matchSuggestionsBatch(Request $request, Response $response): Response
+    {
+        $raw = $request->getQueryParams()['statement_ids'] ?? '';
+        $parts = is_array($raw) ? $raw : explode(',', (string) $raw);
+        $ids = [];
+        foreach ($parts as $part) {
+            $part = trim((string) $part);
+            if ($part === '') {
+                continue;
+            }
+            if (preg_match('/^[1-9][0-9]{0,18}$/D', $part) !== 1) {
+                return Json::error($response, 'validation_failed', 'Parametr statement_ids musí být seznam ID výpisů oddělených čárkou.', 422);
+            }
+            $ids[(int) $part] = true;
+        }
+        if ($ids === []) {
+            return Json::error($response, 'validation_failed', 'Zadejte alespoň jeden výpis v parametru statement_ids.', 422);
+        }
+        if (count($ids) > self::MATCH_SUGGESTIONS_BATCH_LIMIT) {
+            return Json::error($response, 'validation_failed',
+                'Najednou lze načíst návrhy nejvýš pro ' . self::MATCH_SUGGESTIONS_BATCH_LIMIT . ' výpisů.', 422);
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        if ($supplierId <= 0) {
+            return Json::ok($response, ['suggestions' => []]);
+        }
+
+        try {
+            $owned = $this->ownership->ownedStatementIdsAmong($supplierId, array_keys($ids));
+            $suggestions = $owned === [] ? [] : $this->matchV2->listForStatements($owned, $supplierId);
+            return Json::ok($response, ['suggestions' => self::visibleSuggestions($request, $suggestions)]);
+        } catch (\Throwable) {
+            return Json::error($response, 'match_suggestions_failed', 'Návrhy párování se nepodařilo načíst.', 500);
+        }
+    }
+
+    /**
+     * Klientská role vidí jen návrhy, jejichž všechny kandidáty smí číst.
+     *
+     * @param list<array<string,mixed>> $suggestions
+     * @return list<array<string,mixed>>
+     */
+    private static function visibleSuggestions(Request $request, array $suggestions): array
+    {
+        if (!RequestAuthorization::isClientType($request)) {
+            return $suggestions;
+        }
+        return array_values(array_filter($suggestions, static fn (array $suggestion): bool =>
+            $suggestion['candidates'] !== [] && array_all($suggestion['candidates'], static fn (array $candidate): bool =>
+                ClientBankAccess::canRead($request, (string) ($candidate['type'] ?? '')))));
     }
 
     public function acceptMatchSuggestion(Request $request, Response $response, array $args): Response
