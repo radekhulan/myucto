@@ -6,13 +6,8 @@ namespace MyInvoice\Service\Import;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
-use MyInvoice\Middleware\SupplierScopeMiddleware;
-use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Security\AccessLevel;
-use MyInvoice\Security\EffectiveRole;
-use MyInvoice\Security\PermissionChecker;
-use MyInvoice\Security\PermissionResolver;
-use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Security\CrossSupplierAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Ai\AiDpaGate;
 use MyInvoice\Service\Ai\AiJobService;
@@ -27,6 +22,10 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * všechny, ostatní jen přiřazené) a každá zvlášť projde stejnou resolucí jako běžný
  * požadavek do té firmy: membership, per-firemní role, vázaný token i zamčená doména.
  * Zapisuje se jen tam, kde výsledná role smí `settings.ai_provider` zapisovat.
+ *
+ * Totéž právo musí platit i ve zdrojové firmě: klíč se dešifruje a čte jen z firmy,
+ * kde uživatel AI nastavení spravuje. O obou stranách rozhoduje
+ * {@see CrossSupplierAuthorization}, vlastní výklad role tu nevzniká.
  *
  * Klíč se nekopíruje jako šifrovaný blob: zdroj se dešifruje a každá firma dostane
  * vlastní šifrovanou kopii přes setCredentials klienta, stejně jako při ručním uložení.
@@ -49,10 +48,8 @@ final class AiCredentialsBulkApplier
         private readonly OllamaClient $ollama,
         private readonly Connection $db,
         private readonly ActivityLogger $logger,
-        private readonly UserSupplierRepository $memberships,
         private readonly SupplierAccessResolver $supplierAccess,
-        private readonly PermissionResolver $permissions,
-        private readonly PermissionChecker $checker,
+        private readonly CrossSupplierAuthorization $authorization,
         private readonly AiDpaGate $dpa,
         private readonly AiJobService $jobs,
     ) {}
@@ -74,28 +71,35 @@ final class AiCredentialsBulkApplier
         string $userAgent = '',
     ): array {
         $out = ['updated' => [], 'skipped_configured' => [], 'skipped_forbidden' => [], 'skipped_constraint' => []];
+        // Zdrojem je aktuální firma, kterou autorizovala akce. Kdyby v ní právo přesto
+        // chybělo, nic se nerozkopíruje; výjimka by tu jen shodila už uložený klíč na 500.
+        if (!$this->sourceAllowed($request, $sourceSupplierId)) {
+            return $out;
+        }
         $source = $this->sourceFor($sourceSupplierId, $provider);
 
         $user   = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $userId = (int) ($user['id'] ?? 0);
 
-        $candidateIds = $this->candidateIds($request, $userId);
+        $candidateIds = $this->authorization->candidateSupplierIds($request);
         $this->supplierAccess->preloadSupplierIds($candidateIds);
         foreach ($candidateIds as $targetId) {
             if ($targetId === $sourceSupplierId) continue;
             // Firma, do které se uživatel v tomhle kontextu nepřepne (zamčená doména,
             // vázaný token), se nevypisuje ani jménem — v přepínači ji taky nevidí.
-            $role = $this->scopedRole($request, $targetId);
-            if ($role === null) continue;
+            if ($this->authorization->scopedRequest($request, $targetId) === null) continue;
             $target = $this->gatewayRow($targetId);
             if ($target === null) continue;
             $entry = ['id' => $targetId, 'name' => $target['name']];
+            if (!$this->authorization->allowsIn($request, $targetId, [self::PERMISSION], AccessLevel::WRITE)) {
+                $out['skipped_forbidden'][] = $entry;
+                continue;
+            }
 
             $status = $this->applyToTarget(
                 $source,
                 $targetId,
                 $target,
-                $role,
                 $onlyUnconfigured,
                 $userId,
                 ['provider' => $provider, 'bulk_source_supplier_id' => $sourceSupplierId],
@@ -105,7 +109,6 @@ final class AiCredentialsBulkApplier
             match ($status) {
                 self::STATUS_UPDATED    => $out['updated'][] = $entry,
                 self::STATUS_CONFIGURED => $out['skipped_configured'][] = $entry,
-                self::STATUS_FORBIDDEN  => $out['skipped_forbidden'][] = $entry,
                 default                 => $out['skipped_constraint'][] = $entry + ['reason' => 'eu_residency'],
             };
         }
@@ -119,11 +122,13 @@ final class AiCredentialsBulkApplier
      * Cíl se nebere z přepínače firem: superadmin bez členství v nové firmě v ní
      * žádný řádek `user_suppliers` nemá, a přesto ji má dostat. Oprávnění se ale
      * vyhodnotí stejně jako u hromadné akce, tedy rolí přepnutou do cílové firmy.
+     * Zdroj se ověří znovu, než se jeho klíč dešifruje: volající ho vybral z porovnání,
+     * mezi náhledem a uložením se ale role mohla změnit.
      *
      * Má-li zdrojová firma zapnutou AI asistenci účtování, převezme se i ta: rozsah,
      * potvrzení DPA téhož poskytovatele a vlastní pseudonymizační sůl nové firmy.
      *
-     * @return self::STATUS_* výsledek; firma mimo dosah resoluce = STATUS_FORBIDDEN
+     * @return self::STATUS_* výsledek; zdroj nebo cíl bez práva zápisu = STATUS_FORBIDDEN
      */
     public function applyToSupplier(
         Request $request,
@@ -133,20 +138,23 @@ final class AiCredentialsBulkApplier
         ?string $ip = null,
         string $userAgent = '',
     ): string {
+        if ($targetSupplierId === $sourceSupplierId
+            || !$this->sourceAllowed($request, $sourceSupplierId)
+            || !$this->authorization->allowsIn($request, $targetSupplierId, [self::PERMISSION], AccessLevel::WRITE)) {
+            return self::STATUS_FORBIDDEN;
+        }
+        $target = $this->gatewayRow($targetSupplierId);
+        if ($target === null) {
+            return self::STATUS_FORBIDDEN;
+        }
         $source = $this->sourceFor($sourceSupplierId, $provider);
         $user   = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $userId = (int) ($user['id'] ?? 0);
-        $role   = $this->scopedRole($request, $targetSupplierId);
-        $target = $this->gatewayRow($targetSupplierId);
-        if ($role === null || $target === null || $targetSupplierId === $sourceSupplierId) {
-            return self::STATUS_FORBIDDEN;
-        }
 
         return $this->applyToTarget(
             $source,
             $targetSupplierId,
             $target,
-            $role,
             false,
             $userId,
             ['provider' => $provider, 'carry_over_source_supplier_id' => $sourceSupplierId],
@@ -157,7 +165,19 @@ final class AiCredentialsBulkApplier
     }
 
     /**
-     * Mají všechny zadané firmy, které AI nastavenou mají, totéž nastavení?
+     * Smí uživatel v dané firmě AI nastavení spravovat, a tedy z ní klíč převzít?
+     * Rozhoduje role přepnutá do té firmy včetně přepsané role, zámku domény,
+     * vázaného tokenu i režimu jen ke čtení.
+     */
+    public function sourceAllowed(Request $request, int $supplierId): bool
+    {
+        return $this->authorization->allowsIn($request, $supplierId, [self::PERMISSION], AccessLevel::WRITE);
+    }
+
+    /**
+     * Mají všechny zadané firmy, které AI nastavenou mají a kde ji uživatel smí
+     * spravovat, totéž nastavení? Firma bez práva `settings.ai_provider` (zápis) se
+     * vynechá dřív, než se její klíč dešifruje, a do výsledku ani porovnání nevstoupí.
      *
      * „Nastavená AI" = aktivní poskytovatel firmy má použitelný klíč (stejně jako
      * odznak „Aktivní" v UI). Porovnává se dešifrovaný klíč, model nebo endpoint
@@ -167,12 +187,13 @@ final class AiCredentialsBulkApplier
      * @param list<int> $supplierIds
      * @return array{status:'none'|'different'|'same', provider:?string, source_supplier_id:?int, supplier_ids:list<int>}
      */
-    public function uniformConfiguration(array $supplierIds): array
+    public function uniformConfiguration(Request $request, array $supplierIds): array
     {
         $configured = [];
         $fingerprints = [];
         $provider = null;
         foreach ($supplierIds as $supplierId) {
+            if (!$this->sourceAllowed($request, $supplierId)) continue;
             $row = $this->gatewayRow($supplierId);
             if ($row === null) continue;
             $creds = $this->clientFor($row['ai_provider'])->getCredentials($supplierId);
@@ -225,8 +246,9 @@ final class AiCredentialsBulkApplier
     }
 
     /**
-     * Zápis do jedné cílové firmy: oprávnění, EU rezidence, šifrovaná kopie klíče
-     * a nastavení brány, audit. Firma atomicky; uvnitř cizí transakce přes savepoint.
+     * Zápis do jedné cílové firmy: EU rezidence, šifrovaná kopie klíče a nastavení
+     * brány, audit. Oprávnění ve zdroji i cíli ověřuje volající přes
+     * {@see CrossSupplierAuthorization}. Firma atomicky; uvnitř cizí transakce přes savepoint.
      *
      * @param array{provider:string, client:LlmGatewayInterface, creds:array<string,string>, row:array{name:string, ai_provider:string, ai_data_region:string, ai_eu_residency_required:bool, ai_effort:string}, region:string} $source
      * @param array{name:string, ai_provider:string, ai_data_region:string, ai_eu_residency_required:bool, ai_effort:string} $target
@@ -237,7 +259,6 @@ final class AiCredentialsBulkApplier
         array $source,
         int $targetId,
         array $target,
-        EffectiveRole $role,
         bool $onlyUnconfigured,
         int $userId,
         array $auditPayload,
@@ -247,11 +268,6 @@ final class AiCredentialsBulkApplier
     ): string {
         $provider = $source['provider'];
         $client   = $source['client'];
-
-        if (!$role->isActive || $role->isClientType()
-            || !$this->checker->allows($role, self::PERMISSION, AccessLevel::WRITE)) {
-            return self::STATUS_FORBIDDEN;
-        }
 
         // „Nastavená AI" = aktivní poskytovatel firmy má použitelný klíč — stejná
         // definice jako odznak „Aktivní" v UI.
@@ -374,29 +390,6 @@ final class AiCredentialsBulkApplier
         }
 
         return $scope;
-    }
-
-    /** @return list<int> */
-    private function candidateIds(Request $request, int $userId): array
-    {
-        if ($userId <= 0) return [];
-        if (RequestAuthorization::isSuperadmin($request)) {
-            return array_map('intval', $this->db->pdo()->query('SELECT id FROM supplier ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN));
-        }
-        return $this->memberships->allowedSupplierIds($userId);
-    }
-
-    /**
-     * Stejná resoluce jako požadavek přepnutý do cílové firmy (vzor GroupDashboardAccess):
-     * zamčená doména nebo vázaný token přesměrování odmítnou, per-firemní role se
-     * dopočítá z user_suppliers.
-     */
-    private function scopedRole(Request $request, int $targetId): ?EffectiveRole
-    {
-        $scoped = $request->withHeader(SupplierScopeMiddleware::HEADER_NAME, (string) $targetId)->withQueryParams([]);
-        $access = $this->supplierAccess->resolve($scoped);
-        if ($access->denied || $access->supplierId !== $targetId) return null;
-        return $this->permissions->resolve($scoped);
     }
 
     /** @param array<string,?string> $creds */

@@ -391,6 +391,35 @@ describe('Externí integrace → AI extrakce', () => {
     expect(w.get('[data-test="bulk-result"]').text()).toContain('aiGateway.bulk_key_required')
     w.unmount()
   })
+
+  it('odmítnuté rozkopírování bez práva ve zdrojové firmě vysvětlí důvod', async () => {
+    m.getAiCredentials.mockResolvedValue(creds('anthropic', {}))
+    m.setAiCredentials.mockResolvedValue({
+      saved: true, test_ok: true, test_error: null, model: 'model-x',
+      bulk: { applied: false, reason: 'forbidden' },
+    })
+    const w = await mountPage()
+    await w.find('input[type="password"]').setValue('sk-ant-synthetic')
+    await w.get('[data-test="bulk-apply"]').setValue(true)
+    await w.get('[data-test="save-ai-credentials"]').trigger('click')
+    await flushPromises()
+
+    expect(w.get('[data-test="bulk-result"]').text()).toContain('aiGateway.bulk_forbidden')
+    w.unmount()
+  })
+
+  it('změna Azure endpointu bez klíče vyzve k vyplnění pole API klíč', async () => {
+    m.getAiCredentials.mockResolvedValue(creds('azure_openai', { azure_openai: true }))
+    m.setAiCredentials.mockRejectedValue({ response: { data: { error: { code: 'azure_endpoint_key_required', message: 'Česká hláška serveru' } } } })
+    const w = await mountPage()
+
+    await w.get('[data-test="save-ai-credentials"]').trigger('click')
+    await flushPromises()
+
+    expect(w.text()).toContain('aiGateway.err_azure_endpoint_key_required')
+    expect(w.text()).not.toContain('Česká hláška serveru')
+    w.unmount()
+  })
 })
 
 

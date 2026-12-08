@@ -49,6 +49,11 @@ final class AzureOpenAiClient implements LlmGatewayInterface, PdfBundleBoundaryG
      * Pravidlo pro Azure endpoint: https a host z Azure domén. Sdílené s uložením
      * nastavení a kontrolované znovu před každým voláním, takže neprojde ani
      * hodnota uložená dřív, než pravidlo existovalo.
+     *
+     * `*.azure-api.net` (Azure API Management) zůstává povolený kvůli nasazením za
+     * firemní APIM bránou. Bránu si ale může zřídit kdokoli, proto uložený klíč nikdy
+     * nesmí odejít na jinou adresu, než pro kterou byl zadán: změna endpointu vyžaduje
+     * nový klíč ve stejném požadavku ({@see self::sameEndpoint()}).
      */
     public static function endpointError(string $endpoint): ?string
     {
@@ -68,6 +73,28 @@ final class AzureOpenAiClient implements LlmGatewayInterface, PdfBundleBoundaryG
             }
         }
         return 'azure endpoint musí směřovat na *.openai.azure.com / *.cognitiveservices.azure.com / *.azure-api.net.';
+    }
+
+    /**
+     * Míří obě adresy na tentýž endpoint? Host a schéma bez ohledu na velikost
+     * písmen, cesta bez koncového lomítka. Uložený klíč smí jít jen na adresu,
+     * pro kterou byl zadán; změna endpointu bez nového klíče se proto odmítne.
+     */
+    public static function sameEndpoint(string $a, string $b): bool
+    {
+        return self::endpointIdentity($a) === self::endpointIdentity($b);
+    }
+
+    private static function endpointIdentity(string $endpoint): string
+    {
+        $parts = parse_url(trim($endpoint));
+        if (!is_array($parts) || !isset($parts['host'])) {
+            return strtolower(trim($endpoint));
+        }
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+
+        return $scheme . '://' . strtolower($parts['host']) . $port . rtrim((string) ($parts['path'] ?? ''), '/');
     }
 
     /**

@@ -75,13 +75,15 @@ Zvolená firma se uloží jako vaše **výchozí firma**. Otevře se i v jiném 
 
 ### Převzetí AI klíče a certifikátu ze stávajících firem
 
-Když máte AI extrakci nebo certifikát nastavené ve všech svých firmách stejně, nemusíte je v nové firmě
+Když máte AI extrakci nebo certifikát nastavené ve firmách, které spravujete, stejně, nemusíte je v nové firmě
 zadávat znovu. Formulář nové firmy nabídne sekci **Převzít ze stávajících firem** s položkami, které jsou
 předem zaškrtnuté:
 
 - **AI klíč a nastavení** (poskytovatel, model nebo endpoint, region dat, EU rezidence a míra uvažování
-  z `Firma → AI nastavení`, [§ 25](25_AI_extrakce.md)). Nabízí se jen tehdy, když mají všechny vaše firmy s nastavenou AI totéž nastavení
-  včetně stejného klíče. Firmy bez AI nevadí. Liší-li se klíč nebo nastavení mezi firmami, AI se nepřebírá
+  z `Firma → AI nastavení`, [§ 25](25_AI_extrakce.md)). Nabízí se jen tehdy, když mají všechny firmy s nastavenou AI, kde smíte
+  měnit nastavení AI, totéž nastavení včetně stejného klíče. Firmy bez AI nevadí a firmy, kde nastavení AI spravovat
+  nesmíte (například s přepsanou rolí bez tohoto práva nebo jen ke čtení), se do porovnání nepočítají a nic se z nich
+  nepřebírá. Liší-li se klíč nebo nastavení mezi firmami, AI se nepřebírá
   a formulář to oznámí; v nové firmě ho pak nastavte ručně. Klíč se do prohlížeče nikdy neposílá, porovnává
   ho jen server. Má-li zdrojová firma (ta s nejnižším interním číslem mezi firmami s nastavenou AI) zapnutou
   **AI asistenci účtování** s potvrzeným DPA téhož poskytovatele, převezme se i ta: zapnutí, rozsah (bankovní
@@ -92,7 +94,7 @@ předem zaškrtnuté:
   sdílení: passkey, nebo heslem do MyÚčta (a kódem z autentikátoru, máte-li ho zapnutý). Bez platného
   ověření se firma nezaloží.
 
-Do porovnání se počítají jen firmy, ke kterým máte přístup. Položku, kterou převzít nechcete, odškrtněte.
+Do porovnání se počítají jen firmy, ke kterým máte přístup a kde danou věc smíte spravovat. Položku, kterou převzít nechcete, odškrtněte.
 Převzetí proběhne hned po založení firmy. Když se některá položka převzít nepodaří (například se nastavení
 mezitím v některé firmě změnilo), firma přesto vznikne a aplikace oznámí, co se nepřevzalo a proč; položku
 pak nastavte v nové firmě ručně. Převzetí je dostupné jen z webového rozhraní a zapisuje se do historie
