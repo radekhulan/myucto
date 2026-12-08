@@ -86,6 +86,8 @@ final class NonprofitTaxSavingUseGuardFastPathTest extends TestCase
 
     private function rowsLocked(): int
     {
+        // INFORMATION_SCHEMA.INNODB_TRX je mezipaměť obnovovaná nejvýš jednou za 0,1 s.
+        usleep(150_000);
         $value = $this->pdo->query('SELECT trx_rows_locked FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id=CONNECTION_ID()')
             ->fetchColumn();
         return $value === false ? 0 : (int) $value;

@@ -195,7 +195,11 @@ final class CapitalAssetDisposalTest extends TestCase
         $this->bookFirstYear();
         $this->depreciation->bookYear($this->supplier, 2027, $this->meta());
 
-        $locks = fn (): int => (int) $this->pdo->query('SELECT trx_lock_structs FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id = CONNECTION_ID()')->fetchColumn();
+        // INFORMATION_SCHEMA.INNODB_TRX je mezipaměť obnovovaná nejvýš jednou za 0,1 s.
+        $locks = function (): int {
+            usleep(150_000);
+            return (int) $this->pdo->query('SELECT trx_lock_structs FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id = CONNECTION_ID()')->fetchColumn();
+        };
         $before = $locks();
         $source = $this->capital->read($this->supplier)['sources'][0];
         self::assertSame(24000000, $source['used_cents']);
