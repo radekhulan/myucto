@@ -46,6 +46,7 @@ final class WorkReportBillingHtmlTest extends TestCase
     {
         $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 3) . '/templates/invoice'));
         $twig->addFunction(new TwigFunction('t', static fn (string $cs, string $en): string => $cs));
+        $twig->addFunction(new TwigFunction('meta_rows', \MyInvoice\Service\Pdf\MetaGridLayout::rows(...)));
         $rows = [];
         foreach (['Paušál přejmenovaný', 'Pásmo přejmenované'] as $index => $name) {
             $rows[] = ['description' => $name, 'quantity' => 1, 'unit' => 'ks', 'unit_price_without_vat' => 100,
@@ -69,6 +70,7 @@ final class WorkReportBillingHtmlTest extends TestCase
     {
         $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 3) . '/templates/invoice'));
         $twig->addFunction(new TwigFunction('t', static fn (string $cs, string $en): string => $cs));
+        $twig->addFunction(new TwigFunction('meta_rows', \MyInvoice\Service\Pdf\MetaGridLayout::rows(...)));
         return $twig->render('work_report_items.twig', [
             'invoice' => ['currency' => 'CZK', 'prices_include_vat' => false], 'decimal_sep' => ',', 'thousand_sep' => ' ', 'date_format' => 'j. n. Y',
             'work_report' => [

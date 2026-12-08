@@ -8,12 +8,14 @@ use MyInvoice\Http\GuardsDocumentLock;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -73,15 +75,24 @@ final class LinkAdvancePurchaseInvoiceAction
         // vazba jedinou zálohou; faktuře s víc zálohami by ostatní nahradila, proto ji odmítne.
         $append = filter_var($body['append'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $links = new PurchaseAdvanceLinks($this->db);
+        // Zálohu, kterou vyúčtovává jiná faktura, čerpá tahle ze zbytku řádkem čerpání
+        // (PurchaseAdvanceDraw); vazba hlavičkou je jen jedna na zálohu (uq_pi_advance_link).
+        $shared = (new PurchaseAdvanceDraw($this->db))->isShared($supplierId, $advanceId, $id);
         try {
-            if ($append && $links->advanceIds($supplierId, $id) !== []) {
+            if (($append && $links->advanceIds($supplierId, $id) !== []) || $shared) {
                 $links->append($supplierId, $id, $advanceId, isset($user['id']) ? (int) $user['id'] : null);
             } else {
                 $this->repo->linkAdvance($id, $advanceId, $supplierId);
             }
         } catch (PurchaseAdvanceLinkException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->status);
-        } catch (\Throwable $e) {
+        } catch (\PDOException $e) {
+            if (TransactionFailure::aborted($e) || (string) $e->getCode() !== '23000') {
+                throw $e;
+            }
+            // Souběh dvou vazeb téže zálohy: unikátní klíč vazby se uživateli neukazuje.
+            return Json::error($response, 'advance_settled', 'Zálohu mezitím navázala jiná faktura. Obnovte stránku a zkuste to znovu.', 409);
+        } catch (\RuntimeException $e) {
             return Json::error($response, 'link_failed', $e->getMessage(), 409);
         }
 

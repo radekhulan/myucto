@@ -18,6 +18,7 @@ use MyInvoice\Service\Invoice\OverduePolicy;
 use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\License\CommercialFeatureAccess;
 use MyInvoice\Service\PurchaseInvoice\ExtractionReviewSync;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences;
 use MyInvoice\Service\PurchaseInvoice\PurchaseNumberSeries;
@@ -168,6 +169,20 @@ final class PurchaseInvoiceRepository
         $row['settled_by'] = in_array((string) ($row['document_kind'] ?? ''), ['advance', 'tax_document'], true)
             ? $this->settledByFor($id, $supplierId)
             : null;
+        // Zálohu může čerpat víc konečných faktur (PurchaseAdvanceDraw): všechny a zbytek zálohy.
+        $row['settled_by_all'] = [];
+        $row['advance_balance'] = null;
+        if ($row['settled_by'] !== null) {
+            foreach ((new PurchaseAdvanceLinks($this->db))->finalIds($supplierId, $id) as $finalId) {
+                $brief = $this->briefFor($finalId, $supplierId);
+                if ($brief !== null) {
+                    $row['settled_by_all'][] = $brief;
+                }
+            }
+        }
+        if (($row['document_kind'] ?? '') === 'advance' && ($row['status'] ?? '') !== 'cancelled') {
+            $row['advance_balance'] = (new PurchaseAdvanceDraw($this->db))->balance($supplierId, $row);
+        }
 
         // Dobropis (credit_note): původní přijatá faktura, kterou opravuje (migrace 1096).
         //  - linked_parent = shrnutí té faktury (jen když je vazba nastavená a patří tenantovi)
@@ -224,13 +239,14 @@ final class PurchaseInvoiceRepository
                                       OR (pi.document_kind = 'tax_document' AND pi.parent_purchase_invoice_id IS NULL))
                                  AND pi.status != 'cancelled'
                                  AND pi.id <> ?
-                                 AND NOT " . AdvanceSettledSql::purchase('pi') . "
+                                 AND " . PurchaseAdvanceDraw::drawableSql('pi') . "
                             )"
                 );
                 $q->execute([$supplierId, $vendorId, $id]);
                 $row['has_advance_candidates'] = (bool) $q->fetchColumn();
             }
-        } elseif ($isAdvanceLike && $row['settled_by'] === null) {
+        } elseif ($isAdvanceLike && ($row['settled_by'] === null
+            || (($row['advance_balance']['shareable'] ?? false) && ($row['advance_balance']['remaining'] ?? 0.0) > 0.005))) {
             $q = $this->db->pdo()->prepare(
                 "SELECT EXISTS (
                           SELECT 1 FROM purchase_invoices pi
@@ -3409,6 +3425,16 @@ final class PurchaseInvoiceRepository
         if ((int) $final['currency_id'] !== (int) $advance['currency_id']) {
             throw new \RuntimeException('Záloha i finální faktura musí být ve stejné měně.');
         }
+        // Hlavičkou vyúčtovává zálohu jen jedna faktura (uq_pi_advance_link); další ji čerpá
+        // ze zbytku přes PurchaseAdvanceLinks::append(). Bez téhle kontroly by uživatel
+        // dostal syrovou chybu unikátního klíče.
+        $taken = $this->db->pdo()->prepare(
+            'SELECT 1 FROM purchase_invoices WHERE supplier_id = ? AND advance_purchase_invoice_id = ? AND id <> ? LIMIT 1'
+        );
+        $taken->execute([$supplierId, $advanceId, $finalId]);
+        if ($taken->fetchColumn() !== false) {
+            throw new \RuntimeException('Záloha je už vyúčtovaná jinou fakturou. Další faktura ji čerpá jen ze zbytku, navažte ji v detailu faktury tlačítkem Spárovat se zálohou.');
+        }
 
         $advanceTotal = (new \MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount($this->db))
             ->forFinal($supplierId, $advance, (float) $final['total_with_vat'], $finalId);
@@ -3541,7 +3567,8 @@ final class PurchaseInvoiceRepository
         // faktura už uhrazená zálohou). Nakonec nejnovější.
         $stmt = $this->db->pdo()->prepare(
             "SELECT pi.id, pi.varsymbol, pi.vendor_invoice_number, pi.document_kind,
-                    pi.status, pi.issue_date, pi.total_with_vat, cur.code AS currency
+                    pi.status, pi.issue_date, pi.total_with_vat, pi.paid_amount_invoice_ccy, cur.code AS currency,
+                    " . AdvanceSettledSql::purchase('pi') . " AS partially_drawn
                FROM purchase_invoices pi
                JOIN currencies cur ON cur.id = pi.currency_id
               WHERE pi.supplier_id = ?
@@ -3554,23 +3581,43 @@ final class PurchaseInvoiceRepository
                      OR (pi.document_kind = 'tax_document' AND pi.parent_purchase_invoice_id IS NULL))
                 AND pi.status != 'cancelled'
                 AND pi.id <> ?
-                AND NOT " . AdvanceSettledSql::purchase('pi') . "
+                -- Záloha už čerpaná jinou fakturou se nabízí, dokud z ní něco zbývá (PurchaseAdvanceDraw).
+                AND " . PurchaseAdvanceDraw::drawableSql('pi') . "
               ORDER BY (pi.currency_id = ?) DESC,
                        ABS(pi.total_with_vat - ?) ASC,
                        pi.issue_date DESC, pi.id DESC
               LIMIT 50"
         );
         $stmt->execute([$supplierId, $vendorId, $excludeId, $currencyId, $totalWithVat]);
-        return array_map(fn (array $r) => [
-            'id'                    => (int) $r['id'],
-            'varsymbol'             => $r['varsymbol'] !== null ? (string) $r['varsymbol'] : null,
-            'vendor_invoice_number' => $r['vendor_invoice_number'] !== null ? (string) $r['vendor_invoice_number'] : null,
-            'document_kind'         => (string) $r['document_kind'],
-            'status'                => (string) $r['status'],
-            'issue_date'            => $r['issue_date'] !== null ? (string) $r['issue_date'] : null,
-            'total_with_vat'        => (float) $r['total_with_vat'],
-            'currency'              => (string) $r['currency'],
-        ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+        $draws = new PurchaseAdvanceDraw($this->db);
+        $own = $excludeId > 0 ? (new PurchaseAdvanceLinks($this->db))->advanceIds($supplierId, $excludeId) : [];
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+            if (in_array((int) $r['id'], $own, true)) {
+                continue;
+            }
+            // Zbytek zálohy jen u zálohy, kterou už čerpá jiná faktura; nezaplacenou
+            // nevyúčtovanou zálohu lze navázat i předem.
+            $remaining = null;
+            if ((int) $r['partially_drawn'] === 1) {
+                $remaining = $draws->balance($supplierId, $r, $excludeId)['remaining'];
+                if ($remaining <= 0.005) {
+                    continue;
+                }
+            }
+            $out[] = [
+                'id'                    => (int) $r['id'],
+                'varsymbol'             => $r['varsymbol'] !== null ? (string) $r['varsymbol'] : null,
+                'vendor_invoice_number' => $r['vendor_invoice_number'] !== null ? (string) $r['vendor_invoice_number'] : null,
+                'document_kind'         => (string) $r['document_kind'],
+                'status'                => (string) $r['status'],
+                'issue_date'            => $r['issue_date'] !== null ? (string) $r['issue_date'] : null,
+                'total_with_vat'        => (float) $r['total_with_vat'],
+                'currency'              => (string) $r['currency'],
+                'remaining'             => $remaining,
+            ];
+        }
+        return $out;
     }
 
     /**

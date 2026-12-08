@@ -736,6 +736,8 @@ final class InvoicePdfRenderer
             return $this->locale === 'en' ? $en : $cs;
         }));
 
+        $this->twig->addFunction(new \Twig\TwigFunction('meta_rows', MetaGridLayout::rows(...)));
+
         return $this->twig;
     }
 

@@ -242,6 +242,19 @@ const linkedAdvances = computed<PurchaseInvoiceBrief[]>(() => {
   return inv.linked_advances ?? (inv.linked_advance ? [inv.linked_advance] : [])
 })
 
+// Záloha čerpaná konečnými fakturami: všechny faktury a možnost čerpat zbytek další.
+const settledByAll = computed<PurchaseInvoiceBrief[]>(() => {
+  const inv = invoice.value
+  if (!inv?.settled_by) return []
+  return inv.settled_by_all?.length ? inv.settled_by_all : [inv.settled_by]
+})
+
+const canDrawAdvanceAgain = computed(() => {
+  const inv = invoice.value
+  return !!inv && auth.canWrite('purchase_invoices') && !lockedForMe.value && inv.status !== 'cancelled'
+    && !!inv.has_settlement_candidates && !!inv.advance_balance?.shareable && inv.advance_balance.remaining > 0.005
+})
+
 function advanceLabel(a: PurchaseInvoiceBrief): string {
   return a.varsymbol || a.vendor_invoice_number || ('#' + a.id)
 }
@@ -1340,17 +1353,35 @@ useWindowRefresh(async () => {
       <!-- ═══ Propojení se zálohou — banner pod headerem (sjednoceno s vydanou fakturou) ═══ -->
       <!-- Tento doklad JE záloha → odkaz na vyúčtovací fakturu (+ odpojení) -->
       <div v-if="invoice.settled_by"
-        class="flex items-center justify-between gap-3 bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 text-sm">
-        <span class="text-primary-700 min-w-0">
-          {{ t('purchase_invoice.advance_link.settled_by') }}
-          <RouterLink :to="`/purchase-invoices/${invoice.settled_by.id}`" class="font-mono font-medium hover:underline">
-            {{ invoice.settled_by.varsymbol || invoice.settled_by.vendor_invoice_number || ('#' + invoice.settled_by.id) }}
-          </RouterLink>
-        </span>
-        <button v-if="auth.canWrite('purchase_invoices') && !lockedForMe" type="button" @click="unlinkAdvance(invoice.settled_by.id)" :disabled="linkingAdvance"
-          class="cursor-pointer text-xs px-2 py-1 border border-neutral-300 rounded text-neutral-600 hover:bg-neutral-50 disabled:opacity-50 shrink-0 bg-surface">
-          {{ t('purchase_invoice.advance_link.unlink') }}
-        </button>
+        class="bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 text-sm space-y-2" data-test="advance-settled-by">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-primary-700 font-medium min-w-0">{{ t('purchase_invoice.advance_link.settled_by') }}</span>
+          <button v-if="canDrawAdvanceAgain" type="button" @click="openPairModal('final')" :disabled="linkingAdvance"
+            :class="btnOutlineSm('primary')" data-test="advance-draw-more">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+            {{ t('purchase_invoice.advance_link.draw_more') }}
+          </button>
+        </div>
+        <ul class="divide-y divide-primary-200/60">
+          <li v-for="fin in settledByAll" :key="fin.id" data-test="advance-settled-by-row"
+            class="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0">
+            <RouterLink :to="`/purchase-invoices/${fin.id}`" class="font-mono font-medium text-primary-700 hover:underline">
+              {{ advanceLabel(fin) }}
+            </RouterLink>
+            <button v-if="auth.canWrite('purchase_invoices') && !lockedForMe" type="button" @click="unlinkAdvance(fin.id)" :disabled="linkingAdvance"
+              :class="btnOutlineSm('neutral')">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+              {{ t('purchase_invoice.advance_link.unlink') }}
+            </button>
+          </li>
+        </ul>
+        <p v-if="invoice.advance_balance" class="text-primary-700/80 text-xs" data-test="advance-balance">
+          {{ t('purchase_invoice.advance_link.balance', {
+            paid: formatMoney(invoice.advance_balance.paid, invoice.currency),
+            drawn: formatMoney(invoice.advance_balance.drawn, invoice.currency),
+            remaining: formatMoney(invoice.advance_balance.remaining, invoice.currency),
+          }) }}
+        </p>
       </div>
       <!-- Vyúčtovací faktura → odkazy na započtené zálohy (+ odpojení jednotlivé, přidání další) -->
       <div v-else-if="linkedAdvances.length > 0"

@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   receiptPropose: vi.fn(),
   receiptList: vi.fn(),
   unlinkAdvance: vi.fn(),
+  settlementCandidates: vi.fn(),
   push: vi.fn(),
   route: null as null | { params: { id: string } },
   stockEnabled: false,
@@ -47,6 +48,7 @@ vi.mock('@/api/purchaseInvoices', () => ({
     get: m.get,
     activity: m.activity,
     unlinkAdvance: m.unlinkAdvance,
+    settlementCandidates: m.settlementCandidates,
     openingBalance: m.openingBalance,
     markOpeningBalance: m.markOpeningBalance,
     unmarkOpeningBalance: m.unmarkOpeningBalance,
@@ -583,6 +585,74 @@ describe('InvoiceDetail.vue — víc navázaných záloh', () => {
     expect(m.unlinkAdvance).toHaveBeenCalledWith(258, 902)
     expect(wrapper.findAll('[data-test="linked-advance-row"]')).toHaveLength(2)
     confirmSpy.mockRestore()
+  })
+})
+
+describe('InvoiceDetail.vue — záloha čerpaná víc fakturami', () => {
+  const final = (id: number) => ({
+    id,
+    varsymbol: `FA-${id}`,
+    vendor_invoice_number: null,
+    document_kind: 'invoice' as const,
+    issue_date: '2026-02-15',
+    total_with_vat: 100,
+    currency: 'EUR',
+    status: 'booked' as const,
+  })
+
+  beforeEach(() => {
+    m.get.mockReset()
+    m.activity.mockReset()
+    m.activity.mockResolvedValue([])
+    m.receiptPropose.mockReset()
+    m.receiptPropose.mockResolvedValue({ lines: [], cost_candidates: [], purchase_invoice_id: 258, not_receivable_kind: 'advance' })
+    m.receiptList.mockReset()
+    m.receiptList.mockResolvedValue([])
+    m.settlementCandidates.mockReset()
+    m.settlementCandidates.mockResolvedValue([final(803)])
+    m.stockEnabled = false
+    if (m.route) m.route.params.id = '258'
+  })
+
+  it('ukáže všechny čerpající faktury, zbytek zálohy a nabídne čerpat další fakturou', async () => {
+    m.get.mockResolvedValue(makeInvoice({
+      document_kind: 'advance',
+      currency: 'EUR',
+      settled_by: final(801),
+      settled_by_all: [final(801), final(802)],
+      advance_balance: { paid: 300, drawn: 200, remaining: 100, shareable: true },
+      has_settlement_candidates: true,
+    }))
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-test="advance-settled-by-row"]').map(r => r.text())).toEqual([
+      expect.stringContaining('FA-801'),
+      expect.stringContaining('FA-802'),
+    ])
+    expect(wrapper.find('[data-test="advance-balance"]').text()).toContain('purchase_invoice.advance_link.balance')
+
+    await wrapper.find('[data-test="advance-draw-more"]').trigger('click')
+    await flushPromises()
+
+    expect(m.settlementCandidates).toHaveBeenCalledWith(258)
+    expect(wrapper.text()).toContain('FA-803')
+  })
+
+  it('vyčerpaná záloha další čerpání nenabízí', async () => {
+    m.get.mockResolvedValue(makeInvoice({
+      document_kind: 'advance',
+      currency: 'EUR',
+      settled_by: final(801),
+      settled_by_all: [final(801)],
+      advance_balance: { paid: 100, drawn: 100, remaining: 0, shareable: true },
+      has_settlement_candidates: true,
+    }))
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="advance-draw-more"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="advance-settled-by-row"]')).toHaveLength(1)
   })
 })
 

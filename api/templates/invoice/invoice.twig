@@ -189,13 +189,42 @@
 </table>
 
 {# ─── METADATA ─── #}
+{# Dvousloupcový blok údajů skládá MetaGridLayout (meta_rows): žádný řádek nemá prázdnou půlku,
+   přebytek delšího sloupce se přesune na konec kratšího. Celoširoké řádky jdou až za něj. #}
+{% set _is_calendar = invoice.invoice_type in ['rent_calendar', 'advance_calendar'] %}
+{% set _show_calendar_ref = supplier.is_vat_payer and _is_calendar and invoice.calendar_contract_ref %}
+{% set _show_duzp = supplier.is_vat_payer and not _is_calendar and invoice.tax_date and invoice.invoice_type != 'proforma' %}
+{% set _show_ks = supplier.is_vat_payer and (_is_calendar or _show_duzp) %}
+{% set _order_in_note = invoice.supplier_order_number and ('Objednávka: ' ~ invoice.supplier_order_number) in invoice.note_below_items|default('') %}
+{% set _meta_left = [
+  {label: t('Vystaveno', 'Issued'), value: invoice.issue_date|date(date_format)},
+  _show_calendar_ref ? {label: t('Smlouva', 'Contract'), value: invoice.calendar_contract_ref} : null,
+  _show_duzp ? {label: t('DUZP', 'Tax point'), value: invoice.tax_date|date(date_format)} : null,
+  {label: t('Splatnost', 'Due'), value: invoice.due_date|date(date_format)},
+  {label: t('Úhrada', 'Payment'), value: payment_method_label|default('')},
+  invoice.project_number ? {label: t('Vaše číslo', 'Your order no.'), value: invoice.project_number, mono: true} : null,
+  invoice.supplier_order_number and not _order_in_note ? {label: t('Objednávka', 'Order no.'), value: invoice.supplier_order_number, mono: true} : null,
+] %}
+{% set _meta_right = [
+  {label: t('Var. symbol', 'Var. symbol'), value: payment_varsymbol|default(invoice.varsymbol)|default('—'), mono: true},
+  _show_ks ? {label: t('KS', 'Const. symbol'), value: '0308', mono: true} : null,
+  {label: t('Měna', 'Currency'), value: invoice.currency, mono: true},
+  invoice.project_name ? {label: t('Zakázka', 'Project'), value: invoice.project_name} : null,
+  invoice.contract_number ? {label: t('Vaše smlouva', 'Your contract'), value: invoice.contract_number, mono: true} : null,
+] %}
 <table class="meta-grid{% if compact_header %} meta-grid-compact{% endif %}">
+  {% for _row in meta_rows(_meta_left, _meta_right) %}
   <tr>
-    <td class="meta-label">{{ t('Vystaveno', 'Issued') }}</td>
-    <td class="meta-value">{{ invoice.issue_date|date(date_format) }}</td>
-    <td class="meta-label">{{ t('Var. symbol', 'Var. symbol') }}</td>
-    <td class="meta-value mono">{{ payment_varsymbol|default(invoice.varsymbol)|default('—') }}</td>
+    {% for _cell in _row %}
+    {% if _cell %}
+    <td class="meta-label">{{ _cell.label }}</td>
+    <td class="meta-value{% if _cell.mono %} mono{% endif %}">{{ _cell.value }}</td>
+    {% else %}
+    <td></td><td></td>
+    {% endif %}
+    {% endfor %}
   </tr>
+  {% endfor %}
   {# Identifikovaná osoba (§ 6g–6l, #94) na zahraničním RC dokladu řádek
      „Není plátce DPH" nemá — matl by příjemce, který má daň samovyměřit;
      nahrazuje ho RC klauzule + DIČ. Tuzemské faktury IO řádek mají (pravdivý). #}
@@ -204,40 +233,7 @@
     <td class="meta-label">{{ t('DPH', 'VAT') }}</td>
     <td class="meta-value" colspan="3">{{ t('Není plátce DPH', 'Not a VAT payer') }}</td>
   </tr>
-  {% elseif supplier.is_vat_payer and invoice.invoice_type in ['rent_calendar', 'advance_calendar'] %}
-  {# Kalendář nemá společné DUZP: u nájmu ho nese každá splátka (§ 21 odst. 7), u záloh žádné není (§ 31a odst. 2). #}
-  <tr>
-    <td class="meta-label">{{ invoice.calendar_contract_ref ? t('Smlouva', 'Contract') : '' }}</td>
-    <td class="meta-value">{{ invoice.calendar_contract_ref }}</td>
-    <td class="meta-label">{{ t('KS', 'Const. symbol') }}</td>
-    <td class="meta-value mono">0308</td>
-  </tr>
-  {% elseif supplier.is_vat_payer and invoice.tax_date and invoice.invoice_type != 'proforma' %}
-  <tr>
-    <td class="meta-label">{{ t('DUZP', 'Tax point') }}</td>
-    <td class="meta-value">{{ invoice.tax_date|date(date_format) }}</td>
-    <td class="meta-label">{{ t('KS', 'Const. symbol') }}</td>
-    <td class="meta-value mono">0308</td>
-  </tr>
   {% endif %}
-  <tr>
-    <td class="meta-label">{{ t('Splatnost', 'Due') }}</td>
-    <td class="meta-value">{{ invoice.due_date|date(date_format) }}</td>
-    <td class="meta-label">{{ t('Měna', 'Currency') }}</td>
-    <td class="meta-value mono">{{ invoice.currency }}</td>
-  </tr>
-  <tr>
-    <td class="meta-label">{{ t('Úhrada', 'Payment') }}</td>
-    <td class="meta-value">
-      {{- payment_method_label -}}
-    </td>
-    {% if invoice.project_name %}
-      <td class="meta-label">{{ t('Zakázka', 'Project') }}</td>
-      <td class="meta-value">{{ invoice.project_name }}</td>
-    {% else %}
-      <td></td><td></td>
-    {% endif %}
-  </tr>
 {% if header_bank and _bank_parts is not empty %}
   <tr>
     <td class="meta-label">{{ bank_details_label }}</td>
@@ -245,31 +241,7 @@
     <td class="meta-value" colspan="3" style="white-space:normal;">{{ _bank_parts|join(' · ') }}</td>
   </tr>
 {% endif %}
-  {% if invoice.project_number or invoice.contract_number %}
-  <tr>
-    {% if invoice.project_number %}
-      <td class="meta-label">{{ t('Vaše číslo', 'Your order no.') }}</td>
-      <td class="meta-value mono">{{ invoice.project_number }}</td>
-    {% else %}
-      <td></td><td></td>
-    {% endif %}
-    {% if invoice.contract_number %}
-      <td class="meta-label">{{ t('Vaše smlouva', 'Your contract') }}</td>
-      <td class="meta-value mono">{{ invoice.contract_number }}</td>
-    {% else %}
-      <td></td><td></td>
-    {% endif %}
-  </tr>
-  {% endif %}
-  {# Doklady z prodejní objednávky a převzaté migrací 1703 nesou číslo i v poznámce
-     („Objednávka: …") — tam ho podruhé netiskneme. #}
-  {% if invoice.supplier_order_number and ('Objednávka: ' ~ invoice.supplier_order_number) not in invoice.note_below_items|default('') %}
-  <tr>
-    <td class="meta-label">{{ t('Objednávka', 'Order no.') }}</td>
-    <td class="meta-value mono" colspan="3">{{ invoice.supplier_order_number }}</td>
-  </tr>
-  {% endif %}
-  {# Kdo doklad vystavil, jen se zapnutou volbou firmy (InvoicePdfRenderer::issuedByLabel). #}
+{# Kdo doklad vystavil, jen se zapnutou volbou firmy (InvoicePdfRenderer::issuedByLabel). #}
   {% if issued_by_label %}
   <tr>
     <td class="meta-label">{{ t('Vystavil', 'Issued by') }}</td>

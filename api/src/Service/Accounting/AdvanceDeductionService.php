@@ -21,7 +21,9 @@ use MyInvoice\Repository\SaldoRepository;
  * Čerpání se vejde do zbytku zálohy podle saldokonta a do strany konečné faktury, kterou
  * ještě nečerpá jiná záloha ({@see AdvanceDeductionRepository::finals()}). Platí od
  * zaúčtování konečné faktury, takže uzavřené období hlídá zápis faktury. Doklady v cizí
- * měně se nevyrovnávají: zálohový účet nese Kč a kurzový rozdíl řeší kurzová evidence.
+ * měně se tu nevyrovnávají: zálohový účet nese Kč a kurzový rozdíl každého čerpání vzniká
+ * až v zápisu konečné faktury, proto se cizoměnová záloha čerpá propojením s fakturami
+ * ({@see \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw}).
  *
  * Převody z účetních programů zapisují čerpání přes {@see importState()} a
  * {@see recordImported()}: řídí se stejným volným odpočtem faktury a nepřepíšou čerpání,
@@ -136,7 +138,7 @@ final class AdvanceDeductionService
             foreach ([...$advanceIds, ...$finalIds] as $id) {
                 $doc = $docs[$id] ?? throw new JournalSettlementException('not_found', 'Doklad nenalezen.', 404);
                 if ($doc['currency_code'] !== 'CZK') {
-                    throw new JournalSettlementException('document_currency', 'Doklad ' . $doc['doc_no'] . ' je v cizí měně, čerpání zálohy v saldokontu nese jen Kč.');
+                    throw new JournalSettlementException('document_currency', 'Doklad ' . $doc['doc_no'] . ' je v cizí měně, čerpání zálohy v saldokontu nese jen Kč. Zálohu v cizí měně čerpejte propojením s konečnou fakturou (detail faktury, Spárovat se zálohou), kurzový rozdíl se zaúčtuje s fakturou.');
                 }
                 if (in_array($doc['status'], ['draft', 'cancelled'], true)) {
                     throw new JournalSettlementException('document_not_open', 'Doklad ' . $doc['doc_no'] . ' není v saldokontu otevřený.', 409);

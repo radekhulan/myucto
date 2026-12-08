@@ -132,6 +132,7 @@ final class WorkReportDefaultHtmlTest extends TestCase
     {
         $twig = new Environment(new FilesystemLoader($dir), ['autoescape' => 'html', 'strict_variables' => false]);
         $twig->addFunction(new TwigFunction('t', static fn (string $cs, string $en): string => $locale === 'en' ? $en : $cs));
+        $twig->addFunction(new TwigFunction('meta_rows', \MyInvoice\Service\Pdf\MetaGridLayout::rows(...)));
         return $twig;
     }
 }
