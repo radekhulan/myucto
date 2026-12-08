@@ -26224,6 +26224,7 @@
     "payroll_needs_purchase": "The payroll add-on is a separately paid module. Order it at myucto.cz; the licence picks up the new scope automatically once paid.",
     "payroll_buy_on_web": "Order the payroll add-on at myucto.cz",
     "payroll_change_success": "The payroll add-on has changed and the new license scope is active.",
+    "payroll_payment_failed": "We couldn't charge the saved card for the payroll change. Your new payroll allowance will take effect once the payment is complete.",
     "renewal_title": "Automatic renewal",
     "renewal_on": "The license renews automatically",
     "renewal_off": "Automatic renewal is off",

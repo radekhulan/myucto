@@ -26224,6 +26224,7 @@
     "payroll_needs_purchase": "Mzdový doplněk je samostatně placený modul. Objednáte ho na MyÚčto.cz - po zaplacení se rozsah propíše do licence sám.",
     "payroll_buy_on_web": "Objednat mzdový doplněk na MyÚčto.cz",
     "payroll_change_success": "Mzdový doplněk byl změněn a nový rozsah licence je aktivní.",
+    "payroll_payment_failed": "Doplatek za změnu mezd se nepodařilo strhnout. Nový rozsah licence se aktivuje po úhradě.",
     "renewal_title": "Automatické prodlužování",
     "renewal_on": "Licence se automaticky prodlužuje",
     "renewal_off": "Automatické prodlužování je vypnuté",

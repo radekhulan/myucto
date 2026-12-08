@@ -483,7 +483,13 @@ export interface PayrollChangeResult {
   effective_at: number | string | null
   pending: boolean
   order_id: string | null
+  pay_url?: string
   state: LicenseStatus
+}
+
+export interface PayrollPaymentRetry {
+  order_id: string
+  pay_url: string
 }
 
 export interface ChangeStatusResult {
@@ -700,6 +706,10 @@ export const licenseApi = {
 
   changeStatus: (order_id: string) =>
     api.post<ChangeStatusResult>('/license/change-status', { order_id }).then((r) => r.data),
+
+  payrollPaymentRetry: () =>
+    api.post<{ payroll_retry: PayrollPaymentRetry | null }>('/license/change-status', { payroll_retry: true })
+      .then((r) => r.data.payroll_retry),
 
   /** Aktivní krátký polling po asynchronní platbě; po `applied` backend
    * vynutí renew tokenu, takže vrácená licence už obsahuje nový rozsah. */

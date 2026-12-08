@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\License;
 
 use MyInvoice\Action\License\AnnualSwitchAction;
 use MyInvoice\Action\License\AnnualSwitchQuoteAction;
+use MyInvoice\Action\License\ChangeStatusAction;
 use MyInvoice\Action\License\StorageQuoteAction;
 use MyInvoice\Action\License\StorageUpgradeAction;
 use MyInvoice\Action\License\TierChangeAction;
@@ -419,6 +420,23 @@ final class LicenseUpgradeActionTest extends TestCase
         self::assertTrue($result['ok']);
         self::assertTrue($result['applied']);
         self::assertSame(6, $result['state_local']->usersLicensed);
+    }
+
+    public function testPayrollRetryKeepsOriginalCheckoutUrl(): void
+    {
+        $this->seedActivated();
+        $retry = ['order_id' => '88', 'pay_url' => 'https://shop.example.test/platba-navrat?t=abcdef'];
+        $this->client->expects($this->once())
+            ->method('changeStatus')
+            ->with($this->anything(), $this->anything(), null)
+            ->willReturn(['ok' => true, 'payroll_retry' => $retry]);
+        $this->client->expects($this->never())->method('renew');
+
+        $response = (new ChangeStatusAction($this->service))($this->adminRequest(['payroll_retry' => true]), new Psr7Response());
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+        self::assertSame(['payroll_retry' => $retry], $this->body($response));
     }
 
     public function testSeatDecreaseScheduledResponseDoesNotRenewCurrentPaidPeriod(): void

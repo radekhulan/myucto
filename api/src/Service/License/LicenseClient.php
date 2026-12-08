@@ -411,13 +411,12 @@ final class LicenseClient
     }
 
     /** @return array<string,mixed> */
-    public function changeStatus(string $licenseKey, string $instanceId, string $orderId): array
+    public function changeStatus(string $licenseKey, string $instanceId, ?string $orderId): array
     {
         return $this->post('/api/license/change-status', [
             'license_key' => $licenseKey,
             'instance_id' => $instanceId,
-            'order_id'    => $orderId,
-        ]);
+        ] + ($orderId === null ? ['payroll_retry' => true] : ['order_id' => $orderId]));
     }
 
     /**
