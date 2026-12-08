@@ -33,9 +33,9 @@ vi.mock('@/stores/supplier', () => ({
 vi.mock('@/api/bankPosting', () => ({
   bankPostingApi: { listMovements: m.listMovements, listUnposted: m.listUnposted, unpostedCount: m.unpostedCount },
 }))
-vi.mock('@/api/bank', () => ({ bankApi: { matchSuggestions: m.suggestions } }))
+vi.mock('@/api/bank', () => ({ bankApi: { matchSuggestionsBatch: m.suggestions } }))
 vi.mock('@/composables/useBankTransactionActions', () => ({
-  useBankTransactionActions: () => ({ setSuggestions: vi.fn() }),
+  useBankTransactionActions: () => ({ setSuggestions: vi.fn(), matchSuggestions: { value: new Map() } }),
 }))
 vi.mock('@/composables/useFillViewportHeight', () => ({ useFillViewportHeight: () => undefined }))
 vi.mock('@/composables/useScrollLoadMore', () => ({ useScrollLoadMore: () => undefined }))

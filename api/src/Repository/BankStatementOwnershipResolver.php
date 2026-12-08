@@ -179,6 +179,36 @@ final class BankStatementOwnershipResolver
     }
 
     /**
+     * Které z uvedených výpisů patří supplieru — dávková obdoba {@see statementOwned()}
+     * jedním dotazem. Cizí a neexistující ID vypadnou, pořadí je vzestupné.
+     *
+     * @param list<int> $statementIds
+     * @return list<int>
+     */
+    public function ownedStatementIdsAmong(int $supplierId, array $statementIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $statementIds), static fn (int $id): bool => $id > 0)));
+        if ($supplierId <= 0 || $ids === []) {
+            return [];
+        }
+        $owned = [];
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT bs.id FROM bank_statements bs
+                  WHERE bs.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') AND ' . self::sql() . '
+                  ORDER BY bs.id'
+            );
+            $stmt->execute([...$chunk, ...self::params($supplierId)]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $id) {
+                $owned[] = (int) $id;
+            }
+        }
+        sort($owned);
+
+        return $owned;
+    }
+
+    /**
      * Je číslo účtu (nebo IBAN) už registrované u JINÉ firmy? Používá
      * SettingsAction před uložením currencies.account_number/iban — bez toho
      * si útočník může „nárokovat" cizí účet a rozbít jednoznačnost legacy

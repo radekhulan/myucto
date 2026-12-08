@@ -152,13 +152,29 @@ final class MatchSuggestionService
     /** @return list<array<string,mixed>> */
     public function listForStatement(int $statementId, int $supplierId): array
     {
+        return $this->listForStatements([$statementId], $supplierId);
+    }
+
+    /**
+     * Čekající návrhy pro pohyby několika výpisů jedním dotazem (stránka „Všechny
+     * pohyby" zobrazuje pohyby napříč výpisy). Vlastnictví výpisů ověřuje volající.
+     *
+     * @param list<int> $statementIds
+     * @return list<array<string,mixed>>
+     */
+    public function listForStatements(array $statementIds, int $supplierId): array
+    {
+        $statementIds = array_values(array_unique(array_filter($statementIds, static fn (int $id): bool => $id > 0)));
+        if ($statementIds === [] || $supplierId <= 0) {
+            return [];
+        }
         $stmt = $this->db->pdo()->prepare(
             "SELECT s.id, s.bank_transaction_id, s.kind, s.reason, s.candidates_json,
                     s.top_score, s.margin, s.deterministic_core, s.status, s.created_at
                FROM bank_match_suggestions s
                JOIN bank_transactions bt ON bt.id = s.bank_transaction_id
                JOIN bank_statements bs ON bs.id = bt.statement_id
-              WHERE " . \MyInvoice\Service\Bank\StatementTransactionScope::sql($statementId) . " AND s.supplier_id = ? AND s.status = 'pending'
+              WHERE " . \MyInvoice\Service\Bank\StatementTransactionScope::sqlForStatements($statementIds) . " AND s.supplier_id = ? AND s.status = 'pending'
                 AND " . BankNoticeLifecycle::activeSql('bt') . "
                 AND " . \MyInvoice\Repository\BankStatementOwnershipResolver::sqlForColumn('s.supplier_id') . "
               ORDER BY s.created_at, s.id"

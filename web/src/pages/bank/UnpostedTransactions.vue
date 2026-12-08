@@ -183,22 +183,54 @@ async function exportUnmatched() {
 
 
 // Match v2 („⏳ návrh párování") je párovaný per-výpis na BE — „Všechny pohyby"
-// agreguje víc výpisů, takže návrhy dotáhneme dávkově (1 request na distinct
-// statement_id z aktuální stránky) a sloučíme do jedné mapy. Best-effort — selhání
-// jednoho výpisu jen připraví o badge, ne o zbytek stránky.
-async function loadMatchSuggestions(txs: UnpostedBankTransaction[], generation: number) {
-  const statementIds = [...new Set(txs.map(tx => tx.statement_id))]
-  if (statementIds.length === 0) { bankActions.setSuggestions(new Map()); return }
-  const results = await Promise.allSettled(statementIds.map(id => bankApi.matchSuggestions(id)))
-  if (generation !== loadGeneration) return
-  const map = new Map<number, MatchSuggestion>()
-  for (const r of results) {
-    if (r.status !== 'fulfilled') continue
-    for (const s of r.value.suggestions) {
-      if (s.status === 'pending') map.set(s.bank_transaction_id, s)
-    }
+// agreguje víc výpisů, takže návrhy načte jeden dávkový požadavek za všechny výpisy
+// v seznamu. Po akci nebo obnovení z jiného okna se znovu ptá jen na výpisy, jejichž
+// pohyby se změnily; při dočtení další stránky jen na nové výpisy. Best-effort —
+// selhání jen připraví o badge, ne o zbytek stránky.
+const suggestionStatements = new Set<number>()
+let suggestionQueryKey: string | null = null
+
+function suggestionTargets(previous: UnpostedBankTransaction[], current: UnpostedBankTransaction[], reset: boolean): number[] {
+  const statements = [...new Set(current.map(tx => tx.statement_id))]
+  if (reset) return statements
+  const before = new Map(previous.map(tx => [tx.id, JSON.stringify(tx)]))
+  const changed = new Set<number>()
+  // Nový řádek z už načteného výpisu návrh má (dávka vrací návrhy celého výpisu); obnovují se jen změněné.
+  for (const tx of current) {
+    const signature = before.get(tx.id)
+    if (signature !== undefined && signature !== JSON.stringify(tx)) changed.add(tx.statement_id)
   }
-  bankActions.setSuggestions(map)
+  const currentIds = new Set(current.map(tx => tx.id))
+  for (const tx of previous) if (!currentIds.has(tx.id)) changed.add(tx.statement_id)
+  return statements.filter(id => !suggestionStatements.has(id) || changed.has(id))
+}
+
+async function loadMatchSuggestions(previous: UnpostedBankTransaction[], current: UnpostedBankTransaction[], generation: number, reset: boolean) {
+  if (reset) {
+    suggestionStatements.clear()
+    bankActions.setSuggestions(new Map())
+  }
+  const targets = suggestionTargets(previous, current, reset)
+  if (targets.length === 0) return
+  let result: { suggestions: MatchSuggestion[] }
+  try {
+    result = await bankApi.matchSuggestionsBatch(targets)
+  } catch {
+    return
+  }
+  if (generation !== loadGeneration) return
+  const refreshed = new Set(targets)
+  const txStatement = new Map(current.map(tx => [tx.id, tx.statement_id]))
+  const next = new Map(bankActions.matchSuggestions.value)
+  for (const txId of [...next.keys()]) {
+    const statementId = txStatement.get(txId)
+    if (statementId !== undefined && refreshed.has(statementId)) next.delete(txId)
+  }
+  for (const s of result.suggestions) {
+    if (s.status === 'pending') next.set(s.bank_transaction_id, s)
+  }
+  for (const id of targets) suggestionStatements.add(id)
+  bankActions.setSuggestions(next)
 }
 
 /** Filtr a řazení seznamu tak, jak jdou na server (bez stránkování). */
@@ -245,6 +277,7 @@ async function load(silent = false, append = false) {
     const preceding = !append && page.value > 1
       ? await Promise.all(Array.from({ length: page.value - 1 }, (_, index) => fetchPage({ ...params, page: index + 1 }))) : []
     if (generation !== loadGeneration) return
+    const previousItems = items.value
     items.value = append ? [...items.value, ...result.items] : [...preceding.flatMap(part => part.items), ...result.items]
     // Nové načtení (filtr, hromadná akce) výběr zruší; tiché obnovení jen vyřadí pohyby, které ze seznamu zmizely.
     if (!append) {
@@ -256,7 +289,11 @@ async function load(silent = false, append = false) {
     perPage.value = result.per_page
     years.value = result.years ?? []
     accounts.value = result.accounts ?? []
-    void loadMatchSuggestions(items.value, generation)
+    // Nový dotaz (filtr, řazení, firma) návrhy načte znovu celé; obnovení téhož seznamu jen změněné výpisy.
+    const queryKey = JSON.stringify([props.scope, supplierStore.currentSupplierId, listFilterParams()])
+    const resetSuggestions = queryKey !== suggestionQueryKey
+    suggestionQueryKey = queryKey
+    void loadMatchSuggestions(previousItems, items.value, generation, resetSuggestions)
   } finally {
     if (generation === loadGeneration) { loading.value = false; loadingMore.value = false }
   }

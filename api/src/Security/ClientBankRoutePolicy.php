@@ -17,6 +17,7 @@ final class ClientBankRoutePolicy
             'GET' => [
                 '#^/api/bank-statements(?:/account-balances|/[0-9]+(?:/(?:download|pdf|export-gpc|match-suggestions))?)?$#D',
                 '#^/api/bank-transactions(?:/[0-9]+/(?:match-candidates|split-suggestions))?$#D',
+                '#^/api/bank-match-suggestions$#D',
             ],
             'POST' => [
                 '#^/api/bank-statements/(?:upload|upload-pdf)$#D',

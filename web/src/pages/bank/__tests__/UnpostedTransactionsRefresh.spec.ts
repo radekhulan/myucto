@@ -9,14 +9,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ hasCommercialFeatures: true }) }))
 vi.mock('@/api/bankPosting', () => ({ bankPostingApi: { listUnposted: mocks.list } }))
-vi.mock('@/api/bank', () => ({ bankApi: { matchSuggestions: mocks.suggestions } }))
+vi.mock('@/api/bank', () => ({ bankApi: { matchSuggestionsBatch: mocks.suggestions } }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }),
 }))
 vi.mock('@/composables/useBankTransactionActions', () => ({
   useBankTransactionActions: (options: { refresh: () => Promise<void> }) => {
     mocks.refresh = options.refresh
-    return { setSuggestions: mocks.setSuggestions }
+    const matchSuggestions = { value: new Map() }
+    mocks.setSuggestions.mockImplementation((map: Map<number, unknown>) => { matchSuggestions.value = map })
+    return { setSuggestions: mocks.setSuggestions, matchSuggestions }
   },
 }))
 import UnpostedTransactions from '../UnpostedTransactions.vue'
@@ -103,6 +105,7 @@ describe('unposted transaction refresh ordering', () => {
     const { wrapper, vm } = await open()
     const old = deferred<{ suggestions: { bank_transaction_id: number; status: string }[] }>()
     mocks.suggestions.mockReturnValueOnce(old.promise)
+    mocks.list.mockResolvedValueOnce({ ...result(1), items: [{ id: 1, statement_id: 1, match_status: 'manual' }] })
     await mocks.refresh!()
     mocks.list.mockResolvedValueOnce(result(2))
     const current = { bank_transaction_id: 2, status: 'pending' }

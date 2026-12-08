@@ -1,4 +1,5 @@
 import { api } from './client'
+import { requestSupplierId } from '@/workspace/supplierContext'
 
 export type { BankReconciliationCandidate } from '@/types/bankReconciliation'
 
@@ -529,6 +530,26 @@ export interface AccountBalancesResponse {
   missing_rates: string[]
 }
 
+/** Shodné s BankStatementAction::MATCH_SUGGESTIONS_BATCH_LIMIT. */
+export const MATCH_SUGGESTIONS_BATCH_LIMIT = 200
+
+const pendingMatchSuggestionChunks = new Map<string, Promise<{ suggestions: MatchSuggestion[] }>>()
+
+/** Souběžné dotazy na tytéž návrhy párování (téže firmy) sdílí jeden rozběhnutý požadavek. */
+function shareMatchSuggestionRequest(scope: string, run: () => Promise<{ suggestions: MatchSuggestion[] }>): Promise<{ suggestions: MatchSuggestion[] }> {
+  const key = `${requestSupplierId() ?? ''}:${scope}`
+  const pending = pendingMatchSuggestionChunks.get(key)
+  if (pending) return pending
+  const request = run().finally(() => { pendingMatchSuggestionChunks.delete(key) })
+  pendingMatchSuggestionChunks.set(key, request)
+  return request
+}
+
+function fetchMatchSuggestionChunk(ids: number[]): Promise<{ suggestions: MatchSuggestion[] }> {
+  return shareMatchSuggestionRequest(`batch:${ids.join(',')}`, () =>
+    api.get<{ suggestions: MatchSuggestion[] }>('/bank-match-suggestions', { params: { statement_ids: ids.join(',') } }).then(r => r.data))
+}
+
 export const bankApi = {
   list: (params: BankListParams = {}) =>
     api.get<BankStatementPage>('/bank-statements', { params: {
@@ -650,7 +671,21 @@ export const bankApi = {
       } },
     ).then(r => r.data),
   matchSuggestions: (statementId: number) =>
-    api.get<{ suggestions: MatchSuggestion[] }>(`/bank-statements/${statementId}/match-suggestions`).then(r => r.data),
+    shareMatchSuggestionRequest(`statement:${statementId}`, () =>
+      api.get<{ suggestions: MatchSuggestion[] }>(`/bank-statements/${statementId}/match-suggestions`).then(r => r.data)),
+  /**
+   * Návrhy párování pro více výpisů najednou (stránka „Všechny pohyby"). Jeden
+   * požadavek na dávku až {@link MATCH_SUGGESTIONS_BATCH_LIMIT} výpisů; souběžný dotaz
+   * na tutéž sadu výpisů sdílí rozběhnutý požadavek místo nového.
+   */
+  matchSuggestionsBatch: (statementIds: number[]) => {
+    const ids = [...new Set(statementIds.filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
+    if (ids.length === 0) return Promise.resolve({ suggestions: [] as MatchSuggestion[] })
+    const chunks: number[][] = []
+    for (let i = 0; i < ids.length; i += MATCH_SUGGESTIONS_BATCH_LIMIT) chunks.push(ids.slice(i, i + MATCH_SUGGESTIONS_BATCH_LIMIT))
+    return Promise.all(chunks.map(fetchMatchSuggestionChunk))
+      .then(parts => ({ suggestions: parts.flatMap(part => part.suggestions) }))
+  },
   acceptMatchSuggestion: (id: number, candidate: number) =>
     api.post<{ matched: true; posting?: MatchPostingResult | null }>(
       `/bank-match-suggestions/${id}/accept`, { candidate_index: candidate },

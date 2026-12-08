@@ -17,6 +17,32 @@ final class StatementTransactionScope
         ))";
     }
 
+    /**
+     * Totéž co {@see sql()} pro více výpisů najednou: pohyb patří některému z výpisů
+     * přímo, nebo přes převzatý import téže firmy.
+     *
+     * @param non-empty-list<int> $statementIds
+     */
+    public static function sqlForStatements(array $statementIds, string $alias = 'bt'): string
+    {
+        if ($statementIds === []) {
+            throw new \InvalidArgumentException('Invalid statement scope.');
+        }
+        foreach ($statementIds as $statementId) {
+            if (!is_int($statementId)) {
+                throw new \InvalidArgumentException('Invalid statement scope.');
+            }
+            self::validate($statementId, $alias);
+        }
+        $list = implode(',', $statementIds);
+        return "($alias.statement_id IN ($list) OR EXISTS (
+            SELECT 1 FROM bank_transaction_imports bti
+            " . self::ownershipJoins($alias) . "
+            WHERE bti.statement_id IN ($list) AND bti.bank_transaction_id = $alias.id
+              AND evidence.supplier_id = original.supplier_id
+        ))";
+    }
+
     public static function countSql(int|string $statementId, string $alias = 'bt', string $condition = '1=1'): string
     {
         self::validate($statementId, $alias);

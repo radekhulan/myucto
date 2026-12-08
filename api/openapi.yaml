@@ -11247,6 +11247,35 @@ paths:
                     items: { $ref: '#/components/schemas/BankMatchSuggestion' }
         '404': { description: Výpis nebyl nalezen v aktuální firmě }
 
+  /api/v1/bank-match-suggestions:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Bank]
+      summary: Čekající skórované návrhy párování pro více bankovních výpisů
+      description: |
+        Dávková obdoba `GET /bank-statements/{id}/match-suggestions` se stejným tvarem
+        dat a oprávněními. Výpisy, které nepatří aktuální firmě nebo neexistují, se
+        tiše vynechají. Najednou nejvýš 200 výpisů.
+      parameters:
+        - in: query
+          name: statement_ids
+          required: true
+          description: ID výpisů oddělená čárkou (např. `12,15,18`)
+          schema: { type: string, example: '12,15,18' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestions:
+                    type: array
+                    items: { $ref: '#/components/schemas/BankMatchSuggestion' }
+        '422': { description: Chybějící nebo neplatný seznam výpisů, případně víc než 200 výpisů }
+
   /api/v1/bank-match-suggestions/{id}/accept:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
