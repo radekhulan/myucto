@@ -71,6 +71,7 @@ final class TaxReturnReportBuilderTest extends TestCase
 
         $notes = implode(' ', $report['notes']);
         self::assertStringContainsString('tabulku H', $notes);
+        self::assertStringContainsString('zvláštní přílohu k ř. 62, 109', $notes);
         self::assertStringContainsString('Příloha v účetní závěrce', $notes);
 
         $titles = array_column($report['tables'], 'title');
@@ -173,6 +174,8 @@ final class TaxReturnReportBuilderTest extends TestCase
             . '<VetaP zkrobchjm="Alfa Test s.r.o." rod_c="12345678" dic="12345678" ulice="Zkušební" c_pop="123" c_orient="4" naz_obce="Vzorov" psc="10000"/>'
             . '<VetaO kc_ii10_10="650000" kc_ii50_40="50000" kc_ii80_70="50000" kc_ii200_200="700000" kc_ii_220="700000" kc_ii230_250="700000" kc_ii240_260="40000" kc_ii260_270="660000" kc_ii270_280="21" kc_ii280_290="138600" kc_ii320_330="138600" kc_ii_340="138600" kc_ii_360="138600"/>'
             . '<VetaM kc_dpp_f1="0" kc_dpp_f2="0" kc_dpp_f4="0"/>'
+            . '<VetaR c_radku="109" t_prilohy="Osvobozené příjmy" kc_zvl_pr="1000"/>'
+            . '<VetaR c_radku="62" t_prilohy="Ostatní položky" kc_zvl_pr="500"/>'
             . '<VetaUA c_radku="1" kc_brutto="1200" kc_korekce="100" kc_netto="1100" kc_netto_min="900"/>'
             . '<VetaUA c_radku="37" kc_brutto="700" kc_korekce="0" kc_netto="700" kc_netto_min="500"/>'
             . '<VetaUA c_radku="71" kc_brutto="600" kc_korekce="0" kc_netto="600" kc_netto_min="400"/>'
