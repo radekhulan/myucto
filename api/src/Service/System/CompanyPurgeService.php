@@ -232,12 +232,15 @@ final class CompanyPurgeService
             $pdo->beginTransaction();
             try {
                 $this->detachSelfReferences($pdo, array_keys($plan['counts']), $where);
+                $deferred = $this->supplierCycleTables(array_keys($plan['counts']));
                 $pending = [];
                 foreach ($plan['children'] as $child) {
                     $pending[] = ['table' => $child['table'], 'sql' => "DELETE FROM `{$child['table']}` WHERE {$child['where']}", 'own' => false];
                 }
                 foreach (array_keys($plan['counts']) as $table) {
-                    $pending[] = ['table' => $table, 'sql' => "DELETE FROM `{$table}` WHERE {$where($table)}", 'own' => true];
+                    if (!in_array($table, $deferred, true)) {
+                        $pending[] = ['table' => $table, 'sql' => "DELETE FROM `{$table}` WHERE {$where($table)}", 'own' => true];
+                    }
                 }
                 for ($pass = 0; $pending !== [] && $pass < self::MAX_PASSES; $pass++) {
                     $failed = [];
@@ -267,6 +270,10 @@ final class CompanyPurgeService
                     throw new CompanyPurgeException(CompanyPurgeException::BLOCKED,
                         'Smazání nejde dokončit, na data firmy stále odkazují záznamy v tabulkách: '
                         . implode(', ', array_unique(array_column($pending, 'table'))) . '.');
+                }
+                if ($deferred !== []) {
+                    $deleted += $this->deleteCycle($pdo, $deferred, $where, ['supplier' => 'cyklus vazeb firmy a jejích číselníků']);
+                    $cycle = array_values(array_unique([...$cycle, ...$deferred]));
                 }
                 $pdo->commit();
             } catch (\Throwable $e) {
@@ -339,6 +346,31 @@ final class CompanyPurgeService
                 }
             }
         }
+    }
+
+    /**
+     * Tabulky firmy, na které odkazuje sám řádek firmy vazbou bez `ON DELETE` akce
+     * (`supplier.default_currency_id` → `currencies`, měna zpět na firmu). Takový cyklus
+     * běžný průchod nikdy nerozplete: DELETE měn i firmy by pokaždé skončil chybou 1451,
+     * kterou databázová vrstva zaloguje jako chybu, a smazání by se k cyklu dostalo až
+     * oklikou. Tyhle tabulky se proto odloží a smažou rovnou cestou pro cyklus, až budou
+     * ostatní data firmy pryč. Vrací je včetně `supplier`, prázdné pole když cyklus není.
+     *
+     * @param list<string> $tables Tabulky, ve kterých má firma řádky.
+     * @return list<string>
+     */
+    private function supplierCycleTables(array $tables): array
+    {
+        $company = array_fill_keys($tables, true);
+        $out = [];
+        foreach ($this->schema->localForeignKeys() as $fk) {
+            $parent = (string) $fk['REFERENCED_TABLE_NAME'];
+            if ($fk['TABLE_NAME'] === 'supplier' && $parent !== 'supplier' && isset($company[$parent])
+                && in_array($fk['DELETE_RULE'], ['RESTRICT', 'NO ACTION'], true)) {
+                $out[$parent] = true;
+            }
+        }
+        return $out === [] ? [] : [...array_keys($out), 'supplier'];
     }
 
     /** @return array{sql: string, sql_mode: string} */

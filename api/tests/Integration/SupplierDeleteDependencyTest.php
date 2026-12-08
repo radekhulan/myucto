@@ -274,6 +274,37 @@ final class SupplierDeleteDependencyTest extends TestCase
         self::assertSame($orphans, $this->orphanCount());
     }
 
+    public function testDefaultCurrencyCycleIsDeletedWithoutLoggingForeignKeyErrors(): void
+    {
+        $logger = new class extends \Psr\Log\AbstractLogger {
+            /** @var list<string> */
+            public array $errors = [];
+
+            public function log($level, \Stringable|string $message, array $context = []): void
+            {
+                if (in_array($level, [\Psr\Log\LogLevel::ERROR, \Psr\Log\LogLevel::CRITICAL], true)) {
+                    $this->errors[] = (string) $message;
+                }
+            }
+        };
+        $db = Connection::withoutSharedTestConnection(fn (): Connection => new Connection($this->config, $logger));
+        $this->db->pdo()->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default)
+             VALUES (?, 'EUR', 'EUR', '€', 'euro', 'euro', 2, 1, 0)")->execute([$this->supplierC]);
+        $orphans = $this->orphanCount();
+
+        try {
+            $result = (new \MyInvoice\Service\System\CompanyPurgeService($db))->purge($this->supplierC, true, true);
+        } finally {
+            $db->close();
+        }
+
+        $this->supplierCDeleted = true;
+        self::assertSame([], $logger->errors, 'Cyklus firma ↔ výchozí měna se má rozplést bez chyb 1451 v logu');
+        self::assertSame(['currencies', 'supplier'], $result['cycle']);
+        self::assertSame([], $this->remainingRows($this->supplierC));
+        self::assertSame($orphans, $this->orphanCount());
+    }
+
     public function testBlockedPurgeRollsBackEverythingAndRestoresTriggers(): void
     {
         $pdo = $this->db->pdo();
