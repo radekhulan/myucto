@@ -1719,7 +1719,8 @@ final class RbacHttpRoleMatrixTest extends TestCase
             'smtp_password' => '',
         ]);
         self::assertSame(400, $redirectedSave->getStatusCode());
-        self::assertSame('validation_failed', $this->json($redirectedSave)['error']['code'] ?? null);
+        self::assertSame('secret_required', $this->json($redirectedSave)['error']['code'] ?? null);
+        self::assertSame('smtp_password', $this->json($redirectedSave)['error']['field'] ?? null);
 
         $redirectedTest = $this->request('POST', '/api/settings/client/email-profiles/test', $session, [
             'id' => $profileId,
@@ -1733,7 +1734,8 @@ final class RbacHttpRoleMatrixTest extends TestCase
             'smtp_password' => '',
         ]);
         self::assertSame(400, $redirectedTest->getStatusCode());
-        self::assertSame('validation_failed', $this->json($redirectedTest)['error']['code'] ?? null);
+        self::assertSame('secret_required', $this->json($redirectedTest)['error']['code'] ?? null);
+        self::assertSame('smtp_password', $this->json($redirectedTest)['error']['field'] ?? null);
 
         $stored = $this->request('GET', '/api/settings/client/email-profiles', $session);
         self::assertSame(200, $stored->getStatusCode());

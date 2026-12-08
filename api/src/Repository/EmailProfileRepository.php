@@ -6,6 +6,7 @@ namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Auth\SecretEncryption;
+use MyInvoice\Service\Mail\EmailProfileSecretRequiredException;
 use MyInvoice\Service\Mail\Imap\ImapAuthSettings;
 use PDO;
 
@@ -42,6 +43,18 @@ final class EmailProfileRepository
     /** @var list<string> */
     private const IMAP_SECRET_TARGET = ['imap_host', 'imap_port', 'imap_username', 'imap_encryption'];
 
+    /**
+     * Kontroly TLS a jejich bezpečná hodnota. Oslabení (bezpečná → jiná) by
+     * uložené heslo vydalo komukoli uprostřed spojení, proto se posuzuje stejně
+     * jako změna cíle. Zpřísnění heslo znovu nevyžaduje.
+     *
+     * @var array<string,bool>
+     */
+    private const SMTP_SECRET_TLS = ['smtp_verify_peer' => true, 'smtp_verify_peer_name' => true, 'smtp_allow_self_signed' => false];
+
+    /** @var array<string,bool> */
+    private const IMAP_SECRET_TLS = ['imap_validate_cert' => true];
+
     public function __construct(
         private readonly Connection $db,
         private readonly SecretEncryption $secrets,
@@ -55,41 +68,128 @@ final class EmailProfileRepository
      * připojí a autentizuje uloženým tajemstvím, které API samo nikdy nevrátí.
      * Zápis i testovací odeslání tak obchází „write-only" povahu hesla.
      *
-     * Přísný režim platí pro klientskou roli: ta na profilu často zdědí přístup
-     * účetní kanceláře a je ze všech rolí nejméně důvěryhodná. Interní role si
-     * ponechávají dosavadní chování (stěhování na nový server bez přepisování
-     * hesla), protože ty už `settings.company.write` mají.
+     * Kontrola platí pro každou roli: právo upravit profil (`settings.email_profiles`)
+     * jde přidělit samostatně a samo nedává právo heslo vynést. Porovnávají se
+     * efektivní hodnoty (uložené + změny) kanonizované stejně jako v `normalize()`.
+     * Stejný invariant drží bankovní IMAP v `ImapAuthSettings::assertPasswordTargetUnchanged()`.
      *
-     * @param array<string,mixed> $current
-     * @param array<string,mixed> $data
+     * @param array<string,mixed> $current Uložený profil.
+     * @param array<string,mixed> $next Efektivní profil, se kterým se tajemství použije.
      * @param list<string> $targetFields
+     * @param array<string,bool> $tlsFields
      */
     private function assertSecretTargetUnchanged(
-        bool $strict,
         array $current,
-        array $data,
-        ?string $storedSecret,
+        array $next,
         array $targetFields,
+        array $tlsFields,
         string $passwordField,
+        string $targetMessage,
+        string $tlsMessage,
     ): void {
-        if (!$strict || trim((string) $storedSecret) === '') {
-            return;
-        }
-
         foreach ($targetFields as $field) {
-            if (!array_key_exists($field, $data)) continue;
-            if ($this->secretTargetValue($data[$field]) === $this->secretTargetValue($current[$field] ?? null)) continue;
-
-            throw new \InvalidArgumentException(
-                'Měníte server, port nebo přihlašovací jméno, pole ' . $passwordField . ' je proto nutné vyplnit znovu.'
-            );
+            if ($this->secretTargetValue($field, $next[$field] ?? null) !== $this->secretTargetValue($field, $current[$field] ?? null)) {
+                throw new EmailProfileSecretRequiredException($passwordField, $targetMessage);
+            }
+        }
+        foreach ($tlsFields as $field => $safe) {
+            if ((bool) ($current[$field] ?? $safe) === $safe && (bool) ($next[$field] ?? $safe) !== $safe) {
+                throw new EmailProfileSecretRequiredException($passwordField, $tlsMessage);
+            }
         }
     }
 
-    private function secretTargetValue(mixed $value): string
+    /** Kanonická podoba údaje cíle — se stejnými výchozími hodnotami jako `normalize()`. */
+    private function secretTargetValue(string $field, mixed $value): string
     {
-        if (is_bool($value)) return $value ? '1' : '0';
-        return trim((string) ($value ?? ''));
+        return match ($field) {
+            'smtp_host', 'imap_host' => strtolower(trim((string) ($value ?? ''))),
+            'smtp_port' => (string) $this->smtpPort($value),
+            'imap_port' => (string) $this->imapPort($value),
+            'smtp_encryption' => trim((string) ($value ?? 'tls')),
+            'imap_encryption' => trim((string) ($value ?? 'ssl')),
+            'smtp_auth_type' => strtoupper(trim((string) ($value ?? 'PLAIN'))),
+            default => trim((string) ($value ?? '')),
+        };
+    }
+
+    private function smtpPort(mixed $value): int
+    {
+        return max(1, min(65535, (int) ($value ?? 587)));
+    }
+
+    private function imapPort(mixed $value): int
+    {
+        return max(1, min(65535, (int) ($value ?? 993)));
+    }
+
+    /** @param array<string,mixed> $data */
+    private function secretProvided(array $data, string $field): bool
+    {
+        return array_key_exists($field, $data) && trim((string) ($data[$field] ?? '')) !== '';
+    }
+
+    /**
+     * Doplní do efektivního profilu uložená tajemství — ale jen ta, která se
+     * opravdu použijí, a jen do nezměněného cíle. Nepoužité tajemství se
+     * nedoplní, takže ho `normalize()` smaže (přepnutí na `global`, vypnutí
+     * ověření). Nové heslo z požadavku má vždy přednost a kontrolu nepotřebuje.
+     *
+     * @param array<string,mixed> $draft Uložený profil sloučený se změnami.
+     * @param array<string,mixed> $changes Jen hodnoty z požadavku.
+     * @param array<string,mixed> $current Uložený profil bez tajemství.
+     * @param array<string,mixed>|null $currentWithSecret Uložený profil s tajemstvím.
+     * @return array<string,mixed>
+     */
+    private function withStoredSecrets(
+        array $draft,
+        array $changes,
+        array $current,
+        ?array $currentWithSecret,
+        bool $imapProbe = false,
+    ): array {
+        if ($currentWithSecret === null) {
+            return $draft;
+        }
+
+        $storedSmtp = trim((string) ($currentWithSecret['smtp_password'] ?? ''));
+        if (!$imapProbe
+            && $storedSmtp !== ''
+            && (string) ($draft['transport_type'] ?? 'global') === 'smtp'
+            && (bool) ($draft['smtp_auth_enabled'] ?? false)
+            && !$this->secretProvided($changes, 'smtp_password')
+        ) {
+            $this->assertSecretTargetUnchanged(
+                $current,
+                $draft,
+                self::SMTP_SECRET_TARGET,
+                self::SMTP_SECRET_TLS,
+                'smtp_password',
+                'Měníte server, port, šifrování, přihlašovací jméno nebo typ ověření SMTP. Uložené heslo proto nelze použít, vyplňte znovu SMTP heslo.',
+                'Vypínáte ověření certifikátu SMTP serveru. Uložené heslo proto nelze použít, vyplňte znovu SMTP heslo.',
+            );
+            $draft['smtp_password'] = $currentWithSecret['smtp_password'];
+        }
+
+        $storedImap = trim((string) ($currentWithSecret['imap_password'] ?? ''));
+        if ($storedImap !== ''
+            && ($imapProbe || (bool) ($draft['imap_sent_enabled'] ?? false))
+            && ($draft['imap_auth_mode'] ?? ImapAuthSettings::PASSWORD) === ImapAuthSettings::PASSWORD
+            && !$this->secretProvided($changes, 'imap_password')
+        ) {
+            $this->assertSecretTargetUnchanged(
+                $current,
+                $draft,
+                self::IMAP_SECRET_TARGET,
+                self::IMAP_SECRET_TLS,
+                'imap_password',
+                'Měníte server, port, šifrování nebo uživatele IMAP. Uložené heslo proto nelze použít, vyplňte znovu heslo IMAP.',
+                'Vypínáte ověření certifikátu IMAP serveru. Uložené heslo proto nelze použít, vyplňte znovu heslo IMAP.',
+            );
+            $draft['imap_password'] = $currentWithSecret['imap_password'];
+        }
+
+        return $draft;
     }
 
     /** @return list<string> */
@@ -257,17 +357,13 @@ final class EmailProfileRepository
     /**
      * @param array<string,mixed> $changes
      */
-    public function updateProfile(
-        int $supplierId,
-        int $profileId,
-        array $changes,
-        bool $strictSecretReuse = false,
-    ): bool {
-        return $this->writeProfile(fn (): bool => $this->persistProfileChanges($supplierId, $profileId, $changes, $strictSecretReuse));
+    public function updateProfile(int $supplierId, int $profileId, array $changes): bool
+    {
+        return $this->writeProfile(fn (): bool => $this->persistProfileChanges($supplierId, $profileId, $changes));
     }
 
     /** @param array<string,mixed> $changes */
-    private function persistProfileChanges(int $supplierId, int $profileId, array $changes, bool $strictSecretReuse): bool
+    private function persistProfileChanges(int $supplierId, int $profileId, array $changes): bool
     {
         $row = $this->profileRow($supplierId, $profileId, lock: true);
         if ($row === null) {
@@ -280,34 +376,7 @@ final class EmailProfileRepository
         foreach ($changes as $key => $value) {
             $merged[$key] = $value;
         }
-        if ($currentWithSecret !== null
-            && (!array_key_exists('smtp_password', $changes) || trim((string) ($changes['smtp_password'] ?? '')) === '')
-        ) {
-            $this->assertSecretTargetUnchanged(
-                $strictSecretReuse,
-                $current,
-                $changes,
-                $currentWithSecret['smtp_password'] ?? null,
-                self::SMTP_SECRET_TARGET,
-                'smtp_password',
-            );
-            $merged['smtp_password'] = $currentWithSecret['smtp_password'] ?? null;
-        }
-        if (!empty($merged['imap_sent_enabled'])
-            && ($merged['imap_auth_mode'] ?? ImapAuthSettings::PASSWORD) === ImapAuthSettings::PASSWORD
-            && $currentWithSecret !== null
-            && (!array_key_exists('imap_password', $changes) || trim((string) ($changes['imap_password'] ?? '')) === '')
-        ) {
-            $this->assertSecretTargetUnchanged(
-                $strictSecretReuse,
-                $current,
-                $changes,
-                $currentWithSecret['imap_password'] ?? null,
-                self::IMAP_SECRET_TARGET,
-                'imap_password',
-            );
-            $merged['imap_password'] = $currentWithSecret['imap_password'] ?? null;
-        }
+        $merged = $this->withStoredSecrets($merged, $changes, $current, $currentWithSecret);
         if (!array_key_exists('reply_to_enabled', $changes) && array_key_exists('reply_to_email', $changes)) {
             $merged['reply_to_enabled'] = trim((string) ($changes['reply_to_email'] ?? '')) !== '';
         }
@@ -420,12 +489,8 @@ final class EmailProfileRepository
      * @param array<string,mixed> $data
      * @return array<string,mixed>
      */
-    public function profileForDraftTest(
-        int $supplierId,
-        array $data,
-        ?int $profileId = null,
-        bool $strictSecretReuse = false,
-    ): array {
+    public function profileForDraftTest(int $supplierId, array $data, ?int $profileId = null): array
+    {
         $draft = $data;
         if ($profileId !== null) {
             $current = $this->findProfile($supplierId, $profileId);
@@ -438,34 +503,7 @@ final class EmailProfileRepository
             foreach ($data as $key => $value) {
                 $draft[$key] = $value;
             }
-            if ($currentWithSecret !== null
-                && (!array_key_exists('smtp_password', $data) || trim((string) ($data['smtp_password'] ?? '')) === '')
-            ) {
-                $this->assertSecretTargetUnchanged(
-                    $strictSecretReuse,
-                    $current,
-                    $data,
-                    $currentWithSecret['smtp_password'] ?? null,
-                    self::SMTP_SECRET_TARGET,
-                    'smtp_password',
-                );
-                $draft['smtp_password'] = $currentWithSecret['smtp_password'] ?? null;
-            }
-            if (!empty($draft['imap_sent_enabled'])
-                && ($draft['imap_auth_mode'] ?? ImapAuthSettings::PASSWORD) === ImapAuthSettings::PASSWORD
-                && $currentWithSecret !== null
-                && (!array_key_exists('imap_password', $data) || trim((string) ($data['imap_password'] ?? '')) === '')
-            ) {
-                $this->assertSecretTargetUnchanged(
-                    $strictSecretReuse,
-                    $current,
-                    $data,
-                    $currentWithSecret['imap_password'] ?? null,
-                    self::IMAP_SECRET_TARGET,
-                    'imap_password',
-                );
-                $draft['imap_password'] = $currentWithSecret['imap_password'] ?? null;
-            }
+            $draft = $this->withStoredSecrets($draft, $data, $current, $currentWithSecret);
         }
 
         if (!array_key_exists('reply_to_enabled', $data) && array_key_exists('reply_to_email', $data)) {
@@ -492,12 +530,8 @@ final class EmailProfileRepository
      * @param array<string,mixed> $data
      * @return array<string,mixed>
      */
-    public function imapProbeSettingsForDraft(
-        int $supplierId,
-        array $data,
-        ?int $profileId = null,
-        bool $strictSecretReuse = false,
-    ): array {
+    public function imapProbeSettingsForDraft(int $supplierId, array $data, ?int $profileId = null): array
+    {
         $draft = $data;
         if ($profileId !== null) {
             $current = $this->findProfile($supplierId, $profileId);
@@ -509,20 +543,7 @@ final class EmailProfileRepository
             foreach ($data as $key => $value) {
                 $draft[$key] = $value;
             }
-            if (($draft['imap_auth_mode'] ?? ImapAuthSettings::PASSWORD) === ImapAuthSettings::PASSWORD
-                && $currentWithSecret !== null
-                && (!array_key_exists('imap_password', $data) || trim((string) ($data['imap_password'] ?? '')) === '')
-            ) {
-                $this->assertSecretTargetUnchanged(
-                    $strictSecretReuse,
-                    $current,
-                    $data,
-                    $currentWithSecret['imap_password'] ?? null,
-                    self::IMAP_SECRET_TARGET,
-                    'imap_password',
-                );
-                $draft['imap_password'] = $currentWithSecret['imap_password'] ?? null;
-            }
+            $draft = $this->withStoredSecrets($draft, $data, $current, $currentWithSecret, imapProbe: true);
         }
 
         $auth = ImapAuthSettings::normalize($draft, $currentWithSecret ?? [], 'imap_');
@@ -537,7 +558,7 @@ final class EmailProfileRepository
             'id' => $profileId,
             'imap_sent_enabled' => true,
             'imap_host' => $this->nonEmpty((string) ($draft['imap_host'] ?? ''), 'imap_host', 190),
-            'imap_port' => max(1, min(65535, (int) ($draft['imap_port'] ?? 993))),
+            'imap_port' => $this->imapPort($draft['imap_port'] ?? null),
             'imap_encryption' => $this->oneOf((string) ($draft['imap_encryption'] ?? 'ssl'), self::IMAP_ENCRYPTIONS, 'imap_encryption'),
             'imap_validate_cert' => (bool) ($draft['imap_validate_cert'] ?? true),
             'imap_username' => $this->nonEmpty((string) ($draft['imap_username'] ?? ''), 'imap_username', 190),
@@ -654,7 +675,7 @@ final class EmailProfileRepository
 
         if ($transportType === 'smtp') {
             $smtpHost = $this->nonEmpty((string) ($data['smtp_host'] ?? ''), 'smtp_host', 190);
-            $smtpPort = max(1, min(65535, (int) ($data['smtp_port'] ?? 587)));
+            $smtpPort = $this->smtpPort($data['smtp_port'] ?? null);
             $smtpEncryption = $this->oneOf((string) ($data['smtp_encryption'] ?? 'tls'), self::SMTP_ENCRYPTIONS, 'smtp_encryption');
             $smtpAuthEnabled = (bool) ($data['smtp_auth_enabled'] ?? false);
             $smtpAuthType = $this->oneOf(strtoupper((string) ($data['smtp_auth_type'] ?? 'PLAIN')), self::SMTP_AUTH_TYPES, 'smtp_auth_type');
@@ -680,7 +701,7 @@ final class EmailProfileRepository
 
         if ($imapSentEnabled) {
             $imapHost = $this->nonEmpty((string) ($data['imap_host'] ?? ''), 'imap_host', 190);
-            $imapPort = max(1, min(65535, (int) ($data['imap_port'] ?? 993)));
+            $imapPort = $this->imapPort($data['imap_port'] ?? null);
             $imapEncryption = $this->oneOf((string) ($data['imap_encryption'] ?? 'ssl'), self::IMAP_ENCRYPTIONS, 'imap_encryption');
             $imapValidateCert = (bool) ($data['imap_validate_cert'] ?? true);
             $imapUsername = $this->nonEmpty((string) ($data['imap_username'] ?? ''), 'imap_username', 190);

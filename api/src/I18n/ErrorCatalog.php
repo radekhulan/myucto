@@ -19,6 +19,10 @@ final class ErrorCatalog
     /** @var array<string,string> CZ → EN */
     private const MAP = [
         'Neplatný požadavek.' => 'Invalid request.',
+        'Měníte server, port, šifrování, přihlašovací jméno nebo typ ověření SMTP. Uložené heslo proto nelze použít, vyplňte znovu SMTP heslo.' => 'You are changing the SMTP server, port, encryption, username or authentication type. The saved password cannot be used, enter the SMTP password again.',
+        'Vypínáte ověření certifikátu SMTP serveru. Uložené heslo proto nelze použít, vyplňte znovu SMTP heslo.' => 'You are turning off SMTP server certificate verification. The saved password cannot be used, enter the SMTP password again.',
+        'Měníte server, port, šifrování nebo uživatele IMAP. Uložené heslo proto nelze použít, vyplňte znovu heslo IMAP.' => 'You are changing the IMAP server, port, encryption or username. The saved password cannot be used, enter the IMAP password again.',
+        'Vypínáte ověření certifikátu IMAP serveru. Uložené heslo proto nelze použít, vyplňte znovu heslo IMAP.' => 'You are turning off IMAP server certificate verification. The saved password cannot be used, enter the IMAP password again.',
         'Hmotnost, záruka a dodací lhůta musí být celá nezáporná čísla v povoleném rozsahu.' => 'Weight, warranty and delivery time must be non-negative whole numbers within the allowed range.',
         'Soubor nenalezen.' => 'File not found.',
         'Nahrání souboru se nezdařilo.' => 'The file could not be uploaded.',
