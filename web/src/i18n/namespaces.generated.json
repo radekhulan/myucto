@@ -784,12 +784,14 @@
       "payroll"
     ],
     "payroll-submissions": [
+      "checks",
       "databox",
       "payroll",
       "period_filter",
       "reports"
     ],
     "payroll-submissions-tab": [
+      "checks",
       "databox",
       "payroll",
       "period_filter",
@@ -1494,6 +1496,7 @@
       "foreign_income"
     ],
     "reports-submissions": [
+      "checks",
       "databox",
       "reports"
     ],
