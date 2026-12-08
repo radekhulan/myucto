@@ -307,7 +307,7 @@ final class AdvanceSettlementEvidenceReader
      * jak je oceňuje {@see postedAdvancePaid()} (v měně zálohy, resp. v Kč z korunového účtu).
      *
      * @param 'sale'|'purchase' $side
-     * @return array{foreign:float, czk:float, native_foreign?:float, local_czk?:float, other:int}
+     * @return array{foreign:float, czk:float, native_foreign?:float, local_czk?:float, other?:int}
      */
     public function tracedBankAdvance(int $supplierId, string $side, int $advanceId, string $currency, string $account): array
     {
@@ -347,7 +347,7 @@ final class AdvanceSettlementEvidenceReader
             $total['foreign'] += (float) $row['amount'];
             $total['czk'] += (float) $row['czk'];
         }
-        return [...array_map(static fn (float $amount): float => round($amount, 2), $total), 'other' => 0];
+        return array_map(static fn (float $amount): float => round($amount, 2), $total);
     }
 
     /** @return array{foreign:float, czk:float, native_foreign:float, local_czk:float, other:int} */
