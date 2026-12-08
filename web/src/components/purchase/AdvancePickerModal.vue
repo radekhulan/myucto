@@ -52,7 +52,12 @@ watch(() => props.open, async (open) => {
             <button type="button" @click="emit('pick', cand.id, cand)" :disabled="busy"
               class="cursor-pointer w-full text-left px-3 py-2 border border-neutral-200 rounded-md hover:border-primary-400 hover:bg-primary-50 disabled:opacity-50 flex justify-between items-center gap-3">
               <span class="font-mono text-sm">{{ cand.varsymbol || cand.vendor_invoice_number || ('#' + cand.id) }}</span>
-              <span class="text-sm text-neutral-500">{{ cand.issue_date ? formatDate(cand.issue_date) : '' }} · {{ formatMoney(cand.total_with_vat, cand.currency) }}</span>
+              <span class="text-sm text-neutral-500">
+                {{ cand.issue_date ? formatDate(cand.issue_date) : '' }} · {{ formatMoney(cand.total_with_vat, cand.currency) }}
+                <span v-if="cand.remaining != null" class="block text-xs text-primary-700" data-test="advance-candidate-remaining">
+                  {{ t('purchase_invoice.advance_link.remaining', { amount: formatMoney(cand.remaining, cand.currency) }) }}
+                </span>
+              </span>
             </button>
           </li>
         </ul>

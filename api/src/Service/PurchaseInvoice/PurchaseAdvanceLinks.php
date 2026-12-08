@@ -39,8 +39,11 @@ use PDO;
  *     jako záporná částka k úhradě a pohledávka na 321, stejně jako u zálohy s DDKP.
  * Přepočítá ho {@see sync()} po uložení řádků, propojení a změně úhrady zálohy.
  *
- * Záloha se vyúčtuje jedinou konečnou fakturou (hlavičkou i řádkem document). Částečné
- * čerpání jedné zálohy víc fakturami dál řeší saldokonto (Vyrovnat).
+ * Jednu zálohu bez odpočtových řádků může čerpat i víc konečných faktur (předplacený kredit
+ * čerpaný měsíčními fakturami): první ji drží hlavičkou, každá další řádkem document, i když
+ * jinou zálohu nemá. Každá čerpá nejvýš zbytek zálohy po ostatních a nejvýš svou částku
+ * ({@see PurchaseAdvanceDraw}); řádek nese čerpání v Kč i v měně zálohy. Konečné faktury
+ * převzaté z účetních programů s čerpáním zaúčtovaným v deníku dál páruje saldokonto (Vyrovnat).
  */
 final class PurchaseAdvanceLinks
 {
@@ -156,6 +159,16 @@ final class PurchaseAdvanceLinks
             $this->assertFinal($supplierId, $final);
             $this->assertAdvance($supplierId, $final, $advanceId);
 
+            if ($current === [] && (new PurchaseAdvanceDraw($this->db))->isShared($supplierId, $advanceId, $finalId)) {
+                // Zálohu vyúčtovává i jiná faktura (hlavičku zálohy drží ta, UNIQUE
+                // uq_pi_advance_link): tahle čerpá její zbytek řádkem čerpání.
+                $this->insertRow($supplierId, $finalId, $advanceId, $userId);
+                $pdo->prepare('UPDATE purchase_invoices SET advance_link_suggested_id = NULL WHERE id = ? AND supplier_id = ?')
+                    ->execute([$finalId, $supplierId]);
+                $this->sync($supplierId, $finalId);
+                if ($ownTx) $pdo->commit();
+                return;
+            }
             if ($current === []) {
                 // První záloha: vazba hlavičkou, stejně jako PurchaseInvoiceRepository::linkAdvance().
                 $advance = $this->document($supplierId, $advanceId) ?? [];
@@ -221,7 +234,8 @@ final class PurchaseAdvanceLinks
                 $delete->execute([$supplierId, $finalId, $id, self::SOURCE]);
             }
             $left = array_values(array_diff($current, $remove));
-            if (count($left) === 1) {
+            // Zálohu sdílenou s jinou fakturou drží v hlavičce ta (UNIQUE), tahle zůstane u řádku.
+            if (count($left) === 1 && !(new PurchaseAdvanceDraw($this->db))->isShared($supplierId, $left[0], $finalId)) {
                 $delete->execute([$supplierId, $finalId, $left[0], self::SOURCE]);
                 $final = $this->document($supplierId, $finalId);
                 $advance = $this->document($supplierId, $left[0]);
@@ -230,6 +244,8 @@ final class PurchaseAdvanceLinks
                     : 0.0;
                 $pdo->prepare('UPDATE purchase_invoices SET advance_purchase_invoice_id = ?, advance_paid_amount = ? WHERE id = ? AND supplier_id = ?')
                     ->execute([$left[0], round($amount, 2), $finalId, $supplierId]);
+            } elseif (count($left) === 1) {
+                $this->sync($supplierId, $finalId);
             } elseif ($left === []) {
                 $pdo->prepare('UPDATE purchase_invoices SET advance_paid_amount = 0 WHERE id = ? AND supplier_id = ?')
                     ->execute([$finalId, $supplierId]);
@@ -268,9 +284,10 @@ final class PurchaseAdvanceLinks
             $linesByAdvance[$row['advance_purchase_invoice_id']][] = $row;
         }
         $amounts = new LinkedAdvanceAmount($this->db);
+        $draws = new PurchaseAdvanceDraw($this->db);
         $headerPaid = 0.0;
         $update = $this->db->pdo()->prepare(
-            'UPDATE purchase_advance_deductions SET amount = ?
+            'UPDATE purchase_advance_deductions SET amount = ?, amount_foreign = ?
               WHERE supplier_id = ? AND final_invoice_id = ? AND advance_invoice_id = ? AND source = ?'
         );
         foreach ($advanceIds as $advanceId) {
@@ -300,15 +317,22 @@ final class PurchaseAdvanceLinks
                     );
                 }
                 $amount = round($base, 2);
+                $foreign = null;
             } else {
                 // Bez stropu výší faktury, stejně jako zúčtování (PostingService): přeplatek
-                // záloh zůstane jako záporná částka k úhradě.
-                $paid = $lines === [] ? $amounts->forFinal($supplierId, $advance, PHP_FLOAT_MAX) : 0.0;
+                // záloh zůstane jako záporná částka k úhradě. Záloha sdílená s jinou fakturou
+                // ale přeplatek nedělá: faktura z ní čerpá jen do své výše a zbytek zůstane
+                // na záloze dalším fakturám.
+                $cap = $draws->isShared($supplierId, $advanceId, $finalId)
+                    ? max(0.0, round((float) $final['total_with_vat'] - $headerPaid, 2))
+                    : PHP_FLOAT_MAX;
+                $paid = $lines === [] ? $amounts->forFinal($supplierId, $advance, $cap, $finalId) : 0.0;
                 $paid = round(max(0.0, $paid), 2);
                 $headerPaid += $paid;
-                $amount = round($paid * $rate, 2);
+                $foreign = $paid;
+                $amount = $draws->czkValue($supplierId, $advance, $draws->drawnByOthers($supplierId, $advanceId, $finalId), $paid);
             }
-            $update->execute([max(0.0, $amount), $supplierId, $finalId, $advanceId, self::SOURCE]);
+            $update->execute([max(0.0, $amount), $foreign, $supplierId, $finalId, $advanceId, self::SOURCE]);
         }
         $this->db->pdo()->prepare('UPDATE purchase_invoices SET advance_paid_amount = ? WHERE id = ? AND supplier_id = ?')
             ->execute([round($headerPaid, 2), $finalId, $supplierId]);
@@ -409,7 +433,7 @@ final class PurchaseAdvanceLinks
         }
         $others = array_values(array_diff($this->finalIds($supplierId, $advanceId), [(int) $final['id']]));
         if ($others !== []) {
-            throw new PurchaseAdvanceLinkException('advance_settled', 'Záloha ' . $advance['doc_no'] . ' je už vyúčtovaná jinou fakturou.', 409);
+            $this->assertShareable($supplierId, $advance, (int) $final['id']);
         }
         $stmt = $this->db->pdo()->prepare(
             'SELECT 1 FROM purchase_advance_deductions WHERE supplier_id = ? AND advance_invoice_id = ? AND source <> ? LIMIT 1'
@@ -419,6 +443,41 @@ final class PurchaseAdvanceLinks
             throw new PurchaseAdvanceLinkException(
                 'advance_has_saldo_deductions',
                 'Záloha ' . $advance['doc_no'] . ' je už čerpaná konečnou fakturou v saldokontu. Zbytek zálohy vyrovnejte tam.',
+                409,
+            );
+        }
+    }
+
+    /**
+     * Zálohu, kterou už vyúčtovává jiná faktura, smí čerpat další faktura jen ze zbytku:
+     * celá vyčerpaná záloha se odmítne s čísly, záloha s odpočtovými řádky (DDKP, počáteční
+     * stavy) se mezi faktury nedělí, protože odpočet DPH zálohy nese jediná konečná faktura.
+     *
+     * @param array<string,mixed> $advance řádek z {@see document()}
+     * @throws PurchaseAdvanceLinkException
+     */
+    private function assertShareable(int $supplierId, array $advance, int $finalId): void
+    {
+        $advanceId = (int) $advance['id'];
+        if ((new PurchaseAdvanceDeduction($this->db))->requiresDeductionLine($supplierId, $advanceId)) {
+            throw new PurchaseAdvanceLinkException(
+                'advance_settled',
+                'Záloha ' . $advance['doc_no'] . ' je už vyúčtovaná jinou fakturou. Zálohu s daňovým dokladem k platbě '
+                    . 'vyúčtuje jen jedna konečná faktura, která odečítá její DPH.',
+                409,
+            );
+        }
+        $remaining = (new LinkedAdvanceAmount($this->db))->forFinal($supplierId, $advance, PHP_FLOAT_MAX, $finalId);
+        if ($remaining <= self::TOLERANCE) {
+            $drawn = (new PurchaseAdvanceDraw($this->db))->drawnByOthers($supplierId, $advanceId, $finalId);
+            throw new PurchaseAdvanceLinkException(
+                'advance_settled',
+                sprintf(
+                    'Záloha %s je už celá čerpaná jinými fakturami (%s %s). Zbývá 0, další fakturu k ní navázat nelze.',
+                    $advance['doc_no'],
+                    number_format($drawn, 2, ',', ' '),
+                    $advance['currency_code'],
+                ),
                 409,
             );
         }

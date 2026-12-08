@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\PurchaseInvoice;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
 
 /**
@@ -42,14 +43,27 @@ final class LinkedAdvanceAmount
         if ($finalId !== null && $this->finalDeductsAdvance($finalId, (int) $advance['id'])) {
             return 0.0;
         }
+        // Zálohu sdílenou víc fakturami čerpá tahle jen ze zbytku po ostatních.
+        $base = $this->paidBase($supplierId, $advance)
+            - (new PurchaseAdvanceDraw($this->db))->drawnByOthers($supplierId, (int) $advance['id'], $finalId ?? 0);
+        return max(0.0, min($base, $finalTotal));
+    }
+
+    /**
+     * Uhrazená záloha v její měně, ze které konečné faktury čerpají: evidované úhrady,
+     * u zálohy uhrazené ve stavu „uhrazeno" bez evidované úhrady celá částka zálohy.
+     *
+     * @param array<string,mixed> $advance řádek zálohy (id, status, total_with_vat, paid_amount_invoice_ccy)
+     */
+    public function paidBase(int $supplierId, array $advance): float
+    {
         $paid = $this->paidAdvanceAmount((int) $advance['id'], $supplierId);
         $paidInInvoiceCurrency = (float) ($advance['paid_amount_invoice_ccy'] ?? 0);
-        $base = $paidInInvoiceCurrency > 0.0
+        return $paidInInvoiceCurrency > 0.0
             ? $paidInInvoiceCurrency
             : ($paid > 0.0
                 ? $paid
                 : (($advance['status'] ?? '') === 'paid' ? (float) $advance['total_with_vat'] : 0.0));
-        return min($base, $finalTotal);
     }
 
     /**
@@ -85,7 +99,7 @@ final class LinkedAdvanceAmount
         // vlastník vazby celý (nejen z nuly).
         $filled = (new PurchaseAdvanceLinks($this->db))->syncFinalsOfAdvance($supplierId, $advanceId);
         foreach ($finals->fetchAll(PDO::FETCH_ASSOC) ?: [] as $final) {
-            $amount = round($this->forFinal($supplierId, $advance, (float) $final['total_with_vat']), 2);
+            $amount = round($this->forFinal($supplierId, $advance, (float) $final['total_with_vat'], (int) $final['id']), 2);
             if ($amount <= 0.0) {
                 continue;
             }
@@ -168,21 +182,26 @@ final class LinkedAdvanceAmount
         return $stmt->fetchColumn() !== false;
     }
 
-    /** Zaúčtované úhrady zálohy z banky a pokladny v měně zálohy. */
+    /**
+     * Zaúčtované úhrady zálohy z banky a pokladny v měně zálohy. Bankovní úhrada z účtu
+     * v jiné měně (korunová platba eurové zálohy) se převádí stejným pravidlem jako úhrada
+     * dokladu ({@see PurchaseSettledExpr::bankAmountSql()}), tedy tak, jak ji nese
+     * cizoměnová stopa řádku zálohy v bankovním zápisu.
+     */
     public function paidAdvanceAmount(int $advanceId, int $supplierId): float
     {
+        $amount = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'cur');
         $bank = $this->db->pdo()->prepare(
-            "SELECT COALESCE(SUM(pm.amount), 0)
+            "SELECT COALESCE(SUM({$amount}), 0)
                FROM payment_matches pm
                JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
                JOIN bank_statements bs ON bs.id = bt.statement_id
                JOIN purchase_invoices pi ON pi.id = pm.purchase_invoice_id
                JOIN currencies cur ON cur.id = pi.currency_id
-               JOIN journal_entries je
-                 ON je.supplier_id = pm.supplier_id AND je.source_type = 'bank'
-                AND je.source_id = pm.bank_transaction_id AND je.reversed_by IS NULL
               WHERE pm.supplier_id = ? AND pm.purchase_invoice_id = ?
-                AND UPPER(COALESCE(bt.currency, bs.currency, 'CZK')) = cur.code"
+                AND EXISTS (SELECT 1 FROM journal_entries je
+                             WHERE je.supplier_id = pm.supplier_id AND je.source_type = 'bank'
+                               AND je.source_id = pm.bank_transaction_id AND je.reversed_by IS NULL)"
         );
         $bank->execute([$supplierId, $advanceId]);
 

@@ -302,6 +302,17 @@ export interface PurchaseInvoiceBrief {
   issue_date: string | null
   total_with_vat: number
   currency: string
+  /** Kandidát k propojení: zbytek zálohy, kterou už čerpá jiná faktura (v její měně). */
+  remaining?: number | null
+}
+
+/** Čerpání zálohy konečnými fakturami v měně zálohy. */
+export interface PurchaseAdvanceBalance {
+  paid: number
+  drawn: number
+  remaining: number
+  /** Zálohu smí čerpat další faktura (bez daňového dokladu k platbě a bez čerpání v saldokontu). */
+  shareable: boolean
 }
 
 export interface AiPostingSuggestion {
@@ -525,6 +536,10 @@ export interface PurchaseInvoice {
   advance_link_suggestion?: PurchaseInvoiceBrief | null
   /** U zálohy (advance): finální faktura, která ji vyúčtovává (reverzní pohled). */
   settled_by?: PurchaseInvoiceBrief | null
+  /** U zálohy: všechny konečné faktury, které ji čerpají. */
+  settled_by_all?: PurchaseInvoiceBrief[]
+  /** U zálohy: uhrazeno, čerpáno fakturami a zbytek. */
+  advance_balance?: PurchaseAdvanceBalance | null
   /** Bankovní úhrady dokladu (POSTED bank zápisy) — proklik na bankovní výpis. */
   bank_payments?: PurchaseInvoiceBankPayment[] | null
   /** Hotovostní úhrady dokladu (POSTED pokladní doklady) — proklik na pokladnu + deník. */
