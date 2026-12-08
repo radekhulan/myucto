@@ -24584,6 +24584,61 @@
     },
     "accounting_document": {
       "print": "Účetní doklad (PDF)"
+    },
+    "vat_clearing_review": {
+      "title": "Vyrovnání DPH po obdobích",
+      "intro": "Náhled převodu daně období z účtů 343 na zúčtovací účet. Zaúčtovat jde jen období, která aplikace doporučuje zaúčtovat. Vyrovnání nalezené v deníku se nezdvojí.",
+      "open": "Vyrovnat",
+      "apply": "Zaúčtovat vybrané",
+      "preview_changed": "Náhled vyrovnání se mezitím změnil. Zkontrolujte nový náhled a potvrďte znovu.",
+      "own_entry": "Zúčtování MyÚčta #{id}",
+      "account_card": "Karta účtu {code}",
+      "prefill_manual": "Ruční zápis",
+      "manual_description": "Vyrovnání DPH za {period}",
+      "open_return": "Přiznání a doklady změněné po podání",
+      "declared_diff": "Liší se od daně podle MyÚčta o {diff}.",
+      "col": {
+        "period": "Období",
+        "tax_due": "Daň podle MyÚčta",
+        "unsettled": "Nevyrovnaný zůstatek 343",
+        "found": "Nalezené vyrovnání",
+        "action": "Co se zaúčtuje",
+        "declared": "Daň z EPO",
+        "clear": "Vyrovnat"
+      },
+      "badge": {
+        "taken_over": "převzatý deník"
+      },
+      "recommendation": {
+        "post": "Zaúčtovat vyrovnání",
+        "recompute": "Přepočítat vyrovnání",
+        "zero": "Není co vyrovnat",
+        "already_cleared": "Už vyrovnáno",
+        "foreign_found": "Vyrovnáno jinde, nezaúčtuje se",
+        "mismatch_review": "Ke kontrole",
+        "blocked_locked": "Zamčené období",
+        "blocked_closed": "Uzavřené účetní období",
+        "not_applicable": "Netýká se"
+      },
+      "hint": {
+        "already_filed": "Přiznání je už zapsané jako podané, vyrovnání řešte z kontroly uzávěrky nebo agendy DPH.",
+        "blocked_locked": "Datum konce období je uzamčené a přiznání není podané. Nález převezme kontrola uzávěrky.",
+        "blocked_closed": "Účetní období není otevřené. Rozdíl patří do dodatečného přiznání, ne do zavřených knih.",
+        "no_permission": "Vyrovnání smí zaúčtovat jen role s právem účtovat. Nález převezme kontrola uzávěrky.",
+        "taken_over": "Období má převzatý deník a vyrovnání se v něm nenašlo. Předchozí program ho mohl zaúčtovat jinak, proto není předvybrané.",
+        "lock_exception": "Období je uzamčené, s podaným přiznáním se zaúčtuje jen vyrovnání DPH.",
+        "foreign_found": "V deníku je vyrovnání po konci období (typicky z předchozího programu). Druhé vyrovnání by daň zdvojilo.",
+        "mismatch_review": "Vyrovnání v deníku je, ale na účtech daně zbývá částka. Zkontrolujte kartu účtu a zbytek zaúčtujte ručně.",
+        "zero": "Na účtech daně za období nic nezbývá.",
+        "not_applicable": "Firma nemá podvojné účetnictví s analytikami DPH 343."
+      },
+      "result": {
+        "posted": "vyrovnání zaúčtováno",
+        "deleted_zero": "období vyšlo nulové, zúčtování smazáno",
+        "skipped": "nezaúčtováno podle doporučení",
+        "skipped_zero": "není co vyrovnat",
+        "forbidden": "nezaúčtováno, chybí právo účtovat"
+      }
     }
   },
   "support": {
@@ -32316,14 +32371,19 @@
         "filed_on_hint": "Nepovinné. Platí pro všechna období v rozsahu a musí být po konci posledního z nich. Bez data se u každého období uloží jeho zákonný termín.",
         "note": "Poznámka",
         "note_placeholder": "Například: podáno z programu Money S3, potvrzení EPO jsou v archivu",
-        "lock_hint": "Doklady s datem v podaných obdobích se uzamknou stejně jako po podání z MyÚčta. Opravu podaného období řešte opravným nebo dodatečným přiznáním. Zúčtování DPH se nezaúčtuje automaticky.",
+        "lock_hint": "Doklady s datem v podaných obdobích se uzamknou stejně jako po podání z MyÚčta. Opravu podaného období řešte opravným nebo dodatečným přiznáním. Vybrané vyrovnání DPH se zaúčtuje ke konci období ještě před uzamčením.",
         "submit": "Zapsat jako podané",
         "created": "Zapsáno podání: {n}",
         "skipped": {
           "already_filed": "už je zapsané jako podané",
           "not_finished": "období ještě neskončilo"
         },
-        "locked_until": "Účtování je uzamčené do {date}."
+        "locked_until": "Účtování je uzamčené do {date}.",
+        "clearing_title": "Vyrovnání DPH",
+        "clearing_hint": "Vyrovnání se počítá z obratu deníku za období. Daň z EPO je nepovinná: slouží k porovnání a jako částka k úhradě v platebních údajích podání.",
+        "clearing_empty": "V rozsahu není žádné skončené období.",
+        "clearing_result": "Vyrovnání DPH za {period}: {status}",
+        "declared_result": "Daň z EPO za {period} se liší od daně podle MyÚčta o {diff}. Zkontrolujte přiznání a doklady změněné po podání."
       },
       "title": "EPO podání a archív",
       "show_all": "Zobrazit všechna podání",
@@ -33292,7 +33352,8 @@
           "return_filed": "podání přiznání",
           "return_draft": "koncept přiznání",
           "manual": "ruční spuštění",
-          "cron": "automatická úloha"
+          "cron": "automatická úloha",
+          "external_filed": "zápis podání mimo MyÚčto"
         },
         "stale_accounts_hint": "Celková částka sedí, zaúčtovaný rozpis po účtech se liší od aktuálního obratu.",
         "stale_hint": "Doklad byl zaúčtovaný na {posted}, ale z dnešních dat vychází {fresh} - do období po zúčtování přibyl nebo se změnil doklad. Přepočítejte, ať hlavní kniha ukazuje skutečnou daň.",
@@ -33308,7 +33369,8 @@
         "action_recompute": "Přepočítat zúčtování",
         "open_entry": "Zobrazit v deníku",
         "done_posted": "Zúčtování za {period} zaúčtováno.",
-        "done_deleted": "Období vyšlo nulové - zúčtovací doklad byl smazán."
+        "done_deleted": "Období vyšlo nulové - zúčtovací doklad byl smazán.",
+        "lock_exception": "Období je uzamčené, ale přiznání je podané: přepočet zapíše jen zúčtování DPH (výjimka ze zámku se zapíše do auditu)."
       },
       "post_filing": {
         "title": "Doklady změněné po podání",
@@ -34797,7 +34859,7 @@
     "check_vat_missing": "chybí období",
     "check_vat_remedy_hint": "Přiznání podaná v předchozím programu nebo přímo v EPO zapište jako podaná mimo MyÚčto.",
     "check_vat_record_external": "Zapsat podání mimo MyÚčto",
-    "check_dpfo_source": "Úplnost podkladů DPFO",
+    "check_dpfo_source": "Neúplný podklad přiznání",
     "check_dpfo_children": "Údaje o dětech pro daňové zvýhodnění",
     "check_dpfo_spouse": "Nárok na slevu na manžela/manželku",
     "check_dpfo_activities": "Činnosti §7 s platným CZ-NACE",
@@ -34808,7 +34870,6 @@
     "check_tax_office_detail": "Úřad {office}, pracoviště {workplace} — kód není v číselníku EPO nebo pracoviště nepatří k úřadu.",
     "check_open_settings": "Opravit v Nastavení",
     "check_dpfo_expense_mode": "Způsob uplatnění výdajů v daňovém profilu roku",
-    "check_dpfo_source": "Neúplný podklad přiznání",
     "check_cash_journal": "Nezařazené pohyby v peněžním deníku",
     "check_cash_journal_error": "Peněžní deník se nepodařilo načíst",
     "check_bank_allocation_exceeds_movement": "Úhrady převyšují bankovní pohyb",

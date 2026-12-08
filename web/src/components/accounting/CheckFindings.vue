@@ -7,6 +7,8 @@ import { btnOutline } from '../ui/buttonStyles'
 import { closingApi } from '../../api/closing'
 import { useAccountBalance } from '../../composables/useAccountBalance'
 import FindingRemedyModal from './FindingRemedyModal.vue'
+import VatClearingReviewModal from './VatClearingReviewModal.vue'
+import type { VatClearingRange } from '../../api/vatClearing'
 
 /**
  * Nálezy JEDNÉ kontroly (uzávěrka i měsíční kontrola).
@@ -393,6 +395,27 @@ async function onRemedyPosted() {
   await openDetail()
 }
 
+/**
+ * Nález zúčtování DPH otevře tentýž náhled vyrovnání jako dialog zápisu podání mimo
+ * MyÚčto (VatClearingReviewModal). Období nese `detail.review` nálezu.
+ */
+const canReviewClearing = computed(() => props.checkKey === 'vat_clearing_stale')
+
+function clearingRange(f: Finding): VatClearingRange | null {
+  if (!canReviewClearing.value) return null
+  const review = f.detail?.review as { period_type?: unknown; from?: unknown; to?: unknown } | undefined
+  if (!review || (review.period_type !== 'monthly' && review.period_type !== 'quarterly')
+    || typeof review.from !== 'string' || typeof review.to !== 'string') return null
+  return { periodicity: review.period_type, from: review.from, to: review.to }
+}
+
+const clearingTarget = ref<VatClearingRange | null>(null)
+
+async function onClearingApplied() {
+  liveValue.value = null
+  if (props.periodId) await openDetail()
+}
+
 /** Cíl odkazu podle typu dokladu. `null` = na tenhle typ route neexistuje. */
 function docLink(f: Finding): RouteLocationRaw | null {
   if (isAccount.value) {
@@ -490,7 +513,7 @@ function docLink(f: Finding): RouteLocationRaw | null {
               <th class="px-3 py-2 text-left font-medium">{{ t('checks.partner') }}</th>
               <th class="px-3 py-2 text-right font-medium">{{ t('checks.amount') }}</th>
               <th class="px-3 py-2 text-left font-medium">{{ t('checks.note') }}</th>
-              <th v-if="canRemedy" class="px-3 py-2"></th>
+              <th v-if="canRemedy || canReviewClearing" class="px-3 py-2"></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-100">
@@ -530,6 +553,13 @@ function docLink(f: Finding): RouteLocationRaw | null {
                     {{ t('accounting.finding_remedy.button') }}
                   </button>
                 </td>
+                <td v-else-if="canReviewClearing" class="px-3 py-2 text-right whitespace-nowrap">
+                  <button v-if="clearingRange(f)" type="button" data-testid="vat-clearing-review-open"
+                    class="text-xs text-primary-600 hover:underline"
+                    @click="clearingTarget = clearingRange(f)">
+                    {{ t('accounting.vat_clearing_review.open') }}
+                  </button>
+                </td>
               </template>
             </tr>
           </tbody>
@@ -544,4 +574,6 @@ function docLink(f: Finding): RouteLocationRaw | null {
 
   <FindingRemedyModal v-if="remedyTarget" v-bind="remedyTarget"
     @close="remedyTarget = null" @posted="onRemedyPosted" />
+  <VatClearingReviewModal v-if="clearingTarget" :range="clearingTarget"
+    @close="clearingTarget = null" @applied="onClearingApplied" />
 </template>

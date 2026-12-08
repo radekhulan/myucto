@@ -24584,6 +24584,61 @@
     },
     "accounting_document": {
       "print": "Accounting document (PDF)"
+    },
+    "vat_clearing_review": {
+      "title": "VAT settlement by period",
+      "intro": "Preview of transferring the period's tax from the 343 accounts to the settlement account. Only periods the app recommends can be posted. A settlement found in the journal is never doubled.",
+      "open": "Settle",
+      "apply": "Post selected",
+      "preview_changed": "The settlement preview has changed in the meantime. Check the new preview and confirm again.",
+      "own_entry": "MyÚčto settlement #{id}",
+      "account_card": "Account {code} card",
+      "prefill_manual": "Manual entry",
+      "manual_description": "VAT settlement for {period}",
+      "open_return": "Return and documents changed after filing",
+      "declared_diff": "Differs from the tax calculated by MyÚčto by {diff}.",
+      "col": {
+        "period": "Period",
+        "tax_due": "Tax by MyÚčto",
+        "unsettled": "Unsettled 343 balance",
+        "found": "Settlement found",
+        "action": "What will be posted",
+        "declared": "Tax from EPO",
+        "clear": "Settle"
+      },
+      "badge": {
+        "taken_over": "taken-over journal"
+      },
+      "recommendation": {
+        "post": "Post settlement",
+        "recompute": "Recompute settlement",
+        "zero": "Nothing to settle",
+        "already_cleared": "Already settled",
+        "foreign_found": "Settled elsewhere, not posted",
+        "mismatch_review": "Needs review",
+        "blocked_locked": "Locked period",
+        "blocked_closed": "Closed accounting period",
+        "not_applicable": "Not applicable"
+      },
+      "hint": {
+        "already_filed": "The return is already recorded as filed, settle it from the closing check or the VAT agenda.",
+        "blocked_locked": "The period end is locked and the return is not filed. The closing check will report it.",
+        "blocked_closed": "The accounting period is not open. The difference belongs to a supplementary return, not to closed books.",
+        "no_permission": "Only a role allowed to post can post the settlement. The closing check will report it.",
+        "taken_over": "The period has a taken-over journal and no settlement was found in it. The previous program may have posted it differently, so it is not preselected.",
+        "lock_exception": "The period is locked; with the return filed only the VAT settlement is posted.",
+        "foreign_found": "The journal contains a settlement after the period end (typically from the previous program). Another settlement would double the tax.",
+        "mismatch_review": "A settlement is in the journal but an amount remains on the tax accounts. Check the account card and post the rest manually.",
+        "zero": "Nothing remains on the tax accounts for the period.",
+        "not_applicable": "The company does not keep double-entry books with 343 VAT analytics."
+      },
+      "result": {
+        "posted": "settlement posted",
+        "deleted_zero": "the period is zero, settlement deleted",
+        "skipped": "not posted as recommended",
+        "skipped_zero": "nothing to settle",
+        "forbidden": "not posted, missing posting permission"
+      }
     }
   },
   "support": {
@@ -32316,14 +32371,19 @@
         "filed_on_hint": "Optional. Applies to every period in the range and must be after the end of the last one. Without a date, each period stores its statutory deadline.",
         "note": "Note",
         "note_placeholder": "For example: filed from Money S3, EPO confirmations are in the archive",
-        "lock_hint": "Documents dated in the filed periods are locked just like after filing from MyÚčto. Correct a filed period with a corrective or supplementary return. VAT clearing is not posted automatically.",
+        "lock_hint": "Documents dated in the filed periods are locked just like after filing from MyÚčto. Correct a filed period with a corrective or supplementary return. The selected VAT settlement is posted at the period end before locking.",
         "submit": "Record as filed",
         "created": "Filings recorded: {n}",
         "skipped": {
           "already_filed": "already recorded as filed",
           "not_finished": "the period has not ended yet"
         },
-        "locked_until": "Posting is locked until {date}."
+        "locked_until": "Posting is locked until {date}.",
+        "clearing_title": "VAT settlement",
+        "clearing_hint": "The settlement is calculated from the journal turnover for the period. The tax from EPO is optional: it is used for comparison and as the amount payable in the filing's payment details.",
+        "clearing_empty": "There is no finished period in the range.",
+        "clearing_result": "VAT settlement for {period}: {status}",
+        "declared_result": "The tax from EPO for {period} differs from the tax calculated by MyÚčto by {diff}. Check the return and documents changed after filing."
       },
       "title": "EPO filing & archive",
       "show_all": "Show all submissions",
@@ -33292,7 +33352,8 @@
           "return_filed": "return filed",
           "return_draft": "draft return",
           "manual": "manual run",
-          "cron": "scheduled task"
+          "cron": "scheduled task",
+          "external_filed": "recording a filing outside MyÚčto"
         },
         "stale_accounts_hint": "The total matches. The posted breakdown by account differs from the current turnover.",
         "stale_hint": "The document was posted at {posted}, but today's data gives {fresh} — a document was added or changed in the period after it was cleared. Recompute so the general ledger shows the real liability.",
@@ -33308,7 +33369,8 @@
         "action_recompute": "Recompute clearing",
         "open_entry": "Show in journal",
         "done_posted": "VAT clearing for {period} posted.",
-        "done_deleted": "The period came out zero — the clearing document was deleted."
+        "done_deleted": "The period came out zero — the clearing document was deleted.",
+        "lock_exception": "The period is locked but the return is filed: recomputing writes only the VAT settlement (the lock exception is audited)."
       },
       "post_filing": {
         "title": "Documents changed after filing",
@@ -34797,7 +34859,7 @@
     "check_vat_missing": "missing periods",
     "check_vat_remedy_hint": "Record returns filed in the previous program or directly in EPO as filed outside MyÚčto.",
     "check_vat_record_external": "Record filing outside MyÚčto",
-    "check_dpfo_source": "Completeness of personal income tax data",
+    "check_dpfo_source": "Incomplete return source data",
     "check_dpfo_children": "Child data for the child tax credit",
     "check_dpfo_spouse": "Spouse tax credit entitlement",
     "check_dpfo_activities": "§7 activities with a valid CZ-NACE code",
@@ -34808,7 +34870,6 @@
     "check_tax_office_detail": "Office {office}, branch {workplace} — the code is not in the EPO codebook or the branch does not belong to the office.",
     "check_open_settings": "Fix in Settings",
     "check_dpfo_expense_mode": "Expense method in the year's tax profile",
-    "check_dpfo_source": "Incomplete return source data",
     "check_cash_journal": "Unclassified movements in the cash journal",
     "check_cash_journal_error": "The cash journal could not be loaded",
     "check_bank_allocation_exceeds_movement": "Payments exceed the bank movement",

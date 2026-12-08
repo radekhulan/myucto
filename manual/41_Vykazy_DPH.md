@@ -243,7 +243,7 @@ Používáte ji jako věřitel: opravujete základ daně u pohledávky, kterou d
 | Doklad s **Krácený §76** nejde zaúčtovat ani zahrnout do přiznání | Pro rok není nastavený zálohový koeficient | Nastavte ho podle [§ 41.8](#418-krok-za-krokem-koeficient-kraceni-odpoctu-76). |
 | Doklad s reverse charge a **Krácený (§76)** zároveň se odmítne zaúčtovat | Kombinace není podporovaná (ř. 43 nemá krácený protějšek) | Doklad zaúčtujte a vykažte ručně. |
 | Tlačítko **Stáhnout XML** chybí | Chybí oprávnění exportovat výkazy | Požádejte správce firmy o oprávnění. |
-| V přehledu DPH je štítek **Neaktuální** | V už vyrovnaném období se změnil doklad | V panelu **Interní doklad zúčtování DPH** klikněte na **Přepočítat zúčtování**. Do uzavřeného nebo zamčeného období se doklad nepřepíše, jen se ohlásí nález. |
+| V přehledu DPH je štítek **Neaktuální** | V už vyrovnaném období se změnil doklad | V panelu **Interní doklad zúčtování DPH** klikněte na **Přepočítat zúčtování**. Do uzavřeného období ani do zamčeného data bez podaného přiznání se doklad nepřepíše, jen se ohlásí nález. |
 | Přiznání identifikované osoby neobsahuje tuzemské řádky nebo odpočet | Je to záměr režimu | Viz [§ 41.13.7](#41137-jak-se-dphdp3-sestavuje). |
 
 ## 41.13 Podrobnosti a pravidla
@@ -458,7 +458,7 @@ Doklad se řídí přiznáním, ne kalendářem. Založí se a přepočítá ve 
 
 Na stránce `Daně → DPH přiznání` je panel **Interní doklad zúčtování DPH** (jen u firem v podvojném účetnictví a s oprávněním číst účetnictví). Ukazuje **Daň na výstupu**, **Daň na vstupu** a **Zůstatek k odvodu** a stav: **Sedí**, **Neaktuální** (do období po zúčtování přibyl nebo se změnil doklad), **Chybí doklad** nebo **Netýká se**. Tlačítko **Zaúčtovat zúčtování** (nebo **Přepočítat zúčtování**) je ruční cesta pro období, za která se přiznání v aplikaci nepodává, a pro nápravu po opravě zpětného dokladu. Před zápisem do deníku uvidíte náhled s výstupní daní, vstupní daní a výsledným zůstatkem. Odkaz **Zobrazit v deníku** otevře zápis.
 
-Rozdíly do 1 Kč se ignorují: roky zaúčtované ručně v celých korunách by jinak hlásily nález trvale. Do uzavřeného nebo zamčeného období se doklad nikdy nepřepíše ani nesmaže, jen se ohlásí nález. Aktualizace jinak probíhá přepisem původního dokladu, ne stornem.
+Rozdíly do 1 Kč se ignorují: roky zaúčtované ručně v celých korunách by jinak hlásily nález trvale. Do uzavřeného období se doklad nikdy nepřepíše ani nesmaže, jen se ohlásí nález. Do zamčeného data se zapíše jen tehdy, když je za období podané přiznání k DPH (i zapsané jako podané mimo MyÚčto); panel to oznámí a výjimka se zapíše do auditní stopy. Aktualizace jinak probíhá přepisem původního dokladu, ne stornem.
 
 ### 41.13.7 Jak se DPHDP3 sestavuje
 

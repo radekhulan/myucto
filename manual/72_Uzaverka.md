@@ -867,6 +867,7 @@ kontroly zaměřené na **inventarizaci zůstatků**:
 - **Platby kartou bez dokladu**: při zapnutém účtování karet přes mezičlen platby kartou bez dokladu starší než lhůta z nastavení; řádek vede do přehledu plateb bez dokladu na stránce Platební karty,
 - **Účty na neobvyklé straně**: porovná zůstatek každého účtu s jeho obvyklou stranou dle typu (aktivum = MD, pasivum = D) a upozorní na výjimky, typicky přeplatek (311 v kreditu) nebo záporný závazek (321 v debetu),
 - **Majetek bez oprávek**: karty majetku v užívání, jejichž majetkový účet (0xx) má nenulový zůstatek, ale odpovídající účet oprávek (07x/08x) je stále nulový,
+- **Zúčtování DPH**: období, kde zúčtovací doklad DPH chybí nebo neodpovídá obratu. Období s deníkem převzatým z jiného programu se hlásí jen s podaným přiznáním, a to když na účtech daně zůstala daň a vyrovnání se v deníku nenašlo, nebo se našlo jen zčásti. Tlačítko **Vyrovnat** u nálezu otevře náhled vyrovnání po obdobích stejný jako při zápisu podání mimo MyÚčto ([§ 49.6.2](49_Archiv_podani_a_rekonciliace.md#4962-zapiste-podani-mimo-myucto)); zaúčtují se jen vybraná období s doporučením zaúčtovat,
 - **Saldo 343 vs. přiznání DPH**: porovná zaúčtovaný obrat účtu 343 s daní vypočtenou z přiznání za shodné zdaňovací období (viz [Křížová kontrola § 41.13.5](41_Vykazy_DPH.md#41135-krizova-kontrola-s-kh-sh-a-uctem-343)); dává smysl jen když je zvolený rozsah přesně jeden kalendářní měsíc nebo kvartál, jinak se zobrazí jen informativní poznámka,
 - **DUZP proti příloze** (varování): doklady, u kterých AI vyčetla z přílohy DUZP v jiném měsíci, než je DUZP dokladu, a doklad vstupuje do DPH. Doklad se ukáže v kontrole obou dotčených měsíců. **Rozdíly proti příloze** (informativně) hlásí rozdílnou částku, IČO, VS nebo den DUZP. Potvrzené rozdíly se nehlásí; podrobnosti v kapitole [Připojení skenů k dokladům](35_Pripojeni_skenu.md#355-krok-za-krokem-vyresit-rozpory-dokladu-s-prilohami).
 
@@ -971,6 +972,10 @@ než se starý rok uzavře. Uzavření knih k poslednímu dni roku i otevření 
 už 1. den nového roku: otevírací zápis, storno kurzových rozdílů, převod počátečního stavu zásob do spotřeby
 i rozpuštění časového rozlišení (drobný majetek, náklady a výnosy příštích období). DPH se počítá z dokladů, ne
 z deníku, takže ho tyto zápisy nemění.
+
+Zámek nezastaví ani zúčtovací doklad DPH ke konci období, za které je přiznání k DPH podané (i mimo MyÚčto), pokud
+ho spustí podání nebo účetní ručně a účetní období je otevřené. Výjimka se zapíše do auditní stopy. Jiné zápisy do
+zamčeného data nepovolí.
 
 ### 72.12.4 Pořadí kroků uzávěrky
 

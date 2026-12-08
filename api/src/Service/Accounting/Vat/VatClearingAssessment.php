@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Vat;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
+use MyInvoice\Service\Report\Vat343Turnover;
 use PDO;
 
 /**
@@ -22,7 +23,9 @@ use PDO;
  * Cizí vyrovnání = zaúčtovaný zápis mimo vlastní zúčtování, banku, uzavření a otevření
  * knih, který má řádek na zúčtovacím účtu (343.900), nebo jen účty 343 s MD i D (převod
  * 343 → 343), v okně od začátku období do konce druhého měsíce po něm. Zápis s datem
- * konce POZDĚJŠÍHO zdaňovacího období patří tomu období, ne tomuhle.
+ * konce POZDĚJŠÍHO zdaňovacího období patří tomu období, ne tomuhle. U převzatého období
+ * se počítá i bankovní úhrada daně na jinou analytiku 343 po konci období (POHODA platí
+ * daň rovnou na svůj účet zúčtování s FÚ, viz {@see foreignPayments()}).
  *
  * Doporučení (`recommendation`), server zaúčtuje jen {@see POSTABLE}:
  *  - `post`            daň zůstala na účtech, vyrovnání se nenašlo → zaúčtovat,
@@ -125,8 +128,9 @@ final class VatClearingAssessment
             'writable_reason'    => $reason,
             'writable_lock_exception' => $writable && $lockException,
             'foreign'            => $foreign,
+            'account_ids'        => $applicable ? $this->accountIds($supplierId, [...array_column($status['accounts_detail'], 'account_code'), $settlementAccount]) : [],
             'unsettled_balance'  => $applicable ? $this->unsettledBalance($supplierId, (string) $status['period_end'], $settlementAccount) : 0.0,
-            'tax_due'            => $withTaxDue && $applicable ? $this->taxDue($supplierId, $year, $lastMonth, $periodType) : null,
+            'tax_due'            => $withTaxDue ? $this->taxDue($supplierId, $year, $lastMonth, $periodType) : null,
         ];
         $content = $applicable ? self::contentRecommendation($status, $foreign) : self::NOT_APPLICABLE;
         $result['content_recommendation'] = $content;
@@ -233,7 +237,18 @@ final class VatClearingAssessment
         if ($after !== []) {
             return self::FOREIGN_FOUND;
         }
-        return $inside !== [] ? self::MISMATCH_REVIEW : self::POST;
+        if ($inside === []) {
+            return self::POST;
+        }
+        // Převod 343 → 343 na analytiku mimo nastavené účty (POHODA převádí 343.100/343.200
+        // na 343.000): náhled ho započte jako daň té analytiky, takže zbytek je přesně
+        // částka převodu. Období je pak vyrovnané zdrojem, ne nesouladné.
+        $transfers = array_sum(array_map(static fn (array $f): float => abs((float) $f['amount']),
+            array_filter($inside, static fn (array $f): bool => $f['kind'] === 'transfer')));
+        if ($transfers > 0 && abs(abs((float) $status['settlement']) - $transfers) <= VatClearingService::MATERIALITY) {
+            return self::ALREADY_CLEARED;
+        }
+        return self::MISMATCH_REVIEW;
     }
 
     /**
@@ -298,7 +313,74 @@ final class VatClearingAssessment
                 'origin'        => $row['origin'] !== null ? (string) $row['origin'] : null,
             ];
         }
+        if ($status['taken_over']) {
+            array_push($out, ...$this->foreignPayments($supplierId, $end, $windowEnd, $settlementAccount));
+        }
         return $out;
+    }
+
+    /**
+     * Úhrada daně bankou na jinou analytiku 343, než je zúčtovací účet MyÚčta, po konci
+     * převzatého období. POHODA daň na zúčtovací účet nepřevádí a platí ji rovnou na svůj
+     * účet zúčtování s FÚ (typicky 343.000): takové období zdroj vypořádal a zúčtovací
+     * doklad MyÚčta by daň v převzatém deníku převedl podruhé na jiný účet.
+     * Řádek úhrady rozpoznává {@see Vat343Turnover::settlementLineSql()}.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function foreignPayments(int $supplierId, string $periodEnd, string $windowEnd, string $settlementAccount): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT e.id, e.entry_date, e.document_no, e.description,
+                    SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END) AS paid,
+                    " . TakenOverRecord::journalEntrySql('e') . " AS taken_over,
+                    " . self::originSql('e') . " AS origin
+               FROM journal_entries e
+               JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+               JOIN chart_of_accounts a  ON a.id = l.account_id
+              WHERE e.supplier_id = ? AND e.entry_date > ? AND e.entry_date <= ?
+                AND e.posted_at IS NOT NULL AND e.source_type = 'bank'
+                AND a.account_code LIKE '343%' AND a.account_code <> ?
+                AND " . Vat343Turnover::settlementLineSql('l', 'e') . "
+              GROUP BY e.id, e.supplier_id, e.entry_date, e.document_no, e.description
+              ORDER BY e.entry_date, e.id"
+        );
+        $stmt->execute([$supplierId, $periodEnd, $windowEnd, $settlementAccount]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[] = [
+                'entry_id'      => (int) $row['id'],
+                'entry_date'    => substr((string) $row['entry_date'], 0, 10),
+                'document_no'   => $row['document_no'] !== null ? (string) $row['document_no'] : null,
+                'description'   => $row['description'] !== null ? (string) $row['description'] : null,
+                'kind'          => 'payment',
+                'amount'        => round((float) $row['paid'], 2),
+                'inside_period' => false,
+                'taken_over'    => (bool) $row['taken_over'],
+                'origin'        => $row['origin'] !== null ? (string) $row['origin'] : null,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Id účtů pro odkaz na kartu účtu v náhledu.
+     *
+     * @param list<string> $codes
+     * @return array<string,int>
+     */
+    private function accountIds(int $supplierId, array $codes): array
+    {
+        $codes = array_values(array_unique($codes));
+        if ($codes === []) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = ? AND account_code IN ('
+                . implode(', ', array_fill(0, count($codes), '?')) . ')'
+        );
+        $stmt->execute([$supplierId, ...$codes]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     /** Název programu, ze kterého je zápis převzatý (podle mapy převodu), jinak NULL. */

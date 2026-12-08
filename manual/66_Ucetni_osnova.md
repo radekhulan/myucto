@@ -272,8 +272,17 @@ a na **343.900** zbývá částka k odvodu či vrácení. Zůstatek pak uzavře 
 | Kdy běží | plánovaná úloha **1. den v měsíci ve 04:30** (viz [§ 5.5](05_Po_instalaci.md#55-krok-za-krokem-naplanovani-uloh-cron)), za období obsahující předchozí měsíc |
 | Opakované spuštění | doklad se **přepočítá, nikdy nezdvojí**; vlastní zúčtovací doklady se přitom z obratu vylučují, aby si samy sebe nepřičítaly. Vyjde-li období nově nulové, doklad se smaže; je-li jeho řádek spárovaný s jiným zápisem v okruhu otevřených položek (typicky s platbou daně) nebo rozepsaný v saldokontu, nesmaže se a běh to nahlásí. Okruh pak zrušte v opisu účtu na záložce **Otevřené položky - párování** |
 | Zpětné dohnání | jde spustit ručně pro konkrétní období |
+| Zamčené datum | do data pod zámkem se zúčtovací doklad zapíše jen při ručním spuštění nebo podání, a jen když je za období podané přiznání k DPH (i zapsané jako podané mimo MyÚčto) a účetní období je otevřené. Výjimka se zapíše do auditní stopy a nic jiného nepovolí |
+| Období | počítá se podle periodicity podaného přiznání; čtvrtletí podané firmou, která je dnes měsíčním plátcem, se vyrovná celé |
 
-Do obratu se **nepočítají** uzávěrkové a otevírací zápisy, dřívější zúčtovací doklady ani nezaúčtované koncepty.
+Do obratu se **nepočítají** uzávěrkové a otevírací zápisy, dřívější zúčtovací doklady, nezaúčtované koncepty ani úhrady
+a vratky daně finančnímu úřadu (řádky 343 proti bance nebo pokladně bez další protistrany, platby na účty finančních
+úřadů). Bankovní zápis s daní z poplatku se počítá na všech účtech daně stejně.
+
+Období s deníkem převzatým z jiného programu automatická úloha nevyrovná. Přiznání zapsané jako podané mimo MyÚčto
+ani převzaté z Money S3 zúčtování nespouští; vyrovnání se vybírá v náhledu
+([§ 49.6.2](49_Archiv_podani_a_rekonciliace.md#4962-zapiste-podani-mimo-myucto)). Ani podání z MyÚčta za převzaté
+období nezaúčtuje vyrovnání, které předchozí program už zaúčtoval.
 
 **Kdo doklad nedostane** (a proč). Vždy se to zapíše do reportu úlohy, nikdy se to nestane tiše:
 

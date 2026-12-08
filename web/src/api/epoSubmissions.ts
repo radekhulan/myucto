@@ -1,6 +1,7 @@
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { api } from './client'
 import type { OutboxSubmission } from './dataBox'
+import type { VatClearingApplied, VatClearingPreview } from './vatClearing'
 
 export type SubmissionStatus = 'draft' | 'generated' | 'downloaded' | 'submitted' | 'accepted' | 'rejected'
 export type ValidationStatus = 'passed' | 'failed' | 'skipped'
@@ -485,6 +486,20 @@ export interface ExternalVatFilingPayload {
   to: string
   filed_on?: string
   note: string
+  /** Klíč období ('2026-03', '2026-Q1') → vyrovnat DPH (jen podle náhledu). */
+  clearing?: Record<string, boolean>
+  /** Klíč období → daň z EPO (+ vlastní daň, − nadměrný odpočet). */
+  declared?: Record<string, number>
+  preview_hash?: string
+}
+
+export interface ExternalVatDeclaredResult {
+  period_key: string
+  declared_tax: number
+  tax_due: number | null
+  difference: number | null
+  warning: boolean
+  submission_id: number
 }
 
 interface ExternalVatFilingPeriod {
@@ -498,6 +513,8 @@ export interface ExternalVatFilingResult {
   created: (ExternalVatFilingPeriod & { id: number; submitted_at: string })[]
   skipped: (ExternalVatFilingPeriod & { reason: 'already_filed' | 'not_finished' })[]
   locked_until: string | null
+  clearing: VatClearingApplied[]
+  declared: ExternalVatDeclaredResult[]
 }
 
 export const epoSubmissionsApi = {
@@ -647,6 +664,11 @@ export const epoSubmissionsApi = {
   },
 
   /** Přiznání a hlášení DPH podaná mimo MyÚčto za rozsah období (ExternalVatFilingService). */
+  /** Náhled vyrovnání DPH po obdobích k zápisu podání mimo MyÚčto. */
+  previewExternal: (params: { forms: string[]; periodicity: 'monthly' | 'quarterly'; from: string; to: string }) =>
+    api.get<VatClearingPreview>('/reports/submissions/external/preview', {
+      params: { forms: params.forms.join(','), periodicity: params.periodicity, from: params.from, to: params.to },
+    }).then(r => r.data),
   recordExternal: (payload: ExternalVatFilingPayload) =>
     api.post<ExternalVatFilingResult>('/reports/submissions/external', payload).then(r => r.data),
 

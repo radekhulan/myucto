@@ -125,3 +125,37 @@ it('kontrolu, která selhala, popíše přeloženým důvodem místo syrového k
   expect(wrapper.text()).toContain('T:checks.field.reason')
   expect(wrapper.text()).toContain('T:checks.value.check_failed')
 })
+
+describe('CheckFindings: vyrovnání DPH', () => {
+  it('nález zúčtování DPH otevře tentýž náhled vyrovnání jako dialog podání mimo MyÚčto', async () => {
+    const wrapper = mount(CheckFindings, {
+      props: { checkKey: 'vat_clearing_stale', label: 'DPH', value: { kind: 'document', count: 1, findings: [{
+        doc_type: 'journal_entry', doc_no: '07/2091', amount: 4200, note: 'Přiznání je podané',
+        detail: { review: { year: 2091, month: 7, period_type: 'monthly', from: '2091-07', to: '2091-07', recommendation: 'post' } },
+      }] } },
+      global: { stubs: {
+        RouterLink: { template: '<a><slot /></a>' }, Modal: { template: '<div><slot /></div>' },
+        VatClearingReviewModal: { name: 'VatClearingReviewModal', props: ['range'], template: '<div data-testid="review-modal" />' },
+      } },
+    })
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="vat-clearing-review-open"]').trigger('click')
+
+    const modal = wrapper.findComponent({ name: 'VatClearingReviewModal' })
+    expect(modal.exists()).toBe(true)
+    expect(modal.props('range')).toEqual({ periodicity: 'monthly', from: '2091-07', to: '2091-07' })
+  })
+
+  it('nález bez období ani jiná kontrola tlačítko vyrovnání nemají', async () => {
+    const wrapper = mount(CheckFindings, {
+      props: { checkKey: 'unposted_invoices', label: 'X', value: { kind: 'document', count: 1, findings: [{
+        doc_no: 'F1', detail: { review: { period_type: 'monthly', from: '2091-07', to: '2091-07' } },
+      }] } },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, Modal: { template: '<div><slot /></div>' } } },
+    })
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="vat-clearing-review-open"]').exists()).toBe(false)
+  })
+})

@@ -164,9 +164,35 @@ Použijte, když přiznání k DPH, kontrolní nebo souhrnná hlášení podáva
 2. Zaškrtněte výkazy (přiznání k DPH, kontrolní hlášení, souhrnné hlášení), zvolte měsíční nebo čtvrtletní období a rozsah **Od měsíce** a **Do měsíce**.
 3. **Datum podání** je nepovinné. Zadané datum platí pro všechna období a musí být po konci posledního z nich. Bez data se u každého období uloží jeho zákonný termín (25. den následujícího měsíce, posunutý na pracovní den).
 4. Do **Poznámky** napište, kde a kdy se podávalo (například „podáno z programu Money S3"). Poznámka se uloží k podání i do auditní stopy.
-5. Klikněte na **Zapsat jako podané**.
+5. Je-li zaškrtnuté přiznání k DPH, zkontrolujte tabulku **Vyrovnání DPH** (viz níže) a případně doplňte **Daň z EPO**.
+6. Klikněte na **Zapsat jako podané**.
 
-Období, které už v archivu podané je, ani období, které ještě neskončilo, se nezapíše; přehled po uložení je vypíše. Zapsaná podání jsou v archivu bez XML s podacím odkazem „Podáno mimo MyÚčto: …". Doklady s datem v těchto obdobích se uzamknou stejně jako po podání z MyÚčta a změna podaného období jde jen opravným nebo dodatečným přiznáním. Dodatečné přiznání k takovému období MyÚčto nesestaví, protože chybí původní XML. Zúčtování DPH se při zápisu nezaúčtuje, spusťte ho případně ručně.
+Období, které už v archivu podané je, ani období, které ještě neskončilo, se nezapíše; přehled po uložení je vypíše. Zapsaná podání jsou v archivu bez XML s podacím odkazem „Podáno mimo MyÚčto: …". Doklady s datem v těchto obdobích se uzamknou stejně jako po podání z MyÚčta a změna podaného období jde jen opravným nebo dodatečným přiznáním. Dodatečné přiznání k takovému období MyÚčto nesestaví, protože chybí původní XML.
+
+#### Vyrovnání DPH při zápisu
+
+U firem v podvojném účetnictví ukáže formulář pro každé skončené období přiznání k DPH, zda a jak vyrovnat daň z účtů `343.100`/`343.200` na zúčtovací účet `343.900` ([§ 41.13.6](41_Vykazy_DPH.md#41136-prevod-dph-na-zuctovaci-ucet)). Předchozí program mohl DPH vyrovnat sám a druhé vyrovnání by daň zdvojilo, proto se nic nezaúčtuje automaticky.
+
+<!-- cols: 26 74 -->
+| Sloupec | Význam |
+|---|---|
+| **Daň podle MyÚčta** | vlastní daň (kladná) nebo nadměrný odpočet (záporný) z přiznání, které by sestavilo MyÚčto |
+| **Nevyrovnaný zůstatek 343** | zůstatek účtů daně kromě `343.900` ke konci období, včetně starších období |
+| **Nalezené vyrovnání** | zápisy v deníku, které už daň převedly: řádek na `343.900` nebo převod mezi účty 343, od začátku období do konce druhého měsíce po něm (bez banky a uzávěrky). Převzatý zápis nese název programu. Odkaz otevře zápis v deníku. |
+| **Co se zaúčtuje** | doporučení a částka, která se převede |
+| **Daň z EPO** | nepovinná částka z podaného přiznání (kladná vlastní daň, záporný nadměrný odpočet) |
+| **Vyrovnat** | zaškrtávátko; předvybraná jsou jen období, která aplikace doporučuje zaúčtovat |
+
+<!-- cols: 26 74 -->
+| Doporučení | Co dál |
+|---|---|
+| **Zaúčtovat vyrovnání** / **Přepočítat vyrovnání** | Po zápisu podání se zaúčtuje zúčtovací doklad ke konci období, ještě než se období uzamkne. Období s převzatým deníkem, ve kterém se vyrovnání nenašlo, není předvybrané, ale zaškrtnout ho jde. |
+| **Už vyrovnáno** | Vyrovnání je v deníku uvnitř období (vlastní nebo převzaté); odkaz otevře zápis. |
+| **Vyrovnáno jinde, nezaúčtuje se** | Vyrovnání leží po konci období, typicky k datu podání nebo úhrady v předchozím programu. Aplikace ho nezaúčtuje ani při zaškrtnutí. |
+| **Ke kontrole** | Vyrovnání v deníku je, ale na účtech daně zbývá částka. Tlačítka otevřou kartu účtu a ruční zápis předvyplněný zbývající částkou. |
+| **Zamčené období** / **Uzavřené účetní období** | Zaúčtovat nejde; nález převezme kontrola uzávěrky ([§ 72.10](72_Uzaverka.md#7210-krok-za-krokem-mesicni-kontrola)). |
+
+Vyrovnání smí zaúčtovat jen role s právem účtovat. Bez něj se podání zapíše a nevyrovnané období ohlásí kontrola uzávěrky. Částka vyrovnání vychází z obratu deníku za období, ne z částky z EPO. Liší-li se daň z EPO od daně podle MyÚčta o víc než 1 Kč, formulář to ukáže s odkazem na přiznání za období, kde jsou i doklady změněné po podání. Daň z EPO se uloží k podání a slouží jako částka k úhradě v platebních údajích, takže platba DPH za takové období jde spárovat. Pokud se data mezi náhledem a zápisem změní (přibude doklad, posune se zámek), zápis se odmítne a formulář načte nový náhled.
 
 **Jak poznáte, že je hotovo:** V archivu jsou zapsaná podání se stavem **Podáno** a kontrola **DPH přiznání podána** u přiznání k dani z příjmů je splněná.
 

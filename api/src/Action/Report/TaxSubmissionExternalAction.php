@@ -23,7 +23,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *         from: 'RRRR-MM', to: 'RRRR-MM', filed_on?: 'RRRR-MM-DD', note: string,
  *         clearing?: {periodKey: bool}, declared?: {periodKey: částka}, preview_hash?: string }
  *
- * GET /api/reports/submissions/external/preview?forms[]=&periodicity=&from=&to= — náhled
+ * GET /api/reports/submissions/external/preview?forms[]=&periodicity=&from=&to= : náhled
  * vyrovnání DPH po obdobích. `can_post` říká, zda uživatel smí vyrovnání zaúčtovat;
  * bez práva se výběr nezaúčtuje a nález převezme kontrola uzávěrky.
  */

@@ -66,7 +66,7 @@ use PDO;
  *      (nikdy nezakládá nový — viz VatClearingTrigger).
  *   3. `manual`        — účetní z agendy DPH (s náhledem před zápisem).
  *   4. `cron`          — záchranná síť pro období, za která se přiznání nepodalo.
- *   5. `external_filed` — zápis přiznání podaného mimo MyÚčto s vědomým výběrem období
+ *   5. `external_filed`: zápis přiznání podaného mimo MyÚčto s vědomým výběrem období
  *      ({@see VatClearingAssessment}, {@see \MyInvoice\Service\Report\ExternalVatFilingService}).
  *
  * ── PŘEPIS, NIKDY STORNO ──────────────────────────────────────────────────────
@@ -826,8 +826,8 @@ final class VatClearingService
                 number_format((float) $a['settlement'], 2, ',', ' '));
         if (!$a['writable']) {
             $note .= $a['writable_reason'] === 'date_locked'
-                ? ' Období je uzamčené — přepočet až po posunutí zámku.'
-                : ' Období není otevřené — rozdíl patří do dodatečného přiznání, ne do zavřených knih.';
+                ? ' Období je uzamčené, přepočet je možný až po posunutí zámku.'
+                : ' Období není otevřené, rozdíl patří do dodatečného přiznání, ne do zavřených knih.';
         }
 
         return [
@@ -911,7 +911,7 @@ final class VatClearingService
         if (!$status['writable']) {
             $note .= $status['writable_reason'] === 'date_locked'
                 ? ' Období je uzamčené — přepočet až po posunutí zámku (smí správce nebo role s právem posunout zámek).'
-                : ' Období není otevřené — rozdíl patří do dodatečného přiznání, ne do zavřených knih.';
+                : ' Období není otevřené, rozdíl patří do dodatečného přiznání, ne do zavřených knih.';
         }
 
         return [

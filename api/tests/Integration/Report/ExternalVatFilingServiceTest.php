@@ -229,6 +229,64 @@ final class ExternalVatFilingServiceTest extends TestCase
         self::assertSame([], $this->clearingEntries(), 'Server cizí vyrovnání nezdvojí.');
     }
 
+    /**
+     * POHODA převádí daň uvnitř období na vlastní analytiku 343.000 (ne na 343.900). Náhled
+     * ji započte jako daň té analytiky a zbytek je přesně částka převodu: období je
+     * vyrovnané zdrojem, nic se nezaúčtuje.
+     */
+    public function testTakenOverTransferToOwnAnalyticIsAlreadyCleared(): void
+    {
+        $this->doubleEntry();
+        $accounts = $this->container->get(\MyInvoice\Repository\ChartOfAccountsRepository::class);
+        $accounts->insert($this->supplierId, [
+            'account_code' => '343.000', 'name' => 'DPH z převodu', 'account_type' => 'liability', 'normal_side' => null,
+            'parent_id' => $accounts->findByCode($this->supplierId, '343')['id'],
+        ]);
+        $this->posting->postDocument($this->supplierId, 'manual', 920101, [
+            ['account_code' => '343.100', 'side' => 'debit', 'amount' => 2503.00],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 2503.00],
+        ], ['entry_date' => '2091-03-10', 'description' => 'DPH na vstupu']);
+        $this->takeOver(920101);
+        $this->posting->postDocument($this->supplierId, 'manual', 920102, [
+            ['account_code' => '343.000', 'side' => 'debit', 'amount' => 2503.00],
+            ['account_code' => '343.100', 'side' => 'credit', 'amount' => 2503.00],
+        ], ['entry_date' => '2091-03-31', 'description' => 'Převod DPH']);
+        $this->takeOver(920102);
+
+        [$periods] = $this->previewFor('monthly', '2091-03', '2091-03');
+
+        self::assertSame('already_cleared', $periods['2091-03']['recommendation']);
+        self::assertSame('transfer', $periods['2091-03']['foreign'][0]['kind']);
+        self::assertTrue($periods['2091-03']['foreign'][0]['inside_period']);
+    }
+
+    /**
+     * POHODA daň na zúčtovací účet nepřevádí, platí ji bankou rovnou na 343.000. Převzaté
+     * období uhrazené po konci na jiný účet 343 je vypořádané zdrojem: zúčtovací doklad
+     * MyÚčta by daň převedl podruhé na 343.900.
+     */
+    public function testTakenOverPeriodPaidToSourceSettlementAccountIsForeign(): void
+    {
+        $this->doubleEntry();
+        $accounts = $this->container->get(\MyInvoice\Repository\ChartOfAccountsRepository::class);
+        $accounts->insert($this->supplierId, [
+            'account_code' => '343.000', 'name' => 'DPH zúčtování s FÚ', 'account_type' => 'liability', 'normal_side' => null,
+            'parent_id' => $accounts->findByCode($this->supplierId, '343')['id'],
+        ]);
+        $this->bookOutputVat(10000.00, '2091-03-10', 920111);
+        $this->takeOver(920111);
+        $this->posting->postDocument($this->supplierId, 'bank', 920112, [
+            ['account_code' => '343.000', 'side' => 'debit', 'amount' => 10000.00],
+            ['account_code' => '221', 'side' => 'credit', 'amount' => 10000.00],
+        ], ['entry_date' => '2091-04-25', 'description' => 'Úhrada DPH']);
+
+        [$periods] = $this->previewFor('monthly', '2091-03', '2091-03');
+
+        self::assertSame('foreign_found', $periods['2091-03']['recommendation']);
+        self::assertSame('payment', $periods['2091-03']['foreign'][0]['kind']);
+        self::assertEqualsWithDelta(10000.00, $periods['2091-03']['foreign'][0]['amount'], 0.001);
+    }
+
     public function testTakenOverPeriodWithoutForeignClearingIsOfferedButNotPreselected(): void
     {
         $this->doubleEntry();

@@ -465,6 +465,9 @@ onMounted(() => { void initialize() })
           </template>
         </p>
 
+        <p v-if="clearing.writable && clearing.writable_lock_exception" class="text-xs" data-testid="clearing-lock-exception">
+          {{ t('reports.dph.clearing.lock_exception') }}
+        </p>
         <p v-if="!clearing.writable" class="text-xs font-medium">
           {{ t('reports.dph.clearing.blocked.' + (clearing.writable_reason ?? 'period_not_open')) }}
         </p>

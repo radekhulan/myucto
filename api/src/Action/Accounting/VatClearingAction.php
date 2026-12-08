@@ -26,10 +26,10 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   GET  /api/accounting/vat-clearing?year=&month=  — NÁHLED: co by se zaúčtovalo,
  *        co je zaúčtované teď, jestli se to rozchází a jestli se s tím smí hnout
  *   POST /api/accounting/vat-clearing {year, month} — spustí přepočet
- *   GET  /api/accounting/vat-clearing/assessment?periodicity=&from=&to= — náhled po obdobích
+ *   GET  /api/accounting/vat-clearing/assessment?periodicity=&from=&to= : náhled po obdobích
  *        ({@see VatClearingAssessment}), tentýž jako v dialogu podání mimo MyÚčto
  *   POST /api/accounting/vat-clearing/assessment {periodicity, from, to, clearing, preview_hash}
- *        — zaúčtuje vybraná období, ale jen ta, která server doporučuje (`post`/`recompute`)
+ *        zaúčtuje vybraná období, ale jen ta, která server doporučuje (`post`/`recompute`)
  *
  * U období s podaným přiznáním smí ruční spuštění zapsat i pod zámek k datu
  * ({@see \MyInvoice\Service\Accounting\Vat\FiledVatClearingLock}).
