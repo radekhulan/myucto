@@ -46,7 +46,7 @@ final class StatementOverrideSuggester
     private const STATEMENT_OF = ['VetaUA' => 'balance_sheet', 'VetaUD' => 'balance_sheet', 'VetaUB' => 'income_statement'];
 
     /**
-     * Souhrnné řádky pasiv, které {@see DppoXmlBuilder::buildVetaUD()} skládá přímo v kódu
+     * Souhrnné řádky pasiv, které {@see \MyInvoice\Service\Tax\Return\StatementAppendixBuilder} skládá přímo v kódu
      * (ne z konstant). Řádek 24 „B.+C." odpovídá dvěma řádkům výkazu, proto tu chybí.
      */
     private const PASIVA_TOP_C_RADKU = [1 => 'PASIVA', 2 => 'P.A.', 25 => 'P.B.', 30 => 'P.C.', 64 => 'P.D.'];
@@ -770,48 +770,30 @@ final class StatementOverrideSuggester
     }
 
     /**
-     * Převod čísla řádku tiskopisu na kód řádku výkazu — čte se z mapy, kterou používá
-     * sám {@see DppoXmlBuilder} (jeho konstanty), aby se převod nemohl rozejít s tím, co
-     * builder do XML skutečně zapíše. Konstanty jsou soukromé, proto reflexe; chybějící
-     * konstanta (přejmenování) jen zúží porovnání, nic nerozbije.
+     * Převod čísla řádku tiskopisu na kód řádku výkazu — z mapy, podle které věty přílohy
+     * skutečně zapisuje {@see \MyInvoice\Service\Tax\Return\StatementAppendixBuilder::appendixRowNumbers()},
+     * aby se převod nemohl rozejít s tím, co builder do XML zapíše. Dřív se mapa četla
+     * reflexí soukromých konstant builderu a po jejich přesunu tiše vyšla prázdná.
      *
      * @return array<string, array<int,string>>
      */
     public function rowCodesByCRadku(): array
     {
-        $ref = new \ReflectionClass(DppoXmlBuilder::class);
-        $pairs = static function (string ...$names) use ($ref): array {
+        $numbers = \MyInvoice\Service\Tax\Return\StatementAppendixBuilder::appendixRowNumbers();
+        $invert = static function (array $byCode): array {
             $out = [];
-            $walk = static function (mixed $node) use (&$walk, &$out): void {
-                if (!is_array($node)) {
-                    return;
-                }
-                if (count($node) === 2 && isset($node[0], $node[1]) && is_string($node[0]) && is_int($node[1])) {
-                    $out[$node[1]] ??= $node[0];
-                    return;
-                }
-                foreach ($node as $child) {
-                    $walk($child);
-                }
-            };
-            foreach ($names as $name) {
-                if ($ref->hasConstant($name)) {
-                    $walk($ref->getConstant($name));
+            foreach ($byCode as $rowCode => $cRadkuList) {
+                foreach ($cRadkuList as $cRadku) {
+                    $out[(int) $cRadku] ??= (string) $rowCode;
                 }
             }
             return $out;
         };
 
         return [
-            'VetaUA' => $pairs('AKTIVA_C_RADKU', 'AKTIVA_DETAIL_C_RADKU'),
-            'VetaUD' => self::PASIVA_TOP_C_RADKU + $pairs(
-                'PASIVA_A_C_RADKU',
-                'PASIVA_B_C_RADKU',
-                'PASIVA_C_C_RADKU',
-                'PASIVA_D_C_RADKU',
-                'PASIVA_DETAIL_C_RADKU',
-            ),
-            'VetaUB' => $pairs('VZZ_C_RADKU'),
+            'VetaUA' => $invert($numbers['assets']),
+            'VetaUD' => self::PASIVA_TOP_C_RADKU + $invert($numbers['liabilities']),
+            'VetaUB' => $invert($numbers['income_statement']),
         ];
     }
 
