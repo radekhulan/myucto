@@ -30,3 +30,19 @@ export function compactJournalDescription(
   if (parts.text) out.push(parts.text)
   return out.join(SEPARATOR)
 }
+
+/**
+ * Pojistka seznamu deníku: zápis bez popisu (nebo s popisem, ze kterého po skrytí údajů
+ * ve sloupcích nic nezbylo) ukáže aspoň shrnutí zdroje, číslo spárovaného dokladu
+ * a partnera, místo pomlčky. Bere jen údaje, které seznam už načítá.
+ */
+export function journalDescriptionWithFallback(
+  compact: string,
+  entry: { linked_document_no?: string | null; partner_name?: string | null },
+): string {
+  if (compact.trim() !== '') return compact
+  return [entry.linked_document_no, entry.partner_name]
+    .map(v => (v ?? '').trim())
+    .filter(v => v !== '')
+    .join(SEPARATOR)
+}

@@ -115,70 +115,52 @@ final class JournalDescriptionBuilder
     /** `FV 2099001234 — Odběratel s.r.o. — pronájem místa` */
     public function forInvoice(int $supplierId, int $invoiceId, ?string $detail = null): ?string
     {
-        $row = $this->one(
-            'SELECT i.id, i.varsymbol, i.invoice_type, i.client_snapshot,
-                    c.company_name, c.first_name, c.last_name
-               FROM invoices i
-               LEFT JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
-              WHERE i.id = ? AND i.supplier_id = ?',
-            [$invoiceId, $supplierId],
-        );
+        $row = $this->invoiceRow($supplierId, $invoiceId);
         if ($row === null) {
             return null;
         }
 
-        // Textový řádek (item_kind 'text') není plnění, popis bere první skutečná položka.
-        $textFilter = $this->db->hasColumn('invoice_items', 'item_kind') ? " AND item_kind <> 'text'" : '';
-        $detail = self::clean($detail) ?? $this->firstItemText(
-            'SELECT description FROM invoice_items WHERE invoice_id = ?' . $textFilter
-                . ' ORDER BY order_index ASC, id ASC LIMIT 1',
-            [$invoiceId],
-        );
-
         return self::composeParts([
-            self::issuedLabel((string) ($row['invoice_type'] ?? 'invoice')) . ' ' . self::docNumber($row['varsymbol'], $invoiceId),
+            self::invoiceHead($row),
             DocumentPartnerName::from($row, 'client_snapshot'),
-            $detail,
+            self::clean($detail) ?? self::clean($row['first_item'] ?? null),
         ]);
     }
 
     /** `PF 2099-0007 / dod. VF-2099-88 — Dodavatel a.s. — leasing vozidla` */
     public function forPurchaseInvoice(int $supplierId, int $purchaseInvoiceId, ?string $detail = null): ?string
     {
-        $row = $this->one(
-            'SELECT p.id, p.varsymbol, p.vendor_invoice_number, p.document_kind, p.vendor_snapshot,
-                    c.company_name, c.first_name, c.last_name
-               FROM purchase_invoices p
-               LEFT JOIN clients c ON c.id = p.vendor_id AND c.supplier_id = p.supplier_id
-              WHERE p.id = ? AND p.supplier_id = ?',
-            [$purchaseInvoiceId, $supplierId],
-        );
+        $row = $this->purchaseInvoiceRow($supplierId, $purchaseInvoiceId);
         if ($row === null) {
             return null;
         }
 
-        $own    = self::clean($row['varsymbol']);
-        $vendor = self::clean($row['vendor_invoice_number']);
-        // Vlastní číslo řady, jinak aspoň dodavatelské — interní id („#123") je
-        // poslední záchrana, ne první volba: v deníku nikomu nic neřekne.
-        $head = self::receivedLabel((string) ($row['document_kind'] ?? 'invoice'))
-            . ' ' . ($own ?? $vendor ?? ('#' . $purchaseInvoiceId));
-        // Dodavatelské číslo se přidá jen když nese NOVOU informaci — účetní podle něj
-        // doklad dohledá u dodavatele, ale zdvojené vlastní číslo je jen šum.
-        if ($own !== null && $vendor !== null && self::normalize($vendor) !== self::normalize($own)) {
-            $head .= ' / dod. ' . $vendor;
-        }
+        return self::composeParts([
+            self::purchaseInvoiceHead($row),
+            DocumentPartnerName::from($row, 'vendor_snapshot'),
+            self::clean($detail) ?? self::clean($row['first_item'] ?? null),
+        ]);
+    }
 
-        $detail = self::clean($detail) ?? $this->firstItemText(
-            'SELECT description FROM purchase_invoice_items WHERE purchase_invoice_id = ?
-              ORDER BY order_index ASC, id ASC LIMIT 1',
-            [$purchaseInvoiceId],
-        );
+    /**
+     * `GoPay úhrada faktury 2099001234 (ORD-1) — Odběratel s.r.o.`. GoPay pohyb protistranu
+     * nenese, odběratel je známý jen přes fakturu, proto se doplní z ní (jako u faktury).
+     * `$storno` = vratka k dobropisu.
+     */
+    public function forGoPayMovement(int $supplierId, int $invoiceId, ?string $reference, bool $storno = false): ?string
+    {
+        $row = $this->invoiceRow($supplierId, $invoiceId);
+        if ($row === null) {
+            return null;
+        }
+        $reference = self::clean($reference);
 
         return self::composeParts([
-            $head,
-            DocumentPartnerName::from($row, 'vendor_snapshot'),
-            $detail,
+            ($storno ? 'GoPay vratka k dobropisu ' : 'GoPay úhrada faktury ')
+                . self::docNumber($row['varsymbol'], $invoiceId)
+                . ($reference !== null ? ' (' . $reference . ')' : ''),
+            DocumentPartnerName::from($row, 'client_snapshot'),
+            null,
         ]);
     }
 
@@ -189,15 +171,86 @@ final class JournalDescriptionBuilder
         // (stejně jako v JournalSourceSummaryService::bank()).
         $row = $this->one(
             'SELECT t.id, t.amount, t.variable_symbol, t.counterparty_account, t.counterparty_bank,
-                    t.counterparty_name, t.description,
-                    s.statement_number, s.account_number, s.bank_code
+                    t.counterparty_name, t.card_last4, t.description,
+                    s.account_number AS recipient_account, s.bank_code AS recipient_bank
                FROM bank_transactions t
                JOIN bank_statements s ON s.id = t.statement_id
               WHERE t.id = ? AND s.supplier_id = ?',
             [$txId, $supplierId],
         );
+        if ($row === null) {
+            return null;
+        }
 
-        return $row === null ? null : self::forBankRow($row, $detail);
+        // Výpis se identifikuje číslem účtu jako při zaúčtování pohybu ({@see forBankRowWithDocuments()}
+        // dostává řádek bez čísla výpisu), aby dogenerování nepřepsalo hlavičku všem zápisům.
+        // Zpětné dogenerování posílá dosavadní popis jako detail. Segmenty, které skládal
+        // builder z pohybu sám (hlavička, směr, protistrana, zpráva z banky), se zahodí,
+        // jinak by v novém popisu zůstal třeba vydavatel karty nebo „PK: 5354…“. Zůstane
+        // jen text, který do popisu dal někdo jiný (popis pravidla, účetní v dialogu).
+        $detail = self::withoutBankSegments($detail, $row);
+
+        return self::forBankRow($row, $detail, $this->matchedDocuments($supplierId, $txId));
+    }
+
+    /**
+     * Popis bankovního zápisu včetně spárovaných dokladů. Volá ho bankovní cesta nad
+     * řádkem pohybu, který už má načtený; doklady donačte jedním dotazem.
+     *
+     * @param array<string,mixed> $tx řádek `bank_transactions` (volitelně + výpis)
+     */
+    public function forBankRowWithDocuments(array $tx, ?string $detail = null): string
+    {
+        $supplierId = (int) ($tx['statement_supplier_id'] ?? $tx['supplier_id'] ?? 0);
+        $txId = (int) ($tx['id'] ?? 0);
+        $documents = $supplierId > 0 && $txId > 0 ? $this->matchedDocuments($supplierId, $txId) : [];
+
+        return self::forBankRow($tx, $detail, $documents);
+    }
+
+    /**
+     * Doklady spárované s pohybem jedním dotazem: vydané faktury z úhrad (`invoice_payments`,
+     * příchozí platby) i párování (`payment_matches`), přijaté z párování.
+     * Každý řádek nese `doc_type` (invoice / purchase_invoice) a údaje pro hlavičku,
+     * protistranu a první položku dokladu.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function matchedDocuments(int $supplierId, int $txId): array
+    {
+        $textFilter = $this->db->hasColumn('invoice_items', 'item_kind') ? " AND ii.item_kind <> 'text'" : '';
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT pm.id AS match_id, 'invoice' AS doc_type, i.id, i.varsymbol, NULL AS vendor_invoice_number,
+                    i.invoice_type, NULL AS document_kind, i.client_snapshot AS partner_snapshot,
+                    NULLIF(i.payment_variable_symbol, '') AS payment_vs,
+                    c.company_name, c.first_name, c.last_name,
+                    (SELECT ii.description FROM invoice_items ii WHERE ii.invoice_id = i.id{$textFilter}
+                      ORDER BY ii.order_index ASC, ii.id ASC LIMIT 1) AS first_item
+               FROM (SELECT m.invoice_id, MIN(m.ord) AS id
+                       FROM (SELECT ip.invoice_id, ip.id AS ord FROM invoice_payments ip
+                              WHERE ip.bank_transaction_id = ? AND ip.supplier_id = ?
+                             UNION ALL
+                             SELECT p2.invoice_id, p2.id FROM payment_matches p2
+                              WHERE p2.bank_transaction_id = ? AND p2.supplier_id = ? AND p2.invoice_id IS NOT NULL) m
+                      GROUP BY m.invoice_id) pm
+               JOIN invoices i ON i.id = pm.invoice_id AND i.supplier_id = ?
+               LEFT JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
+             UNION ALL
+             SELECT pm.id, 'purchase_invoice', p.id, p.varsymbol, p.vendor_invoice_number,
+                    NULL, p.document_kind, p.vendor_snapshot,
+                    NULLIF(p.payment_variable_symbol, ''),
+                    c.company_name, c.first_name, c.last_name,
+                    (SELECT pii.description FROM purchase_invoice_items pii WHERE pii.purchase_invoice_id = p.id
+                      ORDER BY pii.order_index ASC, pii.id ASC LIMIT 1)
+               FROM payment_matches pm
+               JOIN purchase_invoices p ON p.id = pm.purchase_invoice_id AND p.supplier_id = pm.supplier_id
+               LEFT JOIN clients c ON c.id = p.vendor_id AND c.supplier_id = p.supplier_id
+              WHERE pm.bank_transaction_id = ? AND pm.supplier_id = ?
+              ORDER BY match_id"
+        );
+        $stmt->execute([$txId, $supplierId, $txId, $supplierId, $supplierId, $txId, $supplierId]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
     /**
@@ -206,34 +259,263 @@ final class JournalDescriptionBuilder
      * Identifikaci výpisu vezme z čehokoli, co řádek nese: číslo výpisu, jinak číslo
      * bankovního účtu; nic z toho → zůstane jen „Banka".
      *
+     * Spárovaný pohyb (`$documents` z {@see matchedDocuments()}) nese údaje dokladu:
+     * `Banka 2099/004 — Úhrada PF 2099-0007 / dod. VF-88 kartou •1234 — Dodavatel a.s. — licence`.
+     * Banka u nových výpisů (API) nedává ke spárované platbě ani jméno, ani zprávu, a popis
+     * bez dokladu by v deníku po skrytí čísla účtu a VS zůstal prázdný.
+     *
+     * Platba kartou: protistranou bývá vydavatel karty, ne obchodník ({@see isCardIssuer()}).
+     * Obchodníka nese zpráva (první řádek, místo ve druhém), řádek s maskovaným číslem
+     * karty („PK: 5354…“) do popisu nepatří.
+     *
      * @param array<string,mixed> $tx řádek `bank_transactions` (volitelně + výpis)
+     * @param list<array<string,mixed>> $documents spárované doklady
      */
-    public static function forBankRow(array $tx, ?string $detail = null): string
+    public static function forBankRow(array $tx, ?string $detail = null, array $documents = []): string
     {
         $statement = self::clean($tx['statement_number'] ?? null)
             ?? self::joinAccount($tx['account_number'] ?? null, $tx['bank_code'] ?? null)
             ?? self::joinAccount($tx['recipient_account'] ?? null, $tx['recipient_bank'] ?? null);
         $head = $statement !== null ? 'Banka ' . $statement : 'Banka';
+        $incoming = (float) ($tx['amount'] ?? 0) >= 0;
+
+        $card = self::cardLast4($tx);
+        $merchant = $card !== null ? self::cardMerchant($tx['description'] ?? null) : null;
+        $issuer = $card !== null && self::isCardIssuer($tx);
 
         // Protistrana: název, jinak alespoň protiúčet — u nespárované platby je to
-        // jediné, co plátce identifikuje.
-        $partner = self::clean($tx['counterparty_name'] ?? null)
-            ?? self::joinAccount($tx['counterparty_account'] ?? null, $tx['counterparty_bank'] ?? null);
+        // jediné, co plátce identifikuje. Vydavatel karty protistranou není.
+        $partner = $issuer ? null : (self::clean($tx['counterparty_name'] ?? null)
+            ?? self::joinAccount($tx['counterparty_account'] ?? null, $tx['counterparty_bank'] ?? null));
         $vs = self::clean($tx['variable_symbol'] ?? null);
+
+        $documentText = null;
+        if ($documents !== []) {
+            $heads = [];
+            $partners = [];
+            foreach ($documents as $doc) {
+                $heads[] = self::documentHead($doc);
+                $partners[self::normalize((string) (DocumentPartnerName::from($doc, 'partner_snapshot') ?? ''))]
+                    = DocumentPartnerName::from($doc, 'partner_snapshot');
+            }
+            $heads = array_values(array_unique($heads));
+            $what = count($heads) === 1
+                ? 'Úhrada ' . $heads[0]
+                : self::shorten('Úhrada ' . count($heads) . ' dokladů: ' . implode(', ', $heads), self::MAX_DETAIL);
+            $direction = $what . ($card !== null ? ' kartou •' . $card : '');
+            // Protistrana dokladu má přednost před tím, co poslala banka; u víc dokladů
+            // různých partnerů se neuvede žádná.
+            $partner = count($partners) === 1 ? (array_values($partners)[0] ?? $partner) : null;
+            if (count($documents) === 1) {
+                $vs ??= self::clean($documents[0]['payment_vs'] ?? null);
+                $documentText = self::clean($documents[0]['first_item'] ?? null);
+            }
+        } elseif ($card !== null) {
+            $direction = ($incoming ? 'Vratka na kartu •' : 'Platba kartou •') . $card;
+        } else {
+            $direction = $incoming ? 'příchozí platba' : 'odchozí platba';
+        }
+
         if ($vs !== null) {
             $partner = $partner !== null ? $partner . ' (VS ' . $vs . ')' : 'VS ' . $vs;
         }
 
         // clean() i na dodaném detailu: volající často předává '' (prázdný popis
         // pravidla), a to musí spadnout na zprávu z pohybu, ne detail vypnout.
-        $detail = self::clean($detail) ?? self::clean($tx['description'] ?? null);
+        $message = $card !== null ? $merchant : self::clean($tx['description'] ?? null);
+        $detail = self::clean($detail) ?? $documentText ?? $message;
 
         return self::composeParts([
             $head,
-            (float) ($tx['amount'] ?? 0) >= 0 ? 'příchozí platba' : 'odchozí platba',
+            $direction,
             $partner,
             $detail,
         ]);
+    }
+
+    /** Koncovka karty pohybu, nebo NULL (pohyb není platba kartou). */
+    public static function cardLast4(array $tx): ?string
+    {
+        $last4 = self::clean($tx['card_last4'] ?? null);
+
+        return $last4 !== null && \MyInvoice\Service\Bank\Card\CardNumberMask::isValidLast4($last4) ? $last4 : null;
+    }
+
+    /**
+     * Obchodník z textu karetní platby: první neprázdný řádek, místo/země z druhého
+     * (`FACEBK *ABC123, Dublin IRL`). Řádek s maskovaným číslem karty se vynechá.
+     */
+    public static function cardMerchant(?string $description): ?string
+    {
+        $lines = [];
+        foreach (preg_split('/\R/u', (string) $description) ?: [] as $line) {
+            $line = self::clean(\MyInvoice\Service\Bank\Card\CardNumberMask::stripMasked($line));
+            if ($line === null || preg_match('/^PK\s*:/iu', $line) === 1) {
+                continue;
+            }
+            $lines[] = $line;
+            if (count($lines) === 2) {
+                break;
+            }
+        }
+
+        return $lines === [] ? null : implode(', ', $lines);
+    }
+
+    /**
+     * Je protistrana karetní platby jen vydavatelem karty? Pravidlo nehledá jméno konkrétní
+     * banky, porovnává pohyb s bankou výpisu:
+     *  - protiúčet vede táž banka jako účet výpisu (vnitřní zúčtovací účet karet vydavatele),
+     *  - nebo jméno protistrany odpovídá názvu banky výpisu podle číselníku kódů bank ČNB
+     *    (shoda rozlišujících slov bez právní formy a slov „banka/bank“).
+     * Obchodníka se stejnou bankou jako má účet výpisu to nepostihne: u karetní platby banka
+     * obchodníkův účet neposílá, jen svůj vlastní.
+     */
+    public static function isCardIssuer(array $tx): bool
+    {
+        $ownBank = self::clean($tx['bank_code'] ?? null) ?? self::clean($tx['recipient_bank'] ?? null);
+        if ($ownBank === null) {
+            return false;
+        }
+        $counterBank = self::clean($tx['counterparty_bank'] ?? null);
+        if ($counterBank !== null && ltrim($counterBank, '0') === ltrim($ownBank, '0')
+            && self::clean($tx['counterparty_account'] ?? null) !== null) {
+            return true;
+        }
+        $name = self::clean($tx['counterparty_name'] ?? null);
+        $bankName = \MyInvoice\Service\Bank\CzechBankCodeRegistry::name(str_pad($ownBank, 4, '0', STR_PAD_LEFT));
+        if ($name === null || $bankName === null) {
+            return false;
+        }
+        $nameTokens = self::distinctiveTokens($name);
+        $bankTokens = self::distinctiveTokens($bankName);
+
+        return $nameTokens !== [] && array_diff($nameTokens, $bankTokens) === [];
+    }
+
+    /** @return list<string> slova bez diakritiky, právní formy a obecného „banka“ */
+    private static function distinctiveTokens(string $name): array
+    {
+        $ascii = mb_strtolower((string) (\Normalizer::normalize($name, \Normalizer::FORM_D) ?: $name));
+        $ascii = (string) preg_replace('/\p{Mn}+/u', '', $ascii);
+        $ascii = (string) preg_replace('/\b(a\s*\.?\s*s|s\s*\.?\s*r\s*\.?\s*o|spol|se|n\s*\.?\s*v|ag|plc|ltd)\b\.?/u', ' ', $ascii);
+        $tokens = preg_split('/[^a-z0-9]+/', $ascii) ?: [];
+
+        return array_values(array_unique(array_filter(
+            $tokens,
+            static fn (string $t): bool => strlen($t) > 1 && !in_array($t, ['banka', 'bank', 'the', 'money'], true),
+        )));
+    }
+
+    /**
+     * Segmenty dosavadního bankovního popisu, které builder sám skládá z pohybu (a z dokladů),
+     * vypadnou; zbude jen cizí text (popis pravidla, účetní). Pro zpětné dogenerování.
+     *
+     * @param array<string,mixed> $tx
+     */
+    private static function withoutBankSegments(?string $description, array $tx): ?string
+    {
+        $description = self::clean($description);
+        if ($description === null) {
+            return null;
+        }
+        $own = [];
+        foreach ([
+            $tx['counterparty_name'] ?? null,
+            self::joinAccount($tx['counterparty_account'] ?? null, $tx['counterparty_bank'] ?? null),
+            $tx['description'] ?? null,
+            self::cardMerchant($tx['description'] ?? null),
+        ] as $value) {
+            $value = self::clean($value);
+            if ($value !== null) {
+                $own[] = self::normalize($value);
+                $own[] = self::normalize(self::shorten($value, self::MAX_DETAIL));
+            }
+        }
+        $keep = [];
+        foreach (explode(self::SEPARATOR, $description) as $segment) {
+            $segment = self::clean($segment);
+            if ($segment === null) {
+                continue;
+            }
+            $norm = self::normalize($segment);
+            $withoutVs = self::normalize((string) preg_replace('/\s*\(VS [^)]+\)$/u', '', $segment));
+            if (str_starts_with($norm, 'banka') && count($keep) === 0
+                || in_array($norm, ['příchozí platba', 'odchozí platba'], true)
+                || preg_match('/^(úhrada |platba kartou •|vratka na kartu •|vs \S+$)/u', $norm) === 1
+                || in_array($norm, $own, true) || in_array($withoutVs, $own, true)) {
+                continue;
+            }
+            $keep[] = $segment;
+        }
+
+        return $keep === [] ? null : implode(self::SEPARATOR, $keep);
+    }
+
+    /** Hlavička spárovaného dokladu (`PF 2099-0007 / dod. VF-88`, `FV 2099001234`). */
+    private static function documentHead(array $doc): string
+    {
+        return ($doc['doc_type'] ?? '') === 'purchase_invoice'
+            ? self::purchaseInvoiceHead($doc)
+            : self::invoiceHead($doc);
+    }
+
+    /** `FV 2099001234` z řádku faktury (`invoice_type`, `varsymbol`, `id`). */
+    private static function invoiceHead(array $row): string
+    {
+        return self::issuedLabel((string) ($row['invoice_type'] ?? 'invoice') ?: 'invoice')
+            . ' ' . self::docNumber($row['varsymbol'] ?? null, (int) ($row['id'] ?? 0));
+    }
+
+    /** `PF 2099-0007 / dod. VF-2099-88` z řádku přijaté faktury. */
+    private static function purchaseInvoiceHead(array $row): string
+    {
+        $own    = self::clean($row['varsymbol'] ?? null);
+        $vendor = self::clean($row['vendor_invoice_number'] ?? null);
+        // Vlastní číslo řady, jinak aspoň dodavatelské — interní id („#123") je
+        // poslední záchrana, ne první volba: v deníku nikomu nic neřekne.
+        $head = self::receivedLabel((string) ($row['document_kind'] ?? 'invoice') ?: 'invoice')
+            . ' ' . ($own ?? $vendor ?? ('#' . (int) ($row['id'] ?? 0)));
+        // Dodavatelské číslo se přidá jen když nese NOVOU informaci — účetní podle něj
+        // doklad dohledá u dodavatele, ale zdvojené vlastní číslo je jen šum.
+        if ($own !== null && $vendor !== null && self::normalize($vendor) !== self::normalize($own)) {
+            $head .= ' / dod. ' . $vendor;
+        }
+
+        return $head;
+    }
+
+    /** @return array<string,mixed>|null faktura s partnerem a první skutečnou položkou */
+    private function invoiceRow(int $supplierId, int $invoiceId): ?array
+    {
+        // Textový řádek (item_kind 'text') není plnění, popis bere první skutečná položka.
+        $textFilter = $this->db->hasColumn('invoice_items', 'item_kind') ? " AND ii.item_kind <> 'text'" : '';
+
+        return $this->one(
+            "SELECT i.id, i.varsymbol, i.invoice_type, i.client_snapshot,
+                    c.company_name, c.first_name, c.last_name,
+                    (SELECT ii.description FROM invoice_items ii WHERE ii.invoice_id = i.id{$textFilter}
+                      ORDER BY ii.order_index ASC, ii.id ASC LIMIT 1) AS first_item
+               FROM invoices i
+               LEFT JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
+              WHERE i.id = ? AND i.supplier_id = ?",
+            [$invoiceId, $supplierId],
+        );
+    }
+
+    /** @return array<string,mixed>|null přijatá faktura s partnerem a první položkou */
+    private function purchaseInvoiceRow(int $supplierId, int $purchaseInvoiceId): ?array
+    {
+        return $this->one(
+            'SELECT p.id, p.varsymbol, p.vendor_invoice_number, p.document_kind, p.vendor_snapshot,
+                    c.company_name, c.first_name, c.last_name,
+                    (SELECT pii.description FROM purchase_invoice_items pii WHERE pii.purchase_invoice_id = p.id
+                      ORDER BY pii.order_index ASC, pii.id ASC LIMIT 1) AS first_item
+               FROM purchase_invoices p
+               LEFT JOIN clients c ON c.id = p.vendor_id AND c.supplier_id = p.supplier_id
+              WHERE p.id = ? AND p.supplier_id = ?',
+            [$purchaseInvoiceId, $supplierId],
+        );
     }
 
     /**
@@ -448,7 +730,10 @@ final class JournalDescriptionBuilder
             if ($sourceType === 'cash' && $i === 1 && count($segments) > 2) {
                 continue;
             }
-            if (self::repeatsDocumentNumber($norm, $ids)) {
+            // „Úhrada PF … kartou •1234" u banky číslo dokladu nese záměrně: je to jediný údaj,
+            // podle kterého je spárovaná platba v seznamu poznat (sloupec Doklad má číslo výpisu).
+            $bankDocument = $sourceType === 'bank' && str_starts_with($norm, 'úhrada ');
+            if (!$bankDocument && self::repeatsDocumentNumber($norm, $ids)) {
                 continue;
             }
             $text[] = $segment;
@@ -615,14 +900,6 @@ final class JournalDescriptionBuilder
     private static function trimTail(string $text): string
     {
         return (string) preg_replace('/[\s\p{Pd},;:.]+$/u', '', $text);
-    }
-
-    /** První řádek dokladu jako věcný obsah případu. */
-    private function firstItemText(string $sql, array $params): ?string
-    {
-        $row = $this->one($sql, $params);
-
-        return $row === null ? null : self::clean($row['description'] ?? null);
     }
 
     /**

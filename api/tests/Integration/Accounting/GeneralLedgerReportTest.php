@@ -448,7 +448,8 @@ final class GeneralLedgerReportTest extends TestCase
         $bankEntry = $this->insertJournalEntry('bank', $bankTx, '221', '662', 5.00, '2099-03-07');
         $pdo->prepare("UPDATE journal_entries SET document_no = 'BV-POPIS-1' WHERE id = ?")->execute([$bankEntry]);
         $set->execute([$builder->forSource($this->supplierId, 'bank', $bankTx), $bankEntry]);
-        self::assertSame('Banka 2099/003 — příchozí platba — Připsaný úrok',
+        // Výpis se v popisu jmenuje číslem účtu stejně jako při zaúčtování pohybu.
+        self::assertSame('Banka 1000000005/0100 — příchozí platba — Připsaný úrok',
             $pdo->query("SELECT description FROM journal_entries WHERE id = {$bankEntry}")->fetchColumn());
         $vendorNo = (string) $pdo->query("SELECT vendor_invoice_number FROM purchase_invoices WHERE id = {$purchaseId}")->fetchColumn();
 

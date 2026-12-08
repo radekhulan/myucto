@@ -465,4 +465,140 @@ final class JournalDescriptionBuilderTest extends TestCase
         self::assertSame($invoice, B::withoutDocumentHead($invoice,
             B::parts($invoice, 'invoice', ['source_ref' => '2099000123', 'partner_name' => 'Odběratel s.r.o.']), 'invoice'));
     }
+
+    // ── platby kartou a spárované doklady ───────────────────────────────────────
+
+    /** Pohyb kartou, jak ho posílá banka, která se uvádí jako protistrana (vydavatel karty). */
+    private static function cardTx(array $override = []): array
+    {
+        return array_merge([
+            'id'                => 21,
+            'amount'            => -250.0,
+            'recipient_account' => '1000000005',
+            'recipient_bank'    => '2250',
+            'counterparty_name' => 'Banka Creditas',
+            'card_last4'        => '1234',
+            'description'       => "OBCHOD *AB12CD\nPraha CZE\nPK: 535499******1234",
+        ], $override);
+    }
+
+    /** @return array<string,mixed> spárovaná přijatá faktura ve tvaru matchedDocuments() */
+    private static function purchaseDoc(array $override = []): array
+    {
+        return array_merge([
+            'doc_type'              => 'purchase_invoice',
+            'id'                    => 7,
+            'varsymbol'             => 'PF-2099-0007',
+            'vendor_invoice_number' => 'VF-2099-88',
+            'document_kind'         => 'invoice',
+            'invoice_type'          => null,
+            'partner_snapshot'      => null,
+            'company_name'          => 'Dodavatel a.s.',
+            'payment_vs'            => null,
+            'first_item'            => 'Licence vývojářských nástrojů',
+        ], $override);
+    }
+
+    /**
+     * Vydavatel karty jako protistrana do popisu nepatří, obchodník je v prvním řádku zprávy
+     * a místo ve druhém. Maskované číslo karty („PK: …“) se do popisu nedostane.
+     */
+    public function testCardPaymentNamesMerchantFromMessageInsteadOfCardIssuer(): void
+    {
+        $description = B::forBankRow(self::cardTx());
+
+        self::assertSame('Banka 1000000005/2250 — Platba kartou •1234 — OBCHOD *AB12CD, Praha CZE', $description);
+        self::assertStringNotContainsString('Creditas', $description);
+        self::assertStringNotContainsString('PK:', $description);
+    }
+
+    /** Výpis přes API: bez jména a zprávy, protiúčet je vnitřní účet vydavatele u téže banky. */
+    public function testCardPaymentDropsIssuerInternalAccountOfTheSameBank(): void
+    {
+        $description = B::forBankRow(self::cardTx([
+            'counterparty_name'    => null,
+            'counterparty_account' => '0000000019',
+            'counterparty_bank'    => '2250',
+            'description'          => "\nOBCHOD *AB12CD\nPraha CZE",
+        ]));
+
+        self::assertSame('Banka 1000000005/2250 — Platba kartou •1234 — OBCHOD *AB12CD, Praha CZE', $description);
+    }
+
+    /** Banka, která do protistrany dává obchodníka, ho v popisu nechá. */
+    public function testCardPaymentKeepsMerchantGivenAsCounterparty(): void
+    {
+        $description = B::forBankRow(self::cardTx([
+            'recipient_bank'    => '0100',
+            'counterparty_name' => 'Obchod Ukázka s.r.o.',
+            'description'       => 'Nákup kartou',
+        ]));
+
+        self::assertSame('Banka 1000000005/0100 — Platba kartou •1234 — Obchod Ukázka s.r.o. — Nákup kartou', $description);
+    }
+
+    public function testCardIssuerIsRecognisedByStatementBankNotByFixedName(): void
+    {
+        self::assertTrue(B::isCardIssuer(self::cardTx(['counterparty_name' => 'BANKA CREDITAS a.s.'])));
+        self::assertFalse(B::isCardIssuer(self::cardTx(['counterparty_name' => 'Obchod Ukázka s.r.o.'])));
+        // Jiná banka výpisu: jméno Creditas už vydavatelem není.
+        self::assertFalse(B::isCardIssuer(self::cardTx(['recipient_bank' => '0100'])));
+    }
+
+    /**
+     * Spárovaná platba kartou nese číslo dokladu, dodavatele a předmět faktury; bez popisu
+     * z banky se předmět vezme z první položky faktury.
+     */
+    public function testMatchedCardPaymentCarriesDocumentPartnerAndFirstItem(): void
+    {
+        $description = B::forBankRow(self::cardTx(), null, [self::purchaseDoc()]);
+
+        self::assertSame(
+            'Banka 1000000005/2250 — Úhrada PF PF-2099-0007 / dod. VF-2099-88 kartou •1234 — Dodavatel a.s. — Licence vývojářských nástrojů',
+            $description,
+        );
+    }
+
+    /** Faktura bez položky: zůstane obchodník z pohybu. */
+    public function testMatchedPaymentWithoutInvoiceTextFallsBackToMerchant(): void
+    {
+        $description = B::forBankRow(self::cardTx(), null, [self::purchaseDoc(['first_item' => null])]);
+
+        self::assertStringEndsWith('Dodavatel a.s. — OBCHOD *AB12CD, Praha CZE', $description);
+    }
+
+    /** Banka bez jména i zprávy (API): popis přesto nese doklad, partnera a VS dokladu. */
+    public function testMatchedTransferWithoutBankDataUsesDocument(): void
+    {
+        $description = B::forBankRow([
+            'id' => 22, 'amount' => 1210.0, 'recipient_account' => '1000000005', 'recipient_bank' => '0100',
+            'counterparty_account' => '19', 'counterparty_bank' => '0800',
+        ], null, [[
+            'doc_type' => 'invoice', 'id' => 5, 'varsymbol' => '2099000123', 'invoice_type' => 'invoice',
+            'company_name' => 'Odběratel s.r.o.', 'payment_vs' => null, 'first_item' => 'Pronájem místa',
+        ]]);
+
+        self::assertSame('Banka 1000000005/0100 — Úhrada FV 2099000123 — Odběratel s.r.o. — Pronájem místa', $description);
+        $parts = B::parts($description, 'bank', ['partner_name' => 'Odběratel s.r.o.', 'variable_symbol' => '2099000123']);
+        self::assertSame('Úhrada FV 2099000123 — Pronájem místa', $parts['text'], 'v seznamu po skrytí Firmy zůstane doklad');
+    }
+
+    public function testPaymentOfSeveralDocumentsListsThemShortly(): void
+    {
+        $description = B::forBankRow(self::cardTx(), null, [
+            self::purchaseDoc(),
+            self::purchaseDoc(['id' => 8, 'varsymbol' => 'PF-2099-0008', 'vendor_invoice_number' => null]),
+            self::purchaseDoc(['id' => 9, 'varsymbol' => 'PF-2099-0009', 'vendor_invoice_number' => null, 'company_name' => 'Jiný dodavatel s.r.o.']),
+        ]);
+
+        self::assertStringStartsWith('Banka 1000000005/2250 — Úhrada 3 dokladů: PF PF-2099-0007 / dod. VF-2099-88, PF PF-2099-0008', $description);
+        self::assertStringNotContainsString('Dodavatel a.s.', $description, 'různí partneři: žádný se neuvede');
+        self::assertStringEndsWith('OBCHOD *AB12CD, Praha CZE', $description);
+    }
+
+    /** Popis pravidla (detail) má přednost před textem dokladu i zprávou z banky. */
+    public function testRuleDetailWinsOverDocumentText(): void
+    {
+        self::assertStringEndsWith(' — Dodavatel a.s. — Předplatné', B::forBankRow(self::cardTx(), 'Předplatné', [self::purchaseDoc()]));
+    }
 }

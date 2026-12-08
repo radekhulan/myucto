@@ -202,6 +202,8 @@ export interface JournalEntry {
   partner_ic?: string | null
   variable_symbol?: string | null
   vendor_document_no?: string | null
+  /** Číslo dokladu, ke kterému zápis vede (spárovaná úhrada, GoPay); pojistka prázdného popisu. */
+  linked_document_no?: string | null
   tax_date?: string | null
   received_date?: string | null
   due_date?: string | null

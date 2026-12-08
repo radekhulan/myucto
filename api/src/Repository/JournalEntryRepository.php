@@ -2387,6 +2387,9 @@ final class JournalEntryRepository
                                 NULLIF(foi.variable_symbol, ''),
                                 NULLIF(bt.variable_symbol, ''), NULLIF(rev_bt.variable_symbol, '')) AS variable_symbol,
                        fpi.vendor_invoice_number AS vendor_document_no,
+                       -- Číslo dokladu, ke kterému zápis vede (spárovaná úhrada, GoPay): pojistka
+                       -- seznamu, když zápis popis nemá.
+                       COALESCE(fi.varsymbol, fpi.varsymbol, fpi.vendor_invoice_number) AS linked_document_no,
                        COALESCE(fi.tax_date, fpi.tax_date, cd.tax_date, rev_cd.tax_date) AS tax_date,
                        fpi.received_at AS received_date,
                        COALESCE(fi.due_date, fpi.due_date, foi.due_on) AS due_date,
@@ -2422,11 +2425,24 @@ final class JournalEntryRepository
 
     /** JOINy k DOCUMENT_FACT_SELECT, předpokládají aliasy z paginate() (je, rev_src, cd, rev_cd, stl). */
     private const DOCUMENT_FACT_JOINS = "
+             -- GoPay pohyb protistranu nenese, odběratel je známý jen přes fakturu (dobropis).
+             LEFT JOIN gopay_movements fgm ON je.source_type = 'gopay'
+                    AND fgm.id = COALESCE(je.source_id, rev_src.source_id) AND fgm.supplier_id = je.supplier_id
+             -- Bankovní pohyb spárovaný s doklady: Firma a VS z prvního spárovaného dokladu
+             -- (invoice_payments / payment_matches po indexu pohybu, lookup na řádek stránky).
              LEFT JOIN invoices fi ON fi.supplier_id = je.supplier_id
                     AND fi.id = CASE
                         WHEN je.source_type = 'invoice' THEN COALESCE(je.source_id, rev_src.source_id)
                         WHEN je.source_type = 'settlement' AND stl.doc_type = 'invoice' THEN stl.doc_id
                         WHEN je.source_type = 'cash' THEN COALESCE(cd.invoice_id, rev_cd.invoice_id)
+                        WHEN je.source_type = 'gopay' THEN COALESCE(fgm.invoice_id, fgm.credit_note_id)
+                        WHEN je.source_type = 'bank' THEN COALESCE(
+                             (SELECT ip.invoice_id FROM invoice_payments ip
+                               WHERE ip.bank_transaction_id = COALESCE(bt.id, rev_bt.id) AND ip.supplier_id = je.supplier_id
+                               ORDER BY ip.id LIMIT 1),
+                             (SELECT pm.invoice_id FROM payment_matches pm
+                               WHERE pm.bank_transaction_id = COALESCE(bt.id, rev_bt.id) AND pm.supplier_id = je.supplier_id
+                                 AND pm.invoice_id IS NOT NULL ORDER BY pm.id LIMIT 1))
                         ELSE NULL
                     END
              LEFT JOIN purchase_invoices fpi ON fpi.supplier_id = je.supplier_id
@@ -2434,6 +2450,9 @@ final class JournalEntryRepository
                         WHEN je.source_type = 'purchase_invoice' THEN COALESCE(je.source_id, rev_src.source_id)
                         WHEN je.source_type = 'settlement' AND stl.doc_type = 'purchase_invoice' THEN stl.doc_id
                         WHEN je.source_type = 'cash' THEN COALESCE(cd.purchase_invoice_id, rev_cd.purchase_invoice_id)
+                        WHEN je.source_type = 'bank' THEN (SELECT pm.purchase_invoice_id FROM payment_matches pm
+                             WHERE pm.bank_transaction_id = COALESCE(bt.id, rev_bt.id) AND pm.supplier_id = je.supplier_id
+                               AND pm.purchase_invoice_id IS NOT NULL ORDER BY pm.id LIMIT 1)
                         ELSE NULL
                     END
              LEFT JOIN other_items foi ON je.source_type = 'other_item'

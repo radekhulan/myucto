@@ -60,7 +60,7 @@ import { isEuroOtherItemBalanceAccount } from '@/utils/otherItemKind'
 import LockedPeriodAckModal from '@/components/accounting/LockedPeriodAckModal.vue'
 import { useLockedPeriodAck } from '@/composables/useLockedPeriodAck'
 import { journalSourceLink, journalSourceRefLabel } from '@/utils/journalSourceLink'
-import { compactJournalDescription } from '@/utils/journalDescription'
+import { compactJournalDescription, journalDescriptionWithFallback } from '@/utils/journalDescription'
 import { findAccountingPeriod } from '@/utils/accountingPeriod'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
@@ -1203,7 +1203,10 @@ function sourceBadgeLabel(entry: JournalEntry): string {
 }
 /** Popis v seznamu bez údajů, které ukazují zapnuté sloupce (Doklad, Zdroj, Firma, VS). */
 function listDescription(entry: JournalEntry): string {
-  return compactJournalDescription(entry.description, entry.description_parts, key => tbl.isVisible(key))
+  return journalDescriptionWithFallback(
+    compactJournalDescription(entry.description, entry.description_parts, key => tbl.isVisible(key)),
+    entry,
+  )
 }
 
 /**

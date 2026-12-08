@@ -5426,7 +5426,10 @@ final class BankPostingService
      */
     private function entryDescription(array $tx, ?string $detail = null): string
     {
-        return \MyInvoice\Service\Accounting\JournalDescriptionBuilder::forBankRow($tx, $detail);
+        // S doklady: spárovaná platba nese číslo dokladu a partnera i tehdy, když banka
+        // (výpis přes API) k pohybu nepošle jméno ani zprávu — bez nich zůstal popis
+        // v deníku po skrytí čísla účtu a VS prázdný.
+        return (new \MyInvoice\Service\Accounting\JournalDescriptionBuilder($this->db))->forBankRowWithDocuments($tx, $detail);
     }
 
     /** @param array<string,mixed> $tx */
