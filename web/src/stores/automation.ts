@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { windowActive } from '@/workspace/windowActivity'
+import { windowVisible } from '@/workspace/windowActivity'
 import { automationApi, type AutomationCounts } from '@/api/automation'
 
 export const useAutomationStore = defineStore('automation', () => {
@@ -16,9 +16,9 @@ export const useAutomationStore = defineStore('automation', () => {
   function startPolling(): void {
     if (timer !== null) return
     void refresh()
-    // Skrytá stránka ani neaktivní okno pracovní plochy počítadla nenačítají;
-    // zmeškanou obnovu doženou jednou po návratu.
-    const polling = () => !document.hidden && windowActive.value
+    // Skrytá stránka ani okno ve skryté záložce pracovní plochy počítadla nenačítají;
+    // zmeškanou obnovu doženou jednou po zobrazení.
+    const polling = () => !document.hidden && windowVisible.value
     timer = window.setInterval(() => {
       if (polling()) void refresh()
       else missed = true
@@ -29,7 +29,7 @@ export const useAutomationStore = defineStore('automation', () => {
       void refresh()
     }
     document.addEventListener('visibilitychange', resume)
-    watch(windowActive, resume)
+    watch(windowVisible, resume)
   }
   function setScopeSupplier(id: number | 'all'): void {
     scopeSupplierId.value = id

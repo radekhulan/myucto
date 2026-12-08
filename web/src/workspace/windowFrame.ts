@@ -16,7 +16,7 @@ import { shortcutFromEvent, useKeyboardShortcuts } from '@/composables/useKeyboa
 import { paneCountFromShortcut, panelIndexFromShortcut } from '@/workspace/panelShortcuts'
 import { installFrameNavigation, internalAnchorNavigation, type FrameHistoryState } from '@/workspace/frameNavigation'
 import { windowContextKey } from '@/workspace/windowContext'
-import { setWindowActive } from '@/workspace/windowActivity'
+import { setWindowVisible } from '@/workspace/windowActivity'
 import { installWindowDataRefresh } from '@/workspace/windowDataRefresh'
 import WindowStaleNotice from '@/components/workspace/WindowStaleNotice.vue'
 import Toaster from '@/components/Toaster.vue'
@@ -119,8 +119,9 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
   delete init.seed
 
   const active = ref(init.active)
-  setWindowActive(init.active)
   const paneId = ref<WindowFramePaneId | null>(init.paneId ?? null)
+  // Okno vidět v některém panelu (i neaktivním) dál polluje, skrytá záložka ne.
+  setWindowVisible(paneId.value !== null)
   const canOpenRight = ref(init.canOpenRight === true)
   const canOpenRightWithSplit = ref(init.canOpenRightWithSplit === true)
   const globalShortcuts = ref(new Set(init.globalShortcuts ?? []))
@@ -272,8 +273,8 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     if (!isWindowFrameParentMessage(event.data, frame.id) || event.data.type !== 'myucto-window-state') return
     const state: WindowFrameParentMessage = event.data
     active.value = state.active
-    setWindowActive(state.active)
     if (state.paneId !== undefined) paneId.value = state.paneId
+    setWindowVisible(paneId.value !== null)
     if (state.canOpenRightWithSplit !== undefined) canOpenRightWithSplit.value = state.canOpenRightWithSplit
     if (state.canOpenRight !== undefined) canOpenRight.value = state.canOpenRight
     void applyAppearance(state.theme, state.locale, state.accent, state.singlePanel).catch(() => {

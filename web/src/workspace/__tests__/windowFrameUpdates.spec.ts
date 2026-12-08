@@ -4,7 +4,7 @@ import type { Router } from 'vue-router'
 import type { WindowContext } from '@/workspace/windowContext'
 import { startWindowFrame } from '@/workspace/windowFrame'
 import { takeSharedSeed } from '@/api/sharedSeed'
-import { setWindowActive, windowActive } from '@/workspace/windowActivity'
+import { setWindowVisible, windowVisible } from '@/workspace/windowActivity'
 
 const mocks = vi.hoisted(() => ({
   router: undefined as Router | undefined,
@@ -296,14 +296,21 @@ describe('window frame updates', () => {
     expect(post.mock.calls.some(([data]) => data.type === 'myucto-window-history')).toBe(false)
   })
 
-  it('převezme sdílené zázemí z úvodní zprávy a aktivitu okna podle shellu', async () => {
-    await boot({ active: false, seed: { '/auth/me': { user: { id: 5 } }, '/unknown': 1 } })
+  it('převezme sdílené zázemí z úvodní zprávy a viditelnost okna podle panelu od shellu', async () => {
+    await boot({ active: false, paneId: null, seed: { '/auth/me': { user: { id: 5 } }, '/unknown': 1 } })
     expect(takeSharedSeed('/auth/me')).toEqual({ data: { user: { id: 5 } } })
     expect(takeSharedSeed('/unknown')).toBeNull()
-    expect(windowActive.value).toBe(false)
-    message('myucto-window-state', { active: true })
+    expect(windowVisible.value).toBe(false)
+    // Neaktivní, ale zobrazené v sousedním panelu: dál polluje.
+    message('myucto-window-state', { active: false, paneId: 'secondary-2' })
     await flushPromises()
-    expect(windowActive.value).toBe(true)
-    setWindowActive(true)
+    expect(windowVisible.value).toBe(true)
+    message('myucto-window-state', { active: false, paneId: null })
+    await flushPromises()
+    expect(windowVisible.value).toBe(false)
+    message('myucto-window-state', { active: true, paneId: 'primary' })
+    await flushPromises()
+    expect(windowVisible.value).toBe(true)
+    setWindowVisible(true)
   })
 })

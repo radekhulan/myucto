@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { setWindowActive } from '@/workspace/windowActivity'
+import { setWindowVisible } from '@/workspace/windowActivity'
 
 const counts = vi.hoisted(() => vi.fn())
 vi.mock('@/api/automation', () => ({ automationApi: { counts } }))
@@ -14,24 +14,24 @@ describe('počítadla automatizace', () => {
   })
   afterEach(() => {
     vi.useRealTimers()
-    setWindowActive(true)
+    setWindowVisible(true)
   })
 
-  it('neaktivní okno počítadla nenačítá, zmeškanou obnovu dožene jednou po aktivaci', async () => {
+  it('okno ve skryté záložce počítadla nenačítá, zmeškanou obnovu dožene jednou po zobrazení', async () => {
     const { useAutomationStore } = await import('../automation')
     useAutomationStore().startPolling()
     expect(counts).toHaveBeenCalledTimes(1)
 
-    setWindowActive(false)
+    setWindowVisible(false)
     await vi.advanceTimersByTimeAsync(3 * 300_000)
     expect(counts).toHaveBeenCalledTimes(1)
 
-    setWindowActive(true)
+    setWindowVisible(true)
     await nextTick()
     expect(counts).toHaveBeenCalledTimes(2)
-    setWindowActive(false)
+    setWindowVisible(false)
     await nextTick()
-    setWindowActive(true)
+    setWindowVisible(true)
     await nextTick()
     expect(counts).toHaveBeenCalledTimes(2)
   })
