@@ -1064,6 +1064,14 @@ a aplikace ji rozvede na zvláštní příloze k řádku 30. Finální přiznán
 nemá, aplikace označí upozorněním. Pokud jste ho ještě nepodali, vraťte ho do rozpracovaného
 stavu a znovu finalizujte.
 
+Osvobozené příjmy na řádcích 109 (§ 19b) a 110 (§ 19) aplikace rozvede na zvláštní příloze
+podle právního základu osvobození z potvrzeného posouzení, například bezúplatné příjmy podle
+§ 19b odst. 2 písm. b) nebo členské příspěvky podle § 19 odst. 1 písm. a) bod 2. Ručně doložené
+osvobození dostane obecný text řádku. Součet položek přílohy se rovná částce řádku. Příloha
+nevstupuje do otisku podkladů ani do důkazu výpočtu, takže dříve finalizované přiznání se kvůli
+ní neukáže jako změněné. Jeho uložené XML ale přílohu nemá a EPO na to upozorní; chcete-li ji
+v podání mít, vraťte přiznání do rozpracovaného stavu a znovu finalizujte.
+
 Pracovní plocha pro posouzení neziskové organizace načítá podklady po stránkách. Nejprve
 zobrazí pouze souhrn zdrojů a potvrzenou historii. Koncept otevřete výslovně po volbě
 právního profilu a jeho důkazu; teprve potom procházíte účetní řádky, rozhodnutí,
