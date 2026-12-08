@@ -41,6 +41,8 @@ export interface WindowFrameInitMessage {
   singlePanel?: boolean
   menuItems?: WorkspaceMenuItem[]
   openTabs?: WorkspaceOpenTab[]
+  /** Sdílené zázemí, které hlavní stránka už načetla (`api/sharedSeed.ts`). */
+  seed?: Record<string, unknown>
 }
 
 export interface WindowFrameStateMessage {
@@ -61,13 +63,17 @@ export interface WindowFrameStateMessage {
   menuItems?: WorkspaceMenuItem[]
   openTabs?: WorkspaceOpenTab[]
   invalidation?: { supplierId: number; resource: string; self?: boolean }
+  /** Krok v historii okna (tlačítko Zpět/Vpřed panelu). */
+  history?: -1 | 1
+  /** Navigace uvnitř okna („Otevřít vedle" do panelu, kde už okno je). */
+  navigateTo?: string
 }
 
 export type WindowFrameParentMessage = WindowFrameInitMessage | WindowFrameStateMessage
 
 export type WindowFrameChildMessage =
   | { type: 'myucto-window-ready'; id: string }
-  | { type: 'myucto-window-route'; id: string; fullPath: string; title: string; subtitle?: string | null }
+  | { type: 'myucto-window-route'; id: string; fullPath: string; title: string; subtitle?: string | null; canGoBack?: boolean; canGoForward?: boolean }
   | { type: 'myucto-window-navigate'; id: string; to: RouteLocationRaw; newPane?: boolean; placement?: 'beside' | 'right' | 'tab' }
   | { type: 'myucto-window-key'; id: string; event: WindowFrameKeyboardEvent }
   | { type: 'myucto-window-activate'; id: string }
@@ -120,9 +126,13 @@ export function isWindowFrameParentMessage(value: unknown, id: string): value is
   if (message.type === 'myucto-window-init') {
     return (typeof message.to === 'string' || (!!message.to && typeof message.to === 'object'))
       && (message.purchaseCapture === undefined || message.purchaseCapture instanceof File)
+      && (message.seed === undefined || (!!message.seed && typeof message.seed === 'object' && !Array.isArray(message.seed)))
   }
   return message.type === 'myucto-window-state'
     && (message.refreshAuth === undefined || typeof message.refreshAuth === 'boolean')
+    && (message.history === undefined || message.history === -1 || message.history === 1)
+    && (message.navigateTo === undefined || (typeof message.navigateTo === 'string'
+      && message.navigateTo.startsWith('/') && !message.navigateTo.startsWith('//')))
 }
 
 export function isWindowFrameChildMessage(value: unknown): value is WindowFrameChildMessage {

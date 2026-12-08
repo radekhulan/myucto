@@ -26854,6 +26854,7 @@
     }
   },
   "common": {
+    "rate_limited": "Příliš mnoho požadavků, zkuste to za chvíli.",
     "renumber_by_date": "Přečíslovat podle data",
     "window_data_changed": "Data se mezitím změnila.",
     "window_data_changed_reload": "Obnovit",

@@ -14,6 +14,7 @@ import { getWindowManager, setWindowManager } from './windowRegistry'
 import { manualSwitchDestination } from '@/composables/useSupplierSwitch'
 import { changedAreas, isWindowAffected } from './dataDependencies'
 import { NEW_TAB_PATH } from './windowTabs'
+import { forgetSharedResource, sharedSeedFor } from '@/api/sharedSeed'
 export { getWindowManager } from './windowRegistry'
 
 interface WindowRuntime {
@@ -31,6 +32,8 @@ interface WindowRuntime {
   customTitle: string | null
   /** Změna dat čekající na doručení. Skryté okno ji dostane až při zobrazení. */
   staleChange: { resource: string, self: boolean } | null
+  /** Historie uvnitř okna; obyčejné odkazy navigují v okně, ne do nového. */
+  frameHistory: { back: boolean, forward: boolean }
 }
 
 interface WindowManagerOptions {
@@ -182,8 +185,8 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
       fullPath: runtime.state.fullPath,
       title: runtime.state.title,
       loading: false,
-      canGoBack: visitIndex > 0,
-      canGoForward: visitIndex < visits.length - 1,
+      canGoBack: visitIndex > 0 || runtime.frameHistory.back,
+      canGoForward: visitIndex < visits.length - 1 || runtime.frameHistory.forward,
     })
   }
 
@@ -343,7 +346,7 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
     const runtime: WindowRuntime = {
       state: storedState, router: resolver, app: null, root, portal,
       observer: null, removeAfterEach: () => {}, scrollTop: 0, scrollLeft: 0, focus: null,
-      surface: null, customTitle: null, staleChange: null,
+      surface: null, customTitle: null, staleChange: null, frameHistory: { back: false, forward: false },
     }
     root.addEventListener('focusin', event => {
       if (event.target instanceof HTMLElement) runtime.focus = event.target
@@ -375,11 +378,12 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
           theme: 'light', locale: 'cs', globalShortcuts: [], ...options.appearance?.(runtime.state.fullPath), paneId: runtime.state.paneId,
           canOpenRight: runtime.state.paneId ? paneForCtrlClick(runtime.state.paneId, workspace.panes) !== null : false,
           canOpenRightWithSplit: runtime.state.paneId ? rightPanePlan(runtime.state.paneId, workspace.panes, workspace.maximumPaneCount) !== null : false }),
-        route: (fullPath, title, subtitle) => {
+        route: (fullPath, title, subtitle, history) => {
           if (!runtimes.has(state.id)) return
           runtime.state.fullPath = fullPath
           runtime.state.title = title
           runtime.state.subtitle = subtitle
+          if (history) runtime.frameHistory = history
           syncPane(runtime)
           runtime.surface?.update()
         },
@@ -406,6 +410,15 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
               // Změna firmy parkuje panely; zdrojový report musí zůstat vedle detailu.
               if (runtime.state.paneId === null) await display(runtime, sourcePane, false)
               if (destroyed || sourceGeneration !== generation || runtimes.get(runtime.state.id) !== runtime) return
+              // Okno v cílovém panelu (při jednom panelu zdrojové okno) přejde na cíl samo.
+              // Nové okno je celá aplikace v iframe, takže proklik ze seznamu ho nezakládá.
+              const target = targetPane === sourcePane ? runtime : windowFor(targetPane)
+              if (target?.surface && (target.state.supplierId ?? 0) === (options.currentSupplier?.().id ?? 0)) {
+                const resolver = options.createRouter()
+                if (forwardGlobalNavigation(to, resolver)) return
+                const resolved = resolver.resolve(to)
+                if (resolved.matched.length && target.surface.navigate(resolved.fullPath)) return
+              }
               await open(to, targetPane, false, true, { source: runtime })
             })
             return
@@ -423,11 +436,9 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
               && runtime.state.fullPath.split(/[?#]/)[0] === NEW_TAB_PATH) remove(runtime)
           })
         },
+        // Okno už prošlo vlastní historii, pokračuje se předchozím oknem.
         history: direction => {
-          if (runtime.state.paneId && workspace.activePaneId === runtime.state.paneId) {
-            if (direction < 0) void manager.previous()
-            else void manager.next()
-          }
+          if (runtime.state.paneId && workspace.activePaneId === runtime.state.paneId) void enqueue(() => traverse(direction))
         },
         keyboard: event => {
           if (runtime.state.paneId && workspace.activePaneId === runtime.state.paneId) options.keyboard?.(event)
@@ -435,6 +446,7 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
         globalNavigate: (to, mode) => options.globalNavigate?.(to, mode),
         switchCompany: (id, to) => { void manager.switchCompany(id, to) },
         mutation: ({ resource, path }) => dataChanged(runtime.state.supplierId ?? 0, resource, path, runtime),
+        seed: () => sharedSeedFor(supplier.id),
         error: error => { options.onError(error) },
         accessRevoked: () => {
           const paneId = runtime.state.paneId
@@ -564,6 +576,16 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
     }
   }
 
+  /** Zpět/Vpřed: nejdřív historie okna v panelu, po jejím konci předchozí okno. */
+  async function step(direction: -1 | 1): Promise<void> {
+    const active = windowFor(workspace.activePaneId)
+    if (active?.surface && (direction < 0 ? active.frameHistory.back : active.frameHistory.forward)) {
+      active.surface.history(direction)
+      return
+    }
+    await traverse(direction)
+  }
+
   const stopActivity = watch(() => [workspace.activePaneId, workspace.windows.map(window => `${window.id}:${window.paneId}`).join(',')], () => {
     for (const runtime of runtimes.values()) {
       const active = runtime.state.paneId !== null && workspace.activePaneId === runtime.state.paneId
@@ -577,6 +599,7 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
   }, { flush: 'sync' })
 
   function dataChanged(supplierId: number, resource: string, path: string, origin: WindowRuntime | null): void {
+    forgetSharedResource(resource)
     options.onMutation?.(supplierId, path)
     const areas = changedAreas(path)
     let visibleChange = false
@@ -647,8 +670,8 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
     closeWindows: ids => enqueue(() => closeWindows(ids)),
     openTab: duplicateWindowId => enqueue(() => openTab(duplicateWindowId)),
     reloadPane: paneId => enqueue(() => reloadPane(paneId)),
-    previous: () => enqueue(() => traverse(-1)),
-    next: () => enqueue(() => traverse(1)),
+    previous: () => enqueue(() => step(-1)),
+    next: () => enqueue(() => step(1)),
     toggleRecent: () => enqueue(async () => {
       const active = windowFor(workspace.activePaneId)
       const recent = workspace.windows.find(window => window.id !== active?.state.id)

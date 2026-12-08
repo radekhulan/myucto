@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { ICONS } from '@/components/ui/buttonStyles'
+import { windowVisible } from '@/workspace/windowActivity'
 import {
   dismissMaintenanceNotice,
   dismissedMaintenanceNotices,
@@ -71,7 +72,10 @@ function range(notice: MaintenanceNotice): string {
 onMounted(() => {
   clock = setInterval(() => { now.value = Date.now() }, CLOCK_TICK_MS)
   if (props.poll) {
-    refresher = setInterval(() => { void refreshMaintenanceNotices() }, REFRESH_EVERY_MS)
+    // Skrytá stránka ani okno ve skryté záložce pracovní plochy hlášky nenačítají.
+    refresher = setInterval(() => {
+      if (!document.hidden && windowVisible.value) void refreshMaintenanceNotices()
+    }, REFRESH_EVERY_MS)
   }
 })
 

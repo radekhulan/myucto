@@ -3,6 +3,8 @@ import { flushPromises } from '@vue/test-utils'
 import type { Router } from 'vue-router'
 import type { WindowContext } from '@/workspace/windowContext'
 import { startWindowFrame } from '@/workspace/windowFrame'
+import { takeSharedSeed } from '@/api/sharedSeed'
+import { setWindowVisible, windowVisible } from '@/workspace/windowActivity'
 
 const mocks = vi.hoisted(() => ({
   router: undefined as Router | undefined,
@@ -15,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   ensureLocaleLoaded: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock('@/api/client', () => ({ setForbiddenPermissionHandler: vi.fn() }))
+vi.mock('@/api/client', () => ({ setForbiddenPermissionHandler: vi.fn(), setRateLimitMessage: vi.fn() }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({
   refresh: mocks.refresh, bootstrapWorkspace: mocks.bootstrapWorkspace, setSessionCsrfToken: mocks.setSessionCsrfToken,
 }) }))
@@ -67,18 +69,23 @@ function message(type: 'myucto-window-init' | 'myucto-window-state', extra: Reco
   }))
 }
 
-async function boot() {
+async function boot(init: Record<string, unknown> = {}) {
   // Frame listeners normally live for the lifetime of its document.
   const add = window.addEventListener.bind(window)
   vi.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
     add(type, listener, options)
     cleanups.push(() => window.removeEventListener(type, listener, options))
   })
+  const addDocument = document.addEventListener.bind(document)
+  vi.spyOn(document, 'addEventListener').mockImplementation((type, listener, options) => {
+    addDocument(type, listener, options)
+    cleanups.push(() => document.removeEventListener(type, listener, options))
+  })
   const postMessage = vi.fn()
   vi.stubGlobal('parent', { postMessage, getComputedStyle: window.getComputedStyle.bind(window) })
   document.body.innerHTML = '<div id="app"></div>'
   const started = startWindowFrame(frame)
-  message('myucto-window-init')
+  message('myucto-window-init', init)
   await started
   await flushPromises()
   return postMessage
@@ -246,5 +253,64 @@ describe('window frame updates', () => {
     } finally {
       observer.disconnect()
     }
+  })
+  it('obyčejný klik a navigace řádku zůstanou v okně, nové okno jen na výslovný pokyn', async () => {
+    const post = await boot({ paneId: 'primary' })
+    const navigations = () => post.mock.calls.map(([data]) => data).filter(data => data.type === 'myucto-window-navigate')
+    const link = (href: string) => {
+      const anchor = document.createElement('a')
+      anchor.href = href
+      document.querySelector('[data-content]')!.append(anchor)
+      return anchor
+    }
+
+    link('/other').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
+    await flushPromises()
+    expect(mocks.router!.currentRoute.value.fullPath).toBe('/other')
+    expect(navigations()).toHaveLength(0)
+
+    await mocks.context!.navigate!('/accounting/journal')
+    await flushPromises()
+    expect(mocks.router!.currentRoute.value.fullPath).toBe('/accounting/journal')
+    expect(navigations()).toHaveLength(0)
+
+    link('/report').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, shiftKey: true }))
+    await flushPromises()
+    expect(navigations()).toEqual([expect.objectContaining({ to: '/report', placement: 'tab' })])
+    expect(mocks.router!.currentRoute.value.fullPath).toBe('/accounting/journal')
+  })
+
+  it('hlásí historii okna a krok zpět z panelu provede uvnitř okna', async () => {
+    const post = await boot({ paneId: 'primary' })
+    const routes = () => post.mock.calls.map(([data]) => data).filter(data => data.type === 'myucto-window-route')
+    expect(routes().at(-1)).toMatchObject({ fullPath: '/report', canGoBack: false, canGoForward: false })
+
+    await mocks.router!.push('/other')
+    await flushPromises()
+    expect(routes().at(-1)).toMatchObject({ fullPath: '/other', canGoBack: true, canGoForward: false })
+
+    message('myucto-window-state', { history: -1 })
+    await flushPromises()
+    expect(mocks.router!.currentRoute.value.fullPath).toBe('/report')
+    expect(routes().at(-1)).toMatchObject({ fullPath: '/report', canGoBack: false, canGoForward: true })
+    expect(post.mock.calls.some(([data]) => data.type === 'myucto-window-history')).toBe(false)
+  })
+
+  it('převezme sdílené zázemí z úvodní zprávy a viditelnost okna podle panelu od shellu', async () => {
+    await boot({ active: false, paneId: null, seed: { '/auth/me': { user: { id: 5 } }, '/unknown': 1 } })
+    expect(takeSharedSeed('/auth/me')).toEqual({ data: { user: { id: 5 } } })
+    expect(takeSharedSeed('/unknown')).toBeNull()
+    expect(windowVisible.value).toBe(false)
+    // Neaktivní, ale zobrazené v sousedním panelu: dál polluje.
+    message('myucto-window-state', { active: false, paneId: 'secondary-2' })
+    await flushPromises()
+    expect(windowVisible.value).toBe(true)
+    message('myucto-window-state', { active: false, paneId: null })
+    await flushPromises()
+    expect(windowVisible.value).toBe(false)
+    message('myucto-window-state', { active: true, paneId: 'primary' })
+    await flushPromises()
+    expect(windowVisible.value).toBe(true)
+    setWindowVisible(true)
   })
 })
