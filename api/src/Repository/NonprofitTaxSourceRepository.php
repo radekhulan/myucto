@@ -261,9 +261,21 @@ final class NonprofitTaxSourceRepository
     {
         $fund = AccountRoleResolver::fromConnection($this->db)
             ->forDate($supplierId, $period['starts_on'])->account('result.funds');
-        $stmt = $this->db->pdo()->prepare("SELECT l.id, a.account_code LIKE '648%' AS is_release, l.side,
-                EXISTS (SELECT 1 FROM journal_entries ro WHERE ro.supplier_id=e.supplier_id AND ro.reversed_by=e.id)
-                    OR EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id=e.supplier_id AND rp.reversal_entry_id=e.id) AS is_reversal
+        $stmt = $this->db->pdo()->prepare(self::fundLinesSql($supplierId) . $this->lock($currentRead));
+        $stmt->execute([$supplierId, $period['starts_on'], $period['ends_on'], $fund . '%', $fund . '%', $fund . '%', $fund . '%']);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Poddotazy na storno (`reversed_by`, `journal_pair_reversals`) jsou omezené na firmu konstantou, ne korelací
+     * `x.supplier_id=e.supplier_id`: MariaDB (`exists_to_in`) je převádí na materializaci a korelaci přitom vytáhne ven,
+     * takže materializace procházela stornované zápisy (u `o` i s jejich řádky) všech firem.
+     */
+    private static function fundLinesSql(int $supplierId): string
+    {
+        return "SELECT l.id, a.account_code LIKE '648%' AS is_release, l.side,
+                EXISTS (SELECT 1 FROM journal_entries ro WHERE ro.supplier_id={$supplierId} AND ro.reversed_by=e.id)
+                    OR EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id={$supplierId} AND rp.reversal_entry_id=e.id) AS is_reversal
             FROM journal_entries e
             JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
             JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
@@ -285,15 +297,15 @@ final class NonprofitTaxSourceRepository
                     OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_entries o
                       JOIN journal_entry_lines ol ON ol.supplier_id=o.supplier_id AND ol.entry_id=o.id AND ol.side='credit'
                       JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id
-                      WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id AND oa.account_code LIKE ?
+                      WHERE o.supplier_id={$supplierId} AND o.reversed_by IS NOT NULL AND o.reversed_by=e.id AND oa.account_code LIKE ?
                         AND NOT EXISTS (SELECT 1 FROM journal_entry_lines od
                           JOIN chart_of_accounts oda ON oda.supplier_id=od.supplier_id AND oda.id=od.account_id
                           WHERE od.supplier_id=o.supplier_id AND od.entry_id=o.id AND od.side='debit'
                             AND (ol.pair_no IS NULL OR od.pair_no=ol.pair_no)
                             AND (oda.account_code LIKE '648%' OR oda.account_code LIKE '9%')))
                     OR l.side='debit' AND e.reversed_by IS NULL
-                      AND NOT EXISTS (SELECT 1 FROM journal_entries o WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id)
-                      AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr WHERE pr.supplier_id=e.supplier_id
+                      AND NOT EXISTS (SELECT 1 FROM journal_entries o WHERE o.supplier_id={$supplierId} AND o.reversed_by IS NOT NULL AND o.reversed_by=e.id)
+                      AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr WHERE pr.supplier_id={$supplierId}
                           AND pr.reversal_entry_id=e.id AND pr.reversal_pair_no=l.pair_no)
                       AND EXISTS (SELECT 1 FROM journal_entry_lines c
                           JOIN chart_of_accounts ca ON ca.supplier_id=c.supplier_id AND ca.id=c.account_id
@@ -302,10 +314,8 @@ final class NonprofitTaxSourceRepository
                     OR l.side='debit' AND EXISTS (SELECT 1 FROM journal_pair_reversals pr
                       JOIN journal_entry_lines pl ON pl.supplier_id=pr.supplier_id AND pl.entry_id=pr.entry_id AND pl.pair_no=pr.pair_no AND pl.side='credit'
                       JOIN chart_of_accounts pa ON pa.supplier_id=pl.supplier_id AND pa.id=pl.account_id
-                      WHERE pr.supplier_id=e.supplier_id AND pr.reversal_entry_id=e.id AND pr.reversal_pair_no=l.pair_no AND pa.account_code LIKE ?)))
-            ORDER BY l.id" . $this->lock($currentRead));
-        $stmt->execute([$supplierId, $period['starts_on'], $period['ends_on'], $fund . '%', $fund . '%', $fund . '%', $fund . '%']);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+                      WHERE pr.supplier_id={$supplierId} AND pr.reversal_entry_id=e.id AND pr.reversal_pair_no=l.pair_no AND pa.account_code LIKE ?)))
+            ORDER BY l.id";
     }
 
     private function ledgerRows(int $supplierId, string $filter, array $params, bool $currentRead): array
