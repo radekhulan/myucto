@@ -113,7 +113,10 @@ final class PurchaseAdvanceDetailTest extends BankPostingTestCase
         self::assertSame(3630.0, $doc['entries'][0]['credit'], 'Zápis je uvedený celý.');
         $html = $this->container->get(AccountingDocumentPdfRenderer::class)->html($doc);
         self::assertStringContainsString('Platba hradí i další doklady (ZPF-UD-SH2, doklad bez čísla)', $html);
-        self::assertStringNotContainsString('#' . $third, $html);
+        // Interní id zálohy nesmí být v poznámce o sdílené platbě. Kontrolujeme jen ji: jinde v dokladu
+        // je např. „výpis #N“ s id bankovního výpisu, které se v čerstvé DB může shodovat s id zálohy.
+        self::assertSame(1, preg_match('~<div class="note-box">Platba hradí i další doklady.*?</div>~su', $html, $note));
+        self::assertStringNotContainsString('#' . $third, $note[0]);
         foreach ($this->postingItems($first) as $item) {
             self::assertArrayNotHasKey('shared_with', $item, 'Sekce Zaúčtování (API) pole nevrací, je jen pro tisk.');
         }
