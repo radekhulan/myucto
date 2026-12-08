@@ -10,10 +10,13 @@ import { authorizationGuard, applyAuthorizationMeta } from '@/router'
 import { sanitizeMenuItems, sanitizeOpenTabs, setOpenTabSelectHandler, workspaceMenuItems, workspaceOpenTabs } from './newTabData'
 import { createPaneRouter } from '@/router/createPaneRouter'
 import { setForbiddenPermissionHandler } from '@/api/client'
+import { installRateLimitNotice } from '@/api/rateLimitNotice'
+import { primeSharedSeed } from '@/api/sharedSeed'
 import { shortcutFromEvent, useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { paneCountFromShortcut, panelIndexFromShortcut } from '@/workspace/panelShortcuts'
-import { installFrameNavigation, internalAnchorNavigation } from '@/workspace/frameNavigation'
+import { installFrameNavigation, internalAnchorNavigation, type FrameHistoryState } from '@/workspace/frameNavigation'
 import { windowContextKey } from '@/workspace/windowContext'
+import { setWindowActive } from '@/workspace/windowActivity'
 import { installWindowDataRefresh } from '@/workspace/windowDataRefresh'
 import WindowStaleNotice from '@/components/workspace/WindowStaleNotice.vue'
 import Toaster from '@/components/Toaster.vue'
@@ -109,10 +112,14 @@ async function initialMessage(frame: WindowFrameBootstrap): Promise<WindowFrameI
 
 export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<void> {
   const init = await initialMessage(frame)
+  installRateLimitNotice()
   let purchaseCapture = init.purchaseCapture
   delete init.purchaseCapture
+  primeSharedSeed(init.seed)
+  delete init.seed
 
   const active = ref(init.active)
+  setWindowActive(init.active)
   const paneId = ref<WindowFramePaneId | null>(init.paneId ?? null)
   const canOpenRight = ref(init.canOpenRight === true)
   const canOpenRightWithSplit = ref(init.canOpenRightWithSplit === true)
@@ -153,7 +160,8 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
   let suppliedTitle = ''
   let suppliedSubtitle: string | null = null
   let routeMessageQueued = false
-  let lastRouteMessage: { fullPath: string; title: string; subtitle: string | null } | undefined
+  let lastRouteMessage: { fullPath: string; title: string; subtitle: string | null; canGoBack: boolean; canGoForward: boolean } | undefined
+  let frameHistory: FrameHistoryState | undefined
   const viewKey = ref(0)
   const dataRefresh = installWindowDataRefresh({
     path: () => router.currentRoute.value.path,
@@ -170,11 +178,13 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     routeMessageQueued = false
     const route = router.currentRoute.value
     const heading = root.querySelector('h1')?.textContent?.trim()
-    const message = { fullPath: route.fullPath, title: suppliedTitle || heading || route.fullPath, subtitle: suppliedSubtitle }
+    const message = { fullPath: route.fullPath, title: suppliedTitle || heading || route.fullPath, subtitle: suppliedSubtitle,
+      canGoBack: frameHistory?.canGoBack() ?? false, canGoForward: frameHistory?.canGoForward() ?? false }
     // Teleport anchors and report rows also trigger the title observer. Sending
     // unchanged metadata makes the shell unnecessarily reapply the frame state.
     if (lastRouteMessage?.fullPath === message.fullPath && lastRouteMessage.title === message.title
-      && lastRouteMessage.subtitle === message.subtitle) return
+      && lastRouteMessage.subtitle === message.subtitle && lastRouteMessage.canGoBack === message.canGoBack
+      && lastRouteMessage.canGoForward === message.canGoForward) return
     lastRouteMessage = message
     postWindowFrameMessage({
       type: 'myucto-window-route',
@@ -203,9 +213,8 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
           purchaseCapture = undefined
           return file
         },
-        navigate: async (to: RouteLocationRaw) => {
-          postWindowFrameMessage({ type: 'myucto-window-navigate', id: frame.id, to })
-        },
+        // Běžná navigace zůstává v tomto okně; nové okno otevírá jen výslovný pokyn.
+        navigate: async (to: RouteLocationRaw) => { await router.push(to) },
         setTitle: (title: string | null, subtitle?: string | null) => {
           suppliedTitle = title ?? ''
           suppliedSubtitle = subtitle ?? null
@@ -240,7 +249,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
   await router.push(init.to)
   await router.isReady()
   if (router.currentRoute.value.name !== 'purchase-invoice-ai-import') purchaseCapture = undefined
-  installFrameNavigation(router, direction => {
+  frameHistory = installFrameNavigation(router, direction => {
     postWindowFrameMessage({ type: 'myucto-window-history', id: frame.id, direction })
   }, () => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }))
 
@@ -263,6 +272,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     if (!isWindowFrameParentMessage(event.data, frame.id) || event.data.type !== 'myucto-window-state') return
     const state: WindowFrameParentMessage = event.data
     active.value = state.active
+    setWindowActive(state.active)
     if (state.paneId !== undefined) paneId.value = state.paneId
     if (state.canOpenRightWithSplit !== undefined) canOpenRightWithSplit.value = state.canOpenRightWithSplit
     if (state.canOpenRight !== undefined) canOpenRight.value = state.canOpenRight
@@ -276,6 +286,8 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     if (state.csrfToken) auth.setSessionCsrfToken(state.csrfToken)
     if (state.invalidation?.supplierId === frame.supplierId) window.dispatchEvent(new CustomEvent('myucto:window-data-changed', { detail: state.invalidation }))
     if (state.refreshAuth) void auth.refresh()
+    if (state.history) router.go(state.history)
+    if (state.navigateTo) void router.push(state.navigateTo)
   })
 
   window.addEventListener('keydown', (event) => {
@@ -309,17 +321,12 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     if (!navigation) return
     event.preventDefault()
     event.stopImmediatePropagation()
+    // Obyčejný klik naviguje v tomto okně jako v záložce prohlížeče. Každé okno
+    // je celá aplikace v iframe, takže okno navíc vzniká jen na výslovný pokyn
+    // (Ctrl/Shift+klik, „Otevřít vedle"); jinak se okna hromadila a pollovala.
     if (!navigation.newPane && !navigation.placement) {
-      const current = router.currentRoute.value
-      const destination = router.resolve(navigation.to)
-      const currentAgenda = payrollAgendaForRoute(current.name, current.query)
-      const payrollTab = currentAgenda !== undefined
-        && currentAgenda === payrollAgendaForRoute(destination.name, destination.query)
-        && event.target instanceof Element && event.target.closest('a[data-payroll-agenda-tab]') !== null
-      if (destination.path === current.path || payrollTab) {
-        void router.push(navigation.to)
-        return
-      }
+      void router.push(navigation.to)
+      return
     }
     postWindowFrameMessage({ type: 'myucto-window-navigate', id: frame.id, ...navigation })
   }, true)

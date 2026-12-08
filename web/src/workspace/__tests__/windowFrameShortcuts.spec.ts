@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/preferences', () => ({ preferencesApi: mocks }))
-vi.mock('@/api/client', () => ({ setForbiddenPermissionHandler: vi.fn() }))
+vi.mock('@/api/client', () => ({ setForbiddenPermissionHandler: vi.fn(), setRateLimitMessage: vi.fn() }))
 vi.mock('@/stores/auth', async () => {
   const { defineStore } = await import('pinia')
   return {

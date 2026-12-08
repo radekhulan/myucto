@@ -485,6 +485,31 @@ describe('workspace window manager', () => {
     expect(harness.errors).toEqual([])
   })
 
+  it.each([1, 2] as const)('„Otevřít vedle" při %i panelech pošle cíl oknu, které už v cílovém panelu je, a nové okno nezaloží', async panes => {
+    vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(() => undefined)
+    const harness = createHarness({ panes, frames: true, supplier: { id: 1, name: 'Firma A' } })
+    for (const pane of harness.store.panes) harness.attachPane(pane.id)
+    const ready = async (fullPath: string, pane: PaneId) => {
+      await harness.manager.open(fullPath, pane)
+      const state = harness.store.windows[0]!
+      const iframe = [...document.querySelectorAll<HTMLIFrameElement>('iframe')].at(-1)!
+      const post = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(() => undefined)
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: iframe.contentWindow,
+        data: { type: 'myucto-window-ready', id: state.id } }))
+      return { state, iframe, post }
+    }
+    const source = await ready('/editor/1', 'primary')
+    const target = panes === 1 ? source : await ready('/editor/9', 'secondary-2')
+    target.post.mockClear()
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: source.iframe.contentWindow, data: {
+      type: 'myucto-window-navigate', id: source.state.id, to: '/editor/2?tx=42&detail=1', placement: 'beside',
+    } }))
+    await vi.waitFor(() => expect(target.post.mock.calls.map(call => (call[0] as { navigateTo?: string }).navigateTo).filter(Boolean))
+      .toEqual(['/editor/2?tx=42&detail=1']))
+    expect(harness.store.windows).toHaveLength(panes)
+    expect(harness.errors).toEqual([])
+  })
+
   it('předá fotku právě jednou jen novému oknu AI importu', async () => {
     vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(() => undefined)
     const harness = createHarness({ frames: true, supplier: { id: 1, name: 'Firma A' } })
@@ -1039,6 +1064,46 @@ describe('workspace window manager', () => {
       await harness.manager.select(windows['/invoices/5/edit']!.id)
       await harness.manager.select(windows['/invoices']!.id)
       expect(invalidations(windows['/invoices']!.post)).toHaveLength(1)
+    })
+
+    it('Zpět v panelu projde nejdřív historii okna a teprve pak předchozí okna', async () => {
+      const harness = createHarness({ frames: true, supplier: { id: 1, name: 'Firma A' }, routerFactory: anyPath })
+      harness.attachPane('primary')
+      const windows = await openFrames(harness, ['/bank', '/invoices'])
+      const bank = windows['/bank']!
+      const invoices = windows['/invoices']!
+      const frame = document.querySelectorAll<HTMLIFrameElement>('iframe')[1]!
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: frame.contentWindow,
+        data: { type: 'myucto-window-route', id: invoices.id, fullPath: '/invoices/5', title: 'Faktura', canGoBack: true, canGoForward: false } }))
+      expect(harness.store.panes[0]).toMatchObject({ fullPath: '/invoices/5', canGoBack: true })
+
+      await harness.manager.previous()
+      expect(invoices.post.mock.calls.map(call => (call[0] as { history?: number }).history).filter(Boolean)).toEqual([-1])
+      expect(harness.store.windows).toHaveLength(2)
+      expect(harness.store.windows.find(window => window.paneId === 'primary')?.id).toBe(invoices.id)
+
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: frame.contentWindow,
+        data: { type: 'myucto-window-route', id: invoices.id, fullPath: '/invoices', title: 'Faktury', canGoBack: false, canGoForward: true } }))
+      await harness.manager.previous()
+      expect(harness.store.windows.find(window => window.paneId === 'primary')?.id).toBe(bank.id)
+    })
+
+    it('nové okno dostane v úvodní zprávě sdílené zázemí své firmy', async () => {
+      const { forgetSharedResponses, recordSharedResponse } = await import('@/api/sharedSeed')
+      forgetSharedResponses()
+      recordSharedResponse('/auth/me', 1, { user: { id: 9 } })
+      recordSharedResponse('/user/filters', 2, [])
+      const harness = createHarness({ frames: true, supplier: { id: 1, name: 'Firma A' }, routerFactory: anyPath })
+      harness.attachPane('primary')
+      vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(() => undefined)
+      await harness.manager.open('/bank', 'primary')
+      const frame = document.querySelector<HTMLIFrameElement>('iframe')!
+      const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => undefined)
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: frame.contentWindow,
+        data: { type: 'myucto-window-ready', id: harness.store.windows[0]!.id } }))
+      expect(post.mock.calls[0]![0]).toMatchObject({ type: 'myucto-window-init', seed: { '/auth/me': { user: { id: 9 } } } })
+      expect((post.mock.calls[0]![0] as { seed: Record<string, unknown> }).seed).not.toHaveProperty('/user/filters')
+      forgetSharedResponses()
     })
 
     it('okno, které uložilo v popupu, dostane změnu označenou jako vlastní', async () => {

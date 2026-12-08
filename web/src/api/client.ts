@@ -7,11 +7,33 @@ import { getWindowSupplierScope, requestSupplierId } from '@/workspace/supplierC
 import { postWindowFrameMessage } from '@/workspace/frameProtocol'
 import { ssoRequiredLoginPath } from '@/security/oidc'
 import { beginSsoRenewal } from '@/security/ssoRenewal'
+import { forgetSharedResource, recordSharedResponse, takeSharedSeed } from '@/api/sharedSeed'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
     suppressLoginRedirect?: boolean
+    /** GET už jednou zopakovaný po odpovědi 429. */
+    rateLimitRetried?: boolean
   }
+}
+
+/** Výchozí prodleva před opakováním GET po 429, když server neposlal `Retry-After`. */
+export const RATE_LIMIT_RETRY_MS = 1500
+/** Strop prodlevy, aby obrazovka nečekala na opakování déle, než uživatel vydrží. */
+const RATE_LIMIT_MAX_RETRY_MS = 10_000
+
+let rateLimitMessage: () => string = () => 'Příliš mnoho požadavků, zkuste to za chvíli.'
+/** Přeložený text hlášky pro 429; dodává ho aplikace, klient na i18n nesahá. */
+export function setRateLimitMessage(provider: () => string) {
+  rateLimitMessage = provider
+}
+
+export function rateLimitRetryDelay(retryAfter: unknown): number {
+  const seconds = Number(retryAfter)
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(seconds * 1000, RATE_LIMIT_MAX_RETRY_MS)
+  const date = typeof retryAfter === 'string' ? Date.parse(retryAfter) : Number.NaN
+  if (Number.isFinite(date)) return Math.min(Math.max(date - Date.now(), 0), RATE_LIMIT_MAX_RETRY_MS)
+  return RATE_LIMIT_RETRY_MS
 }
 
 const SSO_LOGIN_ENDPOINTS = ['/auth/login', '/auth/webauthn/login/options', '/auth/webauthn/login/verify']
@@ -66,6 +88,14 @@ api.interceptors.request.use((config) => {
   const locale = localStorage.getItem('locale') || 'cs'
   config.headers.set('Accept-Language', locale)
 
+  // Okno pracovní plochy převezme zázemí, které hlavní stránka už načetla (`sharedSeed.ts`).
+  if (getWindowSupplierScope() && (config.method ?? 'get').toLowerCase() === 'get' && !config.params) {
+    const shared = takeSharedSeed(config.url)
+    if (shared) {
+      config.adapter = async request => ({ data: shared.data, status: 200, statusText: 'OK', headers: {}, config: request, request: null })
+    }
+  }
+
   // Multi-supplier — aktuální supplier z localStorage (Pinia persist).
   // Když chybí/neplatný, server použije výchozí firmu účtu (users.default_supplier_id).
   const windowScope = getWindowSupplierScope()
@@ -102,12 +132,16 @@ api.interceptors.response.use(
     // dotčená okna (`workspace/dataDependencies.ts`). Okno v iframe mu ji pošle,
     // hlavní dokument ji vyvolá jako událost.
     const method = response.config.method?.toLowerCase() ?? 'get'
+    if (method === 'get' && !response.config.params && response.request !== null && !getWindowSupplierScope()) {
+      recordSharedResponse(response.config.url, Number(response.config.headers?.['X-Supplier-Id'] ?? 0) || 0, response.data)
+    }
     if (!['get', 'head', 'options'].includes(method)) {
       const path = new URL(response.config.url ?? '', window.location.origin).pathname.replace(/^\/api\//, '/')
       if (method === 'post' && ['/dashboard-widgets/query', '/v1/dashboard-widgets/query'].includes(path)) {
         return response
       }
       const resource = path.split('/')[1]
+      if (resource) forgetSharedResource(resource)
       if (resource && /^[a-z0-9-]+$/.test(resource)) {
         const scope = getWindowSupplierScope()
         if (scope) postWindowFrameMessage({ type: 'myucto-window-mutation', id: scope.windowId, resource, path })
@@ -126,6 +160,22 @@ api.interceptors.response.use(
     // ale její mlčení neznamená „vše v pořádku" — 401 ani 500 o kvótě nevypovídá
     // nic, takže blokující stav kvůli nim nesmí zhasnout.
     if (error.response?.headers) readStorageQuotaHeaders(error.response.headers, { trusted: false })
+
+    // 429: čtení se jednou zopakuje po `Retry-After`, zápis nikdy (mohl by se
+    // provést dvakrát). Uživatel dostane srozumitelný toast místo syrové odpovědi.
+    if (status === 429) {
+      const config = error.config
+      if (config && (config.method ?? 'get').toLowerCase() === 'get' && !config.rateLimitRetried && !config.signal?.aborted) {
+        config.rateLimitRetried = true
+        const delay = rateLimitRetryDelay(error.response?.headers?.['retry-after'])
+        return new Promise(resolve => setTimeout(resolve, delay)).then(() => api.request(config))
+      }
+      const message = rateLimitMessage()
+      error.response.data = { ...(error.response.data && typeof error.response.data === 'object' ? error.response.data : {}),
+        error: { code: 'rate_limited', message } }
+      window.dispatchEvent(new CustomEvent('myucto:rate-limited', { detail: { message } }))
+      return Promise.reject(error)
+    }
 
     if (status === 401 && [
       'unauthenticated',

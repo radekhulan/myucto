@@ -8,6 +8,7 @@ import {
   type MaybeRefOrGetter,
 } from 'vue'
 import { useSessionSecurityStore } from '@/stores/sessionSecurity'
+import { useWindowActive } from '@/workspace/windowActivity'
 
 export function useSessionAwarePolling(
   task: (signal: AbortSignal) => Promise<void>,
@@ -17,8 +18,11 @@ export function useSessionAwarePolling(
   const security = useSessionSecurityStore()
   const mounted = ref(false)
   const visible = ref(typeof document === 'undefined' || document.visibilityState === 'visible')
+  // Neaktivní okno pracovní plochy nepolluje; po aktivaci se úloha hned jednou spustí.
+  const windowActive = useWindowActive()
   const allowed = computed(() => mounted.value
     && visible.value
+    && windowActive.value
     && !security.privacyCurtain
     && toValue(enabled))
 

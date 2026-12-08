@@ -2,7 +2,12 @@ import { nextTick } from 'vue'
 import type { Router, RouteLocationRaw } from 'vue-router'
 import { internalRouteFromElement, prepareExternalAnchorNavigation } from './panelLinks'
 
-export function installFrameNavigation(router: Router, traverse: (direction: -1 | 1) => void, resetScroll: () => void): void {
+export interface FrameHistoryState {
+  canGoBack: () => boolean
+  canGoForward: () => boolean
+}
+
+export function installFrameNavigation(router: Router, traverse: (direction: -1 | 1) => void, resetScroll: () => void): FrameHistoryState {
   const history = router.options.history
   const push = history.push.bind(history)
   const replace = history.replace.bind(history)
@@ -26,6 +31,10 @@ export function installFrameNavigation(router: Router, traverse: (direction: -1 
   router.afterEach((to, from, failure) => {
     if (!failure && to.path !== from.path) void nextTick(resetScroll)
   })
+  return {
+    canGoBack: () => position() > 0,
+    canGoForward: () => position() < length - 1,
+  }
 }
 
 export function internalAnchorNavigation(

@@ -96,6 +96,8 @@ if (ssoStepUpPopup) {
   app.directive('math', vMath)
   app.directive('select-on-focus', vSelectOnFocus)
   app.directive('column-labels', vColumnLabels)
+  const { installRateLimitNotice } = await import('@/api/rateLimitNotice')
+  installRateLimitNotice()
   app.mount('#app')
 
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {

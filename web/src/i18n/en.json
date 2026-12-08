@@ -26854,6 +26854,7 @@
     }
   },
   "common": {
+    "rate_limited": "Too many requests, please try again in a moment.",
     "renumber_by_date": "Renumber by date",
     "window_data_changed": "The data has changed in the meantime.",
     "window_data_changed_reload": "Reload",
