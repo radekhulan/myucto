@@ -187,7 +187,7 @@ async function save() {
 
 <template>
   <div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-    <div class="bg-surface rounded-xl shadow-lg max-w-md w-full max-h-[85vh] overflow-y-auto p-5">
+    <div class="bg-surface rounded-xl shadow-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5">
       <h3 class="text-lg font-semibold mb-3">
         {{ isEdit ? t('bank.posting.rule_edit_title') : t('bank.posting.rule_create_title') }}
       </h3>
