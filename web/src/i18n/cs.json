@@ -20294,6 +20294,18 @@
       "responsibility": "Beru na vědomí, že zasahuji do uzamčeného období a že je to na mou odpovědnost jako účetního.",
       "confirm": "Přesto smazat"
     },
+    "create_analytic": {
+      "action": "Založit analytiku…",
+      "title": "Nová analytika",
+      "hint": "Analytický účet se založí v účtové osnově pod vybranou syntetikou a hned se vybere v poli. Typ a stranu zdědí po syntetice, číslo účtu později změnit nejde.",
+      "code_hint": "Navrhujeme další volné číslo. Můžete ho přepsat.",
+      "submit": "Založit a vybrat",
+      "err_duplicate": "Účet {code} už v účtové osnově existuje, může být neaktivní. Vyberte ho v poli nebo zvolte jiné číslo.",
+      "err_parent": "Syntetický účet {parent} v účtové osnově není nebo není aktivní.",
+      "err_forbidden": "Nemáte oprávnění zakládat účty v účtové osnově.",
+      "err_code": "Číslo účtu smí obsahovat jen číslice, písmena a tečku a celé může mít nejvýše {max} znaků.",
+      "open_chart": "Otevřít účtovou osnovu"
+    },
     "template": {
       "create_posting_rule": "Vytvořit pravidlo účtování",
       "create_expense": "Vytvořit nákladovou šablonu",

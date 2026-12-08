@@ -318,12 +318,14 @@ async function doMove() {
             <div>
               <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('product_posting.revenue_account') }}</label>
               <ChartAccountSelect v-model="form.revenue_account_code" :accounts="resultAccounts.revenueAccounts.value"
-                :placeholder="t('product_posting.by_document')" compact />
+                :placeholder="t('product_posting.by_document')" compact
+                allow-create create-parent="604" :create-name="form.name" @created="a => resultAccounts.accounts.value.push(a)" />
             </div>
             <div>
               <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('product_posting.expense_account') }}</label>
               <ChartAccountSelect v-model="form.expense_account_code" :accounts="resultAccounts.expenseAccounts.value"
-                :placeholder="t('product_posting.by_document')" compact />
+                :placeholder="t('product_posting.by_document')" compact
+                allow-create create-parent="504" :create-name="form.name" @created="a => resultAccounts.accounts.value.push(a)" />
             </div>
             <EntityDimensionDefaults ref="dimensionDefaults" entity="eshop/categories" :entity-id="editing?.id ?? null" />
           </div>

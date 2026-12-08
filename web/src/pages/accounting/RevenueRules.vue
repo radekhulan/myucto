@@ -315,7 +315,9 @@ onMounted(load)
         <div class="sm:col-span-2">
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.revenue_rules.form_target_account') }} *</label>
           <ChartAccountSelect v-model="form.target_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
-            :input-id="`${pageId}-target-account`" :aria-label="t('accounting.revenue_rules.form_target_account')" />
+            :input-id="`${pageId}-target-account`" :aria-label="t('accounting.revenue_rules.form_target_account')"
+            allow-create create-parent="602" :create-name="form.description_contains || form.name"
+            @created="a => resultAccounts.accounts.value.push(a)" />
           <p class="text-xs text-neutral-400 mt-1">{{ t('accounting.revenue_rules.target_account_hint') }}</p>
         </div>
 

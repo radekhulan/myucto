@@ -291,12 +291,14 @@ defineExpose({ runDryRun, dryRun })
       <div>
         <label :for="debitListId" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.debit') }}</label>
         <ChartAccountSelect v-model="form.debit_account_code" :input-id="debitListId"
-          :accounts="nonBankSide === 'debit' ? nonBankOptions : bankSideOptions" />
+          :accounts="nonBankSide === 'debit' ? nonBankOptions : bankSideOptions"
+          :allow-create="nonBankSide === 'debit'" :create-name="form.message_contains || form.name" />
       </div>
       <div>
         <label :for="creditListId" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.credit') }}</label>
         <ChartAccountSelect v-model="form.credit_account_code" :input-id="creditListId"
-          :accounts="nonBankSide === 'credit' ? nonBankOptions : bankSideOptions" />
+          :accounts="nonBankSide === 'credit' ? nonBankOptions : bankSideOptions"
+          :allow-create="nonBankSide === 'credit'" :create-name="form.message_contains || form.name" />
       </div>
     </div>
     <p class="text-xs text-neutral-500">{{ t('bank.posting.saldo_hint') }}</p>

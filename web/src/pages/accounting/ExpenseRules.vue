@@ -559,7 +559,9 @@ onMounted(async () => {
         <div v-else>
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.expense_rules.form_target_account') }}</label>
           <ChartAccountSelect v-model="form.target_account_code" :accounts="expenseAccounts"
-            :input-id="`${pageId}-target-account`" :aria-label="t('accounting.expense_rules.form_target_account')" />
+            :input-id="`${pageId}-target-account`" :aria-label="t('accounting.expense_rules.form_target_account')"
+            allow-create :create-parent="KIND_DEFAULT_ACCOUNT[form.expense_kind]" :create-name="form.description_contains"
+            @created="a => accounts.push(a)" />
           <p class="text-xs text-neutral-400 mt-1">{{ t('accounting.expense_rules.target_account_hint') }}</p>
         </div>
 

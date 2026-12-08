@@ -54,7 +54,9 @@ const form = reactive<Record<OtherItemPostingEvent, EventForm>>(Object.fromEntri
   }]
 })) as Record<OtherItemPostingEvent, EventForm>)
 
-const activeAccounts = computed(() => props.accounts.filter(account => account.is_active)
+// Analytika založená přímo z pole profilu; seznam účtů je vlastnictví rodiče.
+const createdAccounts = ref<ChartAccount[]>([])
+const activeAccounts = computed(() => [...props.accounts, ...createdAccounts.value].filter(account => account.is_active)
   .sort((a, b) => a.account_code.localeCompare(b.account_code)))
 const balanceAccounts = computed(() => activeAccounts.value.filter(account =>
   fitsOtherItemSide(account, receivable.value ? 'receivable' : 'payable')))
@@ -129,7 +131,8 @@ async function save() {
       <legend class="text-sm font-semibold">{{ t(`other_items.posting.event.${event}`) }}</legend>
       <div class="grid gap-3 sm:grid-cols-2">
         <label v-if="event === 'origin'" class="text-sm font-medium">{{ t('other_items.posting.kinds.item_account') }} ({{ t(itemColumn(event) === 'debit_account_code' ? 'other_items.posting.debit' : 'other_items.posting.credit') }})
-          <ChartAccountSelect v-model="form[event].item" :accounts="balanceAccounts" :placeholder="receivable ? '315' : '325'" class="mt-1 block" />
+          <ChartAccountSelect v-model="form[event].item" :accounts="balanceAccounts" :placeholder="receivable ? '315' : '325'" class="mt-1 block"
+            allow-create :create-parent="receivable ? '315' : '325'" :create-name="kind.name" @created="a => createdAccounts.push(a)" />
         </label>
         <div v-else class="text-sm">
           <span class="font-medium">{{ t(isComponent(event) ? 'other_items.posting.money_account' : 'other_items.posting.kinds.item_account') }} ({{ t(itemColumn(event) === 'debit_account_code' ? 'other_items.posting.debit' : 'other_items.posting.credit') }})</span>
@@ -137,7 +140,8 @@ async function save() {
         </div>
         <label class="text-sm font-medium">{{ otherLabel(event) }} ({{ t(otherColumn(event) === 'debit_account_code' ? 'other_items.posting.debit' : 'other_items.posting.credit') }})
           <ChartAccountSelect v-model="form[event].other" :accounts="otherAccounts(event)"
-            :placeholder="otherPlaceholder(event)" class="mt-1 block" />
+            :placeholder="otherPlaceholder(event)" class="mt-1 block"
+            :allow-create="event === 'origin' || isComponent(event)" :create-name="kind.name" @created="a => createdAccounts.push(a)" />
           <span v-if="event !== 'origin'" class="mt-1 block text-xs font-normal text-neutral-500">{{ t(`other_items.posting.money_hint.${event}`) }}</span>
         </label>
         <label class="text-sm font-medium sm:col-span-2">{{ t('other_items.posting.description_template') }}

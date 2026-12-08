@@ -45,6 +45,29 @@ předkontacích a šablonách.
 > Novou syntetiku tímto formulářem založit nejde. Pro řízený hromadný přenos slouží import
 > (viz [§ 66.5](#665-krok-za-krokem-import-a-export-osnovy)).
 
+### Založení analytiky přímo z pravidla nebo šablony
+
+Chybí-li vám analytika ve chvíli, kdy nastavujete pravidlo nebo šablonu, nemusíte obrazovku opouštět.
+U výběru účtu klikněte na ikonu **+** na pravém okraji pole, nebo na **Založit analytiku…** pod polem,
+když hledaný účet v osnově není. Otevře se okno **Nová analytika**:
+
+- **Syntetický účet (rodič)** se předvyplní podle zadaného čísla (např. `518.015` → `518`) nebo podle pole, například
+  u pravidla nákladů podle zvoleného druhu nákladu (služba → `518`, materiál → `501`). Nabízí se jen
+  syntetiky, které pole dovoluje, takže například u cílového účtu pravidla nákladů nejsou saldokontní,
+  daňové ani peněžní účty.
+- **Kód** navrhne další volné číslo analytiky (pod `518.010` a `518.020` je to `518.030`, bez analytik
+  `518.010`). Návrh můžete přepsat.
+- **Název** se předvyplní z hledaného textu, nebo z textu pravidla či šablony, ze kterého vzniká.
+
+Po kliknutí na **Založit a vybrat** se analytika založí v účtovém rozvrhu a rovnou vybere v poli.
+Platí stejné kontroly a oprávnění jako v účtovém rozvrhu. Existuje-li účet s tímto číslem (i neaktivní),
+okno to ohlásí a nabídne odkaz do účtového rozvrhu. Bez oprávnění k zápisu do účetnictví se akce nezobrazí.
+
+Akce je u výběru účtu v pravidlech nákladů a výnosů, v pravidlech zaúčtování banky (protiúčet, ne bankovní
+strana), v šablonách účetních zápisů, v předkontacích, v účetním profilu druhů ostatních pohledávek
+a závazků (účet položky a protiúčet vzniku, účet úroku a poplatku), u účtu úroku a poplatku vlastní kontace
+položky, ve výchozích účtech skladových položek a kategorií a v mapování mzdových kódů při převodu.
+
 ## 66.4 Krok za krokem: deaktivovat, aktivovat nebo smazat účet
 
 1. V seznamu najděte účet. Neaktivní účty zobrazíte přepínačem **Zobrazit neaktivní**.

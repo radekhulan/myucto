@@ -20294,6 +20294,18 @@
       "responsibility": "I understand that I am changing a locked period and that this is my responsibility as the accountant.",
       "confirm": "Delete anyway"
     },
+    "create_analytic": {
+      "action": "Create analytic account…",
+      "title": "New analytic account",
+      "hint": "The analytic account is created in the chart of accounts under the selected synthetic account and selected in the field right away. It inherits type and side from the synthetic account; the account number cannot be changed later.",
+      "code_hint": "We suggest the next free number. You can overwrite it.",
+      "submit": "Create and select",
+      "err_duplicate": "Account {code} already exists in the chart of accounts, possibly inactive. Select it in the field or choose another number.",
+      "err_parent": "Synthetic account {parent} is not in the chart of accounts or is not active.",
+      "err_forbidden": "You are not allowed to create accounts in the chart of accounts.",
+      "err_code": "The account number may contain only digits, letters and a dot, and the full number may have at most {max} characters.",
+      "open_chart": "Open chart of accounts"
+    },
     "template": {
       "create_posting_rule": "Create posting rule",
       "create_expense": "Create expense template",

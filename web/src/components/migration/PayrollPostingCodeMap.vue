@@ -157,11 +157,13 @@ async function save(): Promise<void> {
             </td>
             <td class="px-3 py-2 min-w-40">
               <ChartAccountSelect v-model="row.debit" :accounts="accounts" :disabled="!canEdit" compact
-                :aria-label="t('payroll_posting_import.code_map.debit_for', { code: label(row) })" />
+                :aria-label="t('payroll_posting_import.code_map.debit_for', { code: label(row) })"
+                allow-create :create-name="label(row)" @created="a => accounts.push(a)" />
             </td>
             <td class="px-3 py-2 min-w-40">
               <ChartAccountSelect v-model="row.credit" :accounts="accounts" :disabled="!canEdit" compact
-                :aria-label="t('payroll_posting_import.code_map.credit_for', { code: label(row) })" />
+                :aria-label="t('payroll_posting_import.code_map.credit_for', { code: label(row) })"
+                allow-create :create-name="label(row)" @created="a => accounts.push(a)" />
             </td>
           </tr>
         </tbody>

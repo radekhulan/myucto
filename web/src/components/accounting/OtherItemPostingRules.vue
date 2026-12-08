@@ -170,7 +170,8 @@ async function save(event: OtherItemOverrideEvent, reset = false) {
         </div>
         <form v-if="editing === event" class="mt-3 grid gap-3 sm:grid-cols-2" data-test="posting-form" @submit.prevent="save(event as OtherItemOverrideEvent)">
           <label class="text-sm font-medium">{{ isComponent(event) ? t(`other_items.posting.component_account.${event}`) : t('other_items.posting.money_account') }}
-            <ChartAccountSelect v-model="form.money" :accounts="moneyChoices" :placeholder="isComponent(event) ? rule(event)?.account_code ?? '' : MONEY_PREFIX[event]" class="mt-1 block" />
+            <ChartAccountSelect v-model="form.money" :accounts="moneyChoices" :placeholder="isComponent(event) ? rule(event)?.account_code ?? '' : MONEY_PREFIX[event]" class="mt-1 block"
+              :allow-create="isComponent(event)" :create-name="item.title" />
             <span class="mt-1 block text-xs font-normal text-neutral-500">{{ t(`other_items.posting.money_hint.${event}`) }}</span>
           </label>
           <label class="text-sm font-medium">{{ t('other_items.posting.description_template') }}

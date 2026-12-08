@@ -12,6 +12,7 @@ import PostingRuleChartAlignmentDialog from '@/components/accounting/PostingRule
 import { codebookTransferApi } from '@/api/codebookTransfer'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 
 // embedded = vykresleno jako záložka uvnitř ToolsPage.vue (Nástroje); hlavičku dodává obálka.
 defineProps<{ embedded?: boolean }>()
@@ -181,10 +182,6 @@ function accountName(code: string | null): string {
       </div>
     </div>
 
-    <datalist :id="`${pageId}-pr-coa-options`">
-      <option v-for="a in pickable" :key="a.id" :value="a.account_code">{{ a.account_code }} - {{ a.name }}</option>
-    </datalist>
-
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
     <section v-if="!loading && vatGroups.some(group => group.rates.length)" class="bg-surface border border-neutral-200 rounded-lg p-4 mb-4">
@@ -275,16 +272,16 @@ function accountName(code: string | null): string {
             </select>
           </label>
           <div v-if="!rateGroup">
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.posting_rules.debit') }}</label>
-            <input v-model="form.debit_account_code" :list="`${pageId}-pr-coa-options`" type="text"
-              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
-            <div class="text-xs text-neutral-500 mt-0.5">{{ accountName(form.debit_account_code || null) }}</div>
+            <label :for="`${pageId}-pr-debit`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.posting_rules.debit') }}</label>
+            <ChartAccountSelect v-model="form.debit_account_code" :accounts="accounts" :input-id="`${pageId}-pr-debit`"
+              :placeholder="t('accounting.template.account_search')" allow-create :create-name="form.description"
+              @created="a => accounts.push(a)" />
           </div>
           <div v-if="!rateGroup">
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.posting_rules.credit') }}</label>
-            <input v-model="form.credit_account_code" :list="`${pageId}-pr-coa-options`" type="text"
-              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
-            <div class="text-xs text-neutral-500 mt-0.5">{{ accountName(form.credit_account_code || null) }}</div>
+            <label :for="`${pageId}-pr-credit`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.posting_rules.credit') }}</label>
+            <ChartAccountSelect v-model="form.credit_account_code" :accounts="accounts" :input-id="`${pageId}-pr-credit`"
+              :placeholder="t('accounting.template.account_search')" allow-create :create-name="form.description"
+              @created="a => accounts.push(a)" />
           </div>
           <div v-if="error" class="text-sm text-danger-500">{{ error }}</div>
           <div class="flex justify-end gap-2 pt-2">

@@ -90,7 +90,8 @@ defineExpose({ save, dirty })
         <div>
           <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('product_posting.revenue_account') }}</label>
           <ChartAccountSelect v-model="revenue" :accounts="result.revenueAccounts.value" :disabled="!canEdit"
-            :placeholder="inherited('revenue') ?? t('product_posting.by_document')" data-test="product-revenue-account" />
+            :placeholder="inherited('revenue') ?? t('product_posting.by_document')" data-test="product-revenue-account"
+            allow-create create-parent="604" @created="a => result.accounts.value.push(a)" />
           <p class="mt-1 text-xs text-neutral-500">
             {{ inherited('revenue') ? t('product_posting.inherited', { code: inherited('revenue') }) : t('product_posting.revenue_hint') }}
           </p>
@@ -98,7 +99,8 @@ defineExpose({ save, dirty })
         <div>
           <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('product_posting.expense_account') }}</label>
           <ChartAccountSelect v-model="expense" :accounts="result.expenseAccounts.value" :disabled="!canEdit"
-            :placeholder="inherited('expense') ?? t('product_posting.by_document')" data-test="product-expense-account" />
+            :placeholder="inherited('expense') ?? t('product_posting.by_document')" data-test="product-expense-account"
+            allow-create create-parent="504" @created="a => result.accounts.value.push(a)" />
           <p class="mt-1 text-xs text-neutral-500">
             {{ inherited('expense') ? t('product_posting.inherited', { code: inherited('expense') }) : t('product_posting.expense_hint') }}
           </p>

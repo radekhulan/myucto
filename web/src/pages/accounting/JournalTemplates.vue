@@ -412,10 +412,12 @@ async function deleteTemplate(tpl: JournalTemplateSummary) {
         <div class="space-y-2">
           <div v-for="(row, index) in pairRows" :key="index" class="grid grid-cols-12 gap-2 items-start">
             <div class="col-span-12 sm:col-span-4 min-w-0">
-              <ChartAccountSelect v-model="row.debit_account_code" :accounts="pickable" :disabled="loading" :aria-label="t('accounting.pairs.col_debit')" />
+              <ChartAccountSelect v-model="row.debit_account_code" :accounts="pickable" :disabled="loading" :aria-label="t('accounting.pairs.col_debit')"
+                allow-create :create-name="row.line_text || form.name" @created="a => accounts.push(a)" />
             </div>
             <div class="col-span-12 sm:col-span-4 min-w-0">
-              <ChartAccountSelect v-model="row.credit_account_code" :accounts="pickable" :disabled="loading" :aria-label="t('accounting.pairs.col_credit')" />
+              <ChartAccountSelect v-model="row.credit_account_code" :accounts="pickable" :disabled="loading" :aria-label="t('accounting.pairs.col_credit')"
+                allow-create :create-name="row.line_text || form.name" @created="a => accounts.push(a)" />
             </div>
             <input v-model.number="row.default_amount" type="number" min="0" step="0.01" :placeholder="t('accounting.templates.default_amount')" class="col-span-10 sm:col-span-3 h-9 px-2 border border-neutral-300 rounded-md text-sm text-right" />
             <button type="button" @click="removePair(index)" :disabled="pairRows.length <= 1" class="col-span-2 sm:col-span-1 h-9 inline-flex items-center justify-center text-danger-500 hover:text-danger-600 disabled:opacity-30" :title="t('accounting.pairs.remove')">
@@ -445,7 +447,8 @@ async function deleteTemplate(tpl: JournalTemplateSummary) {
         <div class="space-y-2">
           <div v-for="(line, index) in form.lines" :key="index" class="grid grid-cols-12 gap-2 items-start">
             <div class="col-span-12 sm:col-span-6 min-w-0">
-              <ChartAccountSelect v-model="line.account_code" :accounts="pickable" :disabled="loading" :aria-label="t('accounting.manual.account_placeholder')" />
+              <ChartAccountSelect v-model="line.account_code" :accounts="pickable" :disabled="loading" :aria-label="t('accounting.manual.account_placeholder')"
+                allow-create :create-name="line.label || form.name" @created="a => accounts.push(a)" />
             </div>
             <select v-model="line.side" :aria-label="t('accounting.template.side')" class="col-span-4 sm:col-span-2 h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
               <option value="debit">{{ t('accounting.journal.side.debit') }}</option>
