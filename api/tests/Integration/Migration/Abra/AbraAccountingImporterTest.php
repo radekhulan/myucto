@@ -1781,12 +1781,149 @@ final class AbraAccountingImporterTest extends TestCase
     {
         $snapshot = $this->snapshot();
         self::assertFalse($this->transfer($snapshot)['blocked']);
-        $snapshot['faktura-vydana'][0]['popis'] = 'Changed synthetic source';
-        $report = $this->transfer($snapshot);
+        $changed = $snapshot;
+        $changed['faktura-vydana'][0]['sumCelkem'] = '131.00';
+        $changed['faktura-vydana'][0]['sumZklCelkem'] = '110.00';
+        $changed['faktura-vydana'][0]['polozkyDokladu'][0]['sumZkl'] = '110.00';
+        $changed['faktura-vydana'][0]['polozkyDokladu'][0]['sumCelkem'] = '131.00';
+        $report = $this->transfer($changed);
         self::assertTrue($report['blocked']);
         self::assertGreaterThan(0, $report['changed']);
+        self::assertSame('faktura-vydana', $report['conflicts'][0]['evidence']);
+        self::assertSame('SYN-2025-001', $report['conflicts'][0]['label']);
         self::assertSame(1, $this->countRows('invoices'));
         self::assertSame(3, $this->countRows('journal_entries'));
+        $stmt = $this->db->pdo()->prepare('SELECT total_with_vat FROM invoices WHERE supplier_id = ?');
+        $stmt->execute([$this->supplier]);
+        self::assertEquals(121.0, (float) $stmt->fetchColumn());
+    }
+
+    public function testSyncAcceptsSourceChangeOutsideAccountingContentWithoutOverwriting(): void
+    {
+        $snapshot = $this->snapshot();
+        self::assertFalse($this->transfer($snapshot)['blocked']);
+        $sync = $snapshot;
+        $sync['_meta']['mode'] = 'sync';
+        $sync['faktura-vydana'][0] += ['updatedBy' => 'code:SYNTHETIC', 'eetStavK' => 'eetStav.nevyzaduje',
+            'juhSum' => '121.00', 'stavMailK' => 'stavMail.odeslano'];
+        $sync['faktura-vydana'][0]['popis'] = 'Changed synthetic description';
+        $sync['banka'][0] += ['protiUcet' => 'code:311000', 'zuctovano' => 'true', 'nazFirmy' => 'Synthetic partner',
+            'buc' => '1000000013', 'smerKod' => 'code:0100'];
+
+        $report = $this->transfer($sync);
+
+        self::assertFalse($report['blocked'], json_encode($report));
+        self::assertSame(0, $report['changed']);
+        self::assertSame(1, $report['counts']['document_hash_refreshed'] ?? 0);
+        self::assertSame(1, $report['counts']['bank_hash_refreshed'] ?? 0);
+        self::assertSame(1, $this->countRows('invoices'));
+        self::assertSame(3, $this->countRows('journal_entries'));
+        $bank = $this->db->pdo()->prepare('SELECT bt.counterparty_account, bt.counterparty_bank, bt.counterparty_name
+            FROM bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id WHERE bs.supplier_id = ?');
+        $bank->execute([$this->supplier]);
+        self::assertSame(['counterparty_account' => '1000000013', 'counterparty_bank' => '0100',
+            'counterparty_name' => 'Synthetic partner'], $bank->fetch(\PDO::FETCH_ASSOC));
+        $repeat = $this->transfer($sync);
+        self::assertFalse($repeat['blocked']);
+        self::assertArrayNotHasKey('document_hash_refreshed', $repeat['counts']);
+    }
+
+    public function testSyncRepostsJournalEntryWhoseAccountChangedInSource(): void
+    {
+        $snapshot = $this->snapshot();
+        foreach (['604', '604000'] as $code) {
+            $snapshot['ucetni-osnova'][] = ['id' => $code, 'kod' => $code, 'nazev' => 'Synthetic account'];
+        }
+        self::assertFalse($this->transfer($snapshot)['blocked']);
+        $sync = $snapshot;
+        $sync['_meta']['mode'] = 'sync';
+        $sync['ucetni-denik'][0]['dalUcet'] = 'code:604000';
+        $sync['pohyb-na-uctech'][0]['dalUcet'] = 'code:604000';
+
+        $report = $this->transfer($sync);
+
+        self::assertFalse($report['blocked'], json_encode($report));
+        self::assertSame(1, $report['counts']['journal_entries_reposted'] ?? 0);
+        self::assertSame(3, $this->countRows('journal_entries'));
+        $credit = $this->db->pdo()->prepare("SELECT a.account_code FROM abra_flexi_import_map m
+            JOIN journal_entry_lines l ON l.entry_id = m.target_id AND l.side = 'credit'
+            JOIN chart_of_accounts a ON a.id = l.account_id
+            WHERE m.supplier_id = ? AND m.kind = 'ucetni-denik' AND m.abra_key = '1'");
+        $credit->execute([$this->supplier]);
+        self::assertSame('604000', $credit->fetchColumn());
+
+        $sync['ucetni-denik'][0]['sumTuz'] = '90.00';
+        $changedAmount = $this->transfer($sync);
+        self::assertTrue($changedAmount['blocked']);
+        self::assertSame('journal_amount_changed', $changedAmount['conflicts'][0]['reason']);
+    }
+
+    public function testSyncReversesJournalEntryRemovedFromSource(): void
+    {
+        $snapshot = $this->snapshot();
+        self::assertFalse($this->transfer($snapshot)['blocked']);
+        $sync = $snapshot;
+        $sync['_meta']['mode'] = 'sync';
+        $sync['_meta']['journal_deleted'] = ['3'];
+        $sync['ucetni-denik'] = array_slice($sync['ucetni-denik'], 0, 2);
+        $sync['pohyb-na-uctech'] = array_slice($sync['pohyb-na-uctech'], 0, 2);
+
+        $report = $this->transfer($sync);
+
+        self::assertFalse($report['blocked'], json_encode($report));
+        self::assertSame(1, $report['counts']['journal_entries_reversed_deleted'] ?? 0);
+        $reversed = $this->db->pdo()->prepare("SELECT e.reversed_by IS NOT NULL FROM abra_flexi_import_map m
+            JOIN journal_entries e ON e.id = m.target_id WHERE m.supplier_id = ? AND m.kind = 'ucetni-denik' AND m.abra_key = '3'");
+        $reversed->execute([$this->supplier]);
+        self::assertSame(1, (int) $reversed->fetchColumn());
+        $balance = $this->db->pdo()->prepare("SELECT COALESCE(SUM(CASE WHEN l.side = 'debit' XOR l.is_red_storno = 1 THEN l.amount ELSE -l.amount END), 0)
+            FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id
+            WHERE l.supplier_id = ? AND a.account_code = '221000'");
+        $balance->execute([$this->supplier]);
+        self::assertEquals(0.0, (float) $balance->fetchColumn());
+        self::assertSame(0, $this->transfer($sync)['counts']['journal_entries_reversed_deleted'] ?? 0);
+    }
+
+    public function testFirstSyncRepairsCounterpartyFromEarlierImport(): void
+    {
+        $snapshot = $this->snapshot();
+        self::assertFalse($this->transfer($snapshot)['blocked']);
+        $this->db->pdo()->prepare("UPDATE bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id
+            SET bt.counterparty_account = 'code:311000', bt.counterparty_bank = NULL WHERE bs.supplier_id = ?")
+            ->execute([$this->supplier]);
+        $sync = $snapshot;
+        $sync['_meta']['mode'] = 'sync';
+        $sync['_meta']['repair'] = ['banka' => [['id' => '301', 'buc' => '1000000013', 'smerKod' => 'code:0100']]];
+
+        $report = $this->transfer($sync);
+
+        self::assertFalse($report['blocked'], json_encode($report));
+        self::assertSame(1, $report['counts']['bank_counterparties_repaired'] ?? 0);
+        $bank = $this->db->pdo()->prepare('SELECT bt.counterparty_account, bt.counterparty_bank
+            FROM bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id WHERE bs.supplier_id = ?');
+        $bank->execute([$this->supplier]);
+        self::assertSame(['counterparty_account' => '1000000013', 'counterparty_bank' => '0100'], $bank->fetch(\PDO::FETCH_ASSOC));
+
+        $this->db->pdo()->prepare("UPDATE bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id
+            SET bt.counterparty_account = '1000000021' WHERE bs.supplier_id = ?")->execute([$this->supplier]);
+        self::assertArrayNotHasKey('bank_counterparties_repaired', $this->transfer($sync)['counts']);
+    }
+
+    public function testZeroAmountBankMovementIsSkippedInsteadOfFailingImport(): void
+    {
+        $snapshot = $this->snapshot();
+        $snapshot['banka'][] = ['id' => '302', 'kod' => 'SYN-B-002', 'datUcto' => '2025-06-03', 'mena' => 'code:CZK',
+            'sumCelkem' => '0.0', 'sumCelkemMen' => '0.0', 'typPohybuK' => 'typPohybu.prijem',
+            'banka' => ['id' => '1', 'evidencePath' => 'bankovni-ucet/1'], 'bankaUcet' => '1000000005', 'bankaKod' => '0100',
+            'popis' => 'Synthetic duplicate removed'];
+
+        $report = $this->transfer($snapshot);
+
+        self::assertFalse($report['blocked'], json_encode($report));
+        self::assertSame(0, $report['failed']);
+        self::assertSame(1, $report['counts']['movements_zero_skipped'] ?? 0);
+        self::assertContains('payment_zero_movements_skipped', $report['warnings']);
+        self::assertSame(1, $this->countRows('bank_transactions'));
     }
     public function testNewPaymentSynchronizesWithoutConflictingWithInvoicePaymentState(): void
     {

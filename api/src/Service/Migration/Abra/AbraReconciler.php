@@ -64,6 +64,11 @@ final class AbraReconciler
             $sourceName = 'stav-uctu';
             $turnoversPresent = false;
             foreach ($balances as $row) {
+                // Flexi vede stav účtu i po měnách. Korunový řádek nese celé obraty účtu v Kč,
+                // řádky cizích měn jen obraty v té měně; sečtené by obraty zdvojily.
+                if (array_key_exists('mena', $row) && AbraSource::currency($row['mena']) !== 'CZK') {
+                    continue;
+                }
                 $account = AbraSource::account($row['ucet'] ?? null);
                 if ($account === '') {
                     $complete = false;

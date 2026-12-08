@@ -82,13 +82,16 @@ připojení** ho odstraníte, ale jen dokud nebyla převedena jakákoli data.
 1. V části **Historie a protokol převodu** zvolte v poli **Běh převodu**
    poslední převod.
 2. Zkontrolujte, že protokol hlásí **Účetní kontrola souhlasí**. Při
-   **Účetní kontrola nesouhlasí** a při blokujících problémech převod další
+   **Účetní kontrola nesouhlasí** protokol vypíše rozdíly po účtech (strana,
+   částka v ABRA Flexi a v MyÚčtu). Při blokujících problémech převod další
    načtení neumožní, dokud důvody nevyřešíte.
-3. Projděte **Upozornění k převodu**. Každé upozornění říká, co ověřit
+3. Když protokol uvádí **Záznamy změněné ve zdroji, které převod nepřevzal**,
+   každý řádek nese číslo dokladu, důvod a odkaz na doklad nebo zápis v MyÚčtu.
+4. Projděte **Upozornění k převodu**. Každé upozornění říká, co ověřit
    (například doklad zůstal konceptem kvůli nejasnému členění DPH).
-4. V `Účetnictví` porovnejte předvahu a obraty s tím, co vidíte v ABRA Flexi.
-5. Ověřte doklady označené ke kontrole, zejména cizoměnové a opravné.
-6. Před podáním DPH ověřte přiznání se zdrojem a uzavření období.
+5. V `Účetnictví` porovnejte předvahu a obraty s tím, co vidíte v ABRA Flexi.
+6. Ověřte doklady označené ke kontrole, zejména cizoměnové a opravné.
+7. Před podáním DPH ověřte přiznání se zdrojem a uzavření období.
 
 **Jak poznáte, že je hotovo:** Protokol neobsahuje nevyřešená upozornění,
 účetní kontrola souhlasí a předvaha odpovídá zdroji. Po úspěšné kontrole
@@ -104,8 +107,25 @@ Po prvním převodu se výběr let skryje.
 3. Zkontrolujte protokol podle [§ 110.5](#1105-krok-za-krokem-kontrola-prevzeti).
 
 **Jak poznáte, že je hotovo:** U **Poslední načtení** je nové datum a výsledek
-je **Převod dokončen.** Již převzaté záznamy se neduplikují. Změny původních
-záznamů vyžadují vaši kontrolu.
+je **Převod dokončen.** Již převzaté záznamy se neduplikují.
+
+Co synchronizace se změnami v ABRA Flexi udělá:
+
+- Doklad, u kterého se ve zdroji změnil jen stav úhrady, poslední editor, EET
+  nebo vazby, se převezme bez konfliktu. Účetní obsah dokladu (data, částky,
+  protistrana) se nepřepisuje; jeho změna je konflikt ke kontrole.
+- Bankovní pohyb, který ve zdroji zaúčtovali až po převodu, se převezme bez
+  konfliktu a jeho zápis deníku se doplní. Symboly, protistrana a text pohybu se
+  podle zdroje aktualizují.
+- Zápis deníku, který ve zdroji přeúčtovali na jiný účet, se přeúčtuje i
+  v MyÚčtu. Změna částky nebo data zápisu je konflikt ke kontrole.
+- Zápis, který ve zdroji už není (smazaný nebo odúčtovaný doklad), se stornuje
+  k původnímu datu, aby předvaha zůstala shodná se zdrojem.
+- Zápis bez data změny (například odpis vygenerovaný modulem majetku) se dohledá
+  podle seznamu zápisů zdroje.
+
+Přeúčtování a storno se neprovedou v uzavřeném ani v uzamčeném období; takový
+zápis zůstane v protokolu jako konflikt.
 
 ## 110.7 Krok za krokem: produkty a stav skladu
 
@@ -131,6 +151,7 @@ a v protokolu nejsou upozornění vyžadující kontrolu.
 | **Převod se nezdařil.** | Chyba při čtení nebo kontrolách | Zkontrolujte výsledek a protokol, příčinu odstraňte a převod zopakujte |
 | **Převod byl zrušen.** | Zastavili jste ho | Již převedené záznamy zůstávají; spusťte převod znovu |
 | Doklad zůstal konceptem | Rozporné nebo neznámé členění DPH | Ověřte doklad podle důvodu v protokolu a doklad dokončete ručně |
+| Synchronizace hlásí záznamy změněné ve zdroji | Ve zdroji se po převodu změnil účetní obsah dokladu nebo zápisu, nebo zápis leží v uzavřeném období | Otevřete záznam odkazem v protokolu, změnu proveďte i v MyÚčtu (nebo ji ve zdroji vraťte) a načtěte data znovu |
 | Převod se zastavil kvůli pokladně | Zdrojové pohyby patří do více pokladen, nebo pokladní doklad obsahuje DPH | Řešení je ruční, viz [§ 110.9](#1109-podrobnosti-a-pravidla) |
 | Převod se zastavil kvůli limitu požadavků | Server omezil počet požadavků nebo je vyčerpán denní rozpočet | Počkejte na další den, nebo správce navýší limit |
 | Chyba při načítání průběhu | Dočasný problém spojení | Klikněte na **Obnovit stav** |
@@ -186,13 +207,19 @@ Převzaté faktury s jednoznačným tuzemským členěním DPH se uloží jako v
 nebo zaúčtované podle zdroje. Převod přitom nespouští automatické účtování ani
 skladový výdej; původní zápisy se přenášejí samostatně v deníku a v detailu
 faktury na ně vede odkaz. Doklady s nevyjasněným daňovým členěním zůstávají
-koncepty ke kontrole a nevstupují do evidence DPH.
+koncepty ke kontrole a nevstupují do evidence DPH. Haléřové zaokrouhlení bez daně
+(i se sazbou dokladu nebo mimo přiznání) a položka s nulovou sazbou bez daně na
+řádku odpočtu doklad konceptem nedělají; položka s nulovou sazbou do přiznání
+nevstupuje. Přípona písmeny u členění DPH (například `26 K`) označuje týž řádek
+přiznání.
 
 ### 110.9.3 Deník a kontroly
 
 Nulové řádky zdrojového deníku nemají účetní obrat a převod je vynechá; jejich
 počet uvede v protokolu. Účetní pohyby se kontrolují proti původním součtům.
-Změny již převzatých záznamů se automaticky nepřepisují a vyžadují kontrolu.
+Kontrola proti stavům účtů bere korunový řádek účtu; řádky cizích měn nesou
+obraty v měně a do kontroly se nepřičítají. Změny již převzatých záznamů
+popisuje [§ 110.6](#1106-krok-za-krokem-nacteni-novych-dat).
 
 Když ABRA změní počáteční stavy vybraného roku, synchronizace ověří původní
 zápisy a dorovná rozdíly novými účetními zápisy. Původní zápisy zůstanou
@@ -204,7 +231,19 @@ automatického účtování.
 ### 110.9.4 Úhrady
 
 Úhrada dokladu z jiného účetního roku se převede až při načtení roku bankovního
-nebo pokladního pohybu. Stornované pohyby se nepřebírají. Pokud ABRA stornuje
+nebo pokladního pohybu. Doklady minulých let, které ke dni převodu nejsou
+uhrazené, se převezmou jako doklady počátečního stavu, aby je saldokonto
+zobrazilo k otevíracímu zápisu účtu.
+
+Kurzový rozdíl úhrady a přecenění, které ABRA vede interním dokladem, se na
+doklad navážou jako kurzová vazba: saldokonto je přičte k předpisu dokladu
+a uhrazený doklad uzavře. Interní doklad k více dokladům se rozdělí podle částky
+vazby. Když částka nejde jednoznačně přiřadit, vazba zůstane ke kontrole.
+
+Přijatý doklad převezme platební údaje dodavatele (číslo účtu, kód banky, IBAN,
+variabilní a konstantní symbol), takže neuhrazený doklad jde zaplatit příkazem
+z MyÚčta. Daňový doklad k přijaté platbě (ZDD), který ABRA vede jako uhrazený
+bez data úhrady, má datum úhrady podle svého DUZP. Stornované pohyby se nepřebírají. Pokud ABRA stornuje
 již převedený pohyb, synchronizace jej označí ke kontrole a nepřepíše původní
 záznam bez zásahu účetní.
 
@@ -224,7 +263,15 @@ se připojí samostatně a nezapočítají se podruhé.
 ### 110.9.5 Pokladna a banka
 
 Pokladní doklad se zdrojovou DPH převod zastaví, protože jeho daňový rozpad
-zatím nelze bezpečně zachovat. Pokud zdrojové pohyby patří do více pokladen,
+zatím nelze bezpečně zachovat. Bankovní nebo pokladní pohyb s nulovou částkou
+(ve zdroji vynulovaná duplicita) převod vynechá a uvede v protokolu.
+
+Účet protistrany bankovního pohybu se přebírá z čísla účtu a kódu banky
+protistrany, případně z IBAN. Maskované číslo platební karty se jako účet
+nepřebírá. Při první synchronizaci po aktualizaci MyÚčta se jednorázově doplní
+účty protistran a platební údaje přijatých dokladů i u záznamů převzatých
+dřívější verzí převodu a kurzové rozdíly se navážou na doklady jako kurzová
+vazba. Ručně zadané údaje se nepřepisují. Pokud zdrojové pohyby patří do více pokladen,
 převod se zastaví před jejich sloučením do jedné cílové pokladny.
 
 U cizoměnových kontací banky a pokladny se vedle korunové částky uchovává také

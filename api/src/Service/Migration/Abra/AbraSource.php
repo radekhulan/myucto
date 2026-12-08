@@ -227,22 +227,38 @@ final class AbraSource
         return hash('sha256', json_encode(self::canonical($row), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * Otisk dokladu bez provozních polí, která ABRA mění i bez změny dokladu: stav a výše
+     * úhrady, vazby, poslední editor, EET a stav odeslání. Synchronizace jinak hlásí změnu
+     * u každého dokladu, který ve zdroji jen uhradili nebo otevřeli.
+     */
     public static function documentHash(array $row): string
     {
         $row = self::compactDocument($row);
-        foreach (['stavUhrK', 'datUhr', 'zbyvaUhradit', 'zbyvaUhraditMen', 'vazby', 'vazebni-doklady'] as $field) {
-            unset($row[$field], $row[$field . '@showAs']);
+        foreach (array_keys($row) as $field) {
+            if (preg_match(self::VOLATILE_DOCUMENT_FIELDS, (string) $field) === 1) unset($row[$field]);
         }
         return self::hash($row);
     }
 
+    /**
+     * Otisk bankovního či pokladního pohybu: pohyb sám, ne jeho zaúčtování ani párování.
+     * Kontace (`protiUcet`) a stav zaúčtování se ve zdroji mění, když pohyb zaúčtují až po
+     * převodu. Zápis deníku pak přijde samostatně jako nový řádek deníku.
+     */
     public static function movementHash(array $row): string
     {
         $row = self::compactDocument($row);
-        unset($row['vazby'], $row['vazebni-doklady']);
+        foreach (['vazby', 'vazebni-doklady', 'protiUcet', 'ucetProti', 'zuctovano', 'buc', 'smerKod', 'iban'] as $field) {
+            unset($row[$field], $row[$field . '@ref'], $row[$field . '@showAs']);
+        }
         if (self::bool($row['storno'] ?? null) !== true) unset($row['storno']);
         return self::hash($row);
     }
+
+    private const VOLATILE_DOCUMENT_FIELDS = '/^(?:stavUhrK|datUhr|zbyvaUhradit|zbyvaUhraditMen|juh[A-Za-z]*|vazby|vazebni-doklady'
+        . '|updatedBy|createdBy|eet[A-Za-z]*|stavMailK|stavOdpocetK|stavUzivK|zamekK|datUp[A-Za-z]*|stavUpomK|datTermin'
+        . '|datOdesl[A-Za-z]*)(?:@ref|@showAs)?$/D';
 
     public static function compactDocument(array $row): array
     {
@@ -272,7 +288,7 @@ final class AbraSource
             'typPohybuK', 'banka', 'banka@ref', 'pokladna', 'pokladna@ref', 'vypisCisDokl', 'bankaUcet', 'cisUctu',
             'bankaKod', 'kodBanky', 'varSym', 'konSym', 'specSym', 'protiUcet', 'ucetProti',
             'protiKodBanky', 'nazFirmy', 'firmaNazev', 'popis', 'poznam', 'zuctovano', 'storno', 'vazby',
-            'vazebni-doklady',
+            'vazebni-doklady', 'buc', 'smerKod', 'iban',
         ], true);
         $row = array_intersect_key($row, $fields);
         if ($taxedCash) $row['_taxedCash'] = true;

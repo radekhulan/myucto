@@ -23,6 +23,22 @@ export interface AbraFlexiCredentials {
   password: string
 }
 
+export interface AbraFlexiReconciliationYear {
+  year: number
+  ok: boolean
+  source?: string
+  differences?: Array<{ account: string; side: 'debit' | 'credit'; source: number; journal: number; difference: number }>
+}
+
+export interface AbraFlexiConflict {
+  evidence: string
+  source_key: string
+  label: string
+  reason: string
+  target_type: string
+  target_id: number
+}
+
 export interface AbraFlexiRun {
   id: number
   job_id: number
@@ -30,13 +46,14 @@ export interface AbraFlexiRun {
   protocol?: {
     warnings?: string[]
     blocked?: boolean
-    reconciliation?: { ok?: boolean; warnings?: string[]; years?: Array<{ year: number; ok: boolean }> }
+    reconciliation?: { ok?: boolean; warnings?: string[]; years?: AbraFlexiReconciliationYear[] }
     counts?: Record<string, number>
+    conflicts?: AbraFlexiConflict[]
     report?: {
       warnings?: string[]
       blockers?: string[]
       blocked?: boolean
-      reconciliation?: { ok?: boolean; warnings?: string[]; years?: Array<{ year: number; ok: boolean }> }
+      reconciliation?: { ok?: boolean; warnings?: string[]; years?: AbraFlexiReconciliationYear[] }
     }
   } | null
 }

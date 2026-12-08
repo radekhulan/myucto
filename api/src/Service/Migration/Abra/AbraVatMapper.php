@@ -19,7 +19,9 @@ final class AbraVatMapper
         if ($outside) {
             return $empty;
         }
-        $compactCode = preg_replace('/\s+/u', '', $sourceCode);
+        // Přípona písmeny (`26 K`, `40-41 KR`) je varianta téhož řádku přiznání; krácení
+        // odpočtu (`KR`) rozlišuje {@see VatReturnLineClassifier::purchaseFromLineSet()}.
+        $compactCode = (string) preg_replace('/[A-Z]+$/D', '', (string) preg_replace('/\s+/u', '', $sourceCode));
         if (preg_match('/^\d{2}(?:[-,]\d{2})*$/D', $compactCode) !== 1) {
             return ['code' => null, 'review' => true, 'deduction' => 'none', 'reverse' => false, 'fixed_asset' => false];
         }
@@ -59,6 +61,11 @@ final class AbraVatMapper
         if ($class['reverse']) {
             return ['code' => $class['code'], 'review' => true, 'deduction' => $class['deduction'],
                 'reverse' => true, 'fixed_asset' => $class['fixed_asset']];
+        }
+        // Nulová sazba bez daně na ř. 40/41 (typicky dodavatel neplátce zaúčtovaný členěním
+        // pro odpočet) do přiznání nepatří: řádky 40/41 nesou jen plnění se sazbou daně.
+        if (abs($rate) < 0.005 && !$hasVat) {
+            return $empty;
         }
         $code = match (true) {
             abs($rate - 21.0) < 0.01 => '40',

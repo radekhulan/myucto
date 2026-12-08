@@ -55,6 +55,26 @@ describe('ABRA Flexi transfer', () => {
     expect(wrapper.text()).not.toContain('PRIVATE-SOURCE-ID')
   })
 
+  it('lists changed records with links and reconciliation differences by account', async () => {
+    m.runs.mockResolvedValue([{ id: 3, job_id: 10, status: 'failed' }])
+    m.run.mockResolvedValue({ id: 3, job_id: 10, status: 'failed', protocol: { blocked: true, warnings: [],
+      conflicts: [
+        { evidence: 'faktura-prijata', source_key: 'SOURCE-ONLY-KEY', label: 'PF0001/2026', reason: 'source_changed', target_type: 'purchase_invoice', target_id: 41 },
+        { evidence: 'ucetni-denik', source_key: '99', label: '', reason: 'journal_amount_changed', target_type: 'journal_entry', target_id: 52 },
+      ],
+      reconciliation: { ok: false, years: [{ year: 2026, ok: false, differences: [{ account: '321000', side: 'credit', source: 100, journal: 90, difference: -10 }] }] } } })
+    const wrapper = await page()
+    const conflicts = wrapper.get('[data-testid="abra-conflicts"]')
+    expect(conflicts.text()).toContain('PF0001/2026')
+    expect(conflicts.text()).toContain('abra_flexi.conflict_reasons.source_changed')
+    expect(conflicts.text()).toContain('abra_flexi.conflict_reasons.journal_amount_changed')
+    expect(conflicts.text()).not.toContain('SOURCE-ONLY-KEY')
+    expect(conflicts.findAll('a').length).toBe(2)
+    const differences = wrapper.get('[data-testid="abra-reconciliation-differences"]')
+    expect(differences.text()).toContain('321000')
+    expect(differences.text()).toContain('abra_flexi.side_credit')
+  })
+
   it('uses backend defaults, allows changing the years and polls the resulting job', async () => {
     const wrapper = await page()
     const years = wrapper.findAll('[data-testid="abra-years"] input[type="checkbox"]')

@@ -52,7 +52,10 @@ final class AbraDocumentMapper
             if ($mapped['vat_requires_review']) {
                 $taxClassificationRequiresReview = true;
             }
-            if ($kind === 'purchase' && ($mapped['vat_deduction'] !== 'none' || abs($mapped['vat']) >= 0.005)) {
+            // Haléřové zaokrouhlení DPH mimo přiznání (`000P`, základ do 1 Kč) není druhý
+            // způsob odpočtu dokladu.
+            $roundingOnly = $mapped['vat_deduction'] === 'none' && abs($mapped['base']) <= 1.0 && abs($mapped['vat']) < 0.05;
+            if ($kind === 'purchase' && !$roundingOnly && ($mapped['vat_deduction'] !== 'none' || abs($mapped['vat']) >= 0.005)) {
                 $deductions[$mapped['vat_deduction']] = true;
             }
             if ($mapped['quantity'] === 0.0 && ($mapped['base'] !== 0.0 || $mapped['vat'] !== 0.0 || $mapped['total'] !== 0.0)) {
@@ -61,8 +64,10 @@ final class AbraDocumentMapper
         }
         if ($kind === 'purchase') {
             foreach ($items as &$item) {
+                // Haléřové vyrovnání (řádek „Zaokrouhleno" bez daně, i se sazbou dokladu)
+                // vedle zdaněných položek kontrolu DPH nepotřebuje.
                 if (!$item['vat_requires_review'] || $item['source_vat_class'] !== '40-41'
-                    || $item['vat_rate'] !== 0.0 || abs($item['base']) > 1.0
+                    || abs($item['base']) > 1.0
                     || $item['vat'] !== 0.0 || abs($item['total'] - $item['base']) > 0.02) {
                     continue;
                 }
@@ -221,6 +226,7 @@ final class AbraDocumentMapper
                 && count(array_column($items, 'is_fixed_asset')) === count($items)
                 && !in_array(false, array_column($items, 'is_fixed_asset'), true),
             'partner' => $partner,
+            ...self::paymentDetails($row),
             'settlement_account' => AbraSource::account($row['primUcet'] ?? null),
             'counter_account' => AbraSource::account($row['protiUcet'] ?? null),
             'document_type' => AbraSource::reference($row['typDokl'] ?? null),
@@ -235,9 +241,34 @@ final class AbraDocumentMapper
             'rounding' => $total['rounding'],
             'paid_total' => max(0.0, abs($total['total']) - abs((float) (AbraSource::number($foreign
                 ? ($row['zbyvaUhraditMen'] ?? null) : ($row['zbyvaUhradit'] ?? null)) ?? abs($total['total'])))),
-            'paid_at' => AbraSource::date($row['datUhr'] ?? null),
+            // Daňový doklad k přijaté platbě (ZDD) ABRA vede uhrazený bez data úhrady. Datem
+            // přijetí úplaty je jeho DUZP (§ 21 odst. 1 ZDPH); bez data by ho saldokonto
+            // nepovažovalo za uhrazený.
+            'paid_at' => AbraSource::date($row['datUhr'] ?? null) ?? ($isTaxDocument ? $taxDate : null),
             'blockers' => array_values(array_unique($blockers)),
             'warnings' => array_values(array_unique($warnings)),
+        ];
+    }
+
+    /**
+     * Platební údaje přijatého dokladu: účet dodavatele (`buc`, `smerKod`), IBAN, VS a KS.
+     *
+     * @return array{payment_account:string,payment_bank_code:string,payment_iban:string,
+     *     payment_variable_symbol:string,payment_constant_symbol:string}
+     */
+    public static function paymentDetails(array $row): array
+    {
+        $account = AbraPaymentMapper::counterpartyAccount($row);
+        $domestic = $account !== '' && !ctype_alpha(substr($account, 0, 2));
+        $iban = strtoupper((string) preg_replace('/\s+/', '', (string) ($row['iban'] ?? '')));
+        $symbol = (string) preg_replace('/\D+/', '', (string) ($row['varSym'] ?? ''));
+        $constant = (string) preg_replace('/\D+/', '', AbraSource::reference($row['konSym'] ?? null));
+        return [
+            'payment_account' => $domestic ? $account : '',
+            'payment_bank_code' => $domestic ? AbraPaymentMapper::counterpartyBank($row) : '',
+            'payment_iban' => preg_match('/^[A-Z]{2}[0-9]{2}[0-9A-Z]{11,30}$/D', $iban) === 1 ? $iban : '',
+            'payment_variable_symbol' => preg_match('/^[0-9]{1,10}$/D', $symbol) === 1 ? $symbol : '',
+            'payment_constant_symbol' => preg_match('/^[0-9]{1,4}$/D', $constant) === 1 ? $constant : '',
         ];
     }
 

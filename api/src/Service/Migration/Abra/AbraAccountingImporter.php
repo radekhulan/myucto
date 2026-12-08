@@ -12,6 +12,7 @@ use MyInvoice\Infrastructure\Database\TableStatistics;
 use MyInvoice\Repository\AbraImportRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
+use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\SupplierBankAccountRepository;
 use MyInvoice\Repository\BankStatementOwnershipResolver;
 use MyInvoice\Service\ActivityLogger;
@@ -20,6 +21,8 @@ use MyInvoice\Service\Accounting\Pair\JournalPairException;
 use MyInvoice\Service\Accounting\Pair\JournalPairInvariant;
 use MyInvoice\Service\Accounting\OtherItemException;
 use MyInvoice\Service\Accounting\OtherItemService;
+use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Migration\OssMigrationPolicy;
 use MyInvoice\Service\Migration\MoneyS3\AccountingUnitSwitch;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
@@ -67,6 +70,7 @@ final class AbraAccountingImporter
         private readonly ActivityLogger $logger,
         private readonly AccountingUnitSwitch $accountingUnit,
         private readonly OtherItemService $otherItems,
+        private readonly PostingService $posting,
     ) {}
 
     private ?EntryFormService $entryForms = null;
@@ -296,7 +300,19 @@ final class AbraAccountingImporter
             $progress('chart', 0, count($chartRows['ucetni-osnova']) + count($chartRows['ucet']));
             $accountIds = $this->writeChart($supplierId, $chartRows, $report, $progress, $cancelled);
 
+            // Koncepty z dřívějšího převodu načtené znovu opravou ({@see AbraLegacyRepair}) projdou
+            // cestou převzatého dokladu a dokončí je {@see AbraExistingDocumentTaxUpdater}.
+            foreach ((array) ($snapshot['_meta']['repair']['documents'] ?? []) as $evidence => $rows) {
+                foreach (is_array($rows) ? $rows : [] as $row) {
+                    if (!is_array($row) || !in_array($evidence, AbraSource::DOCUMENT_EVIDENCES, true)) continue;
+                    $snapshot[$evidence][] = $row;
+                    $snapshot['_meta']['open_prior_documents'][$evidence][AbraSource::sourceKey($row)] = true;
+                }
+            }
             $linked = AbraSnapshotBuilder::linkedInvoiceKeys($snapshot);
+            foreach ((array) ($snapshot['_meta']['open_prior_documents'] ?? []) as $evidence => $keys) {
+                foreach (is_array($keys) ? $keys : [] as $key => $_) $linked[(string) $evidence][(string) $key] = true;
+            }
             $documentTotal = array_sum(array_map(static fn (string $evidence): int
                 => count(AbraSource::rows($snapshot, $evidence)), AbraSource::DOCUMENT_EVIDENCES));
             $this->pendingOtherItems = [];
@@ -383,6 +399,11 @@ final class AbraAccountingImporter
             $progress('journal', 0, count($journalPlans));
             $journalTargets = $this->writeJournal($supplierId, $userId, $journalPlans, $periods, $accountIds,
                 $report, $progress, $cancelled);
+            $this->reverseDeletedJournal($supplierId, $userId,
+                is_array($snapshot['_meta']['journal_deleted'] ?? null) ? $snapshot['_meta']['journal_deleted'] : [], $report);
+            if (($snapshot['_meta']['journal_recovered'] ?? 0) > 0) {
+                $report['counts']['journal_entries_recovered'] = (int) $snapshot['_meta']['journal_recovered'];
+            }
             $this->writeOpeningBalances($supplierId, $userId, AbraSource::rows($snapshot, 'stav-uctu'),
                 $years, $preflight['periods'], $periods, $accountIds, $report, $cancelled,
                 (string) ($snapshot['_meta']['mode'] ?? 'initial') === 'sync');
@@ -398,6 +419,10 @@ final class AbraAccountingImporter
             $this->restoreOtherItemSettlements($supplierId, $report);
             $this->writeDocumentRelations($supplierId, $userId, $snapshot, $firstYear, $openingDocuments,
                 $purchaseItems, $documentTargets, $settlementFloors, $journalPlans, $journalTargets, $report);
+            if (is_array($snapshot['_meta']['repair'] ?? null) && $snapshot['_meta']['repair'] !== []) {
+                (new AbraLegacyRepair($this->db, $this->imports))->apply($supplierId, $userId > 0 ? $userId : null,
+                    $snapshot['_meta']['repair'], $report);
+            }
             $this->markUnverifiedBankMovements($supplierId, $report, $cancelled);
 
             $report['reconciliation'] = $this->reconcile($supplierId, $snapshot, $years, $preflight['periods'], $journalPlans, $journalTargets,
@@ -610,20 +635,44 @@ final class AbraAccountingImporter
         if ($target === false || (int) $target['statement_id'] !== (int) $statement['target_id']) return false;
         $expected = [
             'source_ref' => $plan['source_key'], 'posted_at' => $plan['date'],
-            'currency' => $plan['currency'], 'variable_symbol' => $plan['variable_symbol'],
-            'constant_symbol' => $plan['constant_symbol'], 'specific_symbol' => $plan['specific_symbol'],
-            'counterparty_account' => $plan['counterparty_account'],
-            'counterparty_bank' => $plan['counterparty_bank'],
-            'counterparty_name' => $plan['counterparty_name'], 'description' => $plan['description'],
-            'bank_ref' => $plan['document_no'], 'account_number' => $plan['account_number'],
+            'currency' => $plan['currency'], 'account_number' => $plan['account_number'],
             'bank_code' => $plan['bank_code'], 'statement_currency' => $plan['currency'],
             'statement_number' => $plan['statement_label'],
         ];
         foreach ($expected as $field => $value) {
             if ((string) ($target[$field] ?? '') !== (string) ($value ?: '')) return false;
         }
-        return number_format((float) $target['amount'], 2, '.', '')
-            === number_format((float) $plan['amount'], 2, '.', '');
+        if (number_format((float) $target['amount'], 2, '.', '') !== number_format((float) $plan['amount'], 2, '.', '')) {
+            return false;
+        }
+        $this->refreshBankDetails($supplierId, (int) $mapped['target_id'], $plan, $target);
+        return true;
+    }
+
+    /**
+     * Popisné údaje pohybu (symboly, protistrana, text) převezme ze zdroje. Částka, datum,
+     * měna a výpis zůstávají, ty rozhodly o shodě. Opravuje i dřívější převod, který do účtu
+     * protistrany zapsal protiúčet kontace (`code:321000`).
+     *
+     * @param array<string,mixed> $target
+     */
+    private function refreshBankDetails(int $supplierId, int $transactionId, array $plan, array $target): void
+    {
+        $fields = [
+            'variable_symbol' => $plan['variable_symbol'], 'constant_symbol' => $plan['constant_symbol'],
+            'specific_symbol' => $plan['specific_symbol'], 'counterparty_account' => $plan['counterparty_account'],
+            'counterparty_bank' => $plan['counterparty_bank'], 'counterparty_name' => $plan['counterparty_name'],
+            'description' => $plan['description'], 'bank_ref' => $plan['document_no'],
+        ];
+        $changes = [];
+        foreach ($fields as $field => $value) {
+            if ((string) ($target[$field] ?? '') !== (string) ($value ?: '')) $changes[$field] = ($value ?: null);
+        }
+        if ($changes === []) return;
+        $set = implode(', ', array_map(static fn (string $field): string => 'bt.' . $field . ' = ?', array_keys($changes)));
+        $this->db->pdo()->prepare("UPDATE bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id
+            SET {$set} WHERE bt.id = ? AND bs.supplier_id = ?")
+            ->execute([...array_values($changes), $transactionId, $supplierId]);
     }
 
     /** @param list<array<string,mixed>> $periodPlans @param array<string,mixed> $report @return array<int,int> */
@@ -805,11 +854,14 @@ final class AbraAccountingImporter
                 $this->failed($report, 'documents', $plan['blockers']);
                 continue;
             }
-            $mapped = $this->mapped($supplierId, $plan['evidence'], $plan['source_key'], $plan['source_hash'], $report);
+            $this->refreshEquivalentDocument($supplierId, $plan, $report);
+            $mapped = $this->mapped($supplierId, $plan['evidence'], $plan['source_key'], $plan['source_hash'], $report,
+                $plan['document_no']);
             if ($mapped['state'] === 'changed') {
                 continue;
             }
             if ($mapped['state'] === 'same') {
+                $this->repairPurchasePayment($supplierId, (int) $mapped['target_id'], $plan, $mapped);
                 $this->repairPartnerSnapshot($supplierId, (int) $mapped['target_id'], $plan);
                 $this->repairIssuedDocumentNumber($supplierId, (int) $mapped['target_id'], $plan, $report);
                 if ($plan['source_cancelled']) {
@@ -894,9 +946,17 @@ final class AbraAccountingImporter
                     $plan['prices_include_vat'], $plan['reverse_charge'], $snapshot, $plan['total_without_vat'], $plan['total_vat'],
                     $plan['stored_total_with_vat'], $plan['rounding'], $plan['status'], $plan['vat_deduction'],
                     'Převzato z ABRA Flexi. Daňové členění zkontrolujte proti zdroji.', $sourceTotalNote, $userId,
+                    paymentVariableSymbol: ($plan['payment_variable_symbol'] ?? '') ?: null,
+                    paymentConstantSymbol: ($plan['payment_constant_symbol'] ?? '') ?: null,
+                    paymentAccountNumber: ($plan['payment_account'] ?? '') ?: null,
+                    paymentBankCode: ($plan['payment_bank_code'] ?? '') ?: null,
                     bookedAt: $plan['booked_at'], bookedBy: $plan['booked_at'] !== null && $userId > 0 ? $userId : null,
                     isFixedAsset: $plan['is_fixed_asset'],
                 ));
+                if (($plan['payment_iban'] ?? '') !== '') {
+                    $this->db->pdo()->prepare('UPDATE purchase_invoices SET payment_iban = ? WHERE supplier_id = ? AND id = ?')
+                        ->execute([$plan['payment_iban'], $supplierId, $id]);
+                }
                 $targetType = 'purchase_invoice';
             }
             $items = [];
@@ -1119,6 +1179,87 @@ final class AbraAccountingImporter
         $report['counts']['documents_cancelled'] = ($report['counts']['documents_cancelled'] ?? 0) + 1;
     }
 
+    /**
+     * Doklad, který se ve zdroji po převodu změnil jen mimo účetní obsah (úhrada, poslední
+     * editor, EET, vazby), dostane nový otisk místo konfliktu. Starý otisk mohl taková pole
+     * ještě obsahovat. Rozhoduje převzatý cílový doklad: datum, DUZP, měna, částky a strana
+     * ostatní položky musí odpovídat novému stavu zdroje. Storno ve zdroji porovnání nebrání,
+     * zpracuje ho {@see self::cancelMappedDocument()}.
+     */
+    private function refreshEquivalentDocument(int $supplierId, array $plan, array &$report): void
+    {
+        foreach ([$plan['evidence'], AbraSource::otherItemMapKind($plan['evidence'])] as $kind) {
+            $previous = $this->imports->lookup($supplierId, $kind, $plan['source_key']);
+            if ($previous === null || hash_equals((string) $previous['source_hash'], (string) $plan['source_hash'])
+                || !$this->equivalentDocumentTarget($supplierId, $plan, $previous)) {
+                continue;
+            }
+            if ($this->imports->refreshHash($supplierId, $kind, $plan['source_key'],
+                (string) $previous['source_hash'], (string) $plan['source_hash'])) {
+                $report['counts']['document_hash_refreshed'] = ($report['counts']['document_hash_refreshed'] ?? 0) + 1;
+            }
+        }
+    }
+
+    private function equivalentDocumentTarget(int $supplierId, array $plan, array $mapped): bool
+    {
+        $id = (int) ($mapped['target_id'] ?? 0);
+        $same = static fn (mixed $a, mixed $b): bool => abs(round((float) $a, 2) - round((float) $b, 2)) < 0.005;
+        switch ((string) ($mapped['target_type'] ?? '')) {
+            case 'other_item':
+                $stmt = $this->db->pdo()->prepare('SELECT issued_on, amount, currency FROM other_items
+                    WHERE supplier_id = ? AND id = ? AND deleted_at IS NULL');
+                $stmt->execute([$supplierId, $id]);
+                $target = $stmt->fetch(PDO::FETCH_ASSOC);
+                return $target !== false && $target['issued_on'] === $plan['date'] && $target['currency'] === 'CZK'
+                    && $same($target['amount'], $plan['total_with_vat']);
+            case 'invoice':
+            case 'purchase_invoice':
+                $issued = $mapped['target_type'] === 'invoice';
+                if ($issued !== ($plan['kind'] === 'issued')) return false;
+                $table = $issued ? 'invoices' : 'purchase_invoices';
+                $stmt = $this->db->pdo()->prepare("SELECT d.issue_date, d.tax_date, d.total_without_vat, d.total_vat,
+                        d.total_with_vat, c.code AS currency
+                    FROM {$table} d JOIN currencies c ON c.id = d.currency_id
+                    WHERE d.supplier_id = ? AND d.id = ?");
+                $stmt->execute([$supplierId, $id]);
+                $target = $stmt->fetch(PDO::FETCH_ASSOC);
+                if ($target === false || $target['issue_date'] !== $plan['date'] || $target['currency'] !== $plan['currency']) {
+                    return false;
+                }
+                $taxDate = $plan['tax_date'] ?? ($issued ? null : $plan['date']);
+                if ($taxDate !== null && $target['tax_date'] !== null && $target['tax_date'] !== $taxDate) return false;
+                return $same($target['total_without_vat'], $plan['total_without_vat'])
+                    && $same($target['total_vat'], $plan['total_vat'])
+                    && $same($target['total_with_vat'], $issued ? $plan['total_with_vat'] : $plan['stored_total_with_vat']);
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Platební údaje přijatého dokladu (účet dodavatele, VS, KS) doplní, kde chybějí. Dřívější
+     * převod je nepřevzal a bez nich nejde neuhrazený doklad zaplatit příkazem z MyÚčta.
+     * Ručně zadané údaje se nepřepisují.
+     */
+    private function repairPurchasePayment(int $supplierId, int $targetId, array $plan, array $mapped): void
+    {
+        if ($plan['kind'] !== 'purchase' || ($mapped['target_type'] ?? '') !== 'purchase_invoice') return;
+        if (($plan['payment_account'] ?? '') === '' && ($plan['payment_iban'] ?? '') === ''
+            && ($plan['payment_variable_symbol'] ?? '') === '') return;
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET
+                payment_account_number = COALESCE(payment_account_number, ?),
+                payment_bank_code = COALESCE(payment_bank_code, ?),
+                payment_iban = COALESCE(payment_iban, ?),
+                payment_variable_symbol = COALESCE(payment_variable_symbol, ?),
+                payment_constant_symbol = COALESCE(payment_constant_symbol, ?)
+            WHERE supplier_id = ? AND id = ? AND payment_account_source IS NULL
+              AND payment_account_number IS NULL AND payment_iban IS NULL')
+            ->execute([($plan['payment_account'] ?? '') ?: null, ($plan['payment_bank_code'] ?? '') ?: null,
+                ($plan['payment_iban'] ?? '') ?: null, ($plan['payment_variable_symbol'] ?? '') ?: null,
+                ($plan['payment_constant_symbol'] ?? '') ?: null, $supplierId, $targetId]);
+    }
+
     /** @return list<array<string,mixed>> */
     private function movementPlans(array $snapshot, array $years, array $periods, array &$report,
         array $bankAccounts = []): array
@@ -1164,6 +1305,12 @@ final class AbraAccountingImporter
             }
             if ($plan['blockers'] !== []) {
                 $this->failed($report, 'movements', $plan['blockers']);
+                continue;
+            }
+            if ($plan['zero_amount'] ?? false) {
+                $this->skipped($report, 'movements_zero');
+                $report['warnings'][] = 'payment_zero_movements_skipped';
+                $targets[$plan['evidence'] . '|' . $plan['source_key']] = ['type' => 'not_transferred', 'id' => 0];
                 continue;
             }
             if ($plan['kind'] === 'bank') {
@@ -1376,7 +1523,9 @@ final class AbraAccountingImporter
                 $this->failed($report, 'journal_entries', $plan['blockers']);
                 continue;
             }
-            $mapped = $this->mapped($supplierId, 'ucetni-denik', $plan['source_key'], $plan['source_hash'], $report);
+            $reason = $this->applyJournalChange($supplierId, $userId, $plan, $accountIds, $report);
+            $mapped = $this->mapped($supplierId, 'ucetni-denik', $plan['source_key'], $plan['source_hash'], $report,
+                trim($plan['document_no'] . ' ' . $plan['debit'] . '/' . $plan['credit']), $reason ?? 'source_changed');
             if ($mapped['state'] === 'changed') {
                 continue;
             }
@@ -1424,6 +1573,137 @@ final class AbraAccountingImporter
             $report['counts']['journal_lines_created'] = ($report['counts']['journal_lines_created'] ?? 0) + 2;
         }
         return $targets;
+    }
+
+    /**
+     * Převzatý zápis deníku, který ve zdroji po převodu přeúčtovali. Stejný zápis (datum,
+     * částka, znaménko) s jiným účtem se přeúčtuje na místě ({@see JournalEntryRepository::reassignLineAccounts()},
+     * historie verzí deníku změnu zachová). Shodný zápis jen dostane nový otisk. Jinou změnu
+     * (částka, datum, storno) nebo zápis v uzavřeném či zamčeném období nechá jako konflikt.
+     *
+     * @param array<string,int> $accountIds
+     * @return string|null důvod konfliktu, null = vyřešeno nebo beze změny
+     */
+    private function applyJournalChange(int $supplierId, int $userId, array $plan, array $accountIds, array &$report): ?string
+    {
+        $previous = $this->imports->lookup($supplierId, 'ucetni-denik', $plan['source_key']);
+        if ($previous === null || hash_equals((string) $previous['source_hash'], (string) $plan['source_hash'])) return null;
+        if (($previous['target_type'] ?? '') !== 'journal_entry') return 'journal_target_missing';
+        $entryId = (int) $previous['target_id'];
+        $stmt = $this->db->pdo()->prepare('SELECT e.entry_date, e.period_id, e.reversed_by, e.row_version, p.status
+            FROM journal_entries e JOIN accounting_periods p ON p.id = e.period_id AND p.supplier_id = e.supplier_id
+            WHERE e.supplier_id = ? AND e.id = ? FOR UPDATE');
+        $stmt->execute([$supplierId, $entryId]);
+        $entry = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($entry === false || $entry['reversed_by'] !== null) return 'journal_target_missing';
+        $lines = $this->db->pdo()->prepare('SELECT l.id, l.side, l.amount, l.is_red_storno, a.account_code
+            FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+            WHERE l.supplier_id = ? AND l.entry_id = ? ORDER BY l.line_no, l.id');
+        $lines->execute([$supplierId, $entryId]);
+        $sides = [];
+        foreach ($lines->fetchAll(PDO::FETCH_ASSOC) as $line) {
+            if (isset($sides[$line['side']])) return 'journal_target_modified';
+            $sides[$line['side']] = $line;
+        }
+        if (!isset($sides['debit'], $sides['credit']) || count($sides) !== 2) return 'journal_target_modified';
+        foreach ($sides as $line) {
+            if (number_format((float) $line['amount'], 2, '.', '') !== number_format((float) $plan['amount'], 2, '.', '')
+                || (bool) $line['is_red_storno'] !== (bool) $plan['is_red_storno']) {
+                return 'journal_amount_changed';
+            }
+        }
+        if ($entry['entry_date'] !== $plan['date']) return 'journal_date_changed';
+        $changes = [];
+        foreach (['debit', 'credit'] as $side) {
+            if ((string) $sides[$side]['account_code'] === (string) $plan[$side]) continue;
+            if (!isset($accountIds[$plan[$side]])) return 'journal_target_reference_missing';
+            $changes[$side] = ['line' => (int) $sides[$side]['id'], 'account' => (int) $accountIds[$plan[$side]],
+                'from' => (string) $sides[$side]['account_code'], 'to' => (string) $plan[$side]];
+        }
+        if ($changes !== []) {
+            if ($entry['status'] !== 'open') return 'target_period_closed';
+            $lock = $this->db->pdo()->prepare('SELECT locked_until FROM accounting_supplier_settings WHERE supplier_id = ?');
+            $lock->execute([$supplierId]);
+            $lockedUntil = $lock->fetchColumn();
+            if (is_string($lockedUntil) && $plan['date'] <= $lockedUntil) return 'target_date_locked';
+            $journal = new JournalEntryRepository($this->db, $this->logger);
+            $version = (int) $entry['row_version'];
+            $pdo = $this->db->pdo();
+            $pdo->exec('SAVEPOINT abra_journal_repost');
+            try {
+                foreach ($changes as $change) {
+                    $journal->reassignLineAccounts($entryId, $supplierId, $version, [$change['line']], $change['account']);
+                    $version++;
+                }
+                $pdo->exec('RELEASE SAVEPOINT abra_journal_repost');
+            } catch (Throwable $error) {
+                if (TransactionFailure::rollbackIfAborted($pdo, $error)) throw $error;
+                $pdo->exec('ROLLBACK TO SAVEPOINT abra_journal_repost');
+                $pdo->exec('RELEASE SAVEPOINT abra_journal_repost');
+                return 'journal_target_in_use';
+            }
+            $this->logger->log('migration.abra.journal_reposted', $userId > 0 ? $userId : null, 'journal_entry', $entryId,
+                ['source_year' => $plan['year'], 'accounts' => array_values(array_map(
+                    static fn (array $change): string => $change['from'] . '>' . $change['to'], $changes))],
+                supplierId: $supplierId);
+            $report['counts']['journal_entries_reposted'] = ($report['counts']['journal_entries_reposted'] ?? 0) + 1;
+            $report['warnings'][] = 'journal_entries_reposted_from_source';
+        }
+        if ($this->imports->refreshHash($supplierId, 'ucetni-denik', $plan['source_key'],
+            (string) $previous['source_hash'], (string) $plan['source_hash']) && $changes === []) {
+            $report['counts']['journal_hash_refreshed'] = ($report['counts']['journal_hash_refreshed'] ?? 0) + 1;
+        }
+        return null;
+    }
+
+    /**
+     * Převzaté zápisy, které ve zdroji už nejsou (smazaný nebo odúčtovaný doklad, přegenerovaná
+     * kontace). Zrcadlí se stornem k původnímu datu, aby předvaha zůstala shodná se zdrojem.
+     * Zápis v uzavřeném či zamčeném období, nebo zápis ostatní položky, zůstane konfliktem.
+     *
+     * @param list<string> $keys
+     */
+    private function reverseDeletedJournal(int $supplierId, int $userId, array $keys, array &$report): void
+    {
+        $find = $this->db->pdo()->prepare('SELECT id, entry_date, document_no, source_type, reversed_by
+            FROM journal_entries WHERE supplier_id = ? AND id = ?');
+        foreach ($keys as $key) {
+            $mapped = $this->imports->lookup($supplierId, 'ucetni-denik', (string) $key);
+            if ($mapped === null || ($mapped['target_type'] ?? '') !== 'journal_entry') continue;
+            $find->execute([$supplierId, (int) $mapped['target_id']]);
+            $entry = $find->fetch(PDO::FETCH_ASSOC);
+            if ($entry === false || $entry['reversed_by'] !== null) continue;
+            $conflict = static function (string $reason) use (&$report, $key, $entry, $mapped): void {
+                $report['changed']++;
+                $report['blocked'] = true;
+                $report['warnings'][] = 'source_record_deleted:ucetni-denik';
+                $report['conflicts'][] = ['evidence' => 'ucetni-denik', 'source_key' => mb_substr((string) $key, 0, 190),
+                    'label' => mb_substr((string) ($entry['document_no'] ?? ''), 0, 80), 'reason' => $reason,
+                    'target_type' => 'journal_entry', 'target_id' => (int) $mapped['target_id']];
+            };
+            if (in_array((string) $entry['source_type'], ['other_item', 'closing'], true)) {
+                $conflict('journal_deleted_target_in_use');
+                continue;
+            }
+            $pdo = $this->db->pdo();
+            $pdo->exec('SAVEPOINT abra_journal_deleted');
+            try {
+                $this->posting->reverse($supplierId, (int) $entry['id'], [
+                    'entry_date' => (string) $entry['entry_date'],
+                    'description' => 'Storno zápisu, který v ABRA Flexi již není',
+                    'posted_by' => $userId > 0 ? $userId : null,
+                    'user_id' => $userId > 0 ? $userId : null,
+                ]);
+                $pdo->exec('RELEASE SAVEPOINT abra_journal_deleted');
+            } catch (PostingException $error) {
+                $pdo->exec('ROLLBACK TO SAVEPOINT abra_journal_deleted');
+                $pdo->exec('RELEASE SAVEPOINT abra_journal_deleted');
+                $conflict('journal_deleted_' . preg_replace('/[^a-z0-9_]+/', '_', mb_strtolower($error->errorCode)));
+                continue;
+            }
+            $report['counts']['journal_entries_reversed_deleted'] = ($report['counts']['journal_entries_reversed_deleted'] ?? 0) + 1;
+            $report['warnings'][] = 'journal_deleted_in_source_reversed';
+        }
     }
 
     private function writeOpeningBalances(int $supplierId, int $userId, array $rows, array $years,
@@ -2142,7 +2422,8 @@ final class AbraAccountingImporter
     }
 
     /** @return array{state:string,target_type?:string,target_id?:int} */
-    private function mapped(int $supplierId, string $evidence, string $key, string $hash, array &$report): array
+    private function mapped(int $supplierId, string $evidence, string $key, string $hash, array &$report,
+        string $label = '', string $reason = 'source_changed'): array
     {
         $mapped = $this->imports->lookup($supplierId, $evidence, $key);
         if ($mapped === null) {
@@ -2151,7 +2432,9 @@ final class AbraAccountingImporter
         if (!hash_equals((string) $mapped['source_hash'], $hash)) {
             $report['changed']++;
             $report['blocked'] = true;
-            $report['conflicts'][] = ['evidence' => $evidence, 'source_key' => mb_substr($key, 0, 190), 'reason' => 'source_changed'];
+            $report['conflicts'][] = ['evidence' => $evidence, 'source_key' => mb_substr($key, 0, 190),
+                'label' => mb_substr($label, 0, 80), 'reason' => $reason,
+                'target_type' => (string) $mapped['target_type'], 'target_id' => (int) $mapped['target_id']];
             $report['warnings'][] = 'source_record_changed:' . $evidence;
             return ['state' => 'changed'];
         }

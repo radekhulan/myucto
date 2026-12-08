@@ -114,4 +114,17 @@ final class AbraReconcilerTest extends TestCase
         self::assertFalse($missing['ok']);
         self::assertSame(['source_trial_balance_missing'], $missing['warnings']);
     }
+
+    public function testBalanceControlUsesOnlyBaseCurrencyRowsOfAccount(): void
+    {
+        $result = (new AbraReconciler())->reconcile([
+            ['debit' => '311', 'credit' => '602', 'amount' => 2500.0, 'is_red_storno' => false],
+        ], [], [
+            ['ucet' => 'code:311', 'mena' => 'code:CZK', 'obratMd01' => 2500, 'obratDal01' => 0],
+            ['ucet' => 'code:311', 'mena' => 'code:EUR', 'obratMd01' => 100, 'obratDal01' => 0],
+            ['ucet' => 'code:602', 'mena' => 'code:CZK', 'obratMd01' => 0, 'obratDal01' => 2500],
+        ]);
+
+        self::assertTrue($result['ok'], json_encode($result));
+    }
 }

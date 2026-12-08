@@ -542,4 +542,127 @@ final class AbraMappersTest extends TestCase
         self::assertSame((new AbraDocumentMapper())->map($row, 'faktura-vydana'), (new AbraDocumentMapper())->map($compact, 'faktura-vydana'));
         self::assertSame(AbraSource::movementHash($row), AbraSource::movementHash($compact));
     }
+
+    public function testDocumentHashIgnoresSourceBookkeepingButNotAmounts(): void
+    {
+        $row = ['id' => 1, 'kod' => 'SYN-1', 'sumCelkem' => '121.00', 'polozkyDokladu' => [['id' => 2, 'sumZkl' => '100.00']]];
+        $touched = $row + ['updatedBy' => 'code:SYNTHETIC', 'updatedBy@showAs' => 'Synthetic', 'eetStavK' => 'eetStav.odeslano',
+            'juhSum' => '121.00', 'juhSumMen' => '0.00', 'stavMailK' => 'stavMail.odeslano', 'stavUhrK' => 'stavUhr.uhrazeno',
+            'datUhr' => '2026-03-02', 'zbyvaUhradit' => '0.00'];
+
+        self::assertSame(AbraSource::documentHash($row), AbraSource::documentHash($touched));
+        self::assertNotSame(AbraSource::documentHash($row), AbraSource::documentHash(['sumCelkem' => '131.00'] + $row));
+    }
+
+    public function testMovementHashIgnoresLaterPostingAndCounterpartyAccount(): void
+    {
+        $row = ['id' => 301, 'datUcto' => '2026-03-01', 'sumCelkem' => '121.00', 'zuctovano' => 'false'];
+        $posted = ['zuctovano' => 'true', 'protiUcet' => 'code:311000', 'buc' => '1000000005', 'smerKod' => 'code:0100'] + $row;
+
+        self::assertSame(AbraSource::movementHash($row), AbraSource::movementHash($posted));
+        self::assertNotSame(AbraSource::movementHash($row), AbraSource::movementHash(['sumCelkem' => '120.00'] + $row));
+    }
+
+    public function testBankCounterpartyComesFromSourceAccountNotPostingAccount(): void
+    {
+        $plan = (new AbraPaymentMapper())->mapMovement([
+            'id' => '301', 'datUcto' => '2026-03-01', 'mena' => 'code:CZK', 'sumCelkem' => '121.00',
+            'bankaUcet' => '1000000005', 'protiUcet' => 'code:311000', 'buc' => '19-1000000013', 'smerKod' => 'code:0100',
+        ], 'banka');
+        self::assertSame('19-1000000013', $plan['counterparty_account']);
+        self::assertSame('0100', $plan['counterparty_bank']);
+
+        self::assertSame('', AbraPaymentMapper::counterpartyAccount(['buc' => '463383******7371']));
+        self::assertSame('DE89370400440532013000', AbraPaymentMapper::counterpartyAccount(['iban' => 'DE89 3704 0044 0532 0130 00']));
+        self::assertSame('', AbraPaymentMapper::counterpartyBank(['iban' => 'DE89370400440532013000']));
+        self::assertSame('0300', AbraPaymentMapper::counterpartyBank(['buc' => '1000000005/0300', 'smerKod' => 'code:0100']));
+    }
+
+    public function testZeroAmountMovementIsSkippableNotInvalid(): void
+    {
+        $plan = (new AbraPaymentMapper())->mapMovement([
+            'id' => '302', 'datUcto' => '2026-03-01', 'mena' => 'code:CZK', 'sumCelkem' => '0.0', 'bankaUcet' => '1000000005',
+        ], 'banka');
+        self::assertSame([], $plan['blockers']);
+        self::assertTrue($plan['zero_amount']);
+    }
+
+    public function testPurchasePaymentDetailsComeFromVendorAccountAndSymbols(): void
+    {
+        self::assertSame([
+            'payment_account' => '1000000005', 'payment_bank_code' => '0100',
+            'payment_iban' => 'CZ6501000000001000000005', 'payment_variable_symbol' => '2026001', 'payment_constant_symbol' => '0308',
+        ], AbraDocumentMapper::paymentDetails([
+            'buc' => '1000000005', 'smerKod' => 'code:0100', 'iban' => 'CZ65 0100 0000 0010 0000 0005',
+            'varSym' => '2026001', 'konSym' => 'code:0308',
+        ]));
+        $foreign = AbraDocumentMapper::paymentDetails(['iban' => 'DE89370400440532013000', 'varSym' => 'INV-2026/7']);
+        self::assertSame('', $foreign['payment_account']);
+        self::assertSame('DE89370400440532013000', $foreign['payment_iban']);
+        self::assertSame('20267', $foreign['payment_variable_symbol']);
+    }
+
+    public function testRoundingLineWithDocumentRateKeepsPurchaseBookable(): void
+    {
+        $document = (new AbraDocumentMapper())->map([
+            'id' => 213, 'datVyst' => '2026-04-01', 'datSplat' => '2026-04-15',
+            'mena' => 'code:CZK', 'zuctovano' => true,
+            'sumZklCelkem' => 100.02, 'sumDphCelkem' => 21.00, 'sumCelkem' => 121.02,
+            'polozkyDokladu' => [
+                ['id' => 1, 'mnozMj' => 1, 'sumZkl' => 100, 'sumDph' => 21, 'sumCelkem' => 121, 'szbDph' => 21, 'clenDph' => 'code:40-41'],
+                ['id' => 2, 'nazev' => 'Zaokrouhleno', 'typPolozkyK' => 'typPolozky.ucetni', 'mnozMj' => 0, 'sumZkl' => 0.02,
+                    'sumDph' => 0, 'sumCelkem' => 0.02, 'szbDph' => 21, 'clenDph' => 'code:40-41'],
+            ],
+        ], 'faktura-prijata');
+        self::assertSame('booked', $document['status']);
+
+        $outside = (new AbraDocumentMapper())->map([
+            'id' => 214, 'datVyst' => '2026-04-01', 'datSplat' => '2026-04-15', 'mena' => 'code:CZK', 'zuctovano' => true,
+            'sumZklCelkem' => 100.10, 'sumDphCelkem' => 21.01, 'sumCelkem' => 121.11,
+            'polozkyDokladu' => [
+                ['id' => 1, 'mnozMj' => 1, 'sumZkl' => 100, 'sumDph' => 21, 'sumCelkem' => 121, 'szbDph' => 21, 'clenDph' => 'code:40-41'],
+                ['id' => 2, 'nazev' => 'Zaokrouhlení (21 %)', 'mnozMj' => 1, 'sumZkl' => 0.10, 'sumDph' => 0.01,
+                    'sumCelkem' => 0.11, 'szbDph' => 21, 'clenDph' => 'code:000P'],
+            ],
+        ], 'faktura-prijata');
+        self::assertSame('booked', $outside['status']);
+        self::assertSame('full', $outside['vat_deduction']);
+    }
+
+    public function testZeroRatePurchaseOnDeductionLineStaysOutsideReturnWithoutReview(): void
+    {
+        $document = (new AbraDocumentMapper())->map([
+            'id' => 215, 'datVyst' => '2025-01-01', 'datSplat' => '2025-01-15', 'mena' => 'code:CZK', 'zuctovano' => true,
+            'sumZklCelkem' => 1000, 'sumDphCelkem' => 0, 'sumCelkem' => 1000,
+            'polozkyDokladu' => [['id' => 1, 'mnozMj' => 1, 'sumZkl' => 1000, 'sumDph' => 0, 'sumCelkem' => 1000,
+                'szbDph' => 0, 'clenDph' => 'code:40-41']],
+        ], 'faktura-prijata');
+        self::assertSame('booked', $document['status']);
+        self::assertNull($document['items'][0]['vat_classification']);
+        self::assertFalse($document['items'][0]['vat_requires_review']);
+    }
+
+    public function testVatLineWithLetterSuffixUsesSameReturnLine(): void
+    {
+        $document = (new AbraDocumentMapper())->map([
+            'id' => 216, 'datVyst' => '2026-06-23', 'datSplat' => '2026-07-07', 'mena' => 'code:CZK', 'zuctovano' => true,
+            'stat' => 'code:SK', 'sumZklCelkem' => 1000, 'sumDphCelkem' => 0, 'sumCelkem' => 1000,
+            'polozkyDokladu' => [['id' => 1, 'mnozMj' => 1, 'sumZkl' => 1000, 'sumDph' => 0, 'sumCelkem' => 1000,
+                'szbDph' => 0, 'clenDph' => 'code:26 K']],
+        ], 'faktura-vydana');
+        self::assertFalse($document['items'][0]['vat_requires_review']);
+        self::assertNotSame('draft', $document['status']);
+    }
+
+    public function testPaidTaxDocumentWithoutPaymentDateUsesItsTaxDate(): void
+    {
+        $document = (new AbraDocumentMapper())->map([
+            'id' => 217, 'kod' => 'ZDD0001/26', 'typDokl' => 'code:ZDD', 'datVyst' => '2026-02-01', 'duzpUcto' => '2026-01-31',
+            'datSplat' => '2026-02-01', 'mena' => 'code:CZK', 'zuctovano' => true, 'stavUhrK' => 'stavUhr.uhrazeno', 'zbyvaUhradit' => '0.0',
+            'sumZklCelkem' => 100, 'sumDphCelkem' => 21, 'sumCelkem' => 121,
+            'polozkyDokladu' => [['id' => 1, 'mnozMj' => 1, 'sumZkl' => 100, 'sumDph' => 21, 'sumCelkem' => 121, 'szbDph' => 21, 'clenDph' => 'code:40-41']],
+        ], 'faktura-prijata');
+        self::assertSame('tax_document', $document['document_kind']);
+        self::assertSame('2026-01-31', $document['paid_at']);
+    }
 }

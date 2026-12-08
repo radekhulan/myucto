@@ -38199,14 +38199,60 @@
       "stock_source_changed_requires_review": "Již převedený skladový stav se ve zdroji změnil. Nebyl automaticky přepsán.",
       "stock_card_invalid": "Skladová karta nemá potřebný produkt, sklad, množství nebo ocenění.",
       "stock_quantity_precision_unsupported": "Množství skladové karty má více než tři desetinná místa.",
-      "stock_item_requires_review": "Produkt pro skladový stav není aktivní nebo má nepodporované nastavení evidence."
+      "stock_item_requires_review": "Produkt pro skladový stav není aktivní nebo má nepodporované nastavení evidence.",
+      "payment_zero_movements_skipped": "Nulové bankovní nebo pokladní pohyby (ve zdroji vynulované duplicity) převod vynechal.",
+      "journal_entries_reposted_from_source": "Zápisy přeúčtované ve zdroji po převodu byly přeúčtovány i v MyÚčtu. Změna je v historii zápisu.",
+      "journal_deleted_in_source_reversed": "Zápisy, které ve zdroji už nejsou (smazaný nebo odúčtovaný doklad), byly stornovány k původnímu datu.",
+      "source_record_deleted": "Záznam převzatý dříve ve zdroji už není. Vyžaduje ruční kontrolu."
     },
     "status": {
       "completed": "Převod dokončen.",
       "completed_with_warnings": "Převod dokončen s upozorněními.",
       "failed": "Převod se nezdařil. Zkontrolujte výsledek před opakováním.",
       "cancelled": "Převod byl zrušen. Již převedené záznamy zůstávají v systému."
-    }
+    },
+    "conflicts_title": "Záznamy změněné ve zdroji, které převod nepřevzal ({count})",
+    "conflicts_hint": "Převod je zastavený, dokud se tyto záznamy nevyřeší. Účetní obsah dokladu se po převodu nepřepisuje: změnu proveďte i v MyÚčtu, nebo ji ve zdroji vraťte, a načtěte data znovu.",
+    "differences_title": "Rozdíly kontroly za rok {year}",
+    "difference_account": "Účet",
+    "difference_side": "Strana",
+    "difference_source": "ABRA Flexi",
+    "difference_journal": "MyÚčto",
+    "difference_amount": "Rozdíl",
+    "side_debit": "MD",
+    "side_credit": "D",
+    "evidences": {
+      "faktura-vydana": "Vydaná faktura",
+      "faktura-prijata": "Přijatá faktura",
+      "zavazek": "Závazek",
+      "pohledavka": "Pohledávka",
+      "ostatni-zavazek": "Ostatní závazek",
+      "ostatni-pohledavka": "Ostatní pohledávka",
+      "prodejka": "Prodejka",
+      "banka": "Bankovní pohyb",
+      "pokladni-pohyb": "Pokladní doklad",
+      "ucetni-denik": "Zápis deníku",
+      "vazba": "Vazba úhrady",
+      "ucetni-obdobi": "Účetní období",
+      "banka-vypis": "Bankovní výpis",
+      "ucetni-osnova": "Účet osnovy",
+      "ucet": "Účet",
+      "stav-uctu": "Počáteční stav účtu"
+    },
+    "conflict_reasons": {
+      "source_changed": "ve zdroji se změnil účetní obsah (částky, data nebo protistrana)",
+      "journal_amount_changed": "ve zdroji se změnila částka nebo znaménko zápisu",
+      "journal_date_changed": "ve zdroji se změnilo datum zápisu",
+      "journal_target_missing": "převzatý zápis v MyÚčtu chybí nebo je stornovaný",
+      "journal_target_modified": "převzatý zápis byl v MyÚčtu upraven",
+      "journal_target_in_use": "převzatý zápis používá jiná agenda (úhrada, zúčtování), přeúčtujte ho ručně",
+      "journal_target_reference_missing": "nový účet ze zdroje chybí v účtové osnově",
+      "target_period_closed": "zápis leží v uzavřeném účetním období",
+      "target_date_locked": "zápis leží v uzamčeném období",
+      "journal_deleted_target_in_use": "zápis smazaný ve zdroji patří ostatní položce nebo uzávěrce, stornujte ho ručně",
+      "journal_deleted_other": "zápis smazaný ve zdroji nejde automaticky stornovat (uzavřené nebo zamčené období)"
+    },
+    "conflict_open_target": "otevřít"
   },
   "money_s3": {
     "title": "Přechod z Money S3",

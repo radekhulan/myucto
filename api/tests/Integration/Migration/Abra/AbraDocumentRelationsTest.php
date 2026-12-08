@@ -268,6 +268,32 @@ final class AbraDocumentRelationsTest extends TestCase
         self::assertContains('internal_settlement_requires_review', $report['warnings']);
     }
 
+    public function testExchangeGainInternalDocumentClosesPaidInvoiceAsRevaluation(): void
+    {
+        $snapshot = $this->snapshot([
+            $this->entry('1', '2025-06-01', '311000', '602000', '121.00', 'faktura-vydana/101'),
+            $this->entry('2', '2025-06-02', '221000', '311000', '122.00', 'banka/301'),
+            $this->entry('3', '2025-06-02', '311000', '663000', '1.00', 'interni-doklad/901'),
+        ]);
+        $snapshot['faktura-vydana'] = [$this->issued('101', 'SYN-2025-001', '2025-06-01', '121.00', ['zbyvaUhradit' => '0.00'])];
+        $snapshot['banka'] = [$this->bank('301', '2025-06-02', '122.00')];
+        $snapshot['vazba'] = [
+            $this->link('401', 'faktura-vydana/101', 'banka/301', '121.00', 'uhrada'),
+            $this->link('402', 'faktura-vydana/101', 'interni-doklad/901', '1.00', 'uhradaKR'),
+        ];
+        foreach (['663', '663000'] as $code) {
+            $snapshot['ucetni-osnova'][] = ['id' => $code, 'kod' => $code, 'nazev' => 'Synthetic account'];
+        }
+
+        $report = $this->transfer($snapshot);
+
+        self::assertFalse($report['blocked'], json_encode($report));
+        self::assertSame(1, $this->rowCount('journal_entry_document_links', "doc_type = 'invoice' AND fx_revaluation = 1"));
+        $block = $this->saldo('311000');
+        self::assertEqualsWithDelta(0.0, (float) $block['gl_balance'], 0.001);
+        self::assertSame([], $block['partners'], json_encode($block['partners']));
+    }
+
     private function transfer(array $snapshot): array
     {
         return $this->importer->import($this->supplier, $this->user, $snapshot, [2025], static function (): void {}, static fn (): bool => false);

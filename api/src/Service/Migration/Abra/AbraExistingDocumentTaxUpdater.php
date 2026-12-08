@@ -49,8 +49,8 @@ final class AbraExistingDocumentTaxUpdater
         if (count($targetItems) !== count($plan['items'])) return $result;
         $roundingDraft = !$issued && $plan['status'] !== 'draft'
             && array_any($plan['items'], static fn (array $item): bool =>
-                $item['source_vat_class'] === '40-41' && $item['vat_rate'] === 0.0
-                && abs($item['base']) <= 1.0 && $item['vat'] === 0.0
+                in_array($item['source_vat_class'], ['40-41', '000P', ''], true)
+                && abs($item['base']) <= 1.0 && abs($item['vat']) < 0.05
                 && !$item['vat_requires_review']);
         foreach ($targetItems as $index => $item) {
             $source = $plan['items'][$index];

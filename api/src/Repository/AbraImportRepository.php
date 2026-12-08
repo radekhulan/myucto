@@ -75,6 +75,59 @@ final class AbraImportRepository extends AbstractMigrationImportRepository
         return $stmt->rowCount() === 1;
     }
 
+    /** Otisk zdroje u záznamu, jehož cíl odpovídá novému stavu zdroje (doklad, pohyb, zápis deníku). */
+    public function refreshHash(int $supplierId, string $kind, string $sourceKey, string $previousHash, string $hash): bool
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/D', $previousHash)
+            || !preg_match('/^[a-f0-9]{64}$/D', $hash)) throw new \InvalidArgumentException('Invalid source hash.');
+        $stmt = $this->db->pdo()->prepare('UPDATE abra_flexi_import_map SET source_hash = ?
+            WHERE supplier_id = ? AND kind = ? AND abra_key = ? AND source_hash = ?');
+        $stmt->execute([$hash, $supplierId, $kind, self::sourceKey($sourceKey), $previousHash]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * Převzaté zápisy deníku vybraných let (klíč zdroje => true).
+     *
+     * @param list<int> $years
+     * @return array<string,bool>
+     */
+    public function importedJournalKeys(int $supplierId, array $years): array
+    {
+        $years = array_values(array_filter(array_map('intval', $years), static fn (int $year): bool => $year > 0));
+        if ($years === []) return [];
+        $stmt = $this->db->pdo()->prepare("SELECT abra_key FROM abra_flexi_import_map
+            WHERE supplier_id = ? AND kind = 'ucetni-denik' AND target_type = 'journal_entry'
+              AND source_year IN (" . implode(',', array_fill(0, count($years), '?')) . ')');
+        $stmt->execute([$supplierId, ...$years]);
+        return array_fill_keys(array_map('strval', $stmt->fetchAll(\PDO::FETCH_COLUMN)), true);
+    }
+
+    /**
+     * Převzaté doklady, které zůstaly konceptem ke kontrole DPH (evidence => klíče). Oprava
+     * dřívějšího převodu je načte znovu, aby je dokončil novější převod.
+     *
+     * @return array<string,list<string>>
+     */
+    public function draftDocumentKeys(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT m.kind, m.abra_key FROM abra_flexi_import_map m
+              JOIN purchase_invoices p ON p.supplier_id = m.supplier_id AND p.id = m.target_id
+             WHERE m.supplier_id = ? AND m.kind IN ('faktura-prijata', 'zavazek') AND m.target_type = 'purchase_invoice'
+               AND p.status = 'draft' AND p.booked_at IS NULL
+            UNION ALL
+            SELECT m.kind, m.abra_key FROM abra_flexi_import_map m
+              JOIN invoices i ON i.supplier_id = m.supplier_id AND i.id = m.target_id
+             WHERE m.supplier_id = ? AND m.kind = 'faktura-vydana' AND m.target_type = 'invoice'
+               AND i.status = 'draft' AND i.booked_at IS NULL");
+        $stmt->execute([$supplierId, $supplierId]);
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $out[(string) $row['kind']][] = (string) $row['abra_key'];
+        }
+        return $out;
+    }
+
     /** @return array<string,bool> */
     public function importedEndpointKeys(int $supplierId): array
     {

@@ -163,6 +163,10 @@ final class AbraImportJobService extends AbstractImportJobService
             $purgeSnapshot = false;
             $this->snapshots->useImportedEndpointKeys($mode === self::MODE_SYNC
                 ? $this->runs->importedEndpointKeys($supplierId) : []);
+            $this->snapshots->useImportedJournalKeys($mode === self::MODE_SYNC
+                ? $this->runs->importedJournalKeys($supplierId, $years) : null);
+            $this->snapshots->useRepairDocumentKeys($mode === self::MODE_SYNC
+                ? $this->runs->draftDocumentKeys($supplierId) : []);
             $this->snapshots->usePageCache(new AbraPageCache($supplierId, $queuedVersion));
             $this->snapshots->capturePages(fn (string $evidence, array $query, int $start, array $payload)
                 => $this->snapshotStore->writePage($supplierId, $jobId, $evidence, $query, $start, $payload));
@@ -265,6 +269,8 @@ final class AbraImportJobService extends AbstractImportJobService
             $this->jobs->markFailed($jobId, $message);
         } finally {
             $this->snapshots->useImportedEndpointKeys([]);
+            $this->snapshots->useImportedJournalKeys(null);
+            $this->snapshots->useRepairDocumentKeys([]);
             $this->snapshots->capturePages(null);
             $this->snapshots->usePageCache(null);
             if ($purgeSnapshot) {
@@ -408,8 +414,33 @@ final class AbraImportJobService extends AbstractImportJobService
             'cancelled' => (bool) ($report['cancelled'] ?? false),
             'warnings' => self::safeWarnings($report['warnings'] ?? []),
             'counts' => $counts,
+            'conflicts' => self::safeConflicts($report['conflicts'] ?? []),
             'reconciliation' => self::safeReconciliation($report['reconciliation'] ?? null),
         ];
+    }
+
+    /**
+     * Konflikty pro protokol: který převzatý záznam se ve zdroji změnil a proč, s odkazem
+     * na cílový záznam. Bez nich uživatel vidí jen počet a neví, co zkontrolovat.
+     *
+     * @return list<array{evidence:string,source_key:string,label:string,reason:string,target_type:string,target_id:int}>
+     */
+    private static function safeConflicts(mixed $conflicts): array
+    {
+        $safe = [];
+        foreach (is_array($conflicts) ? $conflicts : [] as $conflict) {
+            if (!is_array($conflict)) continue;
+            $safe[] = [
+                'evidence' => mb_substr((string) ($conflict['evidence'] ?? ''), 0, 40),
+                'source_key' => mb_substr((string) ($conflict['source_key'] ?? ''), 0, 190),
+                'label' => mb_substr((string) ($conflict['label'] ?? ''), 0, 80),
+                'reason' => mb_substr((string) ($conflict['reason'] ?? ''), 0, 60),
+                'target_type' => mb_substr((string) ($conflict['target_type'] ?? ''), 0, 40),
+                'target_id' => max(0, (int) ($conflict['target_id'] ?? 0)),
+            ];
+            if (count($safe) >= 200) break;
+        }
+        return $safe;
     }
 
     /**
@@ -445,6 +476,9 @@ final class AbraImportJobService extends AbstractImportJobService
         ];
         if ($report['reconciliation'] !== null) {
             $protocol['reconciliation'] = $report['reconciliation'];
+        }
+        if ($report['conflicts'] !== []) {
+            $protocol['conflicts'] = $report['conflicts'];
         }
         return $protocol;
     }
@@ -484,7 +518,22 @@ final class AbraImportJobService extends AbstractImportJobService
             $number = filter_var($year['year'] ?? null, FILTER_VALIDATE_INT,
                 ['options' => ['min_range' => 1900, 'max_range' => 2200]]);
             if (is_int($number) && array_key_exists('ok', $year)) {
-                $years[] = ['year' => $number, 'ok' => (bool) $year['ok']];
+                $differences = [];
+                foreach (array_slice(is_array($year['differences'] ?? null) ? $year['differences'] : [], 0, 30) as $difference) {
+                    // Jen účet ve tvaru kódu účtové osnovy, žádný jiný text ze zdroje.
+                    if (!is_array($difference)
+                        || preg_match('/^[0-9]{3}(?:\.?[0-9A-Za-z]{1,8})?$/D', (string) ($difference['account'] ?? '')) !== 1) continue;
+                    $differences[] = [
+                        'account' => mb_substr((string) ($difference['account'] ?? ''), 0, 20),
+                        'side' => ($difference['side'] ?? '') === 'credit' ? 'credit' : 'debit',
+                        'source' => round((float) ($difference['source'] ?? 0), 2),
+                        'journal' => round((float) ($difference['journal'] ?? 0), 2),
+                        'difference' => round((float) ($difference['difference'] ?? 0), 2),
+                    ];
+                }
+                $years[] = ['year' => $number, 'ok' => (bool) $year['ok']]
+                    + ($differences !== [] ? ['differences' => $differences] : [])
+                    + (isset($year['source']) ? ['source' => mb_substr((string) $year['source'], 0, 40)] : []);
             }
         }
         return [

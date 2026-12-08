@@ -38199,14 +38199,60 @@
       "stock_source_changed_requires_review": "An imported stock balance changed at the source and was not overwritten automatically.",
       "stock_card_invalid": "A stock card is missing its product, warehouse, quantity, or valuation.",
       "stock_quantity_precision_unsupported": "A stock card quantity has more than three decimal places.",
-      "stock_item_requires_review": "The target product is inactive or uses unsupported inventory tracking."
+      "stock_item_requires_review": "The target product is inactive or uses unsupported inventory tracking.",
+      "payment_zero_movements_skipped": "Zero bank or cash movements (duplicates zeroed in the source) were skipped.",
+      "journal_entries_reposted_from_source": "Entries reposted in the source after the transfer were reposted in MyÚčto too. The change is kept in the entry history.",
+      "journal_deleted_in_source_reversed": "Entries no longer present in the source (deleted or unposted document) were reversed at their original date.",
+      "source_record_deleted": "A previously transferred record no longer exists in the source. It requires manual review."
     },
     "status": {
       "completed": "Transfer completed.",
       "completed_with_warnings": "Transfer completed with warnings.",
       "failed": "Transfer failed. Check the result before retrying.",
       "cancelled": "Transfer cancelled. Records already transferred remain in the system."
-    }
+    },
+    "conflicts_title": "Records changed in the source that the transfer did not take over ({count})",
+    "conflicts_hint": "The transfer stays stopped until these records are resolved. The accounting content of a transferred document is never overwritten: make the change in MyÚčto too, or revert it in the source, and load the data again.",
+    "differences_title": "Check differences for {year}",
+    "difference_account": "Account",
+    "difference_side": "Side",
+    "difference_source": "ABRA Flexi",
+    "difference_journal": "MyÚčto",
+    "difference_amount": "Difference",
+    "side_debit": "Debit",
+    "side_credit": "Credit",
+    "evidences": {
+      "faktura-vydana": "Issued invoice",
+      "faktura-prijata": "Received invoice",
+      "zavazek": "Payable",
+      "pohledavka": "Receivable",
+      "ostatni-zavazek": "Other payable",
+      "ostatni-pohledavka": "Other receivable",
+      "prodejka": "Sales receipt",
+      "banka": "Bank transaction",
+      "pokladni-pohyb": "Cash document",
+      "ucetni-denik": "Journal entry",
+      "vazba": "Payment link",
+      "ucetni-obdobi": "Accounting period",
+      "banka-vypis": "Bank statement",
+      "ucetni-osnova": "Chart account",
+      "ucet": "Account",
+      "stav-uctu": "Opening balance"
+    },
+    "conflict_reasons": {
+      "source_changed": "the accounting content changed in the source (amounts, dates or counterparty)",
+      "journal_amount_changed": "the amount or sign of the entry changed in the source",
+      "journal_date_changed": "the date of the entry changed in the source",
+      "journal_target_missing": "the transferred entry is missing or reversed in MyÚčto",
+      "journal_target_modified": "the transferred entry was edited in MyÚčto",
+      "journal_target_in_use": "the transferred entry is used by another module (payment, settlement), repost it manually",
+      "journal_target_reference_missing": "the new account from the source is missing in the chart of accounts",
+      "target_period_closed": "the entry belongs to a closed accounting period",
+      "target_date_locked": "the entry belongs to a locked period",
+      "journal_deleted_target_in_use": "the entry removed in the source belongs to an other item or closing, reverse it manually",
+      "journal_deleted_other": "the entry removed in the source cannot be reversed automatically (closed or locked period)"
+    },
+    "conflict_open_target": "open"
   },
   "money_s3": {
     "title": "Switch from Money S3",

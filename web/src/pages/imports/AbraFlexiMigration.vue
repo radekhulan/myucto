@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { abraFlexiApi, type AbraFlexiConnection, type AbraFlexiRun } from '@/api/abraFlexi'
+import type { RouteLocationRaw } from 'vue-router'
+import { abraFlexiApi, type AbraFlexiConflict, type AbraFlexiConnection, type AbraFlexiRun } from '@/api/abraFlexi'
 import { cancelImportJob, fetchImportJob, type FileImportJob } from '@/api/imports'
 import { useSupplierStore } from '@/stores/supplier'
 import { useActivationStatus } from '@/composables/useActivationStatus'
@@ -34,6 +35,7 @@ const protocolWarnings = computed(() => Array.from(new Set([
   ...(selectedRun.value?.protocol?.report?.reconciliation?.warnings ?? []),
 ])))
 const reconciliation = computed(() => selectedRun.value?.protocol?.reconciliation ?? selectedRun.value?.protocol?.report?.reconciliation)
+const conflicts = computed(() => selectedRun.value?.protocol?.conflicts ?? [])
 const blocked = computed(() => selectedRun.value?.protocol?.blocked || selectedRun.value?.protocol?.report?.blocked || !!selectedRun.value?.protocol?.report?.blockers?.length)
 let generation = 0
 let pollVersion = 0
@@ -68,6 +70,30 @@ function issueLabel(issue: string): string {
   const code = issue.split(':')[0] ?? ''
   if (!/^[a-z][a-z0-9_]{1,79}$/.test(code)) return issue
   return te(`abra_flexi.issues.${code}`) ? t(`abra_flexi.issues.${code}`) : t('abra_flexi.issue_code', { code })
+}
+
+function conflictReason(reason: string): string {
+  const code = reason.startsWith('journal_deleted_') && !te(`abra_flexi.conflict_reasons.${reason}`) ? 'journal_deleted_other' : reason
+  return te(`abra_flexi.conflict_reasons.${code}`) ? t(`abra_flexi.conflict_reasons.${code}`) : t('abra_flexi.issue_code', { code: reason })
+}
+
+function evidenceLabel(evidence: string): string {
+  return te(`abra_flexi.evidences.${evidence}`) ? t(`abra_flexi.evidences.${evidence}`) : evidence
+}
+
+function conflictTarget(conflict: AbraFlexiConflict): RouteLocationRaw | null {
+  if (conflict.target_id < 1) return null
+  switch (conflict.target_type) {
+    case 'invoice': return { name: 'invoice-detail', params: { id: String(conflict.target_id) } }
+    case 'purchase_invoice': return { name: 'purchase-invoice-detail', params: { id: String(conflict.target_id) } }
+    case 'other_item': return { name: 'other-item-detail', params: { id: String(conflict.target_id) } }
+    case 'journal_entry': return { name: 'accounting-journal', query: { entry_id: String(conflict.target_id) } }
+    default: return null
+  }
+}
+
+function amount(value: number): string {
+  return value.toLocaleString(locale.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 function runStatus(status: string): string {
@@ -351,6 +377,20 @@ onBeforeUnmount(() => { generation++; stopPolling(); clearCredentials() })
       <div v-if="reconciliation && typeof reconciliation.ok === 'boolean'" data-testid="abra-reconciliation" class="space-y-2 text-sm">
         <p :class="reconciliation.ok ? 'text-success-600' : 'text-danger-600'">{{ t(reconciliation.ok ? 'abra_flexi.reconciliation_ok' : 'abra_flexi.reconciliation_failed') }}</p>
         <ul class="space-y-1"><li v-for="year in reconciliation.years ?? []" :key="year.year">{{ year.year }}: {{ t(year.ok ? 'abra_flexi.reconciliation_ok' : 'abra_flexi.reconciliation_failed') }}</li></ul>
+        <template v-for="year in reconciliation.years ?? []" :key="`diff-${year.year}`">
+          <div v-if="year.differences?.length" class="overflow-x-auto" data-testid="abra-reconciliation-differences">
+            <p class="font-medium">{{ t('abra_flexi.differences_title', { year: year.year }) }}</p>
+            <table class="min-w-full text-sm">
+              <thead><tr class="text-left text-neutral-500"><th class="pr-4">{{ t('abra_flexi.difference_account') }}</th><th class="pr-4">{{ t('abra_flexi.difference_side') }}</th><th class="pr-4 text-right">{{ t('abra_flexi.difference_source') }}</th><th class="pr-4 text-right">{{ t('abra_flexi.difference_journal') }}</th><th class="text-right">{{ t('abra_flexi.difference_amount') }}</th></tr></thead>
+              <tbody><tr v-for="row in year.differences" :key="`${row.account}-${row.side}`"><td class="pr-4">{{ row.account }}</td><td class="pr-4">{{ t(`abra_flexi.side_${row.side}`) }}</td><td class="pr-4 text-right whitespace-nowrap">{{ amount(row.source) }}</td><td class="pr-4 text-right whitespace-nowrap">{{ amount(row.journal) }}</td><td class="text-right whitespace-nowrap">{{ amount(row.difference) }}</td></tr></tbody>
+            </table>
+          </div>
+        </template>
+      </div>
+      <div v-if="conflicts.length" class="space-y-2 text-sm" data-testid="abra-conflicts">
+        <p class="font-medium text-danger-600">{{ t('abra_flexi.conflicts_title', { count: conflicts.length }) }}</p>
+        <p class="text-neutral-600">{{ t('abra_flexi.conflicts_hint') }}</p>
+        <ul class="list-disc pl-5 space-y-1"><li v-for="(conflict, index) in conflicts" :key="index">{{ evidenceLabel(conflict.evidence) }} <RouterLink v-if="conflictTarget(conflict)" :to="conflictTarget(conflict)!" class="text-primary-600 hover:underline">{{ conflict.label || t('abra_flexi.conflict_open_target') }}</RouterLink><span v-else>{{ conflict.label }}</span>: {{ conflictReason(conflict.reason) }}</li></ul>
       </div>
       <ul v-if="protocolWarnings.length" class="list-disc pl-5 text-sm text-warning-700"><li v-for="(warning, index) in protocolWarnings" :key="index">{{ issueLabel(warning) }}</li></ul>
       <p v-else class="text-sm text-neutral-500">{{ t('abra_flexi.no_protocol_warnings') }}</p>

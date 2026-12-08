@@ -111,6 +111,10 @@ final class AbraSnapshotBuilder
 
     /** @var array<string,bool> */
     private array $importedEndpointKeys = [];
+    /** @var array<string,bool>|null */
+    private ?array $importedJournalKeys = null;
+    /** @var array<string,list<string>> */
+    private array $repairDocumentKeys = [];
 
     public function __construct(private readonly AbraReadOnlyClient $client) {}
 
@@ -118,6 +122,29 @@ final class AbraSnapshotBuilder
     public function useImportedEndpointKeys(array $keys): void
     {
         $this->importedEndpointKeys = $keys;
+    }
+
+    /**
+     * Klíče převzatých zápisů deníku vybraných let. Synchronizace bez Changes API podle nich
+     * dohledá zápisy, které filtr `lastUpdate` nevrátí (zdroj je vede bez data změny), a pozná
+     * zápisy, které ve zdroji zmizely. null = kontrola úplnosti se nedělá.
+     *
+     * @param array<string,bool>|null $keys
+     */
+    public function useImportedJournalKeys(?array $keys): void
+    {
+        $this->importedJournalKeys = $keys;
+    }
+
+    /**
+     * Převzaté doklady, které jednorázová oprava ({@see AbraLegacyRepair}) načte znovu celé
+     * (koncepty ke kontrole DPH z dřívějšího převodu).
+     *
+     * @param array<string,list<string>> $keys evidence => klíče
+     */
+    public function useRepairDocumentKeys(array $keys): void
+    {
+        $this->repairDocumentKeys = $keys;
     }
 
     /**
@@ -211,6 +238,13 @@ final class AbraSnapshotBuilder
             $state = self::fallbackState($startedAt);
             $meta['warnings'][] = 'Changes API není zapnuté. Synchronizace používá lastUpdate s překryvem a nezachytí smazané záznamy.';
         }
+        if ($mode === 'sync' && ($state['strategy'] ?? '') !== 'changes') {
+            $this->completeJournal($credentials, $snapshot, $meta, $years, $cancelled);
+        }
+        if ($mode === 'sync' && (self::nonNegativeInt($syncState['repair_version'] ?? null) ?? 0) < AbraLegacyRepair::VERSION) {
+            $meta['repair'] = $this->repairSource($credentials, $snapshot, $years, $cancelled);
+        }
+        $state['repair_version'] = max(AbraLegacyRepair::VERSION, self::nonNegativeInt($syncState['repair_version'] ?? null) ?? 0);
 
         foreach ($snapshot['vazba'] as $link) {
             if (!is_array($link)) continue;
@@ -220,6 +254,7 @@ final class AbraSnapshotBuilder
         $state['vazba_cursor'] = $vazbaCursor;
         $this->scopeToYears($snapshot, $years, $meta);
         $this->fetchLinkedInvoices($credentials, $snapshot, $meta, $cancelled);
+        $this->fetchOpenPriorDocuments($credentials, $snapshot, $meta, $years, $cancelled);
         $this->captureVatProjection($credentials, $snapshot, $years, $meta, $progress, $cancelled);
         $meta['periods'] = array_values($snapshot['ucetni-obdobi']);
         $meta['sync_state'] = $state;
@@ -511,6 +546,49 @@ final class AbraSnapshotBuilder
             }
             if ($added > 0) {
                 $meta['cross_year_referenced'][$evidence] = $added;
+            }
+        }
+    }
+
+    /**
+     * Doklady minulých let, které ke dni čtení nejsou uhrazené. Bez úhrady ve vybraných
+     * letech je vazby nepřivedou a saldokonto by mělo jen počáteční stav účtu bez dokladů.
+     * Převezmou se jako doklady počátečního stavu (k otevíracímu zápisu účtu).
+     *
+     * @param array<string,mixed> $snapshot
+     * @param array<string,mixed> $meta
+     * @param list<int> $years
+     */
+    private function fetchOpenPriorDocuments(array $credentials, array &$snapshot, array &$meta, array $years, callable $cancelled): void
+    {
+        $filter = self::fiscalDateFilter($snapshot['ucetni-obdobi'] ?? [], $years);
+        if ($filter === null || preg_match("/datUcto >= '([0-9]{4}-[0-9]{2}-[0-9]{2})'/", $filter, $start) !== 1) return;
+        foreach (['faktura-vydana', 'faktura-prijata', 'zavazek', 'pohledavka'] as $evidence) {
+            $this->assertNotCancelled($cancelled);
+            $existing = [];
+            foreach ($snapshot[$evidence] ?? [] as $row) {
+                if (is_array($row)) $existing[AbraSource::sourceKey($row)] = true;
+            }
+            try {
+                $rows = $this->client->list($credentials, $evidence, [
+                    'filter' => "datUcto < '{$start[1]}' and (stavUhrK is null or stavUhrK != 'stavUhr.uhrazeno') and storno = false",
+                    'relations' => 'polozkyDokladu,vazby,vazebni-doklady',
+                ], null, $cancelled);
+            } catch (AbraException $error) {
+                if (!$this->unavailable($error)) throw $error;
+                continue;
+            }
+            $added = 0;
+            foreach ($rows as $row) {
+                $key = is_array($row) ? AbraSource::sourceKey($row) : '';
+                if ($key === '' || isset($existing[$key])) continue;
+                $snapshot[$evidence][] = $row;
+                $meta['open_prior_documents'][$evidence][$key] = true;
+                $existing[$key] = true;
+                $added++;
+            }
+            if ($added > 0) {
+                $meta['cross_year_referenced'][$evidence] = (int) ($meta['cross_year_referenced'][$evidence] ?? 0) + $added;
             }
         }
     }
@@ -1035,6 +1113,140 @@ final class AbraSnapshotBuilder
     }
 
     /** @return array{strategy:string,watermark:string,overlap_seconds:int,deletions_tracked:bool} */
+    /**
+     * Úplnost deníku při synchronizaci podle `lastUpdate`: přečte jen klíče všech zaúčtovaných
+     * zápisů vybraných let. Zápis bez data změny (např. odpis vygenerovaný modulem majetku)
+     * filtr nevrátí, proto se chybějící dočtou po měsících i s jejich pohyby na účtech. Převzatý
+     * zápis, který ve zdroji už není (smazaný nebo odúčtovaný doklad), se předá ke stornu.
+     *
+     * @param array<string,mixed> $snapshot
+     * @param array<string,mixed> $meta
+     * @param list<int> $years
+     */
+    private function completeJournal(array $credentials, array &$snapshot, array &$meta, array $years, callable $cancelled): void
+    {
+        if ($this->importedJournalKeys === null) return;
+        $filter = self::fiscalDateFilter($snapshot['ucetni-obdobi'] ?? [], $years);
+        if ($filter === null) return;
+        $listing = $this->client->list($credentials, 'ucetni-denik', [
+            'detail' => 'custom:idUcetniDenik,lastUpdate,datUcto,sumTuz',
+            'postingState' => 'posted',
+            'filter' => $filter,
+        ], null, $cancelled);
+        $known = [];
+        foreach ($snapshot['ucetni-denik'] ?? [] as $row) {
+            if (is_array($row)) $known[self::journalKey($row)] = true;
+        }
+        $present = [];
+        $missing = [];
+        foreach ($listing as $row) {
+            $key = self::journalKey($row);
+            if ($key === '') continue;
+            $present[$key] = true;
+            $amount = AbraSource::number($row['sumTuz'] ?? null);
+            $date = AbraSource::date($row['datUcto'] ?? null);
+            if (isset($this->importedJournalKeys[$key]) || isset($known[$key])
+                || $amount === null || abs($amount) < 0.005 || $date === null) continue;
+            $missing[substr($date, 0, 7)][$key] = true;
+        }
+        $recovered = 0;
+        foreach ($missing as $month => $keys) {
+            $this->assertNotCancelled($cancelled);
+            $monthFilter = "datUcto >= '{$month}-01' and datUcto <= '"
+                . (new \DateTimeImmutable($month . '-01'))->format('Y-m-t') . "'";
+            $creditSides = [];
+            foreach ($this->client->list($credentials, 'ucetni-denik', ['postingState' => 'posted', 'filter' => $monthFilter],
+                null, $cancelled) as $row) {
+                if (isset($keys[self::journalKey($row)])) {
+                    $snapshot['ucetni-denik'][] = $row;
+                    $recovered++;
+                    $creditSides[] = self::movementSide($row['dalUcet'] ?? null, $row['datUcto'] ?? null, $row['sumTuz'] ?? null);
+                }
+            }
+            // Pohyb strany MD nese klíč zápisu, pohyb strany D vlastní identifikátor, který
+            // v deníku není. Dohledá se podle účtu, data a částky mezi pohyby mimo deník.
+            foreach ($this->client->list($credentials, 'pohyb-na-uctech', ['postingState' => 'posted', 'filter' => $monthFilter],
+                null, $cancelled) as $row) {
+                $movementKey = AbraSource::reference($row['idUcetniDenik'] ?? null);
+                if (isset($keys[$movementKey])) {
+                    $snapshot['pohyb-na-uctech'][] = $row;
+                    continue;
+                }
+                if (isset($present[$movementKey])) continue;
+                $side = array_search(self::movementSide($row['ucet'] ?? null, $row['datUcto'] ?? null, $row['sumTuzDal'] ?? null),
+                    $creditSides, true);
+                if ($side !== false) {
+                    $snapshot['pohyb-na-uctech'][] = $row;
+                    unset($creditSides[$side]);
+                }
+            }
+        }
+        $meta['journal_recovered'] = $recovered;
+        $meta['journal_deleted'] = array_values(array_map('strval', array_keys(array_diff_key($this->importedJournalKeys, $present))));
+    }
+
+    /**
+     * Úsporné čtení pro opravu dat z dřívějšího převodu ({@see AbraLegacyRepair}): jen
+     * identita a pole, která dřívější převod nepřevzal nebo převzal špatně.
+     *
+     * @param array<string,mixed> $snapshot
+     * @param list<int> $years
+     * @return array<string,list<array<string,mixed>>>
+     */
+    private function repairSource(array $credentials, array $snapshot, array $years, callable $cancelled): array
+    {
+        $filter = self::fiscalDateFilter($snapshot['ucetni-obdobi'] ?? [], $years);
+        if ($filter === null) return [];
+        $out = [];
+        foreach ([
+            'banka' => 'custom:id,buc,smerKod,iban',
+            'faktura-prijata' => 'custom:id,buc,smerKod,iban,varSym,konSym',
+            'zavazek' => 'custom:id,buc,smerKod,iban,varSym,konSym',
+        ] as $evidence => $detail) {
+            try {
+                $out[$evidence] = $this->client->list($credentials, $evidence, ['detail' => $detail, 'filter' => $filter],
+                    null, $cancelled);
+            } catch (AbraException $error) {
+                if (!$this->unavailable($error)) throw $error;
+                $out[$evidence] = [];
+            }
+        }
+        foreach ($this->repairDocumentKeys as $evidence => $keys) {
+            if (!in_array($evidence, ['faktura-vydana', 'faktura-prijata', 'zavazek'], true)) continue;
+            $existing = [];
+            foreach ($snapshot[$evidence] ?? [] as $row) {
+                if (is_array($row)) $existing[AbraSource::sourceKey($row)] = true;
+            }
+            $ids = array_values(array_filter(array_map(static fn (string $key): ?int => self::positiveId($key), $keys)));
+            foreach (array_chunk($ids, self::MAX_LINKED_IDS_PER_QUERY) as $batch) {
+                foreach ($this->client->list($credentials, $evidence, [
+                    'filter' => 'id in (' . implode(',', $batch) . ')',
+                    'relations' => 'polozkyDokladu,vazby,vazebni-doklady',
+                ], null, $cancelled) as $row) {
+                    $key = is_array($row) ? AbraSource::sourceKey($row) : '';
+                    if ($key === '' || isset($existing[$key])) continue;
+                    $out['documents'][$evidence][] = $row;
+                    $existing[$key] = true;
+                }
+            }
+        }
+        $out['vazba'] = array_values(array_filter($this->client->list($credentials, 'vazba', ['detail' => 'full'], null, $cancelled),
+            static fn (array $row): bool => in_array(AbraSource::reference($row['typVazbyK'] ?? null),
+                ['typVazbyDokl.uhradaKR', 'typVazbyDokl.preceneni'], true)));
+        return $out;
+    }
+
+    private static function movementSide(mixed $account, mixed $date, mixed $amount): string
+    {
+        return AbraSource::account($account) . '|' . (AbraSource::date($date) ?? '') . '|'
+            . number_format(abs(AbraSource::number($amount) ?? 0.0), 2, '.', '');
+    }
+
+    private static function journalKey(array $row): string
+    {
+        return AbraSource::reference($row['idUcetniDenik'] ?? null) ?: AbraSource::sourceKey($row);
+    }
+
     private static function fallbackState(\DateTimeImmutable $watermark): array
     {
         return [
