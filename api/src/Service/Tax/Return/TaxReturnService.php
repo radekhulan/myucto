@@ -2014,6 +2014,16 @@ final class TaxReturnService
             $inputs = Section10Codebook::mergeLegacyAggregate($inputs);
             $data = $this->dpfoData->gather($supplierId, $year, $inputs);
             $result = $this->dpfoCalc->compute($data, $inputs, (array) $data['profile'], $const);
+            // Příloha k ř. 44 (VetaM) z evidence ztrát; pokryje-li celý odpočet, odpadá
+            // výzva k ručnímu doložení samostatné přílohy.
+            $lossAppendix = $this->losses->dpfoAppendixRows($supplierId, $year, (float) ($result['fields']['kc_ztrata2'] ?? 0));
+            if ($lossAppendix !== []) {
+                $result['loss_appendix'] = $lossAppendix;
+                $result['warnings'] = array_values(array_filter(
+                    (array) $result['warnings'],
+                    static fn (string $w): bool => !str_contains($w, 'povinnou samostatnou přílohu'),
+                ));
+            }
             $newTax = (float) ($result['tax'] ?? 0);
             $podklady = [
                 'year' => $year,

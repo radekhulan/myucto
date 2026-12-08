@@ -405,6 +405,47 @@ final class DpfoControlExamplesTest extends CashJournalTestCase
         self::assertNotEmpty(array_filter($built['business_errors'], static fn (string $e): bool => str_contains($e, '§ 7 odst. 7')));
     }
 
+    /**
+     * Příklad 7 — 2025, odečet ztráty § 34 s přílohou k ř. 44 (VetaM).
+     *   evidence: ztráta 2022 30 000 (v roce 2023 uplatněno 10 000), ztráta 2023 40 000
+     *   § 7: 600 000 − 60 % = 240 000 = ř. 41; ř. 44 = 50 000 → ř. 45 = 190 000
+     *   příloha FIFO: 2022 | 30 000 | 10 000 | 20 000 | 0 ; 2023 | 40 000 | 0 | 30 000 | 10 000
+     *   celkem sl. 4 = 50 000 = ř. 44, sl. 5 = 10 000 (VetaO.celk_sl4/celk_sl5)
+     * Sloupce ověřené zkušebním EPO 8. 12. 2026: sl. 5 = sl. 2 − sl. 3 − sl. 4, ř. 44 = celkem sl. 4.
+     */
+    public function testLossCarryforwardAppendix2025(): void
+    {
+        $year = 2025;
+        $this->cashDoc('in', 'sale', 600000.0, [], null, $year . '-02-10');
+        $this->finalClosing($year);
+        $this->profiles->upsert($this->supplierId, $year, [
+            'activity_rate' => 60, 'use_actual_expenses' => false, 'flat_tax_band' => 'none',
+            'activities' => [$this->activity('pausal', 60, 600000.0)],
+        ]);
+        $pdo = $this->db->pdo();
+        $loss = $pdo->prepare("INSERT INTO tax_losses (supplier_id, taxpayer_type, origin_year, amount) VALUES (?, 'fo', ?, ?)");
+        $loss->execute([$this->supplierId, 2022, 30000]);
+        $loss2022 = (int) $pdo->lastInsertId();
+        $loss->execute([$this->supplierId, 2023, 40000]);
+        $pdo->prepare("INSERT INTO tax_loss_applications (supplier_id, taxpayer_type, loss_id, applied_year, amount) VALUES (?, 'fo', ?, 2023, 10000)")
+            ->execute([$this->supplierId, $loss2022]);
+        $this->saveInputs($year, ['loss_carryforward' => 50000]);
+
+        [$v, $xml, $built] = $this->xml($year);
+
+        self::assertSame('50000', $v('VetaS', 'kc_ztrata2') ?: $v('VetaO', 'kc_ztrata2'));
+        self::assertSame('50000', $v('VetaO', 'celk_sl4'));
+        self::assertSame('10000', $v('VetaO', 'celk_sl5'));
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $rows = [];
+        foreach ($dom->getElementsByTagName('VetaM') as $m) {
+            $rows[] = [$m->getAttribute('prilztr_sl1'), $m->getAttribute('prilztr_sl2'), $m->getAttribute('prilztr_sl3'), $m->getAttribute('prilztr_sl4'), $m->getAttribute('prilztr_sl5')];
+        }
+        self::assertSame([['2022', '30000', '10000', '20000', '0'], ['2023', '40000', '0', '30000', '10000']], $rows);
+        self::assertSame([], array_values(array_filter($built['warnings'], static fn (string $w): bool => str_contains($w, 'samostatnou přílohu'))));
+    }
+
     // ── pomocníci ────────────────────────────────────────────────────────────
 
     private function finalClosing(int $year): void

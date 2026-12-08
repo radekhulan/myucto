@@ -488,6 +488,31 @@ final class DpfoXmlBuilder
             }
         }
 
+        // ── VetaM — příloha k ř. 44 (odečet ztráty § 34), před VetaN podle XSD. Celkem
+        // sloupců 4 a 5 nese VetaO (celk_sl4/celk_sl5); EPO kontroluje ř. 44 = celkem sl. 4
+        // a sl. 5 = sl. 2 − sl. 3 − sl. 4 (zkušební EPO 8. 12. 2026).
+        $lossRows = array_slice((array) ($calc['loss_appendix'] ?? []), 0, 8);
+        if ($lossRows !== []) {
+            $sum4 = 0.0;
+            $sum5 = 0.0;
+            foreach ($lossRows as $row) {
+                $vetaM = $dom->createElement('VetaM');
+                $vetaM->setAttribute('prilztr_sl1', (string) $row['period']);
+                $vetaM->setAttribute('prilztr_sl2', $this->int($row['amount']));
+                $vetaM->setAttribute('prilztr_sl3', $this->int($row['applied_before']));
+                $vetaM->setAttribute('prilztr_sl4', $this->int($row['applied_now']));
+                $vetaM->setAttribute('prilztr_sl5', $this->int($row['remaining']));
+                $sum4 += (int) $this->int($row['applied_now']);
+                $sum5 += (int) $this->int($row['remaining']);
+                $root->appendChild($vetaM);
+            }
+            $vetaO->setAttribute('celk_sl4', $this->int($sum4));
+            $vetaO->setAttribute('celk_sl5', $this->int($sum5));
+        } elseif ((float) ($fields['kc_ztrata2'] ?? 0) > 0) {
+            $warnings[] = 'Uplatněná ztráta (ř. 44) není celá v evidenci daňových ztrát — přílohu k ř. 44 '
+                . '(rozpis podle let vzniku) se do podání nepodařilo sestavit. Doplňte ztráty na kartě Daňové ztráty § 34.';
+        }
+
         // ── VetaN — žádost o vrácení přeplatku (§155 DŘ) — poslední věta, staví se
         // jen když z přiznání vyjde přeplatek (viz buildVetaN).
         $vetaN = $this->buildVetaN($dom, $calc, $warnings);
