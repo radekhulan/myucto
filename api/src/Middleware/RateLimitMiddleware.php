@@ -452,7 +452,7 @@ final class RateLimitMiddleware implements MiddlewareInterface
         }
 
         // Odhalení citlivého osobního údaje (rodné číslo, číslo účtu, kontakty).
-        // Generický `rl:mut` bucket na tohle nestačí: 60 mutací/min sdílených se
+        // Generický `rl:mut` bucket na tohle nestačí: 120 mutací/min sdílených se
         // vším ostatním dovolí z jedné kompromitované session vytáhnout celou
         // mzdovou evidenci za pár minut a v auditu to vypadá jako běžný provoz.
         // Legitimní použití je jednotky případů denně (účetní si otevře kartu),
@@ -494,10 +494,10 @@ final class RateLimitMiddleware implements MiddlewareInterface
         // Generic per-user mutation/read limit (jen pro přihlášené, mimo public)
         if ($userId > 0 && !str_starts_with($path, '/api/auth/')) {
             if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
-                return ['rl:mut:user:' . $userId, (int) ($rl['mutation_per_min_per_user'] ?? 60), 60];
+                return ['rl:mut:user:' . $userId, (int) ($rl['mutation_per_min_per_user'] ?? 120), 60];
             }
             if ($method === 'GET') {
-                return ['rl:read:user:' . $userId, (int) ($rl['read_per_min_per_user'] ?? 300), 60];
+                return ['rl:read:user:' . $userId, (int) ($rl['read_per_min_per_user'] ?? 1200), 60];
             }
         }
 
