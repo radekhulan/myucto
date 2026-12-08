@@ -41,6 +41,14 @@ use MyInvoice\Service\ActivityLogger;
  * AKTUÁLNÍ obrat období, ne na rozdíl vykázaný v přiznání. Poslední podání vyhrává
  * a jeho `submission_id` se zapíše do `vat_clearing_runs`.
  *
+ * ── PODÁNÍ MIMO MYÚČTO A PŘEVZATÁ OBDOBÍ ──────────────────────────────────────
+ * Podání zapsané jako podané mimo MyÚčto (`summary_json.source` = `external`, převzaté
+ * z Money S3 `money_s3`) zúčtování NESPOUŠTÍ: MyÚčto nezná podanou daň a předchozí
+ * program mohl DPH vyrovnat sám. Takové období se vyrovnává jen vědomým výběrem
+ * v náhledu ({@see VatClearingAssessment}). U podání z MyÚčta za období s převzatým
+ * deníkem platí totéž posouzení: zaúčtuje se jen `post`/`recompute`, cizí vyrovnání
+ * (`foreign_found`, `mismatch_review`) se nezdvojí.
+ *
  * ── NIKDY NESHODÍ PODÁNÍ ──────────────────────────────────────────────────────
  * Zúčtování je NÁSLEDEK podání, ne jeho podmínka. Selhání (zavřené období, zámek,
  * chybějící analytika) proto nesmí shodit označení „podáno" — vrací se jako výsledek
@@ -59,10 +67,23 @@ final class VatClearingTrigger
     /** Přiznání k DPH. Kontrolní hlášení (dphkh1) daň nestanovuje, zúčtování nespouští. */
     public const RETURN_FORM = 'dphdp3';
 
+    /** `summary_json.source` podání zapsaných jako podaná mimo MyÚčto. */
+    public const OUTSIDE_SOURCES = ['external', 'money_s3'];
+
     public function __construct(
         private readonly VatClearingService $clearing,
         private readonly ActivityLogger $activity,
     ) {}
+
+    /** @param array<string,mixed> $submission */
+    private static function submissionSource(array $submission): ?string
+    {
+        $summary = $submission['summary_json'] ?? null;
+        if (is_string($summary) && $summary !== '') {
+            $summary = json_decode($summary, true);
+        }
+        return is_array($summary) && is_string($summary['source'] ?? null) ? $summary['source'] : null;
+    }
 
     /**
      * Přiznání k DPH bylo označeno jako PODANÉ → zaúčtovat/přepočítat zúčtování období,
@@ -108,13 +129,19 @@ final class VatClearingTrigger
         if (!$this->clearing->isCandidate($supplierId)) {
             return null;
         }
-        [$year, $month] = $period;
+        [$year, $month, $periodType] = $period;
         $userId = isset($meta['user_id']) ? (int) $meta['user_id'] : null;
+        if (in_array(self::submissionSource($submission), self::OUTSIDE_SOURCES, true)) {
+            return $this->report($supplierId, $submission, $trigger, [
+                'status' => 'skipped',
+                'reason' => 'filed_outside',
+            ], $userId);
+        }
 
         try {
             // Koncept jen OBNOVUJE: bez existujícího dokladu se nic nezakládá.
             if ($trigger === VatClearingService::TRIGGER_RETURN_DRAFT) {
-                $status = $this->clearing->status($supplierId, $year, $month);
+                $status = $this->clearing->status($supplierId, $year, $month, $periodType);
                 if ($status['entry_id'] === null || $status['freshness'] === VatClearingService::FRESHNESS_OK) {
                     return null;
                 }
@@ -127,9 +154,23 @@ final class VatClearingTrigger
                 }
             }
 
+            if ($trigger === VatClearingService::TRIGGER_RETURN_FILED
+                && $this->clearing->hasTakenOverEntries($supplierId, ...array_slice(VatClearingService::periodBounds($year, $month, $periodType), 0, 2))) {
+                $assessment = $this->clearing->assessment()->assess($supplierId, $year, $month, $periodType);
+                if (!in_array($assessment['content_recommendation'], VatClearingAssessment::POSTABLE, true)) {
+                    return $this->report($supplierId, $submission, $trigger, [
+                        'status' => 'skipped',
+                        'reason' => VatClearingService::STATUS_TAKEN_OVER,
+                        'recommendation' => $assessment['content_recommendation'],
+                        'period' => $assessment['period_label'],
+                    ], $userId);
+                }
+            }
+
             $result = $this->clearing->postForPeriod($supplierId, $year, $month, $meta + [
-                'trigger'    => $trigger,
-                'submission' => $submission,
+                'trigger'     => $trigger,
+                'submission'  => $submission,
+                'period_type' => $periodType,
             ]);
         } catch (PostingException $e) {
             // Zavřené období / zámek / chybějící období — zúčtování se nedoúčtuje a

@@ -679,7 +679,14 @@ final class PostingService
             // uzavírá rok, a zámek k 31. 12. by pak zastavil každý závěrkový zápis. DPH se počítá
             // z dokladů, ne z deníku, takže ho tyto zápisy nemění. Flag nastavuje jen ClosingService.
             $closingStepInLock = $dateLocked && $allowClosing;
-            if ($dateLocked && !$taxNeutralRewrite && !$closingStepInLock) {
+            // Třetí výjimka: zúčtování DPH ke konci období s podaným přiznáním
+            // ({@see \MyInvoice\Service\Accounting\Vat\FiledVatClearingLock}). Flag nastavuje
+            // jen VatClearingService u vědomého spuštění a sám nic nepovolí: podání se ověří tady.
+            $vatClearingInLock = $dateLocked && !$taxNeutralRewrite && !$closingStepInLock
+                && $sourceType === Vat\VatClearingService::SOURCE_TYPE
+                && !empty($meta['vat_clearing_filed_lock'])
+                && (new Vat\FiledVatClearingLock($this->db))->allows($supplierId, $entryDate);
+            if ($dateLocked && !$taxNeutralRewrite && !$closingStepInLock && !$vatClearingInLock) {
                 throw self::dateLockedException($entryDate, (string) $lockedUntil);
             }
 
@@ -788,7 +795,8 @@ final class PostingService
                     $lockedUntil,
                     $allowClosing,
                     isset($meta['expected_row_version']) ? (int) $meta['expected_row_version'] : null,
-                    $taxNeutralRewrite || $closingStepInLock,
+                    $taxNeutralRewrite || $closingStepInLock
+                        || ($vatClearingInLock && (string) ($existing['entry_date'] ?? '') === $entryDate),
                 );
                 $auditPayload = [
                     'source_type' => $sourceType,
@@ -859,6 +867,23 @@ final class PostingService
                 $meta['user_agent'] ?? null,
                 $supplierId,
             );
+            if ($vatClearingInLock) {
+                $this->activity->log(
+                    'accounting.vat_clearing_lock_exception',
+                    $meta['user_id'] ?? null,
+                    'journal_entry',
+                    $entryId,
+                    [
+                        'reason'       => Vat\FiledVatClearingLock::REASON,
+                        'entry_date'   => $entryDate,
+                        'locked_until' => $lockedUntil,
+                        'source_id'    => $sourceId,
+                    ],
+                    $meta['ip'] ?? null,
+                    $meta['user_agent'] ?? null,
+                    $supplierId,
+                );
+            }
 
             if ($batchContext !== null) $batchContext->complete($this->db, (int) $sourceId);
 

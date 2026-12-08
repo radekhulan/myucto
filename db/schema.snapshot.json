@@ -1305,7 +1305,8 @@
         "2399_nonprofit_source_classification_batches.sql",
         "2400_accounting_period_avg_employees.sql",
         "2401_closing_partner_share.sql",
-        "2402_asset_solar_30b.sql"
+        "2402_asset_solar_30b.sql",
+        "2403_vat_clearing_external_filed.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -31760,7 +31761,7 @@
                 "submission_variant": "char(1) NULL DEFAULT NULL",
                 "submitted_at": "timestamp NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
-                "trigger_source": "enum('return_filed','return_draft','manual','cron') NOT NULL"
+                "trigger_source": "enum('return_filed','return_draft','manual','cron','external_filed') NOT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",

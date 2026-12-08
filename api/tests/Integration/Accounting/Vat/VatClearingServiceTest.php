@@ -200,6 +200,38 @@ final class VatClearingServiceTest extends TestCase
     }
 
     /**
+     * Bankovní zápisy se z obratu vylučují stejným pravidlem na nastavených účtech daně
+     * i na ostatních analytikách 343 ({@see \MyInvoice\Service\Report\Vat343Turnover}):
+     * úhrada daně (jen 343 proti peněžnímu účtu) nikde, daň z bankovního poplatku všude.
+     * Dřív `turnover()` bral bankovní zápisy všechny a `otherVatTurnover()` žádný.
+     */
+    public function testBankEntriesAreExcludedConsistentlyOnAllVatAccounts(): void
+    {
+        $this->accounts->insert($this->supplierId, [
+            'account_code' => '343.000', 'name' => 'DPH z převodu', 'account_type' => 'liability', 'normal_side' => null,
+            'parent_id' => $this->accounts->findByCode($this->supplierId, '343')['id'],
+        ]);
+        $this->bookOutputVat(10000.00, self::YEAR . '-06-10', 900201);
+        // Úhrada daně za minulé období bankou přímo na účet výstupu: vypořádání, ne daň období.
+        $this->posting->postDocument($this->supplierId, 'bank', 900202, [
+            ['account_code' => '343.200', 'side' => 'debit', 'amount' => 4000.00],
+            ['account_code' => '221', 'side' => 'credit', 'amount' => 4000.00],
+        ], ['entry_date' => self::YEAR . '-06-25', 'description' => 'Úhrada DPH']);
+        // Bankovní poplatek s DPH na jiné analytice 343: daň na vstupu za období.
+        $this->posting->postDocument($this->supplierId, 'bank', 900203, [
+            ['account_code' => '568', 'side' => 'debit', 'amount' => 100.00],
+            ['account_code' => '343.000', 'side' => 'debit', 'amount' => 21.00],
+            ['account_code' => '221', 'side' => 'credit', 'amount' => 121.00],
+        ], ['entry_date' => self::YEAR . '-06-26', 'description' => 'Poplatek s DPH']);
+
+        $result = $this->clearing->preview($this->supplierId, self::YEAR, 6);
+
+        self::assertEqualsWithDelta(10000.00, $result['output_vat'], 0.001, 'Úhrada daně bankou obrat výstupu nesnižuje.');
+        self::assertEqualsWithDelta(21.00, $result['input_vat'], 0.001, 'Daň z bankovního poplatku se převádí.');
+        self::assertEqualsWithDelta(9979.00, $result['settlement'], 0.001);
+    }
+
+    /**
      * Období s deníkem převzatým z jiného programu: DPH vyrovnal (nebo nevyrovnal) zdroj.
      * Cron ani obnova konceptu přiznání do něj nic nezapíšou; ruční zúčtování projde,
      * náhled ale nese `taken_over`, aby to bylo vědomé.

@@ -15,6 +15,7 @@ use MyInvoice\Service\Accounting\Pair\PairGroups;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\TakenOverRecord;
+use MyInvoice\Service\Report\Vat343Turnover;
 use PDO;
 
 /**
@@ -65,6 +66,8 @@ use PDO;
  *      (nikdy nezakládá nový — viz VatClearingTrigger).
  *   3. `manual`        — účetní z agendy DPH (s náhledem před zápisem).
  *   4. `cron`          — záchranná síť pro období, za která se přiznání nepodalo.
+ *   5. `external_filed` — zápis přiznání podaného mimo MyÚčto s vědomým výběrem období
+ *      ({@see VatClearingAssessment}, {@see \MyInvoice\Service\Report\ExternalVatFilingService}).
  *
  * ── PŘEPIS, NIKDY STORNO ──────────────────────────────────────────────────────
  * Aktualizace jde VÝHRADNĚ přepisem na místě: stejný `source_type`+`source_id` →
@@ -79,6 +82,8 @@ use PDO;
  * `open` a do data ≤ `accounting_supplier_settings.locked_until` se nezapisuje ani
  * nemaže — {@see assertWritable()} vyhodí {@see PostingException} a volající z toho
  * udělá NÁLEZ (kontrola uzávěrky `vat_clearing_stale`, hláška v agendě DPH), ne zápis.
+ * Jediná výjimka je zámek k datu u období s podaným přiznáním při vědomém spuštění
+ * ({@see FiledVatClearingLock}); zavřené účetní období výjimku nemá.
  *
  * ── ZASTARALOST SE POČÍTÁ, NEUKLÁDÁ ───────────────────────────────────────────
  * Příznak „stale" nikde neleží; {@see status()} ho odvodí živě porovnáním čerstvě
@@ -115,6 +120,7 @@ final class VatClearingService
     public const TRIGGER_RETURN_DRAFT = 'return_draft';
     public const TRIGGER_MANUAL       = 'manual';
     public const TRIGGER_CRON         = 'cron';
+    public const TRIGGER_EXTERNAL_FILED = 'external_filed';
 
     /**
      * Materialita hlášení nesouladu (v Kč, na každou nohu zvlášť).
@@ -141,6 +147,8 @@ final class VatClearingService
     public const FRESHNESS_STALE = 'stale';
     /** Zúčtování v tomhle období nedává smysl (neplátce, plochý 343, chybějící osnova). */
     public const FRESHNESS_NOT_APPLICABLE = 'not_applicable';
+
+    private ?VatClearingAssessment $assessment = null;
 
     public function __construct(
         private readonly Connection $db,
@@ -306,10 +314,14 @@ final class VatClearingService
      *   accounts_detail:list<array{account_code:string,direction:string,amount:float}>,
      *   status:?string, entry_id:?int, taken_over:bool
      * }
+     *
+     * @param 'monthly'|'quarterly'|null $periodType periodicita PODÁNÍ; null = aktuální
+     *        nastavení firmy. Období se počítá podle podání, ne podle dnešního nastavení:
+     *        čtvrtletí podané dnes měsíčním plátcem je pořád čtvrtletí.
      */
-    public function preview(int $supplierId, int $year, int $month): array
+    public function preview(int $supplierId, int $year, int $month, ?string $periodType = null): array
     {
-        $periodType = $this->vatPeriodFor($supplierId);
+        $periodType = self::normalizePeriodType($periodType) ?? $this->vatPeriodFor($supplierId);
         [$start, $end] = self::periodBounds($year, $month, $periodType);
         $sourceId = self::sourceIdFor($year, $month, $periodType);
 
@@ -410,16 +422,21 @@ final class VatClearingService
      * ({@see STATUS_DELETED_ZERO}) — prázdný ani stornovaný zápis po sobě nenechává.
      *
      * @param array<string,mixed> $meta auditní meta pro {@see PostingService::postDocument()};
-     *        navíc rozumí `trigger` ({@see TRIGGER_MANUAL} a spol.) a `submission`
-     *        (řádek `tax_submissions`, kterému doklad odpovídá)
+     *        navíc rozumí `trigger` ({@see TRIGGER_MANUAL} a spol.), `submission`
+     *        (řádek `tax_submissions`, kterému doklad odpovídá) a `period_type`
+     *        (periodicita podání, jinak aktuální nastavení firmy)
      * @return array<string,mixed> tvar {@see preview()} + status/entry_id
      *
      * @throws PostingException zavřené / chybějící / zamčené období
      */
     public function postForPeriod(int $supplierId, int $year, int $month, array $meta = [], bool $dryRun = false): array
     {
-        $result = $this->preview($supplierId, $year, $month);
+        $periodType = self::normalizePeriodType($meta['period_type'] ?? null);
+        $result = $this->preview($supplierId, $year, $month, $periodType);
         $trigger = self::normalizeTrigger($meta['trigger'] ?? null);
+        // Výjimku ze zámku u podaného období ({@see FiledVatClearingLock}) smí jen vědomé
+        // spuštění, cron ani obnova konceptu ne.
+        $filedLock = !in_array($trigger, self::AUTOMATIC_TRIGGERS, true);
 
         if ($result['taken_over'] && in_array($trigger, self::AUTOMATIC_TRIGGERS, true)) {
             $result['status'] = self::STATUS_TAKEN_OVER;
@@ -437,7 +454,7 @@ final class VatClearingService
                 $result['status'] = self::STATUS_DRY_RUN;
                 return $result;
             }
-            $this->deleteEntry($supplierId, (int) $result['entry_id'], $result['period_end'], $meta);
+            $this->deleteEntry($supplierId, (int) $result['entry_id'], $result['period_end'], $meta, $filedLock);
             $this->runs->forget($supplierId, (int) $result['source_id']);
             $result['status'] = self::STATUS_DELETED_ZERO;
             $result['entry_id'] = null;
@@ -472,6 +489,7 @@ final class VatClearingService
                 'user_id'     => $meta['user_id'] ?? null,
                 'ip'          => $meta['ip'] ?? null,
                 'user_agent'  => $meta['user_agent'] ?? null,
+                'vat_clearing_filed_lock' => $filedLock,
             ],
         );
 
@@ -504,9 +522,9 @@ final class VatClearingService
      *
      * @throws PostingException
      */
-    private function deleteEntry(int $supplierId, int $entryId, string $entryDate, array $meta): void
+    private function deleteEntry(int $supplierId, int $entryId, string $entryDate, array $meta, bool $filedLock = false): void
     {
-        $this->assertWritable($supplierId, $entryDate);
+        $this->assertWritable($supplierId, $entryDate, $filedLock);
 
         $pdo = $this->db->pdo();
         $ownTx = !$pdo->inTransaction();
@@ -526,7 +544,8 @@ final class VatClearingService
                 ->execute([
                     $meta['user_id'] ?? null,
                     $entryId,
-                    json_encode(['reason' => 'zero_period', 'entry_date' => $entryDate], JSON_UNESCAPED_UNICODE),
+                    json_encode(['reason' => 'zero_period', 'entry_date' => $entryDate,
+                        'lock_exception' => $this->lockedAt($supplierId, $entryDate) ? FiledVatClearingLock::REASON : null], JSON_UNESCAPED_UNICODE),
                     $meta['ip'] ?? null,
                     $meta['user_agent'] ?? null,
                     $supplierId,
@@ -547,9 +566,12 @@ final class VatClearingService
      * {@see PostingService::postDocument()} — jen vyhodnocená DOPŘEDU, aby volající
      * (přepočet při podání přiznání) mohl místo výjimky vyrobit nález.
      *
+     * `$filedLock` = vědomé spuštění smí do zamčeného data, je-li za období podané přiznání
+     * ({@see FiledVatClearingLock}). Zavřené účetní období výjimku nemá.
+     *
      * @throws PostingException `no_accounting_period` | `period_not_open` | `date_locked`
      */
-    private function assertWritable(int $supplierId, string $entryDate): void
+    private function assertWritable(int $supplierId, string $entryDate, bool $filedLock = false): void
     {
         // ⚠️ Chybějící období se tady ZÁMĚRNĚ nezakládá, na rozdíl od účtování dokladu
         // ({@see \MyInvoice\Service\Accounting\AccountingPeriodProvisioner}). Tahle metoda
@@ -575,7 +597,8 @@ final class VatClearingService
             );
         }
         $lockedUntil = $this->settings->getLockedUntil($supplierId);
-        if ($lockedUntil !== null && $entryDate <= $lockedUntil) {
+        if ($lockedUntil !== null && $entryDate <= $lockedUntil
+            && !($filedLock && (new FiledVatClearingLock($this->db))->allows($supplierId, $entryDate))) {
             throw new PostingException(
                 'date_locked',
                 'Datum ' . $entryDate . ' je uzamčené k ' . $lockedUntil
@@ -614,9 +637,22 @@ final class VatClearingService
         ]);
     }
 
+    /** @return 'monthly'|'quarterly'|null */
+    public static function normalizePeriodType(mixed $periodType): ?string
+    {
+        return $periodType === 'monthly' || $periodType === 'quarterly' ? $periodType : null;
+    }
+
+    /** Je datum pod zámkem k datu (bez ohledu na výjimky)? */
+    private function lockedAt(int $supplierId, string $entryDate): bool
+    {
+        $lockedUntil = $this->settings->getLockedUntil($supplierId);
+        return $lockedUntil !== null && $entryDate <= $lockedUntil;
+    }
+
     private static function normalizeTrigger(mixed $trigger): string
     {
-        $allowed = [self::TRIGGER_RETURN_FILED, self::TRIGGER_RETURN_DRAFT, self::TRIGGER_MANUAL, self::TRIGGER_CRON];
+        $allowed = [self::TRIGGER_RETURN_FILED, self::TRIGGER_RETURN_DRAFT, self::TRIGGER_MANUAL, self::TRIGGER_CRON, self::TRIGGER_EXTERNAL_FILED];
 
         return is_string($trigger) && in_array($trigger, $allowed, true) ? $trigger : self::TRIGGER_MANUAL;
     }
@@ -632,12 +668,16 @@ final class VatClearingService
      * i změnu, která přišla cestou, jež by uložený příznak neuměla zneplatnit (import,
      * hromadná oprava, ruční zásah v deníku).
      *
+     * `writable` odpovídá RUČNÍMU spuštění: zahrnuje výjimku ze zámku u podaného období
+     * ({@see FiledVatClearingLock}), `writable_lock_exception` říká, že se jí použije.
+     *
+     * @param 'monthly'|'quarterly'|null $periodType periodicita podání (viz {@see preview()})
      * @return array<string,mixed> tvar {@see preview()} + `freshness`, `posted`,
-     *         `writable`, `writable_reason`, `run`
+     *         `writable`, `writable_reason`, `writable_lock_exception`, `run`
      */
-    public function status(int $supplierId, int $year, int $month): array
+    public function status(int $supplierId, int $year, int $month, ?string $periodType = null): array
     {
-        $result = $this->preview($supplierId, $year, $month);
+        $result = $this->preview($supplierId, $year, $month, $periodType);
         $result['run'] = $this->runs->find($supplierId, (int) $result['source_id']);
 
         $notApplicable = in_array(
@@ -676,12 +716,14 @@ final class VatClearingService
         }
 
         try {
-            $this->assertWritable($supplierId, (string) $result['period_end']);
+            $this->assertWritable($supplierId, (string) $result['period_end'], true);
             $result['writable'] = true;
             $result['writable_reason'] = null;
+            $result['writable_lock_exception'] = $this->lockedAt($supplierId, (string) $result['period_end']);
         } catch (PostingException $e) {
             $result['writable'] = false;
             $result['writable_reason'] = $e->errorCode;
+            $result['writable_lock_exception'] = false;
         }
 
         return $result;
@@ -700,12 +742,16 @@ final class VatClearingService
      * kvartálu — rozsah je jeden měsíc, ale zdaňovací období celé čtvrtletí, které ještě
      * neskončilo. Trvale svítící nález se přestane číst a zabije i ty pravé.
      *
-     * OBDOBÍ PŘEVZATÉ Z JINÉHO PROGRAMU SE NEHLÁSÍ. Deník do konce převodu zaúčtoval zdroj
-     * (POHODA, Money S3, PREMIER …) i se svým vypořádáním DPH, které zúčtovací doklad
+     * OBDOBÍ PŘEVZATÉ Z JINÉHO PROGRAMU SE NEHLÁSÍ NASLEPO. Deník do konce převodu zaúčtoval
+     * zdroj (POHODA, Money S3, PREMIER …) i se svým vypořádáním DPH, které zúčtovací doklad
      * MyÚčta nezná: POHODA převádí daň na 343 jen dvěma doklady za rok, jiný program
      * jinak. Zúčtovací doklad MyÚčta by do převzatého deníku přidal zápis, který zdroj
      * nemá, a rozbil by rekonciliaci převodu. Převzaté je každé období, ve kterém leží
      * převzatý zápis, i to, ve kterém převod skončil (převádí se celé období).
+     * Převzaté období s PODANÝM přiznáním se ale posoudí stejně jako v náhledu zápisu podání
+     * ({@see VatClearingAssessment}): hlásí se jako `filed_uncleared`, když v něm daň zůstala
+     * nevyrovnaná a cizí vyrovnání se nenašlo (`post`), nebo se našlo jen zčásti
+     * (`mismatch_review`). Období vyrovnané zdrojem ani cizí vyrovnání mimo období se nehlásí.
      *
      * @return list<array<string,mixed>>
      */
@@ -713,21 +759,35 @@ final class VatClearingService
     {
         $today ??= new \DateTimeImmutable('today');
         $periodType = $this->vatPeriodFor($supplierId);
-        $step = $periodType === 'quarterly' ? 3 : 1;
         $takenOverUntil = $this->takenOverUntil($supplierId);
+        $filedLock = new FiledVatClearingLock($this->db);
 
         $cursor = (new \DateTimeImmutable($from))->modify('first day of this month');
         $limit = new \DateTimeImmutable($to);
         $seen = [];
         $out = [];
-        while ($cursor <= $limit) {
+        // Po měsících: zdaňovací období se odliší přes `source_id`, takže čtvrtletí se
+        // posoudí jednou a měsíční podání u dnes čtvrtletního plátce se nepřeskočí.
+        for (; $cursor <= $limit; $cursor = $cursor->modify('+1 month')) {
             $year = (int) $cursor->format('Y');
             $month = (int) $cursor->format('n');
-            $sourceId = self::sourceIdFor($year, $month, $periodType);
             if ($takenOverUntil !== null && $cursor->format('Y-m-d') <= $takenOverUntil) {
-                $cursor = $cursor->modify('+' . $step . ' month');
+                $filedType = $filedLock->filedPeriodType($supplierId, $year, $month);
+                if ($filedType === null) {
+                    continue;
+                }
+                $sourceId = self::sourceIdFor($year, $month, $filedType);
+                if (isset($seen[$sourceId]) || !self::isPeriodClosed($year, $month, $filedType, $today)) {
+                    continue;
+                }
+                $seen[$sourceId] = true;
+                $assessment = $this->assessment()->assess($supplierId, $year, $month, $filedType);
+                if (in_array($assessment['content_recommendation'], [VatClearingAssessment::POST, VatClearingAssessment::MISMATCH_REVIEW], true)) {
+                    $out[] = self::filedFinding($assessment);
+                }
                 continue;
             }
+            $sourceId = self::sourceIdFor($year, $month, $periodType);
             if (!isset($seen[$sourceId]) && self::isPeriodClosed($year, $month, $periodType, $today)) {
                 $seen[$sourceId] = true;
                 $status = $this->status($supplierId, $year, $month);
@@ -735,10 +795,72 @@ final class VatClearingService
                     $out[] = self::finding($status);
                 }
             }
-            $cursor = $cursor->modify('+' . $step . ' month');
         }
 
         return $out;
+    }
+
+    /**
+     * Posouzení období bez daně z přiznání ({@see VatClearingAssessment}) pro kontrolu
+     * uzávěrky a pojistku převzatých období při podání. Náhled s daní z přiznání si
+     * {@see VatClearingAssessment} bere z kontejneru.
+     */
+    public function assessment(): VatClearingAssessment
+    {
+        return $this->assessment ??= new VatClearingAssessment($this->db, $this, null);
+    }
+
+    /**
+     * Nález `filed_uncleared` pro převzaté období s podaným přiznáním. Klíče jako
+     * {@see finding()}, `detail.review` nese období pro náhled vyrovnání v kontrole uzávěrky.
+     *
+     * @param array<string,mixed> $a výstup {@see VatClearingAssessment::assess()}
+     * @return array<string,mixed>
+     */
+    private static function filedFinding(array $a): array
+    {
+        $note = $a['content_recommendation'] === VatClearingAssessment::MISMATCH_REVIEW
+            ? sprintf('Přiznání je podané, cizí vyrovnání se našlo, ale na účtech daně zůstává %s. Zkontrolujte kartu účtu 343.',
+                number_format((float) $a['settlement'], 2, ',', ' '))
+            : sprintf('Přiznání je podané, daň %s zůstává na účtech 343 nevyrovnaná a vyrovnání se v deníku nenašlo.',
+                number_format((float) $a['settlement'], 2, ',', ' '));
+        if (!$a['writable']) {
+            $note .= $a['writable_reason'] === 'date_locked'
+                ? ' Období je uzamčené — přepočet až po posunutí zámku.'
+                : ' Období není otevřené — rozdíl patří do dodatečného přiznání, ne do zavřených knih.';
+        }
+
+        return [
+            'doc_type'        => 'journal_entry',
+            'entry_id'        => $a['entry_id'],
+            'doc_no'          => $a['period_label'],
+            'doc_date'        => $a['period_end'],
+            'amount'          => $a['settlement'],
+            'note'            => $note,
+            'freshness'       => 'filed_uncleared',
+            'source_id'       => $a['source_id'],
+            'writable'        => $a['writable'],
+            'writable_reason' => $a['writable_reason'],
+            'detail'          => [
+                'input_vat'  => $a['input_vat'],
+                'output_vat' => $a['output_vat'],
+                'review'     => self::reviewRef($a['year'], $a['month'], $a['period_type'], $a['content_recommendation']),
+            ],
+        ];
+    }
+
+    /**
+     * Odkaz na náhled vyrovnání (sdílený s dialogem podání mimo MyÚčto).
+     *
+     * @return array{year:int, month:int, period_type:string, from:string, to:string, recommendation:?string}
+     */
+    private static function reviewRef(int $year, int $month, string $periodType, ?string $recommendation): array
+    {
+        [$start, $end] = self::periodBounds($year, $month, $periodType);
+        return [
+            'year' => $year, 'month' => $month, 'period_type' => $periodType,
+            'from' => substr($start, 0, 7), 'to' => substr($end, 0, 7), 'recommendation' => $recommendation,
+        ];
     }
 
     /** Datum posledního zápisu deníku převzatého z jiného programu; null = firma nic nepřevzala. */
@@ -811,6 +933,12 @@ final class VatClearingService
                 'output_vat'    => $status['output_vat'],
                 'posted_input'  => $status['posted']['input_vat'] ?? null,
                 'posted_output' => $status['posted']['output_vat'] ?? null,
+                'review'        => self::reviewRef(
+                    (int) substr((string) $status['period_end'], 0, 4),
+                    (int) substr((string) $status['period_end'], 5, 2),
+                    (string) $status['period_type'],
+                    null,
+                ),
             ],
         ];
     }
@@ -846,12 +974,14 @@ final class VatClearingService
     }
 
     /**
-     * Zdaňovací období z řádku `tax_submissions` → (rok, měsíc) pro {@see postForPeriod()}.
-     * Kvartální podání se mapuje na POSLEDNÍ měsíc kvartálu; měsíční na svůj měsíc.
+     * Zdaňovací období z řádku `tax_submissions` → (rok, měsíc, periodicita) pro
+     * {@see postForPeriod()}. Kvartální podání se mapuje na POSLEDNÍ měsíc kvartálu; měsíční
+     * na svůj měsíc. Periodicita je ta z podání, ne dnešní nastavení firmy: čtvrtletí
+     * podané plátcem, který je dnes měsíční, se vyrovnává za celé čtvrtletí.
      * Vrací null, když řádek nenese jednoznačné období (roční výkazy).
      *
      * @param array<string,mixed> $submission
-     * @return array{0:int, 1:int}|null
+     * @return array{0:int, 1:int, 2:'monthly'|'quarterly'}|null
      */
     public static function periodFromSubmission(array $submission): ?array
     {
@@ -861,11 +991,11 @@ final class VatClearingService
         }
         $month = $submission['period_month'] ?? null;
         if ($month !== null && (int) $month >= 1 && (int) $month <= 12) {
-            return [$year, (int) $month];
+            return [$year, (int) $month, 'monthly'];
         }
         $quarter = $submission['period_quarter'] ?? null;
         if ($quarter !== null && (int) $quarter >= 1 && (int) $quarter <= 4) {
-            return [$year, (int) $quarter * 3];
+            return [$year, (int) $quarter * 3, 'quarterly'];
         }
 
         return null;
@@ -901,16 +1031,27 @@ final class VatClearingService
     // ── interní ───────────────────────────────────────────────────────────────
 
     /**
-     * Obrat období na zadaných účtech (MD/D zvlášť). Vylučuje koncepty, uzávěrkové
-     * převody i vlastní zúčtovací doklady — viz třídní docblock.
-     *
-     * @param list<string> $codes
-     * @return array<string, array{debit:float, credit:float}>
+     * Zápisy, které do obratu daně za období nepatří, pro {@see turnover()} i
+     * {@see otherVatTurnover()} jedním pravidlem: koncepty, vlastní zúčtovací doklady,
+     * uzavření a otevření knih ({@see Vat343Turnover::bookTransferSql()}) a ŘÁDKY úhrady
+     * daně finančnímu úřadu nebo vratky odpočtu ({@see Vat343Turnover::settlementLineSql()}).
+     * Bankovní zápis s daní z poplatku (568/343/221) se do obratu počítá na všech účtech
+     * stejně, úhrada daně na žádném. Dřív `turnover()` bral bankovní zápisy všechny
+     * a `otherVatTurnover()` žádný.
      */
+    private static function turnoverFilterSql(): string
+    {
+        return "e.posted_at IS NOT NULL
+                AND e.entry_date BETWEEN ? AND ?
+                AND e.source_type <> '" . self::SOURCE_TYPE . "'
+                AND NOT " . Vat343Turnover::bookTransferSql('e') . "
+                AND NOT " . Vat343Turnover::settlementLineSql('l', 'e');
+    }
+
     /**
-     * Čistý obrat (Dal - MD) analytik daně 343 mimo nastavené účty zúčtování za období,
-     * jen ze zápisů dokladů (faktury, přijaté faktury, pokladna, interní doklady). Bankovní
-     * úhrady a vratky daně, počáteční stavy, uzávěrka a zúčtování samo se vynechají.
+     * Čistý obrat (Dal - MD) analytik daně 343 mimo nastavené účty zúčtování za období.
+     * Úhrady a vratky daně, počáteční stavy, uzávěrka a zúčtování samo se vynechají
+     * ({@see turnoverFilterSql()}).
      *
      * @param list<string> $exclude
      * @return array<string,float>
@@ -927,9 +1068,7 @@ final class VatClearingService
               WHERE l.supplier_id = ?
                 AND a.account_code LIKE ?
                 AND a.account_code NOT IN ({$placeholders})
-                AND e.posted_at IS NOT NULL
-                AND e.entry_date BETWEEN ? AND ?
-                AND e.source_type NOT IN ('closing', 'opening', 'bank', '" . self::SOURCE_TYPE . "')
+                AND " . self::turnoverFilterSql() . "
               GROUP BY a.account_code
               ORDER BY a.account_code"
         );
@@ -941,6 +1080,12 @@ final class VatClearingService
         return $out;
     }
 
+    /**
+     * Obrat období na zadaných účtech (MD/D zvlášť) bez zápisů z {@see turnoverFilterSql()}.
+     *
+     * @param list<string> $codes
+     * @return array<string, array{debit:float, credit:float}>
+     */
     private function turnover(int $supplierId, string $start, string $end, array $codes): array
     {
         $out = [];
@@ -960,9 +1105,7 @@ final class VatClearingService
                JOIN chart_of_accounts a  ON a.id = l.account_id
               WHERE l.supplier_id = ?
                 AND a.account_code IN ({$placeholders})
-                AND e.posted_at IS NOT NULL
-                AND e.entry_date BETWEEN ? AND ?
-                AND e.source_type NOT IN ('closing', 'opening', '" . self::SOURCE_TYPE . "')
+                AND " . self::turnoverFilterSql() . "
               GROUP BY a.account_code"
         );
         $stmt->execute([$supplierId, ...$codes, $start, $end]);

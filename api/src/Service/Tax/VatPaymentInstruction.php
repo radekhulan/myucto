@@ -18,6 +18,11 @@ use MyInvoice\Service\Report\CzechWorkingDays;
  * z rekapitulace ve větě 6 (ř. 64 vlastní daň, ř. 65 nadměrný odpočet, u dodatečného
  * ř. 66 rozdíl proti poslední známé dani).
  *
+ * Přiznání podané mimo MyÚčto XML nemá: částka k úhradě je pak daň z EPO, kterou uživatel
+ * zadal při zápisu podání (`summary_json.declared_tax`), VS a finanční úřad se k ní uložily
+ * z údajů firmy ({@see \MyInvoice\Service\Report\ExternalVatFilingService}). Bez nich
+ * by se platba DPH za takové období nedala spárovat.
+ *
  * Splatnost řádného i opravného přiznání je shodná s lhůtou pro podání (§ 101 odst. 4
  * ZDPH). Dodatečně tvrzená daň je splatná ve lhůtě pro podání dodatečného přiznání
  * (§ 141 odst. 4 DŘ), tu ale určuje den zjištění důvodu, takže ji aplikace nedopočítává.
@@ -73,7 +78,8 @@ final class VatPaymentInstruction
         if (strtolower((string) ($submission['form_code'] ?? '')) !== 'dphdp3') {
             return ['supported' => false];
         }
-        $data = self::parse((string) ($submission['xml_content'] ?? ''));
+        $xml = (string) ($submission['xml_content'] ?? '');
+        $data = $xml === '' ? self::fromDeclared($submission) : self::parse($xml);
         return [
             'supported' => true,
             'amendment' => $data['amendment'],
@@ -154,7 +160,7 @@ final class VatPaymentInstruction
     public static function unpaidReturns(\PDO $pdo, int $supplierId, string $submittedSince): array
     {
         $stmt = $pdo->prepare(
-            "SELECT id, supplier_id, form_code, period_year, period_month, period_quarter, xml_content
+            "SELECT id, supplier_id, form_code, period_year, period_month, period_quarter, xml_content, summary_json
                FROM tax_submissions
               WHERE supplier_id = ? AND form_code = 'dphdp3' AND status IN ('submitted', 'accepted')
                 AND COALESCE(submitted_at, generated_at) >= ?
@@ -190,6 +196,30 @@ final class VatPaymentInstruction
                 'payment' => $payment,
             ];
         }
+        return $out;
+    }
+
+    /**
+     * Platební údaje podání bez XML z částky zadané při zápisu podání mimo MyÚčto.
+     *
+     * @param array<string,mixed> $submission
+     * @return array{office_code:?string,variable_symbol:?string,amendment:bool,payable:float,refund:float}
+     */
+    private static function fromDeclared(array $submission): array
+    {
+        $out = ['office_code' => null, 'variable_symbol' => null, 'amendment' => false, 'payable' => 0.0, 'refund' => 0.0];
+        $summary = $submission['summary_json'] ?? null;
+        if (is_string($summary) && $summary !== '') {
+            $summary = json_decode($summary, true);
+        }
+        if (!is_array($summary) || !is_numeric($summary['declared_tax'] ?? null)) {
+            return $out;
+        }
+        $declared = (float) $summary['declared_tax'];
+        $out['payable'] = max(0.0, $declared);
+        $out['refund'] = max(0.0, -$declared);
+        $out['variable_symbol'] = is_string($summary['variable_symbol'] ?? null) && $summary['variable_symbol'] !== '' ? $summary['variable_symbol'] : null;
+        $out['office_code'] = is_string($summary['office_code'] ?? null) && $summary['office_code'] !== '' ? $summary['office_code'] : null;
         return $out;
     }
 

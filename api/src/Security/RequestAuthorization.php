@@ -500,6 +500,16 @@ final class RequestAuthorization
     }
 
     /**
+     * Zaúčtování zúčtovacího dokladu DPH (343 → 343.900) z agendy DPH, z kontroly uzávěrky
+     * i při zápisu přiznání podaného mimo MyÚčto. Stejné právo jako ruční účtování, výjimku
+     * ze zámku u podaného období (FiledVatClearingLock) neotvírá nikomu dalšímu.
+     */
+    public static function canPostVatClearing(Request $request): bool
+    {
+        return self::allows($request, 'accounting.journal.post', AccessLevel::WRITE);
+    }
+
+    /**
      * Zaúčtování v agendě Časové rozlišení (rozpuštění, předčasné ukončení a jejich storno):
      * správa položek agendy a zároveň zápis do deníku. Účetní vrstva přes API token jen čte.
      */

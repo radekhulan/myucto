@@ -3303,6 +3303,10 @@ final class Routes
             // před zápisem. GET = náhled (accounting READ), POST = zaúčtování (journal.post).
             $g->get ('/vat-clearing',                             [\MyInvoice\Action\Accounting\VatClearingAction::class, 'preview']);
             $g->post('/vat-clearing',                             [\MyInvoice\Action\Accounting\VatClearingAction::class, 'run']);
+            // Náhled vyrovnání po obdobích (sdílený s dialogem podání mimo MyÚčto) a zaúčtování
+            // vybraných období z kontroly uzávěrky; server zaúčtuje jen post/recompute.
+            $g->get ('/vat-clearing/assessment',                  [\MyInvoice\Action\Accounting\VatClearingAction::class, 'assessment']);
+            $g->post('/vat-clearing/assessment',                  [\MyInvoice\Action\Accounting\VatClearingAction::class, 'applyAssessment']);
             // Měkký zámek účtování k datu (B8). GET = readonly+; PUT = admin-only
             // (není v route permission rules → PermissionMiddleware fallback admin; Action self-check requireAdmin).
             $g->get('/period-lock',                               [PeriodLockAction::class, 'get']);
@@ -4094,6 +4098,7 @@ final class Routes
         $app->get    ('/api/reports/dphshv',          [SouhrnneHlaseniAction::class, 'download']);
         // Tax submission archive (historie všech generovaných EPO XML)
         $app->get    ('/api/reports/submissions',                 [\MyInvoice\Action\Report\TaxSubmissionAction::class, 'list']);
+        $app->get    ('/api/reports/submissions/external/preview', [\MyInvoice\Action\Report\TaxSubmissionExternalAction::class, 'preview']);
         $app->post   ('/api/reports/submissions/external',        \MyInvoice\Action\Report\TaxSubmissionExternalAction::class);
         $app->get    ('/api/reports/submissions/settings',        [\MyInvoice\Action\Report\TaxSubmissionEpoAction::class, 'settings']);
         $app->put    ('/api/reports/submissions/settings',        [\MyInvoice\Action\Report\TaxSubmissionEpoAction::class, 'updateSettings']);

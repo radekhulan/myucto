@@ -1012,6 +1012,8 @@ final class RoutePermissionMap
         ['GET', '#^/api/reports/submissions/settings$#', 'reports.submit', AccessLevel::WRITE],
         ['GET', '#^/api/reports/submissions/[0-9]+/artifacts/[0-9]+/download$#', 'reports.export', AccessLevel::READ],
         ['GET', '#^/api/reports/submissions/[0-9]+/pdf$#', 'reports.export', AccessLevel::READ],
+        // Náhled vyrovnání DPH k zápisu podání mimo MyÚčto čte deník a patří k zápisu podání.
+        ['GET', '#^/api/reports/submissions/external/preview$#', 'reports.submit', AccessLevel::WRITE],
         ['GET', '#^/api/reports/submissions(/|$)#', 'reports', AccessLevel::READ],
         ['*', '#^/api/reports/submissions(/|$)#', 'reports.submit', AccessLevel::WRITE],
         // Plánovaný export do Pohody: čtení a „spustit teď“ patří k exportům (stejné právo jako ruční export

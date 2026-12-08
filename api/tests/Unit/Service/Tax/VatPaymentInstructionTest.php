@@ -98,6 +98,24 @@ final class VatPaymentInstructionTest extends TestCase
         self::assertSame('2026-06-25', VatPaymentInstruction::dueDate(self::submission('', 5, null)));
     }
 
+    /** Přiznání podané mimo MyÚčto nemá XML: platí se daň z EPO zadaná při zápisu podání. */
+    public function testFilingWithoutXmlUsesDeclaredTax(): void
+    {
+        $row = self::submission('', 3, null) + ['summary_json' => json_encode([
+            'source' => 'external', 'declared_tax' => 12345.5, 'variable_symbol' => '12345679', 'office_code' => '454',
+        ])];
+        $described = VatPaymentInstruction::describe($row);
+        self::assertEqualsWithDelta(12345.5, $described['payable'], 0.001);
+        self::assertSame('12345679', $described['variable_symbol']);
+        self::assertNotNull($described['account']);
+
+        $refund = VatPaymentInstruction::describe(self::submission('', 3, null) + ['summary_json' => json_encode(['declared_tax' => -800])]);
+        self::assertSame(0.0, $refund['payable']);
+        self::assertEqualsWithDelta(800.0, $refund['refund'], 0.001);
+
+        self::assertSame(0.0, VatPaymentInstruction::describe(self::submission('', 3, null))['payable'], 'Bez částky z EPO se nic neplatí.');
+    }
+
     public function testOtherFormsAreNotSupported(): void
     {
         self::assertSame(['supported' => false], $this->service()->forSubmission(['form_code' => 'dphkh1']));

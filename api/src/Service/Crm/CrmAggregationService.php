@@ -2684,7 +2684,7 @@ final class CrmAggregationService
      */
     private function vatPaymentForPeriod(int $supplierId, array $p): ?array
     {
-        $sql = "SELECT id, supplier_id, form_code, period_year, period_month, period_quarter, xml_content
+        $sql = "SELECT id, supplier_id, form_code, period_year, period_month, period_quarter, xml_content, summary_json
                   FROM tax_submissions
                  WHERE supplier_id = ? AND form_code = 'dphdp3' AND period_year = ?
                    AND status IN ('submitted', 'accepted')";
