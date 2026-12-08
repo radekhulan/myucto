@@ -10,7 +10,9 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Tax\DpfoCalculator;
 use MyInvoice\Service\Tax\TaxFamilyIdentifierService;
+use MyInvoice\Service\Tax\TaxOfficeCatalog;
 
 /**
  * Předfinalizační kontrolní checklist přiznání k dani z příjmů („závěrková kontrola
@@ -88,6 +90,7 @@ final class PreFinalizeCheckService
         ));
         if ($type === 'fo') {
             array_push($checks, ...$this->dpfoChecks($podklady, (array) ($computation['result'] ?? []), $year));
+            $checks[] = $this->checkTaxOffice($supplierId);
         }
 
         $summary = ['ok' => 0, 'warning' => 0, 'blocker' => 0, 'na' => 0];
@@ -147,31 +150,62 @@ final class PreFinalizeCheckService
     private function dpfoChecks(array $podklady, array $result, int $year): array
     {
         $checks = [];
+        // Nálezy podkladů se slučují podle druhu: jeden řádek kontroly s počtem, prvními
+        // hláškami a zdroji pohybů (odkaz do peněžního deníku). Dřív vznikl řádek za každý
+        // nezařazený pohyb — stovky stejných položek se shodným klíčem. Nedokončená
+        // uzávěrka má vlastní kontrolu níže, proto se tu nezdvojuje.
+        $grouped = [];
         foreach ((array) ($podklady['blocking_issues'] ?? []) as $issue) {
             if (!is_array($issue)) {
                 continue;
             }
-            $checks[] = [
-                'key' => (string) ($issue['key'] ?? 'dpfo_source'),
-                'severity' => 'warning',
-                'ok' => false,
-                'overrideable' => false,
-                'value' => ['message' => (string) ($issue['message'] ?? 'Neúplný podklad DPFO.')],
-            ];
+            $key = (string) ($issue['key'] ?? '') ?: 'dpfo_source';
+            if ($key === 'tax_evidence_closing') {
+                continue;
+            }
+            $grouped[$key] ??= ['message' => '', 'count' => 0, 'messages' => [], 'sources' => []];
+            $message = (string) ($issue['message'] ?? 'Neúplný podklad DPFO.');
+            $grouped[$key]['count']++;
+            if ($grouped[$key]['message'] === '') {
+                $grouped[$key]['message'] = $message;
+            }
+            if (count($grouped[$key]['messages']) < 5 && !in_array($message, $grouped[$key]['messages'], true)) {
+                $grouped[$key]['messages'][] = $message;
+            }
+            $sourceId = (int) ($issue['source_id'] ?? 0);
+            if ($sourceId > 0 && count($grouped[$key]['sources']) < 20) {
+                $grouped[$key]['sources'][] = [
+                    'source_type' => (string) ($issue['source_type'] ?? ''),
+                    'source_id' => $sourceId,
+                    'date' => (string) ($issue['date'] ?? ''),
+                ];
+            }
+        }
+        foreach ($grouped as $key => $value) {
+            $checks[] = ['key' => $key, 'severity' => 'warning', 'ok' => false, 'overrideable' => false, 'value' => $value];
+        }
+
+        // Způsob uplatnění výdajů bez uloženého profilu roku — výpočet použil výchozí paušál.
+        if (($podklady['accounting_mode'] ?? '') !== 'double_entry') {
+            $checks[] = ['key' => 'dpfo_expense_mode', 'severity' => 'warning',
+                'ok' => ($podklady['profile_saved'] ?? true) !== false, 'overrideable' => false,
+                'value' => ['expense_mode' => $podklady['expense_mode'] ?? null, 'expense_rate' => $podklady['expense_rate'] ?? null]];
         }
 
         $profile = (array) ($podklady['profile'] ?? []);
         $children = (array) ($profile['children'] ?? []);
         $legacyChildren = (int) ($profile['children_count'] ?? 0);
         $childrenOk = $legacyChildren === 0 || $children !== [];
+        // Dítě bez uplatněných měsíců je v tabulce č. 2 jen kvůli slevě na manžela/ku
+        // (pokyny k tab. č. 2) — prohlášení o druhém rodiči se u něj nevyžaduje.
         foreach ($children as $child) {
+            $claimsCredit = is_array($child) && (array) ($child['months'] ?? []) !== [];
             if (!is_array($child)
                 || trim((string) ($child['first_name'] ?? '')) === ''
                 || trim((string) ($child['last_name'] ?? '')) === ''
                 || (!TaxFamilyIdentifierService::hasBirthNumber($child) && empty($child['birth_date']))
                 || empty($child['shared_household_proved'])
-                || empty($child['other_parent_not_claimed_proved'])
-                || (array) ($child['months'] ?? []) === []) {
+                || ($claimsCredit && empty($child['other_parent_not_claimed_proved']))) {
                 $childrenOk = false;
                 break;
             }
@@ -225,6 +259,14 @@ final class PreFinalizeCheckService
         }
         $checks[] = ['key' => 'dpfo_activities', 'severity' => 'warning', 'ok' => $activitiesOk,
             'overrideable' => false, 'value' => ['count' => count($activities)]];
+        // § 7 odst. 7 ZDP — výdaje u všech činností stejně (blokuje: EPO má kritickou kontrolu).
+        $modeConflict = DpfoCalculator::section7ExpenseModeConflict(
+            array_values($activities),
+            ($podklady['accounting_mode'] ?? '') === 'double_entry' || !array_key_exists('use_actual_expenses', $profile)
+                ? null : !empty($profile['use_actual_expenses']),
+        );
+        $checks[] = ['key' => 'dpfo_expense_mode_mixed', 'severity' => self::BLOCKING, 'ok' => $modeConflict === null,
+            'overrideable' => false, 'value' => $modeConflict === null ? null : ['message' => $modeConflict]];
 
         $closing = is_array($podklady['closing'] ?? null) ? $podklady['closing'] : null;
         $closingOk = ($podklady['accounting_mode'] ?? '') !== 'tax_evidence'
@@ -278,6 +320,24 @@ final class PreFinalizeCheckService
             'overrideable' => false,
             'value' => $check['value'],
         ];
+    }
+
+    /**
+     * Kód FÚ a územního pracoviště z Nastavení firmy proti číselníku EPO. Ukládání je
+     * hlídá, starší nebo převzatá data ale mohou nést kód mzdových podání nebo pracoviště
+     * jiného úřadu — EPO takové podání odmítne nebo vytkne.
+     */
+    private function checkTaxOffice(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT financial_office_code, workplace_code FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $office = trim((string) ($row['financial_office_code'] ?? ''));
+        $workplace = trim((string) ($row['workplace_code'] ?? ''));
+        $ok = $office !== '' && TaxOfficeCatalog::officeName($office) !== null
+            && ($workplace === '' || TaxOfficeCatalog::officeOfWorkplace($workplace) === ltrim($office, '0'));
+        return ['key' => 'tax_office_code', 'severity' => 'warning', 'ok' => $ok, 'overrideable' => false,
+            'value' => ['office' => $office, 'workplace' => $workplace]];
     }
 
     /** @param array<string,mixed>|null $period */

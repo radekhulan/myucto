@@ -786,7 +786,7 @@ final class SyntheticAgenda
                 'DatZarazen' => '2023-01-10', 'PrUcMaj' => '022100', 'PrUcOpr' => '082100'],
             ['Cislo' => 9, 'TypMajetku' => 1, 'Nazev' => 'Elektromobil', 'InventCisl' => 'DM-009', 'Druh' => 'H', 'FL_LGMajSk' => 5,
                 'DatZarazen' => '2024-03-10', 'DatZDanOdp' => '2024-12-31', 'PrUcMaj' => '022100', 'PrUcOpr' => '082100'],
-            ['Cislo' => 10, 'TypMajetku' => 1, 'Nazev' => 'FVE', 'InventCisl' => 'DM-010', 'Druh' => 'H', 'FL_LGMajSk' => 20, 'UcRovnyDan' => 1,
+            ['Cislo' => 10, 'TypMajetku' => 1, 'Nazev' => 'FVE', 'InventCisl' => 'DM-010', 'Druh' => 'H', 'FL_LGMajSk' => 20, 'OdpisSkupi' => '4', 'UcRovnyDan' => 1,
                 'DatZarazen' => '2024-05-31', 'PrUcMaj' => '022100', 'PrUcOpr' => '082100'],
         ]);
         $moves = [];

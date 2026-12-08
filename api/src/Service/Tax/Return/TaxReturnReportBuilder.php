@@ -40,9 +40,11 @@ final class TaxReturnReportBuilder
         '31' => 'kc_prij6', '34' => 'kc_zd6', '37' => 'kc_zd7', '38' => 'kc_zakldan8',
         '39' => 'kc_zd9', '40' => 'kc_zd10', '41' => 'kc_uhrn', '42' => 'kc_zakldan23',
         '44' => 'kc_ztrata2', '45' => 'kc_zakldan', '54' => 'kc_odcelk', '55' => 'kc_zdsniz',
-        '56' => 'kc_zdzaokr', '57' => 'da_dan16', '60' => 'uhrn_slevy35ba', '64' => 'da_slevy35ba',
-        '72' => 'kc_dazvyhod', '74' => 'da_slevy35c', '75' => 'kc_danbonus', '84' => 'kc_zalzavc',
+        '56' => 'kc_zdzaokr', '57' => 'da_dan16', '70' => 'uhrn_slevy35ba', '71' => 'da_slevy35ba',
+        '72' => 'kc_dazvyhod', '74' => 'da_slevy35c', '76' => 'kc_danbonus', '84' => 'kc_zalzavc',
         '85' => 'kc_zalpred', '91' => 'kc_zbyvpred',
+        // Starší uložené výpočty nesly kódy 60/64/75 místo čísel tiskopisu 70/71/76.
+        '60' => 'uhrn_slevy35ba', '64' => 'da_slevy35ba', '75' => 'kc_danbonus',
     ];
 
     private const FORMA_LABELS = [
@@ -540,12 +542,19 @@ final class TaxReturnReportBuilder
                 [['Dítě', 'left'], ['1. dítě', 'right'], ['2. dítě', 'right'], ['3. a další', 'right']], $children);
         }
         if (!empty($d['manz_prijmeni']) || !empty($d['manz_jmeno'])) {
+            // ř. 65a nese měsíce v m_vyzmanzl, ř. 65b (ZTP/P) v m_manz; sleva je součet obou řádků.
+            $months = isset($d['m_vyzmanzl']) || isset($d['m_manz'])
+                ? max((int) ($d['m_vyzmanzl'] ?? 0), (int) ($d['m_manz'] ?? 0))
+                : null;
+            $credit = $this->num($d, 'kc_op15_1c') === null && $this->num($d, 'kc_manztpp') === null
+                ? null
+                : (float) $this->num($d, 'kc_op15_1c') + (float) $this->num($d, 'kc_manztpp');
             $tables[] = $this->table('Manžel / manželka (§ 35ba odst. 1 písm. b)', null,
                 [['Jméno', 'left'], ['Měsíce', 'right'], ['Sleva', 'right']],
                 [$this->row([
                     $this->c(trim(($d['manz_jmeno'] ?? '') . ' ' . ($d['manz_prijmeni'] ?? ''))),
-                    $this->c(isset($d['m_manz']) ? (int) $d['m_manz'] : null, 'int'),
-                    $this->c($this->num($d, 'kc_op15_1c'), 'money'),
+                    $this->c($months, 'int'),
+                    $this->c($credit, 'money'),
                 ])]);
         }
 

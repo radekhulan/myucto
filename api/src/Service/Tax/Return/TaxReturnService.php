@@ -528,7 +528,8 @@ final class TaxReturnService
             // se čte k dnešku, ne k datu žádného předchozího řádku.
             $meta = ['verze_sw' => $this->loadAppVersion() ?? '0']
                 + $this->amendmentXmlMeta($type, $variant, $computation['result'])
-                + $this->representationMeta($supplierId, null);
+                + $this->representationMeta($supplierId, null)
+                + $this->dpfoNetTurnoverMeta($supplierId, $year, $computation['podklady']);
             // Rodná čísla rodiny jsou náležitostí podání: odhalí se jen pro sestavení XML,
             // uložený výpočet (snapshot níže) je nese dál jen maskovaná (H28).
             $built = $this->dpfoXml->build(
@@ -1071,6 +1072,42 @@ final class TaxReturnService
     }
 
     /**
+     * Roční úhrn čistého obratu (§ 1d odst. 2 ZoÚ) pro Přílohu 1 DPFO u FO s účetnictvím —
+     * ze stejného výkazu zisku a ztráty a stejným přepočtem na rok jako DPPO (kc_dpp_i1),
+     * {@see NetTurnoverProjection}, {@see EntityCategoryPeriodPolicy}. Mimo účetnictví prázdné.
+     *
+     * @param array<string,mixed> $podklady
+     * @return array{net_turnover_annual_kc?:string,net_turnover_finding?:string}
+     */
+    private function dpfoNetTurnoverMeta(int $supplierId, int $year, array $podklady): array
+    {
+        if (($podklady['accounting_mode'] ?? '') !== 'double_entry') {
+            return [];
+        }
+        $period = (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year);
+        if ($period === null) {
+            return ['net_turnover_finding' => 'period_missing'];
+        }
+        try {
+            // Výkaz ke konci období (zdaňovacího roku), ne k dnešku — přiznání se týká celého roku.
+            $statement = $this->statements->incomeStatement($supplierId, (int) $period['id'], (string) $period['ends_on'], 'full');
+        } catch (\Throwable) {
+            return ['net_turnover_finding' => 'statement_failed'];
+        }
+        $turnover = \MyInvoice\Service\Accounting\Reports\NetTurnoverProjection::fromStatementDecimal($statement);
+        if ($turnover['finding'] !== null) {
+            return ['net_turnover_finding' => (string) $turnover['finding']];
+        }
+        try {
+            return ['net_turnover_annual_kc' => \MyInvoice\Service\Accounting\Reports\EntityCategoryPeriodPolicy::annualTurnoverWhole(
+                $turnover['amount'], (string) $period['starts_on'], (string) $period['ends_on'],
+            )];
+        } catch (\InvalidArgumentException) {
+            return ['net_turnover_finding' => 'net_turnover_period_invalid'];
+        }
+    }
+
+    /**
      * Pracovní XML DPFO spolu s výpočtem, ze kterého vzniklo. Veřejný {@see previewXml()}
      * vrací jen `built`, pracovní PDF sestava ({@see reportSource()}) čte obojí, aby neměla
      * vlastní druhý výpočet.
@@ -1115,7 +1152,8 @@ final class TaxReturnService
         // Pracovní náhled, nic zmrazené — zastoupení k dnešku (viz representationMeta()).
         $meta = ['verze_sw' => $this->loadAppVersion() ?? '0']
             + $this->amendmentXmlMeta($type, $variant, $computation['result'])
-            + $this->representationMeta($supplierId, null);
+            + $this->representationMeta($supplierId, null)
+            + $this->dpfoNetTurnoverMeta($supplierId, $year, $computation['podklady']);
         $supplier = $this->loadSupplier($supplierId);
         $built = $this->dpfoXml->build(
             $supplier,
@@ -2063,6 +2101,16 @@ final class TaxReturnService
             $inputs = Section10Codebook::mergeLegacyAggregate($inputs);
             $data = $this->dpfoData->gather($supplierId, $year, $inputs);
             $result = $this->dpfoCalc->compute($data, $inputs, (array) $data['profile'], $const);
+            // Příloha k ř. 44 (VetaM) z evidence ztrát; pokryje-li celý odpočet, odpadá
+            // výzva k ručnímu doložení samostatné přílohy.
+            $lossAppendix = $this->losses->dpfoAppendixRows($supplierId, $year, (float) ($result['fields']['kc_ztrata2'] ?? 0));
+            if ($lossAppendix !== []) {
+                $result['loss_appendix'] = $lossAppendix;
+                $result['warnings'] = array_values(array_filter(
+                    (array) $result['warnings'],
+                    static fn (string $w): bool => !str_contains($w, 'povinnou samostatnou přílohu'),
+                ));
+            }
             $newTax = (float) ($result['tax'] ?? 0);
             $podklady = [
                 'year' => $year,
@@ -2074,6 +2122,7 @@ final class TaxReturnService
                 'is_vat_payer' => $data['is_vat_payer'],
                 'accounting_mode' => $data['accounting_mode'],
                 'profile' => $data['profile'],
+                'profile_saved' => $data['profile_saved'] ?? true,
                 'activities' => $data['activities'] ?? [],
                 'closing' => $data['closing'] ?? null,
                 'blocking_issues' => $data['blocking_issues'] ?? [],

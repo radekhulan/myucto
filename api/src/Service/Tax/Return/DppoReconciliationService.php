@@ -72,7 +72,11 @@ final class DppoReconciliationService
         $gathered = $this->data->gather($supplierId, $year);
         $result = $this->calc->compute($gathered, $inputs, $const);
 
-        $diff = $this->diffBuilder->build((array) $result['lines'], $parsed['lines']);
+        $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
+        $tableB = $this->diffBuilder->buildTableB(
+            DppoXmlBuilder::tableBValues((array) ($result['depreciation_by_group'] ?? [])),
+            (array) ($parsed['table_b'] ?? []),
+        );
 
         $warnings = [];
         $supplier = $this->loadSupplierIdentity($supplierId);
@@ -117,6 +121,8 @@ final class DppoReconciliationService
             'amendment' => $parsed['amendment'],
             'extra' => $parsed['extra'],
             'diff' => $diff,
+            // Tabulka B přílohy č. 1 II. oddílu (odpisy) zvlášť, do souhrnu řádků II. oddílu se nepočítá.
+            'table_b' => $tableB,
             'warnings' => $warnings,
             'variant' => $variant,
             'variant_seq' => $variantSeq,

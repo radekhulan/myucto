@@ -2,7 +2,7 @@
 import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type FiledImportResult, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
+import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
 import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/errors'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
@@ -21,7 +21,7 @@ import { btnOutline, btnFilled, ICONS } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
 import { closingProjectionLabelKey, closingProjectionSource, closingProjectionWarningLabelKey, type ClosingProjectionWarning } from '@/utils/closingProjection'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const supplierStore = useSupplierStore()
@@ -116,6 +116,26 @@ const visibleTabs = computed<readonly TabKey[]>(() =>
 
 function switchTab(tab: TabKey) {
   router.replace({ query: { ...route.query, tab } })
+}
+
+// Předfinalizační kontroly: každý nález má v UI cestu k opravě. Profil, činnosti, rodina
+// a roční uzávěrka se upravují na záložce Úpravy, nálezy podkladů v peněžním deníku
+// (jeden pohyb rovnou se zaměřeným řádkem).
+const PROFILE_CHECKS = new Set(['dpfo_activities', 'dpfo_expense_mode_mixed', 'dpfo_children', 'dpfo_spouse', 'osvc_month_statuses', 'tax_evidence_closing', 'dpfo_expense_mode'])
+const CASH_JOURNAL_CHECKS = new Set(['cash_journal', 'cash_journal_error', 'bank_allocation_exceeds_movement', 'bank_allocation_below_movement', 'orphan_bank_payments', 'fx_rate_missing'])
+function checkTitle(key: string): string {
+  return te('taxReturn.check_' + key) ? t('taxReturn.check_' + key) : t('taxReturn.check_dpfo_source')
+}
+function cashJournalLink(c: { key: string, value?: Record<string, unknown> | null }) {
+  const sources = (c.value?.sources as Array<{ source_type: string, source_id: number }> | undefined) ?? []
+  const query: Record<string, string> = { year: String(year.value) }
+  if (Number(c.value?.count ?? 0) === 1 && sources[0]) {
+    query.source_type = sources[0].source_type
+    query.source_id = String(sources[0].source_id)
+  } else if (c.key === 'cash_journal') {
+    query.classification = 'nezarazeno'
+  }
+  return { name: 'tax-evidence-cash-journal', query }
 }
 
 const isFinal = computed(() => state.value?.return.status === 'final')
@@ -469,7 +489,9 @@ async function downloadReportPdf() {
 }
 
 function addActivity() {
-  profile.activities!.push({ name: '', nace_code: '', expense_mode: 'pausal', expense_rate: 60,
+  // § 7 odst. 7 ZDP: výdaje u všech činností stejně — nová činnost přebírá způsob těch stávajících.
+  const mode = profile.activities![0]?.expense_mode ?? (profile.use_actual_expenses ? 'actual' : 'pausal')
+  profile.activities!.push({ name: '', nace_code: '', expense_mode: mode, expense_rate: 60,
     income: 0, expenses: 0, active_months: 12 } as TaxActivity)
 }
 function addChild() {
@@ -709,6 +731,14 @@ async function confirmAllAdvances() {
 const reconcileFile = ref<File | null>(null)
 const reconcileResult = ref<ReconcileResult | null>(null)
 const reconcileLoading = ref(false)
+// Řádky II. oddílu a zvlášť tabulka B přílohy č. 1 (odpisy), má-li ji výpočet nebo podání.
+const reconcileSections = computed(() => {
+  const r = reconcileResult.value
+  if (!r) return []
+  const sections: { key: string, title: string, diff: ReconcileDiff }[] = [{ key: 'lines', title: '', diff: r.diff }]
+  if (r.table_b && r.table_b.rows.length) sections.push({ key: 'table_b', title: t('taxReturn.reconcile_table_b_title'), diff: r.table_b })
+  return sections
+})
 const reconcileError = ref('')
 function onReconcileFileChange(e: Event) {
   const input = e.target as HTMLInputElement
@@ -945,7 +975,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       <ul class="space-y-2">
         <li v-for="c in regularChecks" :key="c.key" class="border rounded-md p-2.5 text-sm" :class="checkTone(c)">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-medium">{{ t('taxReturn.check_' + c.key) }}</span>
+            <span class="font-medium">{{ checkTitle(c.key) }}</span>
             <span class="text-xs font-semibold uppercase">{{ checkStatusLabel(c) }}</span>
           </div>
           <div class="text-xs mt-1 opacity-90">
@@ -1048,7 +1078,34 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </RouterLink>
               </div>
             </template>
-            <template v-else-if="c.value?.message">{{ c.value.message }}</template>
+            <template v-else-if="c.key === 'dpfo_expense_mode' && !c.ok">
+              {{ t('taxReturn.check_expense_mode_default', { rate: Number(c.value?.expense_rate ?? 60) }) }}
+            </template>
+            <template v-else-if="c.value?.message">
+              {{ c.value.message }}<span v-if="Number(c.value?.count ?? 0) > 1"> · {{ t('taxReturn.check_issue_count', { n: Number(c.value?.count) }) }}</span>
+            </template>
+            <template v-else-if="c.key === 'tax_office_code' && !c.ok">
+              {{ t('taxReturn.check_tax_office_detail', { office: String(c.value?.office || '—'), workplace: String(c.value?.workplace || '—') }) }}
+            </template>
+            <div v-if="!c.ok && c.key === 'tax_office_code'" class="mt-1 flex flex-wrap items-center gap-2">
+              <RouterLink :to="{ name: 'admin-settings', query: { tab: 'accounting' } }"
+                :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="prefinalize-open-settings">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                {{ t('taxReturn.check_open_settings') }}
+              </RouterLink>
+            </div>
+            <div v-if="!c.ok && !c.na && (PROFILE_CHECKS.has(c.key) || CASH_JOURNAL_CHECKS.has(c.key))" class="mt-1 flex flex-wrap items-center gap-2">
+              <button v-if="PROFILE_CHECKS.has(c.key)" type="button" @click="switchTab('upravy')"
+                :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="prefinalize-open-profile">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                {{ t('taxReturn.check_open_profile') }}
+              </button>
+              <RouterLink v-else :to="cashJournalLink(c)"
+                :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="prefinalize-open-cash-journal">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+                {{ t('taxReturn.check_open_cash_journal') }}
+              </RouterLink>
+            </div>
           </div>
         </li>
       </ul>
@@ -1604,9 +1661,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <h3 class="text-sm font-semibold mb-1">{{ t('taxReturn.reconcile_title') }}</h3>
           <p class="text-xs text-neutral-500 mb-3">{{ t('taxReturn.reconcile_hint') }}</p>
           <div class="flex items-center gap-2 flex-wrap">
-            <input type="file" accept=".xml,text/xml,application/xml" @change="onReconcileFileChange"
+            <input type="file" accept=".xml,text/xml,application/xml" data-testid="reconcile-file" @change="onReconcileFileChange"
               class="text-sm file:mr-3 file:h-8 file:px-3 file:rounded-md file:border-0 file:bg-neutral-100 file:text-neutral-700 dark:file:bg-neutral-800 dark:file:text-neutral-200" />
-            <button type="button" @click="runReconcile" :disabled="!reconcileFile || reconcileLoading"
+            <button type="button" @click="runReconcile" data-testid="reconcile-run" :disabled="!reconcileFile || reconcileLoading"
               class="inline-flex items-center gap-2 h-9 px-4 rounded-md bg-primary-600 text-white text-sm disabled:opacity-50">
               {{ reconcileLoading ? t('taxReturn.reconcile_running') : t('taxReturn.reconcile_run') }}
             </button>
@@ -1706,10 +1763,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               <li v-for="w in reconcileResult.warnings" :key="w">{{ w }}</li>
             </ul>
 
+            <template v-for="section in reconcileSections" :key="section.key">
+            <h4 v-if="section.title" class="mt-5 text-xs font-semibold text-neutral-600" :data-testid="`reconcile-section-${section.key}`">{{ section.title }}</h4>
             <div class="mt-3 flex items-center gap-3 text-sm">
-              <span v-if="reconcileResult.diff.mismatched === 0" class="text-success-700 font-medium">{{ t('taxReturn.reconcile_all_match') }}</span>
+              <span v-if="section.diff.mismatched === 0" class="text-success-700 font-medium">{{ t('taxReturn.reconcile_all_match') }}</span>
               <span v-else class="text-danger-600 font-medium">
-                {{ t('taxReturn.reconcile_summary', { matched: reconcileResult.diff.matched, mismatched: reconcileResult.diff.mismatched }) }}
+                {{ t('taxReturn.reconcile_summary', { matched: section.diff.matched, mismatched: section.diff.mismatched }) }}
               </span>
             </div>
 
@@ -1723,7 +1782,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <th class="px-3 text-right whitespace-nowrap">{{ t('taxReturn.reconcile_col_diff') }}</th>
                 </tr></thead>
                 <tbody>
-                  <tr v-for="row in reconcileResult.diff.rows" :key="row.line" class="border-t border-neutral-100"
+                  <tr v-for="row in section.diff.rows" :key="row.line" class="border-t border-neutral-100"
                     :class="row.match ? '' : 'bg-danger-50/60 dark:bg-danger-500/10'">
                     <td class="px-3 py-1.5 text-neutral-500 font-mono">{{ row.code }}</td>
                     <td>{{ row.label }}</td>
@@ -1739,6 +1798,8 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </tbody>
               </table>
             </div>
+
+            </template>
 
             <div v-if="extraEntries(reconcileResult.extra).length" class="mt-4">
               <div class="text-xs font-semibold text-neutral-600 mb-1">{{ t('taxReturn.reconcile_extra_title') }}</div>

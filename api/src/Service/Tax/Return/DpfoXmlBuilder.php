@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Return;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Report\EpoEnvelope;
 use MyInvoice\Service\Report\EpoSupplierBlockBuilder;
+use MyInvoice\Service\Tax\TaxOfficeCatalog;
 
 /**
  * Generátor EPO XML formuláře DPFDP7 (daň z příjmů FO) — Epic DP (issue #18).
@@ -54,7 +55,7 @@ final class DpfoXmlBuilder
     // pohltí sleva na poplatníka a na ř.73 nezbyde nic) zkušební EPO 31. 8. 2026
     // hlásilo „Oddíl 5/ř.73 - hodnota položky neodpovídá výpočtu (0)", dokud se
     // kc_slevy35c=0 posílalo jako chybějící atribut místo výslovné nuly.
-    private const VETA_D_FIELDS = ['kc_op15_1a', 'kc_op15_1c', 'kc_op15_1d', 'kc_op15_1e1', 'kc_op15_1e2', 'uhrn_slevy35ba', 'da_slevy35ba', 'da_slevy35c', 'kc_dazvyhod', 'kc_slevy35c', 'kc_danbonus', 'kc_dan_po_db', 'kc_dan_celk', 'kc_db_po_odpd', 'da_slezap', 'da_celod13', 'kc_zalzavc', 'kc_zalpred', 'kc_zbyvpred', 'm_invduch', 'm_cinvduch', 'm_ztpp', 'm_manz', 'kc_dztrata', 'kc_manztpp'];
+    private const VETA_D_FIELDS = ['kc_op15_1a', 'kc_op15_1c', 'kc_op15_1d', 'kc_op15_1e1', 'kc_op15_1e2', 'uhrn_slevy35ba', 'da_slevy35ba', 'da_slevy35c', 'kc_dazvyhod', 'kc_slevy35c', 'kc_danbonus', 'kc_dan_po_db', 'kc_dan_celk', 'kc_db_po_odpd', 'da_slezap', 'da_celod13', 'kc_zalzavc', 'kc_zalpred', 'kc_zbyvpred', 'm_invduch', 'm_cinvduch', 'm_ztpp', 'm_vyzmanzl', 'm_manz', 'kc_dztrata', 'kc_manztpp'];
 
     /**
      * Slevy a měsíční počty, které se při nule vynechávají — viz komentář u jejich
@@ -65,7 +66,7 @@ final class DpfoXmlBuilder
     private const VETA_D_OMIT_WHEN_ZERO = [
         'kc_op15_1c', 'kc_op15_1d', 'kc_op15_1e1', 'kc_op15_1e2', 'kc_manztpp',
         'kc_dazvyhod', 'kc_slevy35c', 'kc_danbonus',
-        'm_manz', 'm_ztpp', 'm_invduch', 'm_cinvduch',
+        'm_vyzmanzl', 'm_manz', 'm_ztpp', 'm_invduch', 'm_cinvduch',
     ];
 
     /**
@@ -143,17 +144,21 @@ final class DpfoXmlBuilder
             if (in_array($f, self::VETA_D_OMIT_WHEN_ZERO, true) && (float) $fields[$f] === 0.0) {
                 continue;
             }
-            $vetaD->setAttribute($f, $this->int($fields[$f]));
+            $vetaD->setAttribute($f, $f === 'da_slezap' ? $this->decimal2($fields[$f]) : $this->int($fields[$f]));
         }
-        // kc_slevy35c (ř.73) — výjimka z pravidla „nulu při chybějícím kontextu vynech"
-        // těsně nad: je-li kc_dazvyhod > 0 (skutečný nárok na zvýhodnění, tedy i výše
-        // opravdu vzniklo VetaD.kc_dazvyhod), EPO na ř.73 = min(ř.71, ř.72) provádí
-        // cross-check a vyžaduje výslovnou nulu, i když ji vlastní hodnota zrovna vyjde
-        // (typicky u skutečného dětského bonusu, kdy celou daň pohltí sleva na
-        // poplatníka a na ř.73 nezbyde nic) — viz komentář u VETA_D_OMIT_WHEN_ZERO výše.
-        // Beze VŠECH dětí (kc_dazvyhod=0) zůstává vynechané jako ostatní páry výše.
-        if (!$vetaD->hasAttribute('kc_slevy35c') && (float) ($fields['kc_dazvyhod'] ?? 0) > 0.0) {
-            $vetaD->setAttribute('kc_slevy35c', $this->int($fields['kc_slevy35c'] ?? 0));
+        // ř. 72, 73 a 76 (kc_dazvyhod, kc_slevy35c, kc_danbonus) — výjimka z pravidla
+        // „nulu vynech" těsně nad: jakmile je vyplněná tabulka dětí nebo vzniklo
+        // zvýhodnění, EPO počítá ř. 73 = min(ř. 71, ř. 72) a ř. 76 = ř. 72 − ř. 73 a chybějící
+        // nulu hlásí jako „neodpovídá výpočtu (0)" (zkušební EPO 31. 8. a 8. 12. 2026 —
+        // bonus pohlcený daní, dítě v tabulce jen kvůli slevě na manžela/ku). Bez dětí
+        // a bez nároku zůstávají vynechané jako ostatní nulové páry.
+        $childTable = (array) (((array) ($calc['family'] ?? []))['children'] ?? []);
+        if ($childTable !== [] || (float) ($fields['kc_dazvyhod'] ?? 0) > 0.0) {
+            foreach (['kc_dazvyhod', 'kc_slevy35c', 'kc_danbonus'] as $creditLine) {
+                if (!$vetaD->hasAttribute($creditLine)) {
+                    $vetaD->setAttribute($creditLine, $this->int($fields[$creditLine] ?? 0));
+                }
+            }
         }
         $family = (array) ($calc['family'] ?? []);
         $spouse = is_array($family['spouse'] ?? null) ? $family['spouse'] : null;
@@ -166,11 +171,8 @@ final class DpfoXmlBuilder
             } elseif (!empty($spouse['birth_date'])) {
                 $vetaD->setAttribute('manz_d_nar', $this->formatDate($spouse['birth_date']));
             }
-            // m_manz se plní vždy (viz VETA_D_FIELDS výše, fields['m_manz']), i bez identity —
-            // EPO ověřuje ř.65a jako počet měsíců × sazba nezávisle na tom.
-            // m_ztpp patří poplatníkovi (viz VETA_D_FIELDS výše), ne manželovi/manželce —
-            // ZTP/P manžela zdvojnásobuje kc_op15_1c už v Kč (DpfoCalculator::spouseCreditFromClaim),
-            // XSD pro manžela žádné samostatné pole měsíců ZTP/P nemá.
+            // Měsíce slevy jdou z VETA_D_FIELDS výše: ř. 65a v m_vyzmanzl, ř. 65b (ZTP/P)
+            // v m_manz, viz DpfoReturnCalculator. m_ztpp patří poplatníkovi, ne manželovi.
         }
 
         // Dodatečné/opravné přiznání (dap_typ = O/D/E). U dodatečného (D/E) datum
@@ -193,10 +195,19 @@ final class DpfoXmlBuilder
         if (empty($supplier['financial_office_code'])) {
             $warnings[] = 'Chybí kód finančního úřadu — použit fallback 451; ověřte v Nastavení firmy.';
         }
+        $officeCode = trim((string) ($supplier['financial_office_code'] ?? ''));
+        $workplaceCode = trim((string) ($supplier['workplace_code'] ?? ''));
+        if ($officeCode !== '' && TaxOfficeCatalog::officeName($officeCode) === null) {
+            $warnings[] = 'Kód finančního úřadu ' . $officeCode . ' v Nastavení firmy není v číselníku EPO (např. 451 '
+                . 'pro Prahu; čtyřmístné kódy jsou pro mzdová podání). Opravte ho v Nastavení → Firma, jinak EPO podání odmítne.';
+        } elseif ($workplaceCode !== '' && TaxOfficeCatalog::officeOfWorkplace($workplaceCode) !== ltrim($officeCode, '0')) {
+            $warnings[] = 'Územní pracoviště ' . $workplaceCode . ' v Nastavení firmy nepatří k finančnímu úřadu '
+                . $officeCode . ' podle číselníku EPO. Opravte úřad nebo pracoviště v Nastavení → Firma.';
+        }
 
         // da_slevy35ba je daň PO uplatnění slev (mezisoučet), ne částka slevy na manžela —
         // sleva na manžela/manželku samotná je kc_op15_1c (viz DpfoReturnCalculator).
-        if ((float) ($fields['kc_op15_1c'] ?? 0) > 0 && $spouse === null) {
+        if (((float) ($fields['kc_op15_1c'] ?? 0) > 0 || (float) ($fields['kc_manztpp'] ?? 0) > 0) && $spouse === null) {
             $warnings[] = 'Uplatněna sleva na manžela/manželku (kc_op15_1c), ale chybí jeho identifikace — EPO ji bez identity odmítne, doplňte před podáním.';
         }
         if (((float) ($fields['kc_dazvyhod'] ?? 0) > 0 || (float) ($fields['kc_danbonus'] ?? 0) > 0)
@@ -223,10 +234,14 @@ final class DpfoXmlBuilder
                 $vetaS->setAttribute($f, $this->int($fields[$f]));
             }
         }
+        // ř. 47 — měsíce úroků jen spolu s částkou (nulový pár by EPO kontrolovalo vzorcem).
+        if ((float) ($fields['kc_op28_5'] ?? 0) > 0 && (float) ($fields['m_uroky'] ?? 0) > 0) {
+            $vetaS->setAttribute('m_uroky', $this->int($fields['m_uroky']));
+        }
         if (array_key_exists('da_dan16', $fields)) {
             // XSD dovoluje 2 desetinná místa, ale § 16 ZDP se zaokrouhluje na celé Kč
             // nahoru (DpfoReturnCalculator::tax16 = ceil(...)) — hodnota je vždy celá.
-            $vetaS->setAttribute('da_dan16', $this->int($fields['da_dan16']));
+            $vetaS->setAttribute('da_dan16', $this->decimal2($fields['da_dan16']));
         }
         $root->appendChild($vetaS);
 
@@ -312,13 +327,24 @@ final class DpfoXmlBuilder
 
         // ── VetaT — Příloha 1 §7 ─────────────────────────────────────────────
         $vetaT = $dom->createElement('VetaT');
-        $vetaT->setAttribute('kc_prij7', $this->int((float) ($s7['income'] ?? 0)));
-        $vetaT->setAttribute('kc_vyd7', $this->int((float) ($s7['expenses'] ?? 0)));
+        // ř. 101/102 jen u daňové evidence a paušálu; při účetnictví se nevyplňují a ř. 104
+        // nese výsledek hospodaření (zkušební EPO 8. 12. 2026: „vede-li poplatník
+        // účetnictví, ř.101 se nevyplňuje").
+        if (($s7['accounting_mode'] ?? '') !== 'double_entry') {
+            $vetaT->setAttribute('kc_prij7', $this->int((float) ($s7['income'] ?? 0)));
+            $vetaT->setAttribute('kc_vyd7', $this->int((float) ($s7['expenses'] ?? 0)));
+        }
         // ř.101/102 (kc_prij7/kc_vyd7) musí sedět na „Celkem" řádek tabulky B. Druh
         // činnosti (VetaT.pr_prij7/pr_vyd7 hlavní + Vetac.prijmy7/vydaje7 vedlejší) —
         // úhrn §7 je definičně součtem těch samých činností, takže je to táž hodnota.
-        $vetaT->setAttribute('celk_pr_prij7', $this->int((float) ($s7['income'] ?? 0)));
-        $vetaT->setAttribute('celk_pr_vyd7', $this->int((float) ($s7['expenses'] ?? 0)));
+        // 2. oddíl části B (tabulka činností s výdaji procentem) se vyplňuje JEN při paušálu —
+        // u skutečných výdajů ho zkušební EPO 8. 12. 2026 odmítá kritickou chybou „má být
+        // vyplněna pouze v případě, že poplatník uplatňuje výdaje procentem z příjmů".
+        $flatRateTable = ($s7['expense_mode'] ?? '') === 'pausal';
+        if ($flatRateTable) {
+            $vetaT->setAttribute('celk_pr_prij7', $this->int((float) ($s7['income'] ?? 0)));
+            $vetaT->setAttribute('celk_pr_vyd7', $this->int((float) ($s7['expenses'] ?? 0)));
+        }
         // ř.104 (kc_hosp_rozd) — §7 základ PŘED úpravami ř.105/106 (kc_uhzvys/kc_uhsniz
         // níže). EPO si ř.113 (kc_zd7p) dopočítává ze součtu ř.104–112, ne z odeslaného
         // kc_zd7p samotného — bez kc_hosp_rozd chybí ř.104 v tom součtu a formule
@@ -339,6 +365,17 @@ final class DpfoXmlBuilder
             $vetaT->setAttribute('vyd7proc', 'N');
             // uc_soust: 1 = daňová evidence, 2 = účetnictví (FO s podvojným účetnictvím, §23/2).
             $vetaT->setAttribute('uc_soust', ($s7['accounting_mode'] ?? '') === 'double_entry' ? '2' : '1');
+            // Roční úhrn čistého obratu (§ 1d odst. 2 ZoÚ) — jen při účetnictví, z výkazu
+            // zisku a ztráty ({@see TaxReturnService::dpfoNetTurnoverMeta}).
+            if (($s7['accounting_mode'] ?? '') === 'double_entry') {
+                if (isset($meta['net_turnover_annual_kc']) && is_numeric($meta['net_turnover_annual_kc'])) {
+                    $vetaT->setAttribute('kc_cisobr', (string) $meta['net_turnover_annual_kc']);
+                } else {
+                    $warnings[] = 'Roční úhrn čistého obratu (Příloha č. 1) nebyl vyplněn — výkaz zisku a ztráty '
+                        . 'za účetní období roku se nepodařilo použít (' . (string) ($meta['net_turnover_finding'] ?? 'chybí podklad')
+                        . '). Ověřte účetní období a mapování výkazů v Účetnictví a přiznání vygenerujte znovu.';
+                }
+            }
         }
         $activities = (array) ($s7['activities'] ?? []);
         $firstActivity = is_array($activities[0] ?? null) ? $activities[0] : [];
@@ -355,8 +392,10 @@ final class DpfoXmlBuilder
         }
         if ($firstActivity !== []) {
             $vetaT->setAttribute('m_podnik', (string) max(0, min(12, (int) ($firstActivity['active_months'] ?? 12))));
-            $vetaT->setAttribute('pr_prij7', $this->int((float) ($firstActivity['income'] ?? 0)));
-            $vetaT->setAttribute('pr_vyd7', $this->int((float) ($firstActivity['expenses'] ?? 0)));
+            if ($flatRateTable) {
+                $vetaT->setAttribute('pr_prij7', $this->int((float) ($firstActivity['income'] ?? 0)));
+                $vetaT->setAttribute('pr_vyd7', $this->int((float) ($firstActivity['expenses'] ?? 0)));
+            }
         }
         $closing = is_array($s7['closing'] ?? null) ? $s7['closing'] : null;
         if ($closing !== null) {
@@ -372,9 +411,11 @@ final class DpfoXmlBuilder
                 continue;
             }
             $vetac = $dom->createElement('Vetac');
-            $vetac->setAttribute('prijmy7', $this->int((float) ($activity['income'] ?? 0)));
-            $vetac->setAttribute('vydaje7', $this->int((float) ($activity['expenses'] ?? 0)));
-            $vetac->setAttribute('sazba_dal', (string) (int) ($activity['expense_rate'] ?? 0));
+            if ($flatRateTable) {
+                $vetac->setAttribute('prijmy7', $this->int((float) ($activity['income'] ?? 0)));
+                $vetac->setAttribute('vydaje7', $this->int((float) ($activity['expenses'] ?? 0)));
+                $vetac->setAttribute('sazba_dal', (string) (int) ($activity['expense_rate'] ?? 0));
+            }
             $activityNace = EpoSupplierBlockBuilder::normalizeOkec((string) ($activity['nace_code'] ?? ''));
             if ($activityNace !== null) {
                 $vetac->setAttribute('c_nace_dal', $activityNace);
@@ -456,6 +497,31 @@ final class DpfoXmlBuilder
             foreach ($appendix2['veta_j'] as $vetaJ) {
                 $root->appendChild($vetaJ);
             }
+        }
+
+        // ── VetaM — příloha k ř. 44 (odečet ztráty § 34), před VetaN podle XSD. Celkem
+        // sloupců 4 a 5 nese VetaO (celk_sl4/celk_sl5); EPO kontroluje ř. 44 = celkem sl. 4
+        // a sl. 5 = sl. 2 − sl. 3 − sl. 4 (zkušební EPO 8. 12. 2026).
+        $lossRows = array_slice((array) ($calc['loss_appendix'] ?? []), 0, 8);
+        if ($lossRows !== []) {
+            $sum4 = 0.0;
+            $sum5 = 0.0;
+            foreach ($lossRows as $row) {
+                $vetaM = $dom->createElement('VetaM');
+                $vetaM->setAttribute('prilztr_sl1', (string) $row['period']);
+                $vetaM->setAttribute('prilztr_sl2', $this->int($row['amount']));
+                $vetaM->setAttribute('prilztr_sl3', $this->int($row['applied_before']));
+                $vetaM->setAttribute('prilztr_sl4', $this->int($row['applied_now']));
+                $vetaM->setAttribute('prilztr_sl5', $this->int($row['remaining']));
+                $sum4 += (int) $this->int($row['applied_now']);
+                $sum5 += (int) $this->int($row['remaining']);
+                $root->appendChild($vetaM);
+            }
+            $vetaO->setAttribute('celk_sl4', $this->int($sum4));
+            $vetaO->setAttribute('celk_sl5', $this->int($sum5));
+        } elseif ((float) ($fields['kc_ztrata2'] ?? 0) > 0) {
+            $warnings[] = 'Uplatněná ztráta (ř. 44) není celá v evidenci daňových ztrát — přílohu k ř. 44 '
+                . '(rozpis podle let vzniku) se do podání nepodařilo sestavit. Doplňte ztráty na kartě Daňové ztráty § 34.';
         }
 
         // ── VetaN — žádost o vrácení přeplatku (§155 DŘ) — poslední věta, staví se
@@ -770,14 +836,14 @@ final class DpfoXmlBuilder
 
         if ($hasOther) {
             $vetaV->setAttribute('kc_prij10', $this->int($itemsIncome));
-            // kc_vyd10/uhrn_vydaje10 MUSÍ být doslovný součet sloupce 3 (VetaJ.vydaje10),
-            // NE součet krácený na výši příjmu jednotlivé položky. XSD dokumentace textově
-            // popisuje krácení při součtu ("zahrňte do součtu výdaje maximálně do výše
-            // příjmů"), ale skutečná křížová kontrola zkušebního EPO (31. 8. 2026, bisekce)
-            // to nedělá — s kráceným součtem hlásila "hodnota úhrnu výdajů dle § 10 ...
-            // neodpovídá součtu hodnot uvedeného sloupce". $s10Expenses z
-            // DpfoReturnCalculator (krácený) se proto NEpoužívá.
-            $vetaV->setAttribute('kc_vyd10', $this->int($itemsExpensesClaimed));
+            // ř. 208 (kc_vyd10) a úhrn sloupce 3 tabulky (uhrn_vydaje10) jsou dvě různé
+            // veličiny. ř. 208 zahrnuje výdaje každé položky nejvýše do výše jejího příjmu
+            // (§ 10 odst. 4), tedy krácený $s10Expenses z DpfoReturnCalculator, aby platilo
+            // ř. 209 = ř. 207 − ř. 208. Úhrn sloupce 3 je doslovný součet VetaJ.vydaje10.
+            // Zkušební EPO 8. 12. 2026 (bisekce): nekrácené kc_vyd10 vrací kritické výtky
+            // „ř. 208 neodpovídá vzorci" a „ř. 209 se nerovná součtu kladných rozdílů",
+            // krácené uhrn_vydaje10 upozornění „úhrn výdajů … neodpovídá součtu sloupce".
+            $vetaV->setAttribute('kc_vyd10', $this->int($s10Expenses));
             // kc_zd10p (ř.40, konečný dílčí základ) NAOPAK je součet jen KLADNÝCH rozdílů
             // (§10 odst. 4 zákona) — matematicky shodné s DpfoReturnCalculator's $s10
             // (sum(max(0, income_i − expenses_i))), tuhle hodnotu EPO nerozporovalo.
@@ -894,6 +960,13 @@ final class DpfoXmlBuilder
     private function int(mixed $v): string
     {
         return (string) (int) round((float) $v);
+    }
+
+    /** Částka s haléři (ř. 57/58, XSD fractionDigits 2); celá částka bez desetinné části. */
+    private function decimal2(mixed $v): string
+    {
+        $value = round((float) $v, 2);
+        return $value === round($value) ? (string) (int) $value : number_format($value, 2, '.', '');
     }
 
     /**

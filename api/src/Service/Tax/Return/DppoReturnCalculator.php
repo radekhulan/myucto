@@ -96,7 +96,7 @@ final class DppoReturnCalculator
      *   tax: float, advances_paid: float, balance_due: float,
      *   next_advances: array{regime:string,count:int,amount:float,total:float,note:string},
      *   summary: array<string,float>,
-     *   depreciation_by_group: array{tangible:array<int,float>,intangible:float,unclassified:float},
+     *   depreciation_by_group: array{tangible:array<int,float>,intangible:float,intangible_from_2021:float,solar_30b:float,unclassified:float},
      *   related_party_country_flag: 'N'|'T'|'Z'|'A',
      *   related_party_appendix: list<array{name:string,country_iso2:string,ic:?string,issued_total:float,received_total:float}>,
      *   bank_account: array{account_number:?string,bank_code:?string,bank_name:?string,iban:?string}|null,
@@ -502,7 +502,7 @@ final class DppoReturnCalculator
             'projection' => $projection,
             // Průchozí podklady z DppoReturnDataProvider pro DppoXmlBuilder (VetaF/VetaD/VetaNP) —
             // kalkulátor je nepočítá, jen je nese dál, aby builder nemusel dostávat $data zvlášť.
-            'depreciation_by_group' => (array) ($data['depreciation_by_group'] ?? ['tangible' => [], 'intangible' => 0.0, 'unclassified' => 0.0]),
+            'depreciation_by_group' => (array) ($data['depreciation_by_group'] ?? ['tangible' => [], 'intangible' => 0.0, 'intangible_from_2021' => 0.0, 'solar_30b' => 0.0, 'unclassified' => 0.0]),
             'related_party_country_flag' => (string) ($data['related_party_country_flag'] ?? 'N'),
             'related_party_appendix' => (array) ($data['related_party_appendix'] ?? []),
             'legal_provisions' => (array) ($data['legal_provisions'] ?? LegalProvisionLedgerService::empty()),

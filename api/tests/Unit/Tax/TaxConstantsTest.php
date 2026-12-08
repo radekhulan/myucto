@@ -43,7 +43,9 @@ final class TaxConstantsTest extends TestCase
         self::assertSame(0.55, $c['social_assessment_pct']);
         self::assertSame(0.50, $c['health_assessment_pct']);     // ← zdravotní 50 %, ne 55 %
         self::assertSame(195540, $c['social_min_base_main']);    // 35 % × 46 557 × 12
-        self::assertSame(61476, $c['social_min_base_secondary']);
+        // Pokyny ČSSZ k Přehledu OSVČ za 2025, ř. 27: nejnižší měsíční VZ vedlejší SVČ 5 122 Kč
+        // (11 % × 46 557 = 5 121,27 → nahoru), ročně 61 464 Kč.
+        self::assertSame(61464, $c['social_min_base_secondary']);
         self::assertSame(111736, $c['social_secondary_participation_threshold']); // rozhodná částka vedlejší SVČ (ČSSZ)
         self::assertSame(279342, $c['health_min_base']);         // 50 % × 46 557 × 12
         self::assertSame([15204, 22320, 27840], $c['child_credits']);

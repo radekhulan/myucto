@@ -121,7 +121,9 @@ Použijte u firmy převedené z jiného programu nebo od účetní kanceláře, 
 
 1. Otevřete `Daně → Daň z příjmů`, zvolte **DPPO** a rok, který chcete porovnat.
 2. Na kartě **Export** v části **Rekonciliace proti podanému přiznání** vyberte soubor s XML skutečně podaného přiznání DPPDP9.
-3. Klikněte na **Porovnat**. Uvidíte shody, rozdíly a hodnoty přítomné jen v podaném souboru.
+3. Klikněte na **Porovnat**. Uvidíte shody, rozdíly a hodnoty přítomné jen v podaném souboru. Pod řádky II. oddílu je
+   zvlášť **tabulka B přílohy č. 1** (odpisy podle odpisových skupin, fotovoltaika § 30b, nehmotný majetek). Rozdíl v ní
+   opravíte na kartě majetku: odpisová skupina, příznak fotovoltaiky § 30b, datum pořízení nehmotného majetku.
 4. Chcete-li převzít vstupy, klikněte na **Náhled převzetí do vstupů** a zkontrolujte navržené vstupy.
 5. Klikněte na **Převzít do vstupů přiznání** a potvrďte případné přepsání ručních položek.
 6. Roky převádějte od nejstaršího.
@@ -460,7 +462,10 @@ majetkový účet karty a odepsání oprávek) a do odpisů ji nepočítá; odpi
 (MD 551 / D 08x) v témže zápisu zůstává odpisem a storno zápisu vyřazení vrací i jeho
 zůstatkovou cenu. Když ji z řádků zápisu určit nejde, nechá celý zápis mimo odpisy
 a upozorní. U nehmotného
-majetku s daňovým odpisem rovným účetnímu (§ 32a) jsou převzaté měsíce i daňovým odpisem.
+majetku s daňovým odpisem rovným účetnímu jsou převzaté měsíce i daňovým odpisem.
+V tabulce B přílohy č. 1 II. oddílu je nehmotný majetek pořízený před rokem 2021 na ř. 10
+(odpisy podle § 32a) a pořízený od roku 2021 na ř. 12 (účetní odpisy podle § 24 odst. 2
+písm. v), mimo úhrn na ř. 11). Rozhoduje datum pořízení na kartě majetku.
 Karty v konceptu se nepočítají účetně ani daňově a obrat účtu 551 mimo odpisy karet
 (zůstatková cena vyřazeného majetku, opravné položky, ruční zápisy) do rozdílu odpisů
 nevstupuje. Podklady, podklad úprav základu daně i odhad daně do konce roku to ukážou
@@ -929,7 +934,7 @@ ještě před podáním.
 | Fyzická osoba v podvojném účetnictví | Přiznání se nevydá. Účetní výkazy fyzické osoby (věty přílohy DPFDP7) aplikace nesestavuje, podání by odešlo bez povinné přílohy. |
 | Spolupracující osoba (§ 13) - OSVČ | Přiznání se nevydá. Vazba mezi poplatníky se nevede, dílčí základ § 7 by vyšel vyšší, než jaký vám náleží. |
 | Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Přiznání se nevydá. Evidence příjmů a daní po státech se nevede. Samostatný základ daně podle § 16a bez zapnutého příznaku vyvolá aspoň upozornění. |
-| Fotovoltaika (§ 30b) a účetní odpisy majetku mimo zákonnou definici (§ 24 odst. 2 písm. v) | Upozornění u výroby elektřiny. Evidence majetku ty režimy nerozlišuje, příslušné řádky tabulky B zůstanou prázdné - doplňte je v EPO. |
+| Účetní odpisy hmotného majetku mimo zákonnou definici (§ 24 odst. 2 písm. v) | Evidence majetku ten režim nerozlišuje, ř. 12 tabulky B za hmotný majetek zůstane prázdný - doplňte ho v EPO. Fotovoltaiku § 30b (ř. 9) i nehmotný majetek pořízený od roku 2021 (ř. 12) aplikace vyplní sama. |
 | Zvláštní příloha k ř. 62, Příloha A k ř. 40 | Slovní popis, ne dopočet. Aplikace na ně upozorňuje, text napíšete v EPO. |
 
 ### 43.11.20 Právní profil organizace v režimu 504

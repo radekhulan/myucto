@@ -526,7 +526,7 @@ const yearOptions = computed(() => {
           <p class="text-sm text-neutral-500 mt-0.5">
             <span class="font-mono">{{ asset.inventory_number }}</span>
             · {{ t(`accounting.assets.kind.${asset.kind}`) }}
-            · {{ t(`accounting.assets.method.${asset.tax_method}`) }}<template v-if="asset.tax_group"> ({{ t(`accounting.assets.group.${asset.tax_group}`) }})</template>
+            · {{ t(`accounting.assets.method.${asset.tax_method}`) }}<template v-if="asset.tax_group"> ({{ t(`accounting.assets.group.${asset.tax_group}`) }})</template><template v-if="asset.is_solar_30b"> · {{ t('accounting.assets.fields.is_solar_30b_short') }}</template>
           </p>
           <p v-if="isTaxEvidence" class="text-xs text-neutral-400 mt-0.5">
             {{ t(`accounting.assets.de_kind.${asset.asset_account_code.slice(0, 3)}`) }}

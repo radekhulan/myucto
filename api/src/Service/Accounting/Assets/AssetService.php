@@ -1806,6 +1806,7 @@ final class AssetService
             'is_m1_vehicle' => false,
             'm1_limit_exception' => false,
             'is_zero_emission' => false,
+            'is_solar_30b' => false,
             'opening_tax_years' => 0,
             'opening_tax_amount' => 0.0,
             'opening_acc_months' => 0,
@@ -1838,7 +1839,7 @@ final class AssetService
         $card['description'] = $card['description'] !== null && $card['description'] !== '' ? (string) $card['description'] : null;
         $card['input_price'] = round((float) $card['input_price'], 2);
         $card['tax_group'] = $card['tax_group'] === null || $card['tax_group'] === '' ? null : (int) $card['tax_group'];
-        foreach (['is_first_owner', 'is_m1_vehicle', 'm1_limit_exception', 'is_zero_emission'] as $flag) {
+        foreach (['is_first_owner', 'is_m1_vehicle', 'm1_limit_exception', 'is_zero_emission', 'is_solar_30b'] as $flag) {
             $card[$flag] = (int) (bool) $card[$flag];
         }
         $card['opening_tax_years'] = max(0, (int) $card['opening_tax_years']);
@@ -1953,11 +1954,27 @@ final class AssetService
                         'Mimořádné odpisy §30a: jen bezemisní vozidlo pořízené v konfigurovaném období ' . $eligibleFrom . ' – ' . $eligibleTo . ' prvním odpisovatelem.',
                 );
             }
-            $card['tax_group'] = null;
+            // § 30a se uplatní u majetku 1. nebo 2. odpisové skupiny; skupinu potřebuje tabulka B
+            // přiznání k DPPO (řádek skupiny). Bezemisní silniční vozidla jsou ve 2. skupině,
+            // ta se doplní, když ji karta neuvádí.
+            $card['tax_group'] ??= 2;
+            if (!in_array($card['tax_group'], [1, 2], true)) {
+                throw new AssetException('validation_failed', 'Mimořádné odpisy §30a: odpisová skupina musí být 1 nebo 2.');
+            }
+            $card['tax_first_year_increase'] = 'none';
+        } elseif ($method === 'none' && $kind === 'tangible' && $card['tax_group'] !== null) {
+            // Neodpisovaný majetek skupinu k výpočtu nepotřebuje. Smí ji nést karta, jejíž daňové
+            // odpisy vznikly mimo plán (převod z jiného programu), aby šly do tabulky B přiznání.
+            if ($card['tax_group'] < 1 || $card['tax_group'] > 6) {
+                throw new AssetException('validation_failed', 'Odpisová skupina musí být 1–6.');
+            }
             $card['tax_first_year_increase'] = 'none';
         } else {
             $card['tax_group'] = null;
             $card['tax_first_year_increase'] = 'none';
+        }
+        if ($card['is_solar_30b'] && $kind !== 'tangible') {
+            throw new AssetException('validation_failed', 'Odpisy fotovoltaiky podle §30b lze označit jen u hmotného majetku.');
         }
 
         $this->assertPurchaseInvoiceOwned($supplierId, $card['purchase_invoice_id']);
@@ -2139,6 +2156,14 @@ final class AssetService
 
         if ($this->entries->existsAnyTax((int) $existing['id'])) {
             foreach (['tax_method', 'tax_group', 'tax_first_year_increase', 'input_price'] as $key) {
+                // Chybějící skupinu u metody, která ji k výpočtu nepotřebuje (§ 30a, neodpisovaný
+                // majetek s převzatými odpisy), lze doplnit i po odpisech: odpisy nemění, jen
+                // určuje řádek tabulky B přiznání k DPPO.
+                if ($key === 'tax_group' && $existing['tax_group'] === null
+                    && in_array((string) $existing['tax_method'], ['extraordinary', 'none'], true)
+                    && (string) $card['tax_method'] === (string) $existing['tax_method']) {
+                    continue;
+                }
                 if ($changed($key)) {
                     throw new AssetException(
                         'asset_locked',

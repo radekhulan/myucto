@@ -65,6 +65,8 @@ export interface Asset {
   is_m1_vehicle: boolean | number
   m1_limit_exception: boolean | number
   is_zero_emission: boolean | number
+  /** Fotovoltaika odpisovaná podle § 30b (tabulka B přiznání k DPPO, ř. 9). */
+  is_solar_30b?: boolean | number
   opening_tax_years: number
   opening_tax_amount: number
   opening_acc_months: number
@@ -175,6 +177,7 @@ export interface AssetPayload {
   is_m1_vehicle?: boolean
   m1_limit_exception?: boolean
   is_zero_emission?: boolean
+  is_solar_30b?: boolean
   opening_tax_years?: number
   opening_tax_amount?: number
   opening_acc_months?: number

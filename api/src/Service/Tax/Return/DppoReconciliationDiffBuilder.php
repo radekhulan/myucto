@@ -18,6 +18,26 @@ final class DppoReconciliationDiffBuilder
 {
     private const TOLERANCE = 1.0;
 
+    /** Ř. 220 — základ daně po odečtení části společníků (ř. 200 − ř. 201). */
+    private const LINE_BASE_AFTER_PARTNERS = 220;
+
+    /**
+     * Řádky podaného přiznání k porovnání: řádky II. oddílu z parseru a ř. 220, který parser
+     * vede mezi ostatními atributy (`kc_ii_220`), protože do podání ho builder píše mimo
+     * {@see DppoXmlBuilder::LINE_ATTR}.
+     *
+     * @param array<string,mixed> $parsed výstup {@see DppoEpoXmlParser::parse()}
+     * @return array<int,float>
+     */
+    public static function filedLines(array $parsed): array
+    {
+        $lines = (array) ($parsed['lines'] ?? []);
+        if (isset($parsed['extra']['kc_ii_220']['value'])) {
+            $lines[self::LINE_BASE_AFTER_PARTNERS] = (float) $parsed['extra']['kc_ii_220']['value'];
+        }
+        return $lines;
+    }
+
     /**
      * @param list<array{line:int,code:string,label:string,value:float,source:string}> $ourLines
      * @param array<int,float> $filedLines číslo řádku → hodnota z podaného XML
@@ -27,6 +47,34 @@ final class DppoReconciliationDiffBuilder
      *   matched: int, mismatched: int, max_abs_diff: float, max_abs_diff_line: ?int,
      * }
      */
+    /**
+     * Tabulka B přílohy č. 1 II. oddílu (odpisy): hodnoty výpočtu ({@see DppoXmlBuilder::tableBValues()})
+     * proti atributům VetaF podaného přiznání. Řádky jsou čísla řádků tabulky B; atribut,
+     * který výpočet nezná, se ukáže s vlastním jménem.
+     *
+     * @param array<string,int> $ours  atribut VetaF → Kč
+     * @param array<string,int> $filed atribut VetaF → Kč
+     * @return array<string,mixed> stejný tvar jako {@see build()}
+     */
+    public function buildTableB(array $ours, array $filed): array
+    {
+        $attrs = array_unique(array_merge(array_keys($ours), array_keys($filed)));
+        $order = array_flip(array_keys(DppoXmlBuilder::TABLE_B_ROWS));
+        usort($attrs, static fn (string $a, string $b): int => [$order[$a] ?? 99, $a] <=> [$order[$b] ?? 99, $b]);
+        $ourLines = [];
+        $filedLines = [];
+        foreach ($attrs as $i => $attr) {
+            // Neznámý atribut dostane číslo za řádky tabulky, aby se nesrazil s jiným řádkem.
+            $line = DppoXmlBuilder::TABLE_B_ROWS[$attr] ?? 100 + $i;
+            $ourLines[] = ['line' => $line, 'code' => (string) (DppoXmlBuilder::TABLE_B_ROWS[$attr] ?? $attr),
+                'label' => DppoXmlBuilder::TABLE_B_LABELS[$attr] ?? $attr, 'value' => (float) ($ours[$attr] ?? 0)];
+            if (array_key_exists($attr, $filed)) {
+                $filedLines[$line] = (float) $filed[$attr];
+            }
+        }
+        return $this->build($ourLines, $filedLines);
+    }
+
     public function build(array $ourLines, array $filedLines): array
     {
         $rows = [];
@@ -35,9 +83,22 @@ final class DppoReconciliationDiffBuilder
         $maxAbsDiff = 0.0;
         $maxAbsDiffLine = null;
 
+        // Ř. 220 vypisuje výpočet jen u osobní společnosti; podání ho nese vždy. Jinak je
+        // to ř. 200 − ř. 201 (ř. 210 se nevyplňuje), stejně jako ho píše DppoXmlBuilder.
+        $ours = array_map('intval', array_column($ourLines, 'line'));
+        if (array_key_exists(self::LINE_BASE_AFTER_PARTNERS, $filedLines) && !in_array(self::LINE_BASE_AFTER_PARTNERS, $ours, true)) {
+            $byLine = array_column($ourLines, 'value', 'line');
+            $ourLines[] = [
+                'line' => self::LINE_BASE_AFTER_PARTNERS,
+                'code' => (string) self::LINE_BASE_AFTER_PARTNERS,
+                'label' => TaxReturnLineCatalog::PO[self::LINE_BASE_AFTER_PARTNERS] ?? 'ř. 220',
+                'value' => round((float) ($byLine[200] ?? 0.0) - (float) ($byLine[201] ?? 0.0), 2),
+            ];
+            $ours[] = self::LINE_BASE_AFTER_PARTNERS;
+        }
+
         // Řádek, který náš výpočet nevykazuje (řádky ručních položek s explicitním řádkem
         // jsou ve výpisu jen nenulové), ale podání ho má, se porovná proti nule.
-        $ours = array_map('intval', array_column($ourLines, 'line'));
         foreach ($filedLines as $line => $value) {
             if (!in_array((int) $line, $ours, true) && round((float) $value, 2) !== 0.0) {
                 $ourLines[] = ['line' => (int) $line, 'code' => (string) $line, 'label' => TaxReturnLineCatalog::PO[(int) $line] ?? 'ř. ' . $line, 'value' => 0.0];

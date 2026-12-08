@@ -85,7 +85,7 @@ final class TaxReturnLineCatalog
         'kc_dazvyhod' => ['72', 'Daňové zvýhodnění na vyživované dítě (§ 35c)'],
         'kc_slevy35c' => ['73', 'Sleva na dani podle § 35c'],
         'da_slevy35c' => ['74', 'Daň po uplatnění slevy podle § 35c'],
-        'kc_danbonus' => ['75', 'Daňový bonus'],
+        'kc_danbonus' => ['76', 'Daňový bonus'],
         'kc_zalzavc' => ['84', 'Úhrn sražených záloh na daň ze závislé činnosti'],
         'kc_zalpred' => ['85', 'Zaplacené zálohy na daň'],
         'kc_zbyvpred' => ['91', 'Zbývá doplatit (+) nebo přeplatek (−)'],

@@ -78,7 +78,15 @@ final class DpfoReturnDataProvider
         $isVatPayer = $this->vatStatus->isVatPayerAt($supplierId, sprintf('%04d-12-31', $year));
         $accountingMode = $this->accountingModes->forYear($supplierId, $year);
 
-        $profile = $this->profiles->find($supplierId, $year) ?? $this->defaultProfile($year);
+        $storedProfile = $this->profiles->find($supplierId, $year);
+        $profile = $storedProfile ?? $this->defaultProfile($year);
+        if ($storedProfile === null && $accountingMode !== 'double_entry') {
+            // Bez uloženého daňového profilu roku počítá přiznání s výchozím paušálem —
+            // u daňové evidence se skutečnými výdaji to dá úplně jinou daň, proto nahlas.
+            $warnings[] = 'Daňový profil roku ' . $year . ' není uložený — výpočet použil výchozí výdajový '
+                . 'paušál ' . (int) ($profile['activity_rate'] ?? 60) . ' %. Zvolte způsob uplatnění výdajů '
+                . 'a činnosti § 7 v přiznání (záložka Úpravy a profil) a profil uložte.';
+        }
         $rate = (int) ($profile['activity_rate'] ?? 60);
         $profileActual = !empty($profile['use_actual_expenses']);
         $useActual = $expenseModeOverride !== null ? $expenseModeOverride === 'actual' : $profileActual;
@@ -158,6 +166,7 @@ final class DpfoReturnDataProvider
         return [
             'year' => $year,
             'profile' => $profile,
+            'profile_saved' => $storedProfile !== null,
             's7_income' => round($income, 2),
             's7_expenses' => round($expenses, 2),
             's7_base' => $base,
@@ -351,7 +360,15 @@ final class DpfoReturnDataProvider
                 $warn[] = 'Peněžní deník obsahuje nezařazené/varovné pohyby — zkontrolujte daňovou evidenci před podáním.';
                 foreach ((array) $j['warnings'] as $warning) {
                     if (is_array($warning) && !empty($warning['blocking'])) {
-                        $blocking[] = ['key' => (string) ($warning['type'] ?? 'cash_journal'), 'message' => (string) ($warning['message'] ?? 'Blokující chyba peněžního deníku.')];
+                        // Zdroj pohybu jde dál, aby předfinalizační kontrola mohla odkázat
+                        // přímo na řádek peněžního deníku, kde se nález opraví.
+                        $blocking[] = [
+                            'key' => (string) ($warning['type'] ?? 'cash_journal'),
+                            'message' => (string) ($warning['message'] ?? 'Blokující chyba peněžního deníku.'),
+                            'source_type' => (string) ($warning['source_type'] ?? ''),
+                            'source_id' => (int) ($warning['source_id'] ?? 0),
+                            'date' => (string) ($warning['date'] ?? ''),
+                        ];
                     }
                 }
             }

@@ -356,7 +356,7 @@ final class AssetImporter
             'put_into_use_date' => $inUse,
             'status' => 'in_use',
             'tax_method' => $taxMethod,
-            'tax_group' => in_array($taxMethod, ['straight', 'accelerated'], true) ? $tax['group'] : null,
+            'tax_group' => $kind === 'tangible' && in_array($taxMethod, ['straight', 'accelerated', 'extraordinary', 'none'], true) ? $tax['group'] : null,
             'is_first_owner' => $taxMethod === 'extraordinary',
             'is_zero_emission' => $tax['zero_emission'],
             'opening_tax_years' => $planned ? $openingTax['opening_tax_years'] : 0,
@@ -710,7 +710,10 @@ final class AssetImporter
             return $equal ? ['method' => 'by_accounting'] + $none : $none;
         }
         if ($equal) {
-            return ['equal' => true] + $none;
+            // Daňové odpisy jsou účetní; odpisová skupina karty z Money zůstane jen kvůli řádku
+            // tabulky B přiznání k DPPO.
+            $group = (int) trim((string) ($card['OdpisSkupi'] ?? ''));
+            return ['equal' => true, 'group' => $group >= 1 && $group <= 6 ? $group : null] + $none;
         }
         return self::taxParameters($card);
     }

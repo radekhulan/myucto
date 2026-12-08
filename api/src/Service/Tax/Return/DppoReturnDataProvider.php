@@ -40,6 +40,12 @@ final class DppoReturnDataProvider
         '528' => 'taxReturn.suggest_528',
     ];
 
+    /**
+     * Nehmotný majetek pořízený od tohoto dne zákon neodpisuje (zrušení § 32a zákonem
+     * č. 609/2020 Sb.); výdajem jsou jeho účetní odpisy podle § 24 odst. 2 písm. v) ZDP.
+     */
+    public const INTANGIBLE_24V_FROM = '2021-01-01';
+
     public function __construct(
         private readonly Connection $db,
         private readonly AccountingPeriodRepository $periods,
@@ -68,7 +74,7 @@ final class DppoReturnDataProvider
      *   period: array{id:int,starts_on:string,ends_on:string}|null,
      *   vh: float, non_deductible_costs: float, non_deductible_provision_release?: float,
      *   depreciation: array{tax:float,accounting:float},
-     *   depreciation_by_group: array{tangible:array<int,float>,intangible:float,unclassified:float},
+     *   depreciation_by_group: array{tangible:array<int,float>,intangible:float,intangible_from_2021:float,solar_30b:float,unclassified:float},
      *   related_party_country_flag: 'N'|'T'|'Z'|'A',
      *   related_party_appendix: list<array{name:string,country_iso2:string,ic:?string,issued_total:float,received_total:float}>,
      *   bank_account: array{account_number:?string,bank_code:?string,bank_name:?string,iban:?string}|null,
@@ -107,7 +113,7 @@ final class DppoReturnDataProvider
                 'vh' => 0.0,
                 'non_deductible_costs' => 0.0,
                 'depreciation' => ['tax' => 0.0, 'accounting' => 0.0],
-                'depreciation_by_group' => ['tangible' => [], 'intangible' => 0.0, 'unclassified' => 0.0],
+                'depreciation_by_group' => ['tangible' => [], 'intangible' => 0.0, 'intangible_from_2021' => 0.0, 'solar_30b' => 0.0, 'unclassified' => 0.0],
                 'depreciation_warnings' => [],
                 'related_party_country_flag' => 'N',
                 'related_party_appendix' => [],
@@ -538,46 +544,84 @@ final class DppoReturnDataProvider
     }
 
     /**
-     * Uplatněné DAŇOVÉ odpisy za rok rozpadlé podle přílohy č. 1 II. oddílu, tabulka B:
-     * hmotný majetek po odpisové skupině (assets.tax_group 1-6, karty §26-33) a nehmotný
-     * majetek zvlášť (assets.kind='intangible', §32a). `unclassified` = daňové odpisy
-     * hmotného majetku bez vyplněné odpisové skupiny na kartě — do tabulky B se promítnout
-     * nedají, builder z toho udělá varování místo tichého vynechání.
+     * Uplatněné DAŇOVÉ odpisy za rok rozpadlé podle přílohy č. 1 II. oddílu, tabulka B
+     * (řádek karty určuje {@see tableBRow()}). `unclassified` = daňové odpisy hmotného
+     * majetku bez odpisové skupiny na kartě — do tabulky B se promítnout nedají, builder
+     * z toho udělá varování místo tichého vynechání.
      *
-     * @param array{tangible:array<int,float>,intangible:float,unclassified:float} $takenOver daňové
+     * @param array{tangible:array<int,float>,intangible:float,intangible_from_2021?:float,solar_30b?:float,unclassified:float} $takenOver daňové
      *   odpisy převzatých měsíců karet „daňový = účetní" ({@see BookedAccountingDepreciation})
-     * @return array{tangible: array<int,float>, intangible: float, unclassified: float}
+     * @return array{tangible: array<int,float>, intangible: float, intangible_from_2021: float, solar_30b: float, unclassified: float}
      */
     private function depreciationByGroup(int $supplierId, int $fiscalYear, array $takenOver): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT a.kind, a.tax_group, COALESCE(SUM(de.amount), 0) AS total
+            'SELECT a.kind, a.tax_group, a.tax_method, a.is_solar_30b, a.acquisition_date, a.put_into_use_date,
+                    COALESCE(SUM(de.amount), 0) AS total
                FROM depreciation_entries de
                JOIN assets a ON a.id = de.asset_id
               WHERE de.supplier_id = ? AND de.kind = \'tax\' AND de.fiscal_year = ?
-              GROUP BY a.kind, a.tax_group'
+              GROUP BY a.id, a.kind, a.tax_group, a.tax_method, a.is_solar_30b, a.acquisition_date, a.put_into_use_date'
         );
         $stmt->execute([$supplierId, $fiscalYear]);
-        $tangible = $takenOver['tangible'];
-        $intangible = $takenOver['intangible'];
-        $unclassified = $takenOver['unclassified'];
+        $out = [
+            'tangible' => $takenOver['tangible'],
+            'intangible' => (float) $takenOver['intangible'],
+            'intangible_from_2021' => (float) ($takenOver['intangible_from_2021'] ?? 0.0),
+            'solar_30b' => (float) ($takenOver['solar_30b'] ?? 0.0),
+            'unclassified' => (float) $takenOver['unclassified'],
+        ];
         foreach ($stmt->fetchAll() as $row) {
             $amount = round((float) $row['total'], 2);
-            if ($amount === 0.0) {
-                continue;
-            }
-            if ((string) $row['kind'] === 'intangible') {
-                $intangible = round($intangible + $amount, 2);
-                continue;
-            }
-            $group = $row['tax_group'] !== null ? (int) $row['tax_group'] : null;
-            if ($group !== null && $group >= 1 && $group <= 6) {
-                $tangible[$group] = round(($tangible[$group] ?? 0.0) + $amount, 2);
-            } else {
-                $unclassified = round($unclassified + $amount, 2);
+            if ($amount !== 0.0) {
+                self::addToTableB($out, $row, $amount);
             }
         }
-        return ['tangible' => $tangible, 'intangible' => $intangible, 'unclassified' => $unclassified];
+        return $out;
+    }
+
+    /**
+     * Řádek tabulky B přílohy č. 1 II. oddílu DPPO, na který patří daňový odpis karty
+     * (pokyny k tiskopisu, „K tabulce B"):
+     *   - hmotný majetek na řádku své odpisové skupiny 1–6 (`int`), včetně mimořádných
+     *     odpisů § 30a (skupina 1 nebo 2; karta bez skupiny je ve 2. skupině, kam patří
+     *     bezemisní silniční vozidla);
+     *   - fotovoltaika odpisovaná podle § 30b na ř. 9 (`solar_30b`);
+     *   - nehmotný majetek pořízený před rokem 2021 na ř. 10 (§ 32a, `intangible`), od roku
+     *     2021 na ř. 12 (účetní odpisy podle § 24/2/v, `intangible_from_2021`);
+     *   - hmotný majetek bez skupiny `unclassified`.
+     * Jediné místo pravidla pro odpisy z řádků odpisů i z převzatých měsíců karet.
+     *
+     * @param array<string,mixed> $card kind, tax_group, tax_method, is_solar_30b, acquisition_date, put_into_use_date
+     */
+    public static function tableBRow(array $card): int|string
+    {
+        if ((string) ($card['kind'] ?? '') === 'intangible') {
+            $acquired = (string) ($card['acquisition_date'] ?? $card['put_into_use_date'] ?? '');
+            return $acquired !== '' && $acquired >= self::INTANGIBLE_24V_FROM ? 'intangible_from_2021' : 'intangible';
+        }
+        if (!empty($card['is_solar_30b'])) {
+            return 'solar_30b';
+        }
+        $group = ($card['tax_group'] ?? null) !== null ? (int) $card['tax_group'] : null;
+        if ($group === null && (string) ($card['tax_method'] ?? '') === 'extraordinary') {
+            $group = 2;
+        }
+        return $group !== null && $group >= 1 && $group <= 6 ? $group : 'unclassified';
+    }
+
+    /**
+     * @param array{tangible:array<int,float>,intangible:float,intangible_from_2021:float,solar_30b:float,unclassified:float} $byGroup
+     * @param array<string,mixed> $card
+     */
+    public static function addToTableB(array &$byGroup, array $card, float $amount): void
+    {
+        $row = self::tableBRow($card);
+        if (is_int($row)) {
+            $byGroup['tangible'][$row] = round(($byGroup['tangible'][$row] ?? 0.0) + $amount, 2);
+            return;
+        }
+        $byGroup[$row] = round(($byGroup[$row] ?? 0.0) + $amount, 2);
     }
 
     /**

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TaxConstantsData } from '@/api/tax'
 import type { EngineProfile } from '@/composables/useTaxEngine'
-import { pausal, predict } from '@/composables/useTaxEngine'
+import { pausal, predict, regular } from '@/composables/useTaxEngine'
 
 /**
  * Rady „odlož fakturu" a „příjem > X → nelze" jmenují práh v textu. Číslo do nich musí
@@ -97,5 +97,17 @@ describe('pausal — zamítnutí over_2m', () => {
     const r = pausal(profile(), 3_500_000, constants({ vat_limit_low: 3_000_000 }))
     expect(r.ok).toBe(false)
     expect(r.ceiling).toBe(3_000_000)
+  })
+})
+
+describe('regular — spodní hranice darů § 15 odst. 1', () => {
+  // Příjem 100 000 s paušálem 60 % → základ 40 000, 2 % = 800 Kč. Dar musí 2 % přesáhnout,
+  // anebo činit alespoň 1 000 Kč (stejně jako DpfoCalculator::donationsQualify).
+  const c = constants({ expense_caps: { 60: 1200000 } })
+  it('dar přesně 2 % pod 1 000 Kč se neodečte', () => {
+    expect(regular(profile({ donations: 800 }), 100_000, c).ded).toBe(0)
+  })
+  it('dar nad 2 % se odečte', () => {
+    expect(regular(profile({ donations: 801 }), 100_000, c).ded).toBe(801)
   })
 })

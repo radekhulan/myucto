@@ -46,7 +46,7 @@ final class DppoEpoXmlParser
      *   lines: array<int,float>, extra: array<string,array{value:float,label:string}>,
      *   rate_pct: ?float, amendment: array{kc_dppiv1:?float,kc_dppiv2:?float,kc_dppiv3:?float,d_zjist:string},
      *   advances_paid: ?float, credits: array{kc_dpp_f1:?float,kc_dpp_f2:?float,kc_dpp_f3:?float},
-     *   appendix: array<int,list<string>>,
+     *   appendix: array<int,list<string>>, table_b: array<string,int>,
      * }
      */
     public function parse(string $xml): array
@@ -155,6 +155,18 @@ final class DppoEpoXmlParser
                 $credits[$k] = (float) $vetaM->getAttribute($k);
             }
         }
+        // Tabulka B přílohy č. 1 II. oddílu (odpisy) — atributy VetaF tak, jak jsou v podání.
+        $tableB = [];
+        $vetaF = $dom->getElementsByTagName('VetaF')->item(0);
+        if ($vetaF !== null) {
+            /** @var \DOMAttr $attr */
+            foreach ($vetaF->attributes as $attr) {
+                $raw = trim($attr->nodeValue ?? '');
+                if ($raw !== '' && is_numeric($raw)) {
+                    $tableB[$attr->nodeName] = (int) round((float) $raw);
+                }
+            }
+        }
         $appendix = [];
         foreach ($dom->getElementsByTagName('VetaR') as $vetaR) {
             $line = (int) $vetaR->getAttribute('c_radku');
@@ -180,6 +192,7 @@ final class DppoEpoXmlParser
             'advances_paid' => $advancesPaid,
             'credits' => $credits,
             'appendix' => $appendix,
+            'table_b' => $tableB,
         ];
     }
 

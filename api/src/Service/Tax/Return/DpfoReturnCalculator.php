@@ -172,14 +172,14 @@ final class DpfoReturnCalculator
         $dip = min($this->kc($profile['dip_contrib'] ?? 0), max(0.0, $retirementCap - $penzijko - $zivotko));
         $care = min($this->kc($profile['long_term_care'] ?? 0), max(0.0, $retirementCap - $penzijko - $zivotko - $dip));
 
-        // Dary §15/1: odečet jen když ≥ spodní limit (1 000 Kč nebo 2 % ZD), max % ZD.
-        // Strop „nejvýše 30 %" v celých korunách dolů, aby ho zaokrouhlení nepřekročilo.
+        // Dary §15/1: odečet jen nad spodní hranicí ({@see DpfoCalculator::donationsQualify}),
+        // nejvýše % ze ZD ř. 42. Strop „nejvýše 30 %" v celých korunách dolů, aby ho
+        // zaokrouhlení nepřekročilo.
         $donations = $this->kc($profile['donations'] ?? 0);
         $donationCapPct = (float) ($c['donation_cap_fo_pct'] ?? 0.30);
-        $donationMin = min((float) ($c['donation_min_fo'] ?? 1000), (float) ($c['donation_min_fo_pct'] ?? 0.02) * $totalBase);
         $donationCap = floor(round($donationCapPct * $totalBase, 2));
         $daryDeduct = 0.0;
-        if ($donations >= $donationMin && $donations > 0) {
+        if (DpfoCalculator::donationsQualify($donations, $totalBase, $c)) {
             $daryDeduct = min($donations, $donationCap);
             if ($donations > $daryDeduct) {
                 $warnings[] = 'Dary přesahují limit §15/1 (' . (int) round($donationCapPct * 100)
@@ -194,7 +194,10 @@ final class DpfoReturnCalculator
 
         // ── Základ zaokrouhlený ↓ 100 Kč + daň 15/23 % ───────────────────────
         $roundedBase = $this->floorTo($baseAfter15, (int) ($c['rounding_base_fo'] ?? 100));
-        $tax16 = TaxFormAmount::ceilKc(DpfoCalculator::progressiveTax((float) $roundedBase, $c));
+        // ř. 57/58 v haléřích (v pásmu 23 % daň celá nevychází), ř. 60 a vše další
+        // z daně zaokrouhlené na celé koruny nahoru (§ 146 DŘ, pokyny k ř. 60).
+        $tax16Exact = round(DpfoCalculator::progressiveTax((float) $roundedBase, $c), 2);
+        $tax16 = TaxFormAmount::ceilKc($tax16Exact);
 
         // ── Slevy §35ba ──────────────────────────────────────────────────────
         $creditTaxpayer = TaxFormAmount::kc((float) ($c['credit_taxpayer'] ?? 30840));
@@ -202,16 +205,24 @@ final class DpfoReturnCalculator
         $creditSpouse = TaxFormAmount::kc($spouseClaim !== null
             ? DpfoCalculator::spouseCreditFromClaim($spouseClaim, $c)
             : (!empty($profile['spouse_credit']) ? (float) ($c['credit_spouse'] ?? 24840) : 0.0));
-        // m_manz (ř.65a) — EPO ověřuje součin počet měsíců × sazba i při nulovém nároku;
-        // legacy vstup bez měsíců (jen spouse_credit=true) znamená celý rok.
+        // Legacy vstup bez měsíců (jen spouse_credit=true) znamená celý rok.
         $spouseMonths = $spouseClaim !== null
             ? max(0, min(12, (int) ($spouseClaim['eligible_months'] ?? 0)))
             : (!empty($profile['spouse_credit']) ? 12 : 0);
-        // ř. 65b (kc_manztpp) — ZTP/P u manžela/manželky zdvojnásobuje slevu (viz
-        // DpfoCalculator::spouseCreditFromClaim); EPO chce zvlášť i tu "přidanou" polovinu.
-        $spouseZtppExtra = !empty($spouseClaim['ztpp'] ?? null)
-            ? TaxFormAmount::kc((float) ($c['credit_spouse'] ?? 24840) * $spouseMonths / 12)
-            : 0.0;
+        // ř. 65a = sleva bez ZTP/P (2 070 Kč/měsíc, měsíce v m_vyzmanzl), ř. 65b = manžel/ka
+        // se ZTP/P (dvojnásobek 4 140 Kč/měsíc, měsíce v m_manz) — pokyny k ř. 65a/65b,
+        // ř. 70 sčítá oba. Mapování měsíců na atributy ověřeno bisekcí proti zkušebnímu
+        // EPO 8. 12. 2026: EPO kontroluje ř. 65a = m_vyzmanzl × 2 070 a ř. 65b = m_manz × 4 140.
+        if ($spouseClaim !== null && $spouseMonths > 0 && DpfoCalculator::spouseIncomeExceedsLimit($spouseClaim, $c)) {
+            $warnings[] = 'Sleva na manžela/manželku se neuplatní: vlastní příjem manžela/manželky '
+                . number_format((float) ($spouseClaim['own_income'] ?? 0), 0, ',', ' ') . ' Kč přesahuje '
+                . number_format((float) ($c['spouse_income_limit'] ?? 68000), 0, ',', ' ')
+                . ' Kč ročně (§ 35ba odst. 1 písm. b) ZDP). Opravte údaje v daňovém profilu.';
+            $spouseMonths = 0;
+        }
+        $spouseZtpp = !empty($spouseClaim['ztpp'] ?? null);
+        $spouseLine65a = $spouseZtpp ? 0.0 : $creditSpouse;
+        $spouseLine65b = $spouseZtpp ? $creditSpouse : 0.0;
         $creditDisability12 = TaxFormAmount::kc((float) ($c['credit_disability_12'] ?? 2520) * max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))) / 12);
         $creditDisability3 = TaxFormAmount::kc((float) ($c['credit_disability_3'] ?? 5040) * max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))) / 12);
         $creditZtpp = TaxFormAmount::kc((float) ($c['credit_ztpp'] ?? 16140) * max(0, min(12, (int) ($profile['ztpp_months'] ?? 0))) / 12);
@@ -343,11 +354,11 @@ final class DpfoReturnCalculator
             $this->line('55', 'Základ daně snížený', $baseAfter15, 'mezisoučet'),
             $this->line('56', 'Zaokrouhlený základ (↓100 Kč)', (float) $roundedBase, 'zaokrouhlení'),
             $this->line('57', 'Daň (15 % / 23 % §16)', $tax16, 'progresivní daň'),
-            $this->line('60', 'Sleva na poplatníka + manželku (§35ba)', $slevy35ba, 'ruční / profil'),
-            $this->line('64', 'Daň po slevách §35ba', $taxAfter35ba, 'mezisoučet'),
+            $this->line('70', 'Úhrn slev na dani (§35ba)', $slevy35ba, 'ruční / profil'),
+            $this->line('71', 'Daň po slevách §35ba', $taxAfter35ba, 'mezisoučet'),
             $this->line('72', 'Daňové zvýhodnění na děti (§35c)', $childTotal, 'profil'),
             $this->line('74', 'Daň po uplatnění zvýhodnění', $taxAfterChildren, 'mezisoučet'),
-            $this->line('75', 'Daňový bonus', $childBonus, 'vratitelný'),
+            $this->line('76', 'Daňový bonus', $childBonus, 'vratitelný'),
             $this->line('84', 'Sražené zálohy §6', $s6Withholding, 'ruční vstup'),
             $this->line('85', 'Zaplacené zálohy na daň', $advancesPaid, 'ruční vstup'),
             $this->line('91', 'Doplatek (+) / přeplatek (−)', $balanceDue, '− zálohy'),
@@ -368,6 +379,8 @@ final class DpfoReturnCalculator
             'kc_zakldan23' => $this->i($totalBase),   // ř. 42 — základ daně (jen §6, je-li ř. 41 < 0)
             'kc_op15_8' => $this->i($daryDeduct),
             'kc_op28_5' => $this->i($uroky),
+            // ř. 47 — počet měsíců placení úroků; EPO ho chce spolu s částkou.
+            'm_uroky' => (float) ($uroky > 0 ? $mortgageMonths : 0),
             'kc_op15_12' => $this->i($penzijko),
             'kc_op15_13' => $this->i($zivotko),
             'kc_op15_inpr' => $this->i($dip),
@@ -375,7 +388,9 @@ final class DpfoReturnCalculator
             'kc_odcelk' => $this->i($deductions),
             'kc_zdsniz' => $this->i($baseAfter15),
             'kc_zdzaokr' => (float) $roundedBase,
-            'da_dan16' => round($tax16, 2), // 2 desetinná místa dle XSD
+            // ř. 57 v haléřích (2 desetinná místa dle XSD). Zkušební EPO 8. 12. 2026:
+            // zaokrouhlená hodnota v pásmu 23 % „neodpovídá vzorci".
+            'da_dan16' => $tax16Exact,
             // ř.58 a ř.60 oddílu 4. Zjištěno pokusem proti zkušebnímu EPO 30. 8. 2026:
             // `da_dan16` samo nestačí, EPO hlásilo „daň podle § 16 má být vyplněna"
             // i s ním. ř.58 přebírá daň z ř.57, nebo — máme-li Přílohu 3 — částku
@@ -383,10 +398,10 @@ final class DpfoReturnCalculator
             // má vlastní kontrolu („Příloha č.3 není vyplněna a hodnota ř.58 se
             // nerovná hodnotě ř.57"). ř.60 je táž daň zaokrouhlená na celé koruny
             // nahoru.
-            'da_slezap' => round($tax16, 2),
-            'da_celod13' => (float) (int) ceil($tax16),
+            'da_slezap' => $tax16Exact,
+            'da_celod13' => $tax16,
             'kc_op15_1a' => $this->i($creditTaxpayer),
-            'kc_op15_1c' => $this->i($creditSpouse),
+            'kc_op15_1c' => $this->i($spouseLine65a),
             'kc_op15_1d' => $this->i($creditDisability12),
             'kc_op15_1e1' => $this->i($creditDisability3),
             'kc_op15_1e2' => $this->i($creditZtpp),
@@ -419,11 +434,15 @@ final class DpfoReturnCalculator
             'kc_db_po_odpd' => $this->i($childBonus),
             // Vlastní invalidita/ZTP-P poplatníka (§35ba) — EPO ověřuje ř.66–68 jako
             // počet měsíců × sazba, i když je nárok nulový; bez měsíců formuli neověří.
-            'm_invduch' => (float) max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))),
-            'm_cinvduch' => (float) max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))),
+            // Pozor na přiřazení: ř. 66 (kc_op15_1d, invalidita 1./2. stupně) ověřuje EPO
+            // proti m_cinvduch, ř. 67 (kc_op15_1e1, 3. stupeň) proti m_invduch — zkušební
+            // EPO 8. 12. 2026, bisekce.
+            'm_cinvduch' => (float) max(0, min(12, (int) ($profile['disability_12_months'] ?? 0))),
+            'm_invduch' => (float) max(0, min(12, (int) ($profile['disability_3_months'] ?? 0))),
             'm_ztpp' => (float) max(0, min(12, (int) ($profile['ztpp_months'] ?? 0))),
-            'm_manz' => (float) $spouseMonths,
-            'kc_manztpp' => $this->i($spouseZtppExtra),
+            'm_vyzmanzl' => (float) ($spouseZtpp ? 0 : $spouseMonths),
+            'm_manz' => (float) ($spouseZtpp ? $spouseMonths : 0),
+            'kc_manztpp' => $this->i($spouseLine65b),
             // ř. 61 — daňová ztráta vzniklá v tomto ZO (záporný ř. 41); EPO chce řádek
             // vyplněný i jako 0, ne prázdný, jinak formuli nemá s čím srovnat.
             'kc_dztrata' => $this->i(max(0.0, round(-$group710, 2))),

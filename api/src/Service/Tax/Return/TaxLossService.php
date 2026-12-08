@@ -156,6 +156,61 @@ final class TaxLossService
         return DppoLossAppendix::buildLedger($year, $period, $q->fetchAll(\PDO::FETCH_ASSOC), $requested, $yearLoss, $carryYears, $carrybackYears, $carrybackLimit);
     }
 
+    /**
+     * Příloha k ř. 44 DPFDP7 (VetaM): rozpis uplatňované ztráty podle let vzniku. Rozdělení
+     * je stejné FIFO jako při finalizaci ({@see TaxLossAllocationPlan::build}); uplatnění
+     * v tomtéž roce (re-finalizace) se do sloupce 3 nepočítá. Sloupce podle zkušebního EPO
+     * (8. 12. 2026): 1 období vzniku, 2 výše ztráty, 3 uplatněno v jiných obdobích,
+     * 4 uplatňováno nyní, 5 = 2 − 3 − 4. Prázdný seznam, když evidence odpočet celý nepokryje.
+     *
+     * @return list<array{period:string,amount:float,applied_before:float,applied_now:float,remaining:float}>
+     */
+    public function dpfoAppendixRows(int $supplierId, int $year, float $appliedNow): array
+    {
+        if ($appliedNow <= 0.0) {
+            return [];
+        }
+        $c = $this->constants->forYear($year);
+        $q = $this->db->pdo()->prepare(
+            "SELECT tl.id, tl.origin_year, tl.amount,
+                    COALESCE(SUM(CASE WHEN a.applied_year <> ? THEN a.amount ELSE 0 END), 0) AS applied,
+                    COALESCE(SUM(CASE WHEN a.applied_year < tl.origin_year AND a.applied_year <> ? THEN a.amount ELSE 0 END), 0) AS carried_back
+               FROM tax_losses tl
+          LEFT JOIN tax_loss_applications a ON a.loss_id = tl.id
+              WHERE tl.supplier_id = ? AND tl.taxpayer_type = 'fo'
+           GROUP BY tl.id, tl.origin_year, tl.amount
+           ORDER BY tl.origin_year, tl.id"
+        );
+        $q->execute([$year, $year, $supplierId]);
+        $losses = array_column($q->fetchAll(\PDO::FETCH_ASSOC), null, 'id');
+        $plan = TaxLossAllocationPlan::build(
+            array_values($losses),
+            $year,
+            $appliedNow,
+            (int) ($c['tax_loss_carry_years'] ?? 5),
+            (int) ($c['tax_loss_carryback_years'] ?? 0),
+            (float) ($c['tax_loss_carryback_limit'] ?? 0),
+        );
+        if ($plan['unallocated_cents'] !== '0') {
+            return [];
+        }
+        $rows = [];
+        foreach ($plan['chunks'] as $chunk) {
+            $loss = $losses[$chunk['loss_id']];
+            $amount = round((float) $loss['amount'], 2);
+            $before = round((float) $loss['applied'], 2);
+            $now = (float) TaxLossAllocationPlan::amount($chunk['amount_cents']);
+            $rows[] = [
+                'period' => (string) $chunk['origin_year'],
+                'amount' => $amount,
+                'applied_before' => $before,
+                'applied_now' => $now,
+                'remaining' => round($amount - $before - $now, 2),
+            ];
+        }
+        return $rows;
+    }
+
     /** Dosud zpětně uplatněná část ztráty daného roku (applied_year < origin_year). */
     private function carriedBackTotal(int $supplierId, string $type, int $originYear): float
     {

@@ -60,7 +60,7 @@ final class BookedAccountingDepreciation
      * @return array{
      *   total:float, module:float, evidence:float, migrated:float, taken_over:float,
      *   tax_taken_over:float,
-     *   tax_taken_over_by_group:array{tangible:array<int,float>,intangible:float,unclassified:float},
+     *   tax_taken_over_by_group:array{tangible:array<int,float>,intangible:float,intangible_from_2021:float,solar_30b:float,unclassified:float},
      *   journal_551:float, outside_cards:float, residuals:float,
      *   estimated:array{assets:int,amount:float}, drafts:array{assets:int,amount:float,taken_over:float},
      *   disposals_unsplit:array{assets:list<string>,amount:float},
@@ -316,7 +316,7 @@ final class BookedAccountingDepreciation
      * @param array<int,float> $moduleByAsset odpisy modulu roku po kartách
      * @param array<int,true> $migratedAssets karty s účetním řádkem převzatého deníku za rok
      * @param array<int,true> $migratedTaxAssets karty s daňovým řádkem potvrzeným převodem
-     * @return array{amount:float, tax:float, tax_by_group:array{tangible:array<int,float>,intangible:float,unclassified:float},
+     * @return array{amount:float, tax:float, tax_by_group:array{tangible:array<int,float>,intangible:float,intangible_from_2021:float,solar_30b:float,unclassified:float},
      *   residuals:float, estimated:array{assets:int,amount:float}, drafts:array{assets:int,amount:float,taken_over:float},
      *   disposals_unsplit:array{assets:list<string>,amount:float}, duplicates:list<array{inventory_number:string,amount:float}>}
      */
@@ -332,7 +332,7 @@ final class BookedAccountingDepreciation
     ): array {
         $out = [
             'amount' => 0.0, 'tax' => 0.0,
-            'tax_by_group' => ['tangible' => [], 'intangible' => 0.0, 'unclassified' => 0.0],
+            'tax_by_group' => ['tangible' => [], 'intangible' => 0.0, 'intangible_from_2021' => 0.0, 'solar_30b' => 0.0, 'unclassified' => 0.0],
             'residuals' => 0.0,
             'estimated' => ['assets' => 0, 'amount' => 0.0],
             'drafts' => ['assets' => 0, 'amount' => 0.0, 'taken_over' => 0.0],
@@ -340,7 +340,7 @@ final class BookedAccountingDepreciation
             'duplicates' => [],
         ];
         $stmt = $this->db->pdo()->prepare(
-            "SELECT a.id, a.inventory_number, a.kind, a.tax_group, a.tax_method, a.status, a.put_into_use_date,
+            "SELECT a.id, a.inventory_number, a.kind, a.tax_group, a.tax_method, a.is_solar_30b, a.status, a.put_into_use_date, a.acquisition_date,
                     a.opening_acc_months, a.opening_acc_amount, a.disposal_date, a.input_price,
                     a.asset_account_code, a.accumulated_account_code,
                     (SELECT COALESCE(SUM(i.amount), 0) FROM asset_improvements i
@@ -449,14 +449,7 @@ final class BookedAccountingDepreciation
             $out['amount'] += $amount;
             if ($card['tax_method'] === 'by_accounting' && !isset($migratedTaxAssets[(int) $card['id']]) && $amount !== 0.0) {
                 $out['tax'] += $amount;
-                $group = $card['tax_group'] !== null ? (int) $card['tax_group'] : null;
-                if ($card['kind'] === 'intangible') {
-                    $out['tax_by_group']['intangible'] = round($out['tax_by_group']['intangible'] + $amount, 2);
-                } elseif ($group !== null && $group >= 1 && $group <= 6) {
-                    $out['tax_by_group']['tangible'][$group] = round(($out['tax_by_group']['tangible'][$group] ?? 0.0) + $amount, 2);
-                } else {
-                    $out['tax_by_group']['unclassified'] = round($out['tax_by_group']['unclassified'] + $amount, 2);
-                }
+                DppoReturnDataProvider::addToTableB($out['tax_by_group'], $card, $amount);
             }
         }
         foreach (['amount', 'tax', 'residuals'] as $key) {

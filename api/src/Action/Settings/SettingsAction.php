@@ -8,6 +8,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Service\Invoice\DefaultInvoiceNote;
 use MyInvoice\Service\Invoice\InvoiceNumberFormat;
 use MyInvoice\Service\Invoice\ProformaPaymentDocuments;
+use MyInvoice\Service\Tax\TaxOfficeCatalog;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
@@ -498,6 +499,28 @@ final class SettingsAction
     }
 
     /** PUT /api/suppliers/{id} (admin; výjimka stock_enabled/stock_auto_issue níže). */
+    /** @param array<string,mixed> $body */
+    private function taxOfficeError(int $supplierId, array $body): ?string
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT financial_office_code, workplace_code FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $stored = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $office = trim((string) (array_key_exists('financial_office_code', $body) ? $body['financial_office_code'] : ($stored['financial_office_code'] ?? '')));
+        $workplace = trim((string) (array_key_exists('workplace_code', $body) ? $body['workplace_code'] : ($stored['workplace_code'] ?? '')));
+        if ($office !== '' && TaxOfficeCatalog::officeName($office) === null) {
+            return 'Kód finančního úřadu ' . $office . ' není v číselníku EPO. Vyberte úřad ze seznamu '
+                . '(např. 451 pro Prahu; čtyřmístné kódy patří jen mzdovým podáním).';
+        }
+        if ($workplace !== '' && TaxOfficeCatalog::officeOfWorkplace($workplace) === null) {
+            return 'Kód územního pracoviště ' . $workplace . ' není v číselníku EPO. Vyberte pracoviště ze seznamu.';
+        }
+        if ($workplace !== '' && TaxOfficeCatalog::officeOfWorkplace($workplace) !== ltrim($office, '0')) {
+            return 'Územní pracoviště ' . $workplace . ' nepatří k vybranému finančnímu úřadu' . ($office !== '' ? ' ' . $office : '')
+                . '. Vyberte pracoviště tohoto úřadu.';
+        }
+        return null;
+    }
+
     public function updateSupplierById(Request $request, Response $response, array $args): Response
     {
         $id = (int) ($args['id'] ?? 0);
@@ -1098,6 +1121,15 @@ final class SettingsAction
                   'opr_jmeno', 'opr_prijmeni', 'opr_postaveni'] as $f) {
             if (array_key_exists($f, $body) && trim((string) ($body[$f] ?? '')) === '') {
                 $body[$f] = null;
+            }
+        }
+        // Kód FÚ a územního pracoviště jdou do podání EPO (DPH, KH, přiznání k dani z příjmů)
+        // a úřad je ověřuje proti svému číselníku. Kontroluje se jen tehdy, mění-li se
+        // aspoň jeden z nich; druhý se doplní z uloženého stavu.
+        if (array_key_exists('financial_office_code', $body) || array_key_exists('workplace_code', $body)) {
+            $officeError = $this->taxOfficeError($id, $body);
+            if ($officeError !== null) {
+                return Json::error($response, 'validation_failed', $officeError, 422);
             }
         }
         // Identifikátory odvodů: u OSVČ jsou to VŽDY osobní údaje na supplier. U právnické

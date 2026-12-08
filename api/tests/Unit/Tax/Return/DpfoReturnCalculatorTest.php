@@ -52,10 +52,28 @@ final class DpfoReturnCalculatorTest extends TestCase
         $r = $this->calcRun(['s7_income' => 1000000, 's7_expenses' => 600000, 's7_base' => 400000]);
         self::assertSame(400000.0, self::line($r['lines'], '42'));
         self::assertSame(60000.0, self::line($r['lines'], '57'));
-        self::assertSame(29160.0, self::line($r['lines'], '64')); // 60000 − 30840
+        self::assertSame(29160.0, self::line($r['lines'], '71')); // 60000 − 30840
         self::assertSame(29160.0, (float) $r['tax']);
         self::assertSame(29160.0, (float) $r['balance_due']);
         self::assertSame(60000.0, (float) $r['fields']['da_dan16']);
+    }
+
+    /**
+     * Kódy řádků výpočtu odpovídají číslům tiskopisu DPFDP7 (pokyny 2025/2026): úhrn slev
+     * § 35ba je ř. 70, daň po slevách ř. 71, daňový bonus ř. 76 (ř. 60 je daň zaokrouhlená
+     * nahoru, ř. 64 sleva na poplatníka, ř. 75 daň celkem).
+     */
+    public function testLineCodesFollowTaxFormNumbering(): void
+    {
+        $r = $this->calcRun(['s7_base' => 400000]);
+        $codes = array_column($r['lines'], 'label', 'line');
+
+        self::assertStringContainsString('§35ba', $codes['70'] ?? '');
+        self::assertSame(30840.0, self::line($r['lines'], '70'));
+        self::assertSame(29160.0, self::line($r['lines'], '71'));
+        self::assertArrayHasKey('76', $codes);
+        self::assertArrayNotHasKey('64', $codes);
+        self::assertArrayNotHasKey('75', $codes);
     }
 
     public function testProgressiveRate23(): void
@@ -63,14 +81,17 @@ final class DpfoReturnCalculatorTest extends TestCase
         // Základ 2 000 000 přes §6. Práh 2025 = 1 676 052.
         $r = $this->calcRun(['s7_base' => 0], ['s6_employment' => ['income' => 2000000]]);
         // 1 676 052 × 0.15 + (2 000 000 − 1 676 052) × 0.23 = 251 407.80 + 74 508.04 = 325 915.84
-        self::assertSame(325916.0, (float) $r['fields']['da_dan16']);
+        // ř. 57 v haléřích, ř. 60 zaokrouhleně nahoru.
+        self::assertSame(325915.84, (float) $r['fields']['da_dan16']);
+        self::assertSame(325916.0, (float) $r['fields']['da_celod13']);
         self::assertSame(2000000.0, self::line($r['lines'], '42'));
     }
 
     public function testTaxIsRoundedUpAndChildBonusBelowOneHundredIsNotClaimed(): void
     {
         $rounded = $this->calcRun(['s7_base' => 1676100]);
-        self::assertSame(251419.0, (float) $rounded['fields']['da_dan16']);
+        self::assertSame(251418.84, (float) $rounded['fields']['da_dan16']);
+        self::assertSame(251419.0, (float) $rounded['fields']['da_celod13']);
 
         $constants = $this->c;
         $constants['child_credits'] = [30950];
@@ -93,7 +114,7 @@ final class DpfoReturnCalculatorTest extends TestCase
         );
         // Daň 30 000 − slevy (30 840 + 24 840) → 0. Příjem ale nedosahuje minima
         // pro výplatu bonusu, proto se zvýhodnění nevyplatí jako vratitelný bonus.
-        self::assertSame(0.0, self::line($r['lines'], '64'));
+        self::assertSame(0.0, self::line($r['lines'], '71'));
         self::assertSame(0.0, (float) $r['summary']['child_bonus']);
         self::assertSame(0.0, (float) $r['balance_due']);
         self::assertNotEmpty(array_filter(
@@ -113,6 +134,26 @@ final class DpfoReturnCalculatorTest extends TestCase
         // Dary 500 Kč pod spodním limitem → neodečtou se.
         $r2 = $this->calcRun(['s7_base' => 500000], [], ['donations' => 500]);
         self::assertSame(0.0, (float) $r2['fields']['kc_op15_8']);
+    }
+
+    /**
+     * § 15 odst. 1 ZDP (pokyny k ř. 46): úhrn darů musí 2 % ze základu daně ř. 42
+     * PŘESÁHNOUT, anebo činit alespoň 1 000 Kč. Základ 40 000 → 2 % = 800 Kč:
+     * dar přesně 800 Kč nárok nezakládá, 801 Kč ano, 1 000 Kč vždy.
+     */
+    public function testDonationMustExceedTwoPercentOrReachThousand(): void
+    {
+        $atTwoPercent = $this->calcRun(['s7_base' => 40000], [], ['donations' => 800]);
+        self::assertSame(0.0, (float) $atTwoPercent['fields']['kc_op15_8']);
+
+        $aboveTwoPercent = $this->calcRun(['s7_base' => 40000], [], ['donations' => 801]);
+        self::assertSame(801.0, (float) $aboveTwoPercent['fields']['kc_op15_8']);
+
+        $thousand = $this->calcRun(['s7_base' => 40000], [], ['donations' => 1000]);
+        self::assertSame(1000.0, (float) $thousand['fields']['kc_op15_8']);
+
+        self::assertSame(0.0, \MyInvoice\Service\Tax\DpfoCalculator::deductions15(['donations' => 800], $this->c, 40000.0));
+        self::assertSame(801.0, \MyInvoice\Service\Tax\DpfoCalculator::deductions15(['donations' => 801], $this->c, 40000.0));
     }
 
     public function testSection7LossOffsetsRental(): void
@@ -314,8 +355,13 @@ final class DpfoReturnCalculatorTest extends TestCase
             'disability_3_months' => 3,
             'ztpp_months' => 12,
         ]);
-        self::assertSame(6.0, (float) $r['fields']['m_invduch']);
-        self::assertSame(3.0, (float) $r['fields']['m_cinvduch']);
+        // ř. 66 (invalidita 1./2. stupně, 210 Kč/měsíc) nese měsíce v m_cinvduch, ř. 67
+        // (3. stupeň, 420 Kč/měsíc) v m_invduch. Zkušební EPO 8. 12. 2026 bisekcí: s opačným
+        // přiřazením hlásí „ř.66 má být počet měsíců × 210" i „ř.67 … × 420".
+        self::assertSame(6.0, (float) $r['fields']['m_cinvduch']);
+        self::assertSame(1260.0, (float) $r['fields']['kc_op15_1d']);
+        self::assertSame(3.0, (float) $r['fields']['m_invduch']);
+        self::assertSame(1260.0, (float) $r['fields']['kc_op15_1e1']);
         self::assertSame(12.0, (float) $r['fields']['m_ztpp']);
 
         // Bez nároku musí být pole přítomná jako explicitní 0 (EPO na chybějící atribut
@@ -326,19 +372,70 @@ final class DpfoReturnCalculatorTest extends TestCase
         self::assertSame(0.0, (float) $r2['fields']['m_ztpp']);
     }
 
-    /** ř. 65a/65b — m_manz a kc_manztpp musí být vždy přítomné, i bez nároku na slevu. */
+    /**
+     * ř. 65a (kc_op15_1c, měsíce m_vyzmanzl) a ř. 65b (kc_manztpp, měsíce m_manz) —
+     * pole jsou vždy přítomná, i bez nároku. Manžel/ka se ZTP/P jde celou dvojnásobnou
+     * slevou do ř. 65b (pokyny k ř. 65b: 49 680 Kč ročně, 4 140 Kč měsíčně), ř. 65a
+     * zůstává nulový; ř. 70 je součtem obou.
+     */
     public function testSpouseMonthsAndZtppExtraAreExposed(): void
     {
         $r = $this->calcRun(['s7_base' => 500000]);
         self::assertSame(0.0, (float) $r['fields']['m_manz']);
+        self::assertSame(0.0, (float) $r['fields']['m_vyzmanzl']);
         self::assertSame(0.0, (float) $r['fields']['kc_manztpp']);
 
         $r2 = $this->calcRun(['s7_base' => 500000], [], [
             'spouse_claim' => ['eligible_months' => 12, 'ztpp' => true],
         ]);
         self::assertSame(12.0, (float) $r2['fields']['m_manz']);
-        // ZTP/P zdvojnásobuje slevu na manžela (24840 → 49680); "přidaná" polovina = 24840.
-        self::assertSame(24840.0, (float) $r2['fields']['kc_manztpp']);
+        self::assertSame(0.0, (float) $r2['fields']['m_vyzmanzl']);
+        self::assertSame(49680.0, (float) $r2['fields']['kc_manztpp']);
+        self::assertSame(0.0, (float) $r2['fields']['kc_op15_1c']);
+        self::assertSame(80520.0, (float) $r2['fields']['uhrn_slevy35ba']);
+
+        $r3 = $this->calcRun(['s7_base' => 500000], [], [
+            'spouse_claim' => ['eligible_months' => 7, 'ztpp' => false],
+        ]);
+        self::assertSame(0.0, (float) $r3['fields']['m_manz']);
+        self::assertSame(7.0, (float) $r3['fields']['m_vyzmanzl']);
+        self::assertSame(14490.0, (float) $r3['fields']['kc_op15_1c']); // 7 × 2 070
+        self::assertSame(0.0, (float) $r3['fields']['kc_manztpp']);
+    }
+
+    /**
+     * § 35ba odst. 1 písm. b) ZDP: manžel/ka nesmí mít vlastní příjem přesahující
+     * 68 000 Kč ročně (pokyny k tab. č. 1). Nad limitem sleva nevzniká, i když je
+     * zadán počet měsíců; přesně na limitu ano.
+     */
+    public function testSpouseCreditRequiresOwnIncomeWithinLimit(): void
+    {
+        $over = $this->calcRun(['s7_base' => 500000], [], [
+            'spouse_claim' => ['eligible_months' => 12, 'ztpp' => false, 'own_income' => 68001],
+        ]);
+        self::assertSame(0.0, (float) $over['summary']['spouse_credit']);
+        self::assertSame(0.0, (float) $over['fields']['kc_op15_1c']);
+        self::assertSame(0.0, (float) $over['fields']['m_vyzmanzl']);
+        self::assertNotEmpty(array_filter($over['warnings'], static fn (string $w): bool => str_contains($w, '68 000')));
+
+        $atLimit = $this->calcRun(['s7_base' => 500000], [], [
+            'spouse_claim' => ['eligible_months' => 12, 'ztpp' => false, 'own_income' => 68000],
+        ]);
+        self::assertSame(24840.0, (float) $atLimit['summary']['spouse_credit']);
+    }
+
+    /**
+     * ř. 47 (úroky z úvěru na bydlení) nese počet měsíců placení v m_uroky. Zkušební EPO
+     * 8. 12. 2026 bez něj: „ř.47 - není současně vyplněn počet měsíců a částka".
+     */
+    public function testMortgageInterestMonthsAreExposed(): void
+    {
+        $r = $this->calcRun(['s7_base' => 500000], [], ['mortgage_interest' => 90000, 'mortgage_months' => 9]);
+        self::assertSame(90000.0, (float) $r['fields']['kc_op28_5']);
+        self::assertSame(9.0, (float) $r['fields']['m_uroky']);
+
+        $none = $this->calcRun(['s7_base' => 500000]);
+        self::assertSame(0.0, (float) $none['fields']['m_uroky']);
     }
 
     /** ř. 61 (kc_dztrata) — ztráta vzniklá v běžném ZO, EPO chce explicitní 0, ne prázdno. */
@@ -545,6 +642,24 @@ final class DpfoReturnCalculatorTest extends TestCase
 
         self::assertSame($r['fields']['da_dan16'], $r['fields']['da_slezap']);
         self::assertSame((float) (int) ceil($r['fields']['da_dan16']), $r['fields']['da_celod13']);
+    }
+
+    /**
+     * ř. 57 a 58 nesou daň podle § 16 v haléřích, na celé koruny nahoru se zaokrouhluje
+     * až ř. 60 (pokyny k ř. 57/60). V pásmu 23 % daň celá nevychází: základ 2 445 000 (2025)
+     * → 1 676 052 × 15 % + 768 948 × 23 % = 251 407,80 + 176 858,04 = 428 265,84 Kč, ř. 60
+     * = 428 266. Zkušební EPO 8. 12. 2026 s ř. 57 = 428 266 hlásí „ř.57 neodpovídá vzorci
+     * (428265.84)". Daň po slevách se počítá z ř. 60.
+     */
+    public function testLine57KeepsHalereInTwentyThreePercentBand(): void
+    {
+        $r = $this->calcRun(['s7_income' => 2445000.0, 's7_expenses' => 0.0, 's7_base' => 2445000.0, 'expense_mode' => 'actual']);
+
+        self::assertSame(428265.84, (float) $r['fields']['da_dan16']);
+        self::assertSame(428265.84, (float) $r['fields']['da_slezap']);
+        self::assertSame(428266.0, (float) $r['fields']['da_celod13']);
+        self::assertSame(397426.0, (float) $r['fields']['da_slevy35ba']); // 428 266 − 30 840
+        self::assertSame(397426.0, (float) $r['tax']);
     }
 
     /**
