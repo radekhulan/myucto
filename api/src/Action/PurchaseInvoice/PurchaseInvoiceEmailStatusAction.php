@@ -10,6 +10,7 @@ use MyInvoice\Repository\BankEmailNoticeRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Bank\EmailNotice\WebklexImapMailboxClient;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -55,6 +56,8 @@ final class PurchaseInvoiceEmailStatusAction
             'days' => self::DAYS,
             'received' => $stats['received'],
             'waiting' => $stats['waiting'],
+            'oversized_messages' => $this->mailboxes->oversizedMessages($supplierId),
+            'oversized_limit_mb' => intdiv(WebklexImapMailboxClient::MAX_MESSAGE_BYTES, 1024 * 1024),
         ]);
     }
 }

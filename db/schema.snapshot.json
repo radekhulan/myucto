@@ -1306,7 +1306,8 @@
         "2400_accounting_period_avg_employees.sql",
         "2401_closing_partner_share.sql",
         "2402_asset_solar_30b.sql",
-        "2403_vat_clearing_external_filed.sql"
+        "2403_vat_clearing_external_filed.sql",
+        "2404_bank_email_oversized_messages.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -3496,14 +3497,17 @@
                 "attempts": "int(10) unsigned NOT NULL DEFAULT 1",
                 "bank_statement_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "bank_transaction_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "dismissed_at": "datetime NULL DEFAULT NULL",
                 "error_message": "varchar(1000) NULL DEFAULT NULL",
                 "fallback_hash": "char(64) NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "imap_account_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "imap_uid": "bigint(20) unsigned NULL DEFAULT NULL",
+                "imap_uidvalidity": "bigint(20) unsigned NULL DEFAULT NULL",
                 "matched_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "message_date": "datetime NULL DEFAULT NULL",
                 "message_id": "varchar(255) NULL DEFAULT NULL",
+                "message_size": "bigint(20) unsigned NULL DEFAULT NULL",
                 "parsed_payload": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "preview_ciphertext": "text NULL DEFAULT NULL",
                 "preview_truncated": "tinyint(1) NOT NULL DEFAULT 0",
@@ -3511,7 +3515,7 @@
                 "provider_code": "varchar(80) NULL DEFAULT NULL",
                 "provider_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "sender": "varchar(255) NULL DEFAULT NULL",
-                "status": "enum('processed_success','duplicate','parse_failed','security_rejected','match_failed','postprocess_failed','skipped_old','skipped_known','attachment_imported') NOT NULL",
+                "status": "enum('processed_success','duplicate','parse_failed','security_rejected','match_failed','postprocess_failed','skipped_old','skipped_known','attachment_imported','too_large') NOT NULL",
                 "subject": "varchar(500) NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "target_supplier_id": "int(10) unsigned NULL DEFAULT NULL",
@@ -3527,7 +3531,8 @@
                 "idx_bepm_target_supplier": "BTREE (target_supplier_id)",
                 "idx_bepm_transaction": "BTREE (bank_transaction_id)",
                 "uq_bepm_account_hash": "UNIQUE BTREE (imap_account_id, fallback_hash)",
-                "uq_bepm_account_message_id": "UNIQUE BTREE (imap_account_id, message_id)"
+                "uq_bepm_account_message_id": "UNIQUE BTREE (imap_account_id, message_id)",
+                "uq_bepm_account_uid": "UNIQUE BTREE (imap_account_id, imap_uidvalidity, imap_uid)"
             },
             "foreign_keys": {
                 "fk_bepm_imap_account": "(imap_account_id) -> bank_email_imap_settings (id) ON UPDATE RESTRICT ON DELETE SET NULL",

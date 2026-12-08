@@ -16,6 +16,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Bank\EmailNotice\BankEmailNoticeMessage;
 use MyInvoice\Service\Bank\EmailNotice\BankEmailNoticeScanner;
 use MyInvoice\Service\Bank\EmailNotice\ImapMailboxClientInterface;
+use MyInvoice\Service\Bank\EmailNotice\WebklexImapMailboxClient;
 use MyInvoice\Service\Mail\Imap\ImapAuthSettings;
 use MyInvoice\Service\Mail\Imap\ImapPasswordRequiredException;
 use MyInvoice\Service\Bank\EmailNotice\Parser\BankEmailNoticeProvider;
@@ -56,6 +57,8 @@ final class BankEmailNoticeAction
                 'messages' => $this->withVisibleTargets($request, $this->repo->processedMessages($sid, 50, 0)),
                 'messages_total' => $this->repo->countProcessedMessages($sid),
                 'attachments' => $this->withVisibleTargets($request, $this->attachments->recent($sid, 50)),
+                'oversized_messages' => $this->repo->oversizedMessages($sid),
+                'oversized_limit_mb' => intdiv(WebklexImapMailboxClient::MAX_MESSAGE_BYTES, 1024 * 1024),
             ]);
         } catch (\PDOException $e) {
             if (str_starts_with((string) $e->getCode(), '42S02')) {

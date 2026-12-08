@@ -2,6 +2,7 @@ import { api } from './client'
 import { appendStepUpProof, stepUpProofBody } from './epoSubmissions'
 import type { EpoSigningCredential, EpoStepUpProof } from './epoSubmissions'
 import type { InvoiceRoundingMode } from './invoices'
+import type { EmailOversizedMessage } from './purchaseInvoiceSubmissions'
 
 /** Typy zpráv pro kopii dodavateli — zrcadlí RecipientResolver::TYPE_*. */
 export type SelfCopyType = 'documents' | 'reminders' | 'approvals'
@@ -737,6 +738,8 @@ export interface BankEmailOverview {
   attachments?: BankEmailAttachmentIngest[]
   /** Do kolika firem smí přihlášený uživatel z e-mailu zapisovat; pod 2 se rozdělování nenabízí. */
   distribution_supplier_count?: number
+  oversized_messages?: EmailOversizedMessage[]
+  oversized_limit_mb?: number
 }
 
 export interface BankEmailMessagePage {
@@ -1313,6 +1316,8 @@ export const settingsApi = {
     api.get<BankEmailMessagePreview>(`/settings/bank-email-notices/messages/${id}/preview`, { signal }).then(r => r.data),
   deleteBankEmailMessage: (id: number) =>
     api.delete<{ deleted: boolean }>(`/settings/bank-email-notices/messages/${id}`).then(r => r.data),
+  dismissBankEmailOversized: (id: number) =>
+    api.post<{ dismissed: boolean }>(`/settings/bank-email-notices/oversized/${id}/dismiss`, {}).then(r => r.data),
 
   listVatRates:   () => api.get<VatRate[]>('/settings/vat-rates').then(r => r.data),
   createVatRate:  (p: Partial<VatRate>) => api.post('/settings/vat-rates', p).then(r => r.data),

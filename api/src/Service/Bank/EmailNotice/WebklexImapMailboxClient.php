@@ -15,7 +15,7 @@ use Webklex\PHPIMAP\Query\WhereQuery;
 final class WebklexImapMailboxClient implements ImapMailboxClientInterface
 {
     private const BATCH_BYTES = 8 * 1024 * 1024;
-    private const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
+    public const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 
     public function __construct(
         private readonly EmailNoticeTextNormalizer $normalizer,
@@ -34,6 +34,7 @@ final class WebklexImapMailboxClient implements ImapMailboxClientInterface
             try {
                 $stage = 'select_folder';
                 $folder = $this->folder($client, $settings);
+                $uidValidity = $this->uidValidity($client, $folder);
                 $stage = 'read_messages';
                 $query = $folder->query()->whereAll()->leaveUnread()->fetchOrderAsc();
                 $uids = array_map('intval', array_reverse(array_slice($query->search()->all(), -max(1, $limit))));
@@ -49,10 +50,10 @@ final class WebklexImapMailboxClient implements ImapMailboxClientInterface
                     $failure = match (true) {
                         $size <= 0 => "IMAP server nevrátil velikost zprávy (UID {$uid}).",
                         $size > self::MAX_MESSAGE_BYTES => sprintf(
-                            'Zpráva UID %d má %d bajtů a překračuje limit %d bajtů.',
+                            'Zpráva UID %d má %.1F MB a překračuje limit %d MB, zpracujte ji ručně.',
                             $uid,
-                            $size,
-                            self::MAX_MESSAGE_BYTES,
+                            $size / 1024 / 1024,
+                            intdiv(self::MAX_MESSAGE_BYTES, 1024 * 1024),
                         ),
                         default => null,
                     };
@@ -62,7 +63,9 @@ final class WebklexImapMailboxClient implements ImapMailboxClientInterface
                         $bytes = 0;
                     }
                     if ($failure !== null) {
-                        yield new ImapMessageReadFailure($uid, $failure);
+                        yield $size > self::MAX_MESSAGE_BYTES
+                            ? $this->oversizedFailure($folder, $uid, $failure, $uidValidity, $size)
+                            : new ImapMessageReadFailure($uid, $failure);
                         continue;
                     }
                     $batch[] = $uid;
@@ -98,6 +101,41 @@ final class WebklexImapMailboxClient implements ImapMailboxClientInterface
             unset($message, $messages);
             gc_collect_cycles();
         }
+    }
+
+    /**
+     * UIDVALIDITY vybrané složky. Bez ní by si skener nemohl bezpečně zapamatovat
+     * přeskočenou zprávu podle UID: po přestavbě schránky patří stejné UID jiné zprávě.
+     */
+    private function uidValidity(\Webklex\PHPIMAP\Client $client, \Webklex\PHPIMAP\Folder $folder): ?int
+    {
+        $path = (string) ($folder->path ?? '');
+        if ($path === '') {
+            return null;
+        }
+        $value = (int) ($client->openFolder($path, true)['uidvalidity'] ?? 0);
+        return $value > 0 ? $value : null;
+    }
+
+    /**
+     * Příliš velká zpráva se nestahuje, načte se jen její hlavička (Message-ID,
+     * odesílatel, předmět, datum), aby ji uživatel v poště našel.
+     */
+    private function oversizedFailure(\Webklex\PHPIMAP\Folder $folder, int $uid, string $reason, ?int $uidValidity, int $size): ImapMessageReadFailure
+    {
+        $messageId = $date = $sender = $subject = null;
+        try {
+            $header = $folder->query()->leaveUnread()->fetchBody(false)->getMessageByUid($uid);
+            $messageId = trim((string) $header->getMessageId()) ?: null;
+            $date = $this->messageDate($header);
+            $sender = MimeHeaderDecoder::decode((string) $header->getFrom()) ?: null;
+            $subject = MimeHeaderDecoder::decode((string) $header->getSubject()) ?: null;
+        } catch (\Throwable) {
+            // Bez hlavičky si skener zprávu zapamatuje jen podle UID a UIDVALIDITY.
+        } finally {
+            unset($header);
+        }
+        return new ImapMessageReadFailure($uid, $reason, true, $uidValidity, $size, $messageId, $date, $sender, $subject);
     }
 
     /**

@@ -47928,8 +47928,24 @@
       "The last check failed: check the sign-in details in the mailbox settings and verify the connection with Test.",
       "An invoice did not arrive: the PDF text lacks your company ID, VAT ID or name, or it is a scan without text. Upload it to Incoming documents by hand.",
       "An email was rejected by sender verification: the receiving server does not add the DKIM/DMARC result. The administrator adjusts the authenticity check for the mailbox.",
-      "No messages or only old ones are loaded: check the selected folder and the Process from date setting."
+      "No messages or only old ones are loaded: check the selected folder and the Process from date setting.",
+      "A message is too large: the app does not download it and lists it under Messages that are too large in the overview. Download the attachment from your mail, upload it to Incoming documents and hide the message."
     ]
+  },
+  "email_oversized": {
+    "title": "Messages that are too large ({n})",
+    "hint": "The message is larger than {limit} MB, so the app did not download it from the mailbox. Process it by hand: download the attachment from your mail and upload the document. Then hide the message.",
+    "no_subject": "(no subject)",
+    "mailbox": "Mailbox {name}",
+    "size": "{size} MB",
+    "received": "Received {date}",
+    "skipped": "Skipped {date}",
+    "upload": "Upload document",
+    "dismiss": "Hide",
+    "dismiss_failed": "The message could not be hidden: {message}",
+    "warning": "Messages that are too large wait for manual processing: {n}. The mailbox keeps being checked.",
+    "new_warning": "New messages that are too large: {n}. Process them by hand.",
+    "show_list": "Show list"
   },
   "pohodaSchedule": {
     "title": "Automatic export to Pohoda",

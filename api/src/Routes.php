@@ -848,6 +848,7 @@ final class Routes
         $app->get    ('/api/purchase-invoice-submissions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'list']);
         $app->post   ('/api/purchase-invoice-submissions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'upload']);
         $app->get    ('/api/purchase-invoice-submissions/email-status', \MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceEmailStatusAction::class);
+        $app->post   ('/api/purchase-invoice-submissions/email-oversized/{id:[0-9]+}/dismiss', \MyInvoice\Action\Bank\DismissOversizedEmailMessageAction::class);
         $app->get    ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'get']);
         $app->put    ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'save']);
         $app->delete ('/api/purchase-invoice-submissions/cloud-settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'delete']);
@@ -4495,6 +4496,7 @@ final class Routes
         $app->get    ('/api/settings/bank-email-notices/messages',    [BankEmailNoticeAction::class, 'messages']);
         $app->get    ('/api/settings/bank-email-notices/messages/{id:[0-9]+}/preview', [BankEmailNoticeAction::class, 'messagePreview']);
         $app->delete ('/api/settings/bank-email-notices/messages/{id:[0-9]+}', [BankEmailNoticeAction::class, 'deleteMessage']);
+        $app->post   ('/api/settings/bank-email-notices/oversized/{id:[0-9]+}/dismiss', \MyInvoice\Action\Bank\DismissOversizedEmailMessageAction::class);
 
         $app->get    ('/api/settings/vat-rates',                      [SettingsAction::class, 'listVatRates']);
         $app->post   ('/api/settings/vat-rates',                      [SettingsAction::class, 'createVatRate']);
