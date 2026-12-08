@@ -90,8 +90,10 @@ final class PreFinalizeCheckService
         ));
         if ($type === 'fo') {
             array_push($checks, ...$this->dpfoChecks($podklady, (array) ($computation['result'] ?? []), $year));
-            $checks[] = $this->checkTaxOffice($supplierId);
         }
+        // Kód FÚ (`c_ufo_cil`) nese DPPDP9 i DPFDP7 a EPO neplatný kód odmítne u obou,
+        // včetně DPPO neziskové organizace (504), která jde stejným přiznáním.
+        $checks[] = $this->checkTaxOffice($supplierId);
 
         $summary = ['ok' => 0, 'warning' => 0, 'blocker' => 0, 'na' => 0];
         foreach ($checks as $c) {
@@ -334,10 +336,9 @@ final class PreFinalizeCheckService
         $row = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
         $office = trim((string) ($row['financial_office_code'] ?? ''));
         $workplace = trim((string) ($row['workplace_code'] ?? ''));
-        $ok = $office !== '' && TaxOfficeCatalog::officeName($office) !== null
-            && ($workplace === '' || TaxOfficeCatalog::officeOfWorkplace($workplace) === ltrim($office, '0'));
-        return ['key' => 'tax_office_code', 'severity' => 'warning', 'ok' => $ok, 'overrideable' => false,
-            'value' => ['office' => $office, 'workplace' => $workplace]];
+        $problem = TaxOfficeCatalog::epoFilingProblem($office, $workplace);
+        return ['key' => 'tax_office_code', 'severity' => 'warning', 'ok' => $problem === null, 'overrideable' => false,
+            'value' => ['office' => $office, 'workplace' => $workplace, 'problem' => $problem]];
     }
 
     /** @param array<string,mixed>|null $period */

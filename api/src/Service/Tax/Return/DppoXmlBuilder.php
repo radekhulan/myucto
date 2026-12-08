@@ -594,8 +594,13 @@ final class DppoXmlBuilder
 
         $root->appendChild($vetaD);
 
-        if (empty($supplier['financial_office_code'])) {
-            $warnings[] = 'Chybí kód finančního úřadu — použit fallback 451; ověřte v Nastavení firmy.';
+        // Stejná kontrola kódu FÚ a pracoviště jako u DPFO ({@see TaxOfficeCatalog::epoFilingProblem}).
+        $officeWarning = \MyInvoice\Service\Tax\TaxOfficeCatalog::epoFilingWarning(
+            (string) ($supplier['financial_office_code'] ?? ''),
+            (string) ($supplier['workplace_code'] ?? ''),
+        );
+        if ($officeWarning !== null) {
+            $warnings[] = $officeWarning;
         }
         if (empty($supplier['dic'])) {
             $warnings[] = 'Chybí DIČ poplatníka.';

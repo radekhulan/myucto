@@ -174,6 +174,21 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
     expect(w.text()).not.toContain('taxReturn.check_cash_journal')
   })
 
+  it('offers the settings link for an invalid tax office code in DPPO too', async () => {
+    const checks: PreFinalizeCheckResult = {
+      checks: [
+        { key: 'tax_office_code', severity: 'warning', ok: false, value: { office: '2707', workplace: '', problem: 'office_unknown' } },
+      ],
+      summary: { ok: 0, warning: 1, blocker: 0, na: 0 },
+      can_finalize: true,
+    }
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks })
+
+    const settings = w.findAllComponents({ name: 'RouterLink' }).find(c => c.attributes('data-test') === 'prefinalize-open-settings')
+    expect(settings?.props('to')).toEqual({ name: 'admin-settings', query: { tab: 'accounting' } })
+    expect(w.text()).toContain('taxReturn.check_tax_office_detail')
+  })
+
   it('warns when the books changed after the return was finalized', async () => {
     const w = await mountPage({ ...makeState('po', 'final'), books_current: false })
     expect(w.find('[data-test="books-changed"]').text()).toContain('taxReturn.books_changed_after_final')

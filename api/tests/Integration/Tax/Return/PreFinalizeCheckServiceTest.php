@@ -329,6 +329,40 @@ final class PreFinalizeCheckServiceTest extends TestCase
         self::assertSame('check_failed', $byKey['vh_vs_statement']['value']['reason']);
     }
 
+    /**
+     * Kód FÚ se kontroluje i u DPPO, včetně neziskové organizace (504): DPPDP9 nese
+     * `c_ufo_cil` stejně jako DPFDP7 a EPO neplatný kód odmítne. Dřív se kontrola
+     * volala jen u DPFO.
+     */
+    public function testTaxOfficeCheckedForCorporateReturn(): void
+    {
+        $this->mkPeriod('closed');
+        $pdo = $this->db->pdo();
+        $check = fn (): array => array_column(
+            $this->service->run($this->supplierId, self::YEAR, 'po', [], $this->computation(1000.0))['checks'], null, 'key'
+        )['tax_office_code'] ?? [];
+
+        $missing = $check();
+        self::assertNotSame([], $missing, 'DPPO musí mít kontrolu kódu FÚ.');
+        self::assertFalse($missing['ok']);
+        self::assertSame('missing', $missing['value']['problem']);
+
+        $pdo->prepare("UPDATE supplier SET financial_office_code = '2000' WHERE id = ?")->execute([$this->supplierId]);
+        self::assertSame('office_unknown', $check()['value']['problem']);
+
+        $pdo->prepare("UPDATE supplier SET financial_office_code = '451', workplace_code = '2301' WHERE id = ?")->execute([$this->supplierId]);
+        self::assertSame('workplace_mismatch', $check()['value']['problem']);
+
+        $pdo->prepare("UPDATE supplier SET workplace_code = '2001' WHERE id = ?")->execute([$this->supplierId]);
+        self::assertTrue($check()['ok']);
+
+        $pdo->prepare("UPDATE supplier SET tax_accounting_decree = '504', financial_office_code = '2707', workplace_code = NULL WHERE id = ?")
+            ->execute([$this->supplierId]);
+        $nonprofit = $check();
+        self::assertFalse($nonprofit['ok'], 'Nezisková organizace (504) jde stejnou kontrolou.');
+        self::assertSame('office_unknown', $nonprofit['value']['problem']);
+    }
+
     private function computation(float $vh): array
     {
         return [

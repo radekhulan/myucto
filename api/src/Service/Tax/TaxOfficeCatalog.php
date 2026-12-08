@@ -220,6 +220,43 @@ final class TaxOfficeCatalog
         return null;
     }
 
+    /**
+     * Problém kódu FÚ a pracoviště pro podání přiznání přes EPO (`c_ufo_cil`), nebo null.
+     * Společné pro DPPO i DPFO: předfinalizační kontrolu i varování při sestavení XML.
+     *
+     * @return 'missing'|'office_unknown'|'workplace_mismatch'|null
+     */
+    public static function epoFilingProblem(?string $officeCode, ?string $workplaceCode): ?string
+    {
+        $office = trim((string) $officeCode);
+        $workplace = trim((string) $workplaceCode);
+        if ($office === '') {
+            return 'missing';
+        }
+        if (self::officeName($office) === null) {
+            return 'office_unknown';
+        }
+        if ($workplace !== '' && self::officeOfWorkplace($workplace) !== self::normalizeOffice($office)) {
+            return 'workplace_mismatch';
+        }
+        return null;
+    }
+
+    /** Varování k {@see epoFilingProblem()} pro výstup sestavení XML přiznání, nebo null. */
+    public static function epoFilingWarning(?string $officeCode, ?string $workplaceCode): ?string
+    {
+        $office = trim((string) $officeCode);
+        $workplace = trim((string) $workplaceCode);
+        return match (self::epoFilingProblem($office, $workplace)) {
+            'missing' => 'Chybí kód finančního úřadu — použit fallback 451; ověřte v Nastavení firmy.',
+            'office_unknown' => 'Kód finančního úřadu ' . $office . ' v Nastavení firmy není v číselníku EPO (např. 451 '
+                . 'pro Prahu; čtyřmístné kódy jsou pro mzdová podání). Opravte ho v Nastavení → Firma, jinak EPO podání odmítne.',
+            'workplace_mismatch' => 'Územní pracoviště ' . $workplace . ' v Nastavení firmy nepatří k finančnímu úřadu '
+                . $office . ' podle číselníku EPO. Opravte úřad nebo pracoviště v Nastavení → Firma.',
+            default => null,
+        };
+    }
+
     /** EPO kód bez úvodních nul, jak ho píše ARES i starší data („0451" → „451"). */
     private static function normalizeOffice(string $code): string
     {
