@@ -21,10 +21,13 @@ final class DppoReconciliationDiffBuilder
     /** Ř. 220 — základ daně po odečtení části společníků (ř. 200 − ř. 201). */
     private const LINE_BASE_AFTER_PARTNERS = 220;
 
+    /** Ř. 330 — kontrolní údaj daně podle sazby ({@see DppoXmlBuilder::controlTaxLine330()}). */
+    private const LINE_CONTROL_TAX = 330;
+
     /**
-     * Řádky podaného přiznání k porovnání: řádky II. oddílu z parseru a ř. 220, který parser
-     * vede mezi ostatními atributy (`kc_ii_220`), protože do podání ho builder píše mimo
-     * {@see DppoXmlBuilder::LINE_ATTR}.
+     * Řádky podaného přiznání k porovnání: řádky II. oddílu z parseru a ř. 220 a 330, které
+     * parser vede mezi ostatními atributy (`kc_ii_220`, `kc_ii320_330`), protože do podání
+     * je builder píše mimo {@see DppoXmlBuilder::LINE_ATTR}.
      *
      * @param array<string,mixed> $parsed výstup {@see DppoEpoXmlParser::parse()}
      * @return array<int,float>
@@ -34,6 +37,9 @@ final class DppoReconciliationDiffBuilder
         $lines = (array) ($parsed['lines'] ?? []);
         if (isset($parsed['extra']['kc_ii_220']['value'])) {
             $lines[self::LINE_BASE_AFTER_PARTNERS] = (float) $parsed['extra']['kc_ii_220']['value'];
+        }
+        if (isset($parsed['extra']['kc_ii320_330']['value'])) {
+            $lines[self::LINE_CONTROL_TAX] = (float) $parsed['extra']['kc_ii320_330']['value'];
         }
         return $lines;
     }
@@ -95,6 +101,22 @@ final class DppoReconciliationDiffBuilder
                 'value' => round((float) ($byLine[200] ?? 0.0) - (float) ($byLine[201] ?? 0.0), 2),
             ];
             $ours[] = self::LINE_BASE_AFTER_PARTNERS;
+        }
+
+        // Ř. 330 výpočet do řádků nedává; dopočítá se stejně, jak ho píše DppoXmlBuilder.
+        // Porovná se, když ho podání nese nebo když by ho neslo naše podání.
+        if (!in_array(self::LINE_CONTROL_TAX, $ours, true)) {
+            $byLine = array_map('floatval', array_column($ourLines, 'value', 'line'));
+            $ourControlTax = DppoXmlBuilder::controlTaxLine330($byLine);
+            if (array_key_exists(self::LINE_CONTROL_TAX, $filedLines) || ($ourControlTax ?? 0) !== 0) {
+                $ourLines[] = [
+                    'line' => self::LINE_CONTROL_TAX,
+                    'code' => (string) self::LINE_CONTROL_TAX,
+                    'label' => TaxReturnLineCatalog::PO[self::LINE_CONTROL_TAX] ?? 'ř. 330',
+                    'value' => (float) ($ourControlTax ?? 0),
+                ];
+                $ours[] = self::LINE_CONTROL_TAX;
+            }
         }
 
         // Řádek, který náš výpočet nevykazuje (řádky ručních položek s explicitním řádkem

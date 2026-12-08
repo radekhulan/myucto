@@ -2277,8 +2277,9 @@ final class DppoXmlBuilder
         }
         $vetaO->setAttribute('kc_ii270_280', (string) (int) round($rate * 100));
 
-        if (array_key_exists(310, $values) && ($values[200] ?? 0) >= 0) {
-            $vetaO->setAttribute('kc_ii320_330', (string) max(0, (int) round($values[310])));
+        $line330 = self::controlTaxLine330($values);
+        if ($line330 !== null) {
+            $vetaO->setAttribute('kc_ii320_330', (string) $line330);
         }
         // d_hospvysl — datum, ke kterému se vztahuje výsledek hospodaření (konec ZO).
         if ($zdobdDo !== '') {
@@ -2286,6 +2287,21 @@ final class DppoXmlBuilder
         }
 
         return $vetaO;
+    }
+
+    /**
+     * Ř. 330 (`kc_ii320_330`) — kontrolní údaj daně podle sazby, jak ho píše podání: daň
+     * z ř. 310, jen když základ na ř. 200 není ztrátou. Sdílí ho porovnání s podaným
+     * přiznáním ({@see DppoReconciliationDiffBuilder}), aby obě strany počítaly stejně.
+     *
+     * @param array<int,float> $values číslo řádku → hodnota výpočtu
+     */
+    public static function controlTaxLine330(array $values): ?int
+    {
+        if (!array_key_exists(310, $values) || ($values[200] ?? 0) < 0) {
+            return null;
+        }
+        return max(0, (int) round($values[310]));
     }
 
     /**

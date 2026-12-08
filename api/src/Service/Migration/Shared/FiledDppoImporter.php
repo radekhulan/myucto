@@ -44,7 +44,7 @@ final class FiledDppoImporter
     public const ACCOUNTING_LINES = [10, 40, 50, 150, 160];
 
     /** Mezisoučty a výsledné řádky; rozdíl na nich je jen důsledkem rozdílu jinde. */
-    public const DERIVED_LINES = [70, 170, 200, 220, 250, 270, 290, 310, 340, 360];
+    public const DERIVED_LINES = [70, 170, 200, 220, 250, 270, 290, 310, 330, 340, 360];
 
     public const TEXTS = [
         'line' => 'Úprava základu z podaného přiznání (ř. %s)',
