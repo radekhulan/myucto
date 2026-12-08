@@ -104,6 +104,11 @@ Změna za běhu předplatného se dělá přímo v aplikaci, nový nákup není 
 5. Mzdy zapnete nebo rozšíříte v sekci **Mzdový doplněk** (**Spočítat cenu
    a zapnout Mzdy**, případně **Spočítat změnu rozsahu Mezd**).
 
+Při zamítnutí doplatku za změnu mezd zůstane v platnosti stávající rozsah
+licence. Stejnou objednávku doplatíte tlačítkem **Zaplatit jinou kartou** v sekci
+**Mzdový doplněk**, kde je k dispozici i po návratu na stránku **Zakoupení**.
+Odkaz k doplacení je také v e-mailu o neúspěšné platbě.
+
 **Jak poznáte, že je hotovo:** Aplikace ukáže hlášku, že licence byla
 navýšena, a údaj **Uživatelé: aktivní … / licencováno …** ukazuje nový počet.
 Nový rozsah se projeví hned po zaplacení. Od dalšího cyklu se účtuje plná nová cena.

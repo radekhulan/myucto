@@ -22,6 +22,7 @@ const api = {
   completePurchase: vi.fn(),
   startPurchase: vi.fn(),
   resumePendingChanges: vi.fn(async () => []),
+  payrollPaymentRetry: vi.fn(async () => null),
   supportLink: vi.fn(),
   cancelRenewal: vi.fn(),
   resumeRenewal: vi.fn(),

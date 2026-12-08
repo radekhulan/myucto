@@ -31,6 +31,8 @@ const api = {
   changeTier: vi.fn(),
   payrollQuote: vi.fn(),
   changePayroll: vi.fn(),
+  payrollPaymentRetry: vi.fn(),
+  waitForChange: vi.fn(),
   waitForCheckout: vi.fn(),
 }
 
@@ -129,6 +131,7 @@ beforeEach(() => {
   auth.isSuperadmin = true
   for (const fn of Object.values(api)) fn.mockReset()
   api.resumePendingChanges.mockResolvedValue([])
+  api.payrollPaymentRetry.mockResolvedValue(null)
   api.upgradeQuote.mockResolvedValue({
     current_users: 1,
     new_users: 3,
@@ -236,13 +239,19 @@ describe('zrušené, ale zaplacené předplatné', () => {
     expect(notice.get('[data-change-card-payment-cta]').text()).toContain('license.pay_other_card_cta')
   })
 
-  it('po doplacení mezd přes platební odkaz zobrazí druhé místo bez obnovení stránky', async () => {
-    const initial = { ...status(invoicePaid()), payroll_enabled: true, payroll_users_active: 1 }
+  it.each(['při potvrzení', 'po ověření stavu'])('nabídne doplacení mezd při zamítnutí %s a po úhradě zobrazí druhé místo', async (when) => {
+    const subscription = when === 'po ověření stavu' ? invoicePaid({ state: 'active', auto_renew: true }) : invoicePaid()
+    const initial = { ...status(subscription), payroll_enabled: true, payroll_users_active: 1 }
     api.status.mockResolvedValue(initial)
     api.payrollQuote.mockResolvedValue({ new_enabled: true, amount: 278.1, currency: 'CZK', quote_token: 'q-payroll' })
-    api.changePayroll.mockRejectedValue({
-      response: { data: { error: { code: 'charge_failed', message: 'Karta neprošla.', pay_url: PAY_URL, order_id: '232' } } },
-    })
+    if (when === 'po ověření stavu') {
+      api.changePayroll.mockResolvedValue({ pending: true, order_id: '232', pay_url: PAY_URL, state: initial })
+      api.waitForChange.mockResolvedValue({ order_id: '232', state: 'failed', applied: false })
+    } else {
+      api.changePayroll.mockRejectedValue({
+        response: { data: { error: { code: 'charge_failed', message: 'Karta neprošla.', pay_url: PAY_URL, order_id: '232' } } },
+      })
+    }
     let resolve!: (value: unknown) => void
     const promise = new Promise<unknown>((done) => { resolve = done })
     api.waitForCheckout.mockReturnValue(promise)
@@ -256,6 +265,8 @@ describe('zrušené, ale zaplacené předplatné', () => {
     await flushPromises()
 
     expect(payroll.get('[data-change-card-payment-cta]').attributes('href')).toBe(PAY_URL)
+    expect(payroll.text()).not.toContain('license.change_pending')
+    if (when === 'po ověření stavu') expect(payroll.text()).toContain('license.payroll_payment_failed')
     expect(api.waitForCheckout).toHaveBeenCalledWith('232')
     resolve({ applied: true, license: { ...initial, payroll_users_licensed: 2 } })
     await flushPromises()
@@ -263,5 +274,20 @@ describe('zrušené, ale zaplacené předplatné', () => {
     expect(payroll.text()).toContain('1 / 2')
     expect(payroll.text()).toContain('license.payroll_change_success')
     expect(api.changePayroll).toHaveBeenCalledTimes(1)
+  })
+
+  it('po návratu na Zakoupení nabídne existující doplatek bez nové objednávky', async () => {
+    api.status.mockResolvedValue({ ...status(invoicePaid({ state: 'active', auto_renew: true })), payroll_enabled: true })
+    api.payrollPaymentRetry.mockResolvedValue({ order_id: '232', pay_url: PAY_URL })
+    api.waitForCheckout.mockResolvedValue({ order_id: '232', state: 'failed', applied: false })
+
+    const wrapper = await mountPage()
+    const payroll = wrapper.get('#payroll-addon')
+
+    expect(payroll.text()).toContain('license.payroll_payment_failed')
+    const button = payroll.get('[data-change-card-payment-cta]')
+    expect(button.text()).toContain('license.pay_other_card_cta')
+    expect(button.attributes('href')).toBe(PAY_URL)
+    expect(api.changePayroll).not.toHaveBeenCalled()
   })
 })

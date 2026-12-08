@@ -19,11 +19,13 @@ final class ChangeStatusAction
         if (!RequestAuthorization::isSuperadmin($request)) {
             return Json::error($response, 'forbidden', 'Pouze admin.', 403);
         }
-        $orderId = trim((string) (((array) ($request->getParsedBody() ?? []))['order_id'] ?? ''));
-        if ($orderId === '' || strlen($orderId) > 100) {
+        $body = (array) ($request->getParsedBody() ?? []);
+        $payrollRetry = ($body['payroll_retry'] ?? false) === true;
+        $orderId = trim((string) ($body['order_id'] ?? ''));
+        if (($payrollRetry && $orderId !== '') || (!$payrollRetry && ($orderId === '' || strlen($orderId) > 100))) {
             return Json::error($response, 'validation_failed', 'Chybí identifikátor změny.', 400);
         }
-        $result = $this->license->changeStatus($orderId);
+        $result = $this->license->changeStatus($payrollRetry ? null : $orderId);
         if (($result['ok'] ?? false) !== true) {
             $error = (string) ($result['error'] ?? 'status_failed');
             return Json::error($response, $error, 'Stav změny se nepodařilo ověřit.', $error === 'server_unreachable' ? 503 : 422);
@@ -33,6 +35,9 @@ final class ChangeStatusAction
             unset($result['state_local']);
         }
         unset($result['ok']);
+        if ($payrollRetry) {
+            return Json::ok($response->withHeader('Cache-Control', 'no-store'), $result);
+        }
         $result['order_id'] = (string) ($result['order_id'] ?? $orderId);
         return Json::ok($response, $result);
     }

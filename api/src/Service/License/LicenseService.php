@@ -1086,7 +1086,7 @@ final class LicenseService
     }
 
     /** @return array<string,mixed> */
-    public function changeStatus(string $orderId): array
+    public function changeStatus(?string $orderId): array
     {
         $row = $this->loadRow();
         $key = $this->keyOf($row);

@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
-import { licenseApi, type AnnualSwitchQuote, type LicenseStatus, type LicenseStateKind, type PayrollQuote, type TierQuote, type UpgradeQuote } from '@/api/license'
+import { licenseApi, type AnnualSwitchQuote, type LicenseStatus, type LicenseStateKind, type PayrollPaymentRetry, type PayrollQuote, type TierQuote, type UpgradeQuote } from '@/api/license'
 import { formatQuotaBytes } from '@/api/storageQuota'
 import { ensureInstanceDunning, instanceStatus } from '@/api/instanceStatus'
 import { resolveBillingNarrative } from '@/api/instanceHealth'
@@ -672,6 +672,36 @@ async function calcPayrollQuote(enabled: boolean): Promise<void> {
   }
 }
 
+function watchPayrollCheckout(): void {
+  const orderId = payrollPayLink.value?.orderId
+  if (!orderId) return
+  void licenseApi.waitForCheckout(orderId).then(async result => {
+    if (!result.applied || !result.license || payrollPayLink.value?.orderId !== orderId) return
+    status.value = result.license
+    payrollQuote.value = null
+    payrollError.value = null
+    payrollPayLink.value = null
+    payrollSuccess.value = t('license.payroll_change_success')
+    await auth.refresh()
+  }).catch(() => undefined)
+}
+
+function showPayrollPaymentFailure(retry: PayrollPaymentRetry | null): void {
+  payrollQuote.value = null
+  payrollError.value = t('license.payroll_payment_failed')
+  if (!retry) return
+  payrollPayLink.value = { url: retry.pay_url, cardRequired: false, orderId: retry.order_id }
+  watchPayrollCheckout()
+}
+
+async function restorePayrollCheckout(): Promise<void> {
+  if (!canUpgrade.value) return
+  const retry = await licenseApi.payrollPaymentRetry().catch(() => null)
+  if (retry && !payrollBusy.value && !payrollQuote.value && !payrollError.value && !payrollSuccess.value) {
+    showPayrollPaymentFailure(retry)
+  }
+}
+
 async function applyPayrollChange(): Promise<void> {
   const quote = payrollQuote.value
   if (!quote || payrollBusy.value) return
@@ -679,6 +709,7 @@ async function applyPayrollChange(): Promise<void> {
   payrollError.value = null
   payrollBuyUrl.value = null
   payrollPayLink.value = null
+  payrollSuccess.value = null
   try {
     let result = await licenseApi.changePayroll(
       quote.new_enabled,
@@ -688,6 +719,11 @@ async function applyPayrollChange(): Promise<void> {
     )
     if (result.pending && result.order_id) {
       const settled = await licenseApi.waitForChange(result.order_id)
+      if (settled.state === 'failed') {
+        status.value = result.state
+        showPayrollPaymentFailure(result.pay_url ? { pay_url: result.pay_url, order_id: result.order_id } : null)
+        return
+      }
       if (settled.applied && settled.license) result = { ...result, pending: false, state: settled.license }
     }
     status.value = result.state
@@ -700,18 +736,7 @@ async function applyPayrollChange(): Promise<void> {
     payrollError.value = upgradeErrMsg(e)
     payrollBuyUrl.value = errBuyUrl(e)
     payrollPayLink.value = errPayLink(e)
-    const orderId = payrollPayLink.value?.orderId
-    if (orderId) {
-      void licenseApi.waitForCheckout(orderId).then(async result => {
-        if (!result.applied || !result.license || payrollPayLink.value?.orderId !== orderId) return
-        status.value = result.license
-        payrollQuote.value = null
-        payrollError.value = null
-        payrollPayLink.value = null
-        payrollSuccess.value = t('license.payroll_change_success')
-        await auth.refresh()
-      }).catch(() => undefined)
-    }
+    watchPayrollCheckout()
   } finally {
     payrollBusy.value = false
   }
@@ -857,6 +882,7 @@ onMounted(async () => {
   await completePurchase()
   await load()
   if (!isAdmin.value) return
+  void restorePayrollCheckout()
   await licenseApi.resumePendingChanges(async () => {
     await load()
     await auth.refresh()
