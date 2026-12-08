@@ -93,7 +93,7 @@ final class DppoXmlBuilderTaxOfficeTest extends TestCase
         $advisor = ['represented' => true, 'type' => 'F', 'code' => '4b', 'first_name' => 'Petr', 'last_name' => 'Poradce', 'ev_number' => '1'];
         self::assertFalse($has($builder->build($supplier, 2025, $calc, ['representation' => $advisor])));
         // Zástupce právnická osoba bez vlastní podepisující osoby přebírá oprávněnou osobu firmy.
-        $firm = ['represented' => true, 'type' => 'P', 'code' => '4c', 'company_name' => 'Poradna s.r.o.', 'ico' => '27604977'];
+        $firm = ['represented' => true, 'type' => 'P', 'code' => '4c', 'company_name' => 'Poradna s.r.o.', 'ico' => '12345679'];
         self::assertTrue($has($builder->build($supplier, 2025, $calc, ['representation' => $firm])));
         self::assertFalse($has($builder->build($supplier, 2025, $calc, ['representation' => $firm + ['signer_first_name' => 'Eva', 'signer_last_name' => 'Podepisující']])));
     }
