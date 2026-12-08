@@ -64,6 +64,7 @@ final class BankEmailNoticeScanner
             'known_skipped' => 0,
             'old_skipped' => 0,
             'oversized_skipped' => 0,
+            'oversized_new' => 0,
             'security_rejected' => 0,
             'errors' => 0,
             'postprocess_errors' => 0,
@@ -85,7 +86,7 @@ final class BankEmailNoticeScanner
             }
             $summary['accounts'][] = $accountSummary;
             foreach ([
-                'fetched', 'processed', 'matched', 'known_skipped', 'old_skipped', 'oversized_skipped', 'security_rejected',
+                'fetched', 'processed', 'matched', 'known_skipped', 'old_skipped', 'oversized_skipped', 'oversized_new', 'security_rejected',
                 'errors', 'postprocess_errors',
                 'attachments_considered', 'attachments_imported', 'attachments_skipped',
             ] as $key) {
@@ -162,6 +163,7 @@ final class BankEmailNoticeScanner
                     'known_skipped' => 0,
                     'old_skipped' => 0,
                     'oversized_skipped' => 0,
+            'oversized_new' => 0,
                     'security_rejected' => 0,
                     'errors' => 1,
                     'postprocess_errors' => 0,
@@ -187,6 +189,7 @@ final class BankEmailNoticeScanner
             'known_skipped' => 0,
             'old_skipped' => 0,
             'oversized_skipped' => 0,
+            'oversized_new' => 0,
             'security_rejected' => 0,
             'errors' => 0,
             'postprocess_errors' => 0,
@@ -201,7 +204,11 @@ final class BankEmailNoticeScanner
                 if ($message instanceof ImapMessageReadFailure) {
                     $skipped = $message->tooLarge ? $this->rememberOversized($supplierId, $settings, $message) : null;
                     if ($skipped !== null) {
-                        $summary[$skipped === 'skipped_old' ? 'old_skipped' : 'oversized_skipped']++;
+                        $summary[match ($skipped) {
+                            'skipped_old' => 'old_skipped',
+                            'too_large_new' => 'oversized_new',
+                            default => 'oversized_skipped',
+                        }]++;
                         $summary['details'][] = ['status' => $skipped, 'uid' => $message->uid];
                         continue;
                     }
@@ -469,13 +476,13 @@ final class BankEmailNoticeScanner
     }
 
     /**
-     * Příliš velkou zprávu si skener zapamatuje (bez těla), aby ji další běhy
-     * nehlásily znovu jako chybu skenu. Uživatel ji vidí v seznamu přeskočených
-     * zpráv u stavu schránky a zpracuje ručně.
+     * Příliš velkou zprávu si skener zapamatuje (bez těla) a nehlásí ji jako chybu
+     * skenu: uživatel ji vidí v seznamu přeskočených zpráv u stavu schránky
+     * a zpracuje ručně. Schránka zůstává v pořádku.
      *
-     * Vrací `null`, když se má zpráva nahlásit jako chyba (první výskyt, nebo ji
-     * nejde bezpečně poznat), `too_large_known` pro už zapamatovanou zprávu
-     * a `skipped_old` pro zprávu starší než `process_from_date`.
+     * Vrací `too_large_new` pro nově zapamatovanou zprávu, `too_large_known` pro už
+     * zapamatovanou, `skipped_old` pro zprávu starší než `process_from_date` a `null`,
+     * když ji nejde bezpečně poznat (bez UIDVALIDITY i Message-ID) a je to chyba skenu.
      *
      * @param array<string,mixed> $settings
      */
@@ -503,7 +510,7 @@ final class BankEmailNoticeScanner
             'subject' => $failure->subject,
             'error_message' => $failure->reason,
         ]);
-        return $known ? 'too_large_known' : null;
+        return $known ? 'too_large_known' : 'too_large_new';
     }
 
     /**

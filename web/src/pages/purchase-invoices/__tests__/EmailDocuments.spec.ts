@@ -107,6 +107,11 @@ describe('Doklady z e-mailu', () => {
       message_date: null, sender: 'dodavatel@example.test', subject: 'Faktura se skeny', processed_at: '2093-01-02 10:00:00',
     }
     const wrapper = await mountPage(status({ oversized_messages: [big] }))
+    const warning = wrapper.get('[data-testid="email-oversized-warning"]')
+    expect(warning.text()).toContain('email_oversized.warning {"n":1}')
+    expect(warning.get('a').attributes('href')).toBe('#email-oversized')
+    expect(wrapper.get('[data-testid="email-state"]').text()).toBe('purchase_email.state_active')
+    expect(wrapper.find('[data-testid="email-last-error"]').exists()).toBe(false)
     const list = wrapper.findComponent({ name: 'EmailOversizedMessages' })
     expect(list.props('messages')).toEqual([big])
     expect(list.props('limitMb')).toBe(32)
@@ -116,6 +121,7 @@ describe('Doklady z e-mailu', () => {
     list.vm.$emit('dismissed', 5)
     await flushPromises()
     expect(wrapper.findComponent({ name: 'EmailOversizedMessages' }).props('messages')).toEqual([])
+    expect(wrapper.find('[data-testid="email-oversized-warning"]').exists()).toBe(false)
   })
 
   it('bez zápisu do příchozích dokladů zprávu skrýt nejde', async () => {

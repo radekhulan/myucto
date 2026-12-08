@@ -1964,12 +1964,13 @@ na stránce najdou jen vysvětlení a přehled, nastavení jim zařídí správc
 Tlačítko **Zobrazit doklady z e-mailu** otevře příchozí doklady filtrované na zdroj E-mail. Má-li firma víc schránek,
 stránka u každé ukáže čas posledního načtení a stav. Bez nastavené schránky ukáže jen vysvětlení a postup.
 
-**Příliš velké zprávy.** Zprávu větší než 32 MB aplikace ze schránky nestahuje. Při prvním výskytu ji načtení
-nahlásí jako chybu, zapamatuje si ji (schránka, UID, Message-ID, odesílatel, předmět, datum a velikost, bez obsahu)
-a další načtení ji už přeskočí bez chyby. Přehled ji pak ukazuje v seznamu **Příliš velké zprávy** s odesílatelem,
-předmětem, datem, velikostí a schránkou. Zpracujte ji ručně: přílohu stáhněte z pošty a tlačítkem **Nahrát doklad**
+**Příliš velké zprávy.** Zprávu větší než 32 MB aplikace ze schránky nestahuje. Zapamatuje si ji (schránka, UID,
+Message-ID, odesílatel, předmět, datum a velikost, bez obsahu) a načítání ji dál přeskakuje. Není to chyba načtení,
+schránka zůstává v pořádku. Přehled ukáže upozornění s počtem takových zpráv a odkazem **Zobrazit seznam** na seznam
+**Příliš velké zprávy** s odesílatelem, předmětem, datem, velikostí a schránkou. Zpracujte ji ručně: přílohu stáhněte z pošty a tlačítkem **Nahrát doklad**
 ji nahrajte do příchozích dokladů. Pak zprávu tlačítkem **Skrýt** označte jako vyřízenou. Skrytá zpráva se už
-nezobrazí a načítání ji dál přeskakuje. Skrýt zprávu smí uživatel s právem zápisu k příchozím dokladům. Tentýž
+nezobrazí a načítání ji dál přeskakuje. Chybou načtení zůstane jen zpráva, kterou nejde bezpečně poznat, protože
+server nevrátil UIDVALIDITY složky a zpráva nemá Message-ID. Skrýt zprávu smí uživatel s právem zápisu k příchozím dokladům. Tentýž
 seznam je i v `Peníze → Bankovní účty`, záložka **Bankovní avíza a PDF z e-mailu**, pod tabulkou IMAP účtů.
 
 **Co aplikace převezme:** PDF faktury, zálohové faktury, dobropisy, účtenky a další doklady, v jejichž textu je

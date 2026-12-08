@@ -1706,6 +1706,10 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
           <span v-if="(scanSummary.attachments_considered ?? 0) > 0" class="ml-2">
             · {{ t('bank_accounts.attachments_title') }}: {{ scanSummary.attachments_imported ?? 0 }} / {{ scanSummary.attachments_considered }}
           </span>
+          <p v-if="(scanSummary.oversized_new ?? 0) > 0" class="mt-1 text-warning-700" data-testid="scan-oversized-new">
+            {{ t('email_oversized.new_warning', { n: scanSummary.oversized_new }) }}
+            <a href="#email-oversized" class="font-medium underline">{{ t('email_oversized.show_list') }}</a>
+          </p>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-sm table-sticky-first">

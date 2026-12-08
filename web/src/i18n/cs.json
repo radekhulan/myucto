@@ -47933,7 +47933,7 @@
     ]
   },
   "email_oversized": {
-    "title": "Příliš velké zprávy",
+    "title": "Příliš velké zprávy ({n})",
     "hint": "Zpráva je větší než {limit} MB, proto ji aplikace ze schránky nestáhla. Zpracujte ji ručně: stáhněte přílohu z pošty a nahrajte doklad. Pak zprávu skryjte.",
     "no_subject": "(bez předmětu)",
     "mailbox": "Schránka {name}",
@@ -47942,7 +47942,10 @@
     "skipped": "Přeskočeno {date}",
     "upload": "Nahrát doklad",
     "dismiss": "Skrýt",
-    "dismiss_failed": "Zprávu se nepodařilo skrýt: {message}"
+    "dismiss_failed": "Zprávu se nepodařilo skrýt: {message}",
+    "warning": "Příliš velké zprávy čekají na ruční zpracování: {n}. Schránka se načítá dál.",
+    "new_warning": "Nové příliš velké zprávy: {n}. Zpracujte je ručně.",
+    "show_list": "Zobrazit seznam"
   },
   "pohodaSchedule": {
     "title": "Automatický export do Pohody",

@@ -101,7 +101,7 @@ final class BankEmailOversizedMessagesTest extends TestCase
         }
     }
 
-    public function testSecondScanSkipsRememberedOversizedMessageWithoutScanError(): void
+    public function testOversizedMessageIsRememberedWithoutScanErrorAndReportedAsNewOnce(): void
     {
         $this->mailbox->messages = [
             $this->oversized(7, 1001, '<velka@example.test>'),
@@ -110,11 +110,15 @@ final class BankEmailOversizedMessagesTest extends TestCase
         $this->setProcessFrom('2001-01-01');
 
         $first = $this->scanner->scanSupplier($this->supplierId);
-        self::assertSame(1, $first['errors'], 'První výskyt se hlásí, aby o zprávě uživatel věděl.');
-        self::assertSame('error', $this->scanStatus()['last_scan_status']);
+        self::assertSame(0, $first['errors'], 'Zapamatovaná zpráva není chyba skenu ani poprvé.');
+        self::assertSame(1, $first['oversized_new'], 'První výskyt se ohlásí jako upozornění.');
+        self::assertSame(0, $first['oversized_skipped']);
+        self::assertSame('ok', $this->scanStatus()['last_scan_status']);
+        self::assertNull($this->scanStatus()['last_scan_message']);
 
         $second = $this->scanner->scanSupplier($this->supplierId);
-        self::assertSame(0, $second['errors'], 'Zapamatovaná zpráva už není chyba skenu.');
+        self::assertSame(0, $second['errors']);
+        self::assertSame(0, $second['oversized_new']);
         self::assertSame(1, $second['oversized_skipped']);
         self::assertSame(1, $second['old_skipped']);
         self::assertSame('ok', $this->scanStatus()['last_scan_status']);
@@ -136,17 +140,33 @@ final class BankEmailOversizedMessagesTest extends TestCase
     public function testChangedUidValidityDoesNotSilenceADifferentMessage(): void
     {
         $this->mailbox->messages = [$this->oversized(7, 1001, null)];
-        self::assertSame(1, $this->scanner->scanSupplier($this->supplierId)['errors']);
+        self::assertSame(1, $this->scanner->scanSupplier($this->supplierId)['oversized_new']);
 
         // Schránka byla přestavěna: UID 7 teď patří jiné zprávě.
         $this->mailbox->messages = [$this->oversized(7, 2002, null, 'Jiná velká zpráva')];
         $summary = $this->scanner->scanSupplier($this->supplierId);
-        self::assertSame(1, $summary['errors'], 'Pravidlo pro UID 7 ze staré UIDVALIDITY se na novou zprávu neuplatní.');
+        self::assertSame(1, $summary['oversized_new'], 'Pravidlo pro UID 7 ze staré UIDVALIDITY se na novou zprávu neuplatní.');
         self::assertSame(0, $summary['oversized_skipped']);
+        self::assertSame(0, $summary['errors']);
         self::assertCount(2, $this->oversizedRows());
 
-        self::assertSame(0, $this->scanner->scanSupplier($this->supplierId)['errors']);
+        $again = $this->scanner->scanSupplier($this->supplierId);
+        self::assertSame(0, $again['oversized_new']);
+        self::assertSame(1, $again['oversized_skipped']);
         self::assertCount(2, $this->oversizedRows());
+    }
+
+    public function testOversizedMessageWithoutUidValidityAndMessageIdStaysAScanError(): void
+    {
+        $this->mailbox->messages = [new ImapMessageReadFailure(7, 'Zpráva UID 7 překračuje limit.', true, null, 40 * self::MIB)];
+
+        foreach ([1, 2] as $run) {
+            $summary = $this->scanner->scanSupplier($this->supplierId);
+            self::assertSame(1, $summary['errors'], "Běh {$run}: zprávu nejde bezpečně zapamatovat.");
+            self::assertSame(0, $summary['oversized_new']);
+            self::assertSame('error', $this->scanStatus()['last_scan_status']);
+        }
+        self::assertSame([], $this->oversizedRows());
     }
 
     public function testSameMessageIdUnderNewUidValidityStaysSilentAndFollowsTheMessage(): void
@@ -155,7 +175,9 @@ final class BankEmailOversizedMessagesTest extends TestCase
         $this->scanner->scanSupplier($this->supplierId);
 
         $this->mailbox->messages = [$this->oversized(3, 2002, '<velka@example.test>')];
-        self::assertSame(0, $this->scanner->scanSupplier($this->supplierId)['errors']);
+        $summary = $this->scanner->scanSupplier($this->supplierId);
+        self::assertSame(0, $summary['oversized_new']);
+        self::assertSame(1, $summary['oversized_skipped']);
         $rows = $this->oversizedRows();
         self::assertCount(1, $rows);
         self::assertSame(3, (int) $rows[0]['imap_uid']);
@@ -196,7 +218,8 @@ final class BankEmailOversizedMessagesTest extends TestCase
         self::assertSame(404, $dismiss($writer, (new ResponseFactory())->createResponse(), $args)->getStatusCode());
 
         self::assertSame([], $this->repo->oversizedMessages($this->supplierId));
-        self::assertSame(0, $this->scanner->scanSupplier($this->supplierId)['errors'], 'Skrytá zpráva se dál přeskakuje tiše.');
+        $after = $this->scanner->scanSupplier($this->supplierId);
+        self::assertSame([0, 0, 1], [$after['errors'], $after['oversized_new'], $after['oversized_skipped']], 'Skrytá zpráva se dál přeskakuje tiše.');
         self::assertSame([], $this->repo->oversizedMessages($this->supplierId));
     }
 

@@ -43,8 +43,8 @@ async function hide(id: number) {
 </script>
 
 <template>
-  <div v-if="messages.length > 0" class="rounded-md border border-warning-500/40 bg-warning-50 p-3 space-y-2" data-testid="email-oversized">
-    <p class="font-medium text-warning-700">{{ t('email_oversized.title') }}</p>
+  <div v-if="messages.length > 0" id="email-oversized" class="rounded-md border border-warning-500/40 bg-warning-50 p-3 space-y-2 scroll-mt-4" data-testid="email-oversized">
+    <p class="font-medium text-warning-700">{{ t('email_oversized.title', { n: messages.length }) }}</p>
     <p class="text-sm text-warning-700">{{ t('email_oversized.hint', { limit: limitMb }) }}</p>
     <ul class="divide-y divide-warning-500/20 border border-warning-500/30 rounded-md bg-surface">
       <li v-for="m in messages" :key="m.id" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm" data-testid="email-oversized-item">

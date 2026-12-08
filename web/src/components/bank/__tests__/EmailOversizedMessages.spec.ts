@@ -29,7 +29,9 @@ function mountList(props: Partial<InstanceType<typeof EmailOversizedMessages>['$
 describe('Příliš velké zprávy ze schránky', () => {
   it('vysvětlí ruční zpracování a ukáže údaje zprávy bez akcí, na které uživatel nemá právo', () => {
     const wrapper = mountList()
+    expect(wrapper.text()).toContain('email_oversized.title {"n":1}')
     expect(wrapper.text()).toContain('email_oversized.hint {"limit":32}')
+    expect(wrapper.get('[data-testid="email-oversized"]').attributes('id')).toBe('email-oversized')
     const item = wrapper.get('[data-testid="email-oversized-item"]').text()
     expect(item).toContain('Faktura se skeny')
     expect(item).toContain('dodavatel@example.test')

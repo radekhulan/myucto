@@ -125,6 +125,10 @@ watch(() => supplierStore.currentSupplierId, () => { status.value = null; void l
           <p v-if="lastError" class="rounded-md bg-danger-50 border border-danger-500/40 px-3 py-2 text-sm text-danger-600 break-words" data-testid="email-last-error">
             {{ t('purchase_email.last_error', { message: lastError.last_scan_message }) }}
           </p>
+          <p v-if="(status.oversized_messages?.length ?? 0) > 0" class="flex flex-wrap items-center gap-x-2 rounded-md bg-warning-50 border border-warning-500/40 px-3 py-2 text-sm text-warning-700" data-testid="email-oversized-warning">
+            <span>{{ t('email_oversized.warning', { n: status.oversized_messages.length }) }}</span>
+            <a href="#email-oversized" class="font-medium underline">{{ t('email_oversized.show_list') }}</a>
+          </p>
           <EmailOversizedMessages
             :messages="status.oversized_messages ?? []"
             :limit-mb="status.oversized_limit_mb"

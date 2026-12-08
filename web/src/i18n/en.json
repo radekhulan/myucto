@@ -47933,7 +47933,7 @@
     ]
   },
   "email_oversized": {
-    "title": "Messages that are too large",
+    "title": "Messages that are too large ({n})",
     "hint": "The message is larger than {limit} MB, so the app did not download it from the mailbox. Process it by hand: download the attachment from your mail and upload the document. Then hide the message.",
     "no_subject": "(no subject)",
     "mailbox": "Mailbox {name}",
@@ -47942,7 +47942,10 @@
     "skipped": "Skipped {date}",
     "upload": "Upload document",
     "dismiss": "Hide",
-    "dismiss_failed": "The message could not be hidden: {message}"
+    "dismiss_failed": "The message could not be hidden: {message}",
+    "warning": "Messages that are too large wait for manual processing: {n}. The mailbox keeps being checked.",
+    "new_warning": "New messages that are too large: {n}. Process them by hand.",
+    "show_list": "Show list"
   },
   "pohodaSchedule": {
     "title": "Automatic export to Pohoda",
