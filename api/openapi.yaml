@@ -13090,6 +13090,28 @@ paths:
         '422': { description: Neplatný filtr podání }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/v1/reports/submissions/external/preview:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Reports]
+      summary: Náhled vyrovnání DPH k zápisu přiznání podaného mimo MyÚčto
+      description: |
+        Jen role s právem zapisovat podání (`reports.submit`). Období, které ještě neskončilo,
+        se vynechá; už podané má `already_filed`. `can_post` říká, zda uživatel smí vyrovnání zaúčtovat.
+      parameters:
+        - { in: query, name: forms, required: false, schema: { type: string }, description: 'Kódy výkazů oddělené čárkou (dphdp3,dphkh1,dphshv)' }
+        - { in: query, name: periodicity, required: true, schema: { type: string, enum: [monthly, quarterly] } }
+        - { in: query, name: from, required: true, schema: { type: string, pattern: '^\d{4}-\d{2}$' } }
+        - { in: query, name: to, required: true, schema: { type: string, pattern: '^\d{4}-\d{2}$' } }
+      responses:
+        '200':
+          description: Náhled po obdobích
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VatClearingAssessmentPreview' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
   /api/v1/reports/submissions/settings:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -36933,6 +36955,44 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /api/v1/accounting/vat-clearing/assessment:
+    get:
+      tags:
+      - Accounting
+      summary: Náhled vyrovnání DPH po obdobích
+      parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: query
+        name: periodicity
+        schema:
+          type: string
+          enum:
+          - monthly
+          - quarterly
+        required: true
+      - in: query
+        name: from
+        schema:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        required: true
+      - in: query
+        name: to
+        schema:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VatClearingAssessmentPreview'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationFailed'
   /api/v1/accounting/settlements:
@@ -65102,6 +65162,9 @@ components:
           type: boolean
         writable_reason:
           $ref: '#/components/schemas/VatClearingBlocker'
+        writable_lock_exception:
+          type: boolean
+          description: Zápis pod zámek k datu díky podanému přiznání k DPH (úzká výjimka ze zámku).
         run:
           anyOf:
           - $ref: '#/components/schemas/VatClearingRun'
@@ -65176,6 +65239,145 @@ components:
       - return_draft
       - manual
       - cron
+      - external_filed
+    VatClearingAssessmentPreview:
+      type: object
+      description: Náhled vyrovnání DPH po obdobích. Server zaúčtuje jen doporučení post a recompute.
+      required:
+      - periods
+      - preview_hash
+      - can_post
+      properties:
+        preview_hash:
+          type: string
+          description: Otisk náhledu; zápis se změněným náhledem server odmítne (409 preview_changed).
+        can_post:
+          type: boolean
+        periods:
+          type: array
+          items:
+            $ref: '#/components/schemas/VatClearingAssessmentPeriod'
+    VatClearingAssessmentPeriod:
+      type: object
+      required:
+      - period_key
+      - period_label
+      - period_type
+      - period_end
+      - settlement
+      - recommendation
+      - content_recommendation
+      - foreign
+      - taken_over
+      - writable
+      properties:
+        period_key:
+          type: string
+          description: '2026-03 (měsíc) nebo 2026-Q1 (čtvrtletí)'
+        period_label:
+          type: string
+        period_type:
+          type: string
+          enum:
+          - monthly
+          - quarterly
+        period_start:
+          type: string
+        period_end:
+          type: string
+        year:
+          type: integer
+        month:
+          type: integer
+        quarter:
+          type:
+          - integer
+          - 'null'
+        input_vat:
+          type: number
+        output_vat:
+          type: number
+        settlement:
+          type: number
+        settlement_account:
+          type: string
+        entry_id:
+          type:
+          - integer
+          - 'null'
+        taken_over:
+          type: boolean
+        writable:
+          type: boolean
+        writable_reason:
+          $ref: '#/components/schemas/VatClearingBlocker'
+        writable_lock_exception:
+          type: boolean
+        unsettled_balance:
+          type: number
+        tax_due:
+          type:
+          - number
+          - 'null'
+        recommendation:
+          $ref: '#/components/schemas/VatClearingRecommendation'
+        content_recommendation:
+          $ref: '#/components/schemas/VatClearingRecommendation'
+        already_filed:
+          type: boolean
+        preselected:
+          type: boolean
+        foreign:
+          type: array
+          items:
+            type: object
+            required:
+            - entry_id
+            - entry_date
+            - kind
+            - amount
+            - inside_period
+            properties:
+              entry_id:
+                type: integer
+              entry_date:
+                type: string
+              document_no:
+                type:
+                - string
+                - 'null'
+              description:
+                type:
+                - string
+                - 'null'
+              kind:
+                type: string
+                enum:
+                - settlement
+                - transfer
+                - payment
+              amount:
+                type: number
+              inside_period:
+                type: boolean
+              taken_over:
+                type: boolean
+              origin:
+                type:
+                - string
+                - 'null'
+    VatClearingRecommendation:
+      type: string
+      enum:
+      - post
+      - recompute
+      - zero
+      - already_cleared
+      - foreign_found
+      - mismatch_review
+      - blocked_locked
+      - blocked_closed
+      - not_applicable
     InvoiceSettlement:
       type: object
       required:
