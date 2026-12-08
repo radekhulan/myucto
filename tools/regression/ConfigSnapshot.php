@@ -45,6 +45,8 @@ final class ConfigSnapshot
         '3cc228d6a6347efd21bceb20cd666e53196ed73472a5d9f7094da1b32a46d205',
         // ENV nastavení Sdíleného disku.
         'e66b9d1c17e38cde37e18b82cc30bb8a9ff3a7094c6741bd645bcf3cc8edd228',
+        // Výchozí šablony čísla dokladu (varsymbol.templates); DB, údaje ani runtime cesty beze změny.
+        'f8ee422853c7ec13743103c95c25a602fe8b9bdf9c81a73738f6e0f825aed15b',
     ];
 
     private static ?Config $config = null;
