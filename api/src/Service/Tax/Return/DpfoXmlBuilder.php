@@ -365,6 +365,17 @@ final class DpfoXmlBuilder
             $vetaT->setAttribute('vyd7proc', 'N');
             // uc_soust: 1 = daňová evidence, 2 = účetnictví (FO s podvojným účetnictvím, §23/2).
             $vetaT->setAttribute('uc_soust', ($s7['accounting_mode'] ?? '') === 'double_entry' ? '2' : '1');
+            // Roční úhrn čistého obratu (§ 1d odst. 2 ZoÚ) — jen při účetnictví, z výkazu
+            // zisku a ztráty ({@see TaxReturnService::dpfoNetTurnoverMeta}).
+            if (($s7['accounting_mode'] ?? '') === 'double_entry') {
+                if (isset($meta['net_turnover_annual_kc']) && is_numeric($meta['net_turnover_annual_kc'])) {
+                    $vetaT->setAttribute('kc_cisobr', (string) $meta['net_turnover_annual_kc']);
+                } else {
+                    $warnings[] = 'Roční úhrn čistého obratu (Příloha č. 1) nebyl vyplněn — výkaz zisku a ztráty '
+                        . 'za účetní období roku se nepodařilo použít (' . (string) ($meta['net_turnover_finding'] ?? 'chybí podklad')
+                        . '). Ověřte účetní období a mapování výkazů v Účetnictví a přiznání vygenerujte znovu.';
+                }
+            }
         }
         $activities = (array) ($s7['activities'] ?? []);
         $firstActivity = is_array($activities[0] ?? null) ? $activities[0] : [];

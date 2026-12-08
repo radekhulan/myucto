@@ -192,6 +192,26 @@ final class DpfoDoubleEntryReturnTest extends TestCase
         self::assertStringContainsString('Ruční položky', implode("\n", $result['warnings']));
     }
 
+    /**
+     * FO s účetnictvím: Příloha 1 nese roční úhrn čistého obratu (VetaT.kc_cisobr, § 1d
+     * odst. 2 ZoÚ) ze stejného výkazu zisku a ztráty jako DPPO (ke konci zdaňovacího
+     * roku), ř. 101/102 zůstávají prázdné. Zkušební EPO 8. 12. 2026 bez něj: „vedete
+     * účetnictví a není vyplněn roční úhrn čistého obratu". Tržby 602 = 500 000.
+     */
+    public function testNetTurnoverGoesToAppendix1(): void
+    {
+        $this->manual([
+            ['account_code' => '311', 'side' => 'debit', 'amount' => 500000.00],
+            ['account_code' => '602', 'side' => 'credit', 'amount' => 500000.00],
+        ], self::YEAR . '-03-01');
+
+        $xml = (string) $this->returns->previewXml($this->supplierId, self::YEAR, 'fo')['xml'];
+
+        self::assertMatchesRegularExpression('/<VetaT [^>]*kc_cisobr="500000"/', $xml);
+        self::assertMatchesRegularExpression('/<VetaT [^>]*uc_soust="2"/', $xml);
+        self::assertDoesNotMatchRegularExpression('/<VetaT [^>]*kc_prij7=/', $xml);
+    }
+
     public function testClosingEntriesExcludedFromSection7(): void
     {
         // Provozní výnos 602 = 100 000; uzávěrkový převod 6xx→710 (source_type='closing')
