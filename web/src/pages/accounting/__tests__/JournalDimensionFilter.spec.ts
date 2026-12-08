@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   listAccounts: vi.fn(),
   listJournal: vi.fn(),
   exportReport: vi.fn(),
+  packageStart: vi.fn(),
+  packageJobs: vi.fn(),
   replace: vi.fn(),
   toastError: vi.fn(),
   canWrite: true,
@@ -32,6 +34,8 @@ vi.mock('@/api/accounting', () => ({
     listAccounts: m.listAccounts,
     listJournal: m.listJournal,
     exportReport: m.exportReport,
+    journalDocumentPackageStart: m.packageStart,
+    journalDocumentPackageJobs: m.packageJobs,
     getEntry: vi.fn().mockResolvedValue({ id: 7, entry_date: '2099-04-15', lines: [] }),
     getEntryForm: vi.fn().mockResolvedValue({ entry_form: 'composite', history: [] }),
   },
@@ -46,6 +50,7 @@ vi.mock('vue-i18n', async importOriginal => ({
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }),
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => m.canWrite, canRead: () => true, isDemo: false }) }))
+vi.mock('@/stores/sessionSecurity', () => ({ useSessionSecurityStore: () => ({ privacyCurtain: false }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ get currentSupplier() { return m.supplier } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: m.toastError, success: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number) => String(v) }))
@@ -205,10 +210,11 @@ describe('Journal – filtr dimenze', () => {
 
 describe('Journal – soupiska dokladů', () => {
   beforeEach(() => {
-    for (const fn of [m.listPeriods, m.listAccounts, m.listJournal, m.exportReport, m.replace, m.toastError]) fn.mockReset()
+    for (const fn of [m.listPeriods, m.listAccounts, m.listJournal, m.exportReport, m.replace, m.toastError, m.packageStart, m.packageJobs]) fn.mockReset()
     m.listPeriods.mockResolvedValue([])
     m.listAccounts.mockResolvedValue([])
     m.listJournal.mockResolvedValue({ items: [], total: 0, page: 1, per_page: 50 })
+    m.packageJobs.mockResolvedValue([])
     m.routeQuery = {}
     m.canWrite = true
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() })
@@ -304,6 +310,27 @@ describe('Journal – soupiska dokladů', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(m.exportReport).toHaveBeenCalledWith('/accounting/reports/journal/document-list', expect.objectContaining({ entry_id: 7 }))
+    wrapper.unmount()
+  })
+
+  it('balíček podkladů dostane tentýž výběr jako soupiska, bez rozsahu se nespustí', async () => {
+    m.routeQuery = { dimension_value_id: '5', dimension_descendants: '0', date_from: '2099-01-01', q: '518' }
+    m.packageStart.mockResolvedValue({ job_id: 1, status: 'queued', documents: 2 })
+    const wrapper = await openDialog()
+    const { page, sort_key, sort_dir, include_vat_breakdown, include_posting_accounts, include_dimensions, include_notes, include_documents, ...listFilter } = lastListCall()
+    await wrapper.get('[data-test="document-package-start"]').trigger('click')
+    await flushPromises()
+    expect(m.packageStart).toHaveBeenCalledWith(
+      { ...journalListFilterParams(listFilter as JournalFilters), line_account_from: '5', line_account_to: '5' }, false)
+    expect(m.packageStart.mock.calls[0][0]).toMatchObject({ dimension_value_id: '5', dimension_descendants: 0, q: '518' })
+    void [page, sort_key, sort_dir, include_vat_breakdown, include_posting_accounts, include_dimensions, include_notes, include_documents]
+
+    m.packageStart.mockClear()
+    await wrapper.get('[data-test="document-list-to"]').setValue('')
+    await wrapper.get('[data-test="document-package-start"]').trigger('click')
+    await flushPromises()
+    expect(m.packageStart).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="document-list-error"]').text()).toBe('accounting.journal.document_list_range_required')
     wrapper.unmount()
   })
 

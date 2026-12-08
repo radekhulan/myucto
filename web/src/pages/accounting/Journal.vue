@@ -45,6 +45,7 @@ import ActivationBanner from '@/components/settings/activation/ActivationBanner.
 import JournalSourceDrawer from '@/components/accounting/JournalSourceDrawer.vue'
 import JournalEntryDetailPanel from '@/components/accounting/JournalEntryDetailPanel.vue'
 import JournalPairsTable from '@/components/accounting/JournalPairsTable.vue'
+import JournalDocumentPackage from '@/components/accounting/JournalDocumentPackage.vue'
 import JournalEuroBalanceAction from '@/components/accounting/JournalEuroBalanceAction.vue'
 import SaldoResidualDialog from '@/components/accounting/SaldoResidualDialog.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -720,21 +721,26 @@ function openDocumentList() {
   })
   nextTick(() => documentListFrom.value?.focus())
 }
-async function downloadDocumentList() {
+// Výběr soupisky: tentýž filtr jako seznam (journalListFilterParams), aby soupiska i balíček
+// podkladů braly přesně zápisy z obrazovky. Bez rozsahu účtů vrací null a ukáže chybu.
+function documentListParams(): Record<string, unknown> | null {
   documentList.error = ''
   if (!documentList.from.trim() || !documentList.to.trim()) {
     documentList.error = t('accounting.journal.document_list_range_required')
-    return
+    return null
   }
+  return {
+    ...journalListFilterParams(listFilters()),
+    line_account_from: documentList.from.trim(),
+    line_account_to: documentList.to.trim(),
+  }
+}
+async function downloadDocumentList() {
+  const params = documentListParams()
+  if (params === null) return
   exporting.value = true
   try {
-    const r = await accountingApi.exportReport('/accounting/reports/journal/document-list', {
-      // Tentýž filtr jako seznam (journalListFilterParams), aby soupiska brala přesně zápisy z obrazovky.
-      ...journalListFilterParams(listFilters()),
-      line_account_from: documentList.from.trim(),
-      line_account_to: documentList.to.trim(),
-      format: 'xlsx',
-    })
+    const r = await accountingApi.exportReport('/accounting/reports/journal/document-list', { ...params, format: 'xlsx' })
     // Název se serveru nese období; bez něj by se soupisky za různá období přepisovaly.
     downloadBlob(r.data as unknown as Blob, responseFilename(r.headers?.['content-disposition'], 'soupiska-dokladu.xlsx'))
     documentList.open = false
@@ -1792,6 +1798,7 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
         </div>
         <div v-if="documentList.error" class="text-sm text-danger-500" role="alert" data-test="document-list-error">{{ documentList.error }}</div>
       </form>
+      <JournalDocumentPackage class="mt-4" :build-params="documentListParams" :id-prefix="pageId" />
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
           <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" @click="documentList.open = false">{{ t('common.cancel') }}</button>
