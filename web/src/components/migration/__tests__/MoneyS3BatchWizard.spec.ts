@@ -111,4 +111,43 @@ describe('MoneyS3BatchWizard', () => {
     await flushPromises()
     expect(m.start).toHaveBeenCalledWith(expect.objectContaining({ to_year: 2024, opening_only_next: true }))
   })
+
+  it('marks a company without conversion permissions and explains the refused batch item', async () => {
+    m.list.mockResolvedValue({
+      items: [
+        { token: 'c'.repeat(16), status: 'ready', file_name: 'gama.lz', uploaded_at: '2026-09-23', agenda: agenda('11223341', 'Gama s.r.o.'), suggested_from_year: null, company: { access: 'no_rights', supplier_id: 7, name: 'Gama s.r.o.' } },
+      ],
+      filings: [],
+      can_create_companies: false,
+      current_group_id: null,
+    })
+    m.start.mockResolvedValue({ job_id: 6, status: 'queued', mode: 'import', companies: 1, superseded: [] })
+    m.fetchImportJob.mockResolvedValue({ id: 6, status: 'failed', total_items: 17, processed: 17, created_count: 0, skipped_count: 0, failed_count: 1, current_step: 'Hotovo' })
+    m.job.mockResolvedValue({
+      id: 6, status: 'failed', created_at: '2026-09-23', finished_at: '2026-09-23', current_step: 'Hotovo', total_items: 17, processed: 17, last_error: null,
+      options: { mode: 'dry_run' },
+      items: [{
+        id: 3, position: 1, file_name: 'gama.lz', agenda_ico: '11223341', agenda_name: 'Gama s.r.o.', target_supplier_id: null, target_name: null,
+        status: 'failed', company_action: null, from_year: null, run_id: null, error: 'Do firmy s IČO 11223341 nemáte oprávnění zapisovat převod.',
+        summary: { access_denied: { code: 'target_forbidden', rights: ['utilities.import', 'accounting'] } },
+      }],
+    })
+    const w = mount(MoneyS3BatchWizard, { global })
+    await flushPromises()
+
+    const token = 'c'.repeat(16)
+    expect(w.get(`[data-testid="batch-company-${token}"]`).text()).toBe('money_s3.batch.company_no_rights:{"name":"Gama s.r.o."}')
+    expect(w.text()).toContain('money_s3.batch.company_no_rights_hint')
+    const select = w.get(`[data-testid="batch-select-${token}"]`).element as HTMLInputElement
+    expect(select.checked).toBe(false)
+    expect(select.disabled).toBe(false)
+
+    await w.get(`[data-testid="batch-select-${token}"]`).setValue(true)
+    const dry = w.findAll('button').find(b => b.text().includes('money_s3.batch.dry_run_start'))!
+    await dry.trigger('click')
+    await flushPromises()
+
+    expect(w.get('[data-testid="batch-item-status-3"]').text()).toBe('money_s3.batch.access_denied')
+    expect(w.get('[data-testid="batch-item-denied-3"]').text()).toBe('money_s3.batch.access_denied_target:{"rights":"utilities.import, accounting"}')
+  })
 })

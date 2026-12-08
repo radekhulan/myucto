@@ -16,6 +16,7 @@ use MyInvoice\Service\Migration\Abra\AbraConnectionService;
 use MyInvoice\Service\Migration\Abra\AbraException;
 use MyInvoice\Service\Migration\Abra\AbraImportJobService;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
+use MyInvoice\Service\Migration\Shared\MigrationImportRights;
 use MyInvoice\Service\Migration\Shared\NonprofitMigrationNotice;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -70,7 +71,7 @@ final class AbraMigrationAction extends AbstractMigrationAction
     public function catalog(Request $request, Response $response): Response
     {
         if (($denied = $this->deny($request, $response, AccessLevel::WRITE)) !== null) return $denied;
-        if (self::missingRights($request, static::LIVE_IMPORT_RIGHTS) !== []) {
+        if (self::missingRights($request, MigrationImportRights::LIVE) !== []) {
             return Json::error($response, 'forbidden', 'Převod vyžaduje oprávnění k účetnímu deníku a nastavení firmy.', 403);
         }
         $supplierId = SupplierGuard::currentId($request);
@@ -105,7 +106,7 @@ final class AbraMigrationAction extends AbstractMigrationAction
     private function enqueue(Request $request, Response $response, bool $sync): Response
     {
         if (($denied = $this->deny($request, $response, AccessLevel::WRITE)) !== null) return $denied;
-        if (self::missingRights($request, static::LIVE_IMPORT_RIGHTS) !== []) {
+        if (self::missingRights($request, MigrationImportRights::LIVE) !== []) {
             return Json::error($response, 'forbidden', 'Převod vyžaduje oprávnění k účetnímu deníku a nastavení firmy.', 403);
         }
         $supplierId = SupplierGuard::currentId($request);

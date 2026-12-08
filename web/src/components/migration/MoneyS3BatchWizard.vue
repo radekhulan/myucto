@@ -97,7 +97,7 @@ async function refresh(): Promise<void> {
     currentGroupId.value = data.current_group_id
     // Nově připravené zálohy se do dávky rovnou vyberou; zálohy bez přístupu ne.
     for (const u of data.items) {
-      if (isBatchUploadReady(u) && !known.has(u.token) && u.company.access !== 'forbidden' && u.company.access !== 'ambiguous') selected.value.add(u.token)
+      if (isBatchUploadReady(u) && !known.has(u.token) && u.company.access !== 'forbidden' && u.company.access !== 'ambiguous' && u.company.access !== 'no_rights') selected.value.add(u.token)
     }
   } catch (error: any) {
     toast.error(errorMessage(error, t('money_s3.batch.load_failed')))
@@ -278,6 +278,7 @@ async function showBatch(item: BatchJob): Promise<void> {
 
 function companyLabel(u: BatchUploadReady): string {
   if (u.company.access === 'ok') return t('money_s3.batch.company_existing', { name: u.company.name ?? '' })
+  if (u.company.access === 'no_rights') return t('money_s3.batch.company_no_rights', { name: u.company.name ?? '' })
   if (u.company.access === 'forbidden') return t('money_s3.batch.company_forbidden')
   if (u.company.access === 'ambiguous') return t('money_s3.batch.company_ambiguous')
   return canCreateCompanies.value ? t('money_s3.batch.company_new') : t('money_s3.batch.company_new_forbidden')
@@ -293,6 +294,14 @@ function statusClass(status: string): string {
   if (status === 'completed_with_warnings') return 'bg-warning-50 text-warning-700'
   if (status === 'failed') return 'bg-danger-50 text-danger-600'
   return 'bg-neutral-100 text-neutral-600'
+}
+
+function accessDeniedText(item: BatchItem): string | null {
+  const denied = item.summary?.access_denied
+  if (!denied) return null
+  return denied.code === 'create_forbidden'
+    ? t('money_s3.batch.access_denied_create')
+    : t('money_s3.batch.access_denied_target', { rights: denied.rights.join(', ') })
 }
 
 function itemName(item: BatchItem): string {
@@ -374,7 +383,9 @@ onBeforeUnmount(() => {
               <td class="px-3 py-2 whitespace-nowrap">{{ u.agenda.years.map(y => y.fiscal_year).filter(Boolean).join(', ') }}</td>
               <td class="px-3 py-2 whitespace-nowrap">{{ u.suggested_from_year ?? t('money_s3.batch.all_years') }}</td>
               <td class="px-3 py-2">
-                <span class="rounded-full px-2 py-0.5 text-xs" :class="u.company.access === 'ok' ? 'bg-primary-50 text-primary-700' : u.company.access === 'none' ? 'bg-success-50 text-success-600' : 'bg-danger-50 text-danger-600'">{{ companyLabel(u) }}</span>
+                <span class="rounded-full px-2 py-0.5 text-xs" :class="u.company.access === 'ok' ? 'bg-primary-50 text-primary-700' : u.company.access === 'none' ? 'bg-success-50 text-success-600' : u.company.access === 'no_rights' ? 'bg-warning-50 text-warning-700' : 'bg-danger-50 text-danger-600'"
+                  :title="u.company.access === 'no_rights' ? t('money_s3.batch.company_no_rights_hint') : undefined" :data-testid="`batch-company-${u.token}`">{{ companyLabel(u) }}</span>
+                <p v-if="u.company.access === 'no_rights'" class="mt-1 max-w-xs text-xs text-neutral-500">{{ t('money_s3.batch.company_no_rights_hint') }}</p>
               </td>
               <td class="px-3 py-2 text-right">
                 <button type="button" class="rounded p-1.5 text-neutral-400 hover:bg-danger-50 hover:text-danger-600" :title="t('money_s3.batch.remove')" :aria-label="t('money_s3.batch.remove')" @click="removeUpload(u.token)">
@@ -521,7 +532,7 @@ onBeforeUnmount(() => {
                 <td class="px-3 py-2"><span class="font-medium">{{ itemName(item) }}</span><br /><span class="text-xs text-neutral-500">{{ item.agenda_ico }}<template v-if="item.target_supplier_id"> · #{{ item.target_supplier_id }}</template></span></td>
                 <td class="px-3 py-2 whitespace-nowrap">{{ item.company_action ? t(`money_s3.batch.action.${item.company_action}`) : '—' }}</td>
                 <td class="px-3 py-2 whitespace-nowrap">{{ item.company_action === 'skipped' || item.status === 'queued' ? '—' : (item.from_year ?? t('money_s3.batch.all_years')) }}</td>
-                <td class="px-3 py-2"><span class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs" :class="statusClass(item.status)">{{ t(`money_s3.batch.item_status.${item.status}`) }}</span></td>
+                <td class="px-3 py-2"><span class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs" :class="statusClass(item.status)" :data-testid="`batch-item-status-${item.id}`">{{ item.summary?.access_denied ? t('money_s3.batch.access_denied') : t(`money_s3.batch.item_status.${item.status}`) }}</span></td>
                 <td class="px-3 py-2 whitespace-nowrap">
                   <template v-if="criteriaOf(item)">
                     <span v-for="k in (['K1', 'K2', 'K3', 'K4'] as const)" :key="k" class="mr-1 inline-block rounded px-1.5 py-0.5 text-xs" :class="criteriaClass(criteriaOf(item)?.[k])">{{ k }}</span>
@@ -543,7 +554,8 @@ onBeforeUnmount(() => {
               <tr v-if="item.error || item.summary?.notices?.length || item.summary?.note">
                 <td></td>
                 <td colspan="7" class="px-3 pb-3 text-xs">
-                  <p v-if="item.error" class="text-danger-600">{{ item.error }}</p>
+                  <p v-if="accessDeniedText(item)" class="text-danger-600" :data-testid="`batch-item-denied-${item.id}`">{{ accessDeniedText(item) }}</p>
+                  <p v-else-if="item.error" class="text-danger-600">{{ item.error }}</p>
                   <p v-if="item.summary?.note" class="text-neutral-500">{{ item.summary.note }}</p>
                   <ul v-if="item.summary?.notices?.length" class="list-disc pl-4 text-warning-700">
                     <li v-for="(n, i) in item.summary.notices" :key="i">{{ n }}</li>

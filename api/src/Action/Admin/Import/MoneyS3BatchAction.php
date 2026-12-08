@@ -10,7 +10,6 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Repository\MigrationBatchRepository;
 use MyInvoice\Repository\MoneyS3ImportRepository;
-use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
@@ -24,6 +23,7 @@ use MyInvoice\Service\Migration\MoneyS3\MoneyS3Exception;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
 use MyInvoice\Service\Migration\Shared\MigrationBatchActor;
 use MyInvoice\Service\Migration\Shared\MigrationCompanyResolver;
+use MyInvoice\Service\Migration\Shared\MigrationTargetAuthorization;
 use MyInvoice\Service\Migration\Shared\MigrationUploadLimits;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -48,8 +48,8 @@ use Psr\Http\Message\UploadedFileInterface;
  *   GET    /api/admin/imports/money-s3/batch/jobs/{id}
  *
  * Zálohy i dávky jsou vázané na aktuální firmu (kancelář, ze které účetní převádí);
- * převáděné firmy dávka najde podle IČO mezi firmami, ke kterým má uživatel přístup,
- * nebo je založí.
+ * převáděné firmy dávka najde podle IČO mezi firmami, ve kterých má uživatel práva
+ * převodu ({@see MigrationTargetAuthorization}), nebo je založí.
  */
 final class MoneyS3BatchAction extends AbstractMigrationAction
 {
@@ -73,6 +73,9 @@ final class MoneyS3BatchAction extends AbstractMigrationAction
     protected const RUN_ENTITY = 'money_s3_import';
     protected const DRY_RUN_DELETED_EVENT = 'import.money_s3_dry_run_deleted';
 
+    /** Firma existuje a uživatel je jejím členem, ale chybí mu práva převodu. */
+    public const ACCESS_NO_RIGHTS = 'no_rights';
+
     public function __construct(
         ImportJobRepository $jobs,
         MoneyS3ImportRepository $runs,
@@ -80,9 +83,8 @@ final class MoneyS3BatchAction extends AbstractMigrationAction
         IpMatcher $ipMatcher,
         private readonly MigrationBatchRepository $batches,
         private readonly MigrationCompanyResolver $companies,
-        private readonly UserSupplierRepository $userSuppliers,
         private readonly Connection $db,
-        private readonly \MyInvoice\Service\Tenant\SupplierAccessResolver $supplierAccess,
+        private readonly MigrationTargetAuthorization $targets,
     ) {
         parent::__construct($jobs, $runs, $logger, $ipMatcher);
     }
@@ -100,7 +102,9 @@ final class MoneyS3BatchAction extends AbstractMigrationAction
             return $denied;
         }
         $supplierId = SupplierGuard::currentId($request);
-        $allowed = $this->allowedSupplierIds($request);
+        // Popis cílové firmy: „ok" jen s právy ostrého převodu, firma jen s členstvím je „no_rights".
+        $allowed = $this->targets->allowedTargets($request, false, false);
+        $visible = $this->targets->visibleTargets($request);
         $items = [];
         foreach (MoneyS3BatchUploads::listUploads($supplierId) as $u) {
             if (($u['status'] ?? '') !== ChunkedUploadStore::STATUS_READY) {
@@ -110,6 +114,12 @@ final class MoneyS3BatchAction extends AbstractMigrationAction
             }
             $ico = CodebookImporter::ico((string) ($u['agenda']['ico'] ?? ''));
             $existing = $ico !== '' ? $this->companies->findExisting($ico, $allowed) : ['access' => MigrationCompanyResolver::ACCESS_NONE, 'supplier_id' => null];
+            if ($existing['access'] === MigrationCompanyResolver::ACCESS_FORBIDDEN) {
+                $member = $this->companies->findExisting($ico, $visible);
+                if ($member['access'] === MigrationCompanyResolver::ACCESS_OK) {
+                    $existing = ['access' => self::ACCESS_NO_RIGHTS, 'supplier_id' => $member['supplier_id']];
+                }
+            }
             $items[] = $u + ['company' => $existing + ['name' => $existing['supplier_id'] !== null ? $this->companyName((int) $existing['supplier_id']) : null]];
         }
         $filings = array_map(static fn (array $f): array => ['id' => $f['id'], 'file_name' => $f['file_name']] + $f['filing']->toArray(),
@@ -232,7 +242,9 @@ final class MoneyS3BatchAction extends AbstractMigrationAction
         $items = array_map(static fn (int $i): array => $backups[$i], $selection['keep']);
         $superseded = array_map(static fn (int $i): string => $backups[$i]['token'], $selection['superseded']);
 
-        $allowed = $this->allowedSupplierIds($request);
+        // Firmy, do kterých smí převod zapisovat. Firma bez práv dávku neshodí: její položka
+        // skončí v protokolu jako „bez oprávnění" a worker před zápisem ověří práva znovu.
+        $allowed = $this->targets->allowedTargets($request, $options->isDryRun(), $options->closeHistory);
         $needsCreate = false;
         foreach ($items as $item) {
             $existing = $this->companies->findExisting($item['ico'], $allowed);
@@ -337,19 +349,6 @@ final class MoneyS3BatchAction extends AbstractMigrationAction
             'options' => (array) ($params['options'] ?? []),
             'items' => $items,
         ];
-    }
-
-    /** @return list<int>|null firmy, ke kterým má uživatel přístup (null = všechny) */
-    private function allowedSupplierIds(Request $request): ?array
-    {
-        $ids = $this->userSuppliers->allowedSupplierIds(self::userId($request));
-        // Stejně jako přepínač firem: uživatel bez členství je legacy „bez omezení",
-        // klient bez členství nesmí nic (fail-closed).
-        if ($ids === [] && RequestAuthorization::isClientType($request)) return [];
-        $all = RequestAuthorization::isSuperadmin($request) || $ids === [];
-        if ($all) $ids =array_map('intval', $this->db->pdo()->query('SELECT id FROM supplier ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN));
-        $allowed = $this->supplierAccess->filterAllowedSupplierIds($request, $ids);
-        return $all && $allowed === $ids ? null : $allowed;
     }
 
     private function currentGroupId(int $supplierId): ?int
