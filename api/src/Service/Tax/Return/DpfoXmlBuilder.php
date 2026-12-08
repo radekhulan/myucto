@@ -560,6 +560,12 @@ final class DpfoXmlBuilder
             foreach ([...$statementRows['assets'], ...$statementRows['income_statement'], ...$statementRows['liabilities']] as $el) {
                 $root->appendChild($el);
             }
+            // Opis přílohy účetní závěrky (PP_OPISPUV, poslední element sekvence). Bez něj
+            // zkušební EPO 8. 12. 2026 upozornilo „Není vložen opis přílohy účetní závěrky".
+            $prilohy = StatementAppendixBuilder::prescribedAttachments($dom, [['PP_OPISPUV', $appendix['statement_notes_attachment'] ?? null]]);
+            if ($prilohy !== null) {
+                $root->appendChild($prilohy);
+            }
         }
 
         return ['xml' => $dom->saveXML() ?: '', 'warnings' => $warnings];

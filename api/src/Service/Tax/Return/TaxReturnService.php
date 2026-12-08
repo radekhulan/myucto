@@ -1133,11 +1133,12 @@ final class TaxReturnService
             // Ke konci období jako roční úhrn čistého obratu ({@see dpfoNetTurnoverMeta()}),
             // ne k dnešku: přiznání se týká celého roku.
             $endsOn = (string) $period['ends_on'];
-            return [
+            $appendix = [
                 'balance_sheet' => $this->statements->balanceSheet($supplierId, (int) $period['id'], $endsOn, 'auto'),
                 'income_statement' => $this->statements->incomeStatement($supplierId, (int) $period['id'], $endsOn, 'full'),
                 'category' => $this->categories->evaluate($supplierId, (int) $period['id']),
                 'settings' => $this->supplierSettings->get($supplierId),
+                'warnings' => [],
             ];
         } catch (\Throwable $e) {
             return ['warnings' => [
@@ -1145,6 +1146,16 @@ final class TaxReturnService
                 . '). Ověřte mapování výkazů v Účetnictví → Výkazy a přiznání vygenerujte znovu.',
             ]];
         }
+        // Opis přílohy v účetní závěrce (PP_OPISPUV) stejnou cestou jako u DPPO.
+        $usedBytes = 0;
+        $this->attachIfWithinBudget(
+            $appendix,
+            'statement_notes_attachment',
+            'Příloha v účetní závěrce',
+            $this->buildStatementNotesAttachment($supplierId, (int) $period['id'], $period),
+            $usedBytes,
+        );
+        return $appendix;
     }
 
     /**

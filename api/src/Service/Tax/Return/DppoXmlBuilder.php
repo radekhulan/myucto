@@ -520,34 +520,9 @@ final class DppoXmlBuilder
     {
         $items = [];
         foreach (self::PREDEPSANA_PRILOHA_KODY as $key => $kod) {
-            $attachment = $appendix[$key] ?? null;
-            if (!is_array($attachment) || !isset($attachment['content']) || $attachment['content'] === '') {
-                continue;
-            }
-            $items[] = [$kod, $attachment];
+            $items[] = [$kod, $appendix[$key] ?? null];
         }
-        if ($items === []) {
-            return null;
-        }
-
-        $prilohy = $dom->createElement('Prilohy');
-        $cislo = 1;
-        foreach ($items as [$kod, $attachment]) {
-            $el = $dom->createElement('PredepsanaPriloha', base64_encode((string) $attachment['content']));
-            $el->setAttribute('cislo', (string) $cislo++);
-            $nazev = mb_substr((string) ($attachment['label'] ?? ''), 0, 255);
-            if ($nazev !== '') {
-                $el->setAttribute('nazev', $nazev);
-            }
-            $jmSouboru = mb_substr((string) ($attachment['filename'] ?? ''), 0, 255);
-            if ($jmSouboru !== '') {
-                $el->setAttribute('jm_souboru', $jmSouboru);
-            }
-            $el->setAttribute('kodovani', 'base64');
-            $el->setAttribute('kod', $kod);
-            $prilohy->appendChild($el);
-        }
-        return $prilohy;
+        return StatementAppendixBuilder::prescribedAttachments($dom, $items);
     }
 
     /**

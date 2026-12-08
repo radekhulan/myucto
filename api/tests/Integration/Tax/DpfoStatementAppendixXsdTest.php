@@ -134,6 +134,29 @@ final class DpfoStatementAppendixXsdTest extends TestCase
         self::assertSame('passed', $validation['status'], 'XSD chyby: ' . implode(' | ', $validation['errors']));
     }
 
+    /** Opis přílohy účetní závěrky jde jako předepsaná příloha PP_OPISPUV (zkušební EPO ji bez ní připomíná). */
+    public function testStatementNotesAttachedAsPrescribedAttachment(): void
+    {
+        $appendix = $this->appendix() + ['statement_notes_attachment' => [
+            'content' => '%PDF-1.4 syntetický obsah', 'filename' => 'priloha-ucetni-zaverky-2025.pdf', 'label' => 'Příloha v účetní závěrce za rok 2025',
+        ]];
+        $xml = (new DpfoXmlBuilder())->build($this->supplier(), 2025, $this->calc('double_entry'), [], $appendix)['xml'];
+
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $attachment = $dom->getElementsByTagName('PredepsanaPriloha')->item(0);
+        self::assertSame('PP_OPISPUV', $attachment?->getAttribute('kod'));
+        self::assertSame('1', $attachment?->getAttribute('cislo'));
+        self::assertSame('%PDF-1.4 syntetický obsah', base64_decode((string) $attachment?->textContent));
+
+        $validator = new XmlSchemaValidator();
+        if (!$validator->hasSchema('dpfdp7')) {
+            self::markTestSkipped('XSD dpfdp7_epo2.xsd není k dispozici.');
+        }
+        $validation = $validator->validate($xml, 'dpfdp7');
+        self::assertSame('passed', $validation['status'], 'XSD chyby: ' . implode(' | ', $validation['errors']));
+    }
+
     public function testAuditAndFullScopeFollowSettings(): void
     {
         $xml = (new DpfoXmlBuilder())->build($this->supplier(), 2025, $this->calc('double_entry'), [], $this->appendix('full', true))['xml'];

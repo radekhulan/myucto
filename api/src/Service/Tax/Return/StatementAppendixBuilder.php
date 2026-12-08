@@ -361,6 +361,40 @@ final class StatementAppendixBuilder
         };
     }
 
+    /**
+     * `Prilohy/PredepsanaPriloha` — skutečně přiložené soubory (base64) v pořadí položek.
+     * Položka bez obsahu se přeskočí a `cislo` je průběžné bez mezer. Bez souborů null:
+     * prázdná příloha v podání je horší než žádná. Struktura je v DPPDP9 i DPFDP7 stejná,
+     * liší se jen povolené kódy (`kod`), které volí volající.
+     *
+     * @param list<array{0:string,1:mixed}> $items [kód přílohy, {content, filename, label}|null]
+     */
+    public static function prescribedAttachments(\DOMDocument $dom, array $items): ?\DOMElement
+    {
+        $prilohy = null;
+        $cislo = 1;
+        foreach ($items as [$kod, $attachment]) {
+            if (!is_array($attachment) || !isset($attachment['content']) || $attachment['content'] === '') {
+                continue;
+            }
+            $prilohy ??= $dom->createElement('Prilohy');
+            $el = $dom->createElement('PredepsanaPriloha', base64_encode((string) $attachment['content']));
+            $el->setAttribute('cislo', (string) $cislo++);
+            $nazev = mb_substr((string) ($attachment['label'] ?? ''), 0, 255);
+            if ($nazev !== '') {
+                $el->setAttribute('nazev', $nazev);
+            }
+            $jmSouboru = mb_substr((string) ($attachment['filename'] ?? ''), 0, 255);
+            if ($jmSouboru !== '') {
+                $el->setAttribute('jm_souboru', $jmSouboru);
+            }
+            $el->setAttribute('kodovani', 'base64');
+            $el->setAttribute('kod', $kod);
+            $prilohy->appendChild($el);
+        }
+        return $prilohy;
+    }
+
     /** Zaokrouhlení Kč (haléře) na celé tisíce Kč — EPO konvence VetaUA/UB/UD (spec §1). */
     public static function toThousands(float $czk): int
     {
