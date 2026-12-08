@@ -34968,6 +34968,9 @@
     "check_legal_form": "Legal form of the company",
     "check_legal_form_missing": "The company has no legal form. The return uses it to recognise a partnership (line 201) and a public benefit company (Section 34(3)).",
     "check_legal_form_open_settings": "Fill in company settings",
+    "check_corporate_signer": "Authorised person signing the return",
+    "check_corporate_signer_missing": "The first name, surname or relationship to the company of the authorised person (e.g. managing director) is missing. EPO rejects a legal entity return without it.",
+    "check_corporate_signer_open_settings": "Fill in the authorised person",
     "check_closing_entries_misclassified": "Closing entries outside the closing type",
     "check_closing_entries_misclassified_detail": "{count} entries with lines on 701/702/710 are neither closing nor opening; entries for {amount} transfer P&L accounts. Without them the profit for corporate income tax is zero."
   },

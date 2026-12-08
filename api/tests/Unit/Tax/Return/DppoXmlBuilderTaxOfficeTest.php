@@ -67,6 +67,37 @@ final class DppoXmlBuilderTaxOfficeTest extends TestCase
         self::assertStringContainsString('fallback 451', $warnings[0]);
     }
 
+    /**
+     * Oprávněná osoba právnické osoby: bez ní zkušební EPO 8. 12. 2026 DPPO odmítlo („Jméno/
+     * Příjmení/Vztah k právnické osobě oprávněné osoby je třeba vyplnit"), builder mlčel.
+     */
+    public function testMissingCorporateSignerWarns(): void
+    {
+        $calc = (new DppoReturnCalculator())->compute(
+            ['vh' => 100000, 'depreciation' => ['tax' => 0, 'accounting' => 0]],
+            ['tax_paid_advances' => 0],
+            TaxConstants::forYear(2025),
+        );
+        $supplier = [
+            'company_name' => 'Ukázková firma s.r.o.', 'ic' => '12345678', 'dic' => 'CZ12345678',
+            'taxpayer_type' => 'po', 'financial_office_code' => '451',
+        ];
+        $signer = ['opr_jmeno' => 'Jan', 'opr_prijmeni' => 'Jednatel', 'opr_postaveni' => 'jednatel'];
+        $has = static fn (array $built): bool => in_array(DppoXmlBuilder::SIGNER_MISSING_WARNING, $built['warnings'], true);
+        $builder = new DppoXmlBuilder();
+
+        self::assertTrue($has($builder->build($supplier, 2025, $calc)));
+        self::assertTrue($has($builder->build(['opr_postaveni' => ''] + $signer + $supplier, 2025, $calc)));
+        self::assertFalse($has($builder->build($signer + $supplier, 2025, $calc)));
+        // Zástupce fyzická osoba podepisuje sám, oprávněnou osobu firmy podání nepotřebuje.
+        $advisor = ['represented' => true, 'type' => 'F', 'code' => '4b', 'first_name' => 'Petr', 'last_name' => 'Poradce', 'ev_number' => '1'];
+        self::assertFalse($has($builder->build($supplier, 2025, $calc, ['representation' => $advisor])));
+        // Zástupce právnická osoba bez vlastní podepisující osoby přebírá oprávněnou osobu firmy.
+        $firm = ['represented' => true, 'type' => 'P', 'code' => '4c', 'company_name' => 'Poradna s.r.o.', 'ico' => '27604977'];
+        self::assertTrue($has($builder->build($supplier, 2025, $calc, ['representation' => $firm])));
+        self::assertFalse($has($builder->build($supplier, 2025, $calc, ['representation' => $firm + ['signer_first_name' => 'Eva', 'signer_last_name' => 'Podepisující']])));
+    }
+
     public function testProblemCodes(): void
     {
         self::assertSame('missing', TaxOfficeCatalog::epoFilingProblem('', '2001'));

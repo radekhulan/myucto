@@ -34968,6 +34968,9 @@
     "check_legal_form": "Právní forma firmy",
     "check_legal_form_missing": "Firma nemá vyplněnou právní formu. Přiznání podle ní pozná osobní společnost (ř. 201) a obecně prospěšnou společnost (§ 34 odst. 3).",
     "check_legal_form_open_settings": "Doplnit v nastavení firmy",
+    "check_corporate_signer": "Oprávněná osoba podepisující přiznání",
+    "check_corporate_signer_missing": "Chybí jméno, příjmení nebo vztah k firmě oprávněné osoby (např. jednatel). EPO podání právnické osoby bez ní odmítne.",
+    "check_corporate_signer_open_settings": "Doplnit oprávněnou osobu",
     "check_closing_entries_misclassified": "Uzávěrkové zápisy mimo uzávěrkový typ",
     "check_closing_entries_misclassified_detail": "{count} zápisů s řádky na 701/702/710 není uzávěrkou ani otevřením; výsledkové účty převádějí zápisy za {amount}. Výsledek hospodaření pro DPPO je bez nich nulový."
   },

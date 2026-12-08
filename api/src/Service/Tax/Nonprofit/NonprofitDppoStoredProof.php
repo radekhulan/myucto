@@ -197,6 +197,9 @@ final class NonprofitDppoStoredProof
     private static function normalizePresentation(array $record):array
     {
         unset($record['data']['statements']['balance_sheet']['entity']['prepared_at'],$record['data']['statements']['income_statement']['entity']['prepared_at'],$record['entity_proof']['entity_header']['prepared_at']);
+        // Kategorie ÚJ (kat_uj) je odvozená z výkazů a nastavení, které porovnání už nese; důkazy
+        // finalizované před jejím zavedením ji nemají a nesmí kvůli ní vyjít jako změněné podklady.
+        unset($record['entity_proof']['category']);
         if(is_array($record['data']['statements']??null)&&is_array($record['data']['source_manifest']??null))$record['data']['source_manifest']['statements_hash']=NonprofitTaxRules::hash($record['data']['statements']);
         return$record;
     }

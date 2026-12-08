@@ -2026,7 +2026,14 @@ final class TaxReturnService
 
     public function nonprofitEntityProof(int $supplierId, int $periodId): array
     {
-        return ['supplier' => $this->loadSupplier($supplierId), 'representation' => $this->representationMeta($supplierId, null), 'settings' => $this->supplierSettings->get($supplierId), 'employees' => $this->averageEmployeesFor($supplierId, $periodId), 'notes' => $this->statementNotes->build($supplierId, $periodId), 'entity_header' => $this->statements->entityHeader($supplierId)];
+        // Kategorie ÚJ (§ 1b ZoÚ) jde do VetaD.kat_uj; EPO ji vyžaduje i u neziskové organizace.
+        // Nezdar vyhodnocení podání nezastaví, kat_uj pak chybí stejně jako dřív.
+        try {
+            $category = $this->categories->evaluate($supplierId, $periodId);
+        } catch (\Throwable) {
+            $category = null;
+        }
+        return ['supplier' => $this->loadSupplier($supplierId), 'representation' => $this->representationMeta($supplierId, null), 'settings' => $this->supplierSettings->get($supplierId), 'employees' => $this->averageEmployeesFor($supplierId, $periodId), 'notes' => $this->statementNotes->build($supplierId, $periodId), 'entity_header' => $this->statements->entityHeader($supplierId), 'category' => $category];
     }
 
     /**

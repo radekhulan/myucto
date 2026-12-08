@@ -137,6 +137,8 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame(0, (int) $final['computed']['tax']);
         $built = $service->buildXml($this->supplier, 2025, 'po');
         self::assertStringContainsString('uv_vyhl="504"', $built['xml']);
+        // Kategorie ÚJ: bez ní zkušební EPO nativní 504 odmítlo („Kategorie účetní jednotky musí být vyplněna").
+        self::assertMatchesRegularExpression('/<VetaD [^>]*kat_uj="[MLSV]"/', $built['xml']);
 
         $savings = new NonprofitTaxSavingsService($this->db);
         $source = $savings->context($this->supplier)['sources'][0];

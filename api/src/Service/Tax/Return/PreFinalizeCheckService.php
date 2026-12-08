@@ -84,6 +84,7 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkLossAllocation($podklady);
         if ($type === 'po') {
             $checks[] = $this->checkLegalForm($podklady);
+            $checks[] = $this->checkCorporateSigner($supplierId);
         }
         array_push($checks, ...$this->unsupportedCaseChecks(
             $supplierId, $type, $podklady, (array) ($computation['result'] ?? []), $inputs
@@ -339,6 +340,23 @@ final class PreFinalizeCheckService
         $problem = TaxOfficeCatalog::epoFilingProblem($office, $workplace);
         return ['key' => 'tax_office_code', 'severity' => 'warning', 'ok' => $problem === null, 'overrideable' => false,
             'value' => ['office' => $office, 'workplace' => $workplace, 'problem' => $problem]];
+    }
+
+    /**
+     * Oprávněná osoba právnické osoby (jméno, příjmení, vztah k PO), která podání podepisuje.
+     * Bez ní zkušební EPO 8. 12. 2026 přiznání odmítlo; pravidlo sdílí sestavení XML
+     * ({@see \MyInvoice\Service\Report\EpoSupplierBlockBuilder::corporateSignerMissing()}).
+     * Zastoupení se čte k dnešku jako u pracovního náhledu XML.
+     */
+    private function checkCorporateSigner(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT opr_jmeno, opr_prijmeni, opr_postaveni FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $supplier = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $representation = TaxRepresentationService::statusAt($this->db->pdo(), $supplierId, date('Y-m-d'));
+        $missing = \MyInvoice\Service\Report\EpoSupplierBlockBuilder::corporateSignerMissing($supplier, $representation);
+
+        return ['key' => 'corporate_signer', 'severity' => 'warning', 'ok' => !$missing, 'overrideable' => false, 'value' => null];
     }
 
     /** @param array<string,mixed>|null $period */

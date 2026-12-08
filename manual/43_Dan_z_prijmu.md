@@ -165,7 +165,7 @@ Pravidla jsou v [§ 43.11.12](#431112-prijem-mimo-zaklad-dane-z-prijmu-osvobozen
 | Panel **Situace, které aplikace v přiznání neumí** s varováním | Povaha poplatníka nebo data zasahují do případu, který aplikace nepodporuje | Přečtěte si, **co s tím**, a daný údaj dokončete v EPO ručně. Finalizace i export zůstávají povolené. |
 | Panel **Předfinalizační kontrola** s upozorněním | Kontrola našla nesoulad (odpisy, dary, výsledek hospodaření, období, DPH) | Otevřete rozpad u problému a opravte podklady, případně nález ověřte (viz [§ 43.11.9](#43119-predfinalizacni-kontrola)) |
 | Přiznání se nevydá | Typ poplatníka nebo situace je mezi vědomě nepodporovanými | Viz [§ 43.11.19](#431119-rozsah-a-co-aplikace-vedome-nepodporuje) a podání dokončete v EPO |
-| Varování, že chybí finanční úřad | V nastavení firmy není vyplněn kód FÚ | Doplňte ho v nastavení firmy |
+| Varování, že chybí finanční úřad nebo že kód není v číselníku EPO | V nastavení firmy není vyplněn platný kód FÚ, nebo pracoviště patří jinému úřadu | Opravte ho v `Nastavení → Daně a účetnictví` |
 | Varování, že dary pod 2 000 Kč se neodečtou | Dar pod zákonnou hranicí systém vyloučí | Ověřte položky darů |
 | Varování o daňové ztrátě k převodu | Ztráta se uplatní až v dalších obdobích | Zkontrolujte přehled **Daňové ztráty** na kartě **Úpravy a odpočty** |
 | Pracovní XML bylo staženo s obsahovými nesrovnalostmi | Podklady jsou neúplné nebo nesouhlasí | Zkontrolujte podklady a uvedená upozornění před podáním |
@@ -594,6 +594,12 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
 - **Odečet daňové ztráty proti evidenci** (blokující) - viz [Daňové ztráty](#danove-ztraty-34).
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)
   ani obecně prospěšnou společnost. Tlačítko otevře **Nastavení → Firma**.
+- **Oprávněná osoba podepisující přiznání** (jen DPPO) - jméno, příjmení a vztah k firmě (např. jednatel).
+  EPO podání právnické osoby bez nich odmítne. Nepotřebuje je firma zastoupená daňovým poradcem nebo
+  jinou fyzickou osobou. Tlačítko otevře část **Oprávněná osoba** v `Nastavení → Daně a účetnictví`.
+- **Kód finančního úřadu a pracoviště** (DPPO i DPFO) - kód úřadu musí být z číselníku EPO
+  (čtyřmístný kód pro mzdová podání sem nepatří) a pracoviště musí patřit k vybranému úřadu.
+  Tlačítko otevře `Nastavení → Daně a účetnictví`.
 - **VH přiznání = VH výsledovky** - výsledek hospodaření z přiznání se porovná s výsledovkou
   (nezávislá cesta výpočtu přes výkaz zisku a ztráty); rozdíl signalizuje chybu v mapování osnovy.
 - **Nedaňové účty s obratem (ř. 40)** - informativní výčet nedaňových účtů s nenulovým obratem

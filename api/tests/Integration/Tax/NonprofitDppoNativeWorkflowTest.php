@@ -52,6 +52,13 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
         self::assertNotSame($record['filing_proof_hash'],NonprofitDppoStoredProof::filingProofHash($later));self::assertNotSame(NonprofitDppoStoredProof::comparisonHash($record),NonprofitDppoStoredProof::comparisonHash($later));
         $unknown=$record;$unknown['proof_hash_mode']='unknown';try{NonprofitDppoStoredProof::filingProofHash($unknown);self::fail('Unknown proof hash mode was accepted');}catch(TaxReturnException $e){self::assertSame('nonprofit_dppo_stored_proof_invalid',$e->errorCode);}
     }
+    /** Kategorie ÚJ v důkazu (kat_uj) nemění porovnání: důkazy finalizované bez ní nevyjdou jako změněné podklady. */
+    public function testEntityCategoryDoesNotChangeComparisonHash():void
+    {
+        $record=$this->draft()['podklady']['nonprofit_calculation'];self::assertArrayHasKey('category',$record['entity_proof']);
+        $legacy=$record;unset($legacy['entity_proof']['category']);
+        self::assertSame(NonprofitDppoStoredProof::comparisonHash($record),NonprofitDppoStoredProof::comparisonHash($legacy));
+    }
     public function testLegacyRawV3SnapshotRemainsCurrentAcrossPresentationMinute():void
     {
         $service=$this->container->get(TaxReturnService::class);$read=$service->getReturn($this->supplier,2026,'po',$this->actor);$draft=$service->saveInputs($this->supplier,2026,'po',['nonprofit'=>['reduction_kc'=>0,'reduction_evidence'=>'Synthetic legacy raw proof without tax saving']],$read['return']['row_version'],$this->actor,partial:true);$final=$service->finalize($this->supplier,2026,'po',$draft['return']['row_version'],$this->actor,expectedNonprofitFilingProofHash:$draft['nonprofit_filing_proof_hash']);$built=$service->buildXml($this->supplier,2026,'po');$snapshotId=(int)$final['return']['final_snapshot_id'];$stored=(new TaxReturnRepository($this->db))->snapshot($this->supplier,$snapshotId);$snapshot=$stored['snapshot_json'];$manifest=$stored['source_manifest'];$record=$snapshot['podklady']['nonprofit_calculation'];unset($record['proof_hash_mode'],$record['filing_proof_hash']);$record['filing_proof_hash']=NonprofitTaxRules::hash($record);$snapshot['podklady']['nonprofit_calculation']=$record;$manifest['nonprofit_filing_proof_hash']=$record['filing_proof_hash'];$snapshotJson=json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);$manifestJson=json_encode($manifest,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);

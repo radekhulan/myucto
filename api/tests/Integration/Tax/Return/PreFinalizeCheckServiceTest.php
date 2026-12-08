@@ -363,6 +363,24 @@ final class PreFinalizeCheckServiceTest extends TestCase
         self::assertSame('office_unknown', $nonprofit['value']['problem']);
     }
 
+    /** Oprávněná osoba právnické osoby: nález s odkazem do nastavení, zástupce FO ji nepotřebuje. */
+    public function testCorporateSignerChecked(): void
+    {
+        $this->mkPeriod('closed');
+        $pdo = $this->db->pdo();
+        $check = fn (): array => array_column(
+            $this->service->run($this->supplierId, self::YEAR, 'po', [], $this->computation(1000.0))['checks'], null, 'key'
+        )['corporate_signer'] ?? [];
+
+        self::assertFalse($check()['ok'] ?? true, 'Firma bez oprávněné osoby musí mít nález.');
+        $pdo->prepare("UPDATE supplier SET opr_jmeno = 'Jan', opr_prijmeni = 'Jednatel', opr_postaveni = 'jednatel' WHERE id = ?")
+            ->execute([$this->supplierId]);
+        self::assertTrue($check()['ok']);
+        self::assertArrayNotHasKey('corporate_signer', array_column(
+            $this->service->run($this->supplierId, self::YEAR, 'fo', [], $this->computation(1000.0))['checks'], null, 'key'
+        ));
+    }
+
     private function computation(float $vh): array
     {
         return [

@@ -189,6 +189,19 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
     expect(w.text()).toContain('taxReturn.check_tax_office_detail')
   })
 
+  it('links a missing authorised person of DPPO to company settings', async () => {
+    const checks: PreFinalizeCheckResult = {
+      checks: [{ key: 'corporate_signer', severity: 'warning', ok: false, value: null }],
+      summary: { ok: 0, warning: 1, blocker: 0, na: 0 },
+      can_finalize: true,
+    }
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks })
+
+    const link = w.findAllComponents({ name: 'RouterLink' }).find(c => c.attributes('data-testid') === 'corporate-signer-settings')
+    expect(link?.props('to')).toEqual({ name: 'admin-settings', query: { tab: 'accounting' }, hash: '#settings-signer' })
+    expect(w.text()).toContain('taxReturn.check_corporate_signer_missing')
+  })
+
   it('warns when the books changed after the return was finalized', async () => {
     const w = await mountPage({ ...makeState('po', 'final'), books_current: false })
     expect(w.find('[data-test="books-changed"]').text()).toContain('taxReturn.books_changed_after_final')

@@ -423,6 +423,34 @@ final class EpoSupplierBlockBuilder
         self::fillRepresentationAttributes($vetaP, $representation);
     }
 
+    /**
+     * Chybí u právnické osoby oprávněná osoba podepisující podání? Pravidlo stejné jako
+     * {@see fillSignerAttributes()}: bez zastoupení a u zástupce právnické osoby bez vlastní
+     * podepisující osoby se `opr_*` berou z firmy a EPO je u právnické osoby vyžaduje
+     * (jméno, příjmení i vztah k PO). Zástupce fyzická osoba `opr_*` nepotřebuje.
+     *
+     * @param array<string,mixed> $supplier
+     * @param array<string,mixed> $representation výstup {@see TaxRepresentationService::at()}
+     */
+    public static function corporateSignerMissing(array $supplier, array $representation): bool
+    {
+        if (!empty($representation['represented'])) {
+            if (($representation['type'] ?? '') !== 'P') {
+                return false;
+            }
+            if (trim((string) ($representation['signer_first_name'] ?? '')) !== ''
+                && trim((string) ($representation['signer_last_name'] ?? '')) !== '') {
+                return false;
+            }
+        }
+        foreach (['opr_jmeno', 'opr_prijmeni', 'opr_postaveni'] as $key) {
+            if (trim((string) ($supplier[$key] ?? '')) === '') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static function fillOpr(DOMElement $vetaP, mixed $firstName, mixed $lastName, mixed $position): void
     {
         if (!empty($firstName)) $vetaP->setAttribute('opr_jmeno', mb_substr((string) $firstName, 0, 20));

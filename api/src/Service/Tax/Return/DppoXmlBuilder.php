@@ -83,6 +83,11 @@ final class DppoXmlBuilder
         360 => 'kc_ii_360',
     ];
 
+    /** Varování k chybějící oprávněné osobě ({@see EpoSupplierBlockBuilder::corporateSignerMissing()}). */
+    public const SIGNER_MISSING_WARNING = 'Chybí oprávněná osoba poplatníka (jméno, příjmení a vztah k právnické osobě, '
+        . 'např. jednatel) — EPO podání právnické osoby bez ní odmítne. Doplňte ji v Nastavení → Daně a účetnictví, '
+        . 'část Oprávněná osoba (jednatel / podpisující), nebo zaevidujte zástupce.';
+
     /** Řádky, které se vypíší vždy (i s 0); ostatní jen když ≠ 0. */
     private const ALWAYS = [10, 200, 250, 270, 290, 310, 340, 360];
 
@@ -249,6 +254,12 @@ final class DppoXmlBuilder
             $vetaD->setAttribute('audit', !empty($appendix['settings']['statutory_audit']) ? 'A' : 'N');
             foreach (['uv_vyhl'=>'504','uv_rozsah_rozv'=>'P','uv_rozsah_vzz'=>'P','uv_rozsah'=>'P','uv_mena'=>'CZK','uz_dle_mus'=>'N','uz_rad'=>'T'] as $attribute=>$value) $vetaD->setAttribute($attribute, $value);
             $vetaD->setAttribute('d_uv', $this->formatDate($appendix['balance_sheet']['period']['ends_on']));
+            // Kategorie ÚJ i u neziskové organizace: zkušební EPO 8. 12. 2026 bez ní nativní 504
+            // odmítlo („Kategorie účetní jednotky musí být vyplněna"). Rozsah výkazů zůstává plný.
+            $katUj = self::entityCategoryCode((array) ($appendix['category'] ?? []));
+            if ($katUj !== null) {
+                $vetaD->setAttribute('kat_uj', $katUj);
+            }
         } elseif ($hasAppendix) {
             $this->applyAppendixMetaToVetaD(
                 $vetaD,
@@ -326,6 +337,9 @@ final class DppoXmlBuilder
         }
         if (empty($supplier['dic'])) {
             $warnings[] = 'Chybí DIČ poplatníka.';
+        }
+        if (EpoSupplierBlockBuilder::corporateSignerMissing($supplier, $representation)) {
+            $warnings[] = self::SIGNER_MISSING_WARNING;
         }
         if (empty($supplier['ic'])) {
             $warnings[] = 'Chybí IČO poplatníka.';
@@ -559,13 +573,7 @@ final class DppoXmlBuilder
         // jenže schéma je má vypsané přímo v dokumentaci atributu (M/L/S/V) a zkušební
         // EPO bez nich hlásí „Kategorie účetní jednotky musí být vyplněna". Malá,
         // střední a velká ÚJ tedy podávaly přiznání s prázdnou kategorií.
-        $katUj = match ((string) ($category['category'] ?? '')) {
-            'micro' => 'M',
-            'small' => 'L',
-            'medium' => 'S',
-            'large' => 'V',
-            default => null,
-        };
+        $katUj = self::entityCategoryCode($category);
         if ($katUj !== null) {
             $vetaD->setAttribute('kat_uj', $katUj);
         }
@@ -1398,6 +1406,23 @@ final class DppoXmlBuilder
         }
 
         return $vetaO;
+    }
+
+    /**
+     * Kód kategorie účetní jednotky (`kat_uj`, § 1b ZoÚ) podle dokumentace atributu v XSD:
+     * M mikro, L malá, S střední, V velká; bez vyhodnocené kategorie null.
+     *
+     * @param array<string,mixed> $category výstup EntityCategoryService::evaluate()
+     */
+    private static function entityCategoryCode(array $category): ?string
+    {
+        return match ((string) ($category['category'] ?? '')) {
+            'micro' => 'M',
+            'small' => 'L',
+            'medium' => 'S',
+            'large' => 'V',
+            default => null,
+        };
     }
 
     /**

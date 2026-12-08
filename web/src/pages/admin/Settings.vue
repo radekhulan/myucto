@@ -2323,7 +2323,7 @@ async function confirmTaxRepDelete() {
             </div>
           </div>
 
-          <h4 class="text-xs font-semibold uppercase tracking-wide text-neutral-500 mt-5 mb-2">{{ t(supplier.taxpayer_type !== 'po' ? 'settings.person_section' : 'settings.opr_section') }}</h4>
+          <h4 id="settings-signer" class="text-xs font-semibold uppercase tracking-wide text-neutral-500 mt-5 mb-2">{{ t(supplier.taxpayer_type !== 'po' ? 'settings.person_section' : 'settings.opr_section') }}</h4>
           <p class="text-xs text-neutral-500 mb-3">{{ t(supplier.taxpayer_type !== 'po' ? 'settings.person_hint' : 'settings.opr_hint') }}</p>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3" data-test="tax-person-details">
             <div v-if="supplier.taxpayer_type !== 'po'">
