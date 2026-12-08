@@ -300,11 +300,20 @@ final class AdvanceSettlementEvidenceReader
      * Stejný pohyb může platit několik dokladů, proto se řádek hledá podle
      * měny a nominálu alokace, nikoli jen podle účtu celého zápisu.
      *
+     * Poskytnutá záloha může být uhrazená i z účtu v jiné měně (korunová platba eurové
+     * zálohy, BankPostingService::foreignAdvanceLine). Řádek účtu zálohy pak nese stopu
+     * v měně zálohy s uhrazenou částkou podle {@see \MyInvoice\Support\Sql\PurchaseSettledExpr::bankAmountSql()};
+     * podle ní se alokace dohledá. `native_foreign` a `local_czk` drží tytéž úhrady tak,
+     * jak je oceňuje {@see postedAdvancePaid()} (v měně zálohy, resp. v Kč z korunového účtu).
+     *
      * @param 'sale'|'purchase' $side
-     * @return array{foreign:float, czk:float}
+     * @return array{foreign:float, czk:float, native_foreign?:float, local_czk?:float, other:int}
      */
     public function tracedBankAdvance(int $supplierId, string $side, int $advanceId, string $currency, string $account): array
     {
+        if ($side === 'purchase') {
+            return $this->tracedPurchaseBankAdvance($supplierId, $advanceId, $currency, $account);
+        }
         $isSale = $side === 'sale';
         $member = $isSale ? 'ip' : 'pm';
         $bankCurrency = "UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), 'CZK'))";
@@ -338,7 +347,64 @@ final class AdvanceSettlementEvidenceReader
             $total['foreign'] += (float) $row['amount'];
             $total['czk'] += (float) $row['czk'];
         }
-        return array_map(static fn (float $amount): float => round($amount, 2), $total);
+        return [...array_map(static fn (float $amount): float => round($amount, 2), $total), 'other' => 0];
+    }
+
+    /** @return array{foreign:float, czk:float, native_foreign:float, local_czk:float, other:int} */
+    private function tracedPurchaseBankAdvance(int $supplierId, int $advanceId, string $currency, string $account): array
+    {
+        $members = $this->receiptSql('purchase', 'bank',
+            "pm.id, pm.amount, pm.supplier_id, je.id AS entry_id, je.source_id, je.posted_at,
+             UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), 'CZK')) AS currency");
+        $settled = \MyInvoice\Support\Sql\PurchaseSettledExpr::bankAmountSql('spm', 'sbt', 'sbs', 'adv', 'advc');
+        $cardSettlement = Card\CardSettlementService::SOURCE_SETTLEMENT;
+        $sql = "WITH members AS ({$members}),
+                valued AS (
+                    SELECT m.id, m.amount, m.supplier_id, m.entry_id, m.source_id, m.posted_at, m.currency,
+                           ROUND({$settled}, 2) AS foreign_amount
+                      FROM members m
+                      JOIN payment_matches spm ON spm.id = m.id
+                      JOIN bank_transactions sbt ON sbt.id = spm.bank_transaction_id
+                      JOIN bank_statements sbs ON sbs.id = sbt.statement_id
+                      JOIN purchase_invoices adv ON adv.id = spm.purchase_invoice_id AND adv.supplier_id = spm.supplier_id
+                      JOIN currencies advc ON advc.id = adv.currency_id
+                     WHERE m.posted_at IS NOT NULL
+                )
+                SELECT v.id, v.amount, v.currency, MIN(v.foreign_amount) AS foreign_amount, MIN(l.amount) AS czk, MAX(l.amount) AS max_czk
+                  FROM valued v
+             LEFT JOIN journal_entries card ON card.supplier_id = v.supplier_id
+                       AND card.source_type = '{$cardSettlement}' AND card.source_id = v.source_id
+                       AND card.reversed_by IS NULL AND card.posted_at IS NOT NULL
+                  JOIN journal_entry_lines l ON l.supplier_id = v.supplier_id
+                       AND l.entry_id = COALESCE(card.id, v.entry_id)
+                       AND l.side = 'debit' AND l.currency_code = ?
+                       AND l.amount_foreign = v.foreign_amount AND l.is_red_storno = 0
+                       AND (v.currency = ? OR l.amount = v.amount OR v.currency <> 'CZK')
+                  JOIN chart_of_accounts a ON a.supplier_id = v.supplier_id AND a.id = l.account_id AND a.account_code = ?
+                 GROUP BY v.id, v.amount, v.currency";
+        $stmt = $this->db->pdo()->prepare($sql);
+        $currency = strtoupper($currency);
+        $stmt->execute([$supplierId, $advanceId, $currency, $currency, $account]);
+        $total = ['foreign' => 0.0, 'czk' => 0.0, 'native_foreign' => 0.0, 'local_czk' => 0.0];
+        $other = 0;
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ($row['czk'] !== $row['max_czk']) {
+                throw new PostingException(
+                    'advance_settlement_ambiguous',
+                    'Zaúčtované alokace zálohy se stejnou cizoměnovou částkou mají různé korunové částky. Zúčtujte zálohu ručně.',
+                );
+            }
+            $total['foreign'] += (float) $row['foreign_amount'];
+            $total['czk'] += (float) $row['czk'];
+            if ($row['currency'] === $currency) {
+                $total['native_foreign'] += (float) $row['amount'];
+            } elseif ($row['currency'] === 'CZK') {
+                $total['local_czk'] += (float) $row['amount'];
+            } else {
+                $other++;
+            }
+        }
+        return [...array_map(static fn (float $amount): float => round($amount, 2), $total), 'other' => $other];
     }
 
     /**

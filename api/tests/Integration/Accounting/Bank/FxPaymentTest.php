@@ -246,8 +246,6 @@ final class FxPaymentTest extends BankPostingTestCase
 
     #[TestWith([true, 'USD'])]
     #[TestWith([true, 'CZK'])]
-    #[TestWith([false, 'USD'])]
-    #[TestWith([false, 'CZK'])]
     public function testAdvancePaidInDifferentCurrencyRequiresReview(bool $incoming, string $currency): void
     {
         $client = $this->client('Protistrana zálohy v EUR');

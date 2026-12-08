@@ -37,6 +37,7 @@ use MyInvoice\Service\Invoice\MultiPurposeVoucher;
 use MyInvoice\Service\Payroll\Payment\PayrollBankEvidenceGuard;
 use MyInvoice\Service\Property\Charges\Issuance\IssuancePostingBatchContext;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\Accounting\Vat\VatPostingAccounts;
 use MyInvoice\Service\Report\VatLedgerService;
@@ -3935,8 +3936,9 @@ final class PostingService
     /**
      * Doplní k finální PF řádek zúčtování poskytnuté zálohy 321 MD / 314 D za SKUTEČNĚ
      * zaplacenou zálohu (součet živých úhradových zápisů 314 navázaných na zálohu). Snižuje
-     * závazek 321 o zálohu a nuluje pohledávku ze zálohy 314. Vazba advance_purchase_invoice_id
-     * je 1:1 (UNIQUE), takže nehrozí víc finálních → není třeba ambiguity guard.
+     * závazek 321 o zálohu a nuluje pohledávku ze zálohy 314. Vazbu hlavičkou má záloha jen
+     * jednu (UNIQUE); čerpá-li zálohu i jiná faktura (řádkem čerpání), tahle zúčtuje jen
+     * zbytek po ní ({@see PurchaseAdvanceDraw}).
      *
      * Záloha s daňovým dokladem k platbě (DDKP): DDKP už z 314 odčerpal daň (343/314),
      * takže se zúčtovává jen zbytek zálohy = zaplaceno − daň DDKP. Konečná faktura musí
@@ -3957,7 +3959,7 @@ final class PostingService
         }
         $advId = (int) ($pi['advance_purchase_invoice_id'] ?? 0);
         if ($advId <= 0) {
-            $this->appendMultiAdvanceSettlementPurchase($supplierId, $pi, $lines, $documentSaldo, $deduction);
+            $this->appendMultiAdvanceSettlementPurchase($supplierId, $pi, $lines, $documentSaldo, $deduction, $entryDate);
             return;
         }
         $adv = $this->fetchDocHeader('purchase_invoices', $supplierId, $advId);
@@ -4001,11 +4003,13 @@ final class PostingService
             );
         }
 
-        if ($this->appendTracedBankAdvanceSettlement($supplierId, 'purchase', $adv, $pi, $lines, $documentSaldo, $entryDate)) {
+        // Zálohu sdílenou víc fakturami čerpá tahle jen ze zbytku po ostatních (PurchaseAdvanceDraw).
+        $before = (new PurchaseAdvanceDraw($this->db))->drawnByOthers($supplierId, $advId, (int) $pi['id']);
+        if ($this->appendTracedBankAdvanceSettlement($supplierId, 'purchase', $adv, $pi, $lines, $documentSaldo, $entryDate, before: $before)) {
             return;
         }
         $paid = min(
-            $this->postedAdvancePaid($supplierId, $adv),
+            $this->postedAdvancePaid($supplierId, $adv) - round($before * $this->fxRate($adv), 2),
             abs((float) ($pi['total_with_vat'] ?? 0) * $this->fxRate($pi)),
         );
         if (self::cents($paid) <= 0) {
@@ -4033,9 +4037,10 @@ final class PostingService
      */
     private function appendTracedBankAdvanceSettlement(
         int $supplierId, string $side, array $advance, array $final, array &$lines, string $documentSaldo, string $entryDate,
+        ?float $deducted = null, float $before = 0.0,
     ): bool {
         $currency = (string) ($advance['currency_code'] ?? 'CZK');
-        $deducted = min((float) ($final['advance_paid_amount'] ?? 0), (float) $final['total_with_vat']);
+        $deducted ??= min((float) ($final['advance_paid_amount'] ?? 0), (float) $final['total_with_vat']);
         if ($currency === 'CZK' || $currency !== ($final['currency_code'] ?? null) || self::cents($deducted) <= 0) {
             return false;
         }
@@ -4049,7 +4054,7 @@ final class PostingService
         $legacyTotal = $isSale
             ? $evidence->advanceReceived($supplierId, (int) $advance['id'])
             : $evidence->postedAdvancePaid($supplierId, $advance, $this->fxRate(...));
-        $legacyBank = $isSale ? $receipt['foreign'] : round($receipt['foreign'] * $this->fxRate($advance), 2);
+        $legacyBank = $isSale ? $receipt['foreign'] : self::tracedLegacyValue($receipt, $this->fxRate($advance));
         if (self::cents($legacyTotal - $legacyBank) !== 0) {
             throw new PostingException(
                 'advance_settlement_ambiguous',
@@ -4058,7 +4063,12 @@ final class PostingService
         }
 
         $foreign = min($deducted, $receipt['foreign']);
-        $historical = round($foreign / $receipt['foreign'] * $receipt['czk'], 2);
+        // Zálohu čerpanou víc fakturami oceňuje každé čerpání postupně (PurchaseAdvanceDraw),
+        // dohromady tak přesně korunami, které za zálohu odešly.
+        $historical = $isSale
+            ? round($foreign / $receipt['foreign'] * $receipt['czk'], 2)
+            : PurchaseAdvanceDraw::czkPart($receipt['foreign'], $receipt['czk'], $before, $foreign);
+        $foreign = $isSale ? $foreign : min($foreign, max(0.0, $receipt['foreign'] - $before));
         $nominal = round($foreign * $this->fxRate($final), 2);
         ['debit' => $debit, 'credit' => $credit, 'on_saldo' => $onSaldo] = $side === 'purchase'
             ? $this->purchaseAdvanceSettlementAccounts($supplierId, (int) $advance['id'], $documentSaldo)
@@ -4084,6 +4094,43 @@ final class PostingService
             $lines[] = $this->pairHint($line, 'pair_group', 'advance');
         }
         return true;
+    }
+
+    /**
+     * Část zálohy (v její měně), kterou konečná faktura čerpá řádkem čerpání
+     * ({@see PurchaseAdvanceLinks::sync()}). Řádek bez částky v měně zálohy u korunové
+     * zálohy nese korunami, u cizoměnové se přepočte kurzem zálohy.
+     *
+     * @param array<string,mixed> $advance
+     */
+    private function linkedAdvanceDraw(int $supplierId, int $finalId, int $advanceId, array $advance): float
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT amount, amount_foreign FROM purchase_advance_deductions
+              WHERE supplier_id = ? AND final_invoice_id = ? AND advance_invoice_id = ? AND source = ?'
+        );
+        $stmt->execute([$supplierId, $finalId, $advanceId, PurchaseAdvanceLinks::SOURCE]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return 0.0;
+        }
+        if ($row['amount_foreign'] !== null) {
+            return round((float) $row['amount_foreign'], 2);
+        }
+        $rate = $this->fxRate($advance);
+        return round((float) $row['amount'] / ($rate > 0.0 ? $rate : 1.0), 2);
+    }
+
+    /**
+     * Dohledané bankovní úhrady poskytnuté zálohy oceněné tak, jak je sčítá
+     * {@see AdvanceSettlementEvidenceReader::postedAdvancePaid()}: úhrady v měně zálohy
+     * jejím kurzem, korunové úhrady jejich korunami.
+     *
+     * @param array{foreign:float, czk:float, native_foreign?:float, local_czk?:float} $traced
+     */
+    private static function tracedLegacyValue(array $traced, float $advanceRate): float
+    {
+        return round(round(($traced['native_foreign'] ?? $traced['foreign']) * $advanceRate, 2) + ($traced['local_czk'] ?? 0.0), 2);
     }
 
     /**
@@ -4182,7 +4229,7 @@ final class PostingService
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float, cost_center?:?string}> $lines
      * @param array{active:bool, base:float, foreign_base:float, vat:float, gross:float, item_ids:list<int>, by_advance?:array<int,array<string,mixed>>} $deduction
      */
-    private function appendMultiAdvanceSettlementPurchase(int $supplierId, array $pi, array &$lines, string $documentSaldo, array $deduction): void
+    private function appendMultiAdvanceSettlementPurchase(int $supplierId, array $pi, array &$lines, string $documentSaldo, array $deduction, string $entryDate): void
     {
         $advanceIds = (new PurchaseAdvanceLinks($this->db))->advanceIds($supplierId, (int) $pi['id']);
         if ($advanceIds === []) {
@@ -4215,7 +4262,23 @@ final class PostingService
                         . 'faktura v hlavičce (Uhrazená záloha). Zrušte označení odpočtu zálohy na řádku.',
                 );
             }
-            $paid = $this->postedAdvancePaid($supplierId, $adv);
+            $draws = new PurchaseAdvanceDraw($this->db);
+            if ($draws->isShared($supplierId, $advId, (int) $pi['id'])) {
+                // Záloha sdílená s jinou fakturou: tahle čerpá svou část (řádek čerpání,
+                // PurchaseAdvanceLinks::sync), oceněnou postupně z úhrad zálohy. U cizí měny
+                // jde rozdíl proti kurzu této faktury na 563/663.
+                $share = $this->linkedAdvanceDraw($supplierId, (int) $pi['id'], $advId, $adv);
+                $before = $draws->drawnByOthers($supplierId, $advId, (int) $pi['id']);
+                if (self::cents($share) <= 0) {
+                    continue;
+                }
+                if ($this->appendTracedBankAdvanceSettlement($supplierId, 'purchase', $adv, $pi, $lines, $documentSaldo, $entryDate, $share, $before)) {
+                    continue;
+                }
+                $paid = $draws->czkValue($supplierId, $adv, $before, $share);
+            } else {
+                $paid = $this->postedAdvancePaid($supplierId, $adv);
+            }
             ['debit' => $draw, 'credit' => $advAcc, 'on_saldo' => $onSaldo] = $this->purchaseAdvanceSettlementAccounts($supplierId, $advId, $documentSaldo);
             if (self::cents($paid) <= 0 || $onSaldo) {
                 continue;
@@ -4353,7 +4416,7 @@ final class PostingService
         $traced = $this->tracedAdvance($supplierId, 'purchase', $advance);
         return $traced['foreign'] <= 0.0
             ? $paid
-            : round($paid + $traced['czk'] - round($traced['foreign'] * $this->fxRate($advance), 2), 2);
+            : round($paid + $traced['czk'] - self::tracedLegacyValue($traced, $this->fxRate($advance)), 2);
     }
 
     /**

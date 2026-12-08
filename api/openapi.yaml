@@ -15462,6 +15462,7 @@ paths:
     get:
       tags: [Purchase invoices]
       summary: Nespárované zálohové přijaté faktury téhož dodavatele
+      description: Nabízí i zálohu, kterou už čerpá jiná konečná faktura, dokud z ní něco zbývá; u ní `remaining` = zbytek v měně zálohy (jinak null).
       responses:
         '200':
           description: OK
@@ -15559,7 +15560,7 @@ paths:
     post:
       tags: [Purchase invoices]
       summary: Propojí finální přijatou fakturu se zálohovou (proti dvojímu nákladu)
-      description: "Konečná faktura může vyúčtovat víc záloh téhož dodavatele ve stejné měně: `append: true` přidá zálohu k zálohám, které už vyúčtovává. Záloha se vyúčtuje jedinou fakturou; koncept, storno, záloha jiného dodavatele nebo v jiné měně a zaúčtovaná faktura vrátí 4xx s hláškou."
+      description: "Konečná faktura může vyúčtovat víc záloh téhož dodavatele ve stejné měně: `append: true` přidá zálohu k zálohám, které už vyúčtovává. Zálohu bez daňového dokladu k platbě může čerpat i víc konečných faktur: faktura navázaná na zálohu, kterou už vyúčtovává jiná, čerpá jen zbytek zálohy (nejvýš do své částky), v cizí měně s kurzovým rozdílem při zaúčtování. Vyčerpaná záloha vrátí 409 `advance_settled`; koncept, storno, záloha jiného dodavatele nebo v jiné měně a zaúčtovaná faktura vrátí 4xx s hláškou."
       requestBody:
         required: true
         content:
@@ -15573,7 +15574,7 @@ paths:
       responses:
         '200': { description: 'OK (aktualizovaná faktura vč. linked_advance a linked_advances)' }
         '404': { description: Doklad nenalezen }
-        '409': { description: Propojení selhalo (záloha vyúčtovaná jinou fakturou, storno, koncept, zaúčtovaná faktura) }
+        '409': { description: "Propojení selhalo: `advance_settled` (záloha je celá čerpaná jinými fakturami, nebo zálohu s daňovým dokladem k platbě už vyúčtovává jiná faktura), storno, koncept, zaúčtovaná faktura" }
         '422': { description: Záloha jiného dodavatele nebo v jiné měně, doklad, který zálohy nevyúčtovává }
     delete:
       tags: [Purchase invoices]

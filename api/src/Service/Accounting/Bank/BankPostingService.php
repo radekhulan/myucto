@@ -963,7 +963,7 @@ final class BankPostingService
         $absAmount = round(abs((float) $tx['amount']), 2);
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT pm.invoice_id, pm.purchase_invoice_id, pm.amount,
+            'SELECT pm.id, pm.invoice_id, pm.purchase_invoice_id, pm.amount,
                     pi.document_kind AS purchase_document_kind,
                     pi.status AS purchase_status,
                     pi.exchange_rate AS purchase_exchange_rate,
@@ -1029,6 +1029,13 @@ final class BankPostingService
         $lines = [];
         $allocSum = 0.0;
         foreach ($allocations as $a) {
+            if (self::isForeignAdvanceAllocation($a)) {
+                $alloc = round((float) $a['amount'], 2);
+                $allocSum += $alloc;
+                $lines[] = $this->foreignAdvanceLine($supplierId, $tx, (int) $a['purchase_invoice_id'], $alloc, (int) $a['id'])
+                    + self::textOf($texts, 'purchase_invoice', (int) $a['purchase_invoice_id']);
+                continue;
+            }
             $counter = $a['invoice_id'] !== null
                 ? $this->outgoingIssuedRefundCounter($supplierId, (int) $a['invoice_id'])
                 : $this->outgoingCounterAccount($supplierId, (int) $a['purchase_invoice_id'], $payable);
@@ -1048,8 +1055,8 @@ final class BankPostingService
     /**
      * CZK úhrada více cizoměnových přijatých faktur. Alokace v payment_matches nesou
      * rozpad skutečné CZK částky pohybu; nominál saldokonta se pro každý doklad bere
-     * z jeho celého zbytku a kurzu zaúčtovaného předpisu. Záloha nemá předpis
-     * a pro rozpad korunové platby na cizoměnové zálohy je nutné ruční ověření.
+     * z jeho celého zbytku a kurzu zaúčtovaného předpisu. Záloha předpis nemá: dostane
+     * svou korunovou alokaci na účet zálohy ({@see foreignAdvanceLine()}).
      *
      * @param array<string,mixed> $tx
      * @param list<array<string,mixed>> $allocations
@@ -1078,8 +1085,10 @@ final class BankPostingService
             $purchaseId = (int) $allocation['purchase_invoice_id'];
             $foreign = round((float) ($allocation['purchase_amount_to_pay'] ?? 0.0), 2);
             $currency = strtoupper((string) ($allocation['purchase_currency'] ?? ''));
-            if (($allocation['purchase_document_kind'] ?? '') === 'advance') {
-                throw new PostingException('cross_currency', 'Korunová úhrada cizoměnové přijaté zálohy vyžaduje ruční ověření.');
+            if (self::isForeignAdvanceAllocation($allocation)) {
+                $lines[] = $this->foreignAdvanceLine($supplierId, $tx, $purchaseId, round((float) $allocation['amount'], 2), (int) $allocation['id'])
+                    + self::textOf($texts, 'purchase_invoice', $purchaseId);
+                continue;
             }
             if (!PurchasePaymentKinds::allowsCrossCurrency((string) ($allocation['purchase_document_kind'] ?? ''))
                 || !in_array((string) ($allocation['purchase_status'] ?? ''), ['booked', 'paid'], true)
@@ -1116,8 +1125,8 @@ final class BankPostingService
      * bere ze zbytku dokladu v cizí měně a kurzu předpisu, bankovní noha je skutečně
      * odepsaná CZK částka.
      * Rozdíl je kurzový zisk/ztráta; nejde o haléřové dorovnání 548/648. Doklad
-     * musí mít vlastní splatný závazek. Kurzový rozdíl proti předpisu zálohy
-     * nelze spočítat, protože záloha předpis nemá.
+     * musí mít vlastní splatný závazek. Záloha předpis nemá, kurzový rozdíl úhrady
+     * proto nevzniká: účet zálohy dostane skutečně odepsané koruny ({@see foreignAdvanceLine()}).
      *
      * @return array{lines:list<array{account_code:string, side:string, amount:float}>}
      */
@@ -1130,7 +1139,13 @@ final class BankPostingService
     ): array {
         $purchase = $this->loadPurchase($supplierId, $purchaseId);
         if (($purchase['document_kind'] ?? '') === 'advance') {
-            throw new PostingException('cross_currency', 'Korunová úhrada cizoměnové přijaté zálohy vyžaduje ruční ověření.');
+            $bankCzk = round(abs((float) $tx['amount']), 2);
+            $texts = $this->paymentTexts($supplierId, (string) ($tx['posted_at'] ?? ''), [['purchase_invoice', $purchaseId]], []);
+            return ['lines' => [
+                $this->foreignAdvanceLine($supplierId, $tx, $purchaseId, $bankCzk)
+                    + self::textOf($texts, 'purchase_invoice', $purchaseId),
+                $this->line($bankAcc, 'credit', $bankCzk),
+            ]];
         }
         if ($purchase === null
             || (string) $purchase['currency'] === 'CZK'
@@ -1823,8 +1838,8 @@ final class BankPostingService
      * Celý zbytek smí platba vypořádat jen doloženě: banka uvádí původní částku nákupu
      * v měně dokladu a ta zbytek pokrývá, nebo CZK hodnota platby leží v kurzové toleranci
      * od CZK hodnoty závazku (u karty širší). Jinak jde o částečnou nebo cizí úhradu
-     * a návrh zůstane k ručnímu ověření (`cross_currency`). Totéž platí pro
-     * zálohu, která nemá zaúčtovaný závazek k odúčtování.
+     * a návrh zůstane k ručnímu ověření (`cross_currency`). Záloha závazek k odúčtování
+     * nemá: účet zálohy dostane korunovou hodnotu skutečné platby ({@see foreignAdvanceLine()}).
      *
      * @param array<string,mixed> $tx
      * @param array<string,mixed> $purchase
@@ -1842,7 +1857,15 @@ final class BankPostingService
         $currency = $this->effectiveCurrency($tx);
         $absForeign = round(abs((float) $tx['amount']), 2);
         if ((string) $purchase['document_kind'] === 'advance') {
-            throw new PostingException('cross_currency', 'Křížová úhrada přijaté zálohy vyžaduje ruční ověření.');
+            $this->assertFxAllocation($absForeign, $allocated);
+            $paymentRate = $this->paymentRateForDay($supplierId, $currency, (string) $tx['posted_at']);
+            $bankCzk = round($absForeign * $paymentRate, 2);
+            $texts = $this->paymentTexts($supplierId, (string) ($tx['posted_at'] ?? ''), [['purchase_invoice', $purchaseId]], []);
+            return ['lines' => [
+                $this->foreignAdvanceLine($supplierId, $tx, $purchaseId, $bankCzk)
+                    + self::textOf($texts, 'purchase_invoice', $purchaseId),
+                $this->withFxTrace($this->line($bankAcc, 'credit', $bankCzk), $currency, $paymentRate, $absForeign),
+            ]];
         }
         if ((float) ($purchase['amount_to_pay'] ?? 0) <= 0.0) {
             throw new PostingException('fx_not_supported', 'Křížovou měnu této přijaté faktury nelze automaticky zaúčtovat.');
@@ -1990,6 +2013,65 @@ final class BankPostingService
         }
         $rule = $this->postingRules->resolve($supplierId, 'advance.received.collection');
         return ($rule['credit_account_code'] ?? null) ?: '324';
+    }
+
+    /** @param array<string,mixed> $allocation řádek alokace s `purchase_document_kind` a `purchase_currency` */
+    private static function isForeignAdvanceAllocation(array $allocation): bool
+    {
+        $currency = strtoupper((string) ($allocation['purchase_currency'] ?? ''));
+        return ($allocation['invoice_id'] ?? null) === null
+            && ($allocation['purchase_invoice_id'] ?? null) !== null
+            && ($allocation['purchase_document_kind'] ?? '') === 'advance'
+            && $currency !== ''
+            && $currency !== FxPaymentSettlement::LOCAL_CURRENCY;
+    }
+
+    /**
+     * Úhrada cizoměnové přijaté zálohy z účtu v jiné měně (typicky korunového).
+     *
+     * Záloha není daňový doklad a nemá předpis, úhrada proto žádný kurzový rozdíl
+     * nevytváří: poskytnutá záloha vzniká úhradou a oceňuje se k okamžiku účetního případu
+     * (§ 24 odst. 2 písm. a) a § 25 odst. 1 písm. g) ZoÚ) částkou, která za ni skutečně
+     * odešla; korunová úhrada je nákupem cizí měny kurzem banky (§ 24d odst. 6 ZoÚ).
+     * Na účet zálohy jde `$czk`, tedy koruny, které z účtu skutečně odešly (u cizoměnového
+     * účtu jejich přepočet kurzem dne úhrady, § 24c odst. 1 ZoÚ).
+     *
+     * Cizoměnová stopa řádku nese část zálohy v měně dokladu, kterou platba uhradila,
+     * stejným pravidlem jako úhrada dokladu ({@see PurchaseSettledExpr::bankAmountSql()}),
+     * a kurz jako poměr obou částek. Z ní konečná faktura při čerpání zálohy ocení
+     * čerpanou část v korunách úhrady a rozdíl proti kurzu konečné faktury zaúčtuje
+     * na 563/663 ({@see PostingService::appendTracedBankAdvanceSettlement()}).
+     *
+     * @param array<string,mixed> $tx
+     * @return array<string,mixed>
+     */
+    private function foreignAdvanceLine(int $supplierId, array $tx, int $purchaseId, float $czk, ?int $matchId = null): array
+    {
+        $settled = PurchaseSettledExpr::bankAmountSql('pm', 'bt', 'bs', 'pi', 'cur');
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT cur.code AS currency, SUM({$settled}) AS foreign_amount
+               FROM payment_matches pm
+               JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
+               JOIN bank_statements bs ON bs.id = bt.statement_id
+               JOIN purchase_invoices pi ON pi.id = pm.purchase_invoice_id AND pi.supplier_id = pm.supplier_id
+               JOIN currencies cur ON cur.id = pi.currency_id
+              WHERE pm.supplier_id = ? AND pm.bank_transaction_id = ? AND pm.purchase_invoice_id = ?"
+                . ($matchId !== null ? ' AND pm.id = ?' : '') . '
+              GROUP BY cur.code'
+        );
+        $stmt->execute([$supplierId, (int) $tx['id'], $purchaseId, ...($matchId !== null ? [$matchId] : [])]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        $foreign = $row !== null ? round((float) $row['foreign_amount'], 2) : 0.0;
+        $czk = round($czk, 2);
+        if ($row === null || $foreign <= 0.0 || $czk <= 0.0) {
+            throw new PostingException('allocation_mismatch', 'Úhradu cizoměnové zálohy #' . $purchaseId . ' nelze rozdělit na její měnu.');
+        }
+        return $this->withFxTrace(
+            $this->line($this->advancePaymentAccount($supplierId, false, $purchaseId), 'debit', $czk),
+            strtoupper((string) $row['currency']),
+            round($czk / $foreign, 6),
+            $foreign,
+        );
     }
 
     /** Přidělí haléř z přepočtu rozdělené platby záloze místo účtování kurzového rozdílu. */

@@ -28,6 +28,7 @@ use MyInvoice\Service\Currency\CnbRateDeviationChecker;
 use MyInvoice\Service\Invoice\PurchaseInvoiceCalculator;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionCompletionService;
@@ -277,8 +278,10 @@ final class CreatePurchaseInvoiceAction
             $advancesToLink = self::advanceIdsFromBody($body);
             $links = new PurchaseAdvanceLinks($this->db);
             try {
+                $draws = new PurchaseAdvanceDraw($this->db);
                 foreach ($advancesToLink as $i => $advanceToLink) {
-                    if ($i === 0) {
+                    // Zálohu vyúčtovávanou i jinou fakturou čerpá tahle ze zbytku řádkem čerpání.
+                    if ($i === 0 && !$draws->isShared($supplierId, $advanceToLink, $id)) {
                         $this->repo->linkAdvance($id, $advanceToLink, $supplierId);
                     } else {
                         $links->append($supplierId, $id, $advanceToLink, $userId > 0 ? $userId : null);

@@ -1307,7 +1307,8 @@
         "2401_closing_partner_share.sql",
         "2402_asset_solar_30b.sql",
         "2403_vat_clearing_external_filed.sql",
-        "2404_bank_email_oversized_messages.sql"
+        "2404_bank_email_oversized_messages.sql",
+        "2405_purchase_advance_deductions_amount_foreign.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24758,6 +24759,7 @@
             "columns": {
                 "advance_invoice_id": "bigint(20) unsigned NOT NULL",
                 "amount": "decimal(15,2) NOT NULL",
+                "amount_foreign": "decimal(15,2) NULL DEFAULT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "final_invoice_id": "bigint(20) unsigned NOT NULL",

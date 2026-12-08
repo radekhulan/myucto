@@ -265,6 +265,10 @@ Vyúčtovává-li finální faktura víc záloh téhož dodavatele (třeba ročn
 klikněte v boxu na **Přidat zálohu** a vyberte další. Navázané zálohy zůstávají, **Odpojit** zruší vazbu jen
 u jedné z nich.
 
+Čerpá-li **jednu zálohu víc faktur** (předplacený kredit čerpaný měsíčními fakturami), navažte na zálohu každou
+fakturu stejně: v detailu faktury **Spárovat se zálohou**, nebo v detailu zálohy **Čerpat další fakturou**. Další
+faktura čerpá jen zbytek zálohy, nejvýš do své částky, a zbytek vidíte v detailu zálohy i v nabídce záloh.
+
 Zálohy můžete navázat i přímo v editoru finální faktury: v boxu pod druhem dokladu klikněte na **Spárovat se zálohou**,
 další přidáte tlačítkem **Přidat zálohu**. U nové faktury se vazby uloží spolu s dokladem.
 
@@ -1202,7 +1206,13 @@ V detailu **finální** faktury je box **Zálohová faktura**:
   tlačítkem **Spárovat s fakturou** (nabídne nepropojené vyúčtovací faktury téhož dodavatele). Tlačítka se zobrazí jen,
   když existuje vhodný protějšek.
 
-Jedna záloha může být vyúčtovaná **jen jednou** finální fakturou, jedna finální faktura ale může vyúčtovat víc záloh.
+**Jednu zálohu může čerpat víc finálních faktur** (předplacený kredit čerpaný měsíčními fakturami). Navážete-li fakturu
+na zálohu, kterou už vyúčtovává jiná, faktura čerpá jen **zbytek zálohy** po ostatních fakturách, nejvýš do své
+částky; o tolik sníží částku k úhradě. Detail zálohy ukazuje všechny faktury, které ji čerpají, a řádek
+*Uhrazeno, čerpáno fakturami, zbývá* v měně zálohy. Dokud ze zálohy něco zbývá, nabídka záloh ji uvádí se zbytkem
+a v detailu zálohy je tlačítko **Čerpat další fakturou**. Vyčerpanou zálohu další faktura navázat nemůže, aplikace to
+odmítne hláškou s čerpanou částkou. Mezi víc faktur se nedělí záloha s daňovým dokladem k platbě (její DPH odečítá
+jediná konečná faktura odpočtovým řádkem) ani záloha, kterou už čerpá faktura v saldokontu.
 
 **Nákup zaplacený kartou (bez zálohové faktury).** Když dodavatel žádnou zálohovou fakturu nevystaví a místo ní pošle
 rovnou **daňový doklad k platbě** (typ dokladu *Daňový doklad k platbě*, § 28 odst. 8 ZDPH), typicky u platby kartou,
@@ -1223,8 +1233,15 @@ na tu fakturu a rovnou spočítanou částku DPH (viz níže), aby nezůstal vis
 jako **poskytnutá záloha** (MD 314 Poskytnuté zálohy / D 221 banka nebo 211 pokladna), ne jako běžný závazek 321, protože
 záloha není daňový doklad. Když pak zaúčtujete finální (vyúčtovací) fakturu navázanou na tuto zálohu, zápis automaticky
 doplní i **zúčtovací řádek zálohy** (MD 321 / D 314) ve výši skutečně **zaplacené** zálohy, ne nominální částky zálohové
-faktury, takže i částečně zaplacená záloha se zúčtuje správně. Mimo automatiku zůstává vazba záloha na víc než jednu finální
-fakturu, takový případ zaúčtujte ručním zápisem.
+faktury, takže i částečně zaplacená záloha se zúčtuje správně. Čerpá-li zálohu víc faktur, každá zúčtuje svou část
+(MD 321 / D 314) a všechna čerpání dohromady odúčtují přesně částku, kterou za zálohu zaplatila banka.
+
+**Záloha v cizí měně.** Zaplacená eurová záloha leží na 314 v korunách, které za ni skutečně odešly, i když jste ji
+platili z korunového účtu ([Banka](29_Banka.md)). Konečná faktura v téže měně ji při zaúčtování odúčtuje z 314 v korunách
+úhrady (u části zálohy poměrem), závazek 321 v kurzu konečné faktury a rozdíl jde na kurzovou ztrátu 563 nebo zisk 663.
+Příklad: záloha 300 EUR zaplacená 7 350 Kč (24,50 Kč/EUR), první faktura 100 EUR v kurzu 25,50: MD 321 2 550,
+D 314 2 450, D 663 100. Druhá faktura 100 EUR v kurzu 26,00: MD 321 2 600, D 314 2 450, D 663 150. Na záloze zbývá
+100 EUR (2 450 Kč).
 
 **Platba zálohy patří na zálohu, i když je konečná faktura už zaúčtovaná.** Spárujete-li platbu zálohy (i platbu kartou)
 se zálohovou fakturou až po zaúčtování konečné faktury, nebo ji odpárujete a spárujete znovu, zúčtovací řádek 321/314
