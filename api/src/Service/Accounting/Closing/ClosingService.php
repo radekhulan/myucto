@@ -6638,7 +6638,7 @@ final class ClosingService
         };
 
         $checks = $wants(...self::ERROR_CHECK_KEYS)
-            ? $this->buildErrorChecks($supplierId, $period, false, $rangeTo)
+            ? $this->buildErrorChecks($supplierId, $period, false, $rangeTo, $onlyKeys)
             : [];
 
         if ($wants('empty_period_before_accounting_start')) {
@@ -8027,15 +8027,22 @@ final class ClosingService
      * u většiny natvrdo 'error'; u některých se určuje za běhu (inventory_unresolved),
      * proto konzumenti MUSÍ filtrovat podle `severity`, ne jen podle `ok`.
      *
+     * `$onlyKeys` (přehled firem) vynechá kontroly, které volající nechce. Bez něj by
+     * akutní pruh každé firmy platil i za posouzení daně neziskovky nebo sesouhlasení SVJ,
+     * jejichž podklady se čtou se zámky (aktuální čtení) a souběžné kontroly víc firem
+     * na sebe pak čekaly.
+     *
      * @param array<string,mixed> $period
+     * @param list<string>|null $onlyKeys
      * @return list<array{key:string, severity:'error'|'warning', ok:bool, value:mixed}>
      */
-    private function buildErrorChecks(int $supplierId, array $period, bool $currentRead = false, ?string $asOf = null): array
+    private function buildErrorChecks(int $supplierId, array $period, bool $currentRead = false, ?string $asOf = null, ?array $onlyKeys = null): array
     {
         $periodId = (int) $period['id'];
         $startsOn = (string) $period['starts_on'];
         $endsOn = (string) $period['ends_on'];
         $checks = [];
+        $wants = static fn (string ...$keys): bool => $onlyKeys === null || array_intersect($keys, $onlyKeys) !== [];
 
         $prev = $this->previousPeriod($supplierId, $startsOn);
         $prevOk = $prev === null || AccountingPeriodStatus::isClosed((string) $prev['status']);
@@ -8086,91 +8093,100 @@ final class ClosingService
             'value' => ['difference' => $journalDiff],
         ];
 
-        $balance431 = round($this->closing->accountBalance($supplierId, $this->roleProfile($supplierId, $endsOn)->account('result.pending_approval'), $endsOn), 2);
-        $unresolved504 = $this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504
-            ? $this->unresolvedResult504Cells($supplierId, $period, $this->db->pdo()->inTransaction()) : [];
-        $checks[] = [
-            'key' => 'vh_431_undistributed',
-            'severity' => 'error',
-            'ok' => abs($balance431) < 0.005 && $unresolved504 === [],
-            'value' => ['account' => $this->roleProfile($supplierId, $endsOn)->account('result.pending_approval'), 'balance' => $balance431],
-        ];
-
-        // Zůstatek na počátečním účtu rozvažném (701): otevírací zápis roku nebyl vyrovnaný,
-        // typicky haléřový zbytek převzaté otevírací rozvahy. Uzavření knih by na něm skončilo
-        // nevyváženým závěrkovým zápisem (closing_unbalanced_702). Rok s uzávěrkou převzatou
-        // z původního systému zbytek záměrně nese dál ({@see takenOverOpeningLines}).
-        $openingAccount = $this->roleProfile($supplierId, $endsOn)->account('closing.opening_balance');
-        $openingResidue = $this->closing->takenOverClosingEntryIds($supplierId, $periodId) === []
-            ? $this->closing->periodBalanceExcluding($supplierId, $openingAccount, $startsOn, $endsOn, [])
-            : 0.0;
-        $residueEntries = [];
-        if (abs($openingResidue) >= 0.005) {
-            $q = $this->db->pdo()->prepare(
-                "SELECT e.id, e.document_no, e.entry_date,
-                        ROUND(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 2) AS amount
-                   FROM journal_entry_lines l
-                   JOIN journal_entries e   ON e.id = l.entry_id
-                   JOIN chart_of_accounts a ON a.id = l.account_id
-                  WHERE l.supplier_id = ? AND e.posted_at IS NOT NULL AND e.entry_date BETWEEN ? AND ?
-                    AND a.account_code LIKE CONCAT(?, '%')
-                  GROUP BY e.id, e.document_no, e.entry_date
-                 HAVING ABS(amount) >= 0.005
-                  ORDER BY e.entry_date, e.id
-                  LIMIT 20"
-            );
-            $q->execute([$supplierId, $startsOn, $endsOn, $openingAccount]);
-            $residueEntries = array_map(static fn (array $r): array => [
-                'doc_type' => 'journal_entry',
-                'doc_id' => (int) $r['id'],
-                'doc_no' => (string) ($r['document_no'] ?? ''),
-                'doc_date' => (string) $r['entry_date'],
-                'amount' => (float) $r['amount'],
-            ], $q->fetchAll(\PDO::FETCH_ASSOC) ?: []);
+        if ($wants('vh_431_undistributed')) {
+            $balance431 = round($this->closing->accountBalance($supplierId, $this->roleProfile($supplierId, $endsOn)->account('result.pending_approval'), $endsOn), 2);
+            $unresolved504 = $this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504
+                ? $this->unresolvedResult504Cells($supplierId, $period, $this->db->pdo()->inTransaction()) : [];
+            $checks[] = [
+                'key' => 'vh_431_undistributed',
+                'severity' => 'error',
+                'ok' => abs($balance431) < 0.005 && $unresolved504 === [],
+                'value' => ['account' => $this->roleProfile($supplierId, $endsOn)->account('result.pending_approval'), 'balance' => $balance431],
+            ];
         }
-        // Rámec 500 zbytek nese dál jako původní systém (jen upozornění), 504 ho blokuje.
-        $checks[] = [
-            'key' => 'opening_balance_residue',
-            'severity' => $this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504 ? 'error' : 'warning',
-            'ok' => abs($openingResidue) < 0.005,
-            'value' => ['account' => $openingAccount, 'balance' => round($openingResidue, 2), 'items' => $residueEntries],
-        ];
 
-        // EP-6: inventarizace rozvahových účtů (§29–30 ZoÚ). Rozlišujeme dva stavy:
-        //  - inventarizace vůbec nezaložená → jen 'warning' (upozornění na zákonnou
-        //    povinnost), NEBLOKUJE uzavření — firma ji může vést mimo systém;
-        //  - rozdělaná inventarizace (exists=true) s nedokončeným stavem nebo nevyřešenými
-        //    rozdíly → 'error', blokuje close_books přes failingErrorChecks.
-        $inventory = $this->balanceInventory->inventoryStatus($supplierId, $periodId);
-        // Důvod se posílá VÝSLOVNĚ. Kontrola dosud vracela jen `unresolved_count`, takže
-        // u nezaložené inventarizace svítilo „nevyřešeno: 0" — číslo, které popírá samo
-        // hlášení a uživateli neřekne, že má jít inventarizaci vůbec založit.
-        $inventoryReason = $inventory['ok']
-            ? 'ok'
-            : (!$inventory['exists'] ? 'not_started' : (!$inventory['completed'] ? 'not_completed' : 'unresolved'));
-        $checks[] = [
-            'key' => 'inventory_unresolved',
-            'severity' => $inventory['exists'] ? 'error' : 'warning',
-            'ok' => $inventory['ok'],
-            'value' => [
-                'reason' => $inventoryReason,
-                'exists' => $inventory['exists'],
-                'completed' => $inventory['completed'],
-                'unresolved_count' => $inventory['unresolved_count'],
-            ],
-        ];
+        if ($wants('opening_balance_residue')) {
+            // Zůstatek na počátečním účtu rozvažném (701): otevírací zápis roku nebyl vyrovnaný,
+            // typicky haléřový zbytek převzaté otevírací rozvahy. Uzavření knih by na něm skončilo
+            // nevyváženým závěrkovým zápisem (closing_unbalanced_702). Rok s uzávěrkou převzatou
+            // z původního systému zbytek záměrně nese dál ({@see takenOverOpeningLines}).
+            $openingAccount = $this->roleProfile($supplierId, $endsOn)->account('closing.opening_balance');
+            $openingResidue = $this->closing->takenOverClosingEntryIds($supplierId, $periodId) === []
+                ? $this->closing->periodBalanceExcluding($supplierId, $openingAccount, $startsOn, $endsOn, [])
+                : 0.0;
+            $residueEntries = [];
+            if (abs($openingResidue) >= 0.005) {
+                $q = $this->db->pdo()->prepare(
+                    "SELECT e.id, e.document_no, e.entry_date,
+                            ROUND(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 2) AS amount
+                       FROM journal_entry_lines l
+                       JOIN journal_entries e   ON e.id = l.entry_id
+                       JOIN chart_of_accounts a ON a.id = l.account_id
+                      WHERE l.supplier_id = ? AND e.posted_at IS NOT NULL AND e.entry_date BETWEEN ? AND ?
+                        AND a.account_code LIKE CONCAT(?, '%')
+                      GROUP BY e.id, e.document_no, e.entry_date
+                     HAVING ABS(amount) >= 0.005
+                      ORDER BY e.entry_date, e.id
+                      LIMIT 20"
+                );
+                $q->execute([$supplierId, $startsOn, $endsOn, $openingAccount]);
+                $residueEntries = array_map(static fn (array $r): array => [
+                    'doc_type' => 'journal_entry',
+                    'doc_id' => (int) $r['id'],
+                    'doc_no' => (string) ($r['document_no'] ?? ''),
+                    'doc_date' => (string) $r['entry_date'],
+                    'amount' => (float) $r['amount'],
+                ], $q->fetchAll(\PDO::FETCH_ASSOC) ?: []);
+            }
+            // Rámec 500 zbytek nese dál jako původní systém (jen upozornění), 504 ho blokuje.
+            $checks[] = [
+                'key' => 'opening_balance_residue',
+                'severity' => $this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504 ? 'error' : 'warning',
+                'ok' => abs($openingResidue) < 0.005,
+                'value' => ['account' => $openingAccount, 'balance' => round($openingResidue, 2), 'items' => $residueEntries],
+            ];
+        }
 
-        if ($this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504) {
+        if ($wants('inventory_unresolved')) {
+            // EP-6: inventarizace rozvahových účtů (§29–30 ZoÚ). Rozlišujeme dva stavy:
+            //  - inventarizace vůbec nezaložená → jen 'warning' (upozornění na zákonnou
+            //    povinnost), NEBLOKUJE uzavření — firma ji může vést mimo systém;
+            //  - rozdělaná inventarizace (exists=true) s nedokončeným stavem nebo nevyřešenými
+            //    rozdíly → 'error', blokuje close_books přes failingErrorChecks.
+            $inventory = $this->balanceInventory->inventoryStatus($supplierId, $periodId);
+            // Důvod se posílá VÝSLOVNĚ. Kontrola dosud vracela jen `unresolved_count`, takže
+            // u nezaložené inventarizace svítilo „nevyřešeno: 0" — číslo, které popírá samo
+            // hlášení a uživateli neřekne, že má jít inventarizaci vůbec založit.
+            $inventoryReason = $inventory['ok']
+                ? 'ok'
+                : (!$inventory['exists'] ? 'not_started' : (!$inventory['completed'] ? 'not_completed' : 'unresolved'));
+            $checks[] = [
+                'key' => 'inventory_unresolved',
+                'severity' => $inventory['exists'] ? 'error' : 'warning',
+                'ok' => $inventory['ok'],
+                'value' => [
+                    'reason' => $inventoryReason,
+                    'exists' => $inventory['exists'],
+                    'completed' => $inventory['completed'],
+                    'unresolved_count' => $inventory['unresolved_count'],
+                ],
+            ];
+        }
+
+        if ($wants('deferred_tax_assessment') && $this->roleProfile($supplierId, $endsOn)->framework === AccountingFrameworkService::CZ_504) {
             $deferred = (new DeferredTax504Service($this->db, $this->journal, $this->periods, $this->closing, $this->series))->closingCheck($supplierId, $periodId, $currentRead);
             if ($deferred['applicable']) $checks[] = ['key' => 'deferred_tax_assessment', 'severity' => 'error', 'ok' => $deferred['complete'], 'value' => $deferred];
         }
-        $taxAssessment = $this->nonprofitTaxAssessment->closingCheck($supplierId, $periodId, $currentRead);
+        $taxAssessment = $wants('nonprofit_tax_assessment')
+            ? $this->nonprofitTaxAssessment->closingCheck($supplierId, $periodId, $currentRead)
+            : ['applicable' => false];
         if ($taxAssessment['applicable']) {
             $checks[] = ['key' => 'nonprofit_tax_assessment', 'severity' => 'error',
                 'ok' => $taxAssessment['complete'], 'value' => $taxAssessment];
         }
         $date = $asOf ?? $endsOn;
-        if ($this->roleProfile($supplierId, $date)->framework === AccountingFrameworkService::CZ_504
+        if ($wants('property_reconciliation', 'property_funding_reconciliation', 'property_service_reconciliation')
+            && $this->roleProfile($supplierId, $date)->framework === AccountingFrameworkService::CZ_504
             && (new \MyInvoice\Service\Property\PropertyHistoryUseGuard($this->db))->supplierHasHistory($supplierId, $currentRead)) {
             $reconciliation = (new \MyInvoice\Service\Property\Receivables\PropertyReconciliation($this->db))->at($supplierId, $date);
             $checks[] = ['key' => 'property_reconciliation', 'severity' => 'error',
