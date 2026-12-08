@@ -389,7 +389,10 @@ final class DpfoXmlBuilder
                 if (isset($meta['net_turnover_annual_kc']) && is_numeric($meta['net_turnover_annual_kc'])) {
                     $vetaT->setAttribute('kc_cisobr', (string) $meta['net_turnover_annual_kc']);
                 } else {
-                    $warnings[] = 'Roční úhrn čistého obratu (Příloha č. 1) nebyl vyplněn — výkaz zisku a ztráty '
+                    $warnings[] = ($meta['net_turnover_finding'] ?? null) === 'net_turnover_period_incomplete'
+                        ? 'Roční úhrn čistého obratu (Příloha č. 1) nebyl vyplněn: výsledovka není sestavena ke konci '
+                            . 'účetního období (rok ještě běží). Po uzavření období přiznání vygenerujte znovu.'
+                        : 'Roční úhrn čistého obratu (Příloha č. 1) nebyl vyplněn — výkaz zisku a ztráty '
                         . 'za účetní období roku se nepodařilo použít (' . (string) ($meta['net_turnover_finding'] ?? 'chybí podklad')
                         . '). Ověřte účetní období a mapování výkazů v Účetnictví a přiznání vygenerujte znovu.';
                 }

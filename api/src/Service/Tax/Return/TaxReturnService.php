@@ -1090,14 +1090,18 @@ final class TaxReturnService
             return ['net_turnover_finding' => 'period_missing'];
         }
         try {
-            // Výkaz ke konci období (zdaňovacího roku), ne k dnešku — přiznání se týká celého roku.
-            $statement = $this->statements->incomeStatement($supplierId, (int) $period['id'], (string) $period['ends_on'], 'full');
+            // Výchozí datum období jako u DPPO: uzavřené ke konci, rozběhnuté k dnešku. Neúplný
+            // rok se do ročního úhrnu nepřepočítává ({@see DppoXmlBuilder} net_turnover_period_incomplete).
+            $statement = $this->statements->incomeStatement($supplierId, (int) $period['id'], null, 'full');
         } catch (\Throwable) {
             return ['net_turnover_finding' => 'statement_failed'];
         }
         $turnover = \MyInvoice\Service\Accounting\Reports\NetTurnoverProjection::fromStatementDecimal($statement);
         if ($turnover['finding'] !== null) {
             return ['net_turnover_finding' => (string) $turnover['finding']];
+        }
+        if (array_key_exists('as_of', $statement) && $statement['as_of'] !== (string) $period['ends_on']) {
+            return ['net_turnover_finding' => 'net_turnover_period_incomplete'];
         }
         try {
             return ['net_turnover_annual_kc' => \MyInvoice\Service\Accounting\Reports\EntityCategoryPeriodPolicy::annualTurnoverWhole(
@@ -1130,9 +1134,8 @@ final class TaxReturnService
             ]];
         }
         try {
-            // Ke konci období jako roční úhrn čistého obratu ({@see dpfoNetTurnoverMeta()}),
-            // ne k dnešku: přiznání se týká celého roku.
-            $endsOn = (string) $period['ends_on'];
+            // Výchozí datum období stejně jako příloha DPPO: uzavřené ke konci, rozběhnuté k dnešku.
+            $endsOn = null;
             $appendix = [
                 'balance_sheet' => $this->statements->balanceSheet($supplierId, (int) $period['id'], $endsOn, 'auto'),
                 'income_statement' => $this->statements->incomeStatement($supplierId, (int) $period['id'], $endsOn, 'full'),

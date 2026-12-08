@@ -227,12 +227,27 @@ final class DpfoDoubleEntryReturnTest extends TestCase
             ['account_code' => '311', 'side' => 'debit', 'amount' => 500000.00],
             ['account_code' => '602', 'side' => 'credit', 'amount' => 500000.00],
         ], self::YEAR . '-03-01');
+        $this->closePeriod();
 
         $xml = (string) $this->returns->previewXml($this->supplierId, self::YEAR, 'fo')['xml'];
 
         self::assertMatchesRegularExpression('/<VetaT [^>]*kc_cisobr="500000"/', $xml);
         self::assertMatchesRegularExpression('/<VetaT [^>]*uc_soust="2"/', $xml);
         self::assertDoesNotMatchRegularExpression('/<VetaT [^>]*kc_prij7=/', $xml);
+    }
+
+    /** Rozběhnutý rok: výsledovka je k dnešku, roční úhrn čistého obratu se nepředstírá. */
+    public function testRunningYearDoesNotAnnualizeIncompleteTurnover(): void
+    {
+        $this->manual([
+            ['account_code' => '311', 'side' => 'debit', 'amount' => 500000.00],
+            ['account_code' => '602', 'side' => 'credit', 'amount' => 500000.00],
+        ], self::YEAR . '-03-01');
+
+        $built = $this->returns->previewXml($this->supplierId, self::YEAR, 'fo');
+
+        self::assertDoesNotMatchRegularExpression('/kc_cisobr=/', (string) $built['xml']);
+        self::assertStringContainsString('není sestavena ke konci', implode("\n", $built['warnings']));
     }
 
     /**
@@ -245,6 +260,7 @@ final class DpfoDoubleEntryReturnTest extends TestCase
             ['account_code' => '221', 'side' => 'debit', 'amount' => 500000.00],
             ['account_code' => '602', 'side' => 'credit', 'amount' => 500000.00],
         ], self::YEAR . '-03-01');
+        $this->closePeriod();
 
         $built = $this->returns->previewXml($this->supplierId, self::YEAR, 'fo');
         $xml = (string) $built['xml'];
@@ -301,5 +317,12 @@ final class DpfoDoubleEntryReturnTest extends TestCase
             $lines,
             ['entry_date' => $date, 'posted_by' => $this->userId, 'user_id' => $this->userId],
         );
+    }
+
+    /** Přiznání se podává za uplynulý rok: uzavřené období má výkazy ke konci období. */
+    private function closePeriod(): void
+    {
+        $this->db->pdo()->prepare("UPDATE accounting_periods SET status = 'closed' WHERE supplier_id = ? AND fiscal_year = ?")
+            ->execute([$this->supplierId, self::YEAR]);
     }
 }
