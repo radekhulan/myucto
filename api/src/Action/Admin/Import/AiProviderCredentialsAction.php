@@ -274,6 +274,15 @@ final class AiProviderCredentialsAction
             }
         }
 
+        // Uložený Azure klíč patří k endpointu, pro který byl zadán: jinak by šel
+        // v hlavičce `api-key` na adresu, kterou zadal někdo jiný (vlastní APIM brána).
+        if ($provider === 'azure_openai' && $apiKey === '' && $existing !== null
+            && array_key_exists('endpoint', $body)
+            && !AzureOpenAiClient::sameEndpoint($existing['endpoint'], trim((string) $body['endpoint']))) {
+            return Json::error($response, 'azure_endpoint_key_required',
+                'Při změně Azure endpointu zadejte znovu API klíč. Uložený klíč platí jen pro původní adresu.', 400);
+        }
+
         // Config-only update (klíč zůstává) — nemění secret, jen non-secret sloupce.
         if ($apiKey === '' && $existing !== null) {
             $err = $this->updateNonSecretConfig($provider, $supplierId, $body);
@@ -355,6 +364,9 @@ final class AiProviderCredentialsAction
     ): array {
         if (!$test['test_ok']) {
             return ['bulk' => ['applied' => false, 'reason' => 'test_failed']];
+        }
+        if (!$this->bulkApplier->sourceAllowed($request, $supplierId)) {
+            return ['bulk' => ['applied' => false, 'reason' => 'forbidden']];
         }
         return ['bulk' => ['applied' => true]
             + $this->bulkApplier->apply($request, $supplierId, $provider, $onlyUnconfigured, $ip, $ua)];

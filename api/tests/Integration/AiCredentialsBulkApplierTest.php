@@ -139,13 +139,13 @@ final class AiCredentialsBulkApplierTest extends TestCase
     {
         $this->anthropic->updateWorkspaceId($this->source, 'wrkspc_01Synthetic');
         $this->anthropic->updateWorkspaceId($this->configured, 'wrkspc_01Stale');
-        self::assertSame('different', $this->applier->uniformConfiguration([$this->source, $this->configured])['status']);
+        self::assertSame('different', $this->applier->uniformConfiguration($this->request(), [$this->source, $this->configured])['status']);
 
         $this->applier->apply($this->request(), $this->source, 'anthropic', false);
 
         self::assertSame('wrkspc_01Synthetic', $this->anthropic->getCredentials($this->free)['workspace_id'] ?? null);
         self::assertSame('wrkspc_01Synthetic', $this->anthropic->getCredentials($this->configured)['workspace_id'] ?? null);
-        self::assertSame('same', $this->applier->uniformConfiguration([$this->source, $this->free, $this->configured])['status']);
+        self::assertSame('same', $this->applier->uniformConfiguration($this->request(), [$this->source, $this->free, $this->configured])['status']);
 
         $this->anthropic->updateWorkspaceId($this->source, '');
         $this->applier->apply($this->request(), $this->source, 'anthropic', false);
@@ -161,6 +161,67 @@ final class AiCredentialsBulkApplierTest extends TestCase
             'Mimo zamčenou firmu se nic nezapíše a nevypíše se ani jméno jiné firmy.');
         self::assertNull($this->rawKey($this->free));
         self::assertNull($this->rawKey($this->foreign));
+    }
+
+    public function testSingleSupplierCopyRefusesSourceWithoutWriteRole(): void
+    {
+        $this->overrideRole($this->source, $this->readRole);
+
+        $status = $this->applier->applyToSupplier($this->request(), $this->source, 'anthropic', $this->free);
+
+        self::assertSame(AiCredentialsBulkApplier::STATUS_FORBIDDEN, $status);
+        self::assertNull($this->rawKey($this->free), 'Klíč ze zdroje bez práva zápisu se nesmí zkopírovat.');
+    }
+
+    public function testSingleSupplierCopyRefusesMyEetReadOnlySource(): void
+    {
+        $request = $this->request()->withAttribute(SupplierScopeMiddleware::ATTR_MYEET_READONLY_SUPPLIER_ID, $this->source);
+
+        $status = $this->applier->applyToSupplier($request, $this->source, 'anthropic', $this->free);
+
+        self::assertSame(AiCredentialsBulkApplier::STATUS_FORBIDDEN, $status);
+        self::assertNull($this->rawKey($this->free));
+    }
+
+    public function testSingleSupplierCopyRefusesSourceOutsideLockedDomain(): void
+    {
+        $domain = new TenantDomainContext(TenantDomainContext::CUSTOM, 'synthetic.example.invalid', 'https://synthetic.example.invalid', 1, $this->free, 'all', 'active');
+        $request = $this->request()->withAttribute(TenantDomainMiddleware::ATTR_CONTEXT, $domain);
+
+        $status = $this->applier->applyToSupplier($request, $this->source, 'anthropic', $this->free);
+
+        self::assertSame(AiCredentialsBulkApplier::STATUS_FORBIDDEN, $status);
+        self::assertNull($this->rawKey($this->free));
+    }
+
+    public function testSingleSupplierCopyWorksForAuthorizedSource(): void
+    {
+        $status = $this->applier->applyToSupplier($this->request(), $this->source, 'anthropic', $this->free);
+
+        self::assertSame(AiCredentialsBulkApplier::STATUS_UPDATED, $status);
+        self::assertSame($this->key, $this->anthropic->getCredentials($this->free)['api_key'] ?? null);
+    }
+
+    /** Firma bez práva zápisu do porovnání nevstupuje, ani když má jiný klíč. */
+    public function testUniformConfigurationIgnoresCompaniesWithoutWriteRole(): void
+    {
+        $this->anthropic->setCredentials($this->readOnly, 'sk-ant-synthetic-read-only', 'claude-haiku-4-5');
+
+        $uniform = $this->applier->uniformConfiguration($this->request(), [$this->source, $this->readOnly, $this->foreign]);
+
+        self::assertSame('same', $uniform['status']);
+        self::assertSame([$this->source], $uniform['supplier_ids']);
+        self::assertSame($this->source, $uniform['source_supplier_id']);
+    }
+
+    public function testBulkApplyFromSourceWithoutWriteRoleWritesNothingAndDoesNotThrow(): void
+    {
+        $this->overrideRole($this->source, $this->readRole);
+
+        $result = $this->applier->apply($this->request(), $this->source, 'anthropic', false);
+
+        self::assertSame(['updated' => [], 'skipped_configured' => [], 'skipped_forbidden' => [], 'skipped_constraint' => []], $result);
+        self::assertNull($this->rawKey($this->free));
     }
 
     public function testActionDoesNotFanOutWhenTheKeyTestFails(): void
@@ -181,6 +242,12 @@ final class AiCredentialsBulkApplierTest extends TestCase
 
         self::assertSame(403, $res['status']);
         self::assertNull($this->rawKey($this->free));
+    }
+
+    private function overrideRole(int $supplierId, int $roleId): void
+    {
+        $this->db->pdo()->prepare('UPDATE user_suppliers SET role_id = ? WHERE user_id = ? AND supplier_id = ?')
+            ->execute([$roleId, $this->userId, $supplierId]);
     }
 
     private function role(AccessLevel $level): int

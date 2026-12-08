@@ -20,16 +20,18 @@ use Psr\Log\LoggerInterface;
 /**
  * Převzetí AI klíče a certifikátu ze stávajících firem do právě zakládané firmy.
  *
- * Nabízí se jen to, co je ve všech firmách uživatele STEJNÉ: AI nastavení, které
- * mají všechny firmy s nastavenou AI shodné (dešifrovaný klíč, model nebo endpoint,
- * region, EU rezidence, effort), a certifikát z osobního trezoru, který je povolený
- * ve všech firmách, kde uživatel smí spravovat podpisy. Jakmile se firmy liší,
- * převzetí se nenabízí: z různých hodnot by server musel vybírat za uživatele.
+ * Nabízí se jen to, co je STEJNÉ ve firmách, kde uživatel danou věc spravuje: AI
+ * nastavení, které mají shodné všechny firmy s nastavenou AI a právem zápisu
+ * `settings.ai_provider` (dešifrovaný klíč, model nebo endpoint, region, EU rezidence,
+ * effort), a certifikát z osobního trezoru, který je povolený ve všech firmách, kde
+ * uživatel smí spravovat podpisy. Jakmile se firmy liší, převzetí se nenabízí:
+ * z různých hodnot by server musel vybírat za uživatele.
  *
  * Firmy uživatele počítá server stejně jako přepínač: superadmin všechny, ostatní
  * jen přiřazené, a každá ještě projde resolucí přístupu (zamčená doména, vázaný
- * token). Náhled vrací jen poskytovatele, názvy firem a veřejná metadata
- * certifikátu, nikdy klíč.
+ * token). Firma bez práva na AI nastavení se do porovnání AI nepočítá a její klíč
+ * se nedešifruje; AI asistence a potvrzení DPA se berou jen z povoleného zdroje.
+ * Náhled vrací jen poskytovatele, názvy firem a veřejná metadata certifikátu, nikdy klíč.
  *
  * Při převzetí se shoda ověřuje znovu: mezi náhledem a uložením se nastavení
  * mohlo změnit. Cílem je nová firma výslovně, ne výběr z přepínače, protože
@@ -112,7 +114,7 @@ final class SupplierCarryOver
         $userId = $this->userId($request);
         $reachable = $this->reachableSuppliers($request, $userId, 0);
 
-        $uniform = $this->ai->uniformConfiguration(array_keys($reachable));
+        $uniform = $this->ai->uniformConfiguration($request, array_keys($reachable));
         $ai = [
             'available'       => $uniform['status'] === 'same',
             'reason'          => match ($uniform['status']) {
@@ -202,7 +204,7 @@ final class SupplierCarryOver
      */
     private function applyAi(Request $request, int $newSupplierId, array $supplierIds, ?string $ip, string $userAgent): array
     {
-        $uniform = $this->ai->uniformConfiguration($supplierIds);
+        $uniform = $this->ai->uniformConfiguration($request, $supplierIds);
         if ($uniform['status'] !== 'same') {
             return [
                 'ok'    => false,
