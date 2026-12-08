@@ -47928,8 +47928,21 @@
       "Poslední načtení skončilo chybou: v nastavení schránky zkontrolujte přihlašovací údaje a spojení ověřte tlačítkem Test.",
       "Faktura nepřišla: v textu PDF chybí IČO, DIČ nebo název vaší firmy, nebo jde o sken bez textu. Nahrajte ji do Příchozích dokladů ručně.",
       "E-mail byl odmítnut kvůli ověření odesílatele: přijímací server nepřidává výsledek kontroly DKIM/DMARC. Správce upraví ověření autenticity u schránky.",
-      "Nenačítají se žádné nebo jen staré zprávy: zkontrolujte vybranou složku a datum Zpracovat od data."
+      "Nenačítají se žádné nebo jen staré zprávy: zkontrolujte vybranou složku a datum Zpracovat od data.",
+      "Zpráva je příliš velká: aplikace ji nestáhne a ukáže ji v přehledu v seznamu Příliš velké zprávy. Přílohu stáhněte z pošty, nahrajte ji do Příchozích dokladů a zprávu skryjte."
     ]
+  },
+  "email_oversized": {
+    "title": "Příliš velké zprávy",
+    "hint": "Zpráva je větší než {limit} MB, proto ji aplikace ze schránky nestáhla. Zpracujte ji ručně: stáhněte přílohu z pošty a nahrajte doklad. Pak zprávu skryjte.",
+    "no_subject": "(bez předmětu)",
+    "mailbox": "Schránka {name}",
+    "size": "{size} MB",
+    "received": "Přijato {date}",
+    "skipped": "Přeskočeno {date}",
+    "upload": "Nahrát doklad",
+    "dismiss": "Skrýt",
+    "dismiss_failed": "Zprávu se nepodařilo skrýt: {message}"
   },
   "pohodaSchedule": {
     "title": "Automatický export do Pohody",

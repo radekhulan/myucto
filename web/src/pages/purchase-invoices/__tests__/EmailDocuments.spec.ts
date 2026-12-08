@@ -4,10 +4,13 @@ import type { EmailIntakeAccount, EmailIntakeStatus } from '@/api/purchaseInvoic
 
 const m = vi.hoisted(() => ({
   emailStatus: vi.fn(),
+  dismissOversizedEmail: vi.fn(),
   auth: { isCompanyAdminRole: true, canWrite: vi.fn((_permission: string) => true) },
   supplier: { currentSupplierId: 1 },
 }))
-vi.mock('@/api/purchaseInvoiceSubmissions', () => ({ purchaseInvoiceSubmissionsApi: { emailStatus: m.emailStatus } }))
+vi.mock('@/api/purchaseInvoiceSubmissions', () => ({
+  purchaseInvoiceSubmissionsApi: { emailStatus: m.emailStatus, dismissOversizedEmail: m.dismissOversizedEmail },
+}))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: Error) => e.message }))
 vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => m.auth }))
@@ -35,7 +38,7 @@ function account(overrides: Partial<EmailIntakeAccount> = {}): EmailIntakeAccoun
 }
 
 function status(overrides: Partial<EmailIntakeStatus> = {}): EmailIntakeStatus {
-  return { accounts: [account()], active: true, days: 30, received: 4, waiting: 2, ...overrides }
+  return { accounts: [account()], active: true, days: 30, received: 4, waiting: 2, oversized_messages: [], oversized_limit_mb: 32, ...overrides }
 }
 
 async function mountPage(data: EmailIntakeStatus) {
@@ -95,6 +98,30 @@ describe('Doklady z e-mailu', () => {
     m.auth.canWrite.mockImplementation(permission => permission !== 'bank.import')
     const wrapper = await mountPage(status())
     expect(wrapper.find('[data-testid="email-setup"]').exists()).toBe(false)
+  })
+
+  it('předá přeskočené velké zprávy s nahráním dokladu a skrytou zprávu odebere', async () => {
+    m.auth.canWrite.mockImplementation(permission => permission === 'documents.inbox')
+    const big = {
+      id: 5, imap_account_id: 1, imap_account_name: 'Faktury', imap_uid: 7, message_size: 40 * 1024 * 1024,
+      message_date: null, sender: 'dodavatel@example.test', subject: 'Faktura se skeny', processed_at: '2093-01-02 10:00:00',
+    }
+    const wrapper = await mountPage(status({ oversized_messages: [big] }))
+    const list = wrapper.findComponent({ name: 'EmailOversizedMessages' })
+    expect(list.props('messages')).toEqual([big])
+    expect(list.props('limitMb')).toBe(32)
+    expect(list.props('canDismiss')).toBe(true)
+    expect(list.props('uploadPath')).toBe('/purchase-invoices/incoming')
+    expect(list.props('dismiss')).toBe(m.dismissOversizedEmail)
+    list.vm.$emit('dismissed', 5)
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'EmailOversizedMessages' }).props('messages')).toEqual([])
+  })
+
+  it('bez zápisu do příchozích dokladů zprávu skrýt nejde', async () => {
+    m.auth.canWrite.mockImplementation(permission => permission !== 'documents.inbox')
+    const wrapper = await mountPage(status())
+    expect(wrapper.findComponent({ name: 'EmailOversizedMessages' }).props('canDismiss')).toBe(false)
   })
 
   it('při chybě načtení nabídne opakování', async () => {

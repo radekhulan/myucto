@@ -708,6 +708,127 @@ final class BankEmailNoticeRepository
     }
 
     /**
+     * Zapamatuje si zprávu, kterou skener kvůli velikosti nestáhl. Zprávu pozná podle
+     * UID v rámci UIDVALIDITY složky, nebo podle Message-ID (to přežije i přestavbu
+     * schránky). Tělo se neukládá, jen údaje z hlavičky jako u ostatních zpráv.
+     *
+     * @param array<string,mixed> $data
+     * @return bool true = zpráva už byla zapamatovaná dřív (nebo zpracovaná jinak)
+     */
+    public function rememberOversizedMessage(array $data): bool
+    {
+        $supplierId = (int) $data['supplier_id'];
+        $accountId = (int) $data['imap_account_id'];
+        $uid = (int) $data['imap_uid'];
+        $uidValidity = isset($data['imap_uidvalidity']) ? (int) $data['imap_uidvalidity'] : null;
+        $messageId = $this->nullable($data['message_id'] ?? null);
+
+        $conditions = [];
+        $params = [$supplierId, $accountId];
+        if ($uidValidity !== null) {
+            $conditions[] = '(imap_uidvalidity = ? AND imap_uid = ?)';
+            array_push($params, $uidValidity, $uid);
+        }
+        if ($messageId !== null) {
+            $conditions[] = 'message_id = ?';
+            $params[] = $messageId;
+        }
+        if ($conditions === []) {
+            return false;
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id, status, imap_uidvalidity, imap_uid FROM bank_email_processed_messages
+              WHERE supplier_id = ? AND imap_account_id = ? AND (' . implode(' OR ', $conditions) . ')
+              ORDER BY id LIMIT 1'
+        );
+        $stmt->execute($params);
+        $known = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($known !== false) {
+            // Stejná zpráva (Message-ID) pod novým UID nebo UIDVALIDITY: záznam ukazuje
+            // na aktuální umístění, aby ji další běh poznal i bez hlavičky.
+            if ((string) $known['status'] === 'too_large' && $uidValidity !== null
+                && ((int) $known['imap_uidvalidity'] !== $uidValidity || (int) $known['imap_uid'] !== $uid)) {
+                $this->db->pdo()->prepare(
+                    'UPDATE bank_email_processed_messages SET imap_uidvalidity = ?, imap_uid = ? WHERE supplier_id = ? AND id = ?'
+                )->execute([$uidValidity, $uid, $supplierId, (int) $known['id']]);
+            }
+            return true;
+        }
+
+        try {
+            $this->db->pdo()->prepare(
+                'INSERT INTO bank_email_processed_messages
+                    (supplier_id, imap_account_id, imap_uid, imap_uidvalidity, message_size, message_id, fallback_hash,
+                     message_date, sender, subject, status, attempts, error_message)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)'
+            )->execute([
+                $supplierId,
+                $accountId,
+                $uid,
+                $uidValidity,
+                isset($data['message_size']) ? (int) $data['message_size'] : null,
+                $this->clip($messageId, 255),
+                hash('sha256', 'imap-too-large:' . $accountId . ':' . ($uidValidity ?? 'mid:' . $messageId) . ':' . $uid),
+                $data['message_date'] ?? null,
+                $this->clip($this->nullable($data['sender'] ?? null), 255),
+                $this->clip($this->nullable($data['subject'] ?? null), 500),
+                'too_large',
+                $this->clip($this->nullable($data['error_message'] ?? null), 1000),
+            ]);
+        } catch (\PDOException $e) {
+            // Souběžný běh skenu ji právě zapsal.
+            if ((int) ($e->errorInfo[1] ?? 0) === 1062) {
+                return true;
+            }
+            throw $e;
+        }
+        return false;
+    }
+
+    /**
+     * Příliš velké zprávy, které uživatel ještě nevyřídil.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function oversizedMessages(int $supplierId, int $limit = 50): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT pm.id, pm.imap_account_id, im.name AS imap_account_name, pm.imap_uid, pm.message_size,
+                    pm.message_date, pm.sender, pm.subject, pm.processed_at
+               FROM bank_email_processed_messages pm
+          LEFT JOIN bank_email_imap_settings im ON im.id = pm.imap_account_id AND im.supplier_id = pm.supplier_id
+              WHERE pm.supplier_id = ? AND pm.status = 'too_large' AND pm.dismissed_at IS NULL
+           ORDER BY pm.processed_at DESC, pm.id DESC
+              LIMIT ?"
+        );
+        $stmt->bindValue(1, $supplierId, \PDO::PARAM_INT);
+        $stmt->bindValue(2, max(1, min(200, $limit)), \PDO::PARAM_INT);
+        $stmt->execute();
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'imap_account_id' => $row['imap_account_id'] !== null ? (int) $row['imap_account_id'] : null,
+            'imap_account_name' => $row['imap_account_name'],
+            'imap_uid' => $row['imap_uid'] !== null ? (int) $row['imap_uid'] : null,
+            'message_size' => $row['message_size'] !== null ? (int) $row['message_size'] : null,
+            'message_date' => $row['message_date'],
+            'sender' => $row['sender'],
+            'subject' => $row['subject'],
+            'processed_at' => $row['processed_at'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /** Skryje přeskočenou velkou zprávu jako vyřízenou. Záznam zůstává, aby ji sken dál přeskakoval. */
+    public function dismissOversizedMessage(int $supplierId, int $id): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "UPDATE bank_email_processed_messages SET dismissed_at = NOW()
+              WHERE supplier_id = ? AND id = ? AND status = 'too_large' AND dismissed_at IS NULL"
+        );
+        $stmt->execute([$supplierId, $id]);
+        return $stmt->rowCount() > 0;
+    }
+
+    /**
      * @return array{statement_id:int,transaction_id:int,match_result:array<string,mixed>}
      */
     public function createTransactionFromNotice(
@@ -1151,6 +1272,11 @@ final class BankEmailNoticeRepository
     {
         $value = trim((string) ($value ?? ''));
         return $value !== '' ? $value : null;
+    }
+
+    private function clip(?string $value, int $length): ?string
+    {
+        return $value === null ? null : mb_substr($value, 0, $length);
     }
 
     private function dateOrNull(mixed $value): ?string

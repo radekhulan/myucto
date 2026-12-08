@@ -33,6 +33,8 @@ import RequiredMark from '@/components/ui/RequiredMark.vue'
 import Modal from '@/components/ui/Modal.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import BankConnectionsPanel from '@/components/bank/BankConnectionsPanel.vue'
+import EmailOversizedMessages from '@/components/bank/EmailOversizedMessages.vue'
+import type { EmailOversizedMessage } from '@/api/purchaseInvoiceSubmissions'
 import { bankConnectionsApi, type BankConnection } from '@/api/bankConnections'
 
 // embedded = vykresleno jako záložky uvnitř BankPage.vue (Finance → Bankovní účty);
@@ -166,6 +168,12 @@ const messagePreviewClose = ref<HTMLButtonElement | null>(null)
 let messagePreviewRequest: AbortController | null = null
 let messagePreviewOpener: HTMLButtonElement | null = null
 const attachmentIngests = ref<BankEmailAttachmentIngest[]>([])
+const oversizedMessages = ref<EmailOversizedMessage[]>([])
+const oversizedLimitMb = ref(0)
+const oversizedUploadPath = computed(() => auth.canWrite('documents.inbox') ? '/purchase-invoices/incoming' : null)
+function oversizedDismissed(id: number) {
+  oversizedMessages.value = oversizedMessages.value.filter(m => m.id !== id)
+}
 /**
  * Rozdělování do firem nabízíme jen tomu, kdo zapisuje aspoň do dvou firem.
  * Účet, který už rozděluje, ukazuje přepínač vždy, aby šel vypnout.
@@ -359,6 +367,8 @@ async function loadEmailOverview() {
     messagesTotal.value = overview.messages_total ?? overview.messages.length
     messagesPage.value = 1
     attachmentIngests.value = overview.attachments ?? []
+    oversizedMessages.value = overview.oversized_messages ?? []
+    oversizedLimitMb.value = overview.oversized_limit_mb ?? 0
     distributionSupplierCount.value = overview.distribution_supplier_count ?? 0
     bankEmailLoaded.value = true
   } catch (e) {
@@ -370,6 +380,7 @@ async function loadEmailOverview() {
     messages.value = []
     messagesTotal.value = 0
     attachmentIngests.value = []
+    oversizedMessages.value = []
   } finally {
     bankEmailLoading.value = false
     if (generation !== bankEmailGeneration && tab.value === 'email') void loadEmailOverview()
@@ -1382,6 +1393,17 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
           </table>
         </div>
 
+        <div v-if="oversizedMessages.length > 0" class="border-t border-neutral-200 p-5">
+          <EmailOversizedMessages
+            :messages="oversizedMessages"
+            :limit-mb="oversizedLimitMb"
+            :dismiss="settingsApi.dismissBankEmailOversized"
+            can-dismiss
+            :upload-path="oversizedUploadPath"
+            @dismissed="oversizedDismissed"
+          />
+        </div>
+
         <div v-if="imapFormOpen" class="border-t border-neutral-200 p-5">
           <h3 class="text-sm font-semibold mb-3">{{ editingImapId === null ? t('bank_accounts.new_imap') : t('bank_accounts.edit_imap') }}</h3>
           <div class="grid md:grid-cols-3 gap-4">
@@ -1712,7 +1734,7 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
                   <div class="text-xs text-neutral-500 truncate">{{ m.sender }} · {{ m.subject }}</div>
                 </td>
                 <td class="px-3 py-2">
-                  <span :class="m.matched ? 'text-success-600' : (['match_failed','parse_failed','security_rejected','postprocess_failed'].includes(m.effective_status || m.status) ? 'text-danger-500' : '')">{{ m.effective_status || m.status }}</span>
+                  <span :class="m.matched ? 'text-success-600' : (['match_failed','parse_failed','security_rejected','postprocess_failed','too_large'].includes(m.effective_status || m.status) ? 'text-danger-500' : '')">{{ m.effective_status || m.status }}</span>
                   <div v-if="m.error_message"
                     :class="m.matched && m.status === 'postprocess_failed' ? 'text-xs text-warning-600' : 'text-xs text-danger-500'">
                     {{ m.error_message }}

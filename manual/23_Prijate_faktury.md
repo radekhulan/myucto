@@ -1964,6 +1964,14 @@ na stránce najdou jen vysvětlení a přehled, nastavení jim zařídí správc
 Tlačítko **Zobrazit doklady z e-mailu** otevře příchozí doklady filtrované na zdroj E-mail. Má-li firma víc schránek,
 stránka u každé ukáže čas posledního načtení a stav. Bez nastavené schránky ukáže jen vysvětlení a postup.
 
+**Příliš velké zprávy.** Zprávu větší než 32 MB aplikace ze schránky nestahuje. Při prvním výskytu ji načtení
+nahlásí jako chybu, zapamatuje si ji (schránka, UID, Message-ID, odesílatel, předmět, datum a velikost, bez obsahu)
+a další načtení ji už přeskočí bez chyby. Přehled ji pak ukazuje v seznamu **Příliš velké zprávy** s odesílatelem,
+předmětem, datem, velikostí a schránkou. Zpracujte ji ručně: přílohu stáhněte z pošty a tlačítkem **Nahrát doklad**
+ji nahrajte do příchozích dokladů. Pak zprávu tlačítkem **Skrýt** označte jako vyřízenou. Skrytá zpráva se už
+nezobrazí a načítání ji dál přeskakuje. Skrýt zprávu smí uživatel s právem zápisu k příchozím dokladům. Tentýž
+seznam je i v `Peníze → Bankovní účty`, záložka **Bankovní avíza a PDF z e-mailu**, pod tabulkou IMAP účtů.
+
 **Co aplikace převezme:** PDF faktury, zálohové faktury, dobropisy, účtenky a další doklady, v jejichž textu je
 IČO, DIČ nebo název vaší firmy, a vždy PDF s vloženým ISDOC. Přílohy do 20 MB, nejvýše 20 z jedné zprávy.
 
@@ -1980,6 +1988,7 @@ Pravidla rozpoznání jsou v [§ 30.11.10](30_Bankovni_ucty.md#301110-nacitani-p
 | Stav **Faktury se nenačítají** | U IMAP účtu zapněte **Načítat PDF faktury z příloh**. |
 | Faktura nepřišla | V textu PDF chybí IČO, DIČ nebo název vaší firmy, nebo jde o sken bez textu. Výsledek každé přílohy vidí správce v tabulce **PDF doklady z příloh**. Doklad nahrajte ručně. |
 | Nenačítají se žádné nebo jen staré zprávy | Zkontrolujte vybranou složku a **Zpracovat od data**. |
+| Zpráva je v seznamu **Příliš velké zprávy** | Přílohu stáhněte z pošty, nahrajte ji tlačítkem **Nahrát doklad** a zprávu skryjte. |
 
 ### 23.11.27 Schvalovací cesty
 

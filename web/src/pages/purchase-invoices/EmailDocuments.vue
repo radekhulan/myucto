@@ -7,9 +7,11 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { formatDateTime } from '@/composables/useFormat'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
+import EmailOversizedMessages from '@/components/bank/EmailOversizedMessages.vue'
 
 const SETUP_PATH = '/bank?tab=email'
 const INBOX_PATH = '/purchase-invoices/incoming?source=email'
+const UPLOAD_PATH = '/purchase-invoices/incoming'
 
 const { t, tm, rt } = useI18n()
 const auth = useAuthStore()
@@ -21,6 +23,7 @@ const error = ref('')
 let request = 0
 
 const canConfigure = computed(() => auth.isCompanyAdminRole && auth.canWrite('bank.import'))
+const canDismissOversized = computed(() => auth.canWrite('documents.inbox'))
 const configured = computed(() => (status.value?.accounts.length ?? 0) > 0)
 const lastScanAt = computed(() => status.value?.accounts
   .map(a => a.last_scan_at)
@@ -58,6 +61,10 @@ async function load() {
   } finally {
     if (current === request) loading.value = false
   }
+}
+
+function oversizedDismissed(id: number) {
+  if (status.value) status.value.oversized_messages = status.value.oversized_messages.filter(m => m.id !== id)
 }
 
 onMounted(load)
@@ -118,6 +125,14 @@ watch(() => supplierStore.currentSupplierId, () => { status.value = null; void l
           <p v-if="lastError" class="rounded-md bg-danger-50 border border-danger-500/40 px-3 py-2 text-sm text-danger-600 break-words" data-testid="email-last-error">
             {{ t('purchase_email.last_error', { message: lastError.last_scan_message }) }}
           </p>
+          <EmailOversizedMessages
+            :messages="status.oversized_messages ?? []"
+            :limit-mb="status.oversized_limit_mb"
+            :dismiss="purchaseInvoiceSubmissionsApi.dismissOversizedEmail"
+            :can-dismiss="canDismissOversized"
+            :upload-path="UPLOAD_PATH"
+            @dismissed="oversizedDismissed"
+          />
           <p v-if="anyEnabled && !status.active" class="rounded-md bg-warning-50 border border-warning-500/40 px-3 py-2 text-sm text-warning-700">
             {{ t('purchase_email.invoices_off_hint') }}
           </p>

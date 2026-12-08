@@ -63,6 +63,7 @@ final class BankEmailNoticeScanner
             'matched' => 0,
             'known_skipped' => 0,
             'old_skipped' => 0,
+            'oversized_skipped' => 0,
             'security_rejected' => 0,
             'errors' => 0,
             'postprocess_errors' => 0,
@@ -84,7 +85,7 @@ final class BankEmailNoticeScanner
             }
             $summary['accounts'][] = $accountSummary;
             foreach ([
-                'fetched', 'processed', 'matched', 'known_skipped', 'old_skipped', 'security_rejected',
+                'fetched', 'processed', 'matched', 'known_skipped', 'old_skipped', 'oversized_skipped', 'security_rejected',
                 'errors', 'postprocess_errors',
                 'attachments_considered', 'attachments_imported', 'attachments_skipped',
             ] as $key) {
@@ -160,6 +161,7 @@ final class BankEmailNoticeScanner
                     'matched' => 0,
                     'known_skipped' => 0,
                     'old_skipped' => 0,
+                    'oversized_skipped' => 0,
                     'security_rejected' => 0,
                     'errors' => 1,
                     'postprocess_errors' => 0,
@@ -184,6 +186,7 @@ final class BankEmailNoticeScanner
             'matched' => 0,
             'known_skipped' => 0,
             'old_skipped' => 0,
+            'oversized_skipped' => 0,
             'security_rejected' => 0,
             'errors' => 0,
             'postprocess_errors' => 0,
@@ -196,6 +199,12 @@ final class BankEmailNoticeScanner
         try {
             foreach ($this->imap->latest($settings, $limit) as $message) {
                 if ($message instanceof ImapMessageReadFailure) {
+                    $skipped = $message->tooLarge ? $this->rememberOversized($supplierId, $settings, $message) : null;
+                    if ($skipped !== null) {
+                        $summary[$skipped === 'skipped_old' ? 'old_skipped' : 'oversized_skipped']++;
+                        $summary['details'][] = ['status' => $skipped, 'uid' => $message->uid];
+                        continue;
+                    }
                     $summary['errors']++;
                     $summary['error'] ??= $message->reason;
                     $summary['details'][] = ['status' => 'read_failed', 'uid' => $message->uid, 'reason' => $message->reason];
@@ -457,6 +466,44 @@ final class BankEmailNoticeScanner
                 'postprocess_error' => $postError,
             ];
         }
+    }
+
+    /**
+     * Příliš velkou zprávu si skener zapamatuje (bez těla), aby ji další běhy
+     * nehlásily znovu jako chybu skenu. Uživatel ji vidí v seznamu přeskočených
+     * zpráv u stavu schránky a zpracuje ručně.
+     *
+     * Vrací `null`, když se má zpráva nahlásit jako chyba (první výskyt, nebo ji
+     * nejde bezpečně poznat), `too_large_known` pro už zapamatovanou zprávu
+     * a `skipped_old` pro zprávu starší než `process_from_date`.
+     *
+     * @param array<string,mixed> $settings
+     */
+    private function rememberOversized(int $supplierId, array $settings, ImapMessageReadFailure $failure): ?string
+    {
+        $processFrom = trim((string) ($settings['process_from_date'] ?? ''));
+        if ($processFrom !== '' && $failure->date !== null
+            && $failure->date < new \DateTimeImmutable($processFrom . ' 00:00:00')) {
+            return 'skipped_old';
+        }
+        $accountId = (int) ($settings['id'] ?? 0);
+        // Samotné UID bez UIDVALIDITY by po přestavbě schránky ukázalo na jinou zprávu.
+        if ($accountId <= 0 || ($failure->uidValidity === null && $failure->messageId === null)) {
+            return null;
+        }
+        $known = $this->repo->rememberOversizedMessage([
+            'supplier_id' => $supplierId,
+            'imap_account_id' => $accountId,
+            'imap_uid' => $failure->uid,
+            'imap_uidvalidity' => $failure->uidValidity,
+            'message_size' => $failure->size,
+            'message_id' => $failure->messageId,
+            'message_date' => $failure->date?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'),
+            'sender' => $failure->sender,
+            'subject' => $failure->subject,
+            'error_message' => $failure->reason,
+        ]);
+        return $known ? 'too_large_known' : null;
     }
 
     /**

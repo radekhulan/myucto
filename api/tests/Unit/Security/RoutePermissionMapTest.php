@@ -51,6 +51,7 @@ final class RoutePermissionMapTest extends TestCase
             ['DELETE', '/api/purchase-invoice-submissions/7', 'documents.inbox.delete', AccessLevel::WRITE],
             ['GET', '/api/purchase-invoice-submissions/7/preview', 'documents.inbox', AccessLevel::READ],
             ['GET', '/api/purchase-invoice-submissions/email-status', 'documents.inbox', AccessLevel::READ],
+            ['POST', '/api/purchase-invoice-submissions/email-oversized/7/dismiss', 'documents.inbox', AccessLevel::WRITE],
             ['POST', '/api/purchase-invoice-submissions/7/extract', 'documents.inbox', AccessLevel::WRITE],
             ['GET', '/api/portal/purchase-invoice-submissions', 'documents.submit', AccessLevel::WRITE],
             ['GET', '/api/portal/purchase-invoice-submissions/7/preview', 'documents.submit', AccessLevel::WRITE],

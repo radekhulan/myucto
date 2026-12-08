@@ -172,12 +172,27 @@ export interface EmailIntakeAccount {
   last_scan_message: string | null
 }
 
+/** Zpráva, kterou skener schránky kvůli velikosti nestáhl; zpracuje se ručně. */
+export interface EmailOversizedMessage {
+  id: number
+  imap_account_id: number | null
+  imap_account_name: string | null
+  imap_uid: number | null
+  message_size: number | null
+  message_date: string | null
+  sender: string | null
+  subject: string | null
+  processed_at: string
+}
+
 export interface EmailIntakeStatus {
   accounts: EmailIntakeAccount[]
   active: boolean
   days: number
   received: number
   waiting: number
+  oversized_messages: EmailOversizedMessage[]
+  oversized_limit_mb: number
 }
 
 export const purchaseInvoiceSubmissionsApi = {
@@ -187,6 +202,8 @@ export const purchaseInvoiceSubmissionsApi = {
     }).then(r => r.data),
   emailStatus: () =>
     api.get<EmailIntakeStatus>('/purchase-invoice-submissions/email-status').then(r => r.data),
+  dismissOversizedEmail: (id: number) =>
+    api.post<{ dismissed: boolean }>(`/purchase-invoice-submissions/email-oversized/${id}/dismiss`, {}).then(r => r.data),
   /**
    * Doklad, který přišel mimo portál (e-mailem, papírově) — účetní ho vloží do fronty sama.
    * `distribute` pošle každý soubor do firmy podle odběratele (jen firmy s právem na příchozí doklady).

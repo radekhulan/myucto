@@ -195,6 +195,52 @@ final class WebklexImapMailboxClientTest extends TestCase
         self::assertNull($previousBatch[0]->get());
     }
 
+    public function testOversizedMessageCarriesUidValidityAndHeaderWithoutBody(): void
+    {
+        $response = $this->createStub(ImapResponse::class);
+        $response->method('validatedData')->willReturn([6 => 40 * 1024 * 1024]);
+        $connection = $this->createStub(ProtocolInterface::class);
+        $connection->method('sizes')->willReturn($response);
+        $header = new HeaderOnlyWebklexMessageStub([
+            'getUid' => 6,
+            'getMessageId' => '<velka@example.test>',
+            'getFrom' => 'dodavatel@example.test',
+            'getSubject' => 'Faktura se skeny',
+            'getDate' => '2026-02-03 10:00:00',
+        ]);
+        $query = $this->createMock(WhereQuery::class);
+        $query->method('whereAll')->willReturnSelf();
+        $query->method('leaveUnread')->willReturnSelf();
+        $query->method('fetchOrderAsc')->willReturnSelf();
+        $query->method('search')->willReturn(new Collection([6]));
+        $query->expects(self::once())->method('fetchBody')->with(false)->willReturnSelf();
+        $query->expects(self::once())->method('getMessageByUid')->with(6)->willReturn($header);
+        $query->expects(self::never())->method('curate_messages');
+        $folder = $this->createStub(Folder::class);
+        $folder->path = 'INBOX';
+        $folder->method('query')->willReturn($query);
+        $client = $this->createMock(PostProcessImapClientStub::class);
+        $client->method('getConnection')->willReturn($connection);
+        $client->method('getFolderByPath')->willReturn($folder);
+        $client->expects(self::once())->method('openFolder')->with('INBOX', true)->willReturn(['uidvalidity' => 555]);
+        $client->method('connect')->willReturnSelf();
+        $client->method('disconnect')->willReturnSelf();
+        $mailbox = new WebklexImapMailboxClient(new EmailNoticeTextNormalizer(), static fn (): Client => $client);
+
+        $messages = iterator_to_array($mailbox->latest([], 10), false);
+
+        self::assertCount(1, $messages);
+        $failure = $messages[0];
+        self::assertInstanceOf(ImapMessageReadFailure::class, $failure);
+        self::assertTrue($failure->tooLarge);
+        self::assertSame(555, $failure->uidValidity);
+        self::assertSame(40 * 1024 * 1024, $failure->size);
+        self::assertSame('<velka@example.test>', $failure->messageId);
+        self::assertSame('Faktura se skeny', $failure->subject);
+        self::assertSame('dodavatel@example.test', $failure->sender);
+        self::assertSame('2026-02-03', $failure->date?->format('Y-m-d'));
+    }
+
     private function imapClient(Message $message, bool $connect): WebklexImapMailboxClient
     {
         $query = $this->createMock(WhereQuery::class);
@@ -266,4 +312,18 @@ final class MagicWebklexMessageStub
     {
         return $this->values[$method] ?? '';
     }
+}
+
+/** Webklex zpráva načtená jen s hlavičkou; konstruktor knihovny se nevolá. */
+final class HeaderOnlyWebklexMessageStub extends Message
+{
+    /** @param array<string,mixed> $values */
+    public function __construct(private readonly array $values) {}
+
+    public function __call(string $method, array $arguments): mixed
+    {
+        return $this->values[$method] ?? '';
+    }
+
+    public function __destruct() {}
 }
