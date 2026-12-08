@@ -15,6 +15,7 @@ final class InvoicePdfVatSummaryTest extends TestCase
     {
         $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 4) . '/templates/invoice'));
         $twig->addFunction(new TwigFunction('t', static fn (string $cs, string $en): string => $cs));
+        $twig->addFunction(new TwigFunction('meta_rows', \MyInvoice\Service\Pdf\MetaGridLayout::rows(...)));
 
         $html = $twig->render('invoice.twig', [
             'invoice' => [
