@@ -18,6 +18,8 @@ final class TierChangeAction
         'charge_failed'         => 'Platbu se nepodařilo strhnout z uložené karty. Doplatek zaplatíte jinou kartou '
             . 'přes odkaz níž — poslali jsme ho i e-mailem.',
         'card_payment_required' => UpgradeLicenseAction::CARD_PAYMENT_REQUIRED_MESSAGE,
+        'upgrade_in_progress'   => UpgradeLicenseAction::UPGRADE_IN_PROGRESS_MESSAGE,
+        'quote_changed'          => UpgradeLicenseAction::QUOTE_CHANGED_MESSAGE,
         'change_failed'         => 'Změna tarifu se nezdařila.',
     ];
 
