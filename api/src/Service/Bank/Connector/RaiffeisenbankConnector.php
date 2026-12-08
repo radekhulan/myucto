@@ -18,7 +18,7 @@ use MyInvoice\Service\Bank\AccountNumberNormalizer;
 final class RaiffeisenbankConnector implements StructuredBankConnector
 {
     /** Aplikace MyUcto.cz na developers.rb.cz (název bez diakritiky, jinak RB odmítá dávky). */
-    public const DEFAULT_CLIENT_ID = '5018473d-71e6-4609-82ad-75ff622d2288';
+    public const DEFAULT_CLIENT_ID = 's3s7r2hWrEFB0kIIIabSu6TcfwzGIEIB';
 
     public function __construct(
         private readonly RaiffeisenbankPremiumClient $client,
