@@ -54968,7 +54968,7 @@ components:
           type:
           - string
           - 'null'
-          description: Jen v listu. Firma z prvotního dokladu, u bankovního pohybu název protistrany.
+          description: Jen v listu. Firma z prvotního dokladu; u bankovního pohybu partner spárovaného dokladu, jinak název protistrany; u GoPay odběratel faktury.
         partner_ic:
           type:
           - string
@@ -54984,6 +54984,11 @@ components:
           - string
           - 'null'
           description: Jen v listu. Číslo dokladu dodavatele u přijaté faktury.
+        linked_document_no:
+          type:
+          - string
+          - 'null'
+          description: Jen v listu. Číslo dokladu, ke kterému zápis vede (faktura, spárovaná s bankovní úhradou nebo GoPay pohybem).
         tax_date:
           type:
           - string

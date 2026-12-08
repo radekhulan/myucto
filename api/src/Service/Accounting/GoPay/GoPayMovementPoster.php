@@ -317,7 +317,10 @@ final class GoPayMovementPoster
         $receivable = $this->settlementPosting->saldoAccountOrFallback($supplierId, 'invoice', (int) $match['invoice_id'], $receivable);
         $reference = trim((string) ($movement['order_id'] ?? '')) !== ''
             ? (string) $movement['order_id'] : (string) $movement['payment_session_id'];
-        return [$gopay, $receivable, 'GoPay úhrada faktury ' . (string) $match['varsymbol'] . ' (' . $reference . ')'];
+        $description = (new \MyInvoice\Service\Accounting\JournalDescriptionBuilder($this->db))
+            ->forGoPayMovement($supplierId, (int) $match['invoice_id'], $reference)
+            ?? 'GoPay úhrada faktury ' . (string) $match['varsymbol'] . ' (' . $reference . ')';
+        return [$gopay, $receivable, $description];
     }
 
     /**
@@ -347,7 +350,10 @@ final class GoPayMovementPoster
         $match = $this->matchCreditNote($supplierId, $movement);
         $links['credit_note_id'] = (int) $match['id'];
         $receivable = $this->settlementPosting->saldoAccountOrFallback($supplierId, 'invoice', (int) $match['id'], $receivable);
-        return [$receivable, $gopay, 'GoPay vratka k dobropisu ' . (string) $match['varsymbol'] . ' (' . (string) $movement['order_id'] . ')'];
+        $description = (new \MyInvoice\Service\Accounting\JournalDescriptionBuilder($this->db))
+            ->forGoPayMovement($supplierId, (int) $match['id'], (string) $movement['order_id'], storno: true)
+            ?? 'GoPay vratka k dobropisu ' . (string) $match['varsymbol'] . ' (' . (string) $movement['order_id'] . ')';
+        return [$receivable, $gopay, $description];
     }
 
     /** @param array<string,mixed> $movement @return array<string,mixed> */
