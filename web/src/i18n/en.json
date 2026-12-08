@@ -27219,6 +27219,8 @@
     "issue_confirm_cn": "Issue credit note? Once issued it cannot be edited.",
     "issue_no_items": "Invoice must contain at least one item.",
     "issue_failed": "Issue failed",
+    "numbering_template_missing": "The document numbering template is not set. Set it in Settings → Invoice numbering.",
+    "numbering_template_missing_action": "Open invoice numbering",
     "issued_as": "Issued as {varsymbol}",
     "operation_failed": "Operation failed",
     "marked_paid_at": "Marked as paid on {date}",

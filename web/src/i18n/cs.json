@@ -27219,6 +27219,8 @@
     "issue_confirm_cn": "Vystavit dobropis? Po vystavení už ho nelze editovat.",
     "issue_no_items": "Faktura musí mít aspoň jednu položku.",
     "issue_failed": "Vystavení selhalo",
+    "numbering_template_missing": "Není nastavená šablona číselné řady dokladu. Nastavte ji v Nastavení → Číslování faktur.",
+    "numbering_template_missing_action": "Otevřít číslování faktur",
     "issued_as": "Vystaveno jako {varsymbol}",
     "operation_failed": "Operace selhala",
     "marked_paid_at": "Označeno jako zaplacené {date}",

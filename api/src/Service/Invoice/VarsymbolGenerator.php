@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Invoice;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\NumberSeries\NumberSeriesAllocator;
+use MyInvoice\Service\NumberSeries\NumberSeriesException;
 use MyInvoice\Service\NumberSeries\NumberSeriesKinds;
 use PDO;
 use Psr\Log\LoggerInterface;
@@ -122,6 +123,27 @@ final class VarsymbolGenerator
         private readonly NumberSeriesAllocator $numberSeries,
     ) {}
 
+    /** Stabilní kód chyby „pro řadu není šablona čísla" (422), který zobrazí i frontend. */
+    public const ERR_TEMPLATE_MISSING = 'numbering_template_missing';
+
+    /**
+     * Chybějící šablona čísla je řešitelný konfigurační stav (uživatel ji nastaví), ne interní
+     * chyba: vystavení, přečíslování i dávkové cesty ji hlásí stejně přes {@see NumberSeriesException}.
+     */
+    public static function templateMissing(string $invoiceType): NumberSeriesException
+    {
+        $label = match ($invoiceType) {
+            'proforma'    => 'zálohové faktury',
+            'credit_note' => 'dobropisy',
+            self::SIMPLIFIED => 'zjednodušené daňové doklady',
+            default       => 'faktury',
+        };
+        return new NumberSeriesException(
+            self::ERR_TEMPLATE_MISSING,
+            "Pro {$label} není nastavená šablona číselné řady. Nastavte ji v Nastavení → Číslování faktur."
+        );
+    }
+
     /**
      * Číslo pro vystavovaný doklad včetně volby řady z číselníku: řada vybraná na konceptu
      * (`number_series_id`), jinak výchozí řada druhu. Je-li to nová (nativní) řada, číslo
@@ -224,7 +246,7 @@ final class VarsymbolGenerator
      * nastavený, použije se supplier-level template + jeho counter). Totéž platí pro
      * `$revenueCategoryId` = 0.
      *
-     * @throws \InvalidArgumentException pokud typ nemá template ani v clients, ani
+     * @throws NumberSeriesException    pokud typ nemá template ani v clients, ani
      *                                   v revenue_categories, ani v supplier, ani v cfg
      */
     public function next(
@@ -245,10 +267,7 @@ final class VarsymbolGenerator
         [$template, $period, $counterClientId, $counterCategoryId, $invoiceType] =
             $this->resolveTemplateAndPeriod($supplierId, $invoiceType, $clientId, $revenueCategoryId);
         if ($template === '') {
-            throw new \InvalidArgumentException(
-                "Chybí template pro {$invoiceType}: nastav v Systém → Dodavatelé → Číslování faktur,"
-                . " nebo doplň cfg.varsymbol.templates.{$invoiceType}."
-            );
+            throw self::templateMissing($invoiceType);
         }
         // Šablona uložená před validací placeholderů (`{1YY}{CCC}`) by dala číslo
         // s doslovnými závorkami — vystavení raději odmítne, než aby číslo použilo.

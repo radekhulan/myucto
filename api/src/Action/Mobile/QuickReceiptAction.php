@@ -20,6 +20,7 @@ use MyInvoice\Service\Eet\IdempotencyConflictException;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Mobile\QuickReceiptException;
 use MyInvoice\Service\Mobile\QuickReceiptService;
+use MyInvoice\Service\NumberSeries\NumberSeriesException;
 use MyInvoice\Service\Stock\StockException;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -89,6 +90,8 @@ final class QuickReceiptAction
         } catch (CashException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->extra);
         } catch (PostingException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (NumberSeriesException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (StockException $e) {
             return Json::error($response, 'stock.error.' . $e->errorCode, $e->getMessage(), $e->httpStatus, ['items' => $e->details]);
