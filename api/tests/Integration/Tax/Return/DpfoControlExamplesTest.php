@@ -373,6 +373,38 @@ final class DpfoControlExamplesTest extends CashJournalTestCase
         self::assertTrue($after['dpfo_expense_mode']['ok']);
     }
 
+    /**
+     * Kombinace paušálu a skutečných výdajů mezi činnostmi § 7 není přípustná (§ 7 odst. 7
+     * ZDP): uložení profilu ji odmítne s hláškou, starší uložený stav ukáže předfinalizační
+     * kontrola (s akcí do profilu) a chyba podání.
+     */
+    public function testMixedSection7ExpenseModesAreBlocked(): void
+    {
+        $year = 2025;
+        $mixed = [$this->activity('actual', 60, 100000.0, 40000.0), $this->activity('pausal', 60, 50000.0)];
+        try {
+            $this->profiles->upsert($this->supplierId, $year, ['activity_rate' => 60, 'use_actual_expenses' => true, 'activities' => $mixed]);
+            self::fail('Smíšené výdaje § 7 se nesmí uložit.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringContainsString('§ 7 odst. 7', $e->getMessage());
+        }
+
+        // Starší stav uložený před zavedením validace.
+        $this->profiles->upsert($this->supplierId, $year, ['activity_rate' => 60, 'use_actual_expenses' => true, 'activities' => [$mixed[0]]]);
+        $this->db->pdo()->prepare(
+            "UPDATE tax_profile_activities SET expense_mode = 'pausal' WHERE supplier_id = ? AND year = ?"
+        )->execute([$this->supplierId, $year]);
+        $this->db->pdo()->prepare(
+            "INSERT INTO tax_profile_activities (supplier_id, year, name, nace_code, expense_mode, expense_rate, income_amount, expense_amount, active_months, order_index)
+             VALUES (?, ?, 'Druhá', '620000', 'actual', 60, 1000, 500, 12, 1)"
+        )->execute([$this->supplierId, $year]);
+
+        $checks = array_column($this->returns->getReturn($this->supplierId, $year, 'fo', $this->userId)['prefinalize_check']['checks'], null, 'key');
+        self::assertFalse($checks['dpfo_expense_mode_mixed']['ok']);
+        $built = $this->returns->previewXml($this->supplierId, $year, 'fo');
+        self::assertNotEmpty(array_filter($built['business_errors'], static fn (string $e): bool => str_contains($e, '§ 7 odst. 7')));
+    }
+
     // ── pomocníci ────────────────────────────────────────────────────────────
 
     private function finalClosing(int $year): void

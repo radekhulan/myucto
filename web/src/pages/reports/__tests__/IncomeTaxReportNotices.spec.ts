@@ -152,8 +152,9 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
         { key: 'bank_allocation_exceeds_movement', severity: 'warning', ok: false, value: { message: 'Převis', count: 1, sources: [{ source_type: 'bank', source_id: 9, date: '2025-04-01' }] } },
         { key: 'dpfo_expense_mode', severity: 'warning', ok: false, value: { expense_mode: 'pausal', expense_rate: 60 } },
         { key: 'tax_evidence_closing', severity: 'warning', ok: false, value: null },
+        { key: 'dpfo_expense_mode_mixed', severity: 'blocker', ok: false, value: { message: 'Sjednoťte způsob' } },
       ],
-      summary: { ok: 0, warning: 4, blocker: 0, na: 0 },
+      summary: { ok: 0, warning: 4, blocker: 1, na: 0 },
       can_finalize: true,
     }
     const w = await mountPage({ ...makeState('fo'), prefinalize_check: checks })
@@ -162,7 +163,7 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
     expect(links).toHaveLength(2)
     expect(links[0].props('to')).toEqual({ name: 'tax-evidence-cash-journal', query: { year: '2025', classification: 'nezarazeno' } })
     expect(links[1].props('to')).toEqual({ name: 'tax-evidence-cash-journal', query: { year: '2025', source_type: 'bank', source_id: '9' } })
-    expect(w.findAll('[data-test="prefinalize-open-profile"]')).toHaveLength(2)
+    expect(w.findAll('[data-test="prefinalize-open-profile"]')).toHaveLength(3)
     expect(w.text()).toContain('taxReturn.check_issue_count')
     // Neznámý klíč nálezu nesmí zobrazit holý překladový klíč.
     expect(w.text()).not.toContain('taxReturn.check_cash_journal')

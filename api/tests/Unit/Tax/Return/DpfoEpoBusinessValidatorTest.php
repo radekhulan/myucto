@@ -93,6 +93,26 @@ final class DpfoEpoBusinessValidatorTest extends TestCase
         );
     }
 
+    /**
+     * § 7 odst. 7 ZDP a popis struktury DPFDP7 (kc_vyd7, vyd7proc): výdaje se uplatní
+     * u všech činností § 7 stejně — buď prokázané, nebo procentem z příjmů; „vede-li
+     * poplatník daňovou evidenci, nelze zároveň uplatnit výdaje procentem z příjmů".
+     */
+    public function testMixedSection7ExpenseModesAreRejected(): void
+    {
+        $data = self::sourceData(2, 1000.0, 800.0);
+        $data['activities'][1]['expense_mode'] = 'pausal';
+        $data['activities'][1]['expense_rate'] = 60;
+        $result = (new DpfoReturnCalculator())->compute($data, [], [], TaxConstants::forYear(2025));
+        $errors = (new DpfoEpoBusinessValidator())->validate($result, $data);
+
+        self::assertNotEmpty(array_filter($errors, static fn (string $e): bool => str_contains($e, '§ 7 odst. 7')));
+        self::assertNotNull(\MyInvoice\Service\Tax\DpfoCalculator::section7ExpenseModeConflict($data['activities']));
+        self::assertNull(\MyInvoice\Service\Tax\DpfoCalculator::section7ExpenseModeConflict(self::sourceData(2, 1000.0, 800.0)['activities']));
+        // Činnosti se skutečnými výdaji při profilu s paušálem — také rozpor.
+        self::assertNotNull(\MyInvoice\Service\Tax\DpfoCalculator::section7ExpenseModeConflict(self::sourceData(1, 1.0, 1.0)['activities'], false));
+    }
+
     private static function sourceData(int $activityCount, float $income, float $expenses): array
     {
         return [

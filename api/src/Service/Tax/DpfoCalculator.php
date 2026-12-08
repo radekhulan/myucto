@@ -167,6 +167,33 @@ final class DpfoCalculator
     }
 
     /**
+     * Rozpor ve způsobu uplatnění výdajů § 7, nebo null. Výdaje se uplatní u všech druhů
+     * samostatných činností stejně — buď prokázané (daňová evidence, účetnictví), nebo
+     * procentem z příjmů (§ 7 odst. 7 ZDP; popis struktury DPFDP7 u kc_vyd7 a kritická
+     * kontrola vyd7proc). Volitelně se ověří i soulad s volbou v daňovém profilu.
+     *
+     * @param list<array<string,mixed>> $activities
+     */
+    public static function section7ExpenseModeConflict(array $activities, ?bool $profileUsesActual = null): ?string
+    {
+        $modes = [];
+        foreach ($activities as $activity) {
+            if (is_array($activity)) {
+                $modes[($activity['expense_mode'] ?? 'pausal') === 'actual' ? 'actual' : 'pausal'] = true;
+            }
+        }
+        if (count($modes) > 1) {
+            return 'Výdaje § 7 se uplatňují u všech činností stejně — buď prokázané, nebo procentem z příjmů '
+                . '(§ 7 odst. 7 ZDP). Sjednoťte způsob uplatnění výdajů u všech činností.';
+        }
+        if ($profileUsesActual !== null && $modes !== [] && isset($modes['actual']) !== $profileUsesActual) {
+            return 'Činnosti § 7 mají jiný způsob uplatnění výdajů než daňový profil roku (§ 7 odst. 7 ZDP: '
+                . 'u všech činností stejně). Sjednoťte způsob u činností a v profilu.';
+        }
+        return null;
+    }
+
+    /**
      * Výdaje více činností §7. Paušální strop se uplatní jednou za sazbu, aby dvě
      * činnosti stejné kategorie nevytvořily dvojnásobný zákonný strop.
      * @param list<array<string,mixed>> $activities

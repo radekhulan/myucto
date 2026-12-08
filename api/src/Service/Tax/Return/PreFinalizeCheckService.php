@@ -10,6 +10,7 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Tax\DpfoCalculator;
 use MyInvoice\Service\Tax\TaxFamilyIdentifierService;
 
 /**
@@ -251,6 +252,14 @@ final class PreFinalizeCheckService
         }
         $checks[] = ['key' => 'dpfo_activities', 'severity' => 'warning', 'ok' => $activitiesOk,
             'overrideable' => false, 'value' => ['count' => count($activities)]];
+        // § 7 odst. 7 ZDP — výdaje u všech činností stejně (blokuje: EPO má kritickou kontrolu).
+        $modeConflict = DpfoCalculator::section7ExpenseModeConflict(
+            array_values($activities),
+            ($podklady['accounting_mode'] ?? '') === 'double_entry' || !array_key_exists('use_actual_expenses', $profile)
+                ? null : !empty($profile['use_actual_expenses']),
+        );
+        $checks[] = ['key' => 'dpfo_expense_mode_mixed', 'severity' => self::BLOCKING, 'ok' => $modeConflict === null,
+            'overrideable' => false, 'value' => $modeConflict === null ? null : ['message' => $modeConflict]];
 
         $closing = is_array($podklady['closing'] ?? null) ? $podklady['closing'] : null;
         $closingOk = ($podklady['accounting_mode'] ?? '') !== 'tax_evidence'

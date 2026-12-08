@@ -34771,6 +34771,7 @@
     "check_dpfo_activities": "Činnosti §7 s platným CZ-NACE",
     "check_tax_evidence_closing": "Dokončená roční uzávěrka daňové evidence",
     "check_osvc_month_statuses": "Měsíční stavy samostatné výdělečné činnosti",
+    "check_dpfo_expense_mode_mixed": "Stejný způsob uplatnění výdajů u všech činností § 7",
     "check_dpfo_expense_mode": "Způsob uplatnění výdajů v daňovém profilu roku",
     "check_dpfo_source": "Neúplný podklad přiznání",
     "check_cash_journal": "Nezařazené pohyby v peněžním deníku",

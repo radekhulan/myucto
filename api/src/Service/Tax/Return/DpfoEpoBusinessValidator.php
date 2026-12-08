@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
+use MyInvoice\Service\Tax\DpfoCalculator;
 use MyInvoice\Service\Tax\TaxFamilyIdentifierService;
 
 final class DpfoEpoBusinessValidator
@@ -30,6 +31,16 @@ final class DpfoEpoBusinessValidator
         }
         if ($activities !== [] && abs($activityIncome - (float) ($s7['income'] ?? 0)) > 0.01) {
             $errors[] = 'DPFO: součet příjmů činností §7 nesouhlasí s řádkem 101.';
+        }
+
+        $profile = (array) ($podklady['profile'] ?? []);
+        $modeConflict = DpfoCalculator::section7ExpenseModeConflict(
+            array_values((array) ($podklady['activities'] ?? $activities)),
+            ($podklady['accounting_mode'] ?? '') === 'double_entry' || !array_key_exists('use_actual_expenses', $profile)
+                ? null : !empty($profile['use_actual_expenses']),
+        );
+        if ($modeConflict !== null) {
+            $errors[] = 'DPFO: ' . $modeConflict;
         }
 
         $sourceActivities = (array) ($podklady['activities'] ?? $activities);

@@ -9,6 +9,7 @@ use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Payroll\Security\PayrollRevealPurpose;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
+use MyInvoice\Service\Tax\DpfoCalculator;
 use MyInvoice\Service\Tax\TaxConstants;
 use PDO;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
@@ -104,6 +105,10 @@ final class TaxProfileRepository
         }
         if (!empty($data['sales_evidence_credit']) && TaxConstants::salesEvidenceCreditTerms($year) === null) {
             throw new \InvalidArgumentException('Slevu na evidenci tržeb lze uplatnit až od roku 2027.');
+        }
+        if (is_array($data['activities'] ?? null)
+            && ($conflict = DpfoCalculator::section7ExpenseModeConflict(array_values($data['activities']))) !== null) {
+            throw new \InvalidArgumentException($conflict);
         }
         $activityRate = (string) ($data['activity_rate'] ?? '60');
         $flatTaxBand = (string) ($data['flat_tax_band'] ?? 'none');

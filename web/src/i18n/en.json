@@ -34771,6 +34771,7 @@
     "check_dpfo_activities": "§7 activities with a valid CZ-NACE code",
     "check_tax_evidence_closing": "Completed annual closing of tax records",
     "check_osvc_month_statuses": "Monthly self-employment statuses",
+    "check_dpfo_expense_mode_mixed": "Same expense method for all § 7 activities",
     "check_dpfo_expense_mode": "Expense method in the year's tax profile",
     "check_dpfo_source": "Incomplete return source data",
     "check_cash_journal": "Unclassified movements in the cash journal",

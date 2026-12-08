@@ -117,7 +117,7 @@ function switchTab(tab: TabKey) {
 // Předfinalizační kontroly: každý nález má v UI cestu k opravě. Profil, činnosti, rodina
 // a roční uzávěrka se upravují na záložce Úpravy, nálezy podkladů v peněžním deníku
 // (jeden pohyb rovnou se zaměřeným řádkem).
-const PROFILE_CHECKS = new Set(['dpfo_activities', 'dpfo_children', 'dpfo_spouse', 'osvc_month_statuses', 'tax_evidence_closing', 'dpfo_expense_mode'])
+const PROFILE_CHECKS = new Set(['dpfo_activities', 'dpfo_expense_mode_mixed', 'dpfo_children', 'dpfo_spouse', 'osvc_month_statuses', 'tax_evidence_closing', 'dpfo_expense_mode'])
 const CASH_JOURNAL_CHECKS = new Set(['cash_journal', 'cash_journal_error', 'bank_allocation_exceeds_movement', 'bank_allocation_below_movement', 'orphan_bank_payments', 'fx_rate_missing'])
 function checkTitle(key: string): string {
   return te('taxReturn.check_' + key) ? t('taxReturn.check_' + key) : t('taxReturn.check_dpfo_source')
@@ -467,7 +467,9 @@ async function downloadReportPdf() {
 }
 
 function addActivity() {
-  profile.activities!.push({ name: '', nace_code: '', expense_mode: 'pausal', expense_rate: 60,
+  // § 7 odst. 7 ZDP: výdaje u všech činností stejně — nová činnost přebírá způsob těch stávajících.
+  const mode = profile.activities![0]?.expense_mode ?? (profile.use_actual_expenses ? 'actual' : 'pausal')
+  profile.activities!.push({ name: '', nace_code: '', expense_mode: mode, expense_rate: 60,
     income: 0, expenses: 0, active_months: 12 } as TaxActivity)
 }
 function addChild() {
