@@ -24,6 +24,8 @@ final class UpgradeLicenseAction
      */
     public const CARD_PAYMENT_REQUIRED_MESSAGE = 'Předplatné nemá uloženou platební kartu, změnu proto '
         . 'zaplatíte jednorázově kartou. Otevřete odkaz k platbě.';
+    public const UPGRADE_IN_PROGRESS_MESSAGE = 'Předchozí změna licence se ještě zpracovává. Zkuste to prosím za chvíli.';
+    public const QUOTE_CHANGED_MESSAGE = 'Cena se mezitím změnila. Nechte si prosím spočítat aktuální cenu znovu.';
 
     private const ERROR_MESSAGES = [
         'invalid_key'           => 'Aktivní licence nenalezena. Nejprve aktivujte licenční klíč.',
@@ -34,6 +36,8 @@ final class UpgradeLicenseAction
         'charge_failed'         => 'Platbu se nepodařilo strhnout z uložené karty. Doplatek zaplatíte '
             . 'jinou kartou přes odkaz níž — poslali jsme ho i e-mailem.',
         'charge_pending'        => 'Platba se zpracovává. Nekupujte prosím znovu — jakmile ji brána potvrdí, změna se projeví sama.',
+        'upgrade_in_progress'   => self::UPGRADE_IN_PROGRESS_MESSAGE,
+        'quote_changed'         => self::QUOTE_CHANGED_MESSAGE,
         'card_payment_required' => self::CARD_PAYMENT_REQUIRED_MESSAGE,
         'instance_required'     => 'U hostovaného provozu je pro navýšení nutné ověření této instalace.',
         'not_bound'             => 'Tato instalace není k licenci aktivně přiřazená.',
