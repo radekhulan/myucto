@@ -187,6 +187,7 @@ require __DIR__ . '/../vendor/autoload.php';
     '*/api/src/Service/License/LicenseService.php',
     '*/api/src/Service/License/LicenseConsistency.php',
     '*/api/src/Service/Mail/Mailer.php',
+    '*/api/src/Service/Mail/SentMailImapAppender.php',
     '*/api/src/Service/Payroll/Document/Delivery/PayrollDeliveryRecipientResolver.php',
     '*/api/src/Service/Payroll/Document/PayrollDocumentDeliveryLedgerService.php',
     '*/api/src/Service/Payroll/Document/PayrollDocumentStorage.php',

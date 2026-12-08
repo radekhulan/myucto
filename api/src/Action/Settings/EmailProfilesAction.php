@@ -16,6 +16,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Branding\AccentColor;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Mail\EmailProfileSecretRequiredException;
 use MyInvoice\Service\Mail\MailDeliveredArchiveException;
 use MyInvoice\Service\Mail\Mailer;
 use MyInvoice\Service\Mail\SentMailImapAppender;
@@ -146,7 +147,9 @@ final class EmailProfilesAction
             return $locked;
         }
         try {
-            $this->profiles->updateProfile($supplierId, $profileId, $body, RequestAuthorization::isClientType($request));
+            $this->profiles->updateProfile($supplierId, $profileId, $body);
+        } catch (EmailProfileSecretRequiredException $e) {
+            return $this->secretRequired($response, $e);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
         } catch (\PDOException $e) {
@@ -237,12 +240,9 @@ final class EmailProfilesAction
         }
 
         try {
-            $profile = $this->profiles->profileForDraftTest(
-                $supplierId,
-                $profileData,
-                $profileId,
-                RequestAuthorization::isClientType($request),
-            );
+            $profile = $this->profiles->profileForDraftTest($supplierId, $profileData, $profileId);
+        } catch (EmailProfileSecretRequiredException $e) {
+            return $this->secretRequired($response, $e);
         } catch (\InvalidArgumentException $e) {
             if ($profileId !== null && $this->profiles->findProfile($supplierId, $profileId) === null) {
                 return Json::error($response, 'not_found', 'E-mailový profil nenalezen.', 404);
@@ -314,16 +314,23 @@ final class EmailProfilesAction
             : $body;
         unset($profileData['id'], $profileData['profile_id'], $profileData['profile']);
 
-        return $this->profiles->imapProbeSettingsForDraft(
-            $supplierId,
-            $profileData,
-            $profileId,
-            RequestAuthorization::isClientType($request),
-        );
+        return $this->profiles->imapProbeSettingsForDraft($supplierId, $profileData, $profileId);
+    }
+
+    /**
+     * Změna cíle nebo oslabení TLS bez nového hesla. `field` říká UI, u kterého
+     * pole má chybu ukázat, aby uživatel věděl, co vyplnit znovu.
+     */
+    private function secretRequired(Response $response, EmailProfileSecretRequiredException $e): Response
+    {
+        return Json::error($response, EmailProfileSecretRequiredException::CODE, $e->getMessage(), 400, ['field' => $e->field]);
     }
 
     private function imapProbeError(Request $request, Response $response, array $args, \InvalidArgumentException $e): Response
     {
+        if ($e instanceof EmailProfileSecretRequiredException) {
+            return $this->secretRequired($response, $e);
+        }
         $profileId = $this->imapProfileId($request, $args);
         if ($profileId !== null && $this->profiles->findProfile($this->supplierId($request), $profileId) === null) {
             return Json::error($response, 'not_found', 'E-mailový profil nenalezen.', 404);
@@ -408,6 +415,9 @@ final class EmailProfilesAction
                 'code' => $profile['code'] ?? null,
                 'to' => $recipient,
                 'draft' => $draft,
+                'transport_type' => $profile['transport_type'] ?? 'global',
+                'smtp_host' => $profile['smtp_host'] ?? null,
+                'imap_host' => !empty($profile['imap_sent_enabled']) ? ($profile['imap_host'] ?? null) : null,
                 'error' => mb_substr($e->getMessage(), 0, 500),
             ]);
 
@@ -420,6 +430,8 @@ final class EmailProfilesAction
             'to' => $recipient,
             'draft' => $draft,
             'transport_type' => $profile['transport_type'] ?? 'global',
+            'smtp_host' => $profile['smtp_host'] ?? null,
+            'imap_host' => !empty($profile['imap_sent_enabled']) ? ($profile['imap_host'] ?? null) : null,
             'smtp_response' => $smtpResponse,
             'imap_append_status' => $imapAppend['status'] ?? 'skipped',
             'imap_append_folder' => $imapAppend['folder'] ?? null,

@@ -31032,6 +31032,8 @@
     "email_profile_smtp_password": "Heslo",
     "email_profile_smtp_access_token": "OAuth2 access token",
     "email_profile_smtp_password_keep": "Ponechat uložené heslo/token",
+    "email_profile_secret_required": "Měníte cíl nebo zabezpečení spojení. Uložené heslo proto nelze použít, vyplňte ho znovu.",
+    "email_profile_secret_retype": "Zadejte heslo znovu",
     "email_profile_sendmail_command": "Sendmail příkaz",
     "email_profile_sendmail_command_ph": "/usr/sbin/sendmail -bs",
     "email_profile_configure_imap_sent": "Ukládat kopii do IMAP složky odeslané pošty",

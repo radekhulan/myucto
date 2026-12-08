@@ -31032,6 +31032,8 @@
     "email_profile_smtp_password": "Password",
     "email_profile_smtp_access_token": "OAuth2 access token",
     "email_profile_smtp_password_keep": "Keep stored password/token",
+    "email_profile_secret_required": "You are changing the connection target or its security. The saved password cannot be used, enter it again.",
+    "email_profile_secret_retype": "Enter the password again",
     "email_profile_sendmail_command": "Sendmail command",
     "email_profile_sendmail_command_ph": "/usr/sbin/sendmail -bs",
     "email_profile_configure_imap_sent": "Save a copy to the IMAP Sent folder",

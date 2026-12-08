@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch, useId } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   settingsApi,
@@ -8,6 +8,7 @@ import {
   type EmailProfilePayload,
   type SigningProfile,
 } from '@/api/settings'
+import { apiErrorCode } from '@/api/errors'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
@@ -56,6 +57,14 @@ const configureDkim = ref(false)
 const configureImapSent = ref(false)
 const validationErrors = ref<string[]>([])
 const validationScope = ref<'profile' | 'imap' | null>(null)
+/**
+ * Server odmítl použít uložené heslo, protože se mění cíl (server, port,
+ * šifrování, uživatel) nebo se vypíná kontrola certifikátu. Hláška se ukáže
+ * přímo u pole, které je potřeba vyplnit znovu.
+ */
+const secretRequired = ref<{ field: 'smtp_password' | 'imap_password'; message: string } | null>(null)
+const smtpPasswordInput = ref<HTMLInputElement | null>(null)
+const imapPasswordInput = ref<HTMLInputElement | null>(null)
 const draftTestFeedback = ref<{
   status: 'success' | 'error'
   title: string
@@ -176,12 +185,12 @@ const smimeIdentityClass = computed(() => {
 const smtpPasswordRequired = computed(() =>
   draft.transport_type === 'smtp'
   && draft.smtp_auth_enabled
-  && (editingId.value === null || !editingHasSmtpPassword.value),
+  && (editingId.value === null || !editingHasSmtpPassword.value || secretRequired.value?.field === 'smtp_password'),
 )
 const imapUsesMicrosoft = computed(() => draft.imap_auth_mode === 'microsoft365')
 const imapPasswordRequired = computed(() =>
   configureImapSent.value && !imapUsesMicrosoft.value
-  && (editingId.value === null || !editingHasImapPassword.value),
+  && (editingId.value === null || !editingHasImapPassword.value || secretRequired.value?.field === 'imap_password'),
 )
 const imapOAuthSecretSaved = computed(() => {
   const profile = profiles.value.find(row => row.id === editingId.value)
@@ -232,6 +241,14 @@ watch(
 )
 
 watch(
+  () => [draft.smtp_password, draft.imap_password],
+  () => {
+    const field = secretRequired.value?.field
+    if (field !== undefined && String(draft[field] || '').trim() !== '') secretRequired.value = null
+  },
+)
+
+watch(
   () => [
     configureImapSent.value,
     draft.imap_host,
@@ -268,6 +285,7 @@ async function load() {
 }
 
 function resetDraft() {
+  secretRequired.value = null
   editingId.value = null
   editingHasSmtpPassword.value = false
   editingHasImapPassword.value = false
@@ -329,6 +347,7 @@ function newProfile() {
 }
 
 function editProfile(profile: EmailProfile) {
+  secretRequired.value = null
   draftTestFeedback.value = null
   validationErrors.value = []
   validationScope.value = null
@@ -488,6 +507,7 @@ async function saveProfile() {
     resetDraft()
     toast.success(t('settings.email_profile_saved'))
   } catch (e: any) {
+    showSecretRequired(e)
     toast.error(e?.response?.data?.error?.message || t('common.error'))
     return
   } finally {
@@ -548,6 +568,7 @@ async function testDraftProfile() {
     }
     toast.success(t('settings.email_profile_test_sent', { email: recipients }))
   } catch (e: any) {
+    showSecretRequired(e)
     const message = e?.response?.data?.error?.message || t('settings.email_profile_test_failed')
     draftTestFeedback.value = {
       status: 'error',
@@ -577,6 +598,7 @@ async function browseImapFolders() {
       toast.info(t('settings.email_profile_imap_folders_none'))
     }
   } catch (e: any) {
+    showSecretRequired(e)
     toast.error(
       e?.response?.data?.message
       || e?.response?.data?.error?.message
@@ -598,6 +620,7 @@ async function testImapSettings() {
     await settingsApi.testEmailProfileImapSettings(imapBrowsePayload(), editingId.value, props.clientScoped)
     toast.success(t('settings.email_profile_imap_test_ok', { folder: imapFolderDisplayName(draft.imap_folder || 'Sent') }))
   } catch (e: any) {
+    showSecretRequired(e)
     toast.error(
       e?.response?.data?.message
       || e?.response?.data?.error?.message
@@ -606,6 +629,16 @@ async function testImapSettings() {
   } finally {
     testingImapSettings.value = false
   }
+}
+
+function showSecretRequired(e: any) {
+  if (apiErrorCode(e) !== 'secret_required') return
+  const field = e?.response?.data?.error?.field === 'imap_password' ? 'imap_password' : 'smtp_password'
+  secretRequired.value = {
+    field,
+    message: e?.response?.data?.error?.message || t('settings.email_profile_secret_required'),
+  }
+  void nextTick(() => (field === 'imap_password' ? imapPasswordInput : smtpPasswordInput).value?.focus())
 }
 
 function selectImapFolder(folder: string) {
@@ -940,9 +973,12 @@ function certificateCommonName(subject: string | null | undefined): string | nul
                 {{ draft.smtp_auth_type === 'XOAUTH2' ? t('settings.email_profile_smtp_access_token') : t('settings.email_profile_smtp_password') }}
                 <span v-if="smtpPasswordRequired" class="ml-0.5 text-danger-600" :title="t('common.required')" aria-hidden="true">*</span>
                 <span v-if="smtpPasswordRequired" class="sr-only">{{ t('common.required') }}</span>
-                <input v-model="draft.smtp_password" type="password" autocomplete="new-password" :required="smtpPasswordRequired"
-                  :placeholder="editingId === null ? '' : t('settings.email_profile_smtp_password_keep')"
-                  class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" />
+                <input ref="smtpPasswordInput" v-model="draft.smtp_password" type="password" autocomplete="new-password" :required="smtpPasswordRequired"
+                  :placeholder="secretRequired?.field === 'smtp_password' ? t('settings.email_profile_secret_retype') : editingId === null ? '' : t('settings.email_profile_smtp_password_keep')"
+                  :aria-invalid="secretRequired?.field === 'smtp_password' ? 'true' : undefined"
+                  :class="['mt-1 w-full rounded-md border bg-surface px-3 py-2 text-sm', secretRequired?.field === 'smtp_password' ? 'border-danger-400' : 'border-neutral-300']" />
+                <span v-if="secretRequired?.field === 'smtp_password'" role="alert" data-testid="smtp-secret-required"
+                  class="mt-1 block text-xs font-normal text-danger-700">{{ secretRequired.message }}</span>
               </label>
             </div>
           </div>
@@ -1026,9 +1062,12 @@ function certificateCommonName(subject: string | null | undefined): string | nul
                 {{ t('settings.email_profile_imap_password') }}
                 <span v-if="imapPasswordRequired" class="ml-0.5 text-danger-600" :title="t('common.required')" aria-hidden="true">*</span>
                 <span v-if="imapPasswordRequired" class="sr-only">{{ t('common.required') }}</span>
-                <input v-model="draft.imap_password" type="password" autocomplete="new-password" :required="imapPasswordRequired"
-                  :placeholder="editingId === null ? '' : t('settings.email_profile_smtp_password_keep')"
-                  class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" />
+                <input ref="imapPasswordInput" v-model="draft.imap_password" type="password" autocomplete="new-password" :required="imapPasswordRequired"
+                  :placeholder="secretRequired?.field === 'imap_password' ? t('settings.email_profile_secret_retype') : editingId === null ? '' : t('settings.email_profile_smtp_password_keep')"
+                  :aria-invalid="secretRequired?.field === 'imap_password' ? 'true' : undefined"
+                  :class="['mt-1 w-full rounded-md border bg-surface px-3 py-2 text-sm', secretRequired?.field === 'imap_password' ? 'border-danger-400' : 'border-neutral-300']" />
+                <span v-if="secretRequired?.field === 'imap_password'" role="alert" data-testid="imap-secret-required"
+                  class="mt-1 block text-xs font-normal text-danger-700">{{ secretRequired.message }}</span>
               </label>
             </div>
             <label class="block text-xs font-medium text-neutral-600">

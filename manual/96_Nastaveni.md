@@ -954,6 +954,11 @@ Profil obsahuje:
 - volitelnou volbu **Ukládat kopii do IMAP složky odeslané pošty**: po úspěšném odeslání přes SMTP se finální MIME zpráva uloží do zadané IMAP složky; IMAP heslo se ukládá šifrovaně; pole složky umí načíst seznam složek z aktuálně vyplněného IMAP účtu a ověřit připojení i cílovou složku včetně testovacího zápisu bez uložení profilu; lze nastavit timeout, označení uložené kopie jako přečtené a chování při chybě IMAP uložení,
 - přepínače **Výchozí profil** a **Aktivní**.
 
+Uložené SMTP a IMAP heslo (nebo token) aplikace nikdy nezobrazí a použije ho jen pro server, pro který bylo zadané.
+Když v profilu změníte server, port, šifrování, uživatele nebo typ ověření, případně vypnete ověření certifikátu,
+je nutné heslo vyplnit znovu. Platí to pro uložení profilu, test i načtení IMAP složek a formulář chybu ukáže přímo
+u pole hesla. Přepnutí na výchozí globální transport nebo vypnutí ověření heslo nevyžaduje, uložené heslo se tím smaže.
+
 Akce **Test** je ve formuláři profilu i u každého uloženého profilu. Test použije přímo vybraný profil, i když není výchozí,
 takže ověřuje jeho From, Reply-To, DKIM/S/MIME, transport i volitelné uložení do IMAP složky. Po testu formulář zobrazí
 buď chybu vrácenou serverem, nebo informaci, že transport e-mail přijal, včetně poslední SMTP odpovědi, pokud ji aplikace
