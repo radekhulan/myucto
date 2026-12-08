@@ -75,7 +75,7 @@ final readonly class NonprofitFundDecreases
             FROM nonprofit_tax_fund_decreases d ' . self::validJoin() . "
             WHERE d.supplier_id=? AND d.receipt_line_id IN ({$marks})" . ($exceptPeriod === null ? '' : ' AND d.period_id<>?')
             . ($withManualReleases ? '' : " AND d.kind='decrease'")
-            . ' AND ' . self::validWhere() . ' GROUP BY d.receipt_line_id' . ($currentRead ? ' FOR UPDATE' : ''));
+            . ' AND ' . self::validWhere($supplierId) . ' GROUP BY d.receipt_line_id' . ($currentRead ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, ...$receiptLineIds, ...($exceptPeriod === null ? [] : [$exceptPeriod])]);
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['receipt_line_id']] = (int) $row['amount'];
@@ -113,7 +113,7 @@ final readonly class NonprofitFundDecreases
             " . self::validJoin() . "
             WHERE s.supplier_id=? AND s.id IN ({$marks})
                 AND COALESCE(e.entry_date, (SELECT dp.ends_on FROM accounting_periods dp WHERE dp.supplier_id=d.supplier_id AND dp.id=d.period_id))>=se.entry_date
-                AND " . self::validWhere()
+                AND " . self::validWhere($supplierId)
             . ' GROUP BY s.id' . ($currentRead ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, ...$carried]);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['id']] = (int) $row['amount'];
@@ -161,10 +161,7 @@ final readonly class NonprofitFundDecreases
                 WHERE l.supplier_id=? AND l.account_id IN (SELECT account_id FROM src) AND l.side='debit' AND e.posted_at IS NOT NULL
                     AND e.entry_date>=(SELECT MIN(entry_date) FROM src)
                     AND e.source_type NOT IN ('closing','profit_distribution','nonprofit_capital') AND NOT " . NonprofitFundOpening::entrySql('e') . "
-                    AND " . self::notReversed() . "
-                    AND NOT EXISTS (SELECT 1 FROM journal_entries o WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id)
-                    AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id=l.supplier_id
-                        AND rp.reversal_entry_id=l.entry_id AND rp.reversal_pair_no=l.pair_no)
+                    AND " . self::notVoided($supplierId) . "
                     AND NOT EXISTS (SELECT 1 FROM nonprofit_tax_assessments a
                         JOIN nonprofit_tax_snapshot_manifests m ON m.supplier_id=a.supplier_id AND m.id=a.source_manifest_id
                         WHERE a.supplier_id=e.supplier_id AND a.period_id=e.period_id AND a.status<>'withdrawn'
@@ -201,7 +198,7 @@ final readonly class NonprofitFundDecreases
         $marks = implode(',', array_fill(0, count($lineIds), '?'));
         $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND NOT (" . self::notReversed() . ')' . ($currentRead ? ' FOR UPDATE' : ''));
+            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND NOT (" . self::notReversed($supplierId) . ')' . ($currentRead ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, ...$lineIds]);
         return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
     }
@@ -233,7 +230,7 @@ final readonly class NonprofitFundDecreases
         $marks = implode(',', array_fill(0, count($fundLineIds), '?'));
         $stmt = $this->db->pdo()->prepare('SELECT l.id FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE l.supplier_id=? AND l.id IN (' . $marks . ') AND NOT (' . self::notVoided() . ')' . ($currentRead ? ' FOR UPDATE' : ''));
+            WHERE l.supplier_id=? AND l.id IN (' . $marks . ') AND NOT (' . self::notVoided($supplierId) . ')' . ($currentRead ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, ...$fundLineIds]);
         return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
     }
@@ -245,25 +242,30 @@ final readonly class NonprofitFundDecreases
      * přepsané řádky zápisu (chybějící řádek) ho neruší, strážce ho čte z řádků revize. Storno zápisu s přepsanými řádky
      * se proto projeví až novým posouzením roku zúčtování, ve strážci i zde (limit zůstane nižší, ne vyšší).
      */
-    private static function validWhere(): string
+    private static function validWhere(int $supplierId): string
     {
         return 'd.assessment_id=(SELECT a.id FROM nonprofit_tax_assessments a WHERE a.supplier_id=d.supplier_id
                 AND a.period_id=d.period_id ORDER BY a.revision_no DESC LIMIT 1) AND (CASE WHEN d.kind=' . "'manual_release'"
-            . ' THEN l.id IS NULL OR (' . self::notVoided() . ') ELSE l.id IS NOT NULL AND ' . self::notReversed() . ' END)';
+            . ' THEN l.id IS NULL OR (' . self::notVoided($supplierId) . ') ELSE l.id IS NOT NULL AND ' . self::notReversed($supplierId) . ' END)';
     }
 
-    /** Řádek `l` zápisu `e` není stornovaný ani sám stornem (celý zápis ani jeho dvojice). */
-    private static function notVoided(): string
+    /**
+     * Řádek `l` zápisu `e` není stornovaný ani sám stornem (celý zápis ani jeho dvojice). Firma je v poddotazech
+     * konstantou, ne korelací: MariaDB (`exists_to_in`) je převádí na materializaci a korelaci vytáhne ven, takže by
+     * materializace procházela storna všech firem.
+     */
+    private static function notVoided(int $supplierId): string
     {
-        return self::notReversed() . ' AND NOT EXISTS (SELECT 1 FROM journal_entries o WHERE o.supplier_id=e.supplier_id AND o.reversed_by=e.id)
-            AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id=l.supplier_id
-                AND rp.reversal_entry_id=l.entry_id AND rp.reversal_pair_no=l.pair_no)';
+        return self::notReversed($supplierId) . " AND NOT EXISTS (SELECT 1 FROM journal_entries o
+                WHERE o.supplier_id={$supplierId} AND o.reversed_by IS NOT NULL AND o.reversed_by=e.id)
+            AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id={$supplierId}
+                AND rp.reversal_entry_id=l.entry_id AND rp.reversal_pair_no=l.pair_no)";
     }
 
-    /** Řádek úbytku `l` zápisu `e` není stornovaný (celý zápis ani jeho dvojice). */
-    private static function notReversed(): string
+    /** Řádek úbytku `l` zápisu `e` není stornovaný (celý zápis ani jeho dvojice); firma jako v {@see notVoided()}. */
+    private static function notReversed(int $supplierId): string
     {
-        return '(e.reversed_by IS NULL AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr WHERE pr.supplier_id=l.supplier_id
-                AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no))';
+        return "(e.reversed_by IS NULL AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr WHERE pr.supplier_id={$supplierId}
+                AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no))";
     }
 }
