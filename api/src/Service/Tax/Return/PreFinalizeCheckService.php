@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Tax\DpfoCalculator;
 use MyInvoice\Service\Tax\TaxFamilyIdentifierService;
+use MyInvoice\Service\Tax\TaxOfficeCatalog;
 
 /**
  * Předfinalizační kontrolní checklist přiznání k dani z příjmů („závěrková kontrola
@@ -84,6 +85,7 @@ final class PreFinalizeCheckService
         ));
         if ($type === 'fo') {
             array_push($checks, ...$this->dpfoChecks($podklady, (array) ($computation['result'] ?? []), $year));
+            $checks[] = $this->checkTaxOffice($supplierId);
         }
 
         $summary = ['ok' => 0, 'warning' => 0, 'blocker' => 0, 'na' => 0];
@@ -288,6 +290,24 @@ final class PreFinalizeCheckService
             'overrideable' => false, 'value' => ['months' => count($months)]];
 
         return $checks;
+    }
+
+    /**
+     * Kód FÚ a územního pracoviště z Nastavení firmy proti číselníku EPO. Ukládání je
+     * hlídá, starší nebo převzatá data ale mohou nést kód mzdových podání nebo pracoviště
+     * jiného úřadu — EPO takové podání odmítne nebo vytkne.
+     */
+    private function checkTaxOffice(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT financial_office_code, workplace_code FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $office = trim((string) ($row['financial_office_code'] ?? ''));
+        $workplace = trim((string) ($row['workplace_code'] ?? ''));
+        $ok = $office !== '' && TaxOfficeCatalog::officeName($office) !== null
+            && ($workplace === '' || TaxOfficeCatalog::officeOfWorkplace($workplace) === ltrim($office, '0'));
+        return ['key' => 'tax_office_code', 'severity' => 'warning', 'ok' => $ok, 'overrideable' => false,
+            'value' => ['office' => $office, 'workplace' => $workplace]];
     }
 
     /** @param array<string,mixed>|null $period */

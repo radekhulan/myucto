@@ -1014,6 +1014,16 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <template v-else-if="c.value?.message">
               {{ c.value.message }}<span v-if="Number(c.value?.count ?? 0) > 1"> · {{ t('taxReturn.check_issue_count', { n: Number(c.value?.count) }) }}</span>
             </template>
+            <template v-else-if="c.key === 'tax_office_code' && !c.ok">
+              {{ t('taxReturn.check_tax_office_detail', { office: String(c.value?.office || '—'), workplace: String(c.value?.workplace || '—') }) }}
+            </template>
+            <div v-if="!c.ok && c.key === 'tax_office_code'" class="mt-1 flex flex-wrap items-center gap-2">
+              <RouterLink :to="{ name: 'admin-settings', query: { tab: 'accounting' } }"
+                :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="prefinalize-open-settings">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                {{ t('taxReturn.check_open_settings') }}
+              </RouterLink>
+            </div>
             <div v-if="!c.ok && !c.na && (PROFILE_CHECKS.has(c.key) || CASH_JOURNAL_CHECKS.has(c.key))" class="mt-1 flex flex-wrap items-center gap-2">
               <button v-if="PROFILE_CHECKS.has(c.key)" type="button" @click="switchTab('upravy')"
                 :class="[btnOutline('primary'), 'whitespace-nowrap']" data-test="prefinalize-open-profile">

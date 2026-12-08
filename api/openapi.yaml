@@ -10386,6 +10386,9 @@ paths:
         z účtové osnovy firmy, jinak 422 `invalid_account`. Totéž platí pro
         `foreign_payable_account_code`, který navíc nesmí být syntetika s víc
         analytikami (`account_not_posting_level`).
+        `financial_office_code` a `workplace_code` musí být kódy z číselníku EPO
+        (úřad `c_ufo`, pracoviště `c_pracufo`) a pracoviště musí patřit k úřadu,
+        jinak 422 `validation_failed`.
       requestBody:
         required: true
         content:
@@ -10410,7 +10413,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '422':
-          description: Účet závazku pro účtenky (`receipt_payable_account_code`) nebo pro zahraniční dodavatele (`foreign_payable_account_code`) není závazkový účet z osnovy firmy, na který lze účtovat
+          description: Účet závazku pro účtenky (`receipt_payable_account_code`) nebo pro zahraniční dodavatele (`foreign_payable_account_code`) není závazkový účet z osnovy firmy, na který lze účtovat, nebo kód finančního úřadu či územního pracoviště není v číselníku EPO (`validation_failed`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

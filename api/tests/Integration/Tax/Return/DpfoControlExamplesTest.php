@@ -446,6 +446,22 @@ final class DpfoControlExamplesTest extends CashJournalTestCase
         self::assertSame([], array_values(array_filter($built['warnings'], static fn (string $w): bool => str_contains($w, 'samostatnou přílohu'))));
     }
 
+    /** Neplatný kód FÚ / cizí pracoviště u existující firmy hlásí předfinalizační kontrola. */
+    public function testPrefinalizeFlagsInvalidTaxOffice(): void
+    {
+        $year = 2025;
+        $key = fn (): array => array_column($this->returns->getReturn($this->supplierId, $year, 'fo', $this->userId)['prefinalize_check']['checks'], null, 'key');
+        self::assertTrue($key()['tax_office_code']['ok']);
+
+        $this->db->pdo()->prepare("UPDATE supplier SET workplace_code = '2301' WHERE id = ?")->execute([$this->supplierId]);
+        self::assertFalse($key()['tax_office_code']['ok']);
+
+        $this->db->pdo()->prepare("UPDATE supplier SET financial_office_code = '2000', workplace_code = NULL WHERE id = ?")->execute([$this->supplierId]);
+        $check = $key()['tax_office_code'];
+        self::assertFalse($check['ok']);
+        self::assertSame('2000', $check['value']['office']);
+    }
+
     // ── pomocníci ────────────────────────────────────────────────────────────
 
     private function finalClosing(int $year): void

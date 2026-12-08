@@ -153,6 +153,7 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
         { key: 'dpfo_expense_mode', severity: 'warning', ok: false, value: { expense_mode: 'pausal', expense_rate: 60 } },
         { key: 'tax_evidence_closing', severity: 'warning', ok: false, value: null },
         { key: 'dpfo_expense_mode_mixed', severity: 'blocker', ok: false, value: { message: 'Sjednoťte způsob' } },
+        { key: 'tax_office_code', severity: 'warning', ok: false, value: { office: '2000', workplace: '' } },
       ],
       summary: { ok: 0, warning: 4, blocker: 1, na: 0 },
       can_finalize: true,
@@ -164,6 +165,8 @@ describe('IncomeTaxReport.vue: upozornění DPPO', () => {
     expect(links[0].props('to')).toEqual({ name: 'tax-evidence-cash-journal', query: { year: '2025', classification: 'nezarazeno' } })
     expect(links[1].props('to')).toEqual({ name: 'tax-evidence-cash-journal', query: { year: '2025', source_type: 'bank', source_id: '9' } })
     expect(w.findAll('[data-test="prefinalize-open-profile"]')).toHaveLength(3)
+    const settings = w.findAllComponents({ name: 'RouterLink' }).find(c => c.attributes('data-test') === 'prefinalize-open-settings')
+    expect(settings?.props('to')).toEqual({ name: 'admin-settings', query: { tab: 'accounting' } })
     expect(w.text()).toContain('taxReturn.check_issue_count')
     // Neznámý klíč nálezu nesmí zobrazit holý překladový klíč.
     expect(w.text()).not.toContain('taxReturn.check_cash_journal')
