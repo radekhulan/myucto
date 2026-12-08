@@ -14,7 +14,7 @@ use MyInvoice\Service\Tax\TaxOfficeCatalog;
  *
  * Struktura dle `api/xsd/dpfdp7_epo2.xsd` (bez namespace, xs:sequence — pořadí vět!):
  *   Pisemnost(nazevSW,verzeSW) > DPFDP7(verzePis) > VetaD, VetaP, VetaO, VetaS, VetaA,
- *   VetaB, VetaT, Vetac, VetaU, VetaC, VetaE, VetaV, VetaJ, VetaN
+ *   VetaB, VetaT, Vetac, VetaU, VetaC, VetaE, VetaV, VetaJ, VetaM, VetaN, VetaUA, VetaUB, VetaUD
  *
  * - VetaD: povinné (fixní k_uladis="DPF", dokument="DP7", rok, dap_typ, c_ufo_cil,
  *   pln_moc, audit) + slevy/zvýhodnění/zálohy/doplatek (kc_op15_1a, da_slevy35ba, kc_danbonus,
@@ -33,6 +33,8 @@ use MyInvoice\Service\Tax\TaxOfficeCatalog;
  *   podle druhu), {@see buildAppendix2}. Staví se JEN když poplatník má skutečnou
  *   aktivitu §9/§10 (hrubé příjmy nebo výdaje > 0) — prázdná příloha nevzniká.
  * - VetaN: žádost o vrácení přeplatku (jen když vyjde přeplatek, {@see buildVetaN}).
+ * - VetaUA/VetaUB/VetaUD: rozvaha a výkaz zisku a ztráty FO s účetnictvím
+ *   ({@see StatementAppendixBuilder}, sdílené s DPPO).
  *
  * Hodnoty mapuje z výstupu {@see DpfoReturnCalculator} (klíč fields + s7 + bank_account).
  */
@@ -74,11 +76,14 @@ final class DpfoXmlBuilder
      * @param array<string,mixed> $calc  výstup DpfoReturnCalculator::compute
      * @param array<string,mixed> $meta  volitelně `representation` (výstup {@see TaxRepresentationService::at()},
      *   jinak 'N' bez zástupce) a `pln_moc` (explicitní přebití, BC)
+     * @param array<string,mixed> $appendix účetní výkazy FO s podvojným účetnictvím
+     *   (`balance_sheet`, `income_statement`, `category`, `settings`, `warnings`), ze kterých
+     *   vzniknou VetaUA/UB/UD ({@see StatementAppendixBuilder}); daňová evidence a paušál je nemají
      * @return array{xml:string,warnings:list<string>}
      */
-    public function build(array $supplier, int $year, array $calc, array $meta = []): array
+    public function build(array $supplier, int $year, array $calc, array $meta = [], array $appendix = []): array
     {
-        $warnings = [];
+        $warnings = array_values(array_map('strval', (array) ($appendix['warnings'] ?? [])));
         if (!EpoFormPeriods::dpfoAcceptsYear($year)) {
             $warnings[] = EpoFormPeriods::dpfoUnsupportedWarning($year);
         }
@@ -115,7 +120,25 @@ final class DpfoXmlBuilder
         // $meta['pln_moc'] má přednost (BC pro volající, které si hodnotu dosazují samy).
         $representation = (array) ($meta['representation'] ?? ['represented' => false]);
         $vetaD->setAttribute('pln_moc', (string) ($meta['pln_moc'] ?? EpoSupplierBlockBuilder::representationFlag($representation)));
-        $vetaD->setAttribute('audit', (string) ($meta['audit'] ?? 'N'));
+        // Účetní výkazy (VetaUA/UB/UD) jen u FO, která vede účetnictví (§ 7 z výsledku
+        // hospodaření). Atributy VetaD k nim podle dpfdp7_epo2.xsd: uv_vyhl (500, kritická
+        // kontrola „číslo vyhlášky musí být vyplněno je-li zadán alespoň 1 výkaz"), d_uv
+        // (povinné, je-li výkaz) a individuální rozsahy rozvahy a VZZ. Souhrnné `uv_rozsah`
+        // se u vyhlášky 500 s individuálními rozsahy podle XSD NEVYPLŇUJE (rozdíl proti DPPO).
+        $statementAppendix = ($s7['accounting_mode'] ?? '') === 'double_entry'
+            && !empty($appendix['balance_sheet']) && !empty($appendix['income_statement']);
+        $settings = (array) ($appendix['settings'] ?? []);
+        $vetaD->setAttribute('audit', (string) ($meta['audit'] ?? ($statementAppendix && !empty($settings['statutory_audit']) ? 'A' : 'N')));
+        if ($statementAppendix) {
+            $vetaD->setAttribute('uv_vyhl', '500');
+            $dUv = $this->formatDate($appendix['balance_sheet']['period']['ends_on'] ?? null);
+            if ($dUv !== '') {
+                $vetaD->setAttribute('d_uv', $dUv);
+            }
+            $vetaD->setAttribute('uv_rozsah_rozv', StatementAppendixBuilder::balanceSheetScopeCode((array) ($appendix['category'] ?? [])));
+            // VZZ se sestavuje vždy v plném rozsahu, stejně jako u DPPO.
+            $vetaD->setAttribute('uv_rozsah_vzz', 'P');
+        }
         // Bydliště mimo ČR — DPPO na to varovalo, DPFO ne, přestože nerezident (§ 2 odst. 3
         // ZDP) má jiný rozsah zdanění i jiný nárok na slevy. Text je SSOT v detektoru.
         $seatWarning = UnsupportedCaseDetector::foreignSeatWarning(
@@ -524,6 +547,19 @@ final class DpfoXmlBuilder
         $vetaN = $this->buildVetaN($dom, $calc, $warnings);
         if ($vetaN !== null) {
             $root->appendChild($vetaN);
+        }
+
+        // ── VetaUA/VetaUB/VetaUD — účetní výkazy FO s účetnictvím, v XSD sekvenci za VetaN
+        // (Vetab/Vetad nestavíme). Stejné věty a stejné součtové vazby jako u DPPO.
+        if ($statementAppendix) {
+            $statementRows = (new StatementAppendixBuilder())->build(
+                $dom,
+                (array) $appendix['balance_sheet'],
+                (array) $appendix['income_statement'],
+            );
+            foreach ([...$statementRows['assets'], ...$statementRows['income_statement'], ...$statementRows['liabilities']] as $el) {
+                $root->appendChild($el);
+            }
         }
 
         return ['xml' => $dom->saveXML() ?: '', 'warnings' => $warnings];

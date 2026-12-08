@@ -434,7 +434,10 @@ potvrzené daňové odpisy a nepeněžní zvýšení či snížení z roční uz
 selže, náhled může zobrazit nouzový fakturační součet. Na neúplné podklady upozorní
 varování, které finalizaci ani export nezakáže.
 U podvojného účetnictví FO vychází § 7 z účtovaných výnosů a nákladů; rozdíl účetních
-a daňových odpisů a neobvyklé mimoúčetní úpravy je nutné prověřit ručně.
+a daňových odpisů a neobvyklé mimoúčetní úpravy je nutné prověřit ručně. Přiznání pak nese
+i rozvahu a výkaz zisku a ztráty účetního období roku (ke konci období, v tisících Kč),
+sestavené stejně jako příloha DPPO. Chybí-li účetní období, předfinalizační kontrola nabídne
+jeho založení; nepodaří-li se výkazy sestavit, upozorní na to varování u XML přiznání.
 
 Nepeněžní úpravy se v oddílu E přílohy č. 1 rozepisují jednotlivě. Pokud je v jednom
 směru více než 99 úprav, export zachová prvních 98 samostatně a ostatní sloučí do
@@ -931,7 +934,6 @@ ještě před podáním.
 | Investiční pobídky (§ 35a/§ 35b) | Přiznání se nevydá. Podmínky se sledují roky zpětně mimo účetnictví. |
 | ATAD, CFC (§ 23e-23h, § 38fa) | Přiznání se nevydá. Úpravy základu daně se nepočítají, základ by byl podhodnocený. |
 | Atypické zdaňovací období | Přiznání se nevydá, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože lhůty, zálohy a roční sazby se odvozují od kalendářního roku. |
-| Fyzická osoba v podvojném účetnictví | Přiznání se nevydá. Účetní výkazy fyzické osoby (věty přílohy DPFDP7) aplikace nesestavuje, podání by odešlo bez povinné přílohy. |
 | Spolupracující osoba (§ 13) - OSVČ | Přiznání se nevydá. Vazba mezi poplatníky se nevede, dílčí základ § 7 by vyšel vyšší, než jaký vám náleží. |
 | Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Přiznání se nevydá. Evidence příjmů a daní po státech se nevede. Samostatný základ daně podle § 16a bez zapnutého příznaku vyvolá aspoň upozornění. |
 | Účetní odpisy hmotného majetku mimo zákonnou definici (§ 24 odst. 2 písm. v) | Evidence majetku ten režim nerozlišuje, ř. 12 tabulky B za hmotný majetek zůstane prázdný - doplňte ho v EPO. Fotovoltaiku § 30b (ř. 9) i nehmotný majetek pořízený od roku 2021 (ř. 12) aplikace vyplní sama. |

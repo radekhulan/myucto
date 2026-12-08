@@ -537,6 +537,7 @@ final class TaxReturnService
                 $year,
                 $this->familyIdentifiers->withFilingIdentifiers($supplierId, $year, $computation['result']),
                 $meta,
+                $this->dpfoStatementAppendix($supplierId, $year, $computation['podklady']),
             );
             $snapshotXml = $built['xml'];
             $snapshot['warnings'] = array_values(array_unique(array_merge($snapshot['warnings'], $built['warnings'])));
@@ -1108,6 +1109,45 @@ final class TaxReturnService
     }
 
     /**
+     * Účetní výkazy pro DPFDP7 FO s podvojným účetnictvím (VetaUA/UB/UD,
+     * {@see StatementAppendixBuilder}): rozvaha a VZZ účetního období roku ze stejného
+     * zdroje jako příloha DPPO ({@see buildDppoAppendix()}). Mimo účetnictví prázdné.
+     * Nezdar se nevynechává potichu, jde ven jako varování přiznání.
+     *
+     * @param array<string,mixed> $podklady
+     * @return array<string,mixed>
+     */
+    private function dpfoStatementAppendix(int $supplierId, int $year, array $podklady): array
+    {
+        if (($podklady['accounting_mode'] ?? '') !== 'double_entry') {
+            return [];
+        }
+        $period = (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year);
+        if ($period === null) {
+            return ['warnings' => [
+                'Účetní výkazy (rozvaha a výkaz zisku a ztráty) nebyly k přiznání připojeny — chybí účetní období roku '
+                . $year . '. Založte ho v Účetnictví → Účetní období a přiznání vygenerujte znovu.',
+            ]];
+        }
+        try {
+            // Ke konci období jako roční úhrn čistého obratu ({@see dpfoNetTurnoverMeta()}),
+            // ne k dnešku: přiznání se týká celého roku.
+            $endsOn = (string) $period['ends_on'];
+            return [
+                'balance_sheet' => $this->statements->balanceSheet($supplierId, (int) $period['id'], $endsOn, 'auto'),
+                'income_statement' => $this->statements->incomeStatement($supplierId, (int) $period['id'], $endsOn, 'full'),
+                'category' => $this->categories->evaluate($supplierId, (int) $period['id']),
+                'settings' => $this->supplierSettings->get($supplierId),
+            ];
+        } catch (\Throwable $e) {
+            return ['warnings' => [
+                'Účetní výkazy (rozvaha a výkaz zisku a ztráty) se nepodařilo sestavit (' . $e->getMessage()
+                . '). Ověřte mapování výkazů v Účetnictví → Výkazy a přiznání vygenerujte znovu.',
+            ]];
+        }
+    }
+
+    /**
      * Pracovní XML DPFO spolu s výpočtem, ze kterého vzniklo. Veřejný {@see previewXml()}
      * vrací jen `built`, pracovní PDF sestava ({@see reportSource()}) čte obojí, aby neměla
      * vlastní druhý výpočet.
@@ -1160,6 +1200,7 @@ final class TaxReturnService
             $year,
             $this->familyIdentifiers->withFilingIdentifiers($supplierId, $year, $computation['result']),
             $meta,
+            $this->dpfoStatementAppendix($supplierId, $year, $computation['podklady']),
         );
         $businessErrors = $this->dpfoBusinessValidator->validate($computation['result'], $computation['podklady']);
         $unsupported = UnsupportedCaseDetector::detectForSupplier(

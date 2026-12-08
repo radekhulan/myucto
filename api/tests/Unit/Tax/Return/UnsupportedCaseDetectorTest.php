@@ -429,19 +429,18 @@ final class UnsupportedCaseDetectorTest extends TestCase
 
     // ── DPFO ──────────────────────────────────────────────────────────────────
 
-    /** FO v podvojném účetnictví: VetaUA-UE (účetní výkazy) aplikace nesestavuje. */
-    public function testFoInDoubleEntryBookkeepingWarns(): void
+    /**
+     * FO v podvojném účetnictví: účetní výkazy (VetaUA/UB/UD) přiznání nese
+     * ({@see \MyInvoice\Service\Tax\Return\StatementAppendixBuilder}), nepodporovaný případ to není.
+     */
+    public function testFoInDoubleEntryBookkeepingIsSupported(): void
     {
         $findings = UnsupportedCaseDetector::detectForSupplier(
             $this->ordinaryFo(),
             'fo',
             ['accounting_mode' => 'double_entry'],
         );
-        self::assertContains('fo_double_entry_statements', $this->keys($findings));
-        self::assertSame(
-            UnsupportedCaseDetector::SEVERITY_WARNING,
-            $this->severity($findings, 'fo_double_entry_statements'),
-        );
+        self::assertNotContains('fo_double_entry_statements', $this->keys($findings));
     }
 
     public function testCooperatingPersonWarns(): void

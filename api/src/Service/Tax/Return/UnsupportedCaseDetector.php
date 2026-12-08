@@ -110,7 +110,6 @@ final class UnsupportedCaseDetector
             self::checkPhotovoltaic($nace, $findings);
             self::checkPartnership($supplier, $inputs, $findings);
         } else {
-            self::checkFoDoubleEntry($podklady, $findings);
             self::checkCooperatingPerson($supplier, $findings);
             self::checkForeignIncomeCredit($supplier, $result, $inputs, $findings);
             self::checkManualUnsupportedCases($podklady, $findings);
@@ -482,26 +481,6 @@ final class UnsupportedCaseDetector
                 . '§ 24 odst. 2 písm. v) ZDP) zůstanou prázdné.',
             'action' => 'Máte-li majetek v režimu § 30b nebo § 24 odst. 2 písm. v), doplňte '
                 . 'příslušné řádky tabulky B v portálu EPO.',
-        ];
-    }
-
-    /**
-     * @param array<string,mixed> $podklady
-     * @param list<array{key:string,severity:string,message:string,action:string}> $findings
-     */
-    private static function checkFoDoubleEntry(array $podklady, array &$findings): void
-    {
-        if (($podklady['accounting_mode'] ?? '') !== 'double_entry') {
-            return;
-        }
-        $findings[] = [
-            'key' => 'fo_double_entry_statements',
-            'severity' => self::SEVERITY_WARNING,
-            'message' => 'Fyzická osoba vede podvojné účetnictví (do přiznání jde uc_soust=2). '
-                . 'K takovému přiznání patří účetní výkazy (věty VetaUA-UE formuláře DPFDP7), '
-                . 'jenže rozvahu a výkaz zisku a ztráty pro fyzickou osobu aplikace nikde nesestavuje '
-                . '— podání by odešlo bez povinné přílohy.',
-            'action' => 'Účetní výkazy doplňte při odeslání v portálu EPO, nebo přiznání sestavte celé ručně.',
         ];
     }
 

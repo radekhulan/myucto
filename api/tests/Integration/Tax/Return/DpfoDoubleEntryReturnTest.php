@@ -235,6 +235,30 @@ final class DpfoDoubleEntryReturnTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/<VetaT [^>]*kc_prij7=/', $xml);
     }
 
+    /**
+     * FO s účetnictvím: DPFDP7 nese rozvahu a výkaz zisku a ztráty (VetaUA/UB/UD) z účetního
+     * období roku ke konci období (ne k dnešku) a projde XSD.
+     */
+    public function testPreviewCarriesFinancialStatements(): void
+    {
+        $this->manual([
+            ['account_code' => '221', 'side' => 'debit', 'amount' => 500000.00],
+            ['account_code' => '602', 'side' => 'credit', 'amount' => 500000.00],
+        ], self::YEAR . '-03-01');
+
+        $built = $this->returns->previewXml($this->supplierId, self::YEAR, 'fo');
+        $xml = (string) $built['xml'];
+
+        self::assertMatchesRegularExpression('/<VetaD [^>]*uv_vyhl="500"/', $xml);
+        self::assertMatchesRegularExpression('/<VetaD [^>]*d_uv="31\.12\.' . self::YEAR . '"/', $xml);
+        self::assertMatchesRegularExpression('/<VetaUA [^>]*c_radku="1"[^>]*kc_netto="500"/', $xml);
+        self::assertMatchesRegularExpression('/<VetaUB [^>]*c_radku="55"[^>]*kc_sled="500"/', $xml);
+        // Mikro ÚJ: zkrácená rozvaha (uv_rozsah_rozv="M"), pasiva jen souhrnné řádky.
+        self::assertMatchesRegularExpression('/<VetaD [^>]*uv_rozsah_rozv="M"/', $xml);
+        self::assertMatchesRegularExpression('/<VetaUD [^>]*kc_sled="500"[^>]*c_radku="1"/', $xml);
+        self::assertNotSame('failed', $built['xsd_status'], implode(' | ', $built['warnings']));
+    }
+
     public function testClosingEntriesExcludedFromSection7(): void
     {
         // Provozní výnos 602 = 100 000; uzávěrkový převod 6xx→710 (source_type='closing')
