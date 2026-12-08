@@ -27,6 +27,14 @@ final class AiProviderHttpClient
     /** Timeout dotazu s přílohami nebo dlouhým výstupem (s). Běžné dotazy drží výchozích 60 s klienta. */
     public const LONG_REQUEST_TIMEOUT = 180;
 
+    /**
+     * Modely (poskytovatel + model), které nástroje na chat/completions berou jen
+     * s `reasoning_effort: none`. Plní se za běhu z odpovědi 400 poskytovatele.
+     *
+     * @var array<string, true>
+     */
+    private static array $toolsWithoutReasoning = [];
+
     private Client $http;
 
     public function __construct(
@@ -303,13 +311,30 @@ final class AiProviderHttpClient
                 . '/chat/completions?api-version=' . rawurlencode((string) $creds['api_version']);
             $headers = ['api-key' => $creds['api_key']];
         }
-        $response = $this->http->post($url, [
-            'headers' => $headers + ['content-type' => 'application/json'], 'json' => $payload,
-            'allow_redirects' => AiRedirectPolicy::options(),
-        ] + $timeout);
-        $body = json_decode((string) $response->getBody(), true);
-        if ($response->getStatusCode() !== 200 || !is_array($body)) {
-            return ['ok' => false, 'error' => $this->httpError($response->getStatusCode(), $body)];
+        $memoKey = $c->provider . "\0" . $c->model;
+        if (isset(self::$toolsWithoutReasoning[$memoKey])) {
+            $payload['reasoning_effort'] = 'none';
+        }
+        $send = function () use ($url, $headers, &$payload, $timeout): array {
+            $response = $this->http->post($url, [
+                'headers' => $headers + ['content-type' => 'application/json'], 'json' => $payload,
+                'allow_redirects' => AiRedirectPolicy::options(),
+            ] + $timeout);
+            return [$response->getStatusCode(), json_decode((string) $response->getBody(), true)];
+        };
+        [$status, $body] = $send();
+        if ($status === 400 && !isset($payload['reasoning_effort']) && self::rejectsToolsWithReasoning($body)) {
+            // Některé modely (gpt-5.6-terra) na chat/completions odmítají nástroje, dokud
+            // běží s výchozím uvažováním, a samy radí reasoning_effort 'none'. Jednou se to
+            // zopakuje bez uvažování a model si to pamatuje, další kola už jdou rovnou tak.
+            $payload['reasoning_effort'] = 'none';
+            [$status, $body] = $send();
+            if ($status === 200) {
+                self::$toolsWithoutReasoning[$memoKey] = true;
+            }
+        }
+        if ($status !== 200 || !is_array($body)) {
+            return ['ok' => false, 'error' => $this->httpError($status, $body)];
         }
         $choice = is_array($body['choices'][0] ?? null) ? $body['choices'][0] : [];
         $message = is_array($choice['message'] ?? null) ? $choice['message'] : [];
@@ -817,6 +842,21 @@ final class AiProviderHttpClient
             }
         }
         return $out;
+    }
+
+    /** Odpověď 400 „Function tools with reasoning_effort are not supported …" (pole `param` nebo text chyby). */
+    private static function rejectsToolsWithReasoning(mixed $body): bool
+    {
+        $error = is_array($body) && is_array($body['error'] ?? null) ? $body['error'] : [];
+        $message = is_string($error['message'] ?? null) ? $error['message'] : '';
+        return ($error['param'] ?? null) === 'reasoning_effort'
+            || (stripos($message, 'reasoning_effort') !== false && stripos($message, 'tool') !== false);
+    }
+
+    /** Jen pro testy: zapomene modely naučené z odpovědí poskytovatele. */
+    public static function resetLearnedModelQuirks(): void
+    {
+        self::$toolsWithoutReasoning = [];
     }
 
     private function httpError(int $code, mixed $body): string
