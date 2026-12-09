@@ -37,7 +37,7 @@ final class ClientMcpToolPolicyTest extends TestCase
     ];
     private const DOCUMENT_WRITE_TOOLS = [
         'update_purchase_invoice', 'add_purchase_invoice_item', 'update_purchase_invoice_item', 'remove_purchase_invoice_item',
-        'upload_invoice_attachment', 'upload_purchase_invoice_pdf', 'import_purchase_invoice_file',
+        'upload_invoice_attachment', 'upload_purchase_invoice_pdf', 'import_purchase_invoice_file', 'set_invoice_retention',
     ];
     private const ADVANCE_WRITE_TOOLS = [
         'link_invoice_advance', 'unlink_invoice_advance', 'apply_invoice_advance_drawdown', 'remove_invoice_advance_drawdown',

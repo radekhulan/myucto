@@ -47,6 +47,8 @@ final class ConfigSnapshot
         'e66b9d1c17e38cde37e18b82cc30bb8a9ff3a7094c6741bd645bcf3cc8edd228',
         // Výchozí šablony čísla dokladu (varsymbol.templates); DB, údaje ani runtime cesty beze změny.
         'f8ee422853c7ec13743103c95c25a602fe8b9bdf9c81a73738f6e0f825aed15b',
+        // accounting_office (členění licencí účetní kanceláře) a jeho ENV; DB, údaje ani runtime cesty beze změny.
+        '4b95800a10fb7f1540cc1aec5ecdd6be3beef22f095aed8632cc227234274563',
     ];
 
     private static ?Config $config = null;
