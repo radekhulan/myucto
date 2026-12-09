@@ -23,8 +23,11 @@ use PDO;
  */
 final class AbraLegacyRepair
 {
-    /** 2: interní doklady s DPH (účtenky, oprava § 46), které převod dřív vynechával. */
-    public const VERSION = 2;
+    /**
+     * 2: interní doklady s DPH (účtenky, oprava § 46), které převod dřív vynechával.
+     * 3: zálohy minulých let v počátečním stavu účtu 314 ({@see AbraSnapshotBuilder}).
+     */
+    public const VERSION = 3;
 
     public function __construct(
         private readonly Connection $db,

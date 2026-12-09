@@ -641,6 +641,18 @@ final class SaldoRepository
                        {$home('d.total_with_vat', 'd')} AS booked, {$home('d.total_vat', 'd')} AS vat,
                        (SELECT COUNT(*) FROM purchase_invoices td WHERE td.supplier_id = d.supplier_id AND td.parent_purchase_invoice_id = d.id
                            AND td.document_kind = 'tax_document' AND td.status NOT IN ('draft', 'cancelled')) AS tax_documents,
+                       (SELECT COALESCE(SUM(CASE WHEN td.exchange_rate IS NULL OR tcur.code = 'CZK' THEN td.total_vat
+                                                 ELSE ROUND(td.total_vat * td.exchange_rate, 2) END), 0)
+                          FROM purchase_invoices td
+                          JOIN currencies tcur ON tcur.id = td.currency_id
+                         WHERE td.supplier_id = d.supplier_id AND td.parent_purchase_invoice_id = d.id
+                           AND td.document_kind = 'tax_document' AND td.status NOT IN ('draft', 'cancelled')
+                           AND NOT " . DocumentPostingGroup::activePostingExistsSql("'purchase_invoice'", 'td.id', 'td.supplier_id') . "
+                           AND td.issue_date < (
+                               SELECT MIN(pe.entry_date) FROM journal_entry_document_links pl
+                                 JOIN journal_entries pe ON pe.id = pl.entry_id AND pe.supplier_id = pl.supplier_id
+                                WHERE pl.supplier_id = d.supplier_id AND pl.doc_type = 'purchase_invoice' AND pl.doc_id = d.id
+                                  AND pe.source_type = 'opening' AND pe.reversed_by IS NULL)) AS prior_tax_vat,
                        (SELECT COALESCE(SUM(CASE WHEN " . self::txCurrencySql('bt', 'bs') . " = 'CZK' THEN pm.amount
                                                  ELSE COALESCE((SELECT SUM(rl.signed_amount)
                                                                   FROM journal_entries re
@@ -681,8 +693,11 @@ final class SaldoRepository
         $stmt->execute(self::asOfParams($sql, $asOf));
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
             // DPH zálohy zaplacené před počátečním stavem čerpal DDKP minulého roku, počáteční
-            // stav zálohového účtu tak nese jen základ - pokud DDKP mezi převedenými doklady není.
-            $booked = round((float) $r['booked'] - ((int) $r['tax_documents'] === 0 ? (float) $r['vat'] : 0.0), 2);
+            // stav zálohového účtu tak nese jen základ: bez DDKP mezi převedenými doklady DPH zálohy,
+            // jinak DPH DDKP vystavených před počátečním stavem bez vlastního zápisu (převzatých
+            // jako doklad minulého roku, i když DPH z nich uplatnil až vybraný rok).
+            $booked = round((float) $r['booked'] - (float) $r['prior_tax_vat']
+                - ((int) $r['tax_documents'] === 0 ? (float) $r['vat'] : 0.0), 2);
             $ratio = $booked > 0.0 ? min(1.0, max(0.0, (float) $r['settled'] / $booked)) : 0.0;
             // Zálohu z počátečního stavu vyrovná čerpání konečnou fakturou (`settled` ho nese).
             // Debet ZDD na zálohovém účtu tu pohybem zálohy není (na rozdíl od fetchPaidAdvances):

@@ -108,6 +108,7 @@ final class AbraSnapshotBuilder
     private const MAX_CHANGE_PAGES = 400;
     private const MAX_REPLAY_ROUNDS = 2;
     private const MAX_LINKED_IDS_PER_QUERY = 100;
+    private const JOURNAL_PAGE = 1000;
 
     /** @var array<string,bool> */
     private array $importedEndpointKeys = [];
@@ -258,6 +259,7 @@ final class AbraSnapshotBuilder
         $this->fetchLinkedInvoices($credentials, $snapshot, $meta, $cancelled);
         $this->fetchOpenPriorDocuments($credentials, $snapshot, $meta, $years, $cancelled);
         if ($mode === 'initial') $this->fetchPriorVatDocuments($credentials, $snapshot, $meta, $years, $cancelled);
+        $this->fetchPriorAdvances($credentials, $snapshot, $meta, $years, $cancelled, $mode === 'initial' || isset($meta['repair']));
         $this->captureVatProjection($credentials, $snapshot, $years, $meta, $progress, $cancelled);
         $meta['periods'] = array_values($snapshot['ucetni-obdobi']);
         $meta['sync_state'] = $state;
@@ -592,6 +594,161 @@ final class AbraSnapshotBuilder
             }
             if ($added > 0) {
                 $meta['cross_year_referenced'][$evidence] = (int) ($meta['cross_year_referenced'][$evidence] ?? 0) + $added;
+            }
+        }
+    }
+
+    /**
+     * Zálohy minulých let v počátečním stavu zálohového účtu (314):
+     *
+     *  - zálohové faktury a ZDD, které čerpá konečná faktura vybraných let (vazby
+     *    `uhradaZALOHY`, `odpocetZDD`, `odpocetZALOHY`). Doklady minulého roku se převezmou jako
+     *    doklady počátečního stavu, doklady vybraných let se načtou kvůli svým vazbám (synchronizace
+     *    je beze změny nemá). Čerpání pak naváže {@see AbraDocumentRelationLinker::linkAdvanceDeductions()},
+     *  - interní doklady s firmou, které na zálohovém účtu tvoří otevřenou položku k počátku
+     *    prvního roku (skupina párovacího symbolu deníku s nenulovým zůstatkem jen z tohoto
+     *    dokladu, typicky převzetí stavu z předchozího programu). Převezmou se jako zálohy
+     *    počátečního stavu ve výši zůstatku ({@see AbraAccountingImporter}).
+     *
+     * Synchronizace čte konečné faktury jen ze změn; úplné čtení (`$full`) dělá první převod
+     * a jednorázová oprava dřívějšího převodu.
+     *
+     * @param array<string,mixed> $snapshot
+     * @param array<string,mixed> $meta
+     * @param list<int> $years
+     */
+    private function fetchPriorAdvances(array $credentials, array &$snapshot, array &$meta, array $years,
+        callable $cancelled, bool $full): void
+    {
+        $filter = self::fiscalDateFilter($snapshot['ucetni-obdobi'] ?? [], $years);
+        if ($filter === null || preg_match("/datUcto >= '([0-9-]{10})'/", $filter, $start) !== 1) return;
+        $existing = [];
+        foreach ($snapshot['faktura-prijata'] ?? [] as $row) {
+            if (is_array($row)) $existing[AbraSource::sourceKey($row)] = true;
+        }
+        $finals = $snapshot['faktura-prijata'] ?? [];
+        if ($full) {
+            try {
+                foreach ($this->client->list($credentials, 'faktura-prijata', [
+                    'filter' => '(' . $filter . ') and sumZalohy != 0',
+                    'relations' => 'polozkyDokladu,vazby,vazebni-doklady',
+                ], null, $cancelled) as $row) {
+                    $key = is_array($row) ? AbraSource::sourceKey($row) : '';
+                    if ($key === '' || isset($existing[$key])) continue;
+                    $snapshot['faktura-prijata'][] = $row;
+                    $existing[$key] = true;
+                    $finals[] = $row;
+                }
+            } catch (AbraException $error) {
+                if (!$this->unavailable($error)) throw $error;
+            }
+        }
+        $wanted = [];
+        foreach ($finals as $row) {
+            foreach (is_array($row) && is_array($row['vazebni-doklady'] ?? null) ? $row['vazebni-doklady'] : [] as $link) {
+                if (!is_array($link) || AbraSource::bool($link['storno'] ?? null) === true
+                    || ($link['idDokl@evidencePath'] ?? '') !== 'faktura-prijata'
+                    || !in_array(AbraSource::reference($link['typVazbyK'] ?? null),
+                        ['typVazbyDokl.uhradaZALOHY', 'typVazbyDokl.odpocetZDD', 'typVazbyDokl.odpocetZALOHY'], true)) {
+                    continue;
+                }
+                $date = AbraSource::date($link['datUcto'] ?? null) ?? AbraSource::date($link['datVyst'] ?? null);
+                $id = self::positiveId(AbraSource::reference($link['idDokl'] ?? null));
+                if ($id !== null && $date !== null && !isset($existing[(string) $id])) {
+                    $wanted[$id] = $date < $start[1];
+                }
+            }
+        }
+        $ids = array_keys($wanted);
+        sort($ids, SORT_NUMERIC);
+        foreach (array_chunk($ids, self::MAX_LINKED_IDS_PER_QUERY) as $batch) {
+            $this->assertNotCancelled($cancelled);
+            foreach ($this->client->list($credentials, 'faktura-prijata', [
+                'filter' => 'id in (' . implode(',', $batch) . ')',
+                'relations' => 'polozkyDokladu,vazby,vazebni-doklady',
+            ], null, $cancelled) as $row) {
+                $key = is_array($row) ? AbraSource::sourceKey($row) : '';
+                if ($key === '' || isset($existing[$key]) || !isset($wanted[(int) $key])) continue;
+                $snapshot['faktura-prijata'][] = $row;
+                $existing[$key] = true;
+                if (!$wanted[(int) $key]) continue;
+                $meta['open_prior_documents']['faktura-prijata'][$key] = true;
+                $meta['cross_year_referenced']['faktura-prijata'] = (int) ($meta['cross_year_referenced']['faktura-prijata'] ?? 0) + 1;
+            }
+        }
+        if ($full) $this->fetchOpeningAdvanceInternalDocuments($credentials, $meta, $start[1], $cancelled);
+    }
+
+    /**
+     * Interní doklady s firmou, které k `$start` tvoří otevřenou položku zálohového účtu 314
+     * ({@see fetchPriorAdvances()}). Výsledek je v `$meta['opening_advance_documents']`.
+     *
+     * @param array<string,mixed> $meta
+     */
+    private function fetchOpeningAdvanceInternalDocuments(array $credentials, array &$meta, string $start, callable $cancelled): void
+    {
+        // Párovací symbol kompaktní tvar zápisu deníku nenese (je mimo otisk zápisu), proto se
+        // deník čte po stránkách bez kompaktování.
+        $rows = [];
+        try {
+            for ($offset = 0; ; $offset += self::JOURNAL_PAGE) {
+                $this->assertNotCancelled($cancelled);
+                $page = $this->client->get($credentials, 'ucetni-denik', [
+                    'detail' => 'custom:id,mdUcet,dalUcet,sumTuz,parSymbol,idDokl',
+                    'filter' => "datUcto < '{$start}' and (mdUcet.kod begins '314' or dalUcet.kod begins '314')",
+                    'limit' => self::JOURNAL_PAGE, 'start' => $offset,
+                ])['winstrom']['ucetni-denik'] ?? [];
+                if (!is_array($page) || !array_is_list($page)) {
+                    throw new AbraException('invalid_response', 'ABRA Flexi nevrátila očekávaný seznam záznamů.');
+                }
+                array_push($rows, ...$page);
+                if (count($page) < self::JOURNAL_PAGE) break;
+            }
+        } catch (AbraException $error) {
+            if (!$this->unavailable($error)) throw $error;
+            return;
+        }
+        $groups = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) continue;
+            $debit = AbraSource::account($row['mdUcet'] ?? null);
+            $credit = AbraSource::account($row['dalUcet'] ?? null);
+            $amount = AbraSource::number($row['sumTuz'] ?? null) ?? 0.0;
+            $symbol = trim((string) ($row['parSymbol'] ?? ''));
+            foreach ([[$debit, 1.0], [$credit, -1.0]] as [$account, $sign]) {
+                if (!str_starts_with($account, '314') || $debit === $credit || $symbol === '') continue;
+                $group = &$groups[$account . '|' . $symbol];
+                $group['account'] = $account;
+                $group['net'] = ($group['net'] ?? 0.0) + $sign * $amount;
+                $group['documents'][($row['idDokl@evidencePath'] ?? '') . '|' . AbraSource::reference($row['idDokl'] ?? null)] = true;
+                unset($group);
+            }
+        }
+        $wanted = [];
+        foreach ($groups as $group) {
+            $net = round($group['net'], 2);
+            $documents = array_keys($group['documents']);
+            if ($net < 0.005 || count($documents) !== 1) continue;
+            [$evidence, $id] = explode('|', $documents[0], 2);
+            $id = self::positiveId($id);
+            if ($evidence === 'interni-doklad' && $id !== null && !isset($wanted[$id])) {
+                $wanted[$id] = ['account' => $group['account'], 'amount' => $net];
+            }
+        }
+        $ids = array_keys($wanted);
+        sort($ids, SORT_NUMERIC);
+        foreach (array_chunk($ids, self::MAX_LINKED_IDS_PER_QUERY) as $batch) {
+            $this->assertNotCancelled($cancelled);
+            foreach ($this->client->list($credentials, 'interni-doklad', [
+                'filter' => 'id in (' . implode(',', $batch) . ')',
+                'relations' => 'polozkyDokladu',
+            ], null, $cancelled) as $row) {
+                $id = is_array($row) ? self::positiveId(AbraSource::sourceKey($row)) : null;
+                if ($id === null || !isset($wanted[$id]) || AbraSource::reference($row['firma'] ?? null) === ''
+                    || AbraSource::bool($row['storno'] ?? null) === true) {
+                    continue;
+                }
+                $meta['opening_advance_documents'][] = ['row' => $row] + $wanted[$id];
             }
         }
     }

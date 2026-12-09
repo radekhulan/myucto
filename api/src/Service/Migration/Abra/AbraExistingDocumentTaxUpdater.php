@@ -17,6 +17,24 @@ final class AbraExistingDocumentTaxUpdater
         private readonly MigratedPaymentWriter $payments,
     ) {}
 
+    /**
+     * Částky položek přijatého dokladu podle zdroje v pořadí položek (popis se nemění).
+     *
+     * @param list<array<string,mixed>> $items
+     */
+    public function updatePurchaseItemAmounts(int $purchaseInvoiceId, array $items): void
+    {
+        $pdo = $this->db->pdo();
+        $ids = $pdo->prepare('SELECT id FROM purchase_invoice_items WHERE purchase_invoice_id = ? ORDER BY order_index, id');
+        $ids->execute([$purchaseInvoiceId]);
+        $update = $pdo->prepare('UPDATE purchase_invoice_items SET total_without_vat = ?, total_vat = ?, total_with_vat = ?,
+                unit_price_without_vat = ? WHERE id = ? AND purchase_invoice_id = ?');
+        foreach ($ids->fetchAll(PDO::FETCH_COLUMN) as $index => $itemId) {
+            $item = $items[$index];
+            $update->execute([$item['base'], $item['vat'], $item['total'], $item['unit_price'], (int) $itemId, $purchaseInvoiceId]);
+        }
+    }
+
     /** @param array<string,mixed> $plan @return array{updated:bool,reason:string,warnings:list<string>,oss_items:int} */
     public function update(int $supplierId, int $targetId, array $plan): array
     {

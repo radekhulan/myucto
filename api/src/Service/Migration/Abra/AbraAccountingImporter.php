@@ -422,6 +422,21 @@ final class AbraAccountingImporter
             $documentTargets += $receiptTargets;
             $this->writeSection46Corrections($supplierId, $userId, $section46, $documentTargets, $report);
 
+            // Zálohy převzaté interním dokladem minulých let, otevřené na 314 k počátku prvního roku.
+            $advancePlans = $this->openingAdvancePlans((array) ($snapshot['_meta']['opening_advance_documents'] ?? []),
+                $firstYear, $report);
+            $advanceTargets = $this->writeDocuments($supplierId, $userId, $advancePlans, $report,
+                static fn (string $step, int $done, int $all) => null, $cancelled, $vatProjection);
+            foreach ($advancePlans as $plan) {
+                $target = $advanceTargets[$plan['evidence'] . '|' . $plan['source_key']] ?? null;
+                if ($target !== null && $target['type'] === 'purchase_invoice') {
+                    $settlementFloors['purchase_invoice|' . $target['id']] = ['amount' => $plan['paid_total'], 'date' => $plan['paid_at']];
+                    $openingDocuments[] = ['type' => $target['type'], 'id' => $target['id'],
+                        'account' => (string) $plan['settlement_account'], 'kind' => 'advance'];
+                }
+            }
+            $documentTargets += $advanceTargets;
+
             $movementTotal = count(AbraSource::rows($snapshot, 'banka'))
                 + count(AbraSource::rows($snapshot, 'pokladni-pohyb'));
             $movementDone = 0;
@@ -1303,14 +1318,7 @@ final class AbraAccountingImporter
             WHERE supplier_id = ? AND id = ? AND booked_at IS NULL')
             ->execute([$plan['date'], $plan['tax_date'] ?? $plan['date'], $plan['due_date'], $plan['total_without_vat'],
                 $plan['total_vat'], $plan['stored_total_with_vat'], $plan['rounding'], $supplierId, $id]);
-        $items = $pdo->prepare('SELECT id FROM purchase_invoice_items WHERE purchase_invoice_id = ? ORDER BY order_index, id');
-        $items->execute([$id]);
-        $update = $pdo->prepare('UPDATE purchase_invoice_items SET total_without_vat = ?, total_vat = ?, total_with_vat = ?,
-                unit_price_without_vat = ? WHERE id = ? AND purchase_invoice_id = ?');
-        foreach ($items->fetchAll(PDO::FETCH_COLUMN) as $index => $itemId) {
-            $item = $plan['items'][$index];
-            $update->execute([$item['base'], $item['vat'], $item['total'], $item['unit_price'], (int) $itemId, $id]);
-        }
+        $this->existingTaxUpdater->updatePurchaseItemAmounts($id, $plan['items']);
         $this->logger->log('migration.abra.advance_updated', null, 'purchase_invoice', $id,
             ['total_with_vat' => $plan['stored_total_with_vat']], supplierId: $supplierId);
         $report['counts']['advances_updated_from_source'] = ($report['counts']['advances_updated_from_source'] ?? 0) + 1;
@@ -1882,6 +1890,40 @@ final class AbraAccountingImporter
             $receipts[] = $plan;
         }
         return [$receipts, $section46];
+    }
+
+    /**
+     * Interní doklad minulých let s firmou, který k počátku prvního roku tvoří otevřenou
+     * položku zálohového účtu ({@see AbraSnapshotBuilder::fetchPriorAdvances()}), se převezme
+     * jako zaplacená záloha přijatá počátečního stavu. Částka dokladu musí odpovídat zůstatku
+     * skupiny párovacího symbolu a doklad nesmí nést DPH, jinak zůstane jen v počátečním stavu.
+     *
+     * @param list<mixed> $documents
+     * @return list<array<string,mixed>>
+     */
+    private function openingAdvancePlans(array $documents, int $firstYear, array &$report): array
+    {
+        $mapper = new AbraDocumentMapper();
+        $plans = [];
+        foreach ($documents as $document) {
+            if (!is_array($document) || !is_array($document['row'] ?? null)) continue;
+            $plan = $mapper->map($document['row'], 'faktura-prijata');
+            $amount = round((float) ($document['amount'] ?? 0), 2);
+            if ($plan['source_cancelled'] || $plan['blockers'] !== [] || $plan['currency'] !== 'CZK'
+                || abs((float) $plan['total_vat']) >= 0.005 || $plan['year'] >= $firstYear
+                || abs(round((float) $plan['total_with_vat'], 2) - $amount) >= 0.005) {
+                $report['warnings'][] = 'opening_advance_requires_review';
+                continue;
+            }
+            $plan['evidence'] = 'interni-doklad';
+            $plan['document_kind'] = 'advance';
+            $plan['vendor_document_no'] = $plan['document_no'];
+            $plan['settlement_account'] = (string) ($document['account'] ?? $plan['settlement_account']);
+            $plan['paid_total'] = $amount;
+            $plan['paid_at'] = $plan['date'];
+            $plans[] = $plan;
+        }
+        return $plans;
     }
 
     /**
