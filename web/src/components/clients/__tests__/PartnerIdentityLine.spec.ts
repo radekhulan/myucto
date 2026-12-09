@@ -31,10 +31,10 @@ describe('PartnerIdentityLine', () => {
   it('nezjištěné plátcovství ověří na pozadí a ukáže výsledek z registru', async () => {
     let resolve!: (v: unknown) => void
     getVatStatus.mockReturnValue(new Promise((r) => { resolve = r }))
-    const w = line({ id: 7, ic: '49437381', dic: 'CZ49437381', is_vat_payer: null })
+    const w = line({ id: 7, ic: '27082440', dic: 'CZ27082440', is_vat_payer: null })
     expect(getVatStatus).toHaveBeenCalledWith(7)
     expect(w.get('[data-test="partner-identity-vat"]').text()).toBe('client.partner_info.vat_checking')
-    resolve({ id: 7, is_vat_payer: true, source: 'ares', ic: '49437381', dic: 'CZ49437381' })
+    resolve({ id: 7, is_vat_payer: true, source: 'ares', ic: '27082440', dic: 'CZ27082440' })
     await flushPromises()
     expect(w.get('[data-test="partner-identity-vat"]').text()).toBe('client.partner_info.vat_payer')
   })
