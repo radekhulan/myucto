@@ -45,7 +45,7 @@ final class AutomationRecommendationAction
         ), 202);
     }
 
-    /** @return array{suppliers:list<int>,from:?string,to:?string,type:?string,page:int,per_page:int}|null */
+    /** @return array{suppliers:list<int>,from:?string,to:?string,type:?string,state:string,page:int,per_page:int}|null */
     private function query(Request $request): ?array
     {
         $q = $request->getQueryParams();
@@ -55,7 +55,8 @@ final class AutomationRecommendationAction
         }
         if ((isset($q['from']) && !is_string($q['from']))
             || (isset($q['to']) && !is_string($q['to']))
-            || (isset($q['type']) && !is_string($q['type']))) {
+            || (isset($q['type']) && !is_string($q['type']))
+            || (isset($q['state']) && !in_array($q['state'], ['', 'active', 'dismissed', 'snoozed'], true))) {
             return null;
         }
         $from = isset($q['from']) && $q['from'] !== '' ? (string) $q['from'] : null;
@@ -70,6 +71,7 @@ final class AutomationRecommendationAction
             'from' => $from,
             'to' => $to,
             'type' => $type,
+            'state' => isset($q['state']) && $q['state'] !== '' ? (string) $q['state'] : 'active',
             'page' => max(1, (int) ($q['page'] ?? 1)),
             'per_page' => max(1, min(200, (int) ($q['per_page'] ?? 50))),
         ];

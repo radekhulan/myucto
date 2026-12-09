@@ -72,6 +72,9 @@ final class AutomationRecommendationServiceTest extends BankPostingTestCase
         self::assertStringStartsWith('bank_rule:', $bank['id']);
         self::assertSame('create_bank_rule', $bank['action']);
         self::assertSame(3, $bank['occurrence_count']);
+        self::assertSame(1.0, $bank['confidence'], 'Důvěra je skutečná shoda zpětného testu s historií.');
+        self::assertTrue($bank['is_good']);
+        self::assertSame(2250.0, $bank['impact_score']);
         self::assertSame('suggest', $bank['rule_payload']['mode']);
         self::assertArrayNotHasKey('tx_ids', $bank['rule_payload']);
         self::assertArrayNotHasKey('own_transfer', $bank['rule_payload']);

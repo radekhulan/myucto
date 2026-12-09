@@ -1,7 +1,7 @@
 import { api } from './client'
 
 export interface AutomationRecommendation {
-  action?: 'create_expense_rule' | 'edit_expense_rule' | 'create_bank_rule' | 'post_document'
+  action?: 'create_expense_rule' | 'edit_expense_rule' | 'create_bank_rule' | 'create_bank_rule_group' | 'post_document'
   rule_id?: number | null
   vendor_id?: number | null
   occurrence_count?: number
@@ -32,6 +32,45 @@ export interface AutomationRecommendation {
   reason: string
   source: string
   lines: Array<{ account_code: string; side: 'debit' | 'credit'; amount: number }>
+  /** Účet, na který firma doklady téhož partnera účtovala nejčastěji. */
+  partner_account_code?: string | null
+  partner_account_share?: { count: number; total: number } | null
+  impact_score?: number
+  /** Dobré doporučení: shoda s historií aspoň 95 %, aspoň 3 výskyty, vzor aktivní za 12 měsíců. */
+  is_good?: boolean
+  state?: RecommendationState
+  evidence?: RecommendationEvidence | null
+  group?: RecommendationGroup | null
+}
+
+export type RecommendationState = 'active' | 'dismissed' | 'snoozed'
+
+export interface RecommendationEvidence {
+  matched: number
+  last_seen: string | null
+  impact_count_6m: number
+  impact_amount_6m: number
+  posted: number
+  agree: number
+  match_rate: number | null
+  unposted_open: number
+}
+
+export interface RecommendationGroup {
+  kind: 'payroll' | 'counterparty'
+  direction: 'incoming' | 'outgoing'
+  debit_account_code: string
+  credit_account_code: string
+  payroll_employees: number
+  members: Array<{ id: string; name: string; occurrence_count: number; confidence: number; is_good: boolean; impact_score: number }>
+}
+
+export interface RecommendationApplyResult {
+  created: number
+  existing: number
+  skipped: Array<{ name: string; code: string }>
+  rule_ids: number[]
+  applied: string[]
 }
 
 export interface AutomationRecommendationsResult {
@@ -41,6 +80,9 @@ export interface AutomationRecommendationsResult {
   per_page: number
   summary: { sales: number; purchases: number; bank: number }
   snapshots: Array<{ supplier_id: number; generated_at: string | null; refresh_pending: boolean }>
+  state_counts?: Record<RecommendationState, number>
+  good_total?: number
+  account_names?: Record<string, Record<string, string>>
 }
 
 export interface AutomationRecommendationsJob {
@@ -50,6 +92,7 @@ export interface AutomationRecommendationsJob {
   processed: number
   current_step: string | null
   created_count: number
+  skipped_count?: number
   last_error: string | null
   created_at: string
   finished_at: string | null
@@ -58,7 +101,12 @@ export interface AutomationRecommendationsJob {
 export const automationRecommendationsApi = {
   refresh: (suppliers: string) => api.post<{ queued: number }>('/automation/recommendations/refresh', null, { params: { suppliers } }).then(r => r.data),
   getJob: (supplier: number) => api.get<{ job: AutomationRecommendationsJob | null }>('/automation/recommendations/job', { params: { suppliers: supplier } }).then(r => r.data.job),
-  startJob: (supplier: number) => api.post<{ job: AutomationRecommendationsJob }>('/automation/recommendations/job', null, { params: { suppliers: supplier } }).then(r => r.data.job),
-  list: (params: { suppliers: string; from?: string; to?: string; type?: string; page: number; per_page: number }) =>
+  startJob: (supplier: number, evaluateBank = false) => api.post<{ job: AutomationRecommendationsJob }>('/automation/recommendations/job', evaluateBank ? { evaluate_bank: true } : null, { params: { suppliers: supplier } }).then(r => r.data.job),
+  apply: (ids: string[], groups: Record<string, { mode: 'single' | 'members'; members?: string[]; name?: string }> = {}) =>
+    api.post<RecommendationApplyResult>('/automation/recommendations/apply', { ids, groups }).then(r => r.data),
+  dismiss: (ids: string[], status: 'dismissed' | 'snoozed', until?: string) =>
+    api.post<{ updated: number }>('/automation/recommendations/dismiss', { ids, status, until }).then(r => r.data),
+  restore: (ids: string[]) => api.post<{ updated: number }>('/automation/recommendations/restore', { ids }).then(r => r.data),
+  list: (params: { suppliers: string; from?: string; to?: string; type?: string; state?: RecommendationState; page: number; per_page: number }) =>
     api.get<AutomationRecommendationsResult>('/automation/recommendations', { params }).then(r => r.data),
 }

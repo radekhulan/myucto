@@ -22,5 +22,7 @@ final class FeedQuery
         public readonly ?float $maxAmount = null,
         public readonly string $sort = 'default',
         public readonly string $direction = 'asc',
+        /** Jen položky „Vyžaduje zásah" s tímto důvodem (period_closed, missing_document…). */
+        public readonly ?string $reason = null,
     ) {}
 }

@@ -2477,7 +2477,7 @@ final class PostingService
         if ($vatDeduction === 'full' || $isRc) {
             [$net, $vat, $selfAssessedVat, $vatByRate, $selfAssessedByRate] = $this->purchaseLedgerTotals($supplierId, $purchaseInvoiceId, $pi, $rate, $vatDeduction);
         } else {
-            [$net, $vat, $vatByRate] = $this->purchaseItemTotals($purchaseInvoiceId, $rate);
+            [$net, $vat, $vatByRate] = $this->purchaseItemTotals($pi, $rate);
             $selfAssessedVat = 0.0;
         }
         $net = round($net + $deduction['base'], 2);
@@ -3213,8 +3213,12 @@ final class PostingService
             if (!in_array($vatDeduction, ['none', 'proportional'], true)) {
                 return $nets;
             }
+            // Ocenění položek pro odklad nákladu je v uloženém znaménku položek (stejně jako
+            // `prepaidExpenseNetCzk`), zápis dokladu ve znaménku evidence DPH. U dobropisu
+            // s kladnými součty se proto daň z knihy vrací zpět do znaménka položek.
+            $sign = VatLedgerService::purchaseDocumentSign((string) ($pi['document_kind'] ?? ''), (float) ($pi['total_with_vat'] ?? 0));
             [, $vat, $selfAssessedVat] = $this->purchaseLedgerTotals($supplierId, $purchaseInvoiceId, $pi, $rate, $vatDeduction);
-            [, , , $nonDeductibleVat] = self::reverseChargeVatSplit($vat, $selfAssessedVat, $vatDeduction, $pct);
+            [, , , $nonDeductibleVat] = self::reverseChargeVatSplit($sign * $vat, $sign * $selfAssessedVat, $vatDeduction, $pct);
             return $this->addDistributedVat($nets, $nonDeductibleVat, $nets);
         }
 
@@ -3289,7 +3293,7 @@ final class PostingService
         // Kniha DPH tuzemské řádky bez nároku vyřadí a u § 75 je zkrátí, samovyměření
         // ale nechá celé. Pro zápis je proto doklad z položek a z knihy jen samovyměřená daň.
         if ((bool) $pi['reverse_charge'] && in_array($vatDeduction, ['none', 'proportional'], true)) {
-            [$net, $itemVat, $vatByRate] = $this->purchaseItemTotals($purchaseInvoiceId, $rate);
+            [$net, $itemVat, $vatByRate] = $this->purchaseItemTotals($pi, $rate);
             $vat = round($itemVat + $selfAssessedVat, 2);
         }
         return [$net, $vat, $selfAssessedVat, $vatByRate, $selfAssessedByRate];
@@ -3505,9 +3509,12 @@ final class PostingService
         $allocatedCzk = 0.0;
         $inputAccounts = $this->vatPostingCodes($supplierId, 'input');
 
+        // Alokace nesou znaménko tak, jak je zadal uživatel; dobropis s kladnými součty
+        // dostane znaménko dokladu z evidence DPH stejně jako {@see purchaseItemTotals()}.
+        $sign = VatLedgerService::purchaseDocumentSign((string) ($pi['document_kind'] ?? ''), (float) ($pi['total_with_vat'] ?? 0));
         foreach ($allocations as $allocation) {
-            $base = round((float) $allocation['base_amount'] * $rate, 2);
-            $vat = round((float) $allocation['vat_amount'] * $rate, 2);
+            $base = round($sign * (float) $allocation['base_amount'] * $rate, 2);
+            $vat = round($sign * (float) $allocation['vat_amount'] * $rate, 2);
             $deductibleVat = self::allocationDeductibleVat($allocation, $vat);
             $accountAmount = round($base + ($vat - $deductibleVat), 2);
             if ($accountAmount !== 0.0) {
@@ -5971,20 +5978,26 @@ final class PostingService
      * vyřazuje ('none'), nebo krátí na vat_deduction_percent ('proportional'); pro
      * účetní zápis ale potřebujeme PLNOU částku dokladu (audit B1), ne DPH pohled.
      *
+     * Znaménko dokladu je totéž jako v evidenci DPH ({@see VatLedgerService::purchaseDocumentSign}):
+     * dobropis uložený s kladnými součty snižuje náklad. Bez něj by kladné částky položek
+     * u dobropisu skončily na MD vedle závazku na MD (nevyvážený zápis).
+     *
+     * @param array<string,mixed> $pi hlavička dokladu (id, document_kind, total_with_vat)
      * @return array{0:float,1:float,2:array} základ, daň a daň podle sazby
      */
-    private function purchaseItemTotals(int $purchaseInvoiceId, float $rate): array
+    private function purchaseItemTotals(array $pi, float $rate): array
     {
+        $sign = VatLedgerService::purchaseDocumentSign((string) ($pi['document_kind'] ?? ''), (float) ($pi['total_with_vat'] ?? 0));
         $stmt = $this->db->pdo()->prepare(
             'SELECT total_without_vat, total_vat, vat_rate_snapshot FROM purchase_invoice_items WHERE purchase_invoice_id = ?'
         );
-        $stmt->execute([$purchaseInvoiceId]);
+        $stmt->execute([(int) $pi['id']]);
         $net = 0.0;
         $vat = 0.0;
         $vatByRate = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $net += round((float) $row['total_without_vat'] * $rate, 2);
-            $amount = round((float) $row['total_vat'] * $rate, 2);
+            $net += round($sign * (float) $row['total_without_vat'] * $rate, 2);
+            $amount = round($sign * (float) $row['total_vat'] * $rate, 2);
             $vat += $amount;
             $key = VatRateResolver::rateKey((float) $row['vat_rate_snapshot']);
             $vatByRate[$key] = ($vatByRate[$key] ?? 0.0) + $amount;

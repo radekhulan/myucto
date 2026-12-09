@@ -19,6 +19,7 @@ final class AutomationRecommendationJobService
         private readonly ImportJobRepository $jobs,
         private readonly AutomationRecommendationCache $cache,
         private readonly AutomationRecommendationWorkerLauncher $launcher,
+        private readonly UnevaluatedBankMovements $unevaluated,
     ) {}
 
     public function latest(int $supplierId): ?array
@@ -33,7 +34,8 @@ final class AutomationRecommendationJobService
         return self::view($job);
     }
 
-    public function start(int $supplierId, int $userId): array
+    /** @param bool $evaluateBank před přepočtem doporučení vyhodnotit pohyby bez návrhu */
+    public function start(int $supplierId, int $userId, bool $evaluateBank = false): array
     {
         $pdo = $this->db->pdo();
         // Scoping podle databáze — viz NamedLockName (serverový named lock).
@@ -47,7 +49,7 @@ final class AutomationRecommendationJobService
             $active->execute([$supplierId, self::SOURCE]);
             $activeId = $active->fetchColumn();
             if ($activeId !== false) return self::view($this->jobs->find((int) $activeId, $supplierId));
-            $jobId = $this->jobs->create($supplierId, self::SOURCE, [], $userId);
+            $jobId = $this->jobs->create($supplierId, self::SOURCE, $evaluateBank ? ['evaluate_bank' => true] : [], $userId);
             $this->jobs->updateProgress($jobId, ['current_step' => 'queued', 'total_items' => 6]);
             $this->cache->requestRefresh(0, true, [$supplierId]);
             try {
@@ -67,6 +69,12 @@ final class AutomationRecommendationJobService
         if ($job === null || $job['source'] !== self::SOURCE || !$this->jobs->markRunning($jobId)) return;
         try {
             $supplierId = (int) $job['supplier_id'];
+            if (!empty($job['params']['evaluate_bank'])) {
+                $this->jobs->updateProgress($jobId, ['current_step' => 'evaluating', 'total_items' => 6]);
+                $evaluated = $this->unevaluated->evaluate($supplierId, isset($job['created_by']) ? (int) $job['created_by'] : null);
+                $this->jobs->updateProgress($jobId, ['skipped_count' => $evaluated['skipped']]);
+                $this->cache->requestRefresh(0, true, [$supplierId]);
+            }
             $this->jobs->updateProgress($jobId, ['current_step' => 'waiting', 'total_items' => 6]);
             for ($attempt = 0; $attempt < 3; ++$attempt) {
                 $this->cache->rebuildSupplier($supplierId, function (string $step, int $processed) use ($jobId): void {
@@ -88,7 +96,7 @@ final class AutomationRecommendationJobService
     private static function view(array $job): array
     {
         return array_intersect_key($job, array_flip([
-            'id', 'status', 'total_items', 'processed', 'current_step', 'created_count',
+            'id', 'status', 'total_items', 'processed', 'current_step', 'created_count', 'skipped_count',
             'last_error', 'created_at', 'finished_at',
         ]));
     }

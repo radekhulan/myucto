@@ -300,6 +300,8 @@ watch([() => supplierStore.currentSupplierId, page], ([supplierId], [previousSup
               <td v-if="tbl.isVisible('stats')" class="px-3 py-2 text-xs text-neutral-500">
                 <span>{{ t('bank.posting.hits', { count: r.hit_count }) }}</span>
                 <span v-if="r.last_hit_at" class="ml-1">· {{ formatDate(r.last_hit_at) }}</span>
+                <span v-if="r.is_active && r.hit_count === 0" class="mt-1 inline-flex rounded bg-warning-50 px-2 py-0.5 font-medium text-warning-700" data-test="rule-never-hit">{{ t('bank.posting.rule_never_hit') }}</span>
+                <span v-if="r.origin" class="mt-1 block" data-test="rule-origin">{{ t('bank.posting.rule_origin', { origin: t(`bank.posting.rule_origin_${r.origin}`) }) }}</span>
                 <span v-if="r.auto_amount_cap != null" class="block mt-0.5">
                   {{ t('bank.posting.rule_auto_cap') }}: {{ formatMoney(r.auto_amount_cap, r.applies_currency) }}
                 </span>
@@ -371,6 +373,8 @@ watch([() => supplierStore.currentSupplierId, page], ([supplierId], [previousSup
             <span v-if="r.card_payment != null">{{ cardLabel(r) }}</span>
             <span v-if="r.skip_document_matching"
               class="inline-flex rounded bg-warning-50 px-1.5 py-0.5 font-medium text-warning-700">{{ t('bank.posting.rule_skip_matching_badge') }}</span>
+            <span v-if="r.is_active && r.hit_count === 0" class="inline-flex rounded bg-warning-50 px-1.5 py-0.5 font-medium text-warning-700">{{ t('bank.posting.rule_never_hit') }}</span>
+            <span v-if="r.origin">{{ t('bank.posting.rule_origin', { origin: t(`bank.posting.rule_origin_${r.origin}`) }) }}</span>
           </div>
           <DimensionChips v-if="r.dimensions && Object.keys(r.dimensions).length" :dimensions="r.dimensions" />
           <div class="flex items-center justify-between text-xs">

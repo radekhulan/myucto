@@ -14,7 +14,13 @@ namespace MyInvoice\Service\Accounting;
  */
 final class SaldoAccounts
 {
-    public const PREFIXES = ['311', '321', '314', '324', '325', '315', '331', '336', '365', '366', '378', '379'];
+    /**
+     * Jen účty párované s doklady (faktury, zálohy, ostatní pohledávky a závazky).
+     * Zúčtování se zaměstnanci (331), institucemi (336) a ostatní závazky mimo agendu
+     * (365, 366, 378, 379) zůstávají pro pravidla: firma bez mezd v MyÚčtu nemá s čím
+     * párovat a výplaty a odvody jsou jedny z nejčastějších ručních zápisů v bance.
+     */
+    public const PREFIXES = ['311', '314', '315', '321', '324', '325'];
 
     public static function isSaldo(?string $accountCode): bool
     {

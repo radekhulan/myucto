@@ -32,7 +32,9 @@ final class SetupBankRuleProposalsTest extends BankPostingTestCase
         self::assertTrue(SaldoAccounts::isSaldo('311'));
         self::assertTrue(SaldoAccounts::isSaldo('311.000'));
         self::assertTrue(SaldoAccounts::isSaldo('321.200'));
-        self::assertTrue(SaldoAccounts::isSaldo('379100'));
+        self::assertTrue(SaldoAccounts::isSaldo('325100'));
+        self::assertFalse(SaldoAccounts::isSaldo('331.000'));
+        self::assertFalse(SaldoAccounts::isSaldo('336'));
         self::assertFalse(SaldoAccounts::isSaldo('221.100'));
         self::assertFalse(SaldoAccounts::isSaldo('518'));
         self::assertFalse(SaldoAccounts::isSaldo(null));

@@ -63,17 +63,35 @@ final class AutomationRecommendationCache
                 $where .= ' AND recommendation_type = ?';
                 $params[] = $filters['type'];
             }
-            $stmt = $pdo->prepare("SELECT COUNT(*) FROM automation_recommendation_items WHERE {$where}");
+            // Rozhodnutí „Nenabízet" a „Odložit" drží stabilní ID doporučení; odložení po
+            // uplynutí data samo vyprší a doporučení se vrátí mezi aktivní.
+            $stateSql = "(SELECT CASE WHEN d.status='dismissed' THEN 'dismissed'
+                    WHEN d.status='snoozed' AND (d.snoozed_until IS NULL OR d.snoozed_until > CURDATE()) THEN 'snoozed' END
+                    FROM automation_recommendation_dismissals d
+                   WHERE d.supplier_id=automation_recommendation_items.supplier_id
+                     AND d.recommendation_id=automation_recommendation_items.recommendation_id)";
+            $stmt = $pdo->prepare("SELECT COALESCE({$stateSql},'active') state, COUNT(*) n, SUM(is_good) good
+                FROM automation_recommendation_items WHERE {$where} GROUP BY state");
             $stmt->execute($params);
-            $result['total'] = (int) $stmt->fetchColumn();
+            $result['state_counts'] = ['active' => 0, 'dismissed' => 0, 'snoozed' => 0];
+            $result['good_total'] = 0;
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $result['state_counts'][(string) $row['state']] = (int) $row['n'];
+                if ($row['state'] === 'active') $result['good_total'] = (int) $row['good'];
+            }
+            $state = in_array($filters['state'] ?? 'active', ['active', 'dismissed', 'snoozed'], true) ? ($filters['state'] ?? 'active') : 'active';
+            $where .= $state === 'active' ? " AND {$stateSql} IS NULL" : " AND {$stateSql} = ?";
+            if ($state !== 'active') $params[] = $state;
+            $result['total'] = $result['state_counts'][$state];
             $offset = ($page - 1) * $perPage;
-            $stmt = $pdo->prepare("SELECT payload FROM automation_recommendation_items WHERE {$where}
-                ORDER BY document_date DESC, recommendation_id DESC LIMIT {$perPage} OFFSET {$offset}");
+            $stmt = $pdo->prepare("SELECT payload, {$stateSql} state FROM automation_recommendation_items WHERE {$where}
+                ORDER BY is_good DESC, impact_score DESC, document_date DESC, recommendation_id DESC LIMIT {$perPage} OFFSET {$offset}");
             $stmt->execute($params);
             $result['items'] = array_map(
-                static fn (string $json): array => json_decode($json, true, 512, JSON_THROW_ON_ERROR),
-                $stmt->fetchAll(PDO::FETCH_COLUMN),
+                static fn (array $row): array => json_decode((string) $row['payload'], true, 512, JSON_THROW_ON_ERROR) + ['state' => $row['state'] ?? 'active'],
+                $stmt->fetchAll(PDO::FETCH_ASSOC),
             );
+            $result['account_names'] = $this->accountNames($ids, $result['items']);
             if ($ownTransaction) $pdo->commit();
             return $result;
         } catch (Throwable $e) {
@@ -147,10 +165,13 @@ final class AutomationRecommendationCache
                 $pdo->prepare('DELETE FROM automation_recommendation_items WHERE supplier_id=?')->execute([$supplierId]);
                 $pdo->prepare('DELETE FROM automation_recommendation_coverage WHERE supplier_id=?')->execute([$supplierId]);
                 $insert = $pdo->prepare('INSERT INTO automation_recommendation_items
-                    (supplier_id,recommendation_id,recommendation_type,document_date,payload) VALUES (?,?,?,?,?)');
+                    (supplier_id,recommendation_id,recommendation_type,document_date,impact_score,is_good,payload) VALUES (?,?,?,?,?,?,?)');
                 foreach ($snapshot['items'] as $item) {
                     if ((int) $item['supplier_id'] !== $supplierId) throw new \LogicException('recommendation_supplier_mismatch');
-                    $insert->execute([$supplierId, $item['id'], $item['type'], $item['date'], json_encode($item, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+                    $impact = (float) ($item['impact_score'] ?? abs((float) ($item['amount'] ?? 0)));
+                    $good = (bool) ($item['is_good'] ?? ((float) ($item['confidence'] ?? 0) >= 0.95 && empty($item['preview_error'])));
+                    $insert->execute([$supplierId, $item['id'], $item['type'], $item['date'], round($impact, 2), $good ? 1 : 0,
+                        json_encode($item, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
                 }
                 $insert = $pdo->prepare('INSERT INTO automation_recommendation_coverage
                     (supplier_id,document_date,sales,purchases,bank) VALUES (?,?,?,?,?)');
@@ -173,6 +194,43 @@ final class AutomationRecommendationCache
         } finally {
             $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
         }
+    }
+
+    /**
+     * Názvy účtů k číslům v doporučeních (účty návrhu, historie partnera i řádky náhledu).
+     *
+     * @param list<int> $supplierIds
+     * @param list<array<string,mixed>> $items
+     * @return array<int,array<string,string>>
+     */
+    private function accountNames(array $supplierIds, array $items): array
+    {
+        $codes = [];
+        $collect = static function (int $supplierId, mixed $code) use (&$codes): void {
+            $code = trim((string) ($code ?? ''));
+            if ($code !== '') $codes[$supplierId][$code] = true;
+        };
+        foreach ($items as $item) {
+            $sid = (int) $item['supplier_id'];
+            foreach (['suggested_account_code', 'current_account_code', 'partner_account_code'] as $key) $collect($sid, $item[$key] ?? null);
+            foreach ([$item['rule_payload'] ?? null, $item['group'] ?? null] as $payload) {
+                if (is_array($payload)) {
+                    $collect($sid, $payload['debit_account_code'] ?? null);
+                    $collect($sid, $payload['credit_account_code'] ?? null);
+                }
+            }
+            foreach ((array) ($item['lines'] ?? []) as $line) $collect($sid, $line['account_code'] ?? null);
+        }
+        $names = [];
+        foreach ($codes as $supplierId => $set) {
+            if (!in_array($supplierId, $supplierIds, true)) continue;
+            $list = array_keys($set);
+            $marks = implode(',', array_fill(0, count($list), '?'));
+            $stmt = $this->db->pdo()->prepare("SELECT account_code, name FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ({$marks})");
+            $stmt->execute([$supplierId, ...array_map('strval', $list)]);
+            $names[$supplierId] = array_map('strval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+        }
+        return $names;
     }
 
     private function scope(int $userId, bool $isSuperadmin, array $requested, ?int $boundSupplierId, ?\Psr\Http\Message\ServerRequestInterface $request): array

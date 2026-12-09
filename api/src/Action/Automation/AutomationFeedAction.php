@@ -134,6 +134,7 @@ final class AutomationFeedAction
             $maxAmount,
             $sort,
             $direction,
+            isset($q['reason']) && is_string($q['reason']) && preg_match('/^[a-z_]{1,40}$/D', $q['reason']) ? $q['reason'] : null,
         );
     }
 

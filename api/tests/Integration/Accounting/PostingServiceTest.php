@@ -2277,6 +2277,71 @@ final class PostingServiceTest extends TestCase
         $this->assertBalanced($entry['lines']);
     }
 
+    /**
+     * Dobropis přijaté faktury uložený s KLADNÝMI součty (převod z jiného programu, přepnutí
+     * druhu dokladu). Evidence DPH ho podle druhu dokladu bere jako snížení
+     * ({@see \MyInvoice\Service\Report\VatLedgerService::purchaseDocumentSign}), ale částky
+     * z položek (bez nároku, poměrný nárok) šly bez znaménka: náklad skončil na MD vedle
+     * závazku na MD a zápis byl nevyvážený.
+     */
+    public function testPositiveCreditNotePurchaseWithoutDeductionReversesSidesAndBalances(): void
+    {
+        $purchaseId = $this->positivePurchaseCreditNote('DOBPF-2099-KLADNY-NONE', 'none', 0);
+
+        $byAccount = $this->postedPurchaseByAccount($purchaseId);
+        self::assertEqualsWithDelta(1210.00, $byAccount['321']['debit'], 0.001, '321 MD = snížení závazku.');
+        self::assertEqualsWithDelta(0.0, $byAccount['321']['credit'], 0.001);
+        self::assertEqualsWithDelta(1210.00, $byAccount['518']['credit'], 0.001, '518 D = storno nákladu vč. DPH bez nároku.');
+        self::assertEqualsWithDelta(0.0, $byAccount['518']['debit'], 0.001);
+    }
+
+    public function testPositiveCreditNotePurchaseWithProportionalDeductionReversesSidesAndBalances(): void
+    {
+        $purchaseId = $this->positivePurchaseCreditNote('DOBPF-2099-KLADNY-PROP', 'proportional', 50);
+
+        $byAccount = $this->postedPurchaseByAccount($purchaseId);
+        self::assertEqualsWithDelta(1210.00, $byAccount['321']['debit'], 0.001);
+        self::assertEqualsWithDelta(1105.00, $byAccount['518']['credit'], 0.001, 'Storno nákladu = základ + neodpočitatelná daň.');
+        self::assertEqualsWithDelta(105.00, $byAccount['343.100']['credit'], 0.001, 'Storno poměrného odpočtu.');
+    }
+
+    public function testPositiveCreditNotePurchaseWithVatAllocationsReversesSidesAndBalances(): void
+    {
+        $purchaseId = $this->positivePurchaseCreditNote('DOBPF-2099-KLADNY-ALLOC', 'full', 100);
+        $allocation = $this->db->pdo()->prepare(
+            'INSERT INTO purchase_invoice_vat_allocations
+                (supplier_id, purchase_invoice_id, description, vat_rate, base_amount, vat_amount, total_amount,
+                 vat_deduction, vat_deduction_percent, account_code, order_index)
+             VALUES (?, ?, ?, 21.00, ?, ?, ?, ?, 100, "518", ?)'
+        );
+        $allocation->execute([$this->supplierId, $purchaseId, 'Bez nároku', 600.00, 126.00, 726.00, 'none', 1]);
+        $allocation->execute([$this->supplierId, $purchaseId, 'S nárokem', 400.00, 84.00, 484.00, 'full', 2]);
+
+        $byAccount = $this->postedPurchaseByAccount($purchaseId);
+        self::assertEqualsWithDelta(1210.00, $byAccount['321']['debit'], 0.001);
+        self::assertEqualsWithDelta(1126.00, $byAccount['518']['credit'], 0.001);
+        self::assertEqualsWithDelta(84.00, $byAccount['343.100']['credit'], 0.001);
+    }
+
+    private function positivePurchaseCreditNote(string $number, string $deduction, float $percent): int
+    {
+        $vendor = $this->client('Dodavatel kladný dobropis ' . $deduction, false, true);
+        $stmt = $this->db->pdo()->prepare(
+            'INSERT INTO purchase_invoices
+                (supplier_id, vendor_id, vendor_invoice_number, document_kind, issue_date, tax_date,
+                 due_date, received_at, currency_id, reverse_charge, vendor_snapshot,
+                 total_without_vat, total_vat, total_with_vat, status, vat_classification_code,
+                 vat_deduction, vat_deduction_percent, created_by)
+             VALUES (?, ?, ?, "credit_note", ?, ?, ?, ?, ?, 0, "{}", 1000.00, 210.00, 1210.00, "received", "40", ?, ?, ?)'
+        );
+        $issue = self::YEAR . '-06-15';
+        $stmt->execute([$this->supplierId, $vendor, $number, $issue, $issue, $issue, $issue, $this->currencyId, $deduction, $percent, $this->userId]);
+        $purchaseId = (int) $this->db->pdo()->lastInsertId();
+        $this->insertItem('purchase_invoice_items', 'purchase_invoice_id', $purchaseId, 1000.00, 210.00, 21.00);
+
+        return $purchaseId;
+    }
+
     public function testInactiveAccountRefused(): void
     {
         // Regrese (audit B7a): codeToIdMap dřív nefiltrovalo is_active — deaktivovaný

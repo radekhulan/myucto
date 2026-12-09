@@ -47,13 +47,15 @@ export interface BankPostingRule {
   hit_count: number
   rejected_streak: number
   last_hit_at: string | null
+  /** Odkud pravidlo vzniklo (auditní log); null u pravidel bez záznamu. */
+  origin?: 'wizard' | 'recommendation' | 'transaction' | 'learning' | 'assistant' | 'manual' | 'migration' | null
   created_at: string
   updated_at: string
   created_by_name?: string | null   // jen list endpoint (JOIN users)
 }
 
 export type BankPostingRulePayload = Omit<BankPostingRule,
-  'id' | 'supplier_id' | 'hit_count' | 'rejected_streak' | 'approved_streak' | 'promotion_candidate' | 'last_hit_at' | 'created_at' | 'updated_at' | 'mode' | 'mode_set_manually_at' | 'created_by_name' | 'system_template_key'>
+  'id' | 'supplier_id' | 'hit_count' | 'rejected_streak' | 'approved_streak' | 'promotion_candidate' | 'last_hit_at' | 'created_at' | 'updated_at' | 'mode' | 'mode_set_manually_at' | 'created_by_name' | 'system_template_key' | 'origin'>
   & { mode?: RuleMode }   // create: BE vynutí 'suggest'; při editaci mění režim promote/demote, ne update
 
 export interface PostingSuggestion {
@@ -163,6 +165,8 @@ export type RuleCreateOptions = {
   source_transaction_id?: number
   /** Jen se `source_transaction_id`: zaúčtovat i další odpovídající nezaúčtované pohyby. */
   apply_matching?: boolean
+  /** Odkud pravidlo vzniklo (zapíše se do auditního logu a ukáže v přehledu pravidel). */
+  origin?: 'recommendation' | 'wizard' | 'assistant' | 'manual'
 }
 
 export interface PostResult {

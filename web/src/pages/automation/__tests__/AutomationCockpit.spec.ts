@@ -91,3 +91,43 @@ describe('recommendations company context', () => {
     wrapper.unmount()
   })
 })
+
+describe('needs input grouped by reason', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    m.feed.mockResolvedValue({ items: [], total: 0, reason_counts: { period_closed: 4, no_rule: 2 } })
+    m.stats.mockResolvedValue({ auto_count: 0, approved_count: 0, rejected_count: 0, manual_bank_count: 0, saved_seconds: 0, top_reasons: [] })
+    m.route = reactive({ query: { tab: 'needs_input' } })
+    m.supplier = reactive({ currentSupplierId: 1, availableSuppliers: [{ id: 1, accounting_mode: 'double_entry' }], setSupplier: vi.fn() })
+    m.automation = reactive({ scopeSupplierId: 'all', counts: null, refresh: vi.fn(), setScopeSupplier: vi.fn() })
+  })
+
+  it('shows reason tabs, filters the feed by the chosen reason and offers the fix for the whole group', async () => {
+    const wrapper = shallowMount(AutomationCockpit, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-path="to.path"><slot /></a>' } } } })
+    await flushPromises()
+    const tabs = wrapper.get('[data-test="needs-input-reasons"]').findAll('[role="tab"]')
+    expect(tabs).toHaveLength(3)
+    expect(tabs[1].text()).toContain('4')
+    expect(wrapper.find('[data-test="reason-group-action"]').exists()).toBe(false)
+    await tabs[1].trigger('click')
+    await flushPromises()
+    expect(m.feed).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'period_closed' }))
+    const action = wrapper.get('[data-test="reason-group-action"]')
+    expect(action.find('a').attributes('data-path')).toBe('/accounting/periods')
+    await wrapper.get('[data-test="needs-input-reasons"]').findAll('[role="tab"]')[0].trigger('click')
+    await flushPromises()
+    expect(m.feed).toHaveBeenLastCalledWith(expect.objectContaining({ reason: undefined }))
+    wrapper.unmount()
+  })
+
+  it('keeps filters collapsed on mobile until the toggle opens them', async () => {
+    const wrapper = shallowMount(AutomationCockpit)
+    await flushPromises()
+    const panel = () => wrapper.get('[data-test="cockpit-filters"]')
+    expect(panel().classes()).toContain('hidden')
+    await wrapper.get('[data-test="cockpit-filters-toggle"]').trigger('click')
+    expect(panel().classes()).not.toContain('hidden')
+    expect(wrapper.get('[data-test="cockpit-filters-toggle"]').attributes('aria-expanded')).toBe('true')
+    wrapper.unmount()
+  })
+})

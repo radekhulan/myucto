@@ -13,6 +13,7 @@ use MyInvoice\Service\Automation\AutomationFeedService;
 use MyInvoice\Service\Automation\AutomationRecommendationJobService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use MyInvoice\Security\AccessLevel;
 
 final class AutomationRecommendationJobAction
 {
@@ -47,8 +48,13 @@ final class AutomationRecommendationJobAction
         if (!$this->modes->hasDoubleEntry($supplierId)) {
             return Json::error($response, 'not_double_entry', 'Firma nevede podvojné účetnictví.', 409);
         }
+        // Vyhodnocení pohybů zakládá návrhy a zaúčtuje spárované platby: jen s právem k pravidlům banky.
+        $evaluateBank = $start && filter_var(((array) ($request->getParsedBody() ?? []))['evaluate_bank'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($evaluateBank && !RequestAuthorization::allows($request, 'bank.rules', AccessLevel::WRITE)) {
+            return Json::error($response, 'forbidden', 'Pro vyhodnocení pohybů nemáte oprávnění.', 403);
+        }
         try {
-            $job = $start ? $this->jobs->start($supplierId, $userId) : $this->jobs->latest($supplierId);
+            $job = $start ? $this->jobs->start($supplierId, $userId, $evaluateBank) : $this->jobs->latest($supplierId);
             return Json::ok($response, ['job' => $job], $start ? 202 : 200);
         } catch (\RuntimeException) {
             return Json::error($response, 'job_start_failed', 'Úlohu se nepodařilo spustit. Zkuste to znovu.', 503);

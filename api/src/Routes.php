@@ -3949,6 +3949,11 @@ final class Routes
         $app->get    ('/api/automation/history',   [\MyInvoice\Action\Automation\AutomationFeedAction::class, 'history']);
         $app->get    ('/api/automation/recommendations', [\MyInvoice\Action\Automation\AutomationRecommendationAction::class, 'recommendations']);
         $app->post   ('/api/automation/recommendations/refresh', [\MyInvoice\Action\Automation\AutomationRecommendationAction::class, 'refresh']);
+        $app->post   ('/api/automation/recommendations/apply', [\MyInvoice\Action\Automation\AutomationRecommendationStateAction::class, 'apply']);
+        $app->post   ('/api/automation/recommendations/dismiss', [\MyInvoice\Action\Automation\AutomationRecommendationStateAction::class, 'dismiss']);
+        $app->post   ('/api/automation/recommendations/restore', [\MyInvoice\Action\Automation\AutomationRecommendationStateAction::class, 'restore']);
+        $app->get    ('/api/automation/safe-auto', [\MyInvoice\Action\Automation\AutomationSafeAutoAction::class, 'list']);
+        $app->post   ('/api/automation/safe-auto/{id:[0-9]+}/enable', [\MyInvoice\Action\Automation\AutomationSafeAutoAction::class, 'enable']);
         $app->get    ('/api/automation/recommendations/job', [\MyInvoice\Action\Automation\AutomationRecommendationJobAction::class, 'status']);
         $app->post   ('/api/automation/recommendations/job', [\MyInvoice\Action\Automation\AutomationRecommendationJobAction::class, 'start']);
         $app->get    ('/api/automation/wizard/analysis', [\MyInvoice\Action\Automation\AutomationWizardAction::class, 'analysis']);
