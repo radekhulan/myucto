@@ -59,6 +59,7 @@ import { applyLineDiscount, canDiscountUnitPrice, legacyListPrice, lineDiscountI
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import ClientRegistryCheck from '@/components/clients/ClientRegistryCheck.vue'
+import PartnerIdentityLine from '@/components/clients/PartnerIdentityLine.vue'
 import ProjectFormModal from '@/components/modals/ProjectFormModal.vue'
 import { stockApi, type StockItemPackagingUnit, type StockItemSearchResult, type Warehouse } from '@/api/stock'
 import { stockSearchMatchLabel } from '@/utils/stockSearchMatch'
@@ -3464,16 +3465,17 @@ useWindowTitle(
                     :clearable="form.is_simplified"
                   />
                 </div>
-                <ClientRegistryCheck :client-id="form.client_id" :client="selectedClient" @updated="onClientRegistryUpdated" />
-                <button type="button" @click="clientModalOpen = true"
+                <ClientRegistryCheck :client-id="form.client_id" :client="selectedClient" icon-only @updated="onClientRegistryUpdated" />
+                <button type="button" data-test="new-client" @click="clientModalOpen = true"
                   class="cursor-pointer shrink-0 h-9 px-3 inline-flex items-center gap-1.5 border border-primary-500/40 text-primary-700 hover:bg-primary-50 rounded-md text-sm font-medium"
-                  :title="t('client.new_title')">
-                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                  :title="t('client.new_title')" :aria-label="t('client.new_title')">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
                   </svg>
-                  <span class="hidden sm:inline">{{ t('client.new_title') }}</span>
+                  <span class="hidden sm:inline">{{ t('client.partner_info.new_short') }}</span>
                 </button>
               </div>
+              <PartnerIdentityLine :client="selectedClient ?? null" :document-has-vat="computed_totals.vat !== 0" />
               <!-- VIES výsledek -->
               <div v-if="viesResult" class="mt-1 text-xs flex items-start gap-1.5">
                 <template v-if="viesResult.status === 'checking'">

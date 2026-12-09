@@ -28770,6 +28770,15 @@
       "call": "Zavolat",
       "email": "E-mail",
       "new_invoice": "Nová faktura"
+    },
+    "partner_info": {
+      "ic": "IČO {value}",
+      "dic": "DIČ {value}",
+      "vat_payer": "plátce DPH",
+      "non_vat_payer": "neplátce DPH",
+      "vat_unverified": "plátcovství neověřeno",
+      "non_vat_payer_with_vat": "Kontakt je na kartě veden jako neplátce DPH, doklad ale obsahuje DPH.",
+      "new_short": "Nový"
     }
   },
   "project": {

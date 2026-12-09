@@ -28770,6 +28770,15 @@
       "call": "Call",
       "email": "E-mail",
       "new_invoice": "New invoice"
+    },
+    "partner_info": {
+      "ic": "Reg. No. {value}",
+      "dic": "VAT ID {value}",
+      "vat_payer": "VAT payer",
+      "non_vat_payer": "not a VAT payer",
+      "vat_unverified": "VAT status not verified",
+      "non_vat_payer_with_vat": "The contact card says this is not a VAT payer, but the document includes VAT.",
+      "new_short": "New"
     }
   },
   "project": {

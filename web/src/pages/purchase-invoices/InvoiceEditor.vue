@@ -67,6 +67,7 @@ import ExtractionWarningText from '@/components/purchase/ExtractionWarningText.v
 import VendorPicker from '@/components/purchase/VendorPicker.vue'
 import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import ClientRegistryCheck from '@/components/clients/ClientRegistryCheck.vue'
+import PartnerIdentityLine from '@/components/clients/PartnerIdentityLine.vue'
 import { clientsApi, type Client } from '@/api/clients'
 import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
 import CapturePhotoButton from '@/components/upload/CapturePhotoButton.vue'
@@ -1206,6 +1207,7 @@ const postingErrorToast = useAccountingPeriodToast()
 onMounted(() => { void editorPosting.load() })
 /** Karta vybraného dodavatele (z VendorPickeru, bez dotazu navíc). */
 const vendorCard = ref<Client | null>(null)
+const vendorCardForForm = computed(() => (vendorCard.value?.id === form.value.vendor_id ? vendorCard.value : null))
 /**
  * Závazek, který platí bez volby na řádku — nápověda v poli protiúčtu: účet z karty
  * dodavatele, jinak účet firmy pro zahraniční dodavatele (server ho dává jako
@@ -2310,8 +2312,8 @@ useWindowTitle(
         </h2>
 
         <!-- Vendor + document kind -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
+        <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
+          <div data-test="vendor-header" class="min-w-0">
             <div class="flex gap-2">
               <div class="flex-1 min-w-0">
                 <VendorPicker
@@ -2321,16 +2323,17 @@ useWindowTitle(
                   @resolved="(v: Client | null) => { vendorCard = v }"
                 />
               </div>
-              <ClientRegistryCheck :client-id="form.vendor_id" button-class="mt-[26px]" @updated="onVendorRegistryUpdated" />
-              <button type="button" @click="vendorModalOpen = true"
+              <ClientRegistryCheck :client-id="form.vendor_id" :client="vendorCardForForm" icon-only button-class="mt-[26px]" @updated="onVendorRegistryUpdated" />
+              <button type="button" data-test="new-vendor" @click="vendorModalOpen = true"
                 class="cursor-pointer shrink-0 h-9 px-3 mt-[26px] inline-flex items-center gap-1.5 border border-primary-500/40 text-primary-700 hover:bg-primary-50 rounded-md text-sm font-medium"
-                :title="t('purchase_invoice.new_vendor')">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                :title="t('purchase_invoice.new_vendor')" :aria-label="t('purchase_invoice.new_vendor')">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
                 </svg>
-                <span class="hidden sm:inline">{{ t('purchase_invoice.new_vendor') }}</span>
+                <span class="hidden sm:inline">{{ t('client.partner_info.new_short') }}</span>
               </button>
             </div>
+            <PartnerIdentityLine :client="vendorCardForForm" :document-has-vat="totals.vat !== 0" />
           </div>
           <div>
             <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.document_kind') }}</label>
