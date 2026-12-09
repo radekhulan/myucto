@@ -733,7 +733,7 @@ pole, takže řádek nese celou dvojici účtů:
 
 - **Předkontace** vybere předkontaci řádku. Doplní nákladový účet (MD) a závazek (Dal), pokud je
   řádek ještě nemá. Vyplněný účet má vždy přednost.
-- **Účet Dal (závazek)** je protiúčet řádku, například 325 u účtenky. Prázdné pole použije účet
+- **Účet Dal** je protiúčet řádku (závazek), například 325 u účtenky. Prázdné pole použije účet
   závazku z karty dodavatele, u zahraničního dodavatele účet firmy pro zahraniční dodavatele,
   jinak závazek z předkontace dokladu (obvykle 321). Účet, který se použije, ukazuje prázdné pole
   jako nápovědu („z karty partnera“ nebo „z předkontace“) a po změně dodavatele se přepočítá. Zadat lze aktivní závazkový účet třídy 3 mimo DPH a zálohy.
