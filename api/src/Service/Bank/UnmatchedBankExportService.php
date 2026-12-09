@@ -73,16 +73,16 @@ final class UnmatchedBankExportService
         $sheet = $book->getActiveSheet();
         $sheet->setTitle('Nespárované pohyby');
         $sheet->setCellValue('A1', 'Nespárované bankovní pohyby');
-        $sheet->mergeCells('A1:H1');
+        $sheet->mergeCells('A1:I1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(15);
         $sheet->setCellValueExplicit('A2', 'Účet: ' . $account, DataType::TYPE_STRING);
         $sheet->setCellValue('A3', 'Datum výpisu: ' . $statementDate);
-        $headers = ['Bankovní účet', 'Datum platby', 'Textace', 'Protistrana', 'Účet protistrany', 'Částka', 'Měna', 'Poznámka'];
+        $headers = ['Bankovní účet', 'Datum platby', 'Textace', 'Protistrana', 'Účet protistrany', 'VS', 'Částka', 'Měna', 'Poznámka'];
         foreach ($headers as $index => $header) {
             $sheet->setCellValue([$index + 1, 5], $header);
         }
-        $sheet->getStyle('A5:H5')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
-        $sheet->getStyle('A5:H5')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('334155');
+        $sheet->getStyle('A5:I5')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+        $sheet->getStyle('A5:I5')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('334155');
         $line = 6;
         foreach ($rows as $row) {
             $description = trim((string) ($row['description'] ?? ''));
@@ -93,16 +93,17 @@ final class UnmatchedBankExportService
             $sheet->setCellValueExplicit("D{$line}", trim((string) ($row['counterparty_name'] ?? '')), DataType::TYPE_STRING);
             $counterAccount = trim((string) ($row['counterparty_account'] ?? ''));
             $sheet->setCellValueExplicit("E{$line}", $counterAccount === '' ? '' : $this->accountDisplay($counterAccount, $row['counterparty_bank'] ?? null), DataType::TYPE_STRING);
-            $sheet->setCellValue("F{$line}", (float) $row['amount']);
-            $sheet->setCellValueExplicit("G{$line}", (string) ($row['currency'] ?? ''), DataType::TYPE_STRING);
-            $sheet->setCellValueExplicit("H{$line}", implode("\n", $notes[(int) $row['id']] ?? []), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit("F{$line}", trim((string) ($row['variable_symbol'] ?? '')), DataType::TYPE_STRING);
+            $sheet->setCellValue("G{$line}", (float) $row['amount']);
+            $sheet->setCellValueExplicit("H{$line}", (string) ($row['currency'] ?? ''), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit("I{$line}", implode("\n", $notes[(int) $row['id']] ?? []), DataType::TYPE_STRING);
             $line++;
         }
-        $sheet->getStyle('F6:F' . max(6, $line - 1))->getNumberFormat()->setFormatCode('[Color10]+#,##0.00;[Red]-#,##0.00;0.00');
-        $sheet->getStyle('H6:H' . max(6, $line - 1))->getAlignment()->setWrapText(true);
+        $sheet->getStyle('G6:G' . max(6, $line - 1))->getNumberFormat()->setFormatCode('[Color10]+#,##0.00;[Red]-#,##0.00;0.00');
+        $sheet->getStyle('I6:I' . max(6, $line - 1))->getAlignment()->setWrapText(true);
         $sheet->freezePane('A6');
-        $sheet->setAutoFilter('A5:H' . max(5, $line - 1));
-        foreach (['A' => 24, 'B' => 16, 'C' => 55, 'D' => 32, 'E' => 24, 'F' => 18, 'G' => 10, 'H' => 55] as $column => $width) {
+        $sheet->setAutoFilter('A5:I' . max(5, $line - 1));
+        foreach (['A' => 24, 'B' => 16, 'C' => 55, 'D' => 32, 'E' => 24, 'F' => 14, 'G' => 18, 'H' => 10, 'I' => 55] as $column => $width) {
             $sheet->getColumnDimension($column)->setWidth($width);
         }
         $path = tempnam(sys_get_temp_dir(), 'bank_export_');
