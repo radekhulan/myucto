@@ -196,14 +196,15 @@ final class InvoiceIssueTaxGate
      * - Vlastní částkový limit § 45 nemá. Opravný doklad se ale váže k původnímu plnění,
      *   které bylo zjednodušené jen do limitu § 30 odst. 1, takže dobropisy (i dřív
      *   vystavené k témuž dokladu) nesmí v součtu přesáhnout částku původního dokladu.
+     *   To platí pro každý dobropis a hlídá to při vystavení {@see CreditNoteLimit}.
      *   Obecný limit § 30 odst. 1 pro každý zjednodušený doklad hlídá dál
      *   {@see simplifiedRejection()}.
      *
      * Odstavec 2 neuvolňuje důvod opravy, rozdíl celkové částky ani den podle § 42 odst. 3
      * (§ 45 odst. 1 písm. g, j, k); ty dobropis nese vždy.
      *
-     * @param array<string,mixed> $invoice dobropis s `id`, `parent_invoice_id`, `client_id`,
-     *                                     `supplier_id`, `is_simplified`, `total_with_vat`
+     * @param array<string,mixed> $invoice dobropis s `parent_invoice_id`, `client_id`,
+     *                                     `supplier_id`, `is_simplified`
      * @return array{code:string, message:string, status:int}|null
      */
     private function simplifiedOnlyCreditNoteRejection(array $invoice, string $name): ?array
@@ -212,7 +213,7 @@ final class InvoiceIssueTaxGate
         $parentId = (int) ($invoice['parent_invoice_id'] ?? 0);
         if ($parentId > 0) {
             $originalStmt = $this->db->pdo()->prepare(
-                'SELECT id, varsymbol, client_id, invoice_type, is_simplified, status, total_with_vat
+                'SELECT varsymbol, client_id, invoice_type, is_simplified, status
                    FROM invoices WHERE id = ? AND supplier_id = ?'
             );
             $originalStmt->execute([$parentId, (int) $invoice['supplier_id']]);
@@ -245,29 +246,6 @@ final class InvoiceIssueTaxGate
                         . 'adresu a volbu drobný zákazník vypněte.',
                     $name,
                     (string) $original['varsymbol'],
-                ),
-            );
-        }
-        $creditedStmt = $this->db->pdo()->prepare(
-            "SELECT COALESCE(SUM(ABS(total_with_vat)), 0) FROM invoices
-              WHERE parent_invoice_id = ? AND invoice_type = 'credit_note'
-                AND status NOT IN ('draft', 'cancelled') AND id <> ?"
-        );
-        $creditedStmt->execute([(int) $original['id'], (int) ($invoice['id'] ?? 0)]);
-        $remaining = round(abs((float) $original['total_with_vat']) - (float) $creditedStmt->fetchColumn(), 2);
-        $total = abs((float) ($invoice['total_with_vat'] ?? 0));
-        if ($total > $remaining + 0.005) {
-            return self::rejection(
-                'simplified_only_client_credit_note_over_original',
-                sprintf(
-                    'Dobropis na %s Kč přesahuje částku, kterou lze ještě opravit u zjednodušeného dokladu %s '
-                        . '(zbývá %s Kč). Zjednodušený opravný daňový doklad (§ 45 odst. 2 ZDPH) jen snižuje '
-                        . 'původní plnění. Snižte částku dobropisu, nebo doplňte na kartě odběratele „%s" adresu, '
-                        . 'volbu drobný zákazník vypněte a opravu vystavte jako běžný doklad.',
-                    number_format($total, 2, ',', ' '),
-                    (string) $original['varsymbol'],
-                    number_format(max(0.0, $remaining), 2, ',', ' '),
-                    $name,
                 ),
             );
         }

@@ -76,6 +76,7 @@ final class IssueInvoiceAction
         private readonly \MyInvoice\Service\Invoice\InvoicePaymentService $payments,
         private readonly \MyInvoice\Service\WorkReport\WorkReportBillingService $billing,
         private readonly \MyInvoice\Service\Invoice\InvoiceOtherItemLinkService $otherItemLink,
+        private readonly \MyInvoice\Service\Invoice\CreditNoteLimit $creditNoteLimit,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -379,6 +380,13 @@ final class IssueInvoiceAction
         try {
             $billingLock = $pdo->prepare('SELECT id FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $billingLock->execute([$supplierId, $id]);
+            // Dobropisy nesmí přesáhnout opravovaný doklad. Hned po zámku dobropisu a před
+            // přidělením čísla: zamkne opravovaný doklad, souběžné dobropisy k němu projdou postupně.
+            if ($invoice['invoice_type'] === 'credit_note'
+                && ($rejected = $this->creditNoteLimit->rejection($supplierId, $id)) !== null) {
+                if ($ownTransaction) $pdo->rollBack();
+                return Json::error($response, $rejected['code'], $rejected['message'], $rejected['status']);
+            }
             $this->billing->assertCurrent($id, $supplierId);
             if ($varsymbol === null) {
                 try {

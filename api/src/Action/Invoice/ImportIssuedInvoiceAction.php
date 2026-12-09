@@ -189,6 +189,8 @@ final class ImportIssuedInvoiceAction
             return Json::error($response, 'validation_failed', 'Validace selhala', 422, ['fields' => $codeErrors]);
         }
 
+        // Součet dobropisů proti částce faktury se tu nekontroluje ({@see CreditNoteLimit}):
+        // dobropis už vystavil jiný systém a evidence ho musí převzít takový, jaký je.
         $parentId = null;
         if ($doc['invoice_type'] === 'credit_note'
             && ($doc['parent_invoice_id'] !== null || $doc['parent_varsymbol'] !== null)) {
