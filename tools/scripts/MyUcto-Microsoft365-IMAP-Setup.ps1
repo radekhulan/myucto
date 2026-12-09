@@ -85,9 +85,20 @@ function New-MyUctoSecret([string]$ApplicationObjectId) {
         $secretName = $secretName.Trim()
     }
 
-    $credential = Add-MgApplicationPassword -ApplicationId $ApplicationObjectId -PasswordCredential @{
-        DisplayName = $secretName
-        EndDateTime = [datetime]::UtcNow.AddDays(90)
+    $lifetimes = @(24, 12, 6, 3)
+    $credential = $null
+    foreach ($months in $lifetimes) {
+        try {
+            $credential = Add-MgApplicationPassword -ApplicationId $ApplicationObjectId -PasswordCredential @{
+                DisplayName = $secretName
+                EndDateTime = [datetime]::UtcNow.AddMonths($months)
+            }
+            break
+        }
+        catch {
+            if ($months -eq $lifetimes[-1]) { throw }
+            Write-Warning "Entra odmítla Client Secret s platností $months měsíců, zkouším kratší. $($_.Exception.Message)"
+        }
     }
     if ([string]::IsNullOrWhiteSpace($credential.SecretText)) {
         throw 'Microsoft Graph nevrátil hodnotu Client Secret. Před opakováním zkontrolujte klíče aplikace v Entra.'
@@ -487,7 +498,7 @@ try {
 
     $secret = $null
     $verification = 'Přihlášení nebylo ověřeno. V MyÚčtu použijte Test s klíčem pro zobrazený Client ID.'
-    if (Read-YesNo 'Vytvořit nový Client Secret v Entra na 90 dní a zobrazit ho v závěrečné tabulce?') {
+    if (Read-YesNo 'Vytvořit nový Client Secret v Entra s nejdelší povolenou platností (až 24 měsíců) a zobrazit ho v závěrečné tabulce?') {
         Write-Host 'Hodnotu klíče zobrazujte v soukromé konzoli bez záznamu relace.'
         try {
             $credential = New-MyUctoSecret $settings.ApplicationObjectId
