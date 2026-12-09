@@ -10502,6 +10502,14 @@ paths:
               schema: { $ref: '#/components/schemas/AutomationRecommendationsPage' }
         '422': { description: Neplatné filtry nebo interval dat. }
 
+  /api/v1/automation/safe-auto:
+    get:
+      tags: [Accounting]
+      summary: Bezpečná bankovní pravidla připravená na automatický režim
+      description: Vyžaduje čtení účetnictví aktuální firmy. Pravidla pro bankovní poplatky a převody mezi vlastními účty, která se aspoň třikrát použila bez opravy nebo zamítnutí, a úroveň politiky automatického zaúčtování.
+      responses:
+        '200': { description: Seznam pravidel. }
+
   /api/v1/automation/feed:
     get:
       tags: [Accounting]
@@ -25414,6 +25422,33 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'Zápis není aktivní ruční zápis, patří k zaúčtování dokladu, už má interní doklad, jeho číslo nese jiný doklad nebo mu číslo nejde přidělit (`internal_documents.error.entry_not_manual|entry_not_active|entry_owned_by_document|entry_has_document|document_no_taken`, `period_not_open`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/internal-documents/schedules:
+    get:
+      tags: [Accounting]
+      summary: Plány opakovaných interních dokladů aktuální firmy
+      description: Vyžaduje čtení účetnictví. Vrací plány s předkontací, periodou, dalším termínem a posledním vygenerovaným dokladem.
+      responses:
+        '200': { description: Seznam plánů. }
+
+  /api/v1/accounting/internal-documents/schedules/candidates:
+    get:
+      tags: [Accounting]
+      summary: Návrhy plánů z ručních zápisů deníku, které se pravidelně opakují
+      description: Vyžaduje čtení účetnictví. Odmítnuté návrhy se nevracejí.
+      responses:
+        '200': { description: Seznam návrhů. }
+
+  /api/v1/accounting/internal-documents/schedules/{id}:
+    get:
+      tags: [Accounting]
+      summary: Detail plánu opakovaného interního dokladu
+      description: Vyžaduje čtení účetnictví aktuální firmy.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Plán. }
+        '404': { description: Plán nenalezen. }
 
   /api/v1/accounting/internal-documents/{id}:
     parameters:
