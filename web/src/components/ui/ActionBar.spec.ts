@@ -192,13 +192,16 @@ describe('ActionBar — skupina v nabídce', () => {
 
   it('zamčená akce v Pokročilých nese aria-disabled', async () => {
     const wrapper = mount(ActionBar, {
-      props: { actions: [{ key: 'purge', label: 'Vymazat', tier: 'advanced', disabled: true, disabledReason: 'Nejdřív uzávěrka.', run: () => {} }] },
+      props: { actions: [
+        { key: 'purge', label: 'Vymazat', tier: 'advanced', disabled: true, disabledReason: 'Nejdřív uzávěrka.', run: () => {} },
+        { key: 'refresh', label: 'Obnovit', tier: 'advanced', run: () => {} },
+      ] },
       global: { plugins: [i18n] },
       attachTo: document.body,
     })
     await wrapper.get('button[aria-expanded]').trigger('click')
     await nextTick()
-    const toggle = Array.from(document.querySelectorAll('[data-test="action-bar-menu"] button')).find(button => !button.textContent?.includes('Vymazat'))!
+    const toggle = document.querySelector('[data-test="action-bar-advanced-toggle"]')!
     ;(toggle as HTMLButtonElement).click()
     await nextTick()
     const item = Array.from(document.querySelectorAll('[data-test="action-bar-menu"] button')).find(button => button.textContent?.includes('Vymazat'))!
@@ -231,6 +234,7 @@ describe('ActionBar — nabídka „…“ při posouvání stránky', () => {
       props: { actions: [
         { key: 'copy', label: 'Kopírovat', tier: 'overflow', run: () => {} },
         { key: 'purge', label: 'Vymazat', tier: 'advanced', run: () => {} },
+        { key: 'refresh', label: 'Obnovit', tier: 'advanced', run: () => {} },
       ] },
       global: { plugins: [i18n] },
       attachTo: document.body,
@@ -330,7 +334,8 @@ describe('ActionBar — sekundární akce ve skupině a destruktivní akce', () 
     ])
     const texts = Array.from(menu.querySelectorAll('button')).map(b => b.textContent?.trim())
     expect(texts.at(-1)).toBe('Smazat')
-    expect(texts.indexOf(i18n.global.t('common.advanced'))).toBeLessThan(texts.indexOf('Smazat'))
+    expect(texts.indexOf('Přegenerovat')).toBeGreaterThan(-1)
+    expect(texts.indexOf('Přegenerovat')).toBeLessThan(texts.indexOf('Smazat'))
     const rule = menu.querySelector('[data-test="action-bar-destructive-rule"]')!
     expect(rule.nextElementSibling?.textContent).toContain('Smazat')
     const item = Array.from(menu.querySelectorAll('button')).find(b => b.textContent?.includes('Smazat'))!
@@ -338,6 +343,28 @@ describe('ActionBar — sekundární akce ve skupině a destruktivní akce', () 
     ;(item as HTMLButtonElement).click()
     expect(remove).toHaveBeenCalledOnce()
     wrapper.unmount()
+  })
+
+  it('jediná pokročilá akce stojí v nabídce rovnou, víc jich schová „Pokročilé“', async () => {
+    const run = vi.fn()
+    const single = await openMenu([
+      { key: 'pdf', label: 'PDF', tier: 'overflow', run: () => {} },
+      { key: 'refresh', label: 'Obnovit údaje', tier: 'advanced', run },
+    ])
+    expect(single.menu.querySelector('[data-test="action-bar-advanced-toggle"]')).toBeNull()
+    const item = Array.from(single.menu.querySelectorAll('button')).find(b => b.textContent?.includes('Obnovit údaje'))!
+    ;(item as HTMLButtonElement).click()
+    expect(run).toHaveBeenCalledOnce()
+    single.wrapper.unmount()
+
+    const many = await openMenu([
+      { key: 'pdf', label: 'PDF', tier: 'overflow', run: () => {} },
+      { key: 'refresh', label: 'Obnovit údaje', tier: 'advanced', run: () => {} },
+      { key: 'purge', label: 'Vymazat', tier: 'advanced', run: () => {} },
+    ])
+    expect(many.menu.querySelector('[data-test="action-bar-advanced-toggle"]')).not.toBeNull()
+    expect(many.menu.textContent).not.toContain('Obnovit údaje')
+    many.wrapper.unmount()
   })
 
   it('samotná destruktivní akce otevře „…“ i bez čáry nad sebou', async () => {
