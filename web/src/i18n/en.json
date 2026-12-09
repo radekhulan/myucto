@@ -38301,7 +38301,8 @@
       "source_record_deleted": "A previously transferred record no longer exists in the source. It requires manual review.",
       "internal_document_vat_requires_review": "An internal document with output VAT (other than a § 46 correction) stayed in the journal only. Review it in the VAT records.",
       "section46_correction_requires_review": "A § 46 VAT correction from an internal document could not be matched to an invoice or legal ground. Record it manually in § 46 corrections.",
-      "journal_deletions_bulk_requires_review": "Many journal entries disappeared from the source at once. The transfer did not reverse them and stopped for review."
+      "journal_deletions_bulk_requires_review": "Many journal entries disappeared from the source at once. The transfer did not reverse them and stopped for review.",
+      "opening_advance_requires_review": "An advance carried into the opening balance of account 314 by an internal document could not be taken over automatically (VAT, foreign currency or amount mismatch). Record it manually as a paid advance."
     },
     "status": {
       "completed": "Transfer completed.",

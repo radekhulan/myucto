@@ -38301,7 +38301,8 @@
       "source_record_deleted": "Záznam převzatý dříve ve zdroji už není. Vyžaduje ruční kontrolu.",
       "internal_document_vat_requires_review": "Interní doklad s DPH na výstupu (jiný než oprava § 46) zůstal jen v deníku. Zkontrolujte ho v evidenci DPH.",
       "section46_correction_requires_review": "Opravu daně § 46 z interního dokladu nešlo přiřadit k faktuře nebo právnímu důvodu. Zaevidujte ji ručně v Opravách § 46.",
-      "journal_deletions_bulk_requires_review": "Ze zdroje zmizelo najednou mnoho zápisů deníku. Převod je nestornoval a zastavil se ke kontrole."
+      "journal_deletions_bulk_requires_review": "Ze zdroje zmizelo najednou mnoho zápisů deníku. Převod je nestornoval a zastavil se ke kontrole.",
+      "opening_advance_requires_review": "Záloha převzatá interním dokladem do počátečního stavu účtu 314 nešla převzít automaticky (DPH, cizí měna nebo nesouhlasná částka). Zaevidujte ji ručně jako zaplacenou zálohu."
     },
     "status": {
       "completed": "Převod dokončen.",

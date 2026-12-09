@@ -262,6 +262,14 @@ Doklady zaúčtované před prvním převáděným rokem, jejichž DPH zdroj upl
 vybraném roce (DUZP nebo nárok na odpočet v novém roce), se převezmou jako doklady
 počátečního stavu, aby přiznání DPH odpovídalo zdroji.
 
+Přijaté zálohy a daňové doklady k přijaté platbě (ZDD) z minulých let, které
+čerpá konečná faktura vybraného roku, se převezmou jako doklady počátečního
+stavu účtu 314 a čerpání se k nim naváže. Záloha převzatá do počátečního stavu
+účtu 314 interním dokladem (zůstatek z dřívějšího systému) se převezme jako
+zaplacená záloha s číslem interního dokladu, takže ji saldokonto 314 vede jako
+otevřenou položku. Záloha s DPH, v cizí měně nebo s jinou částkou než zůstatek
+zůstane v protokolu ke kontrole.
+
 Přijatý doklad převezme platební údaje dodavatele (číslo účtu, kód banky, IBAN,
 variabilní a konstantní symbol), takže neuhrazený doklad jde zaplatit příkazem
 z MyÚčta. Daňový doklad k přijaté platbě (ZDD), který ABRA vede jako uhrazený
@@ -293,8 +301,8 @@ protistrany, případně z IBAN. Maskované číslo platební karty se jako úč
 nepřebírá. Při první synchronizaci po aktualizaci MyÚčta se jednorázově doplní
 účty protistran a platební údaje přijatých dokladů i u záznamů převzatých
 dřívější verzí převodu, kurzové rozdíly se navážou na doklady jako kurzová
-vazba a doplní se interní doklady s DPH a doklady minulého roku s DPH ve vybraném
-roce. Ručně zadané údaje se nepřepisují. Pokud zdrojové pohyby patří do více pokladen,
+vazba a doplní se interní doklady s DPH, doklady minulého roku s DPH ve vybraném
+roce a zálohy minulých let k počátečnímu stavu účtu 314. Ručně zadané údaje se nepřepisují. Pokud zdrojové pohyby patří do více pokladen,
 převod se zastaví před jejich sloučením do jedné cílové pokladny.
 
 U cizoměnových kontací banky a pokladny se vedle korunové částky uchovává také
