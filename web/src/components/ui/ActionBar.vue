@@ -129,6 +129,7 @@ const hasSecondaryDesktopTop = computed(() => secondaryDesktopTop.value.length >
 const hasSecondaryOverflowTop = computed(() => secondaryOverflowTop.value.length > 0)
 const hasOverflow = computed(() => overflow.value.length > 0)
 const hasAdvanced = computed(() => advanced.value.length > 0)
+const advancedCollapsible = computed(() => advanced.value.length > 1)
 const hasDestructive = computed(() => destructive.value.length > 0)
 // „…" trigger: vždy když je overflow/advanced/secondaryOverflow; jinak (jen collapsnuté secondary) jen na mobilu
 const showTrigger = computed(() => hasOverflow.value || hasAdvanced.value || hasDestructive.value || hasSecondaryOverflow.value
@@ -410,11 +411,12 @@ onBeforeUnmount(() => {
             </div>
           </template>
 
-          <!-- advanced → rozbalovací „Pokročilé" (méně časté / admin / destruktivní akce) -->
+          <!-- advanced → rozbalovací „Pokročilé" (méně časté / admin / destruktivní akce);
+               jediná pokročilá akce se ukáže rovnou, rozbalovat kvůli ní nemá smysl -->
           <template v-if="hasAdvanced">
             <div v-if="hasSegments || hasSecondaryOverflow || hasSecondaryDesktop"
               :class="['my-1 border-t border-neutral-100', (hasSegmentsDesktop || hasSecondaryOverflow) ? '' : 'sm:hidden']"></div>
-            <button type="button" @click.stop="toggleAdvanced"
+            <button v-if="advancedCollapsible" type="button" @click.stop="toggleAdvanced" data-test="action-bar-advanced-toggle"
               class="w-full flex items-center justify-between gap-2 px-3 py-2 text-neutral-500 hover:bg-neutral-50 cursor-pointer text-left">
               <span class="inline-flex items-center gap-2.5">
                 <svg class="w-4 h-4 shrink-0 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -428,9 +430,9 @@ onBeforeUnmount(() => {
                 <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
               </svg>
             </button>
-            <template v-if="advancedOpen">
+            <template v-if="advancedOpen || !advancedCollapsible">
               <component :is="tagOf(a)" v-for="a in advanced" :key="a.key" v-bind="attrsOf(a)"
-                :class="['w-full flex items-center gap-2.5 pl-6 pr-3 py-2 cursor-pointer text-left',
+                :class="['w-full flex items-center gap-2.5 pr-3 py-2 cursor-pointer text-left', advancedCollapsible ? 'pl-6' : 'pl-3',
                          a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
                          a.disabled ? 'opacity-50 pointer-events-none' : '']"
                 :aria-disabled="a.disabled ? 'true' : undefined" :title="titleOf(a)" @click="runItem(a)">

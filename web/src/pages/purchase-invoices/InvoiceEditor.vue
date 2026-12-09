@@ -2692,7 +2692,7 @@ useWindowTitle(
           </thead>
           <tbody>
             <template v-for="(it, i) in form.items" :key="rowKey(it)">
-            <tr class="border-t border-neutral-200" :class="needsKindAttention(it) ? (accountingView ? 'bg-danger-50/40' : 'bg-danger-50/40 outline outline-2 -outline-offset-2 outline-danger-500/60') : ''">
+            <tr class="border-t border-neutral-200 align-top" :class="needsKindAttention(it) ? (accountingView ? 'bg-danger-50/40' : 'bg-danger-50/40 outline outline-2 -outline-offset-2 outline-danger-500/60') : ''">
               <td class="py-2 pl-5 pr-2">
                 <div class="flex items-start gap-1">
                 <StockDescriptionField
@@ -2740,7 +2740,7 @@ useWindowTitle(
                   <option v-for="v in vatRates" :key="v.id" :value="v.id">{{ vatRateLabel(v) }}</option>
                 </select>
               </td>
-              <td v-if="!accountingView" class="py-2 px-1 align-top">
+              <td v-if="!accountingView" class="py-2 px-1">
                 <div class="flex items-center gap-1">
                   <select
                     v-model="it.expense_kind"
@@ -2866,7 +2866,7 @@ useWindowTitle(
               </td>
             </tr>
             <tr v-if="itemDetailsOpen.has(it)" data-test="item-details-row">
-              <td :colspan="itemColumns" class="pb-2 pl-5 pr-3">
+              <td :colspan="itemColumns" class="pb-2 pl-5 pr-3" :class="accountingView ? '' : 'pt-2'">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-neutral-500" :class="accountingView ? 'justify-end' : ''">
                   <label v-if="showItemAccount && !accountColumn" class="flex items-center gap-2"
                     :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : undefined">

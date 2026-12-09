@@ -172,7 +172,8 @@ describe('nabídka akcí detailu vydané faktury', () => {
       'company_message_context.open_topic',
       'invoice.view_pdf', 'invoice.print', 'invoice.download_pdf', 'invoice.download_isdoc', 'invoice.public_link.btn',
       'invoice.clone', 'recurring.create_from_invoice',
-      'common.advanced',
+      // Jediná pokročilá akce stojí rovnou, bez rozbalovacího „Pokročilé“.
+      'invoice.rebuild_snapshots',
       'invoice.cancel_or_credit',
     ])
     // Odeslat klientovi je na desktopu v hlavičce; v nabídce (ve skupině Komunikace) jen na úzkém displeji.
