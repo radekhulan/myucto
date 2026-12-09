@@ -471,7 +471,7 @@ Z konceptu je k dispozici **Označit jako přijaté** a **Stornovat**, z přijat
 a **Stornovat**, ze zaúčtované **Označit jako uhrazené** a **Stornovat**. Tlačítko **Upravit** je dostupné jen u konceptu.
 Po označení jako přijatá je doklad neměnný, kromě dvou zásahů:
 
-- **Upravit (force)** pod nabídkou Pokročilé, jen pro správce firmy, upraví celý doklad. Je-li doklad zaúčtovaný
+- **Upravit (force)** v liště akcí detailu hned vedle hlavní akce, jen pro správce firmy, upraví celý doklad. Je-li doklad zaúčtovaný
   v uzavřeném účetním období, nabídne volbu režimu: **Opravit a přeúčtovat do běžného období** (původní zápis se stornuje
   a opravený doklad se zaúčtuje do aktuálního otevřeného období, čísla uzavřeného roku zůstanou) nebo **Jen poznámky**
   (smí se změnit jen poznámky a jazyk). Zvolený režim editor připomíná nad formulářem.
@@ -1153,6 +1153,11 @@ Po uložení nebo přechodu na detail vidíte:
 - tlačítko **Smazat**, dostupné jen u konceptu. Pro pozdější stavy použijte **Stornovat**,
 - tlačítko **Zaplatit pomocí QR** u nezaplacených faktur s kladnou částkou k úhradě
   (viz [§ 23.11.17](#231117-zaplatit-pomoci-qr)).
+
+V liště akcí stojí hlavní krok podle stavu a hned za ním **Upravit** (u konceptu) nebo **Upravit (force)**
+(u přijaté, zaúčtované a uhrazené faktury, jen pro správce firmy). Ostatní akce jsou v nabídce **Další akce (…)**
+ve skupinách **Platby a párování**, **Komunikace**, **Účetnictví** a **Doklady a export** (originál PDF, naše PDF,
+účetní doklad, ISDOC a Pohoda XML). **Stornovat**, **Smazat** a **Smazat (force)** stojí vždy úplně dole červeně.
 
 ### 23.11.15 Způsoby úhrady přijaté faktury
 

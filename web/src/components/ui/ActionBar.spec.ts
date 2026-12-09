@@ -272,3 +272,80 @@ describe('ActionBar — nabídka „…“ při posouvání stránky', () => {
     wrapper.unmount()
   })
 })
+
+describe('ActionBar — sekundární akce ve skupině a destruktivní akce', () => {
+  async function openMenu(actions: ActionItem[], desktopInline?: number) {
+    const wrapper = mount(ActionBar, { props: { actions, desktopInline }, global: { plugins: [i18n] }, attachTo: document.body })
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    await nextTick()
+    const menu = document.querySelector('[data-test="action-bar-menu"]')!
+    return { wrapper, menu }
+  }
+
+  it('sekundární akce se skupinou, která se nevešla do hlavičky, stojí v nabídce pod svou skupinou', async () => {
+    const { wrapper, menu } = await openMenu([
+      { key: 'pay', label: 'Uhradit', tier: 'primary', run: () => {} },
+      { key: 'edit', label: 'Upravit', run: () => {} },
+      { key: 'send', label: 'Odeslat', group: 'Komunikace', run: () => {} },
+      { key: 'match', label: 'Spárovat', group: 'Platby', run: () => {} },
+      { key: 'top', label: 'Bez skupiny', run: () => {} },
+      { key: 'pdf', label: 'PDF', tier: 'overflow', group: 'Doklady', run: () => {} },
+      { key: 'offset', label: 'Zápočet', tier: 'overflow', group: 'Platby', run: () => {} },
+      { key: 'chat', label: 'Konverzace', tier: 'overflow', group: 'Komunikace', run: () => {} },
+    ])
+    // Skupiny drží pořadí prvního výskytu v poli, i když jejich akce leží v poli na přeskáčku.
+    expect(Array.from(menu.querySelectorAll('[data-test="action-bar-group"]')).map(g => g.textContent?.trim()))
+      .toEqual(['Komunikace', 'Platby', 'Doklady'])
+    const groupItems = Array.from(menu.querySelectorAll('[data-test="action-bar-group-items"]'))
+      .map(g => Array.from(g.querySelectorAll('button')).map(b => b.textContent?.trim()))
+    expect(groupItems).toEqual([['Odeslat', 'Konverzace'], ['Spárovat', 'Zápočet'], ['PDF']])
+    // Odeslat je na desktopu třetí akcí v hlavičce: v nabídce ho ukáže jen úzký displej.
+    const send = Array.from(menu.querySelectorAll('button')).find(b => b.textContent?.includes('Odeslat'))!
+    expect(send.className).toContain('sm:hidden')
+    // Akce bez skupiny zůstává jako dosud nahoře nad skupinami.
+    expect(menu.querySelector('button')?.textContent?.trim()).toBe('Bez skupiny')
+    wrapper.unmount()
+  })
+
+  it('skupina jen z akcí, které jsou na desktopu inline, se tam skryje i s nadpisem', async () => {
+    const { wrapper, menu } = await openMenu([
+      { key: 'a', label: 'A', tier: 'primary', run: () => {} },
+      { key: 'b', label: 'B', run: () => {} },
+      { key: 'c', label: 'C', group: 'Komunikace', run: () => {} },
+      { key: 'pdf', label: 'PDF', tier: 'overflow', group: 'Doklady', run: () => {} },
+    ])
+    const group = Array.from(menu.querySelectorAll('[data-test="action-bar-group-items"]'))
+      .find(g => g.getAttribute('aria-label') === 'Komunikace')!
+    expect(group.className).toContain('sm:hidden')
+    expect(menu.querySelector('[data-test="action-bar-group-items"][aria-label="Doklady"]')?.className ?? '').not.toContain('sm:hidden')
+    wrapper.unmount()
+  })
+
+  it('destruktivní akce stojí úplně dole pod Pokročilými a od nich je dělí čára', async () => {
+    const remove = vi.fn()
+    const { wrapper, menu } = await openMenu([
+      { key: 'delete', label: 'Smazat', tier: 'destructive', variant: 'danger', run: remove },
+      { key: 'pdf', label: 'PDF', tier: 'overflow', group: 'Doklady', run: () => {} },
+      { key: 'admin', label: 'Přegenerovat', tier: 'advanced', run: () => {} },
+    ])
+    const texts = Array.from(menu.querySelectorAll('button')).map(b => b.textContent?.trim())
+    expect(texts.at(-1)).toBe('Smazat')
+    expect(texts.indexOf(i18n.global.t('common.advanced'))).toBeLessThan(texts.indexOf('Smazat'))
+    const rule = menu.querySelector('[data-test="action-bar-destructive-rule"]')!
+    expect(rule.nextElementSibling?.textContent).toContain('Smazat')
+    const item = Array.from(menu.querySelectorAll('button')).find(b => b.textContent?.includes('Smazat'))!
+    expect(item.className).toContain('text-danger-600')
+    ;(item as HTMLButtonElement).click()
+    expect(remove).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('samotná destruktivní akce otevře „…“ i bez čáry nad sebou', async () => {
+    const { wrapper, menu } = await openMenu([
+      { key: 'delete', label: 'Smazat', tier: 'destructive', variant: 'danger', run: () => {} },
+    ])
+    expect(menu.querySelector('[data-test="action-bar-destructive-rule"]')).toBeNull()
+    expect(menu.textContent).toContain('Smazat')
+    wrapper.unmount()
+  })
+})

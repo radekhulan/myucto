@@ -47,6 +47,7 @@ import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToa
 import BillingRecap from '@/components/work-reports/BillingRecap.vue'
 import WorkReportModal from '@/components/modals/WorkReportModal.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import { documentActionGroups } from '@/components/ui/actionGroups'
 import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
@@ -121,7 +122,8 @@ const listNav = useListNavigation({
 })
 
 const invoice = ref<Invoice | null>(null)
-const messageActions = useCompanyMessageContextActions('sales_invoice', () => invoice.value?.id)
+const messageActions = useCompanyMessageContextActions('sales_invoice', () => invoice.value?.id,
+  { group: () => t('common.action_groups.communication') })
 const showsSimplifiedTaxFlag = computed(() => invoice.value?.invoice_type !== 'invoice'
   || (invoiceVatStatusFromSnapshot(invoice.value.supplier_snapshot)?.is_vat_payer ?? supplierIsVatPayer.value))
 const fetchedTaxDocumentLinks = ref<Pick<Invoice, 'id' | 'parent_invoice_id' | 'advance_tax_documents' | 'can_unlink_tax_document_advance'> | null>(null)
@@ -2411,7 +2413,13 @@ const invoiceActions = computed<ActionItem[]>(() => {
   const b = busy.value !== null
   const approvalPending = requiresApproval.value && approvalStatus.value !== 'approved'
   const markPaidPrimary = !canSendReminder.value
+  const groups = documentActionGroups(t)
   const actions: ActionItem[] = [
+    // ── Upravit: vždy první sekundární akce, ať je v hlavičce hned vedle hlavního kroku ──
+    { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'success',
+      show: isDraft.value && w && !lockedForMe.value, to: `/invoices/${inv.id}/edit` },
+    { key: 'edit-admin', label: t('invoice.edit_admin'), icon: 'edit', tier: 'secondary', variant: 'warning',
+      show: canAdminEdit.value, disabled: b, run: editIssued },
     // ── primary (1 dle stavu) ──
     { key: 'issue', label: t('invoice.issue'), icon: 'check', tier: 'primary', variant: 'primary',
       show: isDraft.value && canIssueDraft.value && canIssue && !lockedForMe.value,
@@ -2421,12 +2429,12 @@ const invoiceActions = computed<ActionItem[]>(() => {
     { key: 'issue-final', label: t('invoice.issue_final'), icon: 'doc', tier: 'primary', variant: 'primary',
       show: canIssueFinal.value && canIssue, disabled: b, loading: busy.value === 'issue-final', run: issueFinalFromProforma },
     { key: 'mark-paid', label: t('invoice.mark_paid'), icon: 'checkCircle',
-      tier: markPaidPrimary ? 'primary' : 'secondary', variant: 'success',
+      tier: markPaidPrimary ? 'primary' : 'secondary', group: groups.payments, variant: 'success',
       show: isIssued.value && canMarkPaid.value && canMarkPaidPermission && !lockedForMe.value && !isOpenRefund.value && !eetPayAvailable.value, disabled: b, run: openMarkPaid },
     { key: 'eet-accept', label: t('eet.pay.action'), icon: 'checkCircle',
-      tier: markPaidPrimary ? 'primary' : 'secondary', variant: 'success',
+      tier: markPaidPrimary ? 'primary' : 'secondary', group: groups.payments, variant: 'success',
       show: eetPayAvailable.value && !isOpenRefund.value, disabled: b, run: () => { eetAcceptOpen.value = true } },
-    { key: 'eet-qr', label: t('eet.qr.action'), icon: 'qr', tier: 'secondary', variant: 'success',
+    { key: 'eet-qr', label: t('eet.qr.action'), icon: 'qr', tier: 'secondary', group: groups.payments, variant: 'success',
       show: eetPayAvailable.value && !isOpenRefund.value && (invoice.value?.currency ?? 'CZK') === 'CZK', disabled: b, run: () => { eetQrOpen.value = true } },
     { key: 'refund', label: t('refundPayment.action'), icon: 'upload', tier: 'primary', variant: 'primary',
       show: isOpenRefund.value && inv.payment_method !== 'cash' && auth.canRead('purchase_invoices.payment_orders'),
@@ -2434,93 +2442,91 @@ const invoiceActions = computed<ActionItem[]>(() => {
     { key: 'reminder', label: t('invoice.send_reminder'), icon: 'bell', tier: 'primary', variant: 'warning',
       show: canSendReminder.value && canRemind, disabled: b,
       title: t('invoice.reminder_tooltip', { days: daysOverdue.value }) as string, run: openReminderModal },
-    { key: 'penalty', label: t('invoice.penalty.action'), icon: 'coin', tier: 'secondary', variant: 'warning',
-      show: canCreatePenalty.value && w, disabled: b, loading: busy.value === 'penalty-preview',
-      title: t('invoice.penalty.tooltip', { days: daysOverdue.value }) as string, run: openPenaltyModal },
-    // ── secondary ── Odeslání klientovi první, ať je v hlavičce vidět hned vedle hlavního kroku.
-    { key: 'send', label: t('invoice.send_to_client'), icon: 'send', tier: 'secondary', variant: 'primary',
+    // ── secondary ── Odeslání klientovi hned za úhradou, ať je v hlavičce vidět vedle hlavního kroku.
+    // Skupina určuje, kam akce spadne v „…“, když se do hlavičky nevejde.
+    { key: 'send', label: t('invoice.send_to_client'), icon: 'send', tier: 'secondary', group: groups.communication, variant: 'primary',
       show: canSendEmail.value && canSend, disabled: b, run: openSendModal },
-    { key: 'bank-match', label: t('bank.invoice_match.action'), icon: 'link', tier: 'secondary', variant: 'success',
+    { key: 'bank-match', label: t('bank.invoice_match.action'), icon: 'link', tier: 'secondary', group: groups.payments, variant: 'success',
       show: canMatchBankPayment.value, disabled: b, run: openBankMatch },
-    { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'success',
-      show: isDraft.value && w && !lockedForMe.value, to: `/invoices/${inv.id}/edit` },
-    { key: 'approval', label: t('invoice.approval.send_request'), icon: 'send', tier: 'secondary', variant: 'primary',
+    { key: 'approval', label: t('invoice.approval.send_request'), icon: 'send', tier: 'secondary', group: groups.communication, variant: 'primary',
       show: canRequestApproval.value && canApprovalPermission, disabled: b, loading: busy.value === 'approval-request', run: requestApproval },
-    { key: 'partial', label: t('invoice.partial_payment'), icon: 'coin', tier: 'secondary', variant: 'warning',
+    { key: 'partial', label: t('invoice.partial_payment'), icon: 'coin', tier: 'secondary', group: groups.payments, variant: 'warning',
       show: canPartialPayment.value && !eetPayAvailable.value, disabled: b, run: openPartialPayment },
     // Vzájemný zápočet s partnerem: stránka Zápočty předvyplněná odběratelem a touto fakturou.
-    { key: 'mutual-offset', label: t('accounting.offsets.mutual_offset_action'), icon: 'swap', tier: 'secondary', variant: 'primary',
+    { key: 'mutual-offset', label: t('accounting.offsets.mutual_offset_action'), icon: 'swap', tier: 'secondary', group: groups.payments, variant: 'primary',
       show: isDoubleEntry.value && auth.canWrite('accounting.offsets') && isIssued.value && inv.invoice_type === 'invoice'
         && (inv.currency ?? 'CZK') === 'CZK' && Number(inv.amount_to_pay ?? 0) - Number(inv.paid_total ?? 0) > 0.005,
       to: offsetRoute(Number(inv.client_id), [{ doc_type: 'invoice', doc_id: inv.id, amount: null }]) },
-    { key: 'advance-drawdown', label: t('invoice.advance_drawdown.action'), icon: 'coin', tier: 'secondary', variant: 'warning',
+    { key: 'advance-drawdown', label: t('invoice.advance_drawdown.action'), icon: 'coin', tier: 'secondary', group: groups.payments, variant: 'warning',
       show: ((isDraft.value && inv.invoice_type === 'invoice' && w) || canDrawdownIssued.value) && !lockedForMe.value, disabled: b,
       title: t(isDraft.value ? 'invoice.advance_drawdown.tooltip' : 'invoice.advance_drawdown.tooltip_issued') as string, run: openDrawdownModal },
-    { key: 'advance-drawdown-remove', label: t('invoice.advance_drawdown.remove'), icon: 'uturn', tier: 'overflow', variant: 'neutral',
-      show: isDraft.value && inv.invoice_type === 'invoice' && (inv.parent_invoice?.invoice_type === 'proforma' || drawdownList.value.length > 0)
-        && w && !lockedForMe.value,
-      disabled: b, loading: busy.value === 'drawdown-remove', run: removeDrawdown },
     { key: 'wr', label: t('invoice.wr_btn'), icon: 'chart', tier: 'secondary', variant: 'primary',
       show: isDraft.value && inv.invoice_type !== 'tax_document' && w && !lockedForMe.value,
       title: t('invoice.wr_btn') as string, run: () => { wrModalOpen.value = true } },
     // ── zaúčtování (podvojné účetnictví) — sekundární, ať nekoliduje s primární
     // platební/upomínkovou akcí (pravidlo „1 primární akce dle stavu" výše) ──
-    { key: 'other-item-link', label: t('invoice.other_item_link.action'), icon: 'link', tier: 'secondary', variant: 'primary',
+    { key: 'other-item-link', label: t('invoice.other_item_link.action'), icon: 'link', tier: 'secondary', group: groups.accounting, variant: 'primary',
       show: canOfferOtherItemLink.value, disabled: b,
       title: t('invoice.other_item_link.action_tooltip') as string, run: () => { void otherItemLinkRef.value?.open() } },
-    { key: 'post', label: t('common.post_document'), icon: 'clipboardCheck', tier: 'secondary', variant: 'primary',
+    { key: 'post', label: t('common.post_document'), icon: 'clipboardCheck', tier: 'secondary', group: groups.accounting, variant: 'primary',
       show: canPostToJournal.value, disabled: b, loading: busy.value === 'post', run: postToJournal },
-    { key: 'journal', label: t('common.view_in_journal'), icon: 'chart', tier: 'secondary', variant: 'neutral',
+    { key: 'journal', label: t('common.view_in_journal'), icon: 'chart', tier: 'secondary', group: groups.accounting, variant: 'neutral',
       show: isDoubleEntry.value && !!inv.locked?.journal_entry_id,
       to: { name: 'accounting-journal', query: { source_type: 'invoice', source_id: String(inv.id) } } },
+    // ── nabídka „…“ po skupinách: Platby a párování ──
+    { key: 'advance-drawdown-remove', label: t('invoice.advance_drawdown.remove'), icon: 'uturn', tier: 'overflow', group: groups.payments, variant: 'neutral',
+      show: isDraft.value && inv.invoice_type === 'invoice' && (inv.parent_invoice?.invoice_type === 'proforma' || drawdownList.value.length > 0)
+        && w && !lockedForMe.value,
+      disabled: b, loading: busy.value === 'drawdown-remove', run: removeDrawdown },
+    { key: 'mark-refunded', label: t('refundPayment.mark_refunded'), icon: 'checkCircle', tier: 'overflow', group: groups.payments, variant: 'success',
+      show: isOpenRefund.value && canMarkPaidPermission, disabled: b, loading: busy.value === 'mark-refunded', run: markRefunded },
     // Koncept vyúčtovací faktury po úhradě zálohy → daňový doklad k přijaté platbě
     // (záloha na plnění, které ještě nenastalo). Route vyžaduje invoices.delete
     // (koncept zmizí), akce navíc invoices.mark_paid.
-    { key: 'convert-tax-doc', label: t('invoice.convert_to_tax_document.action'), icon: 'swap', tier: 'overflow', variant: 'warning',
+    { key: 'convert-tax-doc', label: t('invoice.convert_to_tax_document.action'), icon: 'swap', tier: 'overflow', group: groups.payments, variant: 'warning',
       show: isDraft.value && inv.invoice_type === 'invoice' && inv.parent_invoice?.invoice_type === 'proforma'
         && supplierIsVatPayer.value && !inv.reverse_charge && canDeletePermission && canMarkPaidPermission && !lockedForMe.value,
       disabled: b, loading: busy.value === 'convert-tax-doc', run: convertToTaxDocument },
-    { key: 'posting-rule', label: t('accounting.template.create_posting_rule'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+    // ── Komunikace (konverzace se zprávami doplní messageActions na konci pole) ──
+    { key: 'client', label: t('invoice.client_detail'), icon: 'user', tier: 'overflow', group: groups.communication, variant: 'neutral',
+      to: `/clients/${inv.client_id}` },
+    { key: 'send-test', label: t('invoice.send_test'), icon: 'send', tier: 'overflow', group: groups.communication, variant: 'primary',
+      show: canSendTest.value, disabled: b, loading: busy.value === 'send-test', run: sendTest },
+    { key: 'approval-test', label: t('invoice.approval.test_send'), icon: 'send', tier: 'overflow', group: groups.communication, variant: 'primary',
+      show: requiresApproval.value, disabled: b, loading: busy.value === 'approval-test', run: requestApprovalTest },
+    { key: 'send-test-reminder', label: t('invoice.send_test_reminder'), icon: 'bell', tier: 'overflow', group: groups.communication, variant: 'warning',
+      show: canSendTestReminder.value, disabled: b, loading: busy.value === 'send-test-reminder', run: sendTestReminder },
+    // ── Účetnictví ──
+    { key: 'posting-rule', label: t('accounting.template.create_posting_rule'), icon: 'doc', tier: 'overflow', group: groups.accounting, variant: 'neutral',
       show: isDoubleEntry.value && auth.canWrite('bank.rules'), run: () => { postingRuleOpen.value = true } },
-    // ── overflow ──
-    { key: 'mark-refunded', label: t('refundPayment.mark_refunded'), icon: 'checkCircle', tier: 'overflow', variant: 'success',
-      show: isOpenRefund.value && canMarkPaidPermission, disabled: b, loading: busy.value === 'mark-refunded', run: markRefunded },
-    { key: 'public-link', label: t('invoice.public_link.btn'), icon: 'link', tier: 'overflow', variant: 'primary',
-      show: !isDraft.value && w && auth.invoicePublicLinksEnabled, disabled: b,
-      title: t('invoice.public_link.btn_title') as string, run: openPublicLink },
-    { key: 'clone', label: t('invoice.clone'), icon: 'copy', tier: 'overflow', variant: 'primary',
-      show: !isDraft.value && !['cancellation', 'credit_note'].includes(inv.invoice_type) && canClonePermission,
-      disabled: b, loading: busy.value === 'clone', run: cloneInvoice },
-    { key: 'view-pdf', label: t('invoice.view_pdf'), icon: 'eye', tier: 'overflow', variant: 'neutral',
+    // ── Doklady a export ──
+    { key: 'view-pdf', label: t('invoice.view_pdf'), icon: 'eye', tier: 'overflow', group: groups.documents, variant: 'neutral',
       show: !isDraft.value || inv.items.length > 0, run: viewPdf },
-    { key: 'print', label: t('invoice.print'), icon: 'printer', tier: 'overflow', variant: 'neutral',
+    { key: 'print', label: t('invoice.print'), icon: 'printer', tier: 'overflow', group: groups.documents, variant: 'neutral',
       show: !isDraft.value || inv.items.length > 0, run: printInvoicePdf },
-    { key: 'pdf', label: t('invoice.download_pdf'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+    { key: 'pdf', label: t('invoice.download_pdf'), icon: 'doc', tier: 'overflow', group: groups.documents, variant: 'neutral',
       show: !isDraft.value || inv.items.length > 0,
       title: invoiceWillBeSigned.value ? (t('invoice.download_pdf_tooltip_signed') as string) : undefined,
       run: downloadPdf },
-    { key: 'delete', label: t('common.delete'), icon: 'trash', tier: 'overflow', variant: 'danger',
-      show: isDraft.value && canDeletePermission && !(auth.isClientRole && draftDeletionLockedForClient(inv.locked,
-        payments.value.length > 0 || bankTransactions.value.length > 0 || !!inv.cash_documents?.length, paymentsLoaded.value)), disabled: b, run: deleteInvoice },
-    // ── spodní panel „Více akcí" → pod „Pokročilé" (test/odeslání, admin, storno/destrukce) ──
-    { key: 'client', label: t('invoice.client_detail'), icon: 'user', tier: 'advanced', variant: 'neutral',
-      to: `/clients/${inv.client_id}` },
-    { key: 'send-test', label: t('invoice.send_test'), icon: 'send', tier: 'advanced', variant: 'primary',
-      show: canSendTest.value, disabled: b, loading: busy.value === 'send-test', run: sendTest },
-    { key: 'approval-test', label: t('invoice.approval.test_send'), icon: 'send', tier: 'advanced', variant: 'primary',
-      show: requiresApproval.value, disabled: b, loading: busy.value === 'approval-test', run: requestApprovalTest },
-    { key: 'send-test-reminder', label: t('invoice.send_test_reminder'), icon: 'bell', tier: 'advanced', variant: 'warning',
-      show: canSendTestReminder.value, disabled: b, loading: busy.value === 'send-test-reminder', run: sendTestReminder },
-    { key: 'recurring-from', label: t('recurring.create_from_invoice'), icon: 'cycle', tier: 'advanced', variant: 'primary',
-      show: inv.invoice_type === 'invoice' && !inv.recurring_template_id,
-      to: { name: 'recurring-new', query: { from_invoice: inv.id } } },
-    { key: 'edit-admin', label: t('invoice.edit_admin'), icon: 'edit', tier: 'advanced', variant: 'warning',
-      show: canAdminEdit.value, disabled: b, run: editIssued },
-    { key: 'unmark-paid', label: t('invoice.unmark_paid'), icon: 'uturn', tier: 'advanced', variant: 'warning',
-      show: isAdmin.value && inv.status === 'paid', disabled: b, loading: busy.value === 'unmark-paid', run: unmarkPaid },
-    { key: 'isdoc', label: t('invoice.download_isdoc'), icon: 'download', tier: 'advanced', variant: 'neutral',
+    { key: 'isdoc', label: t('invoice.download_isdoc'), icon: 'download', tier: 'overflow', group: groups.documents, variant: 'neutral',
       show: !isDraft.value && inv.status !== 'cancelled',
       href: invoicesApi.isdocUrl(inv.id), download: true },
+    { key: 'public-link', label: t('invoice.public_link.btn'), icon: 'link', tier: 'overflow', group: groups.documents, variant: 'primary',
+      show: !isDraft.value && w && auth.invoicePublicLinksEnabled, disabled: b,
+      title: t('invoice.public_link.btn_title') as string, run: openPublicLink },
+    // ── Vytvořit ──
+    { key: 'clone', label: t('invoice.clone'), icon: 'copy', tier: 'overflow', group: groups.create, variant: 'primary',
+      show: !isDraft.value && !['cancellation', 'credit_note'].includes(inv.invoice_type) && canClonePermission,
+      disabled: b, loading: busy.value === 'clone', run: cloneInvoice },
+    { key: 'penalty', label: t('invoice.penalty.action'), icon: 'coin', tier: 'overflow', group: groups.create, variant: 'warning',
+      show: canCreatePenalty.value && w, disabled: b, loading: busy.value === 'penalty-preview',
+      title: t('invoice.penalty.tooltip', { days: daysOverdue.value }) as string, run: openPenaltyModal },
+    { key: 'recurring-from', label: t('recurring.create_from_invoice'), icon: 'cycle', tier: 'overflow', group: groups.create, variant: 'primary',
+      show: inv.invoice_type === 'invoice' && !inv.recurring_template_id,
+      to: { name: 'recurring-new', query: { from_invoice: inv.id } } },
+    // ── Pokročilé (sbalené): vzácné a správcovské zásahy ──
+    { key: 'unmark-paid', label: t('invoice.unmark_paid'), icon: 'uturn', tier: 'advanced', variant: 'warning',
+      show: isAdmin.value && inv.status === 'paid', disabled: b, loading: busy.value === 'unmark-paid', run: unmarkPaid },
     { key: 'rebuild-snapshots', label: t('invoice.rebuild_snapshots'), icon: 'cycle', tier: 'advanced', variant: 'warning',
       show: isAdmin.value && !isDraft.value && inv.status !== 'cancelled',
       disabled: b, loading: busy.value === 'rebuild-snapshots', run: rebuildSnapshots },
@@ -2530,15 +2536,19 @@ const invoiceActions = computed<ActionItem[]>(() => {
     { key: 'opening-balance-unmark', label: t('accounting.opening_balance_document.unmark'), icon: 'uturn', tier: 'advanced', variant: 'neutral',
       show: canUnmarkOpeningBalance.value, disabled: b || openingBalance.busy.value,
       run: () => { openingBalance.confirming.value = 'unmark' } },
-    { key: 'cancel', label: isCalendar.value ? t('invoice.calendar.cancel_action')
-        : isCalendarInstalment.value ? t('invoice.modals.cancel_credit_note')
-        : isCreditNoteSource.value ? t('invoice.cancel_credit_note') : t('invoice.cancel_or_credit'),
-      icon: 'trash', tier: 'advanced', variant: 'danger',
-      show: canCancel.value && canCancelPermission && !lockedForMe.value, disabled: b, run: openCancelModal },
     { key: 'uncancel', label: t('invoice.uncancel'), icon: 'uturn', tier: 'advanced', variant: 'warning',
       show: inv.status === 'cancelled' && ['invoice', 'proforma'].includes(inv.invoice_type) && canCancelPermission && !lockedForMe.value,
       disabled: b, loading: busy.value === 'uncancel', run: uncancelInvoice },
-    { key: 'delete-cancelled', label: t('invoice.delete_cancelled'), icon: 'trash', tier: 'advanced', variant: 'danger',
+    // ── storno a mazání: vždy úplně dole, červeně ──
+    { key: 'cancel', label: isCalendar.value ? t('invoice.calendar.cancel_action')
+        : isCalendarInstalment.value ? t('invoice.modals.cancel_credit_note')
+        : isCreditNoteSource.value ? t('invoice.cancel_credit_note') : t('invoice.cancel_or_credit'),
+      icon: 'trash', tier: 'destructive', variant: 'danger',
+      show: canCancel.value && canCancelPermission && !lockedForMe.value, disabled: b, run: openCancelModal },
+    { key: 'delete', label: t('common.delete'), icon: 'trash', tier: 'destructive', variant: 'danger',
+      show: isDraft.value && canDeletePermission && !(auth.isClientRole && draftDeletionLockedForClient(inv.locked,
+        payments.value.length > 0 || bankTransactions.value.length > 0 || !!inv.cash_documents?.length, paymentsLoaded.value)), disabled: b, run: deleteInvoice },
+    { key: 'delete-cancelled', label: t('invoice.delete_cancelled'), icon: 'trash', tier: 'destructive', variant: 'danger',
       show: isAdmin.value && canDeletePermission && (inv.status === 'cancelled' || (inv.invoice_type === 'cancellation' && !!inv.parent_invoice_id)),
       disabled: b, loading: busy.value === 'delete', run: deleteInvoice },
   ]

@@ -27015,6 +27015,13 @@
     "amount": "Amount",
     "more_actions": "More actions",
     "advanced": "Advanced",
+    "action_groups": {
+      "payments": "Payments and matching",
+      "documents": "Documents and export",
+      "accounting": "Accounting",
+      "communication": "Communication",
+      "create": "Create"
+    },
     "detail": "Detail",
     "archive": "Archive",
     "restore": "Restore",
