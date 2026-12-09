@@ -5852,6 +5852,8 @@ paths:
             úpravy (`force=1`) faktury, ke které už existuje zaúčtovaná výdejka nebo vratka,
             `stock_items_locked`: `items` mění skladovou kartu, sklad, jednotku nebo množství
             skladového řádku, přidávají nebo odebírají skladový řádek. Opravuje se dobropisem.
+            `credit_note_exceeds_invoice`: úprava vystaveného dobropisu zvyšuje dobropisovanou částku
+            a dobropisy k opravované faktuře by dohromady přesáhly její částku.
             `period_filed`: role, která není správcem, mění částky, data nebo položky v období,
             za které už je podané přiznání k DPH, kontrolní hlášení nebo OSS přiznání.
             API token se schopností `allow_issued_invoice_edit`: `period_closed` (uzavřené, uzavírané
@@ -5984,8 +5986,11 @@ paths:
             Doklad není koncept (`not_draft`), nemá kladnou částku k úhradě
             (`invalid_amount`), k zálohové faktuře už existuje finální doklad
             (`final_exists`), varsymbol by kolidoval (`varsymbol_duplicate`),
-            nebo se doklad mezitím změnil (`race_condition`). Zamčené období
-            u účetní role hlásí `document_locked`. Při zapnutém skladu chybí zásoba
+            nebo se doklad mezitím změnil (`race_condition`). Dobropis by spolu s dříve
+            vystavenými nestornovanými dobropisy k téže faktuře přesáhl její částku
+            (`credit_note_exceeds_invoice`; porovnává se v měně faktury před zaokrouhlením
+            na celé koruny, zpráva uvádí dosavadní dobropisy a kolik jde ještě dobropisovat).
+            Zamčené období u účetní role hlásí `document_locked`. Při zapnutém skladu chybí zásoba
             (`stock.error.insufficient_stock`): `error.items` vypisuje každou chybějící
             kartu se `stock_item_id`, `sku`, `name`, `requested`, `available`
             (základní jednotka), `warehouse_id`, `warehouse_name` a `unit`.
@@ -6003,9 +6008,7 @@ paths:
             (`simplified_only_client_over_limit`; řešením je doplnit kartu odběratele, nebo
             snížit prodej); dobropis takovému odběrateli jde jen jako zjednodušený opravný
             daňový doklad (§ 45 odst. 2 ZDPH) k jeho vystavenému zjednodušenému dokladu
-            (`simplified_only_client_credit_note_requires_simplified_original`) a nejvýše do
-            částky, která z původního dokladu zbývá opravit
-            (`simplified_only_client_credit_note_over_original`), nebo
+            (`simplified_only_client_credit_note_requires_simplified_original`), nebo
             kalendář nesplňuje podmínky § 31 a § 31a ZDPH: nemá rozpis plateb
             (`payment_schedule_missing`), součet základu, DPH nebo celkové částky rozpisu
             nesedí na doklad (`payment_schedule_mismatch`), splátkovému kalendáři chybí nájemní

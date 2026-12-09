@@ -369,9 +369,10 @@ final class SimplifiedOnlyClientTest extends TestCase
 
         $result = $this->issueDraft($over);
 
-        self::assertSame(422, $result['status']);
-        self::assertSame('simplified_only_client_credit_note_over_original', $result['code']);
-        self::assertStringContainsString('zbývá 1 000,00 Kč', (string) $result['message']);
+        // Částku hlídá pro každý dobropis CreditNoteLimit (CreditNoteLimitTest).
+        self::assertSame(409, $result['status']);
+        self::assertSame('credit_note_exceeds_invoice', $result['code']);
+        self::assertStringContainsString('nejvýš 1 000,00 Kč', (string) $result['message']);
     }
 
     public function testEarlierCreditNotesReduceWhatRemainsToCorrect(): void
@@ -384,11 +385,8 @@ final class SimplifiedOnlyClientTest extends TestCase
         $rest = $this->draft($small, simplified: true, total: -400, type: 'credit_note', parentId: $original);
         $over = $this->draft($small, simplified: true, total: -401, type: 'credit_note', parentId: $original);
 
-        self::assertNull($this->gate->simplifiedOnlyClientRejection($this->invoices->find($rest)));
-        self::assertSame(
-            'simplified_only_client_credit_note_over_original',
-            $this->gate->simplifiedOnlyClientRejection($this->invoices->find($over))['code'] ?? null,
-        );
+        self::assertSame('credit_note_exceeds_invoice', $this->issueDraft($over)['code']);
+        self::assertSame(200, $this->issueDraft($rest)['status']);
     }
 
     public function testRegularClientCreditNoteIsUnaffected(): void

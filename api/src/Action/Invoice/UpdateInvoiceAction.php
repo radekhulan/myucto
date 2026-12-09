@@ -91,6 +91,7 @@ final class UpdateInvoiceAction
         private readonly \MyInvoice\Service\Accounting\Dimension\DraftItemDimensionRealign $itemDimensions,
         private readonly \MyInvoice\Service\Invoice\InvoiceIssueTaxGate $taxGate,
         private readonly \MyInvoice\Service\Accounting\DocumentPaymentLinks $paymentLinks,
+        private readonly \MyInvoice\Service\Invoice\CreditNoteLimit $creditNoteLimit,
     ) {}
 
     /**
@@ -604,6 +605,20 @@ final class UpdateInvoiceAction
                 'total_with_vat' => 0,
             ]);
             if ($rejected !== null) {
+                return Json::error($response, $rejected['code'], $rejected['message'], $rejected['status']);
+            }
+        }
+        // Vystavený dobropis nesmí úpravou přerůst opravovaný doklad ({@see CreditNoteLimit}).
+        // Jen když úprava dobropisovanou částku zvyšuje: poznámka u dobropisu k dokladu, který
+        // dobropisy přesáhly už dřív, se uložit dá.
+        if ($isIssued && !empty($existing['parent_invoice_id'])
+            && (string) ($body['invoice_type'] ?? $existingType) === 'credit_note') {
+            $amount = (float) $this->previewTotals($body, $existing)['with_vat'];
+            $before = $existingType === 'credit_note'
+                ? (float) $existing['total_with_vat'] - (float) ($existing['rounding'] ?? 0)
+                : 0.0;
+            if ($amount < $before - \MyInvoice\Service\Invoice\CreditNoteLimit::TOLERANCE
+                && ($rejected = $this->creditNoteLimit->rejection((int) $existing['supplier_id'], $id, $amount)) !== null) {
                 return Json::error($response, $rejected['code'], $rejected['message'], $rejected['status']);
             }
         }
@@ -1294,6 +1309,48 @@ final class UpdateInvoiceAction
             return null;
         }
 
+        $totals = $this->previewTotals($body, $existing);
+        $reverseCharge = !empty($body['reverse_charge']);
+        $type = (string) ($body['invoice_type'] ?? $existing['invoice_type'] ?? 'invoice');
+        $currencyId = $body['currency_id'] ?? $existing['currency_id'] ?? null;
+        $currency = $this->repo->currencyCode($currencyId);
+        $withVat = $totals['with_vat'] + \MyInvoice\Service\Invoice\InvoiceRounding::adjustment(
+            $totals['with_vat'] - (float) ($body['advance_paid_amount'] ?? 0),
+            (string) ($body['rounding_mode'] ?? $existing['rounding_mode'] ?? 'auto'),
+            (string) $currency,
+            (string) ($body['payment_method'] ?? $existing['payment_method'] ?? ''),
+            $type,
+        );
+
+        $userRate = $body['exchange_rate'] ?? null;
+        $rate = is_numeric($userRate) && (float) $userRate > 0
+            ? (float) $userRate
+            : ((int) $currencyId === (int) $existing['currency_id'] ? ($existing['exchange_rate'] ?? null) : null);
+        $rejected = $this->taxGate->simplifiedRejection([
+            'is_simplified' => true,
+            'supplier_id' => (int) $existing['supplier_id'],
+            'invoice_type' => $type,
+            'corrective_delivered_on' => $existing['corrective_delivered_on'] ?? null,
+            'total_with_vat' => $withVat,
+            'reverse_charge' => $reverseCharge,
+            'currency' => $currency,
+            'exchange_rate' => $rate,
+        ] + $body + $existing);
+
+        return $rejected['message'] ?? null;
+    }
+
+    /**
+     * Součty dokladu v podobě PO úpravě, před zaokrouhlením na celé koruny. Z položek, které
+     * se uloží (z těla, jinak uložené), stejným výpočtem jako {@see InvoiceCalculator::recompute()},
+     * protože součty se přepočítají až po zápisu.
+     *
+     * @param array<string,mixed> $body     tělo po sloučení s uloženou hlavičkou a defaulty
+     * @param array<string,mixed> $existing
+     * @return array<string,mixed>
+     */
+    private function previewTotals(array $body, array $existing): array
+    {
         $rates = $this->repo->vatRateMap();
         $source = DocumentItemsPayload::replaces($body) ? (array) $body['items'] : (array) ($existing['items'] ?? []);
         $source = array_values(array_filter(
@@ -1323,35 +1380,8 @@ final class UpdateInvoiceAction
         }
         $discountPercent = (float) ($body['discount_percent'] ?? $existing['discount_percent'] ?? 0);
         $items = array_merge($items, $this->repo->previewHeaderDiscountItems($items, $discountPercent));
-        $reverseCharge = !empty($body['reverse_charge']);
-        $totals = \MyInvoice\Service\Invoice\InvoiceMath::compute($items, $reverseCharge, !empty($body['prices_include_vat']))['totals'];
-        $type = (string) ($body['invoice_type'] ?? $existing['invoice_type'] ?? 'invoice');
-        $currencyId = $body['currency_id'] ?? $existing['currency_id'] ?? null;
-        $currency = $this->repo->currencyCode($currencyId);
-        $withVat = $totals['with_vat'] + \MyInvoice\Service\Invoice\InvoiceRounding::adjustment(
-            $totals['with_vat'] - (float) ($body['advance_paid_amount'] ?? 0),
-            (string) ($body['rounding_mode'] ?? $existing['rounding_mode'] ?? 'auto'),
-            (string) $currency,
-            (string) ($body['payment_method'] ?? $existing['payment_method'] ?? ''),
-            $type,
-        );
 
-        $userRate = $body['exchange_rate'] ?? null;
-        $rate = is_numeric($userRate) && (float) $userRate > 0
-            ? (float) $userRate
-            : ((int) $currencyId === (int) $existing['currency_id'] ? ($existing['exchange_rate'] ?? null) : null);
-        $rejected = $this->taxGate->simplifiedRejection([
-            'is_simplified' => true,
-            'supplier_id' => (int) $existing['supplier_id'],
-            'invoice_type' => $type,
-            'corrective_delivered_on' => $existing['corrective_delivered_on'] ?? null,
-            'total_with_vat' => $withVat,
-            'reverse_charge' => $reverseCharge,
-            'currency' => $currency,
-            'exchange_rate' => $rate,
-        ] + $body + $existing);
-
-        return $rejected['message'] ?? null;
+        return \MyInvoice\Service\Invoice\InvoiceMath::compute($items, !empty($body['reverse_charge']), !empty($body['prices_include_vat']))['totals'];
     }
 
     /**

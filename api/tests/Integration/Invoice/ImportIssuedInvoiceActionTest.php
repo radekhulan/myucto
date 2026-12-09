@@ -252,6 +252,37 @@ final class ImportIssuedInvoiceActionTest extends TestCase
         self::assertSame('-21.00', $this->items((int) $row['id'])[0]['total_vat']);
     }
 
+    /**
+     * Dobropis už vystavil jiný systém: převezme se, i když s dřívějšími dobropisy přesahuje
+     * částku faktury. Vystavení v aplikaci to odmítne (CreditNoteLimit), import ne.
+     */
+    public function testCreditNoteOverInvoiceAmountIsImportedAsIs(): void
+    {
+        $parent = $this->call($this->payload());
+        self::assertSame(201, $parent['status'], json_encode($parent['body'], JSON_UNESCAPED_UNICODE));
+
+        $result = $this->call([
+            'invoice_type'       => 'credit_note',
+            'varsymbol'          => $this->prefix . '-D2',
+            'client_id'          => $this->clientId,
+            'issue_date'         => '2096-05-20',
+            'tax_date'           => '2096-05-20',
+            'parent_varsymbol'   => $this->prefix . '-1',
+            'prices_include_vat' => false,
+            'total_without_vat'  => -300.00,
+            'total_vat'          => -63.00,
+            'total_with_vat'     => -363.00,
+            'items'              => [[
+                'description' => 'Vrácené zboží', 'quantity' => -3, 'unit' => 'ks',
+                'unit_price_without_vat' => 100.00, 'vat_rate' => 21,
+                'total_without_vat' => -300.00, 'total_vat' => -63.00, 'total_with_vat' => -363.00,
+            ]],
+        ]);
+
+        self::assertSame(201, $result['status'], json_encode($result['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame((int) $parent['body']['id'], (int) $this->invoice((int) $result['body']['id'])['parent_invoice_id']);
+    }
+
     public function testOrdinaryApiTokenImportsInvoiceAndCreditNoteWithDifferentHeaderDimensions(): void
     {
         $this->setDimensionsEnabled(true);
