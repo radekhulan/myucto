@@ -1315,7 +1315,8 @@
         "2409_invoice_retention.sql",
         "2410_supplier_credit_note_auto_offset.sql",
         "2411_mobile_oidc_native.sql",
-        "2412_activity_log_supplier_action_index.sql"
+        "2412_activity_log_supplier_action_index.sql",
+        "2416_automation_recommendation_state.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -3074,12 +3075,37 @@
             },
             "checks": []
         },
+        "automation_recommendation_dismissals": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "recommendation_id": "varchar(120) NOT NULL",
+                "snoozed_until": "date NULL DEFAULT NULL",
+                "status": "enum('dismissed','snoozed') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, recommendation_id)",
+                "fk_automation_recommendation_dismissal_user": "BTREE (created_by)",
+                "idx_automation_recommendation_dismissal_status": "BTREE (supplier_id, status, snoozed_until)"
+            },
+            "foreign_keys": {
+                "fk_automation_recommendation_dismissal_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_automation_recommendation_dismissal_user": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": []
+        },
         "automation_recommendation_items": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "document_date": "date NOT NULL",
+                "impact_score": "decimal(18,2) NOT NULL DEFAULT 0.00",
+                "is_good": "tinyint(1) NOT NULL DEFAULT 0",
                 "payload": "longtext NOT NULL COLLATE utf8mb4_bin",
                 "recommendation_id": "varchar(120) NOT NULL",
                 "recommendation_type": "varchar(32) NOT NULL",
@@ -3088,6 +3114,7 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (supplier_id, recommendation_id)",
                 "idx_automation_recommendations_date": "BTREE (supplier_id, document_date)",
+                "idx_automation_recommendations_rank": "BTREE (supplier_id, is_good, impact_score)",
                 "idx_automation_recommendations_type_date": "BTREE (supplier_id, recommendation_type, document_date)"
             },
             "foreign_keys": {

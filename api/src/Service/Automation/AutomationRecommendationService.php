@@ -15,12 +15,22 @@ use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
+use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
+use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use PDO;
 
 final class AutomationRecommendationService
 {
     private const TYPES = ['post_invoice', 'post_purchase', 'classify_purchase', 'bank_rule'];
     private const SALDO_ACCOUNTS = ['311', '321', '314', '324', '325'];
+    /** Slabá opora: vzor s méně výskyty se nenabízí. */
+    private const MIN_OCCURRENCES = 3;
+    /** „Dobré" doporučení: zpětný test se shoduje s historií aspoň v 95 % zaúčtovaných pohybů. */
+    private const GOOD_MATCH_RATE = 0.95;
+    /** Důvěra návrhu bez zaúčtované historie, se kterou by šel porovnat. */
+    private const UNKNOWN_CONFIDENCE = 0.5;
+    private const MIN_GROUP_SIZE = 3;
+    private const GROUP_PHRASE_SHARE = 0.9;
 
     /** @var array<int,array<string,array<string,mixed>>> */
     private array $postingRules = [];
@@ -35,6 +45,8 @@ final class AutomationRecommendationService
         private readonly RuleProposalService $ruleProposals,
         private readonly BankPostingRuleRepository $bankRules,
         private readonly ExpenseClassificationRuleRepository $expenseRules,
+        private readonly BankRuleBacktest $backtest,
+        private readonly PayrollSensitiveData $payrollData,
     ) {}
 
     /**
@@ -129,7 +141,8 @@ final class AutomationRecommendationService
         $stmt = $this->db->pdo()->prepare(
             "SELECT {$alias}.id,{$alias}.supplier_id,{$date} doc_date,{$number} document_no,
                     {$alias}.total_with_vat,cur.code currency,c.company_name counterparty," .
-                    ($purchase ? 'pi.vendor_id' : 'NULL') . " vendor_id
+                    ($purchase ? 'pi.vendor_id' : 'NULL') . " vendor_id," .
+                    ($purchase ? 'pi.vendor_id' : 'i.client_id') . " partner_id
                FROM {$table} {$alias}
                JOIN currencies cur ON cur.id={$alias}.currency_id AND cur.supplier_id={$alias}.supplier_id
                {$clientJoin}
@@ -139,22 +152,31 @@ final class AutomationRecommendationService
         $stmt->execute($params);
 
         $items = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $history = $this->partnerAccountHistory($rows, $purchase);
+        foreach ($rows as $row) {
             $supplierId = (int) $row['supplier_id'];
             $documentId = (int) $row['id'];
+            // Doklad, který nejde sestavit (nevyvážené řádky, chybějící účet), se nezahodí:
+            // zůstane v seznamu s důvodem, aby ho šlo otevřít a opravit.
+            $previewError = null;
             try {
                 $lines = $purchase
                     ? $this->posting->buildFromPurchaseInvoice($supplierId, $documentId)
                     : $this->posting->buildFromInvoice($supplierId, $documentId);
                 $lines = self::normalizeLines($lines);
-            } catch (\Throwable) {
-                continue;
-            }
-            if ($lines === []) {
-                continue;
+                if ($lines === []) {
+                    $previewError = 'no_lines';
+                }
+            } catch (\Throwable $e) {
+                $lines = [];
+                $previewError = trim($e->getMessage()) !== '' ? trim($e->getMessage()) : 'build_failed';
             }
 
             $type = $purchase ? 'post_purchase' : 'post_invoice';
+            $suggested = self::primaryAccount($lines, $purchase ? 'debit' : 'credit');
+            $partner = $history[$supplierId][(int) ($row['partner_id'] ?? 0)] ?? null;
+            $confidence = self::postingConfidence($suggested, $partner, $previewError);
             $items[] = [
                 'id' => $type . ':' . $supplierId . ':' . $documentId,
                 'type' => $type,
@@ -174,10 +196,12 @@ final class AutomationRecommendationService
                 'booked' => false,
                 'period_closed' => false,
                 'current_account_code' => null,
-                'suggested_account_code' => self::primaryAccount($lines, $purchase ? 'debit' : 'credit'),
+                'suggested_account_code' => $suggested,
+                'partner_account_code' => $partner['account_code'] ?? null,
+                'partner_account_share' => $partner === null ? null : ['count' => $partner['count'], 'total' => $partner['total']],
                 'expense_kind' => null,
                 'current_expense_kind' => null,
-                'confidence' => 1.0,
+                'confidence' => $confidence,
                 'reason' => 'document_not_posted',
                 'source' => 'posting_service',
                 'action' => 'post_document',
@@ -185,10 +209,84 @@ final class AutomationRecommendationService
                 'samples' => [],
                 'rule_payload' => null,
                 'lines' => $lines,
-                'preview_error' => null,
+                'preview_error' => $previewError,
+                'impact_score' => round(abs((float) $row['total_with_vat']), 2),
+                'is_good' => $previewError === null && $confidence >= self::GOOD_MATCH_RATE,
             ];
         }
         return $items;
+    }
+
+    /**
+     * Důvěra návrhu zaúčtování dokladu podle historie partnera: účet, na který firma
+     * doklady téhož odběratele či dodavatele účtovala nejčastěji. Shoda s historií dá
+     * důvěru podle podílu dokladů, odchylka ji sníží; bez historie je důvěra střední.
+     *
+     * @param array{account_code:string,count:int,total:int}|null $partner
+     */
+    private static function postingConfidence(?string $suggested, ?array $partner, ?string $previewError): float
+    {
+        if ($previewError !== null || $suggested === null) {
+            return 0.0;
+        }
+        if ($partner === null || $partner['total'] < 2) {
+            return 0.7;
+        }
+        $share = $partner['count'] / $partner['total'];
+        return $partner['account_code'] === $suggested ? round($share, 4) : round(max(0.2, 1 - $share), 4);
+    }
+
+    /**
+     * Nejčastější výnosový (6xx) či nákladový (5xx, 01x, 04x) účet zaúčtovaných dokladů
+     * každého partnera; jeden dotaz na firmu.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return array<int,array<int,array{account_code:string,count:int,total:int}>>
+     */
+    private function partnerAccountHistory(array $rows, bool $purchase): array
+    {
+        $partners = [];
+        foreach ($rows as $row) {
+            if ((int) ($row['partner_id'] ?? 0) > 0) {
+                $partners[(int) $row['supplier_id']][(int) $row['partner_id']] = true;
+            }
+        }
+        $alias = $purchase ? 'pi' : 'i';
+        $table = $purchase ? 'purchase_invoices' : 'invoices';
+        $partnerColumn = $purchase ? 'pi.vendor_id' : 'i.client_id';
+        $side = $purchase ? 'debit' : 'credit';
+        $accounts = $purchase
+            ? "(coa.account_code LIKE '5%' OR coa.account_code LIKE '01%' OR coa.account_code LIKE '04%')"
+            : "coa.account_code LIKE '6%'";
+        $result = [];
+        foreach ($partners as $supplierId => $ids) {
+            $ids = array_keys($ids);
+            $marks = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT {$partnerColumn} partner_id, coa.account_code, COUNT(DISTINCT je.id) n
+                   FROM {$table} {$alias}
+                   JOIN journal_entries je ON je.supplier_id={$alias}.supplier_id AND je.source_type=? AND je.source_id={$alias}.id
+                        AND je.posted_at IS NOT NULL AND je.reversed_by IS NULL
+                   JOIN journal_entry_lines jel ON jel.entry_id=je.id AND jel.supplier_id=je.supplier_id AND jel.side=?
+                   JOIN chart_of_accounts coa ON coa.id=jel.account_id AND coa.supplier_id=je.supplier_id
+                  WHERE {$alias}.supplier_id=? AND {$partnerColumn} IN ({$marks}) AND {$accounts}
+                  GROUP BY {$partnerColumn}, coa.account_code"
+            );
+            $stmt->execute([$purchase ? 'purchase_invoice' : 'invoice', $side, $supplierId, ...$ids]);
+            $byPartner = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $line) {
+                $byPartner[(int) $line['partner_id']][(string) $line['account_code']] = (int) $line['n'];
+            }
+            foreach ($byPartner as $partnerId => $counts) {
+                arsort($counts);
+                $result[$supplierId][$partnerId] = [
+                    'account_code' => (string) array_key_first($counts),
+                    'count' => (int) reset($counts),
+                    'total' => array_sum($counts),
+                ];
+            }
+        }
+        return $result;
     }
 
     /** @param list<int> $supplierIds @param array<int,string> $names @return list<array<string,mixed>> */
@@ -403,7 +501,9 @@ final class AutomationRecommendationService
     private function bankRuleItems(array $supplierIds, array $names, ?string $from, ?string $to): array
     {
         $items = [];
+        $this->backtest->reset();
         foreach ($supplierIds as $supplierId) {
+            $supplierItems = [];
             $analysis = $this->ruleProposals->analyze($supplierId, 60, true);
             foreach ($analysis['clusters'] ?? [] as $cluster) {
                 $proposal = is_array($cluster['proposal'] ?? null) ? $cluster['proposal'] : [];
@@ -411,7 +511,7 @@ final class AutomationRecommendationService
                 $credit = trim((string) ($proposal['credit_account_code'] ?? ''));
                 $occurrences = (int) ($cluster['tx_count'] ?? 0);
                 $direction = (string) ($cluster['direction'] ?? '');
-                if ($occurrences < 2 || $debit === '' || $credit === '' || (bool) ($proposal['own_transfer'] ?? false)
+                if ($occurrences < self::MIN_OCCURRENCES || $debit === '' || $credit === '' || (bool) ($proposal['own_transfer'] ?? false)
                     || in_array(substr($debit, 0, 3), self::SALDO_ACCOUNTS, true)
                     || in_array(substr($credit, 0, 3), self::SALDO_ACCOUNTS, true)
                     || ($direction === 'outgoing' && !str_starts_with($credit, '221'))
@@ -421,12 +521,18 @@ final class AutomationRecommendationService
                     || $this->bankProposalCovered($supplierId, $proposal)) {
                     continue;
                 }
-                $date = substr((string) ($cluster['last_seen'] ?? ''), 0, 10);
+                unset($proposal['tx_ids'], $proposal['own_transfer']);
+                $proposal['mode'] = 'suggest';
+                // Zpětný test stejným matcherem jako při zaúčtování: vzor bez pohybu za
+                // 12 měsíců, se slabou oporou nebo už zachycený pravidlem se nenabízí.
+                $evidence = $this->backtest->evaluate($supplierId, $proposal);
+                if (!$evidence['active_12m'] || $evidence['matched'] < self::MIN_OCCURRENCES || $evidence['covered_by_rule']) {
+                    continue;
+                }
+                $date = (string) ($evidence['last_seen'] ?? substr((string) ($cluster['last_seen'] ?? ''), 0, 10));
                 if (($from !== null && $date < $from) || ($to !== null && $date > $to)) {
                     continue;
                 }
-                unset($proposal['tx_ids'], $proposal['own_transfer']);
-                $proposal['mode'] = 'suggest';
                 $rawSamples = array_slice((array) ($cluster['sample'] ?? []), 0, 5);
                 $statementIds = $this->bankStatementIds(
                     $supplierId,
@@ -440,7 +546,8 @@ final class AutomationRecommendationService
                 ], $rawSamples);
                 $example = $samples === [] ? null : $samples[array_key_last($samples)];
                 $stableKey = implode('|', [$supplierId, (string) ($cluster['key'] ?? ''), $debit, $credit]);
-                $items[] = [
+                $rate = $evidence['match_rate'];
+                $supplierItems[] = [
                     'id' => 'bank_rule:' . substr(hash('sha256', $stableKey), 0, 20),
                     'type' => 'bank_rule',
                     'supplier_id' => $supplierId,
@@ -459,22 +566,191 @@ final class AutomationRecommendationService
                     'booked' => false,
                     'period_closed' => false,
                     'current_account_code' => null,
-                    'suggested_account_code' => ($cluster['direction'] ?? '') === 'outgoing' ? $debit : $credit,
+                    'suggested_account_code' => $direction === 'outgoing' ? $debit : $credit,
                     'expense_kind' => null,
                     'current_expense_kind' => null,
-                    'confidence' => 0.95,
+                    'confidence' => $rate ?? self::UNKNOWN_CONFIDENCE,
                     'reason' => 'repeated_bank_pattern',
                     'source' => 'posting_history',
                     'action' => 'create_bank_rule',
-                    'occurrence_count' => $occurrences,
+                    'occurrence_count' => $evidence['matched'],
                     'samples' => $samples,
                     'rule_payload' => $proposal,
                     'lines' => [],
                     'preview_error' => null,
+                    'evidence' => $evidence,
+                    'impact_score' => $evidence['impact_amount_6m'],
+                    'is_good' => self::isGoodRule($evidence),
                 ];
             }
+            array_push($items, ...$this->mergeFragments($supplierId, $supplierItems));
         }
         return $items;
+    }
+
+    /** @param array{matched:int,match_rate:?float,active_12m:bool} $evidence */
+    private static function isGoodRule(array $evidence): bool
+    {
+        return $evidence['match_rate'] !== null && $evidence['match_rate'] >= self::GOOD_MATCH_RATE
+            && $evidence['matched'] >= self::MIN_OCCURRENCES && $evidence['active_12m'];
+    }
+
+    /**
+     * Roztříštěné návrhy (stejný směr a stejné účty MD/D, liší se jen protistranou)
+     * sloučí do jednoho skupinového doporučení. Typicky výplaty mezd: místo desítek
+     * karet po zaměstnancích jedna karta, která založí pravidla najednou, a pokud mají
+     * pohyby společný text bez jmen a zpětný test ho potvrdí, nabídne i jediné pravidlo.
+     *
+     * @param list<array<string,mixed>> $items
+     * @return list<array<string,mixed>>
+     */
+    private function mergeFragments(int $supplierId, array $items): array
+    {
+        $groups = [];
+        foreach ($items as $index => $item) {
+            $payload = (array) $item['rule_payload'];
+            if (trim((string) ($payload['counterparty_account'] ?? '')) === '' || trim((string) ($payload['message_contains'] ?? '')) !== '') {
+                continue;
+            }
+            $key = $payload['direction'] . '|' . $payload['debit_account_code'] . '|' . $payload['credit_account_code'];
+            $groups[$key][] = $index;
+        }
+        $merged = [];
+        foreach ($groups as $key => $indexes) {
+            if (count($indexes) < self::MIN_GROUP_SIZE) {
+                continue;
+            }
+            $members = array_map(static fn (int $index): array => $items[$index], $indexes);
+            usort($members, static fn (array $a, array $b): int => $b['impact_score'] <=> $a['impact_score']);
+            [$direction, $debit, $credit] = explode('|', $key);
+            $posted = array_sum(array_map(static fn (array $m): int => (int) $m['evidence']['posted'], $members));
+            $agree = array_sum(array_map(static fn (array $m): int => (int) $m['evidence']['agree'], $members));
+            $rate = $posted > 0 ? round($agree / $posted, 4) : null;
+            $single = $this->groupSingleRule($supplierId, $direction, $debit, $credit, $members);
+            $first = $members[0];
+            $merged[] = array_merge($first, [
+                'id' => 'bank_rule_group:' . substr(hash('sha256', $supplierId . '|' . $key), 0, 20),
+                'description' => (string) ($single['name'] ?? ''),
+                'counterparty' => null,
+                'date' => max(array_map(static fn (array $m): string => (string) $m['date'], $members)),
+                'amount' => max(array_map(static fn (array $m): float => (float) $m['amount'], $members)),
+                'confidence' => $rate ?? self::UNKNOWN_CONFIDENCE,
+                'reason' => 'repeated_bank_pattern_group',
+                'action' => 'create_bank_rule_group',
+                'occurrence_count' => array_sum(array_map(static fn (array $m): int => (int) $m['occurrence_count'], $members)),
+                'samples' => array_slice(array_map(static fn (array $m): array => $m['samples'][array_key_last($m['samples'])] ?? [], $members), 0, 5),
+                'rule_payload' => $single,
+                'evidence' => null,
+                'impact_score' => round(array_sum(array_map(static fn (array $m): float => (float) $m['impact_score'], $members)), 2),
+                'is_good' => $rate !== null && $rate >= self::GOOD_MATCH_RATE,
+                'group' => [
+                    'kind' => str_starts_with($direction === 'outgoing' ? $debit : $credit, '331') ? 'payroll' : 'counterparty',
+                    'direction' => $direction,
+                    'debit_account_code' => $debit,
+                    'credit_account_code' => $credit,
+                    'payroll_employees' => $this->payrollEmployeeMatches($supplierId, $members),
+                    'members' => array_map(static fn (array $m): array => [
+                        'id' => $m['id'],
+                        'name' => $m['description'],
+                        'occurrence_count' => $m['occurrence_count'],
+                        'confidence' => $m['confidence'],
+                        'is_good' => $m['is_good'],
+                        'impact_score' => $m['impact_score'],
+                        'rule_payload' => $m['rule_payload'],
+                    ], $members),
+                ],
+            ]);
+            foreach ($indexes as $index) {
+                unset($items[$index]);
+            }
+        }
+        return array_merge(array_values($items), $merged);
+    }
+
+    /**
+     * Jediné pravidlo pro skupinu: slovo z popisů pohybů společné téměř všem členům,
+     * které zpětný test potvrdí (stejné účty v historii, žádné cizí pohyby navíc).
+     *
+     * @param list<array<string,mixed>> $members
+     * @return array<string,mixed>|null
+     */
+    private function groupSingleRule(int $supplierId, string $direction, string $debit, string $credit, array $members): ?array
+    {
+        $memberWords = [];
+        foreach ($members as $member) {
+            $words = null;
+            foreach ((array) $member['samples'] as $sample) {
+                $tokens = array_filter(
+                    preg_split('/\s+/', BankMessageNormalizer::normalize((string) ($sample['description'] ?? ''))) ?: [],
+                    static fn (string $word): bool => mb_strlen($word) >= 4 && !ctype_digit($word),
+                );
+                $tokens = array_unique($tokens);
+                $words = $words === null ? $tokens : array_intersect($words, $tokens);
+            }
+            foreach (array_unique($words ?? []) as $word) {
+                $memberWords[$word] = ($memberWords[$word] ?? 0) + 1;
+            }
+        }
+        arsort($memberWords);
+        foreach ($memberWords as $word => $count) {
+            if ($count / count($members) < self::GROUP_PHRASE_SHARE) {
+                break;
+            }
+            $candidate = [
+                'name' => $word,
+                'direction' => $direction,
+                'message_contains' => $word,
+                'debit_account_code' => $debit,
+                'credit_account_code' => $credit,
+                'mode' => 'suggest',
+            ];
+            $evidence = $this->backtest->evaluate($supplierId, $candidate);
+            if ($evidence['match_rate'] !== null && $evidence['match_rate'] >= self::GOOD_MATCH_RATE && !$evidence['covered_by_rule']) {
+                return $candidate + ['evidence' => $evidence];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Počet členů skupiny, jejichž účet protistrany je účtem zaměstnance v mzdové agendě.
+     * Účty zaměstnanců jsou uložené jen jako klíčovaný otisk, porovnává se otisk.
+     *
+     * @param list<array<string,mixed>> $members
+     */
+    private function payrollEmployeeMatches(int $supplierId, array $members): int
+    {
+        try {
+            $stmt = $this->db->pdo()->prepare('SELECT bank_account_hash FROM payroll_person_accounts WHERE supplier_id=? AND is_active=1');
+            $stmt->execute([$supplierId]);
+            $hashes = array_flip(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+            if ($hashes === []) {
+                return 0;
+            }
+            $count = 0;
+            foreach ($members as $member) {
+                $raw = trim((string) ($member['rule_payload']['counterparty_account'] ?? ''));
+                $bank = AccountNumberNormalizer::canonicalBankCode(
+                    (string) ($member['rule_payload']['counterparty_bank'] ?? '') ?: null,
+                    $raw,
+                );
+                $base = AccountNumberNormalizer::czechAccountBase($raw);
+                $candidates = [$raw];
+                if ($bank !== null && $base !== null) {
+                    $prefix = AccountNumberNormalizer::czechAccountPrefix($raw);
+                    $candidates[] = ($prefix === null ? '' : $prefix . '-') . $base . '/' . $bank;
+                }
+                foreach (array_unique($candidates) as $candidate) {
+                    if (isset($hashes[$this->payrollData->lookupHash($candidate, PayrollSensitiveField::BANK_ACCOUNT, $supplierId)])) {
+                        ++$count;
+                        break;
+                    }
+                }
+            }
+            return $count;
+        } catch (\Throwable) {
+            return 0;
+        }
     }
 
     private function bankProposalCovered(int $supplierId, array $proposal): bool

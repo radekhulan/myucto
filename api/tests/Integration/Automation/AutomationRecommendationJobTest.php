@@ -109,6 +109,7 @@ final class AutomationRecommendationJobTest extends BankPostingTestCase
             $this->container->get(ImportJobRepository::class),
             new AutomationRecommendationCache($this->db, $this->container->get(AutomationFeedService::class), $generator),
             $launcher,
+            $this->container->get(\MyInvoice\Service\Automation\UnevaluatedBankMovements::class),
         );
     }
 }

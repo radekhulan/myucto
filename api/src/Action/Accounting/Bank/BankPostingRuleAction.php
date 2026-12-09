@@ -28,6 +28,7 @@ use MyInvoice\Service\IpMatcher;
 use PDO;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use MyInvoice\Service\Automation\BankRuleOrigin;
 
 /**
  * Pravidla účtování opakovaných bankovních transakcí — REST API (mini-epic
@@ -56,6 +57,7 @@ final class BankPostingRuleAction
         private readonly AccountingCorrectionRepository $corrections,
         private readonly SupplierBankAccountRepository $bankAccounts,
         private readonly DimensionService $dimensions,
+        private readonly BankRuleOrigin $origins,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -68,8 +70,10 @@ final class BankPostingRuleAction
         $page = max(1, (int) ($q['page'] ?? 1));
         $perPage = max(1, min(self::MAX_PER_PAGE, (int) ($q['per_page'] ?? 50)));
         $result = $this->rules->paginateForTenant($supplierId, $direction, $active, $perPage, ($page - 1) * $perPage);
+        $origins = $this->origins->forRules($supplierId, array_map(static fn (array $rule): int => (int) $rule['id'], $result['items']));
         $items = array_map(static fn (array $rule): array => $rule + [
             'promotion_candidate' => RulePromotionService::isCandidate($rule),
+            'origin' => $origins[(int) $rule['id']] ?? null,
         ], $this->withDimensions($supplierId, $result['items']));
         return Json::ok($response, ['items' => $items, 'total' => $result['total'], 'page' => $page, 'per_page' => $perPage]);
     }
@@ -183,7 +187,8 @@ final class BankPostingRuleAction
             }
             return $id;
         });
-        $this->log($request, 'bank_rule.created', $ruleId, ['name' => $data['name']]
+        $origin = $sourceTxId > 0 ? 'transaction' : (BankRuleOrigin::clientOrigin($body['origin'] ?? null) ?? 'manual');
+        $this->log($request, 'bank_rule.created', $ruleId, ['name' => $data['name'], 'origin' => $origin]
             + ($sourceTxId > 0 ? ['source_transaction_id' => $sourceTxId] : []));
 
         $payload = [];

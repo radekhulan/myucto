@@ -77,7 +77,7 @@ final class AutomationRecommendationCacheTest extends BankPostingTestCase
             self::fail('Duplicate cache keys must abort the replacement.');
         } catch (\PDOException) {
             $result = $cache->recommendations(0, true, ['suppliers' => [$this->supplierId]]);
-            self::assertSame($good['items'], $result['items']);
+            self::assertSame(array_map(static fn (array $item): array => $item + ['state' => 'active'], $good['items']), $result['items']);
             self::assertTrue($result['snapshots'][0]['refresh_pending']);
         }
     }

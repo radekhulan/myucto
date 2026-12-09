@@ -25,6 +25,7 @@ final class AutomationFeedService
         private readonly LearningStatsProvider $learningStats,
         private readonly BankPostingPreview $previews,
         private readonly \MyInvoice\Service\Tenant\SupplierAccessResolver $supplierAccess,
+        private readonly UnevaluatedBankMovements $unevaluated,
     ) {}
 
     /**
@@ -160,10 +161,12 @@ final class AutomationFeedService
     {
         $allowed = $this->allowedSupplierIds($userId, $isSuperadmin, $boundSupplierId, $request);
         $ids = $supplierFilter === [] ? $allowed : array_values(array_intersect($allowed, array_map('intval', $supplierFilter)));
-        if ($ids === []) return ['auto_today' => 0, 'pending' => 0, 'needs_input' => 0, 'per_supplier' => []];
+        if ($ids === []) return ['auto_today' => 0, 'pending' => 0, 'needs_input' => 0, 'unevaluated' => 0, 'recommendations' => 0, 'per_supplier' => []];
 
         $from ??= (new \DateTimeImmutable('today'))->format('Y-m-d');
         $to ??= $from;
+        $unevaluated = $this->unevaluated->countBySupplier($ids);
+        $recommendations = $this->recommendationCounts($ids);
         $rows = [];
         foreach ($ids as $id) {
             $supplier = $this->supplierName($id);
@@ -178,14 +181,46 @@ final class AutomationFeedService
                 'auto_today' => $auto,
                 'pending' => $pending,
                 'needs_input' => $needs,
+                'unevaluated' => $unevaluated[$id]['count'] ?? 0,
+                'unevaluated_oldest' => $unevaluated[$id]['oldest'] ?? null,
+                'recommendations' => $recommendations[$id]['total'] ?? 0,
+                'recommendations_good' => $recommendations[$id]['good'] ?? 0,
             ];
         }
         return [
             'auto_today' => array_sum(array_column($rows, 'auto_today')),
             'pending' => array_sum(array_column($rows, 'pending')),
             'needs_input' => array_sum(array_column($rows, 'needs_input')),
+            'unevaluated' => array_sum(array_column($rows, 'unevaluated')),
+            'recommendations' => array_sum(array_column($rows, 'recommendations')),
             'per_supplier' => $rows,
         ];
+    }
+
+    /**
+     * Aktivní (nezamítnutá, neodložená) doporučení z cache po firmách, jedním dotazem.
+     *
+     * @param list<int> $ids
+     * @return array<int,array{total:int,good:int}>
+     */
+    private function recommendationCounts(array $ids): array
+    {
+        [$in, $params] = $this->inClause($ids);
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT i.supplier_id, COUNT(*) total, COALESCE(SUM(i.is_good),0) good
+               FROM automation_recommendation_items i
+               LEFT JOIN automation_recommendation_dismissals d
+                      ON d.supplier_id=i.supplier_id AND d.recommendation_id=i.recommendation_id
+                     AND (d.status='dismissed' OR d.snoozed_until IS NULL OR d.snoozed_until > CURDATE())
+              WHERE i.supplier_id IN ({$in}) AND d.recommendation_id IS NULL
+              GROUP BY i.supplier_id"
+        );
+        $stmt->execute($params);
+        $result = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(int) $row['supplier_id']] = ['total' => (int) $row['total'], 'good' => (int) $row['good']];
+        }
+        return $result;
     }
 
     /** @return array<string,mixed> */
@@ -304,8 +339,12 @@ final class AutomationFeedService
             ['key' => 'pending_count', 'ok' => $counts['pending'] === 0, 'count' => $counts['pending'], 'link' => ['route' => '/automation', 'query' => ['tab' => 'pending']]],
             ['key' => 'needs_input_count', 'ok' => $counts['needs_input'] === 0, 'count' => $counts['needs_input'], 'link' => ['route' => '/automation', 'query' => ['tab' => 'needs_input']]],
         ];
+        // Pohyby bez jakéhokoli návrhu fronta neukazuje; bez této položky by checklist
+        // hlásil prázdnou frontu i s nevyhodnocenými pohyby v otevřeném období.
+        $items[] = ['key' => 'unevaluated_bank', 'ok' => $counts['unevaluated'] === 0, 'count' => $counts['unevaluated'], 'link' => ['route' => '/automation', 'query' => ['tab' => 'pending', 'evaluate' => '1']]];
         if ($scope === 'month_end') {
-            $items[] = ['key' => 'queue_empty_for_month', 'ok' => $counts['pending'] + $counts['needs_input'] === 0, 'count' => $counts['pending'] + $counts['needs_input'], 'link' => ['route' => '/automation', 'query' => ['tab' => 'pending']]];
+            $open = $counts['pending'] + $counts['needs_input'] + $counts['unevaluated'];
+            $items[] = ['key' => 'queue_empty_for_month', 'ok' => $open === 0, 'count' => $open, 'link' => ['route' => '/automation', 'query' => ['tab' => 'pending']]];
         }
         return ['scope' => $scope, 'items' => $items];
     }

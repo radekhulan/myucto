@@ -30,7 +30,7 @@ final class AutomationRecommendationPostingTest extends BankPostingTestCase
         self::assertSame([], $this->postingItems());
     }
 
-    public function testSoftLockAndMissingPreviewNeverBecomePostingTasks(): void
+    public function testSoftLockHidesDocumentsAndMissingPreviewStaysVisibleWithReason(): void
     {
         [$sale, $purchase] = $this->documents();
         self::assertCount(2, $this->postingItems());
@@ -40,7 +40,15 @@ final class AutomationRecommendationPostingTest extends BankPostingTestCase
         $this->db->pdo()->prepare('UPDATE accounting_supplier_settings SET locked_until=NULL WHERE supplier_id=?')->execute([$this->supplierId]);
         $this->db->pdo()->prepare('DELETE FROM invoice_items WHERE invoice_id=?')->execute([$sale]);
         $this->db->pdo()->prepare('DELETE FROM purchase_invoice_items WHERE purchase_invoice_id=?')->execute([$purchase]);
-        self::assertSame([], $this->postingItems());
+        // Doklad bez sestavitelné předkontace nezmizí: zůstane s důvodem, aby šel otevřít a opravit.
+        $items = $this->postingItems();
+        self::assertCount(2, $items);
+        foreach ($items as $item) {
+            self::assertNotNull($item['preview_error']);
+            self::assertSame([], $item['lines']);
+            self::assertFalse($item['is_good']);
+            self::assertSame(0.0, $item['confidence']);
+        }
     }
 
     public function testCompanyMembershipAndInvalidQueriesRemainGuarded(): void

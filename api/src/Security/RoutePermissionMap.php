@@ -742,6 +742,8 @@ final class RoutePermissionMap
         ['GET', '#^/api/accounting/(bank-rule-templates|auto-posting-policy)(/|$)#', 'bank.rules', AccessLevel::READ],
         ['*', '#^/api/accounting/(bank-rule-templates|auto-posting-policy)(/|$)#', 'bank.rules', AccessLevel::WRITE],
         ['POST', '#^/api/automation/wizard/apply$#', 'bank.rules', AccessLevel::WRITE],
+        ['POST', '#^/api/automation/recommendations/apply$#', 'bank.rules', AccessLevel::WRITE],
+        ['POST', '#^/api/automation/recommendations/(dismiss|restore)$#', 'accounting', AccessLevel::WRITE],
         ['GET', '#^/api/automation(/|$)#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/automation/recommendations/refresh$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/automation/recommendations/job$#', 'accounting', AccessLevel::READ],
