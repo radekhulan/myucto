@@ -106,6 +106,38 @@ final class MatchCandidateProviderTest extends TestCase
     }
 
     /** @param list<mixed> $args */
+    /**
+     * Faktura s pozastávkou: platba ve výši části k úhradě nyní (bez pozastávky) je
+     * shoda částky, ne nedoplatek; bez pozastávky by stejná platba shodu neměla.
+     */
+    public function testRetentionInvoiceMatchesAmountDueNow(): void
+    {
+        $row = [
+            'id' => 41, 'candidate_type' => 'invoice', 'invoice_type' => 'invoice', 'currency' => 'CZK',
+            'amount_to_pay' => 1210.0, 'paid_total' => 0.0, 'ref' => '20260041', 'payment_vs' => null,
+            'final_ref' => null, 'party' => 'Testovací odběratel', 'client_id' => 7,
+            'due_date' => '2026-12-01', 'issue_date' => '2026-11-17', 'exchange_rate' => null,
+            'retention_mode' => 'amount', 'retention_amount' => 121.0, 'retention_due_date' => '2027-12-01',
+        ];
+        $tx = ['amount' => 1089.0, 'variable_symbol' => '20260041', 'description' => '', 'bank_ref' => '',
+            'counterparty_name' => '', 'card_last4' => null];
+
+        $candidate = $this->invoke('singleCandidate', [$tx, $row, 1089.0, 'CZK', '2026-12-02', null, true]);
+        self::assertNotNull($candidate);
+        self::assertArrayHasKey('amount_remaining', $candidate['signals']);
+        self::assertContains('retention_now', $candidate['flags']);
+        self::assertEqualsWithDelta(1089.0, $candidate['display']['amount_now'], 0.001);
+        self::assertNull($candidate['overpayment_amount']);
+
+        $plain = $row;
+        $plain['retention_mode'] = null;
+        $plain['retention_amount'] = 0.0;
+        $plain['retention_due_date'] = null;
+        $candidate = $this->invoke('singleCandidate', [$tx, $plain, 1089.0, 'CZK', '2026-12-02', null, true]);
+        self::assertArrayNotHasKey('amount_remaining', $candidate['signals'] ?? []);
+        self::assertNotContains('retention_now', $candidate['flags'] ?? []);
+    }
+
     private function invoke(string $method, array $args): mixed
     {
         $reflection = new \ReflectionMethod($this->provider, $method);
