@@ -278,6 +278,8 @@ export interface Supplier {
    * v platebních příkazech a výplatu v hotovosti.
    */
   allow_refund_invoices: boolean
+  /** Vydaný dobropis k nezaplacené faktuře se při vystavení hned započte i v podvojném účetnictví (migrace 2410), výchozí vypnuto. */
+  credit_note_auto_offset: boolean
   /** Výkazy práce (rozpracované koncepty) na úvodní stránce, výchozí zapnuto. */
   dashboard_work_reports: boolean
   /** Interní štítky na fakturách a šablonách pravidelné fakturace (migrace 2349), výchozí vypnuto. */

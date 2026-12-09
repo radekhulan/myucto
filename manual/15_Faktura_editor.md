@@ -1426,8 +1426,12 @@ Pokud zjistíte, že vystavená faktura je špatně:
 není zaplacená, s ní automaticky započte: faktuře klesne **Zbývá uhradit** o částku dobropisu a
 dobropis je vyrovnaný. Odběratel pak platí jen rozdíl a jeho platbu aplikace spáruje s bankou
 podle zbytku. V platbách faktury se zápočet ukáže se zdrojem **Zápočet dobropisu**. V podvojném
-účetnictví se dobropis automaticky nezapočítává, dobropis i faktura zůstávají na saldokontu
-každý sám za sebe. Započíst je jde tlačítkem **Započíst s fakturou**.
+účetnictví se vydaný dobropis automaticky nezapočítává, dobropis i faktura zůstávají na saldokontu
+každý sám za sebe. Započíst je jde tlačítkem **Započíst s fakturou**, nebo zapnutím volby
+`Nastavení`, záložka **Fakturace**, **Dobropis k nezaplacené faktuře hned započíst** (výchozí
+vypnuto). S ní se vydaný dobropis započte při vystavení stejně jako tlačítkem, a stejná pravidla
+níž platí. Volba se netýká přijatých dobropisů. Když zápočet nejde, dobropis se normálně vystaví
+a zůstane k započtení nebo k vrácení peněz.
 
 - Zápočet vzniká jen v plné výši dobropisu a jen tehdy, když ho zbytek faktury pokryje. Dobropis k
   už zaplacené faktuře zůstává k vrácení peněz jako dosud.

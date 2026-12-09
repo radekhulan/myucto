@@ -490,4 +490,25 @@ describe('Nastavení — výchozí hodnoty dokladů', () => {
       'default_note_below_items_enabled', 'default_note_below_items_cs', 'default_note_below_items_en']) expect(payload).not.toHaveProperty(key)
     wrapper.unmount()
   })
+
+  it('volba zápočtu dobropisu je jen v podvojném účetnictví a ukládá se', async () => {
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, accounting_mode: 'tax_evidence', credit_note_auto_offset: false })
+    const taxEvidence = await mountSettings('documents')
+    try {
+      expect(taxEvidence.find('[data-test="credit-note-auto-offset"]').exists()).toBe(false)
+    } finally {
+      taxEvidence.unmount()
+    }
+
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, accounting_mode: 'double_entry', credit_note_auto_offset: false })
+    const wrapper = await mountSettings('documents')
+    try {
+      await wrapper.get('[data-test="credit-note-auto-offset"]').setValue(true)
+      await wrapper.findAll('button').find(b => b.text() === 'settings.save_supplier')!.trigger('click')
+      await flushPromises()
+      expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({ credit_note_auto_offset: true }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

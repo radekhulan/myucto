@@ -30880,6 +30880,8 @@
     "proforma_payment_document": "After a proforma is paid, issue",
     "proforma_payment_document_final": "A final invoice once the advance is paid in full",
     "proforma_payment_document_tax": "Always a tax document for the payment received (recommended)",
+    "credit_note_auto_offset": "Offset a credit note against an unpaid invoice immediately",
+    "credit_note_auto_offset_hint": "An issued credit note for an invoice that is not yet paid is offset against it right away, the same as the Offset against invoice button. The invoice's Remaining to pay drops and the customer pays only the difference. A credit note for a paid invoice stays to be refunded. In tax records mode a credit note is always offset.",
     "proforma_payment_document_manual": "Nothing — I will issue the document myself",
     "proforma_payment_document_hint": "A tax document for the payment received is the default because it is correct unconditionally: the duty to declare VAT arises on the day the payment is received, and so does the duty to issue a document. Choose the final invoice only when the supply happens on payment (fast sales, same-day shipping or service) — otherwise the document claims a supply that has not happened and makes the customer's VAT deduction harder to prove. The \"Nothing\" option creates no draft; paid advances without a document are then listed in the daily tasks, because the document is due within 15 days.",
     "save_supplier": "Save company settings",
