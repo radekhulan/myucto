@@ -6302,6 +6302,19 @@
       ]
     ]
   },
+  "set_invoice_retention": {
+    "write": true,
+    "api": [
+      [
+        "GET",
+        "/api/invoices/{id}"
+      ],
+      [
+        "PUT",
+        "/api/invoices/{id}/retention"
+      ]
+    ]
+  },
   "set_invoice_tags": {
     "write": true,
     "api": [

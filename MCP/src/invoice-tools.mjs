@@ -774,6 +774,39 @@ export const INVOICE_TOOLS = [
     },
   },
 
+  // ── Pozastávka ───────────────────────────────────────────────────────────
+  {
+    name: 'set_invoice_retention',
+    api: [
+      ['GET', '/api/invoices/{id}'],
+      ['PUT', '/api/invoices/{id}/retention'],
+    ],
+    title: 'Splatnost pozastávky vystavené faktury',
+    description:
+      'U VYSTAVENÉ faktury s pozastávkou doplní nebo změní splatnost pozastávky (typicky datum '
+      + 'dokončení díla) a poznámku k ní. Výše pozastávky se po vystavení nemění; u konceptu se '
+      + 'pozastávka nastavuje přes `update_invoice`. Zápis ani DPH dokladu se nemění, PDF se přegeneruje.\n\n'
+      + 'Splatnost musí být nejdříve den splatnosti faktury. Prázdný text `retention_due_date` = do dokončení '
+      + 'díla (bez splatnosti, pozastávka pak nikdy není po splatnosti).',
+    inputSchema: schema({
+      id: id('ID vystavené faktury s pozastávkou.'),
+      retention_due_date: str('Splatnost pozastávky (RRRR-MM-DD); prázdný text = do dokončení díla.'),
+      retention_note: str('Poznámka k pozastávce; prázdný text ji smaže.', { maxLength: 255 }),
+    }, ['id']),
+    write: true,
+    run: async (c, a, tool) => {
+      const invoice = await getInvoice(c, a.id, tool);
+      if (!invoice?.retention_state) {
+        throw new Error(`${invoiceLabel(invoice, a.id)}: doklad nemá pozastávku.`);
+      }
+      const body = changed(a, ['retention_due_date', 'retention_note']);
+      for (const key of Object.keys(body)) {
+        if (body[key] === '') body[key] = null;
+      }
+      return c.put(`/invoices/${seg(a.id)}/retention`, body, tool);
+    },
+  },
+
   // ── Platební kalendář ────────────────────────────────────────────────────
   {
     name: 'set_invoice_payment_schedule',

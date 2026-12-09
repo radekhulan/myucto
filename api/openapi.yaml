@@ -5275,8 +5275,16 @@ paths:
           schema: { type: boolean }
         - in: query
           name: filter[overdue]
-          description: Pouze po splatnosti. Výchozí hranice je před dnešním dnem v časové zóně aplikace; konfigurace invoices.overdue_includes_today zahrne také dnešní splatnost.
+          description: >
+            Pouze po splatnosti. Výchozí hranice je před dnešním dnem v časové zóně aplikace;
+            konfigurace invoices.overdue_includes_today zahrne také dnešní splatnost. Faktura
+            s pozastávkou je po splatnosti jen tehdy, když po splatnosti zbývá neuhrazená část
+            (část k úhradě nyní po due_date, pozastávka až po retention_due_date).
           schema: { type: boolean }
+        - in: query
+          name: filter[retention]
+          description: "Faktury s pozastávkou: `open` = s neuhrazenou pozastávkou na otevřeném dokladu, `any` = všechny s pozastávkou. Jiná hodnota vrací 422."
+          schema: { type: string, enum: [open, any] }
         - in: query
           name: filter[unpaid_as_of]
           description: >
@@ -5738,6 +5746,7 @@ paths:
         - { in: query, name: 'filter[currency]', schema: { type: string, example: EUR } }
         - { in: query, name: 'filter[unpaid_only]', schema: { type: boolean } }
         - { in: query, name: 'filter[overdue]', schema: { type: boolean } }
+        - { in: query, name: 'filter[retention]', schema: { type: string, enum: [open, any] } }
         - { in: query, name: 'filter[unpaid_as_of]', schema: { type: string, format: date } }
         - { in: query, name: 'filter[booked]', schema: { type: string, enum: ['1', '0'] } }
         - { in: query, name: 'filter[oss_review]', schema: { type: string, enum: [any, oss, domestic, '1'] } }
@@ -6145,6 +6154,42 @@ paths:
         '400': { description: Neplatné období nebo řádek nepatří k faktuře (validation_failed) }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: "Stornovaný doklad (not_editable), faktura v uzavřeném, revidovaném či schváleném období (period_closed) nebo v uzavíraném období se zaúčtovaným odkladem (accrual_deferral_posted)" }
+
+  /api/v1/invoices/{id}/retention:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      tags: [Invoices]
+      summary: Upraví splatnost a poznámku pozastávky vystavené faktury
+      description: |
+        Po vystavení se výše pozastávky nemění, smí se ale doplnit nebo změnit její splatnost
+        (typicky datum dokončení díla) a poznámka. Zápis ani DPH dokladu se nemění, PDF se
+        přegeneruje. Vyžaduje stejné oprávnění jako evidence úhrad (`invoices.mark_paid`).
+        Částečná aktualizace (viz úvod): vynechaný klíč ponechá uloženou hodnotu.
+        Faktura bez pozastávky vrací 409 `no_retention`, koncept nebo stornovaný doklad
+        409 `not_editable`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                retention_due_date: { type: [string, "null"], format: date, description: "Nejdříve due_date faktury; null = do dokončení díla." }
+                retention_note: { type: [string, "null"], maxLength: 255 }
+      responses:
+        '200':
+          description: Faktura po změně
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+        '400': { description: Neplatné datum nebo poznámka (validation_failed) }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "Faktura bez pozastávky (no_retention), koncept nebo stornovaný doklad (not_editable)" }
 
   /api/v1/invoices/{id}/mark-paid:
     parameters:
@@ -57612,6 +57657,27 @@ components:
         advance_paid_amount: { type: number, format: float, description: "Záloha k odečtení (u faktury vystavované po proforme)" }
         amount_to_pay: { type: number, format: float, description: "total_with_vat − advance_paid_amount (total_with_vat již zahrnuje rounding)" }
         paid_total: { type: number, format: float, description: "Suma evidovaných plateb (invoice_payments, #89); zbývá k úhradě = amount_to_pay − paid_total" }
+        retention_mode: { type: [string, "null"], enum: [percent, amount, null], description: "Pozastávka (jen invoice_type invoice): procentem z Celkem (total_with_vat), nebo pevnou částkou. null = bez pozastávky." }
+        retention_percent: { type: [number, "null"], format: float, description: "Procento pozastávky (0 < p < 100) v režimu percent." }
+        retention_amount: { type: number, format: float, description: "Výsledná pozastávka v měně dokladu (2 desetinná místa, 0 = bez pozastávky). Nemění základ, DPH, total_with_vat ani amount_to_pay." }
+        retention_due_date: { type: [string, "null"], format: date, description: "Splatnost pozastávky; null = do dokončení díla / dle smlouvy (bez automatické splatnosti)." }
+        retention_note: { type: [string, "null"], maxLength: 255 }
+        retention_state:
+          type: [object, "null"]
+          readOnly: true
+          description: |
+            Odvozený stav pozastávky (null bez pozastávky). Platby kryjí nejdřív část k úhradě
+            nyní, pak pozastávku. Doklad zůstává otevřenou pohledávkou, dokud není uhrazena
+            i pozastávka; po splatnosti je jen část, jejíž splatnost uplynula.
+          properties:
+            amount: { type: number, format: float, description: "Výše pozastávky" }
+            amount_now: { type: number, format: float, description: "K úhradě nyní = amount_to_pay − pozastávka" }
+            outstanding_now: { type: number, format: float, description: "Neuhrazená část k úhradě nyní" }
+            outstanding: { type: number, format: float, description: "Neuhrazená pozastávka" }
+            paid: { type: boolean, description: "Pozastávka je celá uhrazena" }
+            due_date: { type: [string, "null"], format: date }
+            is_due: { type: boolean, description: "Splatnost pozastávky už nastala" }
+            is_overdue: { type: boolean, description: "Pozastávka je po splatnosti a neuhrazená" }
         discount_percent: { type: number, format: float, description: "Procentuální sleva z celé faktury (0 = žádná). Materializuje se jako záporná položka „Sleva X %\" v `items`." }
         totals:
           type: object
@@ -57929,6 +57995,21 @@ components:
           pattern: "^[0-9]{1,10}$"
           description: "Platební VS odlišný od čísla dokladu (jen číslice, max 10, nemusí být unikátní). null = odvodit z čísla dokladu. Chybějící klíč při update hodnotu nemění."
         advance_paid_amount: { type: number, format: float, default: 0, description: "Záloha k odečtení od total_with_vat" }
+        retention_mode:
+          type: [string, "null"]
+          enum: [percent, amount, null]
+          description: |
+            Pozastávka, jen u `invoice_type: invoice` (jinak 400 `validation_failed`).
+            `percent` počítá `retention_amount` z Celkem (`total_with_vat`) a přepočítává ho
+            s každou změnou položek, `amount` drží pevnou částku. `null` pozastávku odebere.
+            Vynechané klíče `retention_*` při update zachovají uložené hodnoty. Pozastávka
+            musí být kladná a menší než `amount_to_pay`, jinak 400 `validation_failed`
+            (pole `retention_amount`); vystavení takového dokladu vrací 422 `retention_invalid`.
+            Nemění základ, DPH ani součty dokladu a jeho zaúčtování.
+        retention_percent: { type: [number, "null"], format: float, exclusiveMinimum: 0, exclusiveMaximum: 100, description: "Povinné v režimu percent." }
+        retention_amount: { type: [number, "null"], format: float, exclusiveMinimum: 0, description: "Povinné v režimu amount; v režimu percent se ignoruje (dopočítá se)." }
+        retention_due_date: { type: [string, "null"], format: date, description: "Splatnost pozastávky, nejdříve due_date. null = do dokončení díla / dle smlouvy." }
+        retention_note: { type: [string, "null"], maxLength: 255 }
         discount_percent:
           type: number
           format: float

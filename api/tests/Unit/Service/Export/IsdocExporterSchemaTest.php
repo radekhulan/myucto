@@ -480,6 +480,45 @@ final class IsdocExporterSchemaTest extends TestCase
         self::assertSame(0, $this->xpathCount($this->exporter->buildXml($this->invoice()), '/i:Invoice/i:Note'));
     }
 
+    /**
+     * Pozastávka: PayableAmount zůstává celý dluh, PaymentMeans nese dvě platby
+     * (část k úhradě nyní se splatností dokladu, pozastávka se svou splatností).
+     */
+    public function testRetentionSplitsPaymentsAndKeepsPayableAmount(): void
+    {
+        $xml = $this->exporter->buildXml($this->invoice([
+            'amount_to_pay'      => 3049.2,
+            'retention_mode'     => 'percent',
+            'retention_percent'  => 10.0,
+            'retention_amount'   => 304.92,
+            'retention_due_date' => '2027-05-18',
+        ]));
+
+        $this->assertValidIsdoc($xml);
+        self::assertSame('3049.20', $this->xpathOne($xml, '//i:LegalMonetaryTotal/i:PayableAmount'));
+        self::assertSame(2, $this->xpathCount($xml, '//i:PaymentMeans/i:Payment'));
+        self::assertSame('2744.28', $this->xpathOne($xml, '//i:PaymentMeans/i:Payment[1]/i:PaidAmount'));
+        self::assertSame('2026-05-18', $this->xpathOne($xml, '//i:PaymentMeans/i:Payment[1]/i:Details/i:PaymentDueDate'));
+        self::assertSame('304.92', $this->xpathOne($xml, '//i:PaymentMeans/i:Payment[2]/i:PaidAmount'));
+        self::assertSame('2027-05-18', $this->xpathOne($xml, '//i:PaymentMeans/i:Payment[2]/i:Details/i:PaymentDueDate'));
+        self::assertStringContainsString('Pozastávka 304.92, splatná 2027-05-18', (string) $this->xpathOne($xml, '/i:Invoice/i:Note'));
+    }
+
+    /** Pozastávka „do dokončení díla" nemá datum, takže platbou není: jen část nyní + poznámka. */
+    public function testRetentionWithoutDueDateEmitsOnlyAmountDueNow(): void
+    {
+        $xml = $this->exporter->buildXml($this->invoice([
+            'amount_to_pay'    => 3049.2,
+            'retention_mode'   => 'amount',
+            'retention_amount' => 1000.0,
+        ]));
+
+        $this->assertValidIsdoc($xml);
+        self::assertSame(1, $this->xpathCount($xml, '//i:PaymentMeans/i:Payment'));
+        self::assertSame('2049.20', $this->xpathOne($xml, '//i:PaymentMeans/i:Payment[1]/i:PaidAmount'));
+        self::assertStringContainsString('splatná po dokončení díla', (string) $this->xpathOne($xml, '/i:Invoice/i:Note'));
+    }
+
     private function xpathOne(string $xml, string $expr): ?string
     {
         $dom = new \DOMDocument();

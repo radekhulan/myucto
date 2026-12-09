@@ -1114,6 +1114,19 @@
       ]
     ]
   },
+  "set_invoice_retention": {
+    "write": true,
+    "api": [
+      [
+        "GET",
+        "/api/invoices/{id}"
+      ],
+      [
+        "PUT",
+        "/api/invoices/{id}/retention"
+      ]
+    ]
+  },
   "set_purchase_invoice_project": {
     "write": true,
     "api": [

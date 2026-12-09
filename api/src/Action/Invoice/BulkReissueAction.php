@@ -15,6 +15,7 @@ use MyInvoice\Service\Invoice\InvoiceCalculator;
 use MyInvoice\Service\Invoice\PaymentDueResolver;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Stats\StatsRecomputer;
+use MyInvoice\Service\Invoice\InvoiceRetention;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -253,6 +254,19 @@ final class BulkReissueAction
             $params[] = $userId;
             $stmt->execute($params);
             $newId = (int) $pdo->lastInsertId();
+            // Pozastávka je smluvní podmínka zakázky, kopie faktury ji proto přebírá
+            // (procento se přepočte z nových součtů). Splatnost pozastávky jen pokud
+            // neleží před splatností kopie, jinak ji uživatel doplní.
+            if ($type === 'invoice' && in_array($source['retention_mode'] ?? null, InvoiceRetention::MODES, true)) {
+                $retentionDue = $source['retention_due_date'] ?? null;
+                $this->repo->saveRetention($newId, [
+                    'mode'     => (string) $source['retention_mode'],
+                    'percent'  => $source['retention_percent'] !== null ? (float) $source['retention_percent'] : null,
+                    'amount'   => (float) ($source['retention_amount'] ?? 0),
+                    'due_date' => $retentionDue !== null && (string) $retentionDue >= $dueDate ? (string) $retentionDue : null,
+                    'note'     => $source['retention_note'] ?? null,
+                ]);
+            }
             $supportsBilling = $this->repo->supportsWorkReportBilling();
             $newWorkReportId = $supportsBilling
                 ? $this->workReports->cloneForInvoice($sourceId, $newId, (int) $source['supplier_id'],

@@ -594,8 +594,27 @@ const INVOICE_HEADER_INPUT = {
   supplier_order_number: str('Číslo objednávky odběratele.', { maxLength: 100 }),
   payment_variable_symbol: str('Variabilní symbol pro platbu, liší-li se od čísla dokladu (jen číslice).', { maxLength: 10 }),
   note_above_items: str('Poznámka nad položkami.'),
+  retention_mode: str(
+    'Pozastávka, jen u faktury (`invoice_type: "invoice"`) a jen na výslovný pokyn: `percent` = procento '
+    + 'z Celkem s DPH, `amount` = pevná částka, `none` pozastávku odebere. Nemění základ, DPH ani součty; '
+    + 'PDF ukáže „K úhradě nyní" a QR platba je jen na tuto část. Musí být kladná a menší než částka k úhradě.',
+    { enum: ['percent', 'amount', 'none'] },
+  ),
+  retention_percent: num('Procento pozastávky pro `retention_mode: "percent"`.', { exclusiveMinimum: 0, exclusiveMaximum: 100 }),
+  retention_amount: num('Pevná pozastávka v měně dokladu pro `retention_mode: "amount"`.', { exclusiveMinimum: 0 }),
+  retention_due_date: str('Splatnost pozastávky (RRRR-MM-DD), nejdříve splatnost dokladu. Prázdný text = do dokončení díla.'),
+  retention_note: str('Poznámka k pozastávce na PDF, např. odkaz na smlouvu.', { maxLength: 255 }),
 };
 const INVOICE_HEADER_INPUT_KEYS = Object.keys(INVOICE_HEADER_INPUT);
+
+/** Pozastávka: `none` a prázdné texty znamenají pro server null. */
+function retentionNulls(body) {
+  if (body.retention_mode === 'none') body.retention_mode = null;
+  for (const key of ['retention_due_date', 'retention_note']) {
+    if (body[key] === '') body[key] = null;
+  }
+  return body;
+}
 
 /** Nula v ID číselníku znamená „bez volby"; server čeká null. */
 function zeroIdsToNull(body) {
@@ -1622,7 +1641,8 @@ export const TOOLS = [
       date_to: date('Doklady do tohoto data (RRRR-MM-DD).'),
       currency: str('Kód měny, např. CZK nebo EUR.'),
       unpaid_only: bool('Jen neuhrazené doklady.'),
-      overdue: bool('Jen doklady po splatnosti.'),
+      overdue: bool('Jen doklady po splatnosti. Faktura s pozastávkou jen tehdy, když po splatnosti zbývá neuhrazená část.'),
+      retention: str('Faktury s pozastávkou: `open` = s neuhrazenou pozastávkou, `any` = všechny.', { enum: ['open', 'any'] }),
       include_dimensions: bool('Přidat dimenze dokladů; vyžaduje právo číst účetnictví.'),
       unpaid_as_of: date('Historický stav neuhrazených dokladů k datu.'),
       booked: bool('Zaúčtované (true) nebo dosud nezaúčtované účtovatelné doklady (false).'),
@@ -1660,6 +1680,7 @@ export const TOOLS = [
         currency: a.currency,
         unpaid_only: a.unpaid_only,
         overdue: a.overdue,
+        retention: a.retention,
         include_dimensions: a.include_dimensions === undefined ? undefined : a.include_dimensions ? 1 : 0,
         unpaid_as_of: a.unpaid_as_of,
         booked: a.booked === undefined ? undefined : a.booked ? 1 : 0,
@@ -1791,7 +1812,7 @@ export const TOOLS = [
     }, ['items']),
     write: true,
     run: async (c, a, tool) => {
-      const body = zeroIdsToNull(withPaymentSchedule({ ...a }));
+      const body = retentionNulls(zeroIdsToNull(withPaymentSchedule({ ...a })));
       checkCashRegister(body.payment_method, body.cash_register_id);
       if (body.invoice_type === 'credit_note') {
         if (body.parent_invoice_id === undefined) {
@@ -1892,6 +1913,7 @@ export const TOOLS = [
       ]);
       if (a.note !== undefined) changes.note_below_items = a.note;
       zeroIdsToNull(changes);
+      retentionNulls(changes);
       for (const key of ['vat_classification_code', 'income_tax_exempt_reason', 'supplier_order_number', 'payment_variable_symbol']) {
         if (changes[key] !== undefined) changes[key] = nullIfEmpty(changes[key]);
       }
@@ -2144,7 +2166,9 @@ export const TOOLS = [
     title: 'Označit fakturu jako uhrazenou',
     description:
       'Zaeviduje úhradu dokladu. Používej jen tam, kde platba nepřijde z bankovního '
-      + 'výpisu (hotovost, ruční dohledání) — spárované platby z výpisu se evidují samy.',
+      + 'výpisu (hotovost, ruční dohledání) — spárované platby z výpisu se evidují samy.\n\n'
+      + 'U faktury s pozastávkou uhradí celý zbytek VČETNĚ pozastávky. Jen část k úhradě nyní zaeviduje '
+      + '`add_invoice_payment` s částkou `retention_state.outstanding_now` z `get_invoice`.',
     inputSchema: schema({
       id: int('ID faktury.'),
       paid_at: date('Datum úhrady (RRRR-MM-DD). Výchozí dnes.'),

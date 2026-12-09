@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Invoice\InvoiceItemKind;
+use MyInvoice\Service\Invoice\InvoiceRetention;
 use Rikudou\Iban\Iban\CzechIbanAdapter;
 
 /**
@@ -248,6 +249,12 @@ final class IsdocExporter
                     $textNotes[] = $text;
                 }
             }
+        }
+        // Pozastávka nemá v ISDOC vlastní element: částky nese rozdělení plateb níž
+        // (PaymentMeans), slovní podmínku tato poznámka.
+        $retentionNote = $this->retentionNote($invoice);
+        if ($retentionNote !== null) {
+            $textNotes[] = $retentionNote;
         }
         if ($textNotes !== []) {
             $this->el($dom, $root, 'Note', implode("\n", $textNotes));
@@ -495,48 +502,78 @@ final class IsdocExporter
             : trim((string) ($invoice['varsymbol'] ?? ''));
         if ($bank !== null && ($payable > 0 || $explicitPaymentVariableSymbol !== '')) {
             $pm = $dom->createElementNS(self::NS, 'PaymentMeans');
-            $payment = $dom->createElementNS(self::NS, 'Payment');
-            // PaidAmount nemá v ISDOC Curr variantu → lokální měna (CZK).
-            $this->elAmount($dom, $payment, 'PaidAmount', $payable, $payableCzk);
-            $this->el($dom, $payment, 'PaymentMeansCode', $currencyCode === 'CZK' ? '42' : '31');
+            // Pozastávka: část k úhradě nyní se splatností dokladu a pozastávka jako druhá
+            // platba se svou splatností. Pozastávka bez data splatnosti („do dokončení díla")
+            // platbou není (PaymentDueDate je v XSD povinné), zůstane jen v <Note>.
+            // PayableAmount výš je dál celkový dluh dokladu.
+            $tranches = [[$payable, $payableCzk, (string) $invoice['due_date']]];
+            $retention = InvoiceRetention::has($invoice) ? InvoiceRetention::amount($invoice) : 0.0;
+            if ($retention > 0.005 && $retention < $payable - 0.005) {
+                $retentionCzk = $payableCzk !== null && $payable != 0.0 ? round($payableCzk * $retention / $payable, 2) : null;
+                $tranches = [[round($payable - $retention, 2), $payableCzk !== null ? round($payableCzk - (float) $retentionCzk, 2) : null, (string) $invoice['due_date']]];
+                $retentionDue = (string) ($invoice['retention_due_date'] ?? '');
+                if ($retentionDue !== '') {
+                    $tranches[] = [$retention, $retentionCzk, $retentionDue];
+                }
+            }
+            foreach ($tranches as [$trancheAmount, $trancheCzk, $trancheDue]) {
+                $payment = $dom->createElementNS(self::NS, 'Payment');
+                // PaidAmount nemá v ISDOC Curr variantu → lokální měna (CZK).
+                $this->elAmount($dom, $payment, 'PaidAmount', $trancheAmount, $trancheCzk);
+                $this->el($dom, $payment, 'PaymentMeansCode', $currencyCode === 'CZK' ? '42' : '31');
 
-            $details = $dom->createElementNS(self::NS, 'Details');
-            $this->el($dom, $details, 'PaymentDueDate', (string) $invoice['due_date']);
-            // BankAccount group — INLINE elementy (žádný <BankAccount> wrapper!).
-            // Všech 5 elementů (ID, BankCode, Name, IBAN, BIC) je v schema povinných.
-            // Pro CZK účty (account_number + bank_code) dopočítáme IBAN přes
-            // CzechIbanAdapter a BIC dotáhneme z hardcoded mapy nejčastějších CZ bank.
-            // Když uživatel má IBAN/BIC explicitně vyplněný v `currencies`, má přednost.
-            $accountNumber = (string) ($bank['account_number'] ?? '');
-            $bankCode = (string) ($bank['bank_code'] ?? '');
-            $iban = trim((string) ($bank['iban'] ?? ''));
-            $bic  = trim((string) ($bank['bic'] ?? ''));
-            $czechBankCode = \MyInvoice\Service\Bank\AccountNumberNormalizer::canonicalBankCode($bankCode) !== null;
-            if ($iban === '' && $accountNumber !== '' && $bankCode !== '' && $czechBankCode) {
-                $iban = $this->computeCzechIban($accountNumber, $bankCode);
-            }
-            if ($bic === '' && $bankCode !== '') {
-                $bic = self::CZ_BANK_BIC[$bankCode] ?? '';
-            }
-            $this->el($dom, $details, 'ID', $accountNumber);
-            $this->el($dom, $details, 'BankCode', $bankCode);
-            $this->el($dom, $details, 'Name', (string) ($bank['bank_name'] ?? ''));
-            $this->el($dom, $details, 'IBAN', $iban);
-            $this->el($dom, $details, 'BIC', $bic);
-            if ($paymentVariableSymbol !== '') {
-                $this->el($dom, $details, 'VariableSymbol', $paymentVariableSymbol);
-            }
-            $constantSymbol = trim((string) ($invoice['payment_constant_symbol'] ?? '0308'));
-            if ($constantSymbol !== '') {
-                $this->el($dom, $details, 'ConstantSymbol', $constantSymbol);
-            }
+                $details = $dom->createElementNS(self::NS, 'Details');
+                $this->el($dom, $details, 'PaymentDueDate', $trancheDue);
+                // BankAccount group — INLINE elementy (žádný <BankAccount> wrapper!).
+                // Všech 5 elementů (ID, BankCode, Name, IBAN, BIC) je v schema povinných.
+                // Pro CZK účty (account_number + bank_code) dopočítáme IBAN přes
+                // CzechIbanAdapter a BIC dotáhneme z hardcoded mapy nejčastějších CZ bank.
+                // Když uživatel má IBAN/BIC explicitně vyplněný v `currencies`, má přednost.
+                $accountNumber = (string) ($bank['account_number'] ?? '');
+                $bankCode = (string) ($bank['bank_code'] ?? '');
+                $iban = trim((string) ($bank['iban'] ?? ''));
+                $bic  = trim((string) ($bank['bic'] ?? ''));
+                $czechBankCode = \MyInvoice\Service\Bank\AccountNumberNormalizer::canonicalBankCode($bankCode) !== null;
+                if ($iban === '' && $accountNumber !== '' && $bankCode !== '' && $czechBankCode) {
+                    $iban = $this->computeCzechIban($accountNumber, $bankCode);
+                }
+                if ($bic === '' && $bankCode !== '') {
+                    $bic = self::CZ_BANK_BIC[$bankCode] ?? '';
+                }
+                $this->el($dom, $details, 'ID', $accountNumber);
+                $this->el($dom, $details, 'BankCode', $bankCode);
+                $this->el($dom, $details, 'Name', (string) ($bank['bank_name'] ?? ''));
+                $this->el($dom, $details, 'IBAN', $iban);
+                $this->el($dom, $details, 'BIC', $bic);
+                if ($paymentVariableSymbol !== '') {
+                    $this->el($dom, $details, 'VariableSymbol', $paymentVariableSymbol);
+                }
+                $constantSymbol = trim((string) ($invoice['payment_constant_symbol'] ?? '0308'));
+                if ($constantSymbol !== '') {
+                    $this->el($dom, $details, 'ConstantSymbol', $constantSymbol);
+                }
 
-            $payment->appendChild($details);
-            $pm->appendChild($payment);
+                $payment->appendChild($details);
+                $pm->appendChild($payment);
+            }
             $root->appendChild($pm);
         }
 
         return (string) $dom->saveXML();
+    }
+
+    private function retentionNote(array $invoice): ?string
+    {
+        if (!InvoiceRetention::has($invoice)) {
+            return null;
+        }
+        $en = strtolower((string) ($invoice['language'] ?? 'cs')) === 'en';
+        $amount = number_format(InvoiceRetention::amount($invoice), 2, '.', '');
+        $due = (string) ($invoice['retention_due_date'] ?? '');
+        if ($en) {
+            return 'Retention ' . $amount . ($due !== '' ? ', due ' . $due : ', payable on completion of the work');
+        }
+        return 'Pozastávka ' . $amount . ($due !== '' ? ', splatná ' . $due : ', splatná po dokončení díla');
     }
 
     private function buildParty(\DOMDocument $dom, array $party): \DOMElement

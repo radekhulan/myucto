@@ -71,6 +71,7 @@ export class RecordingClient {
     if (/billing-preview$/.test(path)) return { items: [], fingerprint: 'a'.repeat(64) };
     if (path.includes('/journal/for-document/')) return { items: [] };
     if (this.name === 'unlink_invoice_advance') return { ...row, parent_invoice_id: 8, advance_paid_amount: 100 };
+    if (this.name === 'set_invoice_retention') return { ...row, retention_state: { amount: 100, outstanding: 100 } };
     return row;
   }
 
@@ -271,7 +272,8 @@ function branchCases(tool, args) {
 export async function recordToolCalls(tool, { tolerant = false } = {}) {
   const recorded = [];
   for (const entry of scenarios(tool)) {
-    const status = tool.name === 'cancel_invoice' ? 'issued' : tool.name === 'unmark_invoice_paid' ? 'paid' : 'draft';
+    const status = tool.name === 'cancel_invoice' || tool.name === 'set_invoice_retention' ? 'issued'
+      : tool.name === 'unmark_invoice_paid' ? 'paid' : 'draft';
     const client = new RecordingClient(tool.name, { status, ...entry.options });
     try {
       await tool.run(client, validateToolArguments(tool, entry.args), tool.name);

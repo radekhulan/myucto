@@ -66,6 +66,7 @@ const NEW_TOOLS = {
   create_payment_tax_document: 'write',
   unmark_invoice_paid: 'destructive',
   set_invoice_payment_schedule: 'write',
+  set_invoice_retention: 'write',
   get_invoice_isdoc: 'read',
   get_invoice_recipients: 'read',
   send_invoice_reminders_bulk: 'destructive',
@@ -406,6 +407,55 @@ test('create_invoice bez rozpisu posílá zadání beze změny', async () => {
   const client = new FakeClient();
   await run(client, 'create_invoice', args);
   assert.deepEqual(client.calls[0].body, args);
+});
+
+test('create_invoice posílá pozastávku a `none` ji převede na null', async () => {
+  const client = new FakeClient();
+  await run(client, 'create_invoice', {
+    client_id: 8,
+    items: [{ description: 'Stavební práce', quantity: 1, unit_price_without_vat: 100000, vat_rate_id: 1 }],
+    retention_mode: 'percent',
+    retention_percent: 5,
+    retention_due_date: '',
+    retention_note: 'Dle smlouvy o dílo',
+  });
+  const body = client.calls[0].body;
+  assert.equal(body.retention_mode, 'percent');
+  assert.equal(body.retention_percent, 5);
+  assert.equal(body.retention_due_date, null, 'Prázdné datum = do dokončení díla.');
+  assert.equal(body.retention_note, 'Dle smlouvy o dílo');
+
+  const removed = new FakeClient();
+  await run(removed, 'create_invoice', {
+    client_id: 8,
+    items: [{ description: 'X', quantity: 1, unit_price_without_vat: 1, vat_rate_id: 1 }],
+    retention_mode: 'none',
+  });
+  assert.equal(removed.calls[0].body.retention_mode, null);
+});
+
+test('set_invoice_retention mění jen splatnost a poznámku vystavené faktury s pozastávkou', async () => {
+  const withRetention = issuedInvoice({ retention_state: { amount: 6050, outstanding: 6050 } });
+  const client = new FakeClient({ 'GET /invoices/42': withRetention });
+  await run(client, 'set_invoice_retention', { id: 42, retention_due_date: '2027-06-30', retention_note: '' });
+  assert.deepEqual(client.writes(), [{
+    method: 'PUT',
+    path: '/invoices/42/retention',
+    body: { retention_due_date: '2027-06-30', retention_note: null },
+    tool: 'set_invoice_retention',
+  }]);
+
+  const none = new FakeClient({ 'GET /invoices/42': issuedInvoice({ retention_state: null }) });
+  await assert.rejects(run(none, 'set_invoice_retention', { id: 42, retention_due_date: '2027-06-30' }), /nemá pozastávku/);
+  assert.deepEqual(none.writes(), []);
+
+});
+
+test('list_invoices předá filtr pozastávky', async () => {
+  const client = new FakeClient();
+  await run(client, 'list_invoices', { retention: 'open' });
+  assert.equal(client.calls[0].query.filter.retention, 'open');
+  assert.deepEqual(tool('list_invoices').inputSchema.properties.retention.enum, ['open', 'any']);
 });
 
 test('rozpis plateb u jiného typu než kalendáře create_invoice odmítne', async () => {
