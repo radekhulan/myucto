@@ -10,6 +10,7 @@ use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Setup\AccountingSetupAnalysisService;
 use MyInvoice\Service\Accounting\Setup\AccountingSetupApprovalService;
+use MyInvoice\Service\Crm\CrmAggregationService;
 use MyInvoice\Tests\Integration\Accounting\Bank\BankPostingTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -130,6 +131,33 @@ final class SetupProposalDecisionsTest extends BankPostingTestCase
         $second = $this->analyse($supplierId);
         self::assertNull($this->historyRule($supplierId, $second));
         self::assertSame(1, $this->setup->findRun($supplierId, $second)['summary_json']['rejected_skipped']);
+    }
+
+    public function testDashboardOffersSafeUndecidedProposalsUntilDecided(): void
+    {
+        $crm = $this->container->get(CrmAggregationService::class);
+        $runId = $this->completedRun($this->supplierId);
+        $this->expenseProposal($this->supplierId, $runId, 'nejiste', '501.900');
+        self::assertNull($crm->accountingSetupProposalsItem($this->supplierId), 'Nejistý návrh dashboard nenabízí.');
+
+        $this->setup->addProposal($runId, $this->supplierId, 'expense_rule', hash('sha256', 'bezpecne'), 'Pravidlo bezpečné', 0.99, 8, 8000, [
+            'name' => 'Pravidlo bezpečné', 'description_contains' => 'bezpecne', 'expense_kind' => 'service',
+            'target_account_code' => '501.900', 'learned_from' => 'history',
+        ], ['source' => 'history'], true);
+        $safe = (int) array_values(array_filter(
+            $this->setup->proposals($this->supplierId, $runId),
+            static fn (array $p): bool => $p['title'] === 'Pravidlo bezpečné',
+        ))[0]['id'];
+
+        $item = $crm->accountingSetupProposalsItem($this->supplierId);
+        self::assertNotNull($item);
+        self::assertSame('accounting_setup_proposals', $item['type']);
+        self::assertSame('/accounting/setup-assistant', $item['link']);
+        self::assertStringContainsString('1 pravidlo', $item['title']);
+        self::assertContains($item['type'], CrmAggregationService::DISMISSIBLE_ITEM_TYPES);
+
+        $this->setup->reject($this->supplierId, $runId, [$safe], $this->userId);
+        self::assertNull($crm->accountingSetupProposalsItem($this->supplierId));
     }
 
     private function completedRun(int $supplierId): int

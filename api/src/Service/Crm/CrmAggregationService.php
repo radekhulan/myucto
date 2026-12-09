@@ -1762,6 +1762,15 @@ final class CrmAggregationService
             }
         }
 
+        // 4b4. Asistent nastavení účetnictví připravil bezpečné návrhy pravidel
+        // (noční analýza nebo ruční běh), o kterých ještě nikdo nerozhodl.
+        if ($isDoubleEntry && !$this->isFullyDismissed($dismissals, 'accounting_setup_proposals', historicalAsForever: false)) {
+            $setupProposals = $this->accountingSetupProposalsItem($supplierId);
+            if ($setupProposals !== null) {
+                $items[] = $setupProposals;
+            }
+        }
+
         // 4c. Doplatek DPPO se tady ZÁMĚRNĚ NEPOČÍTÁ — má vlastní endpoint,
         //     viz taxBalanceDueItem(). Je to živá projekce závěrkových operací přes
         //     celý rok a naměřeno dělala 444 z 473 ms celého feedu, tedy 94 %.
@@ -3250,6 +3259,43 @@ final class CrmAggregationService
         ];
     }
 
+    /**
+     * Nerozhodnuté bezpečné návrhy z posledního dokončeného běhu asistenta nastavení
+     * (pravidla z dlouhodobě shodného účtování). Po schválení nebo odmítnutí zmizí.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function accountingSetupProposalsItem(int $supplierId): ?array
+    {
+        if (!$this->db->hasTable('accounting_setup_runs')) {
+            return null;
+        }
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT r.id,
+                    (SELECT COUNT(*) FROM accounting_setup_proposals p
+                      WHERE p.supplier_id = r.supplier_id AND p.run_id = r.id
+                        AND p.decision = 'pending' AND p.is_safe = 1) safe_count
+               FROM accounting_setup_runs r
+              WHERE r.supplier_id = ? AND r.completed_at IS NOT NULL
+              ORDER BY r.id DESC LIMIT 1"
+        );
+        $stmt->execute([$supplierId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $count = is_array($row) ? (int) $row['safe_count'] : 0;
+        if ($count === 0) {
+            return null;
+        }
+        $noun = $count === 1 ? 'pravidlo' : ($count < 5 ? 'pravidla' : 'pravidel');
+        return [
+            'type'     => 'accounting_setup_proposals',
+            'severity' => 'low',
+            'title'    => sprintf('Asistent nastavení navrhuje %d %s účtování', $count, $noun),
+            'hint'     => 'Pravidla vycházejí z dokladů, které jste dlouhodobě účtovali stejně. Po kontrole a schválení se další doklady předkontují samy.',
+            'link'     => '/accounting/setup-assistant',
+            'days'     => null,
+        ];
+    }
+
     /** Okno upozornění na přihlášení k EET OFF (dní před lhůtou). */
     private const EET_OFF_NOTICE_DAYS = 45;
 
@@ -3313,7 +3359,7 @@ final class CrmAggregationService
         'shv_deadline', 'churn_risk', 'dppo_balance_due', 'tax_advance_due',
         'purchase_approvals_pending', 'purchase_approvals_rejected', 'bank_notice_unprocessed', 'pwa_install',
         'license', 'proforma_awaiting_document', 'accounting_period_missing', 'jmhz_unsent', 'vat_payment',
-        'eet_off_deadline', 'eet_certificate_expiry',
+        'eet_off_deadline', 'eet_certificate_expiry', 'accounting_setup_proposals',
     ];
 
     /**

@@ -193,6 +193,8 @@ final class DockerCrontabGeneratorTest extends TestCase
         self::assertTrue($jobs['cron-ai-worker']['requires_ai_opt_in']);
         self::assertSame('0 4 * * *', $jobs['cron-ai-rule-miner']['linux_cron']);
         self::assertSame('daily_0400', $jobs['cron-ai-rule-miner']['recommended']);
+        self::assertSame('20 4 * * *', $jobs['cron-setup-assistant']['linux_cron']);
+        self::assertSame('daily_0420', $jobs['cron-setup-assistant']['recommended']);
 
         $root = dirname(__DIR__, 5);
         foreach ([
@@ -202,6 +204,9 @@ final class DockerCrontabGeneratorTest extends TestCase
             'cmd/cron-ai-worker.sh',
             'cmd/cron-ai-rule-miner.cmd',
             'cmd/cron-ai-rule-miner.sh',
+            'api/bin/cron-setup-assistant.php',
+            'cmd/cron-setup-assistant.cmd',
+            'cmd/cron-setup-assistant.sh',
         ] as $path) {
             self::assertFileExists($root . '/' . $path);
         }
