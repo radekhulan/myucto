@@ -278,6 +278,7 @@ final class AiProviderCredentialsActionTest extends TestCase
             $c->get(\MyInvoice\Service\IpMatcher::class),
             $c->get(\MyInvoice\Service\Import\AiCredentialsBulkApplier::class),
             $c->get(\MyInvoice\Service\Import\ClientAiExtractionQuota::class),
+            $c->get(\MyInvoice\Service\Ai\AiJobService::class),
         );
     }
 

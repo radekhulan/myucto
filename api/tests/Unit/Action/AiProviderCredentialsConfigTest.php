@@ -84,6 +84,7 @@ final class AiProviderCredentialsConfigTest extends TestCase
             new IpMatcher(),
             (new \ReflectionClass(AiCredentialsBulkApplier::class))->newInstanceWithoutConstructor(),
             new ClientAiExtractionQuota($db),
+            new \MyInvoice\Service\Ai\AiJobService($db),
         );
     }
 

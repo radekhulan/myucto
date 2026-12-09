@@ -2675,7 +2675,7 @@ final class BankPostingService
             return ['action' => 'suggested', 'reason' => 'learned', 'suggestion_id' => $res['id']];
         }
 
-        if ($this->aiSuggestions?->enqueueBank($supplierId, $txId)) {
+        if ($this->aiSuggestions?->enqueueBank($supplierId, $txId, isset($tx['posted_at']) ? (string) $tx['posted_at'] : null)) {
             return ['action' => 'skipped', 'reason' => 'ai_queued'];
         }
         return ['action' => 'skipped', 'reason' => 'no_rule'];

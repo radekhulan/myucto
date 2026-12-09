@@ -82,7 +82,8 @@ final class KnnSuggester
         [$debit, $credit] = explode('/', $pair, 2);
         return [
             'debit' => $debit, 'credit' => $credit,
-            'confidence' => round(0.40 * ($voteCount / 8) * min(1.0, $similarity), 2),
+            'confidence' => AiConfidence::stored(($voteCount / 8) * min(1.0, $similarity)),
+            'raw_confidence' => AiConfidence::clamp(($voteCount / 8) * min(1.0, $similarity)),
             'neighbor_tx_id' => (int) $neighbors[0]['entity_id'],
         ];
     }

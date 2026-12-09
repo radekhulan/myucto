@@ -30,6 +30,10 @@ final class E7LearningFlowTest extends BankPostingTestCase
         parent::setUp();
         $this->corrections = $this->container->get(AccountingCorrectionRepository::class);
         $this->promotion = $this->container->get(RulePromotionService::class);
+        // Embedding po rozhodnutí se zařazuje jen u firmy se zapnutou AI (EmbeddingWriter).
+        $this->db->pdo()->prepare(
+            "UPDATE supplier SET ai_assist_enabled=1, ai_assist_scope='bank_tx,purchase_invoices' WHERE id=?"
+        )->execute([$this->supplierId]);
     }
 
     public function testCorrectionRecorderCoversOverrideRejectManualAndUnpostWithTenantScope(): void

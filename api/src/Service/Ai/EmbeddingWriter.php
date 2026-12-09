@@ -16,8 +16,16 @@ final class EmbeddingWriter
         private readonly EmbeddingGatewayInterface $gateway,
     ) {}
 
+    /**
+     * Zařadí zápis embeddingu po rozhodnutí účetní. Jen u firmy se zapnutou AI pro daný
+     * rozsah: worker vypnuté firmy nezpracovává, takže job by ve frontě jen visel (na snímku
+     * produkce 810 jobů 16 firem) a cron by kvůli němu zbytečně startoval každých 10 minut.
+     */
     public function enqueueFromDecision(int $supplierId, string $entityType, int $entityId): void
     {
+        if (!$this->scopeEnabled($supplierId, $entityType)) {
+            return;
+        }
         $this->jobs->enqueue($supplierId, 'embed_write', $entityType, $entityId);
     }
 

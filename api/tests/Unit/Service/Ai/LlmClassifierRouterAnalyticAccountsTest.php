@@ -171,7 +171,7 @@ final class LlmClassifierRouterAnalyticAccountsTest extends TestCase
         $result = $this->router($mock, $requests)->classifyBankTransaction(1, ['direction' => 'out'], []);
 
         self::assertFalse($result['ok'] ?? true);
-        self::assertSame('invalid_accounts', $result['error'] ?? null);
+        self::assertSame('invalid_accounts:518.100/221.100', $result['error'] ?? null, 'Chyba nese kódy, které model vrátil (diagnostika v ai_jobs.last_error).');
     }
 
     public function testResponseSchemaAllowsDottedAnalytics(): void

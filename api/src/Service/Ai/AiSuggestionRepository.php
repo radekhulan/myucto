@@ -18,12 +18,14 @@ final class AiSuggestionRepository
         try {
             $this->db->pdo()->prepare(
                 'INSERT INTO ai_suggestions
-                    (supplier_id,entity_type,entity_id,source,payload_json,input_hash,confidence,model,provider,prompt_version,reasoning)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?)'
+                    (supplier_id,entity_type,entity_id,source,payload_json,input_hash,confidence,raw_confidence,model,provider,prompt_version,reasoning)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
             )->execute([
                 $data['supplier_id'], $data['entity_type'], $data['entity_id'], $data['source'],
                 json_encode($data['payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-                $data['input_hash'] ?? null, min(0.40, max(0.0, (float) $data['confidence'])), $data['model'] ?? null,
+                $data['input_hash'] ?? null, min(AiConfidence::STORED_CAP, max(0.0, (float) $data['confidence'])),
+                isset($data['raw_confidence']) ? AiConfidence::clamp((float) $data['raw_confidence']) : null,
+                $data['model'] ?? null,
                 $data['provider'] ?? null, $data['prompt_version'] ?? null, $data['reasoning'] ?? null,
             ]);
             return ['id' => (int) $this->db->pdo()->lastInsertId(), 'created' => true];
@@ -130,6 +132,8 @@ final class AiSuggestionRepository
         $row['supplier_id'] = (int) $row['supplier_id'];
         $row['entity_id'] = (int) $row['entity_id'];
         $row['confidence'] = (float) $row['confidence'];
+        $row['raw_confidence'] = isset($row['raw_confidence']) ? (float) $row['raw_confidence'] : null;
+        $row['confidence_band'] = AiConfidence::band($row['raw_confidence']);
         $row['payload'] = json_decode((string) $row['payload_json'], true) ?: [];
         unset($row['payload_json'], $row['pending_entity']);
         return $row;

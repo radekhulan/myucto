@@ -1315,7 +1315,8 @@
         "2409_invoice_retention.sql",
         "2410_supplier_credit_note_auto_offset.sql",
         "2411_mobile_oidc_native.sql",
-        "2412_activity_log_supplier_action_index.sql"
+        "2412_activity_log_supplier_action_index.sql",
+        "2413_ai_raw_confidence_and_queue_cleanup.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -2722,6 +2723,7 @@
                 "pending_entity": "varchar(80) NULL DEFAULT NULL STORED GENERATED AS (if(`status` = 'pending',concat(`entity_type`,':',`entity_id`),NULL))",
                 "prompt_version": "varchar(16) NULL DEFAULT NULL",
                 "provider": "varchar(32) NULL DEFAULT NULL",
+                "raw_confidence": "decimal(3,2) NULL DEFAULT NULL",
                 "reasoning": "varchar(500) NULL DEFAULT NULL",
                 "source": "enum('knn','llm') NOT NULL",
                 "status": "enum('pending','accepted','rejected','superseded','expired') NOT NULL DEFAULT 'pending'",
@@ -3877,6 +3879,7 @@
                 "ai_model": "varchar(64) NULL DEFAULT NULL",
                 "ai_prompt_version": "varchar(16) NULL DEFAULT NULL",
                 "ai_provider": "varchar(32) NULL DEFAULT NULL",
+                "ai_raw_confidence": "decimal(3,2) NULL DEFAULT NULL",
                 "ai_reasoning": "varchar(500) NULL DEFAULT NULL",
                 "amount": "decimal(14,2) NOT NULL",
                 "bank_transaction_id": "bigint(20) unsigned NOT NULL",

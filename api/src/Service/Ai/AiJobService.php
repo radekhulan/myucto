@@ -130,6 +130,46 @@ final class AiJobService
         )->execute([$id]);
     }
 
+    /**
+     * Firma nemá nastaveného poskytovatele AI. Job se neuzavírá jako chyba: po doplnění
+     * klíče ho uvolní {@see resumeAfterProviderConfigured()}, do té doby se zkusí jednou denně.
+     * Pokus se nepočítá, jinak by job po třech dnech bez klíče propadl.
+     */
+    public function deferUntilProviderConfigured(int $id): void
+    {
+        $this->db->pdo()->prepare(
+            "UPDATE ai_jobs SET status='queued',attempts=GREATEST(attempts-1,0),last_error='provider_not_configured',
+                    available_at=DATE_ADD(NOW(),INTERVAL 1 DAY),started_at=NULL
+              WHERE id=? AND status='running'"
+        )->execute([$id]);
+    }
+
+    /**
+     * Po uložení nastavení AI uvolní joby odložené kvůli chybějícímu poskytovateli a znovu
+     * zařadí backfill embeddingů — bez nich KNN u firmy nikdy nezačne fungovat.
+     * Idempotentní: otevřený backfill hlídá unikátní index `uq_aij_open`.
+     */
+    public function resumeAfterProviderConfigured(int $supplierId): void
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT ai_assist_enabled,ai_assist_scope FROM supplier WHERE id=?');
+        $stmt->execute([$supplierId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row) || (int) $row['ai_assist_enabled'] !== 1) {
+            return;
+        }
+        $this->db->pdo()->prepare(
+            "UPDATE ai_jobs SET available_at=NOW()
+              WHERE supplier_id=? AND status='queued' AND last_error='provider_not_configured'"
+        )->execute([$supplierId]);
+        $scope = array_filter(explode(',', (string) $row['ai_assist_scope']));
+        if (in_array('bank_tx', $scope, true)) {
+            $this->enqueue($supplierId, 'embed_backfill', 'bank_transaction', 0);
+        }
+        if (in_array('purchase_invoices', $scope, true)) {
+            $this->enqueue($supplierId, 'embed_backfill', 'purchase_invoice', 0);
+        }
+    }
+
     public function todayUsed(int $supplierId): int
     {
         $stmt = $this->db->pdo()->prepare(

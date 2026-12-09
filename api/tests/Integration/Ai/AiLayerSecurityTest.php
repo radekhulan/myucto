@@ -51,6 +51,11 @@ final class AiLayerSecurityTest extends TestCase
             $this->markTestSkipped('Chybí testovací firma.');
         }
         $this->db->pdo()->beginTransaction();
+        // AI klasifikuje jen pohyby firmy, která účetnictví v MyÚčtu vede (AiAccountingScope).
+        // Testy níž zkoumají jiné brány, proto firma účetnictví vede od začátku roku 2026.
+        $this->db->pdo()->prepare(
+            "UPDATE supplier SET accounting_activation_status='completed', accounting_starts_on='2026-01-01' WHERE id=?"
+        )->execute([$this->supplierId]);
     }
 
     protected function tearDown(): void

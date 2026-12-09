@@ -82,6 +82,7 @@ final class AiProviderCredentialsAction
         private readonly IpMatcher $ipMatcher,
         private readonly AiCredentialsBulkApplier $bulkApplier,
         private readonly ClientAiExtractionQuota $clientQuota,
+        private readonly \MyInvoice\Service\Ai\AiJobService $aiJobs,
     ) {}
 
     /**
@@ -198,6 +199,21 @@ final class AiProviderCredentialsAction
     }
 
     public function update(Request $request, Response $response): Response
+    {
+        $result = $this->updateCredentials($request, $response);
+        // Uložený klíč uvolní AI joby odložené kvůli `provider_not_configured` a znovu
+        // zařadí backfill embeddingů — jinak by firma s AI zapnutou až po uložení klíče
+        // nikdy nedostala KNN. Vedlejší krok: jeho chyba odpověď nemění.
+        if ($result->getStatusCode() === 200) {
+            try {
+                $this->aiJobs->resumeAfterProviderConfigured(SupplierGuard::currentId($request));
+            } catch (\Throwable) {
+            }
+        }
+        return $result;
+    }
+
+    private function updateCredentials(Request $request, Response $response): Response
     {
         if (!$this->isAdmin($request)) return Json::error($response, 'forbidden', 'Pouze admin.', 403);
         $supplierId = SupplierGuard::currentId($request);

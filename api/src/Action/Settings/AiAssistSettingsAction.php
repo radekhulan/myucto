@@ -126,6 +126,8 @@ final class AiAssistSettingsAction
                 $this->jobs->enqueue($supplierId, 'embed_backfill', 'purchase_invoice', 0);
             }
         }
+        // Joby odložené kvůli chybějícímu poskytovateli se po uložení nastavení uvolní.
+        $this->jobs->resumeAfterProviderConfigured($supplierId);
         return Json::ok($response, $this->state($supplierId));
     }
 
