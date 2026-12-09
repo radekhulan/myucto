@@ -773,6 +773,34 @@ viz [§ 20.7](20_Exporty.md#207-podrobnosti-a-pravidla).
 **Smazání položky.** Křížkem vpravo. Pokud je položka propojená s výkazem víceprací (viz
 [§ 15.9.6](#1596-vykaz-vicepraci)), smazání se zeptá, zda smazat i výkaz.
 
+#### Recyklační příspěvek
+
+Má-li skladová karta poplatek označený jako recyklační příspěvek (nastavení v
+[§ 38.11.6.1](38_Eshop.md#381161-recyklacni-prispevek-na-fakture)), editor po výběru
+karty v položce vloží pod zboží samostatný řádek se štítkem **Recyklační příspěvek**:
+
+- **Množství** odpovídá množství zboží, **cena** sazbě z karty. U sazby za kg je cena
+  za jednotku hmotnost karty × sazba za kg.
+- **Sazba DPH** je stejná jako u zboží. Příspěvek je součástí základu daně zboží.
+- Při zadávání cen včetně DPH editor sazbu z karty přepočte na cenu s DPH.
+- Změna množství nebo sazby DPH zboží se do řádku příspěvku propíše. Upravíte-li v řádku
+  příspěvku množství, cenu nebo sazbu ručně, editor vaši hodnotu dál nepřepisuje.
+- Smazáním zboží zmizí i jeho řádek příspěvku. Řádek příspěvku můžete smazat i samostatně.
+- Výměna karty v položce nahradí řádek příspěvku podle nové karty.
+- Na faktuře v cizí měně editor sazbu v Kč přepočte kurzem dokladu. Bez kurzu řádek
+  nedoplní a upozorní na to.
+- Chybí-li u zboží řádek příspěvku (například po jeho smazání nebo u konceptu
+  z dřívějška), nad položkami se objeví upozornění s tlačítkem
+  **Doplnit recyklační příspěvky**.
+
+Dobropis převezme řádky příspěvku i s vazbou na zboží, takže vrácené zboží sníží i
+přehled příspěvků za období. Tisk příspěvku v PDF popisuje
+[§ 16.10.4](16_Faktura_PDF.md#16104-pdf-struktura).
+
+Při zakládání faktury přes REST API server řádky příspěvku doplní a jejich množství
+srovná se zbožím sám. Vypnete to polem `recycling_fees_auto: false`, pak řádky
+posíláte sami (s `fee_type_id` a odkazem na zboží `parent_index` nebo `parent_item_id`).
+
 #### Prodej majetku
 
 Zaškrtávátko **Prodej majetku** v hlavičce sekce položek (jen v podvojném účetnictví) přidá
