@@ -292,6 +292,88 @@ final class AbraDocumentRelationsTest extends TestCase
     }
 
     /**
+     * Záloha a ZDD minulého roku čerpané konečnou fakturou vybraného roku: záloha je dokladem
+     * počátečních stavů 314 ve výši základu (DPH uplatnil ZDD minulého roku), ZDD na otevírací
+     * zápis nepatří. Zálohu převzatou interním dokladem (převzetí z předchozího programu)
+     * vede saldokonto jako otevřenou zálohu dodavatele, takže sedí s hlavní knihou.
+     */
+    public function testPriorYearAdvanceDrawnInSelectedYearAndTakenOverAdvanceMatchLedger(): void
+    {
+        $snapshot = $this->snapshot([
+            $this->entry('1', '2025-06-01', '501000', '321000', '300.00', 'faktura-prijata/803'),
+            $this->entry('2', '2025-06-01', '321000', '314000', '100.00', 'faktura-prijata/803'),
+        ]);
+        $vendor = ['nazFirmy' => 'Synthetic vendor', 'firma' => ['id' => '70', 'evidencePath' => 'adresar/70'], 'stat' => 'code:CZ',
+            'mena' => 'code:CZK'];
+        $snapshot['faktura-prijata'] = [
+            $this->purchaseAdvance('801', 'SYN-FPZ-9', '2024-11-01', '121.00'),
+            $vendor + ['id' => '802', 'kod' => 'SYN-ZDD-9', 'cisDosle' => 'SYN-ZDD-9', 'typDokl' => 'code:ZDD', 'datVyst' => '2024-11-02',
+                'datUcto' => '2024-11-02', 'datSplat' => '2024-11-02', 'zuctovano' => true, 'sumZklCelkem' => '100.00',
+                'sumDphCelkem' => '21.00', 'sumCelkem' => '121.00', 'zbyvaUhradit' => '0.00', 'stavUhrK' => 'stavUhr.uhrazeno',
+                'polozkyDokladu' => [['id' => '8021', 'mnozMj' => '1', 'szbDph' => '21', 'sumZkl' => '100.00',
+                    'sumDph' => '21.00', 'sumCelkem' => '121.00', 'clenDph' => 'code:40-41']]],
+            $vendor + ['id' => '803', 'kod' => 'SYN-FPS-9', 'cisDosle' => 'SYN-FPS-9', 'typDokl' => 'code:FAKTURA', 'datVyst' => '2025-06-01',
+                'datUcto' => '2025-06-01', 'datSplat' => '2025-06-15', 'zuctovano' => true, 'sumZklCelkem' => '200.00',
+                'sumDphCelkem' => '0.00', 'sumCelkem' => '200.00', 'zbyvaUhradit' => '200.00',
+                'polozkyDokladu' => [
+                    ['id' => '8031', 'mnozMj' => '1', 'szbDph' => '0', 'sumZkl' => '300.00', 'sumDph' => '0.00', 'sumCelkem' => '300.00', 'clenDph' => 'code:000U'],
+                    ['id' => '8032', 'mnozMj' => '1', 'szbDph' => '0', 'sumZkl' => '-100.00', 'sumDph' => '-21.00', 'sumCelkem' => '-121.00', 'clenDph' => 'code:000U'],
+                ]],
+        ];
+        $snapshot['_meta']['open_prior_documents']['faktura-prijata'] = ['801' => true, '802' => true];
+        $snapshot['_meta']['opening_advance_documents'] = [['account' => '314000', 'amount' => 50.0, 'row' => $vendor + [
+            'id' => '950', 'kod' => 'SYN-PRE-1', 'datVyst' => '2024-12-31', 'datUcto' => '2024-12-31', 'varSym' => '9500',
+            'sumZklCelkem' => '50.00', 'sumDphCelkem' => '0.00', 'sumCelkem' => '50.00', 'primUcet' => 'code:314000',
+            'polozkyDokladu' => [['id' => '9501', 'mnozMj' => '1', 'szbDph' => '0', 'sumZkl' => '50.00', 'sumDph' => '0.00',
+                'sumCelkem' => '50.00', 'clenDph' => 'code:000P']],
+        ]]];
+        // Vazby na pohyb minulého roku nese doklad (evidence `vazba` je omezená na vybrané roky).
+        $snapshot['faktura-prijata'][0]['vazby'] = [$this->link('501', 'faktura-prijata/801', 'banka/301', '121.00', 'uhradaZALOHY')];
+        $snapshot['faktura-prijata'][1]['vazby'] = [
+            $this->link('502', 'faktura-prijata/802', 'banka/301', '121.00', 'vazbaZDD'),
+            $this->link('503', 'faktura-prijata-polozka/8032', 'faktura-prijata/802', '0.00', 'odpocetZDD'),
+        ];
+        $snapshot['stav-uctu'] = [
+            ['ucet' => 'code:314000', 'mena' => 'code:CZK', 'pocatekMD' => '150.00', 'pocatekDal' => '0.00', 'postingPeriod' => 'code:2025'],
+            ['ucet' => 'code:221000', 'mena' => 'code:CZK', 'pocatekMD' => '0.00', 'pocatekDal' => '150.00', 'postingPeriod' => 'code:2025'],
+        ];
+        foreach (['314', '501', '321', '314000', '501000', '321000'] as $code) {
+            $snapshot['ucetni-osnova'][] = ['id' => $code, 'kod' => $code, 'nazev' => 'Synthetic account']
+                + (str_starts_with($code, '314') ? ['typUctuK' => 'typUctu.rozvahovy', 'druhUctuK' => 'druhUctu.aktivni'] : []);
+        }
+
+        $report = $this->transfer($snapshot);
+
+        self::assertFalse($report['blocked'], json_encode($report));
+        $pdo = $this->db->pdo();
+        $ids = $pdo->query("SELECT vendor_invoice_number, id FROM purchase_invoices WHERE supplier_id = {$this->supplier}")
+            ->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $opening = $pdo->query("SELECT l.doc_id FROM journal_entry_document_links l
+            JOIN journal_entries e ON e.id = l.entry_id AND e.source_type = 'opening'
+            WHERE l.supplier_id = {$this->supplier} AND l.doc_type = 'purchase_invoice' ORDER BY l.doc_id")->fetchAll(\PDO::FETCH_COLUMN);
+        $expected = [(int) $ids['SYN-FPZ-9'], (int) $ids['SYN-PRE-1']];
+        sort($expected);
+        self::assertSame($expected, array_map('intval', $opening), 'Záloha a převzatá záloha patří k počátečnímu stavu, ZDD ne.');
+        $taken = $pdo->query("SELECT document_kind, status, total_with_vat FROM purchase_invoices WHERE id = {$ids['SYN-PRE-1']}")
+            ->fetch(\PDO::FETCH_ASSOC);
+        self::assertSame(['document_kind' => 'advance', 'status' => 'paid', 'total_with_vat' => '50.00'], $taken);
+        self::assertSame((int) $ids['SYN-FPZ-9'], (int) $pdo->query("SELECT parent_purchase_invoice_id FROM purchase_invoices
+            WHERE id = {$ids['SYN-ZDD-9']}")->fetchColumn());
+        self::assertSame([(int) $ids['SYN-FPZ-9'] => '100.00'], $pdo->query("SELECT advance_invoice_id, amount
+            FROM purchase_advance_deductions WHERE supplier_id = {$this->supplier}")->fetchAll(\PDO::FETCH_KEY_PAIR));
+
+        $saldo = $this->saldo('314');
+        self::assertEqualsWithDelta(50.0, $saldo['gl_balance'], 0.001);
+        self::assertEqualsWithDelta(50.0, $saldo['open_items_total'], 0.001, 'Čerpaná záloha je vyrovnaná, převzatá otevřená.');
+        self::assertEqualsWithDelta(0.0, $saldo['difference'], 0.001);
+
+        $again = $this->transfer($snapshot);
+        self::assertFalse($again['blocked'], json_encode($again));
+        self::assertSame(2, count($opening));
+        self::assertSame(1, $this->rowCount('purchase_advance_deductions'));
+    }
+
+    /**
      * Přijatá faktura vystavená v lednu, ale zaúčtovaná do prosince minulého roku (DUZP
      * 31. 12.): předpis nese počáteční stav 321, ne deník vybraného roku. Převod ji musí
      * navázat na otevírací zápis, jinak ji saldokonto po úhradě vede jako přeplatek.

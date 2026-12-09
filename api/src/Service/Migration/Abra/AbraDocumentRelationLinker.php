@@ -83,6 +83,9 @@ final class AbraDocumentRelationLinker
      * (`primUcet`). Otevírací zápis převodu je po účtech, saldokonto proto potřebuje
      * vazbu právě na zápis s řádkem saldokontního účtu dokladu. Bez `primUcet` (záloha)
      * rozhoduje druh dokladu: vydaná faktura 311, přijatá 321, přijatá záloha 314.
+     * Záloha jde na zápis svého účtu 314, jinak na zápis skupiny 314 s nejvyšší částkou (ABRA
+     * zálohu účet nenese a platí ji i přes 321). ZDD minulého roku se nenaváže: předpis nese
+     * jeho záloha.
      * Doklad s vlastním zaúčtováním se nenaváže.
      *
      * @param list<array{type:string,id:int,account:string,kind:string}> $documents
@@ -94,11 +97,12 @@ final class AbraDocumentRelationLinker
             return;
         }
         $pdo = $this->db->pdo();
+        // Bez účtu dokladu rozhoduje zápis skupiny s nejvyšší částkou (hlavní saldokontní analytika).
         $stmt = $pdo->prepare("SELECT m.abra_key, e.id FROM abra_flexi_import_map m
             JOIN journal_entries e ON e.id = m.target_id AND e.supplier_id = m.supplier_id
             WHERE m.supplier_id = ? AND m.kind = 'stav-uctu' AND m.source_year = ?
               AND e.source_type = 'opening' AND e.reversed_by IS NULL
-            ORDER BY m.abra_key");
+            ORDER BY (SELECT SUM(l.signed_amount) FROM journal_entry_lines l WHERE l.entry_id = e.id AND l.side = 'debit') DESC, m.abra_key");
         $stmt->execute([$supplierId, $year]);
         $byAccount = [];
         $bySynthetic = [];
@@ -124,8 +128,13 @@ final class AbraDocumentRelationLinker
             (supplier_id, entry_id, doc_type, doc_id, note, created_by) VALUES (?, ?, ?, ?, ?, ?)');
         $note = OpeningBalanceDocuments::NOTE . ' (' . self::NOTE . ')';
         foreach ($documents as $document) {
+            // ZDD minulého roku: předpis zálohy nese záloha (314), DPH uplatnil minulý rok.
+            if ($document['kind'] === 'tax_document' && $document['type'] === 'purchase_invoice') {
+                continue;
+            }
             $fallback = $document['kind'] === 'advance' ? '314' : ($document['type'] === 'invoice' ? '311' : '321');
-            $account = $document['kind'] === 'advance' ? '' : $document['account'];
+            $account = $document['kind'] === 'advance' && !str_starts_with($document['account'], '314')
+                ? '' : $document['account'];
             $entryId = $byAccount[$account] ?? $bySynthetic[$account !== '' ? substr($account, 0, 3) : $fallback] ?? null;
             if ($entryId === null) {
                 $report['warnings'][] = 'opening_document_account_missing';
@@ -311,7 +320,9 @@ final class AbraDocumentRelationLinker
                     continue;
                 }
                 $withTaxDocument = $type === 'typVazbyDokl.odpocetZDD';
-                $advanceId = $withTaxDocument ? ($taxDocumentAdvance[$sourceTarget['id']] ?? null) : $sourceTarget['id'];
+                $advanceId = $withTaxDocument
+                    ? ($taxDocumentAdvance[$sourceTarget['id']] ?? self::positiveInt($kindOf($sourceTarget['id'])['parent_purchase_invoice_id'] ?? null))
+                    : $sourceTarget['id'];
                 $advanceRow = $advanceId !== null ? $kindOf($advanceId) : null;
                 if ($advanceRow === null || $advanceRow['document_kind'] !== 'advance') {
                     $report['warnings'][] = 'advance_deduction_target_missing';
@@ -536,6 +547,12 @@ final class AbraDocumentRelationLinker
      * @param list<string> $evidences
      * @return array{evidence:string,key:string}|null
      */
+    private static function positiveInt(mixed $value): ?int
+    {
+        $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        return is_int($id) ? $id : null;
+    }
+
     private static function endOf(array $link, array $evidences): ?array
     {
         foreach (['a', 'b'] as $end) {
