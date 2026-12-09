@@ -1,4 +1,4 @@
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
@@ -29,7 +29,6 @@ vi.mock('@/composables/useResultAccounts', () => ({
 }))
 
 import { useSupplierStore } from '@/stores/supplier'
-import { setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
 import InvoiceEditor from './InvoiceEditor.vue'
 import PartnerIdentityLine from '@/components/clients/PartnerIdentityLine.vue'
 import ClientRegistryCheck from '@/components/clients/ClientRegistryCheck.vue'

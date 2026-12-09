@@ -122,6 +122,7 @@ final class RecurringManualScheduleTest extends TestCase
                 Connection::class => $db,
                 InvoicePaymentService::class => $payments,
                 \MyInvoice\Service\Invoice\InvoiceIssueTaxGate::class => $services->get(\MyInvoice\Service\Invoice\InvoiceIssueTaxGate::class),
+                \MyInvoice\Service\Invoice\RecyclingFeeLines::class => $services->get(\MyInvoice\Service\Invoice\RecyclingFeeLines::class),
                 RecurringTemplateRepository::class => $repo,
                 InvoiceRepository::class => $invoices,
                 RecurringPriceListService::class => $priceList,

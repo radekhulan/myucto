@@ -200,7 +200,7 @@ it.each([
   expect(auth.refresh).toHaveBeenCalledTimes(1)
   expect(noticeText).toContain('license.recurrence_daily_limit')
   if (requote) {
-    expect(wrapper.get('#upgrade input').element.value).toBe('4')
+    expect((wrapper.get('#upgrade input').element as HTMLInputElement).value).toBe('4')
     expect(wrapper.find('#upgrade .mt-4 button').exists()).toBe(true)
   } else {
     expect(wrapper.get('#upgrade').text()).toContain('license.upgrade_success')
