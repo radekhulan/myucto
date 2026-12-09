@@ -574,6 +574,18 @@ final class CronCatalog
                 'critical' => false,
             ],
             [
+                // Noční příprava návrhů asistenta nastavení účetnictví: jen u podvojných
+                // firem s historií, nejvýš jednou za 30 dní a jen když přibyly doklady.
+                // Nic neschvaluje, návrhy čekají na účetní a ukáže je dashboard.
+                'script' => 'cron-setup-assistant',
+                'recommended' => 'daily_0420',
+                'linux_cron' => '20 4 * * *',
+                'windows_schtasks' => '/sc daily /st 04:20',
+                'max_age_hours' => 36,
+                'weekdays_only' => false,
+                'critical' => false,
+            ],
+            [
                 // #28: bez tohohle se `exchange_rates` plnila jen jako ad-hoc cache
                 // prvního dotazu, takže u čerstvé instalace v ní seděl jediný kurzový
                 // den — a cizoměnová úhrada ke dni bez kurzu shodila celý peněžní

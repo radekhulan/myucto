@@ -28,6 +28,9 @@ final class AccountingHistoryRuleLearner
 {
     public const MIN_DOCUMENTS = 3;
     public const MIN_SHARE = 0.9;
+    /** Automatické účtování: shoda celé historie i posledních {@see RECENT_YEARS} let. */
+    public const AUTO_SHARE = 0.95;
+    public const AUTO_MIN_DOCUMENTS = 5;
     private const DOMINANT_SHARE = 0.95;
     private const RECENT_YEARS = 2;
     private const MIN_TOKEN_LENGTH = 4;
@@ -53,8 +56,9 @@ final class AccountingHistoryRuleLearner
      *     documents:int
      * }
      */
-    public static function learn(array $documents): array
+    public static function learn(array $documents, ?string $asOf = null): array
     {
+        $recentFrom = (new \DateTimeImmutable($asOf ?? 'today'))->modify('-' . self::RECENT_YEARS . ' years')->format('Y-m-d');
         $byVendor = [];
         foreach ($documents as $document) {
             if ($document['vendor_id'] <= 0 || $document['accounts'] === []) {
@@ -74,6 +78,7 @@ final class AccountingHistoryRuleLearner
             $rule = self::vendorRule($vendorDocuments, 'all')
                 ?? self::vendorRule(self::recent($vendorDocuments), 'recent');
             if ($rule !== null) {
+                $rule += self::recentAgreement($vendorDocuments, (string) $rule['account'], $recentFrom);
                 $rules[] = $rule + ['vendor_id' => $vendorId, 'vendor_name' => $vendorName, 'keyword' => null];
                 $learned += $rule['documents'];
                 continue;
@@ -81,6 +86,11 @@ final class AccountingHistoryRuleLearner
 
             $keywordRules = self::keywordRules($vendorDocuments);
             foreach ($keywordRules as $keywordRule) {
+                $keywordRule += self::recentAgreement(
+                    self::documentsWithToken($vendorDocuments, (string) $keywordRule['keyword']),
+                    (string) $keywordRule['account'],
+                    $recentFrom,
+                );
                 $rules[] = $keywordRule + ['vendor_id' => $vendorId, 'vendor_name' => $vendorName];
                 $learned += $keywordRule['documents'];
             }
@@ -95,6 +105,48 @@ final class AccountingHistoryRuleLearner
         }
 
         return ['rules' => $rules, 'ambiguous' => $ambiguous, 'documents' => $learned];
+    }
+
+    /**
+     * Smí pravidlo účtovat samo? Jen s drtivou shodou celé historie a zároveň posledních
+     * let: když dodavatel roky šel na starý účet a teď se účtuje jinam, převažující
+     * stará shoda nesmí automaticky přebít to, co dělá účetní dnes.
+     *
+     * @param array<string,mixed> $rule položka z {@see learn()}
+     */
+    public static function autoApplicable(array $rule): bool
+    {
+        return (float) ($rule['share'] ?? 0) >= self::AUTO_SHARE
+            && (int) ($rule['agreeing'] ?? 0) >= self::AUTO_MIN_DOCUMENTS
+            && (int) ($rule['recent_documents'] ?? 0) > 0
+            && (float) ($rule['recent_share'] ?? 0) >= self::AUTO_SHARE;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $documents
+     * @return array{recent_documents:int,recent_agreeing:int,recent_share:float}
+     */
+    private static function recentAgreement(array $documents, string $account, string $recentFrom): array
+    {
+        $recent = array_values(array_filter($documents, static fn (array $d): bool => (string) $d['date'] > $recentFrom));
+        $agreeing = count(array_filter($recent, static fn (array $d): bool => $d['account'] === $account));
+        return [
+            'recent_documents' => count($recent),
+            'recent_agreeing' => $agreeing,
+            'recent_share' => $recent === [] ? 0.0 : round($agreeing / count($recent), 4),
+        ];
+    }
+
+    /**
+     * @param list<array<string,mixed>> $documents
+     * @return list<array<string,mixed>>
+     */
+    private static function documentsWithToken(array $documents, string $token): array
+    {
+        return array_values(array_filter(
+            $documents,
+            static fn (array $d): bool => in_array($token, self::tokens($d['descriptions']), true),
+        ));
     }
 
     /** Účet, který nese aspoň 95 % nákladové částky dokladu; jinak null (smíšený doklad). */

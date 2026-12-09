@@ -3030,6 +3030,8 @@ final class Routes
             $g->get   ('/setup-assistant/runs/{id:[0-9]+}/proposals', [\MyInvoice\Action\Accounting\AccountingSetupAssistantAction::class, 'proposals']);
             $g->put   ('/setup-assistant/runs/{id:[0-9]+}/proposals/{proposalId:[0-9]+}', [\MyInvoice\Action\Accounting\AccountingSetupAssistantAction::class, 'updateProposal']);
             $g->post  ('/setup-assistant/runs/{id:[0-9]+}/approve', [\MyInvoice\Action\Accounting\AccountingSetupAssistantAction::class, 'approve']);
+            $g->post  ('/setup-assistant/runs/{id:[0-9]+}/approval-preview', [\MyInvoice\Action\Accounting\AccountingSetupAssistantAction::class, 'approvalPreview']);
+            $g->post  ('/setup-assistant/runs/{id:[0-9]+}/reject', [\MyInvoice\Action\Accounting\AccountingSetupAssistantAction::class, 'reject']);
             $g->post  ('/setup-assistant/bundles/{id:[0-9]+}/reclassification', [\MyInvoice\Action\Accounting\AccountingSetupAssistantAction::class, 'startReclassification']);
             $g->get   ('/setup-assistant/jobs/{id:[0-9]+}', [\MyInvoice\Action\Accounting\AccountingSetupAssistantAction::class, 'job']);
             $g->post  ('/setup-assistant/jobs/{id:[0-9]+}/cancel', [\MyInvoice\Action\Accounting\AccountingSetupAssistantAction::class, 'cancel']);

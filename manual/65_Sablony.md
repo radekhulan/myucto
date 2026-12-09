@@ -202,31 +202,49 @@ Postup má tři oddělené kroky.
 3. Máte-li pro firmu nakonfigurovanou a potvrzenou AI bránu, můžete zaškrtnout **Doplnit nerozpoznané položky pomocí AI** a zvolit **Rozsah AI analýzy** (nejvýše 50, 100 nebo 200 vzorků).
 4. Klikněte na **Spustit analýzu**. Běží jako úloha na pozadí a nic nemění.
 
-**Krok 2: Kontrola návrhů a vytvoření pravidel.**
+**Krok 2: Kontrola a schválení pravidel.**
 
 1. Projděte návrhy v záložkách podle typu (pravidla nákladů, analytiky, předkontace, bankovní pravidla, majetek, kvalita dat). Filtr **Zdroj návrhu** odliší místní slovník, AI a vzory z historie.
-2. Podporovaný návrh můžete před schválením upravit tlačítkem **Upravit návrh** (český název, klíčová fráze, účty MD/D) a uložit **Uložit návrh**. Klíčová fráze pravidla nákladů může mít nejvýše 120 znaků.
-3. Vyberte návrhy a klikněte na **Vytvořit vybrané**.
-4. Chcete-li vytvořit balíček jen ze stávajících pravidel (opakovaná analýza nenašla nic nového), klikněte na **Použít aktivní pravidla**.
+2. Návrhy jsou seskupené podle účtu, na který míří (například **Náklady na účet 518.100**). Zaškrtnutím skupiny vyberete všechny její čekající návrhy, šipkou skupinu rozbalíte a vyberete jednotlivé položky.
+3. Předem jsou vybrané jen **bezpečné** návrhy: vycházejí aspoň z 5 dokladů, které se z 95 % účtovaly stejně, a poslední z nich je z posledních 12 měsíců. Tlačítko **Vybrat bezpečné** výběr obnoví.
+4. Podporovaný návrh můžete před schválením upravit tlačítkem **Upravit návrh** (český název, klíčová fráze, účty MD/D) a uložit **Uložit návrh**. Klíčová fráze pravidla nákladů může mít nejvýše 120 znaků.
+5. Nechtěné návrhy vyberte a klikněte na **Odmítnout vybrané**. Odmítnutý návrh příští analýza znovu nenabídne.
+6. Klikněte na **Zkontrolovat a schválit**. Otevře se **Souhrn před schválením**: kolik vznikne analytik a pravidel, kolika dokladů a bankovních pohybů se týkají, která pravidla budou účtovat sama a jak se změní předkontace. Potvrďte tlačítkem **Schválit**.
+7. Schvalovat můžete postupně, po skupinách. Návrh, který schválit nejde, zůstane nevyřízený a u něj je uvedený důvod (například chybějící analytika nebo příliš dlouhý text). Ostatní vybrané návrhy se schválí.
+8. Chcete-li připravit pro krok 3 jen stávající pravidla (opakovaná analýza nenašla nic nového), klikněte na **Použít aktivní pravidla**.
 
-Z vybraných položek vznikne neměnný balíček a pravidla se uloží v režimu jen navrhovat, kromě pravidel silně
-doložených zaúčtovanou historií. Tímto krokem se historické doklady ani deník nemění.
+Schválená pravidla se uloží v režimu jen navrhovat. Samy účtovat smějí jen pravidla, která potvrzuje shodné
+účtování za poslední dva roky. Tímto krokem se historické doklady ani deník nemění.
+
+Co asistent záměrně nenavrhuje:
+
+- **Bankovní pravidla na saldokontní účty** (311, 321, 314, 324, 325, 315, 331, 336, 365, 366, 378, 379). Úhrady faktur se párují s doklady, ne pravidlem.
+- **Bankovní pravidla, která by neušetřila práci**: pohyb se musí opakovat aspoň třikrát, poslední v posledních 12 měsících, a za posledních 6 měsíců musí existovat nezaúčtovaný pohyb. Návrh vznikne jen tehdy, když se aspoň tři zaúčtované pohyby z 90 % účtovaly stejně jedním dvouřádkovým zápisem. Rozpětí částky pravidla je o 25 % širší než historie.
+- **Nové analytiky nebo předkontace podle slovníku** pod syntetickým účtem, který už má vlastní analytiky. Cílem je pak analytika, kterou firma pro daný druh nákladu používá nejčastěji.
+
+U bankovního návrhu vidíte protistranu, rozpětí částek, období a počet nezaúčtovaných pohybů. U upozornění
+na kvalitu dat je seznam dotčených položek, odkaz na dodavatele a tlačítko **Založit pravidlo**, které otevře
+předvyplněný editor pravidla nákladů.
 
 **Krok 3: Přeúčtování historie (volitelné).**
 
 1. V části **Kontrola a přeúčtování historie** zvolte **Přeúčtovat doklady od** a **Přeúčtovat doklady do**.
 2. Zvolte **Rozsah dokladů**: **Jen doklady odpovídající pravidlům** (bezpečná výchozí volba), nebo **Přeúčtovat všechny doklady v období**.
-3. Klikněte na **Spustit dry-run**. Vypíše každý dotčený doklad, stav a účty před změnou i po ní. Číslo dokladu otevře stejný náhled zdroje jako účetní deník.
+3. Klikněte na **Zobrazit náhled přeúčtování**. Vypíše každý dotčený doklad, stav a účty před změnou i po ní. Číslo dokladu otevře stejný náhled zdroje jako účetní deník. Část dokladů v uzavřeném nebo uzamčeném období asistent uvede zvlášť, ty se nepřeúčtují.
 4. Souhlasí-li výsledek, klikněte na **Přeúčtovat historii** a potvrďte.
 5. Potřebujete-li se vrátit, klikněte na **Obnovit původní účtování**. Když zálohu už nepotřebujete, smažte ji tlačítkem **Smazat zálohu obnovy**.
 
-**Jak poznáte, že je hotovo:** Úloha je označena jako hotová a v dry-runu vidíte, kolik procent dokladů se
-přeúčtuje. Po ostrém běhu mají doklady nové kontace v deníku.
+**Jak poznáte, že je hotovo:** Úloha je označena jako hotová a v náhledu vidíte, kolik procent dokladů se
+přeúčtuje. Po přeúčtování mají doklady nové kontace v deníku.
+
+**Noční analýza.** U firem s podvojným účetnictvím spouští plánovaná úloha `cron-setup-assistant` (denně
+ve 4:20) analýzu znovu, nejvýš jednou za 30 dní a jen když přibyly nové přijaté faktury nebo bankovní výpisy.
+Nic neschvaluje. Najde-li nové bezpečné návrhy, ukáže je přehled jako úkol s odkazem na asistenta.
 
 > [!WARNING]
 > Volba **Přeúčtovat všechny doklady v období** může nahradit ručně zadané účtování (doklady převzaté z jiného
-> programu se ale nepřepisují nikdy). Ostrý běh
-> vyžaduje dokončený dry-run stejného balíčku se zcela shodným rozsahem dat i režimem výběru.
+> programu se ale nepřepisují nikdy). Přeúčtování
+> vyžaduje dokončený náhled stejných schválených pravidel se zcela shodným rozsahem dat i režimem výběru.
 > Smazání zálohy je nevratné: deník se nezmění, ale zmizí možnost obnovy daného běhu.
 
 ## 65.9 Když něco nejde

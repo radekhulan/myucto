@@ -43,8 +43,15 @@ final class AutomationRecommendationServiceTest extends BankPostingTestCase
             'counterparty_name' => '__TEST Opakovaná služba',
             'description' => '__TEST pravidelná služba únor',
         ]);
+        $thirdTransaction = $this->transaction($statementId, -750.0, [
+            'counterparty_account' => '3000000004',
+            'counterparty_bank' => '0100',
+            'counterparty_name' => '__TEST Opakovaná služba',
+            'description' => '__TEST pravidelná služba březen',
+        ]);
         $this->postPredpis('bank', $firstTransaction, '518', '221', 740.0);
         $this->postPredpis('bank', $secondTransaction, '518', '221', 760.0);
+        $this->postPredpis('bank', $thirdTransaction, '518', '221', 750.0);
 
         $before = $this->financialCounts();
         $snapshot = $this->recommendations->snapshotForSupplier($this->supplierId);
@@ -64,12 +71,12 @@ final class AutomationRecommendationServiceTest extends BankPostingTestCase
         $bank = $this->onlyItemOfType($snapshot['items'], 'bank_rule');
         self::assertStringStartsWith('bank_rule:', $bank['id']);
         self::assertSame('create_bank_rule', $bank['action']);
-        self::assertSame(2, $bank['occurrence_count']);
+        self::assertSame(3, $bank['occurrence_count']);
         self::assertSame('suggest', $bank['rule_payload']['mode']);
         self::assertArrayNotHasKey('tx_ids', $bank['rule_payload']);
         self::assertArrayNotHasKey('own_transfer', $bank['rule_payload']);
         self::assertSame($statementId, $bank['statement_id']);
-        self::assertContains($bank['transaction_id'], [$firstTransaction, $secondTransaction]);
+        self::assertContains($bank['transaction_id'], [$firstTransaction, $secondTransaction, $thirdTransaction]);
         self::assertSame($statementId, $bank['samples'][0]['statement_id']);
     }
 

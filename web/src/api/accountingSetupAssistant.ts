@@ -35,6 +35,13 @@ export interface SetupRun {
     catalog_version: number
     catalog_locales: string[]
     locked_period_documents: number
+    period_documents_total?: number
+    rejected_skipped?: number
+    bank?: {
+      analyzed_tx: number
+      proposals: number
+      skipped: Record<string, number>
+    }
     history?: {
       documents: number
       documents_learned: number
@@ -72,6 +79,7 @@ export interface SetupRun {
   } | null
   bundle_id: number | null
   bundle_hash: string | null
+  bundle_count?: number
   total_items: number | null
   processed: number
   current_step: string | null
@@ -90,6 +98,55 @@ export interface SetupProposal {
   proposal_json: Record<string, unknown>
   evidence_json: Record<string, unknown>
   decision: 'pending' | 'approved' | 'rejected'
+  is_safe?: boolean
+}
+
+export interface SetupProposalGroup {
+  key: string
+  type: ProposalType
+  account_code: string | null
+  account_name: string | null
+  ai_label: string | null
+  ai_reason: string | null
+  proposal_ids: number[]
+  pending_ids: number[]
+  safe_ids: number[]
+  count: number
+  occurrence_count: number
+  affected_amount: number
+  min_confidence: number | null
+  all_safe: boolean
+  decision: 'pending' | 'approved' | 'rejected' | 'mixed'
+}
+
+export interface ApprovalError {
+  proposal_id: number
+  type: ProposalType | null
+  title: string
+  code: string
+  field?: string
+  max_length?: number
+  length?: number
+}
+
+export interface ApprovalPreview {
+  selected: number
+  counts: Record<'chart_account' | 'expense_rule' | 'posting_rule' | 'bank_rule' | 'asset_candidate', number>
+  documents: number
+  bank_transactions: number
+  affected_amount: number
+  auto_rules: number
+  posting_changes: Array<{
+    proposal_id: number
+    rule_key: string
+    description: string
+    current_debit: string | null
+    current_credit: string | null
+    debit: string
+    credit: string
+  }>
+  new_accounts: Array<{ account_code: string; name: string }>
+  errors: ApprovalError[]
 }
 
 export interface SetupProposalUpdate {
@@ -129,12 +186,16 @@ export const accountingSetupAssistantApi = {
     api.post<{ job_id: number }>('/accounting/setup-assistant/analysis', payload).then(r => r.data),
   run: (id: number): Promise<{ run: SetupRun }> =>
     api.get(`/accounting/setup-assistant/runs/${id}`).then(r => r.data),
-  proposals: (runId: number): Promise<{ items: SetupProposal[] }> =>
+  proposals: (runId: number): Promise<{ items: SetupProposal[]; groups: SetupProposalGroup[] }> =>
     api.get(`/accounting/setup-assistant/runs/${runId}/proposals`).then(r => r.data),
   updateProposal: (runId: number, proposalId: number, payload: SetupProposalUpdate): Promise<{ proposal: SetupProposal }> =>
     api.put(`/accounting/setup-assistant/runs/${runId}/proposals/${proposalId}`, payload).then(r => r.data),
-  approve: (runId: number, proposalIds: number[]): Promise<{ bundle: { id: number; bundle_hash: string } }> =>
+  approve: (runId: number, proposalIds: number[]): Promise<{ bundle: { id: number; bundle_hash: string }; errors: ApprovalError[] }> =>
     api.post(`/accounting/setup-assistant/runs/${runId}/approve`, { proposal_ids: proposalIds }).then(r => r.data),
+  approvalPreview: (runId: number, proposalIds: number[]): Promise<{ preview: ApprovalPreview }> =>
+    api.post(`/accounting/setup-assistant/runs/${runId}/approval-preview`, { proposal_ids: proposalIds }).then(r => r.data),
+  reject: (runId: number, proposalIds: number[]): Promise<{ rejected: number }> =>
+    api.post(`/accounting/setup-assistant/runs/${runId}/reject`, { proposal_ids: proposalIds }).then(r => r.data),
   startReclassification: (bundleId: number, dryRun: boolean, dryRunJobId?: number, dateFrom?: string | null, dateTo?: string | null, scopeMode: 'matched' | 'all' = 'matched') =>
     api.post<{ job_id: number }>(`/accounting/setup-assistant/bundles/${bundleId}/reclassification`, {
       dry_run: dryRun,

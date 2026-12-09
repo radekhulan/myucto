@@ -20,7 +20,7 @@ use PDO;
 final class AutomationRecommendationService
 {
     private const TYPES = ['post_invoice', 'post_purchase', 'classify_purchase', 'bank_rule'];
-    private const SALDO_ACCOUNTS = ['311', '321', '314', '324', '325'];
+    private const SALDO_ACCOUNTS = \MyInvoice\Service\Accounting\SaldoAccounts::PREFIXES;
 
     /** @var array<int,array<string,array<string,mixed>>> */
     private array $postingRules = [];
@@ -418,7 +418,7 @@ final class AutomationRecommendationService
                     || ($direction === 'incoming' && !str_starts_with($debit, '221'))
                     || !$this->activeAccountsExist($supplierId, $debit, $credit)
                     || $this->ruleProposals->hasEquivalentActive($supplierId, $proposal)
-                    || $this->bankProposalCovered($supplierId, $proposal)) {
+                    || $this->bankProposalCovered($supplierId, array_replace($proposal, array_intersect_key($cluster, ['amount_min' => 0, 'amount_max' => 0])))) {
                     continue;
                 }
                 $date = substr((string) ($cluster['last_seen'] ?? ''), 0, 10);

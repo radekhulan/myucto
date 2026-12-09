@@ -12,7 +12,7 @@ final class AutomationRecommendationBankCoverageTest extends BankPostingTestCase
     public function testCoverageRespectsCurrencyPrefixAndEntireAmountRange(): void
     {
         $statement = $this->statement();
-        foreach ([740, 760] as $amount) {
+        foreach ([740, 750, 760] as $amount) {
             $id = $this->transaction($statement, -$amount, [
                 'counterparty_account' => '1000000013', 'counterparty_bank' => '0100',
                 'counterparty_name' => '__TEST Coverage vendor', 'description' => '__TEST recurring service',

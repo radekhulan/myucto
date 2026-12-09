@@ -142,6 +142,8 @@ final class RoutePermissionMapTest extends TestCase
             ['POST', '/api/accounting/setup-assistant/analysis', 'accounting.templates', AccessLevel::WRITE],
             ['PUT', '/api/accounting/setup-assistant/runs/7/proposals/9', 'accounting.templates', AccessLevel::WRITE],
             ['POST', '/api/accounting/setup-assistant/runs/7/approve', 'accounting.templates', AccessLevel::WRITE],
+            ['POST', '/api/accounting/setup-assistant/runs/7/approval-preview', 'accounting.templates', AccessLevel::WRITE],
+            ['POST', '/api/accounting/setup-assistant/runs/7/reject', 'accounting.templates', AccessLevel::WRITE],
             ['POST', '/api/accounting/setup-assistant/bundles/7/reclassification', 'accounting.journal.post', AccessLevel::WRITE],
             ['POST', '/api/accounting/setup-assistant/jobs/7/cancel', 'accounting', AccessLevel::READ],
             ['POST', '/api/accounting/setup-assistant/jobs/7/rollback', 'accounting.journal.post', AccessLevel::WRITE],

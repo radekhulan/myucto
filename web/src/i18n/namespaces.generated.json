@@ -891,7 +891,9 @@
       "documents",
       "imports",
       "linked_documents",
-      "other_items"
+      "other_items",
+      "purchase_invoice",
+      "vendor"
     ],
     "accounting-general-ledger": [
       "activation",
