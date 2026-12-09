@@ -3096,6 +3096,15 @@
       ]
     ]
   },
+  "license_usage": {
+    "write": false,
+    "api": [
+      [
+        "GET",
+        "/api/license-usage"
+      ]
+    ]
+  },
   "link_document": {
     "write": true,
     "api": [

@@ -566,6 +566,8 @@ final class Routes
         // vidí i běžný admin — jinak se o neúspěšné platbě dozví až tím, že
         // instalace přestane fungovat. Rozsah viz BillingSnapshot::dunning().
         $app->get ('/api/license/billing',       LicenseBillingAction::class);
+        // Přehled využití licence pro veřejné API a MCP (superadmin); záložka Licence volá admin cestu.
+        $app->get ('/api/license-usage',         \MyInvoice\Action\License\LicenseUsageAction::class);
         $app->post('/api/license/activate',      ActivateLicenseAction::class);
         // ⚠️ Mimo admin bránu schválně: tohle volá licenční server, ne člověk.
         // Autentizace je Ed25519 podpis obálky, ověřený zabudovaným veřejným
@@ -4156,6 +4158,7 @@ final class Routes
         $app->post('/api/admin/user-sessions/terminate', [\MyInvoice\Action\Admin\UserSessionAction::class, 'terminateSelected']);
         $app->delete('/api/admin/user-sessions/{id}', [\MyInvoice\Action\Admin\UserSessionAction::class, 'terminate']);
         $app->get    ('/api/admin/users',           [UserAdminAction::class, 'list']);
+        $app->get    ('/api/admin/users/license-usage', \MyInvoice\Action\License\LicenseUsageAction::class);
         $app->post   ('/api/admin/users',           [UserAdminAction::class, 'create']);
         $app->put    ('/api/admin/users/{id:[0-9]+}', [UserAdminAction::class, 'update']);
         $app->post   ('/api/admin/users/{id:[0-9]+}/password-link', [UserAdminAction::class, 'sendPasswordSetup']);

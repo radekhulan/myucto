@@ -170,6 +170,8 @@ final class DemoReadOnlyMiddlewareTest extends TestCase
             ['GET', '/api/admin/users'],
             ['HEAD', '/api/admin/users'],
             ['GET', '/api/admin/users/1/technical-suppliers'],
+            ['GET', '/api/admin/users/license-usage'],
+            ['GET', '/api/license-usage'],
             ['GET', '/api/admin/user-sessions'],
             ['HEAD', '/api/admin/user-sessions'],
             ['GET', '/api/%61dmin/user-sessions'],

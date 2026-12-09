@@ -32191,7 +32191,28 @@
       "payroll_document_secure_link": "Secure link to payroll document",
       "payroll_document_access_code": "Verification code for payroll document"
     },
-    "self_delete_warning": "Cannot delete your own account."
+    "self_delete_warning": "Cannot delete your own account.",
+    "licence": {
+      "title": "Licence",
+      "description": "How the system counts users towards the licence. The overview only shows the current state and changes nothing.",
+      "refresh": "Refresh",
+      "load_failed": "The licence overview could not be loaded.",
+      "seats": "Occupy a licence seat",
+      "seats_hint": "All active users except read only accounts, including clients and superadmins.",
+      "read_only": "Read only",
+      "read_only_hint": "Active users with the built-in Read only role. They do not occupy a licence seat.",
+      "payroll_users": "Payroll users",
+      "payroll_users_hint": "Users with write access to payroll in a company with Payroll enabled.",
+      "payroll_employees": "Active employees",
+      "payroll_employees_hint": "Active employees of all companies, used to determine the payroll band.",
+      "active_users": "Active users in total: {n}.",
+      "single_company": "Single company users",
+      "single_company_hint": "Users with a licence seat assigned to exactly one company.",
+      "office": "Office staff",
+      "office_hint": "Other users with a licence seat: assigned to several companies or to none.",
+      "companies": "Companies: {n}",
+      "empty": "No users."
+    }
   },
   "template_tools": {
     "journal": "Entry templates",

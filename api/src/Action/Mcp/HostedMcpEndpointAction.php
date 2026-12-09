@@ -151,7 +151,7 @@ final class HostedMcpEndpointAction
         if ($params['name'] === 'list_suppliers') {
             return $this->listAccessibleSuppliers($request, $input['boundSupplierId']);
         }
-        if ($input['boundSupplierId'] === null && $params['name'] !== 'whoami') {
+        if ($input['boundSupplierId'] === null && !in_array($params['name'], ['whoami', 'license_usage'], true)) {
             $supplierId = $arguments['supplier_id'] ?? null;
             if (!is_int($supplierId) || $supplierId < 1 || !in_array(
                 $supplierId, array_column($this->accessibleSuppliers($request, null), 'id'), true,

@@ -288,6 +288,8 @@ oprávnění **Čtení**, správce může povolit **Zápis** pro jejich správu;
 přitom nepřekročí oprávnění svého uživatele.
 Deaktivované účty se nepočítají. Vedle uživatelů se hlídá i **počet firem**
 (dodavatelů) proti limitu tarifu; počítá se každá založená firma.
+Aktuální počty uživatelů s licenčním místem, uživatelů jen pro čtení a mzdových uživatelů ukazuje záložka
+`Systém → Uživatelé → Licence` (viz [§ 96.4](96_Nastaveni.md#964-krok-za-krokem-uzivatele-role-a-pristup-k-firmam)).
 
 **Překročení rozsahu (overage).** Když aktivních uživatelů nebo firem přibude
 nad rámec klíče, aplikace na to upozorní a poskytne lhůtu 14 dní na rozšíření

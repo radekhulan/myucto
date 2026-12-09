@@ -80,6 +80,7 @@ final class DiagnosticsConfigAllowlist
         'ares.enabled',
         'vies.enabled',
         'epo_test',
+        'accounting_office',
         'epo.ca_bundle_path',
         'ip_allowlist.enabled',
         'rate_limits.login_per_minute',

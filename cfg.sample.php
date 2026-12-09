@@ -46,6 +46,11 @@ return [
     // https://zkus.mojedane.gov.cz; zkušební potvrzení nikdy neoznačí snapshot
     // jako skutečně podaný. V produkční konfiguraci ponechte false.
     'epo_test' => false,
+
+    // true = hostovaná účetní kancelář (nebo MYINVOICE_ACCOUNTING_OFFICE=true). Záložka
+    // Licence v Systém → Uživatelé pak rozdělí uživatele s licenčním místem na členy
+    // jediné firmy a ostatní pracovníky kanceláře. Na počet míst nemá vliv.
+    'accounting_office' => false,
     'app' => [
         'env'    => 'production',                    // 'development' | 'production' (řídí debug výpisy, error reporting). Nikdy nedávat 'development' na veřejně dostupný server.
         'debug'  => false,                           // false v produkci — skryje stack trace v API odpovědích

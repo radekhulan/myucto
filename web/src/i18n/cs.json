@@ -32191,7 +32191,28 @@
       "payroll_document_secure_link": "Zabezpečený odkaz na mzdový dokument",
       "payroll_document_access_code": "Ověřovací kód pro mzdový dokument"
     },
-    "self_delete_warning": "Nelze smazat vlastní účet."
+    "self_delete_warning": "Nelze smazat vlastní účet.",
+    "licence": {
+      "title": "Licence",
+      "description": "Jak systém počítá uživatele do licence. Přehled jen zobrazuje stav, nic nemění.",
+      "refresh": "Obnovit",
+      "load_failed": "Přehled licence se nepodařilo načíst.",
+      "seats": "Zabírají licenční místo",
+      "seats_hint": "Všichni aktivní uživatelé kromě účtů jen pro čtení, včetně klientů a superadminů.",
+      "read_only": "Jen pro čtení",
+      "read_only_hint": "Aktivní uživatelé s vestavěnou rolí Pouze pro čtení. Licenční místo nezabírají.",
+      "payroll_users": "Mzdoví uživatelé",
+      "payroll_users_hint": "Uživatelé se zápisem do mezd ve firmě se zapnutými Mzdami.",
+      "payroll_employees": "Aktivní zaměstnanci",
+      "payroll_employees_hint": "Aktivní zaměstnanci všech firem, podle nich se určuje mzdové pásmo.",
+      "active_users": "Aktivních uživatelů celkem: {n}.",
+      "single_company": "Uživatelé jedné firmy",
+      "single_company_hint": "Uživatelé s licenčním místem přiřazení právě k jedné firmě.",
+      "office": "Pracovníci kanceláře",
+      "office_hint": "Ostatní uživatelé s licenčním místem: přiřazení k více firmám nebo bez přiřazené firmy.",
+      "companies": "Firem: {n}",
+      "empty": "Žádní uživatelé."
+    }
   },
   "template_tools": {
     "journal": "Šablony zápisů",

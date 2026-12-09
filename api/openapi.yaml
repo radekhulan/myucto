@@ -4556,6 +4556,31 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /api/v1/license-usage:
+    get:
+      tags: [System]
+      summary: Přehled využití licence
+      description: |
+        Jen ke čtení a jen pro superadmina (jiná role dostane `403 forbidden_permission`).
+        Vrací počet aktivních uživatelů, kolik z nich zabírá licenční místo, kolik je
+        jen pro čtení (místo nezabírají) a počty pro Mzdy. Součet `seats` a `read_only`
+        je `active_users`.
+
+        Při nastavení instalace `accounting_office` (hostovaná účetní kancelář)
+        rozdělí `seat_split` uživatele s místem na členy právě jedné firmy
+        (`single_company`) a ostatní (`office`), včetně seznamu uživatelů. Bez
+        nastavení je `seat_split` `null`. Hlavička `X-Supplier-Id` se nepoužije.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LicenseUsage' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/public/microsoft365-imap-setup:
     get:
       tags: [Settings]
@@ -56509,6 +56534,53 @@ components:
         public_base_url: { type: string, format: uri }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+
+    LicenseUsage:
+      type: object
+      required: [active_users, seats, read_only, payroll, accounting_office, seat_split]
+      properties:
+        active_users: { type: integer, minimum: 0, description: "Aktivní uživatelé instalace." }
+        seats: { type: integer, minimum: 0, description: "Aktivní uživatelé, kteří zabírají licenční místo." }
+        read_only: { type: integer, minimum: 0, description: "Aktivní uživatelé jen pro čtení, licenční místo nezabírají." }
+        payroll:
+          type: object
+          required: [users, employees]
+          properties:
+            users: { type: integer, minimum: 0, description: "Mzdoví uživatelé se zápisem do mezd ve firmě se zapnutými Mzdami." }
+            employees: { type: integer, minimum: 0, description: "Aktivní zaměstnanci všech firem." }
+        accounting_office: { type: boolean, description: "Instalace je hostovaná účetní kancelář." }
+        seat_split:
+          description: Rozdělení míst pro účetní kancelář; bez nastavení `accounting_office` je `null`.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [single_company, office]
+              properties:
+                single_company: { $ref: '#/components/schemas/LicenseUsageBucket' }
+                office: { $ref: '#/components/schemas/LicenseUsageBucket' }
+
+    LicenseUsageBucket:
+      type: object
+      required: [count, users]
+      properties:
+        count: { type: integer, minimum: 0 }
+        users:
+          type: array
+          items:
+            type: object
+            required: [id, name, email, role, companies]
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              email: { type: string }
+              role:
+                type: object
+                required: [id, name, type]
+                properties:
+                  id: { type: [integer, "null"] }
+                  name: { type: [string, "null"] }
+                  type: { type: [string, "null"] }
+              companies: { type: integer, minimum: 0, description: "Počet firem, do kterých je uživatel přiřazený." }
 
     SupplierListItem:
       type: object

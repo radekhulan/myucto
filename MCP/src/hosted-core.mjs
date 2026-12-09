@@ -28,7 +28,7 @@ export async function runHosted(input, fetcher) {
       ? input.boundSupplierId : null;
     const lockedSupplierId = Number.isSafeInteger(input.lockedSupplierId) && input.lockedSupplierId > 0
       ? input.lockedSupplierId : null;
-    const withoutCompany = new Set(['whoami', 'list_suppliers']);
+    const withoutCompany = new Set(['whoami', 'list_suppliers', 'license_usage']);
     const allowed = Array.isArray(input.allowedTools) ? new Set(input.allowedTools) : null;
 
     if (input.operation === 'list') {

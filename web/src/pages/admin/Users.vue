@@ -10,6 +10,7 @@ import RequiredMark from '@/components/ui/RequiredMark.vue'
 import UserExternalIdentitiesAdmin from '@/components/settings/UserExternalIdentitiesAdmin.vue'
 import UserMfaResetAdmin from '@/components/settings/UserMfaResetAdmin.vue'
 import ActiveSessions from '@/components/security/ActiveSessions.vue'
+import LicenseUsageOverview from '@/components/settings/LicenseUsageOverview.vue'
 import { useSsoEnforcement } from '@/composables/useSsoEnforcement'
 
 const { t } = useI18n()
@@ -28,10 +29,11 @@ const seatWarning = computed(() => {
   if (auth.newUserBlocked === 'seat_limit') return t('users.seat_blocked_limit')
   return ''
 })
-const tab = ref<'users' | 'sessions'>('users')
+const tab = ref<'users' | 'sessions' | 'licence'>('users')
 const USER_TABS = [
   { key: 'users', label: 'users.title', icon: ICONS.user },
   { key: 'sessions', label: 'user_sessions.title', icon: ICONS.lock },
+  { key: 'licence', label: 'users.licence.title', icon: ICONS.key },
 ] as const
 
 /** Šipky vlevo a vpravo přepínají záložky (WAI-ARIA tabs). */
@@ -299,6 +301,7 @@ onMounted(load)
       </button>
     </div>
     <ActiveSessions v-if="tab === 'sessions'" />
+    <LicenseUsageOverview v-else-if="tab === 'licence'" />
     <template v-else>
     <p v-if="seatWarning" class="mb-4 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-sm text-warning-800">{{ seatWarning }}</p>
     <div v-if="loading" class="py-12 text-center text-neutral-500">{{ t('common.loading') }}</div>

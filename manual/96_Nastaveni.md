@@ -119,6 +119,15 @@ ponechte deaktivovaný.
 **Aktivní relace:** superadmin otevře přehled všech přihlášení přes `Systém → Uživatelé → Aktivní relace`.
 Podrobnosti a odvolání relace popisuje [§ 101.9.1](101_Bezpecnost.md#10191-aktivni-relace).
 
+**Licence:** záložka `Systém → Uživatelé → Licence` ukazuje, jak aplikace počítá uživatele do licence. Uvidíte počet
+uživatelů, kteří zabírají licenční místo, počet uživatelů jen pro čtení (místo nezabírají), počet mzdových uživatelů
+a aktivních zaměstnanců. Přehled jen zobrazuje stav a nic nemění. Pravidla počítání popisuje
+[§ 104.10.3](104_Licence_a_aktivace.md#104103-zkusebni-obdobi-a-stavy-licence). Hostovaná účetní kancelář má
+v konfiguraci nastaveno `'accounting_office' => true` (nebo `MYINVOICE_ACCOUNTING_OFFICE=true`). Záložka pak uživatele
+s licenčním místem rozdělí na **uživatele jedné firmy** (přiřazené právě k jedné firmě) a **pracovníky kanceláře**
+(přiřazené k více firmám nebo bez přiřazené firmy) a u obou skupin vypíše jméno, e-mail, roli a počet firem. Stejný
+přehled vrací veřejné API `GET /api/v1/license-usage` a nástroj MCP `license_usage`, obojí jen pro superadmina.
+
 **Role a oprávnění:** `Systém → Role a oprávnění`. Superadmin může vytvořit interní roli typu **staff** nebo externí
 roli typu **client** a pro každou nastavit oprávnění po modulech a významných akcích (viz [§ 96.16.4](#96164-role-a-opravneni)).
 

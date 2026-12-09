@@ -1331,7 +1331,7 @@ final class RoutePermissionMap
             return new RoutePermission(self::SELF_SERVICE);
         }
         // Licencování a aktivace (E4) — admin only.
-        if (str_starts_with($path, '/api/license/')) {
+        if (str_starts_with($path, '/api/license/') || $path === '/api/license-usage') {
             return new RoutePermission(self::SUPERADMIN);
         }
         // Výběr položky v dokladu nesmí vyžadovat správu ceníku. Celý seznam

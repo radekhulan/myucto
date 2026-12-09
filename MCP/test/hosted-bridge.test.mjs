@@ -73,7 +73,8 @@ test('nevázaný grant vyžaduje firmu u datových nástrojů', () => {
   const tools = list('read').tools;
   assert.equal(tools.find((tool) => tool.name === 'list_suppliers').inputSchema.properties.supplier_id, undefined);
   assert.equal(tools.find((tool) => tool.name === 'whoami').inputSchema.properties.supplier_id, undefined);
-  for (const tool of tools.filter((item) => !['list_suppliers', 'whoami'].includes(item.name))) {
+  assert.equal(tools.find((tool) => tool.name === 'license_usage').inputSchema.properties.supplier_id, undefined);
+  for (const tool of tools.filter((item) => !['list_suppliers', 'whoami', 'license_usage'].includes(item.name))) {
     assert.equal(tool.inputSchema.properties.supplier_id.type, 'integer', tool.name);
     assert.ok(tool.inputSchema.required.includes('supplier_id'), tool.name);
   }

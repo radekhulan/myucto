@@ -200,6 +200,28 @@ export interface TechnicalSupplierScope {
   suppliers: Array<{ supplier_id: number; name: string }>
 }
 
+export interface LicenseUsageUser {
+  id: number
+  name: string
+  email: string
+  role: { id: number | null; name: string | null; type: string | null }
+  companies: number
+}
+
+export interface LicenseUsageBucket {
+  count: number
+  users: LicenseUsageUser[]
+}
+
+export interface LicenseUsage {
+  active_users: number
+  seats: number
+  read_only: number
+  payroll: { users: number; employees: number }
+  accounting_office: boolean
+  seat_split: { single_company: LicenseUsageBucket; office: LicenseUsageBucket } | null
+}
+
 export const adminApi = {
   getTechnicalSuppliers: (id: number) => api.get<TechnicalSupplierScope>(`/admin/users/${id}/technical-suppliers`).then(r => r.data),
   setTechnicalSuppliers: (id: number, scope: Pick<TechnicalSupplierScope, 'all_suppliers' | 'supplier_ids'>) => api.put<TechnicalSupplierScope>(`/admin/users/${id}/technical-suppliers`, scope).then(r => r.data),
@@ -220,6 +242,7 @@ export const adminApi = {
 
   // Users
   listUsers: () => api.get<AdminUser[]>('/admin/users').then(r => r.data),
+  licenseUsage: () => api.get<LicenseUsage>('/admin/users/license-usage').then(r => r.data),
   /** `password` je nepovinné — bez něj se uživateli pošle odkaz na nastavení hesla. */
   createUser: (payload: { email: string; name: string; role_id: number; locale?: 'cs' | 'en'; password?: string }) =>
     api.post<AdminUser & { invite_sent?: boolean }>('/admin/users', payload).then(r => r.data),

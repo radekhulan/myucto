@@ -88,6 +88,8 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         // ten je součástí webového rozhraní, ne veřejného API.
         '#^/api/document-requests(/|$)#',
         '#^/api/suppliers(/|$)#',
+        // Přehled využití licence jen ke čtení; superadmina vynucuje RoutePermissionMap i akce.
+        '#^/api/license-usage$#',
         '#^/api/slug$#',
         // Sklad a e-shop — MCP server nad nimi staví nástroje pro zboží, ceny
         // a dostupnost. Moduly jsou opt-in (`stock_enabled`) a PermissionMiddleware

@@ -25,7 +25,7 @@ final class ManagedNodeRelay
     private const FORWARDED_HEADERS = [
         'accept', 'content-type', 'x-myucto-client', 'x-myucto-client-version', 'x-myucto-tool',
     ];
-    private const WITHOUT_COMPANY = ['whoami', 'list_suppliers'];
+    private const WITHOUT_COMPANY = ['whoami', 'list_suppliers', 'license_usage'];
 
     public function __construct(
         private readonly HostedMcp $hosted,

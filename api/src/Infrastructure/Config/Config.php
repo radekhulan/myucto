@@ -318,6 +318,7 @@ final class Config
                 ],
             ],
             'epo_test' => false,
+            'accounting_office' => false,
             'epo' => [
                 // Bundle se nasazuje spolu s aplikací, takže výchozí instalace ověří pečeť
                 // dodejky bez jakéhokoli setupu. Prázdná hodnota tady byla past: ostré podání
@@ -597,6 +598,7 @@ final class Config
             'MYINVOICE_OIDC_SEZNAM_CLIENT_SECRET'    => ['auth.oidc.providers.seznam.client_secret', 'string'],
             'MYINVOICE_DEMO_ENABLED'         => ['demo.enabled', 'bool'],
             'MYINVOICE_EPO_TEST'             => ['epo_test', 'bool'],
+            'MYINVOICE_ACCOUNTING_OFFICE'    => ['accounting_office', 'bool'],
             'MYINVOICE_EPO_TEST_RECEIPT_SIGNER_FINGERPRINTS_SHA256'
                 => ['epo.test_receipt_signer_fingerprints_sha256', 'csv'],
 
