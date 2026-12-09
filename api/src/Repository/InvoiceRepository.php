@@ -3050,6 +3050,33 @@ final class InvoiceRepository
         ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
     }
 
+    /**
+     * Dobropisy k faktuře pro detail, včetně konceptů a stornovaných (UI ukáže stav).
+     * Jen doklady téže firmy, jeden dotaz nad indexem (supplier_id, parent_invoice_id).
+     *
+     * @return list<array{id:int, varsymbol:?string, status:string, issue_date:string, total_with_vat:float, currency:string}>
+     */
+    public function creditNotesForInvoice(int $supplierId, int $invoiceId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT cn.id, cn.varsymbol, cn.status, cn.issue_date, cn.total_with_vat, cur.code AS currency
+               FROM invoices cn
+               JOIN currencies cur ON cur.id = cn.currency_id
+              WHERE cn.supplier_id = ? AND cn.parent_invoice_id = ? AND cn.invoice_type = 'credit_note'
+              ORDER BY cn.issue_date, cn.id"
+        );
+        $stmt->execute([$supplierId, $invoiceId]);
+
+        return array_map(static fn(array $r): array => [
+            'id'             => (int) $r['id'],
+            'varsymbol'      => $r['varsymbol'] === null ? null : (string) $r['varsymbol'],
+            'status'         => (string) $r['status'],
+            'issue_date'     => (string) $r['issue_date'],
+            'total_with_vat' => (float) $r['total_with_vat'],
+            'currency'       => (string) $r['currency'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
     /** `supplier.allow_refund_invoices` — viz {@see \MyInvoice\Service\Invoice\RefundDocument}. */
     public function refundInvoicesEnabled(int $supplierId): bool
     {

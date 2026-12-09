@@ -59,6 +59,7 @@ final class GetInvoiceAction
             $invoice['tags'] = $this->repo->tagsForInvoices($sid, [$id])[$id] ?? [];
         }
         $invoice['cash_documents'] = $this->repo->cashDocumentsForInvoice($sid, $id);
+        $invoice['credit_notes'] = $this->repo->creditNotesForInvoice($sid, $id);
         $invoice = $this->taxDocumentLinks->withDetail($sid, $invoice);
 
         return Json::ok($response, $this->otherItemLinks->withLink($sid, $invoice));

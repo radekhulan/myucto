@@ -179,6 +179,11 @@ s právem **Upravit vystavenou fakturu**, smazat jen admin.
 
 **Jak poznáte, že je hotovo:** faktura má nový stav a akce je v activity logu.
 
+Dobropisy k faktuře ukazuje její detail v sekci **Dobropisy**: číslo dobropisu (odkaz na jeho
+detail), datum vystavení, stav a částku, včetně konceptů a stornovaných dobropisů. Řádek
+**Dobropisováno celkem** sčítá jen vystavené dobropisy, koncepty a storna do něj nepočítá.
+Bez dobropisů se sekce nezobrazí.
+
 Podmínky, vedlejší účinky a omezení každé akce jsou v
 [§ 16.10.14](#161014-admin-akce-nad-vystavenou-fakturou).
 
