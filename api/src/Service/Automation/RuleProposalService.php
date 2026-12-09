@@ -30,6 +30,12 @@ final class RuleProposalService
     public const MIN_VS_MONTHS = 3;
     /** Převažující zaúčtování musí nést aspoň tento podíl zaúčtovaných pohybů. */
     public const MIN_POSTING_SHARE = 0.9;
+    /** Z historie se učí jen shluk s aspoň tolika zaúčtovanými pohyby. */
+    public const MIN_POSTED_TX = 3;
+    /** Rozsah částek pravidla: pozorované minimum a maximum rozšířené o tento podíl. */
+    public const AMOUNT_TOLERANCE = 0.25;
+    private const BANK_SYNTHETIC = '221';
+    private const NAME_MAX_LENGTH = 60;
     private const PAIRED_STATUSES = ['auto_exact', 'auto_partial', 'manual'];
 
     public function __construct(
@@ -69,19 +75,23 @@ final class RuleProposalService
                     EXISTS(SELECT 1 FROM journal_entries historical_je
                             WHERE historical_je.supplier_id=? AND historical_je.source_type='bank'
                               AND historical_je.source_id=bt.id) posting_history_exists,
-                    hp.debit_code historical_debit_code,hp.credit_code historical_credit_code
+                    hp.source_id historical_entry, hp.line_count historical_line_count, hp.saldo_line historical_saldo,
+                    CASE WHEN hp.line_count=2 THEN hp.debit_code END historical_debit_code,
+                    CASE WHEN hp.line_count=2 THEN hp.credit_code END historical_credit_code
               FROM bank_transactions bt JOIN bank_statements bs ON bs.id=bt.statement_id
               LEFT JOIN (
                     SELECT je.source_id,
+                           COUNT(DISTINCT jel.id) line_count,
                            MAX(CASE WHEN jel.side='debit' THEN coa.account_code END) debit_code,
-                           MAX(CASE WHEN jel.side='credit' THEN coa.account_code END) credit_code
+                           MAX(CASE WHEN jel.side='credit' THEN coa.account_code END) credit_code,
+                           MAX(CASE WHEN LEFT(REPLACE(coa.account_code,'.',''),3) IN (" . self::saldoSqlList() . ") THEN 1 ELSE 0 END) saldo_line
                       FROM journal_entries je
                       JOIN journal_entry_lines jel ON jel.entry_id=je.id AND jel.supplier_id=je.supplier_id
                       JOIN chart_of_accounts coa ON coa.id=jel.account_id AND coa.supplier_id=je.supplier_id
                      WHERE je.supplier_id=? AND je.source_type='bank'
                        AND je.posted_at IS NOT NULL AND je.reversed_by IS NULL
+                       AND NOT EXISTS(SELECT 1 FROM journal_entries reversed_je WHERE reversed_je.reversed_by=je.id)
                      GROUP BY je.source_id
-                    HAVING COUNT(DISTINCT jel.id)=2
               ) hp ON hp.source_id=bt.id
               WHERE bs.supplier_id=? AND bt.posted_at >= DATE_SUB(CURDATE(),INTERVAL ? MONTH)
                 AND COALESCE(bt.currency,bs.currency,'CZK')='CZK'" . $historyFilter
@@ -98,14 +108,14 @@ final class RuleProposalService
             $key = $this->clusterKey($tx);
             if ($key === null) continue;
             $clusters[$key][] = $tx;
-            if ($tx['historical_debit_code'] === null && !(bool) $tx['suggestion_exists'] && (bool) $tx['period_locked']) {
+            if ($tx['historical_entry'] === null && !(bool) $tx['suggestion_exists'] && (bool) $tx['period_locked']) {
                 $lockedPeriods[substr((string) $tx['posted_at'], 0, 7)] = true;
             }
         }
 
         $result = [];
         $covered = 0;
-        $skipped = ['saldo' => 0, 'rare' => 0, 'stale' => 0, 'no_open' => 0, 'vs_months' => 0];
+        $skipped = ['saldo' => 0, 'inconsistent' => 0, 'rare' => 0, 'stale' => 0, 'no_open' => 0, 'vs_months' => 0];
         $today = new \DateTimeImmutable('today');
         $recentFrom = $today->modify('-' . self::RECENT_MONTHS . ' months')->format('Y-m-d');
         $openFrom = $today->modify('-' . self::OPEN_MONTHS . ' months')->format('Y-m-d');
@@ -117,8 +127,19 @@ final class RuleProposalService
             $posting = $includePostedHistory
                 ? self::consistentHistoricalPosting($rows)
                 : $this->historicalPostingByCounterparty($supplierId, $first);
-            if ($posting !== null && (SaldoAccounts::isSaldo($posting['debit']) || SaldoAccounts::isSaldo($posting['credit']))) {
+            // Účetní pohyby shluku účtovala jako úhradu dokladu (i vícořádkově s poplatkem):
+            // pravidlo by úhradu obešlo, patří do párování.
+            $saldoPosted = count(array_filter($rows, static fn (array $r): bool => (bool) ($r['historical_saldo'] ?? false)));
+            if (($posting === null && $saldoPosted > 0)
+                || ($posting !== null && (SaldoAccounts::isSaldo($posting['debit']) || SaldoAccounts::isSaldo($posting['credit'])))) {
                 $skipped['saldo']++;
+                continue;
+            }
+            // Pohyby účtované pokaždé jinak nebo vícořádkově (splátka jistina + úrok)
+            // jednoduché pravidlo MD/D nezopakuje.
+            if ($includePostedHistory && $posting === null
+                && count(array_filter($rows, static fn (array $r): bool => ($r['historical_entry'] ?? null) !== null)) >= self::MIN_POSTED_TX) {
+                $skipped['inconsistent']++;
                 continue;
             }
             $openRecent = count(array_filter($rows, static fn (array $r): bool =>
@@ -151,18 +172,22 @@ final class RuleProposalService
             }
             $amounts = array_map(static fn (array $r): float => abs((float) $r['amount']), $rows);
             $prefix = mb_substr(BankMessageNormalizer::normalize((string) ($first['description'] ?? '')), 0, 40);
+            if ($posting !== null && !$flow['own_transfer']) {
+                $posting = self::plainBankSide($posting, $incoming);
+            }
             $counterparty = AccountNumberNormalizer::canonical((string) ($first['counterparty_account'] ?? ''));
             $vs = VariableSymbolNormalizer::digits((string) ($first['variable_symbol'] ?? ''));
             $proposal = [
                 'name' => $flow['own_transfer']
                     ? trim((string) (($flow['from']['label'] ?: $flow['from']['account_number']) . ' → ' . ($flow['to']['label'] ?: $flow['to']['account_number'])))
-                    : trim((string) ($first['counterparty_name'] ?: $prefix ?: $key)),
+                    : self::ruleName($first, $key),
                 'direction' => (float) $first['amount'] >= 0 ? 'incoming' : 'outgoing',
                 'counterparty_account' => $counterparty,
                 'counterparty_bank' => AccountNumberNormalizer::canonicalBankCode((string) ($first['counterparty_bank'] ?? '')),
                 'variable_symbol' => $counterparty === null && $vs !== '' ? $vs : null,
                 'message_contains' => $counterparty === null && $vs === '' ? ($prefix !== '' ? $prefix : null) : null,
-                'amount_min' => min($amounts), 'amount_max' => max($amounts),
+                'amount_min' => round(min($amounts) * (1 - self::AMOUNT_TOLERANCE), 2),
+                'amount_max' => round(max($amounts) * (1 + self::AMOUNT_TOLERANCE), 2),
                 'debit_account_code' => $posting['debit'] ?? null,
                 'credit_account_code' => $posting['credit'] ?? null,
                 'description' => $first['description'] ?: null,
@@ -172,7 +197,8 @@ final class RuleProposalService
                 'tx_ids' => array_map(
                     static fn (array $r): int => (int) $r['id'],
                     array_values(array_filter($rows, static fn (array $r): bool =>
-                        !(bool) $r['posting_history_exists'] && !(bool) $r['suggestion_exists'])),
+                        !(bool) $r['posting_history_exists'] && !(bool) $r['suggestion_exists']
+                        && !in_array((string) ($r['match_status'] ?? ''), [...self::PAIRED_STATUSES, 'ignored'], true))),
                 ),
             ];
             if (!$flow['own_transfer']
@@ -217,7 +243,7 @@ final class RuleProposalService
             'clusters' => $result,
             'skipped' => $skipped,
             'locked' => ['tx_count' => count(array_filter($transactions, static fn (array $r): bool =>
-                $r['historical_debit_code'] === null && !(bool) $r['suggestion_exists'] && (bool) $r['period_locked'])), 'periods' => array_keys($lockedPeriods)],
+                $r['historical_entry'] === null && !(bool) $r['suggestion_exists'] && (bool) $r['period_locked'])), 'periods' => array_keys($lockedPeriods)],
         ];
     }
 
@@ -302,20 +328,60 @@ final class RuleProposalService
     private static function consistentHistoricalPosting(array $rows): ?array
     {
         $pairs = [];
+        $posted = 0;
         foreach ($rows as $row) {
+            if (($row['historical_entry'] ?? null) === null) continue;
+            // Vícořádkový zápis (úhrada s poplatkem, splátka jistina + úrok) se počítá
+            // do jmenovatele jako nesouhlas: jednoduché pravidlo MD/D ho nezopakuje.
+            $posted++;
             $debit = trim((string) ($row['historical_debit_code'] ?? ''));
             $credit = trim((string) ($row['historical_credit_code'] ?? ''));
             if ($debit !== '' && $credit !== '') {
                 $pairs[$debit . '/' . $credit] = ($pairs[$debit . '/' . $credit] ?? 0) + 1;
             }
         }
-        if ($pairs === []) return null;
+        if ($pairs === [] || $posted < self::MIN_POSTED_TX) return null;
         uksort($pairs, static fn (string $a, string $b): int => [$pairs[$b], $a] <=> [$pairs[$a], $b]);
-        $posted = array_sum($pairs);
         $pair = (string) array_key_first($pairs);
         if ($pairs[$pair] / $posted < self::MIN_POSTING_SHARE) return null;
         [$debit, $credit] = explode('/', $pair, 2);
         return ['debit' => $debit, 'credit' => $credit, 'agreeing' => $pairs[$pair], 'posted' => $posted];
+    }
+
+    /**
+     * Bankovní strana návrhu jako čisté „221": {@see \MyInvoice\Service\Accounting\Bank\BankAnalyticResolver}
+     * pak při použití doplní analytiku podle výpisu. Pravidlo naučené na jednom vlastním
+     * účtu by jinak pohyb z jiného účtu poslalo na cizí analytiku banky.
+     *
+     * @param array{debit:string,credit:string,agreeing:int,posted:int}|array{debit:string,credit:string} $posting
+     * @return array<string,mixed>
+     */
+    private static function plainBankSide(array $posting, bool $incoming): array
+    {
+        $side = $incoming ? 'debit' : 'credit';
+        if (str_starts_with(preg_replace('/[^0-9]/', '', (string) $posting[$side]) ?? '', self::BANK_SYNTHETIC)) {
+            $posting[$side] = self::BANK_SYNTHETIC;
+        }
+        return $posting;
+    }
+
+    /** Název pravidla: jméno protistrany, jinak původní (ne normalizovaná) zpráva. */
+    private static function ruleName(array $tx, string $key): string
+    {
+        foreach ([$tx['counterparty_name'] ?? null, $tx['description'] ?? null] as $candidate) {
+            $text = trim((string) preg_replace('/\s+/u', ' ', (string) $candidate));
+            if ($text !== '') {
+                return mb_strlen($text) > self::NAME_MAX_LENGTH
+                    ? rtrim(mb_substr($text, 0, self::NAME_MAX_LENGTH - 1)) . '…'
+                    : $text;
+            }
+        }
+        return $key;
+    }
+
+    private static function saldoSqlList(): string
+    {
+        return implode(',', array_map(static fn (string $prefix): string => "'" . $prefix . "'", SaldoAccounts::PREFIXES));
     }
 
     /**

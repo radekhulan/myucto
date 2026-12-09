@@ -104,6 +104,43 @@ final class AccountingHistoryRuleLearnerTest extends TestCase
         self::assertSame('recent', $result['rules'][0]['window']);
     }
 
+    public function testOldMajorityWithDifferentRecentAccountIsOnlySuggested(): void
+    {
+        $old = [];
+        foreach (range(1, 40) as $i) {
+            $old[] = $this->document(9, ['518.001' => 100.0], 'Pronájem', sprintf('20%02d-%02d-01', 15 + intdiv($i, 12), ($i % 12) + 1));
+        }
+        $new = [
+            $this->document(9, ['518.002' => 100.0], 'Pronájem', '2025-09-01'),
+            $this->document(9, ['518.002' => 100.0], 'Pronájem', '2026-03-01'),
+        ];
+
+        $rule = AccountingHistoryRuleLearner::learn([...$old, ...$new], '2026-06-30')['rules'][0];
+
+        self::assertSame('518.001', $rule['account']);
+        self::assertGreaterThanOrEqual(0.95, $rule['share']);
+        self::assertSame(2, $rule['recent_documents']);
+        self::assertSame(0.0, $rule['recent_share']);
+        self::assertFalse(AccountingHistoryRuleLearner::autoApplicable($rule));
+    }
+
+    public function testConsistentRecentHistoryMayApplyAutomatically(): void
+    {
+        $documents = [];
+        foreach (['2025-01-01', '2025-04-01', '2025-07-01', '2025-10-01', '2026-01-01', '2026-04-01'] as $date) {
+            $documents[] = $this->document(10, ['518.700' => 100.0], 'Hosting', $date);
+        }
+
+        $rule = AccountingHistoryRuleLearner::learn($documents, '2026-06-30')['rules'][0];
+
+        self::assertSame(6, $rule['recent_documents']);
+        self::assertSame(1.0, $rule['recent_share']);
+        self::assertTrue(AccountingHistoryRuleLearner::autoApplicable($rule));
+        self::assertFalse(AccountingHistoryRuleLearner::autoApplicable(
+            AccountingHistoryRuleLearner::learn($documents, '2029-06-30')['rules'][0],
+        ), 'Bez dokladu za poslední 2 roky se nic automaticky neúčtuje.');
+    }
+
     public function testHistoryKindFollowsAccountAndRefusesAssetsAndSynthetics(): void
     {
         $chart = ['by_code' => [

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting\Setup;
 
+use MyInvoice\Service\Accounting\Bank\BankAnalyticResolver;
 use MyInvoice\Service\Accounting\SaldoAccounts;
 use MyInvoice\Service\Automation\RuleProposalService;
 use MyInvoice\Tests\Integration\Accounting\Bank\BankPostingTestCase;
@@ -80,12 +81,74 @@ final class SetupBankRuleProposalsTest extends BankPostingTestCase
         $cluster = $this->cluster($account, true);
         self::assertNotNull($cluster);
         self::assertSame('518.990', $cluster['proposal']['debit_account_code']);
+        self::assertSame('221', $cluster['proposal']['credit_account_code']);
+        self::assertSame('Syntetická protistrana', $cluster['proposal']['name']);
+        self::assertSame([375.0, 650.0], [$cluster['proposal']['amount_min'], $cluster['proposal']['amount_max']]);
         self::assertSame(0.9, $cluster['confidence']);
         self::assertSame(9, $cluster['agreeing_count']);
         self::assertSame(10, $cluster['posted_count']);
         self::assertSame(1, $cluster['open_recent_count']);
         self::assertSame(5520.0, $cluster['amount_total']);
         self::assertCount(3, $cluster['recent_samples']);
+    }
+
+    public function testPaymentsPostedAsInvoiceSettlementWithFeeAreNotProposed(): void
+    {
+        $account = '2000000050';
+        $this->postLines($this->tx($account, 1000.0, -5), [['221.100', 'debit', 1000.0], ['568', 'credit', 1000.0]]);
+        foreach ([-2, -3, -4] as $monthsAgo) {
+            $this->postLines($this->tx($account, 990.0, $monthsAgo), [
+                ['221.100', 'debit', 990.0], ['568', 'debit', 10.0], ['311D', 'credit', 1000.0],
+            ]);
+        }
+        $this->tx($account, 990.0, -1);
+
+        foreach ([false, true] as $worthwhile) {
+            self::assertNull($this->cluster($account, $worthwhile));
+        }
+    }
+
+    public function testInstalmentsPostedOnSeveralLinesAreNotProposed(): void
+    {
+        $account = '2000000069';
+        $this->postBank($this->tx($account, -1000.0, -5), '518.990', '221.100', 1000.0);
+        foreach ([-2, -3, -4] as $monthsAgo) {
+            $this->postLines($this->tx($account, -1000.0, $monthsAgo), [
+                ['518.990', 'debit', 900.0], ['568', 'debit', 100.0], ['221.100', 'credit', 1000.0],
+            ]);
+        }
+        $this->tx($account, -1000.0, -1);
+
+        foreach ([false, true] as $worthwhile) {
+            self::assertNull($this->cluster($account, $worthwhile));
+        }
+        self::assertGreaterThan(0, $this->proposals->analyze($this->supplierId, 60, true)['skipped']['inconsistent']);
+    }
+
+    public function testBankSideIsPlainSyntheticSoOtherOwnAccountGetsItsAnalytic(): void
+    {
+        $other = '1800000002';
+        $this->ownAccount(self::ACCOUNT, '981');
+        $this->ownAccount($other, '982');
+        $resolver = $this->container->get(BankAnalyticResolver::class);
+        $bankA = $resolver->analyticCodeFor($this->supplierId, ['recipient_account' => self::ACCOUNT, 'recipient_bank' => self::BANK_CODE]);
+        self::assertSame('221.981', $bankA);
+
+        $account = '2000000018';
+        foreach ([-2, -3, -4] as $monthsAgo) {
+            $this->postBank($this->tx($account, -700.0, $monthsAgo), '518.990', $bankA, 700.0);
+        }
+        $this->tx($account, -700.0, -1);
+        $cluster = $this->cluster($account, true);
+        self::assertNotNull($cluster);
+        self::assertSame('221', $cluster['proposal']['credit_account_code']);
+        $this->proposals->validate($this->supplierId, $cluster['proposal']);
+
+        $lines = $resolver->apply($this->supplierId, ['recipient_account' => $other, 'recipient_bank' => self::BANK_CODE], [
+            ['account_code' => $cluster['proposal']['debit_account_code'], 'side' => 'debit', 'amount' => 700.0],
+            ['account_code' => $cluster['proposal']['credit_account_code'], 'side' => 'credit', 'amount' => 700.0],
+        ]);
+        self::assertSame('221.982', $lines[1]['account_code'], 'Pohyb z druhého vlastního účtu patří na jeho analytiku.');
     }
 
     public function testRuleWithoutOpenWorkOrRecentActivityIsNotProposed(): void
@@ -146,6 +209,12 @@ final class SetupBankRuleProposalsTest extends BankPostingTestCase
 
     private function postBank(int $txId, string $debit, string $credit, float $amount): void
     {
+        $this->postLines($txId, [[$debit, 'debit', $amount], [$credit, 'credit', $amount]]);
+    }
+
+    /** @param list<array{0:string,1:string,2:float}> $lines */
+    private function postLines(int $txId, array $lines): void
+    {
         $map = $this->accounts->codeToIdMap($this->supplierId);
         $this->journal->insert([
             'supplier_id' => $this->supplierId,
@@ -157,10 +226,27 @@ final class SetupBankRuleProposalsTest extends BankPostingTestCase
             'source_id' => $txId,
             'posted_at' => date('Y-m-d H:i:s'),
             'posted_by' => $this->userId,
-        ], [
-            ['account_id' => $map[$debit]['id'], 'side' => 'debit', 'amount' => $amount],
-            ['account_id' => $map[$credit]['id'], 'side' => 'credit', 'amount' => $amount],
-        ]);
+        ], array_map(static fn (array $line): array => [
+            'account_id' => $map[$line[0]]['id'], 'side' => $line[1], 'amount' => $line[2],
+        ], $lines));
+    }
+
+    private function ownAccount(string $account, string $suffix): void
+    {
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare('SELECT id FROM supplier_bank_accounts WHERE supplier_id = ? AND account_canonical = ? LIMIT 1');
+        $stmt->execute([$this->supplierId, $account]);
+        $id = (int) ($stmt->fetchColumn() ?: 0);
+        if ($id > 0) {
+            $pdo->prepare('UPDATE supplier_bank_accounts SET analytic_suffix = ? WHERE id = ?')->execute([$suffix, $id]);
+            return;
+        }
+        $pdo->prepare(
+            'INSERT INTO supplier_bank_accounts
+                (supplier_id, label, account_number, bank_code, bank_code_norm, currency,
+                 account_canonical, kind, analytic_suffix, source, is_active)
+             VALUES (?, ?, ?, ?, ?, "CZK", ?, "current", ?, "manual", 1)'
+        )->execute([$this->supplierId, 'Test ' . $suffix, $account, self::BANK_CODE, self::BANK_CODE, $account, $suffix]);
     }
 
     /** @return array<string,mixed>|null */

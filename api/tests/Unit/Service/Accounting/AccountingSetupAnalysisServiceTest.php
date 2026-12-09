@@ -32,25 +32,37 @@ final class AccountingSetupAnalysisServiceTest extends TestCase
         self::assertTrue($proposal['create']);
     }
 
-    public function testNonFlatSyntheticAccountStillProducesMissingPreferredAnalytic(): void
+    public function testStructuredSyntheticGetsNoNewAnalyticOrPostingRule(): void
     {
-        $proposal = $this->invoke('analyticForGroup', [
+        $chart = [
             'by_code' => [
-                '501' => [
+                '518' => [
                     'id' => 10,
-                    'account_code' => '501',
+                    'account_code' => '518',
                     'account_type' => 'expense',
                     'normal_side' => 'debit',
                     'is_active' => true,
                     'is_synthetic' => true,
                 ],
             ],
-            'children' => [10 => 1],
-        ], 'small_asset', 'small_asset');
+            'children' => [10 => 2],
+        ];
 
-        self::assertSame('501.200', $proposal['account_code']);
-        self::assertSame('501', $proposal['parent_account_code']);
-        self::assertTrue($proposal['create']);
+        self::assertNull($this->invoke('analyticForGroup', $chart, 'service', 'service'));
+        self::assertSame([], $this->invoke('postingTargets', $chart, [['concept' => 'service', 'count' => 9]]));
+    }
+
+    public function testCatalogTargetFollowsMostUsedAnalyticOfSynthetic(): void
+    {
+        $chart = ['by_code' => [
+            '518' => ['id' => 10, 'account_code' => '518', 'is_active' => true, 'is_synthetic' => true],
+            '518.001' => ['id' => 11, 'account_code' => '518.001', 'is_active' => true, 'is_synthetic' => false],
+            '518.003' => ['id' => 12, 'account_code' => '518.003', 'is_active' => true, 'is_synthetic' => false],
+        ], 'children' => [10 => 2]];
+        $group = ['concept' => 'service', 'kind' => 'service', 'account' => '518'];
+
+        self::assertSame('518.003', $this->invoke('catalogTargetFromHistory', $chart, ['518.001' => 3, '518.003' => 161], $group));
+        self::assertNull($this->invoke('catalogTargetFromHistory', $chart, [], $group));
     }
 
     public function testExistingPreferredCodeMustBeAnalyticUnderExpectedParent(): void
@@ -152,10 +164,25 @@ final class AccountingSetupAnalysisServiceTest extends TestCase
                 ],
             ],
             'children' => [],
-        ], '502', 'Elektrická energie', &$reserved]);
+        ], [], '502', 'Elektrická energie', &$reserved]);
 
         self::assertSame('502.100', $proposal['account_code']);
         self::assertTrue($proposal['create']);
+    }
+
+    public function testAiAnalyticUnderStructuredSyntheticUsesMostUsedAnalytic(): void
+    {
+        $service = (new ReflectionClass(AccountingSetupAnalysisService::class))->newInstanceWithoutConstructor();
+        $method = new ReflectionMethod(AccountingSetupAnalysisService::class, 'nextAiAnalytic');
+        $reserved = [];
+        $chart = ['by_code' => ['518' => [
+            'id' => 30, 'account_code' => '518', 'account_type' => 'expense', 'normal_side' => 'debit',
+            'is_active' => true, 'is_synthetic' => true,
+        ]], 'children' => [30 => 3]];
+
+        $proposal = $method->invokeArgs($service, [$chart, ['518.003' => 12, '518.001' => 4, '501.100' => 40], '518', 'Ostatní služby', &$reserved]);
+        self::assertSame(['account_code' => '518.003', 'create' => false], $proposal);
+        self::assertNull($method->invokeArgs($service, [$chart, [], '518', 'Ostatní služby', &$reserved]));
     }
 
     public function testClassificationCoverageIsSafeForEmptyAndPartialHistory(): void

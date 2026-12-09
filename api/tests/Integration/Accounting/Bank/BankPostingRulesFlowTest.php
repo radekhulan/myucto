@@ -19,7 +19,7 @@ final class BankPostingRulesFlowTest extends BankPostingTestCase
     public function testSetupAnalysisLearnsRuleFromConsistentlyPostedHistory(): void
     {
         $statement = $this->statement();
-        foreach ([420.0, 440.0] as $amount) {
+        foreach ([420.0, 440.0, 450.0] as $amount) {
             $transactionId = $this->transaction($statement, -$amount, [
                 'counterparty_account' => '1000000005',
                 'counterparty_bank' => '0100',

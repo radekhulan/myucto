@@ -20,8 +20,8 @@ final class AutomationWizardAction
     public function analysis(Request $request, Response $response): Response
     {
         $supplierId = (int) $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 0);
-        $months = max(1, min(60, (int) ($request->getQueryParams()['months_back'] ?? 27)));
-        return Json::ok($response, $this->proposals->analyze($supplierId, $months));
+        $months = max(1, min(60, (int) ($request->getQueryParams()['months_back'] ?? 60)));
+        return Json::ok($response, $this->proposals->analyze($supplierId, $months, true));
     }
 
     public function apply(Request $request, Response $response): Response

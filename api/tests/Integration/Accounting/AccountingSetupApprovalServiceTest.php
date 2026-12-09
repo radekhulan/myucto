@@ -994,10 +994,12 @@ final class AccountingSetupApprovalServiceTest extends BankPostingTestCase
     {
         $supplierId = $this->cloneSupplier('double_entry');
         $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplierId);
+        $this->periods->create($supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
         $issue = self::YEAR . '-07-02';
         $vatRateId = (int) $this->db->pdo()->query('SELECT id FROM vat_rates ORDER BY id LIMIT 1')->fetchColumn();
 
-        foreach ([1, 2] as $index) {
+        foreach ([1, 2, 3, 4] as $index) {
+            $history = $index === 4;
             $this->db->pdo()->prepare(
                 'INSERT INTO clients
                     (supplier_id, company_name, street, city, zip, country_id, main_email,
@@ -1021,7 +1023,7 @@ final class AccountingSetupApprovalServiceTest extends BankPostingTestCase
             )->execute([
                 $supplierId,
                 $vendorId,
-                "SYN-SMALL-00{$index}",
+                $history ? 'SYN-SMALL-HIST' : "SYN-SMALL-00{$index}",
                 $issue,
                 $issue,
                 $issue,
@@ -1034,9 +1036,23 @@ final class AccountingSetupApprovalServiceTest extends BankPostingTestCase
                 'INSERT INTO purchase_invoice_items
                     (purchase_invoice_id, description, quantity, unit, unit_price_without_vat, vat_rate_id,
                      vat_rate_snapshot, total_without_vat, total_vat, total_with_vat, order_index,
-                     vat_classification_code, is_fixed_asset, expense_kind)
-                 VALUES (?, ?, 1, "ks", 20000, ?, 0, 20000, 0, 20000, 0, "40", 0, NULL)'
-            )->execute([$invoiceId, "Syntetický notebook {$index}", $vatRateId]);
+                     vat_classification_code, is_fixed_asset, expense_kind, expense_account_code)
+                 VALUES (?, ?, 1, "ks", 20000, ?, 0, 20000, 0, 20000, 0, "40", 0, ?, ?)'
+            )->execute([
+                $invoiceId,
+                $history ? 'Syntetická tiskárna' : "Syntetický notebook {$index}",
+                $vatRateId,
+                $history ? 'small_asset' : null,
+                $history ? '501.900' : null,
+            ]);
+            if ($history) {
+                // Katalog míří jen na analytiku, kterou firma v historii skutečně používá.
+                $this->posting->postDocument($supplierId, 'purchase_invoice', $invoiceId,
+                    $this->posting->buildFromPurchaseInvoice($supplierId, $invoiceId), [
+                        'entry_date' => $issue, 'posted' => true,
+                        'posted_at' => date('Y-m-d H:i:s'), 'posted_by' => $this->userId,
+                    ]);
+            }
         }
 
         $jobs = $this->container->get(ImportJobRepository::class);
@@ -1059,8 +1075,8 @@ final class AccountingSetupApprovalServiceTest extends BankPostingTestCase
         self::assertCount(1, $rules);
         self::assertNull($rules[0]['proposal_json']['vendor_client_id']);
         self::assertSame('notebook', $rules[0]['proposal_json']['description_contains']);
-        self::assertSame('501.200', $rules[0]['proposal_json']['target_account_code']);
-        self::assertSame(2, $rules[0]['occurrence_count']);
+        self::assertSame('501.900', $rules[0]['proposal_json']['target_account_code']);
+        self::assertSame(3, $rules[0]['occurrence_count']);
     }
 
     /** @return list<string> */
