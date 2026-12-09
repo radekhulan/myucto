@@ -80,6 +80,20 @@ final class InternalDocumentService
         return $this->get($supplierId, $id);
     }
 
+    /**
+     * Ověří šablonu opakovaného dokladu stejnými pravidly jako koncept (druh, popis,
+     * partner, řádky kontace) a vrátí ji v uloženém tvaru. Datum šablona nemá, dosadí se
+     * zástupné; skutečné datum dostane každý výskyt.
+     *
+     * @return array<string,mixed>
+     */
+    public function normalizeTemplate(int $supplierId, array $input): array
+    {
+        $data = $this->normalize($supplierId, ['document_date' => '2000-01-01', 'entry_date' => ''] + $input);
+        unset($data['document_date'], $data['entry_date'], $data['document_links']);
+        return $data;
+    }
+
     public function update(int $supplierId, int $id, array $input, ?int $userId): array
     {
         $this->inTransaction(function () use ($supplierId, $id, $input, $userId): void {
