@@ -335,6 +335,16 @@ export interface InvoiceCashDocument {
   status: 'draft' | 'posted'
 }
 
+/** Dobropis k faktuře v jejím detailu (i koncept a stornovaný). */
+export interface InvoiceCreditNote {
+  id: number
+  varsymbol: string | null
+  status: InvoiceStatus
+  issue_date: string
+  total_with_vat: number
+  currency: string
+}
+
 /**
  * § 31 a § 31a ZDPH — jedna platba rozpisu splátkového nebo platebního kalendáře.
  *
@@ -429,6 +439,8 @@ export interface Invoice {
   payment_schedule?: PaymentScheduleRow[]
   /** Nestornované pokladní doklady k faktuře (úhrada PPD, výplata VPD); jen v detailu. */
   cash_documents?: InvoiceCashDocument[]
+  /** Dobropisy k dokladu (parent_invoice_id), i koncepty a stornované; jen v detailu. */
+  credit_notes?: InvoiceCreditNote[]
   /** Ceny položek zadané včetně DPH (brutto) — DPH se počítá shora koeficientem. */
   prices_include_vat: boolean
   /** Doklad není základem daně z příjmů (§4 osvobození / přefakturace) → vyloučen z DPFO/DPPO i SP/ZP. DPH/KH/tržby nedotčeny. */

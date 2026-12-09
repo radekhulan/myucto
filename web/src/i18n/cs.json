@@ -27658,6 +27658,13 @@
       "paid_out": "Vyplaceno pokladním dokladem",
       "draft": "koncept"
     },
+    "credit_notes": {
+      "title": "Dobropisy",
+      "number": "Dobropis",
+      "status": "Stav",
+      "total": "Dobropisováno celkem",
+      "total_hint": "jen vystavené, bez konceptů a storen"
+    },
     "cancel_or_credit": "Storno / dobropis",
     "cancel_credit_note": "Storno dobropisu",
     "delete_cancelled": "Smazat (storno + originál)",

@@ -57470,6 +57470,19 @@ components:
               issue_date: { type: string, format: date }
               total_amount: { type: number, format: float }
               status: { type: string, enum: [draft, posted] }
+        credit_notes:
+          type: array
+          description: "Dobropisy k tomuto dokladu (parent_invoice_id), včetně konceptů a stornovaných, seřazené podle data vystavení. Jen doklady téže firmy. Jen v detailu, u dokladu bez dobropisů prázdné pole."
+          items:
+            type: object
+            required: [id, varsymbol, status, issue_date, total_with_vat, currency]
+            properties:
+              id: { type: integer, format: int64 }
+              varsymbol: { type: [string, "null"], description: "Číslo dobropisu; null u konceptu bez čísla." }
+              status: { type: string, enum: [draft, issued, sent, reminded, paid, cancelled] }
+              issue_date: { type: string, format: date }
+              total_with_vat: { type: number, description: "Částka dobropisu s DPH v jeho měně (záporná)." }
+              currency: { type: string, description: "ISO kód měny dobropisu." }
         other_item_id:
           type: [integer, "null"]
           format: int64

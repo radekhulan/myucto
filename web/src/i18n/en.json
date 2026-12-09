@@ -27658,6 +27658,13 @@
       "paid_out": "Paid out by cash document",
       "draft": "draft"
     },
+    "credit_notes": {
+      "title": "Credit notes",
+      "number": "Credit note",
+      "status": "Status",
+      "total": "Total credited",
+      "total_hint": "issued only, excluding drafts and cancelled"
+    },
     "cancel_or_credit": "Cancel / credit note",
     "cancel_credit_note": "Cancel credit note",
     "delete_cancelled": "Delete (cancellation + original)",
