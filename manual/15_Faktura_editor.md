@@ -830,7 +830,7 @@ V podvojném účetnictví vidí účetní pod šipkou na konci řádku vedle ú
 
 - **Předkontace** vybere předkontaci řádku. Doplní výnosový účet položky (strana Dal) a pohledávku
   (strana MD), pokud je řádek ještě nemá. Vyplněný účet má vždy přednost.
-- **Účet MD (pohledávka)** je protiúčet řádku. Prázdné pole použije pohledávku z předkontace
+- **Účet MD** je protiúčet řádku (pohledávka). Prázdné pole použije pohledávku z předkontace
   dokladu (obvykle 311). Zadat lze 311 nebo její analytiku, protože úhrada vydané faktury v bance,
   pokladně i zápočtem odúčtovává pohledávku 311. Všechny řádky dokladu musí mít stejný protiúčet.
 
