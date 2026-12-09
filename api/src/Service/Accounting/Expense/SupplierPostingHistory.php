@@ -112,7 +112,7 @@ final class SupplierPostingHistory
     private function documents(int $supplierId, int $vendorId, ?string $ceiling, ?int $excludeInvoiceId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT d.id, d.dt, coa.account_code, SUM(jel.amount) amount
+            'SELECT d.id, d.dt, coa.account_code, SUM(jel.signed_amount) amount
                FROM (
                     SELECT pi.id, COALESCE(pi.tax_date, pi.issue_date) dt, je.id entry_id
                       FROM purchase_invoices pi
