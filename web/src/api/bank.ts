@@ -195,6 +195,8 @@ export interface BankTransaction {
       direction: 'out' | 'in'
       own_account_label: string | null
       pair: { tx_id: number; statement_id: number; posted_at: string; entry_id: number | null } | null
+      /** Převod mezi účty v různých měnách: automatika ho jen označí, zaúčtuje se ručně. */
+      cross_currency?: boolean
     }
   } | null
 }

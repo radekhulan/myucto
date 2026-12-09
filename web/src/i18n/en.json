@@ -29513,7 +29513,9 @@
       "tooltip_out": "Outgoing transfer to your account {account}",
       "tooltip_in": "Incoming transfer from your account {account}",
       "pair_link": "Other leg ({date})",
-      "pair_missing": "Other leg not received yet"
+      "pair_missing": "Other leg not received yet",
+      "cross_currency": "Different currencies: post manually",
+      "cross_currency_hint": "Automation does not post a transfer between accounts in different currencies. Post both legs manually through account 261 and the exchange difference to 563 or 663."
     },
     "templates": {
       "title": "Rule templates",

@@ -29513,7 +29513,9 @@
       "tooltip_out": "Odchozí převod na váš účet {account}",
       "tooltip_in": "Příchozí převod z vašeho účtu {account}",
       "pair_link": "Druhá noha ({date})",
-      "pair_missing": "Druhá noha zatím nedorazila"
+      "pair_missing": "Druhá noha zatím nedorazila",
+      "cross_currency": "Různé měny: zaúčtujte ručně",
+      "cross_currency_hint": "Převod mezi účty v různých měnách automatika nezaúčtuje. Zaúčtujte obě nohy ručně přes účet 261 a kurzový rozdíl na 563 nebo 663."
     },
     "templates": {
       "title": "Šablony pravidel",

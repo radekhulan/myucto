@@ -648,7 +648,13 @@ Obě nohy se propojí, jakmile dorazí ve výpisech. V detailu výpisu lze přej
 
 Variabilní symbol pro spárování převodu potřeba není. Za jistou shodu MyÚčto považuje převod, jehož protiúčet je evidovaný vlastní bankovní účet firmy a na tomto účtu v okně sedmi dní leží právě jeden protipohyb s opačnou částkou ve stejné měně, jehož protiúčtem je zpětně účet prvního pohybu. Takový převod spáruje hned při načtení výpisu, dřív než by pohyb nabídl k úhradě faktury, a zaúčtuje ho podle nastavené úrovně automatiky. Pokud odpovídá víc protipohybů, protipohyb patří jiné firmě, je v jiné měně, ignorovaný nebo už spárovaný s dokladem, mzdami či ostatní položkou, převod se tímto způsobem nespáruje.
 
-Převod mezi účty v různých měnách systém pouze označí k ručnímu zaúčtování, protože je potřeba zohlednit kurzový rozdíl. Pokud už existuje podobný ruční zápis přes 261, automatika upozorní na možné zdvojení a bez kontroly jej nezaúčtuje. Stejné varování se zobrazí při ručním zadání převodu, ke kterému už existuje bankovní transakce.
+Protiúčet se porovnává v národním tvaru i jako IBAN, takže `CZ.. 0800 ...` i `.../0800` označují tentýž vlastní účet.
+
+Některé banky u odchozího převodu protiúčet neuvedou, jen název příjemce. Takový pohyb MyÚčto uzná za vlastní převod, pokud se protistrana jmenuje stejně jako firma (bez ohledu na diakritiku, velká písmena, právní formu a zkrácení názvu bankou) a na jiném vlastním účtu v okně sedmi dní leží právě jedna druhá noha, jejímž protiúčtem je účet tohoto výpisu. Návrh pro takový pohyb se nikdy nezaúčtuje automaticky, ani při úrovni automatiky **Automaticky**. Když druhá noha dorazí v pozdějším výpisu, MyÚčto při jejím zpracování označí i dříve načtenou nohu.
+
+Převod mezi účty v různých měnách (například z korunového na eurový účet) systém pouze označí k ručnímu zaúčtování, protože je potřeba zohlednit kurzový rozdíl. Obě nohy se v seznamu pohybů zobrazí jako **Převod mezi účty** s poznámkou o ručním zaúčtování, nenabízejí se ke spárování s fakturou a ve frontě **K zaúčtování** jsou mezi blokovanými návrhy. Nohy se propojí, když jejich korunové protihodnoty podle kurzu ČNB ke dni každé nohy se liší nejvýš o 5 % a v okně sedmi dní odpovídá právě jedna druhá noha. Pokud už existuje podobný ruční zápis přes 261, automatika upozorní na možné zdvojení a bez kontroly jej nezaúčtuje. Stejné varování se zobrazí při ručním zadání převodu, ke kterému už existuje bankovní transakce.
+
+Pohyby načtené dřív, než MyÚčto převod uměl takto rozpoznat, vyhodnotíte znovu akcí **Přepárovat výpis** u výpisu obou účtů.
 
 Vlastní převod s datem před známým začátkem účetnictví zůstane ve výpisu bez zaúčtování. Platí to i pro starší období, které dříve vzniklo automaticky při zaúčtování. Pokud starší převod patří do deníku, lze návrh schválit v odpovídajícím otevřeném období založeném ručně nebo převodem účetnictví.
 

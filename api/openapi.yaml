@@ -59182,6 +59182,9 @@ components:
             statement_id: { type: integer, format: int64 }
             posted_at: { type: string, format: date }
             entry_id: { type: [integer, "null"], format: int64 }
+        cross_currency:
+          type: boolean
+          description: Převod mezi účty v různých měnách. Automatika ho jen označí, zaúčtuje se ručně s kurzovým rozdílem.
 
     BankMatchSuggestionCandidate:
       type: object

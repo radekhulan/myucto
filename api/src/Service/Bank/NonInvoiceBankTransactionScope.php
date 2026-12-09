@@ -11,6 +11,8 @@ use MyInvoice\Service\Nonprofit\Membership\MembershipBankPaymentGuard;
  *
  *   - **vlastní převod** — druhá noha leží na jiném vlastním účtu; pozná se podle návrhu
  *     zaúčtování `source = 'transfer'` ({@see \MyInvoice\Service\Accounting\Bank\TransferPairService}),
+ *     i zablokovaného (převod mezi měnami, uzavřené období) nebo čekajícího na kontrolu
+ *     zdvojení: fakturu nečeká ani takový pohyb, jen ruční zaúčtování,
  *   - **mzdová platba** — visí v `payroll_payment_matches`, stejně jako `payroll_matched`
  *     v {@see \MyInvoice\Service\Payroll\Payment\PayrollBankEvidenceGuard::postingInfo()},
  *   - **pohyb zaúčtovaný mimo saldokontní účty** — platba daně (341/342/343), odvod
@@ -40,7 +42,7 @@ final class NonInvoiceBankTransactionScope
              WHERE non_invoice_transfer.supplier_id = $supplierId
                AND non_invoice_transfer.bank_transaction_id = $transactionIdSql
                AND non_invoice_transfer.source = 'transfer'
-               AND non_invoice_transfer.status IN ('pending', 'approved', 'auto_posted'))";
+               AND non_invoice_transfer.status IN ('pending', 'needs_input', 'blocked', 'approved', 'auto_posted'))";
     }
 
     /**

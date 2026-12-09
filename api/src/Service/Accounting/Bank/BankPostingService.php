@@ -5784,12 +5784,18 @@ final class BankPostingService
             "SELECT bt.id AS tx_id, bt.amount, bt.counterparty_account, bt.counterparty_bank,
                     CASE WHEN m.out_transaction_id = bt.id THEN m.in_transaction_id ELSE m.out_transaction_id END AS pair_tx_id,
                     pair_bt.statement_id AS pair_statement_id, pair_bt.posted_at AS pair_posted_at,
-                    pair_je.id AS pair_entry_id
+                    pair_bs.account_number AS pair_account, pair_bs.bank_code AS pair_bank,
+                    pair_je.id AS pair_entry_id,
+                    (SELECT ts.note FROM bank_posting_suggestions ts
+                      WHERE ts.supplier_id = " . (int) $supplierId . " AND ts.bank_transaction_id = bt.id
+                        AND ts.source = 'transfer' AND ts.status IN ('pending', 'needs_input', 'blocked')
+                      ORDER BY ts.id DESC LIMIT 1) AS transfer_note
                FROM bank_transactions bt
           LEFT JOIN bank_transfer_matches m ON m.supplier_id = ?
                  AND (m.out_transaction_id = bt.id OR m.in_transaction_id = bt.id)
           LEFT JOIN bank_transactions pair_bt ON pair_bt.id = CASE
                     WHEN m.out_transaction_id = bt.id THEN m.in_transaction_id ELSE m.out_transaction_id END
+          LEFT JOIN bank_statements pair_bs ON pair_bs.id = pair_bt.statement_id
           LEFT JOIN journal_entries pair_je ON pair_je.supplier_id = ? AND pair_je.source_type = 'bank'
                  AND pair_je.source_id = pair_bt.id AND pair_je.reversed_by IS NULL
               WHERE bt.id IN ($ph)
@@ -5798,12 +5804,18 @@ final class BankPostingService
         $transfers->execute(array_merge([$supplierId, $supplierId], $txIds));
         foreach ($transfers->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $txId = (int) $row['tx_id'];
-            if (!isset($out[$txId])) continue;
+            // Zablokovaný návrh (převod mezi měnami) nebo kontrola zdvojení nemá pending
+            // návrh ani zápis, převodem ale pohyb je a fakturu nečeká.
+            $out[$txId] ??= ['status' => null];
             $label = null;
-            $counterpartyCanonical = AccountNumberNormalizer::canonical((string) ($row['counterparty_account'] ?? ''));
+            // Noha bez protiúčtu (banka uvedla jen název firmy) míří na účet spárované nohy.
+            $ownAccount = trim((string) ($row['counterparty_account'] ?? '')) !== ''
+                ? [(string) $row['counterparty_account'], $row['counterparty_bank']]
+                : [(string) ($row['pair_account'] ?? ''), $row['pair_bank'] ?? null];
+            $counterpartyCanonical = AccountNumberNormalizer::canonical($ownAccount[0]);
             $counterpartyBank = AccountNumberNormalizer::canonicalBankCode(
-                $row['counterparty_bank'] !== null ? (string) $row['counterparty_bank'] : null,
-                (string) ($row['counterparty_account'] ?? ''),
+                $ownAccount[1] !== null ? (string) $ownAccount[1] : null,
+                $ownAccount[0],
             );
             foreach ($ownAccounts as $account) {
                 if ($counterpartyCanonical !== (string) $account['account_canonical']) continue;
@@ -5825,6 +5837,7 @@ final class BankPostingService
                 'direction' => (float) $row['amount'] < 0 ? 'out' : 'in',
                 'own_account_label' => $label,
                 'pair' => $pair,
+                'cross_currency' => ($row['transfer_note'] ?? null) === 'cross_currency',
             ];
             $out[$txId]['suggestion_source'] = 'transfer';
         }

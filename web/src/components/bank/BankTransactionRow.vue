@@ -570,6 +570,10 @@ function candidateReject() {
             {{ t('bank.transfer.pair_link', { date: formatDate(tx.posting.transfer.pair.posted_at) }) }}
           </RouterLink>
           <span v-else class="text-[11px] text-neutral-400 whitespace-nowrap">{{ t('bank.transfer.pair_missing') }}</span>
+          <span v-if="tx.posting.transfer.cross_currency" data-test="tx-transfer-cross-currency"
+            class="text-[11px] text-warning-600 whitespace-nowrap" :title="t('bank.transfer.cross_currency_hint')">
+            {{ t('bank.transfer.cross_currency') }}
+          </span>
         </div>
       </td>
       <td v-if="showCounterAccount" class="px-3 py-2 font-mono text-xs whitespace-nowrap">
@@ -662,6 +666,10 @@ function candidateReject() {
         </RouterLink>
         <span v-else-if="isDoubleEntry && tx.posting?.transfer" class="text-[11px] text-neutral-400 whitespace-nowrap">
           {{ t('bank.transfer.pair_missing') }}
+        </span>
+        <span v-if="isDoubleEntry && tx.posting?.transfer?.cross_currency" class="text-[11px] text-warning-600 whitespace-nowrap"
+          :title="t('bank.transfer.cross_currency_hint')">
+          {{ t('bank.transfer.cross_currency') }}
         </span>
       </div>
     </div>
