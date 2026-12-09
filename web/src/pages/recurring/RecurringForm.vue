@@ -797,7 +797,8 @@ onMounted(async () => {
         form.value.note_below_items = inv.note_below_items ?? ''
         form.value.payment_variable_symbol = inv.payment_variable_symbol ?? ''
         // Slevová položka se do šablony nepřenáší — drží se jako discount_percent.
-        form.value.items = inv.items.filter(it => it.item_kind !== 'discount').map((it, i) => ({
+        // Řádek recyklačního příspěvku taky ne: generátor ho při vystavení doplní z karty.
+        form.value.items = inv.items.filter(it => it.item_kind !== 'discount' && !((it.fee_type_id ?? 0) > 0)).map((it, i) => ({
           item_kind: isTextItem(it) ? 'text' as const : 'standard' as const,
           description: it.description,
           quantity: it.quantity,
