@@ -498,9 +498,11 @@ Zálohová faktura nemá DUZP, daňový doklad k záloze se vystaví po platbě.
 
 #### Zaokrouhlení úhrady
 
-U pole **Zaokrouhlení** lze zvolit **Automaticky pro hotovost v Kč**, **Nezaokrouhlovat** nebo
-**Na celé Kč**. Pro dobírku nebo převod lze celé koruny zapnout ručně. U dobírky tuto volbu
-používejte pouze při hotovostní úhradě. Platba kartou se nezaokrouhluje.
+U pole **Zaokrouhlení** lze zvolit **Automaticky pro hotovost v Kč**, **Nezaokrouhlovat**,
+**Na celé Kč** nebo **Na celé Kč včetně karty**. Pro dobírku nebo převod lze celé koruny zapnout ručně
+volbou **Na celé Kč**. U dobírky tuto volbu používejte pouze při hotovostní úhradě. Platbu kartou
+zaokrouhlí jen **Na celé Kč včetně karty**, například když prodejna zadává částku do platebního
+terminálu ručně. Do terminálu pak zadávejte zaokrouhlenou částku k úhradě.
 
 Nová faktura dostane režim podle nastavení firmy: `Nastavení`, záložka **Fakturace**, volba
 **Zaokrouhlení nových faktur** (výchozí **Automaticky pro hotovost v Kč**). Stejný režim dostanou

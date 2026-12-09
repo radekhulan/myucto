@@ -2096,8 +2096,11 @@ function itemRowMenuActions(index: number): RowAction[] {
 
 const roundingAvailable = computed(() =>
   ['invoice', 'credit_note'].includes(form.value.invoice_type)
-  && form.value.currency === 'CZK'
-  && form.value.payment_method !== 'card')
+  && form.value.currency === 'CZK')
+
+// Platbu kartou zaokrouhlí jen `whole_czk_card` (InvoiceRounding::adjustment()).
+const cardNotRounded = computed(() =>
+  form.value.payment_method === 'card' && ['auto', 'whole_czk'].includes(form.value.rounding_mode))
 
 // Live výpočet sumace na frontendu (server přepočítá při uložení)
 const computed_totals = computed(() => {
@@ -2173,7 +2176,8 @@ const computed_totals = computed(() => {
 
   const unroundedPayable = round2(totalBase + totalVat - form.value.advance_paid_amount)
   const shouldRound = roundingAvailable.value
-    && (form.value.rounding_mode === 'whole_czk'
+    && (form.value.rounding_mode === 'whole_czk_card'
+      || (form.value.rounding_mode === 'whole_czk' && form.value.payment_method !== 'card')
       || (form.value.rounding_mode === 'auto' && form.value.payment_method === 'cash'))
   const roundedPayable = shouldRound
     ? (Math.sign(unroundedPayable) * Math.round(Math.abs(unroundedPayable)) || 0)
@@ -3590,8 +3594,9 @@ useWindowTitle(
                 <option value="auto">{{ t('invoice.rounding.auto') }}</option>
                 <option value="none">{{ t('invoice.rounding.none') }}</option>
                 <option value="whole_czk">{{ t('invoice.rounding.whole_czk') }}</option>
+                <option value="whole_czk_card">{{ t('invoice.rounding.whole_czk_card') }}</option>
               </select>
-              <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(roundingAvailable ? 'invoice.rounding.hint' : 'invoice.rounding.unavailable') }}</p>
+              <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
             </div>
             <div v-if="showReverseChargeUI">
               <label class="flex items-center gap-2 text-sm text-neutral-700">

@@ -28050,8 +28050,10 @@
       "auto": "Automaticky pro hotovost v Kč",
       "none": "Nezaokrouhlovat",
       "whole_czk": "Na celé Kč",
+      "whole_czk_card": "Na celé Kč včetně karty",
       "hint": "Částka k úhradě po odečtu zálohy se zaokrouhlí na nejbližší korunu. Základ a DPH se nemění. U dobírky zaokrouhlujte jen při hotovostní úhradě.",
-      "unavailable": "Zaokrouhlení je dostupné pro faktury a dobropisy v Kč kromě plateb kartou."
+      "unavailable": "Zaokrouhlení je dostupné pro faktury a dobropisy v Kč.",
+      "card_not_rounded": "Platbu kartou zaokrouhlí jen volba Na celé Kč včetně karty."
     },
     "prices_include_vat": "Ceny zadávám včetně DPH",
     "prices_include_vat_hint": "Ceny položek jsou s DPH (brutto); DPH se počítá shora koeficientem, takže celek sedí na haléř.",

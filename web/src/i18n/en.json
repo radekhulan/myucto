@@ -28050,8 +28050,10 @@
       "auto": "Automatically for cash in CZK",
       "none": "Do not round",
       "whole_czk": "To whole CZK",
+      "whole_czk_card": "Whole CZK incl. card",
       "hint": "The amount due after deducting advances is rounded to the nearest crown. The tax base and VAT stay unchanged. Round cash on delivery only when paid in cash.",
-      "unavailable": "Rounding is available for invoices and credit notes in CZK except card payments."
+      "unavailable": "Rounding is available for invoices and credit notes in CZK.",
+      "card_not_rounded": "Card payments are rounded only with Whole CZK incl. card."
     },
     "prices_include_vat": "Item prices include VAT",
     "prices_include_vat_hint": "Item prices are gross (incl. VAT); VAT is calculated top-down so the total matches to the cent.",

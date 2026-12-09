@@ -1201,6 +1201,7 @@ async function confirmTaxRepDelete() {
               <option value="auto">{{ t('invoice.rounding.auto') }}</option>
               <option value="none">{{ t('invoice.rounding.none') }}</option>
               <option value="whole_czk">{{ t('invoice.rounding.whole_czk') }}</option>
+              <option value="whole_czk_card">{{ t('invoice.rounding.whole_czk_card') }}</option>
             </select>
             <p class="text-xs text-neutral-500 mt-1">{{ t('settings.default_rounding_mode_hint') }}</p>
           </div>
