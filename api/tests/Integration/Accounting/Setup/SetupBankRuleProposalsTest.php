@@ -217,7 +217,10 @@ final class SetupBankRuleProposalsTest extends BankPostingTestCase
     /** @param list<array{0:string,1:string,2:float}> $lines */
     private function postLines(int $txId, array $lines): void
     {
-        $map = $this->accounts->codeToIdMap($this->supplierId);
+        foreach ($lines as $line) {
+            $this->ensureAccount($line[0]);
+        }
+        $map = $this->accounts->codeToIdMap($this->supplierId, null, true);
         $this->journal->insert([
             'supplier_id' => $this->supplierId,
             'period_id' => $this->periodId,
@@ -231,6 +234,23 @@ final class SetupBankRuleProposalsTest extends BankPostingTestCase
         ], array_map(static fn (array $line): array => [
             'account_id' => $map[$line[0]]['id'], 'side' => $line[1], 'amount' => $line[2],
         ], $lines));
+    }
+
+    /** Analytiku, kterou osnova čisté DB nemá, založí pod její syntetikou (transakce testu ji vrátí). */
+    private function ensureAccount(string $code): void
+    {
+        if ($this->accounts->codeExists($this->supplierId, $code, true)) {
+            return;
+        }
+        $parent = $this->accounts->findByCode($this->supplierId, substr($code, 0, 3));
+        self::assertNotNull($parent, 'Syntetický účet ' . substr($code, 0, 3) . ' v osnově chybí.');
+        $this->accounts->insert($this->supplierId, [
+            'account_code' => $code,
+            'name' => 'Syntetická analytika ' . $code,
+            'account_type' => $parent['account_type'],
+            'normal_side' => $parent['normal_side'],
+            'parent_id' => (int) $parent['id'],
+        ]);
     }
 
     private function ownAccount(string $account, string $suffix): void
