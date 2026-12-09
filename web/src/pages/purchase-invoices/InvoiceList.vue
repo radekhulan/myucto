@@ -28,7 +28,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
-import InvoiceBookMenu from '@/components/invoices/InvoiceBookMenu.vue'
+import { useBookDownloadActions } from '@/composables/useBookDownloadActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import BulkActionsDialog from '@/components/bulk/BulkActionsDialog.vue'
 import { useListBulkActions } from '@/components/bulk/useListBulkActions'
@@ -730,6 +730,13 @@ async function refreshLoadedPages() {
 type PurchaseListParams = NonNullable<Parameters<typeof purchaseInvoicesApi.listGrouped>[0]>
 let loadedParams: PurchaseListParams = {}
 const purchaseBookUrl = (format: 'pdf' | 'xlsx') => purchaseInvoicesApi.bookUrl(listParams(), format)
+const purchaseBook = useBookDownloadActions({
+  labelKey: 'invoice.book_received',
+  urlFor: purchaseBookUrl,
+  fallbackFilename: 'kniha-prijatych-faktur',
+  show: () => auth.canRead('purchase_invoices'),
+  keyPrefix: 'purchase-book',
+})
 function listParams(): PurchaseListParams {
   return {
     status:        statusFilter.value || undefined,
@@ -777,7 +784,7 @@ const bulk = useListBulkActions({
   listQuery: () => purchaseListFilterParams(listParams()),
   total,
 })
-const headerActions = computed<ActionItem[]>(() => [bulk.menuItem.value])
+const headerActions = computed<ActionItem[]>(() => [bulk.menuItem.value, ...purchaseBook.actions()])
 const listNav = useListNavigationSource('purchase-invoices', () => ({
   ids: flatRows.value.map(inv => inv.id),
   page: page.value,
@@ -1131,14 +1138,7 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
           {{ t('purchase_invoice.extraction_review.open_count', { count: reviewableIds.length }) }}
         </button>
-        <InvoiceBookMenu
-          v-if="auth.canRead('purchase_invoices')"
-          :label="t('invoice.book_received')"
-          :url-for="purchaseBookUrl"
-          fallback-filename="kniha-prijatych-faktur"
-          class="max-md:-order-1"
-        />
-        <ActionBar v-if="bulk.canUse.value" :actions="headerActions" data-test="purchase-more-actions" />
+        <ActionBar v-if="bulk.canUse.value || auth.canRead('purchase_invoices')" :actions="headerActions" data-test="purchase-more-actions" />
         <RouterLink
           v-if="auth.canWrite('purchase_invoices.create') || auth.isDemo"
           to="/purchase-invoices/new"

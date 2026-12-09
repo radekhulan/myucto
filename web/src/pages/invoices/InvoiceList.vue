@@ -31,7 +31,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import MultiSelectFilter, { type MultiSelectOption } from '@/components/ui/MultiSelectFilter.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
-import InvoiceBookMenu from '@/components/invoices/InvoiceBookMenu.vue'
+import { useBookDownloadActions } from '@/composables/useBookDownloadActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import BulkActionsDialog from '@/components/bulk/BulkActionsDialog.vue'
 import { useListBulkActions } from '@/components/bulk/useListBulkActions'
@@ -1082,6 +1082,13 @@ function listParams(): InvoiceListParams {
   }
 }
 const invoiceBookUrl = (format: 'pdf' | 'xlsx') => invoicesApi.bookUrl(listParams(), format)
+const invoiceBook = useBookDownloadActions({
+  labelKey: 'invoice.book_issued',
+  urlFor: invoiceBookUrl,
+  fallbackFilename: 'kniha-vystavenych-faktur',
+  show: () => auth.canRead('invoices'),
+  keyPrefix: 'invoice-book',
+})
 const bulk = useListBulkActions({
   target: 'invoice',
   selectedIds,
@@ -1102,6 +1109,7 @@ const headerActions = computed<ActionItem[]>(() => [
     run: () => { originalPdfBulkOpen.value = true },
   },
   bulk.menuItem.value,
+  ...invoiceBook.actions(),
 ])
 const listNav = useListNavigationSource('invoices', () => ({
   ids: flatRows.value.map(inv => inv.id),
@@ -1450,14 +1458,7 @@ useWindowRefresh(refreshLoadedPages,
             {{ t('invoice.client_edit') }}
           </RouterLink>
         </template>
-        <InvoiceBookMenu
-          v-if="auth.canRead('invoices')"
-          :label="t('invoice.book_issued')"
-          :url-for="invoiceBookUrl"
-          fallback-filename="kniha-vystavenych-faktur"
-          class="max-md:-order-1"
-        />
-        <ActionBar v-if="bulk.canUse.value || canUploadOriginals" :actions="headerActions" data-test="invoice-more-actions" />
+        <ActionBar v-if="bulk.canUse.value || canUploadOriginals || auth.canRead('invoices')" :actions="headerActions" data-test="invoice-more-actions" />
         <RouterLink
           v-if="auth.canWrite('invoices.create') || auth.isDemo"
           to="/invoices/new"
