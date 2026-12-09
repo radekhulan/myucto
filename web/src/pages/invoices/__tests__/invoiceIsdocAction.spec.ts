@@ -86,14 +86,14 @@ describe('stažení ISDOC v detailu vydané faktury', () => {
     m.invoice.calendar_id = null
   })
 
-  it.each(['issued', 'sent', 'reminded', 'paid'])('nabízí stažení ve stavu %s v Pokročilé', async status => {
+  it.each(['issued', 'sent', 'reminded', 'paid'])('nabízí stažení ve stavu %s ve skupině Doklady a export', async status => {
     m.invoice.status = status
     const items = await actions()
     expect(isdocAction(items)).toMatchObject({
-      label: 'invoice.download_isdoc', tier: 'advanced', variant: 'neutral',
+      label: 'invoice.download_isdoc', tier: 'overflow', group: 'common.action_groups.documents', variant: 'neutral',
       icon: 'download', href: '/api/invoices/9/isdoc?supplier_id=1', download: true,
     })
-    expect(items[items.findIndex(a => a.key === 'isdoc') + 1]?.key).toBe('rebuild-snapshots')
+    expect(items[items.findIndex(a => a.key === 'isdoc') - 1]?.key).toBe('pdf')
   })
 
   it.each(['draft', 'cancelled'])('nenabízí export ve stavu %s', async status => {

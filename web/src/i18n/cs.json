@@ -27015,6 +27015,13 @@
     "amount": "Částka",
     "more_actions": "Další akce",
     "advanced": "Pokročilé",
+    "action_groups": {
+      "payments": "Platby a párování",
+      "documents": "Doklady a export",
+      "accounting": "Účetnictví",
+      "communication": "Komunikace",
+      "create": "Vytvořit"
+    },
     "detail": "Detail",
     "archive": "Archivovat",
     "restore": "Obnovit",

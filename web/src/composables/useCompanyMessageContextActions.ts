@@ -12,7 +12,7 @@ import { useSupplierStore } from '@/stores/supplier'
 export function useCompanyMessageContextActions(
   kind: CompanyMessageContextKind,
   targetId: () => number | undefined,
-  options: { conversationOnly?: boolean; onOpened?: () => void } = {},
+  options: { conversationOnly?: boolean; onOpened?: () => void; group?: () => string } = {},
 ) {
   const { t } = useI18n()
   const router = useRouter()
@@ -47,7 +47,7 @@ export function useCompanyMessageContextActions(
 
   return computed<ActionItem[]>(() => {
     if (!targetId() || !auth.canRead('documents.messages')) return []
-    const group = options.conversationOnly ? undefined : t('company_messages.title')
+    const group = options.conversationOnly ? undefined : (options.group?.() ?? t('company_messages.title'))
     return [
       { key: 'context-conversation', label: t('company_message_context.open_topic'), icon: 'send',
         tier: 'overflow', group, disabled: busy.value, run: () => { void open(false) } },

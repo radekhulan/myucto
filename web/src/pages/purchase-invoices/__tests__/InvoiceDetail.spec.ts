@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   accountingRead: true,
   commercial: true,
   isClientRole: false,
+  companyAdmin: false,
   openingBalance: vi.fn(),
   markOpeningBalance: vi.fn(),
   unmarkOpeningBalance: vi.fn(),
@@ -88,6 +89,7 @@ vi.mock('@/stores/auth', () => ({
       : permission === 'accounting.journal.post' ? m.journalPost : true,
     get hasCommercialFeatures() { return m.commercial },
     get isClientRole() { return m.isClientRole },
+    get isCompanyAdminRole() { return m.companyAdmin },
     isSuperadmin: false,
     user: { id: 1 },
   }),
@@ -886,5 +888,76 @@ describe('InvoiceDetail.vue — skladové příjemky', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('PRI-NOVA')
     expect(wrapper.text()).not.toContain('PRI-STARA')
+  })
+})
+
+describe('InvoiceDetail.vue — nabídka akcí', () => {
+  type Action = { key: string; show?: unknown; tier?: string; group?: string; variant?: string; label?: string; run?: () => void }
+  const actionsOf = async () => {
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+    const items = wrapper.getComponent({ name: 'ActionBar' }).props('actions') as Action[]
+    wrapper.unmount()
+    return items.filter(a => a.show === undefined || !!a.show)
+  }
+  const keysOf = (items: Action[], tier: string) => items.filter(a => (a.tier ?? 'secondary') === tier).map(a => a.key)
+
+  beforeEach(() => {
+    m.get.mockReset()
+    m.activity.mockReset()
+    m.activity.mockResolvedValue([])
+    m.stockEnabled = false
+    m.accountingMode = 'double_entry'
+    m.accountingRead = true
+    m.commercial = true
+    m.isClientRole = false
+    m.companyAdmin = false
+    m.openingBalance.mockReset().mockResolvedValue({ in_opening: false, entry_id: null, entry_date: null })
+    if (m.route) m.route.params.id = '258'
+  })
+
+  it('u konceptu je Upravit první sekundární akcí, hned za hlavním krokem', async () => {
+    m.get.mockResolvedValue(makeInvoice({ status: 'draft' }))
+    const items = await actionsOf()
+    expect(keysOf(items, 'secondary')[0]).toBe('edit')
+    expect(items.find(a => a.key === 'force-edit')).toBeUndefined()
+  })
+
+  it('správce má Upravit (force) první v liště, stále jako varovnou akci s potvrzením', async () => {
+    m.companyAdmin = true
+    m.get.mockResolvedValue(makeInvoice({ status: 'received' }))
+    const items = await actionsOf()
+    expect(keysOf(items, 'secondary')[0]).toBe('force-edit')
+    const forceEdit = items.find(a => a.key === 'force-edit')!
+    expect(forceEdit).toMatchObject({ label: 'purchase_invoice.force_edit', variant: 'warning' })
+    expect(items.find(a => a.key === 'edit')).toBeUndefined()
+    // Potvrzení zůstává: bez souhlasu se editor neotevře.
+    m.push.mockReset()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    forceEdit.run!()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(m.push).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('bez práva správce se Upravit (force) nenabízí', async () => {
+    m.get.mockResolvedValue(makeInvoice({ status: 'received' }))
+    expect((await actionsOf()).find(a => a.key === 'force-edit')).toBeUndefined()
+  })
+
+  it('akce v „…“ jsou ve skupinách a storno se smazáním stojí úplně dole', async () => {
+    m.companyAdmin = true
+    m.get.mockResolvedValue(makeInvoice({ status: 'received' }))
+    const items = await actionsOf()
+    for (const a of items.filter(i => i.tier === 'overflow')) expect(a.group, a.key).toBeTruthy()
+    const group = (key: string) => items.find(a => a.key === key)?.group
+    expect(group('payment-calendar')).toBe('common.action_groups.payments')
+    expect(group('vendor')).toBe('common.action_groups.communication')
+    expect(group('expense-template')).toBe('common.action_groups.accounting')
+    expect(group('posting-rule')).toBe('common.action_groups.accounting')
+    for (const key of ['exp-pdf', 'exp-isdoc', 'exp-pohoda']) expect(group(key), key).toBe('common.action_groups.documents')
+    const destructive = keysOf(items, 'destructive')
+    expect(destructive).toContain('t-cancelled')
+    for (const key of destructive) expect(items.find(a => a.key === key)?.variant, key).toBe('danger')
   })
 })

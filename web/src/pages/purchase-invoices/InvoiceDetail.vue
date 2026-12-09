@@ -29,6 +29,7 @@ import { apiErrorMessage } from '@/api/errors'
 import { draftDeletionLockedForClient } from '@/api/locks'
 import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import { documentActionGroups } from '@/components/ui/actionGroups'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilledSm, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import LockedBadge from '@/components/ui/LockedBadge.vue'
@@ -101,7 +102,8 @@ const isDoubleEntry = computed(() => auth.hasCommercialFeatures && supplierStore
 const stockEnabled = computed(() => auth.hasCommercialFeatures && supplierStore.currentSupplier?.stock_enabled === true)
 
 const invoice = ref<PurchaseInvoice | null>(null)
-const messageActions = useCompanyMessageContextActions('purchase_invoice', () => invoice.value?.id)
+const messageActions = useCompanyMessageContextActions('purchase_invoice', () => invoice.value?.id,
+  { group: () => t('common.action_groups.communication') })
 const postingPanelRef = ref<InstanceType<typeof DocumentPostingPanel> | null>(null)
 // Zámek dokladu (F6) — čte se VÝHRADNĚ z BE pole `locked`, FE ze status/booked_at
 // nic neodvozuje. Blokuje mutace jen roli client; staff UI zůstává (autorita je BE).
@@ -983,25 +985,22 @@ const purchaseActions = computed<ActionItem[]>(() => {
   const canTransition = auth.canWrite('purchase_invoices.transition')
   const canDeletePermission = auth.canWrite('purchase_invoices.delete')
   const items: ActionItem[] = []
+  const groups = documentActionGroups(t)
 
-  items.push({ key: 'bank-match', label: t('bank.invoice_match.action'), icon: 'link', tier: 'secondary', variant: 'success',
-    show: canMatchBankPayment.value, disabled: acting.value, run: openBankMatch })
-
+  // Upravit (koncept) i Upravit (force) jako první sekundární akce: v hlavičce hned vedle hlavního kroku.
   items.push({ key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'success',
     show: canEdit.value && w && !lockedForMe.value, to: `/purchase-invoices/${inv.id}/edit` })
+  items.push({ key: 'force-edit', label: t('purchase_invoice.force_edit'), icon: 'edit', tier: 'secondary', variant: 'warning',
+    show: canForceEdit.value, title: t('purchase_invoice.force_edit_hint') as string, run: confirmForceEdit })
 
+  // Skupina určuje, kam sekundární akce spadne v „…“, když se do hlavičky nevejde.
+  items.push({ key: 'bank-match', label: t('bank.invoice_match.action'), icon: 'link', tier: 'secondary', group: groups.payments, variant: 'success',
+    show: canMatchBankPayment.value, disabled: acting.value, run: openBankMatch })
   // Vzájemný zápočet s partnerem: stránka Zápočty předvyplněná dodavatelem a touto fakturou.
-  items.push({ key: 'mutual-offset', label: t('accounting.offsets.mutual_offset_action'), icon: 'swap', tier: 'secondary', variant: 'primary',
+  items.push({ key: 'mutual-offset', label: t('accounting.offsets.mutual_offset_action'), icon: 'swap', tier: 'secondary', group: groups.payments, variant: 'primary',
     show: isDoubleEntry.value && auth.canWrite('accounting.offsets') && ['invoice', 'receipt'].includes(inv.document_kind)
       && ['received', 'booked'].includes(inv.status) && (inv.currency ?? 'CZK') === 'CZK' && Number(inv.remaining_amount ?? 0) > 0.005,
     to: offsetRoute(Number(inv.vendor_id), [{ doc_type: 'purchase_invoice', doc_id: inv.id, amount: null }]) })
-
-  // Platební kalendář (issue #140): další platby se stejným číslem dokladu podle tohoto vzoru.
-  // Týká se jen dokladů pro opakované platby (nájem, energie), proto v „…", ne v hlavní liště.
-  items.push({ key: 'payment-calendar', label: t('purchase_invoice.payment_calendar.action'), icon: 'cycle', tier: 'overflow', variant: 'primary',
-    show: ['invoice', 'receipt', 'advance'].includes(inv.document_kind) && inv.status !== 'cancelled'
-      && Number(inv.total_with_vat) > 0 && auth.canWrite('purchase_invoices.create'),
-    disabled: acting.value, run: () => { paymentCalendarOpen.value = true } })
 
   if (canTransition) {
     for (const target of allowedTransitions.value) {
@@ -1015,7 +1014,7 @@ const purchaseActions = computed<ActionItem[]>(() => {
         items.push({ key: `t-${target}`, label: transitionLabel(target), icon: 'uturn', tier: 'secondary', variant: 'neutral',
           disabled: acting.value, run: () => transition('received') })
       } else if (target === 'cancelled') {
-        items.push({ key: `t-${target}`, label: t('purchase_invoice.actions.mark_cancelled'), icon: 'x', tier: 'overflow', variant: 'danger',
+        items.push({ key: `t-${target}`, label: t('purchase_invoice.actions.mark_cancelled'), icon: 'x', tier: 'destructive', variant: 'danger',
           disabled: acting.value, run: () => transition('cancelled') })
       } else {
         const icon: ActionItem['icon'] = target === 'paid' ? 'checkCircle' : target === 'received' ? 'check' : 'inbox'
@@ -1031,32 +1030,21 @@ const purchaseActions = computed<ActionItem[]>(() => {
     label: t(approvalWorkflowBlocked.value ? 'purchase_approval.workflow.retry' : 'purchase_approval.action.request_again'),
     icon: approvalWorkflowBlocked.value ? 'cycle' : 'send', tier: 'primary', variant: 'primary',
     show: canRequestApproval.value, disabled: acting.value, run: requestApprovalAgain })
-  items.push({ key: 'approval-cancel', label: t('purchase_approval.action.cancel'), icon: 'x', tier: 'overflow', variant: 'danger',
-    show: canCancelApproval.value, disabled: acting.value, run: cancelApproval })
 
-  items.push({ key: 'settle-rest', label: t('purchase_invoice.payment_summary.settle_rest'), icon: 'coin', tier: 'secondary', variant: 'warning',
+  items.push({ key: 'settle-rest', label: t('purchase_invoice.payment_summary.settle_rest'), icon: 'coin', tier: 'secondary', group: groups.payments, variant: 'warning',
     show: canSettleRest.value, run: () => { settleRestOpen.value = true } })
-
-  items.push({ key: 'post', label: t('common.post_document'), icon: 'clipboardCheck', tier: 'secondary', variant: 'primary',
-    show: canPostToJournal.value, disabled: acting.value, loading: acting.value, run: postToJournal })
-
-  items.push({ key: 'vendor', label: t('purchase_invoice.vendor_detail'), icon: 'user', tier: 'secondary', variant: 'neutral',
-    show: !!inv.vendor_id, to: `/clients/${inv.vendor_id}` })
-
-  items.push({ key: 'qr', label: t('purchase_invoice.qr.button'), icon: 'qr', tier: 'secondary', variant: 'primary',
+  items.push({ key: 'qr', label: t('purchase_invoice.qr.button'), icon: 'qr', tier: 'secondary', group: groups.payments, variant: 'primary',
     show: canPayWithQr.value, run: openQr })
 
-  items.push({ key: 'vat-treatment', label: t('purchase_invoice.vat_treatment.change.action'), icon: 'tag', tier: 'secondary', variant: 'warning',
+  items.push({ key: 'vendor', label: t('purchase_invoice.vendor_detail'), icon: 'user', tier: 'secondary', group: groups.communication, variant: 'neutral',
+    show: !!inv.vendor_id, to: `/clients/${inv.vendor_id}` })
+
+  items.push({ key: 'post', label: t('common.post_document'), icon: 'clipboardCheck', tier: 'secondary', group: groups.accounting, variant: 'primary',
+    show: canPostToJournal.value, disabled: acting.value, loading: acting.value, run: postToJournal })
+  items.push({ key: 'vat-treatment', label: t('purchase_invoice.vat_treatment.change.action'), icon: 'tag', tier: 'secondary', group: groups.accounting, variant: 'warning',
     show: canChangeVatTreatment.value, title: t('purchase_invoice.vat_treatment.change.action_hint') as string,
     disabled: acting.value, run: () => { vatTreatmentOpen.value = true } })
-
-  items.push({ key: 'expense-template', label: t('accounting.template.create_expense'), icon: 'doc', tier: 'overflow', variant: 'neutral',
-    show: isDoubleEntry.value && auth.canWrite('accounting') && inv.vendor_id > 0,
-    run: openExpenseRuleTemplate })
-  items.push({ key: 'posting-rule', label: t('accounting.template.create_posting_rule'), icon: 'doc', tier: 'overflow', variant: 'neutral',
-    show: isDoubleEntry.value && auth.canWrite('bank.rules'), run: () => { postingRuleOpen.value = true } })
-
-  items.push({ key: 'journal', label: t('common.view_in_journal'), icon: 'chart', tier: 'secondary', variant: 'neutral',
+  items.push({ key: 'journal', label: t('common.view_in_journal'), icon: 'chart', tier: 'secondary', group: groups.accounting, variant: 'neutral',
     show: isDoubleEntry.value && !!inv.locked?.journal_entry_id,
     to: { name: 'accounting-journal', query: { source_type: 'purchase_invoice', source_id: String(inv.id) } } })
 
@@ -1065,27 +1053,32 @@ const purchaseActions = computed<ActionItem[]>(() => {
       && auth.canWrite('stock') && inv.status !== 'draft' && inv.status !== 'cancelled',
     run: () => { stockReceiptOpen.value = true } })
 
-  items.push({ key: 'orig', label: t('purchase_invoice.pdf.download_original'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+  // Platební kalendář (issue #140): další platby se stejným číslem dokladu podle tohoto vzoru.
+  // Týká se jen dokladů pro opakované platby (nájem, energie), proto v „…“, ne v hlavní liště.
+  items.push({ key: 'payment-calendar', label: t('purchase_invoice.payment_calendar.action'), icon: 'cycle', tier: 'overflow', group: groups.payments, variant: 'primary',
+    show: ['invoice', 'receipt', 'advance'].includes(inv.document_kind) && inv.status !== 'cancelled'
+      && Number(inv.total_with_vat) > 0 && auth.canWrite('purchase_invoices.create'),
+    disabled: acting.value, run: () => { paymentCalendarOpen.value = true } })
+
+  items.push({ key: 'expense-template', label: t('accounting.template.create_expense'), icon: 'doc', tier: 'overflow', group: groups.accounting, variant: 'neutral',
+    show: isDoubleEntry.value && auth.canWrite('accounting') && inv.vendor_id > 0,
+    run: openExpenseRuleTemplate })
+  items.push({ key: 'posting-rule', label: t('accounting.template.create_posting_rule'), icon: 'doc', tier: 'overflow', group: groups.accounting, variant: 'neutral',
+    show: isDoubleEntry.value && auth.canWrite('bank.rules'), run: () => { postingRuleOpen.value = true } })
+
+  items.push({ key: 'orig', label: t('purchase_invoice.pdf.download_original'), icon: 'doc', tier: 'overflow', group: groups.documents, variant: 'neutral',
     show: !!inv.pdf_path, href: purchaseInvoicesApi.pdfUrl(inv.id) })
-  items.push({ key: 'source', label: t('purchase_invoice.source.download'), icon: 'inbox', tier: 'overflow', variant: 'neutral',
+  items.push({ key: 'source', label: t('purchase_invoice.source.download'), icon: 'inbox', tier: 'overflow', group: groups.documents, variant: 'neutral',
     show: !!inv.source_format, href: purchaseInvoicesApi.sourceUrl(inv.id) })
-  items.push({ key: 'exp-pdf', label: t('purchase_invoice.export.our_pdf'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+  items.push({ key: 'exp-pdf', label: t('purchase_invoice.export.our_pdf'), icon: 'doc', tier: 'overflow', group: groups.documents, variant: 'neutral',
     href: purchaseInvoicesApi.ourPdfUrl(inv.id) })
-  items.push({ key: 'accounting-document', label: t('accounting.accounting_document.print'), icon: 'doc', tier: 'overflow', variant: 'neutral',
+  items.push({ key: 'accounting-document', label: t('accounting.accounting_document.print'), icon: 'doc', tier: 'overflow', group: groups.documents, variant: 'neutral',
     show: isDoubleEntry.value && auth.canRead('accounting') && inv.status !== 'draft',
     href: accountingApi.accountingDocumentPdfUrl('purchase-invoices', inv.id) })
-  items.push({ key: 'exp-isdoc', label: t('purchase_invoice.export.isdoc'), icon: 'inbox', tier: 'overflow', variant: 'primary',
+  items.push({ key: 'exp-isdoc', label: t('purchase_invoice.export.isdoc'), icon: 'inbox', tier: 'overflow', group: groups.documents, variant: 'primary',
     href: purchaseInvoicesApi.isdocUrl(inv.id) })
-  items.push({ key: 'exp-pohoda', label: t('purchase_invoice.export.pohoda'), icon: 'doc', tier: 'overflow', variant: 'warning',
+  items.push({ key: 'exp-pohoda', label: t('purchase_invoice.export.pohoda'), icon: 'doc', tier: 'overflow', group: groups.documents, variant: 'warning',
     href: purchaseInvoicesApi.pohodaUrl(inv.id) })
-
-  items.push({ key: 'force-edit', label: t('purchase_invoice.force_edit'), icon: 'edit', tier: 'overflow', variant: 'warning',
-    show: canForceEdit.value, title: t('purchase_invoice.force_edit_hint') as string, run: confirmForceEdit })
-
-  items.push({ key: 'delete', label: t('common.delete'), icon: 'trash', tier: 'overflow', variant: 'danger',
-    show: canDelete.value && canDeletePermission && !(auth.isClientRole && draftDeletionLockedForClient(inv.locked,
-      !!inv.bank_payments?.length || !!inv.cash_payments?.length || !!inv.settlement_payments?.length,
-      Array.isArray(inv.bank_payments) && Array.isArray(inv.cash_payments) && Array.isArray(inv.settlement_payments))), disabled: acting.value, run: remove })
 
   items.push({ key: 'opening-balance-mark', label: t('accounting.opening_balance_document.mark'), icon: 'archive', tier: 'advanced', variant: 'warning',
     show: canMarkOpeningBalance.value, disabled: acting.value || openingBalance.busy.value,
@@ -1094,8 +1087,14 @@ const purchaseActions = computed<ActionItem[]>(() => {
     show: canUnmarkOpeningBalance.value, disabled: acting.value || openingBalance.busy.value,
     run: () => { openingBalance.confirming.value = 'unmark' } })
 
-  // admin „force" smazání (pod „Pokročilé")
-  items.push({ key: 'force-delete', label: t('purchase_invoice.force_delete'), icon: 'trash', tier: 'advanced', variant: 'danger',
+  // storno, mazání a admin „force" smazání: v „…“ vždy úplně dole, červeně
+  items.push({ key: 'approval-cancel', label: t('purchase_approval.action.cancel'), icon: 'x', tier: 'destructive', variant: 'danger',
+    show: canCancelApproval.value, disabled: acting.value, run: cancelApproval })
+  items.push({ key: 'delete', label: t('common.delete'), icon: 'trash', tier: 'destructive', variant: 'danger',
+    show: canDelete.value && canDeletePermission && !(auth.isClientRole && draftDeletionLockedForClient(inv.locked,
+      !!inv.bank_payments?.length || !!inv.cash_payments?.length || !!inv.settlement_payments?.length,
+      Array.isArray(inv.bank_payments) && Array.isArray(inv.cash_payments) && Array.isArray(inv.settlement_payments))), disabled: acting.value, run: remove })
+  items.push({ key: 'force-delete', label: t('purchase_invoice.force_delete'), icon: 'trash', tier: 'destructive', variant: 'danger',
     show: canForceDelete.value, title: t('purchase_invoice.confirm.force_delete_warning') as string, run: forceDelete })
 
   return [...items, ...messageActions.value]

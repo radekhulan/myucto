@@ -12,7 +12,9 @@ import { useIsPhone } from '@/composables/useIsPhone'
  * 3 úrovně (tier) řeší „action overload":
  *  - primary    → plné tlačítko (1 akce dle stavu = další logický krok)
  *  - secondary  → outline tlačítko (podpůrné akce, na mobilu spadnou do „…")
- *  - overflow   → vždy jen v „…" dropdownu (utility, destruktivní akce)
+ *  - overflow   → vždy jen v „…" dropdownu (utility), volitelně ve skupině s nadpisem
+ *  - advanced   → v „…" pod sbaleným „Pokročilé"
+ *  - destructive→ v „…" úplně dole, pod „Pokročilé" (storno, mazání)
  *
  * Dropdown je teleportovaný do <body> (neořezává overflow), zavírá se na Esc / resize /
  * klik mimo; při scrollu se posouvá spolu s tlačítkem „…“. Položky jsou data-driven (pole `actions`), takže přidání akce =
@@ -25,7 +27,8 @@ import { BTN_BASE, FILLED, OUTLINE, MENU_ICON, ICONS, type ActionVariant } from 
 
 export type { ActionVariant }
 // 'advanced' = méně časté / admin / destruktivní akce — v dropdownu schované pod rozbalovacím „Pokročilé"
-export type ActionTier = 'primary' | 'secondary' | 'overflow' | 'advanced'
+// 'destructive' = storno a mazání; v dropdownu vždy úplně dole, až pod „Pokročilé", oddělené čarou
+export type ActionTier = 'primary' | 'secondary' | 'overflow' | 'advanced' | 'destructive'
 
 export interface ActionItem {
   /** unikátní klíč pro v-for */
@@ -36,9 +39,11 @@ export interface ActionItem {
   icon?: keyof typeof ICONS
   tier?: ActionTier          // default 'secondary'
   /**
-   * Nadpis skupiny v nabídce „…" (jen tier `overflow`). Sousední akce se stejnou skupinou
-   * stojí pod jedním nadpisem a od ostatních je dělí čára, takže související akce zůstanou
-   * pohromadě bez ohledu na šířku okna. Akce skupiny drž v poli za sebou.
+   * Nadpis skupiny v nabídce „…" (tier `overflow`). Akce se stejnou skupinou stojí pod jedním
+   * nadpisem a od ostatních je dělí čára, takže související akce zůstanou pohromadě bez ohledu
+   * na šířku okna. Skupina stojí tam, kde se v poli objevila poprvé.
+   * Sekundární akce se skupinou, která se nevejde do hlavičky, spadne do nabídky pod nadpis
+   * své skupiny (bez skupiny stojí jako dosud nahoře nad skupinami).
    */
   group?: string
   variant?: ActionVariant    // default 'neutral'
@@ -91,6 +96,7 @@ const primaryOverflow = computed(() => allPrimary.value.slice(primaryLimit.value
 const secondary = computed(() => visible.value.filter(a => (a.tier ?? 'secondary') === 'secondary'))
 const overflow = computed(() => visible.value.filter(a => a.tier === 'overflow'))
 const advanced = computed(() => visible.value.filter(a => a.tier === 'advanced'))
+const destructive = computed(() => visible.value.filter(a => a.tier === 'destructive'))
 
 // Kolik akcí (primary + secondary) zůstane inline v hlavičce; zbytek spadne do „…".
 // Desktop = max 3 (AGENTS.md: max 3 tlačítka v hlavičce), mobil = 2.
@@ -111,15 +117,24 @@ const secondaryDesktop = computed(() => secondary.value.filter(a => desktopInlin
 // sekundární nad rámec desktop capu → vždy v „…" (i na desktopu)
 const secondaryOverflow = computed(() => secondary.value.filter(a => !desktopInlineKeys.value.has(a.key)))
 
+// Sekundární akce bez skupiny stojí v nabídce nahoře; se skupinou až u své skupiny (overflowSegments).
+const secondaryOverflowTop = computed(() => secondaryOverflow.value.filter(a => !a.group))
+const secondaryDesktopTop = computed(() => secondaryDesktop.value.filter(a => !a.group))
+// V nabídce jen pod sm (na širší ploše jsou inline v hlavičce).
+const mobileOnlyKeys = computed(() => new Set(secondaryDesktop.value.map(a => a.key)))
+
 const hasSecondaryDesktop = computed(() => secondaryDesktop.value.length > 0)
 const hasSecondaryOverflow = computed(() => secondaryOverflow.value.length > 0)
+const hasSecondaryDesktopTop = computed(() => secondaryDesktopTop.value.length > 0)
+const hasSecondaryOverflowTop = computed(() => secondaryOverflowTop.value.length > 0)
 const hasOverflow = computed(() => overflow.value.length > 0)
 const hasAdvanced = computed(() => advanced.value.length > 0)
+const hasDestructive = computed(() => destructive.value.length > 0)
 // „…" trigger: vždy když je overflow/advanced/secondaryOverflow; jinak (jen collapsnuté secondary) jen na mobilu
-const showTrigger = computed(() => hasOverflow.value || hasAdvanced.value || hasSecondaryOverflow.value || hasSecondaryDesktop.value
-  || primaryOverflow.value.length > 0)
+const showTrigger = computed(() => hasOverflow.value || hasAdvanced.value || hasDestructive.value || hasSecondaryOverflow.value
+  || hasSecondaryDesktop.value || primaryOverflow.value.length > 0)
 // na desktopu má „…" smysl pro overflow/advanced/secondaryOverflow (secondaryDesktop jsou inline)
-const triggerDesktop = computed(() => hasOverflow.value || hasAdvanced.value || hasSecondaryOverflow.value
+const triggerDesktop = computed(() => hasOverflow.value || hasAdvanced.value || hasDestructive.value || hasSecondaryOverflow.value
   || (!isPhone.value && primaryOverflow.value.length > 0))
 const advancedOpen = ref(false)
 
@@ -207,16 +222,38 @@ function runItem(a: ActionItem) {
   if (a.run) a.run()
 }
 
-/** Akce nabídky „…“ po souvislých skupinách: skupina má nadpis a role=group, ostatní stojí samy. */
+/**
+ * Akce nabídky „…“ po skupinách: skupina má nadpis a role=group, ostatní stojí samy.
+ * Patří sem overflow a sekundární akce se skupinou, které se nevešly do hlavičky.
+ * Skupina stojí tam, kde se v poli `actions` objevila poprvé (bez ohledu na viditelnost),
+ * takže pořadí skupin v nabídce nezávisí na tom, které sekundární akce zrovna zůstaly inline.
+ * Segment jen z akcí, které jsou na širší ploše inline, se tam skryje i s nadpisem (mobileOnly).
+ */
 const overflowSegments = computed(() => {
-  const segments: { group: string | undefined; items: ActionItem[] }[] = []
-  for (const a of overflow.value) {
+  const spilled = new Set([...secondaryOverflow.value, ...secondaryDesktop.value].filter(a => a.group).map(a => a.key))
+  const index = new Map(props.actions.map((a, i) => [a.key, i]))
+  const groupRank = new Map<string, number>()
+  props.actions.forEach((a, i) => { if (a.group && !groupRank.has(a.group)) groupRank.set(a.group, i) })
+  const rankOf = (a: ActionItem) => (a.group ? groupRank.get(a.group) : undefined) ?? index.get(a.key) ?? 0
+  const items = visible.value
+    .filter(a => a.tier === 'overflow' || spilled.has(a.key))
+    .sort((x, y) => rankOf(x) - rankOf(y) || (index.get(x.key) ?? 0) - (index.get(y.key) ?? 0))
+  const segments: { group: string | undefined; items: ActionItem[]; mobileOnly: boolean }[] = []
+  for (const a of items) {
     const last = segments[segments.length - 1]
     if (last && last.group === a.group) last.items.push(a)
-    else segments.push({ group: a.group, items: [a] })
+    else segments.push({ group: a.group, items: [a], mobileOnly: false })
   }
+  for (const segment of segments) segment.mobileOnly = segment.items.every(a => mobileOnlyKeys.value.has(a.key))
   return segments
 })
+const hasSegments = computed(() => overflowSegments.value.length > 0)
+const hasSegmentsDesktop = computed(() => overflowSegments.value.some(s => !s.mobileOnly))
+// Destruktivní akce dole oddělí čára, je-li nad nimi cokoli; na desktopu jen když je tam něco vidět i na desktopu.
+const destructiveRule = computed(() => primaryOverflow.value.length > 0 || hasSecondaryOverflow.value || hasSecondaryDesktop.value
+  || hasSegments.value || hasAdvanced.value)
+const destructiveRuleDesktop = computed(() => primaryOverflow.value.length > 0 || hasSecondaryOverflow.value
+  || hasSegmentsDesktop.value || hasAdvanced.value)
 
 // Na desktopu nabídka scroll přečká a jede s tlačítkem „…“; jinak by se na nízkém displeji
 // nedalo dostat k položkám pod dolní hranou okna. Nabídka zespodu na telefonu se při
@@ -321,8 +358,8 @@ onBeforeUnmount(() => {
           </template>
 
           <!-- sekundární, které se nevešly inline: secondaryOverflow vždy, secondaryDesktop jen na mobilu -->
-          <template v-if="hasSecondaryOverflow || hasSecondaryDesktop">
-            <component :is="tagOf(a)" v-for="a in secondaryOverflow" :key="a.key" v-bind="attrsOf(a)"
+          <template v-if="hasSecondaryOverflowTop || hasSecondaryDesktopTop">
+            <component :is="tagOf(a)" v-for="a in secondaryOverflowTop" :key="a.key" v-bind="attrsOf(a)"
               :class="['w-full flex items-center gap-2.5 px-3 py-2 cursor-pointer text-left',
                        a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
                        a.disabled ? 'opacity-50 pointer-events-none' : '']"
@@ -333,8 +370,8 @@ onBeforeUnmount(() => {
               </svg>
               <span class="min-w-0"><span class="block">{{ a.loading ? '…' : a.label }}</span><span v-if="reasonOf(a)" class="mt-0.5 block text-xs leading-snug text-warning-700">{{ reasonOf(a) }}</span></span>
             </component>
-            <div v-if="hasSecondaryDesktop" class="sm:hidden">
-              <component :is="tagOf(a)" v-for="a in secondaryDesktop" :key="a.key" v-bind="attrsOf(a)"
+            <div v-if="hasSecondaryDesktopTop" class="sm:hidden">
+              <component :is="tagOf(a)" v-for="a in secondaryDesktopTop" :key="a.key" v-bind="attrsOf(a)"
                 :class="['w-full flex items-center gap-2.5 px-3 py-2 cursor-pointer text-left',
                          a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
                          a.disabled ? 'opacity-50 pointer-events-none' : '']"
@@ -346,18 +383,21 @@ onBeforeUnmount(() => {
                 <span class="min-w-0"><span class="block">{{ a.loading ? '…' : a.label }}</span><span v-if="reasonOf(a)" class="mt-0.5 block text-xs leading-snug text-warning-700">{{ reasonOf(a) }}</span></span>
               </component>
             </div>
-            <div v-if="hasOverflow" :class="['my-1 border-t border-neutral-100', hasSecondaryOverflow ? '' : 'sm:hidden']"></div>
+            <div v-if="hasSegments" :class="['my-1 border-t border-neutral-100', hasSecondaryOverflowTop && hasSegmentsDesktop ? '' : 'sm:hidden']"></div>
           </template>
 
           <!-- overflow vždy; skupina (group) má nadpis, role=group a od ostatních akcí ji dělí čára -->
           <template v-for="(segment, index) in overflowSegments" :key="segment.items[0].key">
-            <div v-if="index > 0 && (segment.group || overflowSegments[index - 1].group)" class="my-1 border-t border-neutral-100" data-test="action-bar-group-rule"></div>
+            <div v-if="index > 0 && (segment.group || overflowSegments[index - 1].group)"
+              :class="['my-1 border-t border-neutral-100', segment.mobileOnly ? 'sm:hidden' : '']" data-test="action-bar-group-rule"></div>
             <div :role="segment.group ? 'group' : undefined" :aria-label="segment.group || undefined"
+              :class="segment.mobileOnly ? 'sm:hidden' : undefined"
               :data-test="segment.group ? 'action-bar-group-items' : undefined">
               <div v-if="segment.group" data-test="action-bar-group" aria-hidden="true"
                 class="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">{{ segment.group }}</div>
               <component :is="tagOf(a)" v-for="a in segment.items" :key="a.key" v-bind="attrsOf(a)"
                 :class="['w-full flex items-center gap-2.5 px-3 py-2 cursor-pointer text-left',
+                         !segment.mobileOnly && mobileOnlyKeys.has(a.key) ? 'sm:hidden' : '',
                          a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
                          a.disabled ? 'opacity-50 pointer-events-none' : '']"
                 :aria-disabled="a.disabled ? 'true' : undefined" :title="titleOf(a)" @click="runItem(a)">
@@ -372,8 +412,8 @@ onBeforeUnmount(() => {
 
           <!-- advanced → rozbalovací „Pokročilé" (méně časté / admin / destruktivní akce) -->
           <template v-if="hasAdvanced">
-            <div v-if="hasOverflow || hasSecondaryOverflow || hasSecondaryDesktop"
-              :class="['my-1 border-t border-neutral-100', (hasOverflow || hasSecondaryOverflow) ? '' : 'sm:hidden']"></div>
+            <div v-if="hasSegments || hasSecondaryOverflow || hasSecondaryDesktop"
+              :class="['my-1 border-t border-neutral-100', (hasSegmentsDesktop || hasSecondaryOverflow) ? '' : 'sm:hidden']"></div>
             <button type="button" @click.stop="toggleAdvanced"
               class="w-full flex items-center justify-between gap-2 px-3 py-2 text-neutral-500 hover:bg-neutral-50 cursor-pointer text-left">
               <span class="inline-flex items-center gap-2.5">
@@ -401,6 +441,23 @@ onBeforeUnmount(() => {
                 <span class="min-w-0"><span class="block">{{ a.loading ? '…' : a.label }}</span><span v-if="reasonOf(a)" class="mt-0.5 block text-xs leading-snug text-warning-700">{{ reasonOf(a) }}</span></span>
               </component>
             </template>
+          </template>
+
+          <!-- destructive → storno a mazání vždy úplně dole, pod „Pokročilé" -->
+          <template v-if="hasDestructive">
+            <div v-if="destructiveRule" :class="['my-1 border-t border-neutral-100', destructiveRuleDesktop ? '' : 'sm:hidden']"
+              data-test="action-bar-destructive-rule"></div>
+            <component :is="tagOf(a)" v-for="a in destructive" :key="a.key" v-bind="attrsOf(a)"
+              :class="['w-full flex items-center gap-2.5 px-3 py-2 cursor-pointer text-left',
+                       a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
+                       a.disabled ? 'opacity-50 pointer-events-none' : '']"
+              :aria-disabled="a.disabled ? 'true' : undefined" :title="titleOf(a)" @click="runItem(a)">
+              <svg v-if="a.icon" :class="['w-4 h-4 shrink-0', a.variant === 'danger' ? 'text-danger-600' : MENU_ICON[a.variant ?? 'neutral']]"
+                fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[a.icon]" />
+              </svg>
+              <span class="min-w-0"><span class="block">{{ a.loading ? '…' : a.label }}</span><span v-if="reasonOf(a)" class="mt-0.5 block text-xs leading-snug text-warning-700">{{ reasonOf(a) }}</span></span>
+            </component>
           </template>
         </div>
       </template>

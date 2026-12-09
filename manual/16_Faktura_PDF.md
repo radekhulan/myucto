@@ -19,7 +19,7 @@
 1. **Faktura musí být vystavená.** Koncept PDF s číslem nemá, vystavení je
    popsáno v [kapitole 15](15_Faktura_editor.md).
 2. **Funkční odesílání e-mailů.** Zkontrolujte ho tlačítkem **Test odeslání**
-   (detail faktury, nabídka **Další akce**, část **Pokročilé**), které pošle
+   (detail faktury, nabídka **Další akce**, skupina **Komunikace**), které pošle
    testovací e-mail na adresu aktuální firmy. Chybí-li platná adresa firmy,
    použije se výchozí odesílací adresa instalace (`smtp.from_email`).
 3. **Platný bankovní účet v měně faktury**, jinak se v PDF nezobrazí QR platba
@@ -83,7 +83,7 @@ uložené ve vámi zvolené složce.
 > složky prohlížeče. Totéž platí u přijaté faktury.
 
 Samostatný soubor **ISDOC** stáhnete na detailu vydané faktury přes
-**Další akce → Pokročilé → Stáhnout ISDOC**. Není potřeba posílat fakturu e-mailem.
+**Další akce → Doklady a export → Stáhnout ISDOC**. Není potřeba posílat fakturu e-mailem.
 Akce je dostupná i uživateli s právem čtení faktur a nezávisí na nastavení ISDOC
 příloh e-mailů ani veřejné web faktury. Koncepty a stornované faktury ji nenabízejí;
 u nájemních a zálohových kalendářů ji najdete na jednotlivých vydaných dokladech splátek.
@@ -247,6 +247,13 @@ Akční tlačítka vpravo nahoře závisí na stavu faktury:
 
 \* Jen v podvojném účetnictví a dokud faktura nemá štítek **Zaúčtováno**, viz
 [§ 16.10.3](#16103-zauctovani-do-deniku).
+
+V liště stojí hlavní krok podle stavu (např. **Označit zaplaceno**), hned za ním **Upravit**
+(u konceptu) nebo **Upravit vystavenou** (u vystavené faktury, má-li na ni uživatel právo)
+a další časté akce. Co se do lišty nevejde, je v nabídce **Další akce (…)** rozdělené do skupin
+**Platby a párování**, **Komunikace**, **Účetnictví**, **Doklady a export** a **Vytvořit**.
+Vzácné správcovské zásahy jsou ve sbalené části **Pokročilé** a **Storno / dobropis** se
+smazáním stojí vždy úplně dole červeně.
 
 **Test odeslání** a **Test upomínky** posílají na e-mail aktuální firmy,
 případně na výchozí odesílací adresu instalace. Stav faktury ani počítadlo
@@ -738,15 +745,16 @@ neodstraňujte doklad o tom, co klient skutečně obdržel.
 
 ### 16.10.14 Admin akce nad vystavenou fakturou
 
-Sekce **Další akce** v detailu faktury skrývá nástroje přístupné jen adminovi,
-používané v krajních případech. Výjimkou je editace vystavené faktury, kterou admin
-může svěřit i jiné interní roli (viz níže).
+Část **Pokročilé** v nabídce **Další akce** skrývá nástroje přístupné jen adminovi,
+používané v krajních případech. Výjimkou je editace vystavené faktury: tlačítko
+**Upravit vystavenou** stojí přímo v liště akcí a admin ho může svěřit i jiné
+interní roli (viz níže).
 
 #### Editace vystavené faktury (force=1)
 
 V krajní nouzi (ve vystavené faktuře je překlep a klient ji ještě nedostal):
 
-1. Na detailu faktury klikněte na **Upravit vystavenou**.
+1. Na detailu faktury klikněte v liště akcí na **Upravit vystavenou** (hned vedle hlavní akce).
 2. Otevře se editor s adresou `?force=1`.
 3. Změny se uloží, původní PDF se zneplatní a v activity logu vznikne záznam o
    vynucené úpravě.
