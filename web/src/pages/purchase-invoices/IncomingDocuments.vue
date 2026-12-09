@@ -759,6 +759,8 @@ function syncPhoneFromRoute() {
 }
 
 watch(() => route.query.doc, syncPhoneFromRoute)
+const detailEl = ref<HTMLElement | null>(null)
+watch(() => selected.value?.id, () => { if (detailEl.value && !isPhone.value) detailEl.value.scrollTop = 0 })
 watch(() => route.query.focus_doc, focus => { if (focus) void load(false) })
 // Jen první otevření z adresy; otevřený detail si adresu po akci přepisuje sám
 // a `route` se mění až po dokončení navigace.
@@ -1086,10 +1088,11 @@ onBeforeUnmount(() => { context++; loadRequest++ })
         </div>
       </div>
 
-      <section v-if="selected && (!isPhone || phoneOpen)" :key="isPhone ? 'phone' : 'desktop'"
+      <section v-if="selected && (!isPhone || phoneOpen)" ref="detailEl" :key="isPhone ? 'phone' : 'desktop'"
         :class="isPhone
           ? 'fixed inset-x-0 top-[var(--app-header-height,0px)] bottom-[var(--app-footer-height,0px)] z-[15] flex flex-col bg-neutral-50'
-          : 'min-w-0'"
+          : 'min-w-0 xl:sticky xl:top-[calc(var(--instance-alert-h,0px)+var(--app-header-height,0px)+0.5rem)] xl:max-h-[calc(100vh-var(--instance-alert-h,0px)-var(--app-header-height,0px)-var(--app-footer-height,0px)-1rem)] xl:overflow-y-auto xl:overscroll-contain'"
+        data-inbox-detail
         :data-testid="isPhone ? 'inbox-phone-detail' : undefined">
         <div v-if="isPhone" class="shrink-0 flex items-center justify-between gap-2 px-2 py-1 bg-surface border-b border-neutral-200">
           <button type="button" class="inline-flex items-center gap-1 min-h-11 px-2 -ml-1 rounded-md text-base font-medium text-primary-700 hover:bg-neutral-100"
@@ -1132,7 +1135,8 @@ onBeforeUnmount(() => { context++; loadRequest++ })
         </div>
         <DocumentPreviewSplit :ctrl="preview" :show="!isPhone && preview.open.value" :src="purchaseInvoiceSubmissionsApi.previewUrl(selected.id)"
           :file-name="selected.original_name" :doc-type="selected.doc_type" :empty-text="t('purchase_submissions.no_inline_preview')"
-          form-class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-4 space-y-3">
+          form-class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-4 space-y-3"
+          side-class="sticky top-[calc(var(--instance-alert-h,0px)+3.5rem)] h-[calc(100vh-var(--instance-alert-h,0px)-5rem)] xl:top-0 xl:h-[calc(100vh-var(--instance-alert-h,0px)-var(--app-header-height,0px)-var(--app-footer-height,0px)-1rem)]">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 class="font-semibold">{{ selected.original_name }}</h2>
