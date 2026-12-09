@@ -177,6 +177,10 @@ describe('InvoiceEditor účetní pohled', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0].find('[data-test="item-account-column"]').exists()).toBe(true)
     expect(rows[0].find('.justify-end').exists()).toBe(true)
+    // Podrobnosti (členění DPH) jsou ve stejném podřádku, ne v dalším řádku tabulky.
+    expect(rows[0].find('[data-test="invoice-item-details-row"]').exists()).toBe(true)
+    expect(rows[0].find('[data-test="invoice-item-vat-classification"]').exists()).toBe(true)
+    expect(wrapper.findAll('tbody tr').length).toBe(5)
     expect(wrapper.findAll('[data-test="item-account-column"]')).toHaveLength(2)
     expect(wrapper.findAll('[data-test="invoice-item-details-row"]')).toHaveLength(2)
     expect(wrapper.find('[data-test="invoice-item-account"]').exists()).toBe(false)
