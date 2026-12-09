@@ -1312,7 +1312,8 @@
         "2406_invoice_rounding_whole_czk_card.sql",
         "2407_import_jobs_journal_document_package.sql",
         "2408_recycling_fee_invoice_lines.sql",
-        "2409_invoice_retention.sql"
+        "2409_invoice_retention.sql",
+        "2410_supplier_credit_note_auto_offset.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -29130,6 +29131,7 @@
                 "company_name": "varchar(190) NOT NULL",
                 "country_id": "smallint(5) unsigned NOT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "credit_note_auto_offset": "tinyint(1) NOT NULL DEFAULT 0",
                 "credit_note_number_format": "varchar(60) NULL DEFAULT NULL",
                 "cssz_ossz_code": "varchar(3) NULL DEFAULT NULL",
                 "cssz_vsdp": "varchar(20) NULL DEFAULT NULL",

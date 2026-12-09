@@ -555,7 +555,8 @@ final class IssueInvoiceAction
         // „Zbývá uhradit" a odběratel platí rozdíl (issue #140). Až za hotovostním
         // vyrovnáním: dobropis vrácený z pokladny už zápočet nepotřebuje. Měkce, dobropis
         // je vystavený a nezapočtený se dá vyřídit z detailu. Automaticky jen v daňové
-        // evidenci, v podvojném účetnictví jen ruční akcí.
+        // evidenci, v podvojném účetnictví jen s volbou `supplier.credit_note_auto_offset`
+        // (jinak ruční akcí).
         if (($invoice['invoice_type'] ?? '') === 'credit_note') {
             try {
                 $this->creditNoteOffsets->autoApplyForInvoice(

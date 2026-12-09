@@ -110,6 +110,36 @@ final class CreditNoteLimitTest extends TestCase
         self::assertSame('paid', $this->docStatus($rest));
     }
 
+    /** Podvojné účetnictví: volba firmy zapne zápočet při vystavení, bez ní zůstává dobropis nezapočtený. */
+    public function testIssuingCreditNoteInDoubleEntryOffsetsOnlyWithCompanyOption(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $invoice = $this->issuedInvoice(954.00);
+        $off = $this->draft(-200.00, $invoice);
+        self::assertSame(200, $this->issue($off)['status']);
+        self::assertSame('issued', $this->docStatus($off), 'volba vypnutá: bez zápočtu');
+        self::assertSame(0.0, $this->paymentsTotal($invoice));
+
+        $this->db->pdo()->prepare('UPDATE supplier SET credit_note_auto_offset = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $on = $this->draft(-300.00, $invoice);
+        self::assertSame(200, $this->issue($on)['status']);
+        self::assertSame('paid', $this->docStatus($on), 'volba zapnutá: zápočet při vystavení');
+        self::assertSame(300.0, $this->paymentsTotal($invoice));
+    }
+
+    /** Zapnutá volba nesmí shodit vystavení, když zápočet nejde (dobropis větší než zbytek faktury). */
+    public function testIssuingCreditNoteInDoubleEntryWithOptionStillIssuesWhenOffsetIsNotPossible(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry', credit_note_auto_offset = 1 WHERE id = ?")
+            ->execute([$this->supplierId]);
+        $invoice = $this->issuedInvoice(954.00);
+        $this->db->pdo()->prepare('UPDATE invoices SET paid_total = 800 WHERE id = ?')->execute([$invoice]);
+        $cn = $this->draft(-300.00, $invoice);
+
+        self::assertSame(200, $this->issue($cn)['status']);
+        self::assertSame('issued', $this->docStatus($cn));
+    }
+
     /**
      * Konečná faktura po zúčtování zálohy (odpočtový řádek DDKP) má částku jen doplatek, tady
      * nulu. Dobropis na vrácené plnění smí jít do výše celého plnění, víc ne.
@@ -492,6 +522,14 @@ final class CreditNoteLimitTest extends TestCase
             'code'    => $json['error']['code'] ?? null,
             'message' => $json['error']['message'] ?? null,
         ];
+    }
+
+    private function paymentsTotal(int $invoiceId): float
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE invoice_id = ?');
+        $stmt->execute([$invoiceId]);
+
+        return (float) $stmt->fetchColumn();
     }
 
     private function docStatus(int $id): string

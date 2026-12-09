@@ -96,16 +96,16 @@ final class CreditNoteOffsetService
     }
 
     /**
-     * Automatický zápočet při vystavení dobropisu. Jen v daňové evidenci: v podvojném
-     * účetnictví dobropis i faktura visí na saldokontu 311 každý sám za sebe a výchozí
-     * chování zůstává beze změny. Ruční „Započíst s fakturou" ({@see applyForInvoice()})
-     * jde ve všech režimech.
+     * Automatický zápočet při vystavení dobropisu. V daňové evidenci vždy; v podvojném
+     * účetnictví dobropis i faktura visí na saldokontu 311 každý sám za sebe, takže jen
+     * po zapnutí `supplier.credit_note_auto_offset` (výchozí vypnuto, migrace 2410).
+     * Ruční „Započíst s fakturou" ({@see applyForInvoice()}) jde ve všech režimech.
      *
      * @return array{offset_id: ?int, reason: ?string}
      */
     public function autoApplyForInvoice(int $supplierId, int $creditNoteId, ?int $userId): array
     {
-        if (!$this->isTaxEvidence($supplierId)) {
+        if (!$this->isTaxEvidence($supplierId) && !$this->autoOffsetEnabled($supplierId)) {
             return ['offset_id' => null, 'reason' => 'auto_offset_tax_evidence_only'];
         }
         return $this->applyForInvoice($supplierId, $creditNoteId, $userId);
@@ -486,6 +486,13 @@ final class CreditNoteOffsetService
             return false;
         }
         return abs((float) $creditNoteRate - (float) $invoiceRate) > 0.0000005;
+    }
+
+    private function autoOffsetEnabled(int $supplierId): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT credit_note_auto_offset FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        return (int) $stmt->fetchColumn() === 1;
     }
 
     private function isTaxEvidence(int $supplierId): bool

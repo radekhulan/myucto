@@ -9,8 +9,8 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceReceiver;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Zápočet dobropisu (issue #140) v podvojném účetnictví. Automaticky se dobropis
- * započítává jen v daňové evidenci, ruční zápočet nesmí přes párování banky
+ * Zápočet dobropisu (issue #140) v podvojném účetnictví. Automaticky se vydaný dobropis
+ * započítává jen po zapnutí `supplier.credit_note_auto_offset`, ruční zápočet nesmí přes párování banky
  * odúčtovat saldokonto 311 podruhé.
  */
 #[Group('integration')]
@@ -34,6 +34,86 @@ final class CreditNoteOffsetDoubleEntryTest extends BankPostingTestCase
         self::assertSame(0, $this->offsetCount($creditNoteId));
         self::assertSame(0, $this->paymentCount($invoiceId), 'faktura v PÚ nedostane platbu ze zápočtu');
         self::assertSame('issued', $this->invoiceStatus($creditNoteId));
+    }
+
+    public function testIssuedCreditNoteIsOffsetAutomaticallyInDoubleEntryWhenOptionEnabled(): void
+    {
+        [$invoiceId, $creditNoteId] = $this->issuedPair('FV-2099-CNO-O1', 10000.00, -2000.00);
+        $this->enableAutoOffset();
+
+        $result = $this->offsets->autoApplyForInvoice($this->supplierId, $creditNoteId, $this->userId);
+
+        self::assertNotNull($result['offset_id'], (string) $result['reason']);
+        self::assertSame(1, $this->offsetCount($creditNoteId));
+        self::assertSame('paid', $this->invoiceStatus($creditNoteId));
+        self::assertSame('issued', $this->invoiceStatus($invoiceId));
+        self::assertEqualsWithDelta(8000.00, $this->remaining($invoiceId), 0.001);
+        self::assertSame(1, (int) $this->scalar(
+            "SELECT COUNT(*) FROM invoice_payments WHERE invoice_id = ? AND source = 'credit_note' AND amount = 2000",
+            [$invoiceId],
+        ));
+    }
+
+    /** Zápočet nemá vlastní účetní zápis: automatický stejně jako ruční nesahá do deníku. */
+    public function testAutomaticOffsetLeavesSameStateAsManualOffset(): void
+    {
+        $this->enableAutoOffset();
+        [$autoInvoice, $autoCn] = $this->issuedPair('FV-2099-CNO-O2', 10000.00, -2000.00);
+        [$manualInvoice, $manualCn] = $this->issuedPair('FV-2099-CNO-O3', 10000.00, -2000.00);
+        $entries = (int) $this->scalar('SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ?', [$this->supplierId]);
+
+        $this->offsets->autoApplyForInvoice($this->supplierId, $autoCn, $this->userId);
+        $this->offsets->applyForInvoice($this->supplierId, $manualCn, $this->userId);
+
+        self::assertSame($entries, (int) $this->scalar('SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ?', [$this->supplierId]));
+        self::assertSame($this->invoiceStatus($manualCn), $this->invoiceStatus($autoCn));
+        self::assertSame($this->invoiceStatus($manualInvoice), $this->invoiceStatus($autoInvoice));
+        self::assertEqualsWithDelta($this->remaining($manualInvoice), $this->remaining($autoInvoice), 0.001);
+        self::assertSame($this->paymentCount($manualInvoice), $this->paymentCount($autoInvoice));
+    }
+
+    public function testAutomaticOffsetIsSkippedForPaidInvoiceAndTooBigCreditNote(): void
+    {
+        $this->enableAutoOffset();
+        [$paidInvoice, $paidCn] = $this->issuedPair('FV-2099-CNO-O4', 10000.00, -2000.00);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'paid', paid_total = 10000 WHERE id = ?")->execute([$paidInvoice]);
+        [$smallInvoice, $bigCn] = $this->issuedPair('FV-2099-CNO-O5', 1000.00, -2000.00);
+
+        $paid = $this->offsets->autoApplyForInvoice($this->supplierId, $paidCn, $this->userId);
+        $big = $this->offsets->autoApplyForInvoice($this->supplierId, $bigCn, $this->userId);
+
+        self::assertNull($paid['offset_id']);
+        self::assertSame('parent_not_open', $paid['reason']);
+        self::assertNull($big['offset_id']);
+        self::assertSame('parent_remaining_too_low', $big['reason']);
+        self::assertSame('issued', $this->invoiceStatus($paidCn));
+        self::assertSame('issued', $this->invoiceStatus($bigCn));
+        self::assertSame(0, $this->paymentCount($smallInvoice));
+    }
+
+    public function testAutomaticOffsetIsSkippedForForeignCurrencyWithDifferentRate(): void
+    {
+        $this->enableAutoOffset();
+        [, $creditNoteId] = $this->foreignPair('2099881301', 25.000, 24.000);
+
+        $result = $this->offsets->autoApplyForInvoice($this->supplierId, $creditNoteId, $this->userId);
+
+        self::assertNull($result['offset_id']);
+        self::assertSame('exchange_rate_mismatch', $result['reason']);
+    }
+
+    public function testOptionDoesNotAffectReceivedPurchaseCreditNote(): void
+    {
+        $this->enableAutoOffset();
+        $vendor = $this->client('Dodavatel CNO2');
+        $invoiceId = $this->purchaseInvoice('PF-2099-CNO-C', $vendor, 10000.00);
+        $creditNoteId = $this->purchaseInvoice('PF-2099-CNO-D', $vendor, -2000.00, 'credit_note');
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET parent_purchase_invoice_id = ? WHERE id = ?')
+            ->execute([$invoiceId, $creditNoteId]);
+
+        $this->container->get(PurchaseInvoiceReceiver::class)->afterReceived($this->supplierId, $creditNoteId, $this->userId);
+
+        self::assertSame('received', (string) $this->scalar('SELECT status FROM purchase_invoices WHERE id = ?', [$creditNoteId]));
     }
 
     public function testReceivedPurchaseCreditNoteIsNotOffsetAutomaticallyInDoubleEntry(): void
@@ -431,6 +511,11 @@ final class CreditNoteOffsetDoubleEntryTest extends BankPostingTestCase
         $this->db->pdo()->prepare('UPDATE invoices SET parent_invoice_id = ? WHERE id = ?')
             ->execute([$invoiceId, $creditNoteId]);
         return [$invoiceId, $creditNoteId];
+    }
+
+    private function enableAutoOffset(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET credit_note_auto_offset = 1 WHERE id = ?')->execute([$this->supplierId]);
     }
 
     private function offsetCount(int $creditNoteId): int

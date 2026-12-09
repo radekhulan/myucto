@@ -578,6 +578,7 @@ async function saveSupplier() {
       default_prices_include_vat: supplier.value.default_prices_include_vat,
       default_rounding_mode: supplier.value.default_rounding_mode ?? 'auto',
       allow_refund_invoices: supplier.value.allow_refund_invoices ?? false,
+      credit_note_auto_offset: supplier.value.credit_note_auto_offset ?? false,
       dashboard_work_reports: supplier.value.dashboard_work_reports ?? true,
       tags_enabled: supplier.value.tags_enabled ?? false,
       ...(auth.canWrite('settings.invoice_defaults') ? {
@@ -1382,6 +1383,13 @@ async function confirmTaxRepDelete() {
               <option value="manual">{{ t('settings.proforma_payment_document_manual') }}</option>
             </select>
             <p class="text-xs text-neutral-500 mt-1">{{ t('settings.proforma_payment_document_hint') }}</p>
+          </div>
+          <div v-if="supplier.accounting_mode === 'double_entry'" class="md:col-span-2">
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="supplier.credit_note_auto_offset" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="credit-note-auto-offset" />
+              <span class="font-medium">{{ t('settings.credit_note_auto_offset') }}</span>
+            </label>
+            <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.credit_note_auto_offset_hint') }}</p>
           </div>
           <!-- Nestandardní vzhled PDF až na úplném konci záložky. -->
           <PdfAppearanceSettings v-if="auth.canWrite('settings.branding')" class="md:col-span-2 border-t border-neutral-200 pt-4" :model-value="supplier" part="nonstandard"

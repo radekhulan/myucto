@@ -30880,6 +30880,8 @@
     "proforma_payment_document": "Po úhradě zálohové faktury vystavit",
     "proforma_payment_document_final": "Vyúčtovací fakturu, je-li záloha doplacena",
     "proforma_payment_document_tax": "Vždy daňový doklad k přijaté platbě (doporučeno)",
+    "credit_note_auto_offset": "Dobropis k nezaplacené faktuře hned započíst",
+    "credit_note_auto_offset_hint": "Vystavený dobropis k faktuře, která ještě není zaplacená, se s ní hned započte, stejně jako tlačítkem Započíst s fakturou. Faktuře klesne Zbývá uhradit a odběratel platí jen rozdíl. Dobropis k zaplacené faktuře zůstává k vrácení peněz. V daňové evidenci se dobropis započítává vždy.",
     "proforma_payment_document_manual": "Nic - doklad vystavím ručně",
     "proforma_payment_document_hint": "Daňový doklad k přijaté platbě je výchozí, protože je správně bez podmínek: § 20a odst. 2 váže povinnost přiznat daň na den přijetí úplaty a § 28 odst. 1 písm. d) na tentýž den váže i povinnost vystavit doklad. Vyúčtovací fakturu rovnou po úhradě zvolte jen tehdy, když plnění nastává úhradou (rychlý prodej, expedice či dodání služby týž den) - jinak doklad tvrdí uskutečnění plnění, ke kterému ještě nedošlo, a odběrateli komplikuje prokázání nároku na odpočet. Volba „Nic\" nezaloží žádný koncept; uhrazené zálohy bez dokladu pak připomíná denní přehled úkolů, protože na vystavení dokladu je 15 dnů.",
     "save_supplier": "Uložit nastavení firmy",
