@@ -132,6 +132,8 @@ final class PurchaseInvoiceRepository
         $row['vendor_is_vat_payer'] = $snapshot !== null
             ? (bool) (int) $snapshot
             : ($vendorCurrent !== null ? (bool) (int) $vendorCurrent : true);
+        // Živý příznak z karty pro řádek identity partnera v detailu (doklad má vlastní snapshot výše).
+        $row['vendor_current_is_vat_payer'] = $vendorCurrent !== null ? (bool) (int) $vendorCurrent : null;
         $row['items'] = $this->itemsFor($id);
         $row['vat_breakdown'] = $this->buildVatBreakdown($row['items']);
         $row['vat_allocations'] = $this->vatAllocationsFor($id, $supplierId);
