@@ -32,6 +32,7 @@
 // Spouští se z `npm run build`; samostatně `npm run check:i18n`.
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -289,7 +290,37 @@ if (VERBOSE) {
   console.log(`\n(B parita: ${parityIssues.length} · C namespace k prověření: ${missingNamespaces.length} — detail přes --verbose)`)
 }
 
+// (D) — každá zpráva musí projít překladačem vue-i18n. Neescapovaný `@` (e-mailová adresa
+// v textu) je syntaxe odkazované zprávy a při zobrazení shodí celý formulář chybou
+// „SyntaxError: 10“. Zavináč se v textu píše jako {'@'}.
+const requireFrom = (base) => createRequire(base)
+const coreBase = requireFrom(join(webRoot, 'package.json')).resolve('vue-i18n')
+const { baseCompile } = requireFrom(requireFrom(coreBase).resolve('@intlify/core-base'))('@intlify/message-compiler')
+const compileIssues = []
+const compileAll = (locale, node, prefix = '') => {
+  for (const [key, value] of Object.entries(node)) {
+    const path = prefix + key
+    if (typeof value === 'string') {
+      const errors = []
+      baseCompile(value, { onError: (e) => errors.push(e.message) })
+      if (errors.length) compileIssues.push(`${locale}: ${path} — ${errors[0]}`)
+    } else if (value && typeof value === 'object') {
+      compileAll(locale, value, path + '.')
+    }
+  }
+}
+for (const l of locales) compileAll(l, raw[l])
+
+console.log(`\n=== (D) Syntaxe zpráv vue-i18n — ${compileIssues.length} ===`)
+for (const issue of compileIssues) console.log(`  ${issue}`)
+if (!compileIssues.length) console.log('  žádné')
+
 console.log(`\nSouhrn: A=${missingInCs.length} (reálné chyby) · B=${parityIssues.length} (parita) · C=${prefixes.size + opaque.length} (dynamické, informativní)`)
+
+if (compileIssues.length) {
+  console.error(`\ni18n: ${compileIssues.length} zpráv nejde přeložit vue-i18n (viz sekce D; zavináč pište jako {'@'})`)
+  process.exit(1)
+}
 
 if (missingInCs.length) {
   console.error(`\ni18n: ${missingInCs.length} staticky použit${missingInCs.length === 1 ? 'ý klíč chybí' : 'ých klíčů chybí'} v cs.json (viz sekce A výše)`)
